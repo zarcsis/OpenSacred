@@ -235,7 +235,7 @@ Read 2026-11-28 for #3943 (**confirmed** by code, and **seen** where marked): a 
 - The gait is the order's, as for any walk ("Searching again" above).
 - The order of a combat art sets the bit for its step back from a target too near (docs/re/arts.md, "The order's distance"), and an archer's back-off in one case of two (docs/re/fight.md, "At range: the AI's state 8"); the walks to a target clear it.
 - **Seen** 2026-11-28 (the driver of #448, the Gladiator's steps back of docs/re/arts.md, "The order's distance", probed at `0x5957AC` and `0x5958AF`): at each frame he faced the negated direction of his way, walking toward `(0.11, 0.99)` and facing `(−0.11, −0.99)`, at his run's slot 41, and his clip's start lay 0.033 s later at each frame of 16.7 ms.
-- `opensacred-game` walks the hero backwards in an art's step back since #3943 (`hero::Body::send_back_to`, `hero::run`): facing away from his way, his gait's clip played backwards at its rate, his steps counted as its place falls (`sound::step`); the creatures still face their way in their step back and their archers' back-off (#3948).
+- `opensacred-game` walks the hero backwards in an art's step back since #3943 (`hero::Body::send_back_to`, `hero::run`): facing away from his way, his gait's clip played backwards at its rate, his steps counted as its place falls (`sound::step`); and since #3948 a creature in its step back from the hero, always, and an archer in its back-off at a walk, one case of two (`npcs::Walk::backwards`, `opensacred_rules::minds::Pursues`), its walk's clip played backwards (`npcs`) and its steps counted as its place falls (`steps`).
 
 ### The chapel's west exit
 
