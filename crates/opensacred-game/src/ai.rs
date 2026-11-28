@@ -2071,13 +2071,13 @@ fn pursue(
                     debug!("ai: {entity} stands on the hero's point and steps nowhere");
                     commands.entity(entity).remove::<Walk>();
                 } else {
-                    commands
-                        .entity(entity)
-                        .insert(if mind.steps_back_runs(&mut minds.rng) {
-                            Walk::run(to, way.level, mind.run)
-                        } else {
-                            Walk::to(to, way.level, mind.speed)
-                        });
+                    // Backwards, facing the hero (#3948).
+                    let walk = if mind.steps_back_runs(&mut minds.rng) {
+                        Walk::run(to, way.level, mind.run)
+                    } else {
+                        Walk::to(to, way.level, mind.speed)
+                    };
+                    commands.entity(entity).insert(walk.backwards());
                 }
             }
             Pursues::GoesBack => {
@@ -2125,15 +2125,24 @@ fn pursue(
                         .insert(Strikes::at(aimed, choice).opening(!chains));
                 }
             }
-            Pursues::BacksOff { to, runs } => {
+            Pursues::BacksOff {
+                to,
+                runs,
+                backwards,
+            } => {
                 let d = (hero - here).xz().length();
-                debug!("ai: {entity} backs off from the hero at {d:.0}, running {runs}");
+                debug!(
+                    "ai: {entity} backs off from the hero at {d:.0}, running {runs}, backwards                      {backwards}"
+                );
                 let to = point(to, here.y);
-                commands.entity(entity).insert(if runs {
+                let walk = if runs {
                     Walk::run(to, way.level, mind.run)
                 } else {
                     Walk::to(to, way.level, mind.speed)
-                });
+                };
+                commands
+                    .entity(entity)
+                    .insert(if backwards { walk.backwards() } else { walk });
             }
             Pursues::GoesRound { to, runs, within } => {
                 debug!("ai: {entity} goes round the hero, no straight line to it");

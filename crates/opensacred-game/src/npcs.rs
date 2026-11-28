@@ -1960,6 +1960,10 @@ pub struct Walk {
     /// The level it walks onto, where it is given (`0x4F7710`'s position's floor): a follower's
     /// step off's (#1013); else any its way reaches the target's cell on.
     onto: Option<Level>,
+    /// Whether it walks backwards, facing away from its way, its clip played backwards: a step
+    /// back from the hero or an archer's back-off (`+0x200` bit `0x800`; docs/re/movement.md, "The
+    /// walk backwards", #3948). A save keeps it not: a walk loaded walks on facing its way.
+    backwards: bool,
 }
 
 /// A walk as a save keeps it (#3758; the original's creature's moving action, `+0x150` to
@@ -2021,6 +2025,7 @@ impl crate::doings::Saves for Walk {
             idle: saved.idle,
             course: None,
             onto: saved.onto,
+            backwards: false,
         })
     }
 }
@@ -2069,6 +2074,7 @@ impl Walk {
             idle: false,
             course: None,
             onto: None,
+            backwards: false,
         }
     }
 
@@ -2103,6 +2109,19 @@ impl Walk {
     /// Whether it runs.
     pub fn runs(&self) -> bool {
         self.runs
+    }
+
+    /// The walk, backwards ([`Walk::backwards`]'s field).
+    pub fn backwards(self) -> Self {
+        Self {
+            backwards: true,
+            ..self
+        }
+    }
+
+    /// Whether it walks backwards.
+    pub fn is_backwards(&self) -> bool {
+        self.backwards
     }
 
     /// The walk, one that comes on at the hero in a fight (#387, `ai::pursue`).
@@ -9823,7 +9842,8 @@ pub fn walk(
             position.y = y;
         }
         transform.translation = position;
-        transform.rotation = hero::facing(to);
+        // Backwards, it faces away from its way (`0x5958DE`–`0x5958F4`).
+        transform.rotation = hero::facing(if walk.backwards { -to } else { to });
         walk.moved = true;
     }
 }
@@ -9934,11 +9954,17 @@ pub fn stance(
             (None, None, true, Some(stance)) => stance,
             _ => clips.idle,
         };
-        if !transitions
-            .get_main_animation()
-            .is_some_and(|main| clips.same(main, wanted))
-        {
+        // Backwards, its walk's clip plays backwards (`0x59579D`–`0x5958DC`, #3948).
+        let reversed = moving.is_some() && walk.is_some_and(Walk::is_backwards);
+        let playing = transitions.get_main_animation().filter(|&main| {
+            clips.same(main, wanted)
+                && player
+                    .animation(main)
+                    .is_none_or(|active| (active.speed() < 0.0) == reversed)
+        });
+        if playing.is_none() {
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
+            let rate = if reversed { -rate } else { rate };
             transitions
                 .play(&mut player, wanted, BLEND)
                 .repeat()

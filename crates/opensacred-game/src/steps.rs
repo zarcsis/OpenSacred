@@ -347,10 +347,15 @@ fn step(
             continue;
         };
         let kind = mind.thinks.creature;
-        for _ in at_moments
-            .iter()
-            .filter(|&&moment| passed(last, now, moment))
-        {
+        // Backwards, its clip's place falls, and passes the moments from above (#3948).
+        let backwards = walk.is_some_and(crate::npcs::Walk::is_backwards);
+        for _ in at_moments.iter().filter(|&&moment| {
+            if backwards {
+                passed(now, last, moment)
+            } else {
+                passed(last, now, moment)
+            }
+        }) {
             if kind == BIG_DEMON
                 && let Some(weather) = weather.as_mut()
             {

@@ -569,6 +569,14 @@ const SEARCHES_ASTRAY: i32 = 50;
 /// door's point its walk there stops (`+0x176` 20).
 const OPENS_WITHIN: f32 = 300.0;
 pub const AT_THE_DOOR: f32 = 20.0;
+/// How an archer of the class `class` backs off by its roll `roll` of 0 or 1 (`0x4DBFC0`): at a
+/// run on 0, at a walk for class 5; at a walk backwards on 1 (`+0x200` bit `0x800`, #3948).
+/// Whether it runs, and whether backwards.
+fn backs_off_how(roll: u32, class: u8) -> (bool, bool) {
+    let backwards = roll != 0;
+    (!backwards && class != 5, backwards)
+}
+
 /// The archers' band (`0x4DBFC0`): nearer than 300 an archer backs off, up to ten times between
 /// its shots, and farther than 800 it comes on, stopping within 450; between, without a straight
 /// line to the hero, it goes round to its place turned about the hero by up to 30° either way,
@@ -3002,7 +3010,7 @@ impl Mind {
     /// from the hero: while its shot plays it waits; deciding, it shoots from 250 to 650, else it
     /// moves to its band; moving, it gives up farther than 2,000; nearer than 300, up to ten times
     /// since it last decided and not fled, it backs off once it stands, as far again from the
-    /// hero, at a walk in one case of two, else at a run (a walk for one of class 5); farther than
+    /// hero, at a walk backwards in one case of two, else at a run (a walk for one of class 5); farther than
     /// 800 it comes on, after the hero as it moves, stopping within 450; between, without a
     /// straight line, it goes round once it stands to its place turned about the hero by −30° to
     /// +30°, stopping within 25; else it shoots, whether it walks or not. A shot is one of its
@@ -3100,10 +3108,12 @@ impl Mind {
                 return Some(switch);
             }
             self.backs += 1;
-            self.runs_at_range = rng.below(2) == 0 && self.class != 5;
+            let (runs, backwards) = backs_off_how(rng.below(2), self.class);
+            self.runs_at_range = runs;
             return Some(Pursues::BacksOff {
                 to: here + (here - hero),
                 runs: self.runs_at_range,
+                backwards,
             });
         }
         if d > KEEPS.1 {
@@ -3818,7 +3828,8 @@ pub enum Pursues {
     Swoops { to: Spot, strikes: bool },
     /// It rides another leg of its charge away to the point (#2288).
     RidesAway { to: Spot },
-    /// Too near the hero, it steps back to the point.
+    /// Too near the hero, it steps back to the point, walking backwards (`+0x200` bit `0x800`,
+    /// `0x4E20DC`–`0x4E2102`; docs/re/movement.md, "The walk backwards").
     StepsBack(Spot),
     /// Too far from home, it walks home and leaves the fight ([`Mind::leash`], which the caller
     /// asks).
@@ -3862,8 +3873,13 @@ pub enum Pursues {
     /// The dryad druid blinks to the point about its target and sets thorns about the target
     /// ([`casts::druid_thorns`] of its level), where it may stand there (#1883).
     DruidBlinks { to: Spot, level: u32 },
-    /// At range, too near the hero, it backs off to the point, at a run or not.
-    BacksOff { to: Spot, runs: bool },
+    /// At range, too near the hero, it backs off to the point, at a run or not, at a walk
+    /// backwards in one case of two (docs/re/movement.md, "The walk backwards").
+    BacksOff {
+        to: Spot,
+        runs: bool,
+        backwards: bool,
+    },
     /// At range, without a straight line to the hero, it goes round to the point, at a run or
     /// not, stopping within `within` of it.
     GoesRound { to: Spot, runs: bool, within: f32 },
@@ -7648,6 +7664,15 @@ mod tests {
     }
 
     #[test]
+    fn an_archer_backs_off_at_a_run_or_at_a_walk_backwards() {
+        assert_eq!(backs_off_how(0, 3), (true, false));
+        assert_eq!(backs_off_how(1, 3), (false, true));
+        // Class 5 walks where another runs.
+        assert_eq!(backs_off_how(0, 5), (false, false));
+        assert_eq!(backs_off_how(1, 5), (false, true));
+    }
+
+    #[test]
     fn an_archer_backs_off_ten_times_then_shoots_near() {
         let mut rng = Rng::of(48, 38, 2);
         let mut bandit = archer();
@@ -7655,11 +7680,18 @@ mod tests {
         for _ in 0..10 {
             match bandit.pursue(&at_range(200.0, None), || true, &mut rng) {
                 // As far again from the hero, away from it.
-                Some(Pursues::BacksOff { to, runs: run }) => {
+                Some(Pursues::BacksOff {
+                    to,
+                    runs: run,
+                    backwards,
+                }) => {
                     assert!((to - at(-200.0, 0.0)).length() < 1e-3, "{to:?}");
+                    // Backwards at a walk alone.
+                    assert!(!(run && backwards));
                     if run {
                         runs += 1;
                     } else {
+                        assert!(backwards);
                         walks += 1;
                     }
                 }
