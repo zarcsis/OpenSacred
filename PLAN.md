@@ -1,7 +1,7 @@
 # Plan: OpenSacred
 
 The main plan document.
-The project's goal is to **play Sacred Gold 2.28 (GOG) comfortably on modern hardware**: Windows 11 x64 at 4K, later Linux, possibly Android.
+The project's goal is to **play Sacred Gold 2.28 (GOG) comfortably on modern hardware**: Windows 11 x64 at 4K, later Linux and macOS on Apple silicon, possibly Android.
 The tools work on the user's own installation, the GOG release or, for the converter alone, the Steam one (#1484); the repository holds no game files (§12).
 This document is self-contained; details are in `docs/01…10`, analysis scripts in `tools/` ([description](tools/README.md)).
 
@@ -16,7 +16,7 @@ Claim status is marked with the words **confirmed** (verified on GOG release fil
   The original is the reference, followed in spirit and not copied: the game departs from it where that makes the design simpler without harm to the play, makes the play better, or repairs a defect of the original (§1.1).
 * **Language: Rust for the entire product**: the game, the converter, the tools.
   VC6 and old toolchains are not needed: byte-for-byte matching is not a goal.
-* **Engine: Bevy 0.20 on wgpu** (Vulkan on Windows, Linux and Android).
+* **Engine: Bevy 0.20 on wgpu** (Vulkan on Windows, Linux and Android, Metal on macOS).
   The game rules live in a separate crate with no engine dependency, so if needed we can switch to Godot with godot-rust without losing the logic.
   Unreal Engine and Godot with C++ were considered and rejected (§5).
 * **Multiplayer after version 1.0:** until then nothing networked, no server and no lobby, but nothing that rules multiplayer out (ADR-09).
@@ -43,7 +43,7 @@ Claim status is marked with the words **confirmed** (verified on GOG release fil
 | Modern toolchains: Visual Studio Build Tools 2026, latest Vulkan, newest dependencies | Latest stable Rust, scheduled dependency updates |
 | One language for the whole project, preferably Rust | Rust everywhere |
 | Only free tools and dependencies | Ghidra instead of IDA/Binary Ninja; all software and libraries are open source or free of charge |
-| Platforms: Windows 11 x64; then Linux; possibly Android (changed 2026-10-23: the browser version dropped) | wgpu covers all three targets with one codebase |
+| Platforms: Windows 11 x64; then Linux and macOS on Apple silicon; possibly Android (changed 2026-10-23: the browser version dropped; changed 2026-11-28: macOS added, #3956) | wgpu covers all four targets with one codebase, through Metal on macOS |
 | Consider an existing engine (UE, Godot) | Comparison in §5 and `docs/04-language-and-engine.md` |
 
 ### 1.2 Goals and measurable criteria
@@ -56,11 +56,13 @@ Claim status is marked with the words **confirmed** (verified on GOG release fil
 | G4 | Campaign content | Quests, dialogues and triggers of the Sacred and Underworld campaigns run from converted scripts; both campaigns are completable from start to finish. Both were played through to their ends in Claude Code's driven runs on 2026-11-10 (#1099); the maintainer's play-through of G5 checks it again |
 | G5 | Playable version 1.0 for Windows 11 x64 | Full UI, saves, settings; 4K and HiDPI; a playthrough without critical bugs; the gamepad after G5, in M8 (the maintainer's decision of 2026-11-09, #1097); version 1.0 is released once the maintainer has tested the game and says so, not when M6 closes (the maintainer's decision of 2026-11-10, #2479). The research of the shadows that it also waited for ended on 2026-11-11 (#1436); every issue of M6 was closed by 2026-11-17, the audit of the documents then filed the defects it read (#2787) and the sortings of the notes what the game does not follow yet (#2845, #2950), and the maintainer's play-through comes after them (the maintainer's decisions of 2026-11-18) |
 | G6 | HD assets | The upscale pipeline produces HD packs that the game picks up on top of the base assets |
-| G7 | Other platforms | Linux: the same functionality; Android: by a separate decision after G5 |
+| G7 | Other platforms | Linux and macOS on Apple silicon: the same functionality (macOS since 2026-11-28, #3956); Android: by a separate decision after G5 |
 | G8 | Multiplayer | After G5: the Sacred and Underworld campaigns played together over the network; how is decided when the work starts (§13) |
 
-**Out of scope:** networking before version 1.0 (multiplayer comes after it, G8); loading the original saves; byte-for-byte compatibility; macOS and iOS; the browser version (dropped 2026-10-23); publishing the game assets in any form.
+**Out of scope:** networking before version 1.0 (multiplayer comes after it, G8); loading the original saves; byte-for-byte compatibility; iOS; the browser version (dropped 2026-10-23); publishing the game assets in any form.
 The Steam version left this list on 2026-10-30: the converter takes a player's Steam installation, its four files that differ from the GOG ones checked against `docs/manifest-steam-2.28.txt` (#1484), while the reference and the development tools stay with the GOG release; other builds of the game are not supported.
+macOS left it on 2026-11-28 by the maintainer's decision (#3956), after a player's build from source had run natively on an Apple M1 Max (#3937): M8 brings it on Apple silicon beside Linux (§9.2, §10).
+Intel Macs are not a target: Apple announced at WWDC 2025 that macOS 26 Tahoe is the last release to support them ([macOS Tahoe 26.4 Release Notes](https://developer.apple.com/documentation/macos-release-notes/macos-26_4-release-notes), "Rosetta").
 
 ## 2. What is already known
 
@@ -91,7 +93,7 @@ Details: [docs/01-binary-analysis.md](docs/01-binary-analysis.md), [docs/02-data
 | ADR-04 Engine | Bevy 0.20 (wgpu 30) for presentation; the rules crate `opensacred-rules` does not depend on the engine (created 2026-10-21 with the spawning's rolls, then the fight's formulas, the ways and the creatures' decisions moved into it from `opensacred-game`, #364) | Pure Rust, everything in code and text, which suits Claude Code; Vulkan and Android from one codebase; the fallback is Godot 4.7 with godot-rust on top of the same rules crate |
 | ADR-05 Assets | Offline converter `opensacred-convert` (Rust CLI) in two stages (#694, the maintainer's choice of 2026-10-23): **extract**, the installation → lossless masters in open formats that tools edit, with the repairs of the data, in `assets-src/` (textures → PNG, models and animations → glTF 2.0, world → binary sectors + RON, tables → RON, texts → Fluent, sound and music → FLAC, video → FFV1 and FLAC in Matroska, scripts → Luau, ADR-13); **build**, the masters → the game's packed assets in `assets/` (textures → KTX2 with BC7 and mipmaps, sound → Opus in Ogg, video → AV1 and Opus in WebM, scripts → Luau bytecode, all in ZIP archives); `all` does both; the game reads only the built assets; HD packs and mods are made in the masters' formats and built by the same stage B (§7) | Requirement (§1.1); the masters can be checked and edited with third-party tools (Blender, glTF-Validator) and lose nothing, so a build from them gives what a direct conversion would; the game's formats load fast and fit the GPU |
 | ADR-06 Graphics and 4K | Rendering at native resolution through wgpu (Vulkan by default on Windows, DX12 as fallback); an orthographic camera with the original's angle and adjustable zoom; the ground is real 3D terrain from a heightmap; scalable UI; HD packs on top of the base assets | The original is bound by the CPU and by 1024×768, not by the GPU; a modern renderer removes both limits |
-| ADR-07 Sound, input, video | Kira via `bevy_kira_audio`, the sound and the music as Ogg Opus decoded through libopus (#701), the one C library of the sound, which the build compiles with CMake; Bevy input with every key remapped in `controls.toml` (#1553), and the gamepad after version 1.0 (M8, #1097); video: AV1 and Opus in WebM, the AV1 decoded by rav1d (#1945) | Everything is free and builds for Windows, Linux and Android |
+| ADR-07 Sound, input, video | Kira via `bevy_kira_audio`, the sound and the music as Ogg Opus decoded through libopus (#701), the one C library of the sound, which the build compiles with CMake; Bevy input with every key remapped in `controls.toml` (#1553), and the gamepad after version 1.0 (M8, #1097); video: AV1 and Opus in WebM, the AV1 decoded by rav1d (#1945) | Everything is free and builds for Windows, Linux and Android, and for macOS, where a player's build from source played with its sound on 2026-11-28 (#3937) |
 | ADR-08 Saves and settings | Our own versioned save format, postcard through serde: a header, then the hero, the scripts and the world, in `saves/` beside the settings' file, a save of another version refused (`saves.rs`, #1095; docs/re/saves.md); settings in TOML in the user directory | The original saves are not needed; a modern format is easier to debug |
 | ADR-09 Network | Multiplayer after version 1.0 (M9), no network code, server or lobby before it; until then the game does not rule it out: the rules stay apart from the engine (ADR-04), the world's state lives in the rules and the ECS rather than in presentation or input, and the scripts run on the host, as in the original (docs/02 §7.5); `GameServer.exe` is an auxiliary binary when analyzing shared functions, and a reference for the server's part once M9 starts | Requirement (§1.1), changed 2026-10-23 |
 | ADR-10 Tools | Free only: Ghidra 12.2 + pyghidra-mcp (GhidraMCP 2.0 as the alternative with the GUI), Unicorn (emulating the original's functions for tests), Frida (driving the running original for Claude Code, #448), x64dbg, dgVoodoo2 (optional), RenderDoc, Vulkan SDK 1.4, Blender, FFmpeg, Visual Studio Build Tools 2026 | Requirement (§1.1); IDA Pro and Binary Ninja are excluded |
@@ -310,7 +312,7 @@ MIT-licensed community work (open-grn, grn2glb, sacred-sdk, SacredEngineRemake) 
 Details: [docs/05-renderer-vulkan-4k.md](docs/05-renderer-vulkan-4k.md).
 
 * Rendering at the screen's native resolution; 3840×2160 is the main target mode.
-* Vulkan through wgpu by default on Windows and Linux; DX12 as the fallback on Windows; Vulkan or GLES on Android.
+* Vulkan through wgpu by default on Windows and Linux; DX12 as the fallback on Windows; Metal on macOS; Vulkan or GLES on Android.
 * The original's bottleneck is thousands of draw calls on the CPU.
   Tile and sprite batching, instancing and Bevy's GPU skinning remove it.
 * Visible area: as in the original, whose 768-pixel-high screen at zoom 1.0 fills the window's height, but with 4K pixel density; the zoom keeps to the original's range, 0.5 to 2.0, and no wider view is offered.
@@ -344,7 +346,7 @@ What each milestone holds; its exit criterion and its status are in [docs/07-roa
 | M5 UI and effects | full UI with the inventory, the trade and the blacksmith (from M4, 2026-10-26), 178 effects, the weather drawn, profile-driven sound, movies, saves (from M6 on 2026-11-03, ahead of the rest of M5, so that the campaigns could be played through and checked); closed 2026-11-09 |
 | M6 Version 1.0 for Windows 11 | settings, 4K and HiDPI, polish, campaign playthroughs; the add-on's script forms and the difficulty's remaining AI chances, which waited for M6's Underworld campaign and bosses (from M5, 2026-11-03); the hero's export, which carries a hero from the Ancaria campaign into the Underworld's (from M9, 2026-11-10, #2358); the gamepad moved to M8 on 2026-11-09; every issue closed by 2026-11-17; since 2026-11-18 the defects that the documents' audit read (#2787) and what the notes list as not followed (#2845, #2950), before the maintainer's play-through and version 1.0 (G5) |
 | M7 HD assets | upscaling, HD packs, built by stage B; its research begun (§10), the rest after version 1.0 |
-| M8 Platforms | Linux; Android; the gamepad (from M6, 2026-11-09, #1097) |
+| M8 Platforms | Linux; macOS on Apple silicon (from 2026-11-28, #3956); Android; the gamepad (from M6, 2026-11-09, #1097) |
 | M9 Multiplayer | the campaigns played together over the network: the protocol, a host or a server, joining a game, the multiplayer script trees (docs/02 §7.2); how it is made is an open question (§13) |
 
 ## 10. Work order
@@ -401,7 +403,11 @@ The details are in their own documents: the formats in docs/02, the original's b
   Open with it: the statics' sprites with a depth per texel (#1437), the sprites receiving the sun's soft shadows (#2604), and the statics placed from a depth model's view of the whole scene (#2621).
   The upscaling and the HD packs of §8 have not started.
 * **M8 Platforms and M9 Multiplayer: after version 1.0.**
-  M8 holds the gamepad (#1097) and the ASTC textures for Android (#702); M9 has no issue yet (§13).
+  M8 holds the gamepad (#1097), the ASTC textures for Android (#702) and the Linux first start's folder dialog made transient for its window (#3878).
+  macOS on Apple silicon joined it on 2026-11-28 by the maintainer's decision (#3956): a player built the converter and the game from source at `bdc951c` with no change, converted an installation with `opensacred-convert install --game-dir`, and played natively on an Apple M1 Max under macOS 27.0 through wgpu's Metal, the movies, the menus, a Gladiator's start with its fights, a level, items worn, a follower, a save, the sound, the mouse and the keyboard all working (#3937).
+  What differed there is filed in M8: `--hidden` drawing black frames (#3952), the locator's places for a Mac's installation (#3953), the data, the settings and the logs in the system's directories under `~/Library` (#3954), and the first start's folder dialog (#3955).
+  The rest of macOS's work, CI's job on macOS and the release's macOS archive with an FFmpeg of its own like the Windows one of `tools/ffmpeg/`, gets its issues when M8's work starts, as the other milestones were broken down when their time came; how that archive is signed is open (§13).
+  M9 has no issue yet (§13).
 
 ### 10.1 Priority queue
 
@@ -447,6 +453,8 @@ This is not legal advice.
 
 1. Whether Android is needed: a decision after version 1.0; the browser version was dropped on 2026-10-23.
 2. How multiplayer is made after version 1.0 (M9): our own protocol between OpenSacred games or the original's (TinCat 2, docs/09 §3.2), so that the original clients could join; a host's game or a dedicated server; which network crate.
+3. How the release's macOS build reaches the players (M8): since macOS 10.15 Gatekeeper lets software downloaded from the web open without the player's override only when it is signed with a Developer ID certificate and notarized by Apple ([Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)), and only a member of the paid Apple Developer Program gets that certificate ([Signing Mac Software with Developer ID](https://developer.apple.com/developer-id/)), while §1.1 keeps to free tools.
+   An archive that is not notarized is opened past Gatekeeper by hand, in the system settings' Privacy & Security; the other way is macOS as a build from source alone.
 
 Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2), the channel order of format 6 textures (docs/02, §3.1), how completely the Granny animation curves carry over to glTF (all of them do, docs/02 §4.5); on 2026-10-17, where the image of the extensionless static templates of `Items.pak` lives (the `mixed.pak` sprite named at `+0x10`, docs/02 §3.3, §6.1).
 

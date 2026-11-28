@@ -2,7 +2,7 @@
 
 [![Claude Code usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fzarcsis%2FOpenSacred%2Fbadges%2Fusage.json)](docs/usage.md)
 
-An open-source engine for **Sacred Gold** (Sacred and its expansion Underworld, the GOG or Steam release 2.28), written in Rust on [Bevy](https://bevyengine.org/). The goal is to play Sacred and Underworld comfortably on modern hardware: Windows 11 x64 at 4K first, later Linux, possibly Android. A native Linux x86-64 build from source already runs, unofficially ([Playing on Linux](#playing-on-linux)).
+An open-source engine for **Sacred Gold** (Sacred and its expansion Underworld, the GOG or Steam release 2.28), written in Rust on [Bevy](https://bevyengine.org/). The goal is to play Sacred and Underworld comfortably on modern hardware: Windows 11 x64 at 4K first, later Linux and macOS on Apple silicon, possibly Android. Native builds from source already run, unofficially, on Linux x86-64 ([Playing on Linux](#playing-on-linux)) and on a Mac with Apple silicon ([Playing on macOS](#playing-on-macos)).
 
 OpenSacred contains none of the game's files. You need your own copy of Sacred Gold from GOG or Steam:
 
@@ -24,7 +24,7 @@ Multiplayer comes after version 1.0; until then there is no networking. Original
 | M5 UI and effects: the original's main menu and choice of the hero, the difficulty levels, the interface over the world, the inventory, the character's sheet, the trade and the blacksmith, the quest log and the maps, the effects, the weather drawn, the sound by the profiles, the movies, the saves | done |
 | M6 Version 1.0 for Windows 11: the settings' menu, 4K and HiDPI, polish, the Underworld campaign's script forms, the difficulty's chances in the creatures' minds, the campaigns played through | its issues done; version 1.0 waits for the maintainer's play-through |
 | M7 HD assets: upscaling and the HD packs, built by the converter's second stage | research begun; after version 1.0 |
-| M8 Platforms: Linux, possibly Android, the gamepad | after version 1.0; a native Linux build from source runs already, unofficially |
+| M8 Platforms: Linux, macOS on Apple silicon, possibly Android, the gamepad | after version 1.0; native builds from source run already on Linux and macOS, unofficially |
 | M9 Multiplayer: the campaigns played together over the network | after version 1.0 |
 
 The game has the saves, the trade, the smith and the character's sheet; whether both campaigns play through to their ends is what the maintainer's play-through before version 1.0 checks. What is still missing is in the [issues](https://github.com/zarcsis/OpenSacred/issues), and where the game departs from the original on purpose, in [docs/decisions/](docs/decisions/). The plan and the queue are in [PLAN.md](PLAN.md), §9–§10, and in the [milestones](https://github.com/zarcsis/OpenSacred/milestones).
@@ -37,7 +37,7 @@ Before you play:
 
 - it is a version before 1.0: both campaigns play through to their ends in driven runs, the maintainer's own play-through is still ahead, and you will meet bugs; [report them](CONTRIBUTING.md);
 - it takes Sacred Gold 2.28 in English, GOG's or Steam's: the converter refuses other languages and versions;
-- the release archive runs on Windows 11 x64; on Linux x86-64 a native build from source runs too, unofficially until M8 ([Playing on Linux](#playing-on-linux)); the gamepad comes after version 1.0;
+- the release archive runs on Windows 11 x64; on Linux x86-64 and on a Mac with Apple silicon a native build from source runs too, unofficially until M8 ([Playing on Linux](#playing-on-linux), [Playing on macOS](#playing-on-macos)); the gamepad comes after version 1.0;
 - the original's saves are not loaded, and there is no multiplayer before version 1.0;
 - where it departs from the original on purpose is listed in [docs/decisions/](docs/decisions/).
 
@@ -69,6 +69,19 @@ cargo build --locked --release -p opensacred-convert -p opensacred-game --featur
 ```
 
 At first launch, OpenSacred checks Steam's libraries, the native, Flatpak and Snap ones. For a GOG copy or a moved installation, choose the folder containing `Sacred.exe` in the desktop folder picker. To prepare the assets from a terminal before opening the game, run `./target/release/opensacred-convert install --game-dir "/path/to/Sacred Gold"`. Both paths use the same assets under `$XDG_DATA_HOME/OpenSacred/assets` (default `~/.local/share/OpenSacred/assets`). Allow 11 GiB free there for conversion.
+
+### Playing on macOS
+
+macOS on Apple silicon is unofficial until M8 brings it: the releases carry no Mac build and CI builds none, but a player's build from source played natively on an Apple M1 Max under macOS 27.0 ([#3937](https://github.com/zarcsis/OpenSacred/discussions/3937)), so [reports](CONTRIBUTING.md) are welcome. Intel Macs are not a target.
+
+Building requires Apple's command line tools (`xcode-select --install`) and CMake; install FFmpeg with the SVT-AV1 and Opus encoders for the conversion. Build both programs with the same `cargo build` command as on Linux. The game's first start does not yet find an installation on a Mac or ask for its folder ([#3953](https://github.com/zarcsis/OpenSacred/issues/3953), [#3955](https://github.com/zarcsis/OpenSacred/issues/3955)), so make the assets from a terminal first, then start the game:
+
+```sh
+./target/release/opensacred-convert install --game-dir "/path/to/Sacred Gold"
+./target/release/opensacred-game
+```
+
+The assets go to `~/.local/share/OpenSacred/assets` until the system's directories under `~/Library` come ([#3954](https://github.com/zarcsis/OpenSacred/issues/3954)); allow 11 GiB free there for conversion.
 
 ### Development build
 
