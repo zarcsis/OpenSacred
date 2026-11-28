@@ -77,7 +77,8 @@
 
 ### M8. Platforms
 
-* Linux; Android, by a separate decision; the browser version was dropped on 2026-10-23.
+* Linux; macOS on Apple silicon; Android, by a separate decision; the browser version was dropped on 2026-10-23.
+* macOS, added on 2026-11-28 by the maintainer's decision (#3956) after a player's build from source had played natively on an Apple M1 Max (#3937): what differed there is filed (#3952 to #3955), and CI's job on macOS and the release's macOS archive get their issues when M8's work starts (PLAN.md §10).
 * The gamepad, moved from M6 on 2026-11-09 by the maintainer's decision: after version 1.0, beside the other platforms' input (#1097).
 
 ### M9. Multiplayer
@@ -133,3 +134,4 @@ Of item 4: Bevy has not broken yet, the game being on 0.20 since its first day, 
 
 1. The decision on Android: after version 1.0.
 2. How multiplayer is made: when M9 starts (PLAN.md §13).
+3. How the release's macOS build reaches the players, Apple's notarization needing the paid Apple Developer Program: before M8's archive (PLAN.md §13).

@@ -2,7 +2,7 @@
 
 ## Summary
 
-* **Platforms:** Windows 11 x64 is the main one; Linux is second, with the same functionality; Android comes after version 1.0 and by a separate decision; the browser version was dropped on 2026-10-23.
+* **Platforms:** Windows 11 x64 is the main one; Linux and macOS on Apple silicon are second, with the same functionality (macOS since 2026-11-28, #3956); Android comes after version 1.0 and by a separate decision; the browser version was dropped on 2026-10-23.
   Everything builds from one codebase on Bevy and wgpu.
 * **Sound:** Kira through `bevy_kira_audio`; the sound and the music as Opus in Ogg, decoded through libopus (#701).
   Sound events are taken from the original's 175 profiles, converted to RON.
@@ -19,6 +19,7 @@
 |---|---|---|---|
 | Windows 11 x64 | `x86_64-pc-windows-msvc`, Build Tools 2026 | the main one; Vulkan, DX12 as fallback; the assets in `assets/` of the working directory, or, for the packaged build, in `%LOCALAPPDATA%\OpenSacred\assets`, where its first start converts them (#1495, #1498) | M2–M6 |
 | Linux x86-64 | `x86_64-unknown-linux-gnu` | Vulkan; XDG directories; CI builds the workspace and runs its tests on Linux (docs/03 §5), and no release is made for it yet | M8, after version 1.0 |
+| macOS on Apple silicon | `aarch64-apple-darwin` | Metal; a player's build from source played natively on an Apple M1 Max on 2026-11-28 (#3937); the XDG directories under the home for now, the system's under `~/Library` to come (#3954), with the locator's places for a Mac's installation (#3953) and the first start's folder dialog (#3955); no CI job and no release yet; Intel Macs are not a target (PLAN.md §1.2) | M8, after version 1.0 |
 | Android | `aarch64-linux-android` through cargo-ndk and Gradle | touch controls, a smaller streaming radius, ASTC textures (#702), assets in app storage | M8, by decision |
 
 ## 2. Sound
@@ -88,6 +89,7 @@ Done with M5 (#1094).
 * **Directories:** `%APPDATA%\OpenSacred` on Windows, `$XDG_CONFIG_HOME/OpenSacred` (`~/.config/OpenSacred`) on Linux, app storage on Android.
   Since 2026-10-19 the game takes them from the environment (`APPDATA`, `XDG_CONFIG_HOME`, `HOME`), which needs no crate; `directories` stays the option when Android needs its app storage.
   The log goes to the state directory: `%LOCALAPPDATA%\OpenSacred\logs\` on Windows, `$XDG_STATE_HOME/OpenSacred` (`~/.local/state/OpenSacred`) on Linux (docs/10 §5).
+  On macOS the game and the converter take the same XDG directories for now, until the system's under `~/Library` come (#3954, M8).
 * **Settings:** TOML, `settings.toml`: its sections are `[display]`, `[graphics]`, `[interface]`, `[sound]`, `[movies]`, `[gameplay]`, `[network]` and `[debug]`, and the keys are in `controls.toml` beside it (docs/10 §3 and §9 list them).
   Done ahead of M6 on 2026-10-19 (#167): `settings.toml` with its display section, `mode` (`borderless`, the default: borderless full screen at the monitor's resolution; or `windowed`) and the window's `width` and `height` in physical pixels; F11 switches the mode and writes it at once (docs/10 §3).
   Since #169 and #170 a `[debug]` section keeps whether the overlay (F7) and the log (F12) show.
@@ -137,11 +139,12 @@ The saves came with M5 (#1095) and the options window with M6 (#1096, #2340).
 | Compatibility with the original's saves and exported heroes | no |
 | The original's Miles, amstream, IJL, libxml2, unicows, CRT and STLport | replaced by the Rust ecosystem or not needed |
 | Steam and GOG Galaxy integration | not needed |
-| macOS, iOS | out of scope |
+| iOS; macOS on Intel Macs | out of scope; macOS on Apple silicon is M8's (§1, PLAN.md §1.2) |
 
 ## Open questions
 
 1. Whether Android is needed: a decision after version 1.0.
+2. How the release's macOS build reaches the players, Apple's notarization needing the paid Apple Developer Program: PLAN.md §13.
 
 Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2), the codecs of the WMV movies (docs/02, §10.3).
 

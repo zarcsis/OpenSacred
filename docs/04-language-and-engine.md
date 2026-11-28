@@ -27,7 +27,7 @@
 | One language for everything | The converter and the game share data types (`opensacred-data`); no second toolchain is needed |
 | Memory safety without a garbage collector | No class of bugs that code from 2006 is full of (dangling pointers, buffer overflows) |
 | Cargo and crates.io | Builds and dependencies with one command; daily updates (`cargo update` in a pull request of its own, docs/03 §3.3) |
-| wgpu | One graphics codebase for Vulkan, DX12 and GLES, i.e. for Windows, Linux and Android |
+| wgpu | One graphics codebase for Vulkan, DX12, Metal and GLES, i.e. for Windows, Linux, macOS and Android |
 | Strong types and tests | Claude Code gets fast feedback from the compiler and tests; misunderstandings surface early |
 
 ### 1.2 What it costs
