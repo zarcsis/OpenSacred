@@ -25,4 +25,7 @@ exclude_re = [
     # Equivalent: a square's cells about a cell over the symmetric span `-r..=r`, so that `cell -
     # d` gives the same cells as `cell + d` (#3359).
     'replace \+ with - in square$',
+    # Equivalent: the order's `distance > at` as `>=` differs only at `distance == at`, which the
+    # branch before takes, within its band (#3943); the function's one `>`.
+    'replace > with >= in at_order$',
 ]

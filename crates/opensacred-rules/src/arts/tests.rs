@@ -961,6 +961,17 @@ fn the_step_back_tries_its_line_then_turns_by_radians() {
         step_back_points([5.0, 5.0], [5.0, 5.0], 80.0)[3],
         [5.0, 5.0]
     ));
+    // Off the axes: the maker at (0, 0), the target at (30, 40), its offset (−48, −64) at
+    // −126.87°, then turned by 209.15° to 82.28°, and by 58.31° again to −68.56°.
+    let points = step_back_points([0.0, 0.0], [30.0, 40.0], 80.0);
+    assert!(near(points[0], [-18.0, -24.0]), "{:?}", points[0]);
+    let at = |degrees: f32| {
+        let a = degrees.to_radians();
+        [30.0 + 80.0 * a.cos(), 40.0 + 80.0 * a.sin()]
+    };
+    assert!(near(points[1], at(82.28)), "{:?}", points[1]);
+    let again = step_back_again([0.0, 0.0], [30.0, 40.0], 80.0);
+    assert!(near(again[1], at(-68.56)), "{:?}", again[1]);
 }
 
 #[test]
