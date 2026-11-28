@@ -85,8 +85,8 @@ pub fn act(spell: u16) -> &'static [u32] {
 /// The own cry of the art `art` as it starts, one of the sounds at even odds (`0x6828E0`, posted
 /// by `0x4FD0F0` at `0x4FD87A`, `0x4FDE34`, `0x4FE630`): the jump into the pack, the neck
 /// breakers, the hand of god for a maker of the type `maker` 2, the Gladiator, and the aura for
-/// another, the hurled weapon, and the auras. An art started after its maker walked to its
-/// distance finds its maker of the type 0 (docs/re/sound.md, "The battle cry").
+/// another, the hurled weapon, and the auras; after a walk to the art's distance by the maker's
+/// own type too, where the original's post finds a maker of the type 0 (#3947).
 pub fn own_cry(art: u16, maker: u32) -> &'static [u32] {
     match art {
         1003 => &[2098],
@@ -107,11 +107,11 @@ pub enum Cry {
     Rolled,
 }
 
-/// The battle cry that the start of the art `art` by a maker of the type `maker` takes at its
-/// order (docs/re/sound.md, "The battle cry"): surely after the own cries of the jump into the
-/// pack, the neck breakers and the hurled weapon; none after the Gladiator's hand of god, whose
-/// own cry ends the handler's case; else by the roll, the auras' too. An art started after its
-/// maker walked to its distance takes none ([`crate::making::Playing::approached`]).
+/// The battle cry that the start of the art `art` by a maker of the type `maker` takes
+/// (docs/re/sound.md, "The battle cry"): surely after the own cries of the jump into the pack,
+/// the neck breakers and the hurled weapon; none after the Gladiator's hand of god, whose own cry
+/// ends the handler's case; else by the roll, the auras' too. After a walk to the art's distance
+/// as at its order, where the original's post finds no maker and plays none (#3947).
 pub fn battle_cry(art: u16, maker: u32) -> Option<Cry> {
     match art {
         1003 | 1009..=1011 | 1013 => Some(Cry::Sure),
@@ -174,10 +174,8 @@ fn starts(
     mut sfx: ResMut<crate::sfx::Sfx>,
     mut sounds: MessageWriter<Play>,
 ) {
-    let creature = hero.map_or(0, |hero| hero.creature);
+    let maker = hero.map_or(0, |hero| hero.creature);
     for (entity, making, playing) in &started {
-        // An art started after a walk to its distance finds its maker of the type 0.
-        let maker = if playing.approached() { 0 } else { creature };
         if matches!(arts::style(making.art), Some(Style::Cast(_))) {
             let at = if making.art == HEALING {
                 playing.target()
