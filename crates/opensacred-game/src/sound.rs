@@ -221,10 +221,14 @@ pub fn step(
     mut steps: MessageWriter<HeroStep>,
     settings: Option<Res<crate::settings::Settings>>,
 ) {
-    let Some((gait, at, formed)) = bodies.iter().find_map(|(body, transform, effects)| {
-        body.moving()
-            .map(|gait| (gait, transform.translation, crate::hero::soaring(effects)))
-    }) else {
+    let Some((gait, at, formed, backwards)) =
+        bodies.iter().find_map(|(body, transform, effects)| {
+            body.moving().map(|gait| {
+                let soaring = crate::hero::soaring(effects);
+                (gait, transform.translation, soaring, body.backwards())
+            })
+        })
+    else {
         footsteps.last = None;
         return;
     };
@@ -261,9 +265,16 @@ pub fn step(
     };
     let winged = formed && !footsteps.wings.is_empty();
     let passing: Vec<f32> = match footsteps.last {
+        // Backwards, the clip's place falls, and passes the moments from above (#3943).
         Some((last_node, last)) if last_node == node => moments
             .into_iter()
-            .filter(|&moment| passed(last, now, moment))
+            .filter(|&moment| {
+                if backwards {
+                    passed(now, last, moment)
+                } else {
+                    passed(last, now, moment)
+                }
+            })
             .collect(),
         _ => Vec::new(),
     };

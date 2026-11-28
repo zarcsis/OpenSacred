@@ -909,6 +909,61 @@ fn an_arts_clip_strikes_at_its_hit_points() {
 }
 
 #[test]
+fn the_order_makes_an_art_within_its_distance_walks_to_a_far_target_and_steps_back() {
+    // 1010's 80 within 10: from 70 to 90 at once, beyond it the walk, short of it the step back.
+    assert_eq!(at_order(80.0, 10.0, 80.0), Reach::Make);
+    assert_eq!(at_order(80.0, 10.0, 90.0), Reach::Make);
+    assert_eq!(at_order(80.0, 10.0, 70.0), Reach::Make);
+    assert_eq!(at_order(80.0, 10.0, 90.5), Reach::Approach);
+    assert_eq!(at_order(80.0, 10.0, 69.5), Reach::StepBack);
+    // A rider within 120; an art of no distance at any.
+    assert_eq!(at_order(130.0, RIDER_WITHIN, 20.0), Reach::Make);
+    assert_eq!(at_order(0.0, f32::INFINITY, 900.0), Reach::Make);
+    // On the way, 35 short of it to 30 beyond it at a tick.
+    assert_eq!(on_the_way(80.0, 110.0), Reach::Make);
+    assert_eq!(on_the_way(80.0, 110.5), Reach::Approach);
+    assert_eq!(on_the_way(80.0, 45.0), Reach::Make);
+    assert_eq!(on_the_way(80.0, 44.5), Reach::StepBack);
+}
+
+#[test]
+fn the_step_back_tries_its_line_then_turns_by_radians() {
+    let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 0.01 && (a[1] - b[1]).abs() < 0.01;
+    let points = step_back_points([0.0, 0.0], [100.0, 0.0], 80.0);
+    assert_eq!(points.len(), 16);
+    // 80 from the target on its line through the maker.
+    assert!(near(points[0], [20.0, 0.0]), "{:?}", points[0]);
+    // Turned by 22.5 radians, 209.15°: the offset (−80, 0) at 29.15°.
+    let a = 209.15_f32.to_radians();
+    assert!(
+        near(points[1], [100.0 - 80.0 * a.cos(), -80.0 * a.sin()]),
+        "{:?}",
+        points[1]
+    );
+    // Every point 80 from the target.
+    for point in &points {
+        let d = (point[0] - 100.0).hypot(point[1]);
+        assert!((d - 80.0).abs() < 0.01, "{point:?}");
+    }
+    // Again: the line, then +45, −90, +135… radians: 58.3°, 243.4°.
+    let again = step_back_again([0.0, 0.0], [100.0, 0.0], 80.0);
+    assert_eq!(again.len(), 8);
+    assert!(near(again[0], points[0]));
+    for (point, degrees) in again[1..3].iter().zip([58.31_f32, 243.38]) {
+        let a = (180.0 + degrees).to_radians();
+        assert!(
+            near(*point, [100.0 + 80.0 * a.cos(), 80.0 * a.sin()]),
+            "{point:?}"
+        );
+    }
+    // A maker on its target's place steps back to the target's place.
+    assert!(near(
+        step_back_points([5.0, 5.0], [5.0, 5.0], 80.0)[3],
+        [5.0, 5.0]
+    ));
+}
+
+#[test]
 fn the_dark_elfs_boons_give_him_their_effects() {
     // GOG 2.28's 1047 and 1048: `[+0x50]` 0.3 + 0.2·L, `[+0x58]` 0.2 + 0.05·L, `[+0x60]` 29 + L.
     let record = |id| WeaponArt {

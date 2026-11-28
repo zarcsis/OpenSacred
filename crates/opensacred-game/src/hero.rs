@@ -308,9 +308,9 @@ pub struct Size(pub u32);
 /// The root of the hero's model and where it goes.
 #[derive(Component)]
 pub struct Body {
-    /// The order it takes at the next tick of the world, where to go and on what level
-    /// (`0x60F130`, #640).
-    order: Option<(Vec3, Option<Level>)>,
+    /// The order it takes at the next tick of the world, where to go, on what level and whether
+    /// backwards (`0x60F130`, #640).
+    order: Option<(Vec3, Option<Level>, bool)>,
     target: Option<Vec3>,
     /// The level the target lies on, when a click chose one (`0x617030`, docs/re/movement.md,
     /// "The cursor's point"): the way ends on it.
@@ -337,6 +337,12 @@ pub struct Body {
     /// leg's end short of its target, and again as it moves (`paths::Planned`, `0x4F7710`,
     /// `0x4FABE0`, `0x4F4770`).
     course: Option<paths::Planned<Floored>>,
+    /// Whether it walks backwards where it goes, facing away from its way and its gait's clip
+    /// played backwards: an art's step back from a target too near (`+0x200` bit `0x800`,
+    /// `0x5958DE`–`0x5958F4`, `0x59579D`–`0x5958DC`; docs/re/movement.md, "The walk backwards").
+    backwards: bool,
+    /// Whether its gait's clip plays backwards.
+    reversed: bool,
 }
 
 /// A hero that flies, for a test (the command `fly`, #526): it goes straight where it is sent,
@@ -373,6 +379,8 @@ impl Body {
             landing: None,
             pinned: None,
             course: None,
+            backwards: false,
+            reversed: false,
         }
     }
 
@@ -402,18 +410,28 @@ impl Body {
     /// Orders it to `target`, on whatever level the way reaches it, from the next tick of the
     /// world on ([`take_orders`]).
     pub fn send(&mut self, target: Vec3) {
-        self.order = Some((target, None));
+        self.order = Some((target, None, false));
     }
 
     /// Orders it to `target` on `level`, from the next tick of the world on.
     pub fn send_onto(&mut self, target: Vec3, level: Level) {
-        self.order = Some((target, Some(level)));
+        self.order = Some((target, Some(level), false));
     }
 
     /// Orders it to `target`, on `level` where one is given ([`Body::send_onto`]), else on
     /// whatever level the way reaches it ([`Body::send`]).
     pub fn send_to(&mut self, target: Vec3, level: Option<Level>) {
-        self.order = Some((target, level));
+        self.order = Some((target, level, false));
+    }
+
+    /// Orders it to `target` as [`Body::send_to`], walking backwards ([`Body::backwards`]).
+    pub fn send_back_to(&mut self, target: Vec3, level: Option<Level>) {
+        self.order = Some((target, level, true));
+    }
+
+    /// Whether it walks backwards where it goes.
+    pub fn backwards(&self) -> bool {
+        self.backwards
     }
 
     /// Its course found again from where it stands at its next step, where it heads for a leg
@@ -437,6 +455,7 @@ impl Body {
         self.onto = None;
         self.stopping = None;
         self.course = None;
+        self.backwards = false;
     }
 
     /// It has arrived, or can go no farther: its clip goes on to the second tick after (#640).
@@ -462,6 +481,7 @@ impl Body {
         self.unplaced = true;
         self.landing = None;
         self.pinned = None;
+        self.backwards = false;
     }
 
     /// Puts it at `position` by a command (`cell`, `sector`), going nowhere: it lands on the
@@ -882,6 +902,8 @@ pub fn spawn(
             }),
             pinned: None,
             course: None,
+            backwards: false,
+            reversed: false,
         },
         models::Ordered::default(),
         shadows::Casts,
@@ -1077,9 +1099,10 @@ const STOPS: u8 = 2;
 /// ends its moving action at the second tick after it arrived.
 pub fn take_orders(mut bodies: Query<&mut Body>) {
     for mut body in &mut bodies {
-        if let Some((target, onto)) = body.order.take() {
+        if let Some((target, onto, backwards)) = body.order.take() {
             body.target = Some(target);
             body.onto = onto;
+            body.backwards = backwards;
             body.stopping = None;
             // The way of the order is found as it is taken (`0x4F7710`), at the next frame.
             body.course = None;
@@ -1315,7 +1338,7 @@ pub fn run(
                         position.y = y;
                     }
                     transform.translation = position;
-                    transform.rotation = facing(to);
+                    transform.rotation = facing(if body.backwards { -to } else { to });
                     moving = Some(hero.gait);
                 }
             }
@@ -1570,7 +1593,8 @@ pub fn run(
                             position.y = y;
                         }
                         transform.translation = position;
-                        transform.rotation = facing(to);
+                        // Backwards, it faces away from its way (`0x5958DE`–`0x5958F4`).
+                        transform.rotation = facing(if body.backwards { -to } else { to });
                         moving = Some(hero.gait);
                     }
                 }
@@ -1603,7 +1627,12 @@ pub fn run(
         else {
             continue;
         };
-        if moving == body.moving && transitions.get_main_animation() == Some(node) {
+        // Backwards, its gait's clip plays backwards (`0x59579D`–`0x5958DC`).
+        let reversed = body.backwards && moving.is_some();
+        if moving == body.moving
+            && reversed == body.reversed
+            && transitions.get_main_animation() == Some(node)
+        {
             continue;
         }
         // A walk's and a run's clip play at its pace too (`0x413610`, #599).
@@ -1612,11 +1641,13 @@ pub fn run(
         } else {
             1.0
         };
+        let rate = if reversed { -rate } else { rate };
         transitions
             .play(&mut player, node, BLEND)
             .repeat()
             .set_speed(speed.0 * rate);
         body.moving = moving;
+        body.reversed = reversed;
     }
 }
 
@@ -2039,6 +2070,8 @@ mod tests {
                 landing: None,
                 pinned: None,
                 course: None,
+                backwards: false,
+                reversed: false,
             },
         ));
         app.update();
