@@ -226,6 +226,17 @@ Read 2026-11-04 (#1346, **confirmed** by code), the moving action's sub-states (
 - The hero's way round the barrel, 5935,404, 5936,405 along the row 405 to 5942,405, then 5943,404 to 5944,403, the game's alike to a cell (5936,405 to 5941,405, 5942,404, 5943,403 to 5945,403): on open ground the search's four neighbours and its costs gave the same cells as the game's fewest steps of eight here.
 - Not seen: the first leg's stop of a walk with no queue beyond 25 cells, which no click of the original's 1,024 × 768 at the zoom 2 reaches (21 cells along an axis at the most).
 
+### The walk backwards
+
+Read 2026-11-28 for #3943 (**confirmed** by code, and **seen** where marked): a walker whose `+0x200` holds the bit `0x800` walks backwards.
+
+- The moving action's order turns it to face away from its way (`0x4F546C`: the vector from the way's point `+0x2F5`, `+0x2F9` to the walker, the reverse of any other walk's, through `0x44DD90`), and so does the walk along the way at each frame (`0x5941A0`, the direction to its next point negated at `0x5958DE`–`0x5958F4` before its facing is taken from it).
+- At each frame of that walk its clip's start and end (Granny's parameters 0 and 1) are moved later by the last two frames' times (the doubles `0xCD7A68` and `0xCD7A70` that the frame's timer `0x641520` keeps), and taken back by the clip's span while the start lies after Granny's clock (`0x59579D`–`0x5958DC`): Granny's clock runs one frame's time, so the clip runs backwards at its own rate while the walker steps on along its way.
+- The gait is the order's, as for any walk ("Searching again" above).
+- The order of a combat art sets the bit for its step back from a target too near (docs/re/arts.md, "The order's distance"), and an archer's back-off in one case of two (docs/re/fight.md, "At range: the AI's state 8"); the walks to a target clear it.
+- **Seen** 2026-11-28 (the driver of #448, the Gladiator's steps back of docs/re/arts.md, "The order's distance", probed at `0x5957AC` and `0x5958AF`): at each frame he faced the negated direction of his way, walking toward `(0.11, 0.99)` and facing `(−0.11, −0.99)`, at his run's slot 41, and his clip's start lay 0.033 s later at each frame of 16.7 ms.
+- `opensacred-game` walks the hero backwards in an art's step back since #3943 (`hero::Body::send_back_to`, `hero::run`): facing away from his way, his gait's clip played backwards at its rate, his steps counted as its place falls (`sound::step`); the creatures still face their way in their step back and their archers' back-off (#3948).
+
 ### The chapel's west exit
 
 Why the Seraphim's `annehmen2003` stood at the chapel's west exit (#1344; read 2026-11-04 for #1346: each step **confirmed** by code, the ways by the scratch model on the world's files, the outcome seen):

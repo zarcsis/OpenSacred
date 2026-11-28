@@ -22,8 +22,8 @@ use std::time::Duration;
 use bevy::prelude::*;
 use opensacred_data::tables::WeaponArt;
 use opensacred_rules::arts::{
-    self, ArtClip, Candidate, Creature, SaddleRate, Style, attacke_target, due, hardhit_point,
-    held_factor, made_from, rundum_radius, rundum_target,
+    self, ArtClip, Candidate, Creature, Reach, SaddleRate, Style, attacke_target, due,
+    hardhit_point, held_factor, made_from, rundum_radius, rundum_target,
 };
 use opensacred_rules::particles::DarkSightKind;
 use opensacred_rules::{minds, spells};
@@ -113,16 +113,14 @@ pub struct Playing {
     /// original's load plays the slot in play anew: its hits, shots and regeneration counted on,
     /// so that none acts twice.
     resume: bool,
-    /// Whether it started after the hero walked to its distance ([`Approaches`]).
-    approached: bool,
 }
 
-/// The hero walks to the distance of the art it was ordered to make, which then starts after the
-/// walk and not at its order: the original's post of the art's event then carries the id 0
-/// (`0x4FD87A`, `0x4FDE34`), so that the art takes no battle cry and its own cry finds its maker
-/// of the type 0 (docs/re/sound.md, "The battle cry"). A new order takes it away ([`ordered`]).
+/// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
+/// target too near, its order's state 1 (`0x4FD0F0`): at each tick of the world it makes the art
+/// within 35 short of the distance to 30 beyond it, and where its walk ends (docs/re/arts.md, "The
+/// order's distance", #3943). A new order takes it away ([`ordered`]).
 #[derive(Component)]
-struct Approaches;
+struct OnTheWay;
 
 /// The hero's order to make an art as a save keeps it (#3764): its target by its name.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -241,7 +239,6 @@ impl crate::doings::Saves for Playing {
             level: saved.level,
             factor: saved.factor,
             resume: true,
-            approached: false,
         })
     }
 }
@@ -250,12 +247,6 @@ impl Playing {
     /// Its target.
     pub fn target(&self) -> Entity {
         self.target
-    }
-
-    /// Whether it started after the hero walked to its distance, not at its order
-    /// ([`Approaches`]).
-    pub fn approached(&self) -> bool {
-        self.approached
     }
 
     /// The rate its clip plays at, its length over its seconds (the original's `+0x3E6` over 100).
@@ -938,7 +929,7 @@ fn make(
             Option<&crate::riding::Seat>,
             Option<&fight::Base>,
             Option<&crate::effects::Effects>,
-            Has<Approaches>,
+            Has<OnTheWay>,
         ),
         (
             Without<Dies>,
@@ -992,7 +983,7 @@ fn make(
         seat,
         base,
         effects,
-        approaches,
+        on_the_way,
     ) in &mut heroes
     {
         // From the saddle its spells take the rider's clips, its `Hardhit` the rider's 194, and
@@ -1012,7 +1003,7 @@ fn make(
         let end = |commands: &mut Commands| {
             commands
                 .entity(hero)
-                .remove::<(Making, Playing, Approaches)>();
+                .remove::<(Making, Playing, OnTheWay)>();
         };
         let Some(mut playing) = playing else {
             // An art made at a point wants it on the hero's floor, a straight way to it and a
@@ -1111,7 +1102,6 @@ fn make(
                     level,
                     factor: 1.0,
                     resume: false,
-                    approached: false,
                 });
                 continue;
             }
@@ -1181,10 +1171,6 @@ fn make(
                     continue;
                 }
             }
-            // Whether it starts at its order, not after a walk to its distance (`0x4FE630`;
-            // docs/re/sound.md, "The battle cry"); the original's step back from a target too
-            // near is not followed (#3943).
-            let at_order = !approaches;
             // A boon is made where the hero stands, on itself; any other art on its target alive,
             // within its distance.
             if making.target != hero && !raises {
@@ -1222,14 +1208,72 @@ fn make(
                     continue;
                 };
                 let distance = (target - here).with_y(0.0).length();
-                if at > 0.0 && distance > at + within {
-                    // On the level it stands on, which the hero's way to it is tested on
-                    // (`0x4F8560`).
-                    let onto = ways.get(making.target).ok().map(|way| way.level);
-                    body.send_to(target, onto);
-                    commands.entity(hero).insert(Approaches);
+                // On the level it stands on, which the hero's way to it is tested on
+                // (`0x4F8560`).
+                let onto = ways.get(making.target).ok().map(|way| way.level);
+                // A rider within 120 of it at the order (`0x4FE630`).
+                let within = if riding { arts::RIDER_WITHIN } else { within };
+                let reach = if !on_the_way {
+                    arts::at_order(at, within, distance)
+                } else if !body.ordered() && body.target().is_none() {
+                    // Its walk over, it makes the art where it stands (`0x4FD87A`).
+                    Reach::Make
+                } else if tick.seconds.is_some() {
+                    arts::on_the_way(at, distance)
+                } else {
                     continue;
+                };
+                match reach {
+                    Reach::Make => {}
+                    Reach::Approach => {
+                        body.send_to(target, onto);
+                        commands.entity(hero).insert(OnTheWay);
+                        continue;
+                    }
+                    Reach::StepBack => {
+                        // The first point it may stand on, a straight walk's line leading there,
+                        // the cells alone counting (`0x4EBC40`, `0x4FCC80`).
+                        let floor = onto.unwrap_or(level);
+                        let tries = if on_the_way {
+                            arts::step_back_again([here.x, here.z], [target.x, target.z], at)
+                        } else {
+                            arts::step_back_points([here.x, here.z], [target.x, target.z], at)
+                        };
+                        let point = tries
+                            .into_iter()
+                            .map(|[x, z]| Vec3::new(x, here.y, z))
+                            .find(|point| {
+                                heights.walkable_on(crate::paths::cell_of(point.x, point.z), floor)
+                                    && crate::paths::clear(here.xz(), point.xz(), |cell| {
+                                        heights.walkable_on(cell, floor)
+                                    })
+                            });
+                        match point {
+                            // Backwards on foot; a rider's horse to it (**hypothesis**: not seen).
+                            Some(point) => {
+                                if riding {
+                                    body.send_to(point, onto);
+                                } else {
+                                    body.send_back_to(point, onto);
+                                }
+                                commands.entity(hero).insert(OnTheWay);
+                            }
+                            // None at the order: it stops, and makes nothing (`0x54E6D0(1, 0)`).
+                            None if !on_the_way => {
+                                info!("making: no point to step back to for {}", making.art);
+                                body.stop();
+                                end(&mut commands);
+                            }
+                            // None on the way: it walks on to the point it had.
+                            None => {}
+                        }
+                        continue;
+                    }
                 }
+                debug!(
+                    "making: {} made {distance:.0} from its target, its distance {at:.0}",
+                    making.art
+                );
                 // From the saddle a `Hardhit` turns the rider to its target first, and the
                 // horse it sits on with it (`0x4DBAD0`; seen, #2908); any other art keeps the
                 // pair's facing.
@@ -1605,12 +1649,10 @@ fn make(
                 "making: the hero makes {} ({style:?}) at level {level}, its factor {factor}",
                 making.art
             );
-            // The hero's battle cry (`0x67A7A0`'s event 5, `0x693FE0`, #713), at its order alone
-            // (`0x6828E0`, #3938).
-            if let Some(cry) = at_order
-                .then(|| crate::art_sounds::battle_cry(making.art, arts.kind))
-                .flatten()
-            {
+            // The hero's battle cry (`0x67A7A0`'s event 5, `0x693FE0`, #713, #3938), after a walk
+            // to the art's distance too, where the original's post finds no maker (#3947;
+            // docs/decisions/sound.md, "Battle cry after a walk to the art's distance").
+            if let Some(cry) = crate::art_sounds::battle_cry(making.art, arts.kind) {
                 cries.write(crate::voices::BattleCry {
                     hero,
                     sure: cry == crate::art_sounds::Cry::Sure,
@@ -1629,7 +1671,7 @@ fn make(
             } else {
                 Vec::new()
             };
-            commands.entity(hero).insert(Playing {
+            commands.entity(hero).remove::<OnTheWay>().insert(Playing {
                 style,
                 node,
                 length,
@@ -1645,9 +1687,7 @@ fn make(
                 level,
                 factor,
                 resume: false,
-                approached: !at_order,
             });
-            commands.entity(hero).remove::<Approaches>();
             // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
             crate::weapon_streaks::lay(
                 &mut commands,
@@ -4017,9 +4057,9 @@ fn knock(
     }
 }
 
-/// A new order to make an art is made anew from where the hero stands ([`Approaches`]).
+/// A new order to make an art is taken anew from where the hero stands ([`OnTheWay`]).
 fn ordered(made: On<Insert<Making>>, mut commands: Commands) {
-    commands.entity(made.entity).remove::<Approaches>();
+    commands.entity(made.entity).remove::<OnTheWay>();
 }
 
 /// A creature knocked back leaves its fight and is held until its timer fires with its slide
@@ -4151,7 +4191,6 @@ mod tests {
             level: 3,
             factor: 1.0,
             resume: false,
-            approached: false,
         };
         let saved = playing.saved(&Moment::default()).unwrap();
         let bytes = postcard::to_stdvec(&saved).unwrap();

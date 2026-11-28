@@ -1844,24 +1844,119 @@ pub fn due(point: f32, done: f32) -> bool {
 }
 
 /// How far from its target a creature makes an art of the record's distance `distance`, and how
-/// near that it must stand (`0x4FD0F0`): 100 to 250 the reach of the two creatures `reach`,
-/// within 10 of it; 1 to 99 the distance itself, within 10 of it (the backbreaker's 80, a
-/// **hypothesis**); 0 where it stands; none for another, the jumps' below 0 among them (not
-/// here).
+/// near that it must stand at the order (`0x4FD0F0`, `0x4FD420`): 100 to 250 the reach of the two
+/// creatures `reach`, within 10 of it; 1 to 99 the distance itself, within 10 of it (1010's 80,
+/// the one such record); 0 where it stands; none for another, the jumps' below 0 among them (not
+/// here). A rider's is 120 ([`RIDER_WITHIN`]).
 pub fn made_from(distance: i32, reach: f32) -> Option<(f32, f32)> {
     match distance {
         0 => Some((0.0, f32::INFINITY)),
-        // The backbreaker's 80 (**hypothesis**: the distance itself; seen: he came within a
-        // cell of the goblin warrior).
         1..=99 => Some((narrow(f64::from(distance)), MADE_WITHIN)),
         100..=250 => Some((reach, MADE_WITHIN)),
         _ => None,
     }
 }
 
-/// How near the distance an art is made from its creature must stand (`0x4FD0F0`; 120 for a
-/// rider, not here).
+/// How near the distance an art is made from its creature must stand at the order (`0x4FD0F0`).
 const MADE_WITHIN: f32 = 10.0;
+
+/// How near it a rider must stand (`0x4FE630`).
+pub const RIDER_WITHIN: f32 = 120.0;
+
+/// How far short of an art's distance, and beyond it, a creature that walks to it or steps back
+/// from its target makes the art at a tick of the world (`0x4FDB3F`, `0x4FDB8A`, `0x4FDE34`).
+const MOVING_SHORT: f32 = 35.0;
+const MOVING_BEYOND: f32 = 30.0;
+
+/// What a creature does about an art it is to make from `at` of its target (docs/re/arts.md,
+/// "The order's distance").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// It makes it where it stands.
+    Make,
+    /// It walks to its target.
+    Approach,
+    /// It steps back from its target, too near, walking backwards.
+    StepBack,
+}
+
+/// What the order does about an art made from `at` within `within` of its target
+/// ([`made_from`]), its creature `distance` from the target (`0x4FD0F0`'s state 0, `0x4FE630`):
+/// makes it at once where it needs no distance or within `within` of it on either side, else
+/// walks to the target, or steps back from one too near.
+pub fn at_order(at: f32, within: f32, distance: f32) -> Reach {
+    if at <= 0.0 || (distance - at).abs() <= within {
+        Reach::Make
+    } else if distance > at {
+        Reach::Approach
+    } else {
+        Reach::StepBack
+    }
+}
+
+/// What a creature walking to the distance `at` of an art does at a tick of the world, `distance`
+/// from its target (`0x4FD0F0`'s state 1): more than 30 beyond it, walks to the target again
+/// (`0x4FDB3F`); more than 35 short of it, steps back again (`0x4FDB8A`); else makes it at once
+/// (`0x4FDE34`).
+pub fn on_the_way(at: f32, distance: f32) -> Reach {
+    if distance > at + MOVING_BEYOND {
+        Reach::Approach
+    } else if distance < at - MOVING_SHORT {
+        Reach::StepBack
+    } else {
+        Reach::Make
+    }
+}
+
+/// The points, in order, that a creature at `maker` tries to step back to from its target at
+/// `target`, to make an art from `at` (`0x4FE630`): `at` from the target on the line from it
+/// through the maker (on the target where the two share their place), then that offset turned
+/// about the target by `i · 22.5` for `i` from 1 to 15, the float handed to the cosine and the
+/// sine as radians (**hypothesis**: degrees were meant). The world's `x` and `z`.
+pub fn step_back_points(maker: [f32; 2], target: [f32; 2], at: f32) -> Vec<[f32; 2]> {
+    turned(maker, target, at, (0..16).map(|i| f64::from(i) * 22.5))
+}
+
+/// The points that a creature stepping back tries again at a tick of the world, more than 35
+/// short of the distance (`0x4FDB8A`–`0x4FDD98`): as [`step_back_points`]' first, then that offset
+/// turned by `±k · 45` for `k` from 1 to 7, + for an odd `k`, as radians.
+pub fn step_back_again(maker: [f32; 2], target: [f32; 2], at: f32) -> Vec<[f32; 2]> {
+    let angles = (0..8).map(|k: i32| {
+        let sign = if k % 2 == 1 { 1.0 } else { -1.0 };
+        sign * f64::from(k) * 45.0
+    });
+    turned(maker, target, at, angles)
+}
+
+/// The target less `at` times the unit vector from `maker` to it, turned about the target by
+/// each of `angles` in radians (`x cos a − y sin a`, `x sin a + y cos a`).
+fn turned(
+    maker: [f32; 2],
+    target: [f32; 2],
+    at: f32,
+    angles: impl Iterator<Item = f64>,
+) -> Vec<[f32; 2]> {
+    let [dx, dy] = [
+        f64::from(target[0] - maker[0]),
+        f64::from(target[1] - maker[1]),
+    ];
+    let length = dx.hypot(dy);
+    let (ux, uy) = if length > 0.0 {
+        (dx / length, dy / length)
+    } else {
+        (0.0, 0.0)
+    };
+    let (ox, oy) = (-f64::from(at) * ux, -f64::from(at) * uy);
+    angles
+        .map(|a| {
+            let (sin, cos) = a.sin_cos();
+            [
+                target[0] + narrow(ox * cos - oy * sin),
+                target[1] + narrow(ox * sin + oy * cos),
+            ]
+        })
+        .collect()
+}
 
 /// The arts that the order makes where their creature stands, whatever their record's distance,
 /// once a straight way leads to the target (`0x4FD0F0`, `0x4FCC80`): the jumps 1003 and 1017,
