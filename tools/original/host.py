@@ -103,8 +103,8 @@ NIBBLES = {1: 'a mass', 2: 'a wall or water', 3: 'a teleport', 5: 'a stair up 1'
 # The keys of Settings.cfg the host sets before each start, and nothing else (#448, decision 2).
 SETTINGS = {'FULLSCREEN': '0', 'SHOWMOVIE': '0'}
 VOLUMES = {'MUSICVOLUME': '0', 'SFXVOLUME': '0', 'VOICEVOLUME': '0'}
-# With --mute the game plays its sounds at the installation's volumes, for the sound traces, and the agent silences
-# mss32.dll's output.
+# With --mute the game plays its sounds at the installation's volumes, for the sound traces, and the agent mutes the
+# process's audio session in Windows' mixer (#3944).
 MUTED_VOLUMES = {'MUSICVOLUME': '64', 'SFXVOLUME': '64', 'VOICEVOLUME': '64'}
 # The volumes that the host replaced, which --sound writes back (#1383), else the installation's: kept outside the
 # installation, where the host writes only the game's own files (docs/03 §3.8), with the volumes it wrote last.
@@ -504,6 +504,12 @@ class Host:
         self.ended.set()
 
     def kill(self, code):
+        # A muted run's audio session unmuted first, which Windows would keep for the next run (#3944).
+        if self.args.mute and self.agent is not None:
+            try:
+                self.agent.unmute()
+            except Exception:
+                pass
         if self.process:
             kernel32.TerminateProcess(self.process, code)
         elif self.pid:
@@ -1666,7 +1672,7 @@ def main():
                         help="audible: the volumes that the host replaced written back, else the installation's 64")
     parser.add_argument('--mute', action='store_true',
                         help="the game's volumes 64, so that it plays its sounds for the sound traces, while the agent "
-                             "silences mss32.dll's output")
+                             "mutes the process's audio session in Windows' mixer, unmuted as the game ends")
     parser.add_argument('--log-file', help='also append the records to this file')
     parser.add_argument('--keep-captures', action='store_true',
                         help="keep the game's Capture/shotNNNN.tga and .jpg of each screenshot")

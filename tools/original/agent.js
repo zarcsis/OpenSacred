@@ -2905,106 +2905,101 @@ function stopTrace(name) {
 
 // --- The mute ------------------------------------------------------------------------------------------------------
 
-// With the host's --mute, the game keeps its volumes and so plays its sounds, for their traces, while mss32.dll
-// outputs nothing: every volume the game sets on a sample, a 3D sample or a stream is 0, each is set to 0 again as it
-// starts, and so is the digital driver's master volume as it opens. A stream's volume read back answers the volume the
-// game asked for, as the music's crossfades weigh the streams' own levels and would never end at 0 (#1213).
-const mute = { set: 0, asked: new Map(), own: false };
+// With the host's --mute, the game keeps its volumes and so plays its sounds, for their traces, while Windows' mixer
+// silences the process: its default audio session on every active render endpoint is muted as the agent loads, before
+// the game opens its sound, and mss32.dll's volumes are left as the game sets them, so that its MP3 samples decode and
+// end by their length, where volumes of 0 kept them playing for minutes (#3944; docs/03 §3.8). Windows keeps a
+// program's mute from one run to the next: a run without --mute unmutes the session as it loads, and a muted run
+// unmutes it as the game exits, or before the host ends it.
+const mute = { sessions: 0 };
 
-// A float's value from the bits of a stack argument.
-function floatOf(bits) {
-  const buffer = new ArrayBuffer(4);
-  new Uint32Array(buffer)[0] = bits.toUInt32();
-  return new Float32Array(buffer)[0];
+// Sets the mute of the process's default audio session on every active render endpoint (Core Audio:
+// MMDeviceEnumerator, IMMDeviceEnumerator::EnumAudioEndpoints, IMMDevice::Activate of IAudioSessionManager, its
+// GetSimpleAudioVolume(NULL, FALSE), ISimpleAudioVolume::SetMute), and answers the mutes found before and read back.
+function setSessionsMute(on) {
+  const ole32 = Module.load('ole32.dll');
+  const coInit = new NativeFunction(ole32.getExportByName('CoInitializeEx'), 'int', ['pointer', 'uint'], 'stdcall');
+  const coCreate = new NativeFunction(ole32.getExportByName('CoCreateInstance'), 'int',
+    ['pointer', 'pointer', 'uint', 'pointer', 'pointer'], 'stdcall');
+  const guid = (text) => {
+    const hex = text.replace(/-/g, '');
+    const m = Memory.alloc(16);
+    m.writeU32(parseInt(hex.slice(0, 8), 16));
+    m.add(4).writeU16(parseInt(hex.slice(8, 12), 16));
+    m.add(6).writeU16(parseInt(hex.slice(12, 16), 16));
+    for (let i = 0; i < 8; i++) {
+      m.add(8 + i).writeU8(parseInt(hex.slice(16 + 2 * i, 18 + 2 * i), 16));
+    }
+    return m;
+  };
+  // A COM object's method by its slot in the vtable, failing on a failed HRESULT.
+  const call = (object, slot, types, args) => {
+    const method = new NativeFunction(object.readPointer().add(4 * slot).readPointer(), 'int', ['pointer', ...types],
+      'stdcall');
+    const hr = method(object, ...args);
+    if (hr < 0) {
+      throw new Error(`HRESULT 0x${(hr >>> 0).toString(16)} at slot ${slot}`);
+    }
+    return hr;
+  };
+  coInit(ptr(0), 0);
+  const out = Memory.alloc(4);
+  // CLSCTX_ALL (23); CLSID_MMDeviceEnumerator, IID_IMMDeviceEnumerator.
+  const hr = coCreate(guid('BCDE0395-E52F-467C-8E3D-C4579291692E'), ptr(0), 23,
+    guid('A95664D2-9614-4F35-A746-DE8DB63617E6'), out);
+  if (hr < 0) {
+    throw new Error(`CoCreateInstance 0x${(hr >>> 0).toString(16)}`);
+  }
+  const enumerator = out.readPointer();
+  // EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).
+  call(enumerator, 3, ['int', 'uint', 'pointer'], [0, 1, out]);
+  const collection = out.readPointer();
+  const count = Memory.alloc(4);
+  call(collection, 3, ['pointer'], [count]);
+  const mutes = [];
+  const before = [];
+  for (let i = 0; i < count.readU32(); i++) {
+    call(collection, 4, ['uint', 'pointer'], [i, out]);
+    const device = out.readPointer();
+    // Activate(IID_IAudioSessionManager, CLSCTX_ALL).
+    call(device, 3, ['pointer', 'uint', 'pointer', 'pointer'],
+      [guid('BFA971F1-4D5E-40BB-935E-967039BFBEE4'), 23, ptr(0), out]);
+    const manager = out.readPointer();
+    call(manager, 4, ['pointer', 'int', 'pointer'], [ptr(0), 0, out]);
+    const volume = out.readPointer();
+    const muted = Memory.alloc(4);
+    call(volume, 6, ['pointer'], [muted]);
+    before.push(muted.readU32());
+    call(volume, 5, ['int', 'pointer'], [on ? 1 : 0, ptr(0)]);
+    call(volume, 6, ['pointer'], [muted]);
+    mutes.push(muted.readU32());
+  }
+  return { before, mutes };
+}
+
+// Sets the sessions' mute and logs it: the endpoints set, −1 where it failed, which is logged.
+function sessionsMuted(on, why) {
+  try {
+    const { before, mutes } = setSessionsMute(on);
+    log('INFO', `mute: the process's audio session ${on ? 'muted' : 'unmuted'} ${why} on ${mutes.length} ` +
+      `endpoint(s), ${JSON.stringify(before)} before, ${JSON.stringify(mutes)} read back`);
+    return mutes.length;
+  } catch (e) {
+    log('WARN', `mute: the process's audio session not ${on ? 'muted' : 'unmuted'} ${why}: ${e.message}`);
+    return -1;
+  }
 }
 
 function installMute() {
-  const mss = Module.load('mss32.dll');
-  const exp = (name) => mss.getExportByName(name);
-  const zero = (indices) => ({
-    onEnter(args) {
-      for (const i of indices) {
-        args[i] = ptr(0);   // a float's 0.0
-      }
-      mute.set += 1;
+  mute.sessions = sessionsMuted(true, 'as the agent loads');
+  // Unmuted as the game exits, which Windows would keep for the next run, the player's own too.
+  Interceptor.attach(kernel32.getExportByName('ExitProcess'), {
+    onEnter() {
+      sessionsMuted(false, 'as the game exits');
     },
   });
-  // The volume the game asks of each stream (`_AIL_set_stream_volume_pan`), kept, then set to 0.
-  Interceptor.attach(exp('_AIL_set_stream_volume_pan@12'), {
-    onEnter(args) {
-      if (!mute.own && !args[0].isNull()) {
-        mute.asked.set(args[0].toString(), floatOf(args[1]));
-      }
-      args[1] = ptr(0);
-      mute.set += 1;
-    },
-  });
-  Interceptor.attach(exp('_AIL_stream_volume_pan@12'), {
-    onEnter(args) {
-      this.stream = args[0].toString();
-      this.volume = args[1];
-    },
-    onLeave() {
-      if (mute.asked.has(this.stream) && !this.volume.isNull()) {
-        this.volume.writeFloat(mute.asked.get(this.stream));
-      }
-    },
-  });
-  Interceptor.attach(exp('_AIL_close_stream@4'), {
-    onEnter(args) {
-      mute.asked.delete(args[0].toString());
-    },
-  });
-  const volumes = {
-    '_AIL_set_sample_volume_pan@12': [1], '_AIL_set_sample_volume_levels@12': [1, 2],
-    '_AIL_set_3D_sample_volume@8': [1],
-    '_AIL_set_stream_volume_levels@12': [1, 2], '_AIL_set_digital_master_volume_level@8': [1],
-    '_AIL_redbook_set_volume_level@8': [1], '_AIL_set_XMIDI_master_volume@8': [1],
-  };
-  for (const [name, indices] of Object.entries(volumes)) {
-    Interceptor.attach(exp(name), zero(indices));
-  }
-  const setSample = new NativeFunction(exp('_AIL_set_sample_volume_pan@12'), 'void', ['pointer', 'float', 'float'], 'stdcall');
-  const set3D = new NativeFunction(exp('_AIL_set_3D_sample_volume@8'), 'void', ['pointer', 'float'], 'stdcall');
-  const setStream = new NativeFunction(exp('_AIL_set_stream_volume_pan@12'), 'void', ['pointer', 'float', 'float'], 'stdcall');
-  const setMaster = new NativeFunction(exp('_AIL_set_digital_master_volume_level@8'), 'void', ['pointer', 'float'], 'stdcall');
-  const before = (name, set) => Interceptor.attach(exp(name), {
-    onEnter(args) {
-      if (!args[0].isNull()) {
-        set(args[0]);
-      }
-    },
-  });
-  before('_AIL_start_sample@4', (s) => setSample(s, 0, 0.5));
-  before('_AIL_resume_sample@4', (s) => setSample(s, 0, 0.5));
-  before('_AIL_start_3D_sample@4', (s) => set3D(s, 0));
-  before('_AIL_resume_3D_sample@4', (s) => set3D(s, 0));
-  before('_AIL_start_stream@4', (s) => {
-    mute.own = true;
-    setStream(s, 0, 0.5);
-    mute.own = false;
-  });
-  Interceptor.attach(exp('_AIL_open_digital_driver@16'), {
-    onLeave(driver) {
-      if (!driver.isNull()) {
-        setMaster(driver, 0);
-        log('INFO', 'mute: the digital driver opened, its master volume 0');
-      }
-    },
-  });
-  Interceptor.attach(exp('_AIL_waveOutOpen@16'), {
-    onEnter(args) {
-      this.out = args[0];
-    },
-    onLeave() {
-      const driver = this.out.isNull() ? ptr(0) : this.out.readPointer();
-      if (!driver.isNull()) {
-        setMaster(driver, 0);
-        log('INFO', 'mute: the wave-out driver opened, its master volume 0');
-      }
-    },
-  });
-  guards.mute = true;
+  // In place where it took, on no endpoint too, which plays nothing.
+  guards.mute = mute.sessions >= 0;
 }
 
 // --- The game's own functions ---------------------------------------------------------------------------------------
@@ -3317,6 +3312,9 @@ rpc.exports = {
     installFlip();
     if (config.muted) {
       installMute();
+    } else {
+      // A mute that a run killed past the agent's exit left in the mixer (#3944).
+      sessionsMuted(false, 'as the agent loads');
     }
     installWorld();
     installPlays();
@@ -3347,6 +3345,10 @@ rpc.exports = {
   heartbeat() {
     state.lastBeat = Date.now();
   },
+  // The process's audio session unmuted, before the host ends the game past its exit (#3944).
+  unmute() {
+    return sessionsMuted(false, 'before the host ends the game');
+  },
   state() {
     return {
       window: state.window === null ? null : state.window.toString(),
@@ -3359,7 +3361,7 @@ rpc.exports = {
       interactive: config.interactive,
       player_has_window: playerHasWindow(),
       refusals,
-      muted: config.muted ? mute.set : null,
+      muted: config.muted ? mute.sessions : null,
       plays: state.plays,
       ...frameStats(),
     };
