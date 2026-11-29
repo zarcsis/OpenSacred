@@ -157,6 +157,12 @@ pub struct Worn {
     /// type's name.
     #[serde(default)]
     pub name: u32,
+    /// The half of a weapon set that holds it, which names its hand, 0 the left and 1 the right
+    /// (`0x6E1690`, docs/re/equipment.md, "A hero's weapon sets"), as the game equips a set; none
+    /// for a template's item, whose hand its kind gives (`0x54ACC0`). No file keeps it.
+    #[serde(skip)]
+    #[cfg_attr(test, proptest(value = "None"))]
+    pub half: Option<u8>,
 }
 
 /// An item in a hero's backpack.

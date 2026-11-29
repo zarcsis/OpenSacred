@@ -97,6 +97,7 @@ fn worn(amh: &Amh) -> Result<Vec<Worn>> {
             words: words(item),
             socketed: socketed(item),
             name: item.name,
+            half: None,
         })
         .collect())
 }

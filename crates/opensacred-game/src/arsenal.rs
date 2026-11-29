@@ -147,12 +147,14 @@ pub struct Maker {
 
 impl Maker {
     /// The hero's arms with the items of `hands` in its hands, each of its type and of the item
-    /// maker's values where it has some, else of its record's (#1349), its template's other items
-    /// worn as ever; and the class of what it holds, by which it picks its clips (`0x546F80`).
+    /// maker's values where it has some, else of its record's (#1349), in the hand of its weapon
+    /// set's half, the half 0 the left and the half 1 the right (`0x6E1690`, #3964), its
+    /// template's other items worn as ever; and the class of what it holds, by which it picks its
+    /// clips (`0x546F80`).
     pub fn arms(
         &self,
         npcs: &crate::npcs::Npcs,
-        hands: &[(u32, Option<fight::ItemValues>)],
+        hands: &[(u8, u32, Option<fight::ItemValues>)],
     ) -> (u8, Arms) {
         let worn: Vec<opensacred_data::heroes::Worn> = self
             .worn
@@ -161,12 +163,13 @@ impl Maker {
             .chain(
                 hands
                     .iter()
-                    .map(|&(item, _)| opensacred_data::heroes::Worn {
+                    .map(|&(half, item, _)| opensacred_data::heroes::Worn {
                         id: 0,
                         item,
                         words: self.words.get(&item).cloned().unwrap_or_default(),
                         socketed: Vec::new(),
                         name: 0,
+                        half: Some(half),
                     }),
             )
             .collect();
@@ -174,7 +177,7 @@ impl Maker {
             .worn
             .iter()
             .map(|_| None)
-            .chain(hands.iter().map(|&(_, values)| values))
+            .chain(hands.iter().map(|&(_, _, values)| values))
             .collect();
         let (class, held) = npcs.hero_gear(&worn);
         let holds = npcs.hero_holds_valued(&worn, &valued);
