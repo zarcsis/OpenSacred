@@ -135,6 +135,14 @@ impl PutBack {
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Puddles(pub(crate) u32);
 
+/// Takes its body's end away from a creature lifted out of its death (`npcs::lift`): its times of
+/// lying and of its destruction, a loaded save's, a soulcatcher's and a script's release, so that
+/// the creature that stands again, a follower kept to rise among them, neither vanishes nor is
+/// destroyed as a body (#3975).
+pub(crate) fn stands_again(entity: &mut EntityCommands) {
+    entity.remove::<(Lies, Destroyed, Resumed, PutBack, Released)>();
+}
+
 /// The dice of the bursts' rolls (`rand()`).
 #[derive(Resource)]
 struct Dice(Rng);
@@ -517,6 +525,36 @@ mod tests {
         deaths.add("wegweiser");
         let kept = OnDeath(deaths);
         assert!(held(&plain, Some(&kept), (false, false, None), false));
+    }
+
+    #[test]
+    fn a_body_that_stands_again_keeps_no_end() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins).add_systems(Update, lie);
+        // A follower kept to rise, lying: its body takes its times of lying and of destruction.
+        let body = app
+            .world_mut()
+            .spawn((
+                corpse(0),
+                Dies::new(0),
+                RisesAgain,
+                GlobalTransform::default(),
+                PutBack(1.0),
+            ))
+            .id();
+        app.update();
+        assert!(app.world().get::<Lies>(body).is_some());
+        assert!(app.world().get::<Destroyed>(body).is_some());
+        // Standing again, it keeps none of them, so that `undead::destroy` takes it not (#3975).
+        app.world_mut().commands().queue(move |world: &mut World| {
+            let mut commands = world.commands();
+            let mut entity = commands.entity(body);
+            stands_again(&mut entity);
+        });
+        app.update();
+        assert!(app.world().get::<Lies>(body).is_none());
+        assert!(app.world().get::<Destroyed>(body).is_none());
+        assert!(app.world().get::<PutBack>(body).is_none());
     }
 
     /// The bodies that vanished, as their souls were sent for.
