@@ -11627,14 +11627,16 @@ fn clip_outside_the_mode(creature: u32) -> bool {
 
 /// Lifts the dead creature `entity` out of its death (`0x59E151`'s `PlayAnim` over the dying
 /// action, `0x48E280`'s stop `0x54E6D0`; #2477): its mind, out of its fight, and its place in the
-/// way back from what it kept aside as it died ([`Stashed`]), its dying and its body's mark gone.
+/// way back from what it kept aside as it died ([`Stashed`]), its dying, its body's mark and its
+/// body's end gone (`bodies::stands_again`, #3975).
 pub(crate) fn lift(commands: &mut Commands, entity: Entity, stashed: &Stashed) {
     let mut mind = stashed.mind.clone();
     mind.rises();
-    commands
-        .entity(entity)
+    let mut lifted = commands.entity(entity);
+    lifted
         .remove::<(Dies, Corpse, Stashed)>()
         .insert((mind, stashed.way));
+    crate::bodies::stands_again(&mut lifted);
 }
 
 /// The steps that the play's records give a creature under the scripts' anim mode (#1220;
