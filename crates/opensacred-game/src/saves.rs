@@ -131,8 +131,9 @@ use crate::{arts, drops, making};
 /// the Vampiress's and the souls' looks, the souls and the soulcatchers (#3809); the version 80
 /// the marks', the blood's and the strikes' looks (#3812); the version 81 the teleports' sights'
 /// places (#3822); the version 82 the health rings' timers (#3780); the version 84 the creatures'
-/// fixed attack slots' clips (#3894); the version 85 a creature that another carries (#3959).
-pub const VERSION: u32 = 85;
+/// fixed attack slots' clips (#3894); the version 85 a creature that another carries (#3959); the
+/// version 86 a stuck arrow's place in its creature's neck's frame (#3978).
+pub const VERSION: u32 = 86;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
@@ -2346,7 +2347,7 @@ pub(crate) mod tests {
     fn the_saves_layout_is_its_versions() {
         assert_eq!(
             (VERSION, layout_digest()),
-            (85, 0x977D_5571_80F2_1F6B),
+            (86, 0xC680_9F00_A05B_D6C4),
             "a saved structure's layout changed: raise VERSION and record the new digest beside \
              it (only the digest where nothing but a name or the tracer changed)"
         );

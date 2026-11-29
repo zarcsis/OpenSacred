@@ -127,9 +127,26 @@ impl Default for TrailDice {
 #[derive(Resource)]
 struct Dice(opensacred_rules::spawning::Rng);
 
-/// An arrow stuck in a creature, and how long it stays there, in seconds.
+/// An arrow stuck in a creature: how long it stays there, in seconds, and its place and its
+/// flight's direction in the frame of the creature's neck, else its root (`+0x264`, `+0x270`,
+/// `0x5BAB40`; [`hold`], #3978).
 #[derive(Component)]
-struct Stuck(f32);
+struct Stuck {
+    left: f32,
+    point: Vec3,
+    direction: Vec3,
+}
+
+/// A stopped arrow to stick into the creature `holder` at its turn ([`stick`]), flying along
+/// `direction` as it hit.
+#[derive(Component)]
+struct Sticks {
+    holder: Entity,
+    direction: Vec3,
+}
+
+/// The creature's bone whose frame a stuck arrow keeps its place in, else its root (`0x44CB80`).
+const STUCK_AT: [&str; 1] = ["Bip01 Neck"];
 
 /// The kind of an arrow's projectile (`opensacred_rules::arrows::projectile`), by which its model
 /// and texture are found (`npcs::Npcs::arrow`), flying or stuck.
@@ -178,6 +195,8 @@ pub struct SavedStuck {
     scale: Vec3,
     kind: u32,
     left: f32,
+    point: Vec3,
+    direction: Vec3,
 }
 
 impl bevy::ecs::entity::MapEntities for SavedStuck {
@@ -222,7 +241,9 @@ pub fn saved(world: &mut World) -> (Vec<SavedArrow>, Vec<SavedStuck>) {
             pointing: at.rotation,
             scale: at.scale,
             kind: kind.0,
-            left: stuck.0,
+            left: stuck.left,
+            point: stuck.point,
+            direction: stuck.direction,
         })
         .collect();
     (arrows, stuck)
@@ -290,7 +311,11 @@ pub fn again(world: &mut World, (arrows, stuck): (Vec<SavedArrow>, Vec<SavedStuc
                 .with_scale(saved.scale),
             models::Ordered::default(),
             crate::shadows::Casts,
-            Stuck(saved.left),
+            Stuck {
+                left: saved.left,
+                point: saved.point,
+                direction: saved.direction,
+            },
             Projectile(saved.kind),
             ChildOf(saved.holder),
             DespawnOnExit(AppState::InGame),
@@ -373,7 +398,12 @@ fn world(point: Point) -> Vec3 {
 
 /// The turn of the arrow's model, which points along its +Z, toward the velocity `velocity`.
 fn pointing(velocity: Point) -> Quat {
-    let direction = world(velocity).normalize_or_zero();
+    facing(world(velocity))
+}
+
+/// The turn of the arrow's model, which points along its +Z, toward the world's `direction`.
+fn facing(direction: Vec3) -> Quat {
+    let direction = direction.normalize_or_zero();
     if direction == Vec3::ZERO {
         Quat::IDENTITY
     } else {
@@ -1003,25 +1033,130 @@ fn fly(
         let ray = arrow
             .special
             .is_some_and(|special| special.art == opensacred_rules::arts::BOW_HARDHIT);
-        match places.get(on) {
-            Ok(holder) if !ray && arrows::sticks(size, hero_hit) => {
-                let stuck = GlobalTransform::from(*transform).reparented_to(holder);
-                commands.entity(entity).remove::<Arrow>().insert((
-                    Stuck(arrows::STICKS_FOR),
-                    stuck,
-                    ChildOf(on),
-                ));
-            }
-            _ => commands.entity(entity).despawn(),
+        if !ray && arrows::sticks(size, hero_hit) && places.contains(on) {
+            let direction = world(arrow.flight.velocity()).normalize_or_zero();
+            commands.entity(entity).remove::<Arrow>().insert(Sticks {
+                holder: on,
+                direction,
+            });
+        } else {
+            commands.entity(entity).despawn();
         }
+    }
+}
+
+/// Sticks each stopped arrow into its creature (`0x5BAB40`; docs/re/effects.md, "The arrows'
+/// elements", #3978): its ray from where it is along its flight meets the creature's posed
+/// triangles, but those of its held items and the arrows stuck in it already, nearest first, and
+/// it is kept 8.5 back from there, its place and its direction kept in the frame of the
+/// creature's neck, else its root; an arrow whose ray meets none of them ends there.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn stick(
+    mut commands: Commands,
+    mut sticking: Query<(Entity, &mut Transform, &Sticks)>,
+    (points, meshes): (crate::vertices::ModelPoints, Res<Assets<Mesh>>),
+    skipped: Query<
+        (),
+        Or<(
+            With<Stuck>,
+            With<crate::npcs::Wielded>,
+            With<crate::npcs::Shouldered>,
+        )>,
+    >,
+    places: Query<&GlobalTransform>,
+    (children, bones, worn): (
+        Query<&Children>,
+        Query<(&Name, &GlobalTransform)>,
+        crate::making::Worn,
+    ),
+) {
+    for (entity, mut transform, sticks) in &mut sticking {
+        let holder = sticks.holder;
+        let (Ok(root), true) = (places.get(holder), sticks.direction != Vec3::ZERO) else {
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let triangles = points.triangles(holder, &meshes, |e| skipped.contains(e));
+        let Some(at) = arrows::stuck_at(
+            transform.translation.to_array(),
+            sticks.direction.to_array(),
+            triangles,
+        ) else {
+            debug!("arrows: {entity}'s ray meets {holder} nowhere; it sticks not");
+            commands.entity(entity).despawn();
+            continue;
+        };
+        let frame = neck_of(holder, (&children, &bones, &worn)).unwrap_or(*root);
+        let point = frame
+            .affine()
+            .inverse()
+            .transform_point3(Vec3::from_array(at));
+        let direction = (frame.rotation().inverse() * sticks.direction).normalize_or_zero();
+        let world = Transform::from_translation(Vec3::from_array(at))
+            .with_rotation(facing(sticks.direction))
+            .with_scale(transform.scale);
+        *transform = GlobalTransform::from(world).reparented_to(root);
+        commands.entity(entity).remove::<Sticks>().insert((
+            Stuck {
+                left: arrows::STICKS_FOR,
+                point,
+                direction,
+            },
+            ChildOf(holder),
+        ));
+    }
+}
+
+/// The world pose of the neck of the creature `holder`, where its model has one (`0x44CB80`).
+fn neck_of(
+    holder: Entity,
+    (children, bones, worn): (
+        &Query<&Children>,
+        &Query<(&Name, &GlobalTransform)>,
+        &crate::making::Worn,
+    ),
+) -> Option<GlobalTransform> {
+    crate::making::bone_entity(holder, &STUCK_AT, children, (bones, worn))
+        .and_then(|bone| bones.get(bone).ok())
+        .map(|(_, at)| *at)
+}
+
+/// Holds each stuck arrow at its creature's neck at each frame, by the neck's pose of the frame
+/// before (`0x5BB010`'s stuck branch, `0x5BB083`–`0x5BB342`): its place and its direction turned
+/// out of the neck's frame, its model along its direction, its own scale kept.
+fn hold(
+    mut stuck: Query<(&mut Transform, &Stuck, &ChildOf)>,
+    places: Query<&GlobalTransform>,
+    (children, bones, worn): (
+        Query<&Children>,
+        Query<(&Name, &GlobalTransform)>,
+        crate::making::Worn,
+    ),
+) {
+    for (mut transform, stuck, holder) in &mut stuck {
+        let Ok(root) = places.get(holder.parent()) else {
+            continue;
+        };
+        let frame = neck_of(holder.parent(), (&children, &bones, &worn)).unwrap_or(*root);
+        let at = frame.transform_point(stuck.point);
+        let direction = frame.rotation() * stuck.direction;
+        // Its scale in the world, its creature's times its own.
+        let scale = root.compute_transform().scale * transform.scale;
+        let world = Transform::from_translation(at)
+            .with_rotation(facing(direction))
+            .with_scale(scale);
+        *transform = GlobalTransform::from(world).reparented_to(root);
     }
 }
 
 /// Takes each stuck arrow away when its time is out.
 fn unstick(mut commands: Commands, time: Res<Time>, mut stuck: Query<(Entity, &mut Stuck)>) {
     for (entity, mut stuck) in &mut stuck {
-        stuck.0 -= time.delta_secs();
-        if stuck.0 <= 0.0 {
+        stuck.left -= time.delta_secs();
+        if stuck.left <= 0.0 {
             commands.entity(entity).despawn();
         }
     }
@@ -1037,7 +1172,7 @@ impl Plugin for ArrowsPlugin {
             .add_message::<Loose>()
             .add_systems(
                 Update,
-                (loose, fly, unstick)
+                (loose, fly, stick, hold, unstick)
                     .chain()
                     .after(Step::Npcs)
                     .in_set(Playing),
@@ -1084,7 +1219,11 @@ mod tests {
             Projectile(3),
         ));
         world.spawn((
-            Stuck(3.5),
+            Stuck {
+                left: 3.5,
+                point: Vec3::new(4.0, 5.0, 6.0),
+                direction: Vec3::X,
+            },
             Transform::from_xyz(1.0, 2.0, 3.0),
             Projectile(3),
             ChildOf(target),
@@ -1118,6 +1257,10 @@ mod tests {
         assert_eq!(arrows[0].flight, flight);
         assert_eq!(arrows[0].at, Vec3::new(120.0, 10.0, 0.0));
         assert_eq!((stuck[0].holder, stuck[0].left), (hero, 3.5));
+        assert_eq!(
+            (stuck[0].point, stuck[0].direction),
+            (Vec3::new(4.0, 5.0, 6.0), Vec3::X)
+        );
     }
 
     /// Lays a trail along the steps `steps` from the origin along +x: the places of its pieces,
