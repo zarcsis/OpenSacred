@@ -468,6 +468,63 @@ pub fn sticks(size: f32, hero: bool) -> bool {
     !hero && size > STICKS_ABOVE
 }
 
+/// How far back along its flight from the point where its ray met the creature's model a stuck
+/// arrow is kept (the float at `0x890CA0`; docs/re/effects.md, "The arrows' elements", #3978).
+pub const STUCK_BACK: f32 = 8.5;
+
+/// How far along the ray from `origin` along `direction` it meets the triangle `triangle`, from
+/// either side, at a distance of 0 or more (`GrannyLockSequenceForRayIntersection`'s triangle
+/// test, `0x1003AE70` of `granny.dll`); none where it misses it or runs along its plane.
+pub fn ray_meets(origin: [f32; 3], direction: [f32; 3], [a, b, c]: [[f32; 3]; 3]) -> Option<f32> {
+    let sub = |p: [f32; 3], q: [f32; 3]| [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+    let dot = |p: [f32; 3], q: [f32; 3]| p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+    let cross = |p: [f32; 3], q: [f32; 3]| {
+        [
+            p[1] * q[2] - p[2] * q[1],
+            p[2] * q[0] - p[0] * q[2],
+            p[0] * q[1] - p[1] * q[0],
+        ]
+    };
+    let (ab, ac) = (sub(b, a), sub(c, a));
+    let h = cross(direction, ac);
+    let det = dot(ab, h);
+    if det == 0.0 {
+        return None;
+    }
+    let s = sub(origin, a);
+    let u = dot(s, h) / det;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = cross(s, ab);
+    let v = dot(direction, q) / det;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let t = dot(ac, q) / det;
+    (t >= 0.0).then_some(t)
+}
+
+/// Where a stopped arrow at `origin` flying along the unit `direction` sticks into the creature of
+/// the posed triangles `triangles` (`0x5BAB40`, #3978): its ray's nearest meeting with them, then
+/// [`STUCK_BACK`] back along its flight; none where its ray meets none, and it does not stick.
+pub fn stuck_at(
+    origin: [f32; 3],
+    direction: [f32; 3],
+    triangles: impl IntoIterator<Item = [[f32; 3]; 3]>,
+) -> Option<[f32; 3]> {
+    let t = triangles
+        .into_iter()
+        .filter_map(|triangle| ray_meets(origin, direction, triangle))
+        .min_by(f32::total_cmp)?;
+    let along = t - STUCK_BACK;
+    Some([
+        origin[0] + direction[0] * along,
+        origin[1] + direction[1] * along,
+        origin[2] + direction[2] * along,
+    ])
+}
+
 /// The element that an arrow shows of its shooter's weapon (`+0x248`, `0x5BD2D0`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Element {
@@ -543,6 +600,69 @@ pub fn element_line(element: Element, share: f32) -> crate::particles::GlowLine 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stuck_arrow_meets_the_nearest_triangle_and_stands_back_from_it() {
+        // A triangle across the x axis at 100, another behind it at 150, one beside the ray.
+        let at = |x: f32| [[x, -10.0, -10.0], [x, 10.0, -10.0], [x, 0.0, 10.0]];
+        let near = at(100.0);
+        assert_eq!(ray_meets([0.0; 3], [1.0, 0.0, 0.0], near), Some(100.0));
+        // Met from either side, but not behind the ray's start, nor along its plane.
+        assert_eq!(
+            ray_meets([200.0, 0.0, 0.0], [-1.0, 0.0, 0.0], near),
+            Some(100.0)
+        );
+        assert_eq!(ray_meets([200.0, 0.0, 0.0], [1.0, 0.0, 0.0], near), None);
+        assert_eq!(ray_meets([100.0, 0.0, 0.0], [0.0, 1.0, 0.0], near), None);
+        // Missed beside each of its edges, met at its corners' bounds.
+        assert_eq!(ray_meets([0.0, 0.0, -11.0], [1.0, 0.0, 0.0], near), None);
+        assert_eq!(ray_meets([0.0, 9.0, 0.0], [1.0, 0.0, 0.0], near), None);
+        assert_eq!(ray_meets([0.0, -9.0, 0.0], [1.0, 0.0, 0.0], near), None);
+        assert_eq!(ray_meets([0.0, 1.0, 9.9], [1.0, 0.0, 0.0], near), None);
+        assert_eq!(
+            ray_meets([0.0, 0.0, -10.0], [1.0, 0.0, 0.0], near),
+            Some(100.0)
+        );
+        assert_eq!(
+            ray_meets([0.0, -10.0, -10.0], [1.0, 0.0, 0.0], near),
+            Some(100.0)
+        );
+        assert!(ray_meets([0.0, 4.9, 0.0], [1.0, 0.0, 0.0], near).is_some());
+        assert_eq!(
+            ray_meets([0.0, 5.0, 0.0], [1.0, 0.0, 0.0], near),
+            Some(100.0)
+        );
+        // A triangle in the plane x + y = 100, met by a ray along x = y at (50, 50, 0).
+        let tilted = [[100.0, 0.0, -10.0], [0.0, 100.0, -10.0], [50.0, 50.0, 10.0]];
+        assert_eq!(ray_meets([0.0; 3], [1.0, 1.0, 0.0], tilted), Some(50.0));
+        // It sticks 8.5 short of the nearest, whatever their order; none where its ray meets none.
+        let stuck = stuck_at([0.0; 3], [1.0, 0.0, 0.0], [at(150.0), near]);
+        assert_eq!(stuck, Some([100.0 - STUCK_BACK, 0.0, 0.0]));
+        assert_eq!(stuck_at([0.0; 3], [0.0, 1.0, 0.0], [near]), None);
+        // Along y and along z, from a start off the ray's axis.
+        let across_y = [
+            [-10.0, 100.0, -10.0],
+            [10.0, 100.0, -10.0],
+            [0.0, 100.0, 10.0],
+        ];
+        assert_eq!(
+            stuck_at([1.0, 0.0, 2.0], [0.0, 1.0, 0.0], [across_y]),
+            Some([1.0, 100.0 - STUCK_BACK, 2.0])
+        );
+        let across_z = [
+            [-10.0, -10.0, 100.0],
+            [10.0, -10.0, 100.0],
+            [0.0, 10.0, 100.0],
+        ];
+        assert_eq!(
+            stuck_at([1.0, 2.0, 0.0], [0.0, 0.0, 1.0], [across_z]),
+            Some([1.0, 2.0, 100.0 - STUCK_BACK])
+        );
+        assert_eq!(
+            stuck_at([0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [near, at(150.0)]),
+            None
+        );
+    }
 
     fn at(x: f32, y: f32) -> Spot {
         Spot::new(x, y)

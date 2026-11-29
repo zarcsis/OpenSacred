@@ -67,6 +67,48 @@ impl ModelPoints<'_, '_> {
         found
     }
 
+    /// The triangles of each mesh of the model at `root` and its descendants as last posed, in the
+    /// world, but its worn items' and those that `skips` names (its held items, the arrows stuck in
+    /// it): as a ray meets them against the model's sequence (`GrannyLockSequenceForRayIntersection`,
+    /// `0x5BAB40`, #3978). Every primitive counts, each of its triangles once.
+    pub(crate) fn triangles(
+        &self,
+        root: Entity,
+        meshes: &Assets<Mesh>,
+        skips: impl Fn(Entity) -> bool,
+    ) -> Vec<[[f32; 3]; 3]> {
+        let mut found = Vec::new();
+        let mut stack = vec![root];
+        while let Some(entity) = stack.pop() {
+            if entity != root && (self.worn.contains(entity) || skips(entity)) {
+                continue;
+            }
+            if let Ok((mesh, skin, place, _)) = self.shapes.get(entity)
+                && let Some(mesh) = meshes.get(&mesh.0)
+                && let Some(VertexAttributeValues::Float32x3(positions)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                && let Some(points) = self.posed(mesh, positions, skin, place)
+            {
+                let order: Vec<usize> = match mesh.indices() {
+                    Some(indices) => indices.iter().collect(),
+                    None => (0..points.len()).collect(),
+                };
+                let corner = |index: usize| points.get(index).map(|point| point.to_array());
+                found.extend(
+                    order
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .filter_map(|&[a, b, c]| Some([corner(a)?, corner(b)?, corner(c)?])),
+                );
+            }
+            if let Ok(kids) = self.children.get(entity) {
+                stack.extend(kids.iter());
+            }
+        }
+        found
+    }
+
     /// The vertices `positions` of the mesh `mesh` in the world, skinned by `skin` where it is
     /// skinned, else at `place`.
     fn posed(
