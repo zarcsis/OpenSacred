@@ -649,6 +649,14 @@ pub const DWARF_ATTACKE: u16 = 1080;
 pub const PISTOL: u8 = 13;
 pub const MUSKET: u8 = 14;
 
+/// The class of what the Dwarf holds as his executor and the order of his gun arts read it
+/// (`0x546F80` with the flag 1, `0x51847F`, `0x51551D`), of the class without the flag `class`
+/// (`motions::class`) and whether he holds a gun (`gun`): a musket's [`MUSKET`], which the
+/// class without the flag gives as 12, a crossbow's; any other as it is.
+pub fn executors_class(class: u8, gun: bool) -> u8 {
+    if gun && class == 12 { MUSKET } else { class }
+}
+
 /// Whether the art `art` is one of the Dwarf's own three that his gun fires ([`DWARF_RUNDUM`],
 /// [`DWARF_HARDHIT`], [`DWARF_ATTACKE`]).
 pub fn dwarf_gun_art(art: u16) -> bool {

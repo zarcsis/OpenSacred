@@ -177,11 +177,12 @@ impl Maker {
             .chain(hands.iter().map(|&(_, values)| values))
             .collect();
         let (class, held) = npcs.hero_gear(&worn);
+        let holds = npcs.hero_holds_valued(&worn, &valued);
         let clips = crate::game::clips_of(
             &self.assets,
             &self.model,
             self.presets,
-            (self.kind, class),
+            (self.kind, class, holds.gun),
             &self.hits,
             &self.points,
         );
@@ -196,7 +197,7 @@ impl Maker {
                 armed: true,
             },
             held,
-            holds: npcs.hero_holds_valued(&worn, &valued),
+            holds,
             armed: npcs.hero_armed(&worn),
             blade: npcs.hero_blade(&worn),
         };

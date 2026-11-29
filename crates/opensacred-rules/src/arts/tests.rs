@@ -2514,6 +2514,30 @@ fn the_dwarfs_gun_arts_are_made_by_their_gun() {
 }
 
 #[test]
+fn the_dwarfs_executor_reads_a_musket_as_a_musket() {
+    // The class without the flag gives a musket's 14 as 12; with a gun held it is a musket again.
+    assert_eq!(executors_class(12, true), MUSKET);
+    // A crossbow's 12 without a gun, and every other class, as it is.
+    assert_eq!(executors_class(12, false), 12);
+    assert_eq!(executors_class(PISTOL, true), PISTOL);
+    assert_eq!(executors_class(8, true), 8);
+    assert_eq!(executors_class(3, false), 3);
+    // So his arts have their slots with a musket in hand, his guns' and his own three's.
+    let slot = |style| match action(8, style, executors_class(12, true)).map(|a| a.clip) {
+        Some(ArtClip::Slot(slot)) => Some(slot),
+        _ => None,
+    };
+    assert_eq!(slot(Style::Flamer), Some(147));
+    assert_eq!(slot(Style::Mortar), Some(145));
+    assert_eq!(slot(Style::Cannon), Some(146));
+    assert_eq!(slot(Style::Attacke), Some(248));
+    assert_eq!(slot(Style::Hardhit), Some(148));
+    assert_eq!(slot(Style::Rundum), Some(248));
+    // As the crossbow's 12 none had one.
+    assert_eq!(action(8, Style::Flamer, 12), None);
+}
+
+#[test]
 fn the_dwarfs_gun_rundum_gathers_three_hostiles_in_sight() {
     let c = |id, distance, hostile| Candidate {
         id,
