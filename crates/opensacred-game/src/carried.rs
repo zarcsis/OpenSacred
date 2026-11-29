@@ -95,7 +95,7 @@ pub(crate) fn carry(commands: &mut Commands, carrier: Entity, carried: Entity) {
 
 /// Where the root of a model goes so that its bone of the world's pose `bone`, now at `bone` with
 /// its root at `root`, lies on the pose `hand`: placed and turned so, the root's scale kept.
-fn root_for(root: Transform, bone: Transform, hand: Transform) -> Transform {
+pub(crate) fn root_for(root: Transform, bone: Transform, hand: Transform) -> Transform {
     let turn = root.rotation.inverse() * bone.rotation;
     let offset = root.rotation.inverse() * (bone.translation - root.translation);
     let rotation = (hand.rotation * turn.inverse()).normalize();
