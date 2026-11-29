@@ -573,7 +573,7 @@ fn load(
         assets,
         &model,
         [idle, walk, run],
-        (class.creature(), held_class),
+        (class.creature(), held_class, holding.0.gun),
         &hits,
         &points,
     );
@@ -655,7 +655,15 @@ fn load(
                 name: 0,
             });
             let (class_borne, _) = npcs.hero_gear(&bearing);
-            let borne = clips_of(assets, &model, presets, (kind, class_borne), &hits, &points);
+            let gun = npcs.hero_holds(&bearing).gun;
+            let borne = clips_of(
+                assets,
+                &model,
+                presets,
+                (kind, class_borne, gun),
+                &hits,
+                &points,
+            );
             anyhow::Ok(arms(&bearing, borne))
         })
         .transpose()?;
@@ -666,7 +674,15 @@ fn load(
         .flatten()
         .map(|(thrown, held, rest)| {
             let (class_rest, _) = npcs.hero_gear(&rest);
-            let bare = clips_of(assets, &model, presets, (kind, class_rest), &hits, &points);
+            let gun = npcs.hero_holds(&rest).gun;
+            let bare = clips_of(
+                assets,
+                &model,
+                presets,
+                (kind, class_rest, gun),
+                &hits,
+                &points,
+            );
             arsenal::Hurled {
                 arms: arms(&rest, bare),
                 item: opensacred_rules::drops::Dropped {
@@ -690,7 +706,15 @@ fn load(
     let bolts = seraphim.then(|| {
         let bare = npcs.hero_put_away(&worn);
         let (class_bare, _) = npcs.hero_gear(&bare);
-        let clips = clips_of(assets, &model, presets, (kind, class_bare), &hits, &points);
+        let gun = npcs.hero_holds(&bare).gun;
+        let clips = clips_of(
+            assets,
+            &model,
+            presets,
+            (kind, class_bare, gun),
+            &hits,
+            &points,
+        );
         arms(&bare, clips)
     });
     let arsenal = (bfg.is_some() || bolts.is_some() || hurled.is_some()).then(|| {
@@ -824,16 +848,18 @@ fn load(
     })
 }
 
-/// The clips of the model `model` of a hero of type `kind` holding what is of `class`: its idle,
-/// walk and run by the model's slots (`0x5467A0`), the `presets` where the slots cannot be read;
-/// its fight stance and its attacks, with the fractions of each at which they hit (`hits`); its
-/// dying clips, the slots 173 and 174; the clips of its arts' actions with their hit points
-/// (`points`, #509); and its pick-up, the slot 172 (#1219).
+/// The clips of the model `model` of a hero of type `kind` holding what is of `class`, a gun in
+/// its hand or not (`gun`): its idle, walk and run by the model's slots (`0x5467A0`), the
+/// `presets` where the slots cannot be read; its fight stance and its attacks, with the fractions
+/// of each at which they hit (`hits`); its dying clips, the slots 173 and 174; the clips of its
+/// arts' actions with their hit points (`points`, #509), by the class that the Dwarf's executor
+/// reads, a musket's kept (`opensacred_rules::arts::executors_class`, #3961); and its pick-up,
+/// the slot 172 (#1219).
 pub fn clips_of(
     assets: &Path,
     model: &str,
     presets: [&str; 3],
-    (kind, class): (u32, u8),
+    (kind, class, gun): (u32, u8, bool),
     hits: &std::collections::HashMap<String, [f32; 2]>,
     points: &std::collections::HashMap<String, Vec<f32>>,
 ) -> forms::Clips {
@@ -879,7 +905,12 @@ pub fn clips_of(
             None => {}
         }
     }
-    let arts = making::clips(kind, class, slots.as_ref(), points);
+    let arts = making::clips(
+        kind,
+        opensacred_rules::arts::executors_class(class, gun),
+        slots.as_ref(),
+        points,
+    );
     let dying = slots
         .as_ref()
         .map(crate::npcs::dying_names)
