@@ -147,6 +147,9 @@ pub struct Doing {
     #[entities]
     taken_up: Option<crate::backbreaker::TakenUp>,
     flung: Option<crate::backbreaker::Flung>,
+    /// A creature that another carries in its hand (#3959).
+    #[entities]
+    carried: Option<crate::carried::Carried>,
     #[entities]
     trampling: Option<crate::trample::Trampling>,
     phase: Option<crate::script_attacks::Phase>,
@@ -227,6 +230,7 @@ impl Doing {
             hurls: saved::<crate::hurled::Hurls>(world, entity, &at),
             taken_up: saved::<crate::backbreaker::TakenUp>(world, entity, &at),
             flung: saved::<crate::backbreaker::Flung>(world, entity, &at),
+            carried: saved::<crate::carried::Carried>(world, entity, &at),
             trampling: saved::<crate::trample::Trampling>(world, entity, &at),
             phase: saved::<crate::script_attacks::Phase>(world, entity, &at),
             glances: saved::<crate::glance::Counts>(world, entity, &at),
@@ -297,6 +301,7 @@ impl Doing {
         put::<crate::hurled::Hurls>(&mut creature, self.hurls, &at);
         put::<crate::backbreaker::TakenUp>(&mut creature, self.taken_up, &at);
         put::<crate::backbreaker::Flung>(&mut creature, self.flung, &at);
+        put::<crate::carried::Carried>(&mut creature, self.carried, &at);
         put::<crate::trample::Trampling>(&mut creature, self.trampling, &at);
         put::<crate::script_attacks::Phase>(&mut creature, self.phase, &at);
         put::<crate::glance::Counts>(&mut creature, self.glances, &at);
@@ -542,6 +547,7 @@ pub const SAVED: &[&str] = &[
     "opensacred_game::hurled::Hurls",
     "opensacred_game::backbreaker::TakenUp",
     "opensacred_game::backbreaker::Flung",
+    "opensacred_game::carried::Carried",
     "opensacred_game::trample::Trampling",
     "opensacred_game::script_attacks::Phase",
     "opensacred_game::glance::Counts",

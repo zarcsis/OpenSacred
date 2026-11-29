@@ -49,6 +49,7 @@ mod burning_bones;
 mod burns;
 mod busy_dialog;
 mod butterflies;
+mod carried;
 mod carry;
 mod cast_sights;
 mod chain_bolts;
@@ -583,6 +584,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         burns::BurnsPlugin,
         busy_dialog::BusyDialogPlugin,
         butterflies::ButterfliesPlugin,
+        carried::CarriedPlugin,
         carry::CarryPlugin,
         cast_sights::CastSightsPlugin,
         chain_bolts::ChainBoltsPlugin,
