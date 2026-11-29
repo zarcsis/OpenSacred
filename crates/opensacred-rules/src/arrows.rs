@@ -488,7 +488,7 @@ pub fn ray_meets(origin: [f32; 3], direction: [f32; 3], [a, b, c]: [[f32; 3]; 3]
     let (ab, ac) = (sub(b, a), sub(c, a));
     let h = cross(direction, ac);
     let det = dot(ab, h);
-    if det.abs() < f32::EPSILON {
+    if det == 0.0 {
         return None;
     }
     let s = sub(origin, a);
@@ -628,10 +628,36 @@ mod tests {
             Some(100.0)
         );
         assert!(ray_meets([0.0, 4.9, 0.0], [1.0, 0.0, 0.0], near).is_some());
+        assert_eq!(
+            ray_meets([0.0, 5.0, 0.0], [1.0, 0.0, 0.0], near),
+            Some(100.0)
+        );
+        // A triangle in the plane x + y = 100, met by a ray along x = y at (50, 50, 0).
+        let tilted = [[100.0, 0.0, -10.0], [0.0, 100.0, -10.0], [50.0, 50.0, 10.0]];
+        assert_eq!(ray_meets([0.0; 3], [1.0, 1.0, 0.0], tilted), Some(50.0));
         // It sticks 8.5 short of the nearest, whatever their order; none where its ray meets none.
         let stuck = stuck_at([0.0; 3], [1.0, 0.0, 0.0], [at(150.0), near]);
         assert_eq!(stuck, Some([100.0 - STUCK_BACK, 0.0, 0.0]));
         assert_eq!(stuck_at([0.0; 3], [0.0, 1.0, 0.0], [near]), None);
+        // Along y and along z, from a start off the ray's axis.
+        let across_y = [
+            [-10.0, 100.0, -10.0],
+            [10.0, 100.0, -10.0],
+            [0.0, 100.0, 10.0],
+        ];
+        assert_eq!(
+            stuck_at([1.0, 0.0, 2.0], [0.0, 1.0, 0.0], [across_y]),
+            Some([1.0, 100.0 - STUCK_BACK, 2.0])
+        );
+        let across_z = [
+            [-10.0, -10.0, 100.0],
+            [10.0, -10.0, 100.0],
+            [0.0, 10.0, 100.0],
+        ];
+        assert_eq!(
+            stuck_at([1.0, 2.0, 0.0], [0.0, 0.0, 1.0], [across_z]),
+            Some([1.0, 2.0, 100.0 - STUCK_BACK])
+        );
         assert_eq!(
             stuck_at([0.0, 0.0, 30.0], [1.0, 0.0, 0.0], [near, at(150.0)]),
             None
