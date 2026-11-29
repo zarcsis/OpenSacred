@@ -345,6 +345,7 @@ mod tests {
             words: Vec::new(),
             socketed: Vec::new(),
             name: 0,
+            half: None,
         }
     }
 

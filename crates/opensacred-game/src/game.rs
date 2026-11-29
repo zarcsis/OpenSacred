@@ -653,6 +653,7 @@ fn load(
                 words,
                 socketed: Vec::new(),
                 name: 0,
+                half: None,
             });
             let (class_borne, _) = npcs.hero_gear(&bearing);
             let gun = npcs.hero_holds(&bearing).gun;
