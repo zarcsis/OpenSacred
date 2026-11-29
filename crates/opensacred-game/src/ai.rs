@@ -397,7 +397,11 @@ fn turn_on_attackers(
                 Has<crate::backbreaker::Flung>,
             ),
         ),
-        (Without<crate::npcs::Dies>, Without<crate::riding::Ridden>),
+        (
+            Without<crate::npcs::Dies>,
+            Without<crate::riding::Ridden>,
+            Without<crate::carried::Carried>,
+        ),
     >,
 ) {
     for hit in hits.read() {
@@ -484,7 +488,11 @@ fn run_off(
                 Has<crate::backbreaker::Flung>,
             ),
         ),
-        (Without<crate::npcs::Dies>, Without<crate::riding::Ridden>),
+        (
+            Without<crate::npcs::Dies>,
+            Without<crate::riding::Ridden>,
+            Without<crate::carried::Carried>,
+        ),
     >,
     foes: Query<(&Transform, &crate::fight::Health), Without<crate::npcs::Dies>>,
 ) {
@@ -1013,7 +1021,11 @@ fn think(
             Has<crate::making::Knocked>,
             Option<&crate::effects::Effects>,
         ),
-        (Without<Body>, Without<crate::npcs::Dies>),
+        (
+            Without<Body>,
+            Without<crate::npcs::Dies>,
+            Without<crate::carried::Carried>,
+        ),
     >,
     (queued, npcs, mut shots, heroes): (
         Query<

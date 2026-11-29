@@ -156,6 +156,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/burns.rs`: The burns of the effect 62
 - `crates/opensacred-game/src/busy_dialog.rs`: The interface's busy dialog
 - `crates/opensacred-game/src/butterflies.rs`: The butterflies
+- `crates/opensacred-game/src/carried.rs`: The creatures that another carries in its right hand
 - `crates/opensacred-game/src/carry.rs`: A saved hero carried into a game
 - `crates/opensacred-game/src/cast_sights.rs`: The sights of the casts in their casters' hands
 - `crates/opensacred-game/src/chain_bolts.rs`: The look of the chain lightning
