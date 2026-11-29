@@ -439,9 +439,14 @@ The shot's steps, its sub-states `+0x152` (read 2026-11-21 for #3303, **confirme
   - neither reached the arrow's start nor the impact's; the frames show the flash at the muzzle, the pistol's the larger (its scale 2), the damage's number over the goblin at once, and nothing between them;
   - each strike drew a pink beam from the goblin to the Dwarf: the leech 841 of the shipped Dwarf's items (`0x570B97` probed; docs/re/effects.md, "The laser beams"), the resolution's, not the shot's;
   - the blend of 0.25, where the start gives a gun's clip 0 unless its shooter has `+0x200` bit `0x8000`, says the hero had that bit (**hypothesis**: what sets it not read).
+- The shot is any shooter's action 5, so a creature that held a gun would strike at once and loose nothing too (by code); but no creature of the campaigns holds one (counted 2026-11-28 for #3966 over the converted masters of the 20 trees, `assets-src/netscript/<tree>/` and `tables/`, **confirmed** by the data and by the code that reads them; the guns the types 1849, 1853 to 1857, 7724 and 7816 to 7821, the weapon kinds 13 and 14):
+  - none of the 256 lists of `wea.bin` (`tables/weapon_groups.ron`), which are the whole of the pools once the start script has run (docs/re/spawning.md, "`MakeGroup`"), holds a gun, so none of the 22,762 `MakeGroup` rules of each tree gives one, nor a `CreateNPC` of the operand `0x54`, which takes its items by those rules (29, 23 or 8 such records in a tree);
+  - no `CreateNPC` of the 20 trees names a gun among its items, the `0x02` operands after its creature (the Seraphim's tree: 6,412 records, 1,798 with items, 167 items, none a gun);
+  - the general maker gives the kinds 12, 7, 1, 2, 8, 3 and 5 alone (docs/re/spawning.md, "The general maker"), the types' own lists of the first item name no gun, and `Creature.pak` holds no items (`tables/creatures.ron`);
+  - so only a hero holds a gun (docs/re/arts.md, "The Dwarf's"), and a hired follower holds what its `CreateNPC` gave it (docs/re/ai.md, "The scripts' hired followers").
 
 `opensacred-game` follows it for the hero since #3960 (`attack::gun_strike`): its shot with a gun looses no arrow and makes no sound of a bow's, and as its clip begins, and at each going on of a held shot, it fires (the flash 1172 and the gunfire, `gun_fires`, `sfx`) and, where its gun's model has the muzzle and a line of sight or flight leads to its target on its level (`making::in_sight`), strikes the target at once, a plain hit at range.
-Not followed: a creature's shot with a gun, which looses an arrow still (#3966).
+A creature's shot with a gun looses an arrow still, which no creature of the campaigns comes to, none holding a gun (above, #3966).
 
 **Seen** 2026-11-21 (#3303; the ticks 0.10 to 0.12 s):
 
