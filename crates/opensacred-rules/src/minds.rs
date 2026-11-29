@@ -629,10 +629,12 @@ enum Charge {
     /// Its ride away, of the legs ridden.
     Away(u8),
 }
-/// The marks' bits of a creature that swoops at its target in melee (`0x4D74F9`–`0x4D765B`;
-/// docs/re/ai.md, "The flyers", "Swooping"): `0x80`, which the Vampiress's distracting bat 595
-/// takes as her art 1036 makes it ([`Mind::distracts`]), and `0x100`, which none takes.
-const SWOOPS: u16 = 0x180;
+/// The marks of a creature that swoops at its target in melee (`0x4D74F9`–`0x4D765B`;
+/// docs/re/ai.md, "The flyers", "Swooping"), each the whole mark, its `0xF000` bits with it, as the
+/// specials' dispatch compares it (`0x4D51B1`, #3972): `0x80`, which the Vampiress's distracting
+/// bat 595 takes as her art 1036 makes it ([`Mind::distracts`]), and `0x100`, which none takes;
+/// the dark elves' `0x1FF` and 701's `0x1FE`, which hold both bits, have cases of their own.
+const SWOOPS: [u16; 2] = [0x80, 0x100];
 /// The mark of the flyers that take their swoop at a melee decision on the ground by a roll
 /// `rand() % 4` of [`SWOOP_ROLL`], the gargoyles, the harpies and the flight lizards (the table
 /// `0x4DB7E0` → `0x4D74F9`; docs/re/ai.md, "The flyers", #3707), and how near its target a pass
@@ -1825,16 +1827,16 @@ impl Mind {
         self.phase = Some((self.mark() & 0xF080) | 0x80);
     }
 
-    /// Whether it swoops at its target in melee: its mark of [`SWOOPS`] (`0x4D74F9`), or the
+    /// Whether it swoops at its target in melee: its mark one of [`SWOOPS`] (`0x4D74F9`), or the
     /// mark [`SWOOPS_BY_ROLL`] while it is aloft in its swoop (#3707).
     pub fn swoops(&self) -> bool {
-        self.mark() & SWOOPS != 0 || (self.flying && self.swoops_by_roll())
+        SWOOPS.contains(&self.mark()) || (self.flying && self.swoops_by_roll())
     }
 
     /// Whether it is of the mark that takes its swoop by a roll at its melee decisions, the mark
-    /// [`SWOOPS_BY_ROLL`] alone, its other bits but the `0xF000` none.
+    /// [`SWOOPS_BY_ROLL`] alone, the whole mark as the dispatch compares it (`0x4D51B1`, #3972).
     fn swoops_by_roll(&self) -> bool {
-        self.mark() & 0x0FFF == SWOOPS_BY_ROLL
+        self.mark() == SWOOPS_BY_ROLL
     }
 
     /// Whether it is aloft in its swoop, which a blow may fell ([`swoop_fall_chance`]): fighting,
@@ -8077,6 +8079,38 @@ mod tests {
     }
 
     #[test]
+    fn the_marks_swoop_by_their_whole_values_not_their_bits() {
+        use crate::spawning::Script;
+        let at = |x, y| Spot::new(x, y);
+        let target = at(1_000.0, 500.0);
+        // The dark elf 319 (the Wood Elf's companion) and Sharifo 701, of the marks `0x1FF` and
+        // `0x1FE`, hold the bits of `0x80` and `0x100` but are neither (#3972).
+        for creature in [319, 320, 321, 326, 133, 701] {
+            let mut mind = Mind::new(target, 0x1, (true, false), None, SPEEDS, (creature, 0));
+            assert!(mind.mark() & 0x180 != 0, "{creature}");
+            assert!(!mind.swoops(), "{creature}");
+            mind.flying = true;
+            assert!(!mind.swoops(), "{creature}");
+            // In melee beyond its reach it walks at its target, its flyer's bit cleared.
+            mind.fighting = true;
+            let here = target + at(400.0, 0.0);
+            let sight = Pursuit {
+                hero: target,
+                ..listed(here, 0, here)
+            };
+            let next = mind.pursue(&sight, || true, &mut Script::new(vec![3; 16]));
+            assert!(!matches!(next, Some(Pursues::Swoops { .. })), "{next:?}");
+            assert!(!mind.flying, "{creature}");
+        }
+        // The marks `0x80` and `0x100` swoop, and `0x80` with a bit of `0xF000` does not.
+        let mut bat = Mind::new(target, 0x1, (true, false), None, SPEEDS, (594, 0));
+        for (mark, swoops) in [(0x80, true), (0x100, true), (0x1080, false), (0x180, false)] {
+            bat.phase = Some(mark);
+            assert_eq!(bat.swoops(), swoops, "{mark:#x}");
+        }
+    }
+
+    #[test]
     fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
         let mut rng = Rng::of(7, 0, 1);
         let at = |x, y| Spot::new(x, y);
@@ -8095,10 +8129,14 @@ mod tests {
         bat.distracts();
         assert_eq!(bat.mark(), 0x80);
         assert!(bat.swoops());
-        // The mark keeps its high bits and its own `0x80`, clearing the rest.
+        // The mark keeps its high bits and its own `0x80`, clearing the rest; with a high bit it
+        // is no `0x80`, and swoops not, as the dispatch compares the whole mark (#3972).
         bat.phase = Some(0x10A1);
         bat.distracts();
         assert_eq!(bat.mark(), 0x1080);
+        assert!(!bat.swoops());
+        bat.phase = None;
+        bat.distracts();
         bat.fighting = true;
         let sight = |here: Spot, walk: Option<Spot>| Pursuit {
             hero: target,
