@@ -1,12 +1,13 @@
 //! The Gladiator's backbreaker 1010 carries its target and throws it down (#3127; docs/re/arts.md,
-//! "The Gladiator's"): as `making`'s arm takes the target up it hangs fastened to his `Bip01 Neck`,
-//! else his `Bip01 R Hand`, its model's root on the bone's place and orientation as the client's
-//! attach fastens a model to a bone (`0x44C670`), playing its first hit clip, the slot 175, once
-//! at the rate 1.0 (`0x502EFC`–`0x50317B`); as the arm lets it go it is put at his right hand's
-//! point, its heading back, plays its dying clip, the slot 173, once at the rate 1.0, and flies
-//! the throw's flight (`arts::backbreaker_throw`, `0x5014C7`–`0x501769`) until the ground takes
-//! it, neither walking nor striking meanwhile. A taker who makes the art no more, or is gone,
-//! drops it where it hangs onto the ground.
+//! "The Gladiator's"): as `making`'s arm takes the target up it hangs by its own `Bip01 Neck` from
+//! his `Bip01 R Hand`, turned as the hand turns, as Granny's attachment joins the two (`0x44C670`,
+//! #3965; `carried::root_for`), playing its first hit clip, the slot 175, once at the rate 1.0
+//! (`0x502DF5`–`0x50317B`), standing in no cell's way, his right hand's weapon put away meanwhile;
+//! a target without the neck, or a taker without the hand, is held not. As the arm lets it go it is
+//! put at his right hand's point, its heading back, plays its dying clip, the slot 173, once at the
+//! rate 1.0, and flies the throw's flight (`arts::backbreaker_throw`, `0x5014C7`–`0x501769`) until
+//! the ground takes it, neither walking nor striking meanwhile, his weapon in his hand again. A
+//! taker who makes the art no more, or is gone, drops it where it hangs onto the ground.
 
 use bevy::prelude::*;
 use opensacred_rules::arts;
@@ -18,8 +19,10 @@ use crate::making::{Playing, Worn};
 use crate::npcs::ScriptClip;
 use crate::terrain::{Heights, Level};
 
-/// The bones the target hangs at, the first its taker's model has (`0x44C670`).
-const CARRIED_AT: [&str; 2] = ["Bip01 Neck", "Bip01 R Hand"];
+/// The target's bone that hangs from its taker's hand, and the taker's bone that holds it
+/// (`0x502E3F`, `0x502ED0`).
+const HANGS_BY: [&str; 1] = ["Bip01 Neck"];
+const CARRIED_AT: [&str; 1] = ["Bip01 R Hand"];
 /// The bone whose point the target is let go at (`0x44CA30`).
 pub(crate) const LET_GO_AT: [&str; 1] = ["Bip01 R Hand"];
 /// The target's first hit clip (`HIT_A`), which it plays as it hangs (`0x50317B`).
@@ -137,18 +140,26 @@ pub(crate) fn model_height(at: f32, ground: f32) -> f32 {
     (at - ground).max(0.0) / crate::iso::height(crate::iso::PIXELS_PER_MODEL_HEIGHT)
 }
 
-/// Holds each creature taken up at its taker's bone at each frame: its model's root on the
-/// bone's place and orientation, its own scale kept. One whose taker makes the art on it no more
-/// is dropped onto the ground where it hangs, its heading back.
+/// Holds each creature taken up at its taker's hand at each frame: its neck on the hand, turned as
+/// the hand turns, its own scale kept, by the bones' poses of the frame before (`0x44C670`,
+/// `carried::root_for`). One whose model lacks the neck, or whose taker's lacks the hand, is held
+/// not (`0x502F78`); one whose taker makes the art on it no more is dropped onto the ground where
+/// it hangs, its heading back.
 fn carry(
     mut commands: Commands,
-    mut taken: Query<(Entity, &mut Transform, &TakenUp, &InTheWay)>,
+    mut taken: Query<(
+        Entity,
+        &mut Transform,
+        &GlobalTransform,
+        &TakenUp,
+        &InTheWay,
+    )>,
     makers: Query<&Playing>,
     children: Query<&Children>,
     (bones, worn): (Query<(&Name, &GlobalTransform)>, Worn),
     heights: Res<Heights>,
 ) {
-    for (entity, mut transform, up, way) in &mut taken {
+    for (entity, mut transform, global, up, way) in &mut taken {
         let holds = makers
             .get(up.by)
             .is_ok_and(|playing| playing.target() == entity);
@@ -160,12 +171,44 @@ fn carry(
             debug!("backbreaker: {entity} dropped where it hung");
             continue;
         }
-        let bone = crate::making::bone_entity(up.by, &CARRIED_AT, &children, (&bones, &worn))
-            .and_then(|bone| bones.get(bone).ok());
-        if let Some((_, at)) = bone {
-            transform.translation = at.translation();
-            transform.rotation = at.rotation();
+        let pose = |root: Entity, names: &[&str]| {
+            crate::making::bone_entity(root, names, &children, (&bones, &worn))
+                .and_then(|bone| bones.get(bone).ok())
+                .map(|(_, at)| at.compute_transform())
+        };
+        let (Some(neck), Some(hand)) = (pose(entity, &HANGS_BY), pose(up.by, &CARRIED_AT)) else {
+            debug!("backbreaker: {entity} has no neck or its taker no hand; held not");
+            commands
+                .entity(entity)
+                .remove::<(TakenUp, crate::npcs::ScriptClip)>();
+            continue;
+        };
+        *transform = crate::carried::root_for(global.compute_transform(), neck, hand);
+    }
+}
+
+/// Puts away the right hand's weapon of a taker while it holds a creature, whose id its hand's slot
+/// holds instead (`+0x1D8`, `0x50308D`), and shows it again once it holds none, as the original
+/// equips it anew at the let-go (**seen**; docs/re/arts.md, "The Gladiator's").
+fn put_away(
+    taken: Query<&TakenUp>,
+    mut wielded: Query<(
+        &crate::npcs::Wielded,
+        &crate::models::OrderedWith,
+        &mut Visibility,
+    )>,
+) {
+    for (wielded, holder, mut visibility) in &mut wielded {
+        if wielded.half() != 1 {
+            continue;
         }
+        let holds = taken.iter().any(|up| up.by == holder.0);
+        let wanted = if holds {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        visibility.set_if_neq(wanted);
     }
 }
 
@@ -198,7 +241,7 @@ impl Plugin for BackbreakerPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (carry, fling)
+            (carry, fling, put_away)
                 .in_set(Unpaused)
                 .in_set(Step::Npcs)
                 .run_if(in_state(AppState::InGame)),
