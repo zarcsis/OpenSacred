@@ -440,6 +440,9 @@ The shot's steps, its sub-states `+0x152` (read 2026-11-21 for #3303, **confirme
   - each strike drew a pink beam from the goblin to the Dwarf: the leech 841 of the shipped Dwarf's items (`0x570B97` probed; docs/re/effects.md, "The laser beams"), the resolution's, not the shot's;
   - the blend of 0.25, where the start gives a gun's clip 0 unless its shooter has `+0x200` bit `0x8000`, says the hero had that bit (**hypothesis**: what sets it not read).
 
+`opensacred-game` follows it for the hero since #3960 (`attack::gun_strike`): its shot with a gun looses no arrow and makes no sound of a bow's, and as its clip begins, and at each going on of a held shot, it fires (the flash 1172 and the gunfire, `gun_fires`, `sfx`) and, where its gun's model has the muzzle and a line of sight or flight leads to its target on its level (`making::in_sight`), strikes the target at once, a plain hit at range.
+Not followed: a creature's shot with a gun, which looses an arrow still.
+
 **Seen** 2026-11-21 (#3303; the ticks 0.10 to 0.12 s):
 
 - a soldier 279 with a bow, 6 cells from the hero: the slot 114 (`SOLD_ATTACK_BOGEN_A`, 2.78 s) at the rate 1.4, so 1.589 s long, its `a` 0.609467; the blend ran at the tick after the start and was over at the second; no arrow at the fraction 0.6085 and one at the next tick's 0.6715; its 140 arrows left 0.97 to 1.08 s after the shot's start, the shot ended 0.18 to 0.23 s after the arrow (two ticks), about 0.35 s before its clip's end, and the next started 0.20 to 0.45 s later, an arrow each 1.38 to 1.75 s (the median 1.50 s);
