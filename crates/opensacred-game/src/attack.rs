@@ -346,6 +346,47 @@ pub(crate) fn aim(
     }
 }
 
+/// What a gun's shot needs to strike: the shooter's gun's muzzle ([`crate::gun_fires::muzzle`])
+/// and the terrain's line of sight or flight ([`crate::making::in_sight`]).
+type GunSight<'w, 's> = (
+    Query<'w, 's, &'static Children>,
+    Query<'w, 's, (&'static Name, &'static GlobalTransform)>,
+    crate::making::Worn<'w, 's>,
+    Option<Res<'w, crate::terrain::Heights>>,
+);
+
+/// The strike of the hero's gun's shot as its clip begins (`0x4DD12C`–`0x4DD331`, and at a held
+/// shot's going on `0x4DF3DB`–`0x4DF586`; docs/re/fight.md, "A gun's shot", #3960): the attack
+/// action's plain hit at its target, of its share and at range, where the gun's model has its
+/// muzzle, the bone whose flash shows with it, and a line of sight or flight leads from the hero
+/// on its level to the target; none at a point, which names no creature. Nothing flies.
+fn gun_strike(
+    hero: Entity,
+    (here, level): (Vec3, crate::terrain::Level),
+    (target, at): (Option<Entity>, Option<Vec3>),
+    share: f32,
+    (children, bones, worn, heights): &GunSight,
+) -> Option<fight::Hit> {
+    let (target, at) = (target?, at?);
+    crate::gun_fires::muzzle(hero, children, (bones, worn))?;
+    let heights = heights.as_deref()?;
+    crate::making::in_sight(here, at, level, heights).then_some(fight::Hit {
+        fixed: None,
+        sure: false,
+        poison: false,
+        ward: false,
+        hurled: false,
+        object: false,
+        mount: false,
+        marks: false,
+        attacker: hero,
+        target,
+        share,
+        ranged: true,
+        art: None,
+    })
+}
+
 /// A roll of the client's `rand()` over 32,767, from 0 to 1.
 fn rand_share(dice: &mut opensacred_rules::spawning::Rng) -> f32 {
     f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
@@ -425,6 +466,7 @@ fn engage(
         Option<Res<crate::hero::Hero>>,
         Res<crate::under_cursor::UnderCursor>,
     ),
+    sight: GunSight,
 ) {
     let Some(clips) = clips else {
         return;
@@ -555,8 +597,10 @@ fn engage(
                     // Its shot leaves at the clip's first hit, an arrow from its left hand toward
                     // its target (`0x4DD90E`, `0x4EB700`), which the arrows fly and hit, with its
                     // bow's sound as a creature's (`0x4DCB80`, #1475); one of a Ctrl click on the
-                    // ground toward the click's point, which names no creature (seen, #3577).
-                    if striking.struck == 1 {
+                    // ground toward the click's point, which names no creature (seen, #3577). A
+                    // gun's looses nothing, its strike struck as its clip began (`0x4DE6BB`,
+                    // #3960).
+                    if striking.struck == 1 && !gun {
                         blows.write(crate::sfx::Blow::Shot { shooter: hero });
                         shots.write(crate::arrows::Loose {
                             shooter: hero,
@@ -675,6 +719,17 @@ fn engage(
                 striking.struck = 0;
                 if striking.bolt.is_none() {
                     fires.write(crate::sfx::Gunfire { shooter: hero });
+                    if gun
+                        && let Some(hit) = gun_strike(
+                            hero,
+                            (here, body.level()),
+                            (attack.target, target),
+                            share,
+                            &sight,
+                        )
+                    {
+                        hits.write(hit);
+                    }
                 }
                 continue;
             }
@@ -866,9 +921,21 @@ fn engage(
                 group: crate::voices::ATTACK,
             });
         }
-        // A shot's clip that starts fires a gun held (`0x4DD1FE`, `0x4DF442`; #1963).
+        // A shot's clip that starts fires a gun held (`0x4DD1FE`, `0x4DF442`; #1963), which
+        // strikes at once (#3960).
         if ranged && bolt.is_none() {
             fires.write(crate::sfx::Gunfire { shooter: hero });
+            if gun
+                && let Some(hit) = gun_strike(
+                    hero,
+                    (here, body.level()),
+                    (attack.target, target),
+                    share,
+                    &sight,
+                )
+            {
+                hits.write(hit);
+            }
         }
         commands.entity(hero).insert(Striking {
             node: *node,

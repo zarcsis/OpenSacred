@@ -3603,8 +3603,9 @@ fn make(
 /// Whether a line of sight or of flight leads from `here` to `there`, tested on the level `level`:
 /// the straight way of the flyer's flag (`0x4FCC80`), over the water and the fences, which the
 /// Dwarf's gun arts ask at their order, at their first run and of the creatures his `Rundum`
-/// gathers (`0x4FD40D`, `0x51852B`, `0x518760`).
-fn in_sight(
+/// gathers (`0x4FD40D`, `0x51852B`, `0x518760`), and a gun's shot of its target (`0x4DD2B4`,
+/// `attack`).
+pub(crate) fn in_sight(
     here: Vec3,
     there: Vec3,
     level: crate::terrain::Level,
