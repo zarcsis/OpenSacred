@@ -104,7 +104,7 @@ impl Form {
                 assets,
                 &model,
                 NIGHT_CLIPS,
-                (rules::VAMPIRESS_BY_NIGHT, CLAWS),
+                (rules::VAMPIRESS_BY_NIGHT, CLAWS, false),
                 hits,
                 points,
             ),

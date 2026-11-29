@@ -1123,10 +1123,11 @@ fn make(
             .find(|(own, _)| own(making.art))
             .map(|(_, shot)| shot)
             .filter(|_| holding.is_some_and(|holding| holding.0.ranged && !holding.0.gun));
-            // The class of the gun in hand of one of the Dwarf's own three (#3122).
+            // The class of the gun in hand of one of the Dwarf's own three (#3122), a musket's
+            // as his order reads it (#3961).
             let gun = holding
                 .filter(|holding| holding.0.gun && arts::dwarf_gun_art(making.art))
-                .map(|holding| holding.0.class);
+                .map(|holding| arts::executors_class(holding.0.class, holding.0.gun));
             if raises {
                 let level = body.level();
                 let takes = corpses.get(making.target).is_ok_and(|(at, corpse)| {
