@@ -128,7 +128,7 @@ impl Crowd {
 
 /// Takes the cells the creatures stand on, the hero's at its level of now, and an object's its
 /// logical position's, its `0x04` cell, wherever its model is drawn (`npcs::Object`); a creature
-/// that another carries stands on none (`0x5FC8B0`, `carried`).
+/// that another carries or holds stands on none (`0x5FC8B0`, `carried`, `backbreaker`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -144,7 +144,10 @@ pub fn gather(
             Option<&Object>,
             Option<(&crate::followers::Follower, &crate::ai::Mind)>,
         ),
-        Without<crate::carried::Carried>,
+        (
+            Without<crate::carried::Carried>,
+            Without<crate::backbreaker::TakenUp>,
+        ),
     >,
 ) {
     crowd.cells.clear();
