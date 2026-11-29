@@ -31,6 +31,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-convert/src/models.rs`: `models` subcommand
 - `crates/opensacred-convert/src/netscript.rs`: `netscript` subcommand
 - `crates/opensacred-convert/src/portraits.rs`: The creatures' portraits of the dialogues' window
+- `crates/opensacred-convert/src/releases.rs`: The bows' and the crossbows' shots' clips whose arrows the converter lets go before the original does
 - `crates/opensacred-convert/src/script_repairs.rs`: Repairs of the scripts' data (docs/02 §7.1) that `netscript` makes as it writes the trees
 - `crates/opensacred-convert/src/sound.rs`: `sound` subcommand
 - `crates/opensacred-convert/src/tables.rs`: `tables` subcommand

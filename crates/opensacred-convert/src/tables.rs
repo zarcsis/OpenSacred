@@ -27,6 +27,7 @@ use opensacred_formats::tables;
 use opensacred_formats::text::sacred_hash;
 use serde::Serialize;
 
+use crate::releases;
 use crate::verify::{read_game_file, read_reference_file};
 
 /// How many indices a short description's text lies after the long one's (`0x5893B0`).
@@ -226,6 +227,8 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<Summary> {
         .into_iter()
         .zip(params)
         .map(|(name, m)| Motion {
+            // The bows' clips whose arrows leave before their fractions (#3983).
+            release: releases::release(&name),
             name,
             value_06: m.value_06,
             floats_46: m.floats_46,
@@ -959,6 +962,24 @@ mod tests {
         );
         let motions: Vec<Motion> = ron::from_str(&read(MOTIONS)).unwrap();
         assert_eq!(motions.len(), 3_423);
+        // The nine bows' and crossbows' clips whose arrows leave at the end of their holds, each
+        // a motion of the paks, before its first fraction (docs/02 §4.1, #3983): the Wood Elf's
+        // bow at 0.49 of its 0.536.
+        let released: Vec<&Motion> = motions.iter().filter(|m| m.release.is_some()).collect();
+        assert_eq!(released.len(), 9);
+        assert!(
+            released
+                .iter()
+                .all(|m| m.release.is_some_and(|r| r > 0.0 && r < m.floats_62[1]))
+        );
+        let release = |name: &str| {
+            motions
+                .iter()
+                .find(|m| m.name.eq_ignore_ascii_case(name))
+                .and_then(|m| m.release)
+        };
+        assert_eq!(release("ELFF_ATTACK_BOGEN_A.GRN"), Some(0.49));
+        assert_eq!(release("ELFF_ATTACK_ARMBRUST_A.GRN"), None);
         let _: Vec<Creature> = ron::from_str(&read(CREATURES)).unwrap();
         let _: Vec<Trigger> = ron::from_str(&read(TRIGGERS)).unwrap();
         // The arts come back from their text as they were read.

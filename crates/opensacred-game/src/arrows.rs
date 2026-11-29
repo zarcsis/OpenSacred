@@ -44,11 +44,12 @@ pub const NECK: &str = "Bip01 Neck";
 const HAND_HEIGHT: f32 = 80.0;
 
 /// A shot's arrow leaving its shooter's hand toward its target (`cEventArrow`, the event 9,
-/// `0x4EB700`), which the shot's clip sends at its fraction (`npcs::Strikes`), and the combat art
-/// it is a shot of, if any; or toward a point on the ground, `at`, a shot whose target names no
-/// creature (a hero's after a Ctrl click on the ground, docs/re/fight.md, "The shots' chain",
-/// #3577), its arrow flying level from the hand along the line to the point, its `target`
-/// [`Entity::PLACEHOLDER`].
+/// `0x4EB700`), which the shot's clip sends at the frame of its fraction, or of its repaired
+/// release (`npcs::Strikes`, `attack::Striking`; docs/decisions/fight.md, "Arrows leave the bow
+/// before it swings aside"), and the combat art it is a shot of, if any; or toward a point on the
+/// ground, `at`, a shot whose target names no creature (a hero's after a Ctrl click on the
+/// ground, docs/re/fight.md, "The shots' chain", #3577), its arrow flying level from the hand
+/// along the line to the point, its `target` [`Entity::PLACEHOLDER`].
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Loose {
     pub shooter: Entity,
