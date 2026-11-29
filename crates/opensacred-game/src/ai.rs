@@ -1650,14 +1650,12 @@ fn pursue(
         }
         let here = transform.translation;
         // Its target: its foe, a creature, or the hero. A foe dead or gone it leaves; the hero it
-        // leaves alone while she dominates it (the effect 13), or while its sides are turned over
-        // (the effect 14).
+        // leaves alone while its sides are turned over (the effect 14); confused (the effect 13)
+        // it strikes none, its melee stopped at each decision (`0x4E0509`, `0x4E05C5`, #3976).
         let foe = mind.foe();
-        if foe.is_none()
-            && (mind.turned
-                || unseen
-                || effects.is_some_and(|effects| effects.holds(opensacred_rules::arts::DOMINATED)))
-        {
+        let confused =
+            effects.is_some_and(|effects| effects.holds(opensacred_rules::arts::DOMINATED));
+        if confused || (foe.is_none() && (mind.turned || unseen)) {
             continue;
         }
         // Whether its target makes an art or a spell, which refuses its flight: the hero's art

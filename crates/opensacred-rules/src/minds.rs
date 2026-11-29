@@ -201,6 +201,22 @@ pub fn hostile(side: u8, creature: u32, other_side: u8, other: u32) -> bool {
         || hunts(other, creature)
 }
 
+/// How near a creature turned over takes its foe of the hero's hostiles ([`turned_foe`]).
+pub const TURNED_TAKES_WITHIN: f32 = 1_000.0;
+
+/// The foe that a creature turned over by the effect 14 takes by its behaviour of `0x40000`
+/// (`0x4EF150` at `0x4EFE3F`, sending itself the event `0x100`; docs/re/ai.md, "Foes among the
+/// creatures", #3976): the nearest of the hero's hostiles `listed` but itself, nearer it than
+/// [`TURNED_TAKES_WITHIN`], whether it fights or not, its index in `listed`; none without one.
+pub fn turned_foe(listed: &[(Foe, Listed)]) -> Option<usize> {
+    listed
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, seen))| seen.distance < TURNED_TAKES_WITHIN)
+        .min_by(|a, b| a.1.1.distance.total_cmp(&b.1.1.distance))
+        .map(|(index, _)| index)
+}
+
 /// A creature of the hero's list of hostiles (`0xAD3CE0`) as an idle hostile's look sees it
 /// ([`underworld_foe`]): its type, its class, whether the two are hostile one way or the other
 /// by their sides and types ([`hostile`]), its distance from the looker, and the looker's own
@@ -1578,6 +1594,16 @@ impl Mind {
                         // Dormant again, by chance stepping about.
                         idle = true;
                     }
+                }
+            } else if self.turned && !self.fighting {
+                // Its sides turned over (the effect 14), the hero no foe of its: its behaviour of
+                // `0x40000` takes the nearest of the hero's hostiles within 1,000 and fights it,
+                // its index after the fighters' (`0x4EF150` at `0x4EFE3F`, #3976).
+                if let Some(index) = turned_foe(listed) {
+                    self.fighting = true;
+                    self.deciding = true;
+                    thought.attacks = true;
+                    thought.foe = Some(foes.len() + index);
                 }
             } else if self.flags & BEHAVIOURS != 0 && !self.fighting {
                 // A guard that fights takes its behaviour again once its fight is over.
@@ -9954,6 +9980,61 @@ mod tests {
         // The heroes' hostility is the same table's.
         assert_eq!(hostile_to_heroes(2, 76), hostile(2, 76, HEROES, 0));
         assert!(hostile_to_heroes(6, 75) && !hostile_to_heroes(3, 689));
+    }
+
+    #[test]
+    fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() {
+        let seen = |distance| Listed {
+            creature: 76,
+            class: 8,
+            hostile: false,
+            distance,
+        };
+        let foe = |x| Foe {
+            at: at(x, 0.0),
+            takes_on: false,
+            size: SIZE,
+        };
+        // The nearest of those nearer than 1,000, whatever their order; none beyond.
+        let listed = [
+            (foe(900.0), seen(900.0)),
+            (foe(300.0), seen(300.0)),
+            (foe(1_200.0), seen(1_200.0)),
+        ];
+        assert_eq!(turned_foe(&listed), Some(1));
+        assert_eq!(turned_foe(&listed[2..]), None);
+        assert_eq!(turned_foe(&[]), None);
+        // A goblin turned over by the effect 14, the hero seen near it, takes that foe at its
+        // first look and fights it, its index after the fighters' (#3976).
+        let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+        goblin.turned = true;
+        assert!(!goblin.hostile());
+        let senses = Senses {
+            dt: 0.1,
+            seen: true,
+            here: Spot::default(),
+            hero: at(200.0, 0.0),
+            hero_moves: false,
+            takes_on: true,
+            walking: false,
+            sliding: false,
+            hero_size: SIZE,
+            foes: &[foe(50.0)],
+            listed: &listed,
+            own: 0.0,
+        };
+        let thought = goblin.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+        assert!(thought.attacks && goblin.fighting);
+        assert_eq!(thought.foe, Some(1 + 1));
+        // With none of the hero's hostiles near it, it takes none.
+        let mut alone = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+        alone.turned = true;
+        let far = Senses {
+            listed: &listed[2..],
+            ..senses
+        };
+        let thought = alone.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
+        assert!(!thought.attacks && !alone.fighting);
     }
 
     #[test]
