@@ -211,7 +211,7 @@ struct Looks(HashMap<&'static str, Option<Handle<Effect>>>);
 
 /// The world point and the unit axis of `shooter`'s gun's muzzle, the bone's `z` (the original's
 /// `y`, the barrel's way in the guns' models).
-fn muzzle(
+pub(crate) fn muzzle(
     shooter: Entity,
     children: &Query<&Children>,
     (bones, worn): (&Query<(&Name, &GlobalTransform)>, &crate::making::Worn),
