@@ -3601,6 +3601,9 @@ enum Act {
     },
     /// `PlayAnim`: the slot of its clip, and how many times it plays outside the anim mode.
     Clip { slot: u16, loops: u32 },
+    /// `PlayAnim` of the slot 255 under the anim mode: the creature takes up the creature of the
+    /// name `other` into its right hand at its turn, or puts it down (`0x59E151`, #3959).
+    Carry { other: String },
     /// A `CallFunktion` naming the creature, which the scripts deferred under the anim mode: its
     /// function runs at its turn (#1278).
     Call(String),
@@ -3659,6 +3662,9 @@ fn mover(kind: u16, ops: &[opensacred_data::netscript::Operand], queued: bool) -
 /// The hero's name in the records (`HERO`, case aside), lower case.
 const HERO: &str = "hero";
 
+/// The slot of a `PlayAnim` that carries the creature of its second name ([`Act::Carry`]).
+const CARRY_SLOT: u16 = 255;
+
 /// A `PlayAnim` of the operands `ops` (`0x4A2550`): the creature of its first `0x01`, the slot of
 /// its first `0x0B` and the count of its second, 1 by default; none for the hero, for no creature
 /// or slot above 0, or for the name `schmiede`, which opens the smith's window instead. Of another
@@ -3696,6 +3702,20 @@ fn played(
             .and_then(|&n| u32::try_from(n).ok())
             .unwrap_or(1)
             .max(1);
+        // Under the anim mode the slot 255 carries the creature of the second name, or puts it
+        // down (`0x59E151`, #3959).
+        if queued
+            && slot == CARRY_SLOT
+            && let Some(other) = names.get(1)
+        {
+            return Some(Moved {
+                name: name.clone(),
+                act: Act::Carry {
+                    other: other.clone(),
+                },
+                queued,
+            });
+        }
         return Some(Moved {
             name: name.clone(),
             act: Act::Clip { slot, loops },
@@ -11715,6 +11735,10 @@ enum Queued {
     /// A `Wait` (the kind 2): holds the queue while its condition `until` holds of the other
     /// creature, `None` the hero (#1279).
     Wait { other: Option<String>, until: Until },
+    /// A `PlayAnim` of the slot 255: the creature of the name `other` taken up into the
+    /// creature's right hand, or put down where it carries it already, done at once, waiting for
+    /// no clip (`0x59E151`, `carried`, #3959).
+    Carry { other: String },
 }
 
 impl Queued {
@@ -11899,6 +11923,15 @@ impl ScriptClip {
         }
     }
 
+    /// The clip of a creature that another carries, looping at the rate 1.0 as long as it is
+    /// carried (`0x5930B0` with the loops `FLT_MAX`; `carried`, #3959).
+    pub(crate) fn carried(slot: u16) -> Self {
+        Self {
+            rate: Some(1.0),
+            ..Self::new(slot, u32::MAX)
+        }
+    }
+
     fn new(slot: u16, loops: u32) -> Self {
         Self {
             slot,
@@ -12076,7 +12109,7 @@ fn take_steps(
         ),
         Without<Dies>,
     >,
-    heroes: Query<&hero::Body>,
+    (named, heroes): (Query<(Entity, &ScriptName)>, Query<&hero::Body>),
     mut creatures: Query<
         (
             Entity,
@@ -12267,6 +12300,17 @@ fn take_steps(
             Some(Queued::Call(function)) => {
                 if let Some(due) = due.as_deref_mut() {
                     due.0.push(std::mem::take(function));
+                }
+                true
+            }
+            // The creature of the name, dead or alive, taken up or put down at once; none of the
+            // name, nothing (`0x59E151`, #3959).
+            Some(Queued::Carry { other }) => {
+                if let Some((carried, _)) = named
+                    .iter()
+                    .find(|&(carried, name)| carried != entity && name.0 == *other)
+                {
+                    crate::carried::carry(&mut commands, entity, carried);
                 }
                 true
             }
@@ -13538,6 +13582,24 @@ pub(crate) fn script_records(
                     moved.name,
                     if moved.queued { " in its turn" } else { "" }
                 );
+                continue;
+            }
+            // The carry of the slot 255 waits its turn in the queue of each creature of the name
+            // (#3959).
+            Act::Carry { other } => {
+                for (entity, ..) in creatures
+                    .iter()
+                    .filter(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
+                {
+                    let step = Queued::Carry {
+                        other: other.clone(),
+                    };
+                    match queues.get_mut(entity) {
+                        Ok(mut queue) => queue.0.push_back(step),
+                        Err(_) => queued.entry(entity).or_default().push(step),
+                    }
+                }
+                bevy::log::info!("npcs: {} is to carry {other} in its turn", moved.name);
                 continue;
             }
             // A sound of no id plays nothing (`0x676170`); the hero's waits in its queue, a
@@ -18847,6 +18909,54 @@ mod tests {
         assert!(played(PLAY_ANIM, &[name("HERO"), slot(53)], true, 0.0).is_none());
         assert!(played(PLAY_ANIM, &[name("schmiede"), slot(53)], true, 0.0).is_none());
         assert!(played(PLAY_ANIM, &[name("res:17532"), slot(0)], true, 0.0).is_none());
+        // `nimm_vilya_1`'s 255 under the mode carries its second name (#3959); its 79 plays the
+        // demon's clip alone, its second name nothing; outside the mode, or with no second name,
+        // the 255 is a clip of its slot as any other.
+        let carry = played(
+            PLAY_ANIM,
+            &[name("res:17801"), name("res:17790"), slot(255)],
+            true,
+            0.0,
+        )
+        .unwrap();
+        assert_eq!(
+            (carry.name.as_str(), carry.act, carry.queued),
+            (
+                "res:17801",
+                Act::Carry {
+                    other: "res:17790".into()
+                },
+                true
+            )
+        );
+        let grab = played(
+            PLAY_ANIM,
+            &[name("res:17801"), name("res:17790"), slot(79)],
+            true,
+            0.0,
+        );
+        assert_eq!(grab.unwrap().act, Act::Clip { slot: 79, loops: 1 });
+        let outside = played(
+            PLAY_ANIM,
+            &[name("res:17801"), name("res:17790"), slot(255)],
+            false,
+            0.0,
+        );
+        assert_eq!(
+            outside.unwrap().act,
+            Act::Clip {
+                slot: 255,
+                loops: 1
+            }
+        );
+        let alone = played(PLAY_ANIM, &[name("res:17801"), slot(255)], true, 0.0);
+        assert_eq!(
+            alone.unwrap().act,
+            Act::Clip {
+                slot: 255,
+                loops: 1
+            }
+        );
         // A `CallFunktion` that the scripts deferred names its function first and its creature
         // second, and always waits its turn (#1278).
         let call = [name("sprich_15"), name("res:17532")];
