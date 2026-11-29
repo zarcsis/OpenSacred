@@ -1186,6 +1186,23 @@ fn hands(items: &[(u8, Option<u8>)]) -> Vec<Option<Hand>> {
         .collect()
 }
 
+/// The items of `worn` that a weapon set's halves hold, each of its `gear`, in its half's hand:
+/// the half 0 the left, the half 1 the right (`0x6E1690`, #3964).
+fn in_halves(worn: &[Worn], gear: &HashMap<u32, Gear>) -> Vec<InHand> {
+    worn.iter()
+        .filter_map(|worn| {
+            let half = worn.half?;
+            let gear = gear.get(&worn.item)?;
+            Some(InHand {
+                item: worn.item,
+                category: gear.category,
+                kind: gear.kind,
+                hand: if half == 0 { Hand::Left } else { Hand::Right },
+            })
+        })
+        .collect()
+}
+
 /// Whether an NPC holds a ranged weapon in a hand (`hands`): a weapon of one of the kinds
 /// [`RANGED`] (`0x54A2A0`).
 fn ranged(items: &[(u8, Option<u8>)]) -> bool {
@@ -5700,8 +5717,15 @@ impl Npcs {
         }
     }
 
-    /// The items of `worn`, the hero's template's, that go in its hands, as an NPC's go ([`hands`]).
+    /// The items of `worn` that go in the hero's hands: those of a weapon set's halves, each in its
+    /// half's hand, the half 0 the left and the half 1 the right (`0x6E1690`, #3964), so that a
+    /// great axe or a hammer of the kind 3 goes in the left as a bow does; else its template's, as
+    /// an NPC's go ([`hands`]).
     fn hero_holding(&self, worn: &[Worn]) -> Vec<InHand> {
+        let halves = in_halves(worn, &self.gear);
+        if !halves.is_empty() {
+            return halves;
+        }
         InHand::of(worn.iter().filter_map(|worn| {
             let gear = self.gear.get(&worn.item)?;
             Some((worn.item, gear.category, gear.kind))
@@ -9059,6 +9083,10 @@ pub struct Equip {
 /// spawn of an item's scene still queued then panics on its despawned root (#488).
 const SETTLES: u8 = 4;
 
+/// The models' bone 0, the skeleton's root (docs/02 §4.2), which the join takes for a bone that
+/// a model lacks (`0x44C670`; docs/re/equipment.md, "The bones").
+const ROOT_BONE: &str = "__Root";
+
 /// The bones that join an item to its holder (`0x555300`, `0x401AE0`): the item's socket for its
 /// hand, the holder's own socket of that name if its skeleton has one (the heroes' do, under
 /// their hands), else its hand, and for a shield always its forearm; for the back, the item's
@@ -9203,11 +9231,25 @@ pub fn equip(
                 return false;
             }
             let (socket, own, holder) = bones(item.piece.hand, item.piece.mount);
-            let Some(pose) = pose(gltf, &nodes, socket) else {
+            // A bone that a model lacks is its bone 0, its root, which the join takes as it takes
+            // a socket (`0x44C670`, Granny's search of a name; #3964): a great axe or a hammer
+            // whose model has no `Bone_weapon_01` hangs by its root from a right hand.
+            let Some(pose) = pose(gltf, &nodes, socket).or_else(|| pose(gltf, &nodes, ROOT_BONE))
+            else {
+                bevy::log::warn!(
+                    "npcs: {npc}'s item has neither {socket} nor {ROOT_BONE}; not held"
+                );
                 return false;
             };
             let named = |wanted: &str| own_bone(npc, wanted, (&children, &names, &pieces));
-            let Some(holder) = own.and_then(named).or_else(|| named(holder)) else {
+            let Some(holder) = own
+                .and_then(named)
+                .or_else(|| named(holder))
+                .or_else(|| named(ROOT_BONE))
+            else {
+                bevy::log::warn!(
+                    "npcs: {npc} has neither {holder} nor {ROOT_BONE}; its item not held"
+                );
                 return false;
             };
             let Some(scene) = gltf.scenes.first().cloned() else {
@@ -20743,6 +20785,64 @@ mod tests {
     }
 
     #[test]
+    fn a_weapon_sets_halves_hold_their_items_in_their_hands() {
+        let gear = |category, kind| Gear {
+            category,
+            kind: Some(kind),
+            parent: 0,
+            model: Some("item.glb".to_owned()),
+            texture: None,
+            counts: true,
+            sound: 0,
+            size: 50.0,
+            group: 0,
+        };
+        // The Dwarf's heavy hammer of the kind 3, a sword of the kind 1 and a shield.
+        let gear: HashMap<u32, Gear> = [
+            (1848, gear(WEAPON, 3)),
+            (1729, gear(WEAPON, 1)),
+            (3096, gear(SHIELD, 0)),
+        ]
+        .into_iter()
+        .collect();
+        let worn = |item, half| Worn {
+            id: 0,
+            item,
+            words: Vec::new(),
+            socketed: Vec::new(),
+            name: 0,
+            half,
+        };
+        let hands = |worn: &[Worn]| {
+            in_halves(worn, &gear)
+                .iter()
+                .map(|held| (held.item, held.hand))
+                .collect::<Vec<_>>()
+        };
+        // The hammer alone in the half 0 goes in the left hand, where an NPC holds it in the right.
+        assert_eq!(hands(&[worn(1848, Some(0))]), [(1848, Hand::Left)]);
+        assert_eq!(
+            InHand::of([(1848, WEAPON, Some(3))])
+                .iter()
+                .map(|held| held.hand)
+                .collect::<Vec<_>>(),
+            [Hand::Right]
+        );
+        // Two swords: the half 0's in the left, the half 1's in the right, whatever their order.
+        assert_eq!(
+            hands(&[worn(1729, Some(1)), worn(1729, Some(0))]),
+            [(1729, Hand::Right), (1729, Hand::Left)]
+        );
+        assert_eq!(
+            hands(&[worn(3096, Some(0)), worn(1729, Some(1))]),
+            [(3096, Hand::Left), (1729, Hand::Right)]
+        );
+        // A template's item names no half, and goes by its kind; an item of no gear goes nowhere.
+        assert!(hands(&[worn(1848, None)]).is_empty());
+        assert!(hands(&[worn(9999, Some(1))]).is_empty());
+    }
+
+    #[test]
     fn a_hero_wears_what_it_neither_holds_nor_carries_on_a_bone() {
         let gear = |category, model: &str| Gear {
             category,
@@ -20772,6 +20872,7 @@ mod tests {
                 words: Vec::new(),
                 socketed: Vec::new(),
                 name: 0,
+                half: None,
             })
             .collect();
         let holding = InHand::of([(7904, WEAPON, None)]);

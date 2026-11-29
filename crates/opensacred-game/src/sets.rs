@@ -674,13 +674,17 @@ fn arm(
         return;
     };
     let hands = sets.halves[sets.selected].clone();
-    // An item with its sockets filled holds its values with theirs (#1661).
-    let items: Vec<(u32, Option<fight::ItemValues>)> = hands
+    // An item with its sockets filled holds its values with theirs (#1661); each in its half's
+    // hand (#3964).
+    let items: Vec<(u8, u32, Option<fight::ItemValues>)> = hands
         .iter()
-        .flatten()
-        .map(|item| match tables.as_deref() {
-            Some(tables) if !item.socketed.is_empty() => (item.item, Some(tables.values(item))),
-            _ => (item.item, item.values),
+        .zip(0u8..)
+        .filter_map(|(item, half)| Some((half, item.as_ref()?)))
+        .map(|(half, item)| match tables.as_deref() {
+            Some(tables) if !item.socketed.is_empty() => {
+                (half, item.item, Some(tables.values(item)))
+            }
+            _ => (half, item.item, item.values),
         })
         .collect();
     let Some((before, class)) = held.clone() else {
@@ -702,7 +706,7 @@ fn arm(
     );
     info!(
         "sets: the hero's hands take {:?}, of the class {now}",
-        items.iter().map(|&(item, _)| item).collect::<Vec<_>>()
+        items.iter().map(|&(_, item, _)| item).collect::<Vec<_>>()
     );
     rearms.write(crate::arsenal::Rearm(arms));
     if now != class {
