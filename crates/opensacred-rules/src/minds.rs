@@ -10004,6 +10004,8 @@ mod tests {
         assert_eq!(turned_foe(&listed), Some(1));
         assert_eq!(turned_foe(&listed[2..]), None);
         assert_eq!(turned_foe(&[]), None);
+        // Nearer than 1,000: one at 1,000 is not taken.
+        assert_eq!(turned_foe(&[(foe(1_000.0), seen(1_000.0))]), None);
         // A goblin turned over by the effect 14, the hero seen near it, takes that foe at its
         // first look and fights it, its index after the fighters' (#3976).
         let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
