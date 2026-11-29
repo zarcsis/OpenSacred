@@ -1282,11 +1282,12 @@ pub(crate) fn upper(
     Some((building, 1u8.checked_shl(u32::from(floor))?))
 }
 
-/// A model's root as [`place`] reads it: where it stands, its slot, its layer, the hero's body, a
-/// script's object, and whether it sinks under a liquid's surface and is sunk now.
+/// A model's root as [`place`] reads it: where it stands, its own and in the world with whether
+/// it is another's child, its slot, its layer, the hero's body, a script's object, and whether it
+/// sinks under a liquid's surface and is sunk now.
 type Root = (
     Entity,
-    &'static Transform,
+    (&'static Transform, &'static GlobalTransform, Has<ChildOf>),
     &'static Ordered,
     Option<&'static Layered>,
     Option<&'static Body>,
@@ -1318,11 +1319,19 @@ pub fn place(
 ) {
     let floors: HashMap<(buildings::Anchor, u8), &statics::Floor> =
         floors.iter().map(|floor| (floor.part, floor)).collect();
-    for (entity, transform, ordered, layered, body, object, (sinks, was)) in &roots {
+    for (entity, (transform, global, child), ordered, layered, body, object, (sinks, was)) in &roots
+    {
         let Some(slot) = ordered.0.and_then(|slot| usize::try_from(slot).ok()) else {
             continue;
         };
-        let root = object.map_or(transform.translation, |object| object.at);
+        // A child's own place is its parent's frame's, a stuck arrow's its creature's: its place in
+        // the world, as its transform propagated it (#3974).
+        let own = if child {
+            global.translation()
+        } else {
+            transform.translation
+        };
+        let root = object.map_or(own, |object| object.at);
         let at = anchor(&heights, root);
         let under = sinks && sunk(&heights, root);
         if under != was {
