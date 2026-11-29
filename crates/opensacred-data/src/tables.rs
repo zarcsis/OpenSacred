@@ -405,6 +405,12 @@ pub struct Motion {
     pub floats_46: [f32; 4],
     pub floats_62: [f32; 9],
     pub value_be: u16,
+    /// For a bow's or a crossbow's shot's clip whose arrow the converter lets go before its first
+    /// fraction, the share of the clip at which it leaves the bow, the end of the drawn bow's
+    /// hold (docs/decisions/fight.md, "Arrows leave the bow before it swings aside"); none for the
+    /// other motions, whose arrows leave at their first fractions, as `MOTIONS.PAK` gives them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<f32>,
 }
 
 /// `bin/Balance.bin`: the client's balance variables (docs/02 §6.3), by name the 357 that the

@@ -28,6 +28,7 @@ mod model_scales;
 mod models;
 mod netscript;
 mod portraits;
+mod releases;
 mod script_repairs;
 mod sound;
 mod tables;

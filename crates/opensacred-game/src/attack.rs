@@ -101,16 +101,19 @@ impl Attack {
 }
 
 /// The strike the hero plays (the attack action 3, `0x4E4CF0`): its clip's node, its length,
-/// its motion's own factor of its speed (`motions::Factors`), the fractions at which it hits, how
-/// many hits it has sent, and the bolt it shoots, if it is a shot of bolts (the action 8,
-/// `0x4DCB80`).
+/// its motion's own factor of its speed (`motions::Factors`), the fractions at which it hits, a
+/// shot's share of its clip at which its arrow leaves the bow where its motion's is repaired
+/// (`motions::Releases`), how many hits it has sent, whether a shot's arrow has left, and the
+/// bolt it shoots, if it is a shot of bolts (the action 8, `0x4DCB80`).
 #[derive(Component)]
 pub struct Striking {
     node: AnimationNodeIndex,
     length: f32,
     factor: f32,
     fractions: [f32; 2],
+    release: Option<f32>,
     struck: u8,
+    loosed: bool,
     bolt: Option<Bolt>,
     /// The rate its clip plays at, which a save keeps.
     rate: f32,
@@ -189,7 +192,9 @@ pub struct SavedStriking {
     length: f32,
     factor: f32,
     fractions: [f32; 2],
+    release: Option<f32>,
     struck: u8,
+    loosed: bool,
     bolt: Option<Bolt>,
     rate: f32,
 }
@@ -207,7 +212,9 @@ impl crate::doings::Saves for Striking {
             length: self.length,
             factor: self.factor,
             fractions: self.fractions,
+            release: self.release,
             struck: self.struck,
+            loosed: self.loosed,
             bolt: self.bolt,
             rate: self.rate,
         })
@@ -219,7 +226,9 @@ impl crate::doings::Saves for Striking {
             length: saved.length,
             factor: saved.factor,
             fractions: saved.fractions,
+            release: saved.release,
             struck: saved.struck,
+            loosed: saved.loosed,
             bolt: saved.bolt,
             rate: saved.rate,
             resume: true,
@@ -398,9 +407,12 @@ fn rand_share(dice: &mut opensacred_rules::spawning::Rng) -> f32 {
 /// at any frame; in the band, or at once, it stops and turns to the target, and at the next tick
 /// strikes: one of its attack clips, its first four times in five (`minds::hero_attack`), once,
 /// at the game's speed, which hits at the first tick past the clip's fractions (0.5 for a first of 0; a second where there is one) when the
-/// target is then within 1.5 times the reach, its strikes at an even pace. It strikes again while
-/// the button that sent it is held or a click asks for another (the original's attack action keeps
-/// its first half while the button is held, #705), until the target dies; a strike at once or in
+/// target is then within 1.5 times the reach, its strikes at an even pace; a shot's arrow leaves
+/// the bow at the frame its clip reaches its first fraction, or its motion's repaired release,
+/// rather than at its hit's tick (docs/decisions/fight.md, "Arrows leave the bow before it swings
+/// aside"). It strikes again while the button that sent it is held or a click asks for another
+/// (the original's attack action keeps its first half while the button is held, #705), until the
+/// target dies; a strike at once or in
 /// the air is one. With the button held, the next strike starts as soon as this one's hits are
 /// struck and its clip has the turn to the next left (`minds::strike_gives_way`, #707), at any
 /// frame as the clip queued at the hit starts; a click waits for the clip's end, which a tick
@@ -417,7 +429,11 @@ fn engage(
     mut dice: ResMut<Dice>,
     clips: Option<Res<Clips>>,
     speed: Res<GameSpeed>,
-    (animations, factors): (Res<Assets<AnimationClip>>, Res<crate::motions::Factors>),
+    (animations, factors, releases): (
+        Res<Assets<AnimationClip>>,
+        Res<crate::motions::Factors>,
+        Res<crate::motions::Releases>,
+    ),
     mut heroes: Query<
         (
             Entity,
@@ -580,7 +596,39 @@ fn engage(
             // The action tests its hits at its steps, the world's ticks, alone (`0x4EA1F0`); with
             // two weapons it hits twice whatever its clip, each hit of half the share (`0x4EA3F0`,
             // #2748), the hero being of the heroes' class, which takes its second hit (#3686).
-            if ticked && minds::hit_due(striking.fractions, striking.struck, done, class, true) {
+            let due =
+                ticked && minds::hit_due(striking.fractions, striking.struck, done, class, true);
+            // Its shot's arrow leaves the bow at the frame its clip reaches its first fraction or
+            // its repaired release, not at its hit's tick (docs/decisions/fight.md, "Arrows leave
+            // the bow before it swings aside"), from its left hand toward its target (`0x4DD90E`,
+            // `0x4EB700`), which the arrows fly and hit, with its bow's sound as a creature's
+            // (`0x4DCB80`, #1475); one of a Ctrl click on the ground toward the click's point,
+            // which names no creature (seen, #3577). A gun's looses nothing, its strike struck as
+            // its clip began (`0x4DE6BB`, #3960).
+            let looses = ranged
+                && !gun
+                && striking.bolt.is_none()
+                && !striking.loosed
+                && ((due && striking.struck == 0)
+                    || done
+                        >= striking
+                            .release
+                            .unwrap_or_else(|| minds::first_hit_at(striking.fractions[0])));
+            if looses {
+                debug!(
+                    "attack: the hero's arrow leaves at {done:.3} of its clip, its release {:?}",
+                    striking.release
+                );
+                striking.loosed = true;
+                blows.write(crate::sfx::Blow::Shot { shooter: hero });
+                shots.write(crate::arrows::Loose {
+                    shooter: hero,
+                    target: attack.target.unwrap_or(Entity::PLACEHOLDER),
+                    at: attack.target.is_none().then_some(attack.point),
+                    special: attack.special,
+                });
+            }
+            if due {
                 striking.struck += 1;
                 if let Some(bolt) = striking.bolt {
                     // Its bolts leave at the clip's first hit toward its target, or the point it
@@ -594,21 +642,7 @@ fn engage(
                         });
                     }
                 } else if ranged {
-                    // Its shot leaves at the clip's first hit, an arrow from its left hand toward
-                    // its target (`0x4DD90E`, `0x4EB700`), which the arrows fly and hit, with its
-                    // bow's sound as a creature's (`0x4DCB80`, #1475); one of a Ctrl click on the
-                    // ground toward the click's point, which names no creature (seen, #3577). A
-                    // gun's looses nothing, its strike struck as its clip began (`0x4DE6BB`,
-                    // #3960).
-                    if striking.struck == 1 && !gun {
-                        blows.write(crate::sfx::Blow::Shot { shooter: hero });
-                        shots.write(crate::arrows::Loose {
-                            shooter: hero,
-                            target: attack.target.unwrap_or(Entity::PLACEHOLDER),
-                            at: attack.target.is_none().then_some(attack.point),
-                            special: attack.special,
-                        });
-                    }
+                    // Its arrow left above.
                 } else if let (Some(entity), Some(at)) = (attack.target, target)
                     && minds::hero_hits((at - here).with_y(0.0).length(), reach)
                 {
@@ -717,6 +751,7 @@ fn engage(
                 debug!("attack: the hero's shot goes on at {played:.3}, its chain {raised:.1}");
                 attack.goes_on = false;
                 striking.struck = 0;
+                striking.loosed = false;
                 if striking.bolt.is_none() {
                     fires.write(crate::sfx::Gunfire { shooter: hero });
                     if gun
@@ -942,7 +977,11 @@ fn engage(
             length,
             factor,
             fractions: *fractions,
+            release: releases
+                .of(clip)
+                .filter(|_| ranged && !gun && bolt.is_none()),
             struck: 0,
+            loosed: false,
             bolt,
             rate: played,
             resume: false,

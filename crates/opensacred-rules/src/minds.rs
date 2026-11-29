@@ -4933,12 +4933,17 @@ pub const HEROES_CLASS: u8 = 1;
 /// alone, `heroes` ([`HEROES_CLASS`]): any other leaves the step as soon as its first is marked
 /// (`0x4E6744`, `0x4E726C`; docs/re/fight.md, "The second hit is the heroes' class's alone").
 pub fn hit_due([first, second]: [f32; 2], struck: u8, done: f32, class: u8, heroes: bool) -> bool {
-    let first = if first > 0.0 { first } else { 0.5 };
     match struck {
-        0 => done >= first,
+        0 => done >= first_hit_at(first),
         1 => heroes && hits_twice(second, class) && done >= second,
         _ => false,
     }
+}
+
+/// The share of a strike's clip at which its first hit is due ([`hit_due`]): its first fraction
+/// `first`, 0.5 for one of 0 or below (`0x4EA1F0`).
+pub fn first_hit_at(first: f32) -> f32 {
+    if first > 0.0 { first } else { 0.5 }
 }
 
 /// Whether a strike hits twice (`0x4EA1F0`): where its clip has a second fraction `second`, or
@@ -5117,10 +5122,15 @@ pub fn search_paces(elapsed: f32) -> bool {
 
 /// Whether a shot's arrow leaves, `done` of its clip played, `a` the clip's first fraction
 /// (`MotionDesc +0xA0`, `0x4DD90E`): once what is left of the clip is at most `1 − a` of it, at
-/// once for an `a` of 0, at the half for one of 1 or more.
+/// once for an `a` of 0, at the half for one of 1 or more ([`loose_at`]).
 pub fn looses(a: f32, done: f32) -> bool {
-    let at = if a >= 1.0 { 0.5 } else { a.max(0.0) };
-    done >= at
+    done >= loose_at(a)
+}
+
+/// The share of a shot's clip at which its arrow leaves, `a` the clip's first fraction
+/// (`MotionDesc +0xA0`, `0x4DD90E`): `a`, 0 for an `a` below 0, the half for one of 1 or more.
+pub fn loose_at(a: f32) -> f32 {
+    if a >= 1.0 { 0.5 } else { a.max(0.0) }
 }
 
 /// Whether the hero's hit lands on a target `distance` away on the ground: within 1.5 times the
@@ -8529,6 +8539,10 @@ mod tests {
         // A first point of 0 is the clip's half.
         assert!(!hit_due([0.0, 0.0], 0, 0.49, 1, true));
         assert!(hit_due([0.0, 0.0], 0, 0.5, 1, true));
+        assert_eq!(
+            [-0.1, 0.0, 0.3, 1.2].map(first_hit_at),
+            [0.5, 0.5, 0.3, 1.2]
+        );
         assert!(hits_twice(0.0, 8) && hits_twice(0.4, 1) && !hits_twice(0.0, 1));
     }
 
@@ -9002,6 +9016,10 @@ mod tests {
         assert!(looses(0.0, 0.0));
         assert!(!looses(0.4, 0.39) && looses(0.4, 0.4));
         assert!(!looses(1.2, 0.49) && looses(1.2, 0.5));
+        assert_eq!(
+            [-0.2, 0.0, 0.536, 1.0, 1.2].map(loose_at),
+            [0.0, 0.0, 0.536, 0.5, 0.5]
+        );
     }
 
     #[test]

@@ -1,8 +1,9 @@
 //! A creature's clips by the original's motion slots (docs/re/motions.md): a model's file keeps,
 //! with each clip, the slots of its `ModelDesc` (docs/02 §4.1) that name it (`extras.slots`,
 //! §4.5), and the client plays for an action the slot that a table gives by the class of what
-//! the creature holds, or the nearest slot the model has (`0x5467A0`); and the motions' own
-//! factors of their clips' speed ([`Factors`]).
+//! the creature holds, or the nearest slot the model has (`0x5467A0`); the motions' own
+//! factors of their clips' speed ([`Factors`]); and the moments at which the bows' and the
+//! crossbows' shots' clips let their arrows go ([`Releases`]).
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -49,13 +50,45 @@ impl Factors {
     }
 }
 
-/// Takes the clips of each model as it loads into [`Factors`] by their motions' names, the
-/// tables read at the first.
+/// The shares of the bows' and the crossbows' shots' clips at which their arrows leave the bow,
+/// the end of the drawn bow's hold, where the converter repairs a clip's (the `release` of
+/// `tables/motions.ron`; docs/decisions/fight.md, "Arrows leave the bow before it swings aside"),
+/// by the motion's name, and by the clips of the models loaded that bear it.
+#[derive(Resource, Default)]
+pub struct Releases {
+    /// By the motion's name, upper-cased without its `.GRN`; none before the tables are read.
+    by_name: Option<HashMap<String, f32>>,
+    by_clip: HashMap<AssetId<AnimationClip>, f32>,
+}
+
+impl Releases {
+    /// The releases of the motions of `motions` that have one.
+    fn of_motions(motions: &[opensacred_data::tables::Motion]) -> HashMap<String, f32> {
+        motions
+            .iter()
+            .filter_map(|motion| {
+                let name = motion.name.to_ascii_uppercase();
+                let name = name.strip_suffix(".GRN").unwrap_or(&name).to_owned();
+                Some((name, motion.release?))
+            })
+            .collect()
+    }
+
+    /// The share of the clip `clip` at which its arrow leaves the bow, none for a clip whose
+    /// motion is not repaired, whose arrow leaves at its first fraction.
+    pub fn of(&self, clip: impl Into<AssetId<AnimationClip>>) -> Option<f32> {
+        self.by_clip.get(&clip.into()).copied()
+    }
+}
+
+/// Takes the clips of each model as it loads into [`Factors`] and [`Releases`] by their motions'
+/// names, the tables read at the first.
 fn index(
     mut events: MessageReader<AssetEvent<Gltf>>,
     gltfs: Res<Assets<Gltf>>,
     data: Option<Res<crate::game::Data>>,
     mut factors: ResMut<Factors>,
+    mut releases: ResMut<Releases>,
 ) {
     let loaded: Vec<_> = events
         .read()
@@ -69,26 +102,36 @@ fn index(
     if loaded.is_empty() {
         return;
     }
+    let motions = || data.as_ref().and_then(|data| data.0.tables.motions().ok());
     let Factors { by_name, by_clip } = &mut *factors;
-    let by_name = by_name.get_or_insert_with(|| {
-        let motions = data.as_ref().and_then(|data| data.0.tables.motions().ok());
-        motions.map_or_else(HashMap::new, Factors::of_motions)
-    });
+    let by_name =
+        by_name.get_or_insert_with(|| motions().map_or_else(HashMap::new, Factors::of_motions));
+    let Releases {
+        by_name: release_by_name,
+        by_clip: release_by_clip,
+    } = &mut *releases;
+    let release_by_name = release_by_name
+        .get_or_insert_with(|| motions().map_or_else(HashMap::new, Releases::of_motions));
     for gltf in loaded.into_iter().filter_map(|id| gltfs.get(id)) {
         for (name, clip) in &gltf.named_animations {
             if let Some(&factor) = by_name.get(name.as_ref()) {
                 by_clip.insert(clip.id(), factor);
             }
+            if let Some(&release) = release_by_name.get(name.as_ref()) {
+                release_by_clip.insert(clip.id(), release);
+            }
         }
     }
 }
 
-/// The motions' own factors of their clips' speed.
+/// The motions' own factors of their clips' speed, and the shots' clips' releases.
 pub struct MotionsPlugin;
 
 impl Plugin for MotionsPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Factors>().add_systems(First, index);
+        app.init_resource::<Factors>()
+            .init_resource::<Releases>()
+            .add_systems(First, index);
     }
 }
 
@@ -616,6 +659,7 @@ mod tests {
             floats_46: [0.0; 4],
             floats_62: [factor, 0.6, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
             value_be: 0,
+            release: None,
         };
         let factors = Factors::of_motions(&[
             motion("MAGE_ATTACK_BOGEN_A.GRN", 1.4),
@@ -636,6 +680,35 @@ mod tests {
         assert_eq!(
             Factors::default().of(AssetId::<AnimationClip>::default()),
             1.0
+        );
+    }
+
+    #[test]
+    fn the_shots_releases_are_kept_by_name() {
+        let motion = |name: &str, release| opensacred_data::tables::Motion {
+            name: name.to_owned(),
+            value_06: 0,
+            floats_46: [0.0; 4],
+            floats_62: [0.0, 0.536, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            value_be: 0,
+            release,
+        };
+        let releases = Releases::of_motions(&[
+            motion("ELFF_ATTACK_BOGEN_A.GRN", Some(0.49)),
+            motion("sera_attack_armbrust_a.grn", Some(0.53)),
+            motion("ELFF_ATTACK_1H_A.GRN", None),
+        ]);
+        assert_eq!(
+            releases,
+            HashMap::from([
+                ("ELFF_ATTACK_BOGEN_A".to_owned(), 0.49),
+                ("SERA_ATTACK_ARMBRUST_A".to_owned(), 0.53),
+            ])
+        );
+        // A clip of no shot's motion has none.
+        assert_eq!(
+            Releases::default().of(AssetId::<AnimationClip>::default()),
+            None
         );
     }
 
