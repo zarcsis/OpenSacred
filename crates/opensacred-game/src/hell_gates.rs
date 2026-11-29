@@ -4,10 +4,15 @@
 //! swaying over pools of blue light, which break up and blink out over 14 s once the scripts
 //! signal it (`opensacred_rules::particles::HellgateUp`); the gate down rings of sparks laid flat
 //! on the ground, spinning ever faster as they shrink, red laid over by their alpha and one in
-//! five yellow added, humming with the tentacles' loop (`HellgateDown`); the head two pulsing red
-//! eyes with pale red smoke drifting before them, gone at once when signalled (`HellgateHead`).
-//! The threads, the rings and the eyes are untinted by the night, the head's smoke tinted; none
-//! lights the world.
+//! five yellow added, all in one mesh in their particles' order, as the original switches the
+//! blend at each change of layer (#3958), humming with the tentacles' loop (`HellgateDown`); the
+//! head two pulsing red eyes with pale red smoke drifting before them, gone at once when signalled
+//! (`HellgateHead`). The threads, the rings and the eyes are untinted by the night, the head's
+//! smoke tinted; none lights the world.
+//!
+//! The rings are drawn in their particles' order of birth, where the original draws them in their
+//! slots' order, a new particle taking the lowest dead slot, so that after the first seconds its
+//! slots no longer follow the ages: the mix of red over yellow is as steady, its order otherwise.
 //!
 //! Not followed: a signal to a gate down, which the original takes for its event again (its
 //! point unwritten, its loop started twice; docs/re/effects.md, "The hell gates").
@@ -24,7 +29,8 @@ use opensacred_rules::spawning::Rng;
 use crate::bolt_looks::world;
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{
-    Effect, Orders, Quads, empty, particle_material, particle_texture, whole_material,
+    Effect, Orders, Quads, empty, mixed_material, particle_material, particle_texture,
+    whole_material,
 };
 use crate::game::{AppState, Data};
 use crate::iso;
@@ -51,7 +57,7 @@ enum Run {
 }
 
 /// A gate that shows: its run and the meshes of its parts (the gate up's glows and pools, the
-/// gate down's red and yellow rings, the head's smoke and its eyes' large and small glows).
+/// gate down's rings, the head's smoke and its eyes' large and small glows).
 #[derive(Component)]
 struct Shown {
     run: Run,
@@ -59,13 +65,13 @@ struct Shown {
 }
 
 /// The gates' materials, made as the first gate shows: the gate up's glows and pools, the gate
-/// down's red and yellow rings, the head's smoke and its eyes' large and small glows. None where
-/// a texture is missing.
+/// down's red and yellow rings in one, the head's smoke and its eyes' large and small glows. None
+/// where a texture is missing.
 #[derive(Resource, Default)]
 struct Looks {
     made: bool,
     up: [Option<Handle<Effect>>; 2],
-    down: [Option<Handle<Effect>>; 2],
+    down: Option<Handle<Effect>>,
     head: [Option<Handle<Effect>>; 3],
 }
 
@@ -92,16 +98,10 @@ fn find_looks(looks: &mut Looks, data: &Data, server: &AssetServer, effects: &mu
     };
     let [glows, pools] = GATE_UP_TEXTURES.map(&mut image);
     looks.up = [glows, pools].map(|image| image.map(|image| effects.add(whole_material(image))));
-    let rings = image(GATE_DOWN_TEXTURE);
-    looks.down = HellgateDown::BLENDS.map(|blend| {
-        rings.clone().map(|image| {
-            effects.add(match blend {
-                Blend::Over => particle_material(image, AlphaMode::Blend),
-                Blend::Add => particle_material(image, AlphaMode::Add),
-                Blend::Whole => whole_material(image),
-            })
-        })
-    });
+    // The gate down's two layers, red laid over and yellow added, in one mesh in their particles'
+    // order, as its one call of the billboards switches the blend at each change of layer
+    // (`0x7BEB50`, `0x761B00`; #3958).
+    looks.down = image(GATE_DOWN_TEXTURE).map(|image| effects.add(mixed_material(image)));
     let [smoke, large, small] = GATE_HEAD_TEXTURES.map(&mut image);
     looks.head = [
         // The head's smoke, tinted, which the world's camera draws, among the objects (#3459).
@@ -155,7 +155,7 @@ fn show(
                     .insert(crate::hums::Hum(GATE_DOWN_LOOP));
                 (
                     Run::Down(HellgateDown::default()),
-                    looks.down.iter().map(|m| (m.clone(), false)).collect(),
+                    vec![(looks.down.clone(), false)],
                 )
             }
             _ => (
@@ -222,12 +222,22 @@ fn frame_of(particle: &Particle, grid: u8) -> (Vec2, f32) {
     (corner / f32::from(side), 1.0 / f32::from(side))
 }
 
-/// The gate down's flat quads of a layer (`0x761B00` with the identity matrix and the flags
-/// `0x10D`): each spark's ring lying in the horizontal plane at its place, turned by its angle
-/// about the upright, in its layer's ramp's colour at its life.
-fn flat_quads(system: &System, layer: u8, ramp: &Ramp) -> Quads {
+/// The gate down's flat quads (`0x761B00` with the identity matrix and the flags `0x10D`): each
+/// spark's ring lying in the horizontal plane at its place, turned by its angle about the upright,
+/// in its layer's ramp's colour at its life, all in their particles' order, an added layer's
+/// alpha negative (`fx::mixed_material`, #3958).
+fn flat_quads(system: &System, ramps: &[Ramp], blends: &[Blend]) -> Quads {
     let mut quads = Quads::default();
-    for particle in system.particles.iter().filter(|p| p.layer == layer) {
+    for particle in &system.particles {
+        let layer = usize::from(particle.layer);
+        let Some(ramp) = ramps.get(layer) else {
+            continue;
+        };
+        let sign = if blends.get(layer) == Some(&Blend::Add) {
+            -1.0
+        } else {
+            1.0
+        };
         let (sin, cos) = particle.angle.sin_cos();
         let s = particle.size;
         let corner = |x: f32, y: f32| {
@@ -243,7 +253,10 @@ fn flat_quads(system: &System, layer: u8, ramp: &Ramp) -> Quads {
                 Vec2::new(at.x + side, at.y),
                 Vec2::new(at.x + side, at.y + side),
             ],
-            ramp.at(particle.life),
+            {
+                let [r, g, b, a] = ramp.at(particle.life);
+                [r, g, b, a * sign]
+            },
         );
     }
     quads
@@ -299,10 +312,11 @@ fn run(
                 for (dt, _) in preroll.steps(dt) {
                     down.update(dt, &mut dice.0);
                 }
-                let ramps = HellgateDown::ramps();
-                (0..2u8)
-                    .map(|layer| flat_quads(&down.system, layer, &ramps[usize::from(layer)]))
-                    .collect()
+                vec![flat_quads(
+                    &down.system,
+                    &HellgateDown::ramps(),
+                    &HellgateDown::BLENDS,
+                )]
             }
             Run::Head(head) => {
                 if !head.update(dt, &mut dice.0) {
