@@ -122,7 +122,8 @@ const THUMB_RUN: (f32, f32) = (357.0, 613.0);
 /// The buttons, at x 820, 92 × 32, their pieces (the middle stretched over the rectangle, the
 /// ends outside it, each as high as the rectangle, the images' 37 rows squeezed into its 32: seen
 /// on the original's frame at 1,024 × 768, its ends' gems 18 rows high about the row 302 of the
-/// button at 288, #2427) and their texts, the word four rows up.
+/// button at 288, #2427) and their words' rectangle, raised 4 rows (`0x72B4B0(0, −4)`, at
+/// `0x71F751`; [`word_node`]).
 const BUTTON_X: f32 = 820.0;
 const BUTTON_SIZE: Vec2 = Vec2::new(92.0, 32.0);
 const BUTTON: [u32; 3] = [280, 281, 282];
@@ -514,14 +515,10 @@ fn spawn(
                     screen
                         .spawn((
                             button,
-                            Node {
-                                justify_content: JustifyContent::Center,
-                                align_items: AlignItems::Center,
-                                ..choice::place(Rect::from_corners(
-                                    at - Vec2::new(0.0, BUTTON_RISE),
-                                    at + BUTTON_SIZE - Vec2::new(0.0, BUTTON_RISE),
-                                ))
-                            },
+                            word_node(Rect::from_corners(
+                                at - Vec2::new(0.0, BUTTON_RISE),
+                                at + BUTTON_SIZE - Vec2::new(0.0, BUTTON_RISE),
+                            )),
                             Pickable::default(),
                             children![(
                                 Text::new(word(texts, button.text())),
@@ -595,6 +592,27 @@ pub(crate) fn stretched(
     let (mut image, _) = bar::piece(ui, assets, index, at, Vec2::ZERO);
     image.image_mode = NodeImageMode::Stretch;
     (image, bar::placed(at, size))
+}
+
+/// The font 1's height (`tmHeight`, `0x651780`), half of which a button's word's rectangle stands
+/// above the button's middle.
+const WORDS_HEIGHT: f32 = 20.0;
+
+/// The node of a button's word over `rect`, the button's rectangle moved up by its window's rise,
+/// which the cursor lights it in (`cUI_Button2`'s draw, `0x72B700`; docs/re/menus.md, "The
+/// buttons' words (`cUI_Button2`)"): the word centred across it, the top of its line ⌊h/2⌋ − 10
+/// rows under the rectangle's top, where the original's word's rectangle starts. A line of
+/// [`WORDS`] pixels set from there stands its letters on the original's rows (measured: the
+/// capitals from 5 rows under that top, the feet on 18); centred on the button, it stood them two
+/// rows higher, over the saves' window's buttons' top edges (#3987).
+pub(crate) fn word_node(rect: Rect) -> Node {
+    let top = (rect.height() / 2.0).floor() - (WORDS_HEIGHT / 2.0).floor();
+    Node {
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::FlexStart,
+        padding: UiRect::top(Val::Px(top)),
+        ..choice::place(rect)
+    }
 }
 
 pub(crate) fn lettering(font: &Handle<Font>, size: f32) -> TextFont {
