@@ -11,8 +11,9 @@
 //! figures, the glows), a camera's picture (the items' models, the menus' water), an image that a
 //! band would show less of ([`sharper_apart`]: the compass's needle, the day's disc), a border, a
 //! shadow, a gradient. So each stacking context (a root, or a subtree raised by a `GlobalZIndex`
-//! of its own) is cut into bands at what draws at the window's pixels, and each band of two
-//! pieces or more takes a picture: a mirror of its root's tree under its camera, laid out by the
+//! of its own) is cut into bands at what draws at the window's pixels, a text only where a later
+//! piece of its band covers its glyphs (#3997), and each band of two pieces or more takes a
+//! picture: a mirror of its root's tree under its camera, laid out by the
 //! same styles at the original's pixels, draws the band's pieces, and its picture is drawn in the
 //! window where the band's first piece stacks ([`composites`]). The window's own drawing of those
 //! pieces is left out as Bevy extracts the interface ([`hide`]), from a band's second frame on:
@@ -41,8 +42,10 @@ use bevy::render::render_resource::{
 use bevy::render::sync_world::MainEntity;
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 use bevy::shader::ShaderRef;
+use bevy::text::TextLayoutInfo;
 use bevy::ui::{
-    BackgroundGradient, BorderGradient, ComputedNode, UiGlobalTransform, UiSystems, UiTargetCamera,
+    BackgroundGradient, BorderGradient, CalculatedClip, ComputedNode, UiGlobalTransform, UiSystems,
+    UiTargetCamera,
 };
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
 use bevy::ui_render::ui_material::UiMaterialKey;
@@ -299,6 +302,13 @@ type Own = (With<Node>, Without<Composite>, Without<Mirror>);
 /// The roots of the window's interface: nodes of no parent that no camera of their own draws.
 type Roots = (With<Node>, Without<ChildOf>, Without<UiTargetCamera>);
 
+/// What the bands read of a text: its glyphs and where its node lies ([`glyphs_area`]).
+type TextData = (
+    &'static TextLayoutInfo,
+    &'static ComputedNode,
+    &'static UiGlobalTransform,
+);
+
 /// What a band's picture's node reads of the node it lies in, and of the piece it lies before.
 type HostData = (
     &'static ComputedNode,
@@ -499,26 +509,105 @@ fn camera_pictures<'a>(targets: impl Iterator<Item = &'a RenderTarget>) -> HashS
         .collect()
 }
 
+/// A node of a stacking context as [`cut`] reads it: what it draws, where it shows, and where its
+/// text's glyphs show where it shows any, in the window's pixels.
+#[derive(Clone, Copy)]
+struct Stacked {
+    entity: Entity,
+    look: Look,
+    area: Rect,
+    glyphs: Option<Rect>,
+}
+
+/// What `clip` shows of `area`, in the window's pixels: an empty rectangle where it shows none of
+/// it. The quest book's picture is a grid of tiles of 256 pixels that its window clips, which
+/// taken whole lay over the book's titles.
+fn clipped(area: Rect, clip: Option<&CalculatedClip>) -> Rect {
+    let Some(clip) = clip else {
+        return area;
+    };
+    let Some(rects) = clip.rects() else {
+        return Rect::default();
+    };
+    rects.iter().fold(area, |shown, clip| {
+        let back = clip.world_to_clip_local.inverse();
+        shown.intersect(Rect::from_corners(
+            back.transform_point2(clip.rect.min),
+            back.transform_point2(clip.rect.max),
+        ))
+    })
+}
+
+/// Where the glyphs of a text show in the window's pixels, as far as its `clip` shows them; none
+/// where it shows none.
+fn glyphs_area(
+    layout: &TextLayoutInfo,
+    (computed, transform): (&ComputedNode, &UiGlobalTransform),
+    clip: Option<&CalculatedClip>,
+) -> Option<Rect> {
+    let origin = computed.content_box().min;
+    layout
+        .glyphs
+        .iter()
+        .map(|glyph| {
+            let drawn = Rect::from_center_size(
+                transform.transform_point2(origin + glyph.position),
+                glyph.atlas_info.rect.size(),
+            );
+            clipped(drawn, clip)
+        })
+        .filter(|shown| !shown.is_empty())
+        .reduce(|one, other| one.union(other))
+}
+
 /// The bands of a stacking context's nodes in the order the interface stacks them: the runs of
-/// pieces between the nodes that draw at the window's pixels, of [`LEAST_PIECES`] or more.
-fn cut(looks: impl IntoIterator<Item = (Entity, Look)>) -> Vec<Vec<Entity>> {
+/// pieces between the nodes that draw at the window's pixels, of [`LEAST_PIECES`] or more. A
+/// text's glyphs draw at the window's pixels too, over a band's picture drawn where its first
+/// piece stacks, so a band is also cut at a text whose glyphs a later piece of it covers, which
+/// stacks over them: the difficulties' list over the choice of the hero's Import (#3997).
+fn cut(nodes: impl IntoIterator<Item = Stacked>) -> Vec<Vec<Entity>> {
     let mut bands = Vec::new();
-    let mut band = Vec::new();
-    for (entity, look) in looks {
-        match look {
-            Look::Piece => band.push(entity),
-            Look::Native => {
-                let run = std::mem::take(&mut band);
-                if run.len() >= LEAST_PIECES {
-                    bands.push(run);
+    let mut band: Vec<Entity> = Vec::new();
+    // The glyphs that stack among the band's pieces: the count of its pieces before them, and
+    // where they lie.
+    let mut texts: Vec<(usize, Rect)> = Vec::new();
+    let mut close = |run: Vec<Entity>| {
+        if run.len() >= LEAST_PIECES {
+            bands.push(run);
+        }
+    };
+    for node in nodes {
+        match node.look {
+            Look::Piece => {
+                let covered = texts
+                    .iter()
+                    .filter(|(_, glyphs)| !glyphs.intersect(node.area).is_empty())
+                    .map(|&(at, _)| at)
+                    .max();
+                if let Some(at) = covered {
+                    let rest = band.split_off(at);
+                    close(std::mem::replace(&mut band, rest));
+                    texts.retain_mut(|(before, _)| {
+                        let after = *before > at;
+                        *before = before.saturating_sub(at);
+                        after
+                    });
                 }
+                band.push(node.entity);
+            }
+            Look::Native => {
+                close(std::mem::take(&mut band));
+                texts.clear();
             }
             Look::Neither => {}
         }
+        if let Some(glyphs) = node.glyphs
+            && !band.is_empty()
+        {
+            texts.push((band.len(), glyphs));
+        }
     }
-    if band.len() >= LEAST_PIECES {
-        bands.push(band);
-    }
+    close(band);
     bands
 }
 
@@ -700,6 +789,7 @@ fn bands(
     roots: Query<Entity, Roots>,
     tree: Tree,
     looks: Query<LookData, Own>,
+    (texts, clips): (Query<TextData, Own>, Query<&CalculatedClip, Own>),
     mut cameras: Query<(&mut RenderTarget, Option<&mut Projection>), With<Camera>>,
     (mut pictures, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<Picture>>),
     (settled, composites): (Res<Settled>, Query<(), With<Composite>>),
@@ -725,19 +815,40 @@ fn bands(
         while let Some(context) = contexts.pop() {
             let mut stacked = Vec::new();
             tree.stacked(context, &mut stacked, &mut contexts);
-            let looks: Vec<(Entity, Look)> = stacked
+            let nodes: Vec<Stacked> = stacked
                 .into_iter()
                 .map(|(entity, showing)| {
-                    let look = looks.get(entity).map_or(Look::Neither, |data| {
+                    let looked = looks.get(entity).ok();
+                    let look = looked.map_or(Look::Neither, |data| {
                         look(data, showing, (&native, &pictures))
                     });
-                    (entity, look)
+                    let clip = clips.get(entity).ok();
+                    let area = looked.map_or(Rect::EMPTY, |(_, computed, transform, ..)| {
+                        clipped(
+                            Rect::from_center_size(transform.translation, computed.size()),
+                            clip,
+                        )
+                    });
+                    let glyphs = texts.get(entity).ok().filter(|_| showing).and_then(
+                        |(layout, computed, transform)| {
+                            glyphs_area(layout, (computed, transform), clip)
+                        },
+                    );
+                    Stacked {
+                        entity,
+                        look,
+                        area,
+                        glyphs,
+                    }
                 })
                 .collect();
-            for (index, pieces) in cut(looks.iter().copied()).into_iter().enumerate() {
+            for (index, pieces) in cut(nodes.iter().copied()).into_iter().enumerate() {
                 found.push(((context.0, index), root, pieces));
             }
-            stacks.insert(context.0, looks);
+            stacks.insert(
+                context.0,
+                nodes.iter().map(|node| (node.entity, node.look)).collect(),
+            );
         }
     }
     // The bands gone, their parts spare for the new ones of this frame.
@@ -1447,25 +1558,37 @@ impl Plugin for UiLayersPlugin {
 
 #[cfg(test)]
 mod tests {
+    use bevy::text::{GlyphAtlasInfo, PositionedGlyph};
+
     use super::*;
 
     fn entity(index: u32) -> Entity {
         Entity::from_raw_u32(index).unwrap_or(Entity::PLACEHOLDER)
     }
 
+    /// A node of `look` over the whole window, with no text.
+    fn stacked(index: u32, look: Look) -> Stacked {
+        Stacked {
+            entity: entity(index),
+            look,
+            area: Rect::new(0.0, 0.0, 1024.0, 768.0),
+            glyphs: None,
+        }
+    }
+
     #[test]
     fn bands_are_cut_at_what_draws_at_the_windows_pixels() {
         let looks = [
-            (entity(1), Look::Native),
-            (entity(2), Look::Piece),
-            (entity(3), Look::Neither),
-            (entity(4), Look::Piece),
-            (entity(5), Look::Native),
-            (entity(6), Look::Piece),
-            (entity(7), Look::Native),
-            (entity(8), Look::Piece),
-            (entity(9), Look::Piece),
-            (entity(10), Look::Piece),
+            stacked(1, Look::Native),
+            stacked(2, Look::Piece),
+            stacked(3, Look::Neither),
+            stacked(4, Look::Piece),
+            stacked(5, Look::Native),
+            stacked(6, Look::Piece),
+            stacked(7, Look::Native),
+            stacked(8, Look::Piece),
+            stacked(9, Look::Piece),
+            stacked(10, Look::Piece),
         ];
         assert_eq!(
             cut(looks),
@@ -1473,6 +1596,145 @@ mod tests {
                 vec![entity(2), entity(4)],
                 vec![entity(8), entity(9), entity(10)]
             ]
+        );
+    }
+
+    /// A text among a band's pieces cuts the band only where a later piece of it covers its
+    /// glyphs, which would draw over that piece: the choice of the hero's Import under the
+    /// difficulties' list (#3997).
+    #[test]
+    fn a_text_cuts_a_band_where_a_later_piece_covers_it() {
+        let piece = |index, area| Stacked {
+            area,
+            ..stacked(index, Look::Piece)
+        };
+        let text = |index, glyphs| Stacked {
+            glyphs: Some(glyphs),
+            ..stacked(index, Look::Neither)
+        };
+        let panel = Rect::new(300.0, 560.0, 720.0, 740.0);
+        let import = Rect::new(448.0, 646.0, 576.0, 683.0);
+        let back = Rect::new(368.0, 698.0, 464.0, 735.0);
+        let list = Rect::new(440.0, 634.0, 584.0, 682.0);
+        let pieces = |nodes: &[Stacked]| cut(nodes.iter().copied());
+        // The words on their own buttons, no piece after them over them: one band.
+        let closed = [
+            piece(1, panel),
+            piece(2, import),
+            text(3, Rect::new(490.0, 653.0, 535.0, 670.0)),
+            piece(4, back),
+            text(5, Rect::new(395.0, 705.0, 435.0, 722.0)),
+        ];
+        assert_eq!(pieces(&closed), [vec![entity(1), entity(2), entity(4)]]);
+        // The list's box over Import's word: cut at the word, which stacks between the bands.
+        let open = [
+            piece(1, panel),
+            piece(2, import),
+            text(3, Rect::new(490.0, 653.0, 535.0, 670.0)),
+            piece(4, back),
+            text(5, Rect::new(395.0, 705.0, 435.0, 722.0)),
+            piece(6, list),
+            piece(7, Rect::new(450.0, 640.0, 470.0, 650.0)),
+        ];
+        assert_eq!(
+            pieces(&open),
+            [
+                vec![entity(1), entity(2)],
+                vec![entity(4), entity(6), entity(7)]
+            ]
+        );
+        // Of two words covered, the band is cut at the later, the earlier under the later band;
+        // a word before the band's first piece cuts nothing.
+        let word = Rect::new(500.0, 500.0, 510.0, 510.0);
+        let over = Rect::new(495.0, 495.0, 515.0, 515.0);
+        let two = [
+            text(1, word),
+            piece(2, Rect::new(0.0, 0.0, 10.0, 10.0)),
+            text(3, word),
+            piece(4, Rect::new(20.0, 0.0, 30.0, 10.0)),
+            text(5, word),
+            piece(6, Rect::new(40.0, 0.0, 50.0, 10.0)),
+            piece(7, over),
+            piece(8, over),
+        ];
+        assert_eq!(
+            pieces(&two),
+            [
+                vec![entity(2), entity(4)],
+                vec![entity(6), entity(7), entity(8)]
+            ]
+        );
+    }
+
+    /// A node shows as far as its clip shows it: a tile of the quest book's picture, clipped by
+    /// the picture's window about its centre.
+    #[test]
+    fn a_node_shows_as_far_as_its_clip_shows_it() {
+        let tile = Rect::new(391.0, 13.0, 647.0, 269.0);
+        assert_eq!(clipped(tile, None), tile);
+        let window = CalculatedClip::default().with_rect(
+            Rect::new(-128.0, -128.0, 128.0, 128.0),
+            &UiGlobalTransform::from_xy(684.0, 388.0),
+        );
+        assert_eq!(
+            clipped(tile, Some(&window)),
+            Rect::new(556.0, 260.0, 647.0, 269.0)
+        );
+        assert!(clipped(tile, Some(&CalculatedClip::FullyClipped)).is_empty());
+    }
+
+    #[test]
+    fn the_glyphs_area_is_where_the_text_draws_them() {
+        let mut layout = TextLayoutInfo::default();
+        let glyph = |x: f32, y: f32, width: f32, height: f32| PositionedGlyph {
+            position: Vec2::new(x, y),
+            atlas_info: GlyphAtlasInfo {
+                texture: AssetId::default(),
+                rect: Rect::new(0.0, 0.0, width, height),
+                offset: Vec2::ZERO,
+                is_alpha_mask: true,
+            },
+            section_index: 0,
+            line_index: 0,
+        };
+        let still = UiGlobalTransform::default();
+        assert_eq!(
+            glyphs_area(&layout, (&ComputedNode::DEFAULT, &still), None),
+            None
+        );
+        layout.glyphs = vec![glyph(10.0, 8.0, 6.0, 10.0), glyph(20.0, 9.0, 8.0, 12.0)];
+        let computed = ComputedNode {
+            size: Vec2::new(100.0, 20.0),
+            ..ComputedNode::DEFAULT
+        };
+        // The node's centre at (500, 650): its content's top left at (450, 640).
+        let transform = UiGlobalTransform::from_xy(500.0, 650.0);
+        let node = (&computed, &transform);
+        assert_eq!(
+            glyphs_area(&layout, node, None),
+            Some(Rect::new(457.0, 643.0, 474.0, 655.0))
+        );
+        // Clipped: as far as the clip shows them, none where it shows none.
+        let clip = |rect| CalculatedClip::default().with_rect(rect, &still);
+        assert_eq!(
+            glyphs_area(
+                &layout,
+                node,
+                Some(&clip(Rect::new(0.0, 0.0, 470.0, 768.0)))
+            ),
+            Some(Rect::new(457.0, 643.0, 470.0, 655.0))
+        );
+        assert_eq!(
+            glyphs_area(
+                &layout,
+                node,
+                Some(&clip(Rect::new(0.0, 0.0, 1024.0, 600.0)))
+            ),
+            None
+        );
+        assert_eq!(
+            glyphs_area(&layout, node, Some(&CalculatedClip::FullyClipped)),
+            None
         );
     }
 
