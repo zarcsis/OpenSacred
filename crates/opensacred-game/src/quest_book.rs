@@ -889,6 +889,86 @@ enum Over {
     Row(usize, bool),
 }
 
+/// What the pointer is over this frame, which [`light`] lights the book's marks, arrows and rows
+/// by.
+#[derive(Resource, Default)]
+struct Pointed(Option<Over>);
+
+/// A spot of the book that the pointer lights while over it: a chapter's mark, an arrow, or a
+/// row of the list wherever along it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Spot {
+    Mark(usize),
+    Arrow(usize),
+    Row(usize),
+}
+
+impl Spot {
+    /// Whether the pointer over `over` lights the spot.
+    fn under(self, over: Option<Over>) -> bool {
+        match (self, over) {
+            (Self::Mark(spot), Some(Over::Mark(over)))
+            | (Self::Arrow(spot), Some(Over::Arrow(over)))
+            | (Self::Row(spot), Some(Over::Row(over, _))) => spot == over,
+            _ => false,
+        }
+    }
+}
+
+/// A piece of the book that the pointer lights over its spot: its image plain and lit, and the
+/// one it shows.
+#[derive(Component, Clone, Copy)]
+struct LitImage {
+    spot: Spot,
+    plain: u32,
+    lit: u32,
+    shown: u32,
+}
+
+/// A row's words that the pointer lights over its spot: their colour plain and lit.
+#[derive(Component, Clone, Copy)]
+struct LitColour {
+    spot: Spot,
+    plain: u32,
+    lit: u32,
+}
+
+/// The value of a lit thing, `plain` or `lit`, as the pointer over `over` lights `spot`.
+fn lit_by(spot: Spot, (plain, lit): (u32, u32), over: Option<Over>) -> u32 {
+    if spot.under(over) { lit } else { plain }
+}
+
+/// Lights the book's marks, arrows and rows under the pointer, and puts the others out, in place:
+/// the book is not made anew as the pointer moves (#3993). Made anew, the book's tree took a frame
+/// or two to draw again, its marks gone or drawn apart for a frame and its tabs' glows cutting its
+/// bands of the interface's layers anew (`ui_layers`).
+fn light(
+    pointed: Res<Pointed>,
+    (images, assets): (Res<UiImages>, Res<AssetServer>),
+    mut pieces: Query<(&mut LitImage, &mut ImageNode, &mut Node)>,
+    mut rows: Query<(&LitColour, &mut TextColor)>,
+) {
+    for (mut lit, mut image, mut node) in &mut pieces {
+        let index = lit_by(lit.spot, (lit.plain, lit.lit), pointed.0);
+        if index == lit.shown {
+            continue;
+        }
+        lit.shown = index;
+        let (wanted, placed) = bar::piece(&images, &assets, index, Vec2::ZERO, Vec2::ZERO);
+        if image.rect != wanted.rect || image.image != wanted.image {
+            *image = wanted;
+        }
+        if node.width != placed.width || node.height != placed.height {
+            node.width = placed.width;
+            node.height = placed.height;
+        }
+    }
+    for (lit, mut colour) in &mut rows {
+        let wanted = TextColor(argb(lit_by(lit.spot, (lit.plain, lit.lit), pointed.0)));
+        colour.set_if_neq(wanted);
+    }
+}
+
 /// The book's model: its texts and their pages, as the entries and the measures make them.
 struct Model {
     /// The selected chapter's list's pages, each its rows.
@@ -1542,6 +1622,15 @@ impl Stats {
         }
     }
 
+    /// The values but the time played, which [`tick_played`] keeps up to date in place: the book
+    /// is not made anew each second the statistics show (#3993).
+    fn timeless(&self) -> Self {
+        Self {
+            played: String::new(),
+            ..self.clone()
+        }
+    }
+
     /// Each row's value, as the block writes it.
     fn values(&self) -> [String; 5] {
         [
@@ -1561,7 +1650,7 @@ fn write_in(
     text: &str,
     (at, width): (Vec2, f32),
     (style, colour, justify): (Style, u32, Justify),
-) {
+) -> Entity {
     let mut node = bar::placed(
         at + Vec2::new(0.0, style.drop()),
         Vec2::new(width, STATS_ROW),
@@ -1581,6 +1670,33 @@ fn write_in(
         ))
         .id();
     commands.entity(root).add_child(child);
+    child
+}
+
+/// The statistics block's time played, which [`tick_played`] writes as it changes.
+#[derive(Component)]
+struct Played;
+
+/// The row of the time played among the block's rows ([`Stats::values`]).
+const PLAYED_ROW: usize = 1;
+
+/// Keeps the statistics block's time played at the game's, in place.
+fn tick_played(
+    tally: Option<Res<crate::statistics::Tally>>,
+    mut played: Query<&mut Text, With<Played>>,
+) {
+    let Some(tally) = tally else {
+        return;
+    };
+    if played.is_empty() {
+        return;
+    }
+    let now = tally.played();
+    for mut text in &mut played {
+        if text.0 != now {
+            text.0.clone_from(&now);
+        }
+    }
 }
 
 /// Writes the statistics block under `root`: its title and its rows (`0x6DEE60`).
@@ -1598,7 +1714,7 @@ fn stats_block(
             text,
             (at, STATS_WIDTH),
             (style, colour, justify),
-        );
+        )
     };
     write(
         named(STATS_TITLE),
@@ -1607,11 +1723,15 @@ fn stats_block(
         (TITLE_RED, Justify::Left),
     );
     let values = stats.values();
+    let mut played = None;
     for (i, (label, value)) in STATS_LABELS.iter().zip(&values).enumerate() {
         let row = f32::from(u8::try_from(i).unwrap_or(0));
         let at = STATS_AT + Vec2::new(0.0, STATS_FIRST + STATS_ROW * row);
         write(named(label), at, Style::Body, (ROW, Justify::Left));
-        write(value, at, Style::Body, (ROW, Justify::Right));
+        let written = write(value, at, Style::Body, (ROW, Justify::Right));
+        if i == PLAYED_ROW {
+            played = Some(written);
+        }
         if *label == "UI_STATS_WELT" {
             write(
                 "%",
@@ -1620,6 +1740,9 @@ fn stats_block(
                 (ROW, Justify::Left),
             );
         }
+    }
+    if let Some(played) = played {
+        commands.entity(played).insert(Played);
     }
 }
 
@@ -1921,13 +2044,15 @@ fn history_panel(
         let at = Vec2::new(HISTORY_LABELS_X, y);
         match font {
             Some(font) => write_system(commands, (root, font), &value.to_string(), at, colour),
-            None => write_in(
-                commands,
-                (root, assets),
-                &value.to_string(),
-                (at, STATS_WIDTH),
-                (Style::Small, colour, Justify::Left),
-            ),
+            None => {
+                write_in(
+                    commands,
+                    (root, assets),
+                    &value.to_string(),
+                    (at, STATS_WIDTH),
+                    (Style::Small, colour, Justify::Left),
+                );
+            }
         }
     }
     for (i, key) in HISTORY_LEGEND.iter().enumerate() {
@@ -2125,7 +2250,6 @@ struct Look {
     page: usize,
     selected: usize,
     text_page: usize,
-    over: Option<Over>,
     creature: u32,
     entries: Vec<Entry>,
     tracked: Option<u32>,
@@ -2234,6 +2358,7 @@ fn show(
     ),
     (kills, portraits, heroes): Foes,
     (history, pack, mut images_made, mut layers, tables): Histories,
+    mut pointed: ResMut<Pointed>,
 ) {
     let texts = texts.as_deref();
     let model = book.shown.then(|| Model::of(&book, texts, &measures));
@@ -2265,19 +2390,22 @@ fn show(
                 .map(|kills| (latest_rows(kills, hero), frequent_rows(kills)))
         })
         .flatten();
-    let now = model.as_ref().map(|model| Look {
+    let pointing = model.as_ref().and_then(|model| {
+        screen_point(&pointer, &ui_scale, &windows).and_then(|at| over(&book, model, at))
+    });
+    pointed.0 = pointing;
+    let now = model.as_ref().map(|_| Look {
         tab: book.tab,
         chapter: book.chapter,
         page: book.page,
         selected: book.selected(book.page),
         text_page: book.text_page,
-        over: screen_point(&pointer, &ui_scale, &windows).and_then(|at| over(&book, model, at)),
         creature,
         entries: book.entries.clone(),
         tracked: live.as_deref().and_then(|live| live.quests().tracked()),
         measured: measures.0.len(),
         others: book.others.clone(),
-        stats,
+        stats: stats.as_ref().map(Stats::timeless),
         foes,
         graph,
     });
@@ -2302,6 +2430,7 @@ fn show(
     let add = |commands: &mut Commands, bundle: (ImageNode, Node)| {
         let child = commands.spawn((bundle, Pickable::IGNORE)).id();
         commands.entity(root).add_child(child);
+        child
     };
     let piece = |index: u32, at: Vec2| bar::piece(&images, &assets, index, at, Vec2::ZERO);
     // The picture, the tabs and the bookmarks under the parchment.
@@ -2342,15 +2471,20 @@ fn show(
                     .copied()
                     .unwrap_or_default(),
             };
-            let shown = if chapter == look.chapter || look.over == Some(Over::Mark(chapter)) {
-                lit
-            } else {
-                image
-            };
-            add(
+            // The chapter shown has its mark lit whatever the pointer is over.
+            let plain = if chapter == look.chapter { lit } else { image };
+            let spot = Spot::Mark(chapter);
+            let shown = lit_by(spot, (plain, lit), pointing);
+            let mark = add(
                 &mut commands,
                 piece(shown, mark_at(chapter, book.shifts[chapter])),
             );
+            commands.entity(mark).insert(LitImage {
+                spot,
+                plain,
+                lit,
+                shown,
+            });
         }
     }
     for (page, x) in PAGES_X.into_iter().enumerate() {
@@ -2364,7 +2498,7 @@ fn show(
     }
     glowing(&mut commands, piece(CLOSE.0, CLOSE.1));
     if look.tab >= TABS - 1 {
-        if let Some(stats) = &look.stats {
+        if let Some(stats) = &stats {
             stats_block(&mut commands, root, (&assets, texts), stats);
         }
         if let Some(graph) = &look.graph {
@@ -2467,17 +2601,20 @@ fn show(
                 );
                 let style = row_style(entry);
                 let x = LIST.x + TEXT_IN + if entry.main() { 0.0 } else { SIDE_IN };
-                let colour = row_colour(
-                    entry,
-                    look.selected == i,
-                    matches!(look.over, Some(Over::Row(r, _)) if r == i),
+                let spot = Spot::Row(i);
+                let (plain, lit) = (
+                    row_colour(entry, look.selected == i, false),
+                    row_colour(entry, look.selected == i, true),
                 );
                 let title = entry.title.map(|id| said(texts, id)).unwrap_or_default();
-                write(
+                let words = write(
                     &mut commands,
                     (&title, Rect::new(x, top, x + LIST_WIDTH, top)),
-                    (style, colour, false),
+                    (style, lit_by(spot, (plain, lit), pointing), false),
                 );
+                commands
+                    .entity(words)
+                    .insert(LitColour { spot, plain, lit });
             }
             // A leaf's row: AntiquaSSK without an indent or an icon (the flags `0x11`).
             Row::Leaf(index) => {
@@ -2487,19 +2624,19 @@ fn show(
                 else {
                     continue;
                 };
-                let colour = if matches!(look.over, Some(Over::Row(r, _)) if r == i) {
-                    HOVERED
-                } else if look.selected == i {
-                    SELECTED
-                } else {
-                    ROW
-                };
+                let spot = Spot::Row(i);
+                let plain = if look.selected == i { SELECTED } else { ROW };
                 let x = LIST.x + TEXT_IN;
-                write(
+                let words = write(
                     &mut commands,
                     (&leaf.title, Rect::new(x, top, x + LIST_WIDTH, top)),
-                    (Style::Side, colour, false),
+                    (Style::Side, lit_by(spot, (plain, HOVERED), pointing), false),
                 );
+                commands.entity(words).insert(LitColour {
+                    spot,
+                    plain,
+                    lit: HOVERED,
+                });
             }
         }
     }
@@ -2646,13 +2783,16 @@ fn show(
         if !arrow_shown(&book, &model, arrow) {
             continue;
         }
-        let (image, lit) = if arrow.is_multiple_of(2) { BACK } else { ON };
-        let shown = if look.over == Some(Over::Arrow(arrow)) {
-            lit
-        } else {
-            image
-        };
-        add(&mut commands, piece(shown, at));
+        let (plain, lit) = if arrow.is_multiple_of(2) { BACK } else { ON };
+        let spot = Spot::Arrow(arrow);
+        let shown = lit_by(spot, (plain, lit), pointing);
+        let node = add(&mut commands, piece(shown, at));
+        commands.entity(node).insert(LitImage {
+            spot,
+            plain,
+            lit,
+            shown,
+        });
     }
 }
 
@@ -2814,6 +2954,7 @@ impl Plugin for QuestBookPlugin {
         app.init_resource::<Book>()
             .init_resource::<Measures>()
             .init_resource::<Rocking>()
+            .init_resource::<Pointed>()
             .hold_clicks(off_the_book)
             .add_systems(OnEnter(AppState::InGame), reset)
             .add_systems(
@@ -2832,6 +2973,8 @@ impl Plugin for QuestBookPlugin {
                     click,
                     measure,
                     show,
+                    light,
+                    tick_played,
                     tooltip,
                     foe_tip,
                     rock,
@@ -2846,6 +2989,36 @@ impl Plugin for QuestBookPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A spot is lit by the pointer over it alone: a mark, an arrow, a row wherever along it
+    /// (#3993).
+    #[test]
+    fn a_spot_is_lit_by_the_pointer_over_it() {
+        assert!(Spot::Mark(2).under(Some(Over::Mark(2))));
+        assert!(!Spot::Mark(2).under(Some(Over::Mark(1))));
+        assert!(Spot::Row(3).under(Some(Over::Row(3, true))));
+        assert!(Spot::Row(3).under(Some(Over::Row(3, false))));
+        assert!(!Spot::Arrow(1).under(Some(Over::Tab(1))));
+        assert!(!Spot::Arrow(1).under(None));
+        assert_eq!(lit_by(Spot::Arrow(0), (10, 11), Some(Over::Arrow(0))), 11);
+        assert_eq!(lit_by(Spot::Arrow(0), (10, 11), Some(Over::Close)), 10);
+    }
+
+    /// The statistics' block is the same whatever its time played, which is kept in place: the
+    /// book is not made anew each second (#3993).
+    #[test]
+    fn the_statistics_block_is_alike_whatever_its_time() {
+        let at = |played: &str| Stats {
+            class: "Seraphim".to_owned(),
+            played: played.to_owned(),
+            world: "0.03".to_owned(),
+            kills: 0,
+            rises: 0,
+        };
+        assert_ne!(at("0:00:34"), at("0:00:35"));
+        assert_eq!(at("0:00:34").timeless(), at("0:00:35").timeless());
+        assert_eq!(at("0:00:34").values()[PLAYED_ROW], "0:00:34");
+    }
 
     #[test]
     fn the_circles_model_rocks_by_its_two_sines() {

@@ -17,8 +17,9 @@
 //! window where the band's first piece stacks ([`composites`]). The window's own drawing of those
 //! pieces is left out as Bevy extracts the interface ([`hide`]), from a band's second frame on:
 //! in its first its camera draws its first picture, and the pieces that another band drew the
-//! frame before stay that band's for it ([`keeper`], #3985). A band's camera draws only in the
-//! frames after its mirror or an image of it changed, its picture kept between ([`drawing`],
+//! frame before stay that band's for it ([`keeper`], #3985), the native nodes that cut them off
+//! left out of the window's drawing for it ([`Withheld`], #3993). A band's camera draws only in
+//! the frames after its mirror or an image of it changed, its picture kept between ([`drawing`],
 //! #2661).
 
 use std::collections::hash_map::Entry;
@@ -45,7 +46,9 @@ use bevy::ui::{
 };
 use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
 use bevy::ui_render::ui_material::UiMaterialKey;
-use bevy::ui_render::{ExtractedUiItem, ExtractedUiNodes, NodeType, RenderUiSystems};
+use bevy::ui_render::{
+    ExtractedUiItem, ExtractedUiMaterialNodes, ExtractedUiNodes, NodeType, RenderUiSystems,
+};
 use bevy::window::PrimaryWindow;
 
 /// The shader of [`Picture`], embedded in the binary.
@@ -88,6 +91,12 @@ where
     fn build(&self, app: &mut App) {
         app.add_plugins(UiMaterialPlugin::<M>::default())
             .add_observer(native_material::<M>);
+        if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+            render_app.add_systems(
+                ExtractSchedule,
+                withhold::<M>.after(RenderUiSystems::ExtractBackgrounds),
+            );
+        }
     }
 }
 
@@ -184,7 +193,7 @@ fn signature(pieces: &[Entity], looks: &Query<LookData, Own>) -> Signature {
 }
 
 /// Whether two bands show the same images, nine in ten of them or more: the quest book made anew
-/// as the pointer moves (#2642), not the inventory that opens as a band of the bar ends (#2640).
+/// as its page changes (#2642), not the inventory that opens as a band of the bar ends (#2640).
 fn alike(one: &Signature, other: &Signature) -> bool {
     let shared = one.intersection(other).count();
     shared * 10 >= one.len().max(other.len()) * 9
@@ -258,6 +267,30 @@ fn keeper(
 ) -> Option<(Entity, usize)> {
     let key = *drew.get(&piece)?;
     (trusted.get(&key) == Some(&tree)).then_some(key)
+}
+
+/// The native nodes left out of the window's drawing this frame: those that cut a band whose
+/// pieces another band keeps ([`keeper`]) from that band, which draws them under the nodes for
+/// that frame. A control's glow coming over the quest book's tabs spread over the parchment for a
+/// frame, the parchment's pieces kept by the band before the glow (#3993); withheld, the glow
+/// shows from the frame after, where it stacks.
+#[derive(Resource, Default)]
+struct Withheld(HashSet<Entity>);
+
+/// The native nodes of `stack` (a stacking context's nodes and their looks in the order the
+/// interface stacks them) just before `first`, back to the piece before them: those that cut
+/// `first`'s band from the one before it.
+fn natives_before(stack: &[(Entity, Look)], first: Entity) -> Vec<Entity> {
+    let Some(at) = stack.iter().position(|&(entity, _)| entity == first) else {
+        return Vec::new();
+    };
+    stack[..at]
+        .iter()
+        .rev()
+        .take_while(|&&(_, look)| look != Look::Piece)
+        .filter(|&&(_, look)| look == Look::Native)
+        .map(|&(entity, _)| entity)
+        .collect()
 }
 
 /// The nodes of the interface, not the layers' own.
@@ -627,8 +660,8 @@ fn make(
 /// A band's parts given to the tree of `tree`, made anew whole or a band of another's that ended
 /// this frame: its mirror's nodes, in their tree's order, and those its pool keeps are the new
 /// tree's in its order ([`mirror`]), so that its camera draws the new tree's picture this frame,
-/// as it draws a node from its second frame on (#2642: the quest book makes its root anew as what
-/// the pointer is over changes; #2705: the statistics window, as its hover does). They wait in
+/// as it draws a node from its second frame on (#2642: the quest book makes its root anew as its
+/// page changes; #2705: the statistics window, as its hover does). They wait in
 /// the pool till then, apart, so that the new tree's links never meet the old ones: a node laid
 /// under one of its own old descendants made a loop, which the layout panicked at.
 fn retree(commands: &mut Commands, parts: &mut Parts, tree: Entity) {
@@ -670,6 +703,10 @@ fn bands(
     mut cameras: Query<(&mut RenderTarget, Option<&mut Projection>), With<Camera>>,
     (mut pictures, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<Picture>>),
     (settled, composites): (Res<Settled>, Query<(), With<Composite>>),
+    (mut withheld, mut inherited): (
+        ResMut<Withheld>,
+        Query<&mut InheritedVisibility, With<Native>>,
+    ),
 ) {
     let Ok(window) = window.single() else {
         return;
@@ -678,6 +715,8 @@ fn bands(
     let (whole, scale) = window_size(window, scale.0);
     let native = camera_pictures(cameras.iter().map(|(target, _)| target));
     let mut found = Vec::new();
+    // Each stacking context's nodes and their looks, for the natives that cut its bands.
+    let mut stacks: HashMap<Entity, Vec<(Entity, Look)>> = HashMap::new();
     for root in &roots {
         if !tree.nodes.contains(root) {
             continue;
@@ -686,15 +725,19 @@ fn bands(
         while let Some(context) = contexts.pop() {
             let mut stacked = Vec::new();
             tree.stacked(context, &mut stacked, &mut contexts);
-            let looks = stacked.into_iter().map(|(entity, showing)| {
-                let look = looks.get(entity).map_or(Look::Neither, |data| {
-                    look(data, showing, (&native, &pictures))
-                });
-                (entity, look)
-            });
-            for (index, pieces) in cut(looks).into_iter().enumerate() {
+            let looks: Vec<(Entity, Look)> = stacked
+                .into_iter()
+                .map(|(entity, showing)| {
+                    let look = looks.get(entity).map_or(Look::Neither, |data| {
+                        look(data, showing, (&native, &pictures))
+                    });
+                    (entity, look)
+                })
+                .collect();
+            for (index, pieces) in cut(looks.iter().copied()).into_iter().enumerate() {
                 found.push(((context.0, index), root, pieces));
             }
+            stacks.insert(context.0, looks);
         }
     }
     // The bands gone, their parts spare for the new ones of this frame.
@@ -817,8 +860,11 @@ fn bands(
     for parts in spare {
         end(&mut commands, &parts);
     }
-    // The pieces of the bands not trusted yet that a trusted band drew, left to it (#3985).
+    // The pieces of the bands not trusted yet that a trusted band drew, left to it (#3985), and
+    // the natives that cut such a band withheld (#3993).
+    let mut withholding = HashSet::new();
     for (own, tree, pieces) in untrusted {
+        let mut kept = false;
         for piece in pieces {
             let Some(key) = keeper(piece, tree, &hidden.0, &trusted) else {
                 continue;
@@ -828,11 +874,25 @@ fn bands(
             };
             band.pieces.insert(piece);
             drawn.insert(piece, key);
+            kept = true;
             if let Some(band) = layers.0.get_mut(&own) {
                 band.pieces.remove(&piece);
             }
         }
+        if let (true, Some(band), Some(stack)) = (kept, layers.0.get(&own), stacks.get(&own.0)) {
+            withholding.extend(natives_before(stack, band.anchor));
+        }
     }
+    // The natives withheld the last frame and no longer, extracted again for the window to draw.
+    for &entity in withheld.0.difference(&withholding) {
+        if let Ok(mut visibility) = inherited.get_mut(entity) {
+            visibility.set_changed();
+        }
+        if let Ok((_, _, _, _, background, ..)) = looks.get(entity) {
+            commands.entity(entity).try_insert(*background);
+        }
+    }
+    withheld.0 = withholding;
     // The pieces no band draws any longer, extracted again for the window to draw.
     for &entity in hidden.0.keys().filter(|entity| !drawn.contains_key(entity)) {
         if let Ok((_, _, _, _, background, ..)) = looks.get(entity) {
@@ -1288,10 +1348,17 @@ fn centre(mut composites: Query<(&ComputedNode, &mut UiGlobalTransform), With<Co
 /// bands draw, as Bevy extracts the interface: its extraction keeps a node's parts until the node
 /// changes, so a piece's are left out once, and again whenever it changes.
 fn hide(
-    hidden: Extract<Res<Hidden>>,
+    (hidden, withheld): (Extract<Res<Hidden>>, Extract<Res<Withheld>>),
     mut extracted: ResMut<ExtractedUiNodes>,
     mut commands: Commands,
 ) {
+    for &entity in &withheld.0 {
+        if let Some((_, items)) = extracted.uinodes.remove(&MainEntity::from(entity)) {
+            for item in items.keys() {
+                commands.entity(*item).try_despawn();
+            }
+        }
+    }
     for &entity in hidden.0.keys() {
         let Some((_, items)) = extracted.uinodes.get_mut(&MainEntity::from(entity)) else {
             continue;
@@ -1309,6 +1376,25 @@ fn hide(
             }
             !piece
         });
+    }
+}
+
+/// Leaves the withheld natives of the material `M` out of the window's drawing for the frame
+/// ([`Withheld`]); [`bands`] has them extracted again the frame after.
+fn withhold<M: UiMaterial>(
+    withheld: Extract<Option<Res<Withheld>>>,
+    mut extracted: ResMut<ExtractedUiMaterialNodes<M>>,
+    mut commands: Commands,
+) {
+    let Some(withheld) = withheld.as_deref() else {
+        return;
+    };
+    for &entity in &withheld.0 {
+        if let Some((_, items)) = extracted.uinodes.remove(&MainEntity::from(entity)) {
+            for item in items.keys() {
+                commands.entity(*item).try_despawn();
+            }
+        }
     }
 }
 
@@ -1330,13 +1416,19 @@ impl Plugin for UiLayersPlugin {
             .insert_resource(settled.clone())
             .init_resource::<Layers>()
             .init_resource::<Hidden>()
+            .init_resource::<Withheld>()
             .add_systems(
                 PostUpdate,
                 (bands, mirror, composites)
                     .chain()
                     .before(CameraUpdateSystems)
                     .before(VisibilitySystems::VisibilityPropagate)
-                    .before(UiSystems::Prepare),
+                    .before(UiSystems::Prepare)
+                    // The interface's stack, which Bevy orders apart from its other sets, takes
+                    // a band's picture where [`composites`] moved it in this frame: taken before,
+                    // a picture whose band began at another piece stacked at its old place for a
+                    // frame, the quest book's parchment under a tab's glow (#3993).
+                    .before(UiSystems::Stack),
             )
             .add_systems(PostUpdate, centre.in_set(UiSystems::PostLayout));
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
@@ -1400,6 +1492,25 @@ mod tests {
         let moved = HashMap::from([(entity(10), cut_off)]);
         assert_eq!(keeper(entity(10), tree, &moved, &trusted), None);
         assert_eq!(keeper(entity(10), other, &drew, &trusted), None);
+    }
+
+    /// The natives withheld for a band whose pieces another keeps are those that cut it from the
+    /// band before: the ones between its first piece and the piece before it (#3993).
+    #[test]
+    fn the_natives_before_a_band_are_those_that_cut_it() {
+        let stack = [
+            (entity(1), Look::Piece),
+            (entity(2), Look::Piece),
+            (entity(3), Look::Native),
+            (entity(4), Look::Neither),
+            (entity(5), Look::Native),
+            (entity(6), Look::Piece),
+            (entity(7), Look::Piece),
+        ];
+        assert_eq!(natives_before(&stack, entity(6)), [entity(5), entity(3)]);
+        assert!(natives_before(&stack, entity(2)).is_empty());
+        assert!(natives_before(&stack, entity(1)).is_empty());
+        assert!(natives_before(&stack, entity(9)).is_empty());
     }
 
     #[test]
