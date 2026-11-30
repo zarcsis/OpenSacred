@@ -135,6 +135,19 @@ pub const ART_KEYS: [Action; 6] = [
     Action::ArtKey6,
 ];
 
+/// The keys that the original's texts quote (the scripts' tips: `'H' key`), by the original's
+/// names for them, each with the action it makes ([`Controls::quoted`]).
+const QUOTED: [(&str, Action); 8] = [
+    ("H", Action::Help),
+    ("I", Action::Inventory),
+    ("L", Action::QuestBook),
+    ("M", Action::WorldMap),
+    ("TAB", Action::Overview),
+    ("ALT", Action::Labels),
+    ("A", Action::Collect),
+    ("CTRL", Action::StrikeAtOnce),
+];
+
 /// Each action: its section, its name in the file, its default keys and what it does.
 const ACTIONS: [(Action, Section, &str, &[&str], &str); 51] = [
     (
@@ -454,9 +467,9 @@ const ACTIONS: [(Action, Section, &str, &[&str], &str); 51] = [
     ),
     (
         Action::Help,
-        Section::Tools,
+        Section::World,
         "help",
-        &["F10"],
+        &["H"],
         "the keys' help",
     ),
     (
@@ -840,6 +853,58 @@ impl Controls {
             .map(Binding::name)
             .collect::<Vec<_>>()
             .join(", ")
+    }
+
+    /// `text` with each key that it quotes by the original's name for it, a quote before the word
+    /// "key" (`'H' key`, `('M' Key)`, `'TAB' or 'M' key`), named as the file binds the key's
+    /// action where the file binds it otherwise than by default: the scripts' tips name the
+    /// original's fixed keys (#4001). Another quote, a key no action of [`QUOTED`] takes, and an
+    /// action the file binds to no key stay as they are.
+    pub fn quoted(&self, text: &str) -> String {
+        // The quotes of the keys: each one's start, its end past its closing quote, its action.
+        let mut quotes: Vec<(usize, usize, Action)> = Vec::new();
+        let mut at = 0;
+        while let Some(open) = text[at..].find('\'').map(|found| at + found) {
+            let Some(close) = text[open + 1..].find('\'').map(|found| open + 1 + found) else {
+                break;
+            };
+            let name = &text[open + 1..close];
+            match QUOTED.iter().find(|(quoted, _)| *quoted == name) {
+                Some(&(_, action)) => {
+                    quotes.push((open, close + 1, action));
+                    at = close + 1;
+                }
+                None => at = open + 1,
+            }
+        }
+        // A quote names a key where the word "key" follows it, or "or" and a quote that does.
+        let mut keyed = vec![false; quotes.len()];
+        for index in (0..quotes.len()).rev() {
+            let after = text[quotes[index].1..].trim_start();
+            let before_key = after
+                .get(..3)
+                .is_some_and(|word| word.eq_ignore_ascii_case("key"));
+            let before_another = after.strip_prefix("or ").is_some_and(|rest| {
+                let next = text.len() - rest.trim_start().len();
+                quotes.get(index + 1).is_some_and(|quote| quote.0 == next) && keyed[index + 1]
+            });
+            keyed[index] = before_key || before_another;
+        }
+        let mut out = String::with_capacity(text.len());
+        let mut from = 0;
+        for (&(start, end, action), keyed) in quotes.iter().zip(keyed) {
+            let bound = self.bindings(action);
+            if !keyed || bound.is_empty() || bound == DEFAULTS.bindings(action) {
+                continue;
+            }
+            out.push_str(&text[from..start]);
+            out.push('\'');
+            out.push_str(&self.names(action));
+            out.push('\'');
+            from = end;
+        }
+        out.push_str(&text[from..]);
+        out
     }
 
     /// `text` with the key in square brackets at its end, which the original's tooltips name by
@@ -1258,15 +1323,41 @@ mod tests {
     #[test]
     fn a_key_moved_in_the_file_moves_the_action() {
         let (controls, warnings) =
-            Controls::parse("[tools]\nhelp = [\"F1\", \"Shift+H\"]\n").unwrap();
+            Controls::parse("[world]\nhelp = [\"F10\", \"Shift+J\"]\n").unwrap();
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(controls.names(Action::Help), "F1, Shift+H");
-        assert!(controls.just_pressed(Action::Help, &keys(&[], KeyCode::F1)));
-        assert!(!controls.just_pressed(Action::Help, &keys(&[], KeyCode::F10)));
+        assert_eq!(controls.names(Action::Help), "F10, Shift+J");
+        assert!(controls.just_pressed(Action::Help, &keys(&[], KeyCode::F10)));
         assert!(!controls.just_pressed(Action::Help, &keys(&[], KeyCode::KeyH)));
-        assert!(controls.just_pressed(Action::Help, &keys(&[KeyCode::ShiftRight], KeyCode::KeyH)));
+        assert!(!controls.just_pressed(Action::Help, &keys(&[], KeyCode::KeyJ)));
+        assert!(controls.just_pressed(Action::Help, &keys(&[KeyCode::ShiftRight], KeyCode::KeyJ)));
         // The rest keep their defaults.
         assert_eq!(controls.names(Action::Overlay), "F7");
+    }
+
+    /// The tips' quoted keys name the keys bound anew, and stay the original's by default
+    /// (#4001).
+    #[test]
+    fn a_tips_quoted_key_is_the_actions_keys_where_bound_anew() {
+        let tip = "Press the 'H' key. The hero's map ('M' Key), the 'TAB' or 'M' key, and 'I'.";
+        assert_eq!(Controls::default().quoted(tip), tip);
+        let (controls, warnings) = Controls::parse(
+            "[world]\nhelp = [\"F10\"]\nworld_map = [\"N\", \"Shift+M\"]\ninventory = [\"J\"]\n",
+        )
+        .unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(
+            controls.quoted(tip),
+            "Press the 'F10' key. The hero's map ('N, Shift+M' Key), the 'TAB' or \
+             'N, Shift+M' key, and 'I'."
+        );
+        // A key no action of the file takes stays as the original names it.
+        let (unbound, _) = Controls::parse("[world]\nhelp = []\n").unwrap();
+        assert_eq!(unbound.quoted("the 'H' key"), "the 'H' key");
+        // A quote that names no key of an action, and an apostrophe, change nothing.
+        assert_eq!(
+            controls.quoted("'V' key, 'H'elp, it's"),
+            "'V' key, 'H'elp, it's"
+        );
     }
 
     #[test]

@@ -1,4 +1,4 @@
-### The keys' help (F10, `help`): its title, the places where the keys work, what each key does
+### The keys' help (H, `help`): its title, the places where the keys work, what each key does
 ### and the words beside the keys. The keys' own names are those of controls.toml.
 
 help-title = Keys

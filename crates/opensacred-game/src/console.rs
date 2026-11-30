@@ -5,7 +5,7 @@
 //! (`history.txt`, the last 100 lines), Tab completes, Ctrl+V pastes from the system's clipboard
 //! and Ctrl+C copies the line to it, PageUp, PageDown and the wheel scroll. While it is open the
 //! player's keys and mouse do nothing else (`frame::Control` and `frame::Menus`, and the keys
-//! taken from the systems after it, #1981); F7, F10, F11 and F12 still work, and the game goes on
+//! taken from the systems after it, #1981); F7, F11 and F12 still work, and the game goes on
 //! under it.
 //!
 //! The line of input is the console's own rather than Bevy's text input widget: a console needs
@@ -687,11 +687,11 @@ mod tests {
         press(&mut app, KeyCode::Backquote);
         press(&mut app, KeyCode::KeyI);
         click(&mut app);
-        press(&mut app, KeyCode::F10);
+        press(&mut app, KeyCode::F12);
         assert!(app.world().resource::<Console>().open);
         assert_eq!(
             app.world().resource::<Found>().0,
-            [KeyCode::KeyI, KeyCode::F10]
+            [KeyCode::KeyI, KeyCode::F12]
         );
         assert_eq!(app.world().resource::<Found>().1, 1);
     }

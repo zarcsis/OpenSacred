@@ -160,7 +160,7 @@ The line is split at blanks, single or double quotes keeping blanks within a wor
 | `record DIR\|FILE.mkv N` | saves N frames: in a game from the moment its scene is ready, in a menu from the next frame (#2491); into `DIR/frame-NNNN.png`, or into one Matroska file losslessly, each frame at its time to the microsecond, its times in a text track, the game's sound in FLAC and the run's tags, when the path ends in `.mkv`, through FFmpeg, the game's end finishing it with the frames it has, a change of the window's size ending it with the frames before (docs/05, "Looking at frames"; #1226, #1227, #1230, #2667, #2672) | `--record`, `--record-frames` |
 | `benchmark SECONDS` | measures and prints | `--benchmark` |
 | `window borderless\|windowed [W H]` | the display mode and the window's size, kept | F11 and the settings |
-| `overlay [on\|off]`, `log [on\|off]`, `keys [on\|off]`, `console [on\|off]` | as F7, F12, F10 and the key under Esc; without a switch, toggles | |
+| `overlay [on\|off]`, `log [on\|off]`, `keys [on\|off]`, `console [on\|off]` | as F7, F12, H and the key under Esc; without a switch, toggles | |
 | `state` | the app's state, the hero, the clock, the frames, the drops nearest the hero, the compass's targets (the overlay's values) | |
 | `seed` | the run's seed of its rolls and the game's (#1644) | `--seed` |
 | `creatures [RADIUS]` | the creatures within RADIUS cells of the hero (20), the nearest first: an id, the type, the cell (and the floor inside), the health, the level, hostile or peaceful, awake, fighting, a champion or a boss, dying, a dialogue; as the original's driver lists them (#523) | |
@@ -225,7 +225,7 @@ The line is split at blanks, single or double quotes keeping blanks within a wor
 * The key under Esc opens and closes it, by its place rather than its character (`KeyCode::Backquote`: `~` in an English layout, `Ё` in a Russian one); Esc closes it too.
 * The top half of the screen: one scrolling view of the log and the commands' output, and a line of input of its own (no `bevy_egui`).
 * Enter runs the line; Up and Down walk the history, kept between runs; Tab completes the commands' names and the options' values; Ctrl+V pastes; PageUp and PageDown scroll the view.
-* While it is open the game takes no keys or clicks (no walking, no potions, the wheel scrolls the console); F7, F10, F11 and F12 still work, and the game goes on under it.
+* While it is open the game takes no keys or clicks (no walking, no potions, the wheel scrolls the console); F7, F11 and F12 still work, and the game goes on under it.
 * Done 2026-10-19 (#174), in a module `console`, with a line of input of its own rather than Bevy's `TextInput`: a console needs a line, a cursor and the history, which take a few dozen lines.
   The view is the log itself: the commands' lines and their output are logged under the target `console`, so F12 and the log file have them too.
   A set `frame::Control` holds the player's mouse on the world and the keys that go with it, and a set `frame::Menus` the keys of the pause and the menus; the open console holds both back, where the pointer over the bar or a window and a dialogue's window hold back the first alone (#2877); the console reads the keys right after Bevy does and takes Esc and its own key from the game, so that Esc closes it without pausing the game.
@@ -274,6 +274,7 @@ The line is split at blanks, single or double quotes keeping blanks within a wor
 | Right mouse button on a foe | the game | make the selected combat art |
 | Ctrl + left mouse button | the game | strike at once |
 | Alt | the game | the items' names, while held (#1409) |
+| H | the game | the keys' help (#196), as the original's H its help screen (#4001); Esc hides it too |
 | I | the game | the inventory's windows (#1267) |
 | L | the game | the quest book (#1560); its close button and Esc close it |
 | Tab, middle mouse button | the game | held, the overview map (#1562) |
@@ -299,12 +300,12 @@ The line is split at blanks, single or double quotes keeping blanks within a wor
 | Shift + click on an item | the windows | the stash's item to the backpack, a potion to a follower |
 | `~` (the key under Esc) | everywhere | the console |
 | F7 | everywhere | the overlay |
-| F10 | everywhere | the keys' help (#196); Esc hides it too |
 | F11 | everywhere | borderless or windowed |
 | F12 | everywhere | the log |
 | Esc, Space, either mouse button | a movie | held, stop it, as the original's player (#1945) |
 
-The game's keys are the original's (#1536): its F1 to F6 bind the combat arts, F8 and F9 load and save the quick save, and Shift held walks, so the game's own tools take the keys it leaves free, F7, F10, F11 and F12, and the key under Esc, which opens the original's console too.
+The game's keys are the original's (#1536): its F1 to F6 bind the combat arts, F8 and F9 load and save the quick save, and Shift held walks, so the game's own tools take the keys it leaves free, F7, F11 and F12, and the key under Esc, which opens the original's console too.
+The keys' help takes the original's H for its help screen (#4001), in a game alone: a letter of the hero's or a save's name, or of the console's line, is typed, not taken.
 Every key is in a file of its own, `controls.toml` beside `settings.toml` (#1553, the module `controls`), and the table gives the defaults:
 
 * An action of the game to the list of its keys, in a section for each place they work: `[world]`, `[interface]`, `[tools]` and `[movie]`.
@@ -313,7 +314,8 @@ Every key is in a file of its own, `controls.toml` beside `settings.toml` (#1553
 * The game writes the file with the defaults, each action under a comment of what it does, where there is none: beside the file `--settings` names, else in the configuration directory.
   An action the file lacks takes its default (deleting the file brings back them all); an unknown section, action or key's name is a warning in the log, the default kept; two actions of one section on one key are a warning.
 * Not in it: the editing of a line of text (the console's and the hero's name's: Enter, the arrows, Tab, Ctrl+V and Ctrl+C), and the mouse's buttons.
-* The keys' help (F10) names the keys as the file has them, and so do the bar's buttons' and the belt's tooltips and the spells page's keys over the arts (#1980).
+* The keys' help (H) names the keys as the file has them, and so do the bar's buttons' and the belt's tooltips and the spells page's keys over the arts (#1980).
+  The scripts' tips name a key that they quote by the original's name for it (`'H' key`, `'TAB' or 'M' key`) as the file binds its action, where it binds it otherwise than by default (`Controls::quoted`, #4001).
 
-F10 shows these keys in the game, with the console's, by where the keys work (a module `help`, 2026-10-19, #196); the command `keys on|off` shows and hides it.
+H shows these keys in the game, with the console's, by where the keys work (a module `help`, 2026-10-19, #196); the command `keys on|off` shows and hides it.
 Its words are Fluent messages of `crates/opensacred-game/text/en-US/help.ftl`, embedded in the game, the game's own texts beside the original's converted `global.ftl` (`own_texts`, #1986).

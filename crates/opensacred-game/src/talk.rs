@@ -698,10 +698,13 @@ fn open(world: &mut World, (hero, creature): (Entity, Entity), dialogue: &str, l
         }
     }
     let texts = world.get_resource::<Texts>();
-    let raw: Vec<&str> = window
+    // A tip's quoted keys named as the controls bind their actions (#4001).
+    let controls = world.get_resource::<crate::controls::Controls>();
+    let raw: Vec<String> = window
         .texts
         .iter()
         .filter_map(|key| texts.and_then(|texts| texts.named(key)))
+        .map(|text| controls.map_or_else(|| text.to_owned(), |controls| controls.quoted(text)))
         .collect();
     let lines: Vec<String> = raw.iter().map(|text| shown_text(text)).collect();
     // The texts as their colours' tags paint them, a line between them (#2420).
@@ -1391,7 +1394,7 @@ fn veil(
 /// event, the interface's states) are not followed.
 pub(crate) fn notices(
     mut infos: ResMut<scripts::Infos>,
-    texts: Option<Res<Texts>>,
+    (texts, controls): (Option<Res<Texts>>, Option<Res<crate::controls::Controls>>),
     mut shown: ResMut<crate::info_lines::Shown>,
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
@@ -1417,7 +1420,11 @@ pub(crate) fn notices(
             .and_then(|texts| texts.named(resource(&key)))
         {
             Some(text) => {
-                let text = shown_text(text);
+                let text = shown_text(
+                    &controls
+                        .as_deref()
+                        .map_or_else(|| text.to_owned(), |controls| controls.quoted(text)),
+                );
                 info!(
                     "talk: the player is shown {}",
                     text.lines().next().unwrap_or_default()

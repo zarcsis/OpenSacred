@@ -1,6 +1,6 @@
-//! The keys' help (docs/10 §9): F10 shows and hides, over the middle of the screen, what each key
-//! does everywhere, in the game, in the menus and in the console, the keys as `controls.toml` has
-//! them (`controls`). Esc hides it too, without
+//! The keys' help (docs/10 §9): H shows and hides in a game, as the original's H its help screen,
+//! over the middle of the screen, what each key does everywhere, in the game, in the menus and in
+//! the console, the keys as `controls.toml` has them (`controls`). Esc hides it too, without
 //! pausing a game, after the console has had its Esc; the game goes on under it. The command
 //! `keys on|off` shows and hides it from a script or from afar. Its words are the messages of
 //! `text/en-US/help.ftl` (`own_texts`, #1986), named in its table.
@@ -73,7 +73,6 @@ pub const KEYS: [&[Place]; 2] = [
         (
             "help-everywhere",
             &[
-                (of(&[Action::Help]), "help-help"),
                 (of(&[Action::Overlay]), "help-overlay"),
                 (of(&[Action::Log]), "help-log"),
                 (of(&[Action::Window]), "help-window"),
@@ -84,6 +83,7 @@ pub const KEYS: [&[Place]; 2] = [
         (
             "help-in-the-game",
             &[
+                (of(&[Action::Help]), "help-help"),
                 (words("help-left-button"), "help-run"),
                 (of(&[Action::Walk]), "help-walk"),
                 (words("help-left-button-on-a-foe"), "help-strike"),
@@ -298,9 +298,16 @@ fn spawn(mut commands: Commands, controls: Option<Res<Controls>>) {
         });
 }
 
-/// F10 shows and hides the help; Esc hides it, taken from the game so that it does not pause it.
-fn keys(mut keys: KeysMut, mut help: ResMut<Help>) {
-    if keys.take(Action::Help) {
+/// H shows and hides the help in a game, as the original's H its help screen, the key taken from
+/// the game; out of one the key is a letter of the hero's name. Esc hides it, taken from the game
+/// so that it does not pause it.
+fn keys(
+    mut keys: KeysMut,
+    mut help: ResMut<Help>,
+    state: Option<Res<State<crate::game::AppState>>>,
+) {
+    let in_game = state.is_some_and(|state| *state.get() == crate::game::AppState::InGame);
+    if in_game && keys.take(Action::Help) {
         help.shown = !help.shown;
     } else if help.shown && keys.take(Action::Back) {
         help.shown = false;
@@ -318,7 +325,7 @@ fn show(help: Res<Help>, mut panel: Single<&mut Visibility, With<Panel>>) {
     }
 }
 
-/// The keys' help on F10.
+/// The keys' help on H.
 pub struct HelpPlugin;
 
 impl Plugin for HelpPlugin {
@@ -363,7 +370,7 @@ mod tests {
             assert!(shown.contains(&action), "{action:?}");
         }
         for (keys, does) in [
-            ("F10", "this help"),
+            ("H", "this help"),
             ("Shift", "walk rather than run, while held"),
             ("Control+left button", "strike at once"),
             ("1, 2, 3, 4, 5", "the weapon sets"),
@@ -418,22 +425,29 @@ mod tests {
         }
     }
 
+    /// H shows the help in a game, and is a letter of the hero's name out of one (#4001).
     #[test]
-    fn f10_shows_the_help_and_esc_hides_it_without_reaching_the_game() {
+    fn h_shows_the_help_in_a_game_and_esc_hides_it_without_reaching_the_game() {
         #[derive(Resource, Default)]
         struct Escaped(u32);
         let mut app = App::new();
-        app.add_plugins((MinimalPlugins, bevy::input::InputPlugin, HelpPlugin))
-            .init_resource::<Escaped>()
-            .add_systems(
-                Update,
-                (|keys: Res<ButtonInput<KeyCode>>, mut escaped: ResMut<Escaped>| {
-                    if keys.just_pressed(KeyCode::Escape) {
-                        escaped.0 += 1;
-                    }
-                })
-                .in_set(Menus),
-            );
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::input::InputPlugin,
+            bevy::state::app::StatesPlugin,
+            HelpPlugin,
+        ))
+        .init_state::<crate::game::AppState>()
+        .init_resource::<Escaped>()
+        .add_systems(
+            Update,
+            (|keys: Res<ButtonInput<KeyCode>>, mut escaped: ResMut<Escaped>| {
+                if keys.just_pressed(KeyCode::Escape) {
+                    escaped.0 += 1;
+                }
+            })
+            .in_set(Menus),
+        );
         app.update();
         let press = |app: &mut App, key: KeyCode, logical: Key| {
             for state in [ButtonState::Pressed, ButtonState::Released] {
@@ -453,15 +467,22 @@ mod tests {
             *panels.single(app.world()).unwrap() != Visibility::Hidden
         };
         assert!(!shown(&mut app));
-        press(&mut app, KeyCode::F10, Key::F10);
+        // In the menus H types the hero's name.
+        press(&mut app, KeyCode::KeyH, Key::Character("h".into()));
+        assert!(!shown(&mut app));
+        app.world_mut()
+            .resource_mut::<NextState<crate::game::AppState>>()
+            .set(crate::game::AppState::InGame);
+        app.update();
+        press(&mut app, KeyCode::KeyH, Key::Character("h".into()));
         assert!(shown(&mut app));
         press(&mut app, KeyCode::Escape, Key::Escape);
         assert!(!shown(&mut app));
         assert_eq!(app.world().resource::<Escaped>().0, 0);
         press(&mut app, KeyCode::Escape, Key::Escape);
         assert_eq!(app.world().resource::<Escaped>().0, 1);
-        press(&mut app, KeyCode::F10, Key::F10);
-        press(&mut app, KeyCode::F10, Key::F10);
+        press(&mut app, KeyCode::KeyH, Key::Character("h".into()));
+        press(&mut app, KeyCode::KeyH, Key::Character("h".into()));
         assert!(!shown(&mut app));
     }
 }
