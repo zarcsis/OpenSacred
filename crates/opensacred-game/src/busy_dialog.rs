@@ -15,14 +15,19 @@ use crate::controls::{Action, Keys};
 use crate::game::{AppState, FONT};
 use crate::lines::Texts;
 use crate::pause::{Busy, Play};
+use crate::saves_window::word_node;
 
-/// The dialog's dark box and its framed box, its line's row and the size of its line's and its
-/// buttons' letters.
+/// The dialog's dark box and its framed box, its line's row and the size of its line's letters.
 const BOX: Rect = Rect::from_corners(Vec2::new(288.0, 288.0), Vec2::new(736.0, 480.0));
 const FRAMED: Rect = Rect::from_corners(Vec2::new(320.0, 320.0), Vec2::new(704.0, 448.0));
 const LINE_ROW: f32 = 367.0;
 const LINE_SIZE: f32 = 19.0;
-const BUTTON_SIZE: f32 = 18.0;
+/// The size of the buttons' words and the rows their rectangle is raised by, the rise that the
+/// dialog gives its `cUI_Button2`s (`0x722500`, at `0x7228C5`, `0x722B20` and `0x722C06`): set as
+/// every text button's word (`saves_window::word_node`; docs/decisions/interface.md, "Texts placed
+/// by Bevy's layout").
+const WORDS: f32 = 20.0;
+const RISE: f32 = 4.0;
 /// The buttons' middles, their ends outside them: OK and Cancel side by side (**estimate**, seen
 /// 2026-10-29: 157 wide from the ends' outer edges, about the row 440), and an OK alone centred
 /// along the box (`0x7208F0`'s mode 1; seen 2026-11-01 under the pause's line).
@@ -125,15 +130,14 @@ pub(crate) fn spawn<B: Component + Copy>(
                         let button = picture
                             .spawn((
                                 answer,
-                                Node {
-                                    justify_content: JustifyContent::Center,
-                                    align_items: AlignItems::Center,
-                                    ..choice::place(whole)
-                                },
+                                word_node(Rect::from_corners(
+                                    whole.min - Vec2::new(0.0, RISE),
+                                    whole.max - Vec2::new(0.0, RISE),
+                                )),
                                 Pickable::default(),
                                 children![(
                                     Text::new(word(texts, text)),
-                                    lettering(BUTTON_SIZE),
+                                    lettering(WORDS),
                                     TextColor(Color::WHITE),
                                     Pickable::IGNORE,
                                 )],
