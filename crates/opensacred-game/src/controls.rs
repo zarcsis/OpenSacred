@@ -907,6 +907,23 @@ impl Controls {
         out
     }
 
+    /// `text` with the key that it writes as `written` (`[H]`, `SHIFT`) named as the file binds
+    /// `action`, where the file binds it otherwise than by default and to some key: the help
+    /// screen's boxes name the original's fixed keys (#4003). A key in brackets keeps them.
+    pub fn renamed(&self, text: &str, (written, action): (&str, Action)) -> String {
+        let bound = self.bindings(action);
+        if bound.is_empty() || bound == DEFAULTS.bindings(action) {
+            return text.to_owned();
+        }
+        let names = self.names(action);
+        let named = if written.starts_with('[') {
+            format!("[{names}]")
+        } else {
+            names
+        };
+        text.replace(written, &named)
+    }
+
     /// `text` with the key in square brackets at its end, which the original's tooltips name by
     /// its fixed keys (`[I]`), made the keys of `action` as the file names them, the brackets
     /// left out where it has none (#1980); a text without them stays as it is.
@@ -1014,7 +1031,7 @@ impl Controls {
 
     /// Reads the keys from the document `text`, the defaults where it says nothing, with what was
     /// wrong in it.
-    fn parse(text: &str) -> Result<(Self, Vec<String>)> {
+    pub(crate) fn parse(text: &str) -> Result<(Self, Vec<String>)> {
         let document: DocumentMut = text.parse()?;
         let mut controls = Self::default();
         let mut warnings = Vec::new();
@@ -1358,6 +1375,29 @@ mod tests {
             controls.quoted("'V' key, 'H'elp, it's"),
             "'V' key, 'H'elp, it's"
         );
+    }
+
+    /// A help box's key names the key bound anew, in its brackets where it has them (#4003).
+    #[test]
+    fn a_boxs_key_is_the_actions_keys_where_bound_anew() {
+        let (controls, _) =
+            Controls::parse("[world]\nhelp = [\"F10\"]\n[interface]\nsend_item = [\"Control\"]\n")
+                .unwrap();
+        assert_eq!(
+            controls.renamed("<color=1> [H] Key opens", ("[H]", Action::Help)),
+            "<color=1> [F10] Key opens"
+        );
+        assert_eq!(
+            controls.renamed("press SHIFT and click", ("SHIFT", Action::SendItem)),
+            "press Control and click"
+        );
+        // Bound by default, or to no key: the original's words.
+        assert_eq!(
+            controls.renamed("Leave [M]", ("[M]", Action::WorldMap)),
+            "Leave [M]"
+        );
+        let (unbound, _) = Controls::parse("[world]\nhelp = []\n").unwrap();
+        assert_eq!(unbound.renamed("[H] Key", ("[H]", Action::Help)), "[H] Key");
     }
 
     #[test]

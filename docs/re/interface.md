@@ -2,7 +2,7 @@
 
 Read 2026-10-27 (#1087) in the GOG `Sacred.exe` 2.28 (the taskbar `cUI_Taskbar2`, the portraits' column `cUI_Mercenary`, their buttons and statics, the interface's images' table) and measured on three frames of the running original at 1024 × 768 (a new Seraphim at the start, under fog, rain and snow; the frames stay in the scratchpad).
 Status: **confirmed** by code unless marked otherwise; "measured" means a composite of the atlases at the places below was compared pixel by pixel with a frame.
-Implemented in `opensacred-game` (`bar`, `bar_tips`, `hud`, `art_slots`, `art_burn`, `compass`, `belt`, `sparkles`, `points`, `low_health`, `control_glow`, `tooltip`, `bonus_list`, `labels`, `icons`, `info_lines`, `sets`, `followers`), `opensacred-rules` (`quests`, `fight`, `minds`), `opensacred-convert` (`tables`) and `opensacred-formats` (`portraits`).
+Implemented in `opensacred-game` (`bar`, `bar_tips`, `hud`, `art_slots`, `art_burn`, `compass`, `belt`, `sparkles`, `points`, `low_health`, `control_glow`, `tooltip`, `bonus_list`, `labels`, `icons`, `info_lines`, `sets`, `followers`, `help`, `help_boxes`), `opensacred-rules` (`quests`, `fight`, `minds`), `opensacred-convert` (`tables`) and `opensacred-formats` (`portraits`).
 
 All places are pixels of the 1024 × 768 screen.
 `cUI_Manager_createGameWindows` (`0x759AF0`) makes `UI_WND_TASKBAR` at (0, 676, 1024, 92) and `UI_WND_MERC` at (932, 0, 92, 676); a control made with its window as the parent is placed relative to the window's corner, and the potions' belt, the clips and the taskbar's "+" are written in screen coordinates directly (both **measured**).
@@ -315,6 +315,98 @@ Read 2026-11-01 (#1681, a part of #1594), **confirmed** by code unless marked ot
   Since #1909 the game draws a run of spaces as one in the items' tooltips' lines too (`tooltip::line_row`), each row as wide as its line as written.
 - The disc's and the compass's texts (9915, 9916) never show: their controls (`UI_TB_DAYNIGHT` and `UI_TB_COMPASS`, `0x6E5123` and `0x6E5196`) are made with the flags 0, hidden, and a control's pointer's rest (`+0x74`), which its tooltip waits for (`0x7327B0`), starts in its own draw alone (`cUI_Control2_render`, `0x731F60`, at `0x732197`), which a hidden control leaves at once.
   The slots' own (9906, 9912; `0x6E4FC0`, `0x6E5083`) never show either: the bar draws their controls, which are not its children (no `cUI_Window2_addChild` after them), and the step 9 asks the bar's children (`0x727AC0`) and the belt's controls alone, the slots giving their items' and arts' tooltips (read 2026-11-22 for #3110, **confirmed** by code; **seen**: none of the four showed under the pointer at the start; **seen** again 2026-11-22 for #3418: the pointer held 2 s on the disc at (513, 712) and on the compass at (470, 700) showed no text, where the map's button beside them showed its tooltip).
+
+## The help screen (`cUI_Manager_showHelp`, `0x75B4F0`)
+
+Read 2026-11-30 (#4003) in the GOG `Sacred.exe` 2.28, **confirmed** by code unless marked otherwise, and **seen** the same day in the running original (the driver of #448, the Seraphim's new game at level 1: at her start, at the merchant of 50,40, at the smith and the combat master of 50,44; the frames stay in the scratchpad).
+
+### Its texts
+
+The help's texts are the `global.res` strings of the numbers 9900 to 9976, each looked up by the hash of its number written in decimal (`0x672C90`, docs/02 §8), which the converter's `global.ftl` names `id-<hash>`.
+The numbers that the help shows and their messages: 9900 `id-82978434`, 9901 `id-82978435`, 9904 `id-82978438`, 9920 to 9923 `id-82978660` to `id-82978663`, 9925 to 9928 `id-82978665` to `id-82978668`, 9930 to 9934 `id-82978773` to `id-82978777`, 9940 to 9943 `id-82978886` to `id-82978889`, 9945 to 9947 `id-82978891` to `id-82978893`, 9950 to 9954 `id-82978999` to `id-82979003`, 9971 and 9972 `id-82979226` and `id-82979227`, 9976 `id-82979231`; the unshown hint's 9913 and 9914 are `id-82978550` and `id-82978551`.
+The numbers between them that no mode lists are other texts: 9902 and 9903 placeholders; 9906 to 9912 and 9915 to 9917 the bar's controls' own (above: the buttons' 9907 to 9911 show, 9906, 9912, 9915 and 9916 never, 9917 is the network's button's); 9924 an art slot's while the hero rides; 9935 to 9939, 9944, 9948, 9949 and 9973 to 9975 those of the smith's and the master's windows' controls (**hypothesis** by their wording; 9937 is the COMBO page's, docs/re/arts.md); 9905 and 9918 no code names (a scan of the code's immediates, **hypothesis** unused).
+
+### Its toggle and its end
+
+- H toggles the bit `0x200` of the interface manager's flags (`+0x8`) in the manager's key handler (`cUI_Manager_receiveEvent`, `0x757840`, the `xor` at `0x75878C`), on the key's character, either case (upper-cased by `0x84BCE6`), once the game's windows are made (the flag 4) and nothing before has taken the key (the busy dialog or the console while it shows).
+  With the Esc menu (`+0xB0`), the saves' window (`+0xAC`) or the options (`+0xBC`) showing, or the network window's flag `0x17EA344` set (written by `cUI_NetworkInfo`'s code, not read further), H does nothing; with the world map (`+0x94`) showing it still toggles the help, and M closes the map.
+  **Seen**: H with the inventory open and with the world map open turned the help on; H with the options open left it as it was.
+- It ends by H again; by Esc, which then does that alone (`cUI_Manager::handleEsc`, `0x7572C0`: with the bit set it clears it and returns, neither closing a window nor opening the menu); by the manager's event (`0x10`, 7) (`0x757A13`), which the inventory window sends as it hides (the call at `0x6C6157`) and the combat master's COMBO page as it hides (its show `0x6D24A0`, the call at `0x6D2680`); and as the game's windows are made anew for a new game or a load (the event (`0x10`, 4) clears the bits `0x300`).
+  Nothing else ends it: no time, no click, no other window.
+  **Seen**: Esc over the merchant's window with the help shown took the help away and left the window open, and a second Esc closed it; the help went as the inventory closed by I and as the combat master's window turned from its COMBO page to its exchange page (the event 7 traced, its handler returning to `0x6C6159` and `0x6D2682`); it stayed as the quest book, the world map and the options opened and closed, through a click on the ground, and as the exchange page turned back to the COMBO page.
+- The game goes on under it: the toggle sets no pause, and its boxes are tooltips that take no input, so that clicks reach the world and the windows beneath.
+  **Seen**: with the help shown the clock ran from 08:19 to 08:22 and the hero walked to a click on the ground.
+- While the help is shown, the windows open and close as ever, and the mode follows the screen frame by frame (below).
+
+### Its boxes
+
+- The boxes are 16 tooltips of the manager's own (`UI_WND_TOOLTIP`, `cUI_Tooltip`), made by its constructor (`cUI_Manager_ctor`, `0x756A90`) through `0x75AF90` with the interface's font 1 and the style `0x200`, their indices in the manager's list of tooltips (`+0x124`) kept at `+0x56`.
+- Each frame of the game's screen `cUI_Manager_render` (`0x758ED0`) calls `0x75B4F0` with a mode; while the bit `0x200` holds, it takes the mode's table of places (built once, the statics from `0x17EE9D8` to `0x17EEBB8`) and its list of text numbers (`0x9EC534` to `0x9EC5C8`), and for each entry shows the next of those tooltips with the style `0x201` (`0x6E8860`: drawn in that frame alone, "The tooltip" above), its corner (`+0x24`, `+0x28`), a width and a height (`+0x2C`) and its text (`0x6E6EA0`); `0x758DC0` then draws the manager's tooltips.
+- The mode (`0x758ED0`), in this order: nothing while the saves' window, the options or the window `+0xD0` (`cUI_Character`, not read) shows, nor while the Esc menu shows (`0x758DC0` then draws no tooltip); 6 while the world map shows; else 4 while the combat master's window (`+0xB8`) shows its COMBO page (`0x6D1440`, its page 0), 7 while it shows its exchange page (`0x6D1420`, its page 1), 5 while the merchant's window (`+0x90`) shows, 3 while the smith's (`+0x8C`) shows, 2 while the inventory window (`+0x84`) shows, whichever of its three pages; else 1, the world, the quest book, the overview map and any other window among them.
+  The merchant's, the smith's and the master's windows open the inventory beside them, and their own modes win (**seen**).
+  Nothing else changes the boxes: the hero's class, the bar's state and a network game choose no text.
+- **Seen** of every box: a black panel without a border at about 0.38 of the brightness of what lies under it (**measured** at its text-free edges), its corner at the table's (x, y) and as wide as the table's width, as high as its text's lines (20 pixels each, and 4), whatever the table's height; the text white from 4 pixels in, wrapped to the width and justified but for a paragraph's last line; a word that its text's tag `<colorw=FFFFFF80>` marks, and the rest of a line after `<color=FFFFFF80>`, pale yellow ("The bar's and the column's tooltips" above).
+  A box that would cross the screen's edge is drawn moved within it, 16 pixels from the left and 32 from the right and the bottom (**seen**: the world's box at x 10 drawn from 16, the merchant's box of the gold at x 750 and 300 wide drawn from 692 to 991, the bar's slots' boxes at y 730 from about 692).
+- The boxes of each mode, by their places (x, y, width) and what their texts tell, in the project's words; every mode's first box is 9900, the H key opens the help, the whole line pale yellow, though the help is then open:
+  - 1, the world (`0x17EEB38`, the numbers at `0x9EC534`), three boxes (**seen** at the start, over the quest book and over the overview map held on Tab):
+    - 9900 at (300, 100, 310), at the top;
+    - 9904 at (10, 270, 270), at the left: Tab shows a map of the local area; Alt shows the names; Shift changes the gait between walking and running; Ctrl attacks from the place where the hero stands;
+    - 9901 at (700, 270, 270), at the right: the mouse's cursor lights up when the combat art of the right action slot is ready; the right button makes that art; the zoom changes with the wheel or the keys - and +.
+  - 2, the inventory (`0x17EEA20`, `0x9EC540`), nine boxes, the same on its backpack's, combat arts' and combos' pages (**seen**):
+    - 9900 at (20, 80, 180), at the top left;
+    - 9920 at (215, 20, 430), beside the statistics window: it shows the character's skills and attributes, and after a level-up the points to share among them;
+    - 9921 at (215, 135, 430): the windows are active, and the pointer over their areas shows more about them;
+    - 9923 at (215, 220, 430): the health and the experience the next level needs; the combat values, the current ones and the hit chance against the last foe; the damage values and the resistances, whose symbols are the kinds poison, magic and fire;
+    - 9922 at (140, 450, 440), over the grid: the backpack holds every object and item found or bought; the combat arts' page shows every magic and combat art learnt; the combos' page the combos made at a master;
+    - 9925 at (40, 625, 170), by the sort button: it sorts the inventory;
+    - 9926 at (670, 450, 230), over the equipment: the place for armour and jewellery;
+    - 9927 at (60, 730, 250), over the bar's left slots: weapons and shields go in this slot;
+    - 9928 at (720, 730, 250), over the bar's right slots: combat arts or combos go in this slot.
+  - 3, the smith (`0x17EEAC0`, `0x9EC568`), four boxes (**seen**):
+    - 9900 at (300, 600, 310);
+    - 9945 at (150, 60, 300): the weapon goes onto the smith's field, and the switches at the left show the smith's arts that can be used on it;
+    - 9946 at (150, 200, 300): rings, amulets and special objects are put in or taken out with the mounts;
+    - 9947 at (460, 250, 280): the icons at the right are the smith's arts, dragged onto the object's free mounts.
+  - 4, the combat master's COMBO page (`0x17EEB70`, `0x9EC578`), six boxes (**seen**):
+    - 9900 at (300, 600, 310);
+    - 9930 at (80, 50, 210): every art used here can be taken out here;
+    - 9932 at (80, 130, 420): up to four combat arts go into the slots to make a new combo, a left click takes an art out, and a combo used makes its arts in turn;
+    - 9931 at (350, 300, 250): every combo used can be taken out here;
+    - 9933 at (100, 420, 510): the last step, a combo made opens the combos' page, where it goes into a free combo slot and from there onto the bar's right slots like an art;
+    - 9934 at (100, 520, 510): on the combat arts' page the arts are dragged with the mouse into the master's slots.
+  - 5, the merchant (`0x17EEAF8`, `0x9EC590`), five boxes (**seen**):
+    - 9900 at (300, 600, 310);
+    - 9940 at (150, 45, 220), under the tabs: the tabs of the item groups;
+    - 9941 at (200, 150, 250): on the merchant's goods a left click on an item asks about its purchase, a right click buys it at once;
+    - 9942 at (200, 420, 250): an item of the backpack laid onto the merchant's goods is sold, or sold at once by Shift and a left click;
+    - 9943 at (750, 380, 300): the hero's wealth.
+  - 6, the world map (`0x17EE9D8`, `0x9EC5A4`), six boxes (**seen**):
+    - 9900 at (250, 100, 310);
+    - 9951 at (50, 200, 250): the books mark the quests' places, a lit one the latest entry, an open one a quest under way and a closed one a quest solved;
+    - 9950 at (350, 200, 300): the map scrolls as the mouse moves with the right button held, and the left button held shows the overview map at the pointer;
+    - 9952 at (700, 200, 250): the light areas are the regions travelled through;
+    - 9953 at (100, 600, 300): a left click on the waypoint's marker takes it onto the pointer, a left click on the map marks a waypoint, and the compass's arrow then points at it;
+    - 9954 at (600, 680, 200): M leaves the world map.
+  - 7, the combat master's exchange page (`0x17EEA90`, `0x9EC5BC`), four boxes (**seen**):
+    - 9900 at (300, 600, 310);
+    - 9971 at (30, 100, 350): the upgrade slots take two to four runes for an exchange, two giving a random rune, three a random one of the hero's own, four one of the hero's own freely chosen;
+    - 9976 at (30, 270, 350): the exchanged rune is made here, learnt at once by a right click or put into the backpack, and with the ratio 4:1 arrows choose the combat art's rune;
+    - 9972 at (430, 280, 250), by the button: a click makes the exchange.
+- The function's other branch, with the bit `0x200` clear and the bit `0x400` set, shows 9913 at (425, 100, 210), H turns the help on or off, and with the bit `0x800` too 9914 at (425, 170, 210), Tab shows the overview map; `0x758DC0` then draws the help's tooltips alone.
+  The handler clears both bits at the first key's or mouse's event (the kinds 4 and 2), and the help's own branch clears them; `cUI_Manager_createGameWindows` sets `0x800`, but no code was found that sets `0x400` (a scan of the code's `or` immediates and byte forms), so that the hint never shows (**hypothesis**; **seen**: the flags read `0x4C`, without either bit, all through the play).
+
+### In `opensacred-game`
+
+Since #4003 (`help`, `help_boxes`): H shows the help in a game (#4001), and its mode follows the original's order; in the world's mode the keys' list stands in place of the original's three boxes, telling their keys and, among them, the cursor's glow, and over the windows the original's boxes of the modes 2 to 7 stand at their places, as wide and as high as the original's, kept within the screen as seen.
+The help ends as the original's does: by H, by Esc alone, as the inventory hides, as the master's COMBO page hides and as a game loads.
+The boxes name the keys bound in `controls.toml` (9900's H, 9942's Shift, 9954's M), and the exchange's result's box tells what its slot's buttons do (docs/decisions/interface.md, "Help's rune box tells its slot's buttons").
+The hint of 9913 and 9914, which nothing shows, is not made.
+
+### What its texts tell beside the keys
+
+- Of the keys, the world's boxes tell H, Tab, Alt, Shift, Ctrl, the wheel and - and +; the inventory's nothing but H; the merchant's Shift with a left click; the world map's M; the others the left and the right buttons alone.
+- Of their behaviour, against the code: Tab shows the overview map while it is held (docs/re/maps.md, "The overview map"); Alt the names while it is held ("The labels on Alt" below); Shift walks while it is held, the game having no toggle of the gait (docs/re/window.md, "The input"); Ctrl with a click strikes from the hero's place (docs/re/fight.md, "The hero's attack"); the zoom's - and + are the keypad's (docs/re/window.md, "The input").
+- What is no key: the cursor's glow while the right button's art is ready and admits what lies under the pointer (docs/re/cursor.md, "The point, the size, the tint and the buttons"); the windows' tooltips under the pointer; the statistics' points after a level-up; the hit chance shown against the last foe; the resistances' symbols; the windows' areas (the equipment's, the bar's slots, the smith's field and mounts, the master's slots, the merchant's tabs, the hero's gold); the world map's books, light areas, waypoint and the compass's arrow; the runes' exchange's rules.
 
 ## What changes with the hero's state
 

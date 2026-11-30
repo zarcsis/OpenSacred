@@ -82,7 +82,7 @@ pub(crate) struct Lit(Option<Entry>);
 
 /// The window's root, and the dialog's.
 #[derive(Component)]
-struct Window;
+pub(crate) struct Window;
 #[derive(Component)]
 struct Dialog;
 
