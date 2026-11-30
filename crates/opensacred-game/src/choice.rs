@@ -1868,6 +1868,43 @@ fn button(
         .id()
 }
 
+/// Lights the buttons' words under the cursor while the difficulties' list is open over the
+/// panel, as the original's controls beneath its list still light (docs/re/menus.md, "The choice
+/// of the hero"): the list's catch of the clicks takes the pointer's hover from them, and the
+/// list still takes every press. Once the list closes, their own hover lights them again.
+fn light_beneath(
+    (pointer, window): (
+        Option<Res<crate::hud::Pointer>>,
+        Query<&Window, With<PrimaryWindow>>,
+    ),
+    parts: Query<(&Part, &Visibility)>,
+    mut words: Query<(
+        &mut Word,
+        &ComputedNode,
+        &UiGlobalTransform,
+        &InheritedVisibility,
+    )>,
+) {
+    let open = parts
+        .iter()
+        .any(|(part, visibility)| matches!(part, Part::List) && *visibility != Visibility::Hidden);
+    if !open {
+        return;
+    }
+    // The pointer in the window's physical pixels, where the nodes lie.
+    let cursor = pointer
+        .and_then(|pointer| pointer.0)
+        .zip(window.single().ok())
+        .map(|(at, window)| at * window.scale_factor());
+    for (mut word, node, transform, shown) in &mut words {
+        let lit =
+            shown.get() && cursor.is_some_and(|cursor| node.contains_point(*transform, cursor));
+        if word.lit != lit {
+            word.lit = lit;
+        }
+    }
+}
+
 /// Colours the buttons' words as they stand: grey while greyed out, else lit under the cursor.
 fn colour_words(
     words: Query<(&Word, &Children), Changed<Word>>,
@@ -2137,10 +2174,11 @@ fn controls(
             if ancaria {
                 name(controls, atlases, font, true);
             }
-            // The difficulty's bar, the two buttons that open the list at its ends.
-            stretch(controls, atlases, BUTTON_MIDDLE, DIFFICULTY_BAR);
+            // The difficulty's bar and the two buttons at its ends, a press on any of them
+            // opening the list (`0x730280`).
             let Rect { min, max } = DIFFICULTY_BAR;
             for (piece, rect) in [
+                (BUTTON_MIDDLE, DIFFICULTY_BAR),
                 (
                     DROP_LEFT,
                     Rect::new(min.x - DROP_LEFT.size().x, min.y, min.x, max.y),
@@ -2998,7 +3036,7 @@ impl Plugin for ChoicePlugin {
                 .chain()
                 .run_if(choosing),
         )
-        .add_systems(Update, colour_words.after(show))
+        .add_systems(Update, (light_beneath, colour_words).chain().after(show))
         .add_systems(Update, unveil.run_if(choosing))
         // Before the cameras' targets are measured, its change told with the frame's assets'.
         .add_systems(
@@ -3068,6 +3106,46 @@ mod tests {
         assert_eq!(choice.offered.len(), 3);
         // Niobium is the last, however high the hero won.
         assert_eq!(offered_to(highest_won(&[true; 6])), Difficulty::ALL);
+    }
+
+    /// While the difficulties' list is open, the button under the cursor lights beneath it and
+    /// the others go out (#3998); once it is closed, their own hover lights them.
+    #[test]
+    fn the_buttons_beneath_the_open_list_light_under_the_cursor() {
+        let mut world = World::new();
+        // At a scale of 2, the pointer's logical place over Import's middle.
+        let mut window = Window::default();
+        window.resolution.set_scale_factor(2.0);
+        world.spawn((window, PrimaryWindow));
+        world.insert_resource(crate::hud::Pointer(Some(Vec2::new(256.0, 332.0))));
+        let list = world.spawn((Part::List, Visibility::Inherited)).id();
+        let word = |world: &mut World, rect: Rect, lit: bool| {
+            world
+                .spawn((
+                    Word { lit, greyed: false },
+                    ComputedNode {
+                        size: rect.size(),
+                        ..ComputedNode::DEFAULT
+                    },
+                    UiGlobalTransform::from_translation(rect.center()),
+                    InheritedVisibility::VISIBLE,
+                ))
+                .id()
+        };
+        let import = word(&mut world, IMPORT_BUTTON.0, false);
+        let back = word(&mut world, BACK_BUTTON.0, true);
+        let lit = |world: &World, entity| world.get::<Word>(entity).is_some_and(|word| word.lit);
+        world.run_system_cached(light_beneath).unwrap();
+        assert!(lit(&world, import));
+        assert!(!lit(&world, back));
+        // Closed: the buttons' own hover tells.
+        world.entity_mut(list).insert(Visibility::Hidden);
+        world.entity_mut(back).insert(Word {
+            lit: true,
+            greyed: false,
+        });
+        world.run_system_cached(light_beneath).unwrap();
+        assert!(lit(&world, back));
     }
 
     #[test]
