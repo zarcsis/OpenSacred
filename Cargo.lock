@@ -4812,6 +4812,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "symphonia",
+ "symphonia-adapter-libopus",
  "zstd 0.14.5",
 ]
 
