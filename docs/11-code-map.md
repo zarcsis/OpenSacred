@@ -253,6 +253,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/hell_gates.rs`: The hell gates' looks
 - `crates/opensacred-game/src/hell_screams.rs`: The look of the Daemon's fear
 - `crates/opensacred-game/src/help.rs`: The keys' help
+- `crates/opensacred-game/src/help_boxes.rs`: The help screen's boxes over the windows
 - `crates/opensacred-game/src/hero.rs`: The hero
 - `crates/opensacred-game/src/hero_defence.rs`: The hero's defence under Shift
 - `crates/opensacred-game/src/hero_held.rs`: The hero held

@@ -140,6 +140,7 @@ mod hell_forces;
 mod hell_gates;
 mod hell_screams;
 mod help;
+mod help_boxes;
 mod hero;
 mod hero_defence;
 mod hero_held;
@@ -684,6 +685,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         hell_screams::HellScreamsPlugin,
         held::HeldPlugin,
         help::HelpPlugin,
+        help_boxes::HelpBoxesPlugin,
         hero::HeroPlugin,
         hero_defence::HeroDefencePlugin,
         hero_held::HeroHeldPlugin,

@@ -226,6 +226,13 @@ pub struct Master {
     exchange: Exchange,
 }
 
+impl Master {
+    /// Whether the window shows its EXCHANGE page, else its COMBO page.
+    pub(crate) fn exchanging(&self) -> bool {
+        self.page == EXCHANGE_PAGE
+    }
+}
+
 /// A rune of the type `rune` as the page makes it (`sdk_OBJ_CREATE_NPOS`): a plain item of it.
 fn rune_item(rune: u32) -> Dropped {
     Dropped {

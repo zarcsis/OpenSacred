@@ -274,7 +274,7 @@ The line is split at blanks, single or double quotes keeping blanks within a wor
 | Right mouse button on a foe | the game | make the selected combat art |
 | Ctrl + left mouse button | the game | strike at once |
 | Alt | the game | the items' names, while held (#1409) |
-| H | the game | the keys' help (#196), as the original's H its help screen (#4001); Esc hides it too |
+| H | the game | the keys' help (#196), as the original's H its help screen (#4001), and over the inventory, a trader's window or the world map the original's boxes of that window (#4003); Esc hides it too |
 | I | the game | the inventory's windows (#1267) |
 | L | the game | the quest book (#1560); its close button and Esc close it |
 | Tab, middle mouse button | the game | held, the overview map (#1562) |
@@ -318,4 +318,5 @@ Every key is in a file of its own, `controls.toml` beside `settings.toml` (#1553
   The scripts' tips name a key that they quote by the original's name for it (`'H' key`, `'TAB' or 'M' key`) as the file binds its action, where it binds it otherwise than by default (`Controls::quoted`, #4001).
 
 H shows these keys in the game, with the console's, by where the keys work (a module `help`, 2026-10-19, #196); the command `keys on|off` shows and hides it.
+Over the inventory, the smith's, the merchant's or the combat master's window or the world map, H shows in the list's stead the original's boxes that tell that window's parts, at their places (`help_boxes`, #4003; docs/re/interface.md, "The help screen"), and the help ends as the inventory hides, as the original's.
 Its words are Fluent messages of `crates/opensacred-game/text/en-US/help.ftl`, embedded in the game, the game's own texts beside the original's converted `global.ftl` (`own_texts`, #1986).

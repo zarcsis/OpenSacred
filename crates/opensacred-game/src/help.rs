@@ -96,6 +96,7 @@ pub const KEYS: [&[Place]; 2] = [
                     "help-strike-at-once",
                 ),
                 (words("help-right-button-on-a-foe"), "help-make-art"),
+                (words("help-glowing-cursor"), "help-art-ready"),
                 (of(&[Action::Labels]), "help-labels"),
                 (of(&[Action::Inventory]), "help-inventory"),
                 (of(&[Action::QuestBook]), "help-quest-book"),
@@ -314,8 +315,15 @@ fn keys(
     }
 }
 
-fn show(help: Res<Help>, mut panel: Single<&mut Visibility, With<Panel>>) {
-    let visibility = if help.shown {
+/// The keys' list as the help shows over the world, where no window's boxes stand in its stead
+/// (`help_boxes`).
+fn show(
+    help: Res<Help>,
+    mode: Option<Res<crate::help_boxes::Mode>>,
+    mut panel: Single<&mut Visibility, With<Panel>>,
+) {
+    let world = mode.is_none_or(|mode| *mode == crate::help_boxes::Mode::World);
+    let visibility = if help.shown && world {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -336,7 +344,7 @@ impl Plugin for HelpPlugin {
                 PreUpdate,
                 keys.after(InputSystems).after(crate::console::keys),
             )
-            .add_systems(Update, show);
+            .add_systems(Update, show.after(crate::help_boxes::choose));
     }
 }
 
