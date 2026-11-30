@@ -94,7 +94,8 @@ impl Make {
             Self::Texture(_) => ("texture", 2),
             Self::Model => ("model", 1),
             Self::WorldIndex => ("world-index", 1),
-            Self::Sound(_) => ("sound", 1),
+            // 2: the sounds kept within full scale as the game decodes them (#4004).
+            Self::Sound(_) => ("sound", 2),
             // 1: the movies cut to their content (#2413).
             Self::Video => ("video", 1),
             Self::Luau => ("luau", 1),
