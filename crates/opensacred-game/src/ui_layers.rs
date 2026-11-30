@@ -16,8 +16,10 @@
 //! same styles at the original's pixels, draws the band's pieces, and its picture is drawn in the
 //! window where the band's first piece stacks ([`composites`]). The window's own drawing of those
 //! pieces is left out as Bevy extracts the interface ([`hide`]), from a band's second frame on:
-//! in its first its camera draws its first picture. A band's camera draws only in the frames after
-//! its mirror or an image of it changed, its picture kept between ([`drawing`], #2661).
+//! in its first its camera draws its first picture, and the pieces that another band drew the
+//! frame before stay that band's for it ([`keeper`], #3985). A band's camera draws only in the
+//! frames after its mirror or an image of it changed, its picture kept between ([`drawing`],
+//! #2661).
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -233,9 +235,30 @@ fn ready(parts: &mut Parts, settled: bool) -> bool {
 #[derive(Resource, Default)]
 struct Layers(HashMap<(Entity, usize), Band>);
 
-/// The pieces that the bands draw, which the window leaves out ([`hide`]).
+/// The pieces that the bands draw, which the window leaves out ([`hide`]), each by its band's key.
 #[derive(Resource, Default)]
-struct Hidden(HashSet<Entity>);
+struct Hidden(HashMap<Entity, (Entity, usize)>);
+
+/// The band that keeps drawing `piece` of a band of the tree `tree` whose picture is not trusted
+/// yet: the one that drew it the frame before (`drew`), where that one is trusted this frame and
+/// of the same tree (`trusted`, each trusted band's tree). A native node that comes between a
+/// band's pieces (a control's glow under the pointer) cuts the band in two, and the pieces after
+/// it make a band of parts made anew, whose picture is trusted only from its second frame on
+/// ([`ready`]): the window drew them itself in the first, each scaled apart, a frame of them
+/// unfiltered (#3985). Kept by their band till then, they stack under the native node, and the new
+/// band's picture leaves them out: shown over the band's, it drew them twice, their shadows
+/// darker, in the frames the new band still waited for a pipeline (seen at a run's first glow).
+/// Its camera draws them as they come back to it, in the frame they leave the band, as a band's
+/// colours changed are drawn.
+fn keeper(
+    piece: Entity,
+    tree: Entity,
+    drew: &HashMap<Entity, (Entity, usize)>,
+    trusted: &HashMap<(Entity, usize), Entity>,
+) -> Option<(Entity, usize)> {
+    let key = *drew.get(&piece)?;
+    (trusted.get(&key) == Some(&tree)).then_some(key)
+}
 
 /// The nodes of the interface, not the layers' own.
 type Own = (With<Node>, Without<Composite>, Without<Mirror>);
@@ -687,7 +710,10 @@ fn bands(
         .filter_map(|key| layers.0.remove(&key))
         .map(|band| band.parts)
         .collect();
-    let mut drawn = HashSet::new();
+    let mut drawn = HashMap::new();
+    // The trusted bands' trees, and the pieces of the others by their trees.
+    let mut trusted = HashMap::new();
+    let mut untrusted = Vec::new();
     for (key, root, pieces) in found {
         let Some(&anchor) = pieces.first() else {
             continue;
@@ -751,7 +777,10 @@ fn bands(
         // (#2675).
         let shown = anew || composites.contains(band.parts.composite);
         if ready(&mut band.parts, settled) && shown {
-            drawn.extend(band.pieces.iter().copied());
+            drawn.extend(band.pieces.iter().map(|&piece| (piece, key)));
+            trusted.insert(key, root);
+        } else {
+            untrusted.push((key, root, band.pieces.iter().copied().collect::<Vec<_>>()));
         }
         let parts = &mut band.parts;
         let (resized, rescaled) = refit((parts.whole, parts.scale), (whole, scale));
@@ -788,8 +817,24 @@ fn bands(
     for parts in spare {
         end(&mut commands, &parts);
     }
+    // The pieces of the bands not trusted yet that a trusted band drew, left to it (#3985).
+    for (own, tree, pieces) in untrusted {
+        for piece in pieces {
+            let Some(key) = keeper(piece, tree, &hidden.0, &trusted) else {
+                continue;
+            };
+            let Some(band) = layers.0.get_mut(&key) else {
+                continue;
+            };
+            band.pieces.insert(piece);
+            drawn.insert(piece, key);
+            if let Some(band) = layers.0.get_mut(&own) {
+                band.pieces.remove(&piece);
+            }
+        }
+    }
     // The pieces no band draws any longer, extracted again for the window to draw.
-    for &entity in hidden.0.difference(&drawn) {
+    for &entity in hidden.0.keys().filter(|entity| !drawn.contains_key(entity)) {
         if let Ok((_, _, _, _, background, ..)) = looks.get(entity) {
             commands.entity(entity).try_insert(*background);
         }
@@ -1247,7 +1292,7 @@ fn hide(
     mut extracted: ResMut<ExtractedUiNodes>,
     mut commands: Commands,
 ) {
-    for &entity in &hidden.0 {
+    for &entity in hidden.0.keys() {
         let Some((_, items)) = extracted.uinodes.get_mut(&MainEntity::from(entity)) else {
             continue;
         };
@@ -1337,6 +1382,24 @@ mod tests {
                 vec![entity(8), entity(9), entity(10)]
             ]
         );
+    }
+
+    /// The pieces a glow cuts off a band stay the band's while the new band's picture is not
+    /// trusted, where the band is trusted and of the same tree (#3985).
+    #[test]
+    fn a_band_not_trusted_yet_leaves_its_pieces_to_the_band_that_drew_them() {
+        let (tree, other) = (entity(1), entity(2));
+        let (whole, cut_off) = ((tree, 0), (tree, 1));
+        let drew = HashMap::from([(entity(10), whole), (entity(11), whole)]);
+        let trusted = HashMap::from([(whole, tree)]);
+        assert_eq!(keeper(entity(10), tree, &drew, &trusted), Some(whole));
+        // A piece no band drew, as a window's first frame: the window draws it.
+        assert_eq!(keeper(entity(12), tree, &drew, &trusted), None);
+        // Its band not trusted this frame, gone or another tree's: the window draws it.
+        assert_eq!(keeper(entity(10), tree, &drew, &HashMap::new()), None);
+        let moved = HashMap::from([(entity(10), cut_off)]);
+        assert_eq!(keeper(entity(10), tree, &moved, &trusted), None);
+        assert_eq!(keeper(entity(10), other, &drew, &trusted), None);
     }
 
     #[test]
