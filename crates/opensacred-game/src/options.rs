@@ -86,8 +86,11 @@ enum Align {
     Right,
 }
 
-/// The labels: their rectangles' corners, their widths, how they stand and their texts.
-const LABELS: [(Vec2, f32, Align, (&str, &str)); 26] = [
+/// The labels: their rectangles' corners, their widths, how they stand and their texts. The 3D
+/// sound's row, (752, 408), stays empty: the original's line there, `UI_LABEL_SNDQ_NO3D`, tells
+/// of a 3D sound card it finds none of, and the game looks for none (docs/decisions/interface.md,
+/// "Options' 3D sound never offered").
+const LABELS: [(Vec2, f32, Align, (&str, &str)); 25] = [
     (
         Vec2::new(64.0, 116.0),
         64.0,
@@ -189,12 +192,6 @@ const LABELS: [(Vec2, f32, Align, (&str, &str)); 26] = [
         128.0,
         Align::Right,
         ("UI_BTN_SNDQ_MID", "Every effect"),
-    ),
-    (
-        Vec2::new(752.0, 408.0),
-        128.0,
-        Align::Right,
-        ("UI_LABEL_SNDQ_NO3D", "No 3D sound"),
     ),
     (
         Vec2::new(80.0, 511.0),
@@ -310,7 +307,8 @@ enum Choice {
 
 impl Choice {
     /// The choices shown and their corners; the 3D sound's (896, 404) is hidden, as the
-    /// original's where its sound finds no 3D provider (`0x692B60`), which the game has not.
+    /// original's where its sound finds no 3D provider (`0x692B60`), which the game has not
+    /// (#3989 brings a 3D sound of its own).
     const ALL: [(Self, Vec2); 10] = [
         (Self::Detail(0), Vec2::new(416.0, 56.0)),
         (Self::Detail(1), Vec2::new(416.0, 93.0)),
