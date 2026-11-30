@@ -27,30 +27,37 @@ pub(crate) struct Glows;
 #[derive(Component)]
 struct GlowOf(Entity);
 
-/// Gives each control that comes its glow, hidden, over its picture and the reach about it.
+/// Gives a control its glow as it comes, hidden, over its picture and the reach about it: in the
+/// frame the control is spawned, so that a window made anew (the quest book's, #3993) has its
+/// glows' nodes from its first frame and the interface's layers cut its bands alike in its second
+/// (`ui_layers`). Made a frame later, a control's glow under the pointer cut a band in two in the
+/// window's second frame, and the window drew the new band's pieces apart for a frame.
 fn attach(
+    added: On<Add<Glows>>,
     mut commands: Commands,
-    controls: Query<(Entity, &Node), Added<Glows>>,
+    nodes: Query<&Node>,
     mut glows: ResMut<Assets<Glow>>,
 ) {
-    for (control, node) in &controls {
-        let (Val::Px(width), Val::Px(height)) = (node.width, node.height) else {
-            continue;
-        };
-        let glow = commands
-            .spawn((
-                GlowOf(control),
-                MaterialNode(glows.add(Glow::empty())),
-                crate::bar::placed(
-                    Vec2::splat(-GLOW_REACH),
-                    Vec2::new(width, height) + Vec2::splat(2.0 * GLOW_REACH),
-                ),
-                Visibility::Hidden,
-                Pickable::IGNORE,
-            ))
-            .id();
-        commands.entity(control).add_child(glow);
-    }
+    let control = added.entity;
+    let Ok(node) = nodes.get(control) else {
+        return;
+    };
+    let (Val::Px(width), Val::Px(height)) = (node.width, node.height) else {
+        return;
+    };
+    let glow = commands
+        .spawn((
+            GlowOf(control),
+            MaterialNode(glows.add(Glow::empty())),
+            crate::bar::placed(
+                Vec2::splat(-GLOW_REACH),
+                Vec2::new(width, height) + Vec2::splat(2.0 * GLOW_REACH),
+            ),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(control).add_child(glow);
 }
 
 /// Shows a control's glow of its picture as it is while the pointer is over the control, and
@@ -97,11 +104,7 @@ pub struct ControlGlowPlugin;
 
 impl Plugin for ControlGlowPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (attach, draw)
-                .chain()
-                .run_if(not(in_state(AppState::Loading))),
-        );
+        app.add_observer(attach)
+            .add_systems(Update, draw.run_if(not(in_state(AppState::Loading))));
     }
 }

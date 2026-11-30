@@ -1388,6 +1388,8 @@ pub(crate) fn spawn_tip_in(
                 ..default()
             },
             BackgroundColor(PANEL),
+            // Shown once laid out and placed (`centre_tips`).
+            Visibility::Hidden,
             Pickable::IGNORE,
         ))
         .with_children(|panel| {
@@ -1464,6 +1466,8 @@ pub(crate) fn spawn_lines_tip_in(
                 ..default()
             },
             BackgroundColor(PANEL),
+            // Shown once laid out and placed (`centre_tips`).
+            Visibility::Hidden,
             Pickable::IGNORE,
         ))
         .id();
@@ -1570,7 +1574,7 @@ pub(crate) fn coloured(text: &str) -> Vec<(String, u32)> {
 }
 
 /// Each control's tooltip centred on its place by its size as laid out, kept 16 pixels within
-/// the screen.
+/// the screen, and shown from the frame it is laid out in.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -1583,10 +1587,19 @@ fn centre_tips(
         Option<&TipBeside>,
         &ComputedNode,
         &mut Node,
+        &mut Visibility,
     )>,
 ) {
-    for (tip, right, left, beside, computed, mut node) in &mut tips {
-        let size = computed.size() * computed.inverse_scale_factor();
+    for (tip, right, left, beside, computed, mut node, mut visibility) in &mut tips {
+        // The layout's size before its rounding to the window's pixels, which does not change
+        // with the panel's place: the rounded one did, by a pixel, and the panel placed by it
+        // moved back and forth a pixel every frame (#3993).
+        let size = computed.unrounded_size * computed.inverse_scale_factor();
+        if size == Vec2::ZERO {
+            // Not laid out yet, its first frame: kept hidden rather than shown at its point and
+            // moved the frame after (#3993).
+            continue;
+        }
         let corner = match (tip, right, left, beside) {
             (Some(tip), ..) => tip_corner(tip.0, size),
             (None, Some(right), ..) => kept_corner(right.0 - Vec2::new(size.x, 0.0), size),
@@ -1602,6 +1615,7 @@ fn centre_tips(
         if node.top != Val::Px(corner.y) {
             node.top = Val::Px(corner.y);
         }
+        visibility.set_if_neq(Visibility::Inherited);
     }
 }
 
@@ -1639,6 +1653,38 @@ impl Plugin for TooltipPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tooltip shows from the frame it is laid out in, centred by its size before the layout's
+    /// rounding: hidden at its point in its first frame, it no longer jumps to its place (#3993).
+    #[test]
+    fn a_tooltip_shows_once_laid_out_and_centred() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let tip = world
+            .spawn((
+                Tip(Vec2::new(500.0, 300.0)),
+                Node::default(),
+                ComputedNode::DEFAULT,
+                Visibility::Hidden,
+            ))
+            .id();
+        world
+            .run_system_once(centre_tips)
+            .expect("the tooltips' system runs");
+        assert_eq!(world.get::<Visibility>(tip), Some(&Visibility::Hidden));
+        world.entity_mut(tip).insert(ComputedNode {
+            unrounded_size: Vec2::new(100.0, 40.0),
+            size: Vec2::new(101.0, 40.0),
+            inverse_scale_factor: 1.0,
+            ..ComputedNode::DEFAULT
+        });
+        world
+            .run_system_once(centre_tips)
+            .expect("the tooltips' system runs");
+        assert_eq!(world.get::<Visibility>(tip), Some(&Visibility::Inherited));
+        let node = world.get::<Node>(tip).expect("the tip's node");
+        assert_eq!((node.left, node.top), (Val::Px(450.0), Val::Px(280.0)));
+    }
 
     #[test]
     fn a_tooltip_with_sockets_is_40_a_socket_and_16_wide_at_least() {
