@@ -135,7 +135,7 @@ enum Command {
     Log { on: Option<Switch> },
     /// Open or close the console (the key under Esc)
     Console { on: Option<Switch> },
-    /// Show or hide the keys' help (F10)
+    /// Show or hide the keys' help (H)
     Keys { on: Option<Switch> },
     /// The state of the process, the game, the hero, the clock and the frames
     State,
