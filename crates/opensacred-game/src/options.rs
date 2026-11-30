@@ -20,7 +20,7 @@ use crate::game::FONT;
 use crate::hud::Pointer;
 use crate::menu::{Screen, Words};
 use crate::pause::Play;
-use crate::saves_window::{bar_of, lettering, stretched};
+use crate::saves_window::{bar_of, lettering, stretched, word_node};
 use crate::settings::{Collect, NetworkSpeed, Settings, SettingsFile};
 
 /// Which of the two windows shows: the menus' (`+0x138`) or the game's (`+0xBC`).
@@ -475,7 +475,7 @@ impl Foot {
 
 /// The buttons' size (image 281's width times 2.5, its height), their pieces (the middle
 /// stretched over it, the ends outside it), the font 1's size, as the saves' window's, and how
-/// far up their words are set.
+/// far up their words' rectangle is raised (`0x72B4B0(0, −3)`; `saves_window::word_node`).
 const BUTTON_SIZE: Vec2 = Vec2::new(95.0, 37.0);
 const BUTTON: [u32; 3] = [280, 281, 282];
 const WORDS: f32 = 20.0;
@@ -824,14 +824,10 @@ fn button(
     screen
         .spawn((
             foot,
-            Node {
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..choice::place(Rect::from_corners(
-                    at - Vec2::new(0.0, BUTTON_RISE),
-                    at + BUTTON_SIZE - Vec2::new(0.0, BUTTON_RISE),
-                ))
-            },
+            word_node(Rect::from_corners(
+                at - Vec2::new(0.0, BUTTON_RISE),
+                at + BUTTON_SIZE - Vec2::new(0.0, BUTTON_RISE),
+            )),
             Pickable::default(),
             children![(
                 Text::new(text),

@@ -14,7 +14,7 @@ use crate::bar::{self, UiImages};
 use crate::game::FONT;
 use crate::lines::Texts;
 use crate::menu::{SCREEN, Screen};
-use crate::saves_window::{lettering, stretched};
+use crate::saves_window::{lettering, stretched, word_node};
 
 /// The credits' file among the converted assets: `Sacred.exe` reads `credits2.txt` alone
 /// (docs/02 §11).
@@ -36,8 +36,9 @@ const DROP: f32 = 2.0;
 const HEADING: u32 = 0xFFFF_FFFF;
 const NAME: u32 = 0xFFFF_FF80;
 /// The Cancel button: its middle's corner and size (image 281's width twice, its height), its
-/// pieces, its word's size and how far up it is set, as the options window's buttons
-/// (`0x715DFA`), and its word's colours, white and `0xFFFFFF80` under the cursor.
+/// pieces, its word's size and how far up its word's rectangle is raised, as the options window's
+/// buttons (`0x715DFA`, `0x715ED6`; `saves_window::word_node`), and its word's colours, white and
+/// `0xFFFFFF80` under the cursor.
 const CANCEL_AT: Vec2 = Vec2::new(844.0, 704.0);
 const CANCEL_SIZE: Vec2 = Vec2::new(76.0, 37.0);
 const BUTTON: [u32; 3] = [280, 281, 282];
@@ -237,14 +238,10 @@ fn cancel(
     ));
     picture
         .spawn((
-            Node {
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..crate::choice::place(Rect::from_corners(
-                    CANCEL_AT - Vec2::new(0.0, RISE),
-                    CANCEL_AT + CANCEL_SIZE - Vec2::new(0.0, RISE),
-                ))
-            },
+            word_node(Rect::from_corners(
+                CANCEL_AT - Vec2::new(0.0, RISE),
+                CANCEL_AT + CANCEL_SIZE - Vec2::new(0.0, RISE),
+            )),
             Pickable::default(),
             children![(
                 Cancel,
