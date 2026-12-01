@@ -45,9 +45,11 @@ enum Command {
     NewGame(NewGame),
     /// Back to the main menu
     Menu,
-    /// Save the game as NAME, in the saves beside the settings (#1957)
+    /// Save the game as NAME, as the saves' window does: over the slot's save of that name, else
+    /// into the first free slot, its picture taken first (#1957, #4019)
     Save { name: String },
-    /// Load the save NAME: a game of its hero starts, the hero where it was saved
+    /// Load the save NAME, a slot's by its name or a file's: a game of its hero starts, the hero
+    /// where it was saved
     Load { name: String },
     /// The saves, the newest first: each its name, its hero, class, level and difficulty
     Saves,
@@ -1064,10 +1066,14 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         Command::Save { name } => {
             in_game(world)?;
             let path = crate::saves::save(world, &name).map_err(|e| format!("{e:#}"))?;
-            Ok(Outcome::say(format!("saved in {}", path.display())))
+            Ok(Outcome::say(format!(
+                "{} saves in {} once its picture is taken",
+                name.trim(),
+                path.display()
+            )))
         }
         Command::Load { name } => {
-            let header = crate::saves::load(world, &name).map_err(|e| format!("{e:#}"))?;
+            let header = crate::saves::load_named(world, &name).map_err(|e| format!("{e:#}"))?;
             Ok(Outcome::say(format!(
                 "{} loads: {} the {}, level {}",
                 header.name,
@@ -1932,11 +1938,13 @@ impl Script {
 
 /// Whether what the script waits for has come; it counts a frame of a wait for frames. A script
 /// also waits for the screenshots it asked for to be written, so that a `quit` or a teleport
-/// after a `screenshot` cannot come before its frame (#202).
+/// after a `screenshot` cannot come before its frame (#202), and for a save that waits for its
+/// picture to be written (#4019).
 fn waited(world: &mut World) -> bool {
     if world
         .get_resource::<screenshot::Saving>()
         .is_some_and(screenshot::Saving::pending)
+        || crate::saves::saving(world)
     {
         return false;
     }

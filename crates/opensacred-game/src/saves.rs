@@ -27,8 +27,10 @@
 //! The quick save (#1988): F9 and Control+Z save the game as `QUICKSAVE` in the slot 0's file
 //! `GAME00` where the interface allows a save ([`allowed`]), F8 and Control+X load it. The
 //! scripts' autosave (#1989): an `AutoSave` saves the game into the first free slot, named by its
-//! number's text, where `[gameplay] autosave` is on ([`autosave`]). Both take the save's picture
-//! first and wait for it ([`waited`]).
+//! number's text, where `[gameplay] autosave` is on ([`autosave`]). The console's `save NAME`
+//! saves as the window does (#4019): into the slot whose save is named NAME, else the first free
+//! one ([`save`]), and its `load NAME` loads that slot ([`load_named`]). Each takes the save's
+//! picture first and waits for it ([`waited`]).
 //!
 //! The saves' window (#1990, `saves_window`) lists the slots' files with their pictures
 //! ([`slots`]) and erases one ([`erase`]). An exported hero's character is put on the hero of a
@@ -41,9 +43,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail, ensure};
 use bevy::ecs::entity::MapEntities;
 use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, NextState, OnEnter, Plugin, Projection, Query,
-    Real, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, in_state, info, not,
-    resource_exists, warn,
+    App, Commands, Entity, IntoScheduleConfigs, NextState, OnEnter, OnExit, Plugin, Projection,
+    Query, Real, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, in_state, info,
+    not, resource_exists, warn,
 };
 use opensacred_rules::arts::Arts;
 use opensacred_rules::drops::Difficulty;
@@ -1013,9 +1015,40 @@ fn world_of(world: &mut bevy::prelude::World, refs: &mut Refs) -> Result<World> 
     })
 }
 
-/// Saves the game as `name`: where its file went.
+/// Saves the game as `name`, as the saves' window saves it (#4019): into the slot whose save is
+/// named so ([`slot_named`]), else the first free slot ([`free_slot`]), once its picture is taken
+/// ([`picture_first`]); the file it goes to.
 pub fn save(world: &mut bevy::prelude::World, name: &str) -> Result<PathBuf> {
-    save_in(world, name, name)
+    let name = name.trim();
+    ensure!(!name.is_empty(), "a save's name is not empty");
+    ensure!(!saving(world), "another save waits for its picture");
+    let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
+    let stem = slot_named(&dir, name).unwrap_or_else(|| free_slot(&dir));
+    let path = file(&dir, &stem)?;
+    picture_first(
+        world,
+        Waits::Named {
+            stem,
+            name: name.to_owned(),
+        },
+    );
+    Ok(path)
+}
+
+/// The file of the slot whose save is named `name` (#4019): the first by the files' names, the
+/// quick save's first; none where no slot's save of this version is so named.
+fn slot_named(dir: &Path, name: &str) -> Option<String> {
+    let (quick, saves) = slots(dir);
+    quick
+        .into_iter()
+        .chain(saves)
+        .find(|slot| !slot.stale && slot.header.name == name)
+        .map(|slot| slot.stem)
+}
+
+/// Whether a save waits for its picture, which a script waits for in turn.
+pub fn saving(world: &bevy::prelude::World) -> bool {
+    world.get_resource::<Waiting>().is_some_and(Waiting::waits)
 }
 
 /// Saves the game as `name` in the file `stem` of the saves' directory, as the original's save
@@ -1163,11 +1196,20 @@ pub struct Restore(pub Box<Hero>, pub Box<World>, pub Box<Live>);
 #[derive(Resource)]
 pub struct Resume(pub Scripts, pub crate::npcs::Creatures);
 
-/// Loads the save `name`: a game of its hero starts of its scripts and its sectors' creatures,
-/// whose hero and world [`restore`] puts back.
-pub fn load(world: &mut bevy::prelude::World, name: &str) -> Result<Header> {
+/// Loads the save named `name` (#4019): the slot's whose save is so named ([`slot_named`]), else
+/// the save of the file `name`.
+pub fn load_named(world: &mut bevy::prelude::World, name: &str) -> Result<Header> {
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
-    let (header, hero, scripts, mut kept, live) = read(&file(&dir, name)?)?;
+    let name = name.trim();
+    let stem = slot_named(&dir, name).unwrap_or_else(|| name.to_owned());
+    load(world, &stem)
+}
+
+/// Loads the save of the file `stem`: a game of its hero starts of its scripts and its sectors'
+/// creatures, whose hero and world [`restore`] puts back.
+pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
+    let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
+    let (header, hero, scripts, mut kept, live) = read(&file(&dir, stem)?)?;
     let shows = world
         .get_resource::<crate::game::Shows>()
         .copied()
@@ -1852,17 +1894,26 @@ fn quick(world: &mut bevy::prelude::World) {
     }
 }
 
-/// A save that waits for its picture (#1991): the quick save or an autosave of its number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A save that waits for its picture (#1991): the quick save, an autosave of its number, or the
+/// console's save into its slot's file `stem` as `name` (#4019).
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Waits {
     Quick,
     Auto(u32),
+    Named { stem: String, name: String },
 }
 
 /// The save waiting for its picture, the pictures taken as it began to wait, and the frames it
 /// has waited.
 #[derive(Resource, Default)]
-struct Waiting(Option<(Waits, u32, u32)>);
+pub(crate) struct Waiting(Option<(Waits, u32, u32)>);
+
+impl Waiting {
+    /// Whether a save waits for its picture, which the console stands aside for (#4019).
+    pub(crate) fn waits(&self) -> bool {
+        self.0.is_some()
+    }
+}
 
 /// The frames a save waits for its picture at most, after which it saves with the last taken.
 const PICTURE_WAIT: u32 = 30;
@@ -1895,6 +1946,19 @@ fn waited(world: &mut bevy::prelude::World) {
             }
         }
         Waits::Auto(number) => autosave_now(world, number),
+        Waits::Named { stem, name } => {
+            if let Err(e) = save_in(world, &stem, &name) {
+                warn!("saves: {name}: {e:#}");
+            }
+        }
+    }
+}
+
+/// Drops the save that waits for its picture as its game is left (a load, the main menu), which
+/// would otherwise save the game that comes next under its name.
+fn leave(mut waiting: ResMut<Waiting>) {
+    if let Some((save, _, _)) = waiting.0.take() {
+        warn!("saves: {save:?} left unsaved, its game left before its picture came");
     }
 }
 
@@ -1921,6 +1985,7 @@ impl Plugin for SavesPlugin {
             .init_resource::<AutoSaves>()
             .init_resource::<Waiting>()
             .add_systems(OnEnter(AppState::Menu), forget)
+            .add_systems(OnExit(AppState::InGame), leave)
             .add_systems(
                 Update,
                 restore
@@ -2391,6 +2456,36 @@ pub(crate) mod tests {
         );
         assert!(listed[1].picture.is_none() && listed[2].header.saved > 0);
         assert!(read(&file(&dir, "GAME02").unwrap()).is_err());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_name_finds_the_first_slot_of_this_version_whose_save_bears_it() {
+        let dir = scratch("named");
+        let live = Live::default();
+        let parts = (&hero(), &saved_scripts(), &World::default(), &live);
+        let stale = Header {
+            version: VERSION - 1,
+            ..header("old", 1)
+        };
+        for (stem, header) in [
+            ("GAME00", header(QUICK_SAVE, 1)),
+            ("GAME01", stale),
+            ("GAME02", header("mage", 2)),
+            ("GAME04", header("old", 3)),
+            ("GAME05", header("mage", 4)),
+            ("mage", header("mage", 5)),
+        ] {
+            write(&file(&dir, stem).unwrap(), (&header, None), parts).unwrap();
+        }
+        assert_eq!(slot_named(&dir, QUICK_SAVE).as_deref(), Some("GAME00"));
+        // The first slot by its file's name, the console's own files left out.
+        assert_eq!(slot_named(&dir, "mage").as_deref(), Some("GAME02"));
+        // A slot of another version is passed over.
+        assert_eq!(slot_named(&dir, "old").as_deref(), Some("GAME04"));
+        // A name that no slot bears: the console's save takes the first free slot.
+        assert_eq!(slot_named(&dir, "dwarf"), None);
+        assert_eq!(free_slot(&dir), "GAME03");
         fs::remove_dir_all(&dir).unwrap();
     }
 
