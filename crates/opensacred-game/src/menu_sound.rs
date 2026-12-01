@@ -144,7 +144,7 @@ fn start(
     debug!("menu: music {file}");
     let track = assets.load(file);
     // At the music's volume, its factor 1 (`MENU_ADDON`, `volumes`).
-    channel.play(track.clone()).looped();
+    channel.play(track.clone()).looped().miles(1.0, 0.0);
     idle.music = Some(track);
 }
 

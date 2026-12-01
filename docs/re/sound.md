@@ -278,7 +278,7 @@ Read 2026-10-19 (#141, **confirmed** by code): a creature's step, `0x639080`, ca
 
 The same step makes the footprint, a decal that the ground's nature chooses (`0x6392AE`; docs/re/drawing.md, "The footprints"), and for a player of the creature's `+0x1FC` bit 1 (six pieces of set 23, docs/re/sets.md M8) an object 878 (`FX_SMALLFIRE`) at the foot in its place (`0x63918C`–`0x6392A9`); the footstep's sound follows either way (read 2026-11-02).
 
-`opensacred-game` plays the hero's footsteps by this table (`sound.rs`), with `BRIDGE` on a bridge over a liquid (`terrain::Heights::step_nature`).
+`opensacred-game` plays the hero's footsteps by this table (`sound.rs`), with `BRIDGE` on a bridge over a liquid (`terrain::Heights::step_nature`), at the hero by its place's volume and at a rate's factor of 0.4 to 0.6, as `0x68EB90` plays every creature's step (#4014).
 
 ## Footprints
 
