@@ -42,7 +42,7 @@
 | Sound effects and speech | `sound.pak`: WAV → FLAC masters (lossless from PCM and IMA ADPCM), the MP3 entries decoded into FLAC masters (#697); the game's Opus in Ogg built from them |
 | Music | FLAC masters decoded from the MP3s, the game's Opus in Ogg; `bevy_kira_audio` does not stream, so only the track playing is loaded (≈85 MB decoded for four minutes) |
 | Events | profiles → `sound/sound.ron`, beside the samples, the music and the original's sound names: event → sample group → random selection rules |
-| Spatial sound | a sound's volume and pan by its place from the hero, as the original's 2D path gives them (`sfx::placed`, #731; docs/re/sound.md, "A sound's place"); no HRTF |
+| Spatial sound | a sound's volume and pan by its place from the hero, as the original's 2D path gives them (`sfx::placed_by`, #731; docs/re/sound.md, "A sound's place"); no HRTF |
 | Music system | the region's music and the ambient loop in turns, the fights' music and jingles, the scripts' music, crossfaded (`music`, `opensacred_rules::music`; docs/re/sound.md) |
 | Volumes | music, effects, speech, as in the original's settings (`[sound]`, the options window; `volumes`, #2341) |
 

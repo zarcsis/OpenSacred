@@ -13,6 +13,7 @@
 //! the true middle of those clear cells' (docs/decisions/sound.md, "Water loops panned by the
 //! water").
 
+use crate::sfx::PlayMiles;
 use std::collections::HashMap;
 
 use bevy::prelude::*;
@@ -186,8 +187,7 @@ fn idle(
         let sample = sfx.sample(id, file, &assets);
         audio
             .play(sample)
-            .with_volume(sfx::decibels(volume))
-            .with_panning(pan * 2.0 - 1.0)
+            .miles(volume, pan * 2.0 - 1.0)
             .with_playback_rate(f64::from(rate));
         ambience.waits.insert(id, now + wait);
         debug!("ambience: {id} at {volume:.2}, panned {pan:.2}, at a rate of {rate:.2}");
@@ -336,7 +336,8 @@ impl<T: Resource> WaterChannel for AudioChannel<T> {
     }
 
     fn set(&self, volume: f32, pan: f32) {
-        self.set_volume(sfx::decibels(volume));
+        let (volume, pan) = sfx::miles(volume, pan);
+        self.set_volume(volume);
         self.set_panning(pan);
     }
 

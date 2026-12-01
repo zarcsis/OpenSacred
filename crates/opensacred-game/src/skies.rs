@@ -17,6 +17,7 @@
 //! the light where each falls (`0x41B510`). The butterflies and the birds over the camera are
 //! `butterflies`' and `fliers`'.
 
+use crate::sfx::PlayMiles;
 use bevy::asset::{RenderAssetUsages, embedded_asset};
 use bevy::image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
 use bevy::prelude::*;
@@ -355,7 +356,7 @@ fn draw(
     let play = |id: u32, sfx: &mut Sfx| {
         if let Some((id, file)) = sfx.with_id(id) {
             let sample = sfx.sample(id, file, &assets);
-            audio.play(sample).with_volume(sfx::decibels(1.0));
+            audio.play(sample).miles(1.0, 0.0);
         }
     };
     // A lightning: a flash and one of the thunders, but in a dungeon.
@@ -524,7 +525,7 @@ fn rain_loop(
         }
         return;
     }
-    channel.set_volume(sfx::decibels((to_f32(drops) / FULL_RAIN).min(1.0)));
+    channel.set_volume(sfx::miles((to_f32(drops) / FULL_RAIN).min(1.0), 0.0).0);
     if !raining.0
         && let Some((id, file)) = sfx.with_id(RAIN_SOUND)
     {

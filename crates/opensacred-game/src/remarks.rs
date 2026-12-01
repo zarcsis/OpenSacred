@@ -41,6 +41,7 @@
 //! on a companion by the beginning of its name's text, says one of that creature's four click
 //! lines (the event (9, `0x5C`), `0x67E645`), while no line by name plays.
 
+use crate::sfx::PlayMiles;
 use std::collections::HashMap;
 
 use bevy::input::keyboard::KeyboardInput;
@@ -701,11 +702,7 @@ fn remark(
             name.as_deref().unwrap_or(&file)
         );
         let sample = sfx.sample(id, file, &assets);
-        let instance = audio
-            .play(sample)
-            .with_volume(sfx::decibels(volume))
-            .with_panning(pan)
-            .handle();
+        let instance = audio.play(sample).miles(volume, pan).handle();
         if waits && let Some(voices) = voices.as_mut() {
             voices.commented(id, now, 60.0);
         }

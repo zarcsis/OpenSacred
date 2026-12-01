@@ -1,6 +1,7 @@
 //! The sound's three volumes and its switch (#2341; docs/re/sound.md, "The volumes"): the
 //! effects', the speech's and the music's, each a level from 0 to 1 (the sound manager's `+0x78`,
-//! `+0x74` and `+0x7C`) that every sound of its kind plays at, times its own.
+//! `+0x74` and `+0x7C`) that every sound of its kind plays at, times its own, both raised to the
+//! power 5/3 as Miles raises their product (`sfx::decibels`, #4012).
 //!
 //! Each channel plays through a track of its own whose volume control holds its kind's level: the
 //! main channel's effects, the water's and the rain's loops at the effects'; the lines by name on

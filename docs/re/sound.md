@@ -212,7 +212,7 @@ It answers nothing for an object of which the manager holds no record.
 - **The 3D path** (the manager's `+0x80` 1, by code alone): `0x6785A0(object, factor, 0, 0)` answers the sample's place, the offsets over 100 with 1 added to the depth, none for the listener's own id (`+0xAF40`), a volume by the same three lines, and the factor, by which the distances are set, `f` × 100 and `f` × 0.3 + 10 (`0x69389A`, `0x6A00EF`); `playSFX` passes it the factor 1 too (`0x69381D`) and the update the channel's (`0x6A00A5`).
   Its hearing distance takes the factor on the zoom's term alone, `+0xB790` × (0.75 − (`+0x84` − 0.75) × `f`), 900 at the zoom 1 whatever the factor.
 
-`opensacred-game` places the voices and the weapons' sounds so (`sfx::placed`, #731): the offset from the hero in those pixels, the distance as the integers give it, the three lines over the same values, divided by the 0.75 at the listener so that a sound there plays at its own volume, and the pan from −1 to 1.
+`opensacred-game` places the voices and the weapons' sounds so (`sfx::placed_by`, #731): the offset from the hero in those pixels, the distance as the integers give it, the three lines over the same values, the volume at the listener as the original's, 0.75 at the zoom 1 (#4012), and the pan from −1 to 1.
 It places a loop at each frame (`hums`, `fx::crackle`), and since #3334 a placed sample too, from its start, at its entity or its point (`sfx::Placed`): the asked sounds and the weapons' (`sfx`), the creatures' voices and idle noises and the hero's breath (`voices`), the entity's last place kept once it is gone, and beyond the records' 1,200 pixels the sample left as it is, a gone entity's let go; with no silence at a sample's head.
 Since #3344 a placed sample starts within the records' reach whatever its volume, at 0 beyond its hearing, so that it comes in as its object comes near (`sfx::within_reach`); one asked beyond the reach does not start (docs/decisions/sound.md, "No sound started beyond the records' reach").
 Since #3330 it takes the place's factor (`sfx::placed_by`, `sfx::PlayAt::factor`): the gun's fire's 5 from its start, louder with its distance, none placed beyond the records' 1,200 pixels, and its volume times the effects' level held at 1, as the original's samples; every other sound at the factor 1.
@@ -524,7 +524,7 @@ The sound manager's update weighs the fight about the hero at each tick (`0x68BE
 
 Read 2026-11-08 for #2341 in the code (the original not run); the options window's side is in docs/re/menus.md, "The options window".
 
-- The sound manager (`0x6770E0`) keeps three levels from 0 to 1, Miles' linear volumes: the effects' `+0x78`, the speech's `+0x74` and the music's `+0x7C` (**confirmed**).
+- The sound manager (`0x6770E0`) keeps three levels from 0 to 1, the volumes it hands Miles, which Miles raises to the power 5/3 ("From the manager's level to the sound card" below): the effects' `+0x78`, the speech's `+0x74` and the music's `+0x7C` (**confirmed**).
 - `initApp` sets them right after the manager starts, from `Settings.cfg`'s `MUSICVOLUME`, `SFXVOLUME` and `VOICEVOLUME` times 1/128 (`0x8906F8`), through `0x677750`, `0x677A60` and `0x677FB0` (`0x817230`, `0x81724A`, `0x817264`), then `0x6780C0(SOUNDQUALITY)` and `0x6902F0(SOUND == 0)` (**confirmed**).
 - The options window's draw `0x716E00` calls the same setters with the slider's position over 126, only for a slider that took the press the draw sends it while the left button is held; the window's input calls none, so a slider moved by the wheel or the keys changes what OK writes but not the level heard until it is next pressed, or the next start (**confirmed** by the callers).
 - Every setter does nothing while the sound failed, the mute `+0x11` or the block `+0x89` is set, or the application is inactive (`+0x69C`; `0x6934A0`) (**confirmed**).
@@ -554,7 +554,7 @@ In `opensacred-game` the lines by name play so, in the middle at the speech's le
 ### The factors
 
 - `0x69AA80` fills a table of an id and a factor at `+0x6B4` once (`opensacred_rules::music::factor`), 1 for an id it does not hold (**confirmed**): the ambient loops 1 but the desert's 0.9 and 0.85 by night, the outdoor arena's spot 0.7 and the cemetery's 0.6; `MUSIC_WOOD01` 0.85, `MUSIC_WOOD03`, `MUSIC_VILLAGE01` and `MUSIC_DESERT01` 0.7, `MUSIC_PILZWALD`, `MUSIC_HAUPTSTADT` and `MUSIC_DRYADEN` 0.8, `MUSIC_NUKNUK`, `MUSIC_WAYTOHELL` and `MUSIC_HELL` 0.6, the Caribbean's and the dungeons' of Nuknuk and the Caribbean and `MUSIC_PUB` 0.5, `MUSIC_PIRATENPUB` 0.35; the fights' music 0.65 to 0.8, the giant spider's 0.5, `MUSIC_WRONGLEVEL` 0.8; `JINGLE_DANGER01` 0.75 and `JINGLE_FIGHT_OVER01`–`16` 0.7.
-- At the defaults (64, 0.5) the effects play at half a sample's level, the speech at half, the music and the ambient loops at half their factor (**confirmed**).
+- At the defaults (64, 0.5) the manager hands Miles half the volume of the highest for the effects and the speech, and half their factor for the music and the ambient loops (**confirmed**); Miles plays a volume of 0.5 in the middle at 0.256 of a sample's amplitude, −11.84 dB ("From the manager's level to the sound card" below).
 
 ### The switch (`SOUND`)
 
@@ -587,6 +587,50 @@ Read 2026-11-21 for #3068 in the code (the original not run).
 
 `opensacred-game` follows the ten tests (#3333): at the options' low quality (`settings::low_sound`) `voices` plays no creature's voice, fight comment, critical hit's cry, idle noise, breath or comment on the foes' flight (its weighing of the flight still feeds the music), `steps` and `sound` no footstep (the footprints stay), `npcs` and `containers` no door's or container's opening and closing, `fx` no fire's loop, `ambience` no water's loop, `skies` no quake's rumble, and `remarks` no `REJECTNQ`.
 The quality's other choices change nothing in the game: it has no 3D sound of the original's kind to turn on.
+
+### From the manager's level to the sound card
+
+Read 2026-12-01 in `Sacred.exe` and in `mss32.dll` (Miles Sound System 6.6g by its version resource), and **seen** the same day in the original under its driver (`--mute`, the Seraphim's new game at the zoom 1, a second Frida session on mss32.dll's volume calls, its mixer's levels and its mixed output; the levels set through the manager's own setters).
+
+- **The API.** Every sample, line by name and stream plays through Miles: `Sacred.exe` imports no function of DirectSound, waveOut or another sound library, nor Miles' master volume (`AIL_set_digital_master_volume_level`) (**confirmed** by the imports).
+  The manager opens Miles' digital driver at its rate, bits and channels (`+0x68`, `+0x6C`, `+0x70`) through `AIL_open_digital_driver` after `AIL_set_preference(15, 0)`, Miles' DirectSound output rather than waveOut (`0x692290`, the calls at `0x6922D6` and `0x6922EA`) (**confirmed** by code).
+  Where that fails it tries `AIL_waveOutOpen` (`0x692368`): a driver of it whose name holds `Emulated` it closes and opens again over waveOut (`0x6923B0`–`0x6923FF`), and an open that fails it tries again over waveOut, then at half the rate while that stays at 11,025 Hz or above (`0x692401`–`0x69244A`) (**confirmed** by code, not seen).
+  The driver seen was `DirectSound - MSS Mixer` at 44,100 Hz, 16-bit stereo (`AIL_digital_configuration`; the manager's fields 44,100, 16 and 2), the master volume, the dry and the wet levels 1 (**seen**).
+  Miles mixes every voice in software itself and hands DirectSound the mix: the DirectSound buffer it names (`AIL_get_DirectSound_info`) is the primary one, 44,100 Hz 16-bit stereo, without a volume control (its capabilities 0x19, `GetVolume` refused), and no `SetVolume`, `SetPan` or `SetFrequency` of a DirectSound buffer was called in 8 s of play (**seen**; **hypothesis** that the secondary buffers share the primary's methods, through which the calls were hooked), nor is a call of them found in `mss32.dll`'s code (**confirmed** by a scan).
+- **The game's side.** A level reaches Miles as `AIL_set_sample_volume_pan(sample, v, pan)` or `AIL_set_stream_volume_pan(stream, v, pan)`, `v` from 0 to 1, the game holding it there, and the pan from 0, left, to 1, right (**confirmed** by code, **seen** at each call below).
+  The line by name starts its sample through `playSFX` at the volume 0 (`0x693EFF`) and sets it in the same call to the speech's `+0x74`, held to 0…1, at the pan 0.5 (`0x694437`; a name holding `_SFX` to the effects' `+0x78` at `0x694497`).
+  `playSFX` sets a sample to its place's volume times `+0x78` (`0x693E40`), and the update sets it so again at each tick (`0x6A009E`) ("A sound's place" above); a stream gets its factor times the music's or the effects' level ("The factors" above).
+- **Miles' law** (`AIL_set_sample_volume_pan` at `0x211150D0`, its body `0x2112AD60`; **confirmed** by code): Miles keeps `v` and the pan, and makes the levels of the two channels `left = v^(5/3) · (1 − pan)^0.3` and `right = v^(5/3) · pan^0.3`.
+  At the pan 0.5 exactly it makes both `v^(5/3) · 0.8122522`, which is 0.5^0.3; the constants are 1.6666666 (`0x2114C020`), 0.3 (`0x2114C010`) and 0.8122522 (`0x2114C018`), the powers taken by the C library's `pow`.
+  `AIL_set_stream_volume_pan` (`0x2111AFA0`) passes its stream's sample to the same function, so that the streams follow the same law.
+  A sample is made at the volume 1 and the pan 0.5 (`0x2112AB20`), so at 0.8122 on each channel until the game sets it.
+- **The mixer** (`0x2112C1A0`, the levels at `0x2112C218`–`0x2112C29B`; **confirmed** by code): each channel's level is multiplied by the driver's master volume (`+8`) and the dry levels of the driver (`+0x118`) and of the sample (`+0x78`), each 1 as Miles opens a driver or a sample (`0x2112F357`–`0x2112F360`, `0x2112AB8D`) and never changed by the game, then by 2,048, rounded to an integer and held at 2,048.
+  `MIXER_copy` (`0x211401FF`) shifts the 32-bit sum of the voices right by 11 and saturates it to 16 bits: a voice at the level 2,048 plays its sample unchanged, no level plays above it, and the sum of the voices clips at full scale.
+- **In decibels**, a voice in the middle plays its sample at `20·log10(v^(5/3) · 0.8122) = (100/3)·log10(v) − 1.81` dB a channel: −1.81 dB at the volume 1, −11.84 dB at 0.5, each halving of the volume 10 dB down rather than 6 (**confirmed**).
+  A sound wholly to one side plays at `v^(5/3)` on that channel and nothing on the other, 1.81 dB above the middle's.
+- **Seen**, the mixer's integer levels of a channel (of 2,048) against the law's, each to the integer, with the music and the other kind at 0:
+
+  | Sound | The manager's level | `v`, pan | Levels seen | Per channel |
+  |---|---|---|---|---|
+  | The idle line `CANCELMYIDLE_13_SERA`, a line by name | the speech 0.5 (64) | 0.5, 0.5 | 524, 524 | −11.84 dB |
+  | The idle line `CANCELMYIDLE_02_SERA` | the speech 125/128 (125) | 0.9766, 0.5 | 1,599, 1,599 | −2.15 dB |
+  | The hero's swings and the hits on it, at the hero | the effects 0.5 | 0.3731, 0.5 | 322, 322 | −16.07 dB |
+  | The same | the effects 125/128 | 0.7286, 0.5 | 981, 981 | −6.39 dB |
+  | A goblin's swings and the hero's hits on it, 2 cells away | the effects 0.5, then 125/128 | 0.3483 and 0.6803, 0.5327 | 281, 292 and 858, 892 | |
+  | An idle noise, not placed | the effects 0.5 | 0.2274, 0.6792 | 123, 155 | |
+  | The ambient loop's stream | the effects 0.5, then 125/128 | 0.5 and 0.9766, 0.5 | 524 and 1,599 | −11.84 and −2.15 dB |
+
+  The sounds at the hero had `v` 0.746 times the effects' level, not quite the 0.75 at the listener (**hypothesis**: the listener stood some 7 pixels from the hero's record); at 0.75 exactly the effects' 0.5 and 125/128 give 324 and 990, −16.02 and −6.31 dB.
+  The output carried the lines alone: `CANCELMYIDLE_02_SERA`, whose sample peaks at full scale, peaked at 25,583, which is 32,767 × 1,599 / 2,048; `CANCELMYIDLE_13_SERA`, peaking 0.1 dB under full scale, peaked at 8,309 for its 524.
+  No sample of the mix was clipped in the eight minutes measured, the highest 27,404 in the fight at the effects 125/128.
+  A line by name had no pan but 0.5 and its sample's own rate, 44,100 Hz.
+- **The highest levels.** The options' highest, 125, is 125/128 at the start and 125/126 once a slider is moved ("The volumes" above): a line by name then plays at −2.15 dB or −1.92 dB, a sound at the hero at the zoom 1 at −6.31 dB or −6.09 dB (0.75 of the effects' level), the curve above with `v` 1 at −1.81 dB (**confirmed** by the law; the 125/128 **seen**).
+- **The rates.** `playSFX` sets a sample's rate to its own times its rate's factor plus 0.5 (`0x693E7F`, and `0x693F3E` on the path of the samples started at the volume 0), the line by name passing the factor 0.5, its sample's own rate, and Miles' mixer resamples each voice to the driver's 44,100 Hz itself: its step is the rate times 65,536 over the driver's rate (`0x2112C2A8`–`0x2112C2C3`), taken as 1 within 131/65,536 of it (0.2 %, `0x21156660`), else resampled with Miles' filter, which is on (`0x211566DC` 1) (**confirmed** by code, the two values **seen**).
+  DirectSound resamples no voice of its own: it takes Miles' mix at 44,100 Hz (**seen**).
+
+In `opensacred-game` since #4012 every sound plays at Miles' levels (`sfx::decibels`, `sfx::miles`): a kind's level and a sound's own volume, each raised to the power 5/3, multiply on their Kira tracks as the original multiplies them before the power, and each sound's volume and pan reach Kira as the volume and the pan that give Miles' two channels through Kira's own pan, which keeps the middle whole and raises a side by up to √2.
+A placed sound takes its place's volume as the original passes it, 0.75 at the listener at the zoom 1, a sample of `playSFX` with no object the volume at the listener and 0.25 (`sfx::in_the_middle`), a line by name the volume 1 in the middle; the weapons' sounds are held at 1 over the effects' level.
+So at the highest levels, 125/128, a line by name plays at −2.15 dB and a sound at the hero at −6.31 dB, as the original's.
 
 ## The sources: what plays, and what `opensacred-game` plays of it
 

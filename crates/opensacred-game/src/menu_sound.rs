@@ -5,6 +5,7 @@
 //! A drop's and an idle sound play at the effects' volume, panned and at a rate at random; the
 //! choices' figures speak their classes' introductions (`choice`).
 
+use crate::sfx::PlayMiles;
 use bevy::prelude::*;
 use bevy_kira_audio::AudioApp;
 use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioSource};
@@ -12,7 +13,7 @@ use bevy_kira_audio::prelude::{Audio, AudioChannel, AudioControl, AudioSource};
 use crate::game::AppState;
 use crate::music;
 use crate::ripples::Fallen;
-use crate::sfx::{self, Sfx};
+use crate::sfx::Sfx;
 use crate::sound;
 
 /// `SOUND_FX_MENU_ADDON`, the menus' music (`mp3/MENU_ADDON.mp3`).
@@ -69,8 +70,7 @@ fn play(
     let sample = sfx.sample(id, file, assets);
     audio
         .play(sample)
-        .with_volume(sfx::decibels(1.0))
-        .with_panning(pan * 2.0 - 1.0)
+        .miles(1.0, pan * 2.0 - 1.0)
         .with_playback_rate(f64::from(rate));
     debug!("menu: sound {id}, panned {pan:.2}, at a rate of {rate:.2}");
 }

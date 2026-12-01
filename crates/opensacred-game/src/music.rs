@@ -41,6 +41,7 @@
 //! loop again; the music played once, the fights' music and the weighing of the foes engaged are
 //! refused, and a fight's music cut in before goes on unheard until the level rises.
 
+use crate::sfx::PlayMiles;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -357,8 +358,7 @@ impl Music {
         debug!("music: {file} once");
         let track = assets.load(file);
         once.stop();
-        once.play(track.clone())
-            .with_volume(crate::sfx::decibels(self.factor(id)));
+        once.play(track.clone()).miles(self.factor(id), 0.0);
         self.once = Some(track);
     }
 }
@@ -668,9 +668,7 @@ pub fn play(
     let id = want.unwrap_or_default();
     let place = music.place(id).filter(|_| !cut);
     let mut playing = audio.play(track.clone());
-    playing
-        .looped()
-        .with_volume(crate::sfx::decibels(music.factor(id)));
+    playing.looped().miles(music.factor(id), 0.0);
     if let Some(place) = place {
         debug!("music: {id} opens at {place:.1} s");
         playing.start_from(place);
