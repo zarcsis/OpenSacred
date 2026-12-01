@@ -1,9 +1,10 @@
 //! The look of the Daemon's forms (1014, `FX_DEMONFORM`, #1092; docs/re/effects.md, "The Daemon's
 //! forms"): while a form of 1097 to 1100 holds on him (`making`), three comets in the form's
 //! colour whirl about his head and chest, ribbons of `FX_DEMONFORM_DEMON` led by flares, and a
-//! crest of seven ray bursts fans over his head, growing over 2 s and pulsing, all added whole and
-//! untinted by the night; its light circles with the first comet (`fx_lights`). It goes at once
-//! as his form ends (`opensacred_rules::particles::DemonForm`).
+//! crest of seven ray bursts stands over his head in its middle plane from front to back, fanned
+//! about the upright, a spike seen from the front and a burst from the side, growing over 2 s and
+//! pulsing, all added whole and untinted by the night; its light circles with the first comet
+//! (`fx_lights`). It goes at once as his form ends (`opensacred_rules::particles::DemonForm`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -208,9 +209,39 @@ fn show(
     }
 }
 
+/// A crest's square about its middle 8 over the head bone's point, as an offset from that point
+/// (`0x7B24B6`; docs/re/effects.md, "The Daemon's forms"): its sides along the bone's glTF `+x`,
+/// the burst's `u` from left to right, and `+z`, the burst's top, which are the original's bone
+/// `x` and `y`, each `half` models' units either way, the square turned by `turn` about the world's
+/// upright through its middle. The bone's axes are taken of length 1, as the original's are a
+/// rotation's alone, so the models' scale does not shrink it. Its corners and their texture's
+/// corners in the order of [`Quads::push_corners`].
+fn crest_square(head: &GlobalTransform, half: f32, turn: f32) -> ([Vec3; 4], [Vec2; 4]) {
+    let s = iso::MODEL_SCALE;
+    let axes = head.affine().matrix3;
+    let turned = Quat::from_rotation_y(turn);
+    let across = turned * Vec3::from(axes.x_axis).normalize_or_zero() * half * s;
+    let up = turned * Vec3::from(axes.z_axis).normalize_or_zero() * half * s;
+    let middle = Vec3::Y * particles::DEMON_FORM_CREST_HIGH * s;
+    (
+        [
+            middle - across + up,
+            middle + across + up,
+            middle + across - up,
+            middle - across - up,
+        ],
+        [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(1.0, 0.0),
+            Vec2::new(1.0, 1.0),
+            Vec2::new(0.0, 1.0),
+        ],
+    )
+}
+
 /// Runs each look a frame on at its bearer's head (`0x7B20F0`, `0x7B2230`): its comets' ribbons
-/// and flares about it, its crest over it facing the viewer, and its light at the first comet; it
-/// goes at its seconds' end, as his form ends, or with him.
+/// and flares about it, its crest over it upright in the head's middle plane, and its light at
+/// the first comet; it goes at its seconds' end, as his form ends, or with him.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -239,12 +270,12 @@ fn whirl(
             .is_ok_and(|effects| effects.is_some_and(|effects| effects.holds_any(&[look.art])));
         let head = crate::making::bone_entity(look.bearer, &HEAD, &children, (&bones, &worn))
             .and_then(|bone| bones.get(bone).ok())
-            .map(|(_, at)| at.compute_transform());
+            .map(|(_, at)| *at);
         let (true, Some(head)) = (holds && !look.look.done(), head) else {
             commands.entity(entity).despawn();
             continue;
         };
-        transform.translation = head.translation;
+        transform.translation = head.translation();
         // Just behind his model, as the original draws the system before the creature (#2188).
         let order = orders.borne_by(look.bearer);
         if let Ok(mut light) = lights.get_mut(look.light) {
@@ -278,22 +309,21 @@ fn whirl(
                 colour,
             );
         }
-        // The crest's squares facing the viewer, fanned about its vertical, 8 over the head: the
-        // original turns them in the head bone's own plane, which its frames show facing the
-        // viewer from the front (**estimate**).
-        let lift = Vec3::Y * particles::DEMON_FORM_CREST_HIGH * s;
+        // The crest's squares upright in the head's middle plane, fanned about the world's upright,
+        // 8 over the head.
         for (k, mesh) in look.squares.iter().enumerate() {
             let (half, turn, colour) = look.look.square(k);
+            let (corners, uvs) = crest_square(&head, half, turn);
             let mut quad = Quads::default();
-            quad.push(lift, half * s, turn, (Vec2::ZERO, 1.0), colour);
+            quad.push_corners(corners, uvs, colour);
             if let Some(mut mesh) = meshes.get_mut(mesh) {
-                quad.in_order(order, head.translation);
+                quad.in_order(order, head.translation());
                 quad.into_mesh(&mut mesh);
             }
         }
         for (mut quads, mesh) in [(ribbons, &look.ribbons), (flares, &look.flares)] {
             if let Some(mut mesh) = meshes.get_mut(mesh) {
-                quads.in_order(order, head.translation);
+                quads.in_order(order, head.translation());
                 quads.into_mesh(&mut mesh);
             }
         }
@@ -319,6 +349,45 @@ impl Plugin for DemonFormsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn near(a: Vec3, b: Vec3) -> bool {
+        a.distance(b) < 1e-4
+    }
+
+    #[test]
+    fn the_crest_stands_in_the_heads_middle_plane_whatever_its_scale() {
+        let s = iso::MODEL_SCALE;
+        // A head turned a quarter about the upright, its `+x` up the world and its `+z` along the
+        // world's `−x`, in a model of the models' scale.
+        let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)
+            * Quat::from_rotation_arc(Vec3::X, Vec3::Y);
+        let head = GlobalTransform::from(
+            Transform::from_xyz(3.0, 4.0, 5.0)
+                .with_rotation(turn)
+                .with_scale(Vec3::splat(s)),
+        );
+        let (x, z) = (turn * Vec3::X, turn * Vec3::Z);
+        let middle = Vec3::Y * particles::DEMON_FORM_CREST_HIGH * s;
+        let (corners, uvs) = crest_square(&head, 2.0, 0.0);
+        // Its sides along the head's `x` and `z`, two models' units either way, the burst's top at
+        // `+z`: none across the head's `y`.
+        assert!(near(corners[0], middle + (z - x) * 2.0 * s));
+        assert!(near(corners[1], middle + (z + x) * 2.0 * s));
+        assert!(near(corners[2], middle + (x - z) * 2.0 * s));
+        assert!(near(corners[3], middle - (x + z) * 2.0 * s));
+        let side = turn * Vec3::Y;
+        assert!(corners.iter().all(|c| (*c - middle).dot(side).abs() < 1e-5));
+        assert_eq!(uvs[0], Vec2::ZERO);
+        assert_eq!(uvs[2], Vec2::ONE);
+        // Turned about the world's upright through its middle, counter-clockwise from above.
+        let fanned = crest_square(&head, 2.0, 0.3).0;
+        for (plain, turned) in corners.iter().zip(fanned) {
+            assert!(near(
+                turned,
+                middle + Quat::from_rotation_y(0.3) * (*plain - middle)
+            ));
+        }
+    }
 
     #[test]
     fn a_forms_look_saved_goes_on_at_its_bearer() {
