@@ -399,12 +399,19 @@ fn lay(
     panel.bar = Some((bar, room));
 }
 
+/// Forgets the panel as the game is left, its entities gone with the game's: the next game starts
+/// with none shown (#4027).
+fn forget(mut panel: ResMut<Panel>) {
+    *panel = Panel::default();
+}
+
 /// The foe's panel.
 pub struct FoePanelPlugin;
 
 impl Plugin for FoePanelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Panel>()
+            .add_systems(OnExit(AppState::InGame), forget)
             .add_systems(Update, (follow, lay).chain().in_set(Playing));
     }
 }
@@ -427,6 +434,50 @@ mod tests {
         // A stronger one after the first is taken half a point stronger.
         assert_eq!(shields([1.0, 2.0, 0.0, 0.0]), [102, 204, 0, 0]);
         assert_eq!(shields([0.0; 4]), [0; 4]);
+    }
+
+    #[test]
+    fn a_panel_shown_as_the_game_is_left_is_forgotten() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            AssetPlugin::default(),
+        ))
+        .insert_state(AppState::InGame)
+        .init_resource::<Foe>()
+        .init_resource::<crate::inventory::Shown>()
+        .init_resource::<UiImages>()
+        .add_plugins(FoePanelPlugin);
+        app.update();
+        // The panel shows as the game is left, a save loaded with the cursor over a foe.
+        let root = app.world_mut().spawn(DespawnOnExit(AppState::InGame)).id();
+        let text = app.world_mut().spawn(ChildOf(root)).id();
+        let bar = app.world_mut().spawn(ChildOf(root)).id();
+        *app.world_mut().resource_mut::<Panel>() = Panel {
+            shown: Some((
+                Shows {
+                    text: "[2] Foe".to_owned(),
+                    colour: WORDS,
+                    widened: false,
+                    alphas: [255, 0, 0, 0],
+                },
+                root,
+                text,
+            )),
+            bar: Some((bar, 100.0)),
+            lingers: LINGERS,
+        };
+        app.world_mut()
+            .resource_mut::<NextState<AppState>>()
+            .set(AppState::Menu);
+        app.update();
+        // Its entities went with the game's, and nothing names them for the next game to
+        // despawn again or take for its panel.
+        assert!(app.world().get_entity(root).is_err());
+        let panel = app.world().resource::<Panel>();
+        assert!(panel.shown.is_none());
+        assert!(panel.bar.is_none());
     }
 
     #[test]
