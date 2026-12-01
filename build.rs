@@ -7,6 +7,12 @@
 //! The converter also links the C++ runtime on Linux and macOS: the prebuilt library of
 //! `intel_tex_2`'s ASTC encoder is C++, and the crate links it without its runtime but on Windows
 //! (#700).
+//!
+//! The game's main thread gets 8 MiB of stack on Windows, as Linux and macOS give a main thread,
+//! where Windows gives 1 MiB (#4022): it runs the world's exclusive systems, the commands among
+//! them, and in the unoptimised build the builder that clap's derive makes of the console's
+//! hundred-odd commands (`command::Command`'s `augment_subcommands`, one function) takes a frame of
+//! some 900 KB alone.
 
 use std::env;
 use std::path::Path;
@@ -19,6 +25,11 @@ fn main() {
             Ok("macos") => println!("cargo::rustc-link-lib=c++"),
             _ => {}
         }
+    }
+    if env::var("CARGO_PKG_NAME").is_ok_and(|name| name == "opensacred-game")
+        && env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|target| target == "msvc")
+    {
+        println!("cargo::rustc-link-arg-bins=/STACK:8388608");
     }
     let version = git(&["describe", "--always", "--match", "v[0-9]*"])
         .map(|v| v.strip_prefix('v').unwrap_or(&v).to_owned())
