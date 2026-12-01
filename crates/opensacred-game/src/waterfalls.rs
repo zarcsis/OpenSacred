@@ -137,8 +137,7 @@ fn roar(
             continue;
         };
         let (volume, pan) = crate::sfx::placed_at(at.translation(), Some(hero), *heard);
-        instance.set_decibels(crate::sfx::decibels(volume), AudioTween::default());
-        instance.set_panning(pan, AudioTween::default());
+        crate::sfx::set_miles(&mut instance, volume, pan);
     }
 }
 

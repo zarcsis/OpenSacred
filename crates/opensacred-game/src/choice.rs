@@ -33,6 +33,7 @@
 //! of its slot (`0x70C7E0`), in the items of its summary's equipment (`0x6F4E60`). A choice is of
 //! a pedestal.
 
+use crate::sfx::PlayMiles;
 use bevy::asset::embedded_asset;
 use bevy::camera::RenderTarget;
 use bevy::camera::visibility::RenderLayers;
@@ -61,7 +62,7 @@ use crate::menu::{self, MENU_FONT, Screen, Words};
 use crate::menu_sound::Introductions;
 use crate::pause::Exporting;
 use crate::ripples::{self, Pond, Ripples};
-use crate::sfx::{self, Sfx};
+use crate::sfx::Sfx;
 use crate::{files, hud, model_effects, motions, npcs};
 
 /// The figures' scene, which the main camera does not see.
@@ -2823,7 +2824,7 @@ fn introduce(
     let sample = sfx.sample(id, file, &assets);
     debug!("choice: {} introduces itself, {id}", class.name());
     channel.stop();
-    channel.play(sample).with_volume(sfx::decibels(1.0));
+    channel.play(sample).miles(1.0, 0.0);
     introduction.spoken = true;
 }
 

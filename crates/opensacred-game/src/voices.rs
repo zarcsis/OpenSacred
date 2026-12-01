@@ -21,7 +21,7 @@
 //! id, after a long walk, run or stand ([`breathe`]).
 //!
 //! A voice plays at the volume of its place, lowered with the distance from the hero and panned
-//! by its side as the original places it (`sfx::placed`, `0x678260`); a line by name, the hero's,
+//! by its side as the original places it (`sfx::placed_by`, `0x678260`); a line by name, the hero's,
 //! in the middle at the speech's level alone, as the original's (`sfx::IN_THE_MIDDLE`,
 //! `0x693FE0`, #4009); each at a rate of its sample's times 0.45 + (`rand() % 10`) / 90 + 0.5,
 //! 0.95 to 1.05 (`0x693510`, #1140).
@@ -34,6 +34,7 @@
 //! state, or one of its run of sound ids, unless the creature speaks or the id waits; the id then
 //! waits the noise's seconds, and the rate's factor adds the noise's own.
 
+use crate::sfx::PlayMiles;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -1087,8 +1088,7 @@ fn speak(
             audio.play(sample)
         };
         let instance = playing
-            .with_volume(sfx::decibels(volume))
-            .with_panning(pan)
+            .miles(volume, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
         if !line.named {
@@ -1536,8 +1536,7 @@ fn flight(
     let sample = sfx.sample(id, file, &assets);
     let instance = audio
         .play(sample)
-        .with_volume(sfx::decibels(volume))
-        .with_panning(pan)
+        .miles(volume, pan)
         .with_playback_rate(f64::from(rate))
         .handle();
     // No line by name plays: the slot only takes it, the hero's.
@@ -1717,8 +1716,7 @@ fn play_breath(
     let sample = sfx.sample(id, file, assets);
     let handle = audio
         .play(sample)
-        .with_volume(sfx::decibels(volume))
-        .with_panning(pan)
+        .miles(volume, pan)
         .with_playback_rate(f64::from(rate))
         .handle();
     placed.follow(sfx::Following::new(handle.clone(), Some(hero), at));
@@ -1801,8 +1799,7 @@ fn idle(
         let sample = sfx.sample(id, file, &assets);
         let instance = audio
             .play(sample)
-            .with_volume(sfx::decibels(near))
-            .with_panning(pan)
+            .miles(near, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
         placed.follow(sfx::Following::new(

@@ -10,6 +10,7 @@
 //! place in the fights' calm and comes back there, in the music's table of places, as the
 //! region's music does (`music::Music::leave`; docs/re/sound.md, "The tracks' places"; #3067).
 
+use crate::sfx::PlayMiles;
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -103,7 +104,7 @@ pub fn choose(
         .clone();
     // At its factor, at the effects' volume; a music that the choice takes for a loop (the
     // pub's, the undead siege's) at the music's (`volumes`).
-    let volume = crate::sfx::decibels(music.factor(id));
+    let volume = music.factor(id);
     let file = file.to_owned();
     atmosphere.music = !music.atmo(id);
     leave_loop(&mut atmosphere, Some(music), (&instances, &sources));
@@ -112,7 +113,7 @@ pub fn choose(
     let mut playing = channel.play(track.clone());
     playing
         .looped()
-        .with_volume(volume)
+        .miles(volume, 0.0)
         .fade_in(AudioTween::linear(FADE));
     if let Some(place) = place {
         debug!("atmosphere: {id} opens at {place:.1} s");

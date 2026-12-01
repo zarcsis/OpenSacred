@@ -207,23 +207,19 @@ fn distance(x: i32, y: i32) -> i32 {
     (sum + 512) >> 10
 }
 
-/// The volume's factor, 1 at the listener, and the panning, −1 left to 1 right, of a sound `x`,
-/// `y` screen pixels at zoom 1 from the listener, right and down (`0x678260`, at the factor 1).
-/// The volume falls along three lines to silence at the hearing distance, 900 pixels; the pan
-/// goes by the side, the more the less the sound lies above or below the listener, and back to
-/// the middle within 260 pixels.
+/// The volume's factor, the listener's own volume at the listener (0.75 at the zoom 1), and the
+/// panning, −1 left to 1 right, of a sound `x`, `y` screen pixels at zoom 1 from the listener,
+/// right and down (`0x678260`), as the original passes them to its sample's volume ([`miles`]).
+/// The volume falls along three lines to silence at the hearing distance, 900 pixels at the
+/// factor 1; the pan goes by the side, the more the less the sound lies above or below the
+/// listener, and back to the middle within 260 pixels.
 /// The volume at the listener `listener` (`+0x84`, [`Listener`]) narrows the hearing distance as
-/// it rises, and the factor is taken of the volume at zoom 1, so that a sound at the listener
-/// plays louder zoomed in and quieter zoomed out.
-pub fn placed(x: i32, y: i32, listener: Listener) -> (f32, f32) {
-    placed_by(x, y, listener, 1.0)
-}
-
-/// [`placed`] at the place's factor `factor` (`0x678260`'s second argument; docs/re/sound.md, "A
-/// sound's place"; #3330): it scales the hearing distance and the volumes of the curve's two later
-/// points, never the volume at the listener, so that a sound of a factor above 1 grows louder with
-/// its distance; beyond the sound manager's records' reach, 1,200 pixels whatever the factor, no
-/// sound is placed and it stays silent (`+0xB790`).
+/// it rises, so that a sound at the listener plays louder zoomed in and quieter zoomed out.
+/// The place's factor `factor` (`0x678260`'s second argument; docs/re/sound.md, "A sound's place";
+/// #3330) scales the hearing distance and the volumes of the curve's two later points, never the
+/// volume at the listener, so that a sound of a factor above 1 grows louder with its distance;
+/// beyond the sound manager's records' reach, 1,200 pixels whatever the factor, no sound is placed
+/// and it stays silent (`+0xB790`).
 #[expect(
     clippy::cast_precision_loss,
     reason = "a distance in pixels, far below 2^24"
@@ -250,7 +246,7 @@ pub fn placed_by(x: i32, y: i32, listener: Listener, factor: f32) -> (f32, f32) 
         0.0
     };
     if d <= 0.0 {
-        return (volume / NEAR_VOLUME, 0.0);
+        return (volume, 0.0);
     }
     // The pan from 0, left, to 1, right: by the side, half way back for the share of the distance
     // that runs up or down the screen, wholly to the side's sign straight above or below (the
@@ -269,7 +265,14 @@ pub fn placed_by(x: i32, y: i32, listener: Listener, factor: f32) -> (f32, f32) 
     } else {
         side - (side - 0.5) * centred
     };
-    (volume / NEAR_VOLUME, (pan * 2.0 - 1.0).clamp(-1.0, 1.0))
+    (volume, (pan * 2.0 - 1.0).clamp(-1.0, 1.0))
+}
+
+/// The volume's factor and the panning of a sample of `playSFX` with no object, placed in the
+/// middle (`0x693510`; docs/re/sound.md, "The effects' volume"): the volume at the listener and
+/// 0.25, 1 at the zoom 1.
+pub fn in_the_middle(listener: Listener) -> (f32, f32) {
+    (listener.0 + 0.25, 0.0)
 }
 
 /// The volume's factor and the panning of a sound at `at`, by the listener's place, the hero's:
@@ -465,9 +468,7 @@ fn replace(
         match again(sound.at, listener, sound.of.is_none()) {
             Again::Placed => {
                 let (near, pan) = placed_at_by(sound.at, Some(listener), *volume, sound.factor);
-                let volume = near.min(sound.most);
-                instance.set_decibels(decibels(volume), AudioTween::default());
-                instance.set_panning(pan, AudioTween::default());
+                set_miles(&mut instance, near.min(sound.most), pan);
                 true
             }
             Again::Kept => true,
@@ -486,9 +487,50 @@ fn forget(mut placed: ResMut<Placed>) {
 /// zoom no matter, so that it never plays past its samples' full scale (#4009).
 pub const IN_THE_MIDDLE: (f32, f32) = (1.0, 0.0);
 
-/// A volume's factor in decibels.
+/// A level or a volume's factor as Miles plays it, in decibels: a channel's level is its 5/3
+/// power (`AIL_set_sample_volume_pan`, `0x2112AD60`; docs/re/sound.md, "From the manager's level
+/// to the sound card"), (100/3)·log10, so that each halving costs 10 dB; the tracks' levels and a
+/// sound's volume multiply, as the original multiplies them before the power (#4012).
 pub fn decibels(volume: f32) -> Decibels {
-    Decibels(20.0 * volume.max(1e-4).log10())
+    Decibels(100.0 / 3.0 * volume.max(1e-4).log10())
+}
+
+/// The power of the pan's share of each channel in Miles' law: 0.812 of the volume's level at each
+/// channel in the middle, the whole at a side's channel wholly to that side (`0x2114C010`).
+const PAN_POWER: f32 = 0.3;
+
+/// The volume and the panning that Kira gives a sound so that it plays as Miles plays a sample of
+/// `volume` panned by `pan`, −1 left to 1 right (`AIL_set_sample_volume_pan`, `0x2112AD60`): each
+/// channel at the volume's level ([`decibels`]) times its share of the pan to the power 0.3, the
+/// left's of 1 − p and the right's of p for p from 0 to 1. Kira keeps the middle whole and gives a
+/// side `√(2 m)` of its own pan's share `m` (`Frame::panned`), so its pan is the right's share of
+/// the two channels' squares and its volume the root of their mean square (#4012).
+pub fn miles(volume: f32, pan: f32) -> (Decibels, f32) {
+    let right = f32::midpoint(pan.clamp(-1.0, 1.0), 1.0);
+    let (l, r) = ((1.0 - right).powf(PAN_POWER), right.powf(PAN_POWER));
+    let squares = l * l + r * r;
+    let level = decibels(volume).0 + 10.0 * (squares / 2.0).log10();
+    (Decibels(level), 2.0 * r * r / squares - 1.0)
+}
+
+/// Kira's play of a sound at a volume and a pan as Miles plays them ([`miles`]).
+pub trait PlayMiles {
+    /// The sound at `volume`, panned by `pan`, −1 left to 1 right.
+    fn miles(&mut self, volume: f32, pan: f32) -> &mut Self;
+}
+
+impl PlayMiles for bevy_kira_audio::PlayAudioCommand<'_> {
+    fn miles(&mut self, volume: f32, pan: f32) -> &mut Self {
+        let (volume, pan) = miles(volume, pan);
+        self.with_volume(volume).with_panning(pan)
+    }
+}
+
+/// A playing sound placed again at `volume` and `pan` as Miles plays them ([`miles`]).
+pub fn set_miles(instance: &mut AudioInstance, volume: f32, pan: f32) {
+    let (volume, pan) = miles(volume, pan);
+    instance.set_decibels(volume, AudioTween::default());
+    instance.set_panning(pan, AudioTween::default());
 }
 
 /// The swing's profile of the class of what a striker holds (`0x546F80`; the switch at
@@ -715,12 +757,11 @@ pub(crate) fn armed_of(
 
 /// The most volume of a sound of the world on the effects' channel at the levels `levels`: no
 /// volume above 1 reaches the original's samples, its place's times the effects' level
-/// (`0x693D8C`, `0x6A0D30`), and the game's take the place's over the near volume on that
-/// channel, so at most 1 over the near volume times that level.
+/// (`0x693D8C`, `0x6A0D30`), so at most 1 over that level.
 fn most(levels: Option<&crate::volumes::Levels>) -> f32 {
     levels
         .filter(|levels| levels.effects > 0.0)
-        .map_or(f32::INFINITY, |levels| 1.0 / (NEAR_VOLUME * levels.effects))
+        .map_or(f32::INFINITY, |levels| 1.0 / levels.effects)
 }
 
 /// Plays the weapons' sounds.
@@ -823,8 +864,7 @@ fn blows(
             let sample = sfx.sample(id, file, &assets);
             let handle = audio
                 .play(sample)
-                .with_volume(decibels(volume))
-                .with_panning(pan)
+                .miles(volume, pan)
                 .with_playback_rate(f64::from(rate))
                 .handle();
             let mut following = Following::new(handle, Some(at), place.translation());
@@ -881,7 +921,7 @@ fn plays(
     for (sound, place, rate, factor) in asked {
         let (volume, pan) = match place {
             Some((_, at)) => placed_at_by(at, listener, *volume, factor),
-            None => placed(0, 0, *volume),
+            None => in_the_middle(*volume),
         };
         let volume = volume.min(most);
         // A placed one silent where it lies beyond its hearing, but within the records' reach.
@@ -906,8 +946,7 @@ fn plays(
         let sample = sfx.sample(id, file, &assets);
         let handle = audio
             .play(sample)
-            .with_volume(decibels(volume))
-            .with_panning(pan)
+            .miles(volume, pan)
             .with_playback_rate(f64::from(rate))
             .handle();
         if let Some((of, at)) = place {
@@ -969,13 +1008,55 @@ impl Plugin for SfxPlugin {
 mod tests {
     use super::*;
 
+    /// A sound plays as Miles plays it (#4012; docs/re/sound.md, "From the manager's level to the
+    /// sound card"): the level of a line by name and of an effect at the hero as the original was
+    /// measured to play them, and each channel's at any pan through Kira's own pan.
+    #[test]
+    fn a_sound_plays_at_miles_levels() {
+        let level = |track: f32, (volume, pan): (f32, f32)| {
+            let (instance, pan) = miles(volume, pan);
+            assert_eq!(pan, 0.0);
+            decibels(track).0 + instance.0
+        };
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} {b}");
+        // A line by name at the speech's highest, 125/128, and at its default, 64/128.
+        close(level(125.0 / 128.0, IN_THE_MIDDLE), -2.15);
+        close(level(0.5, IN_THE_MIDDLE), -11.84);
+        // A sound at the hero at the zoom 1, at the effects' highest.
+        close(
+            level(125.0 / 128.0, placed_by(0, 0, Listener::default(), 1.0)),
+            -6.31,
+        );
+        // Each halving of a volume costs 10 dB.
+        close(decibels(0.5).0, -10.03);
+        // Kira's channels from its volume and pan, against Miles' at the pan's share p from 0 to 1.
+        for pan in [-1.0f32, -0.6, -0.1, 0.0, 0.3, 0.9, 1.0] {
+            let (volume, kira) = miles(0.8, pan);
+            let gain = 10f32.powf(volume.0 / 20.0);
+            let (left, right) = if kira == 0.0 {
+                (gain, gain)
+            } else {
+                let m = f32::midpoint(kira, 1.0);
+                let root2 = std::f32::consts::SQRT_2;
+                (gain * (1.0 - m).sqrt() * root2, gain * m.sqrt() * root2)
+            };
+            let p = f32::midpoint(pan, 1.0);
+            let whole = 0.8f32.powf(5.0 / 3.0);
+            assert!(
+                (left - whole * (1.0 - p).powf(0.3)).abs() < 1e-4,
+                "{pan}: {left}"
+            );
+            assert!((right - whole * p.powf(0.3)).abs() < 1e-4, "{pan}: {right}");
+        }
+    }
+
     /// The volume and the pan of the original's own calls (#731), from 0 to 1 and at its volume
     /// 0.75 at the listener: three creatures about the Seraphim at the start.
     #[test]
     fn a_sound_falls_and_pans_as_the_originals() {
         let original = |x: i32, y: i32| {
-            let (volume, pan) = placed(x, y, Listener::default());
-            (volume * NEAR_VOLUME, f32::midpoint(pan, 1.0))
+            let (volume, pan) = placed_by(x, y, Listener::default(), 1.0);
+            (volume, f32::midpoint(pan, 1.0))
         };
         let close = |(a, b): (f32, f32), (c, d): (f32, f32)| {
             assert!((a - c).abs() < 1e-3 && (b - d).abs() < 1e-3, "{a} {b}");
@@ -985,14 +1066,14 @@ mod tests {
         close(original(647, 470), (0.097, 0.711));
         close(original(-149, -927), (0.0, 0.515));
         close(original(0, 7), (0.746, 0.46));
-        assert_eq!(placed(0, 0, Listener::default()), (1.0, 0.0));
+        assert_eq!(placed_by(0, 0, Listener::default(), 1.0), (0.75, 0.0));
     }
 
     #[test]
     fn a_gunshot_grows_louder_with_its_distance_and_falls_silent_past_the_records() {
         // The original's volume at the factor 5, zoom 1 (docs/re/sound.md, "A gunshot against a
         // plain sample"), along the screen's level: `distance(x, 0)` is `⌊(1,007 x + 512) / 1,024⌋`.
-        let at = |x: i32| placed_by(x, 0, Listener::default(), GUNFIRE_FACTOR).0 * NEAR_VOLUME;
+        let at = |x: i32| placed_by(x, 0, Listener::default(), GUNFIRE_FACTOR).0;
         assert!((at(0) - 0.75).abs() < 1e-6);
         // 450 pixels away: 0.75 + 1.75 · 450 / 2,250.
         let d = distance(458, 0);
@@ -1069,10 +1150,10 @@ mod tests {
         close(1.5, 0.625);
         close(3.0, 0.5);
         // Nearer, louder at the listener and heard less far.
-        let (near, _) = placed(0, 0, Listener::of_zoom(0.5));
-        assert!((near - 1.0 / 0.75).abs() < 1e-5);
-        assert_eq!(placed(700, 0, Listener::of_zoom(0.5)).0, 0.0);
-        assert!(placed(700, 0, Listener::of_zoom(2.0)).0 > 0.0);
+        let (near, _) = placed_by(0, 0, Listener::of_zoom(0.5), 1.0);
+        assert!((near - 1.0).abs() < 1e-5);
+        assert_eq!(placed_by(700, 0, Listener::of_zoom(0.5), 1.0).0, 0.0);
+        assert!(placed_by(700, 0, Listener::of_zoom(2.0), 1.0).0 > 0.0);
     }
 
     #[test]

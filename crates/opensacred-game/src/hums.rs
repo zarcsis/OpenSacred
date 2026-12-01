@@ -73,8 +73,7 @@ fn hum(
         };
         let factor = loudness.map_or(1.0, |&Loudness(loudness)| loudness);
         let (volume, pan) = crate::sfx::placed_at_by(at.translation(), hero, *heard, factor);
-        instance.set_decibels(crate::sfx::decibels(volume), AudioTween::default());
-        instance.set_panning(pan, AudioTween::default());
+        crate::sfx::set_miles(&mut instance, volume, pan);
     }
 }
 
