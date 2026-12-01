@@ -8,7 +8,7 @@
 //! full scale as the game decodes it (#4004), and copies `sound.ron`, which names the files by the
 //! samples' ids and the music's names alone (#827).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -100,18 +100,13 @@ const FLAC_PCM: [&str; 16] = [
     "pipe:1",
 ];
 
-/// How many times a sound whose Opus overshoots full scale is encoded again, its peaks limited
-/// each time lower by the overshoot and a little more, aiming at `AIM` of full scale: an encoding
-/// at another level overshoots by a few hundredths more or less (#4004). Then `HALVINGS`
-/// encodings between the highest ceiling found within full scale and the lowest found past it
-/// keep the highest within.
+/// How many times a sound whose Opus overshoots full scale is encoded again, each time lower by
+/// the overshoot and a little more, aiming at `AIM` of full scale: an encoding at another level
+/// overshoots by a few hundredths more or less (#4004). Then `HALVINGS` encodings between the
+/// highest gain found within full scale and the lowest found past it keep the highest within.
 const TRIES: usize = 16;
 const AIM: f32 = 0.98;
 const HALVINGS: usize = 4;
-
-/// The limiter's look ahead, a 200th of a second: 5 ms over which its gain falls before a peak
-/// and rises after it.
-const LOOK_AHEAD: u32 = 200;
 
 /// The stream's info of the FLAC stream `flac`, its first metadata block.
 fn stream_info(flac: &[u8]) -> Result<&[u8]> {
@@ -165,9 +160,9 @@ fn opus_args<'a>(input: &[&'a str], bitrate: &'a str) -> Vec<&'a str> {
 /// libopus at 48 kHz, at the bitrate of a music file or of a sample and of its channels. Opus's
 /// decoding of a master that touches full scale overshoots it (by up to 4.1 dB among the samples,
 /// a quarter of which overshoot), which the game's sound then clips at the highest volume
-/// (#4004): such a sound is encoded again from its master's samples, their peaks [`limited`] by
-/// the overshoot, until the game's decoder gives it within full scale ([`opus_peak`]), at the
-/// highest ceiling found so; the rest of it keeps its level.
+/// (#4004): such a sound is encoded again from its master's samples [`lowered`] whole by the
+/// overshoot, until the game's decoder gives it within full scale ([`opus_peak`]), at the highest
+/// gain found so, its waveform the master's (#4007).
 pub fn encode_opus(flac: &[u8], music: bool, what: &str) -> Result<Vec<u8>> {
     let [mono, stereo] = if music {
         MUSIC_BITRATES
@@ -185,32 +180,31 @@ pub fn encode_opus(flac: &[u8], music: bool, what: &str) -> Result<Vec<u8>> {
     let (rate_arg, channels_arg) = (rate.to_string(), channels.to_string());
     let input = ["-f", "s16le", "-ar", &rate_arg, "-ac", &channels_arg];
     let pcm = ffmpeg::pipe(&FLAC_PCM, flac, what)?;
-    let encode = |ceiling: f32| -> Result<(Vec<u8>, f32)> {
-        let limited = limited(&pcm, (usize::from(channels), rate), ceiling);
-        let opus = ffmpeg::pipe(&opus_args(&input, bitrate), &limited, what)?;
+    let encode = |gain: f32| -> Result<(Vec<u8>, f32)> {
+        let opus = ffmpeg::pipe(&opus_args(&input, bitrate), &lowered(&pcm, gain), what)?;
         let peak = opus_peak(&opus).with_context(|| format!("{what}: its Opus"))?;
         Ok((opus, peak))
     };
-    // The lowest ceiling found past full scale, and the highest within it with its Opus.
-    let (mut past, mut ceiling) = (1.0f32, 1.0f32);
+    // The lowest gain found past full scale, and the highest within it with its Opus.
+    let (mut past, mut gain) = (1.0f32, 1.0f32);
     let mut within = None;
     for _ in 0..TRIES {
-        ceiling *= AIM / peak;
-        let (opus, found) = encode(ceiling)?;
+        gain *= AIM / peak;
+        let (opus, found) = encode(gain)?;
         if found <= 1.0 {
-            within = Some((ceiling, opus));
+            within = Some((gain, opus));
             break;
         }
-        (past, peak) = (ceiling, found);
+        (past, peak) = (gain, found);
     }
-    let Some((mut ceiling, mut opus)) = within else {
+    let Some((mut gain, mut opus)) = within else {
         bail!("{what}: its Opus still overshoots full scale to {peak} after {TRIES} encodings");
     };
     for _ in 0..HALVINGS {
-        let between = (ceiling + past) / 2.0;
+        let between = (gain + past) / 2.0;
         let (tried, found) = encode(between)?;
         if found <= 1.0 {
-            (ceiling, opus) = (between, tried);
+            (gain, opus) = (between, tried);
         } else {
             past = between;
         }
@@ -218,72 +212,20 @@ pub fn encode_opus(flac: &[u8], music: bool, what: &str) -> Result<Vec<u8>> {
     Ok(opus)
 }
 
-/// The 16-bit samples `pcm` of their `channels` interleaved at their `rate`, their peaks held to
-/// `ceiling` of full scale by a limiter that looks ahead ([`LOOK_AHEAD`]): each frame's gain the
-/// least that a frame within the look ahead after it needs, averaged over the look ahead before
-/// it, so that the gain falls in a ramp to a peak and rises in one after it, all the channels
-/// alike; a frame away from the peaks above the ceiling keeps its level.
+/// The 16-bit samples `pcm` at `gain`, below 1, rounded.
 #[expect(
     clippy::cast_possible_truncation,
-    reason = "a sample limited stays within the 16 bits it came from"
+    reason = "a sample lowered stays within the 16 bits it came from"
 )]
-fn limited(pcm: &[u8], (channels, rate): (usize, u32), ceiling: f32) -> Vec<u8> {
-    let full = 32_768.0f32;
-    let samples: Vec<f32> = pcm
-        .as_chunks::<2>()
+fn lowered(pcm: &[u8], gain: f32) -> Vec<u8> {
+    pcm.as_chunks::<2>()
         .0
         .iter()
-        .map(|&bytes| f32::from(i16::from_le_bytes(bytes)) / full)
-        .collect();
-    let channels = channels.max(1);
-    let needed: Vec<f32> = samples
-        .chunks(channels)
-        .map(|frame| {
-            let peak = frame.iter().fold(0.0f32, |peak, s| peak.max(s.abs()));
-            if peak > ceiling { ceiling / peak } else { 1.0 }
-        })
-        .collect();
-    let span = usize::try_from(rate / LOOK_AHEAD).unwrap_or(1).max(1);
-    let ahead = least_ahead(&needed, span);
-    let mut sum = 0.0f64;
-    let gains: Vec<f64> = (0..ahead.len())
-        .map(|frame| {
-            sum += f64::from(ahead[frame]);
-            if frame >= span {
-                sum -= f64::from(ahead[frame - span]);
-            }
-            let count = (frame + 1).min(span);
-            sum / f64::from(u32::try_from(count).unwrap_or(u32::MAX))
-        })
-        .collect();
-    samples
-        .chunks(channels)
-        .zip(gains)
-        .flat_map(|(frame, gain)| {
-            frame.iter().flat_map(move |&sample| {
-                let limited = (f64::from(sample) * gain * f64::from(full)).round();
-                (limited.clamp(-32_768.0, 32_767.0) as i16).to_le_bytes()
-            })
+        .flat_map(|&bytes| {
+            let sample = f32::from(i16::from_le_bytes(bytes));
+            ((sample * gain).round() as i16).to_le_bytes()
         })
         .collect()
-}
-
-/// For each of `values`, the least of it and of the `span` after it (a sliding window's least,
-/// kept in a queue of rising values).
-fn least_ahead(values: &[f32], span: usize) -> Vec<f32> {
-    let mut least = vec![1.0; values.len()];
-    let mut window: VecDeque<usize> = VecDeque::new();
-    for (at, &value) in values.iter().enumerate().rev() {
-        while window.back().is_some_and(|&later| values[later] >= value) {
-            window.pop_back();
-        }
-        window.push_back(at);
-        while window.front().is_some_and(|&later| later > at + span) {
-            window.pop_front();
-        }
-        least[at] = window.front().map_or(value, |&lowest| values[lowest]);
-    }
-    least
 }
 
 /// The highest magnitude of the samples of the Ogg Opus file `opus` as the game decodes it
@@ -565,10 +507,10 @@ mod tests {
         assert!((0.1..0.15).contains(&peak), "{peak}");
     }
 
-    /// A FLAC stream's rate and channels from its STREAMINFO; samples limited; the peak of an
-    /// Ogg Opus file as the game decodes it.
+    /// A FLAC stream's rate and channels from its STREAMINFO; samples lowered and rounded; the
+    /// peak of an Ogg Opus file as the game decodes it.
     #[test]
-    fn the_masters_info_the_samples_limited_and_an_opus_files_peak() {
+    fn the_masters_info_the_samples_lowered_and_an_opus_files_peak() {
         let mut flac = b"fLaC\x00\x00\x00\x22".to_vec();
         flac.extend([0u8; 10]);
         // 44,100 Hz (0x0AC44), stereo (1 in the 3 bits after it), 16 bits.
@@ -576,43 +518,17 @@ mod tests {
         assert_eq!(flac_rate(&flac).unwrap(), 44_100);
         assert_eq!(flac_channels(&flac).unwrap(), 2);
         assert!(flac_rate(&flac[..19]).is_err());
-        // A quiet mono signal at 1,000 Hz, its look ahead 5 frames, with one peak at full scale
-        // and the other channel's of a stereo one: the peak held to the ceiling, the gain falling
-        // in a ramp over the 5 frames before it and rising over the 5 after, the rest kept.
-        let samples = |pcm: &[u8]| -> Vec<i16> {
-            pcm.as_chunks::<2>()
-                .0
-                .iter()
-                .map(|&b| i16::from_le_bytes(b))
-                .collect()
-        };
-        let mut signal = [1_000i16; 30];
-        signal[15] = 32_767;
-        let pcm: Vec<u8> = signal.iter().flat_map(|s| s.to_le_bytes()).collect();
-        let out = samples(&limited(&pcm, (1, 1_000), 0.5));
-        assert!(out[..10].iter().all(|&s| s == 1_000), "{out:?}");
-        assert!((16_000..=16_384).contains(&out[15]), "{out:?}");
-        assert!(
-            out[11..15].windows(2).all(|pair| pair[1] < pair[0]),
-            "{out:?}"
-        );
-        assert!(
-            out[16..20].windows(2).all(|pair| pair[1] > pair[0]),
-            "{out:?}"
-        );
-        assert!(out[20..].iter().all(|&s| s == 1_000), "{out:?}");
-        // A stereo frame's gain is its louder channel's, both channels alike.
-        let stereo: Vec<u8> = signal
+        let pcm: Vec<u8> = [32_767i16, -32_768, 3, -3]
             .iter()
-            .flat_map(|&s| [s, 1_000].into_iter().flat_map(i16::to_le_bytes))
+            .flat_map(|s| s.to_le_bytes())
             .collect();
-        let out = samples(&limited(&stereo, (2, 1_000), 0.5));
-        assert!((16_000..=16_384).contains(&out[30]), "{out:?}");
-        assert!((490..=510).contains(&out[31]), "{out:?}");
-        assert_eq!(
-            least_ahead(&[1.0, 0.5, 1.0, 1.0, 0.2, 1.0], 2),
-            [0.5, 0.5, 0.2, 0.2, 0.2, 1.0]
-        );
+        let half: Vec<i16> = lowered(&pcm, 0.5)
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&b| i16::from_le_bytes(b))
+            .collect();
+        assert_eq!(half, [16_384, -16_384, 2, -2]);
         // The game's tone: an eighth of full scale, made stereo 3 dB lower.
         let tone =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../opensacred-game/tests/sound/tone.opus");
