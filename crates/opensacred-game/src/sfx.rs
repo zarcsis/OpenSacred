@@ -481,6 +481,11 @@ fn forget(mut placed: ResMut<Placed>) {
     placed.0.clear();
 }
 
+/// The volume's factor and the panning of a line by name (`0x693FE0`; docs/re/sound.md, "The
+/// speech's volume"): in the middle at the speech's level alone, whoever speaks and wherever, the
+/// zoom no matter, so that it never plays past its samples' full scale (#4009).
+pub const IN_THE_MIDDLE: (f32, f32) = (1.0, 0.0);
+
 /// A volume's factor in decibels.
 pub fn decibels(volume: f32) -> Decibels {
     Decibels(20.0 * volume.max(1e-4).log10())

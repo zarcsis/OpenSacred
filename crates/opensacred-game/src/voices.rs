@@ -20,9 +20,11 @@
 //! fights' music weighs too with the foes engaged, [`Engaged`]). The hero breathes, by its sound
 //! id, after a long walk, run or stand ([`breathe`]).
 //!
-//! The line plays at the volume of its place, lowered with the distance from the hero and panned
-//! by its side as the original places it (`sfx::placed`, `0x678260`), and at a rate of its
-//! sample's times 0.45 + (`rand() % 10`) / 90 + 0.5, 0.95 to 1.05 (`0x693510`, #1140).
+//! A voice plays at the volume of its place, lowered with the distance from the hero and panned
+//! by its side as the original places it (`sfx::placed`, `0x678260`); a line by name, the hero's,
+//! in the middle at the speech's level alone, as the original's (`sfx::IN_THE_MIDDLE`,
+//! `0x693FE0`, #4009); each at a rate of its sample's times 0.45 + (`rand() % 10`) / 90 + 0.5,
+//! 0.95 to 1.05 (`0x693510`, #1140).
 //!
 //! The creatures make their idle noises (#714; docs/re/sound.md, "The idle noises"), as the sound
 //! manager's update does (`0x69B770`) at each world tick: a creature near the hero that is not
@@ -1070,7 +1072,13 @@ fn speak(
             continue;
         }
         let rate = rate(sfx.roll(10), 0.0);
-        let (volume, pan) = sfx::placed_at(at.translation(), listener, *heard);
+        // A line by name in the middle at the speech's level alone (#4009), the others placed at
+        // their speaker.
+        let (volume, pan) = if line.named {
+            sfx::IN_THE_MIDDLE
+        } else {
+            sfx::placed_at(at.translation(), listener, *heard)
+        };
         let sample = sfx.sample(line.id, line.file, &assets);
         // A line by name at the speech's volume, the others at the effects' (`volumes`).
         let mut playing = if line.named {
@@ -1083,11 +1091,13 @@ fn speak(
             .with_panning(pan)
             .with_playback_rate(f64::from(rate))
             .handle();
-        placed.follow(sfx::Following::new(
-            instance.clone(),
-            Some(line.speaker),
-            at.translation(),
-        ));
+        if !line.named {
+            placed.follow(sfx::Following::new(
+                instance.clone(),
+                Some(line.speaker),
+                at.translation(),
+            ));
+        }
         if let Some(wait) = line.wait {
             voices.waits.insert(line.id, now + f64::from(wait));
         }
@@ -1370,11 +1380,10 @@ fn flees(motions: &Motions, at: Vec3, (hero, hero_motions): (Vec3, &Motions)) ->
 fn flight(
     mut commands: Commands,
     mut state: bevy::prelude::Local<Flight>,
-    (hero, mut voices, mut sfx, heard, settings): (
+    (hero, mut voices, mut sfx, settings): (
         Option<Res<hero::Hero>>,
         ResMut<Voices>,
         ResMut<Sfx>,
-        Res<sfx::Listener>,
         Option<Res<crate::settings::Settings>>,
     ),
     heroes: Query<
@@ -1411,7 +1420,7 @@ fn flight(
         Res<AudioChannel<crate::volumes::Speech>>,
         ResMut<NamedLine>,
     ),
-    (time, mut most_engaged, mut placed): (Res<Time>, ResMut<Engaged>, ResMut<sfx::Placed>),
+    (time, mut most_engaged): (Res<Time>, ResMut<Engaged>),
 ) {
     let (Some(hero), Ok((entity, body, at, health, (striking, rides)))) = (hero, heroes.single())
     else {
@@ -1518,10 +1527,8 @@ fn flight(
     if named || voices.waits.get(&id).is_some_and(|&until| until > now) {
         return;
     }
-    let (volume, pan) = sfx::placed_at(hero_at, Some(hero_at), *heard);
-    if volume <= 0.0 {
-        return;
-    }
+    // A line by name in the middle, at the speech's level alone (#4009).
+    let (volume, pan) = sfx::IN_THE_MIDDLE;
     debug!("voices: the hero sees {fleeing} of {most} foes flee, {id}");
     voices.commented = Some(now);
     voices.waits.insert(id, now + 60.0);
@@ -1533,7 +1540,6 @@ fn flight(
         .with_panning(pan)
         .with_playback_rate(f64::from(rate))
         .handle();
-    placed.follow(sfx::Following::new(instance.clone(), Some(entity), hero_at));
     // No line by name plays: the slot only takes it, the hero's.
     named_line.0 = Some(instance.clone());
     named_line.1 = true;

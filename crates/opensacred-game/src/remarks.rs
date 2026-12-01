@@ -579,18 +579,17 @@ fn remark(
     mut commands: Commands,
     mut posts: MessageReader<Remark>,
     (mut remarks, mut voices, time): (ResMut<Remarks>, Option<ResMut<Voices>>, Res<Time>),
-    (hero, mut sfx, heard): (Option<Res<hero::Hero>>, ResMut<Sfx>, Res<sfx::Listener>),
+    (hero, mut sfx): (Option<Res<hero::Hero>>, ResMut<Sfx>),
     (heroes, creatures): (
         Query<(Entity, &GlobalTransform), With<Body>>,
         Query<(&GlobalTransform, &Mind), (Without<Body>, Without<Dies>)>,
     ),
-    (assets, audio, mut instances, mut named, mut placed): (
+    (assets, audio, mut instances, mut named): (
         Res<AssetServer>,
         // The lines by name, at the speech's volume (`volumes`).
         Res<AudioChannel<crate::volumes::Speech>>,
         ResMut<Assets<AudioInstance>>,
         ResMut<NamedLine>,
-        ResMut<sfx::Placed>,
     ),
     (names, texts, settings): (
         Query<&crate::npcs::TextName>,
@@ -643,7 +642,7 @@ fn remark(
         if !first {
             n = remarks.dice.below(post.count());
         }
-        let (Some(hero), Ok((entity, at))) = (hero.as_ref(), heroes.single()) else {
+        let (Some(hero), Ok((entity, _))) = (hero.as_ref(), heroes.single()) else {
             continue;
         };
         let name = match post {
@@ -695,11 +694,8 @@ fn remark(
         {
             continue;
         }
-        let at = at.translation();
-        let (volume, pan) = sfx::placed_at(at, Some(at), *heard);
-        if volume <= 0.0 {
-            continue;
-        }
+        // A line by name in the middle, at the speech's level alone (#4009).
+        let (volume, pan) = sfx::IN_THE_MIDDLE;
         debug!(
             "remarks: {post:?} says {}",
             name.as_deref().unwrap_or(&file)
@@ -710,7 +706,6 @@ fn remark(
             .with_volume(sfx::decibels(volume))
             .with_panning(pan)
             .handle();
-        placed.follow(sfx::Following::new(instance.clone(), Some(entity), at));
         if waits && let Some(voices) = voices.as_mut() {
             voices.commented(id, now, 60.0);
         }
