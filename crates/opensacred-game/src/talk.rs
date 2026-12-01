@@ -40,6 +40,7 @@ use crate::hero::{self, Body, Size};
 use crate::lines::Texts;
 use crate::npcs::{Corpse, Dies, Npcs, ScriptName, Still, Talk, Talks, Trades, Walk};
 use crate::scripts::{self, SHOWN};
+use crate::sfx::PlayMiles;
 use crate::sfx::Sfx;
 use crate::voices;
 
@@ -898,7 +899,8 @@ fn voice(world: &mut World, sounds: &[String], speaker: Entity) {
         let Some(speech) = world.get_resource::<AudioChannel<crate::volumes::Speech>>() else {
             return;
         };
-        let instance = speech.play(sample).handle();
+        let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
+        let instance = speech.play(sample).miles(volume, pan).handle();
         voices::name_line(world, Some(instance));
     }
 }
@@ -983,11 +985,12 @@ fn lines(
         info!("talk: the scripts play {sound}");
         // An `_SFX` name, which names no speaker here, plays in the middle at the effects'
         // volume and is not the line by name (`0x694446`).
+        let (volume, pan) = crate::sfx::IN_THE_MIDDLE;
         if effect_line(sound) {
-            audio.play(sample);
+            audio.play(sample).miles(volume, pan);
             continue;
         }
-        let instance = speech.play(sample).handle();
+        let instance = speech.play(sample).miles(volume, pan).handle();
         named.name(instances, Some(instance), false);
     }
 }

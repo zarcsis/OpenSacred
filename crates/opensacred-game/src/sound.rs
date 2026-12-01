@@ -1,5 +1,7 @@
 //! Footsteps: while the hero walks or runs, each footstep of the clip plays a sample of the
-//! hero's footstep profile, the variants in turn (docs/02 §10.1), through Kira (ADR-07).
+//! hero's footstep profile, the variants in turn (docs/02 §10.1), through Kira (ADR-07), at the
+//! hero by its place's volume and at a rate's factor of 0.4 to 0.6, as every creature's step
+//! (`0x68EB90`, #4014).
 //!
 //! The moments of the footsteps are the first two parameters of the clip's motion in
 //! `MOTIONS.PAK` (`tables/motions.ron`): fractions of the clip about half a cycle apart for the
@@ -37,6 +39,7 @@ use crate::files;
 use crate::frame::Step;
 use crate::game::AppState;
 use crate::hero::{Body, Clips, Gait};
+use crate::sfx::PlayMiles;
 use crate::terrain::Heights;
 
 /// The groups of a footstep profile, named by their samples (docs/02 §10.2).
@@ -216,7 +219,7 @@ pub fn step(
     (clips, moments): (Option<Res<Clips>>, Option<Res<crate::steps::Moments>>),
     players: Query<&AnimationPlayer>,
     animations: Res<Assets<AnimationClip>>,
-    audio: Res<Audio>,
+    (audio, heard): (Res<Audio>, Res<crate::sfx::Listener>),
     time: Res<Time>,
     mut steps: MessageWriter<HeroStep>,
     settings: Option<Res<crate::settings::Settings>>,
@@ -307,7 +310,16 @@ pub fn step(
             samples[footsteps.next % samples.len()].clone()
         };
         debug!("footstep at {moment:.3} of the {gait:?} clip, group {group}, wings {winged}");
-        let step = audio.play(sample).handle();
+        // At the hero by its place's volume, at a rate's factor of 0.4 to 0.6 of its sample's and
+        // 0.5, as every creature's step (`0x68EB90`; #4014).
+        let (volume, pan) = crate::sfx::placed_at(at, Some(at), *heard);
+        let share = f32::from(u16::try_from(footsteps.dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let rate = 0.4 + 0.2 * share + 0.5;
+        let step = audio
+            .play(sample)
+            .miles(volume, pan)
+            .with_playback_rate(f64::from(rate))
+            .handle();
         footsteps.played = Some((step, time.elapsed()));
         footsteps.next += 1;
     }
