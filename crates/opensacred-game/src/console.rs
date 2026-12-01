@@ -394,17 +394,23 @@ fn spawn(mut commands: Commands) {
 struct Shown(Option<(u64, String, usize, usize)>);
 
 /// Shows the console as it is: the last lines of the log's records, a span each in its record's
-/// level's colour, and the line of input with its cursor.
+/// level's colour, and the line of input with its cursor; hidden while a save waits for its
+/// picture, so that the picture is of the game alone (#4019).
 fn draw(
     mut commands: Commands,
-    (console, journal): (Res<Console>, Res<Journal>),
+    (console, journal, saving): (
+        Res<Console>,
+        Res<Journal>,
+        Option<Res<crate::saves::Waiting>>,
+    ),
     mut shown: Local<Shown>,
     mut panel: Single<&mut Visibility, With<Panel>>,
     view: Single<Entity, With<View>>,
     mut line: Single<&mut Text, With<Line>>,
     mut parts: Query<(&mut TextSpan, &Part)>,
 ) {
-    let visibility = if console.open {
+    let open = console.open && !saving.is_some_and(|saving| saving.waits());
+    let visibility = if open {
         Visibility::Inherited
     } else {
         Visibility::Hidden
@@ -412,7 +418,7 @@ fn draw(
     if **panel != visibility {
         **panel = visibility;
     }
-    if !console.open {
+    if !open {
         shown.0 = None;
         return;
     }
