@@ -2242,7 +2242,7 @@ pub(crate) mod tests {
         let dir = scratch("round");
         let live = Live::default();
         let parts = (&hero(), &saved_scripts(), &saved_world(), &live);
-        let picture = Picture([0x0F, 0xF0].repeat(128 * 96));
+        let picture = Picture::sample(&[90; 1024 * 768 * 4], 1024, 768).unwrap();
         write(
             &file(&dir, "first").unwrap(),
             (&header("first", 10), Some(&picture)),

@@ -664,7 +664,7 @@ fn redraw(
     (listing, time): (Option<Res<Listing>>, Res<Time<Real>>),
     (rows, mut names): (Query<Entity, With<Rows>>, Names),
     (ui, assets, texts): (Res<UiImages>, Res<AssetServer>, Option<Res<Texts>>),
-    mut pictures: ResMut<Assets<Image>>,
+    (mut pictures, windows): (ResMut<Assets<Image>>, Query<&Window>),
     mut last: Local<Option<Shown>>,
 ) {
     let Some(listing) = listing.filter(|listing| listing.is_changed()) else {
@@ -688,6 +688,7 @@ fn redraw(
     }
     *last = Some(shown);
     let font: Handle<Font> = assets.load(FONT);
+    let place = windows.single().map_or((0, 0), shown_place);
     commands
         .entity(rows)
         .despawn_children()
@@ -702,16 +703,25 @@ fn redraw(
                         ));
                     }
                 } else {
-                    match save.and_then(|save| save.picture.as_ref()) {
-                        Some(picture) => {
+                    // A save made before #4020 holds a picture of the original's words, no PNG,
+                    // and shows none.
+                    let picture = save.and_then(|slot| {
+                        slot.picture.as_ref().map(|picture| {
+                            picture.shown(place).inspect_err(|e| {
+                                debug!("saves window: {}'s picture: {e:#}", slot.stem);
+                            })
+                        })
+                    });
+                    match picture {
+                        Some(Ok(((width, height), rgba))) => {
                             let image = pictures.add(Image::new(
                                 Extent3d {
-                                    width: crate::save_picture::WIDTH,
-                                    height: crate::save_picture::HEIGHT,
+                                    width,
+                                    height,
                                     depth_or_array_layers: 1,
                                 },
                                 TextureDimension::D2,
-                                picture.rgba(),
+                                rgba,
                                 TextureFormat::Rgba8Unorm,
                                 RenderAssetUsages::RENDER_WORLD,
                             ));
@@ -728,7 +738,7 @@ fn redraw(
                                 Pickable::IGNORE,
                             ));
                         }
-                        None => {}
+                        Some(Err(_)) | None => {}
                     }
                     let colour = if listing.selected == group {
                         SELECTED
@@ -829,8 +839,20 @@ fn redraw(
         });
 }
 
-/// The picture's size.
+/// The picture's size on the original's screen.
 const PICTURE: Vec2 = Vec2::new(128.0, 96.0);
+/// The picture's size and the original's screen's height in whole pixels, by which a window's
+/// pixels scale it.
+const PICTURE_PIXELS: (u32, u32) = (128, 96);
+const SCREEN_HEIGHT: u32 = 768;
+
+/// The pixels of the window `window` over which a row's picture shows: [`PICTURE`] scaled as the
+/// interface scales with the window's height (`hud::scale`).
+fn shown_place(window: &Window) -> (u32, u32) {
+    let height = window.physical_height();
+    let scaled = |side: u32| (side * height + SCREEN_HEIGHT / 2) / SCREEN_HEIGHT;
+    (scaled(PICTURE_PIXELS.0), scaled(PICTURE_PIXELS.1))
+}
 
 /// A field's frame at `at`: its left end right against it, its middle stretched over it and its
 /// right end at its end, as wide as the middle (the original's quirk, `0x7382F0`).
