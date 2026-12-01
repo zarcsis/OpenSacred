@@ -16273,7 +16273,7 @@ impl DemonForm {
     }
 
     /// Its crest's square `k`: its half side `13·g·(1.5 + 0.5·sin(t + 0.8k))`, its turn
-    /// `(k − 3)/17` about the head's vertical, and its colour's share `0.2 + 0.3·(1 +
+    /// `(k − 3)/17` about the world's upright, and its colour's share `0.2 + 0.3·(1 +
     /// sin(2.4t + 1.5k))` of its light's colour, added whole.
     pub fn square(&self, k: usize) -> (f32, f32, [f32; 4]) {
         let k = f32::from(u8::try_from(k).unwrap_or(0));
