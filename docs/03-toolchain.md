@@ -213,6 +213,9 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   A passing state is remembered in `target/`, so a turn without new changes does not rebuild anything.
   Tests on the game files, `cargo deny check` and the mutants (below) stay manual.
 * **Merge guard** (`.claude/hooks/merge_guard.py`, a `PreToolUse` hook on shell commands): `gh pr merge` is refused when the pull request is labeled `needs-maintainer`, touches the guardrails (`.claude/hooks/`, `.claude/settings.json`, `.claude/settings.local.json`), `.github/`, `deny.toml`, the README of `docs/decisions/` or a screenshot reference, or was opened by someone other than the repository's owner; `--admin` is refused always (§3.6).
+  It refuses too a merge that would close an issue in passing (#4016): GitHub closes an issue for a closing keyword (`close`, `fixes`, `resolved` and the like, a colon allowed after it) before its number anywhere in the title, the body or the squash's message, which here is the branch's commit messages unless the merge gives its own `--body`.
+  A reference on a line that does not begin with such a keyword stops the merge, naming the issue and its line: the title's and the body's where GitHub's own closing references (`closingIssuesReferences`) hold it, the commits' where it names an open issue.
+  So PR #3176's sentence about a duplicate closed #3164 unfixed on 2026-11-20, which a scan of every closed issue's closer on 2026-11-30 found the only one closed so with its work undone.
   A decision (a row of a subsystem's table in `docs/decisions/`, added, changed or removed), `CLAUDE.md` or the rest of `.claude/` (the skills) does not stop the merge.
   Whether the change waits for the maintainer instead (§3.6) the guard cannot judge: Claude Code labels such a pull request `needs-maintainer`, and the guard refuses it by the label.
   Tests: `uv run python -I -m unittest discover -s .claude/hooks -p "test_*.py"`.
