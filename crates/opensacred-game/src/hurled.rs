@@ -1,29 +1,32 @@
-//! The Gladiator's hurled weapon (1013, #755; docs/re/arts.md, "The Gladiator's"). As below 0.6
-//! of the art's clip is left (`making`), the weapon in his left hand, else his right, leaves it
-//! (`0x556A30`, his arms then without it, `arsenal`) and flies on an arc from him to 200 beyond
-//! his target along the line to it (`0x501D39`), 80 high, for the ground distance to the target
-//! over 1,000 seconds (`0x44DFE0`'s arc branch). It strikes the first creature that it touches
-//! by the sum of their sizes, alive and not the hero (`0x600340`), once, with its own damages and
-//! its bonus slots' by his attributes (#3372), those against the struck one's class among them
-//! (#3383), times `1 + c(s₂)/100 + a0/BalanceGeschick`, each rolled between its least and most,
-//! in the place of his attack record's, so without the survival's raise (#3382), and the art's
-//! factor (`0x56B130` at `0x56BCE2`); its hit takes the arts' roll while his action is still the
-//! art's, its clip playing and no walk or attack ordered since, and lands without one after
+//! The Gladiator's hurled weapon (1013, #755; docs/re/arts.md, "The Gladiator's"). As below 0.6 of
+//! the art's clip is left (`making`), the item in his left hand, whatever it is, else the one in
+//! his right, leaves it (`0x556A30`): the item itself goes out of the selected weapon set's half,
+//! his hand then empty and his arms made anew without it (`sets`, #4029; seen 2026-12-01: a shield
+//! in his left hand beside his sword went, the sword stayed), and flies on an arc from him to 200
+//! beyond his target along the line to it (`0x501D39`), 80 high, for the ground distance to the
+//! target over 1,000 seconds (`0x44DFE0`'s arc branch). It strikes the first creature that it
+//! touches by the sum of their sizes, alive and not the hero (`0x600340`), once, with its own
+//! damages and its bonus slots' by his attributes (#3372), those against the struck one's class
+//! among them (#3383), times `1 + c(s₂)/100 + a0/BalanceGeschick`, each rolled between its least
+//! and most, in the place of his attack record's, so without the survival's raise (#3382), and the
+//! art's factor (`0x56B130` at `0x56BCE2`); its hit takes the arts' roll while his action is still
+//! the art's, its clip playing and no walk or attack ordered since, and lands without one after
 //! (`0x56BC81`, #3381), and bursts the Dark Elf's hit sparks there (the object 864, `0x44E570`,
-//! `hit_sparks`, #3129); then it falls there, or at its end, an item lying on the ground, which
-//! the hero picks up again into his hand (`pickup`).
+//! `hit_sparks`, #3129); then it falls there, or at its end, the item lying on the ground as any
+//! other, which the hero picks up as he does any (`pickup`): into his hand where both are empty.
 
 use bevy::prelude::*;
 use opensacred_rules::arts;
+use opensacred_rules::drops::Dropped;
 
-use crate::arsenal::{Arsenal, Throws};
 use crate::arts::HeroArts;
-use crate::drops::Lying;
+use crate::drops::{Lying, Tables};
 use crate::fight::{self, Combat, Health};
 use crate::frame::{Playing, Step, Unpaused};
 use crate::game::AppState;
 use crate::hero::Body;
-use crate::npcs::{Dies, Retexture};
+use crate::npcs::{Dies, Npcs, Retexture};
+use crate::sets::WeaponSets;
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
 use crate::{iso, models};
@@ -56,12 +59,13 @@ impl crate::doings::Saves for Hurls {
     }
 }
 
-/// A weapon in flight: its arc's ends on the ground, its height, its time and the time flown, the
-/// level it flies on, its thrower, the art's level and factor, the seconds the art's clip played
-/// on after the throw, and its size.
+/// A weapon in flight: the item, its arc's ends on the ground, its height, its time and the time
+/// flown, the level it flies on, its thrower, the art's level and factor, the seconds the art's
+/// clip played on after the throw, and its size.
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "HurledFlying")]
 pub struct Flying {
+    item: Dropped,
     from: Vec2,
     to: Vec2,
     height: f32,
@@ -81,8 +85,8 @@ impl bevy::ecs::entity::MapEntities for Flying {
     }
 }
 
-/// A hurled weapon in flight as a save keeps it (#3769): its flight, its thrower by his name, and
-/// where it is; a load makes it again there of the item the hero hurls, flying on.
+/// A hurled weapon in flight as a save keeps it (#3769): its item and flight, its thrower by his
+/// name, and where it is; a load makes it again there, flying on.
 #[derive(
     Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, bevy::ecs::entity::MapEntities,
 )]
@@ -104,28 +108,45 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedHurled> {
         .collect()
 }
 
-/// Sends a loaded save's hurled weapons on their flights again (#3769), in the look of the item
-/// the hero hurls.
+/// Sends a loaded save's hurled weapons on their flights again (#3769), each in its item's look.
 pub(crate) fn again(world: &mut World, hurled: Vec<SavedHurled>) {
-    let Some(look) = world
-        .get_resource::<Arsenal>()
-        .and_then(Arsenal::hurled)
-        .map(|hurled| hurled.held.clone())
-    else {
-        return;
-    };
     let assets = world.resource::<AssetServer>().clone();
     for saved in hurled {
-        let mut entity = world.spawn((
-            Transform::from_translation(saved.at).with_scale(Vec3::splat(iso::MODEL_SCALE)),
-            models::scene(&assets, &look.model),
-            models::Ordered::default(),
-            saved.flying,
-            DespawnOnExit(AppState::InGame),
-        ));
-        if let Some(texture) = &look.texture {
-            entity.insert(Retexture::load(&assets, texture));
-        }
+        let look = world
+            .get_resource::<Npcs>()
+            .and_then(|npcs| look(npcs, saved.flying.item.item));
+        let entity = world
+            .spawn((
+                Transform::from_translation(saved.at).with_scale(Vec3::splat(iso::MODEL_SCALE)),
+                saved.flying,
+                DespawnOnExit(AppState::InGame),
+            ))
+            .id();
+        dress(&mut world.commands(), entity, &assets, look);
+    }
+    world.flush();
+}
+
+/// The model and the texture of the item of the type `item` in a hand, if it has a model.
+fn look(npcs: &Npcs, item: u32) -> Option<(String, Option<String>)> {
+    npcs.held_model(item)
+        .map(|(model, texture, _)| (model.to_owned(), texture.map(str::to_owned)))
+}
+
+/// Gives the hurled weapon `entity` its item's look `look`, its model drawn among the sprites.
+fn dress(
+    commands: &mut Commands,
+    entity: Entity,
+    assets: &AssetServer,
+    look: Option<(String, Option<String>)>,
+) {
+    let Some((model, texture)) = look else {
+        return;
+    };
+    let mut entity = commands.entity(entity);
+    entity.insert((models::scene(assets, &model), models::Ordered::default()));
+    if let Some(texture) = texture {
+        entity.insert(Retexture::load(assets, &texture));
     }
 }
 
@@ -175,49 +196,51 @@ fn up(height: f32) -> f32 {
     iso::height(height * iso::PIXELS_PER_MODEL_HEIGHT)
 }
 
-/// The hero's weapon leaves its hand as its throw comes: its arms without it, and the weapon in
-/// flight from its place toward the end of the arc.
+/// The hero's item leaves its hand as its throw comes: out of the selected weapon set's half, its
+/// arms made anew without it (`sets`), and the item in flight from its place toward the end of
+/// the arc.
 fn throw(
     mut commands: Commands,
-    arsenal: Option<Res<Arsenal>>,
-    mut throws: MessageWriter<Throws>,
+    mut sets: Option<ResMut<WeaponSets>>,
+    npcs: Option<Res<Npcs>>,
+    mut emptied: MessageWriter<crate::sets::Hurled>,
     assets: Res<AssetServer>,
     heroes: Query<(Entity, &Transform, &Body, &Hurls)>,
 ) {
     for (hero, transform, body, hurls) in &heroes {
         commands.entity(hero).remove::<Hurls>();
-        let Some(hurled) = arsenal.as_deref().and_then(Arsenal::hurls) else {
+        let Some(item) = sets.as_deref_mut().and_then(WeaponSets::hurl) else {
             continue;
         };
+        emptied.write(crate::sets::Hurled);
         let from = transform.translation.xz();
         let (to, d) = arts::throw_end(from.into(), hurls.at.xz().into(), true);
         info!(
             "hurled: the hero hurls {} toward {:.0},{:.0}",
-            hurled.item.item, to[0], to[1]
+            item.item, to[0], to[1]
         );
-        let mut entity = commands.spawn((
-            Transform::from_translation(transform.translation)
-                .with_scale(Vec3::splat(iso::MODEL_SCALE)),
-            models::scene(&assets, &hurled.held.model),
-            models::Ordered::default(),
-            Flying {
-                from,
-                to: to.into(),
-                height: arts::throw_height(true),
-                time: arts::throw_time(d),
-                flown: 0.0,
-                level: body.level(),
-                thrower: hero,
-                art: (hurls.level, hurls.factor),
-                clip_left: hurls.clip_left,
-                size: crate::arrows::size(0),
-            },
-            DespawnOnExit(AppState::InGame),
-        ));
-        if let Some(texture) = &hurled.held.texture {
-            entity.insert(Retexture::load(&assets, texture));
-        }
-        throws.write(Throws(true));
+        let look = npcs.as_deref().and_then(|npcs| look(npcs, item.item));
+        let entity = commands
+            .spawn((
+                Transform::from_translation(transform.translation)
+                    .with_scale(Vec3::splat(iso::MODEL_SCALE)),
+                Flying {
+                    item,
+                    from,
+                    to: to.into(),
+                    height: arts::throw_height(true),
+                    time: arts::throw_time(d),
+                    flown: 0.0,
+                    level: body.level(),
+                    thrower: hero,
+                    art: (hurls.level, hurls.factor),
+                    clip_left: hurls.clip_left,
+                    size: crate::arrows::size(0),
+                },
+                DespawnOnExit(AppState::InGame),
+            ))
+            .id();
+        dress(&mut commands, entity, &assets, look);
     }
 }
 
@@ -234,7 +257,7 @@ fn fly(
     heights: Res<Heights>,
     rules: Res<fight::Rules>,
     arts: Option<Res<HeroArts>>,
-    arsenal: Option<Res<Arsenal>>,
+    tables: Option<Res<Tables>>,
     mut dice: ResMut<Dice>,
     (mut hits, mut sparks): (
         MessageWriter<fight::Hit>,
@@ -289,13 +312,8 @@ fn fly(
             .map(|(target, _, _, _, (mind, arms, ridden))| {
                 (target, struck_at(thrower_type, mind, arms, ridden))
             });
-        if let (Some((target, struck_at)), Some(item)) = (
-            struck,
-            arsenal
-                .as_deref()
-                .and_then(|arsenal| arsenal.hurled_item())
-                .and_then(|item| item.values),
-        ) {
+        if let (Some((target, struck_at)), Some(tables)) = (struck, tables.as_deref()) {
+            let item = tables.own_values(&flight.item);
             // Its own damages and its slots' by the thrower's attributes (#3372), those against
             // the struck one's class among them (#3383), times
             // `1 + c(s₂)/100 + (a0 + e0)/BalanceGeschick`, `e0` the points spent on `a0`, which
@@ -363,18 +381,15 @@ fn fly(
         if struck.is_none() && share < 1.0 {
             continue;
         }
-        // It falls where it is, an item on the ground.
+        // It falls where it is, the item on the ground.
         transform.translation.y = ground;
-        commands.entity(entity).remove::<Flying>();
-        if let Some(item) = arsenal.as_deref().and_then(Arsenal::hurled_item) {
-            commands.entity(entity).insert((
-                Lying {
-                    dropped: item.clone(),
-                    resting: true,
-                },
-                models::Sinks,
-            ));
-        }
+        commands.entity(entity).remove::<Flying>().insert((
+            Lying {
+                dropped: flight.item.clone(),
+                resting: true,
+            },
+            models::Sinks,
+        ));
     }
 }
 

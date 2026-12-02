@@ -675,7 +675,7 @@ The event 9 takes sub-commands up to `0x15` by one switch (`0x15` sets `+0x84`, 
 | A locked trigger rattles | `0x415F00` | 331 or 332 | the hero without the trigger's key | never: no trigger has a key (#2004) | nothing to follow |
 | Chests, shrines, vases, graves, book stands | `0x695800` from `0x44BCD0` (a container's opening, docs/re/containers.md), `0x48AE90` (`SetObjState`) and `0x4968A0` (`SetTriggerState`) | 605, 609, 610, 611, 324/325 | an object opened or closed | yes (`containers`, #1394) | yes (#1394) |
 | Pick-up of an item, of gold | `0x558080` → (9, `0x80`), `0x57FD80` → (9, `0x83`) | 7103, 7100 | an item into the pack or onto the cursor; every change of the hero's gold through its handler | yes (`pickup`, `scripts::collect`; the gold's handler `pickup::Pack::add_gold`, #1792) | yes (#1167, #1792) |
-| An item taken straight into a slot, a quest's item | `0x558080` → (9, 5), (9, `0x81`) | `UI_INV_PUT*` by kind, 7117 | as said | yes (`held`, `pickup`) | the slots' put sounds (#1269), the quest's item and the hurled weapon taken back into the hand (7005) (#1167) |
+| An item taken straight into a slot, a quest's item | `0x558080` → (9, 5), (9, `0x81`) | `UI_INV_PUT*` by kind, 7117 | as said | yes (`held`, `pickup`) | the slots' put sounds (#1269), the quest's item and a weapon taken into the hand (7005), the hurled weapon among them (#1167, #4029) |
 | No room in the pack | `0x558080` → (8, 3) | `CANTCARRYMORE` lines | the pack full | yes (`remarks`, #1324) | yes (#1324) |
 | A rune dropped by a kill | `0x559BF0` at `0x55A4BD` | 7028 | the drop rolls a rune | yes (`drops`, #1183) | yes (#1183) |
 | Level-up | `0x57E160` → (9, `0x10`) | 7002 | the hero's level rises | yes (`fight::level_up`) | yes (#1167) |

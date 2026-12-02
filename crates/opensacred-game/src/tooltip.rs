@@ -142,7 +142,7 @@ pub(crate) struct Weighing<'w, 's> {
     clips: Option<Res<'w, crate::hero::Clips>>,
     clock: Option<Res<'w, crate::daynight::Clock>>,
     forms: Option<Res<'w, crate::forms::Forms>>,
-    arsenal: Option<Res<'w, crate::arsenal::Arsenal>>,
+    sets: Option<Res<'w, crate::sets::WeaponSets>>,
     combos: Option<Res<'w, crate::combos::HeroCombos>>,
 }
 
@@ -269,12 +269,16 @@ impl Weighing<'_, '_> {
                     .next()
                     .is_some_and(|holding| holding.0.weapon)
                     .then_some(combat.damage),
-                hurled: self
-                    .arsenal
-                    .as_deref()
-                    .and_then(crate::arsenal::Arsenal::hurls)
-                    .and_then(|hurled| hurled.item.values.as_ref())
-                    .map(|values| values.hurled_damage(combat.attributes, None)),
+                hurled: self.tables.as_deref().zip(self.sets.as_deref()).and_then(
+                    |(tables, sets)| {
+                        let item = sets.hurled()?;
+                        Some(
+                            tables
+                                .own_values(item)
+                                .hurled_damage(combat.attributes, None),
+                        )
+                    },
+                ),
             },
             night_times: self
                 .holding

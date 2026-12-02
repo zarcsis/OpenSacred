@@ -47,10 +47,9 @@ const BESIDE: f32 = 25.0;
 /// A hero's reach of an item it takes (`0x53A170`: 100 for an id up to 16).
 const REACH: f32 = 100.0;
 /// The sounds of the items taken (docs/re/sound.md, "Items, gold and levels"): gold
-/// (`GOLD01`), a weapon into the hand (`UI_INV_PUTMETAL01`), an item into the pack
-/// (`PICKUP01`) and a quest's item (`UI_QUESTBOOK_WRITING`).
+/// (`GOLD01`), an item into the pack (`PICKUP01`) and a quest's item (`UI_QUESTBOOK_WRITING`);
+/// an item put on in a hand or a slot sounds its category's put (`held::put_sound`).
 const GOLD: u32 = 7100;
-const PUT_METAL: u32 = 7005;
 pub const INTO_THE_PACK: u32 = 7103;
 pub const QUESTS_ITEM: u32 = 7117;
 
@@ -874,8 +873,6 @@ pub(crate) struct Taking<'w, 's> {
     pack: ResMut<'w, Pack>,
     taken: MessageWriter<'w, Taken>,
     sounds: MessageWriter<'w, sfx::Play>,
-    arsenal: Option<Res<'w, crate::arsenal::Arsenal>>,
-    throws: MessageWriter<'w, crate::arsenal::Throws>,
     items: Query<'w, 's, LyingItem<'static>>,
     placed: MessageWriter<'w, TakenPlaced>,
     to_run: MessageWriter<'w, TakenToRun>,
@@ -939,8 +936,8 @@ impl Taking<'_, '_> {
     }
 
     /// Whether the hero may carry `item`, as the collecting asks before it walks to one
-    /// (`0x4EC560`): gold, a quest's item that the scripts laid, the weapon it hurled, or an item
-    /// for which the backpack's grid has room (`0x5DABA0`).
+    /// (`0x4EC560`): gold, a quest's item that the scripts laid, or an item for which the
+    /// backpack's grid has room (`0x5DABA0`).
     fn carries(&self, item: Entity) -> bool {
         let Ok((lying, quest, ..)) = self.items.get(item) else {
             return false;
@@ -951,15 +948,11 @@ impl Taking<'_, '_> {
             .map_or((1, 1), |tables| tables.size(lying.dropped.item));
         lying.dropped.kind == Kind::Gold
             || quest.is_some()
-            || self
-                .arsenal
-                .as_deref()
-                .is_some_and(|arsenal| arsenal.takes_back(&lying.dropped))
             || self.pack.grid.first_fit(size).is_some()
     }
 
     /// Takes `item` (`cCreature::pickupItem`, `0x558080`), if it still lies there: gold sounds
-    /// `GOLD01` and the weapon taken back into the hero's hand `UI_INV_PUTMETAL01` (the events
+    /// `GOLD01` and an item put on in a hand or a slot its category's put sound (the events
     /// `(9, 0x83)` and `(9, 5)`; #1167), and the scripts' collecting sounds any other item
     /// (`scripts`). A quest's item that the scripts laid goes among the main quest's items with
     /// `UI_QUESTBOOK_WRITING` (the event `(9, 0x81)`), and the scripts run its taking's function
@@ -985,18 +978,6 @@ impl Taking<'_, '_> {
                 rate: (0.4, sfx::Roll::Share(0.2)),
             });
             self.pack.quest.push(lying.dropped.clone());
-        // The weapon the hero hurled goes back into its empty hand (`0x54ACC0`, #755).
-        } else if self
-            .arsenal
-            .as_deref()
-            .is_some_and(|arsenal| arsenal.takes_back(&lying.dropped))
-        {
-            self.throws.write(crate::arsenal::Throws(false));
-            self.sounds.write(sfx::Play {
-                sound: sfx::Of::Id(PUT_METAL),
-                at: None,
-                rate: (0.45, sfx::Roll::Share(0.1)),
-            });
         } else if !self.formed()
             && put_on(
                 (&mut self.pack, self.sets.as_deref_mut()),

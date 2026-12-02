@@ -7,15 +7,12 @@
 //! [`arts::RAILGUN`] holds, her hands hold nothing, each weapon in them bursting into sparks of
 //! its shape as it comes (the adder's case 17 makes an object 856 of the variant 2 at each and
 //! takes them out of her hands, `0x556A30`; seen 2026-11-07: her sword gone 1.9 s after the art
-//! and back as the effect's 30 s ended). The Gladiator's 1013 (#755; docs/re/arts.md, "The
-//! Gladiator's"): the item it hurls leaves his hand (`0x556A30`), and his arms are those without
-//! it until he picks it up again (`pickup`), the weapon going back into his empty hand
-//! (`0x54ACC0`). The hero's own arms are made anew as the items in its hands change, a weapon
-//! set chosen ([`Maker`], [`Rearm`], #1348).
+//! and back as the effect's 30 s ended). The hero's own arms are made anew as the items in its
+//! hands change, a weapon set chosen or a weapon hurled out of its hand ([`Maker`], [`Rearm`],
+//! #1348, #4029).
 
 use bevy::prelude::*;
 use opensacred_rules::arts;
-use opensacred_rules::drops::Dropped;
 use opensacred_rules::fight::{combat_with, regeneration_with};
 
 use crate::effects::Effects;
@@ -36,25 +33,14 @@ pub struct Arms {
     pub blade: Option<crate::making::Blade>,
 }
 
-/// The item that the Gladiator's 1013 hurls (#755): his arms without it, the item as it lies
-/// once it falls, and its model and texture in flight.
-#[derive(Clone, Debug)]
-pub struct Hurled {
-    pub arms: Arms,
-    pub item: Dropped,
-    pub held: crate::npcs::Held,
-}
-
-/// The hero's own arms, those of the Seraphim's effects [`arts::BFG`] and [`arts::RAILGUN`], the
-/// Gladiator's without the item he hurls, and the effect whose arms it bears, none for its own.
+/// The hero's own arms, those of the Seraphim's effects [`arts::BFG`] and [`arts::RAILGUN`], and
+/// the effect whose arms it bears, none for its own.
 #[derive(Resource)]
 pub struct Arsenal {
     own: Arms,
     bfg: Option<Arms>,
     bolts: Option<Arms>,
-    hurled: Option<Hurled>,
     borne: Option<u32>,
-    thrown: bool,
 }
 
 impl Arsenal {
@@ -63,9 +49,7 @@ impl Arsenal {
             own,
             bfg: None,
             bolts: None,
-            hurled: None,
             borne: None,
-            thrown: false,
         }
     }
 
@@ -84,49 +68,7 @@ impl Arsenal {
             ..self
         }
     }
-
-    /// The Gladiator's, with the item his 1013 hurls.
-    pub fn with_hurled(self, hurled: Hurled) -> Self {
-        Self {
-            hurled: Some(hurled),
-            ..self
-        }
-    }
-
-    /// The item that the hero hurls, while it holds it.
-    pub fn hurls(&self) -> Option<&Hurled> {
-        self.hurled.as_ref().filter(|_| !self.thrown)
-    }
-
-    /// The item that the hero hurls, in his hand or not, and its model in flight.
-    pub fn hurled(&self) -> Option<&Hurled> {
-        self.hurled.as_ref()
-    }
-
-    /// Whether the item that the hero hurls is out of his hand, flying or lying (#3769).
-    pub fn thrown(&self) -> bool {
-        self.thrown
-    }
-
-    /// The item that the hero hurls, as it lies once it falls.
-    pub fn hurled_item(&self) -> Option<&Dropped> {
-        self.hurled.as_ref().map(|hurled| &hurled.item)
-    }
-
-    /// Whether `item`, which the hero picks up, is the item it hurled, which goes back into its
-    /// empty hand.
-    pub fn takes_back(&self, item: &Dropped) -> bool {
-        self.thrown
-            && self
-                .hurled
-                .as_ref()
-                .is_some_and(|hurled| hurled.item.item == item.item)
-    }
 }
-
-/// The hero's item hurled out of its hand (`true`), or picked up into it again (`false`).
-#[derive(Message, Clone, Copy, Debug)]
-pub struct Throws(pub bool);
 
 /// What makes the hero's arms anew as the items in its hands change, a weapon set chosen (#1348;
 /// `0x6E1690`): its model, its motions' presets, its type and record, the clips' hit fractions and
@@ -401,71 +343,9 @@ fn bear(
     }
 }
 
-/// Gives the hero its arms without the item it hurled as it hurls it, and its own back as it
-/// picks the item up again (#755).
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system's queries carry their filters"
-)]
-fn throw(
-    mut commands: Commands,
-    mut throws: MessageReader<Throws>,
-    arsenal: Option<ResMut<Arsenal>>,
-    mut hero: ResMut<Hero>,
-    assets: Res<AssetServer>,
-    (experience, rules, speed): (Res<Experience>, Res<Rules>, Res<GameSpeed>),
-    mut bodies: Query<
-        (
-            Entity,
-            &Base,
-            &Effects,
-            &mut Combat,
-            &mut Regenerates,
-            Option<&mut hero::Size>,
-            Option<&Worn>,
-            Option<&Holding>,
-        ),
-        With<Body>,
-    >,
-) {
-    let Some(mut arsenal) = arsenal else {
-        throws.clear();
-        return;
-    };
-    for &Throws(thrown) in throws.read() {
-        let Some(hurled) = arsenal.hurled.clone() else {
-            continue;
-        };
-        if thrown == arsenal.thrown {
-            continue;
-        }
-        arsenal.thrown = thrown;
-        let arms = if thrown {
-            hurled.arms
-        } else {
-            arsenal.own.clone()
-        };
-        info!(
-            "arsenal: the hero {} the item {}",
-            if thrown { "hurls" } else { "takes back" },
-            hurled.item.item
-        );
-        for wearer in &mut bodies {
-            wear(
-                arms.clone(),
-                &mut commands,
-                &mut hero,
-                &assets,
-                (&experience, &rules, &speed),
-                wearer,
-            );
-        }
-    }
-}
-
 /// Gives the hero the arms of the items now in its hands (#1348), its own from then on; the arms
-/// of its effect [`arts::BFG`] or [`arts::RAILGUN`], or its hand that hurled its item, hold on
-/// until it ends, the new arms coming then. A hero that has had no effect yet has none.
+/// of its effect [`arts::BFG`] or [`arts::RAILGUN`] hold on until it ends, the new arms coming
+/// then. A hero that has had no effect yet has none.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -499,7 +379,7 @@ fn rearm(
         );
         if let Some(arsenal) = arsenal.as_deref_mut() {
             arsenal.own = arms.clone();
-            if arsenal.borne.is_some() || arsenal.thrown {
+            if arsenal.borne.is_some() {
                 continue;
             }
         }
@@ -544,12 +424,11 @@ pub struct ArsenalPlugin;
 
 impl Plugin for ArsenalPlugin {
     fn build(&self, app: &mut App) {
-        app.add_message::<Throws>()
-            .add_message::<Rearm>()
+        app.add_message::<Rearm>()
             .init_resource::<Sparks>()
             .add_systems(
                 Update,
-                (shatter, bear, throw, rearm)
+                (shatter, bear, rearm)
                     .chain()
                     .in_set(crate::frame::Step::HeroSpawn),
             )

@@ -914,7 +914,12 @@ fn make(
     clips: Option<Res<Clips>>,
     mut arts: Option<ResMut<HeroArts>>,
     mut dice: ResMut<Dice>,
-    (animations, factors): (Res<Assets<AnimationClip>>, Res<crate::motions::Factors>),
+    (animations, factors, sets, tables): (
+        Res<Assets<AnimationClip>>,
+        Res<crate::motions::Factors>,
+        Option<Res<crate::sets::WeaponSets>>,
+        Option<Res<crate::drops::Tables>>,
+    ),
     mut heroes: Query<
         (
             Entity,
@@ -1309,6 +1314,19 @@ fn make(
                 })
             {
                 info!("making: {} does not take up {}", making.art, making.target);
+                end(&mut commands);
+                continue;
+            }
+            // The hurled weapon wants a weapon in the right hand, else in the left where the
+            // right is empty, and without one ends at once, without its clip and its
+            // regeneration (`0x5031C6`, `0x4FF82E`; seen 2026-12-01, #4029).
+            if style == Style::Throw
+                && !sets
+                    .as_deref()
+                    .zip(tables.as_deref())
+                    .is_some_and(|(sets, tables)| sets.hurls(|item| tables.category(item)))
+            {
+                info!("making: {} finds no weapon to hurl", making.art);
                 end(&mut commands);
                 continue;
             }

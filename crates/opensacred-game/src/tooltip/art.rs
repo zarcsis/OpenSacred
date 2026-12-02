@@ -90,7 +90,7 @@ pub(crate) struct Hero<'a> {
 
 /// The damages, each kind's least and most, that the hero's hurled blades 1054 and hurled
 /// weapon 1013 take (#3115): its strike's (`fight::Combat::damage`), none without a weapon in
-/// hand, and the item's own and its slots' that it would hurl (`arsenal::Arsenal::hurls`,
+/// hand, and the item's own and its slots' that it would hurl (`sets::WeaponSets::hurled`,
 /// `opensacred_rules::fight::ItemValues::hurled_damage`), none without one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Thrown {
