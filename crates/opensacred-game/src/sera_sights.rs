@@ -1,7 +1,7 @@
 //! The Seraphim's casts' sights (844, `cParticleSystem_sera_sm_cast`; #1092; docs/re/effects.md,
-//! "The Seraphim's casts"), added whole, facing the camera, untinted by the night and drawn just
-//! behind her model, as the original draws a system before the creature it follows
-//! (`fx::Orders`, #2178):
+//! "The Seraphim's casts"), added whole, facing the camera, untinted by the night and drawn at
+//! her place in the order, each quad at its own depth from her root, as the original draws a
+//! system after the creature it follows (`fx::Orders::borne_by`, #3458):
 //!
 //! - her BFG's charge (1018) at her right hand's third finger as the art starts (`0x506077`): a
 //!   glow growing for 3 s, then a star and pale blue sparks pulled back to the finger until

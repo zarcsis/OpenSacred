@@ -278,9 +278,10 @@ fn make(
 }
 
 /// Runs each burning light a frame on (`0x77F6B0`, `0x77F840`): its bursts at its creature's neck,
-/// else its place, its sparks facing the camera, turned, of their ramp's colour, drawn just
-/// behind its creature's model, as the original draws the system before the creature it follows
-/// (`fx::Orders`, #2178); it goes once it is over, or with its creature.
+/// else its place, its sparks facing the camera, turned, of their ramp's colour, drawn at its
+/// creature's place in the order, each quad at its own depth from the root, as the original draws
+/// the system after the creature it follows (`fx::Orders::borne_by`, #3458); it goes once it is
+/// over, or with its creature.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -333,9 +334,10 @@ fn burn_on(
 }
 
 /// Runs each halo a frame on (`0x782A60`, `0x782AD0`): its glows facing the camera about its
-/// creature's head in the head bone's axes (the original's bone `y` the glTF's `z`), drawn just
-/// behind its creature's model, as the original draws the system before the creature it follows
-/// (`fx::Orders`, #2178); it goes once it has faded, or with its creature.
+/// creature's head in the head bone's axes (the original's bone `y` the glTF's `z`), drawn at its
+/// creature's place in the order, each quad at its own depth from the root, as the original draws
+/// the system after the creature it follows (`fx::Orders::borne_by`, #3458); it goes once it has
+/// faded, or with its creature.
 fn glow_on(
     mut commands: Commands,
     time: Res<Time>,

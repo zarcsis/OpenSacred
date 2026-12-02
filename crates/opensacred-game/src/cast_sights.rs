@@ -338,8 +338,9 @@ fn start(
 }
 
 /// Runs each sight a frame on at its bone (`0x776BB0`, `0x776CA0`): its particles born along the
-/// bone's way and left there, its glow at the bone, its twirls on the ground, all just behind its
-/// caster's model (`fx::Orders`, #2188); it ends with its last particle past its time.
+/// bone's way and left there, its glow at the bone, its twirls on the ground, all at its caster's
+/// place in the order, each quad at its own depth from the caster's root
+/// (`fx::Orders::borne_by`, #3458); it ends with its last particle past its time.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -424,8 +425,9 @@ fn run(
                 );
             }
         }
-        // Just behind its caster's model, as the original draws the system before the creature
-        // it follows (#2188), else at its place once its caster is gone.
+        // At its caster's place, each quad at its own depth from the root, as the original draws
+        // the system after the creature it follows (#3458), else at its place once its caster is
+        // gone.
         let order = sight
             .caster
             .map_or_else(|| orders.at(sight.place), |caster| orders.borne_by(caster));

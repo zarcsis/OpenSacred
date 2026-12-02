@@ -2,8 +2,9 @@
 //! docs/re/effects.md, "The Dwarf's war cry's sign"): on the hero for the boon's seconds, a blue
 //! glow flat at its feet and two opposite fans of blue rays flat about it, going round, the
 //! longest leading, flashing as they pass a side; fading in and out over 2 s; the glow added
-//! whole, the rays by their alpha, untinted by the night, drawn just behind its model
-//! (`fx::Orders`, #2178) (`opensacred_rules::particles::WarCrySign`).
+//! whole, the rays by their alpha, untinted by the night, drawn at its place in the order, each
+//! quad at its own depth from its root (`fx::Orders::borne_by`, #3458)
+//! (`opensacred_rules::particles::WarCrySign`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

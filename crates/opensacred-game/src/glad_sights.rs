@@ -4,9 +4,9 @@
 //! his right hand for 2.6 s, each left where it is born, under a swelling green glow; the awe's five
 //! white snowflake auras on the ground about his feet, one after another, each held a second and
 //! fading; the heroism's burst of sparks from his right hand, drawn back to it under a green
-//! star. All untinted by the night and drawn just behind his model, as the original draws the
-//! system before the creature it follows (`fx::Orders`, #2178)
-//! (`opensacred_rules::particles::GladSight`).
+//! star. All untinted by the night and drawn at his place in the order, each quad at its own
+//! depth from his root, as the original draws the system after the creature it follows
+//! (`fx::Orders::borne_by`, #3458) (`opensacred_rules::particles::GladSight`).
 //!
 //! The awe made on a follower of his shows at that friend (#3124). Not followed: the items' glows
 //! of his arts with empty hands.

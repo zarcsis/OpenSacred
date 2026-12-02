@@ -268,10 +268,10 @@ fn show(
 }
 
 /// Runs each look a frame on (`0x78BB00`, `0x78BBA0`; `0x775A70`, `0x775BC0`): while its object
-/// lives, flames at its place and, for a fire skin, the glow under it, both drawn just behind its
-/// bearer's model, as the original draws the system before the creature it follows (#2178), a
-/// spiral's flames at its object's place (#2188); then its flames burn out and it goes, its lamp
-/// with it.
+/// lives, flames at its place and, for a fire skin, the glow under it, both drawn at its bearer's
+/// place in the order, each quad at its own depth from the root, as the original draws the system
+/// after the creature it follows (#3458), a spiral's flames at its object's place (#2188); then
+/// its flames burn out and it goes, its lamp with it.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -313,8 +313,9 @@ fn burn(
             );
         }
         skin.before = Some(skin.place);
-        // A skin just behind its bearer; a spiral's flame at its object's place, which moves and
-        // so heads its cell's list, drawn before a creature standing in its cell (#2188).
+        // A skin at its bearer's place, each quad at its own depth from the root (#3458); a
+        // spiral's flame at its object's place, which moves and so heads its cell's list, drawn
+        // before a creature standing in its cell (#2188).
         if burning {
             skin.order = match skin.bearer {
                 Some(bearer) => orders.borne_by(bearer),

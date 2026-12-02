@@ -208,8 +208,9 @@ fn run(
             quads.push_facing_turned(world(at), half * iso::MODEL_SCALE, turn, TELEPORT_CORNERS);
         }
         if let Some(mut mesh) = meshes.get_mut(&shown.mesh) {
-            // Just behind its caster while it rides on him, else at its place, as the original
-            // draws the system before the creature (#2188).
+            // At its caster's place while it rides on him, each quad at its own depth from his
+            // root, as the original draws the system after the creature it follows (#3458), else
+            // at its place (#2188).
             let order = if shown.rides {
                 orders.borne_by(shown.caster)
             } else {

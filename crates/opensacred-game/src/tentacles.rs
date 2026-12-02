@@ -272,7 +272,8 @@ fn run(
         if let Ok(bearer) = bearers.get(aura.bearer) {
             place.translation = bearer.translation();
         }
-        // Just behind its bearer in the order (#2220).
+        // At its bearer's place in the order, each quad at its own depth from the root (#2220,
+        // #3458).
         lay(
             (&look.aura.rings(), &look.aura.runes),
             &look.runes,

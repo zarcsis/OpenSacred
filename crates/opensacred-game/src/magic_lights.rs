@@ -3,8 +3,8 @@
 //! flat slices of `PARTICLE_GLOW03` added by their alpha (`opensacred_rules::particles::
 //! maglite_slices`) about its bearer's head (the FX event `0x2C`'s bone 20, kept on it at each
 //! frame by the flag `0x200`), untinted by the night, and lights the night about it by the
-//! spell's second value at its level. The ball lies just behind its bearer's model, in the
-//! original's order of drawing (`fx::Orders::borne_by`, #2220).
+//! spell's second value at its level. The ball lies at its bearer's place in the original's order
+//! of drawing, each quad at its own depth from the root (`fx::Orders::borne_by`, #2220, #3458).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -155,8 +155,9 @@ fn ball() -> Quads {
 }
 
 /// Keeps each light's ball at its bearer's head (`0x5AA480`), its object at the bearer's place,
-/// and lays the ball just behind its bearer's model in the order, as its system follows the
-/// bearer (the flag `0x200`), or at its object's place without one (#2220).
+/// and lays the ball at its bearer's place in the order, each quad at its own depth from the root,
+/// as its system follows the bearer (the flag `0x200`), or at its object's place without one
+/// (#2220, #3458).
 fn keep(
     shown: Query<(&Shown, &GlobalTransform)>,
     mut balls: Query<&mut Transform>,

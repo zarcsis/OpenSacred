@@ -9,8 +9,8 @@
 //! quarter of a turn from the one before, magenta to orange, a red glow and a white spark at its
 //! head lighting the models pale blue (`particles::VampRibbon`), the first lighting the night by
 //! 250. None is tinted by the night. Each lies in the original's order of drawing (`fx::Orders`,
-//! #2220): the claws' glows just behind her model, the bats' sights and the ribbons at their
-//! places, where their objects stand.
+//! #2220): the claws' glows at her place, each quad at its own depth from her root (#3458), the
+//! bats' sights and the ribbons at their places, where their objects stand.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -213,7 +213,8 @@ fn run_claws(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&claw.mesh) {
-            // Just behind her model, as the original draws the system before the creature (#2188).
+            // At her place, each quad at its own depth from her root, as the original draws the
+            // system after the creature it follows (#3458).
             quads.in_order(orders.borne_by(claw.caster), Vec3::ZERO);
             quads.into_mesh(&mut mesh);
         }

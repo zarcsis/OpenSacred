@@ -3,8 +3,9 @@
 //! fifty droplets of the target's blood sideways from about its neck, laid over by their alpha;
 //! at each strike that does no damage, a miss or a damage resisted whole,
 //! `cParticleSystem_parade` (773) bursts ten thin golden streaks from its neck, gone in a quarter
-//! of a second. Both untinted by the night and drawn just behind the struck creature's model, as
-//! the original draws the system before the creature it follows (`fx::Orders`, #2178)
+//! of a second. Both untinted by the night and drawn at the struck creature's place in the
+//! order, each quad at its own depth from its root, as the original draws the system after the
+//! creature it follows (`fx::Orders::borne_by`, #3458)
 //! (`opensacred_rules::particles::{Bleed, Parade}`).
 //!
 //! Under `[gameplay] violence` a bleed leaves its blood's splashes on the ground about its

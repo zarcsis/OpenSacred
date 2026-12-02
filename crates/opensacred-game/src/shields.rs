@@ -305,9 +305,9 @@ fn flash(mut flashes: MessageReader<Flash>, mut shown: Query<&mut Shown>) {
 }
 
 /// Runs each sight a frame on (`0x785970`, `0x78AAF0`, `0x78B200` and their draws): at its
-/// bearer's place, which is its root's, drawn just behind its bearer's model, as the original
-/// draws the system before the creature it follows (`fx::Orders`, #2178); it goes once it is
-/// over, or with its bearer.
+/// bearer's place, which is its root's, drawn at its bearer's place in the order, each quad at its
+/// own depth from the root, as the original draws the system after the creature it follows
+/// (`fx::Orders::borne_by`, #3458); it goes once it is over, or with its bearer.
 fn run(
     mut commands: Commands,
     time: Res<Time>,

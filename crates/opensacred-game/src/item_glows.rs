@@ -231,8 +231,9 @@ fn run(
         }
         let origin = model.translation();
         crate::fx::lay(origin, (&mut transform, &mut global), parts, &mut laid);
-        // An item in a hand just behind its holder's model, one lying at its place, as the
-        // original draws the system before the creature (#2188).
+        // An item in a hand at its holder's place, each quad at its own depth from the root, as
+        // the original draws the system after the creature it follows (#3458), one lying at its
+        // place (#2188).
         let order = holders
             .get(look.model)
             .map_or_else(|_| orders.at(origin), |holder| orders.borne_by(holder.0));

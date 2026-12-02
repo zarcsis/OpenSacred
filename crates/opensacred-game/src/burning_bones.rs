@@ -215,8 +215,8 @@ fn run(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {
-            // Just behind the creature it burns, as the original draws the system before the
-            // creature (#2188).
+            // At the place of the creature it burns, each quad at its own depth from the root, as
+            // the original draws the system after the creature it follows (#3458).
             quads.in_order(orders.borne_by(fire.target), place.translation);
             quads.into_mesh(&mut mesh);
         }

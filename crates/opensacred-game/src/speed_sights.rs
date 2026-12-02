@@ -178,9 +178,10 @@ fn make(
 
 /// Runs each system a frame on (`0x79A840`) and draws it (`0x79A8F0`): at its bearer's root, each
 /// particle a square of its half side flat on the ground at its place about the root, turned
-/// about the upright by its angle, in the ramp's colour of its life, drawn just behind its
-/// bearer's model, as the original draws the system before the creature it follows
-/// (`fx::Orders`, #2178); it goes at once with its seconds, or with its bearer.
+/// about the upright by its angle, in the ramp's colour of its life, drawn at its bearer's place
+/// in the order, each quad at its own depth from the root, as the original draws the system after
+/// the creature it follows (`fx::Orders::borne_by`, #3458); it goes at once with its seconds, or
+/// with its bearer.
 fn run(
     mut commands: Commands,
     time: Res<Time>,

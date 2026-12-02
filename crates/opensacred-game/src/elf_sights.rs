@@ -229,8 +229,9 @@ fn make_ring(
 }
 
 /// Runs each ring a frame on (`0x795140`) and draws it (`0x7952C0`): at its shooter's root,
-/// unturned, its glows and its star facing the camera, just behind the shooter's model; it goes
-/// past its 1.3 s, or with its shooter.
+/// unturned, its glows and its star facing the camera, at the shooter's place in the order, each
+/// quad at its own depth from the root (`fx::Orders::borne_by`, #3458); it goes past its 1.3 s, or
+/// with its shooter.
 fn ring(
     mut commands: Commands,
     time: Res<Time>,
@@ -342,9 +343,10 @@ fn make(
 
 /// Runs each sight a frame on (`0x795140`) and draws it (`0x7952C0`): at its bearer's left hand,
 /// else its place, each comet's tail of glows and its head, then the burst's sparks, all facing
-/// the camera in the comets' green or the sparks' ramp, drawn just behind its bearer's model, as
-/// the original draws the system before the creature it follows (`fx::Orders`, #2178); it goes at
-/// once with its seconds, or with its bearer.
+/// the camera in the comets' green or the sparks' ramp, drawn at its bearer's place in the order,
+/// each quad at its own depth from the root, as the original draws the system after the creature
+/// it follows (`fx::Orders::borne_by`, #3458); it goes at once with its seconds, or with its
+/// bearer.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
