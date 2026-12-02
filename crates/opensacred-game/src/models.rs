@@ -29,7 +29,7 @@
 //! The other passes of [`Pass`] draw what the original lays on a model or in its place: an
 //! effect of its type under or over its texels (`model_effects`: [`Effect`], [`Pulse`],
 //! [`Bands`]), a skin in place of its own texture (`skins`), and an effect's own model added to
-//! the frame or laid behind the creature it stands at (`dark_wards`, `dwarf_burrows`,
+//! the frame (`dark_wards`) or laid behind the creature it stands at (`dwarf_burrows`,
 //! `war_cries`). A mesh of an effect keeps its plain material beside the effect's, and the
 //! options' detail chooses between them at every frame ([`Dressed`], [`WithEffect`], #2943).
 
@@ -103,12 +103,14 @@ pub enum Pass {
     Fringe(Layer),
     /// All of them added to what lies behind them, as the original adds an effect's texture to the
     /// frame (`ONE`, `ONE`), in the model's layer of the blended things; their depth tested and not
-    /// written: of a material that draws an effect on a model (`model_effects`, #1309).
+    /// written: of a material that draws an effect on a model (`model_effects`, #1309), and of an
+    /// effect's own model at its place, which lies over the creature there where it is nearer and
+    /// behind it where it is farther (the Dark Elf's wards, `dark_wards`, #4036).
     Added(Layer),
     /// As [`Pass::Added`], laid behind the models of its place (`models.wesl`'s `UNDER`): an
-    /// effect's model that the original draws at its FX object's place before the creature it
-    /// stands at, its texels writing no depth, so that the creature's model covers it whole (the
-    /// Dark Elf's wards, `dark_wards`; #2178).
+    /// effect's model that the creature it stands at covers whole, its texels writing no depth
+    /// (the Dwarf's war cry's ghosts, `war_cries`, and his burrowing dome's added pass,
+    /// `dwarf_burrows`; #2178).
     Under(Layer),
     /// As [`Pass::Under`], blended by their alpha over what lies behind them, lit, their depth
     /// tested and not written: an effect's model that the original lays over the frame
