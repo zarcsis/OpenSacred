@@ -1535,6 +1535,14 @@ fn make(
                     buttons.pressed(MouseButton::Middle),
                 );
                 point = Vec3::new(x, here.y, z);
+                // He turns to it as it starts, at once, before its cell is tested, and keeps that
+                // facing through the flight (the block that each of the executor's arts passes
+                // before its clip, `0x509CCB` to `0x509DA9`; the flight `0x44DED0` turns no one).
+                // Made on a creature, the order turned him to it above, along the same line.
+                let toward = (point - here).with_y(0.0);
+                if toward.length() > f32::EPSILON {
+                    transform.rotation = hero::facing(toward);
+                }
                 let to = crate::paths::cell_of(point.x, point.z);
                 if !heights.walkable_on(to, body.level()) {
                     info!("making: the panther may not stand at its point");
