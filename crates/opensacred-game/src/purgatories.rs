@@ -239,8 +239,9 @@ fn show(
 
 /// Runs each purgatory's look a frame on (`0x7762D0`, `0x776390`): while its object lives, flames
 /// at its place, its column and its glow, all drawn at its object's place in the order of
-/// drawing, before a creature standing in its cell, as the original draws the system before the
-/// creature (`fx::Orders`, #2178), on an upper storey's floor no further back than its plane
+/// drawing, just behind a creature standing in its cell (`fx::Orders::at`, #2178), where the
+/// original draws the system after the creatures of its cell (the row "Effects at their bearers'
+/// places" of docs/decisions/drawing.md), on an upper storey's floor no further back than its plane
 /// (#2220); then its flames burn out and it goes, its lamp with it; quenched ([`Quenched`]), it
 /// goes at once.
 #[expect(

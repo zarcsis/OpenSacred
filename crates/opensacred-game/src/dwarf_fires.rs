@@ -5,9 +5,10 @@
 //! `6.25/r`; his cannon's flash (1017) and his mortar's (1018), placed once at the muzzle, smoke,
 //! sparks drawn back, fire and streaks shot along it, for `0.18/r` and 0.15 s
 //! (`opensacred_rules::particles::DwarfFireSight`). Each lights the models (1, 0.8, 0.4) at the
-//! muzzle while it fires; none is tinted by the night. The flamethrower's flames lie just behind
-//! the Dwarf's model, as their system follows him, the shots' at their muzzle's place, where
-//! their objects were placed, in the original's order of drawing (`fx::Orders`, #2220).
+//! muzzle while it fires; none is tinted by the night. The flamethrower's flames lie at the
+//! Dwarf's place, each quad at its own depth from his root, as their system follows him
+//! (`fx::Orders::borne_by`, #3458), the shots' at their muzzle's place, where their objects were
+//! placed, in the original's order of drawing (`fx::Orders`, #2220).
 
 use std::collections::HashMap;
 
@@ -227,8 +228,8 @@ fn lay(
 /// Runs each sight a frame on (`0x7B35F0`, `0x7B41B0`, `0x7B4DC0`): the flamethrower at its
 /// muzzle each frame, the shots where they were placed, their particles in the world, their light
 /// at the muzzle while they fire; it goes once it is over, or with its shooter. The
-/// flamethrower's lie just behind its shooter's model (its flag `0x200`), the shots' at their
-/// muzzle's place (their flag `0x40`), in the order (#2220).
+/// flamethrower's lie at its shooter's place, each quad at its own depth from the root (its flag
+/// `0x200`, #3458), the shots' at their muzzle's place (their flag `0x40`), in the order (#2220).
 fn run(
     mut commands: Commands,
     time: Res<Time>,

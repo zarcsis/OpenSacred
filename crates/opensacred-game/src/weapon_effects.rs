@@ -11,7 +11,8 @@
 //! - the sword 1771 sheds red sparks within 40 of its grip and a line of red glows from its grip
 //!   to its bone `weapon_fx01` (`MagicWorms`).
 //!
-//! All added and untinted by the night, just behind the holder's model in the order, while the
+//! All added and untinted by the night, at the holder's place in the order, each quad at its own
+//! depth from the root (`fx::Orders::borne_by`, #3458), while the
 //! model is drawn (a dead creature's go as its body vanishes, #3922); the glow lights the night
 //! about it. Laid after the frame's transforms are propagated, at the bones where the model is
 //! drawn in the same frame (`fx::lay`, #3935).

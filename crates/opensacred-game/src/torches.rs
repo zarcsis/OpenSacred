@@ -235,8 +235,9 @@ fn burn(
                 particles::TORCH_GLOW_COLOUR,
             );
         }
-        // Just behind the creature that holds it, else at its place, as the original draws the
-        // system before the creature (#2188).
+        // At the place of the creature that holds it, each quad at its own depth from the root,
+        // as the original draws the system after the creature it follows (#3458), else at its
+        // place (#2188).
         let order = flame
             .holder
             .map_or_else(|| orders.at(flame.origin), |holder| orders.borne_by(holder));

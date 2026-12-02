@@ -2,8 +2,8 @@
 //! docs/re/effects.md, "The Dwarf's greed"): for the spell's seconds tiny sparks about his neck,
 //! brightening from black to gold and fading over 0.32 s, each with a white core, and a gold light
 //! leaping about them every 0.2 s, flaring up and out each time (`fx_lights`); added whole,
-//! untinted by the night, drawn just behind his model (`fx::Orders`, #2178)
-//! (`opensacred_rules::particles::Greed`).
+//! untinted by the night, drawn at his place in the order, each quad at its own depth from his
+//! root (`fx::Orders::borne_by`, #3458) (`opensacred_rules::particles::Greed`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

@@ -331,8 +331,8 @@ fn run(
             quads.into_mesh(&mut mesh);
             continue;
         }
-        // Just behind the creature it follows, else at its place, as the original draws the
-        // system before the creature (#2188).
+        // At the place of the creature it follows, each quad at its own depth from the root, as
+        // the original draws the system after the creature (#3458), else at its place (#2188).
         let order = (*follows).map_or_else(
             || orders.at(transform.translation),
             |follows| orders.borne_by(follows),

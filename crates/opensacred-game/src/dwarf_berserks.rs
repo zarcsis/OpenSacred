@@ -3,8 +3,9 @@
 //! ribbons of `fx_kriegsrausch` along the nine points of its model's clip (`fx_dwarf_kriegsrausch`,
 //! an arc sweeping round and widening), each ribbon turned and tilted its own way, as many and as
 //! wide as his frenzy is high of the effect's whole value; fading in and out over a second, added
-//! whole, untinted by the night, lighting the ground about him by night, just behind his model
-//! (`fx::Orders`, #2178) (`opensacred_rules::particles::Berserk`).
+//! whole, untinted by the night, lighting the ground about him by night, at his place in the
+//! order, each quad at its own depth from his root (`fx::Orders::borne_by`, #3458)
+//! (`opensacred_rules::particles::Berserk`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::gltf::Gltf;

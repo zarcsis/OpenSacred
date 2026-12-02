@@ -367,7 +367,7 @@ fn run(
             continue;
         }
         // A bolt at its place in the order, which a moving object heads in its cell; a look that
-        // follows a creature just behind its model (#2188).
+        // follows a creature at the creature's, each quad at its own depth from its root (#3458).
         let order = match look.follows.filter(|_| look.bolt.is_none()) {
             Some(target) => orders.borne_by(target),
             None => orders.at(look.place),

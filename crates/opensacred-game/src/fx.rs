@@ -1090,13 +1090,16 @@ pub(crate) fn lay(
     }
 }
 
-/// Where the original draws a particle system in its draw lists (docs/re/drawing.md, "The models",
-/// #2047): its FX object's whole system at the object's place, after the
-/// statics of its cell and before the creature it follows, or one in its cell, which is drawn
-/// after it and covers it; its billboards write no depth, so the model covers every quad of its
-/// system that it lies over. The game draws such a system's quads at the depth of that place
-/// ([`Quads::in_order`]), just behind its bearer's model, whose texels write their depths
-/// (`models.wesl`); the systems drawn by the [`iso::Untinted`] camera test the world's depth too.
+/// Where the original draws a particle system in its draw lists (#2047, #2941;
+/// docs/re/drawing.md, "The effects among the creatures"): its FX object's whole system at the
+/// object's place, after the creatures of its cell, a system that follows a creature in that
+/// creature's cell; its billboards are depth tested and write no depth, so a model drawn before
+/// them hides each quad behind its surface and one drawn after them covers them. The game draws
+/// a system that a creature carries at the creature's place in the order, each quad at its own
+/// depth from its root ([`Orders::borne_by`], #3458), and one at an object's place just behind a
+/// creature standing there ([`Orders::at`]; the row "Effects at their bearers' places" of
+/// docs/decisions/drawing.md), the models' texels writing their depths (`models.wesl`); the
+/// systems drawn by the [`iso::Untinted`] camera test the world's depth too.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Orders<'w, 's> {
     anchors: Res<'w, crate::models::Anchors>,

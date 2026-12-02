@@ -339,8 +339,8 @@ fn run(
                 colour,
             );
         }
-        // Just behind its creature's model, as the original draws the system before the
-        // creature it holds (#2188).
+        // At its creature's place, each quad at its own depth from the root, as the original
+        // draws the system after the creature it holds (#3458).
         let order = orders.borne_by(cage.target);
         for (handle, mut quads) in cage.meshes.iter().zip([dots, glow]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {

@@ -276,7 +276,8 @@ fn whirl(
             continue;
         };
         transform.translation = head.translation();
-        // Just behind his model, as the original draws the system before the creature (#2188).
+        // At his place, each quad at its own depth from his root, as the original draws the
+        // system after the creature it follows (#3458).
         let order = orders.borne_by(look.bearer);
         if let Ok(mut light) = lights.get_mut(look.light) {
             light.translation = world(look.look.ring(0)[0]);

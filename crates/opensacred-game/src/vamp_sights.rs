@@ -5,9 +5,9 @@
 //! columns that sweeps round with a red glow and a red light at its head; the raising (1034)
 //! `cParticleSystem_liveundead` (866) under the rising dead, a pentagram and a ring of runes flat
 //! on the ground, laid over and glowing red, turning against each other. Both untinted by the
-//! night and drawn just behind their creature's model, as the original draws the system before
-//! the creature it follows (`fx::Orders`, #2178) (`opensacred_rules::particles::{Domination,
-//! Raising}`).
+//! night and drawn at their creature's place in the order, each quad at its own depth from its
+//! root, as the original draws the system after the creature it follows (`fx::Orders::borne_by`,
+//! #3458) (`opensacred_rules::particles::{Domination, Raising}`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -46,7 +46,7 @@ struct Ring {
 }
 
 /// A raising's pentagram that shows: its creature, its look, its place, its depth in the order
-/// (just behind its creature while that is there, else its place's), and its meshes (the
+/// (its creature's while that is there, else its place's), and its meshes (the
 /// pentagram's, the ring's, and their glows').
 #[derive(Component)]
 struct Pentagram {

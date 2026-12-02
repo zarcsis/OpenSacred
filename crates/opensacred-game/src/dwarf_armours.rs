@@ -3,8 +3,9 @@
 //! spell's target for its seconds, its ring of runes flat at the target's feet and 70 fainter
 //! copies stacked over it, a column breathing up and down and turning, its colour swinging
 //! between red and green (the steel's bluer), faded in and out over 2 s; added by their alpha,
-//! untinted by the night, drawn just behind the bearer's model (`fx::Orders`, #2178); its light the
-//! same colour (`fx_lights`) (`opensacred_rules::particles::DwarfArmour`).
+//! untinted by the night, drawn at the bearer's place in the order, each quad at its own depth
+//! from its root (`fx::Orders::borne_by`, #3458); its light the same colour (`fx_lights`)
+//! (`opensacred_rules::particles::DwarfArmour`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

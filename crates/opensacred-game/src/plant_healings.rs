@@ -175,9 +175,9 @@ fn make(
 /// Runs each sight a frame on (`0x79BEF0`) and draws it (`0x79BF60`): its butterflies laid along
 /// its bearer's way while it lays them, each facing the camera at its place in the world, of its
 /// frame of the grid by its age and its colour at the alpha of its life, then its glow of the
-/// same half side in the grey of 80, all drawn just behind its bearer's model, as the original
-/// draws the system before the creature it follows, at its bearer's last place once the bearer
-/// is gone; it goes with its last butterfly.
+/// same half side in the grey of 80, all drawn at its bearer's place in the order, each quad at
+/// its own depth from the root, as the original draws the system after the creature it follows
+/// (#3458), at its bearer's last place once the bearer is gone; it goes with its last butterfly.
 fn run(
     mut commands: Commands,
     time: Res<Time>,

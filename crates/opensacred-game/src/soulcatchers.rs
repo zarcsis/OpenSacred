@@ -286,7 +286,8 @@ fn twirl(
                 particles::SOULCATCHER_GLOW,
             );
         }
-        // Just behind his model, as the original draws the system before the creature (#2188).
+        // At his place, each quad at its own depth from his root, as the original draws the
+        // system after the creature it follows (#3458).
         let order = orders.borne_by(look.bearer);
         for (mut quads, mesh) in runs
             .into_iter()
