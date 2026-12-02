@@ -29,7 +29,7 @@
 //! The other passes of [`Pass`] draw what the original lays on a model or in its place: an
 //! effect of its type under or over its texels (`model_effects`: [`Effect`], [`Pulse`],
 //! [`Bands`]), a skin in place of its own texture (`skins`), and an effect's own model added to
-//! the frame (`dark_wards`) or laid behind the creature it stands at (`dwarf_burrows`,
+//! the frame or laid over it about the creature it stands at (`dark_wards`, `dwarf_burrows`,
 //! `war_cries`). A mesh of an effect keeps its plain material beside the effect's, and the
 //! options' detail chooses between them at every frame ([`Dressed`], [`WithEffect`], #2943).
 
@@ -105,18 +105,14 @@ pub enum Pass {
     /// frame (`ONE`, `ONE`), in the model's layer of the blended things; their depth tested and not
     /// written: of a material that draws an effect on a model (`model_effects`, #1309), and of an
     /// effect's own model at its place, which lies over the creature there where it is nearer and
-    /// behind it where it is farther (the Dark Elf's wards, `dark_wards`, #4036).
+    /// behind it where it is farther (the Dark Elf's wards, `dark_wards`, #4036; the Dwarf's war
+    /// cry's ghosts, `war_cries`, and his burrowing dome's added pass, `dwarf_burrows`, #4038).
     Added(Layer),
-    /// As [`Pass::Added`], laid behind the models of its place (`models.wesl`'s `UNDER`): an
-    /// effect's model that the creature it stands at covers whole, its texels writing no depth
-    /// (the Dwarf's war cry's ghosts, `war_cries`, and his burrowing dome's added pass,
-    /// `dwarf_burrows`; #2178).
-    Under(Layer),
-    /// As [`Pass::Under`], blended by their alpha over what lies behind them, lit, their depth
-    /// tested and not written: an effect's model that the original lays over the frame
-    /// (`SRCALPHA`, `INVSRCALPHA`, `0x40D060`) at its FX object's place before the creature (the
-    /// Dwarf's burrowing's dome, `dwarf_burrows`).
-    UnderBlended(Layer),
+    /// As [`Pass::Added`], blended by their alpha over what lies behind them, lit: an effect's
+    /// own model that the original lays over the frame (`SRCALPHA`, `INVSRCALPHA`, `0x40D060`)
+    /// at its place, its depth tested and not written (the Dwarf's burrowing's dome,
+    /// `dwarf_burrows`, #4038).
+    Blended(Layer),
     /// All of them over the model's effect and its glow, which lie under them (`model_effects`,
     /// the kind 1, #1834): opaque through the depth buffer, each texel the effect's and the
     /// glow's colours under the texture's by its alpha, as the original's three passes lay them.
@@ -196,7 +192,6 @@ pub struct InOrderKey {
     hologram: bool,
     water: bool,
     vision: bool,
-    under: bool,
     specular: bool,
     /// Lit, of a pass that covers its pixels whole or of one blended over what lies behind
     /// ([`InOrder::lit`]).
@@ -213,14 +208,13 @@ impl From<&InOrder> for InOrderKey {
             hologram: extension.pass == Pass::Hologram,
             water: extension.pass == Pass::Water,
             vision: extension.pass == Pass::Vision,
-            under: matches!(extension.pass, Pass::Under(_) | Pass::UnderBlended(_)),
             specular: extension.specular,
             lit_opaque: extension.lit
                 && matches!(extension.pass, Pass::Tested | Pass::Body | Pass::Effect),
             lit_blended: extension.lit
                 && matches!(
                     extension.pass,
-                    Pass::Fringe(_) | Pass::UnderBlended(_) | Pass::Water
+                    Pass::Fringe(_) | Pass::Blended(_) | Pass::Water
                 ),
             depth_alone: extension.depth_alone,
         }
@@ -272,9 +266,6 @@ impl MaterialExtension for InOrder {
             .vertex
             .shader_defs
             .push("VERTEX_OUTPUT_INSTANCE_INDEX".into());
-        if key.bind_group_data.under {
-            descriptor.vertex.shader_defs.push("UNDER".into());
-        }
         if let Some(fragment) = descriptor.fragment.as_mut() {
             // A blended pass that the untinted camera draws, dimmed by the faded sprites before it
             // (`veil`, #3856).
@@ -518,8 +509,8 @@ pub fn in_order(base: StandardMaterial, anchors: &Anchors, pass: Pass) -> ModelM
     let (alpha_mode, depth_bias) = match pass {
         Pass::Tested => (AlphaMode::Mask(CUTOFF), base.depth_bias),
         Pass::Body => (AlphaMode::Mask(OPAQUE), base.depth_bias),
-        Pass::Fringe(layer) | Pass::UnderBlended(layer) => (AlphaMode::Blend, layer.bias()),
-        Pass::Added(layer) | Pass::Under(layer) => (AlphaMode::Add, layer.bias()),
+        Pass::Fringe(layer) | Pass::Blended(layer) => (AlphaMode::Blend, layer.bias()),
+        Pass::Added(layer) => (AlphaMode::Add, layer.bias()),
         Pass::Effect => (AlphaMode::Opaque, base.depth_bias),
         Pass::Hologram => (AlphaMode::Premultiplied, Layer::Objects.bias()),
         Pass::Water => (AlphaMode::Blend, Layer::Objects.bias()),

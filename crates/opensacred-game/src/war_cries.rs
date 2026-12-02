@@ -3,8 +3,11 @@
 //! flat at his feet growing; three dwarf ghosts (`fx_dwar_ghost`) rising one after another over
 //! him, facing as he does, growing, glowing up dark blue and dark again; a burst of sparks leaping
 //! and bouncing where he stood, white through blue to black; the glow shrinking after it. Added
-//! and unlit, untinted by the night; the ghosts laid under his model (`models::Pass::Under`), the
-//! glow just behind it (`fx::Orders`, #2178) (`opensacred_rules::particles::WarCry`).
+//! and unlit, untinted by the night, and drawn after his model as the original draws its system
+//! after the creatures of his cell: the ghosts at his place, depth tested against the models and
+//! writing no depth, so that they lie over him where they are nearer and behind him where they
+//! are farther (`models::Pass::Added`, #4038), the glow and the sparks at their own depths from
+//! his root (`fx::Orders::borne_by`) (`opensacred_rules::particles::WarCry`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -188,7 +191,7 @@ fn start(
                                 ..default()
                             },
                             &anchors,
-                            Pass::Under(Layer::Objects),
+                            Pass::Added(Layer::Objects),
                         )),
                         dressed: false,
                     })

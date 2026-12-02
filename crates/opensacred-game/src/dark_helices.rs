@@ -2,9 +2,10 @@
 //! of his testosterone (1047) or his adrenaline (1048) starts, `cParticleSystem_dark_sm_cast` (865)
 //! goes with his root, and 3 s on a coil of `FX_HELIX01` of radius 20 winds up from it, red for
 //! the testosterone and yellow for the adrenaline, spinning and stretching as it rises, fading in
-//! and out over 1.67 s, added by its alpha, untinted by the night and drawn just behind his model,
-//! as the original draws the system before the creature it follows (`fx::Orders`, #2178)
-//! (`opensacred_rules::particles::DarkHelix`). Its `DELF_CAST` is `art_sounds`'.
+//! and out over 1.67 s, added by its alpha, untinted by the night and drawn after his model at
+//! its own depths from his root, as the original draws the system after the creature it follows,
+//! depth tested (`fx::Orders::borne_by`) (`opensacred_rules::particles::DarkHelix`). Its
+//! `DELF_CAST` is `art_sounds`'.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
