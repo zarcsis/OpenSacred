@@ -4,9 +4,10 @@
 //! taken back up; at 1.2 times its size, turning a radian a second, drawn twice, lit in
 //! `Fx_dwarf_shield` laid over by its alpha and then unlit in `Fx_dwarf_shield2` added, both
 //! textures scrolling, its brightness breathing; and a blue glow flat at his feet, added twice.
-//! Untinted by the night and laid under his model, as the original draws its system before the
-//! creature (`models::Pass::UnderBlended`, `Pass::Under`, `fx::Orders`, #2178)
-//! (`opensacred_rules::particles::Burrow`).
+//! Untinted by the night and drawn after his model, as the original draws its system after the
+//! creatures of his cell: the dome at his place, depth tested against the models and writing no
+//! depth, so that he stands inside it (`models::Pass::Blended`, `Pass::Added`, #4038), the glow at
+//! its own depths from his root (`fx::Orders::borne_by`) (`opensacred_rules::particles::Burrow`).
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::math::Affine2;
@@ -201,7 +202,7 @@ fn make(
                     ..default()
                 },
                 &anchors,
-                Pass::UnderBlended(Layer::Objects),
+                Pass::Blended(Layer::Objects),
             )),
             in_order(
                 StandardMaterial {
@@ -211,7 +212,7 @@ fn make(
                     ..default()
                 },
                 &anchors,
-                Pass::Under(Layer::Objects),
+                Pass::Added(Layer::Objects),
             ),
         ]
         .map(|material| materials.add(material));
