@@ -2244,9 +2244,12 @@ fn make(
                 end(&mut commands);
             }
             Style::Panther => {
-                // Below 0.7 left of its clip it leaps to its point in half its clip's time, starts
-                // its regeneration and ends (`0x506770` at `0x507DAA`).
-                if due(1.0 - arts::PANTHER_LEAPS, done) {
+                // Below 0.7 left of its clip it leaps to its point in half its clip's time and
+                // starts its regeneration (`0x506770` at `0x507DAA`); its executor ends there, but
+                // the hero's action stays the art's while its clip plays on through the flight and
+                // the landing, and the making ends with the clip.
+                if playing.struck == 0 && due(1.0 - arts::PANTHER_LEAPS, done) {
+                    playing.struck = 1;
                     let to = Vec3::new(playing.point.x, here.y, playing.point.z);
                     commands.entity(hero).insert(Leap {
                         from: here,
@@ -2257,7 +2260,6 @@ fn make(
                         stops: arts::flight_stops(arts.kind),
                     });
                     arts.start(making.art);
-                    end(&mut commands);
                 } else if finished {
                     end(&mut commands);
                 }
