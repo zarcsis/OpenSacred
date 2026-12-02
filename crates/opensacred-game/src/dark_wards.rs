@@ -5,8 +5,10 @@
 //! Each rises out of the ground at its bearer's root over π s, stands for its effect's seconds
 //! turning clockwise on the screen at 0.5 rad a second, its clip looping, pulsing grey once a
 //! second, the arrowproof's breathing a little wider and narrower, and sinks back over π s; added
-//! whole and unlit, untinted by the night, lit by a light of 300, and laid under its bearer's
-//! model, as the original draws its system before the creature (`models::Pass::Under`, #2178).
+//! whole and unlit, untinted by the night, lit by a light of 300, and drawn at its bearer's place
+//! in the order, depth tested against the models and writing no depth, so that its near arcs lie
+//! over its bearer and its far ones behind him, as the original draws its system after the
+//! creatures of its bearer's cell (`models::Pass::Added`, #4036).
 //! Each arrow the arrowproof sends back widens it by a tenth for a moment
 //! (`opensacred_rules::particles::DarkWard`). The spells the spellproof turns aside by its effect
 //! `0x1A` are `fight`'s (#2945), their share among its bearer's foes `spells::share_turned`'s.
@@ -181,8 +183,8 @@ pub(crate) fn again(world: &mut World, wards: Vec<SavedWard>) {
     }
 }
 
-/// Dresses each ward's model in its own texture added whole and unlit, laid under its bearer
-/// (`0x40D310`), once its meshes are there, and plays its clip's loop once its player is there
+/// Dresses each ward's model in its own texture added whole and unlit, depth tested and writing
+/// no depth (`0x40D310`), once its meshes are there, and plays its clip's loop once its player is there
 /// (**hypothesis**: the original's control loops for ever, as the hell disk's).
 #[expect(
     clippy::type_complexity,
@@ -248,7 +250,7 @@ fn dress(
                 ..default()
             },
             &anchors,
-            Pass::Under(Layer::Objects),
+            Pass::Added(Layer::Objects),
         ));
         // After the night's pass, which leaves it as it is (#2828).
         for (entity, _) in own {
