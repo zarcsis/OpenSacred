@@ -13445,6 +13445,9 @@ pub(crate) fn script_records(
             bevy::log::info!("npcs: the scripts set {name}'s state");
         }
     }
+    // The creatures and the objects that this run's changes have removed already: a name or a
+    // group removed again finds nothing more, as the original's second `DelNPC` does (#4030).
+    let mut gone: HashSet<Entity> = HashSet::new();
     for change in npcs.regroup(&records, &born) {
         // A `DelNPC` takes an item of its name out of the hero's slots too (`0x497F80`, #3147).
         if let Regrouped::Removed(name) = &change {
@@ -13460,7 +13463,7 @@ pub(crate) fn script_records(
                 }
                 Regrouped::Removed(name) => named.is_some_and(|named| &named.0 == name),
             };
-            if !member {
+            if !member || gone.contains(&entity) {
                 continue;
             }
             match (&change, mind) {
@@ -13522,6 +13525,7 @@ pub(crate) fn script_records(
                             crate::group_looks::vanish(world, entity);
                         });
                     }
+                    gone.insert(entity);
                     commands.entity(entity).despawn();
                 }
             }
@@ -13533,7 +13537,7 @@ pub(crate) fn script_records(
             && state.group.is_some()
         {
             for (dead, stashed) in &buried {
-                if stashed.mind.group == state.group {
+                if stashed.mind.group == state.group && gone.insert(dead) {
                     commands.queue(move |world: &mut bevy::prelude::World| {
                         crate::group_looks::vanish(world, dead);
                     });
@@ -13549,7 +13553,9 @@ pub(crate) fn script_records(
             Regrouped::Removed(name) => {
                 // The objects of the name too (`0x497F80`, #2758).
                 for (object, _) in objects.iter().filter(|(_, named)| named.0 == *name) {
-                    commands.entity(object).despawn();
+                    if gone.insert(object) {
+                        commands.entity(object).despawn();
+                    }
                 }
                 bevy::log::info!("npcs: the scripts remove {name}");
             }
