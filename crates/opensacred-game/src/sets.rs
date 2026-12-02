@@ -14,7 +14,10 @@
 //! #1348): the slot takes the selected orb and ring, and the set's items go into the hero's hands
 //! (`sdk_EQUIP` of the slots 12 and 13), its arms made anew with them (`arsenal::Maker`): their
 //! models, the clips of their class, its values and its weapons' sounds; a change of the class
-//! stops the hero (`0x54E6D0`). A set of nothing leaves its hands empty.
+//! stops the hero (`0x54E6D0`). A set of nothing leaves its hands empty. The Gladiator's 1013
+//! takes the item it hurls out of the selected set's half (`0x556A30`, `hurled`, #4029): his
+//! arms made anew without it and he not stopped, the half empty until an item goes in again, as
+//! the bar's draw keeps the selected set to the hands (`0x6E29E0`).
 //!
 //! The inventory open, a click on a slot takes an item out of its set or puts the held one in by
 //! the sets' rule (`0x6E09C0`), a second one-handed weapon into the left hand where the hero has
@@ -70,6 +73,46 @@ pub struct WeaponSets {
     pub halves: [[Option<Dropped>; HALVES]; SETS],
     pub selected: usize,
 }
+
+impl WeaponSets {
+    /// Whether the Gladiator's 1013 finds what to hurl as it starts (`0x5031C6`): the item in
+    /// his right hand, else in his left where the right is empty, a weapon (`0x427A40`), of the
+    /// items' categories `category`; else it ends at once (`0x4FF82E`).
+    pub fn hurls(&self, category: impl Fn(u32) -> u8) -> bool {
+        self.halves.get(self.selected).is_some_and(|[left, right]| {
+            right
+                .as_ref()
+                .or(left.as_ref())
+                .is_some_and(|item| category(item.item) == WEAPON)
+        })
+    }
+
+    /// The selected set's half whose item the Gladiator's 1013 hurls (`0x501D39`): the left
+    /// hand's, whatever it holds, a shield too, else the right's (seen 2026-12-01, #4029).
+    fn hurled_half(&self) -> Option<usize> {
+        let hands = self.halves.get(self.selected)?;
+        (0..HALVES).find(|&half| hands[half].is_some())
+    }
+
+    /// The item that the Gladiator's 1013 would hurl ([`Self::hurled_half`]).
+    pub fn hurled(&self) -> Option<&Dropped> {
+        let half = self.hurled_half()?;
+        self.halves.get(self.selected)?[half].as_ref()
+    }
+
+    /// Takes the item that the Gladiator's 1013 hurls out of his hand (`0x556A30`, #4029): the
+    /// selected set's half left empty, as the bar's draw empties it after the hand (`0x6E29E0`).
+    pub fn hurl(&mut self) -> Option<Dropped> {
+        let half = self.hurled_half()?;
+        self.halves.get_mut(self.selected)?[half].take()
+    }
+}
+
+/// The hero's hand emptied by its hurled weapon (`0x556A30`, #4029), which takes no stop where
+/// the class of what it holds changes, as a set chosen does (`0x6E1690`): it plays its art's clip
+/// on.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Hurled;
 
 /// A slot's side on the original's screen.
 const SLOT: f32 = 64.0;
@@ -660,16 +703,23 @@ fn put_sound() -> crate::sfx::Play {
 }
 
 /// Puts the selected set's items into the hero's hands as they change (`sdk_EQUIP`): its arms
-/// made anew with them, the hero stopped where the class of what it holds changes (`0x54E6D0`).
+/// made anew with them, the hero stopped where the class of what it holds changes (`0x54E6D0`),
+/// but by its hurled weapon ([`Hurled`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
 fn arm(
     sets: Option<Res<WeaponSets>>,
     maker: Option<Res<crate::arsenal::Maker>>,
     npcs: Option<Res<crate::npcs::Npcs>>,
     tables: Option<Res<Tables>>,
     mut rearms: MessageWriter<crate::arsenal::Rearm>,
+    mut hurled: MessageReader<Hurled>,
     mut bodies: Query<&mut crate::hero::Body>,
     mut held: Local<Option<([Option<Dropped>; HALVES], u8)>>,
 ) {
+    let thrown = hurled.read().count() > 0;
     let (Some(sets), Some(maker), Some(npcs)) = (sets, maker, npcs) else {
         return;
     };
@@ -709,7 +759,7 @@ fn arm(
         items.iter().map(|&(_, item, _)| item).collect::<Vec<_>>()
     );
     rearms.write(crate::arsenal::Rearm(arms));
-    if now != class {
+    if now != class && !thrown {
         for mut body in &mut bodies {
             body.stop();
         }
@@ -722,7 +772,8 @@ pub struct SetsPlugin;
 
 impl Plugin for SetsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::InGame), start)
+        app.add_message::<Hurled>()
+            .add_systems(OnEnter(AppState::InGame), start)
             .add_systems(
                 Update,
                 (show, lay_out, glow)
@@ -783,6 +834,54 @@ mod tests {
             replaced.and_then(|piece| item_of(piece, &halves, None)),
             Some(item(7901))
         );
+    }
+
+    #[test]
+    fn the_hurl_wants_a_weapon_in_the_right_hand_and_takes_the_left_hands_item_first() {
+        let item = |item| Dropped {
+            kind: Kind::Weapon,
+            item,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        // The shield 3096 of the category 13, the swords 7900 and 7901 and the bow 1732 of the
+        // category 5.
+        let category = |item| if item == 3096 { 13 } else { WEAPON };
+        let mut sets = WeaponSets::default();
+        sets.halves[1] = [Some(item(3096)), Some(item(7900))];
+        sets.halves[2] = [Some(item(7901)), Some(item(7900))];
+        sets.halves[3] = [Some(item(1732)), None];
+        sets.halves[4] = [Some(item(3096)), None];
+        // The set chosen holds nothing to hurl.
+        assert!(!sets.hurls(category));
+        assert_eq!(sets.hurl(), None);
+        // A sword in the right hand: the shield in the left goes, the sword stays (seen).
+        sets.selected = 1;
+        assert!(sets.hurls(category));
+        assert_eq!(sets.hurled(), Some(&item(3096)));
+        assert_eq!(sets.hurl(), Some(item(3096)));
+        assert_eq!(sets.halves[1], [None, Some(item(7900))]);
+        assert_eq!(sets.hurl(), Some(item(7900)));
+        assert_eq!(sets.halves[1], [None, None]);
+        assert!(!sets.hurls(category));
+        // Of two blades, the left hand's first.
+        sets.selected = 2;
+        assert_eq!(sets.hurl(), Some(item(7901)));
+        assert_eq!(sets.halves[2], [None, Some(item(7900))]);
+        // A bow alone in the left hand is hurled; a shield alone is not.
+        sets.selected = 3;
+        assert!(sets.hurls(category));
+        sets.selected = 4;
+        assert!(!sets.hurls(category));
+        // The other sets keep theirs.
+        assert_eq!(sets.halves[3], [Some(item(1732)), None]);
     }
 
     #[test]

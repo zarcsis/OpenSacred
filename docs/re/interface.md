@@ -172,7 +172,9 @@ Read 2026-10-30 (#1462), **confirmed** by code unless marked otherwise.
   Read 2026-10-28 (#1347, **confirmed** by code and seen): each model goes through the grid's draw (`0x40E9C0`, the scale 1.0, its type's backpack's turn) at the slot's corner plus its type's offsets (`0x434480`): its `Weapon.pak` record's `+0x1C` and `+0x1D` (its cells across and down) times 16 less its signed bytes `+0x14` and `+0x15`, and 2 and 5.
   `0x427A40` holds for the category 5 (`items.pak +0x2E`), the weapons: the left hand's 8 pixels to the right and the right hand's 8 to the left.
   The left hand's is drawn first and the right hand's over it (seen: the Vampiress's sword over her shield), and a long weapon overhangs its orb (the Seraphim's sword from 690 to 755).
-  The selected set's slot also keeps the set and the hands as one at each draw (`0x6E29E0`), unless the sets are locked (`0x5D8FD0`): with both hands empty (the hero's slots 12 and 13, `0x556F50`) it puts the set's items into them (`0x5D8970`), else it writes the hands' items into the set's halves where they differ (`0x5D8730`); #1348 follows it.
+  The selected set's slot also keeps the set as the hands are at each draw (`0x6E29E0`), unless the sets are locked (`0x5D8FD0`): with both hands empty (the hero's slots 12 and 13, `0x556F50`) it empties the set's halves (`0x5D8970` with 0 and 0), else it writes the hands' items into the set's halves where they differ (`0x5D8730`).
+  `opensacred-game` keeps the hands to the selected set instead (`sets::arm`, #1348), every change of the hands going through the set's halves (a set chosen, an item put in or taken out, a pick-up into the hands, #1608, and the hurled weapon, #4029), so that the two stay one as the original's draw keeps them.
+  Read again and **seen** 2026-12-01 for #4029 (docs/re/inventory.md §5): `0x5D8970` writes the entry's two halves and nothing of the creature, so the draw never puts a set's item into a hand, where the earlier reading had it fill empty hands from the set.
 
 ### The burn (`FX_BUTTONBURN.TGA`, `0x6E4CA0`)
 

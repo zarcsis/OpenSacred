@@ -668,40 +668,6 @@ fn load(
             anyhow::Ok(arms(&bearing, borne))
         })
         .transpose()?;
-    // The Gladiator's arms without the weapon his 1013 hurls, and the weapon as it lies, of its
-    // template's values (#755).
-    let hurled = (class == Class::Gladiator && game.hero.is_none())
-        .then(|| npcs.hero_hurls(&worn))
-        .flatten()
-        .map(|(thrown, held, rest)| {
-            let (class_rest, _) = npcs.hero_gear(&rest);
-            let gun = npcs.hero_holds(&rest).gun;
-            let bare = clips_of(
-                assets,
-                &model,
-                presets,
-                (kind, class_rest, gun),
-                &hits,
-                &points,
-            );
-            arsenal::Hurled {
-                arms: arms(&rest, bare),
-                item: opensacred_rules::drops::Dropped {
-                    kind: opensacred_rules::drops::Kind::Weapon,
-                    item: thrown.item,
-                    level: 1,
-                    key: 16,
-                    quality: 0,
-                    amount: 1,
-                    values: Some(fight::ItemValues::of_record(&thrown.words)),
-                    named: None,
-                    socketed: Vec::new(),
-                    name_key: 0,
-                    script: None,
-                },
-                held,
-            }
-        });
     // Her arms of empty hands, those of her 1019's effect: her template's items but those in her
     // hands (#2211).
     let bolts = seraphim.then(|| {
@@ -718,16 +684,13 @@ fn load(
         );
         arms(&bare, clips)
     });
-    let arsenal = (bfg.is_some() || bolts.is_some() || hurled.is_some()).then(|| {
+    let arsenal = (bfg.is_some() || bolts.is_some()).then(|| {
         let mut arsenal = arsenal::Arsenal::new(arms(&worn, clips.clone()));
         if let Some(bfg) = bfg {
             arsenal = arsenal.with_bfg(bfg);
         }
         if let Some(bolts) = bolts {
             arsenal = arsenal.with_bolts(bolts);
-        }
-        if let Some(hurled) = hurled {
-            arsenal = arsenal.with_hurled(hurled);
         }
         arsenal
     });

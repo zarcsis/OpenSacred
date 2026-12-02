@@ -135,8 +135,9 @@ use crate::{arts, drops, making};
 /// places (#3822); the version 82 the health rings' timers (#3780); the version 84 the creatures'
 /// fixed attack slots' clips (#3894); the version 85 a creature that another carries (#3959); the
 /// version 86 a stuck arrow's place in its creature's neck's frame (#3978); the version 87 a
-/// shot's release and whether its arrow has left (#3983).
-pub const VERSION: u32 = 87;
+/// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
+/// item in flight, out of its weapon set (#4029).
+pub const VERSION: u32 = 88;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
@@ -339,8 +340,6 @@ pub struct Live {
     pub animals: Vec<crate::npcs::SavedAnimal>,
     /// The scripts' special objects (#3768).
     pub specials: Specials,
-    /// Whether the weapon that the hero hurls is out of his hand, flying or lying (#3769).
-    pub hurled: bool,
     /// The looks (#3773).
     pub looks: Looks,
 }
@@ -1076,9 +1075,6 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
             refs: &mut refs,
         },
     );
-    let hurled = world
-        .get_resource::<crate::arsenal::Arsenal>()
-        .is_some_and(crate::arsenal::Arsenal::thrown);
     let looks = Looks {
         puffs: crate::puffs::saved(world),
         impacts: crate::grenade_impacts::saved(world),
@@ -1164,7 +1160,6 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
         bodies,
         animals,
         specials,
-        hurled,
         looks,
     };
     // The picture last taken (`save_picture`), as the original's save keeps its last capture.
@@ -1556,10 +1551,6 @@ fn resume(world: &mut bevy::prelude::World) {
     crate::lightning_strikes::again(world, looks.lightnings);
     crate::poison_rings::again(world, looks.poison_rings);
     crate::hit_sparks::again(world, looks.spark_lamps);
-    // The hero's hurled weapon out of his hand, flying or lying (#3769).
-    if live.hurled {
-        world.write_message(crate::arsenal::Throws(true));
-    }
     // The scripts' special objects, once the creatures they hunt are back (#3768).
     let (specials, lost_specials) = loaded(world, &live.refs, live.specials);
     let lost = lost + lost_specials;
@@ -2413,7 +2404,7 @@ pub(crate) mod tests {
     fn the_saves_layout_is_its_versions() {
         assert_eq!(
             (VERSION, layout_digest()),
-            (87, 0x228B_3F1E_2512_8AAD),
+            (88, 0x1A61_05F3_6B30_68DA),
             "a saved structure's layout changed: raise VERSION and record the new digest beside \
              it (only the digest where nothing but a name or the tracer changed)"
         );
