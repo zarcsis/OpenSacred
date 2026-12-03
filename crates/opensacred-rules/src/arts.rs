@@ -3444,6 +3444,23 @@ pub struct Creature {
     pub player: bool,
 }
 
+/// Whether the executor of the hero of the creature type `kind` turns him as `art` starts, at once
+/// and before its clip, where the order names no living creature for its target: to the dead one
+/// it names, else to the order's point (docs/re/arts.md, "The maker's turn"). The Seraphim's (1),
+/// the Gladiator's (2), the Dark Elf's (4) and the Vampiress's (6, 7) do for every art, in the
+/// block that each art passes before the switch of its clips; the Dwarf's (8) for his cannon's
+/// 1085 to 1087 and the Daemon's (9) for 1091, 1094, his forms 1097 to 1100, 1102 and 1103, in
+/// their own cases; the Mage's, the Wood Elf's and the others' never, which turn him only to a
+/// living target.
+pub fn turns_to_point(kind: u32, art: u16) -> bool {
+    match kind {
+        1 | 2 | 4 | 6 | 7 => true,
+        8 => matches!(art, 1085..=1087),
+        9 => matches!(art, 1091 | 1094 | 1097..=1100 | 1102 | 1103),
+        _ => false,
+    }
+}
+
 /// The bit of a creature's class in the tables' masks (`0x4D1B20`, `0x4D24C0`); 0 for a creature
 /// that is no hero.
 pub fn class_mask(kind: u32) -> u32 {

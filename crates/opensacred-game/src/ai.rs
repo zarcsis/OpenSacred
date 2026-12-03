@@ -2288,7 +2288,11 @@ fn pursue(
                 } else {
                     foes.get(&aimed).map_or(way.level, |&(.., level)| level)
                 };
-                transform.rotation = crate::hero::facing(hero - here);
+                // It faces its target as it casts (docs/decisions/arts.md, "A creature's every
+                // cast faces its target"), and keeps its facing for one on itself.
+                if (hero - here).xz().length() > f32::EPSILON {
+                    transform.rotation = crate::hero::facing(hero - here);
+                }
                 if opensacred_rules::casts::on_a_friend(spell) && friend_level != way.level {
                     debug!("ai: {entity} would cast {spell} at {aimed} on another level, refused");
                 } else {

@@ -1037,17 +1037,27 @@ fn make(
                 } else {
                     slot
                 };
-                // A spell is cast where the hero stands (its order's reach not read), the
-                // fireball turning it to its target's place, or its point (`0x51E110`), with
-                // the clip of its slot, blended in over 0.2, at its casts' speed (`+0x3E`).
+                // A spell is cast where the hero stands (its order's reach not read), with the
+                // clip of its slot, blended in over 0.2, at its casts' speed (`+0x3E`).
                 body.stop();
-                let point = making.point.unwrap_or_else(|| {
-                    creatures
-                        .get(making.target)
-                        .map_or(here, |(_, at, ..)| at.translation())
-                });
-                let toward = (point - here).with_y(0.0);
-                if !riding && spells::turns(making.art) && toward.length() > f32::EPSILON {
+                // Its target's place where it is another creature, and its point: the order's,
+                // else that place (docs/decisions/arts.md, "Arts on a creature face its place").
+                let aimed = creatures
+                    .get(making.target)
+                    .ok()
+                    .filter(|_| making.target != hero)
+                    .map(|(_, at, ..)| at.translation());
+                let point = making.point.or(aimed).unwrap_or(here);
+                // On foot its cast turns him first, at once, to its target else its point, or to
+                // its point, by the spell (`0x51E110`'s cases; docs/re/arts.md, "The spells'
+                // cast"); a spell that does not turn him leaves him facing as he faced.
+                let toward = match spells::turn(making.art) {
+                    Some(spells::Turn::Target) => aimed.unwrap_or(point),
+                    Some(spells::Turn::Point) => point,
+                    None => here,
+                };
+                let toward = (toward - here).with_y(0.0);
+                if !riding && toward.length() > f32::EPSILON {
                     transform.rotation = hero::facing(toward);
                 }
                 let level = making.level.or_else(|| {
@@ -1285,6 +1295,25 @@ fn make(
                 // pair's facing.
                 if !riding || arts::style(making.art) == Some(Style::Hardhit) {
                     transform.rotation = hero::facing((target - here).with_y(0.0));
+                }
+            } else if !riding && arts::turns_to_point(arts.kind, making.art) {
+                // Made on no living creature, it turns him on foot at once, before its clip, to the
+                // dead one it raises, else to its point where his executor turns to the order's
+                // point (docs/re/arts.md, "The maker's turn"); one made on himself, of no point,
+                // keeps his facing (docs/decisions/arts.md, "Self-made arts keep the maker's
+                // facing").
+                let toward = if raises {
+                    corpses
+                        .get(making.target)
+                        .ok()
+                        .map(|(at, _)| at.translation())
+                } else {
+                    making.point
+                };
+                if let Some(toward) = toward.map(|to| (to - here).with_y(0.0))
+                    && toward.length() > f32::EPSILON
+                {
+                    transform.rotation = hero::facing(toward);
                 }
             }
             body.stop();
@@ -1535,14 +1564,9 @@ fn make(
                     buttons.pressed(MouseButton::Middle),
                 );
                 point = Vec3::new(x, here.y, z);
-                // He turns to it as it starts, at once, before its cell is tested, and keeps that
-                // facing through the flight (the block that each of the executor's arts passes
-                // before its clip, `0x509CCB` to `0x509DA9`; the flight `0x44DED0` turns no one).
-                // Made on a creature, the order turned him to it above, along the same line.
-                let toward = (point - here).with_y(0.0);
-                if toward.length() > f32::EPSILON {
-                    transform.rotation = hero::facing(toward);
-                }
+                // He turned above to the order's point, or its creature, along the same line,
+                // before its cell is tested, and keeps that facing through the flight (the
+                // executor's block `0x509CCB` to `0x509DA9`; the flight `0x44DED0` turns no one).
                 let to = crate::paths::cell_of(point.x, point.z);
                 if !heights.walkable_on(to, body.level()) {
                     info!("making: the panther may not stand at its point");
@@ -1761,6 +1785,18 @@ fn make(
                 if playing.struck == 0 && playing.points.first().is_some_and(|&p| due(p, done)) {
                     playing.struck = 1;
                     arts.start(making.art);
+                    // The fireball turns him again on foot as it acts, to its target's place of
+                    // that tick where it has one (`0x522480` at `0x5235D1`).
+                    if !riding
+                        && spells::turns_at_act(making.art)
+                        && playing.target != hero
+                        && let Ok((_, at, ..)) = creatures.get(playing.target)
+                    {
+                        let toward = (at.translation() - here).with_y(0.0);
+                        if toward.length() > f32::EPSILON {
+                            transform.rotation = hero::facing(toward);
+                        }
+                    }
                     acts.write(crate::spells::Acts {
                         caster: hero,
                         spell: making.art,
