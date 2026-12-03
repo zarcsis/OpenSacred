@@ -77,7 +77,10 @@ pub struct Selected(pub Option<u16>);
 pub struct Making {
     pub art: u16,
     pub target: Entity,
-    /// The point on the ground an art of the launch type 3 is aimed at.
+    /// The order's point, the walkable cell under the cursor (docs/re/arts.md, "The right
+    /// button"): where an art of the launch type 3, a trap, a breath, a summoning, the panther and
+    /// the dash go, and an art or a spell of no other target, whatever its target, a cast that
+    /// turns to its point, faces; none where the launch test makes the hero his own target.
     pub point: Option<Vec3>,
     /// The level of a combo's step, which its executor takes instead of the art's own
     /// (`0x56ABE0`, `combos`).
@@ -642,14 +645,30 @@ pub(crate) fn aim(
         // Gladiator's 1015, of the launch type 2, made on himself so, and refused on a hostile
         // creature or on the ground).
         let on_hero = under == Some(hero);
-        // Where the cursor's line meets the hero's height: the point of an art of the launch
-        // type 3 (`0x51D840`'s action's point).
+        // The order's point, the walkable cell under the cursor whatever it picks, as the hero's
+        // walk takes it (`0x617BF6` to `0x617C1D`; `pick`), else where the cursor's line meets
+        // the hero's height (docs/re/arts.md, "The right button").
         let along = (at.translation().y - ray.origin.y) / ray.direction.y;
-        let ground = ray.origin + ray.direction.as_vec3() * along;
-        let (target, place) = match (launch, on_hero, picked) {
-            (Some(3), ..) => (hero, ground),
+        let ground = heights
+            .as_deref()
+            .zip(buildings.as_deref())
+            .and_then(|(heights, buildings)| {
+                crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
+            })
+            .map_or(ray.origin + ray.direction.as_vec3() * along, |picked| {
+                picked.point
+            });
+        // Whether a creature alive is under the cursor, which an art of the launch type 2 that
+        // is no friend's refuses.
+        let over_creature =
+            under.is_some_and(|entity| entity != hero && creatures.contains(entity));
+        // The order's target, the place the hero walks to where the art is not ready, and its
+        // point; none where the launch test makes him his own target, so that he keeps his
+        // facing (`0x51D840`; docs/decisions/arts.md, "Self-made arts keep the maker's facing").
+        let (target, place, point) = match (launch, on_hero, picked) {
+            (Some(3), ..) => (hero, ground, Some(ground)),
             (Some(4), ..) => match dead {
-                Some((corpse, place)) => (corpse, place),
+                Some((corpse, place)) => (corpse, place, Some(ground)),
                 None => {
                     info!("making: {art} wants a dead creature under the cursor");
                     continue;
@@ -657,8 +676,8 @@ pub(crate) fn aim(
             },
             // A spell of the launch type 5 takes its caster for its target, whatever the cursor
             // is on (`0x51D840`).
-            (Some(5), ..) if spell => (hero, at.translation()),
-            (Some(2), true, _) => (hero, at.translation()),
+            (Some(5), ..) if spell => (hero, at.translation(), Some(ground)),
+            (Some(2), true, _) => (hero, at.translation(), None),
             // A follower of his alive on his floor, his friend (`0x5490B0`, #3124), but for the
             // Daemon's forms, which are his alone.
             (Some(2), false, _)
@@ -671,27 +690,35 @@ pub(crate) fn aim(
                             .then(|| (entity, place.translation()))
                     }) =>
             {
-                friend
+                (friend.0, friend.1, Some(ground))
             }
-            (Some(2), false, _) => {
+            (Some(2), false, _) if over_creature => {
                 info!("making: {art} wants a friend, or the hero himself, under the cursor");
                 continue;
             }
+            // On the ground the launch test makes him its target (`0x51D840`; seen, #4046).
+            (Some(2), false, _) => (hero, at.translation(), None),
             (_, true, _)
                 if matches!(
                     arts::style(art),
                     Some(Style::Boon | Style::Frenzy | Style::Bolts | Style::Glance)
                 ) =>
             {
-                (hero, at.translation())
+                (hero, at.translation(), None)
             }
             // The changeling is made where the hero stands, wherever the button (seen), and the
             // dash at the ground under the cursor.
-            _ if arts::style(art) == Some(Style::Changeling) => (hero, at.translation()),
-            _ if arts::style(art) == Some(Style::Dash) => (hero, ground),
-            (_, _, Some((entity, place))) => (entity, place),
-            // A spell of the launch type 0 admits the ground under the cursor (`0x51D840`).
-            (Some(0), _, None) if spell => (hero, ground),
+            _ if arts::style(art) == Some(Style::Changeling) => (hero, at.translation(), None),
+            _ if arts::style(art) == Some(Style::Dash) => (hero, ground, Some(ground)),
+            // An art of the launch type 5 over a creature is made on himself (`0x51D840`; seen,
+            // #4046), and on the ground on himself toward its point.
+            (Some(5), _, Some(_)) => (hero, at.translation(), None),
+            (Some(5), _, None) => (hero, at.translation(), Some(ground)),
+            (_, _, Some((entity, place))) => (entity, place, Some(ground)),
+            // An art of the launch type 0 admits the ground under the cursor, of no target, the
+            // pick of himself dropped (`0x51D840`, `0x61762A`; seen for the traps, the guns and
+            // the spells, #4046).
+            (Some(0), _, None) => (hero, ground, Some(ground)),
             _ => continue,
         };
         let riding = crate::riding::riding_with(seat, holding);
@@ -793,10 +820,7 @@ pub(crate) fn aim(
                     .insert(Making {
                         art,
                         target,
-                        point: (launch == Some(3)
-                            || arts::style(art) == Some(Style::Dash)
-                            || (spell && target == hero))
-                            .then_some(ground),
+                        point,
                         level: None,
                     });
             }
@@ -1046,7 +1070,7 @@ fn make(
                 // clip of its slot, blended in over 0.2, at its casts' speed (`+0x3E`).
                 body.stop();
                 // Its target's place where it is another creature, and its point: the order's,
-                // else that place (docs/decisions/arts.md, "Arts on a creature face its place").
+                // the cell under the cursor, else that place.
                 let aimed = creatures
                     .get(making.target)
                     .ok()
@@ -1581,10 +1605,17 @@ fn make(
             let clip_speed = combat.map_or(1.0, |combat| {
                 arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0)) / 100.0
             });
-            // The target's place, the jump's point.
-            let mut point = creatures
+            // The target's place, the jump's point, else the order's point; the order's point,
+            // whatever the target, for the arts that go to it: the traps' ball, the breath and
+            // the summoning (docs/re/arts.md, "The right button"; seen for the traps, #4046).
+            let target_place = creatures
                 .get(making.target)
-                .map_or(here, |(_, at, ..)| at.translation());
+                .ok()
+                .map(|(_, at, ..)| at.translation());
+            let mut point = match (style, making.point) {
+                (Style::Trap | Style::Breath | Style::Summon, Some(point)) => point,
+                _ => target_place.or(making.point).unwrap_or(here),
+            };
             let mut rate = action.rate;
             if style == Style::Panther {
                 // Its point at its reach at most, at its reach where the middle button is held,
