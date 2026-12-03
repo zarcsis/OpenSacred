@@ -401,11 +401,12 @@ fn put<T: Saves>(creature: &mut EntityWorldMut<'_>, saved: Option<T::Saved>, at:
 }
 
 /// Each named creature's doing, the hero's among them, by name, in the order of their names
-/// (`names::Id`), its references kept by their names in `refs`: of the creatures in the sectors
-/// that a load brings in about the hero (`sectors::brought_in`), whose coming its resume waits
-/// for, and of the hero's followers, which it puts back beside the hero; a creature beyond them
-/// comes back standing from its sector's record as that comes in (#3820; docs/decisions/ai.md,
-/// "Doings kept within the sectors a load brings in").
+/// (`names::Id`), its references kept by their names in `refs`: of the creatures that the sectors
+/// a load brings in about the hero bring back (`sectors::brought_in`), whose coming its resume
+/// waits for, each by the sector that brings it back (`npcs::brought_back_with`, #4061), else by
+/// the one it stands in, and of the hero's followers, which it puts back beside the hero; a
+/// creature of a sector beyond them comes back standing from its sector's record as that comes in
+/// (#3820; docs/decisions/ai.md, "Doings kept within the sectors a load brings in").
 pub fn gather(world: &mut World, refs: &mut crate::names::Refs) -> Doings {
     let mut heroes = world.query_filtered::<&Transform, With<crate::hero::Body>>();
     let hero = heroes.iter(world).next().map(|at| at.translation);
@@ -419,18 +420,21 @@ pub fn gather(world: &mut World, refs: &mut crate::names::Refs) -> Doings {
         With<crate::hero::Body>,
         With<crate::spells::Changed>,
     )>>();
+    let world = &*world;
     let mut creatures: Vec<(Id, Entity)> = named
         .iter(world)
-        .filter(|&(_, _, at, follows)| {
+        .filter(|&(entity, _, at, follows)| {
             follows
-                || hero
-                    .zip(at)
-                    .is_none_or(|(hero, at)| crate::sectors::brought_in(hero, at.translation))
+                || hero.zip(at).is_none_or(|(hero, at)| {
+                    crate::npcs::brought_back_with(world, entity).map_or_else(
+                        || crate::sectors::brought_in(hero, at.translation),
+                        |sector| crate::sectors::sector_brought_in(hero, sector),
+                    )
+                })
         })
         .map(|(entity, named, ..)| (named.0, entity))
         .collect();
     creatures.sort_by_key(|&(id, _)| order(id));
-    let world = &*world;
     let doings = creatures
         .into_iter()
         .filter_map(|(id, entity)| {

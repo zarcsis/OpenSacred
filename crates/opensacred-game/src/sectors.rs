@@ -368,7 +368,17 @@ fn sector_of(p: Vec3) -> (i64, i64) {
 /// `hero` before it gives the creatures their doings back, those within [`LOAD_RADIUS`] of its
 /// sector, which [`Streamer::settled`] waits for (`doings::gather`, #3820).
 pub fn brought_in(hero: Vec3, at: Vec3) -> bool {
-    let ((hx, hy), (x, y)) = (sector_of(hero), sector_of(at));
+    near_hero(sector_of(hero), sector_of(at))
+}
+
+/// Whether the sector `(x, y)` is one that a load brings in about the hero at `hero`
+/// ([`brought_in`]).
+pub fn sector_brought_in(hero: Vec3, (x, y): (u32, u32)) -> bool {
+    near_hero(sector_of(hero), (i64::from(x), i64::from(y)))
+}
+
+/// Whether the sector `(x, y)` lies within [`LOAD_RADIUS`] of the hero's `(hx, hy)`.
+fn near_hero((hx, hy): (i64, i64), (x, y): (i64, i64)) -> bool {
     (x - hx).abs() <= LOAD_RADIUS && (y - hy).abs() <= LOAD_RADIUS
 }
 
