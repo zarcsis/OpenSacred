@@ -93,7 +93,8 @@ fn count(
         return;
     };
     for (dies, mind, at) in &deaths {
-        if !dies.killed {
+        // A sudden death makes no record of the kill (`0x52F3C3`, #4044).
+        if !dies.killed || dies.sudden {
             continue;
         }
         let at = at.translation();

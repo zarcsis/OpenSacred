@@ -666,6 +666,58 @@ So a horse made at the level `L` starts at `X(L − 1)` points and rises with it
 The setter recomputes the stats (`0x5796A0`) and refills the health to the most, also when the hold keeps the level: an NPC whose experience has passed its held level is healed whole at each kill after (a quirk); its items stay as they are.
 A creature that an NPC killed drops nothing (docs/re/items.md, "Who drops").
 
+**The sudden death (the event 9).**
+Read 2026-12-02 for #4044 in Ghidra and in a disassembly of the bytes (capstone); **confirmed** by code unless marked otherwise, and the pentagram's kill **seen** in the running original (the runs below).
+The creatures' events' handler (`0x52E590`) takes a creature's event (the virtual table `0x89095C`) of the type 9 by its switch (`0x52EC4F`, the table `0x536C6C`) at `0x52F3C3`, which its log names `ACTION_SUDDEN_DEATH`.
+Of the event it reads the sender (`+0x08`), the killer; `+0x14`, which the destruction takes (below); and `+0x1C`, which makes a soul at 17 alone; no other word.
+A creature in the AI's state 9 takes none of it: of a dying creature's events only `0x111` reaches the switch (`0x52E62B`).
+- A creature of `+0x200` bit `0x10000` takes nothing of it (`0x52F3C3`): the bit is the effect 54's (its adder's case at `0x583164`), which `CreateNPC`'s tag `0x9D` gives its creature (`0x482D48`, `0x485A1A`); what else the effect does (a strike's resolution reads it at `0x56C311`) is not read here.
+- Its health (`+0x4D8`) is set to 0 at once (`0x549480(0, 2)` at `0x52F3F7`), its most health kept.
+  No strike's resolution (`0x56B130`) runs: no hit chance, no resistance, no damage and no number over it; and nothing tests a boss, a champion, an undead that rises or the mark of `0x6B` by which the strikes leave a creature's health (docs/re/ai.md, "The scripts' hired followers").
+- Where the sender is a creature (`0x5FE000` and the cast to `cCreature`, `0x84A961`, at `0x52F414`), its killer:
+  - the quests count the kill (`0x4AA630` at `0x52F453`, docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`");
+  - the experience is `0x57D860`'s of the victim's level and the killer's own (`0x52F471`), whatever the killer, and goes to the killer itself as the event `0x10D` through the kernel (`0x52F476`–`0x52F4BD`: the victim its sender and its `+0x18`, the amount its `+0x20`), which gives the same to the killer's mount or rider ("The mount's and the rider's share" above);
+  - a raised dead's kill raises the victim in one case of two (`0x52F4CD`–`0x52F6CA`, docs/re/ai.md, "Followers").
+  Without a creature for its sender the log tells of an unknown killer (`0x52F6CC`), and none of the three follows.
+- Every victim then (`0x52F6F4`) is taken off its mount or its rider (`0x551E40`).
+  One with a dialogue (`+0x245` and `0x549920` above 0) whose icon (`0x499E90`) is not `0xFFFF` takes the AI's state 9 with the sub-state 0, and no more is done (`0x52F72A`): it dies in the dying state as any death ("The bodies' end" below), its death's function run there.
+- Any other runs its death's function here (`0x52F741`–`0x52F7C4`, the steps of docs/re/netscript.md, "The deaths' functions"), and where the function gives it health it rises (`0x53E460(1)`) and no more is done; else the quests' hook takes the death (`0x471790` with 4), `0x553C60` takes its id out of a copy of its group's list, which changes nothing, and a creature of an id above 16 dismisses its own followers (`0x54D380`, or `0x553BA0` for an entry of no creature; `0x52F7F4`–`0x52F855`).
+- It takes the AI's state 9 with the sub-state 2, the dying action 6 in its sub-mode 1 and `+0x100` 0 (`0x52F857`–`0x52F87B`); for an event's `+0x1C` of 17 alone, an object 780 is made at its place and sent the FX event `0xC`, its soul ("The bodies' end"; `0x52F891`–`0x52F9F4`), which none of the senders below asks.
+- Last it leaves its cell's chain (`0x5FC8B0`) unless it is out of the world (`+0x14` bit 2) and is destroyed (`sdk_DESTROY`, `0x5FBDB0`, at `0x52FA42`, its second argument the event's `+0x14` above 0).
+  The destruction takes the creature's entries of the scripts out without their functions (`0x463A70`), sends it the event `0x111` with 3 (whose case, `0x530F4F`, does something only for a player's hero), marks it destroyed (`+0x14` bit `0x10`) and, in a game of one player, frees its id.
+  An argument of 1 asks the object's owner (`+0x39`) to be the local player, as every object's is in a game of one player (`sdk_OBJ_CREATE_NPOS`, `0x5FB530`, sets it from the active class's `+0x14`); in a network game another's object is only pseudo-destroyed.
+  `sdk_DESTROY` refuses the local hero's id and logs it, so a hero so slain is left at health 0 in the state 9's sub-state 2 (**hypothesis** for what follows: not read).
+
+So, against the death of a strike's resolution (above):
+- the same experience as a strike's kill for a killer that follows no player; a follower that kills so earns its own level's experience for itself, where a strike's kill gives its master the local hero's level's with the hero's effect 843 ("Who is sent the experience" above);
+- no drops: nothing of the case calls the drop (`0x559BF0`, docs/re/items.md, "Drops");
+- no record of the kill in the player's statistics (`0x424250`, which a strike's kill makes at `0x534A5C`): no count in the statistics' book (docs/re/questbook.md, "The statistics' book") and none in the regions' counts (docs/re/maps.md);
+- no hit's sound, no blood or parade (docs/re/effects.md, "The bleed and the parade"), no number and no voice: the death's line (`DEATH`) is played by the strike's case (`0x533504`, docs/re/sound.md) and by nothing of this one;
+- no rule of the undead that rise: one of class 5 with its most health gives its experience and its count at once, and, destroyed, never rises ("The undead that rise again" below);
+- no dying clip and no body: the creature is gone in the frame of the event, only the sender's own sight showing, the pentagram's burst for 782 (docs/re/effects.md, "The pentagram"; **seen**, below);
+- a victim that a raised dead's kill raises is still destroyed after (a defect of no effect: none of the senders below names a raised dead its killer).
+
+`opensacred-game` follows it since #4044 for the pentagram, the one sender that names a killer (`spells`' pentagrams, `fight`'s sudden death, `npcs`' `Dies`' `sudden` and `vanishes`): the victim's health goes to 0 with no strike; the hero that killed it earns a strike's kill's experience with its bonuses, a raised one's too, and its mount the same; another killer through its kill; the scripts count the kill and run its death's function; nothing drops, no line, blood, number, statistics' record or regions' count follows.
+One with a dialogue dies in its dying clip and lies; any other is hidden at once, lies as no corpse (none to raise, no soul, no end of a body) and is destroyed a few frames on, once every reader of the deaths has seen it.
+One whose death's function gives it health back rises, seen again.
+Not followed: the effect 54's exemption (no creature of the game carries it), the victim's taking off its mount or its rider, and the Vampiress's raised dead and the hero's death's raised followers sent the event 9 (#4047).
+
+**Seen** 2026-12-02 for #4044 in the running original, the Dark Elf's new game on bronze at level 1 with the driver's god mode, the trap 1050 learnt at its level 1 (its value 1 the level 2), and goblin warriors (type 76) made hostile at level 2 by the driver's `spawn`, in two runs:
+- the trap made on a goblin that stood striking the hero (the driver's `arts make`), which burst it once armed;
+- the trap laid on the ground two cells from the hero by the right button, and a goblin made five cells off that walked onto it once armed.
+In both the pentagram lay unarmed, then the burst's column of fire rose where the goblin stood, and in the next frame taken (about half a second on) the goblin was gone: no dying clip, no body, nothing dropped on the ground, and no number over it (the first run's only red numbers were the goblin's own strikes at the hero, rising from the hero's head; the second showed none).
+The experience's yellow line rose over the hero with 45, and the hero's experience grew by 45 each time; the driver's list of creatures no longer held the goblin.
+The traces logged, in one frame, the case at `0x52F3C3`, the experience `0x57D860` of the levels 2 and 1 (45) and the call of `sdk_DESTROY` at `0x52FA42`; nothing reached the strike's resolution (`0x56B130`) on the goblin, the dead creature's state (`0x53E7C0`), the drop (`0x559BF0`) or the statistics' record (`0x424250`).
+A goblin of the same type and level killed by the hero's strike (the driver's `kill`) gave the same 45 of the same levels, and reached the drop's call (which rolled nothing that time), the statistics' record and the dead state: it fell in its dying clip, and its body lay in its blood.
+The run was muted, so no line was heard.
+
+**The senders of the event 9** (a scan of `Sacred.exe` for the creature event's virtual table stored beside the type 9, and for its constructor `0x4EB670` called with the type 9; read 2026-12-02 for #4044, **confirmed** by code):
+- the pentagram 782's hit, from its caster (`0x5AC80A`–`0x5AC8AB`, docs/re/arts.md, "The objects' hits"): `+0x14` 1 and the other words 0, handed to the target's handler at once; 782 is made by the trap 1050 and by the spell 6, which a creature casts only as a script's spell (docs/re/effects.md, "The pentagram");
+- the end of the Vampiress's night form, the creature's event `0x115` without its night's flag (`0x5307A6`–`0x530C9A`, docs/re/arts.md, "Her change's event"): each follower of hers with the flags' bits `0x100` and `0x2000000`, her raised dead of 1034, takes an object 781 at it, is dismissed (`0x54D380`) and is sent the event 9 from nobody (`0x530C6C`: `+0x14` 1, `+0x18` 2);
+- the local hero's death, at its body's vanishing time, 5 s on (`0x54101B`–`0x541082`, "The bodies' end"), unless the byte `0x182EE50` is set: the same for each raised dead follower of the hero (`0x541150`–`0x54137A`, the event at `0x54134E`);
+- the burst (`0x4E8DA0`, "The burst" below) of a creature still alive (`0x549080`: not in the AI's state 9 nor the action 6, its health not 0): the event 9 from nobody with `+0x14` 0, sent through the kernel (`0x808E50` with 2 and 50, `0x4E9780`–`0x4E97E7`); of one already dead it makes the same end itself, the state 9 where a dialogue or a script holds it and else the destruction (`0x4E97F1`–`0x4E98A2`); its many callers are not each read.
+So the pentagram is the one sender that names a killer: the Vampiress's raised dead vanish so as her night form ends and 5 s after her death, and give no one experience.
+
 ### The rare effects (#1779)
 
 Read 2026-11-02 by code (`0x56B130`, `0x570ED0`, `0x5F23A0`), **confirmed** unless marked otherwise; the sets' parts are docs/re/sets.md §4's M3, M4, M10 and M14.
@@ -1213,7 +1265,7 @@ Read 2026-11-10 for #2486 in `Sacred.exe` (**confirmed** by code unless marked o
 
 ## Open
 
-The AI's state 4 from sub-state 6 on; `FernAll` and `RuestAll`, which no code found uses; whether a hit makes a creature that failed the test of the levels fight back (**hypothesis**: yes, by the event 5, whose handler's tail turns a struck NPC on its attacker, docs/re/ai.md, "Foes among the creatures"; its gate not read, nothing of it seen); whether a hero's shot ordered again while it plays raises its chain (its held shots' going on does, **seen** for #3563), and which call raised the thieves' chain ("The shots' chain").
+The AI's state 4 from sub-state 6 on; what becomes of a hero that the sudden death reaches, whom `sdk_DESTROY` refuses ("The sudden death"); `FernAll` and `RuestAll`, which no code found uses; whether a hit makes a creature that failed the test of the levels fight back (**hypothesis**: yes, by the event 5, whose handler's tail turns a struck NPC on its attacker, docs/re/ai.md, "Foes among the creatures"; its gate not read, nothing of it seen); whether a hero's shot ordered again while it plays raises its chain (its held shots' going on does, **seen** for #3563), and which call raised the thieves' chain ("The shots' chain").
 
 ## In `opensacred-game`
 

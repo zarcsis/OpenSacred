@@ -1816,9 +1816,13 @@ fn idle(
     }
 }
 
-/// A creature that dies speaks its death, but a body put back lying (#2457).
+/// A creature that dies speaks its death, but a body put back lying (#2457) and a sudden death,
+/// whose case plays no line (`0x52F3C3`, #4044).
 fn dies(dying: Query<(Entity, &Dies), Added<Dies>>, mut lines: MessageWriter<Speak>) {
-    for (speaker, _) in dying.iter().filter(|(_, dies)| !dies.fallen) {
+    for (speaker, _) in dying
+        .iter()
+        .filter(|(_, dies)| !dies.fallen && !dies.sudden)
+    {
         lines.write(Speak {
             speaker,
             group: DEATH,

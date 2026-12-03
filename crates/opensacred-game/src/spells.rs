@@ -623,7 +623,8 @@ fn balls(
 
 /// Arms each pentagram 2 s after it is made, and bursts it on the first hostile creature within
 /// 50 and its size, once (`0x772C40`, the hits `0x30E`): each hostile creature so near takes its
-/// fire and poison, or one of a level at or below its value 1 is slain; past its life it goes.
+/// fire and poison, or one of a level at or below its value 1 dies suddenly at its caster's hands
+/// (`fight::SuddenDeath`, #4044); past its life it goes.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -631,7 +632,11 @@ fn balls(
 fn pentagrams(
     mut commands: Commands,
     time: Res<Time>,
-    (mut hits, mut sounds): (MessageWriter<fight::Hit>, MessageWriter<crate::sfx::PlayAt>),
+    (mut hits, mut deaths, mut sounds): (
+        MessageWriter<fight::Hit>,
+        MessageWriter<fight::SuddenDeath>,
+        MessageWriter<crate::sfx::PlayAt>,
+    ),
     mut pentagrams: Query<(Entity, &mut Pentagram, &Transform)>,
     creatures: Query<
         (
@@ -691,20 +696,23 @@ fn pentagrams(
             factor: 1.0,
         });
         for (target, level) in near {
-            // The event 9, the kill, for one at or below its value 1 (**hypothesis**: slain);
-            // the event 5 at the trap's factor for another.
-            let (damages, share) = if level <= pentagram.slays {
-                ([f32::from(u16::MAX - 1), 0.0, 0.0, 0.0], 1.0)
-            } else {
-                (pentagram.damages, pentagram.factor)
-            };
+            // One at or below its value 1 dies suddenly at its caster's hands, of no strike
+            // (the event 9, `0x5AC80A`; `fight::SuddenDeath`, #4044); another takes the event
+            // 5, its strike, at the trap's factor.
+            if level <= pentagram.slays {
+                deaths.write(fight::SuddenDeath {
+                    killer: pentagram.caster,
+                    target,
+                });
+                continue;
+            }
             hits.write(fight::Hit {
                 attacker: pentagram.caster,
                 target,
-                share,
+                share: pentagram.factor,
                 ranged: false,
                 art: None,
-                fixed: Some(damages),
+                fixed: Some(pentagram.damages),
                 sure: true,
                 poison: false,
                 ward: false,
@@ -3477,7 +3485,8 @@ fn killed(
     let Ok((dies, at, way, size)) = dead.get(died.entity) else {
         return;
     };
-    if dies.by_creature {
+    // A sudden death is no strike's kill (`0x52F3C3`, #4044).
+    if dies.by_creature || dies.sudden {
         return;
     }
     let Some((hero, mut effects, combat)) = heroes.iter_mut().next() else {
