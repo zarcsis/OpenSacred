@@ -353,7 +353,8 @@ Since 2026-10-17 every change reaches `main` through a pull request; the queue o
 * **Versions.**
   Since 2026-10-17 the version follows the merged pull requests.
   The Release workflow (`.github/workflows/release.yml`) looks up the pull request of each commit since the newest release: one labeled `feature` raises the minor version, one labeled `bug` the patch, the others leave it.
-  A version is an annotated tag `vX.Y.Z`, and every tag is a release (the maintainer's rule of 2026-11-20, #3189): the workflow counts the version up through those pull requests as though each were tagged, and tags only the newest version, on the squash commit of the pull request that raised it last.
+  A version is an annotated tag `vX.Y.Z`, and every tag is a release (the maintainer's rule of 2026-11-20, #3189): the workflow counts the version up through those pull requests as though each were tagged, and tags only the newest version, on the head of `main`.
+  The pull requests merged after the last one that raised the version leave it, so the head carries that version too; until 2026-12-03 the tag stood on the squash commit that raised it last, which GitHub refused once a later pull request had changed a workflow, since a tag whose workflows differ from `main`'s is a change of a workflow that the workflow's `GITHUB_TOKEN` may not make (#4058).
   At most one release a day (the maintainer's rule of 2026-10-30, #1548): the workflow runs every hour, and a run counts the version only once the newest release is a day old, then tags it and releases it, as a GitHub Release whose notes list the pull requests since the previous release by label (`.github/release.yml`).
   The versions between two releases are counted, never tagged; until 2026-11-20 each was a tag of its own, and the 703 tags that had no release were then deleted (#3189).
   Before 1.0.0 the releases are pre-releases, as the versions are initial development (SemVer §4).
