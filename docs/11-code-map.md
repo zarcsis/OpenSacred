@@ -162,6 +162,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/cast_sights.rs`: The sights of the casts in their casters' hands
 - `crates/opensacred-game/src/chain_bolts.rs`: The look of the chain lightning
 - `crates/opensacred-game/src/change_sparks.rs`: The look of the Wood Elf's changeling
+- `crates/opensacred-game/src/changeling_rings.rs`: The look of the Wood Elf's changeling's ring
 - `crates/opensacred-game/src/choice.rs`: The campaigns' choices of the hero
 - `crates/opensacred-game/src/choirs.rs`: The look of the Daemon's choir
 - `crates/opensacred-game/src/cinema.rs`: The scripts' cinema's look

@@ -372,7 +372,9 @@ const TURNS_STRIKERS: u16 = 0x80;
 /// waits for it, it casts or makes a weapon art, or its own strike or shot plays and the
 /// attacker's mark has no bit `0x80`. A Fetzer that it
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
-/// else `0x217` (`0x535C4B`–`0x535C7F`, #3499); one that fights already keeps its choosing.
+/// else `0x217` (`0x535C4B`–`0x535C7F`, #3499); one that fights already keeps its choosing. A
+/// changeling's animal is turned on none: it strikes nothing (`spells::StandsIn`;
+/// docs/decisions/arts.md, "Changeling a stand-in for its creature").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -401,6 +403,7 @@ fn turn_on_attackers(
             Without<crate::npcs::Dies>,
             Without<crate::riding::Ridden>,
             Without<crate::carried::Carried>,
+            Without<crate::spells::Changeling>,
         ),
     >,
 ) {

@@ -275,6 +275,42 @@ impl crate::doings::Saves for Changeling {
     }
 }
 
+/// A changeling's animal that stands in for its creature (the effect 20's adder, `0x5848A8`;
+/// docs/re/arts.md, "The changed creature"), as [`stand_in`] made it: of its creature's side and
+/// the loose farm animals' flags (`opensacred_rules::minds::Mind::changed`), and worth its
+/// creature's experience, which the kill reads by the creature's stats; its own type's worth
+/// kept for its drop, which reads the animal's type (`0x43AD80` at `0x559FAE`, `drops`).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct StandsIn {
+    pub(crate) own: Option<fight::Worth>,
+}
+
+/// Makes each changeling's animal stand in for its creature ([`StandsIn`]) once both are there:
+/// as the change makes it, and as a load makes it again with its change. So it is the hero's
+/// foe by its creature's side, struck by her and her arts, and it strikes nothing: the hero's
+/// look and its timer wake it to no fight, and a strike turns it not (`ai`; docs/decisions/arts.md,
+/// "Changeling a stand-in for its creature").
+fn stand_in(
+    mut commands: Commands,
+    mut animals: Query<
+        (Entity, &Changeling, &mut ai::Mind, Option<&fight::Worth>),
+        Without<StandsIn>,
+    >,
+    creatures: Query<(&Changed, Option<&fight::Worth>)>,
+) {
+    for (animal, changeling, mut mind, own) in &mut animals {
+        let Ok((changed, worth)) = creatures.get(changeling.original) else {
+            continue;
+        };
+        mind.thinks.changed(changed.mind.side);
+        let mut animal = commands.entity(animal);
+        animal.insert(StandsIn { own: own.copied() });
+        if let Some(&worth) = worth {
+            animal.insert(worth);
+        }
+    }
+}
+
 /// The Dark Elf's trap's ball (867, `cParticleSystem_ball`): its caster, its art and level in
 /// play, its damages' multipliers and its strikes' factor (`fight::Rules::trap_factor`), where it
 /// flies from and to, its level, the part of its course flown, and whether its throw has sounded.
@@ -2094,10 +2130,11 @@ fn act(
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::sfx::PlayAt>,
     ),
-    (mut hits, mut dice, heights): (
+    (mut hits, mut dice, heights, animals): (
         MessageWriter<fight::Hit>,
         ResMut<Dice>,
         Res<crate::terrain::Heights>,
+        Query<(), With<Changeling>>,
     ),
     hearers: Query<
         (
@@ -2437,10 +2474,11 @@ fn act(
             }
             spells::CHANGELING => {
                 // The first 20 hostile creatures within about 179 of her that it may change, the
-                // nearest first, each into an animal at random (`0x525C8C`, `0x795E20`).
+                // nearest first, each into an animal at random (`0x525C8C`, `0x795E20`); not an
+                // animal that stands in for one changed, which holds the effect.
                 let mut changed: Vec<(Entity, f32, bool)> = hearers
                     .iter()
-                    .filter(|(_, _, mind, ..)| mind.hostile())
+                    .filter(|(entity, _, mind, ..)| mind.hostile() && !animals.contains(*entity))
                     .filter_map(|(entity, at, mind, ..)| {
                         let d = (at.translation() - here).xz().length();
                         let boss = targets
@@ -4267,8 +4305,9 @@ fn banish(
 const CHANGE_SOUND: u32 = 2064;
 
 /// Changes `original` into an `animal` for `seconds` (the effect 20's adder, `0x5848A8`): an
-/// animal of its level and health where it stands, it hidden, its mind and its place in the way
-/// kept, with the changeling's sound there ([`CHANGE_SOUND`]).
+/// animal of its level and health where it stands, made peaceful and then standing in for it
+/// ([`stand_in`]), it hidden, its mind and its place in the way kept, with the changeling's
+/// sound there ([`CHANGE_SOUND`]).
 fn change(world: &mut World, original: Entity, animal: u32, seconds: f32) {
     let (Some(at), Some(mind), Some(way), Some(health)) = (
         world.get::<Transform>(original).map(|at| at.translation),
@@ -4347,8 +4386,10 @@ fn change(world: &mut World, original: Entity, animal: u32, seconds: f32) {
 }
 
 /// Changes each changeling's creature back once its time is out, where the animal stands with
-/// the animal's health, the animal gone; one whose animal died dies there (the effect 20's
-/// taker, `0x587F6A`).
+/// the animal's health, the animal gone (the effect 20's taker, `0x587F6A`). One whose animal
+/// died dies there unseen and goes, its death's function run: the animal's death was its kill,
+/// its drop and its body, as the original's creature dies as the animal (docs/re/arts.md, "The
+/// changed creature").
 fn changelings(
     mut commands: Commands,
     time: Res<Time>,
@@ -4380,7 +4421,6 @@ fn changelings(
             entity.insert((
                 *changed.mind,
                 changed.way,
-                Visibility::Inherited,
                 crate::npcs::PutAt { at: place, level },
             ));
             if let Some(mut kept) = entity.get_mut::<Health>() {
@@ -4391,7 +4431,13 @@ fn changelings(
                 };
             }
             if dead {
-                entity.insert(Dies::new(0));
+                // No one's kill, no drop, no line, no blood and no body.
+                let mut dies = Dies::unkilled();
+                dies.sudden = true;
+                dies.vanishes = true;
+                entity.insert((dies, crate::fight::Vanishes::default()));
+            } else {
+                entity.insert(Visibility::Inherited);
             }
         });
     }
@@ -4749,7 +4795,7 @@ impl Plugin for SpellsPlugin {
                     spiral,
                     banish,
                     frost,
-                    changelings,
+                    (stand_in, changelings).chain(),
                     (balls, pentagrams, confusions, fogs),
                     skulls,
                     teleport,
@@ -5591,5 +5637,69 @@ mod tests {
             .map(|look| look.0)
             .collect();
         assert_eq!(looks, [8.0]);
+    }
+
+    #[test]
+    fn a_changelings_animal_stands_in_for_its_creature_as_the_heros_foe_once() {
+        let mut app = App::new();
+        app.add_systems(Update, stand_in);
+        let way = InTheWay {
+            stands: ways::InTheWay::object(),
+            level: None,
+        };
+        // A goblin hidden, changed into a chicken (#4057).
+        let goblin = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (76, 8));
+        let side = goblin.side;
+        let original = app
+            .world_mut()
+            .spawn((
+                Changed {
+                    mind: Box::new(goblin),
+                    way,
+                },
+                fight::Worth([20, 7]),
+            ))
+            .id();
+        let chicken = ai::Mind::new(
+            Vec3::ZERO,
+            0x10,
+            (false, true),
+            None,
+            [10.0, 20.0],
+            (544, 6),
+        );
+        let animal = app
+            .world_mut()
+            .spawn((
+                Changeling {
+                    original,
+                    left: 10.0,
+                },
+                chicken,
+                fight::Worth([1, 0]),
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        let mind = world.get::<ai::Mind>(animal).expect("its mind");
+        assert!(mind.hostile());
+        assert_eq!((mind.side, mind.creature), (side, 544));
+        assert_eq!(
+            world.get::<fight::Worth>(animal),
+            Some(&fight::Worth([20, 7]))
+        );
+        let own = world
+            .get::<StandsIn>(animal)
+            .and_then(|stands_in| stands_in.own);
+        assert_eq!(own, Some(fight::Worth([1, 0])));
+        // Once: what the play makes of its mind after stays.
+        let mut mind = app
+            .world_mut()
+            .get_mut::<ai::Mind>(animal)
+            .expect("its mind");
+        mind.thinks.flags = 0x21;
+        app.update();
+        let mind = app.world().get::<ai::Mind>(animal).expect("its mind");
+        assert_eq!(mind.flags, 0x21);
     }
 }

@@ -54,6 +54,7 @@ mod carry;
 mod cast_sights;
 mod chain_bolts;
 mod change_sparks;
+mod changeling_rings;
 mod choice;
 mod choirs;
 mod cinema;
@@ -590,6 +591,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         cast_sights::CastSightsPlugin,
         chain_bolts::ChainBoltsPlugin,
         change_sparks::ChangeSparksPlugin,
+        changeling_rings::ChangelingRingsPlugin,
     ))
     .add_plugins((
         choice::ChoicePlugin,

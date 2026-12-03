@@ -1631,6 +1631,7 @@ fn dies(
         &Transform,
         Option<&crowd::InTheWay>,
         &Dies,
+        Option<&crate::spells::StandsIn>,
     )>,
     heroes: Query<
         (
@@ -1649,9 +1650,16 @@ fn dies(
         Query<&Lying>,
     ),
 ) {
-    let Ok((mind, health, rank, worth, transform, way, dies)) = creatures.get(died.entity) else {
+    let Ok((mind, health, rank, worth, transform, way, dies, stands_in)) =
+        creatures.get(died.entity)
+    else {
         return;
     };
+    // A changeling's animal drops by its own type's worth, not by its creature's that its kill
+    // earns (`0x43AD80` at `0x559FAE`, #4057).
+    let worth = stands_in
+        .and_then(|stands_in| stands_in.own.as_ref())
+        .unwrap_or(worth);
     let Some(tables) = tables else {
         return;
     };

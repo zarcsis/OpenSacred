@@ -6929,6 +6929,123 @@ impl BowRundumRing {
     }
 }
 
+/// The changeling's ring about its caster (the spell 36's cast, `0x51E110` at `0x51FF65` to
+/// `0x5201F7`; docs/re/effects.md, "The Wood Elf's sights"): up to 16 objects 888, the `i`-th at
+/// the angle `i·π/8 + π − 0.5`, from the banishing's runes' [`RUNES_START`], 200 off along the
+/// world's `sin` and `cos`, each made only where it may be walked on;
+/// `HELF_VERWANDLUNG_CAST` plays at those of [`CHANGELING_RING_SOUNDED`] as they are made.
+pub const CHANGELING_RING_OBJECTS: u8 = 16;
+pub const CHANGELING_RING_APART: f32 = std::f32::consts::FRAC_PI_8;
+pub const CHANGELING_RING_FROM: f32 = 200.0;
+pub const CHANGELING_RING_SOUNDED: [u8; 2] = [0, 8];
+
+/// The places of the changeling's ring's objects about its caster's place `[x, z]` on the
+/// ground, the original's `x` and `y`: each object's index and its place, the caster's plus the
+/// object's offset truncated to a whole unit.
+pub fn changeling_ring([x, z]: [f32; 2]) -> impl Iterator<Item = (u8, [f32; 2])> {
+    (0..CHANGELING_RING_OBJECTS).map(move |i| {
+        let (sin, cos) = (RUNES_START + CHANGELING_RING_APART * f32::from(i)).sin_cos();
+        (
+            i,
+            [
+                (x + CHANGELING_RING_FROM * sin).trunc(),
+                (z + CHANGELING_RING_FROM * cos).trunc(),
+            ],
+        )
+    })
+}
+
+/// The changeling's ring's texture, its glows' and its pools'.
+pub const CHANGELING_RING_TEXTURE: &str = "PARTICLE_GLOW03";
+/// Its glows at most (`0x7A13C0`), how long they come, when its pool is gone (it fades from 1 s,
+/// [`ChangelingColumn::pool`]), the pool's half side, and its colour (48, 255, 64).
+const CHANGELING_GLOWS: usize = 100;
+const CHANGELING_EMITS: f32 = 1.0;
+const CHANGELING_POOL_SECONDS: f32 = 1.5;
+pub const CHANGELING_POOL_HALF: f32 = 40.0;
+const CHANGELING_POOL_GREEN: [f32; 3] = [48.0 / 255.0, 1.0, 64.0 / 255.0];
+/// Its glows' layer: the life −200 a second (1.275 s) and the size +5.
+const CHANGELING_LAYER: Layer = Layer {
+    buoyancy: 0.0,
+    life: -200.0,
+    size: 5.0,
+    angle: 0.0,
+    wind: [0.0; 3],
+    pull: 0.0,
+};
+
+/// Its glows' block (`0x7A1750`): the buoyancy −20 ± 10, the size 5 ± 2, rising at 15 ± 3, born
+/// 10 ± 5 above its place within 3 along each axis of the ground, one every 0.05 s.
+fn changeling_block() -> Block {
+    Block {
+        buoyancy: spread(-20.0, 10.0),
+        size: spread(5.0, 2.0),
+        velocity: spread([0.0, 0.0, 15.0], [0.0, 0.0, 3.0]),
+        offset: spread([0.0, 0.0, 10.0], [3.0, 3.0, 5.0]),
+        interval: 0.05,
+        ..Block::default()
+    }
+}
+
+/// The look of an object of the changeling's ring, `cParticleSystem_changeling_cast` (888, its
+/// start `0x7A1750`, its run `0x7A1450`, its draw `0x7A14C0`; docs/re/effects.md, "The Wood
+/// Elf's sights"), standing where it was made: for its first second a glow of
+/// [`CHANGELING_RING_TEXTURE`] every 0.05 s rising from it ever faster, green going dark over its
+/// 1.275 s ([`ChangelingColumn::glow_colour`]), added whole; and under it to 1.5 s a pool of the
+/// texture flat on the ground ([`ChangelingColumn::pool`]), added by its alpha. It ends with its
+/// last glow, near 2.3 s; it has no light, and the night tints it not.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ChangelingColumn {
+    pub glows: System,
+}
+
+impl Default for ChangelingColumn {
+    fn default() -> Self {
+        Self {
+            glows: System::new(CHANGELING_GLOWS),
+        }
+    }
+}
+
+impl ChangelingColumn {
+    /// A run of `dt` seconds (`0x7A1450`): its clock on and its glows aged, and while the clock
+    /// is below 1 s its glows come.
+    pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
+        let layers = [CHANGELING_LAYER];
+        self.glows.update(dt, &layers);
+        if self.glows.clock < CHANGELING_EMITS {
+            self.glows
+                .emit(&[changeling_block()], &layers, CHANGELING_GLOWS, dice);
+        }
+    }
+
+    /// Whether it ended: past its emission with no glow left.
+    pub fn done(&self) -> bool {
+        self.glows.clock >= CHANGELING_EMITS && self.glows.particles.is_empty()
+    }
+
+    /// Its pool's colour by its clock `t`, none from 1.5 s: (48, 255, 64), opaque to 1 s and of
+    /// the alpha `⌊255·(3 − 2t)⌋` after (`0x7A14C0`).
+    pub fn pool(&self) -> Option<[f32; 4]> {
+        let t = self.glows.clock;
+        if t >= CHANGELING_POOL_SECONDS {
+            return None;
+        }
+        // The fade's `3 − 2t` is 1 at 1 s and more before it, where the pool is opaque.
+        let alpha = ((255.0 * (3.0 - 2.0 * t)).floor() / 255.0).min(1.0);
+        let [r, g, b] = CHANGELING_POOL_GREEN;
+        Some([r, g, b, alpha])
+    }
+
+    /// A glow's colour at its life `life`, its ramp's entry `i` its life rounded down:
+    /// `(⌊48·i/256⌋, ⌊255·i/256⌋, ⌊64·i/256⌋)`, green at its birth and black at its death.
+    pub fn glow_colour(life: f32) -> [f32; 4] {
+        let i = life.clamp(0.0, 255.0).floor();
+        let entry = |k: f32| (k * i / 256.0).floor() / 255.0;
+        [entry(48.0), entry(255.0), entry(64.0), 1.0]
+    }
+}
+
 /// The `Hardhit`'s ray's sight's texture (887, `cParticleSystem_hardhitbow`'s motes; its line the
 /// items' lines' [`GLOW_LINE_TEXTURE`]).
 pub const HARD_RAY_TEXTURE: &str = "PARTICLE_GLOW03";
@@ -20457,6 +20574,66 @@ mod tests {
             part.trail_on(1.0, (place, place), &mut dice);
         }
         assert!(part.done());
+    }
+
+    #[test]
+    fn the_changelings_ring_stands_its_columns_about_her_and_they_rise_and_go() {
+        // The first at π − 0.5 from her, 200 off, truncated; the fifth and the ninth a quarter
+        // and a half turn on.
+        let places: Vec<_> = changeling_ring([1_000.5, 2_000.5]).collect();
+        assert_eq!(places.len(), 16);
+        assert_eq!(places[0], (0, [1_096.0, 1_824.0]));
+        assert_eq!(places[4], (4, [824.0, 1_904.0]));
+        assert_eq!(places[8], (8, [904.0, 2_176.0]));
+        // A glow every 0.05 s for its first second, born about 10 above its place and rising.
+        let mut dice = Rng::of(7, 8, 9);
+        let mut column = ChangelingColumn {
+            glows: System::at_factor(100, 1.0),
+        };
+        assert_eq!(column.pool(), Some([48.0 / 255.0, 1.0, 64.0 / 255.0, 1.0]));
+        column.update(0.06, &mut dice);
+        assert_eq!(column.glows.particles.len(), 1);
+        let glow = column.glows.particles[0];
+        assert!(glow.place[0].abs() <= 3.0 && glow.place[1].abs() <= 3.0);
+        assert!((5.0..=15.5).contains(&glow.place[2]));
+        assert!(glow.velocity[2] >= 12.0 && (3.0..=7.5).contains(&glow.size));
+        for _ in 0..94 {
+            column.update(0.01, &mut dice);
+        }
+        let born = column.glows.particles.len();
+        assert!((19..=20).contains(&born), "{born}");
+        assert!(column.glows.particles[0].velocity[2] > glow.velocity[2]);
+        for _ in 0..20 {
+            column.update(0.01, &mut dice);
+        }
+        assert!(column.glows.particles.len() <= 20 && !column.done());
+        // It ends with its last glow, near 2.3 s.
+        for _ in 0..90 {
+            column.update(0.01, &mut dice);
+        }
+        assert!(!column.done());
+        for _ in 0..20 {
+            column.update(0.01, &mut dice);
+        }
+        assert!(column.done());
+        // A run that brings its clock to its first second's end makes no glow.
+        let mut late = ChangelingColumn {
+            glows: System::at_factor(100, 1.0),
+        };
+        late.update(1.0, &mut dice);
+        assert!(late.glows.particles.is_empty() && late.done());
+        // Its pool fades from 1 s and is gone at 1.5 s.
+        let mut pool = ChangelingColumn::default();
+        pool.glows.clock = 1.25;
+        assert_eq!(pool.pool().map(|pool| pool[3]), Some(127.0 / 255.0));
+        pool.glows.clock = 1.5;
+        assert_eq!(pool.pool(), None);
+        // Its glows green at their birth and black at their death.
+        let byte = |b: f32| b / 255.0;
+        let colour = ChangelingColumn::glow_colour;
+        assert_eq!(colour(255.0), [byte(47.0), byte(254.0), byte(63.0), 1.0]);
+        assert_eq!(colour(128.5), [byte(24.0), byte(127.0), byte(32.0), 1.0]);
+        assert_eq!(colour(-3.0), [0.0, 0.0, 0.0, 1.0]);
     }
 
     #[test]

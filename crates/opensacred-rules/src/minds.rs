@@ -1185,6 +1185,16 @@ impl Mind {
             != self.turned
     }
 
+    /// Makes it the animal of a creature of the side `side` that the Wood Elf's changeling
+    /// changed (the effect 20's adder, `0x5848A8`; docs/re/arts.md, "The changed creature"): its
+    /// flags word the loose farm animals' [`FARM_LOOSE`], whatever it held, and its side the
+    /// creature's, all else kept. So it stays hostile by its side, and the hero's look and its
+    /// timer wake it to no fight without the flags' bit 0: an idle one stands or strolls.
+    pub fn changed(&mut self, side: u8) {
+        self.flags = FARM_LOOSE;
+        self.side = side;
+    }
+
     /// Whether it is awake (`sdk_WAKE`): a dormant creature does not look for the hero.
     pub fn awake(&self) -> bool {
         self.awake
@@ -10055,6 +10065,37 @@ mod tests {
         };
         let thought = alone.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
         assert!(!thought.attacks && !alone.fighting);
+    }
+
+    #[test]
+    fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
+        // A chicken (544, class 6) standing in for a goblin of the side 8 (#4057).
+        let mut chicken = Mind::new(at(0.0, 0.0), 0x10, (false, true), None, SPEEDS, (544, 6));
+        chicken.changed(8);
+        assert!(chicken.hostile());
+        assert_eq!((chicken.flags, chicken.side), (FARM_LOOSE, 8));
+        // The hero seen beside it, it never comes at her, where a goblin does.
+        let senses = Senses {
+            dt: 0.5,
+            seen: true,
+            here: Spot::default(),
+            hero: at(100.0, 0.0),
+            hero_moves: false,
+            takes_on: true,
+            walking: false,
+            sliding: false,
+            hero_size: SIZE,
+            foes: &[],
+            listed: &[],
+            own: 0.0,
+        };
+        let mut rng = Rng::of(30, 73, 1);
+        let attacks = |mind: &mut Mind, rng: &mut Rng| {
+            (0..400).any(|_| mind.think(&senses, |_| true, || true, rng).attacks)
+        };
+        assert!(!attacks(&mut chicken, &mut rng) && !chicken.fighting);
+        let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 8));
+        assert!(attacks(&mut goblin, &mut rng));
     }
 
     #[test]
