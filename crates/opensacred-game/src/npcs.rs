@@ -1463,6 +1463,24 @@ impl Placed {
     }
 }
 
+/// The sector whose first coming after a load brings the creature `entity` back, where that is
+/// not the sector it stands in (#4061): a fill's creature comes back with the sector that filled
+/// it, which keeps it as it goes ([`Kept::gone`]), and an `Enter`'s with its own sector, which
+/// makes it again where it stood ([`entered_again`]), wherever either walked; none for a kept one,
+/// which comes back with the sector it stood in ([`Npcs::remember`], #2453), and for one of no
+/// placement.
+pub(crate) fn brought_back_with(
+    world: &bevy::prelude::World,
+    entity: Entity,
+) -> Option<(u32, u32)> {
+    if let Some(placed) = world.get::<Placed>(entity) {
+        return matches!(placed.source, Source::Filled(_)).then_some(placed.at);
+    }
+    let Remakes(placement) = world.get::<Remakes>(entity)?;
+    let side = u32::try_from(SIDE).ok()?;
+    Some((placement.cell.0 / side, placement.cell.1 / side))
+}
+
 /// A special of the type, an object of category 15 (`cSpecial3D`: the signposts), which takes a
 /// label while Alt is held (`labels`, #1425).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -21437,6 +21455,59 @@ mod tests {
         assert_eq!(
             shootable(&[1731, 1203], &kinds, shots(false, true), |_| None),
             [1203]
+        );
+    }
+
+    #[test]
+    fn a_save_keeps_the_doings_of_the_creatures_that_the_loads_sectors_bring_back() {
+        use crate::names::{Id, Named, Refs};
+        let mind =
+            || crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+        // A sector's side in world units; the hero stands in the sector 0,0.
+        let side = crate::iso::CELL * 64.0;
+        let near = Transform::from_xyz(500.0, 0.0, 500.0);
+        let beyond = Transform::from_xyz(2.5 * side, 0.0, 500.0);
+        let mut world = bevy::prelude::World::new();
+        world.spawn((
+            Named(Id::Hero),
+            crate::hero::Body::standing(),
+            crate::fight::KnockMarks(crate::fight::KnockMarks::SECOND),
+            Transform::default(),
+        ));
+        let filled = |at| Placed {
+            at,
+            source: Source::Filled(Box::default()),
+        };
+        // A fill's creature and an `Enter`'s, each come near from a sector beyond the load's,
+        // which brings them back as it comes in.
+        world.spawn((Named(Id::Born(1)), mind(), filled((5, 5)), near));
+        let entered = Placement {
+            cell: (5 * 64 + 3, 7),
+            ..Placement::default()
+        };
+        world.spawn((
+            Named(Id::Placed(2)),
+            mind(),
+            Remakes(Box::new(entered)),
+            near,
+        ));
+        // A kept one, which comes back where it stood, and a fill's of the hero's sector beyond
+        // the load's sectors, which comes back with its sector.
+        world.spawn((
+            Named(Id::Placed(3)),
+            mind(),
+            Placed {
+                at: (5, 5),
+                source: Source::Kept(3),
+            },
+            near,
+        ));
+        world.spawn((Named(Id::Born(4)), mind(), filled((0, 0)), beyond));
+        world.spawn((Named(Id::Born(5)), mind(), beyond));
+        let doings = crate::doings::gather(&mut world, &mut Refs::default());
+        assert_eq!(
+            doings.owners().collect::<Vec<_>>(),
+            [Id::Hero, Id::Placed(3), Id::Born(4)]
         );
     }
 }
