@@ -3,7 +3,7 @@
 //! (the class 0, whatever she holds). Her changeling 1022 gives her the night's form for the
 //! effect 22's time, and 1023, or the effect's end, gives her the day's back (`0x50E6C0`, its
 //! event of her change; seen: her values the other record's, her health's most made anew and its
-//! current kept within it).
+//! current kept within it), and ends her raised dead (`followers::RaisedEnd`, #4047).
 
 use std::collections::HashMap;
 
@@ -278,6 +278,10 @@ fn change(
         saddle,
     ) in &mut bodies
     {
+        // Without the night's flag the change's event ends her raised dead (`0x530972`, #4047).
+        if !change.night && !change.again {
+            commands.trigger(crate::followers::RaisedEnd(body));
+        }
         // The change's event (0x115 of the ring's flag, `0x51285A`) makes the object 781 of the
         // variant 2 at her, riding with her: its ring (`puffs`), and its sound once (`0x76D545`).
         if !change.again {

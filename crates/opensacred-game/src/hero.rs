@@ -1705,7 +1705,7 @@ impl Fallen {
 /// five seconds it rises with its health full, paying
 /// a share of its gold by the difficulty, the game's (`0x53E4A8`, #976, #1086), at its home
 /// where the scripts gave it one, on its floor (`sdk_ENGINE_TP` at `0x5413ED`, #974), else at
-/// the game's start.
+/// the game's start, its raised dead gone (`followers::RaisedEnd`, #4047).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -1839,6 +1839,8 @@ pub fn fall(
             }
         }
         commands.entity(entity).remove::<(Dies, Fallen)>();
+        // Its raised dead go as it is brought home (`0x541150`–`0x54137A`, #4047).
+        commands.trigger(crate::followers::RaisedEnd(entity));
         if let Some((mut player, mut transitions)) = player {
             transitions
                 .play(&mut player, clips.idle, BLEND)
