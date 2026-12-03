@@ -1660,6 +1660,11 @@ fn dies(
         debug!("drops: {} drops nothing: it rises again", died.entity);
         return;
     }
+    // Nor does a sudden death, which calls no drop (`0x52F3C3`, #4044).
+    if dies.sudden {
+        debug!("drops: {} drops nothing: it died suddenly", died.entity);
+        return;
+    }
     let treasure = heroes.iter().next().map_or(0, |(_, _, effects, _)| {
         treasure(effects, hero_arts.as_deref())
     });

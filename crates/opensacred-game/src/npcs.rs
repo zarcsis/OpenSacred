@@ -14156,6 +14156,14 @@ pub struct Dies {
     /// Whether anyone killed it: a `SetHP` of 0, a summoned follower replaced or a lifetime's
     /// end kills nobody's, which the scripts' kills do not count (`0x534F60`, #1021).
     pub killed: bool,
+    /// Whether it died suddenly, of no strike (the event 9's case `0x52F3C3`,
+    /// `fight::SuddenDeath`, #4044): its death drops nothing, speaks no line, sheds no blood,
+    /// counts in no region and raises no call of death's kills.
+    pub sudden: bool,
+    /// Whether its body goes with its death, leaving no corpse to lie, vanish or be raised:
+    /// one of no dialogue that dies suddenly, hidden and destroyed (`sdk_DESTROY` at
+    /// `0x52FA42`; `fight::SuddenDeath`, #4044).
+    pub vanishes: bool,
     /// Whether it is an undead that rises again (`undead`, #1199): its death drops nothing,
     /// gives no experience and is no kill (`0x533C7F`, `0x534775`).
     pub rises: bool,
@@ -14176,6 +14184,8 @@ impl Dies {
             by_creature: false,
             by_follower: false,
             killed: true,
+            sudden: false,
+            vanishes: false,
             rises: false,
             fallen: false,
             lain: 0.0,
@@ -14314,6 +14324,14 @@ pub(crate) fn die(
     let detail = crate::settings::detail(settings.as_deref());
     for (entity, npc, mut dies, (mind, way), (at, size)) in &mut dying {
         if dies.played {
+            continue;
+        }
+        // A body that goes with its death lies not: it only stops (#4044).
+        if dies.vanishes {
+            commands
+                .entity(entity)
+                .remove::<(Walk, Strikes, Talks, Plays, crowd::InTheWay, ai::Mind)>();
+            dies.played = true;
             continue;
         }
         if let (Some(mind), Some(way)) = (mind, way) {

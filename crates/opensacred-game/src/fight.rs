@@ -90,6 +90,23 @@ pub struct Slay {
     pub target: Entity,
 }
 
+/// A creature's sudden death at `killer`'s hands, of no strike: the event 9 that the pentagram
+/// sends a creature of a level at or below its value 1 (`0x5AC80A`; `spells`, [`die_suddenly`]).
+#[derive(Message, Clone, Copy, Debug)]
+pub struct SuddenDeath {
+    pub killer: Entity,
+    pub target: Entity,
+}
+
+/// A creature dead suddenly that leaves no body ([`die_suddenly`]): hidden at once, and destroyed
+/// once [`VANISHES_AFTER`] frames of the play have run, by which every reader of the deaths has
+/// seen it (`undead::Destroyed`).
+#[derive(Component, Clone, Copy, Debug, Default)]
+struct Vanishes(u8);
+
+/// The frames of the play after which a creature dead suddenly is destroyed ([`Vanishes`]).
+const VANISHES_AFTER: u8 = 3;
+
 /// The dice of the strikes.
 #[derive(Resource)]
 pub(crate) struct Dice(Rng);
@@ -1568,6 +1585,116 @@ fn slay(
     }
 }
 
+/// Kills each creature that dies suddenly ([`SuddenDeath`], the event 9's case `0x52F3C3`;
+/// docs/re/fight.md, "The sudden death (the event 9)"): its health 0, with no strike, so with no
+/// number, line, blood or drop and no record in the statistics or the regions (`npcs::Dies`'
+/// `sudden`); the hero that killed it earns its experience as a strike's kill gives it, raised or
+/// not, and its mount the same (`0x52F471`), another killer through its [`Kill`]; the scripts
+/// count it as a kill and run its death's function. One with a dialogue dies in its dying clip
+/// and lies (`0x52F72A`); any other is gone at once, hidden and destroyed ([`Vanishes`]). An
+/// immortal one lives.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+pub(crate) fn die_suddenly(
+    mut commands: Commands,
+    mut deaths: MessageReader<SuddenDeath>,
+    (mut dice, mut experience, rules): (ResMut<Dice>, ResMut<Experience>, Res<Rules>),
+    mut targets: Query<
+        (
+            &mut Health,
+            Option<&Worth>,
+            Option<&Ranked>,
+            Has<Immortal>,
+            Has<crate::npcs::Talk>,
+        ),
+        (Without<Dies>, Without<Body>),
+    >,
+    heroes: Query<
+        (
+            Option<&crate::effects::Effects>,
+            Option<&Holding>,
+            Option<&Combat>,
+        ),
+        With<Body>,
+    >,
+    mut kills: MessageWriter<Kill>,
+) {
+    for death in deaths.read() {
+        let Ok((mut health, worth, rank, immortal, talks)) = targets.get_mut(death.target) else {
+            continue;
+        };
+        if immortal || health.current == 0 {
+            continue;
+        }
+        health.current = 0;
+        let mut dies = Dies::new(dice.0.below(2));
+        dies.sudden = true;
+        dies.vanishes = !talks;
+        if let Ok((effects, holding, combat)) = heroes.get(death.killer) {
+            let effects = effects.map(|effects| effects.list()).unwrap_or_default();
+            let bonus = Slayer::of(&effects, holding, combat).bonus;
+            let worth = worth.map(|worth| (*worth, rank.copied(), bonus));
+            let earned = earn(
+                &mut experience,
+                &rules,
+                (death.target, None),
+                &health,
+                worth,
+            );
+            // Its mount takes the same, whole, where it rides (the event `0x10D`, #3393).
+            if earned > 0 {
+                commands.queue(move |world: &mut World| crate::npcs::mount_earns(world, earned));
+            }
+        } else {
+            dies.by_creature = true;
+            if let Some(&worth) = worth {
+                kills.write(Kill {
+                    killer: death.killer,
+                    victim: death.target,
+                    worth,
+                    level: health.level,
+                    rank: rank.map_or(Rank::Common, |rank| rank.0),
+                });
+            }
+        }
+        info!(
+            "fight: {} dies suddenly at {}'s hands",
+            death.target, death.killer
+        );
+        commands.entity(death.target).insert(dies);
+        if !talks {
+            commands
+                .entity(death.target)
+                .insert((Vanishes::default(), Visibility::Hidden));
+        }
+    }
+}
+
+/// Destroys each creature dead suddenly once [`VANISHES_AFTER`] frames of the play have run
+/// since its death ([`Vanishes`], `sdk_DESTROY` at `0x52FA42`), as a hidden body's end destroys
+/// it (`undead::Destroyed`); one that its death's function gave health back stands again, seen
+/// (`0x53E460`, `scripts`).
+fn vanish(mut commands: Commands, mut vanishing: Query<(Entity, &mut Vanishes, Has<Dies>)>) {
+    for (entity, mut vanishes, dead) in &mut vanishing {
+        if !dead {
+            commands
+                .entity(entity)
+                .remove::<Vanishes>()
+                .insert(Visibility::Inherited);
+            continue;
+        }
+        vanishes.0 += 1;
+        if vanishes.0 >= VANISHES_AFTER {
+            commands
+                .entity(entity)
+                .remove::<Vanishes>()
+                .insert(crate::undead::Destroyed(0.0));
+        }
+    }
+}
+
 /// Takes each strike from nobody ([`Burn`], `0x56B130` for the attacker's id 0;
 /// `opensacred_rules::fight::nobodys_strike`): its damage, through the target's resistances, takes
 /// its health down, shows over it and makes it speak, its poison poisons it, and at 0 it dies at
@@ -2536,6 +2663,7 @@ impl Plugin for FightPlugin {
             .add_message::<Gift>()
             .add_message::<Burn>()
             .add_message::<Slay>()
+            .add_message::<SuddenDeath>()
             .add_message::<Kill>()
             .add_message::<Struck>()
             .insert_resource(Dice(crate::seed::dice(0)))
@@ -2547,8 +2675,19 @@ impl Plugin for FightPlugin {
             )
             .add_systems(
                 Update,
-                (resolve, gifts, burn, slay, level_up, keep_health, rise).chain(),
+                (
+                    resolve,
+                    gifts,
+                    burn,
+                    slay,
+                    die_suddenly,
+                    level_up,
+                    keep_health,
+                    rise,
+                )
+                    .chain(),
             )
+            .add_systems(Update, vanish.in_set(crate::frame::Unpaused))
             .add_systems(Update, calm.in_set(crate::frame::Unpaused))
             .add_systems(
                 Update,
@@ -3130,6 +3269,66 @@ mod tests {
         assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
         assert!(app.world().resource::<Experience>().points > before);
         assert!(app.world().resource::<Messages<Kill>>().is_empty());
+    }
+
+    #[test]
+    fn a_sudden_death_kills_of_no_strike_and_takes_the_body_of_no_dialogue_away() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<SuddenDeath>()
+            .add_message::<Kill>()
+            .insert_resource(Dice(Rng::of(0, 0, 0)))
+            .init_resource::<Experience>()
+            .init_resource::<Rules>()
+            .add_systems(Update, (die_suddenly, vanish).chain());
+        let world = app.world_mut();
+        let health = Health {
+            current: 1_000,
+            most: 1_000,
+            level: 5,
+        };
+        let hero = world.spawn(Body::standing()).id();
+        let plain = world.spawn((health, Worth([100, 0]))).id();
+        let talker = world
+            .spawn((health, Worth([100, 0]), crate::npcs::Talk("one".into())))
+            .id();
+        let immortal = world.spawn((health, Worth([100, 0]), Immortal)).id();
+        let risen = world.spawn((health, Worth([100, 0]))).id();
+        for target in [plain, talker, immortal, risen] {
+            world.write_message(SuddenDeath {
+                killer: hero,
+                target,
+            });
+        }
+        app.update();
+        let world = app.world();
+        let current = |entity| world.get::<Health>(entity).unwrap().current;
+        assert_eq!((current(plain), current(talker)), (0, 0));
+        assert_eq!(current(immortal), health.current);
+        assert!(world.get::<Dies>(immortal).is_none());
+        // Of no strike, so of no blood, line, drop or region's count, and its experience the
+        // hero's as a strike's kill gives it.
+        let dies = world.get::<Dies>(plain).unwrap();
+        assert!(dies.sudden && dies.vanishes && dies.killed && !dies.by_creature);
+        let dies = world.get::<Dies>(talker).unwrap();
+        assert!(dies.sudden && !dies.vanishes && dies.killed);
+        assert!(world.resource::<Experience>().points > 0);
+        assert!(world.resource::<Messages<Kill>>().is_empty());
+        // The one of no dialogue is hidden at once and destroyed some frames on; the one of a
+        // dialogue lies.
+        assert_eq!(world.get::<Visibility>(plain), Some(&Visibility::Hidden));
+        assert!(world.get::<Visibility>(talker).is_none());
+        assert!(world.get::<crate::undead::Destroyed>(plain).is_none());
+        // One that its death's function gives health back stands again, seen.
+        app.world_mut().entity_mut(risen).remove::<Dies>();
+        for _ in 0..VANISHES_AFTER {
+            app.update();
+        }
+        let world = app.world();
+        assert!(world.get::<crate::undead::Destroyed>(plain).is_some());
+        assert!(world.get::<crate::undead::Destroyed>(talker).is_none());
+        assert!(world.get::<crate::undead::Destroyed>(risen).is_none());
+        assert_eq!(world.get::<Visibility>(risen), Some(&Visibility::Inherited));
     }
 
     #[test]

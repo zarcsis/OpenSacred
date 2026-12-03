@@ -3426,6 +3426,7 @@ impl Plugin for ScriptsPlugin {
                 Update,
                 deaths
                     .after(crate::fight::resolve)
+                    .after(crate::fight::die_suddenly)
                     .after(npcs::script_healths)
                     .before(npcs::die)
                     .in_set(Playing),
