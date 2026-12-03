@@ -346,9 +346,68 @@ pub fn ride_slot(has: impl Fn(u16) -> bool) -> Option<u16> {
     [RIDE_IDLE, RIDE].into_iter().find(|&slot| has(slot))
 }
 
+/// How a rider's order turns its mount, the rider sitting on its bone, off the line from it to
+/// the order's target or point (docs/re/horses.md, "The mount's turns").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MountTurn {
+    /// `0x4DBAD0`: a strike's and a weapon art's, by [`STRIKE_ANGLE`].
+    Strike,
+    /// `0x4DBB70`: a shot's of a bow or a crossbow and the Wood Elf's arts', by [`SHOT_ANGLE`].
+    Shot,
+    /// `0x4DBC10`: a cast's, straight.
+    Straight,
+}
+
+/// The angle of [`MountTurn::Strike`], in radians (the float `0xBF4A3D71`), turned the other way
+/// for the Vampiress's two forms.
+pub const STRIKE_ANGLE: f32 = -0.79;
+/// The angle of [`MountTurn::Shot`], in radians (the double at `0x890ED0`).
+pub const SHOT_ANGLE: f32 = 1.479;
+/// The boat, a mount that a shot leaves unturned (`0x757`).
+pub const BOAT: u32 = 1_879;
+
+/// The angle by which `turn` turns the line from a rider of the creature type `rider` on a mount
+/// of the type `mount` to its target or point, in radians of the cells' frame, a positive one
+/// clockwise on the screen (`x′ = x·cos a − y·sin a`, `y′ = x·sin a + y·cos a`; `0x4DBAD0`,
+/// `0x4DBB70`, `0x4DBC10`): the mount heads 45° anticlockwise of a strike's target, the
+/// Vampiress's 45° clockwise, and 85° clockwise of a shot's.
+pub fn mount_angle(turn: MountTurn, rider: u32, mount: u32) -> f32 {
+    match turn {
+        MountTurn::Strike
+            if matches!(
+                rider,
+                crate::arts::VAMPIRESS_BY_DAY | crate::arts::VAMPIRESS_BY_NIGHT
+            ) =>
+        {
+            -STRIKE_ANGLE
+        }
+        MountTurn::Strike => STRIKE_ANGLE,
+        MountTurn::Shot if mount == BOAT => 0.0,
+        MountTurn::Shot => SHOT_ANGLE,
+        MountTurn::Straight => 0.0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strike_turns_the_mount_45_degrees_off_its_target_a_shot_85_and_a_cast_none() {
+        // The Dark Elf's and the Seraphim's strikes one way, the Vampiress's by day and by night
+        // the other.
+        for rider in [1, 2, 4, 5, 9] {
+            assert_eq!(mount_angle(MountTurn::Strike, rider, 551), -0.79, "{rider}");
+        }
+        for rider in [6, 7] {
+            assert_eq!(mount_angle(MountTurn::Strike, rider, 551), 0.79, "{rider}");
+        }
+        // A shot whatever the rider, but on the boat.
+        assert_eq!(mount_angle(MountTurn::Shot, 6, 551), 1.479);
+        assert_eq!(mount_angle(MountTurn::Shot, 5, BOAT), 0.0);
+        assert_eq!(mount_angle(MountTurn::Strike, 5, BOAT), -0.79);
+        assert_eq!(mount_angle(MountTurn::Straight, 6, 551), 0.0);
+    }
 
     #[test]
     fn the_gladiator_the_dark_elf_and_the_vampiress_steal_horses() {

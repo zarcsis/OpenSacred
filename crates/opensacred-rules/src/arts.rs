@@ -3461,6 +3461,28 @@ pub fn turns_to_point(kind: u32, art: u16) -> bool {
     }
 }
 
+/// How the executor of the hero of the creature type `kind` turns his mount as `art` starts from
+/// the saddle, to the order's target where it is `targeted`, else to its point
+/// (docs/re/horses.md, "The mount's turns"); none where it turns no mount. Every class's
+/// `Hardhit` and every art of the Seraphim (1), the Gladiator (2), the Dark Elf (4) and the
+/// Vampiress (6, 7) turn it as a strike does; the Wood Elf's (5) arts with a target as a shot
+/// does; the Daemon's (9) breath 1102 straight and his forms 1097 to 1100 with a target as a
+/// strike. A shot of a bow, the art's own or not, turns it as a shot whatever the art, and a
+/// spell straight (`crate::spells::turn`).
+pub fn mount_turn(kind: u32, art: u16, targeted: bool) -> Option<crate::horses::MountTurn> {
+    use crate::horses::MountTurn;
+    if style(art) == Some(Style::Hardhit) {
+        return Some(MountTurn::Strike);
+    }
+    match kind {
+        1 | 2 | 4 | 6 | 7 => Some(MountTurn::Strike),
+        5 => targeted.then_some(MountTurn::Shot),
+        9 if art == 1102 => Some(MountTurn::Straight),
+        9 if matches!(art, 1097..=1100) && targeted => Some(MountTurn::Strike),
+        _ => None,
+    }
+}
+
 /// The bit of a creature's class in the tables' masks (`0x4D1B20`, `0x4D24C0`); 0 for a creature
 /// that is no hero.
 pub fn class_mask(kind: u32) -> u32 {

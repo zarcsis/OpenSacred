@@ -991,9 +991,14 @@ fn make(
         on_the_way,
     ) in &mut heroes
     {
-        // From the saddle its spells take the rider's clips, its `Hardhit` the rider's 194, and
-        // it does not turn to its target (#2302).
+        // From the saddle its spells take the rider's clips and its `Hardhit` the rider's 194
+        // (#2302), and its orders turn the horse with him (#4045).
         let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+        // The type of the horse he rides, which a shot's turn of it reads.
+        let mount = seat
+            .and_then(crate::riding::Seat::ridden)
+            .and_then(|horse| creatures.get(horse).ok())
+            .map_or(0, |(_, _, mind, _)| mind.creature);
         // How many times as long set 59 makes the Daemon's 1094 last (#3136).
         let flight_times = holding.map_or(1.0, |holding| holding.0.sets.flight_times());
         // The reach of the hero and a creature, by their sizes (`0x4DBC60`, #642).
@@ -1048,16 +1053,17 @@ fn make(
                     .filter(|_| making.target != hero)
                     .map(|(_, at, ..)| at.translation());
                 let point = making.point.or(aimed).unwrap_or(here);
-                // On foot its cast turns him first, at once, to its target else its point, or to
-                // its point, by the spell (`0x51E110`'s cases; docs/re/arts.md, "The spells'
-                // cast"); a spell that does not turn him leaves him facing as he faced.
+                // Its cast turns him first, at once, to its target else its point, or to its
+                // point, by the spell (`0x51E110`'s cases; docs/re/arts.md, "The spells' cast"),
+                // from the saddle his horse with him, straight (`0x4DBC10`; seen, #4045); a spell
+                // that does not turn him leaves him facing as he faced.
                 let toward = match spells::turn(making.art) {
                     Some(spells::Turn::Target) => aimed.unwrap_or(point),
                     Some(spells::Turn::Point) => point,
                     None => here,
                 };
                 let toward = (toward - here).with_y(0.0);
-                if !riding && toward.length() > f32::EPSILON {
+                if toward.length() > f32::EPSILON {
                     transform.rotation = hero::facing(toward);
                 }
                 let level = making.level.or_else(|| {
@@ -1290,13 +1296,42 @@ fn make(
                     "making: {} made {distance:.0} from its target, its distance {at:.0}",
                     making.art
                 );
-                // From the saddle a `Hardhit` turns the rider to its target first, and the
-                // horse it sits on with it (`0x4DBAD0`; seen, #2908); any other art keeps the
-                // pair's facing.
-                if !riding || arts::style(making.art) == Some(Style::Hardhit) {
-                    transform.rotation = hero::facing((target - here).with_y(0.0));
+                // From the saddle his order turns the horse with him by its executor, off the
+                // line to its target, a shot of a bow as a shot does (`0x4DBAD0`, `0x4DBB70`;
+                // docs/re/horses.md, "The mount's turns"; seen, #2908, #4045); an art of no such
+                // turn keeps the pair's facing.
+                let toward = (target - here).with_y(0.0);
+                if !riding {
+                    transform.rotation = hero::facing(toward);
+                } else if let Some(turn) = bow
+                    .map(|_| opensacred_rules::horses::MountTurn::Shot)
+                    .or_else(|| arts::mount_turn(arts.kind, making.art, true))
+                    && let Some(facing) =
+                        crate::riding::mount_facing(toward, turn, (arts.kind, mount))
+                {
+                    transform.rotation = facing;
                 }
-            } else if !riding && arts::turns_to_point(arts.kind, making.art) {
+            } else if riding {
+                // From the saddle, made on no living creature, it turns the horse with him by
+                // its executor to the dead one it raises, else to its point, one made on himself
+                // of no point keeping the pair's facing (docs/re/horses.md, "The mount's turns",
+                // #4045).
+                let toward = if raises {
+                    corpses
+                        .get(making.target)
+                        .ok()
+                        .map(|(at, _)| at.translation())
+                } else {
+                    making.point
+                };
+                if let Some(toward) = toward
+                    && let Some(turn) = arts::mount_turn(arts.kind, making.art, false)
+                    && let Some(facing) =
+                        crate::riding::mount_facing(toward - here, turn, (arts.kind, mount))
+                {
+                    transform.rotation = facing;
+                }
+            } else if arts::turns_to_point(arts.kind, making.art) {
                 // Made on no living creature, it turns him on foot at once, before its clip, to the
                 // dead one it raises, else to its point where his executor turns to the order's
                 // point (docs/re/arts.md, "The maker's turn"); one made on himself, of no point,
@@ -1785,10 +1820,10 @@ fn make(
                 if playing.struck == 0 && playing.points.first().is_some_and(|&p| due(p, done)) {
                     playing.struck = 1;
                     arts.start(making.art);
-                    // The fireball turns him again on foot as it acts, to its target's place of
-                    // that tick where it has one (`0x522480` at `0x5235D1`).
-                    if !riding
-                        && spells::turns_at_act(making.art)
+                    // The fireball turns him again as it acts, to its target's place of that tick
+                    // where it has one (`0x522480` at `0x5235D1`), from the saddle his horse with
+                    // him (`0x52364D`, #4045).
+                    if spells::turns_at_act(making.art)
                         && playing.target != hero
                         && let Ok((_, at, ..)) = creatures.get(playing.target)
                     {
