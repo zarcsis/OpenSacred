@@ -533,6 +533,24 @@ impl Seat {
     }
 }
 
+/// The facing of a rider of the creature type `rider`, and of the mount of the type `mount` it
+/// sits on, as `turn` turns the pair to `direction` (docs/re/horses.md, "The mount's turns"): the
+/// line turned by the turn's angle, a positive one clockwise on the screen
+/// (`opensacred_rules::horses::mount_angle`); none for a line of no length, which leaves the pair
+/// facing as it faced (docs/decisions/arts.md, "Self-made arts keep the maker's facing").
+pub(crate) fn mount_facing(
+    direction: Vec3,
+    turn: opensacred_rules::horses::MountTurn,
+    (rider, mount): (u32, u32),
+) -> Option<Quat> {
+    let direction = direction.with_y(0.0);
+    if direction.length_squared() < f32::EPSILON {
+        return None;
+    }
+    let angle = opensacred_rules::horses::mount_angle(turn, rider, mount);
+    Some(Quat::from_rotation_y(-angle) * crate::hero::facing(direction))
+}
+
 /// A horse that the hero rides, its place in the way kept aside: it stands under the hero.
 #[derive(Component, Clone, Debug)]
 pub struct Ridden {
@@ -1463,6 +1481,24 @@ const MODEL_ROOT: &str = "__Root";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_strike_turns_the_horse_off_its_target_to_the_riders_hand() {
+        use opensacred_rules::horses::MountTurn;
+        let yaw = |facing: Quat| facing.to_euler(EulerRot::YXZ).0;
+        // A target down the screen to its right, at +x: the Dark Elf's horse heads 45°
+        // anticlockwise of it on the screen, the Vampiress's 45° clockwise, a shot's 85°
+        // clockwise, a cast's straight (seen, #4045).
+        let at = Vec3::X;
+        let facing = |turn, rider| mount_facing(at, turn, (rider, 551)).map(yaw);
+        let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 1e-5);
+        assert!(near(facing(MountTurn::Strike, 4), 0.79));
+        assert!(near(facing(MountTurn::Strike, 6), -0.79));
+        assert!(near(facing(MountTurn::Shot, 5), -1.479));
+        assert!(near(facing(MountTurn::Straight, 3), 0.0));
+        // A line of no length leaves the pair as it faced.
+        assert!(mount_facing(Vec3::ZERO, MountTurn::Strike, (4, 551)).is_none());
+    }
 
     #[test]
     fn a_rider_loses_the_seraphims_bolts_and_one_on_foot_keeps_them() {
