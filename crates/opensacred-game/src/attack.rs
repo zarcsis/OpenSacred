@@ -537,9 +537,15 @@ fn engage(
         // The class of what it holds and its hits' share of a strike (`0x4EA1F0`, `0x4EA3F0`).
         let class = holding.map_or(0, |holding| holding.0.class);
         let share = holding.map_or(1.0, |holding| holding.0.share());
-        // From the saddle it strikes as its horse's size reaches (#2302), not turning to its
-        // target, by its own clip (docs/re/horses.md, "Fighting from horseback").
+        // From the saddle it strikes as its horse's size reaches (#2302), by its own clip
+        // (docs/re/horses.md, "Fighting from horseback").
         let riding = seat.is_some_and(|seat| seat.ridden().is_some());
+        // The type of the horse it rides, which a shot's turn of it reads.
+        let mount = seat
+            .and_then(crate::riding::Seat::ridden)
+            .and_then(|horse| targets.get(horse).ok())
+            .and_then(|(_, _, mind, _)| mind)
+            .map_or(0, |mind| mind.creature);
         // The reach of the hero and its target, by their sizes (`0x4DBC60`, #642).
         let reach = minds::reach(
             if riding {
@@ -875,8 +881,21 @@ fn engage(
             continue;
         }
         body.stop();
+        // From the saddle it turns its horse with it, off the line to its target, a strike's
+        // 45° and a shot's 85° (`0x4E50CC`, `0x4E65D5`, `0x4DCF82`, `0x4DD7CC`; docs/re/horses.md,
+        // "The mount's turns", #4045), at the start and at each tick.
         if !riding {
             transform.rotation = hero::facing((aimed - here).with_y(0.0));
+        } else {
+            let turn = if ranged {
+                opensacred_rules::horses::MountTurn::Shot
+            } else {
+                opensacred_rules::horses::MountTurn::Strike
+            };
+            let rider = arts.as_deref().map_or(0, |arts| arts.kind);
+            if let Some(facing) = crate::riding::mount_facing(aimed - here, turn, (rider, mount)) {
+                transform.rotation = facing;
+            }
         }
         if !now && attack.phase != Phase::InBand {
             // In the band, turned to its target, it strikes at the next tick.

@@ -2739,3 +2739,32 @@ fn the_executors_that_turn_their_maker_to_the_point() {
         assert!(!turns_to_point(kind, 1005), "{kind}");
     }
 }
+
+#[test]
+fn the_executors_that_turn_the_mount_from_the_saddle() {
+    use crate::horses::MountTurn;
+    // The four executors as a strike, with a target or not.
+    for kind in [1, 2, 4, 6, 7] {
+        for targeted in [false, true] {
+            assert_eq!(
+                mount_turn(kind, 1050, targeted),
+                Some(MountTurn::Strike),
+                "{kind}"
+            );
+        }
+    }
+    // The Wood Elf's with a target alone, as a shot, but her `Hardhit` as a strike.
+    assert_eq!(mount_turn(5, 1004, true), Some(MountTurn::Shot));
+    assert_eq!(mount_turn(5, 1004, false), None);
+    assert_eq!(mount_turn(5, 1062, true), Some(MountTurn::Strike));
+    // The Mage's and the Dwarf's `Hardhit` alone.
+    assert_eq!(mount_turn(3, 1074, true), Some(MountTurn::Strike));
+    assert_eq!(mount_turn(3, 1000, true), None);
+    assert_eq!(mount_turn(8, 1079, true), Some(MountTurn::Strike));
+    assert_eq!(mount_turn(8, 1085, true), None);
+    // The Daemon's breath straight, his forms with a target as a strike.
+    assert_eq!(mount_turn(9, 1102, false), Some(MountTurn::Straight));
+    assert_eq!(mount_turn(9, 1097, true), Some(MountTurn::Strike));
+    assert_eq!(mount_turn(9, 1100, false), None);
+    assert_eq!(mount_turn(9, 1101, true), None);
+}
