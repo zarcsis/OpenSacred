@@ -105,7 +105,7 @@ pub struct SuddenDeath {
 /// once [`VANISHES_AFTER`] frames of the play have run, by which every reader of the deaths has
 /// seen it (`undead::Destroyed`).
 #[derive(Component, Clone, Copy, Debug, Default)]
-struct Vanishes(u8);
+pub(crate) struct Vanishes(u8);
 
 /// The frames of the play after which a creature dead suddenly is destroyed ([`Vanishes`]).
 const VANISHES_AFTER: u8 = 3;

@@ -136,8 +136,8 @@ use crate::{arts, drops, making};
 /// fixed attack slots' clips (#3894); the version 85 a creature that another carries (#3959); the
 /// version 86 a stuck arrow's place in its creature's neck's frame (#3978); the version 87 a
 /// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
-/// item in flight, out of its weapon set (#4029).
-pub const VERSION: u32 = 88;
+/// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056).
+pub const VERSION: u32 = 89;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
@@ -454,6 +454,8 @@ pub struct Looks {
     pub lightnings: Vec<crate::lightning_strikes::SavedStrike>,
     pub poison_rings: Vec<crate::poison_rings::SavedRing>,
     pub spark_lamps: Vec<crate::hit_sparks::SavedLamp>,
+    /// The changeling's rings' objects (#4056).
+    pub changeling_rings: Vec<crate::changeling_rings::SavedLook>,
 }
 
 impl MapEntities for Looks {
@@ -1145,6 +1147,7 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
         lightnings: crate::lightning_strikes::saved(world),
         poison_rings: crate::poison_rings::saved(world),
         spark_lamps: crate::hit_sparks::saved(world),
+        changeling_rings: crate::changeling_rings::saved(world),
     };
     let looks = crate::names::mapped(
         looks,
@@ -1551,6 +1554,7 @@ fn resume(world: &mut bevy::prelude::World) {
     crate::lightning_strikes::again(world, looks.lightnings);
     crate::poison_rings::again(world, looks.poison_rings);
     crate::hit_sparks::again(world, looks.spark_lamps);
+    crate::changeling_rings::again(world, looks.changeling_rings);
     // The scripts' special objects, once the creatures they hunt are back (#3768).
     let (specials, lost_specials) = loaded(world, &live.refs, live.specials);
     let lost = lost + lost_specials;
@@ -2404,7 +2408,7 @@ pub(crate) mod tests {
     fn the_saves_layout_is_its_versions() {
         assert_eq!(
             (VERSION, layout_digest()),
-            (88, 0x1A61_05F3_6B30_68DA),
+            (89, 0xF962_D682_84E7_BB3E),
             "a saved structure's layout changed: raise VERSION and record the new digest beside \
              it (only the digest where nothing but a name or the tracer changed)"
         );

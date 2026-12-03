@@ -50,8 +50,8 @@ pub fn cast(spell: u16) -> &'static [u32] {
         30 => &[2021],
         31 => &[2051],
         33 => &[2043],
-        36 => &[2059, 2063],
-        37 | 40 => &[2059],
+        // The changeling's `HELF_VERWANDLUNG_CAST` plays at its ring (`changeling_rings`).
+        36 | 37 | 40 => &[2059],
         41 => &[2065],
         60 => &[2118],
         61 => &[2125],
@@ -228,7 +228,7 @@ mod tests {
     #[test]
     fn a_spell_sounds_its_cast_and_its_act() {
         assert_eq!(cast(5), [2000]);
-        assert_eq!(cast(36), [2059, 2063]);
+        assert_eq!(cast(36), [2059]);
         assert_eq!(cast(64), [2122]);
         assert!(cast(3).is_empty());
         assert_eq!(act(13), [2041]);
