@@ -90,11 +90,14 @@ pub struct Slay {
     pub target: Entity,
 }
 
-/// A creature's sudden death at `killer`'s hands, of no strike: the event 9 that the pentagram
-/// sends a creature of a level at or below its value 1 (`0x5AC80A`; `spells`, [`die_suddenly`]).
+/// A creature's sudden death at `killer`'s hands, or at nobody's, of no strike: the event 9
+/// that the pentagram sends a creature of a level at or below its value 1 from its caster
+/// (`0x5AC80A`; `spells`), and that the end of the Vampiress's night form and the hero's return
+/// home after its death send its raised dead from nobody (`0x530C6C`, `0x54134E`;
+/// `followers::RaisedEnd`, #4047); [`die_suddenly`].
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SuddenDeath {
-    pub killer: Entity,
+    pub killer: Option<Entity>,
     pub target: Entity,
 }
 
@@ -1590,7 +1593,8 @@ fn slay(
 /// number, line, blood or drop and no record in the statistics or the regions (`npcs::Dies`'
 /// `sudden`); the hero that killed it earns its experience as a strike's kill gives it, raised or
 /// not, and its mount the same (`0x52F471`), another killer through its [`Kill`]; the scripts
-/// count it as a kill and run its death's function. One with a dialogue dies in its dying clip
+/// count it as a kill and run its death's function. Of no killer it gives no one experience and
+/// is no kill, its death's function still run (`0x52F6CC`). One with a dialogue dies in its dying clip
 /// and lies (`0x52F72A`); any other is gone at once, hidden and destroyed ([`Vanishes`]). An
 /// immortal one lives.
 #[expect(
@@ -1632,42 +1636,76 @@ pub(crate) fn die_suddenly(
         let mut dies = Dies::new(dice.0.below(2));
         dies.sudden = true;
         dies.vanishes = !talks;
-        if let Ok((effects, holding, combat)) = heroes.get(death.killer) {
-            let effects = effects.map(|effects| effects.list()).unwrap_or_default();
-            let bonus = Slayer::of(&effects, holding, combat).bonus;
-            let worth = worth.map(|worth| (*worth, rank.copied(), bonus));
-            let earned = earn(
-                &mut experience,
-                &rules,
-                (death.target, None),
-                &health,
-                worth,
-            );
-            // Its mount takes the same, whole, where it rides (the event `0x10D`, #3393).
-            if earned > 0 {
-                commands.queue(move |world: &mut World| crate::npcs::mount_earns(world, earned));
+        match death.killer {
+            // Of no killer: no one's experience and no kill (`0x52F6CC`).
+            None => {
+                dies.by_creature = true;
+                dies.killed = false;
             }
-        } else {
-            dies.by_creature = true;
-            if let Some(&worth) = worth {
-                kills.write(Kill {
-                    killer: death.killer,
-                    victim: death.target,
-                    worth,
-                    level: health.level,
-                    rank: rank.map_or(Rank::Common, |rank| rank.0),
-                });
-            }
+            Some(killer) => suddenly_killed(
+                &mut commands,
+                (&mut experience, &rules, &mut kills),
+                (killer, heroes.get(killer).ok()),
+                (death.target, &health, worth, rank),
+                &mut dies,
+            ),
         }
         info!(
             "fight: {} dies suddenly at {}'s hands",
-            death.target, death.killer
+            death.target,
+            death
+                .killer
+                .map_or_else(|| "nobody".to_owned(), |killer| killer.to_string())
         );
         commands.entity(death.target).insert(dies);
         if !talks {
             commands
                 .entity(death.target)
                 .insert((Vanishes::default(), Visibility::Hidden));
+        }
+    }
+}
+
+/// What the killer `killer` of a creature that dies suddenly takes ([`die_suddenly`]): the hero,
+/// of its `hero` state, its experience as a strike's kill gives it, raised or not, and its mount
+/// the same (`0x52F471`); another its [`Kill`].
+#[expect(
+    clippy::type_complexity,
+    reason = "the hero's state as its query gives it"
+)]
+fn suddenly_killed(
+    commands: &mut Commands,
+    (experience, rules, kills): (&mut Experience, &Rules, &mut MessageWriter<Kill>),
+    (killer, hero): (
+        Entity,
+        Option<(
+            Option<&crate::effects::Effects>,
+            Option<&Holding>,
+            Option<&Combat>,
+        )>,
+    ),
+    (target, health, worth, rank): (Entity, &Health, Option<&Worth>, Option<&Ranked>),
+    dies: &mut Dies,
+) {
+    if let Some((effects, holding, combat)) = hero {
+        let effects = effects.map(|effects| effects.list()).unwrap_or_default();
+        let bonus = Slayer::of(&effects, holding, combat).bonus;
+        let worth = worth.map(|worth| (*worth, rank.copied(), bonus));
+        let earned = earn(experience, rules, (target, None), health, worth);
+        // Its mount takes the same, whole, where it rides (the event `0x10D`, #3393).
+        if earned > 0 {
+            commands.queue(move |world: &mut World| crate::npcs::mount_earns(world, earned));
+        }
+    } else {
+        dies.by_creature = true;
+        if let Some(&worth) = worth {
+            kills.write(Kill {
+                killer,
+                victim: target,
+                worth,
+                level: health.level,
+                rank: rank.map_or(Rank::Common, |rank| rank.0),
+            });
         }
     }
 }
@@ -3296,7 +3334,7 @@ mod tests {
         let risen = world.spawn((health, Worth([100, 0]))).id();
         for target in [plain, talker, immortal, risen] {
             world.write_message(SuddenDeath {
-                killer: hero,
+                killer: Some(hero),
                 target,
             });
         }

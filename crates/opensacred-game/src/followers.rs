@@ -10,11 +10,12 @@
 //! (`0x53E460`). The decisions are `opensacred_rules::minds`'.
 //!
 //! The Vampiress's arts make followers too: her awakening (1034) raises a dead creature for its
-//! seconds (`raise`), whose kills raise their victims in one case of two (`chain`), and her bats
-//! (1035 to 1037) come beside her and never step off (`bats`). The spider arrow's spiders (1006,
-//! `spiders`) are made here as well, though they follow no one. A follower of the hero takes the
-//! hero's pace (`paces`), and a dead one that a script keeps to rise stands again 20 s later
-//! (`rise_again`, #2459).
+//! seconds (`raise`), whose kills raise their victims in one case of two (`chain`), and which go
+//! in black smoke as her night form ends and as the dead hero is brought home (`end_raised`,
+//! #4047), and her bats (1035 to 1037) come beside her and never step off (`bats`). The spider
+//! arrow's spiders (1006, `spiders`) are made here as well, though they follow no one. A follower
+//! of the hero takes the hero's pace (`paces`), and a dead one that a script keeps to rise
+//! stands again 20 s later (`rise_again`, #2459).
 //!
 //! The scripts hire too (#657, docs/re/ai.md, "The scripts' hired followers"): a `CreateNPC` or
 //! a `SetNPCState` of the tag `0x4B` a follower as above, of `0x37` or `0x71` one of the flag 4,
@@ -609,6 +610,43 @@ fn call_bat(
 /// The flags word's bit of a raised dead creature (`+0x1F4` bit `0x2000000`, `0x511088`), by
 /// which its body vanishes in black smoke (`bodies`, #2514).
 pub(crate) const RAISED: u32 = opensacred_rules::undead::RAISED_DEAD;
+
+/// The end of the raised dead of the master `0` (#4047; docs/re/fight.md, "The senders of the
+/// event 9"): as the Vampiress's night form ends, by her 1023 or her effect 22's end (`forms`,
+/// `0x530972`), and as the dead hero is brought home (`hero::fall`, `0x54134E`).
+#[derive(Event, Clone, Copy, Debug)]
+pub(crate) struct RaisedEnd(pub(crate) Entity);
+
+/// Ends each raised dead follower of the master of a [`RaisedEnd`] that lives (its followers of
+/// the flags' bits `0x100` and `0x2000000`, the chain's too, `0x5307A6`–`0x530C9A`): its figure in
+/// black smoke at its vertices (781 of the variant 1, `bodies::ends`), let go, and dead at
+/// nobody's hands at once, of no strike, gone with no body, drop or experience
+/// (`fight::SuddenDeath`, the event 9 at `0x530C6C`).
+fn end_raised(
+    end: On<RaisedEnd>,
+    mut commands: Commands,
+    mut raised: Query<(Entity, &Follower, &mut Mind, &GlobalTransform), Without<Dies>>,
+    mut deaths: MessageWriter<crate::fight::SuddenDeath>,
+) {
+    for (entity, follower, mut mind, at) in &mut raised {
+        if follower.master != end.0 || mind.flags & RAISED == 0 {
+            continue;
+        }
+        info!("followers: {}'s raised dead {entity} goes", end.0);
+        crate::bodies::ends(
+            &mut commands,
+            entity,
+            at.translation(),
+            opensacred_rules::particles::BodyEnd::Smoke,
+        );
+        commands.entity(entity).remove::<Follower>();
+        mind.flags &= !minds::FOLLOWS;
+        deaths.write(crate::fight::SuddenDeath {
+            killer: None,
+            target: entity,
+        });
+    }
+}
 
 /// Raises the dead creature `corpse` as `master`'s follower (the Vampiress's awakening 1034,
 /// `0x511088`): the corpse itself stands where it lies at `level`, hired, its mark cleared to its
@@ -1327,7 +1365,8 @@ impl Plugin for FollowersPlugin {
                     .run_if(crate::frame::ticked),
             )
             .add_systems(Update, paces.in_set(Step::Crowd))
-            .add_observer(risen);
+            .add_observer(risen)
+            .add_observer(end_raised);
     }
 }
 
@@ -1357,6 +1396,58 @@ mod tests {
         // Nothing changes: nothing moves.
         kept_list(&mut list, vec![e(2), e(3)]);
         assert_eq!(list, [e(3), e(2)]);
+    }
+
+    #[test]
+    fn a_masters_raised_dead_go_in_smoke_at_their_end_dead_at_nobodys_hands() {
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::fight::SuddenDeath>>();
+        world.add_observer(end_raised);
+        let hero = world.spawn(Body::standing()).id();
+        let creature = world.spawn_empty().id();
+        let follower = |master| Follower {
+            master,
+            stepping_off: false,
+            escorted: false,
+            listed: false,
+        };
+        let mind = |flags| {
+            Mind::new(
+                Vec3::ZERO,
+                flags,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (76, 3),
+            )
+        };
+        let raised = minds::FOLLOWS | RAISED;
+        let at = GlobalTransform::default();
+        // Hers, raised; hers, hired; a creature's, raised; hers, raised and lying dead.
+        let gone = world.spawn((follower(hero), mind(raised), at)).id();
+        let hired = world.spawn((follower(hero), mind(minds::FOLLOWS), at)).id();
+        let theirs = world.spawn((follower(creature), mind(raised), at)).id();
+        let dead = world
+            .spawn((follower(hero), mind(raised), at, Dies::new(0)))
+            .id();
+        world.trigger(RaisedEnd(hero));
+        world.flush();
+        let deaths: Vec<(Option<Entity>, Entity)> = world
+            .resource_mut::<Messages<crate::fight::SuddenDeath>>()
+            .drain()
+            .map(|death| (death.killer, death.target))
+            .collect();
+        assert_eq!(deaths, [(None, gone)]);
+        assert!(world.get::<Follower>(gone).is_none());
+        assert_eq!(world.get::<Mind>(gone).unwrap().flags & minds::FOLLOWS, 0);
+        for kept in [hired, theirs, dead] {
+            assert!(world.get::<Follower>(kept).is_some());
+        }
+        // Its black smoke at its vertices, once.
+        assert_eq!(
+            world.query::<&crate::bodies::Ends>().iter(&world).count(),
+            1
+        );
     }
 
     #[test]

@@ -701,7 +701,7 @@ fn pentagrams(
             // 5, its strike, at the trap's factor.
             if level <= pentagram.slays {
                 deaths.write(fight::SuddenDeath {
-                    killer: pentagram.caster,
+                    killer: Some(pentagram.caster),
                     target,
                 });
                 continue;
