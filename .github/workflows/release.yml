@@ -9,7 +9,8 @@
 # maintainer's request: `gh workflow run release.yml -f bump=major`.
 # The newest version that a run publishes gets the player's archive (#1500, #1494): the game in its
 # packaged build and the converter, in the dist profile, our FFmpeg (ffmpeg.yml, #1499), the licenses
-# and a read-me, in a 7z attached to the release with the FFmpeg build's source archives.
+# and a read-me, in a 7z attached to the release; beside it goes a tar of the sources that the
+# licenses of its parts of others ask the release to offer (#4063, docs/08 §4).
 name: Release
 
 on:
@@ -172,6 +173,40 @@ jobs:
         with:
           name: ffmpeg-windows-x64
           path: ffmpeg
+      # The sources that the licenses of the archive's parts of others ask the release to offer, in
+      # one tar (#4063, docs/08 §4): ffmpeg.exe's three source archives as downloaded with the
+      # scripts that build it from them, and the .crate, as crates.io serves it, of every crate
+      # whose license, as cargo-about takes it for THIRD-PARTY-LICENSES.html, is a copyleft one.
+      # The tar is not compressed: its parts are already.
+      - name: Third-party sources
+        shell: pwsh
+        run: |
+          $name = "OpenSacred-$env:TAG-third-party-sources"
+          $dir = New-Item -ItemType Directory -Force $name
+          Copy-Item release\THIRD-PARTY-SOURCES.txt "$dir\README.txt"
+          $ffmpeg = New-Item -ItemType Directory -Force "$dir\ffmpeg"
+          Copy-Item ffmpeg\sources\*, ffmpeg\FFMPEG.md, tools\ffmpeg\build.sh, tools\ffmpeg\versions.toml $ffmpeg
+          $crates = New-Item -ItemType Directory -Force "$dir\crates"
+          cargo fetch --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'cargo fetch' }
+          cargo about generate -c release\about.toml --workspace --format json -o about.json
+          if ($LASTEXITCODE) { throw 'cargo about' }
+          $cache = Join-Path ($env:CARGO_HOME ?? "$HOME\.cargo") registry\cache
+          foreach ($license in (Get-Content about.json -Raw | ConvertFrom-Json).licenses) {
+            if ($license.id -notmatch '^(MPL|LGPL|GPL|AGPL|EPL|EUPL|CDDL)-') { continue }
+            foreach ($crate in $license.used_by.crate) {
+              $file = "$($crate.name)-$($crate.version).crate"
+              if ($crate.source -ne 'registry+https://github.com/rust-lang/crates.io-index') {
+                throw "$file under $($license.id) is not from crates.io"
+              }
+              $found = @(Get-ChildItem "$cache\*\$file")
+              if (-not $found) { throw "$file under $($license.id) is not in $cache" }
+              Copy-Item $found[0] $crates
+            }
+          }
+          7z a -ttar "$name.tar" $name
+          if ($LASTEXITCODE) { throw '7z' }
+          Get-ChildItem -Recurse $dir | Format-Table FullName, Length
       # The archive's folder: the programs, the licenses, the notices and the read-me; no file of
       # the game (docs/08 §3, §4).
       - name: Archive and attach
@@ -186,6 +221,7 @@ jobs:
           if ($LASTEXITCODE) { throw 'cargo about' }
           7z a -t7z -m0=lzma2 -mx=9 "$name.7z" $name
           if ($LASTEXITCODE) { throw '7z' }
-          gh release upload $env:TAG "$name.7z" (Get-ChildItem ffmpeg\sources\*).FullName --clobber
+          $sources = "OpenSacred-$env:TAG-third-party-sources.tar"
+          gh release upload $env:TAG "$name.7z" $sources --clobber
           if ($LASTEXITCODE) { throw 'gh release upload' }
-          Get-Item "$name.7z" | Format-Table Name, Length
+          Get-Item "$name.7z", $sources | Format-Table Name, Length

@@ -38,8 +38,12 @@ What is in the archive
   name the code and fonts they hold of others and their licenses, and FiraMono-LICENSE.txt is the
   license of the game's Fira Mono font.
 - ffmpeg.exe, which the converter runs for the sound, the cutscenes and some textures: FFmpeg
-  under the LGPL 2.1 or later, with libopus and SVT-AV1; FFMPEG.md names its sources, which the
-  release offers beside this archive, and ffmpeg-licenses/ holds the licenses.
+  under the LGPL 2.1 or later, with libopus and SVT-AV1; FFMPEG.md names its sources, and
+  ffmpeg-licenses/ holds the licenses.
+
+The release offers beside this archive OpenSacred-<version>-third-party-sources.tar: the sources
+of FFmpeg, libopus and SVT-AV1, and of the crates under a copyleft license (the MPL-2.0) that the
+game and the converter are built with.
 
 Sacred and Sacred Gold are trademarks of their owner. OpenSacred is not affiliated with, endorsed
 by or sponsored by THQ Nordic, Ascaron Entertainment, GOG or Valve.
