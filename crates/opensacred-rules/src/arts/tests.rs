@@ -2709,3 +2709,33 @@ fn the_daemons_form_is_refused_in_a_town_and_his_forms_where_he_wades() {
     assert!(!refused_where(1096, (true, false), true));
     assert!(!refused_where(1101, (true, false), true));
 }
+
+#[test]
+fn the_executors_that_turn_their_maker_to_the_point() {
+    // The Seraphim's, the Gladiator's, the Dark Elf's and the Vampiress's, by day and by night,
+    // for every art.
+    for kind in [1, 2, 4, 6, 7] {
+        for art in [1003, 1014, 1026, 1028, 1043, 1049, 1050, 1069] {
+            assert!(turns_to_point(kind, art), "{kind} {art}");
+        }
+    }
+    // The Dwarf's for his cannon's three alone.
+    for art in [1085, 1086, 1087] {
+        assert!(turns_to_point(8, art), "{art}");
+    }
+    for art in [1078, 1082, 1084, 1088, 1089] {
+        assert!(!turns_to_point(8, art), "{art}");
+    }
+    // The Daemon's for 1091, 1094, his forms, 1102 and 1103, not for 1092 and 1101.
+    for art in [1091, 1094, 1097, 1098, 1099, 1100, 1102, 1103] {
+        assert!(turns_to_point(9, art), "{art}");
+    }
+    for art in [1090, 1092, 1093, 1095, 1096, 1101, 1104] {
+        assert!(!turns_to_point(9, art), "{art}");
+    }
+    // The Mage's and the Wood Elf's never, nor a creature's.
+    for kind in [0, 3, 5, 10] {
+        assert!(!turns_to_point(kind, 1061), "{kind}");
+        assert!(!turns_to_point(kind, 1005), "{kind}");
+    }
+}

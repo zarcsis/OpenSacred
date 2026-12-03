@@ -962,9 +962,51 @@ pub fn share(spell: u16) -> Option<f32> {
 /// seconds (`0x521D60`'s sub-state 4).
 pub const STANDS_WITHIN: f32 = 0.3;
 
-/// Whether the spell `spell` turns its caster to its target's place as it starts (`0x51E110`):
-/// the fireball alone of those read.
-pub fn turns(spell: u16) -> bool {
+/// What a spell's cast turns its caster to as it starts, at once and before its clip
+/// ([`turn`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// The order's target where it has one, at its place of that tick, else the order's point.
+    Target,
+    /// The order's point, whatever the target.
+    Point,
+}
+
+/// What the spell `spell`'s cast turns its caster to as it starts, each in its own case of the
+/// cast before its clip (`0x51E110`, its jump table `0x521C34`; docs/re/arts.md, "The spells'
+/// cast"): the fireball, 8, the whirlwind 29 and 52 to the target, else the point; 3, 6, 12, 13,
+/// 15, 18, 19, 23, 25, 26, 33, 34, 38 to 40, 42, 43, 49, 50, 53 and 69 to 71 to the point, 13 and
+/// 33 only with a target, which their launch type 1 asks; every other none, its caster left
+/// facing as it faced.
+pub fn turn(spell: u16) -> Option<Turn> {
+    match spell {
+        5 | 8 | 29 | 52 => Some(Turn::Target),
+        3
+        | 6
+        | 12
+        | 13
+        | 15
+        | 18
+        | 19
+        | 23
+        | 25
+        | 26
+        | 33
+        | 34
+        | 38..=40
+        | 42
+        | 43
+        | 49
+        | 50
+        | 53
+        | 69..=71 => Some(Turn::Point),
+        _ => None,
+    }
+}
+
+/// Whether the spell `spell` turns its caster again as it acts, to its target's place of that
+/// tick where the order has a target (`0x522480`, its case at `0x5235D1`): the fireball alone.
+pub fn turns_at_act(spell: u16) -> bool {
     spell == FIREBALL
 }
 
@@ -1318,6 +1360,33 @@ pub fn healing(spell: &Spell, level: u32, lore: f32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cast_turns_its_caster_by_its_spell() {
+        // The fireball, 8, the whirlwind and 52 to the target, else the point.
+        for spell in [5, 8, 29, 52] {
+            assert_eq!(turn(spell), Some(Turn::Target), "{spell}");
+        }
+        // The Mage's lightning strike 33, the Seraphim's 13, 15, 18, 19, the Wood Elf's 3, 38 to
+        // 40 and 42, and the Mage's 23, 25, 26 and 34 to the point.
+        for spell in [
+            3, 6, 12, 13, 15, 18, 19, 23, 25, 26, 33, 34, 38, 39, 40, 42, 43, 49, 50, 53, 69, 70,
+            71,
+        ] {
+            assert_eq!(turn(spell), Some(Turn::Point), "{spell}");
+        }
+        // None of the others: the stone skin 2, the healing 7, the regeneration 32, the
+        // Dwarf's 55 to 59 and the Daemon's 60 to 67, and those that fall to the default.
+        for spell in [
+            1, 2, 4, 7, 9, 10, 11, 14, 16, 17, 20, 21, 22, 24, 27, 28, 30, 31, 32, 35, 36, 37, 41,
+            44, 48, 51, 54, 55, 59, 60, 64, 67, 68, 72,
+        ] {
+            assert_eq!(turn(spell), None, "{spell}");
+        }
+        assert!(turns_at_act(FIREBALL));
+        assert!(!turns_at_act(29));
+        assert!(!turns_at_act(33));
+    }
 
     #[test]
     fn the_hellfire_weighs_the_archers_and_the_casters() {
