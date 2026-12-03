@@ -64,7 +64,9 @@ jobs:
         with:
           path: ~/apt
           key: ${{ steps.image.outputs.apt }}
-      - run: if ls ~/apt/*.deb > /dev/null 2>&1; then sudo dpkg -i ~/apt/*.deb; fi
+      # A package that the image holds at an older version than the set's is deconfigured while the
+      # set replaces it, whatever order its archives come in (#4054).
+      - run: if ls ~/apt/*.deb > /dev/null 2>&1; then sudo dpkg -i --auto-deconfigure ~/apt/*.deb; fi
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Rustdoc's warnings as errors (#2842): a doc comment's link that resolves to nothing, or to
