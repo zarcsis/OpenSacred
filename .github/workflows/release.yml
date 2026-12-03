@@ -1,12 +1,12 @@
 # Versions (docs/03 §3.6): a merged pull request labeled `feature` raises the minor version, one
 # labeled `bug` the patch; the other labels leave it. At most one release a day (#1548): a scheduled
 # run, once the newest release is a day old, counts the version up through the pull requests merged
-# since that release, tags the newest version alone, an annotated tag vX.Y.Z on the squash commit of
-# the pull request that raised it last, and publishes it as a GitHub Release whose notes list the
-# pull requests since the previous release (.github/release.yml); before 1.0.0, a pre-release. Every
-# tag is a release (#3189): the versions between two releases are counted, never tagged. A manual
-# run, `gh workflow run release.yml`, releases at once; the major version is raised only at the
-# maintainer's request: `gh workflow run release.yml -f bump=major` tags the head of main.
+# since that release, tags the newest version alone, an annotated tag vX.Y.Z on the head of main
+# (#4058), and publishes it as a GitHub Release whose notes list the pull requests since the
+# previous release (.github/release.yml); before 1.0.0, a pre-release. Every tag is a release
+# (#3189): the versions between two releases are counted, never tagged. A manual run,
+# `gh workflow run release.yml`, releases at once; the major version is raised only at the
+# maintainer's request: `gh workflow run release.yml -f bump=major`.
 # The newest version that a run publishes gets the player's archive (#1500, #1494): the game in its
 # packaged build and the converter, in the dist profile, our FFmpeg (ffmpeg.yml, #1499), the licenses
 # and a read-me, in a 7z attached to the release with the FFmpeg build's source archives.
@@ -94,9 +94,12 @@ jobs:
           else
             # The version counted up through the pull requests since the newest release, as though
             # each were tagged: one labeled `feature` raises the minor version, one labeled `bug`
-            # the patch. Only the newest version is tagged, on the commit that raised it last.
+            # the patch. Only the newest version is tagged, on the head of main that the run checked
+            # out, which the pull requests after the last that raised it leave at its version: a
+            # tag on an older commit would hold older workflows than main's when a pull request
+            # after it changed one, and GitHub refuses GITHUB_TOKEN such a tag (#4058).
             version=$last
-            # Raises part $1 of the version on commit $2, the tag's message $3.
+            # Raises part $1 of the version.
             raise() {
               local major minor patch
               IFS=. read -r major minor patch <<< "${version#v}"
@@ -105,26 +108,24 @@ jobs:
                 minor) version=v$major.$((minor + 1)).0 ;;
                 patch) version=v$major.$minor.$((patch + 1)) ;;
               esac
-              commit=$2
-              message=$3
             }
 
             for c in $(git rev-list --reverse --first-parent "$last..HEAD"); do
               labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$c/pulls" \
                 --jq ".[] | select(.merge_commit_sha == \"$c\") | .labels[].name")
               if grep -qx feature <<< "$labels"; then
-                raise minor "$c" "$(git log -1 --format=%s "$c")"
+                raise minor
               elif grep -qx bug <<< "$labels"; then
-                raise patch "$c" "$(git log -1 --format=%s "$c")"
+                raise patch
               fi
             done
 
             if [[ -n $BUMP && $BUMP != none ]]; then
-              raise "$BUMP" "$(git rev-parse HEAD)" "The $BUMP version, raised at the maintainer's request"
+              raise "$BUMP"
             fi
 
             if [[ $version != "$last" ]]; then
-              git tag -a "$version" -m "$message" "$commit"
+              git tag -a "$version" -m "$version" HEAD
               git push origin "refs/tags/$version"
               last=$version
             fi
