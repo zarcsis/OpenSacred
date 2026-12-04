@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde_reflection::{ContainerFormat, Format, Named, Registry, VariantFormat};
 
-use super::{Header, Hero, Live, Scripts, VERSION, World};
+use super::{Character, Header, Hero, Live, Scripts, VERSION, World};
 
 mod trace;
 
@@ -44,13 +44,26 @@ const RULE: &str = "keep the saves of the layouts before it reading: a new field
 type Read = fn(&str) -> Result<(), String>;
 
 /// A save's parts: the name of each one's type in a layout, and its read with today's type.
-const PARTS: [(&str, Read); 5] = [
+const PARTS: [(&str, Read); 6] = [
     ("Header", read::<Header>),
+    ("Character", read::<Character>),
     ("Hero", read::<Hero>),
     ("SavedScripts", read::<Scripts>),
     ("World", read::<World>),
     ("Live", read::<Live>),
 ];
+
+/// The parts that a layout of before them lacked, and what a save of it reads them from: the
+/// name of that part's type and the read of its sample (#4192).
+const OLDER: [(&str, &str, Read); 1] = [("Character", "Hero", read_older_character)];
+
+/// A `hero.ron` of the version 92 or older read as a character, as a load reads one
+/// (`Character::older`), its name and class the header's.
+fn read_older_character(text: &str) -> Result<(), String> {
+    Character::older(text, ("a", crate::game::Class::default()))
+        .map(|_| ())
+        .map_err(|error| format!("{error:#}"))
+}
 
 /// A sample read with today's type `T`: RON's error and the sample's line where it stands.
 fn read<T: DeserializeOwned>(text: &str) -> Result<(), String> {
@@ -73,6 +86,7 @@ fn directory() -> PathBuf {
 fn layout() -> Registry {
     layout_of(|trace| {
         root::<Header>(trace)?;
+        root::<Character>(trace)?;
         root::<Hero>(trace)?;
         root::<Scripts>(trace)?;
         root::<World>(trace)?;
@@ -250,10 +264,18 @@ impl<'a> Sampler<'a> {
 fn unread(layouts: &BTreeMap<u32, Registry>) -> Vec<String> {
     let mut unread = Vec::new();
     for (version, layout) in layouts {
-        for (part, read) in PARTS {
+        let older = OLDER
+            .into_iter()
+            .filter(|(part, ..)| !layout.contains_key(*part))
+            .map(|(part, from, read)| (from, read, format!("{part} of its {from}")));
+        let parts = PARTS
+            .into_iter()
+            .filter(|(part, _)| layout.contains_key(*part))
+            .map(|(part, read)| (part, read, part.to_owned()));
+        for (part, read, what) in parts.chain(older) {
             for (number, sample) in samples(layout, part).iter().enumerate() {
                 if let Err(error) = read(sample) {
-                    unread.push(format!("{version}.ron's {part}, sample {number}: {error}"));
+                    unread.push(format!("{version}.ron's {what}, sample {number}: {error}"));
                 }
             }
         }

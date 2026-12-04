@@ -210,7 +210,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/esc_menu.rs`: The menu over a game (#1410; docs/re/menus.md, "The menu over a game
 - `crates/opensacred-game/src/explored.rs`: The land explored
 - `crates/opensacred-game/src/explosions.rs`: The blasts
-- `crates/opensacred-game/src/exports.rs`: The heroes' exports
+- `crates/opensacred-game/src/exports.rs`: The heroes' folder
 - `crates/opensacred-game/src/fade_points.rs`: The points that the trees and the walls fade about
 - `crates/opensacred-game/src/fades.rs`: The scripts' fades
 - `crates/opensacred-game/src/fight.rs`: The fight as the game plays it

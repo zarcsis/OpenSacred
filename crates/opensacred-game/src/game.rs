@@ -1036,12 +1036,12 @@ fn begin(
     let import = request.0.exported.and_then(|slot| {
         let dir = crate::exports::directory_of(settings.as_deref())?;
         match crate::exports::read(&crate::exports::file(&dir, slot)) {
-            Ok((summary, hero)) => {
+            Ok(character) => {
                 info!(
                     "game: the exported {} of the slot {slot} comes into the game",
-                    summary.name
+                    character.name
                 );
-                Some(crate::saves::Import(Box::new(hero)))
+                Some(crate::saves::Import(Box::new(character)))
             }
             Err(e) => {
                 warn!("game: no exported hero in the slot {slot}: {e:#}");

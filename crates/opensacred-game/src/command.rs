@@ -1556,12 +1556,14 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 listed.len(),
                 dir.display()
             )];
-            for (slot, summary) in listed {
-                let experience = crate::exports::read(&crate::exports::file(&dir, slot))
-                    .map_or(0, |(_, hero)| hero.experience.points);
+            for (slot, character) in listed {
                 lines.push(format!(
-                    "{slot}: {} the {:?}, level {}, experience {experience}, wins {:?}",
-                    summary.name, summary.class, summary.level, summary.wins
+                    "{slot}: {} the {:?}, level {}, experience {}, wins {:?}",
+                    character.name,
+                    character.class,
+                    character.level(),
+                    character.experience.points,
+                    character.wins.0
                 ));
             }
             Ok(Outcome { lines, wait: None })
