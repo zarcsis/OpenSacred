@@ -1292,7 +1292,11 @@ pub fn run(
             (
                 Has<crate::hero_held::HeroHeld>,
                 Option<&crate::riding::Seat>,
-                (Has<crate::fight::Downed>, Has<crate::fight::Pushed>),
+                (
+                    Has<crate::fight::Downed>,
+                    Has<crate::fight::Pushed>,
+                    Has<crate::knock_down::KnockHeld>,
+                ),
             ),
         ),
         Has<Dies>,
@@ -1314,7 +1318,7 @@ pub fn run(
         mut transform,
         mut body,
         (striking, defending),
-        (making, picking, collects, (held, seat, (downed, pushed))),
+        (making, picking, collects, (held, seat, (downed, pushed, knock_held))),
         dying,
         flies,
         (effects, holding, unseen, attack),
@@ -1323,8 +1327,9 @@ pub fn run(
         // Held, it stands still, its clip too (`hero_held`); mounting a horse or getting off,
         // its clip plays (`riding`, #2299).
         // Knocked down, it lies where its fall throws it (`knock_down`, #2311); knocked back, it
-        // slides (#2901).
-        if held || downed || pushed || seat.is_some_and(crate::riding::Seat::busy) {
+        // slides (#2901) and takes no step for its hold, a walk ordered meanwhile waiting for its
+        // end (`0x4F479E`, #4147).
+        if held || downed || pushed || knock_held || seat.is_some_and(crate::riding::Seat::busy) {
             continue;
         }
         // Riding, it goes at its horse's speeds, by no stair, teleport or entrance, and every
