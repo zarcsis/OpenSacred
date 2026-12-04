@@ -1,7 +1,8 @@
 //! glTF 2.0 binary (`.glb`) of a GRN model (docs/02 §4.2, §4.5). The skeleton becomes a tree of
-//! nodes, and every drawn mesh a skinned mesh with one primitive per pass; the materials refer to
-//! the PNG masters of `opensacred-convert textures`. Animation clips become glTF animations of the
-//! bone nodes ([`crate::animation`] turns their curves into keyframes). The game's models are
+//! nodes, and every drawn mesh a skinned mesh with one primitive per pass, the meshes in the
+//! order of their first passes ([`states`]); the materials refer to the PNG masters of
+//! `opensacred-convert textures`. Animation clips become glTF animations of the bone nodes
+//! ([`crate::animation`] turns their curves into keyframes). The game's models are
 //! Z-up, as exported from 3ds Max, and glTF is Y-up: positions, directions and transforms are
 //! turned by −90° about X, a rotation, so the winding stays counter-clockwise, and a model facing
 //! Max's front (−Y) faces glTF's front (+Z). In the bind pose 719 of the 875 biped models face
@@ -184,7 +185,7 @@ pub fn export(
     let mut roots = vec![skeleton_root];
     let mut meshes = Vec::new();
     let mut skins = Vec::new();
-    for (index, mesh) in model.meshes.iter().enumerate() {
+    for (index, mesh) in states(model) {
         let passes: Vec<_> = model.passes.iter().filter(|p| p.mesh == index).collect();
         let drawn: Vec<_> = passes
             .iter()
@@ -254,6 +255,23 @@ pub fn export(
     }
     let json = serde_json::to_vec(&root).context("serializing the glTF JSON")?;
     Ok((glb(json, gltf.buffer)?, gltf.stats))
+}
+
+/// The meshes of `model` that its passes draw, each with its index, in the order of their first
+/// passes: the order of the model's rendering states in the original (`GrannyLockNextRenderingState`
+/// in `0x767FB0` and `0x405C90`; docs/re/effects.md, "In `opensacred-game`", the variant 2;
+/// #4160), `DWARF.GRN`'s body, head and skirt, its meshes 2, 0 and 1.
+fn states<'m, 'a>(model: &'m Model<'a>) -> Vec<(usize, &'m Mesh<'a>)> {
+    let mut order: Vec<usize> = Vec::new();
+    for pass in &model.passes {
+        if !order.contains(&pass.mesh) {
+            order.push(pass.mesh);
+        }
+    }
+    order
+        .into_iter()
+        .filter_map(|index| Some((index, model.meshes.get(index)?)))
+        .collect()
 }
 
 /// A color material without a name: the default material of a 3ds Max object with none
@@ -1659,6 +1677,29 @@ mod tests {
         assert_eq!(bone_name(b"Weapon_Bone01"), b"Bone_weapon_01");
         assert_eq!(bone_name(b"Weapon_bone01"), b"Bone_weapon_01");
         assert_eq!(bone_name(b"Bip01 R Hand"), b"Bip01 R Hand");
+    }
+
+    #[test]
+    fn the_meshes_come_in_the_order_of_their_first_passes() {
+        // The ring's pass first, then the helper's, then the body's two.
+        let mut model = model();
+        model.passes.rotate_left(1);
+        let (data, _) = export(&skeleton(), &model, &[], &[], uri).unwrap();
+        let glb = Glb::read(&data);
+        let name = |value: &Value| value["name"].as_str().unwrap().to_owned();
+        let meshes: Vec<_> = glb.json["meshes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(name)
+            .collect();
+        assert_eq!(meshes, ["Ring", "Body"]);
+        let roots = glb.json["scenes"][0]["nodes"].as_array().unwrap();
+        let nodes: Vec<_> = roots[1..]
+            .iter()
+            .map(|node| name(&glb.json["nodes"][usize::try_from(node.as_u64().unwrap()).unwrap()]))
+            .collect();
+        assert_eq!(nodes, ["Ring", "Body"]);
     }
 
     #[test]
