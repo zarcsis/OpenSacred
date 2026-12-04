@@ -629,15 +629,30 @@ pub fn rundum_hops(art: u16) -> bool {
 }
 
 /// How a `Rundum`'s first frame starts its regeneration (#2995): the generic executor's 1000
-/// none, the Dwarf's none ([`DWARF_RUNDUM_STARTS`]), the Dark Elf's 1065 its own id the group
-/// (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's 1038 and 1073 so its time
-/// to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a start of no group, `None`
-/// no start.
+/// none, the Gladiator's and the Dwarf's none ([`rundum_starts_late`]), the Dark Elf's 1065 its
+/// own id the group (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's 1038 and
+/// 1073 so its time to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a start of
+/// no group, `None` no start.
 pub fn rundum_starts(art: u16) -> Option<Option<u16>> {
     match art {
-        1000 | DWARF_RUNDUM => None,
+        1000 | GLADIATOR_RUNDUM | DWARF_RUNDUM => None,
         1065 => Some(Some(art)),
         _ => Some(None),
+    }
+}
+
+/// The Gladiator's `Rundum` (`GUI_MOVE_RUNDUMSCHLAG` of his executor `0x4FF0B0`).
+pub const GLADIATOR_RUNDUM: u16 = 1057;
+
+/// What is left of its clip, as a part of it, below which the `Rundum` `art` starts its
+/// regeneration, once, with the group 0, where its first frame starts none ([`rundum_starts`]):
+/// the Gladiator's [`RUNDUM_LEFT`], at the run at which his bones first strike (`0x500CCC`–
+/// `0x500D0C`, #4073), and the Dwarf's without a gun [`DWARF_RUNDUM_STARTS`] (`0x51556D`, #3011).
+pub fn rundum_starts_late(art: u16) -> Option<f32> {
+    match art {
+        GLADIATOR_RUNDUM => Some(RUNDUM_LEFT),
+        DWARF_RUNDUM => Some(DWARF_RUNDUM_STARTS),
+        _ => None,
     }
 }
 pub const DWARF_HARDHIT: u16 = 1079;
@@ -2096,6 +2111,10 @@ pub fn curse(record: &WeaponArt, level: u32) -> f32 {
 /// sets its `+0x1F4` bit `0x20000` (`0x582D50`): while it holds the target does not fight her.
 pub const DOMINATES: f32 = 0.6;
 pub const DOMINATED: u32 = 13;
+
+/// The group of the regeneration that both dominations start at their point, 1024 for 1024 and
+/// 1025 (the group `0x400` at `0x51259E`, #4073).
+pub const DOMINATION: u16 = 1024;
 
 /// How long the domination of `record` at the level in play `level` holds a target of the level
 /// `target` (`0x50E6C0`): its factor `L·[+0x54] + [+0x50]` in seconds, 17 + 3·L by day and
