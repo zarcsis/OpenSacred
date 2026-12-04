@@ -17,7 +17,7 @@ use opensacred_rules::particles::{self, STARGATE_HIGH, STARGATE_WHIRL_ALPHAS, St
 
 use crate::bolt_looks::world;
 use crate::frame::{Playing, Unpaused};
-use crate::fx::{Effect, Orders, Quads, empty, linear, particle_material, particle_texture};
+use crate::fx::{Effect, Orders, Quads, empty, particle_material, particle_texture};
 use crate::game::{AppState, Data};
 use crate::spawning::Rng;
 use crate::{daynight, iso};
@@ -331,7 +331,7 @@ fn turn(
                     Mesh::ATTRIBUTE_COLOR,
                     vertices
                         .iter()
-                        .map(|vertex| linear(vertex.colours[k]))
+                        .map(|vertex| vertex.colours[k])
                         .collect::<Vec<_>>(),
                 );
                 mesh.insert_indices(Indices::U32(indices.clone()));

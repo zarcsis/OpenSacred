@@ -601,7 +601,7 @@ fn dress(
 /// glow white. A
 /// grey of the frame's values in linear light, as the model's material takes it: its texels are
 /// decoded, multiplied by it and encoded again (`standard.wesl`), so that the frame takes the
-/// texels' values times the grey, as the original's device adds them (`fx::linear`; #2169).
+/// texels' values times the grey, as the original's device adds them (#2169).
 fn grey(overlay: Overlay, left: f32, real: f64) -> Color {
     let grey = match overlay {
         Overlay::Lava | Overlay::Speed => lava_skin_grey(left),

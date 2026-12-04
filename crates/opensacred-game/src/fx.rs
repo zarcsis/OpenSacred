@@ -441,11 +441,13 @@ pub(crate) fn wrapped_texture(
     )
 }
 
-/// The particles' material (#2017): Bevy's own, its colour encoded for the frame of sRGB values
-/// before an added one is premultiplied by its alpha (`standard.wesl`'s `PARTICLES`), so that
-/// the texels' and the colours' values are laid over the frame or added to it as they are, as
-/// the original's device blends them (docs/re/effects.md, "Drawing and blending"); Bevy's own
-/// writes linear light, which the frame takes for its values, its middle tones dark. Its vertex
+/// The particles' material (#2017): Bevy's own, its texel encoded for the frame of sRGB values and
+/// multiplied by its vertices' colour, which holds the frame's values (#4148), before an added
+/// one is premultiplied by its alpha (`standard.wesl`'s `PARTICLES`), so that the texels' and
+/// the colours' values are multiplied and laid over the frame or added to it as they are, as
+/// the original's device modulates and blends them (docs/re/effects.md, "Drawing and
+/// blending"); Bevy's own writes linear light, which the frame takes for its values, its middle
+/// tones dark. Its vertex
 /// stage takes an orthographic view's depth relative to the point the camera looks at
 /// (`effects.wesl`, #3935).
 pub(crate) type Effect = ExtendedMaterial<StandardMaterial, Particles>;
@@ -661,14 +663,6 @@ pub(crate) fn plain_blend_material() -> Effect {
     }
 }
 
-/// A colour of the frame's values in linear light, as the vertices of an [`Effect`] take it: its
-/// texels are decoded, multiplied by it and encoded again, so that the frame takes their values'
-/// product.
-pub(crate) fn linear([r, g, b, a]: [f32; 4]) -> [f32; 4] {
-    let linear = Color::srgba(r, g, b, a).to_linear();
-    [linear.red, linear.green, linear.blue, linear.alpha]
-}
-
 /// A mesh of no quads, which a system fills each frame ([`Quads::into_mesh`]).
 pub(crate) fn empty() -> Mesh {
     let mut mesh = Mesh::new(
@@ -715,7 +709,7 @@ impl Quads {
         ] {
             self.positions.push((centre + offset).to_array());
             self.uvs.push([corner.x + s * side, corner.y + t * side]);
-            self.colours.push(linear(colour));
+            self.colours.push(colour);
         }
         self.indices
             .extend([base, base + 1, base + 2, base, base + 2, base + 3]);
@@ -811,7 +805,7 @@ impl Quads {
         ] {
             self.positions.push((centre + offset).to_array());
             self.uvs.push(uv);
-            self.colours.push(linear(colour));
+            self.colours.push(colour);
         }
         // Split from its top left to its bottom right, as the original's strip of the bottom
         // left, the top left, the bottom right and the top right is: the colour at its middle,
@@ -830,7 +824,7 @@ impl Quads {
         self.positions
             .extend(corners.map(|corner| corner.to_array()));
         self.uvs.extend([[0.0, 0.0]; 4]);
-        self.colours.extend(colours.map(linear));
+        self.colours.extend(colours);
         self.indices
             .extend([0, 1, 3, 1, 2, 3].map(|index| first + index));
     }
@@ -855,7 +849,7 @@ impl Quads {
         self.positions
             .extend(corners.map(|corner| corner.to_array()));
         self.uvs.extend(uvs.map(|uv| uv.to_array()));
-        self.colours.extend(colours.map(linear));
+        self.colours.extend(colours);
         self.indices
             .extend([0, 1, 2, 0, 2, 3].map(|index| first + index));
     }
