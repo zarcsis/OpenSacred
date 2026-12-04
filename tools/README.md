@@ -79,9 +79,10 @@ uv run python -I tools/game/remote.py screenshot <scratch>/shot.png
 uv run python -I tools/game/remote.py wait-log "sectors" --after 0
 ```
 
-With the original running beside the game under its driver, two more compare them (docs/03 §3.7):
+With the original running beside the game under its driver, three more compare them (docs/03 §3.7):
 - `tools/game/compare.py X,Y …` puts both heroes onto each cell and compares their creatures, and `compare.py stats --types T,… --levels L,…` makes each type at each level in both and compares their fight values (#574, #587);
-- `tools/game/conformance.py [--suites …]` runs the suites of checks against the original, PASS or FAIL each, the experience, the hero, the stats, the drops, the places, the regeneration, the strikes, the arts and the movement (#600).
+- `tools/game/conformance.py [--suites …]` runs the suites of checks against the original, PASS or FAIL each, the experience, the hero, the stats, the drops, the places, the regeneration, the strikes, the arts and the movement (#600);
+- `tools/game/arts.py capture [--original] --root R --set S --classes C,…` makes each art of a class's save in one game from one start and takes its frames at fixed times after the order and its numbers, `numbers` and `sheets` list the two games' differences and lay their frames side by side, `pair` crops chosen frames for an issue, `levels` and `compare-levels` do the same for the hero's values by level and the arts' raises, `saves` makes the game's saves with the arts of the original's, and `hits` counts the share of an art's strikes that land in the game (#4107; the comparison of every art, #4065 to #4106).
 
 ## The original's driver
 
