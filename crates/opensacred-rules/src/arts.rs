@@ -2252,7 +2252,7 @@ pub fn bat_mark(bat: u32) -> u16 {
 /// truncated, of a damage above 1 (`0x56F9B0`–`0x56FB0B`; docs/re/fight.md, "The health's
 /// transfers"), her blood bat's feeding (#4103).
 pub fn feed(damage: u32) -> u32 {
-    if damage > 1 { damage / 2 } else { 0 }
+    damage / 2
 }
 
 /// What her guarding bats of the healths `bats`, in her list's order, take of a strike's damage
