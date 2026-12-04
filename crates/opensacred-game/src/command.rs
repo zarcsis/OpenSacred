@@ -207,6 +207,20 @@ enum Command {
         #[arg(long)]
         plain: bool,
     },
+    /// What the hero holds and wears by the original's slots 0 to 18, as the original's driver's
+    /// `wear` prints them; with ITEM, an item of that type as `item --plain` makes it put on in
+    /// its slot, or in SLOT, as a click in the inventory puts it on, what the slot held put into
+    /// the backpack; with --off SLOT, the item of SLOT put into the backpack; after either, the
+    /// hero's `stats` (#4110)
+    Wear {
+        item: Option<u32>,
+        /// The slot, 0 to 18, that the item goes into
+        #[arg(long, requires = "item")]
+        slot: Option<u8>,
+        /// The slot, 0 to 18, whose item goes into the backpack
+        #[arg(long, conflicts_with = "item")]
+        off: Option<u8>,
+    },
     /// The hero's level, its experience at the level's start: its health, values and points
     /// follow as at a level-up
     Level { level: u32 },
@@ -1490,6 +1504,22 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 .run_system_cached_with(crate::drops::throw_item, throw)
                 .map_err(|e| e.to_string())??;
             Ok(Outcome::say(line))
+        }
+        Command::Wear { item, slot, off } => {
+            in_game(world)?;
+            let dress = match (item, off) {
+                (Some(item), _) => crate::equipment::Dress::On { item, slot },
+                (None, Some(slot)) => crate::equipment::Dress::Off(slot),
+                (None, None) => crate::equipment::Dress::List,
+            };
+            let mut lines = world
+                .run_system_cached_with(crate::equipment::dress_by_command, dress)
+                .map_err(|e| e.to_string())??;
+            if dress != crate::equipment::Dress::List {
+                crate::equipment::refit_now(world)?;
+                lines.extend(debug::stats(world, None)?);
+            }
+            Ok(Outcome { lines, wait: None })
         }
         Command::Export { slot } => {
             in_game(world)?;

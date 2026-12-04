@@ -470,6 +470,17 @@ impl Tables {
         }
     }
 
+    /// An item of the type `item` as its type's record holds it, made by no item maker: a
+    /// script's item (#2743), as the commands `item --plain` and `wear` make one (#4110); none
+    /// where the tables know no such type.
+    pub fn plain(&self, item: u32) -> Option<Dropped> {
+        let known = self.catalogue.kind(item).is_some() || self.categories.contains_key(&item);
+        known.then(|| Dropped {
+            key: PLAIN_KEY,
+            ..self.held_item(item, 0, None)
+        })
+    }
+
     /// The values of `dropped` that its wearer's fight takes (#1290): its own
     /// ([`Self::own_values`]) with what the items in its sockets add (#1661, `0x5BFB60`).
     pub fn values(&self, dropped: &Dropped) -> fight::ItemValues {
@@ -2002,12 +2013,7 @@ pub fn throw_item(
         None => tables.rules.gold(level, &mut dice.0),
     };
     let dropped = if request.plain {
-        let known = tables.catalogue.kind(request.item).is_some()
-            || tables.categories.contains_key(&request.item);
-        known.then(|| Dropped {
-            key: PLAIN_KEY,
-            ..tables.held_item(request.item, 0, None)
-        })
+        tables.plain(request.item)
     } else {
         drops::thrown(
             (&tables.catalogue, &tables.templates),

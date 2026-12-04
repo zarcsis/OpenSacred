@@ -539,6 +539,129 @@ fn click(
     }
 }
 
+/// What the command `wear` does (#4110).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Dress {
+    /// Lists what the hero holds and wears.
+    List,
+    /// Puts an item of the type `item` on, in the slot `slot` or in its own.
+    On { item: u32, slot: Option<u8> },
+    /// Takes the item worn in the slot off into the backpack.
+    Off(u8),
+}
+
+/// The command `wear` (#4110), as the original's driver's (#973): an item of a type as
+/// `item --plain` makes it ([`Tables::plain`]) put on in the slot asked where the class has it
+/// and it takes the item, else in the slot that the right button sends it to from the grid
+/// ([`slot_for`]), the class's and the level's refusals kept and what the slot held put into the
+/// backpack; or the item of a slot put into the backpack. Its lines tell what it did, then what
+/// the hero holds and wears by the original's slots ([`dressed`]).
+pub(crate) fn dress_by_command(
+    In(dress): In<Dress>,
+    mut pack: ResMut<Pack>,
+    (wearing, rules, tables): (Wearing, Res<Rules>, Option<Res<Tables>>),
+    weapon_sets: Option<Res<crate::sets::WeaponSets>>,
+) -> Result<Vec<String>, String> {
+    let tables = tables.ok_or("the items' tables are not read yet")?;
+    let wearer = wearing.wearer().ok_or("no hero")?;
+    let class: Vec<u8> = frames(wearer.creature)
+        .iter()
+        .map(|frame| frame.slot)
+        .collect();
+    let worn = |pack: &Pack, slot: u8| pack.worn.get(usize::from(slot)).cloned().flatten();
+    let mut lines = Vec::new();
+    match dress {
+        Dress::List => {}
+        Dress::Off(slot) => {
+            let (key, old) =
+                worn(&pack, slot).ok_or_else(|| format!("slot {slot} holds nothing"))?;
+            if !pack.unwear(slot, tables.size(old.item)) {
+                return Err(format!(
+                    "no room in the backpack for {key} type {}",
+                    old.item
+                ));
+            }
+            lines.push(format!(
+                "took {key} type {} off slot {slot} into the backpack",
+                old.item
+            ));
+        }
+        Dress::On { item, slot } => {
+            let dropped = tables
+                .plain(item)
+                .ok_or_else(|| format!("item {item} is not in the items' table"))?;
+            let asks = tables.asks(&dropped, &rules);
+            let fits = |slot: u8| class.contains(&slot) && takes(slot, asks.category);
+            let slot = match slot {
+                Some(slot) if fits(slot) => slot,
+                Some(slot) => return Err(format!("slot {slot} of the class takes no item {item}")),
+                None => slot_for(asks.category, |slot| {
+                    class.contains(&slot) && worn(&pack, slot).is_none()
+                })
+                .filter(|&slot| fits(slot))
+                .ok_or_else(|| format!("no slot of the class takes item {item}"))?,
+            };
+            if let Some(why) = refusal(&wearer, &asks) {
+                return Err(format!("the hero may not use item {item}: {why:?}"));
+            }
+            if let Some((key, old)) = worn(&pack, slot) {
+                if !pack.unwear(slot, tables.size(old.item)) {
+                    return Err(format!(
+                        "no room in the backpack for {key} type {}",
+                        old.item
+                    ));
+                }
+                lines.push(format!(
+                    "took {key} type {} off slot {slot} into the backpack",
+                    old.item
+                ));
+            }
+            if !pack.wear_picked(dropped, slot) {
+                return Err(format!("slot {slot} takes nothing"));
+            }
+            if let Some((key, _)) = worn(&pack, slot) {
+                lines.push(format!("put {key} type {item} into slot {slot}"));
+            }
+        }
+    }
+    lines.extend(dressed(&pack, weapon_sets.as_deref()));
+    Ok(lines)
+}
+
+/// What the hero holds and wears by the original's slots 0 to 18 (docs/re/equipment.md), as the
+/// driver's `wear` prints them: `slot N: KEY type T` of each item worn in the window, its key in
+/// the pack, and `slot N: held type T` of the selected weapon set's halves, the left hand's in
+/// 12 and the right's in 13.
+fn dressed(pack: &Pack, weapon_sets: Option<&crate::sets::WeaponSets>) -> Vec<String> {
+    let hands = weapon_sets.and_then(|sets| sets.halves.get(sets.selected));
+    let mut lines: Vec<String> = (0_u8..)
+        .zip(&pack.worn)
+        .filter_map(|(slot, worn)| {
+            let item = match (slot, worn, hands) {
+                (_, Some((key, dropped)), _) => format!("{key} type {}", dropped.item),
+                (12 | 13, None, Some(hands)) => {
+                    format!(
+                        "held type {}",
+                        hands.get(usize::from(slot - 12))?.as_ref()?.item
+                    )
+                }
+                _ => return None,
+            };
+            Some(format!("slot {slot}: {item}"))
+        })
+        .collect();
+    if lines.is_empty() {
+        lines.push("nothing worn".to_owned());
+    }
+    lines
+}
+
+/// Makes the hero's fight anew at once with the items it wears ([`refit`]), as the next frame
+/// would, so that a command's `stats` tell them (#4110).
+pub(crate) fn refit_now(world: &mut World) -> Result<(), String> {
+    world.run_system_cached(refit).map_err(|e| e.to_string())
+}
+
 /// The values of the items that the hero wears in the window (#1290), the last of its
 /// `Holding`'s items, after those of its arms: what a change of its arms keeps (`arsenal`).
 #[derive(Component, Clone, Debug, Default)]
@@ -805,5 +928,38 @@ mod tests {
     fn the_hero_shows_the_worn_slots_and_the_amulets_but_not_the_rings() {
         assert!((0..=7).all(shows) && (14..=17).all(shows));
         assert!(!(8..=13).any(shows) && !shows(18));
+    }
+
+    fn plain(item: u32) -> Dropped {
+        Dropped {
+            kind: opensacred_rules::drops::Kind::Other,
+            item,
+            level: 0,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        }
+    }
+
+    #[test]
+    fn the_listing_tells_the_worn_items_by_their_keys_and_the_hands_by_the_set() {
+        let mut pack = Pack::default();
+        assert_eq!(dressed(&pack, None), ["nothing worn"]);
+        assert!(pack.wear_picked(plain(3847), 1));
+        let mut sets = crate::sets::WeaponSets {
+            selected: 1,
+            ..Default::default()
+        };
+        sets.halves[0][0] = Some(plain(7902));
+        sets.halves[1][1] = Some(plain(7900));
+        assert_eq!(
+            dressed(&pack, Some(&sets)),
+            ["slot 1: 0 type 3847", "slot 13: held type 7900"]
+        );
     }
 }
