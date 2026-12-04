@@ -4,9 +4,10 @@
 //! runs to it as the master goes, nearer it steps off, and farther than 1,500 it is put near it
 //! (`0x4EF150` with the flag `0x100`, `0x4F4770`, `0x4EBF20`). It fights for its master: the
 //! second of the hero's hostiles near the master while the master fights, else the master's
-//! target, and a creature that comes at the master (`0x4F4044`, `0x4E0010`), as any creature
-//! fights another (`ai::pursue`, #630), and no leash sends it home. No sector keeps it
-//! (`npcs::Spawn::roams`); it stays by a fallen hero and takes its health back as the hero rises
+//! target, a creature that comes at the master (`0x4F4044`, `0x4E0010`), and as the master is
+//! struck the second of the hero's hostiles near it, else its attacker (`0x535E8F`,
+//! [`answer_strikes`]), as any creature fights another (`ai::pursue`, #630), and no leash sends
+//! it home. No sector keeps it (`npcs::Spawn::roams`); it stays by a fallen hero and takes its health back as the hero rises
 //! (`0x53E460`). The decisions are `opensacred_rules::minds`'.
 //!
 //! The Vampiress's arts make followers too: her awakening (1034) raises a dead creature for its
@@ -1318,6 +1319,48 @@ pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
     }
 }
 
+/// Sends each follower not fighting of a master struck by a creature at a foe (the event 5's
+/// handler's tail, `0x535E8F`; docs/re/ai.md, "Its foes", #4131): the second nearest of the hero's
+/// hostiles where it stands within 300 of the master, else the attacker
+/// (`opensacred_rules::minds::answers_strike`). It sends none of the flag 4, not being of the flag
+/// `0x100`, nor the Vampiress's guarding bat, which takes her strikes on itself instead (`+0x260`
+/// bit 2, #4103).
+fn answer_strikes(
+    mut commands: Commands,
+    mut hits: MessageReader<crate::fight::Hit>,
+    nearest: Res<Nearest>,
+    places: Query<&GlobalTransform>,
+    foes: Query<(), (With<Mind>, Without<Dies>)>,
+    mut followers: Query<(Entity, &mut Mind, &mut Follower), Without<Dies>>,
+) {
+    for hit in hits.read() {
+        if hit.attacker == hit.target || !foes.contains(hit.attacker) {
+            continue;
+        }
+        let Ok(master) = places.get(hit.target).map(GlobalTransform::translation) else {
+            continue;
+        };
+        let second = nearest
+            .hostiles
+            .get(1)
+            .filter(|&&second| foes.contains(second))
+            .and_then(|&second| Some((second, spot(places.get(second).ok()?.translation()))));
+        let foe = minds::answers_strike(spot(master), hit.attacker, second);
+        for (entity, mut mind, mut follower) in &mut followers {
+            let guards = mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0;
+            if follower.master != hit.target || follower.escorted || guards || !mind.send_at(foe) {
+                continue;
+            }
+            debug!(
+                "followers: {entity} goes at {foe}, as {} struck {}",
+                hit.attacker, hit.target
+            );
+            follower.stepping_off = false;
+            commands.entity(entity).remove::<Walk>();
+        }
+    }
+}
+
 /// The followers and the summonings that make them.
 pub struct FollowersPlugin;
 
@@ -1348,6 +1391,10 @@ impl Plugin for FollowersPlugin {
                     .run_if(crate::frame::ticked),
             )
             .add_systems(Update, paces.in_set(Step::Crowd))
+            .add_systems(
+                Update,
+                answer_strikes.in_set(Step::Crowd).before(crate::ai::Thinks),
+            )
             .add_observer(risen)
             .add_observer(end_raised);
     }
@@ -1379,6 +1426,83 @@ mod tests {
         // Nothing changes: nothing moves.
         kept_list(&mut list, vec![e(2), e(3)]);
         assert_eq!(list, [e(3), e(2)]);
+    }
+
+    #[test]
+    fn a_struck_masters_followers_go_at_the_second_hostile_near_it_else_at_the_attacker() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::fight::Hit>>();
+        world.init_resource::<Nearest>();
+        let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+        let creature = |kind| {
+            Mind::new(
+                Vec3::ZERO,
+                0,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (kind, 2),
+            )
+        };
+        let follower = |kind| {
+            let mut mind = creature(kind);
+            mind.flags = minds::FOLLOWS;
+            mind.side = HIRED_SIDE;
+            mind
+        };
+        let hero = world.spawn(at(0.0)).id();
+        let far_master = world.spawn(at(1_000.0)).id();
+        let goblin = world.spawn((creature(76), at(100.0))).id();
+        let second = world.spawn((creature(76), at(250.0))).id();
+        world.resource_mut::<Nearest>().hostiles = vec![goblin, second];
+        // Hers, free; hers, fighting another; her escort of the flag 4; her guarding bat; the far
+        // master's, free.
+        let free = world
+            .spawn((follower(76), Follower::of(hero), at(50.0)))
+            .id();
+        let busy = world
+            .spawn((follower(76), Follower::of(hero), at(50.0)))
+            .id();
+        world.get_mut::<Mind>(busy).unwrap().send_at(hero);
+        let escort = Follower {
+            escorted: true,
+            ..Follower::of(hero)
+        };
+        let escort = world.spawn((follower(76), escort, at(50.0))).id();
+        let mut bat = follower(596);
+        bat.bat_marked(opensacred_rules::arts::bat_mark(596));
+        let bat = world.spawn((bat, Follower::of(hero), at(50.0))).id();
+        let theirs = world
+            .spawn((follower(76), Follower::of(far_master), at(950.0)))
+            .id();
+        let hit = |attacker, target| crate::fight::Hit {
+            attacker,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: None,
+            sure: true,
+            poison: false,
+            ward: false,
+            hurled: false,
+            object: false,
+            mount: false,
+            marks: false,
+        };
+        world.write_message(hit(goblin, hero));
+        world.write_message(hit(goblin, far_master));
+        world.run_system_once(answer_strikes).unwrap();
+        let foe = |entity| world.get::<Mind>(entity).unwrap().foe();
+        // Hers at the second hostile, 250 from her; the far master's at its attacker.
+        assert_eq!(foe(free), Some(second));
+        assert_eq!(foe(theirs), Some(goblin));
+        // The busy one keeps its fight; the escort and the guarding bat go at none.
+        assert_eq!(foe(busy), Some(hero));
+        assert_eq!(foe(escort), None);
+        assert_eq!(foe(bat), None);
     }
 
     #[test]

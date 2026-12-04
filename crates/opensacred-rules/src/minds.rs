@@ -4457,6 +4457,9 @@ const ARRIVES: f32 = 170.0;
 const DEFENDS: f32 = 350.0;
 const DEFENDS_AT_RANGE: f32 = 600.0;
 const HELPS_WITHIN: f32 = 350.0;
+/// How near a struck master the second of the hero's hostiles takes the followers that the
+/// strike sends (`0x535E8F`).
+const ANSWERS_WITHIN: f32 = 300.0;
 /// The radius about its master, at the camera's zoom 1, at which a follower far from it is put,
 /// by 0.1 radians from behind the master, in 63 tries (`0x4EBF20`, `0x611400`).
 const PUT_AT: f32 = 1_024.0;
@@ -4627,6 +4630,17 @@ pub fn pulled(here: Spot, master: Spot) -> bool {
 pub fn defends(master: Spot, foe: Spot, ranged: bool) -> bool {
     let within = if ranged { DEFENDS_AT_RANGE } else { DEFENDS };
     (foe - master).length() < within
+}
+
+/// The foe that a strike by `attacker` at a follower's master at `master` sends each of its
+/// followers not fighting at (the event 5's handler's tail, `0x535E8F`; docs/re/ai.md, "Its
+/// foes", #4131): the second nearest of the hero's hostiles, `second`, where it stands within 300
+/// of the master, else the attacker.
+pub fn answers_strike<T>(master: Spot, attacker: T, second: Option<(T, Spot)>) -> T {
+    match second {
+        Some((foe, at)) if (at - master).length() < ANSWERS_WITHIN => foe,
+        _ => attacker,
+    }
 }
 
 /// What a child does by its roll of 20 (`0x4F2AD7`).
@@ -7402,6 +7416,12 @@ mod tests {
         assert!(defends(master, at(340.0, 0.0), false));
         assert!(!defends(master, at(360.0, 0.0), false));
         assert!(defends(master, at(590.0, 0.0), true));
+        // A strike at the master sends it at the second hostile within 300, else the attacker.
+        let struck = at(1_000.0, 0.0);
+        assert_eq!(answers_strike(struck, 1, Some((2, at(1_290.0, 0.0)))), 2);
+        assert_eq!(answers_strike(struck, 1, Some((2, at(1_000.0, 300.0)))), 1);
+        assert_eq!(answers_strike(struck, 1, Some((2, at(1_310.0, 0.0)))), 1);
+        assert_eq!(answers_strike(struck, 1, None), 1);
         // Sent at a foe it fights, but not twice, and no leash takes it home.
         let mut wolf = wolf;
         assert!(wolf.follows() && wolf.sent_at() && wolf.fighting());
