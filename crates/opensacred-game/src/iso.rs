@@ -175,7 +175,9 @@ pub const UNTINTED: usize = 8;
 /// draws its effects without the tint; it has the world camera's
 /// projection, whose zoom `daynight` keeps it, and the interface, drawn by the last camera, lies
 /// over both. Its effects are dimmed by the faded sprites before them, which the veil's camera
-/// draws before the world (`veil`, #3851).
+/// draws before the world (`veil`, #3851): while a sprite fades, a second one of it
+/// (`veil::Behind`) draws before it what lies behind the veil, which the frame's copy is laid
+/// back over by what the faded sprites let through (#4080).
 #[derive(Component, Clone, Copy, Default)]
 pub struct Untinted;
 
@@ -190,6 +192,10 @@ pub struct Apart;
 /// [`Apart`] left out.
 pub type Eye<F = With<Camera3d>> = (F, Without<Untinted>, Without<Apart>);
 
+/// The order of the [`Untinted`] camera: after the world's, 0, and the one that draws what lies
+/// behind the veil (`veil::Behind`), 1.
+pub const UNTINTED_ORDER: isize = 2;
+
 /// The [`Untinted`] camera, a child of the world's, at zoom 1.
 pub fn untinted() -> impl Bundle {
     (
@@ -199,7 +205,7 @@ pub fn untinted() -> impl Bundle {
             ..default()
         },
         Camera {
-            order: 1,
+            order: UNTINTED_ORDER,
             clear_color: bevy::camera::ClearColorConfig::None,
             ..default()
         },

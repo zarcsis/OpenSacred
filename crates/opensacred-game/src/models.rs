@@ -271,6 +271,7 @@ impl MaterialExtension for InOrder {
             // (`veil`, #3856).
             if crate::veil::veiled(key.mesh_key) {
                 fragment.shader_defs.push("VEILED".into());
+                fragment.shader_defs.push("VEIL_SPLIT".into());
             }
             fragment.shader_defs.push("NEAREST".into());
             fragment
