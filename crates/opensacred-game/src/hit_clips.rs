@@ -136,6 +136,7 @@ fn ask(
         ),
         With<crate::hero::Body>,
     >,
+    knock_held: Query<(), With<crate::knock_down::KnockHeld>>,
 ) {
     for blow in blows.read() {
         let Ok((health, mind, casting, dies, body, walks)) = creatures.get(blow.target) else {
@@ -170,7 +171,8 @@ fn ask(
         let struck = Struckee {
             alive: !dies && health.is_none_or(|health| health.current > 0),
             casting,
-            held: mind.is_some_and(|mind| mind.held()),
+            // The hero held by a knock-back as a creature held (`0x53588F`, #4147).
+            held: mind.is_some_and(|mind| mind.held()) || knock_held.contains(blow.target),
             rides: mind.is_some_and(|mind| mind.rides.is_some()),
             hero,
             heroes_class: hero.is_some() || mind.is_some_and(|mind| mind.class == HEROES_CLASS),
