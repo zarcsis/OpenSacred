@@ -10308,7 +10308,7 @@ impl Berserk {
     /// A run of `dt` seconds at its bearer's frenzy's share `frenzy` of the effect's whole value:
     /// it fades in by 1 a second, holds through its seconds and fades out by 1 a second; once a
     /// second its beat takes `p = ⌊100·share⌋`, its ribbons `⌊p/12⌋ + 1` and their width `p/150`
-    /// (the step's case `0x3FB`, `0x5B04DC`).
+    /// held within 0.4 and 1.5 (the step's case `0x3FB`, `0x5B04DC`; `0x7B5F30`, #4082).
     pub fn update(&mut self, dt: f32, frenzy: f32) {
         self.clock += dt;
         match self.stage {
@@ -10331,7 +10331,7 @@ impl Berserk {
             self.beat += 1.0;
             let p = (100.0 * frenzy.max(0.0)).trunc();
             self.count = ribbon_count(p);
-            self.width = p / 150.0;
+            self.width = (p / 150.0).clamp(BERSERK_WIDTH.0, BERSERK_WIDTH.1);
         }
     }
 
@@ -10573,6 +10573,9 @@ impl SkullCurse {
 }
 
 /// The ribbons of the share `p` per cent: `⌊p/12⌋ + 1`, at most 8.
+/// The bounds of a berserk's ribbons' width (`0x7B5F30`, #4082).
+const BERSERK_WIDTH: (f32, f32) = (0.4, 1.5);
+
 fn ribbon_count(p: f32) -> u8 {
     #[expect(
         clippy::cast_possible_truncation,
@@ -23391,6 +23394,15 @@ mod tests {
         // A frenzy of 60% of its whole: 6 ribbons of the width 0.4.
         berserk.update(0.6, 0.6);
         assert_eq!(berserk.ribbons(&arc).len(), 6);
+        assert!((berserk.width - 0.4).abs() < 1e-6);
+        // None: one ribbon, still of the width 0.4; a frenzy of 3 its whole: 8 of 1.5 (#4082).
+        let mut held = Berserk::new(60.0, &mut dice);
+        held.update(1.0, 0.0);
+        assert_eq!((held.ribbons(&arc).len(), held.width), (1, 0.4));
+        held.update(1.0, 3.0);
+        assert_eq!((held.ribbons(&arc).len(), held.width), (8, 1.5));
+        held.update(1.0, 0.9);
+        assert!((held.width - 0.6).abs() < 1e-6);
         berserk.update(1.0, 1.0);
         assert_eq!(berserk.ribbons(&arc).len(), 8);
         // Gone a second after its seconds.

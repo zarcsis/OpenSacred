@@ -838,16 +838,19 @@ fn the_other_classes_arts_play_their_executors_clips() {
 fn a_rundum_looks_from_its_classs_part_of_its_clip() {
     // The Gladiator's from 0.3 of its clip to its end: the original's 1057 struck first at
     // +766 ms of about 1.85 s (#644).
-    assert!(!rundum_looks(2, 0.0));
-    assert!(!rundum_looks(2, 0.29));
-    assert!(rundum_looks(2, 0.31));
-    assert!(rundum_looks(2, 0.99));
+    assert!(!rundum_looks(GLADIATOR_RUNDUM, 0.0));
+    assert!(!rundum_looks(GLADIATOR_RUNDUM, 0.29));
+    assert!(rundum_looks(GLADIATOR_RUNDUM, 0.31));
+    assert!(rundum_looks(GLADIATOR_RUNDUM, 0.99));
+    // The Dwarf's without a gun from 0.4 of it (#4083).
+    assert!(!rundum_looks(DWARF_RUNDUM, 0.39));
+    assert!(rundum_looks(DWARF_RUNDUM, 0.41));
     // The Seraphim's throughout: her 1069 struck at +215 and +1249 ms of about 1.45 s.
-    assert!(rundum_looks(SERAPHIM, 0.0));
-    assert!(rundum_looks(SERAPHIM, 0.86));
+    assert!(rundum_looks(1069, 0.0));
+    assert!(rundum_looks(1069, 0.86));
     // The Dark Elf's and the Wood Elf's alike.
-    assert!(rundum_looks(4, 0.1));
-    assert!(rundum_looks(5, 0.95));
+    assert!(rundum_looks(1065, 0.1));
+    assert!(rundum_looks(1061, 0.95));
 }
 
 #[test]

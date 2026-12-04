@@ -252,11 +252,6 @@ impl Playing {
         self.target
     }
 
-    /// The rate its clip plays at, its length over its seconds (the original's `+0x3E6` over 100).
-    pub fn rate(&self) -> f32 {
-        self.length / self.seconds.max(f32::EPSILON)
-    }
-
     /// The share of its clip played on `player`, none where the clip is gone.
     pub fn done(&self, player: &AnimationPlayer) -> Option<f32> {
         player
@@ -3663,8 +3658,9 @@ fn make(
                     continue;
                 }
                 // It looks for the creatures about its bones as its executor runs, on the
-                // world's tick (**hypothesis**, #617), the Gladiator's from 0.3 of its clip.
-                if !arts::rundum_looks(arts.kind, done) || tick.seconds.is_none() {
+                // world's tick (**hypothesis**, #617), the Gladiator's from 0.3 of its clip and
+                // the Dwarf's without a gun from 0.4 (#4083).
+                if !arts::rundum_looks(making.art, done) || tick.seconds.is_none() {
                     continue;
                 }
                 // The tables apart from the arts, whose regeneration each strike starts.

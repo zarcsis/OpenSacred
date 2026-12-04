@@ -2917,7 +2917,7 @@ Read 2026-11-07 for #1092 in Ghidra and by scans of the executable (**confirmed*
 
 `opensacred-game` draws it since #1092 (`dwarf_berserks`, `opensacred_rules::particles::Berserk`): made with the effect in `making`, its model's clip played out of sight at the world's origin, looping at its speed, its nine points read each frame, his `fight::Frenzy` over the effect's whole value taken each second; untinted, at his place in the order, each quad at its own depth from his root (`fx::Orders::borne_by`, #3458), its world light 150 (`daynight::Light`).
 **Seen** 2026-11-07 in the game (not beside the original): the Dwarf of level 3 under his berserk, one pale green ribbon arcing over his head for its first second, none while his frenzy is 0, and up to three swirling about him as it rose to 28 of 34 in a fight.
-Not followed (#4082): its width is `p/150` unheld (`opensacred_rules::particles::Berserk::update`), so that at a frenzy of 0 its ribbon has no width from the first step on, where the original's keeps 0.4.
+`opensacred-game` holds its width within 0.4 and 1.5 since #4082 (`opensacred_rules::particles::Berserk::update`), so that at a frenzy of 0 its one ribbon keeps the width 0.4, as the original's.
 
 ## The Dwarf's war cry
 
@@ -2936,10 +2936,10 @@ Read 2026-11-07 for #1092 in Ghidra and by scans of the executable (**confirmed*
   Its run read the rate 1.2 and the frame's real time (1/60 s, once 1/30), its clock (on the goblin) 0.18 at 0.17 s after the order, 1.0 at 0.85 s and 2.0 at 1.69 s; so it bursts, its clock at 1.1, 0.94 s after the order on the goblin and 0.97 s on himself.
   The frames at 0.9 s show the soft glow at his feet and the first ghost over his head, unburst, and those at 2.0 s the ghosts faint and high over him, as the code's times give.
 
-`opensacred-game` draws it since #1092 (`war_cries`, `opensacred_rules::particles::WarCry`): as the hero's war cry starts, at its clip's rate (`making::Playing::rate`), the three ghosts' models facing as the Dwarf faced, added (`models::Pass::Added`), the glow and the sparks where it burst at their own depths from his root (`fx::Orders::borne_by`); untinted.
+`opensacred-game` draws it since #1092 (`war_cries`, `opensacred_rules::particles::WarCry`): as the hero's war cry starts, at his casts' speed over 100 since #4085 (`fight::Combat`, 1.2 at the start), the three ghosts' models facing as the Dwarf faced, added (`models::Pass::Added`), the glow and the sparks where it burst at their own depths from his root (`fx::Orders::borne_by`); untinted.
 Since #4038 the ghosts are drawn at his place in the order, their texels at their own depths from his root as a model's, depth tested against the models and writing no depth, so that they lie over him where they are nearer and behind him where they are farther; before, they lay wholly under his model (`models::Pass::Under`), by the reading of #2178 that the original draws the system before him.
 The ghosts grow by `0.013·φ` per sixtieth of a second, the original's pace at 60 frames a second, rather than per frame.
-Not followed (#4085): its rate is its clip's (`making::Playing::rate`, the slot 154's 1.0 times `GameSpeed` 1.25), where the original's is `+0x3E6` over 100 (1.2), so that it runs a twenty-fourth fast and bursts at 0.88 s; at 0.9 s after the order its burst's 170 sparks, born white (its ramp's first entry), lie over its glow, where the original's had not burst.
+Not followed: the object is made as the order is taken, not at the world's first tick after it (#4135).
 **Seen** 2026-11-07 in the game (not beside the original): the Dwarf of level 1 crying, three translucent blue dwarfs rising over him one after another, then blue sparks leaping about his feet in a ring of light.
 
 ## The Dwarf's war cry's sign
@@ -2979,6 +2979,8 @@ The frames of #4084 (2026-12-03, the original under the driver of #448) show 10 
 - the object 1155 came 1.17 s after the order; its vector holds 100 slots, of which 12, 26, 41 and 45 lived at its clock's 0.12, 0.22, 0.32 and 0.43 s, and 45 or 46 from then on;
 - its position and its origin are one point, the neck, 37 to 42 units over the ground (the cell's height 0); each particle's place is relative to it, its `y` within −18 and +18 and its `z` within −35 and +5, so that the sparks lie from about 3 to 47 units over the ground, his feet to his head; their sizes 1.1 to 5.3, the mean 3.0; each drawn twice, the gold at its size and the white at 0.4 of it (some 92 quads a frame);
 - in the frames at 2.0, 2.8 and 4.0 s some 8 to 12 small four-pointed gold stars show at once, each a bright core of 2 or 3 pixels in a star some 7 pixels across at the zoom 1, from his head and shoulders down to his belt, none over his legs: the other 35 or so are inside or behind his body, where the depth test hides them, or dim at their ramps' black ends (**hypothesis** for the share of each).
+
+## The Dwarf's armour and steel
 
 Read 2026-11-07 for #1092 in Ghidra and by scans of the executable (**confirmed** by code unless marked).
 
