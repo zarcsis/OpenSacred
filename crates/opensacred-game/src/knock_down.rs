@@ -11,10 +11,11 @@
 //! distance, which each new strike sets anew (the event of the kind 3, `0x531AF7`, which the
 //! original's hero takes as a creature does; seen 2026-11-19).
 //!
-//! A player's hero knocked back by the type 56's dash ([`Knock`], #4133) slides so and is held
-//! 3 s from each knock ([`KnockHeld`], #4147): it takes no step, its blows' damage is 0, they play
-//! no hit clip, and its foes stand off from it, the light of the holds burning at it; the
-//! whirlwind's knocks hold it not yet (#4152).
+//! A player's hero knocked back by the type 56's dash ([`Knock`], #4133) or by a creature's
+//! whirlwind slides so and is held 3 s from each knock ([`KnockHeld`], #4147, #4152): it takes no
+//! step, its blows' damage is 0, they play no hit clip, and its foes stand off from it, the light
+//! of the holds burning at it ([`hold`]). The dash's knock comes after the strike that sends it,
+//! whose blow lands; a whirlwind's bolt's before its own strike, whose blow the hold makes 0.
 //!
 //! The fall's voice line of one that falls unconscious (`0x6770E0`, `0x6852B0`) is not spoken,
 //! no hero's voice holding one (a companion's is `followers::faint`'s, #3087). Its butterflies are `knockouts`' (the
@@ -116,9 +117,19 @@ impl Default for Dice {
     }
 }
 
-/// Knocks each hero sent a [`Knock`] back and holds it [`KNOCK_HOLD`], each knock anew, burning in
-/// the light of the holds (`0x531AF7`, `0x531BB6`), unless its set 55 refuses the knock-back by
-/// its roll (`0x531AE8`'s query `0x50`, `0x55D260`; docs/re/sets.md §5, #3437).
+/// Knocks the player's hero back `left` from `from` and holds it [`KNOCK_HOLD`], each knock anew,
+/// its slide's distance and its hold set again rather than added to, burning in the light of the
+/// holds (`0x531AF7`, `0x531BB6`; docs/re/ai.md, "The player's hero held").
+pub(crate) fn hold(commands: &mut Commands, hero: Entity, from: Vec3, left: f32) {
+    info!("knock_down: the hero is knocked back {left:.0} and held");
+    commands
+        .entity(hero)
+        .insert((Pushed { from, left }, KnockHeld(KNOCK_HOLD)));
+    crate::holding_sights::burn(commands, hero, opensacred_rules::particles::BURNING_KNOCKED);
+}
+
+/// Knocks each hero sent a [`Knock`] back and holds it ([`hold`]), unless its set 55 refuses the
+/// knock-back by its roll (`0x531AE8`'s query `0x50`, `0x55D260`; docs/re/sets.md §5, #3437).
 fn knocks(
     mut commands: Commands,
     mut knocks: MessageReader<Knock>,
@@ -133,22 +144,7 @@ fn knocks(
             debug!("knock_down: the hero's set refuses a knock-back");
             continue;
         }
-        info!(
-            "knock_down: the hero is knocked back {:.0} and held",
-            knock.left
-        );
-        commands.entity(knock.hero).insert((
-            Pushed {
-                from: knock.from,
-                left: knock.left,
-            },
-            KnockHeld(KNOCK_HOLD),
-        ));
-        crate::holding_sights::burn(
-            &mut commands,
-            knock.hero,
-            opensacred_rules::particles::BURNING_KNOCKED,
-        );
+        hold(&mut commands, knock.hero, knock.from, knock.left);
     }
 }
 
