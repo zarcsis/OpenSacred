@@ -5,7 +5,15 @@
 //! the world, a skinned mesh's by its joints' places and weights as the renderer poses it, its
 //! worn items' left out. A mesh is the original's, one of its Granny model's: the converter
 //! writes it as a glTF mesh of a primitive per pass that share its vertices, which Bevy's loader
-//! gives each primitive whole, so the primitives of one mesh count once (#2763).
+//! gives each primitive whole, so the primitives of one mesh count once (#2763). Its vertices
+//! are its Granny rendering state's: one per distinct value of a corner's position, normal and
+//! texture coordinates, where the converter writes one per distinct entry of its texture
+//! coordinates' set, which repeats values (#4160; docs/re/effects.md, "In `opensacred-game`").
+//! The meshes come in the order of the model's nodes, which the converter writes in the order of
+//! the Granny model's rendering states; a burst takes the creature's own model alone, its held
+//! and shouldered items left out as well, which the original draws as models of their own.
+
+use std::collections::HashSet;
 
 use bevy::ecs::system::SystemParam;
 use bevy::mesh::VertexAttributeValues;
@@ -28,6 +36,7 @@ pub(crate) struct ModelPoints<'w, 's> {
     >,
     places: Query<'w, 's, &'static GlobalTransform>,
     worn: crate::making::Worn<'w, 's>,
+    carried: Query<'w, 's, (), crate::npcs::Carried>,
     poses: Res<'w, Assets<SkinnedMeshInverseBindposes>>,
 }
 
@@ -35,13 +44,33 @@ impl ModelPoints<'_, '_> {
     /// The vertices of each mesh of the model at `root` and its descendants, but its worn items',
     /// in the world, mesh by mesh: a skinned mesh's `Σ wᵢ · (jointᵢ · bindᵢ⁻¹) · v`, another's its
     /// entity's transform of `v`; the meshes of `meshes`. The primitives of one glTF mesh, the
-    /// children of one node whose vertices are the same, count as one mesh.
+    /// children of one node whose vertices are the same, count as one mesh, and its vertices are
+    /// its Granny state's ([`distinct`]). The meshes come in the order of the nodes, depth first.
     pub(crate) fn of(&self, root: Entity, meshes: &Assets<Mesh>) -> Vec<Vec<Vec3>> {
+        self.gathered(root, meshes, |entity| self.worn.contains(entity))
+    }
+
+    /// The vertices of each mesh of the model at `root` alone, as [`Self::of`] gives them but
+    /// its held and shouldered items' left out as well: the model that a burst's start loads
+    /// (`0x44FC30`), the Dwarf's body, head and skirt, where the original draws his warhammer as a
+    /// model of its own (#4160; docs/re/effects.md, "In `opensacred-game`", the variant 2).
+    fn own(&self, root: Entity, meshes: &Assets<Mesh>) -> Vec<Vec<Vec3>> {
+        self.gathered(root, meshes, |entity| self.carried.contains(entity))
+    }
+
+    /// The vertices of each mesh of the model at `root` and its descendants in the world, in
+    /// the order of the nodes, depth first, but the descendants that `left_out` names and theirs.
+    fn gathered(
+        &self,
+        root: Entity,
+        meshes: &Assets<Mesh>,
+        left_out: impl Fn(Entity) -> bool,
+    ) -> Vec<Vec<Vec3>> {
         let mut found = Vec::new();
         let mut taken: Vec<(Option<Entity>, &[[f32; 3]])> = Vec::new();
         let mut stack = vec![root];
         while let Some(entity) = stack.pop() {
-            if entity != root && self.worn.contains(entity) {
+            if entity != root && left_out(entity) {
                 continue;
             }
             if let Ok((mesh, skin, place, parent)) = self.shapes.get(entity)
@@ -56,12 +85,17 @@ impl ModelPoints<'_, '_> {
                 if !shared {
                     taken.push((node, positions));
                     if let Some(points) = self.posed(mesh, positions, skin, place) {
-                        found.push(points);
+                        let kept = distinct(mesh, positions);
+                        found.push(
+                            kept.iter()
+                                .filter_map(|&i| points.get(i).copied())
+                                .collect(),
+                        );
                     }
                 }
             }
             if let Ok(kids) = self.children.get(entity) {
-                stack.extend(kids.iter());
+                stack.extend(kids.iter().rev());
             }
         }
         found
@@ -187,20 +221,57 @@ impl ModelPoints<'_, '_> {
     }
 
     /// The points of the model at `root` that a burst of at most `most` particles takes
-    /// (`0x767FB0`, `opensacred_rules::particles::vertex_picks_at_most`), in the world.
+    /// (`0x767FB0`, `opensacred_rules::particles::vertex_picks_at_most`), in the world: of its
+    /// own meshes ([`Self::own`]).
     pub(crate) fn picked_at_most(
         &self,
         root: Entity,
         meshes: &Assets<Mesh>,
         most: usize,
     ) -> Vec<Vec3> {
-        let model = self.of(root, meshes);
+        let model = self.own(root, meshes);
         let counts: Vec<usize> = model.iter().map(Vec::len).collect();
-        opensacred_rules::particles::vertex_picks_at_most(&counts, most)
+        let picks = opensacred_rules::particles::vertex_picks_at_most(&counts, most);
+        debug!(
+            "vertices: {root}'s meshes of {counts:?} give {:?} points",
+            (0..counts.len())
+                .map(|mesh| picks.iter().filter(|pick| pick.0 == mesh).count())
+                .collect::<Vec<_>>()
+        );
+        picks
             .into_iter()
             .filter_map(|(mesh, vertex)| model.get(mesh)?.get(vertex).copied())
             .collect()
     }
+}
+
+/// The vertices of `mesh`, of `positions`, that its Granny rendering state holds, in order: one
+/// per distinct value of its position, normal and first texture coordinates, each at its first
+/// (#4160; docs/re/effects.md, "In `opensacred-game`", the variant 2). Granny's own order within
+/// a state is not read (`GRANNY.DLL`).
+fn distinct(mesh: &Mesh, positions: &[[f32; 3]]) -> Vec<usize> {
+    let normals = match mesh.attribute(Mesh::ATTRIBUTE_NORMAL) {
+        Some(VertexAttributeValues::Float32x3(normals)) => normals.as_slice(),
+        _ => &[],
+    };
+    let uvs = match mesh.attribute(Mesh::ATTRIBUTE_UV_0) {
+        Some(VertexAttributeValues::Float32x2(uvs)) => uvs.as_slice(),
+        _ => &[],
+    };
+    let bits = |values: &[f32]| {
+        values
+            .iter()
+            .map(|value| value.to_bits())
+            .collect::<Vec<_>>()
+    };
+    let mut seen = HashSet::new();
+    (0..positions.len())
+        .filter(|&i| {
+            let normal = normals.get(i).map_or_else(Vec::new, |normal| bits(normal));
+            let uv = uvs.get(i).map_or_else(Vec::new, |uv| bits(uv));
+            seen.insert((bits(&positions[i]), normal, uv))
+        })
+        .collect()
 }
 
 /// The step of the vertices of a mesh of `count` that its bounds take ([`ModelPoints::bounds_points`]).
@@ -256,6 +327,80 @@ mod tests {
         assert_eq!(model.iter().filter(|mesh| mesh[0].x == 0.0).count(), 2);
         // A burst takes every one of their 9 vertices once.
         assert_eq!(points.picked(root, &meshes).len(), 9);
+    }
+
+    #[test]
+    fn a_bursts_points_are_of_the_models_own_meshes_in_their_nodes_order() {
+        use bevy::asset::RenderAssetUsages;
+        use bevy::ecs::system::SystemState;
+        use bevy::mesh::PrimitiveTopology;
+        let mut world = World::new();
+        world.init_resource::<Assets<SkinnedMeshInverseBindposes>>();
+        let triangle = |x: f32| {
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all())
+                .with_inserted_attribute(
+                    Mesh::ATTRIBUTE_POSITION,
+                    vec![[x, 0.0, 0.0], [x, 1.0, 0.0], [x, 0.0, 1.0]],
+                )
+        };
+        let mut meshes = Assets::<Mesh>::default();
+        let [body, head, item, skirt] = [1.0, 2.0, 3.0, 4.0].map(|x| meshes.add(triangle(x)));
+        world.insert_resource(meshes);
+        let place = GlobalTransform::IDENTITY;
+        let root = world.spawn(place).id();
+        let bone = world.spawn((place, ChildOf(root))).id();
+        // An item on its back, under a bone, before its meshes' nodes.
+        let shouldered = world
+            .spawn((place, ChildOf(bone), crate::npcs::Shouldered))
+            .id();
+        world.spawn((Mesh3d(item), place, ChildOf(shouldered)));
+        for mesh in [body, head, skirt] {
+            let node = world.spawn((place, ChildOf(root))).id();
+            world.spawn((Mesh3d(mesh), place, ChildOf(node)));
+        }
+        let mut state = SystemState::<(ModelPoints, Res<Assets<Mesh>>)>::new(&mut world);
+        let (points, meshes) = state.get(&world).expect("the model's points");
+        let first_x =
+            |model: Vec<Vec<Vec3>>| model.iter().map(|mesh| mesh[0].x).collect::<Vec<_>>();
+        assert_eq!(first_x(points.of(root, &meshes)), [3.0, 1.0, 2.0, 4.0]);
+        assert_eq!(first_x(points.own(root, &meshes)), [1.0, 2.0, 4.0]);
+        assert_eq!(
+            points.picked(root, &meshes),
+            [1.0, 2.0, 4.0]
+                .into_iter()
+                .flat_map(|x| [
+                    Vec3::new(x, 0.0, 0.0),
+                    Vec3::new(x, 1.0, 0.0),
+                    Vec3::new(x, 0.0, 1.0)
+                ])
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_meshs_points_are_its_distinct_corners_of_position_normal_and_texture() {
+        use bevy::asset::RenderAssetUsages;
+        use bevy::mesh::PrimitiveTopology;
+        // Two entries of one texture coordinates' value at one place and normal are one
+        // vertex; another normal or another value makes another.
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0, 0.0, 0.0]; 5])
+            .with_inserted_attribute(
+                Mesh::ATTRIBUTE_NORMAL,
+                vec![
+                    [0.0, 1.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [1.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                    [0.0, 1.0, 0.0],
+                ],
+            )
+            .with_inserted_attribute(
+                Mesh::ATTRIBUTE_UV_0,
+                vec![[0.5, 0.5], [0.5, 0.5], [0.5, 0.5], [0.25, 0.5], [0.5, 0.5]],
+            );
+        let positions = [[0.0, 0.0, 0.0]; 5];
+        assert_eq!(distinct(&mesh, &positions), [0, 2, 3]);
     }
 
     #[test]
