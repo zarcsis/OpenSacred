@@ -2002,10 +2002,11 @@ pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> 
     }
 }
 
-/// The sparks of the generic system's variant 0 in the colour `colour` (`0x796E86`; #1262): its
-/// [`GENERIC_PARTICLES`] at the points `points` of a body in the system's frame, taken in turn
-/// and again from the first (the original's every `⌊V/500⌋`th vertex of its model, the game's
-/// points), each of a buoyancy of 150 ± 30, a size of 5 ± 2 that falls by 2 a second, a velocity
+/// The sparks of the generic system's variant 0 in the colour `colour` (`0x796E86`; #1262): one
+/// at each of the points `points` of a body in the system's frame, at most [`GENERIC_PARTICLES`]
+/// (the original's every `⌊V/500⌋`th vertex of its model, the game's points; of a model of fewer
+/// vertices one at each, `0x767FB0`, #4149), each of a buoyancy of 150 ± 30, a size of 5 ± 2 that
+/// falls by 2 a second, a velocity
 /// of ± (3, 3, 0), never ageing otherwise, bouncing at the ground of the system's frame (0);
 /// `PARTICLE_SPARK06` added in the colour, a light of 100 while they live.
 pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> Burst {
@@ -2016,24 +2017,22 @@ pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) ->
         velocity: spread([0.0; 3], [3.0, 3.0, 0.0]),
         ..Block::default()
     };
-    let particles = if points.is_empty() {
-        Vec::new()
-    } else {
-        (0..GENERIC_PARTICLES)
-            .map(|k| Particle {
-                place: points[k % points.len()],
-                velocity: spread_3(block.velocity, dice),
-                buoyancy: spread_f32(block.buoyancy, dice),
-                size: spread_f32(block.size, dice),
-                life: 255.0,
-                angle: 0.0,
-                spin: 0.0,
-                layer: 0,
-                frame: 0,
-                colour: [1.0; 3],
-            })
-            .collect()
-    };
+    let particles = points
+        .iter()
+        .take(GENERIC_PARTICLES)
+        .map(|&place| Particle {
+            place,
+            velocity: spread_3(block.velocity, dice),
+            buoyancy: spread_f32(block.buoyancy, dice),
+            size: spread_f32(block.size, dice),
+            life: 255.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        })
+        .collect();
     Burst {
         texture: "PARTICLE_SPARK06",
         grid: 1,
@@ -21353,8 +21352,13 @@ mod tests {
             [Some(0), Some(7), Some(8), None]
         );
         let mut dice = Rng::of(1, 2, 3);
-        let sparks = generic_sparks(&[[0.0, 0.0, 10.0]], BURN_SPARKS, &mut dice);
+        // One at each point, at most 500 (`0x767FB0`, #4149).
+        let sparks = generic_sparks(&[[0.0, 0.0, 10.0]; 600], BURN_SPARKS, &mut dice);
         assert_eq!(sparks.particles.len(), GENERIC_PARTICLES);
+        let points: Vec<[f32; 3]> = (0..300_u16).map(|k| [f32::from(k), 0.0, 0.0]).collect();
+        let sparks = generic_sparks(&points, BURN_SPARKS, &mut dice);
+        assert_eq!(sparks.particles.len(), 300);
+        assert_eq!(sparks.particles[299].place, [299.0, 0.0, 0.0]);
         assert_eq!(sparks.ramp.at(255.0)[1], 64.0 / 255.0);
         // A spark that falls onto the ground bounces back up without loss.
         let mut system = System::new(1);
