@@ -63,8 +63,9 @@ pub(crate) fn flash(world: &mut World, member: Entity, colour: u32) {
         .into_iter()
         .map(|point| crate::puffs::local(point, at))
         .collect();
+    // A model not loaded yet bursts the whole count at its place.
     if points.is_empty() {
-        points.push([0.0; 3]);
+        points = vec![[0.0; 3]; particles::GENERIC_PARTICLES];
     }
     let Some(mut dice) = world.get_resource_mut::<Dice>() else {
         return;
@@ -85,8 +86,9 @@ pub(crate) fn figures_at(world: &mut World, member: Entity, places: &[[f32; 2]],
         .into_iter()
         .map(|point| crate::puffs::local(point, at))
         .collect();
+    // A model not loaded yet bursts the whole count at its place.
     if points.is_empty() {
-        points.push([0.0; 3]);
+        points = vec![[0.0; 3]; particles::GENERIC_PARTICLES];
     }
     // Each figure as high over its place's ground as the member stands over its own.
     let heights = world.get_resource::<crate::terrain::Heights>();

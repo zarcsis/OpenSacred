@@ -550,8 +550,9 @@ fn sparks_from(
         .into_iter()
         .map(|point| crate::puffs::local(point, origin))
         .collect();
+    // A model not loaded yet bursts the whole count at its place.
     if points.is_empty() {
-        vec![[0.0; 3]]
+        vec![[0.0; 3]; particles::GENERIC_PARTICLES]
     } else {
         points
     }
