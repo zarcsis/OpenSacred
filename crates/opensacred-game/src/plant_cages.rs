@@ -143,7 +143,8 @@ pub(crate) fn cage_silently(
 }
 
 /// Holds `target` by the plant cage for `seconds` (the cages' action 7, the effect 15 keyed by
-/// the spell 40, docs/re/effects.md, "The plant cage"): it stops what it does and stands held.
+/// the spell 40, docs/re/effects.md, "The plant cage"): its time's factor 0 freezes it in what it
+/// does, an NPC's clips and gait (`npc_time`, `npcs::refit`), the hero as `hero_held` holds it.
 fn hold(commands: &mut Commands, target: Entity, seconds: f32) {
     let effect = opensacred_rules::fight::Effect {
         id: opensacred_rules::spells::HELD,
@@ -152,13 +153,11 @@ fn hold(commands: &mut Commands, target: Entity, seconds: f32) {
         art: u32::from(opensacred_rules::spells::CAGE),
         level: 0,
     };
-    let mut held = commands.entity(target);
-    held.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-    held.entry::<crate::effects::Effects>()
+    commands
+        .entity(target)
+        .entry::<crate::effects::Effects>()
         .or_default()
         .and_modify(move |mut effects| effects.add(effect, seconds));
-    held.entry::<crate::ai::Mind>()
-        .and_modify(move |mut mind| mind.stunned(seconds));
 }
 
 fn cages(

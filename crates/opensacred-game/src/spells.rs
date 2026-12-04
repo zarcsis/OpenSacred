@@ -2459,12 +2459,9 @@ fn act(
                         level: 0,
                     };
                     given.push((effect, seconds));
-                    // The stone's sight and skin as long (822, `stones`).
+                    // The stone's sight and skin as long (822, `stones`); its effect 15 freezes
+                    // it in what it does (`npc_time`).
                     crate::stones::stone(&mut commands, act.target, seconds);
-                    let mut held = commands.entity(act.target);
-                    held.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-                    held.entry::<ai::Mind>()
-                        .and_modify(move |mut mind| mind.stunned(seconds));
                 } else {
                     // The cages about it (849, `plant_cages`), which hold it as they have grown
                     // (#3166).
