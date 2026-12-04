@@ -1614,7 +1614,8 @@ const COMMANDS = {
   },
   // The world's time stands, as under the menu over a game, without the menu (#567): the timer's first byte, which
   // the state reads as the screen `paused`, set and cleared by the timer's own pause setter, as the key P pauses the
-  // game, so that a resume hands the world no time of the pause (#4108); the frames go on. A switch to the state the
+  // game; the frames go on. A resume hands the creatures as much more time as the key P's does, their first update
+  // after it taking the pause's ticks held to 0.3 s (docs/re/ai.md, "The world's tick", #4108). A switch to the state the
   // timer is in already changes nothing, since the setter's end takes the span since the last pause's start.
   pause: (engine, { on }) => {
     const timer = ADDRESSES.timer.readPointer();
