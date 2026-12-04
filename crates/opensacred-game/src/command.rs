@@ -643,9 +643,20 @@ fn make_art(world: &mut World, art: u16) -> Result<String, String> {
     if world.get::<crate::making::Playing>(hero).is_some() {
         return Err("the hero is still making an art".into());
     }
-    // A boon and the changeling are made on the hero, as is an art on a friend without one (the
-    // launch type 2) and a spell on itself (5).
+    // A boon is made on the hero, as is an art on a friend without one (the launch type 2), a
+    // spell on itself (5) and the changeling where no hostile creature is about.
     let launch = crate::making::launch(world.resource::<crate::arts::HeroArts>(), art);
+    let changeling =
+        opensacred_rules::arts::style(art) == Some(opensacred_rules::arts::Style::Changeling);
+    let mut creatures = world.query_filtered::<
+        (Entity, &GlobalTransform, &ai::Mind, &fight::Health),
+        Without<npcs::Dies>,
+    >();
+    let nearest = creatures
+        .iter(world)
+        .filter(|(_, _, mind, health)| mind.hostile() && health.current > 0)
+        .map(|(entity, place, ..)| (entity, (place.translation() - at).xz().length()))
+        .min_by(|a, b| a.1.total_cmp(&b.1));
     if matches!(
         opensacred_rules::arts::style(art),
         Some(
@@ -653,9 +664,9 @@ fn make_art(world: &mut World, art: u16) -> Result<String, String> {
                 | opensacred_rules::arts::Style::Frenzy
                 | opensacred_rules::arts::Style::Bolts
                 | opensacred_rules::arts::Style::Glance
-                | opensacred_rules::arts::Style::Changeling
         )
     ) || matches!(launch, Some(2 | 5))
+        || (changeling && nearest.is_none())
     {
         world
             .entity_mut(hero)
@@ -689,16 +700,9 @@ fn make_art(world: &mut World, art: u16) -> Result<String, String> {
             "the hero makes {art} on the dead {corpse} at {distance:.0}"
         ));
     }
-    let mut creatures = world.query_filtered::<
-        (Entity, &GlobalTransform, &ai::Mind, &fight::Health),
-        Without<npcs::Dies>,
-    >();
-    let (target, distance) = creatures
-        .iter(world)
-        .filter(|(_, _, mind, health)| mind.hostile() && health.current > 0)
-        .map(|(entity, place, ..)| (entity, (place.translation() - at).xz().length()))
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .ok_or("no hostile creature is about")?;
+    // The changeling, of the launch type 0, keeps the creature for its target and turns her
+    // to it (`0x51D840`, `0x5131C7`, #4124).
+    let (target, distance) = nearest.ok_or("no hostile creature is about")?;
     // The stone, the cage, 19 and 36 are refused at a creature above their bound of levels
     // (`0x51D840` at `0x51D90D`, #3239), as the right button's.
     if launch == Some(1) && art < 1000 {
