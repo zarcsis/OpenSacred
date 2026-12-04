@@ -3939,15 +3939,18 @@ fn turn_damage(damage: &mut [[f32; 2]; KINDS], turns: &Effect) {
 /// The kind whose weapon's second damage multiplier (`+0xA6` to `+0xB2`) a form of the Daemon
 /// raises while it holds, and by how much, where `effect` is its effect 53 (`0x5796A0`, from
 /// `0x57B57F` to `0x57B684`, before the effects' loop): `DaemonDamageBonus` times the float 0.01
-/// times the form's level `L`, its whole value, that is `0.02·L`; the poison's for the fire form
-/// 1098 and for the poison form 1099, the magic's for the energy form 1100 (docs/re/arts.md, "The
-/// Daemon's", "The forms' rise").
+/// times the form's level `L`, its whole value, that is `0.02·L`; the fire's for the fire form
+/// 1098, the poison's for the poison form 1099 and the magic's for the energy form 1100, the kind
+/// that each turns his damage into (docs/re/arts.md, "The Daemon's", "The forms' rise"), where the
+/// original's fire form raises the poison's (`0x57B5C8`; docs/decisions/arts.md, "Daemon's fire
+/// form raises the fire multiplier").
 pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
     if effect.id != effects::TURNS {
         return None;
     }
     let kind = match effect.art {
-        1098 | 1099 => 3,
+        1098 => 1,
+        1099 => 3,
         1100 => 2,
         _ => return None,
     };
@@ -10325,10 +10328,10 @@ mod tests {
             level: 0x100,
             ..Effect::new(effects::TURNS, 0.871)
         };
-        // The fire form and the poison form raise the poison's, the energy form the magic's, by
-        // `DaemonDamageBonus` (2) times 0.01 times the level.
+        // The fire form raises the fire's, the poison form the poison's, the energy form the
+        // magic's, by `DaemonDamageBonus` (2) times 0.01 times the level.
         let rise = |art, whole| form_rise(&form(art, whole), &rules);
-        assert_eq!(rise(1098, 10).map(|(kind, _)| kind), Some(3));
+        assert_eq!(rise(1098, 10).map(|(kind, _)| kind), Some(1));
         assert_eq!(rise(1099, 10).map(|(kind, _)| kind), Some(3));
         assert_eq!(rise(1100, 10).map(|(kind, _)| kind), Some(2));
         let by = |art, whole| rise(art, whole).map_or(0.0, |(_, by)| by);
@@ -10358,10 +10361,10 @@ mod tests {
         assert!((energy.multipliers[2] - plain.multipliers[2] - 0.2).abs() < 1e-5);
         assert!((energy.multipliers[3] - plain.multipliers[3]).abs() < 1e-6);
         assert!((energy.multipliers[1] - plain.multipliers[1]).abs() < 1e-6);
-        // The fire form raises the poison's.
+        // The fire form raises the fire's, where the original's raises the poison's.
         let fire = with(&[form(1098, 10), resistance]);
-        assert!((fire.multipliers[3] - plain.multipliers[3] - 0.2).abs() < 1e-5);
-        assert!((fire.multipliers[1] - plain.multipliers[1]).abs() < 1e-6);
+        assert!((fire.multipliers[1] - plain.multipliers[1] - 0.2).abs() < 1e-5);
+        assert!((fire.multipliers[3] - plain.multipliers[3]).abs() < 1e-6);
     }
 
     #[test]
