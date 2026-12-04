@@ -2756,10 +2756,11 @@ fn make(
                         }
                     }
                     Style::Mortar => {
-                        // At its clip's first hit point, a shell to its target's place, else
-                        // its point, at least 200 off, which strikes 0.775 s later; its
-                        // regeneration starts and it ends (`0x514790`, `0x5B40CD`).
-                        if !due(first, done) {
+                        // At the world's first tick past its clip's first hit point, as its
+                        // executor runs (seen, #4099), a shell to its target's place, else its
+                        // point, at least 200 off, which strikes 0.775 s later; its regeneration
+                        // starts and it ends (`0x514790`, `0x5B40CD`).
+                        if !due(first, done) || (tick.seconds.is_none() && !finished) {
                             if finished {
                                 end(&mut commands);
                             }
