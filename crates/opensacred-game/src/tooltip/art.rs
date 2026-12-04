@@ -1207,22 +1207,40 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 1099 => ("UI_REDIRECT_PHY2POISON", "INVENTAR_RES_POISON"),
                 _ => ("UI_REDIRECT_PHY2MAGIC", "INVENTAR_RES_MAGIC"),
             };
-            // The part its effect 53 turns, as the recompute turns it (`fight::turned`).
-            let turned = v
+            // Its effect 53, as its boon gives it.
+            let turns = v
                 .weapon
                 .and_then(|w| arts::form(w, v.level))
                 .and_then(|boon| {
                     boon.effects
-                        .iter()
-                        .find(|(effect, _)| effect.id == fight::effects::TURNS)
-                        .map(|(effect, _)| fight::turned(effect))
-                })
-                .unwrap_or(0.0);
-            vec![
-                pc(k(redirect), ftol(100.0 * f64::from(turned))),
+                        .into_iter()
+                        .map(|(effect, _)| effect)
+                        .find(|effect| effect.id == fight::effects::TURNS)
+                });
+            // The part it turns, as the recompute turns it (`fight::turned`).
+            let turned = turns.as_ref().map_or(0.0, fight::turned);
+            let mut lines = vec![pc(k(redirect), ftol(100.0 * f64::from(turned)))];
+            // The kind's weapon multiplier that the form raises while it holds, and by how much in
+            // per cent (`fight::form_rise`), in the words of an item's bonus to that multiplier, the
+            // kind's text and 1087, which the original's tooltip leaves out (docs/decisions/arts.md,
+            // "Daemon's forms' tooltip tells the rise").
+            if let Some((kind, rise)) = turns
+                .as_ref()
+                .and_then(|effect| fight::form_rise(effect, v.hero.rules))
+            {
+                let kind = u32::try_from(kind).unwrap_or(0);
+                lines.push(plain(format!(
+                    "{} {}: {:+}%",
+                    n(1078 + kind),
+                    n(1087),
+                    ftol((100.0 * rise).round())
+                )));
+            }
+            lines.extend([
                 plain(format!("{} {:+}", k(resistance), ftol(v.w58()))),
                 seconds(n(1097), ftol(v.w50().min(180.0))),
-            ]
+            ]);
+            lines
         }
         // The Daemon's blows as his objects take them, whole (`opensacred_rules::arts::
         // ring_poison`, `fan_magic`, `daemon_ratio`), where the original's lines round them, one
@@ -1602,6 +1620,35 @@ mod tests {
         assert_eq!(
             values.thrown_ends(Some([[1.0, 2.0]; KINDS]), 1.0),
             [ftol(4.0 * 1.3 + 0.5), ftol(8.0 * 1.3 + 0.5)]
+        );
+    }
+
+    #[test]
+    fn the_daemons_forms_tell_the_weapon_multiplier_they_raise() {
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![weapon_art(1098), weapon_art(1099), weapon_art(1100)],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1098, 10, 5.0),
+                entry(Table::WeaponArts, 1099, 10, 5.0),
+                entry(Table::WeaponArts, 1100, 10, 5.0),
+            ],
+        };
+        // 0.02 a level, +20 % at the level 10, of the kind each turns his damage into: the fire
+        // form the fire's (1079), the poison form the poison's (1081), the energy form the magic's
+        // (1080), as the items' bonus to the weapon's multiplier (1087) words it.
+        for (art, kind) in [(1098, 1079), (1099, 1081), (1100, 1080)] {
+            let lines = shown(art, &arts, &tables);
+            let line = format!("<{kind}> <1087>: +20%");
+            assert_eq!(lines.iter().filter(|l| **l == line).count(), 1, "{lines:?}");
+        }
+        // A form not held is weighed at the level 1: +2 %.
+        let not_held = shown(1098, &Arts::default(), &tables);
+        assert!(
+            not_held.contains(&"<1079> <1087>: +2%".to_owned()),
+            "{not_held:?}"
         );
     }
 
