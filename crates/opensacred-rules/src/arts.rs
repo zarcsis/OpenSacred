@@ -1157,12 +1157,14 @@ pub fn smitten(target: Option<u32>, others: &[Candidate], reach: u32) -> Vec<u32
         .collect()
 }
 
-/// Whether the `Rundum` of a creature of type `kind`, `done` of its clip played, looks for the
-/// creatures about its bones: the Gladiator's (2) while what is left of its clip is less than
-/// [`RUNDUM_LEFT`] of it (`0x4FF0B0` at `0x500CCC`), the Seraphim's (`0x5038F0` at `0x504F37`),
-/// the Dark Elf's and the Wood Elf's throughout (docs/re/arts.md, "A `Rundum`'s run", #644).
-pub fn rundum_looks(kind: u32, done: f32) -> bool {
-    kind != 2 || 1.0 - done < RUNDUM_LEFT
+/// Whether the `Rundum` `art`, `done` of its clip played, looks for the creatures about its
+/// bones: those that start their regeneration late ([`rundum_starts_late`]) from there on, the
+/// Gladiator's while what is left of its clip is less than [`RUNDUM_LEFT`] of it (`0x4FF0B0` at
+/// `0x500CCC`) and the Dwarf's without a gun less than [`DWARF_RUNDUM_STARTS`] (`0x515536`,
+/// #4083); the Seraphim's (`0x5038F0` at `0x504F37`), the Dark Elf's and the Wood Elf's
+/// throughout (docs/re/arts.md, "A `Rundum`'s run", #644).
+pub fn rundum_looks(art: u16, done: f32) -> bool {
+    rundum_starts_late(art).is_none_or(|left| 1.0 - done < left)
 }
 
 /// The radius about a bone within which a `Rundum` of `record` at its level in play `level`
