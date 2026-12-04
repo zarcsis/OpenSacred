@@ -1008,11 +1008,6 @@ const BODY: f32 = 20.0;
 /// either way (**estimate**), and far short of the next diagonal's cells, some 33 world units
 /// nearer, so that what the order draws after that cell still covers it.
 const BEFORE: f32 = 400.0;
-/// How far nearer the camera than a texel of a model at its place a system drawn over the model
-/// lays its vertices, in world units of its own depth ([`Orders::over`]): a quad at a vertex of
-/// the model's surface covers the surface about it rather than meeting it, as the original's
-/// sparks there show whole.
-const OVER: f32 = 2.0;
 
 /// The depth of a system's place in the original's order of drawing, where it lays its quads
 /// ([`Quads::in_order`]): the place of its cell at height 0, and how far forward of that place
@@ -1146,17 +1141,16 @@ impl Orders<'_, '_> {
     /// The depth of a system that the original draws after the model of `bearer` standing in its
     /// cell, its billboards depth tested against the model's (the level-up's sparks, #2762): at
     /// the model's root and its place, each of the system's vertices keeping its own depth from
-    /// the root as the model's texels keep theirs ([`Quads::as_drawn`]), [`OVER`] nearer, so that
-    /// a quad before the model's surface covers it and one behind it stays hidden. `None` as
-    /// [`Self::borne_by`].
+    /// the root as the model's texels keep theirs ([`Quads::as_drawn`]), so that the part of a
+    /// quad before the model's surface covers it and its part behind it stays hidden, as the
+    /// original's quad stands at its vertex (#4094). `None` as [`Self::borne_by`].
     pub(crate) fn over(&self, bearer: Entity) -> Option<InOrder> {
         // The root's own depth from its anchor whole, as `models.wesl` takes a texel's, where
         // `InOrder::of` takes it along the ground.
-        self.borne(bearer, |rise| -OVER - rise)
-            .map(|order| InOrder {
-                drawn: true,
-                ..order
-            })
+        self.borne(bearer, |rise| -rise).map(|order| InOrder {
+            drawn: true,
+            ..order
+        })
     }
 
     /// The depth of a system that `bearer` carries, `behind` units of its own depth behind its
@@ -2755,7 +2749,7 @@ mod tests {
             .extend(crate::models::PLACE);
         // `Orders::over`'s order.
         let rise = (root.y - anchor.y) * back.y;
-        let order = InOrder::of(anchor, 0.0, root, looked, -OVER - rise);
+        let order = InOrder::of(anchor, 0.0, root, looked, -rise);
         let own = |point: Vec3| (point - anchor.xyz()).dot(back);
         // Sparks at points of its model before its root, behind it and up at its head.
         for point in [
@@ -2777,10 +2771,9 @@ mod tests {
                 "{was} {spark}"
             );
             assert!((spark - was).dot(iso::up()).abs() < 1e-3, "{was} {spark}");
-            // Just before the model's texel there, by `OVER` squeezed: over the texels behind
-            // it, under those before it.
+            // At the model's texel there: over the texels behind it, under those before it.
             let depth = true_depth(spark) - texel(anchor, own(was));
-            assert!((depth - SQUEEZE * OVER).abs() < 2e-3, "{depth}");
+            assert!(depth.abs() < 2e-3, "{depth}");
         }
     }
 
