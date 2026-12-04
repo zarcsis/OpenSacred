@@ -2210,12 +2210,9 @@ fn make(
                         art: u32::from(making.art),
                         ..opensacred_rules::fight::Effect::new(15, 0.0)
                     };
-                    let mut bitten = commands.entity(playing.target);
-                    bitten.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-                    bitten
-                        .entry::<Mind>()
-                        .and_modify(|mut mind| mind.stunned(arts::BITE_HOLD));
-                    bitten
+                    // Its effect 15 freezes it in what it does (`npc_time`).
+                    commands
+                        .entity(playing.target)
                         .entry::<crate::effects::Effects>()
                         .or_default()
                         .and_modify(move |mut effects| effects.add(effect, arts::BITE_HOLD));
@@ -2387,11 +2384,13 @@ fn make(
                 }
             }
             Style::Viper => {
-                // Below 0.2 left of its clip, its target and each hostile of the hero's look
-                // within its radius of the target, by a kick's roll, stunned with the effect 35;
-                // then it ends (`0x506770` at `0x508C3B`).
-                if !due(1.0 - arts::VIPER_LEFT, done) {
-                    if finished {
+                // Below 0.2 left of its clip, at the world's first tick past it as its executor
+                // runs (seen 2.18 s into its clip, #4069), its target and each hostile of the
+                // hero's look within its radius of the target, by a kick's roll, stunned with the
+                // effect 35; then it ends (`0x506770` at `0x508C3B`).
+                let stings = due(1.0 - arts::VIPER_LEFT, done);
+                if !stings || tick.seconds.is_none() {
+                    if finished && !stings {
                         end(&mut commands);
                     }
                     continue;
@@ -3720,8 +3719,14 @@ fn make(
                             arts.start_with(making.art, arts::RUNDUM_HOP, Some(making.art));
                         }
                         // The whirling blow knocks back each creature it strikes by a kick's roll
-                        // (`0x5038F0` at `0x50522A`).
-                        if playing.style == Style::Whirl
+                        // (`0x5038F0` at `0x50522A`), and so do the Dark Elf's 1065 and the
+                        // generic 1000, 200 whatever its level (`0x5073CF`, #4066).
+                        let knockback = if playing.style == Style::Whirl {
+                            Some(to_f32(arts::whirl_knockback(record, playing.level)))
+                        } else {
+                            arts::rundum_knockback(making.art)
+                        };
+                        if let Some(left) = knockback
                             && let Ok((_, _, mind, _)) = creatures.get(chosen)
                             && knocks_back(&mut dice.0, playing.level, mind)
                         {
@@ -3731,7 +3736,7 @@ fn make(
                                 .insert(Knocked {
                                     by: hero,
                                     from: here,
-                                    left: to_f32(arts::whirl_knockback(record, playing.level)),
+                                    left,
                                     held: 0.0,
                                     throw: None,
                                     unheld: false,
