@@ -126,6 +126,7 @@ pub struct Dropped {
     /// original's where it finds no unique), else 0.
     pub quality: u8,
     /// Gold's amount, 1 for another item.
+    #[serde(default = "one")]
     pub amount: u32,
     /// The values that the item maker gave the item, of a type with a template.
     pub values: Option<ItemValues>,
@@ -135,6 +136,7 @@ pub struct Dropped {
     pub named: Option<bool>,
     /// The items in its sockets, in the order the smith put them there (its object's list of
     /// records, `+0x100`; [`crate::smith::fill`]), none as it drops.
+    #[serde(default)]
     pub socketed: Vec<crate::smith::Socketed>,
     /// The key of the name that its object keeps (`+0x3C`, `0x44A1B0`) where it came with one,
     /// as a hero's file keeps its items' (#2390): the hash of the text's name with the bit 31.
@@ -146,6 +148,11 @@ pub struct Dropped {
     /// test `0x3A` and a `DelNPC` of the name find it in any of the hero's slots (#3147, #3217).
     #[serde(default)]
     pub script: Option<String>,
+}
+
+/// 1, the amount of an item that is not gold, which a record without its amount reads (#4100).
+fn one() -> u32 {
+    1
 }
 
 /// The difficulties, bronze to niobium (the int `0x182EE44`, 0 to 4).
