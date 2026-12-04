@@ -16928,28 +16928,28 @@ impl CastSight {
         }
     }
 
-    /// A particle's colour by its style and its frame's byte, which holds its roll (the styles 5
-    /// to 8 and 24's own colour about their base, each channel apart; the styles 9 and 12's
-    /// corners'), else its ramp's at its life.
-    pub fn colour(&self, particle: &Particle, ramp: &Ramp) -> [f32; 4] {
-        let own = |base: [u8; 3], spread: [u8; 3]| {
-            let roll = particle.frame;
-            let rgb: [f32; 3] = std::array::from_fn(|k| {
-                let k8 = u8::try_from(k).unwrap_or(0);
-                let mixed = roll
-                    .wrapping_mul(73)
-                    .wrapping_add(k8.wrapping_mul(151))
-                    .wrapping_mul(29);
-                let share = f32::from(mixed) / 127.5 - 1.0;
-                (f32::from(base[k]) + f32::from(spread[k]) * share).clamp(0.0, 255.0) / 255.0
-            });
-            [rgb[0], rgb[1], rgb[2], particle.life / 255.0]
+    /// The styles 5 to 8 and 24's own colour and its spread, of 1, about which each particle's
+    /// colour is rolled as it is made, each channel apart ([`rolled_colour`]).
+    fn own(&self) -> Option<([f32; 3], [f32; 3])> {
+        let of = |rgb: [u8; 3]| rgb.map(|c| f32::from(c) / 255.0);
+        let (base, spread) = match self.style {
+            5 => ([0x80; 3], [0x6F; 3]),
+            6 => ([0x50, 0x50, 0xE0], [0x30, 0x30, 0x0F]),
+            7 => ([0x50; 3], [0x30; 3]),
+            8 | 24 => ([0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
+            _ => return None,
         };
+        Some((of(base), of(spread)))
+    }
+
+    /// A particle's colour by its style: the styles 5 to 8 and 24's own, rolled as it was made
+    /// ([`CastSight::own`]), the styles 9 and 12's fixed, else its ramp's at its life.
+    pub fn colour(&self, particle: &Particle, ramp: &Ramp) -> [f32; 4] {
+        if self.own().is_some() {
+            let [r, g, b] = particle.colour;
+            return [r, g, b, particle.life / 255.0];
+        }
         match self.style {
-            5 => own([0x80; 3], [0x6F; 3]),
-            6 => own([0x50, 0x50, 0xE0], [0x30, 0x30, 0x0F]),
-            7 => own([0x50; 3], [0x30; 3]),
-            8 | 24 => own([0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
             9 => [1.0, 175.0 / 255.0, 47.0 / 255.0, particle.life / 255.0],
             12 => [
                 143.0 / 255.0,
@@ -16978,8 +16978,10 @@ impl CastSight {
             let before = self.system.particles.len();
             self.system
                 .emit_along(&[block], &layers, CAST_SIGHT_COUNT, (from, to), dt, dice);
-            for particle in self.system.particles.iter_mut().skip(before) {
-                particle.frame = u8::try_from(dice.below(256)).unwrap_or(0);
+            if let Some((base, spread)) = self.own() {
+                for particle in self.system.particles.iter_mut().skip(before) {
+                    particle.colour = rolled_colour(base, spread, dice);
+                }
             }
         }
     }
@@ -23244,25 +23246,87 @@ mod tests {
         let (style, half, _) = flare.glow().unwrap_or_default();
         assert_eq!(style, 8);
         assert!((half - 15.0).abs() < 0.1, "{half}");
-        let own = CastSight::new(5, 1.0);
-        let p = Particle {
+        // Irritation's sight (the style 7) rolls each particle's channels apart about the grey 80
+        // by 48, as the original's emission does (#4185): any hue, green and cyan among them.
+        let mut irritation = CastSight::new(7, 1.0);
+        let ramp = irritation.ramp();
+        let mut colours = Vec::new();
+        for _ in 0..240 {
+            irritation.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+            let particles = irritation.system.particles.iter();
+            colours.extend(particles.map(|p| irritation.colour(p, &ramp)));
+        }
+        let (low, high) = (32.0 / 255.0 - 1e-3, 128.0 / 255.0 + 1e-3);
+        assert!(!colours.is_empty());
+        assert!(
+            colours
+                .iter()
+                .all(|c| c[..3].iter().all(|v| (low..=high).contains(v)))
+        );
+        let green = |c: &&[f32; 4]| c[1] > c[0] + 0.1 && c[1] > c[2] + 0.1;
+        let cyan = |c: &&[f32; 4]| c[1] > c[0] + 0.1 && c[2] > c[0] + 0.1;
+        assert!(colours.iter().any(|c| green(&c)) && colours.iter().any(|c| cyan(&c)));
+    }
+
+    #[test]
+    fn a_cast_sights_particles_take_their_styles_colours() {
+        let mut dice = Rng::of(14, 14, 791);
+        // The styles 5 to 8 and 24 roll each particle's own colour within their base's spread,
+        // which the drawing then takes as it is (#4185).
+        let own: [(u8, [u8; 3], [u8; 3]); 5] = [
+            (5, [0x80; 3], [0x6F; 3]),
+            (6, [0x50, 0x50, 0xE0], [0x30, 0x30, 0x0F]),
+            (7, [0x50; 3], [0x30; 3]),
+            (8, [0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
+            (24, [0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
+        ];
+        for (style, base, spread) in own {
+            let mut sight = CastSight::new(style, 1.0);
+            let ramp = sight.ramp();
+            let mut colours = Vec::new();
+            // Past the latest's making, the styles 8 and 24's from 4.2 to 8.0 s of its clock.
+            for _ in 0..600 {
+                sight.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+                for p in &sight.system.particles {
+                    let c = sight.colour(p, &ramp);
+                    assert_eq!(c, [p.colour[0], p.colour[1], p.colour[2], p.life / 255.0]);
+                    colours.push(c);
+                }
+            }
+            assert!(colours.len() > 1, "style {style}");
+            for c in &colours {
+                for k in 0..3 {
+                    let low = f32::from(base[k] - spread[k]) / 255.0 - 1e-3;
+                    let high = f32::from(base[k] + spread[k]) / 255.0 + 1e-3;
+                    assert!((low..=high).contains(&c[k]), "style {style}: {c:?}");
+                }
+            }
+            assert!(colours.iter().any(|c| c != &colours[0]), "style {style}");
+        }
+        // The fireball's styles 9 and 12 take a fixed colour, their alpha the particle's life.
+        let mut p = Particle {
             place: [0.0; 3],
             velocity: [0.0; 3],
             buoyancy: 0.0,
             size: 1.0,
-            life: 255.0,
+            life: 127.5,
             angle: 0.0,
             spin: 0.0,
             layer: 0,
-            frame: 7,
-            colour: [1.0; 3],
+            frame: 0,
+            colour: [0.0; 3],
         };
-        let c = own.colour(&p, &own.ramp());
-        assert!(
-            c[..3]
-                .iter()
-                .all(|v| (0x11 as f32 / 255.0..=0xEF as f32 / 255.0 + 1e-3).contains(v))
+        let fixed = |style: u8, p: &Particle| {
+            let sight = CastSight::new(style, 1.0);
+            sight.colour(p, &sight.ramp())
+        };
+        assert_eq!(fixed(9, &p), [1.0, 175.0 / 255.0, 47.0 / 255.0, 0.5]);
+        assert_eq!(
+            fixed(12, &p),
+            [143.0 / 255.0, 252.0 / 255.0, 244.0 / 255.0, 0.5]
         );
+        p.life = 255.0;
+        assert_eq!(fixed(9, &p)[3], 1.0);
     }
 
     #[test]
