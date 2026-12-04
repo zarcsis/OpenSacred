@@ -8420,6 +8420,15 @@ mod tests {
             let pursues = goblin.pursue(&coming(here, true), || true, &mut rng);
             assert!(matches!(pursues, Some(Pursues::Strikes(_))), "{here:?}");
         }
+        // A blow already under way, it rolls no new one.
+        let busy = Pursuit {
+            striking: true,
+            ..coming(at(-88.0, 88.0), true)
+        };
+        assert_eq!(
+            goblin().pursue(&busy, || true, &mut Rng::of(7, 0, 3)),
+            Some(Pursues::Strikes(None))
+        );
         // Beyond the band, at 145.6, it walks on; its target on another level, it strikes not.
         let mut goblin = goblin();
         let beyond = goblin.pursue(&coming(at(145.6, 0.0), true), || true, &mut rng);
