@@ -889,10 +889,14 @@ fn fly(
             });
         }
         // The whirlwind's knockback first, on each of no big type below its level (`0x5AD135`):
-        // a creature's whirlwind's on the hero too, below it by the hero's level (#2901). Its
-        // sender is the bolt's caster (`+0x54`, `0x5AD27A`), so that the struck slide away from
-        // the caster's place, along the bolts' way (`0x594D12`; #3305), from the bolt's where
-        // the caster is gone.
+        // a creature's whirlwind's on the hero too, below it by the hero's level (#2901), which
+        // holds it 3 s before the strike after it is resolved, so that the hold makes that
+        // strike's blow 0 (`0x5AD30D` before `0x5AD3A6`; `0x56E38D`; docs/re/ai.md, "A
+        // whirlwind's bolts", #4152): the strikes of this frame's bolts are resolved at the next
+        // frame's (`fight::resolve` before `Step::Npcs`), the hold in place. Its sender is the
+        // bolt's caster (`+0x54`, `0x5AD27A`), so that the struck slide away from the caster's
+        // place, along the bolts' way (`0x594D12`; #3305), from the bolt's where the caster is
+        // gone.
         let kicker = shooters
             .get(bolt.shooter)
             .map(|at| at.translation)
@@ -919,9 +923,7 @@ fn fly(
                         below, level, false, false,
                     ) {
                         debug!("bolts: {entity} knocks the hero back {left:.0}");
-                        commands
-                            .entity(target)
-                            .insert(fight::Pushed { from: kicker, left });
+                        crate::knock_down::hold(&mut commands, target, kicker, left);
                     }
                     continue;
                 }
