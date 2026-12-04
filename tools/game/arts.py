@@ -60,9 +60,11 @@ Example
   uv run python -I tools/game/arts.py saves --classes daemon --prefix fair-
   uv run python -I tools/game/arts.py hits --class seraphim --art 1070 --count 60
 
-Expected output: `capture`, `levels` and `saves` print a line per art or class as it ends (`mage 30: the hero makes
-30 on 2102v159 at 125`, an `ERROR …` where it failed); `numbers` a block per art with a difference (`1092:`, then
-`   art 1092 to run 5.6 / 6.0`, the game's value first); `compare-levels` a line per level (`level 30: same`, or the
+Expected output: `capture` prints a line per art as it ends, the game's answer to the order or the original's order
+itself, whose answer is the arts' listing, then the art's time still to run after (`mage 25: the hero makes 25 on
+7279v4 at 129; to run 6.4 s`, `mage 25: arts make 25 1070; to run 6.5 s`, an `ERROR …` where it failed); `levels`
+and `saves` a line per class; `numbers` a block per art with a difference (`1092:`, then `   art 1092 to run 5.6 /
+6.0`, the game's value first); `compare-levels` a line per level (`level 30: same`, or the
 values that differ) and per raise that differs; `sheets` and `pair` the files they wrote; `hits` one line
 (`seraphim 1070: 60 makes, 41 hits, 19 misses, 68 % landed, damage mean 23.4 (18-31)`). Dependencies: the standard
 library, and Pillow for `sheets` and `pair`.
@@ -364,6 +366,7 @@ def capture_art(ep, cls, art, folder, args, launch):
     else:
         line = f'arts make {art}'
     started = time.monotonic()
+    result['order'] = line
     result['make'] = ep.try_exec(line)
     shoot = shoot_running if ep.original else shoot_paused
     frames = shoot(ep, folder, args.times, result)
@@ -398,6 +401,15 @@ def read_json(path):
         return None
 
 
+def made_line(result, art, original):
+    """A capture's line: the game's answer to the order, or the original's order, whose answer is the arts' listing,
+    and the art's time still to run after."""
+    answer = (result.get('make') or [''])[0]
+    head = answer if not original or answer.startswith('ERROR') else result.get('order', '')
+    after = arts_of(result.get('arts_after')).get(art)
+    return head + (f"; to run {after['run']} s" if after else '')
+
+
 def command_capture(args):
     ep = endpoint(args)
     table = read_launches(args.arts_table)
@@ -412,9 +424,8 @@ def command_capture(args):
         for art in arts:
             try:
                 r = capture_art(ep, cls, art, os.path.join(root, str(art)), args, table.get(art))
-                made = r.get('make') or ['']
-                summary.append({'art': art, 'make': made, 'target_after': r.get('target_after')})
-                print(f'{cls} {art}: {made[0]}', flush=True)
+                summary.append({'art': art, 'make': r.get('make'), 'target_after': r.get('target_after')})
+                print(f'{cls} {art}: {made_line(r, art, ep.original)}', flush=True)
             except (OSError, RuntimeError) as e:
                 summary.append({'art': art, 'error': str(e)})
                 print(f'{cls} {art}: ERROR {e}', flush=True)
@@ -569,6 +580,11 @@ def differences(game, original, tolerance):
     if game_refused != original_refused:
         notes.append(f'make: {game_make!r} / {original_make!r}')
     ours, theirs = arts_of(game.get('arts_after')), arts_of(original.get('arts_after'))
+    # An art made and struck in one game alone: the original refuses none of a form's arts but makes the pair's other
+    # art in its place (`0x552370`), and an art that strikes nothing starts no regeneration, in either game.
+    own = game.get('art')
+    if own in ours and own in theirs and (ours[own]['run'] > 0) != (theirs[own]['run'] > 0):
+        notes.append(f"art {own} started its regeneration in the {'game' if ours[own]['run'] > 0 else 'original'} alone")
     for art in sorted(set(ours) | set(theirs)):
         if art not in ours or art not in theirs:
             notes.append(f"art {art} in the {'game' if art in ours else 'original'} alone")

@@ -123,6 +123,26 @@ class Differences(unittest.TestCase):
         self.assertEqual(arts.differences(game, theirs, 0.6), ['hero D changed by 9.8 / 20.8'])
 
 
+    def test_an_art_made_in_one_game_alone_shows(self):
+        game = capture(run=0.0)
+        game['art'] = 1092
+        theirs = original(capture(run=6.7))
+        theirs['art'] = 1092
+        notes = arts.differences(game, theirs, 0.6)
+        self.assertEqual(notes[0], 'art 1092 started its regeneration in the original alone')
+
+
+class Lines(unittest.TestCase):
+    def test_the_game_tells_its_answer_and_the_original_its_order(self):
+        result = capture(run=6.4)
+        result['order'] = 'arts make 1092 1070'
+        self.assertEqual(arts.made_line(result, 1092, False), 'the hero makes 1092 on 5906v86 at 125; to run 6.4 s')
+        result['make'] = ['art 1097 level 1 time 32.0 s, factor 1, to run 0.0 s']
+        self.assertEqual(arts.made_line(result, 1092, True), 'arts make 1092 1070; to run 6.4 s')
+        result['make'] = ['ERROR 0 is no creature']
+        self.assertEqual(arts.made_line(result, 1092, True), 'ERROR 0 is no creature; to run 6.4 s')
+
+
 class Levels(unittest.TestCase):
     def test_a_level_alike_in_both_games_is_the_same(self):
         level = {'stats': GAME_HERO, 'skills': ['skill points 0, skills to learn 0'],
