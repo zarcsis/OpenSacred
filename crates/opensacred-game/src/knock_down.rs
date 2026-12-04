@@ -11,6 +11,11 @@
 //! distance, which each new strike sets anew (the event of the kind 3, `0x531AF7`, which the
 //! original's hero takes as a creature does; seen 2026-11-19).
 //!
+//! A player's hero knocked back by the type 56's dash ([`Knock`], #4133) slides so and is held
+//! 3 s from each knock ([`KnockHeld`], #4147): it takes no step, its blows' damage is 0, they play
+//! no hit clip, and its foes stand off from it, the light of the holds burning at it; the
+//! whirlwind's knocks hold it not yet (#4152).
+//!
 //! The fall's voice line of one that falls unconscious (`0x6770E0`, `0x6852B0`) is not spoken,
 //! no hero's voice holding one (a companion's is `followers::faint`'s, #3087). Its butterflies are `knockouts`' (the
 //! object 874, #3023). It lies turned to its attacker, and its terror fells no creature
