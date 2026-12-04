@@ -522,7 +522,7 @@ fn run(
             if *kind == PULSE {
                 // The frame's value in linear light, which the material's encoding gives back, so
                 // that the frame takes the texels' values times it, as the two passes add them
-                // (`fx::linear`; #2172).
+                // (#2172).
                 material.base.base_color = Color::srgb(pulsed, pulsed, pulsed);
             } else if *kind == HOLOGRAM {
                 let dice = dice.get_or_insert_with(|| crate::seed::dice(0x1850));
