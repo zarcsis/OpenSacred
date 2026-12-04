@@ -490,46 +490,33 @@ fn take_hires(world: &mut World) {
 
 /// The bats' types, which never step off from their master (`0x4F3E65`).
 const BATS: [u32; 5] = [514, 515, 594, 595, 596];
-/// The Vampiress's distracting bat, of her art 1036, which takes the mark `0x80` and swoops
-/// (`0x5116A0`; docs/re/ai.md, "The flyers", "Swooping").
-const DISTRACTING_BAT: u32 = 595;
 
-/// Calls a bat of type `bat` beside `master`, the Vampiress's 1035 to 1037 at the level in play
-/// `level` (`0x50E6C0`): her bats of that type beyond `most` less the new one dismissed, the new
-/// one at `opensacred_rules::arts::bat_level` hired with the critter's flags, and sent at
-/// `target` where that is a creature.
-pub fn bats(
-    commands: &mut Commands,
-    master: Entity,
-    target: Entity,
-    bat: u32,
-    level: u32,
-    most: u32,
-) {
-    commands.queue(move |world: &mut World| call_bat(world, master, target, (bat, level, most)));
+/// Calls a bat of type `bat` beside `master`, the Vampiress's 1035 to 1037 (`0x50E6C0`): her
+/// oldest bats of that type killed while they and the new one pass `most` (their health 0,
+/// `0x549480(0, 2)`), the new one at `opensacred_rules::arts::bat_level` hired with the critter's
+/// flags and its art's mark (`opensacred_rules::arts::bat_mark`), sent at no foe: it takes one as
+/// a follower does (docs/re/arts.md, "The Vampiress's", the bats; #4101, #4103).
+pub fn bats(commands: &mut Commands, master: Entity, bat: u32, most: u32) {
+    commands.queue(move |world: &mut World| call_bat(world, master, (bat, most)));
 }
 
 /// Calls a bat ([`bats`]).
-fn call_bat(
-    world: &mut World,
-    master: Entity,
-    target: Entity,
-    (bat, level, most): (u32, u32, u32),
-) {
-    let mut kept = world.query::<(Entity, &Follower, &Mind)>();
-    let theirs: Vec<Entity> = kept
+fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
+    let mut kept = world.query_filtered::<(Entity, &Follower, &Mind, &mut Health), Without<Dies>>();
+    let mut theirs: Vec<Entity> = kept
         .iter(world)
-        .filter(|(_, follower, mind)| follower.master == master && mind.creature == bat)
+        .filter(|(_, follower, mind, _)| follower.master == master && mind.creature == bat)
         .map(|(entity, ..)| entity)
         .collect();
-    let keeps = usize::try_from(most.saturating_sub(1)).unwrap_or(0);
-    for &entity in theirs.iter().skip(keeps) {
-        info!("followers: {master} dismisses {entity}");
-        let mut dismissed = world.entity_mut(entity);
-        dismissed.remove::<Follower>();
-        if let Some(mut mind) = dismissed.get_mut::<Mind>() {
-            mind.flags &= !minds::FOLLOWS;
+    // Her list's order, the oldest first (**hypothesis**: the entities' order is the hires').
+    theirs.sort();
+    let gone = (theirs.len() + 1).saturating_sub(usize::try_from(most).unwrap_or(1));
+    for &entity in theirs.iter().take(gone) {
+        info!("followers: {entity} goes for {master}'s new bat");
+        if let Ok((.., mut health)) = kept.get_mut(world, entity) {
+            health.current = 0;
         }
+        world.entity_mut(entity).insert(Dies::unkilled());
     }
     let (Some(at), Some(on)) = (
         world.get::<Transform>(master).map(|at| at.translation),
@@ -553,7 +540,7 @@ fn call_bat(
         .into_iter()
         .filter_map(|(x, y)| Some((u32::try_from(x).ok()?, u32::try_from(y).ok()?)))
         .collect();
-    let level = opensacred_rules::arts::bat_level(hero, middle.unwrap_or(hero), level);
+    let level = opensacred_rules::arts::bat_level(hero, middle.unwrap_or(hero));
     let request = crate::npcs::Spawn {
         creature: bat,
         cells,
@@ -575,7 +562,6 @@ fn call_bat(
             return;
         }
     };
-    let foe = (target != master && world.get::<Mind>(target).is_some()).then_some(target);
     // Its sight at its place as it comes (863, the case 1, `0x510B89`; `vamp_casts`).
     if let Some(place) = made
         .first()
@@ -592,18 +578,14 @@ fn call_bat(
         };
         if let Some(mut mind) = called.get_mut::<Mind>() {
             mind.flags |= opensacred_rules::arts::BATS_FLAGS;
-            // Her distracting bat swoops (`0x5116A0`, #3589).
-            if bat == DISTRACTING_BAT {
-                mind.distracts();
-            }
-            if let Some(foe) = foe {
-                mind.send_at(foe);
-            }
+            // Its art's mark: the blood bat feeds her, the distracting bat swoops, the guarding
+            // bat guards her (`0x511FB4`, `0x5116A0`, `0x51092F`; #3589, #4103).
+            mind.bat_marked(opensacred_rules::arts::bat_mark(bat));
         }
         if let Some(mut way) = called.get_mut::<InTheWay>() {
             way.stands.stops = false;
         }
-        info!("followers: a bat {bat} of level {level}, {entity}, for {master} at {foe:?}");
+        info!("followers: a bat {bat} of level {level}, {entity}, for {master}");
     }
 }
 
@@ -1042,9 +1024,10 @@ fn keep(
             }
         }
         // A creature that comes at the master sends the first follower not fighting at it,
-        // unless one fights it already (`0x4E0010`).
+        // unless one fights it already (`0x4E0010`), but her guarding bat (`0x4E0183`, #4103).
+        let guards = mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0;
         let defends = attackers.iter().find(|&&(foe, at, ranged)| {
-            !sent.contains(&foe) && minds::defends(spot(master), spot(at), ranged)
+            !guards && !sent.contains(&foe) && minds::defends(spot(master), spot(at), ranged)
         });
         // Standing while the master attacks: the second of the hero's hostiles near the master,
         // else the master's target (`0x4F4044`).

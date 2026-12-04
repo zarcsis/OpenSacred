@@ -838,16 +838,21 @@ fn the_other_classes_arts_play_their_executors_clips() {
 fn a_rundum_looks_from_its_classs_part_of_its_clip() {
     // The Gladiator's from 0.3 of its clip to its end: the original's 1057 struck first at
     // +766 ms of about 1.85 s (#644).
-    assert!(!rundum_looks(2, 0.0));
-    assert!(!rundum_looks(2, 0.29));
-    assert!(rundum_looks(2, 0.31));
-    assert!(rundum_looks(2, 0.99));
+    assert!(!rundum_looks(GLADIATOR_RUNDUM, 0.0));
+    assert!(!rundum_looks(GLADIATOR_RUNDUM, 0.29));
+    assert!(rundum_looks(GLADIATOR_RUNDUM, 0.31));
+    assert!(rundum_looks(GLADIATOR_RUNDUM, 0.99));
+    // The Dwarf's without a gun from 0.4 of it (#4083).
+    assert!(!rundum_looks(DWARF_RUNDUM, 0.39));
+    assert!(rundum_looks(DWARF_RUNDUM, 0.41));
+    // Not at the very point: what is left must be less than its share (`0x515536`).
+    assert!(!rundum_looks(DWARF_RUNDUM, 1.0 - DWARF_RUNDUM_STARTS));
     // The Seraphim's throughout: her 1069 struck at +215 and +1249 ms of about 1.45 s.
-    assert!(rundum_looks(SERAPHIM, 0.0));
-    assert!(rundum_looks(SERAPHIM, 0.86));
+    assert!(rundum_looks(1069, 0.0));
+    assert!(rundum_looks(1069, 0.86));
     // The Dark Elf's and the Wood Elf's alike.
-    assert!(rundum_looks(4, 0.1));
-    assert!(rundum_looks(5, 0.95));
+    assert!(rundum_looks(1065, 0.1));
+    assert!(rundum_looks(1061, 0.95));
 }
 
 #[test]
@@ -1232,11 +1237,45 @@ fn the_bats_come_of_their_type_by_her_level_and_the_sectors() {
         ..weapon_art(1036, [20.0, 12.0], 64)
     };
     assert_eq!([bats_most(&attack, 1), bats_most(&attack, 3)], [5, 15]);
-    assert_eq!(bats_most(&confuse, 7), 2);
-    // Seen: a bat of level 2 at her level 1 and the art's 1.
-    assert_eq!(bat_level(1, 2, 1), 2);
-    assert_eq!(bat_level(1, 9, 1), 5);
-    assert_eq!(bat_level(12, 3, 4), 12);
+    // 1036 and 1037 by the floats compiled in, whatever their records' factors (#4101).
+    let defend = WeaponArt {
+        factor: [2.0, 0.0],
+        ..weapon_art(1037, [20.0, 12.0], 64)
+    };
+    assert_eq!(
+        [1, 3, 4, 7, 8, 21, 22, 100].map(|level| bats_most(&confuse, level)),
+        [1, 1, 2, 2, 3, 3, 4, 4]
+    );
+    assert_eq!(bats_most(&defend, 22), 4);
+    // Seen: bats of the level 37 at 64,41 for her of level 1 with the art at 1 and of level 30
+    // with it at 10; and a bat of level 2 at her level 1 at 3274,2530 (#4101).
+    assert_eq!(bat_level(1, 37), 37);
+    assert_eq!(bat_level(30, 37), 37);
+    assert_eq!(bat_level(1, 2), 2);
+    assert_eq!(bat_level(12, 3), 12);
+    assert_eq!(bat_level(0, 0), 1);
+    assert_eq!([594, 595, 596].map(bat_mark), [0x100, 0x80, 0x200]);
+}
+
+#[test]
+fn the_blood_bat_feeds_her_half_its_strike_and_the_guarding_bats_take_her_damage() {
+    // Seen: its strike of 175 fed her 87 (#4103).
+    assert_eq!([feed(0), feed(1), feed(2), feed(175)], [0, 0, 1, 87]);
+    // Seen: a strike of 5 at her taken from the bat's 1,176, her health given it back.
+    let mut bats = [1_176];
+    assert_eq!(guard(5, &mut bats), (1, 5));
+    assert_eq!(bats, [1_171]);
+    // A strike as great as the bat's health is lifted by its health, which it keeps.
+    let mut bats = [10];
+    assert_eq!(guard(10, &mut bats), (1, 10));
+    assert_eq!(bats, [10]);
+    // A second bat takes the rest, and the taken is the rest alone (`0x54E618`).
+    let mut bats = [10, 100];
+    assert_eq!(guard(30, &mut bats), (2, 20));
+    assert_eq!(bats, [10, 80]);
+    let mut bats = [10, 5];
+    assert_eq!(guard(30, &mut bats), (2, 15));
+    assert_eq!(bats, [10, 5]);
 }
 
 #[test]
@@ -2071,7 +2110,7 @@ fn the_soulcatcher_gives_its_effect_for_its_spells_time_and_its_souls_heal() {
     catcher.values = [[39, 1], [10, 30], [0, 0]];
     catcher.caps = [90, 0, 0];
     let given = soulcatcher(&catcher, 1, 60.0);
-    assert_eq!((given.point, given.ends), (0.0, true));
+    assert_eq!((given.point, given.ends), (0.0, false));
     assert_eq!(
         given
             .effects
@@ -2487,6 +2526,15 @@ fn a_hurled_weapons_damages_are_raised_and_rolled_at_the_hundredth() {
 }
 
 #[test]
+fn the_dark_elfs_and_the_generic_rundum_knock_back_200() {
+    assert_eq!(rundum_knockback(1065), Some(200.0));
+    assert_eq!(rundum_knockback(1000), Some(200.0));
+    for art in [1020, 1057, 1061, 1069, 1073, DWARF_RUNDUM] {
+        assert_eq!(rundum_knockback(art), None, "{art}");
+    }
+}
+
+#[test]
 fn a_rundums_regeneration_starts_by_its_class() {
     // A fifth again per creature for the Seraphim's, the Wood Elf's, the Dark Elf's, the
     // Vampiress's and the generic 1000; not the Gladiator's nor the Dwarf's.
@@ -2497,9 +2545,17 @@ fn a_rundums_regeneration_starts_by_its_class() {
     );
     assert!(!rundum_hops(1057) && !rundum_hops(DWARF_RUNDUM));
     assert_eq!(RUNDUM_HOP, 0.2);
-    // The first frame: none for 1000, the Dark Elf's own group, the others none.
+    // The first frame: none for 1000, the Gladiator's and the Dwarf's, the Dark Elf's own
+    // group, the others none.
     assert_eq!(rundum_starts(1000), None);
+    assert_eq!(rundum_starts(GLADIATOR_RUNDUM), None);
     assert_eq!(rundum_starts(DWARF_RUNDUM), None);
+    // The Gladiator's below 0.7 of its clip left, as his bones first strike, the Dwarf's below
+    // 0.6 (#4073, #3011); the others at their first frame.
+    assert_eq!(rundum_starts_late(GLADIATOR_RUNDUM), Some(0.7));
+    assert_eq!(rundum_starts_late(DWARF_RUNDUM), Some(DWARF_RUNDUM_STARTS));
+    assert_eq!(rundum_starts_late(1065), None);
+    assert_eq!(rundum_starts_late(1069), None);
     assert_eq!(rundum_starts(1065), Some(Some(1065)));
     assert_eq!(rundum_starts(1073), Some(None));
 }

@@ -8805,6 +8805,132 @@ impl GladSight {
     }
 }
 
+/// The Gladiator's heroic courage's rings' textures (842, its constructor `0x78E910`): the five
+/// rings `FX_RINGX1` to `FX_RINGX5` and the glow `FX_RINGXGLOW` under them, each drawn as a flat
+/// square of [`GLAD_RINGS_HALF`].
+pub const GLAD_RINGS_TEXTURES: [&str; 6] = [
+    "FX_RINGX1",
+    "FX_RINGX2",
+    "FX_RINGX3",
+    "FX_RINGX4",
+    "FX_RINGX5",
+    "FX_RINGXGLOW",
+];
+/// The dagger stare's rays' texture (842's `+0x2580`), of [`GLAD_RAYS_SEGMENTS`] segments a ring.
+pub const GLAD_RAYS_TEXTURE: &str = "FX_GRADIENT3";
+pub const GLAD_RAYS_SEGMENTS: u16 = 15;
+/// The half side of each of the heroic courage's squares, in the models' units (`0x78ED70`).
+pub const GLAD_RINGS_HALF: f32 = 75.0;
+/// Every 842's light (`+0x9C`).
+pub const GLAD_RINGS_LIGHT: f32 = 200.0;
+/// The heroic courage's ramp's dim blue (32, 32, 128) and its pulse's raise at its peak, (144,
+/// 144, 80) more (the floats 176 at `0x898298` and 208 at `0x898294`).
+const COURAGE_DIM: [f32; 3] = [32.0, 32.0, 128.0];
+const COURAGE_PULSE: [f32; 3] = [144.0, 144.0, 80.0];
+/// The entries of the clock a second and of the lag of each ring behind the one within it (the
+/// floats 100 at `0x890998` and −100 at `0x892120`, the ring's index times 40).
+const COURAGE_ENTRIES: f32 = 100.0;
+const COURAGE_LAG: i64 = 40;
+/// The dagger stare's three rings' first values, how fast each grows a second and where it goes
+/// back to 0 (the float 40 at `0x890974`), and its radii's inner and outer offsets
+/// (`0x89076C`, `0x8907D0`).
+const STARE_STARTS: [f32; 3] = [0.0, -5.0, -10.0];
+const STARE_GROWS: f32 = 40.0;
+const STARE_INNER: f32 = 10.0;
+const STARE_OUTER: f32 = 50.0;
+/// The dagger stare's rays' colour at their brightest, (128, 96, 32) (`0x892118`, `0x896770`).
+const STARE_COLOUR: [f32; 3] = [128.0, 96.0, 32.0];
+
+/// The Gladiator's rings under the bearer of his heroic courage (1015) or his dagger stare (1016)
+/// (842 of the value 1015 or 1016, its start `0x78F180`, run `0x78EA70` and draw `0x78ED70`;
+/// docs/re/effects.md, "The hit sparks"), lying for the art's effect's seconds: the heroic
+/// courage's dim blue disc of five rings and a glow, a pale pulse running out across it every 2.56
+/// s; the dagger stare's three orange-yellow rings of rays swelling out to the radius 90 every
+/// second. No particle.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GladRings {
+    /// The art, 1015 or 1016.
+    pub art: u16,
+    /// Its clock and its seconds, the effect's.
+    pub clock: f32,
+    pub seconds: f32,
+    /// The dagger stare's three rings' values, each from 0 to 40 (`+0x20AC`…).
+    values: [f32; 3],
+}
+
+impl GladRings {
+    /// The rings of `art` for `seconds`, where it is the heroic courage or the dagger stare.
+    pub fn new(art: u16, seconds: f32) -> Option<Self> {
+        matches!(art, 1015 | 1016).then_some(Self {
+            art,
+            clock: 0.0,
+            seconds,
+            values: STARE_STARTS,
+        })
+    }
+
+    /// Runs it `dt` seconds on: its clock, and each of the dagger stare's values by 40 a second,
+    /// back to 0 once it passes 40; whether it still lies (`0x78EA70`).
+    pub fn update(&mut self, dt: f32) -> bool {
+        self.clock += dt;
+        for value in &mut self.values {
+            *value += STARE_GROWS * dt;
+            if *value > STARE_GROWS {
+                *value = 0.0;
+            }
+        }
+        self.clock <= self.seconds
+    }
+
+    /// The heroic courage's six squares' colours, the five rings' and then the glow's, in 0 to 1:
+    /// the ring `k` in the ramp's entry `(⌊100·t⌋ − 40·k) mod 256`, the glow in `⌊100·t⌋ mod 256`
+    /// (`0x78ED70`); `None` for the dagger stare.
+    pub fn courage(&self) -> Option<[[f32; 4]; 6]> {
+        if self.art != 1015 {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a clock of some seconds times 100, its whole part, as `__ftol` takes it"
+        )]
+        let now = (self.clock * COURAGE_ENTRIES).clamp(0.0, 1.0e9) as i64;
+        let lags: [i64; 6] = [0, 1, 2, 3, 4, 0];
+        Some(lags.map(|k| {
+            courage_entry(u8::try_from((now - COURAGE_LAG * k).rem_euclid(256)).unwrap_or(0))
+        }))
+    }
+
+    /// The dagger stare's rings that show: each one's inner and outer radius, `v + 10` and
+    /// `v + 50`, and its colour `(⌊128·s⌋, ⌊96·s⌋, ⌊32·s⌋)`, `s = sin(π·(1 − v/40)²)`, of each
+    /// value `v` of 0 or more (`0x78EA70`, `0x78ED70`); none for the heroic courage.
+    pub fn rays(&self) -> Vec<(f32, f32, [f32; 4])> {
+        if self.art != 1016 {
+            return Vec::new();
+        }
+        self.values
+            .iter()
+            .filter(|&&value| value >= 0.0)
+            .map(|&value| {
+                let s = (std::f32::consts::PI * (1.0 - value / STARE_GROWS).powi(2)).sin();
+                let [r, g, b] = STARE_COLOUR.map(|top| (top * s).trunc().max(0.0) / 255.0);
+                (value + STARE_INNER, value + STARE_OUTER, [r, g, b, 1.0])
+            })
+            .collect()
+    }
+}
+
+/// The heroic courage's ramp's entry `entry`, of 0 to 255 (`0x78F180`): the dim blue outside 64
+/// to 191, and within them the pulse `dim + raise·cos((i − 128)·π/128)`, its peak at 128.
+fn courage_entry(entry: u8) -> [f32; 4] {
+    let c = if (64..=191).contains(&entry) {
+        (f32::from(entry.abs_diff(128)) * std::f32::consts::PI / 128.0).cos()
+    } else {
+        0.0
+    };
+    let channel = |k: usize| (COURAGE_DIM[k] + COURAGE_PULSE[k] * c).trunc() / 255.0;
+    [channel(0), channel(1), channel(2), 1.0]
+}
+
 /// The domination's textures (857, `cParticleSystem_beherrschung`, its constructor `0x79D480`):
 /// the band's runes laid over, their red glow added, and the glow at the band's head.
 pub const DOMINATION_TEXTURES: [&str; 3] =
@@ -10308,7 +10434,7 @@ impl Berserk {
     /// A run of `dt` seconds at its bearer's frenzy's share `frenzy` of the effect's whole value:
     /// it fades in by 1 a second, holds through its seconds and fades out by 1 a second; once a
     /// second its beat takes `p = ⌊100·share⌋`, its ribbons `⌊p/12⌋ + 1` and their width `p/150`
-    /// (the step's case `0x3FB`, `0x5B04DC`).
+    /// held within 0.4 and 1.5 (the step's case `0x3FB`, `0x5B04DC`; `0x7B5F30`, #4082).
     pub fn update(&mut self, dt: f32, frenzy: f32) {
         self.clock += dt;
         match self.stage {
@@ -10331,7 +10457,7 @@ impl Berserk {
             self.beat += 1.0;
             let p = (100.0 * frenzy.max(0.0)).trunc();
             self.count = ribbon_count(p);
-            self.width = p / 150.0;
+            self.width = (p / 150.0).clamp(BERSERK_WIDTH.0, BERSERK_WIDTH.1);
         }
     }
 
@@ -10573,6 +10699,9 @@ impl SkullCurse {
 }
 
 /// The ribbons of the share `p` per cent: `⌊p/12⌋ + 1`, at most 8.
+/// The bounds of a berserk's ribbons' width (`0x7B5F30`, #4082).
+const BERSERK_WIDTH: (f32, f32) = (0.4, 1.5);
+
 fn ribbon_count(p: f32) -> u8 {
     #[expect(
         clippy::cast_possible_truncation,
@@ -11640,6 +11769,19 @@ pub const BURNING_BONE_LIGHT: f32 = 150.0;
 const BURNING_BONE_COUNT: usize = 300;
 const BURNING_BONE_BURNS: f32 = 0.5;
 
+/// The bones of the table of bones' names that a blaze rolls, 0 to 49, and the `+0x34` of each
+/// that burns (`0x584E17` to `0x584F60`, #4098).
+pub const BLAZE_BONES: usize = 50;
+const BLAZE_SIZE: f32 = 100.0;
+
+/// The bones of the table of bones' names that a blaze rolls to burn (`0x584E17` to `0x584F60`,
+/// #4098): as the effect 62's burn in fire is added on a creature, each of the bones 0 to 49 of a
+/// roll of 0 to 2 (`0x443B20(0, 2)`) of 0, about a third of them; of those the creature's
+/// skeleton holds, each burns ([`BurningBone::blaze`]).
+pub fn blaze_bones(dice: &mut impl Dice) -> Vec<usize> {
+    (0..BLAZE_BONES).filter(|_| dice.below(3) == 0).collect()
+}
+
 /// A burning bone, `cParticleSystem_burningBone` (`FX_BURNING_BONE`, 788, its start `0x775750`
 /// and its run `0x7754B0`), which keeps to its creature's bone (the FX event `0x14`, the bone 20,
 /// `Bip01 Head`): from `−0.1·delay` until 0.5 s on its clock a flame of `PARTICLE_FIRE01` every
@@ -11682,6 +11824,18 @@ impl BurningBone {
             grey: f32::from(u8::try_from(grey).unwrap_or(u8::MAX)) / 255.0,
             burning: true,
         }
+    }
+
+    /// A bone of a blaze of the burn's `seconds` (`0x584F60`, #4098): of the `+0x34` 100, flames
+    /// of the size 12 in the grey 135, from its clock's `−⌊10·seconds⌋ / 10` on.
+    pub fn blaze(seconds: f32) -> Self {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "tenths of a burn's seconds, whole as `__ftol` makes them"
+        )]
+        let delay = (seconds * 10.0) as u32;
+        Self::new(BLAZE_SIZE, delay)
     }
 
     fn layer() -> Layer {
@@ -13894,15 +14048,16 @@ pub enum StreakHands {
 /// hero's type `executor` (`crate::casts::executor`; 1 the Seraphim to 9 the Daemon, 6 and 7 the
 /// Vampiress by day and by night), none for an art that streaks nothing: the Gladiator's 1003,
 /// 1013, 1054 and 1057 to 1059, one hand; the Seraphim's 1003, 1013, 1017, 1020, 1054 and 1069 to
-/// 1071, the Wood Elf's 1061 to 1063, the generic 1000 to 1002 of the Magician's type, the
-/// Vampiress's 1073 to 1075, the Dwarf's 1078 to 1080 and the Daemon's 1091 and 1092, both; the
-/// Dark Elf's none (the executors' switches after their first runs, docs/re/effects.md, "The
-/// arts' streaks", #3454).
+/// 1071, the Wood Elf's 1061 to 1063, the generic 1000 to 1002 of the Magician's type, the Dark
+/// Elf's 1065 to 1067 (`0x50A5E8`, #4070), the Vampiress's 1073 to 1075, the Dwarf's 1078 to 1080
+/// and the Daemon's 1091 and 1092, both (the executors' switches after their first runs,
+/// docs/re/effects.md, "The arts' streaks", #3454).
 pub fn streak_hands(executor: u32, art: u16) -> Option<StreakHands> {
     let streaks = match executor {
         1 => matches!(art, 1003 | 1013 | 1017 | 1020 | 1054 | 1069..=1071),
         2 => matches!(art, 1003 | 1013 | 1054 | 1057..=1059),
         3 => matches!(art, 1000..=1002),
+        4 => matches!(art, 1065..=1067),
         5 => matches!(art, 1061..=1063),
         6 | 7 => matches!(art, 1073..=1075),
         8 => matches!(art, 1078..=1080),
@@ -13924,11 +14079,13 @@ pub fn streaks_on(category: u8) -> bool {
 }
 
 /// A streak's colour, of 1, made through the executor `executor`: the Wood Elf's a pale green,
-/// the Vampiress's a pale red, the others' a pale blue; a Gladiator's of no player's by its
-/// weapon's most damages `most` (physical, fire, magic, poison): a poison's a pale green, else a
-/// magic's a blue, else a fire's a pale red, else a grey (`0x5BEB30(−1)`).
+/// the Dark Elf's a pale yellow (`0x50A5E8`, #4070), the Vampiress's a pale red, the others' a
+/// pale blue; a Gladiator's of no player's by its weapon's most damages `most` (physical, fire,
+/// magic, poison): a poison's a pale green, else a magic's a blue, else a fire's a pale red, else
+/// a grey (`0x5BEB30(−1)`).
 pub fn streak_colour(executor: u32, player: bool, most: [f32; 4]) -> [f32; 3] {
     let colour: u32 = match executor {
+        4 => 0xFF_FF80,
         5 => 0x80_FF80,
         6 | 7 => 0xFF_8080,
         2 if !player => {
@@ -14130,6 +14287,12 @@ impl TeleportSight {
         ]
     }
 
+    /// Whether its hold has ended, when its caster is put at the arrival (`0x771410`): the
+    /// departure's stands where he was from then, the arrival's rides on him.
+    pub fn arrived(&self) -> bool {
+        self.stage >= TeleportStage::Waits
+    }
+
     /// A run of `dt` seconds, the ground at the height `ground` in its frame, of the rolls of
     /// `dice`; whether the hero is put at the arrival now, as its hold ends.
     pub fn update(&mut self, dt: f32, ground: f32, dice: &mut impl Dice) -> bool {
@@ -14139,19 +14302,23 @@ impl TeleportSight {
         let d = dt * self.rate;
         let tau = std::f32::consts::TAU;
         let mut arrives = false;
+        // Each of the arc's and the height's stages tests its end before it steps on, so that it
+        // ends a run after its value is reached (`0x771410`, #4079).
         match self.stage {
             TeleportStage::Opens => {
-                self.arc += TELEPORT_OPENS * d;
                 if self.arc >= tau {
                     self.arc = tau;
                     self.stage = TeleportStage::Rises;
+                } else {
+                    self.arc += TELEPORT_OPENS * d;
                 }
             }
             TeleportStage::Rises => {
-                self.height += TELEPORT_RISES * d;
                 if self.height >= TELEPORT_HEIGHT {
                     self.height = TELEPORT_HEIGHT;
                     self.stage = TeleportStage::Holds;
+                } else {
+                    self.height += TELEPORT_RISES * d;
                 }
             }
             TeleportStage::Holds => {
@@ -14169,17 +14336,19 @@ impl TeleportSight {
                 }
             }
             TeleportStage::Sinks => {
-                self.height -= TELEPORT_RISES * d;
                 if self.height <= 0.0 {
                     self.height = 0.0;
                     self.stage = TeleportStage::Closes;
+                } else {
+                    self.height -= TELEPORT_RISES * d;
                 }
             }
             TeleportStage::Closes => {
-                self.arc -= TELEPORT_OPENS * d;
                 if self.arc <= 0.0 {
                     self.arc = 0.0;
                     self.stage = TeleportStage::Done;
+                } else {
+                    self.arc -= TELEPORT_OPENS * d;
                 }
             }
             TeleportStage::Done => {}
@@ -17898,6 +18067,68 @@ pub fn footprint_axes([dx, dy]: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_heroic_courages_pulse_runs_out_across_its_rings_and_the_dagger_stares_rays_swell() {
+        assert!(GladRings::new(1014, 40.0).is_none());
+        let mut courage = GladRings::new(1015, 40.0).unwrap();
+        let dim = [32.0 / 255.0, 32.0 / 255.0, 128.0 / 255.0, 1.0];
+        // At the making the glow and the inner ring at the entry 0, dim, and each ring outside
+        // 40 entries behind the one within it, back round the ramp: the second at 216, dim, the
+        // third at 176, in the pulse's fall.
+        let made = courage.courage().unwrap();
+        assert_eq!([made[0], made[1], made[5]], [dim; 3]);
+        assert_eq!(made[2], courage_entry(176));
+        assert!(made[2][0] > dim[0]);
+        assert!(courage.rays().is_empty());
+        // At 1.28 s the inner ring and the glow at the pulse's peak, the second ring 0.4 s behind.
+        assert!(courage.update(1.28));
+        let colours = courage.courage().unwrap();
+        let peak = [176.0 / 255.0, 176.0 / 255.0, 208.0 / 255.0, 1.0];
+        assert_eq!((colours[0], colours[5]), (peak, peak));
+        assert_eq!(colours[1], courage_entry(88));
+        assert!(colours[1][0] > dim[0] && colours[1][0] < peak[0]);
+        assert_eq!(colours[4], courage_entry(224));
+        // A quarter of the way from the peak, cos π/4: (133, 133, 184), on either side of it.
+        let quarter = [133.0 / 255.0, 133.0 / 255.0, 184.0 / 255.0, 1.0];
+        assert_eq!([courage_entry(96), courage_entry(160)], [quarter; 2]);
+        // At 1.0 s the inner ring at the entry 100, in the pulse's rise, the second at 60, dim.
+        let mut early = GladRings::new(1015, 40.0).unwrap();
+        early.update(1.0);
+        let colours = early.courage().unwrap();
+        assert_eq!(colours[1], dim);
+        assert!(colours[0][0] > dim[0]);
+        // The whole again every 2.56 s, and gone past its seconds.
+        let mut again = GladRings::new(1015, 40.0).unwrap();
+        again.update(2.56 + 1.28);
+        assert_eq!(again.courage().unwrap()[0], peak);
+        assert!(!courage.update(39.0));
+
+        let mut stare = GladRings::new(1016, 40.0).unwrap();
+        assert!(stare.courage().is_none());
+        // At first the inner ring alone, at 0, black (`s` = sin π = 0).
+        let rays = stare.rays();
+        assert_eq!(rays.len(), 1);
+        assert_eq!((rays[0].0, rays[0].1), (10.0, 50.0));
+        assert!(rays[0].2[0] < 1e-6);
+        // At 0.25 s all three, the first at 10 and brightest near there.
+        stare.update(0.25);
+        let rays = stare.rays();
+        assert_eq!(rays.len(), 3);
+        assert!((rays[0].0 - 20.0).abs() < 1e-4 && (rays[2].0 - 10.0).abs() < 1e-4);
+        let s = (std::f32::consts::PI * 0.75_f32.powi(2)).sin();
+        assert!((rays[0].2[0] - (128.0 * s).trunc() / 255.0).abs() < 1e-6);
+        assert!((rays[0].2[1] - (96.0 * s).trunc() / 255.0).abs() < 1e-6);
+        assert!((rays[0].2[2] - (32.0 * s).trunc() / 255.0).abs() < 1e-6);
+        // Past 40 each goes back to 0; at 40 it stays.
+        stare.update(0.8);
+        assert!(stare.rays()[0].0 < 15.0);
+        let mut whole = GladRings::new(1016, 40.0).unwrap();
+        for _ in 0..4 {
+            whole.update(0.25);
+        }
+        assert_eq!(whole.rays()[0].0, 50.0);
+    }
+
     use super::*;
 
     #[test]
@@ -18634,8 +18865,10 @@ mod tests {
 
     #[test]
     fn the_arts_streak_their_weapons_by_their_executors() {
-        // The Gladiator's one hand, the others' both, the Dark Elf's none.
+        // The Gladiator's one hand, the others' both.
         assert_eq!(streak_hands(2, 1003), Some(StreakHands::One));
+        assert_eq!(streak_hands(4, 1065), Some(StreakHands::Both));
+        assert_eq!(streak_hands(4, 1067), Some(StreakHands::Both));
         assert_eq!(streak_hands(2, 1059), Some(StreakHands::One));
         assert_eq!(streak_hands(1, 1003), Some(StreakHands::Both));
         assert_eq!(streak_hands(1, 1071), Some(StreakHands::Both));
@@ -18661,7 +18894,8 @@ mod tests {
         ] {
             assert!(streak_hands(executor, art).is_some(), "{executor} {art}");
         }
-        // The kicks, the Seraphim's casts, the Gladiator's others, the Dark Elf's, another type.
+        // The kicks, the Seraphim's casts, the Gladiator's others, the Dark Elf's others, another
+        // type.
         for (executor, art) in [
             (1, 1072),
             (2, 1060),
@@ -18678,7 +18912,9 @@ mod tests {
             (9, 1090),
             (9, 1093),
             (3, 1003),
-            (4, 1066),
+            (4, 1064),
+            (4, 1068),
+            (4, 1042),
             (4, 1003),
             (0, 1003),
         ] {
@@ -18697,6 +18933,7 @@ mod tests {
         assert_eq!(streak_colour(1, true, [0.0; 4]), blue);
         assert_eq!(streak_colour(2, true, [9.0, 0.0, 0.0, 5.0]), blue);
         assert_eq!(streak_colour(5, false, [0.0; 4]), green);
+        assert_eq!(streak_colour(4, true, [0.0; 4]), [1.0, 1.0, 128.0 / 255.0]);
         assert_eq!(streak_colour(6, true, [0.0; 4]), red);
         assert_eq!(streak_colour(7, false, [0.0; 4]), red);
         assert_eq!(streak_colour(8, false, [0.0, 0.0, 0.0, 9.0]), blue);
@@ -18767,16 +19004,21 @@ mod tests {
         let mut arrival = None;
         let mut steps = 0_u32;
         while !sight.done() && steps < 2000 {
+            let before = sight.arrived();
             if sight.update(0.01, -10.0, &mut dice) {
                 arrival = Some(steps);
+                // Arrived as its hold ends, not before (#4079).
+                assert!(!before && sight.arrived());
             }
             steps += 1;
         }
-        // The hero at the arrival 3.35/1.2 = 2.8 s on, the sight over at 6.69/1.2 = 5.6 s.
+        assert!(sight.arrived());
+        // The hero at the arrival 3.35/1.2 = 2.8 s on, the sight over at 6.69/1.2 = 5.6 s, a run
+        // later for each of the four stages that test their ends before they step on.
         let at = arrival.map(|s| f32::from(u16::try_from(s).unwrap_or(0)) * 0.01);
-        assert!(at.is_some_and(|at| (2.75..=2.85).contains(&at)), "{at:?}");
+        assert!(at.is_some_and(|at| (2.78..=2.85).contains(&at)), "{at:?}");
         let end = f32::from(u16::try_from(steps).unwrap_or(0)) * 0.01;
-        assert!((5.5..=5.65).contains(&end), "{end}");
+        assert!((5.62..=5.7).contains(&end), "{end}");
         // At its full height, its ring's sparks lie 30 about it between 0 and 100 up.
         let mut sight = TeleportSight::new(1.0, &mut dice);
         for _ in 0..300 {
@@ -18796,21 +19038,17 @@ mod tests {
         let turns: Vec<f32> = sparks.iter().map(|&(_, _, turn)| turn).collect();
         assert!(turns.iter().all(|turn| (0.0..ROLLED_TURN).contains(turn)));
         assert!(turns.iter().any(|&turn| turn > 3.0) && turns.iter().any(|&turn| turn < 1.0));
-        let ringed_turns: Vec<f32> = sight
-            .sparks
-            .iter()
-            .filter(|spark| spark.loose.is_none())
-            .map(|spark| spark.turn)
-            .collect();
+        // Each spark on the ring in both frames keeps its turn.
+        let before = sight.sparks.clone();
         sight.update(0.01, -10.0, &mut dice);
-        let kept: Vec<f32> = sight
-            .sparks
+        let both: Vec<(f32, f32)> = before
             .iter()
-            .filter(|spark| spark.loose.is_none())
-            .map(|spark| spark.turn)
+            .zip(&sight.sparks)
+            .filter(|(was, is)| was.loose.is_none() && is.loose.is_none())
+            .map(|(was, is)| (was.turn, is.turn))
             .collect();
-        assert_eq!(ringed_turns.len(), kept.len());
-        assert_eq!(ringed_turns, kept);
+        assert!(both.len() > 450, "{}", both.len());
+        assert!(both.iter().all(|(was, is)| was == is));
     }
 
     #[test]
@@ -21752,6 +21990,31 @@ mod tests {
     }
 
     #[test]
+    fn a_blaze_burns_a_third_of_the_bones_its_burns_seconds_and_half_a_second_more() {
+        // Each of the 50 bones of a roll of 0 burns: rolls of 0, 1 and 2 by turns, a third.
+        let rolls: Vec<u32> = (0..50).collect();
+        let mut dice = crate::spawning::Script::new(rolls);
+        let bones = blaze_bones(&mut dice);
+        assert_eq!(dice.taken(), 50);
+        assert_eq!(bones, (0..50).step_by(3).collect::<Vec<_>>());
+        // The Dwarf's 1085 at the level 1: 3 seconds, flames of 12 in the grey 135 for 3.5 s.
+        let mut bone = BurningBone::blaze(3.0);
+        assert_eq!(bone.grey, 135.0 / 255.0);
+        assert_eq!(bone.size, 12.0);
+        let mut dice = Rng::of(7, 8, 788);
+        let at = ([0.0, 0.0, 100.0], [0.0, 0.0, 100.0]);
+        for _ in 0..69 {
+            bone.update(0.05, at, &mut dice);
+        }
+        assert!(bone.burning);
+        bone.update(0.05, at, &mut dice);
+        bone.update(0.05, at, &mut dice);
+        assert!(!bone.burning);
+        assert_eq!(BurningBone::blaze(0.29).clock, -0.2);
+        assert_eq!(BurningBone::blaze(-1.0).clock, 0.0);
+    }
+
+    #[test]
     fn a_line_of_glows_has_a_glow_a_unit_over_its_density_from_its_start() {
         let line = GlowLine {
             density: 0.5,
@@ -23382,6 +23645,15 @@ mod tests {
         // A frenzy of 60% of its whole: 6 ribbons of the width 0.4.
         berserk.update(0.6, 0.6);
         assert_eq!(berserk.ribbons(&arc).len(), 6);
+        assert!((berserk.width - 0.4).abs() < 1e-6);
+        // None: one ribbon, still of the width 0.4; a frenzy of 3 its whole: 8 of 1.5 (#4082).
+        let mut held = Berserk::new(60.0, &mut dice);
+        held.update(1.0, 0.0);
+        assert_eq!((held.ribbons(&arc).len(), held.width), (1, 0.4));
+        held.update(1.0, 3.0);
+        assert_eq!((held.ribbons(&arc).len(), held.width), (8, 1.5));
+        held.update(1.0, 0.9);
+        assert!((held.width - 0.6).abs() < 1e-6);
         berserk.update(1.0, 1.0);
         assert_eq!(berserk.ribbons(&arc).len(), 8);
         // Gone a second after its seconds.

@@ -1067,8 +1067,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 seconds(n(1097), ftol(f64::from(arts::CURSE_SECONDS))),
             ]
         }
-        // The bats that the art keeps, its record's factor (5·L, 2, 2), where the original's
-        // line takes constants compiled in, about 1 to 4 (#1741).
+        // The bats that the art keeps: 1035 its record's factor (5·L), where the original's line
+        // takes the constants compiled in by which 1036 and 1037 keep theirs, 1 to 4 (#1741,
+        // #4101).
         1035..=1037 => vec![whole(
             n(1105),
             v.weapon.map_or(0, |w| {

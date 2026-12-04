@@ -724,8 +724,10 @@ class Host:
                 'button; combos ready: every combo regenerated',
                 "weather rain|fog|snow|quake N: the weather's level asked, 0 to 100, as the console's setrain, "
                 "setfog, setsnow and setquake ask it; weather clear: every level fades to 0",
-                "pause [on|off]: the world's time stands without the menu, the frames going on, or goes on; "
-                'without a switch, toggles',
+                "pause [on|off]: the world's time stands without the menu, the frames going on, or goes on, "
+                "through the timer's own pause as the key P pauses it; without a switch, toggles",
+                "hold ID [on|off] [--seconds S]: the creature held still as a knock-back holds it, stopped, for S "
+                "seconds (150, the most a hold lasts), or let go at its next update",
                 'level N: the hero rises to level N, its experience the level\'s start, as kills raise it',
                 'experience N or experience +N: the hero\'s experience set to N (upward only) or raised by N, its level '
                 'following',
@@ -1320,6 +1322,21 @@ class Host:
         paused = self.world('pause', {'on': None if not rest else rest == 'on'})['paused']
         return ['paused: the world stands, the frames go on' if paused else 'going on']
 
+    def command_hold(self, rest):
+        parser = argparse.ArgumentParser(prog='hold', add_help=False, exit_on_error=False)
+        parser.add_argument('id', type=int)
+        parser.add_argument('switch', nargs='?', choices=('on', 'off'), default='on')
+        parser.add_argument('--seconds', type=float, default=150.0)
+        options = parser.parse_args(rest.split())
+        if options.seconds <= 0:
+            raise ValueError('hold: --seconds takes more than 0')
+        result = self.world('hold', {'id': options.id, 'on': options.switch == 'on', 'seconds': options.seconds})
+        c = result['creature']
+        if options.switch == 'off':
+            return [f"{c['id']} let go at its next update: its timer's count {result['count']:.2f} s of the period "
+                    f"{result['period']:.2f} s"]
+        return [f"{c['id']} held: its timer's count {result['count']:.2f} s of the period {result['period']:.2f} s"]
+
     def command_arts(self, rest):
         words = rest.split()
         params = {'id': None, 'learn': None, 'levels': 1, 'ready': False, 'use': None, 'select': None, 'make': None,
@@ -1606,6 +1623,7 @@ WORLD_COMMANDS = {
     'time': Host.command_time, 'day-speed': Host.command_day_speed, 'zoom': Host.command_zoom,
     'point': Host.command_point, 'go': Host.command_go,
     'god': Host.command_god, 'heal': Host.command_heal, 'effect': Host.command_effect, 'pause': Host.command_pause,
+    'hold': Host.command_hold,
     'weather': Host.command_weather, 'arts': Host.command_arts, 'combos': Host.command_combos,
     'skills': Host.command_skills, 'level': Host.command_level,
     'experience': Host.command_experience, 'hire': Host.command_hire,

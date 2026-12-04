@@ -23,7 +23,8 @@
 //! and 1016, the Seraphim's 1003); the club arrow's ring and the spider arrow's smoke are
 //! `arrow_sights`'; a horse's floops are `floops`' (#2329), the Dark Elf's 1042 and 1046 to 1048
 //! `dark_sights`' (#2923), the Vampiress's 1030, 1031 and 1033 `bite_sights`' (#3062). A horse's trample sends the awe's at each creature it knocks and at the
-//! horse (`trample`), and a riding creature's strike in passing the same at its target (`ai`).
+//! horse (`trample`), and a riding creature's strike in passing and a flyer's swoop the same at
+//! their target, their light there (`ai`, #4104).
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{DWARF_ATTACKE, DWARF_HARDHIT, DWARF_RUNDUM};

@@ -1792,6 +1792,9 @@ pub struct Npc {
     /// The factor of its walk and run speeds and of their clips' rate, its pace's
     /// (`opensacred_rules::fight::Combat::pace_factor`, #599).
     pace: f32,
+    /// Its pace and its walk, run and flight speeds before a pace of 0 stilled them (the effect
+    /// 58's), from which [`repace`] makes them anew as the pace comes back (#4113).
+    stilled: Option<(f32, [f32; 3])>,
 }
 
 /// How a creature's strike's hits fall by what it holds (`0x4EA1F0`, `0x4EA3F0`): the class of
@@ -1807,6 +1810,31 @@ impl Npc {
     /// Its hits' share of a strike: a half with two weapons ([`Hits`]).
     pub(crate) fn share(&self) -> f32 {
         self.hits.share
+    }
+
+    /// The entity of its model's animation player, once it has its clips.
+    pub(crate) fn player(&self) -> Option<Entity> {
+        self.player
+    }
+
+    /// An NPC of no model whose clips `player` plays, for the tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn with_player(player: Entity) -> Self {
+        Self {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: None,
+            player: Some(player),
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            stilled: None,
+        }
     }
 
     /// Its model's glTF, whose load a script's `wait ready` waits for (`drawn`, #3909).
@@ -8886,6 +8914,7 @@ fn spawn(
                 instrument: None,
                 hits,
                 pace,
+                stilled: None,
             },
             crowd::InTheWay::of(record_flags, word, level),
             mind,
@@ -10040,7 +10069,10 @@ const DEFENDING_BACK: f32 = 0.2;
 /// acting at once. Shaddar's clip of the slot 163 never ends: at each world's tick past its blend
 /// in where the share of its span left is below 0.35 or above 0.85 it leaps back to its half,
 /// with no blend, so that his body holds one stretch of it (`0x544C58`–`0x544DC3`,
-/// `opensacred_rules::shaddar::held_clip_leaps`, #3449), until another clip takes its place.
+/// `opensacred_rules::shaddar::held_clip_leaps`, #3449), until another clip takes its place. A
+/// creature held or thrown keeps its clip's last pose once it has ended, until its hold ends or
+/// it lands, as the original's standing action waits for either (`0x544890` at `0x5448B7` and
+/// `0x5448CA`, #4075): the backbreaker's target lies where it fell through its hold.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries its filters"
@@ -10055,6 +10087,7 @@ fn script_clips(
             &mut ScriptClip,
             Option<&fight::Combat>,
             Option<&ai::Mind>,
+            (Has<crate::backbreaker::Flung>, Has<crate::making::Knocked>),
         ),
         Without<Dies>,
     >,
@@ -10067,7 +10100,7 @@ fn script_clips(
         MessageWriter<ArtHit>,
     ),
 ) {
-    for (entity, mut npc, mut clip, combat, mind) in &mut npcs {
+    for (entity, mut npc, mut clip, combat, mind, (flung, knocked)) in &mut npcs {
         let Some(player_entity) = npc.player else {
             continue;
         };
@@ -10132,7 +10165,8 @@ fn script_clips(
                 });
                 clip.passed += 1;
             }
-            if ended {
+            let kept = mind.is_some_and(|mind| mind.held()) || flung || knocked;
+            if ended && !kept {
                 commands.entity(entity).remove::<ScriptClip>();
                 if clip.slot == EMERGING {
                     commands.entity(entity).insert(Emerged);
@@ -15666,12 +15700,23 @@ fn relevel(
     ))
 }
 
-/// Gives an NPC the pace `pace`, its walk and run speeds by it.
+/// Gives an NPC the pace `pace`, its walk, run and flight speeds by it, as the gait's speed follows
+/// the stats' pace at each update (docs/re/movement.md, "The speed"): scaled by the new pace over
+/// the old; a pace of 0 keeps the speeds before it, from which a pace again makes them, so that a
+/// creature that the effect 58 stilled walks again as it ends (#4113).
 pub(crate) fn repace(mind: &mut ai::Mind, npc: &mut Npc, pace: f32) {
-    let ratio = pace / npc.pace.max(f32::EPSILON);
-    mind.speed *= ratio;
-    mind.run *= ratio;
-    mind.fly *= ratio;
+    let (before, speeds) = match npc.stilled {
+        Some(stilled) if npc.pace <= f32::EPSILON => stilled,
+        _ => (npc.pace, [mind.speed, mind.run, mind.fly]),
+    };
+    if pace <= f32::EPSILON {
+        npc.stilled = Some((before, speeds));
+        [mind.speed, mind.run, mind.fly] = [0.0; 3];
+    } else {
+        npc.stilled = None;
+        let ratio = pace / before.max(f32::EPSILON);
+        [mind.speed, mind.run, mind.fly] = speeds.map(|speed| speed * ratio);
+    }
     npc.pace = pace;
 }
 
@@ -16744,6 +16789,7 @@ mod tests {
                             share: 1.0,
                         },
                         pace: 1.0,
+                        stilled: None,
                     },
                     Dies::new(0),
                     ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2)),
@@ -20221,6 +20267,7 @@ mod tests {
                         share: 1.0,
                     },
                     pace: 1.0,
+                    stilled: None,
                 },
             ))
             .id();
@@ -20402,6 +20449,7 @@ mod tests {
                     share: 1.0,
                 },
                 pace: 1.3,
+                stilled: None,
             })
             .id();
         let speed = |app: &App| {
@@ -20428,6 +20476,43 @@ mod tests {
         let (paced, place) = speed(&app).unwrap_or_default();
         assert!((paced - 1.625).abs() < 1e-5, "{paced}");
         assert!(place > before && place - before < 0.1, "{before} {place}");
+    }
+
+    #[test]
+    fn a_creature_stilled_by_a_pace_of_0_walks_again_as_its_pace_comes_back() {
+        let mut mind = ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.fly = 90.0;
+        let mut npc = Npc {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: None,
+            player: None,
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            stilled: None,
+        };
+        let near = |mind: &ai::Mind, want: [f32; 3]| {
+            [mind.speed, mind.run, mind.fly]
+                .iter()
+                .zip(want)
+                .all(|(speed, want)| (speed - want).abs() < 1e-3)
+        };
+        repace(&mut mind, &mut npc, 1.3);
+        assert!(near(&mind, [91.0, 234.0, 117.0]));
+        // The effect 58's pace of 0, given again at each refit while it lasts (#4113).
+        repace(&mut mind, &mut npc, 0.0);
+        repace(&mut mind, &mut npc, 0.0);
+        assert!(near(&mind, [0.0; 3]));
+        repace(&mut mind, &mut npc, 1.3);
+        assert!(near(&mind, [91.0, 234.0, 117.0]));
+        repace(&mut mind, &mut npc, 1.0);
+        assert!(near(&mind, [70.0, 180.0, 90.0]));
     }
 
     #[test]
