@@ -745,6 +745,49 @@ pub fn dash_line(from: Spot, to: Spot) -> Vec<Spot> {
         .collect()
 }
 
+/// How near two places lie, in whole units, where a creature stepping off its target takes its
+/// direction by a roll (`0x4E1E9F`).
+const STEP_OFF_ROLLS_WITHIN: f32 = 2.0;
+/// The original's pi in the roll's degrees (the double at `0x890F10`).
+#[expect(
+    clippy::approx_constant,
+    reason = "the original's own 3.14, not pi, which moves a step of 100 by a unit at some angles"
+)]
+const STEP_OFF_PI: f64 = 3.14;
+
+/// The point to which a creature nearer than its band to its target steps back as it decides
+/// (`0x4E1E22`–`0x4E1F57`; docs/re/fight.md, "Stepping off its target", #4134): `reach` from its
+/// own place `here`, the middle of its band, along the line from its target `target` through
+/// it, their distance a whole number rounded to the nearest and each axis's share cut toward 0
+/// as the integer division cuts it; where the two places lie within 2 units, at an angle of a
+/// roll of whole degrees, pi taken as 3.14, each axis's share cut toward 0. So a creature 75
+/// from its target steps `reach` away from it, and one on its target's place steps off it.
+pub fn step_off(here: Spot, target: Spot, reach: f32, rng: &mut impl Dice) -> Spot {
+    let (dx, dy) = ((here.x - target.x).trunc(), (here.y - target.y).trunc());
+    let d = (dx * dx + dy * dy).sqrt().round();
+    if d <= STEP_OFF_ROLLS_WITHIN {
+        let angle = f64::from(rng.below(360)) * STEP_OFF_PI / 180.0;
+        let reach = f64::from(reach);
+        return Spot::new(
+            here.x + narrow((reach * angle.cos()).trunc()),
+            here.y + narrow((reach * angle.sin()).trunc()),
+        );
+    }
+    Spot::new(
+        here.x + (reach * dx / d).trunc(),
+        here.y + (reach * dy / d).trunc(),
+    )
+}
+
+/// A whole number of units of the original's doubles as a float.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a whole step of a few hundred units, which an f32 holds exactly"
+)]
+fn narrow(value: f64) -> f32 {
+    value as f32
+}
+
 /// The terror of a swooping flyer's pass on its target, after its strike (`0x4E25E0`–`0x4E28A4`;
 /// docs/re/ai.md, "The flyers", #3597): the target's items giving the effect 855 of the value
 /// `caging` (`0x4E2616`) and its set 41 the faces `faces` of 101 (M16, `⌊20·D⌋`,
@@ -2903,17 +2946,19 @@ impl Mind {
                 return None;
             }
         }
-        // Nearer than the band it steps back to its own place mirrored about the hero's, as far
-        // again (`0x4E20EE`–`0x4E20FF`: twice its place less the target's), and is left in the
-        // sub-state 2 (`0x4E210A`); from the hero's own point that is where it stands.
+        // Moving nearer than the band, it is steered to its own place mirrored about the hero's,
+        // as far again (`0x4E4677`–`0x4E46BB`: twice its place less the target's); deciding, it
+        // steps off ([`step_off`]); either leaves it in the sub-state 2 (`0x4E210A`). The heroes'
+        // class never steps back: it strikes where it stands (`0x4E1E33`).
         let steps_back = || Pursues::StepsBack(here + (here - hero));
+        let heroes = self.class == HEROES_CLASS;
         let stepped = std::mem::take(&mut self.stepped);
         // Its place held for a tick, it is steered by the hero alone, as the sub-state 2 steers
         // a creature that moves (`0x4E23A4`).
         if let Some(runs) = self.placing.take() {
             return Some(if d > hi {
                 Pursues::ComesOn { runs, within }
-            } else if d < lo {
+            } else if d < lo && !heroes {
                 self.stepped = true;
                 steps_back()
             } else {
@@ -2993,9 +3038,9 @@ impl Mind {
                 runs: self.comes_on_runs(rng),
                 within,
             }),
-            None if d < lo => {
+            None if d < lo && !heroes => {
                 self.stepped = true;
-                Some(steps_back())
+                Some(Pursues::StepsBack(step_off(here, hero, reach, rng)))
             }
             None => Some(Pursues::Strikes(
                 (!striking && self.rests <= 0.0).then(|| rng.below(5)),
@@ -8508,6 +8553,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_creature_steps_off_its_target_its_reach_along_their_line_or_at_a_rolled_angle() {
+        let at = |x, y| Spot::new(x, y);
+        // Seen (#4125): a goblin 75 from the Vampiress, its reach 100, stepped from
+        // (221773, 142669) to (221703, 142739), each axis's share cut toward 0.
+        let here = at(221_773.0, 142_669.0);
+        let hero = at(221_826.0, 142_616.0);
+        assert_eq!(
+            step_off(here, hero, 100.0, &mut Rolls(Vec::new())),
+            at(221_703.0, 142_739.0)
+        );
+        // On her place, within 2 units, at the rolled 338 degrees: 92 and −37 on (seen within a
+        // unit, its place not whole), the share of 3.14 for pi.
+        let here = at(221_907.0, 142_536.0);
+        assert_eq!(
+            step_off(here, at(221_908.0, 142_537.0), 100.0, &mut Rolls(vec![338])),
+            at(221_999.0, 142_499.0)
+        );
+        // At 3 apart the line, not a roll.
+        assert_eq!(
+            step_off(at(3.0, 0.0), Spot::default(), 100.0, &mut Rolls(Vec::new())),
+            at(103.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn the_heroes_class_never_steps_back_and_strikes_where_it_stands() {
+        let mut rng = Rng::of(7, 0, 1);
+        let mut hero_like = goblin();
+        hero_like.class = HEROES_CLASS;
+        let sight = listed(Spot::new(40.0, 0.0), 0, Spot::new(40.0, 0.0));
+        assert!(matches!(
+            hero_like.pursue(&sight, || true, &mut rng),
+            Some(Pursues::Strikes(_))
+        ));
+    }
+
     /// The type 56 (class 8) fighting the hero in melee.
     fn dasher() -> Mind {
         let mut dasher = Mind::new(
@@ -8760,21 +8842,21 @@ mod tests {
     }
 
     #[test]
-    fn a_creature_too_near_steps_back_as_far_again_and_strikes_where_it_stops() {
+    fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
         let mut rng = Rng::of(7, 0, 1);
         let at = |x, y| Spot::new(x, y);
         // The band of an armed goblin and a hero of the size 130: 115 to 145 about the reach of
-        // 130.
+        // 130, which it steps from its own place away from the hero.
         let mut near = goblin();
         let sight = listed(at(40.0, 0.0), 0, at(40.0, 0.0));
         assert_eq!(
             near.pursue(&sight, || true, &mut rng),
-            Some(Pursues::StepsBack(at(80.0, 0.0)))
+            Some(Pursues::StepsBack(at(170.0, 0.0)))
         );
         // Stepping back, it strikes as it reaches the band, and comes on beyond it.
         let stepping = |x| Pursuit {
             walk: Some(Walking {
-                target: at(80.0, 0.0),
+                target: at(170.0, 0.0),
                 comes_on: false,
                 runs: true,
             }),
@@ -8806,13 +8888,16 @@ mod tests {
             short.pursue(&stopped, || true, &mut rng),
             Some(Pursues::TakesPlace { .. })
         ));
-        // One made at the hero's own point steps back to where it stands, and strikes (#2513).
+        // One made at the hero's own point steps off it its reach in a rolled direction, and
+        // where it stops it strikes (#2513, #4134).
+        let off = |pursues| match pursues {
+            Some(Pursues::StepsBack(to)) => (to - Spot::default()).length(),
+            other => panic!("{other:?}"),
+        };
         let mut risen = goblin();
         let on_the_hero = listed(Spot::default(), 0, Spot::default());
-        assert_eq!(
-            risen.pursue(&on_the_hero, || true, &mut rng),
-            Some(Pursues::StepsBack(Spot::default()))
-        );
+        let step = off(risen.pursue(&on_the_hero, || true, &mut rng));
+        assert!((128.0..=130.0).contains(&step), "{step}");
         assert!(matches!(
             risen.pursue(&on_the_hero, || true, &mut rng),
             Some(Pursues::Strikes(Some(_)))
@@ -8820,10 +8905,8 @@ mod tests {
         // So does the second of the hero's hostiles there, whose place lies within its band.
         let mut second = goblin();
         let crowded = listed(Spot::default(), 1, at(50.0, 0.0));
-        assert_eq!(
-            second.pursue(&crowded, || true, &mut rng),
-            Some(Pursues::StepsBack(Spot::default()))
-        );
+        let step = off(second.pursue(&crowded, || true, &mut rng));
+        assert!((128.0..=130.0).contains(&step), "{step}");
         assert!(matches!(
             second.pursue(&crowded, || true, &mut rng),
             Some(Pursues::Strikes(Some(_)))
