@@ -473,10 +473,11 @@ fn engage(
         Without<Dies>,
     >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
-    (mut hits, mut shots, mut bolts): (
+    (mut hits, mut shots, mut bolts, mut pushes): (
         MessageWriter<fight::Hit>,
         MessageWriter<crate::arrows::Loose>,
         MessageWriter<crate::bolts::Fire>,
+        MessageWriter<crate::ai::Push>,
     ),
     mut lines: MessageWriter<crate::voices::Speak>,
     (mut blows, mut fires): (
@@ -887,6 +888,24 @@ fn engage(
             attack.phase = Phase::ComesOn;
             continue;
         }
+        // Moving as the tick finds it nearer than its band, it strikes at once and pushes its
+        // target back to the band's lower bound (`0x4E4589`–`0x4E4672`; docs/re/fight.md,
+        // "Stepping off its target", #4156).
+        let pushed = match (attack.target, target) {
+            (Some(entity), Some(at)) if !ranged && attack.phase == Phase::ComesOn => {
+                let spot = |at: Vec3| minds::Spot::new(at.x, at.z);
+                minds::hero_pushes(body.moving().is_some(), spot(here), spot(at), reach)
+                    .map(|to| (entity, Vec3::new(to.x, at.y, to.y)))
+            }
+            _ => None,
+        };
+        if let Some((entity, to)) = pushed {
+            debug!("attack: the hero walks into {entity} and pushes it to {to}");
+            pushes.write(crate::ai::Push {
+                creature: entity,
+                to,
+            });
+        }
         body.stop();
         // From the saddle it turns its horse with it, off the line to its target, a strike's
         // 45° and a shot's 85° (`0x4E50CC`, `0x4E65D5`, `0x4DCF82`, `0x4DD7CC`; docs/re/horses.md,
@@ -904,7 +923,7 @@ fn engage(
                 transform.rotation = facing;
             }
         }
-        if !now && attack.phase != Phase::InBand {
+        if !now && pushed.is_none() && attack.phase != Phase::InBand {
             // In the band, turned to its target, it strikes at the next tick.
             attack.phase = Phase::InBand;
             continue;

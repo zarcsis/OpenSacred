@@ -476,6 +476,81 @@ fn turn_on_attackers(
     }
 }
 
+/// An order to walk that a creature of the heroes' class sends the target it walks into as it
+/// strikes at once, the hero's or another's (the event 4 of the mode 1 and the walk's mode
+/// `0x11`, `0x4E4589`–`0x4E4672`; docs/re/fight.md, "Stepping off its target", #4156): the
+/// target and the point.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Push {
+    pub creature: Entity,
+    pub to: Vec3,
+}
+
+/// Each creature pushed ([`Push`]) takes its order to walk as the creatures' handler takes the
+/// event 4 (`0x52EE60`–`0x52F201`; docs/re/ai.md, "An order to walk: the event 4", #4156): one
+/// making an art that bars walks drops it (`0x52EE6B`); one that moves, or whose point lies
+/// farther than 30 from it along an axis, its strike or its art cut off, walks there backwards
+/// (the walk's mode `0x11`, `0x4F4F88`) at the gait it had, its fight given up until its walk
+/// ends and its fight takes its target again ([`pursue`]); a nearer one that stands or strikes
+/// only turns to face the point (`0x52F07A`–`0x52F0E9`). A rider walks as its horse would
+/// (`0x52EF87`), the two moving as one. A player's hero is not pushed (docs/decisions/fight.md,
+/// "A player's hero pushed").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+fn take_pushes(
+    mut commands: Commands,
+    mut pushes: MessageReader<Push>,
+    mut creatures: Query<
+        (
+            &mut Mind,
+            &mut Transform,
+            &InTheWay,
+            Option<&Walk>,
+            Option<&crate::creature_arts::Makes>,
+        ),
+        (Without<crate::npcs::Dies>, Without<Body>),
+    >,
+) {
+    for push in pushes.read() {
+        let Ok((mut mind, mut transform, way, walk, makes)) = creatures.get_mut(push.creature)
+        else {
+            debug!(
+                "ai: {} is not pushed: a player's hero, or gone",
+                push.creature
+            );
+            continue;
+        };
+        if makes.is_some_and(crate::creature_arts::Makes::bars_walks) {
+            debug!("ai: {}'s art drops its push", push.creature);
+            continue;
+        }
+        let here = transform.translation;
+        if !minds::walks_to_order(walk.is_some(), spot(here), spot(push.to)) {
+            debug!("ai: {} is pushed and turns", push.creature);
+            transform.rotation = crate::hero::facing(push.to - here);
+            continue;
+        }
+        debug!(
+            "ai: {} is pushed and walks back to {}",
+            push.creature, push.to
+        );
+        let walk = if walk.is_some_and(Walk::runs) {
+            Walk::run(push.to, way.level, mind.run)
+        } else {
+            Walk::to(push.to, way.level, mind.speed)
+        };
+        mind.ordered_off();
+        let mut pushed = commands.entity(push.creature);
+        pushed.remove::<Strikes>();
+        if makes.is_some() {
+            pushed.remove::<(crate::creature_arts::Makes, crate::npcs::ScriptClip)>();
+        }
+        pushed.insert(walk.backwards());
+    }
+}
+
 /// Sends off each struck creature neither hostile to the hero nor her follower that fights a
 /// living creature, at every blow, a hit or a miss, whatever it does: its own strike in play cut
 /// off, it runs 700 beyond its place away from its own target, its fight's flight, and its fight
@@ -1440,12 +1515,13 @@ fn pursue(
             Without<crate::backbreaker::Flung>,
         ),
     >,
-    (real, experience, rules, difficulty, arts): (
+    (real, experience, rules, difficulty, arts, mut pushes): (
         Res<Time<bevy::time::Real>>,
         Option<Res<crate::fight::Experience>>,
         Option<Res<crate::fight::Rules>>,
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
+        MessageWriter<Push>,
     ),
     (clips, scripted, makers, arms): (
         Query<&crate::npcs::Npc>,
@@ -1931,6 +2007,18 @@ fn pursue(
         if !mind.fighting() {
             mind.foe = None;
         }
+        // Of the heroes' class, coming on nearer than its band, it strikes at once and sends its
+        // target an order to walk back to the band's lower bound ([`take_pushes`], #4156).
+        if let Pursues::Pushes { to, .. } = pursues {
+            debug!(
+                "ai: {entity} walks into {aimed} and pushes it to {:.0},{:.0}",
+                to.x, to.y
+            );
+            pushes.write(Push {
+                creature: aimed,
+                to: point(to, target.y),
+            });
+        }
         match pursues {
             Pursues::GivesUp => {
                 let d = (hero - here).xz().length();
@@ -2154,7 +2242,7 @@ fn pursue(
                     .insert(Walk::to(home, way.level, mind.speed));
             }
             // In the band, turned to the hero, it strikes, its walk to its place ended.
-            Pursues::Strikes(choice) => {
+            Pursues::Strikes(choice) | Pursues::Pushes { choice, .. } => {
                 transform.rotation = crate::hero::facing(hero - here);
                 if let Some(choice) = choice {
                     let chains = std::mem::take(&mut mind.chains);
@@ -4055,6 +4143,8 @@ impl Plugin for AiPlugin {
             )
             .add_systems(Update, swoop_falls.in_set(Step::Crowd).before(think))
             .add_message::<SwoopPassed>()
+            .add_message::<Push>()
+            .add_systems(Update, take_pushes.in_set(Step::Crowd).after(pursue))
             .add_systems(
                 Update,
                 pass_terror
@@ -4119,6 +4209,52 @@ mod tests {
         // Its whole health in one blow: a chance of 100 in 101.
         assert!(clip(swooping));
         assert!(!clip(landed) && !clip(missed));
+    }
+
+    #[test]
+    fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Push>()
+            .add_systems(Update, take_pushes);
+        let way = InTheWay::of(0, 0, None);
+        let level = way.level;
+        let world = app.world_mut();
+        let goblin = |world: &mut World| {
+            let mind = Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 180.0], (76, 8));
+            world
+                .spawn((mind, Transform::from_xyz(100.0, 0.0, 0.0), way))
+                .id()
+        };
+        let moving = goblin(world);
+        world
+            .entity_mut(moving)
+            .insert(Walk::run(Vec3::ZERO, level, 180.0));
+        let near = goblin(world);
+        let far = goblin(world);
+        let hero = world.spawn(Body::standing()).id();
+        for (creature, to) in [
+            (moving, Vec3::new(110.0, 0.0, 0.0)),
+            (near, Vec3::new(110.0, 0.0, -30.0)),
+            (far, Vec3::new(131.0, 0.0, 0.0)),
+            (hero, Vec3::new(131.0, 0.0, 0.0)),
+        ] {
+            world.write_message(Push { creature, to });
+        }
+        app.update();
+        let world = app.world();
+        // Moving, it walks back to the point at its run, however near.
+        let walk = world.get::<Walk>(moving).unwrap();
+        assert!(walk.runs() && walk.is_backwards());
+        assert!((walk.target() - Vec3::new(110.0, 0.0, 0.0)).length() < 1e-3);
+        // Standing within 30 along each axis, it turns to the point; farther, it walks there.
+        assert!(world.get::<Walk>(near).is_none());
+        let turned = world.get::<Transform>(near).unwrap().rotation;
+        assert!(turned.angle_between(crate::hero::facing(Vec3::new(10.0, 0.0, -30.0))) < 1e-4);
+        let walk = world.get::<Walk>(far).unwrap();
+        assert!(!walk.runs() && walk.is_backwards());
+        // The player's hero takes none.
+        assert!(world.get::<Walk>(hero).is_none());
     }
 
     #[test]
