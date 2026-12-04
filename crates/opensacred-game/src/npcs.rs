@@ -10069,7 +10069,10 @@ const DEFENDING_BACK: f32 = 0.2;
 /// acting at once. Shaddar's clip of the slot 163 never ends: at each world's tick past its blend
 /// in where the share of its span left is below 0.35 or above 0.85 it leaps back to its half,
 /// with no blend, so that his body holds one stretch of it (`0x544C58`–`0x544DC3`,
-/// `opensacred_rules::shaddar::held_clip_leaps`, #3449), until another clip takes its place.
+/// `opensacred_rules::shaddar::held_clip_leaps`, #3449), until another clip takes its place. A
+/// creature held or thrown keeps its clip's last pose once it has ended, until its hold ends or
+/// it lands, as the original's standing action waits for either (`0x544890` at `0x5448B7` and
+/// `0x5448CA`, #4075): the backbreaker's target lies where it fell through its hold.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries its filters"
@@ -10084,6 +10087,7 @@ fn script_clips(
             &mut ScriptClip,
             Option<&fight::Combat>,
             Option<&ai::Mind>,
+            (Has<crate::backbreaker::Flung>, Has<crate::making::Knocked>),
         ),
         Without<Dies>,
     >,
@@ -10096,7 +10100,7 @@ fn script_clips(
         MessageWriter<ArtHit>,
     ),
 ) {
-    for (entity, mut npc, mut clip, combat, mind) in &mut npcs {
+    for (entity, mut npc, mut clip, combat, mind, (flung, knocked)) in &mut npcs {
         let Some(player_entity) = npc.player else {
             continue;
         };
@@ -10161,7 +10165,8 @@ fn script_clips(
                 });
                 clip.passed += 1;
             }
-            if ended {
+            let kept = mind.is_some_and(|mind| mind.held()) || flung || knocked;
+            if ended && !kept {
                 commands.entity(entity).remove::<ScriptClip>();
                 if clip.slot == EMERGING {
                     commands.entity(entity).insert(Emerged);
