@@ -719,9 +719,9 @@ pub(crate) fn aim(
             {
                 (hero, at.translation(), None)
             }
-            // The changeling is made where the hero stands, wherever the button (seen), and the
-            // dash at the ground under the cursor.
-            _ if arts::style(art) == Some(Style::Changeling) => (hero, at.translation(), None),
+            // The dash is made at the ground under the cursor; the changeling, of the launch
+            // type 0, keeps a creature under it for its target and is made where the hero
+            // stands (`0x51D840`; seen, #4124).
             _ if arts::style(art) == Some(Style::Dash) => (hero, ground, Some(ground)),
             // An art of the launch type 5 over a creature is made on himself (`0x51D840`; seen,
             // #4046), and on the ground on himself toward its point.
@@ -813,14 +813,7 @@ pub(crate) fn aim(
                 // A boon's target is its maker (the launch type 5, `0x51D840`).
                 let target = if matches!(
                     arts::style(art),
-                    Some(
-                        Style::Boon
-                            | Style::Frenzy
-                            | Style::Bolts
-                            | Style::Glance
-                            | Style::Changeling
-                            | Style::Dash
-                    )
+                    Some(Style::Boon | Style::Frenzy | Style::Bolts | Style::Glance | Style::Dash)
                 ) {
                     hero
                 } else {
@@ -1236,9 +1229,17 @@ fn make(
                     continue;
                 }
             }
-            // A boon is made where the hero stands, on itself; any other art on its target alive,
-            // within its distance.
-            if making.target != hero && !raises {
+            // A boon is made where the hero stands, on itself, and the changeling there whatever
+            // its target (`0x50E6C0`, #4124); any other art on its target alive, within its
+            // distance.
+            let changeling = arts::style(making.art) == Some(Style::Changeling);
+            // The changeling's creature, at its place of this tick.
+            let changelings_target = creatures
+                .get(making.target)
+                .ok()
+                .filter(|_| changeling && making.target != hero)
+                .map(|(_, at, ..)| at.translation());
+            if making.target != hero && !raises && !changeling {
                 // On an enemy hostile; one of the launch type 2 on a friend, which the aim
                 // admitted (#3124).
                 let friendly = launch(arts, making.art) == Some(2);
@@ -1364,6 +1365,8 @@ fn make(
                         .get(making.target)
                         .ok()
                         .map(|(at, _)| at.translation())
+                } else if changeling {
+                    changelings_target.or(making.point)
                 } else {
                     making.point
                 };
@@ -1379,12 +1382,15 @@ fn make(
                 // dead one it raises, else to its point where his executor turns to the order's
                 // point (docs/re/arts.md, "The maker's turn"); one made on himself, of no point,
                 // keeps his facing (docs/decisions/arts.md, "Self-made arts keep the maker's
-                // facing").
+                // facing"). The changeling, made where she stands, turns her to its creature
+                // first, else to its point (`0x5131C7` to `0x513299`, #4124).
                 let toward = if raises {
                     corpses
                         .get(making.target)
                         .ok()
                         .map(|(at, _)| at.translation())
+                } else if changeling {
+                    changelings_target.or(making.point)
                 } else {
                     making.point
                 };
@@ -1851,12 +1857,31 @@ fn make(
             // The hero's clips made anew under it, its model kept, as the BFG comes into the
             // Seraphim's hands at her 1018's act (`arsenal`): its clip plays on in the new graph
             // from where it was, as the original's plays on to its end (`0x503B52`, #4065).
-            if let Some(node) = playing.clip.as_ref().and_then(|clip| clips.node_of(clip)) {
+            // A new model, the Vampiress's change of form, plays its own clip of the art's
+            // slot from the time the old one had reached, at the art's rate: the original's
+            // change keeps the clip's time and puts it back on the new model's same slot
+            // (`0x557040`, #4124).
+            let kept = playing
+                .clip
+                .as_ref()
+                .and_then(|clip| Some((clips.node_of(clip)?, clip.clone())));
+            let slots = || {
+                let art = clips.arts.iter().find(|art| art.style == playing.style)?;
+                Some((art.node?, art.clip.clone()?))
+            };
+            if let Some((node, clip)) = kept.or_else(slots) {
+                let rate = playing.rate();
                 transitions
                     .play(&mut player, node, Duration::ZERO)
                     .seek_to(playing.played)
-                    .set_speed(playing.rate());
+                    .set_speed(rate);
                 playing.node = node;
+                playing.length = animations
+                    .get(&clip)
+                    .map_or(playing.length, AnimationClip::duration)
+                    .max(0.01);
+                playing.seconds = playing.length / rate.max(f32::EPSILON);
+                playing.clip = Some(clip);
             }
             playing.graph = clips.graph_id();
         }
@@ -2371,7 +2396,7 @@ fn make(
                 // Below 0.5 left of its clip the Vampiress changes her form: 1022 into her
                 // night's for its time and its regeneration started, 1023 back to her day's, the
                 // change setting 1022's regeneration whole again (seen; `0x50E6C0`, `0x557040`);
-                // its clip plays on to its end where the new form's model still plays it.
+                // its clip plays on to its end, the new form's model playing it on (#4124).
                 if playing.struck > 0 || !due(1.0 - arts::CHANGES, done) {
                     if her_tail_ends(&playing) {
                         end(&mut commands);

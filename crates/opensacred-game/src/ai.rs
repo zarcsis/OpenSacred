@@ -2131,8 +2131,8 @@ fn pursue(
             // At a run in two cases of three (#2489).
             Pursues::StepsBack(to) => {
                 let to = point(to, here.y);
-                // A step back from the hero's own point is a move to where it stands, which ends
-                // at once (`0x4E20EE`): it stands, and strikes as it decides next (#2513).
+                // A step back to where it stands, the mirror of the hero's own point as it moves
+                // (`0x4E4677`), ends at once: it stands, and strikes as it decides next (#2513).
                 if (to - here).xz().length() < crate::hero::ARRIVED {
                     debug!("ai: {entity} stands on the hero's point and steps nowhere");
                     commands.entity(entity).remove::<Walk>();
