@@ -1232,11 +1232,45 @@ fn the_bats_come_of_their_type_by_her_level_and_the_sectors() {
         ..weapon_art(1036, [20.0, 12.0], 64)
     };
     assert_eq!([bats_most(&attack, 1), bats_most(&attack, 3)], [5, 15]);
-    assert_eq!(bats_most(&confuse, 7), 2);
-    // Seen: a bat of level 2 at her level 1 and the art's 1.
-    assert_eq!(bat_level(1, 2, 1), 2);
-    assert_eq!(bat_level(1, 9, 1), 5);
-    assert_eq!(bat_level(12, 3, 4), 12);
+    // 1036 and 1037 by the floats compiled in, whatever their records' factors (#4101).
+    let defend = WeaponArt {
+        factor: [2.0, 0.0],
+        ..weapon_art(1037, [20.0, 12.0], 64)
+    };
+    assert_eq!(
+        [1, 3, 4, 7, 8, 21, 22, 100].map(|level| bats_most(&confuse, level)),
+        [1, 1, 2, 2, 3, 3, 4, 4]
+    );
+    assert_eq!(bats_most(&defend, 22), 4);
+    // Seen: bats of the level 37 at 64,41 for her of level 1 with the art at 1 and of level 30
+    // with it at 10; and a bat of level 2 at her level 1 at 3274,2530 (#4101).
+    assert_eq!(bat_level(1, 37), 37);
+    assert_eq!(bat_level(30, 37), 37);
+    assert_eq!(bat_level(1, 2), 2);
+    assert_eq!(bat_level(12, 3), 12);
+    assert_eq!(bat_level(0, 0), 1);
+    assert_eq!([594, 595, 596].map(bat_mark), [0x100, 0x80, 0x200]);
+}
+
+#[test]
+fn the_blood_bat_feeds_her_half_its_strike_and_the_guarding_bats_take_her_damage() {
+    // Seen: its strike of 175 fed her 87 (#4103).
+    assert_eq!([feed(0), feed(1), feed(2), feed(175)], [0, 0, 1, 87]);
+    // Seen: a strike of 5 at her taken from the bat's 1,176, her health given it back.
+    let mut bats = [1_176];
+    assert_eq!(guard(5, &mut bats), (1, 5));
+    assert_eq!(bats, [1_171]);
+    // A strike as great as the bat's health is lifted by its health, which it keeps.
+    let mut bats = [10];
+    assert_eq!(guard(10, &mut bats), (1, 10));
+    assert_eq!(bats, [10]);
+    // A second bat takes the rest, and the taken is the rest alone (`0x54E618`).
+    let mut bats = [10, 100];
+    assert_eq!(guard(30, &mut bats), (2, 20));
+    assert_eq!(bats, [10, 80]);
+    let mut bats = [10, 5];
+    assert_eq!(guard(30, &mut bats), (2, 15));
+    assert_eq!(bats, [10, 5]);
 }
 
 #[test]

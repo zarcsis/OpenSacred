@@ -256,8 +256,9 @@ pub enum Style {
     MasterBite,
     /// The Vampiress's bats, 1035 (`GUI_MOVE_BAT_ATTACK`), 1036 (`GUI_MOVE_BAT_CONFUSE`) and 1037
     /// (`GUI_MOVE_BAT_DEFEND`), by night, of the launch type 0 (`0x50E6C0`): once what is left of
-    /// its clip is below [`BATS`] a bat of its type ([`bat`]) beside her as her follower, sent at
-    /// its target, her bats of that type beyond [`bats_most`] dismissed.
+    /// its clip is below [`BATS`] a bat of its type ([`bat`]) beside her as her follower, of its
+    /// mark ([`bat_mark`]) and at [`bat_level`], sent at no target, her older bats of that type
+    /// beyond [`bats_most`] killed.
     Bats,
     /// The Vampiress's death's kiss 1033 (`GUI_MOVE_TODESKUSS`, `0x50E6C0`), by night: once what is
     /// left of its clip is below [`KISSES`] a skull leaves her neck and homes on its target
@@ -2199,7 +2200,6 @@ pub fn fog_takes(level: u32, creature: u32, proof: bool) -> bool {
 /// level they come at for each level of the art, and their flags word's bits of a critter that
 /// passes through the creatures (`0x1200000`).
 pub const BATS: f32 = 0.87;
-const BAT_LEVELS: u32 = 5;
 pub const BATS_FLAGS: u32 = 0x120_0000;
 
 /// The type of the bat that `art` calls (`0x50E6C0`): 594 for 1035, 595 for 1036, 596 for 1037.
@@ -2212,18 +2212,87 @@ pub fn bat(art: u16) -> u32 {
 }
 
 /// How many bats of its type the art `record` keeps at the level in play `level` (`0x50E6C0`):
-/// its factor, `[+0x50] + [+0x54]·L`, at least 1 (5·L for 1035, 2 for 1036 and 1037).
+/// 1035 its factor, `[+0x50] + [+0x54]·L` (5·L), at least 1 (`0x51CC30`); 1036 and 1037
+/// `⌊(34·L + 8)/(7·L + 35)⌋` of the floats compiled in, whatever their records' factors
+/// (`0x5113C3`, `0x51065A`): 1 at the levels 1 to 3, 2 at 4 to 7, 3 at 8 to 21 and 4 from 22 on
+/// (#4101).
 pub fn bats_most(record: &WeaponArt, level: u32) -> u32 {
-    u32::try_from(whole_units(f64::from(factor(record, level))))
-        .unwrap_or(1)
-        .max(1)
+    if record.id == 1035 {
+        u32::try_from(whole_units(f64::from(factor(record, level))))
+            .unwrap_or(1)
+            .max(1)
+    } else {
+        let most = BATS_KEPT
+            .0
+            .saturating_mul(level)
+            .saturating_add(BATS_KEPT.1)
+            / BATS_KEPT
+                .2
+                .saturating_mul(level)
+                .saturating_add(BATS_KEPT.3);
+        most.max(1)
+    }
 }
 
-/// The level of a bat that the Vampiress of level `hero` calls at the level in play `level` in a
-/// sector whose range's middle is `middle` (`sdk_HIRE`, `0x564D60`): the greater of hers and the
-/// middle, at most `5·L`.
-pub fn bat_level(hero: u32, middle: u32, level: u32) -> u32 {
-    hero.max(middle).min(BAT_LEVELS * level).max(1)
+/// The four numbers of 1036's and 1037's count of bats kept, `⌊(34·L + 8)/(7·L + 35)⌋` (the floats
+/// at `0x8910B4`, `0x890918`, `0x8909EC` and `0x8910B0`).
+const BATS_KEPT: (u32, u32, u32, u32) = (34, 8, 7, 35);
+
+/// The level of a bat that the Vampiress of level `hero` calls in a sector whose range's middle
+/// is `middle` (`sdk_HIRE` at `0x510B38`, `0x5118B9`, `0x5120BE`): the greater of hers and the
+/// middle, the art's own `min(5·L, l)` set before it by `0x564D60` undone by the hire (seen 37 at
+/// 64,41 for her of level 1 with the art at 1, #4101).
+pub fn bat_level(hero: u32, middle: u32) -> u32 {
+    hero.max(middle).max(1)
+}
+
+/// The mark's bit of her blood bat 594 (`+0x25F`, `0x511FB4`), by which each of its strikes feeds
+/// her ([`feed`]); it swoops (`opensacred_rules::minds`' swoops' marks).
+pub const BAT_FEEDS: u16 = 0x100;
+/// The mark's bit of her distracting bat 595 (`0x5116A0`), by which it swoops (#3589).
+pub const BAT_DISTRACTS: u16 = 0x80;
+/// The mark's bit of her guarding bat 596 (`0x51092F`), by which it takes her damage on itself
+/// ([`guard`]) and the alert of a creature coming at her passes it over (`0x4E0183`, #4103).
+pub const BAT_GUARDS: u16 = 0x200;
+
+/// The mark's bit that the bat of type `bat` takes as her art makes it, over the mask of `0xF000`
+/// and its own bit (`(mark & (0xF000 | bit)) | bit`): 594's [`BAT_FEEDS`], 595's
+/// [`BAT_DISTRACTS`], 596's [`BAT_GUARDS`] (#4103).
+pub fn bat_mark(bat: u32) -> u16 {
+    match bat {
+        594 => BAT_FEEDS,
+        595 => BAT_DISTRACTS,
+        _ => BAT_GUARDS,
+    }
+}
+
+/// How much of a strike's whole damage `damage` an attacker of the flags' bit `0x100` and the
+/// mark's bit `0x100` that has a master gives the master's health, at most what it lacks: half,
+/// truncated, of a damage above 1 (`0x56F9B0`–`0x56FB0B`; docs/re/fight.md, "The health's
+/// transfers"), her blood bat's feeding (#4103).
+pub fn feed(damage: u32) -> u32 {
+    damage / 2
+}
+
+/// What her guarding bats of the healths `bats`, in her list's order, take of a strike's damage
+/// `damage` at her (`0x54E350`, docs/re/arts.md, "The Vampiress's"), each health left in place,
+/// and how many of them the guard passed and what it gives her back: a bat whose health passes
+/// what is left takes it all from its health, the taken set to it, not added (`0x54E618`, so
+/// that a second bat forgets the first's part), and the guard stops; else it lifts its health's
+/// worth, which it keeps (its strike for the rest dropped, its master no foe of it), and the
+/// guard goes on (#4103).
+pub fn guard(damage: u32, bats: &mut [u32]) -> (usize, u32) {
+    let mut left = damage;
+    let mut taken = 0;
+    for (passed, health) in bats.iter_mut().enumerate() {
+        if left < *health {
+            *health -= left;
+            return (passed + 1, left);
+        }
+        left -= *health;
+        taken += *health;
+    }
+    (bats.len(), taken)
 }
 
 /// What is left of its clip, as a part of it, below which the master's bite takes its target
