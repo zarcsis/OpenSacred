@@ -22,8 +22,8 @@ use std::time::Duration;
 use bevy::prelude::*;
 use opensacred_data::tables::WeaponArt;
 use opensacred_rules::arts::{
-    self, ArtClip, Candidate, Creature, Reach, SaddleRate, Style, attacke_target, due,
-    hardhit_point, held_factor, made_from, rundum_radius, rundum_target,
+    self, ArtClip, Candidate, Creature, Reach, SaddleRate, Style, attacke_target, hardhit_point,
+    held_factor, made_from, rundum_radius, rundum_target,
 };
 use opensacred_rules::particles::DarkSightKind;
 use opensacred_rules::{minds, spells};
@@ -1048,6 +1048,12 @@ fn make(
                 .remove::<(Making, Playing, OnTheWay)>();
         };
         let Some(mut playing) = playing else {
+            // The order's state runs at the world's ticks alone, so that the art's clip starts
+            // at the first tick after its order (`0x4FD0F0` in the creature's update at
+            // `0x5398F6`; docs/re/arts.md, "At the world's ticks", #4135).
+            if tick.seconds.is_none() {
+                continue;
+            }
             // An art made at a point wants it on the hero's floor, a straight way to it and a
             // cell there he may stand on, else it ends without its regeneration, the hero
             // standing (`0x51D840`, its case 3).
@@ -1905,11 +1911,17 @@ fn make(
         playing.played = active.seek_time();
         let done = active.seek_time() / playing.length;
         let finished = active.is_finished();
+        // Its executor runs at the world's ticks alone: it acts at the first tick past its share
+        // of the clip, counted from the clip's start at a tick (docs/re/arts.md, "At the world's
+        // ticks", #4135); it ends as its clip ends, its stance coming then.
+        let at_tick = tick.seconds.is_some();
+        let due = |point: f32, done: f32| at_tick && arts::due(point, done);
         // An art of the Vampiress's executor that has acted (`playing.struck`) plays its clip to
         // its end, the action's ending flag set; a left click on a hostile creature waits for the
         // act and then takes the action (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`; docs/re/arts.md, "Her
         // arts' ends", #4072).
-        let her_tail_ends = |playing: &Playing| finished || (playing.struck > 0 && attacked);
+        let her_tail_ends =
+            |playing: &Playing| finished || (playing.struck > 0 && attacked && at_tick);
         let hit = |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,
             sure: false,
