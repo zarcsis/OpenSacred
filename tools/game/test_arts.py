@@ -7,7 +7,7 @@ Example
 
 Dependencies: the standard library.
 """
-import copy, sys, unittest
+import copy, sys, time, unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -168,6 +168,38 @@ class Levels(unittest.TestCase):
         theirs = ['art 1071 level 10 time 60.0 s, factor 1, to run 0.0 s']
         self.assertEqual(arts.raise_differences(game, theirs), ['art 1071 (10, 60.0, 45.0) / (10, 60.0, 0.0)'])
         self.assertEqual(arts.raise_differences(game, theirs, with_run=False), [])
+
+    def test_the_games_frames_count_the_world_between_the_pauses_calls(self):
+        class Slow:
+            """A game whose every call takes 40 ms, the world standing from the middle of each `pause on` to the
+            middle of the next `pause off`."""
+
+            def __init__(self):
+                self.paused_at, self.ran, self.since = None, 0.0, None
+                self.shots = []
+
+            def try_exec(self, line):
+                time.sleep(0.02)
+                now = time.monotonic()
+                if line == 'pause on':
+                    self.ran += now - self.since
+                elif line == 'pause off':
+                    self.since = now
+                time.sleep(0.02)
+                return []
+
+            def screenshot(self, path):
+                self.shots.append(self.ran)
+                return path
+
+        game = Slow()
+        game.since = time.monotonic()
+        result = {}
+        frames = arts.shoot_paused(game, '.', (0.1, 0.3, 0.5, 0.7), result, ordered=game.since)
+        self.assertEqual(len(frames), 4)
+        for want, ran, kept in zip((0.1, 0.3, 0.5, 0.7), game.shots, result['world_times']):
+            self.assertAlmostEqual(ran, want, delta=0.03)
+            self.assertAlmostEqual(kept, ran, delta=0.01)
 
 
 if __name__ == '__main__':

@@ -1,7 +1,7 @@
 //! The commands for testing that read the world (docs/10 §6, #521): the creatures about the hero
 //! and a creature's fight values, as the original's driver prints them (`creatures`, `stats`,
 //! docs/03 §3.8), so that a check reads the same lines from both games. And those that change a
-//! creature (`effect`, `heal`, `hire`), the cells that `spawn` and a summons stand their
+//! creature (`effect`, `heal`, `hire`, `hold`), the cells that `spawn` and a summons stand their
 //! creatures on ([`rings`], [`cells_about`]), and the creature of an id as the lines print it
 //! ([`creature`]).
 
@@ -369,6 +369,36 @@ pub fn heal(world: &mut World, id: Option<Entity>, to: Option<u32>) -> Result<St
         Some(id) => format!("{id} {line}"),
         None => line,
     })
+}
+
+/// Holds the creature `id` still for `seconds` (`hold`, #4116), as the original's driver holds
+/// one from outside (docs/re/ai.md, "A hold set from outside"): its walk and its strikes taken
+/// off as the plant cage takes them, then held as a stun holds it ([`ai::Mind`]'s `stunned`),
+/// out of its fight, its timer's count set back by the seconds; or, with `on` false, let go at
+/// its next frame, its count put to its period (`let_go`).
+pub fn hold(world: &mut World, id: Entity, on: bool, seconds: f32) -> Result<String, String> {
+    if on && (seconds.is_nan() || seconds <= 0.0) {
+        return Err("--seconds takes more than 0".into());
+    }
+    let mut creature = world
+        .get_entity_mut(id)
+        .map_err(|_| format!("{id} is no creature"))?;
+    if creature.contains::<Dies>() {
+        return Err(format!("{id} is dying"));
+    }
+    if on {
+        creature.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
+    }
+    let mut mind = creature
+        .get_mut::<ai::Mind>()
+        .ok_or_else(|| format!("{id} is no creature"))?;
+    if on {
+        mind.stunned(seconds);
+        Ok(format!("{id} held for {seconds} s"))
+    } else {
+        mind.let_go(0.0);
+        Ok(format!("{id} let go"))
+    }
 }
 
 /// Hires the creature `id` as the hero's follower, as a script's `0x4B` hires it

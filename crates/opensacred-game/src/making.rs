@@ -2208,12 +2208,9 @@ fn make(
                         art: u32::from(making.art),
                         ..opensacred_rules::fight::Effect::new(15, 0.0)
                     };
-                    let mut bitten = commands.entity(playing.target);
-                    bitten.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-                    bitten
-                        .entry::<Mind>()
-                        .and_modify(|mut mind| mind.stunned(arts::BITE_HOLD));
-                    bitten
+                    // Its effect 15 freezes it in what it does (`npc_time`).
+                    commands
+                        .entity(playing.target)
                         .entry::<crate::effects::Effects>()
                         .or_default()
                         .and_modify(move |mut effects| effects.add(effect, arts::BITE_HOLD));

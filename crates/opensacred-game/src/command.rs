@@ -287,6 +287,16 @@ enum Command {
         #[arg(long)]
         id: Option<String>,
     },
+    /// Hold the creature ID still as a knock-back holds it, for SECONDS (150, the most a hold
+    /// lasts), or let it go at its next frame: out of its fight, no step and no strike of its
+    /// own until its timer fires, as the original's driver's `hold` holds one (#4116); ID as
+    /// `creatures` prints it
+    Hold {
+        id: String,
+        on: Option<Switch>,
+        #[arg(long, default_value_t = HOLD_SECONDS)]
+        seconds: f32,
+    },
     /// The hero takes no damage, or takes it again; without a switch, toggles
     God { on: Option<Switch> },
     /// The hero goes straight where it is sent, through walls and over water, on the ground's
@@ -402,6 +412,10 @@ pub enum Wait {
     /// S seconds of the real time
     Seconds { s: f32 },
 }
+
+/// The seconds that `hold` holds a creature by default: the most that a hold lasts, the
+/// creatures' update putting a count set back further to 0 (docs/re/ai.md, "Its timer's count").
+const HOLD_SECONDS: f32 = 150.0;
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 enum Switch {
@@ -1636,6 +1650,16 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             };
             Ok(Outcome::say(debug::effect(world, id, effect, seconds)?))
         }
+        Command::Hold { id, on, seconds } => {
+            in_game(world)?;
+            let id = debug::creature(world, &id)?;
+            Ok(Outcome::say(debug::hold(
+                world,
+                id,
+                on != Some(Switch::Off),
+                seconds,
+            )?))
+        }
         Command::God { on } => {
             in_game(world)?;
             let on = hero_switch::<fight::Immortal>(world, on)?;
@@ -2352,6 +2376,11 @@ mod tests {
                 "{line}"
             );
         }
+        assert!(
+            run(world, "hold 1v1")
+                .unwrap_err()
+                .contains("is no creature")
+        );
         assert!(run(world, "nearest 5,5").unwrap_err().contains("no world"));
         assert!(
             run(world, "script StartCode")
