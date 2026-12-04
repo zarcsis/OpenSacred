@@ -8923,7 +8923,7 @@ impl GladRings {
 /// to 191, and within them the pulse `dim + raise·cos((i − 128)·π/128)`, its peak at 128.
 fn courage_entry(entry: u8) -> [f32; 4] {
     let c = if (64..=191).contains(&entry) {
-        ((f32::from(entry) - 128.0) * std::f32::consts::PI / 128.0).cos()
+        (f32::from(entry.abs_diff(128)) * std::f32::consts::PI / 128.0).cos()
     } else {
         0.0
     };
@@ -18048,6 +18048,15 @@ mod tests {
         assert_eq!(colours[1], courage_entry(88));
         assert!(colours[1][0] > dim[0] && colours[1][0] < peak[0]);
         assert_eq!(colours[4], courage_entry(224));
+        // A quarter of the way from the peak, cos π/4: (133, 133, 184), on either side of it.
+        let quarter = [133.0 / 255.0, 133.0 / 255.0, 184.0 / 255.0, 1.0];
+        assert_eq!([courage_entry(96), courage_entry(160)], [quarter; 2]);
+        // At 1.0 s the inner ring at the entry 100, in the pulse's rise, the second at 60, dim.
+        let mut early = GladRings::new(1015, 40.0).unwrap();
+        early.update(1.0);
+        let colours = early.courage().unwrap();
+        assert_eq!(colours[1], dim);
+        assert!(colours[0][0] > dim[0]);
         // The whole again every 2.56 s, and gone past its seconds.
         let mut again = GladRings::new(1015, 40.0).unwrap();
         again.update(2.56 + 1.28);
@@ -18070,9 +18079,14 @@ mod tests {
         assert!((rays[0].2[0] - (128.0 * s).trunc() / 255.0).abs() < 1e-6);
         assert!((rays[0].2[1] - (96.0 * s).trunc() / 255.0).abs() < 1e-6);
         assert!((rays[0].2[2] - (32.0 * s).trunc() / 255.0).abs() < 1e-6);
-        // Past 40 each goes back to 0.
+        // Past 40 each goes back to 0; at 40 it stays.
         stare.update(0.8);
         assert!(stare.rays()[0].0 < 15.0);
+        let mut whole = GladRings::new(1016, 40.0).unwrap();
+        for _ in 0..4 {
+            whole.update(0.25);
+        }
+        assert_eq!(whole.rays()[0].0, 50.0);
     }
 
     use super::*;
