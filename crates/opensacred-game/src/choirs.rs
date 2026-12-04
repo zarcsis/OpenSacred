@@ -45,6 +45,9 @@ struct Material(Option<Option<Handle<Effect>>>);
 /// A choir's look as a save keeps it with its object (#3775): its size and seconds, and its
 /// wisps and discs, dice and place, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "ChoirLook")]
 pub struct SavedLook {
     size: f32,
     seconds: f32,

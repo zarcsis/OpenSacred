@@ -42,6 +42,9 @@ struct Shown {
 /// its seconds and its sparks, fade, clock and dice, none for one not shown yet; a load gives it
 /// to its object made again, which shows on as it showed.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "HolyLightLook")]
 pub struct SavedLook {
     seconds: f32,
     shown: Option<(HolyLight, f32, Rng)>,

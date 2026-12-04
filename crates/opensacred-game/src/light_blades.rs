@@ -41,6 +41,9 @@ struct Materials(Option<[Option<Handle<Effect>>; 3]>);
 /// A blades of light's look as a save keeps it with its object (#3775): its caster by its
 /// name and its blades, radius and dice, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "LightBladesLook")]
 pub struct SavedLook {
     #[serde(with = "crate::names::required")]
     caster: Entity,

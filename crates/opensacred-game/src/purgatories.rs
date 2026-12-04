@@ -86,6 +86,9 @@ fn on_ground(heights: &Heights, place: Vec3, level: Level) -> Vec3 {
 /// A purgatory's look as a save keeps it with its disk (#3777, `spells::SpellLook`): whose and its
 /// level, and its flames, dice, place and the place before, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "PurgatoryLook")]
 pub struct SavedLook {
     hero: bool,
     level: Level,

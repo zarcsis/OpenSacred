@@ -37,6 +37,9 @@ struct Shown {
 /// A magic light's look as a save keeps it with its object (#3775): its light and the bearer
 /// it follows by its name; it has no state of its own to go on with.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "MagicLightLook")]
 pub struct SavedLook {
     light: f32,
     #[serde(with = "crate::names::optional")]

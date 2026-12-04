@@ -43,6 +43,9 @@ const RISE: f32 = 80.0;
 
 /// What a breath and its fires burn with: its maker, its fire a blow and its seconds.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' fire (`opensacred_rules::particles::Fire`), which the saves'
+// layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "BreathFire")]
 pub struct Fire {
     #[serde(with = "crate::names::required")]
     pub by: Entity,

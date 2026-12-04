@@ -44,6 +44,9 @@ struct Materials(Option<[Option<Handle<Effect>>; 3]>);
 /// A hell scream's look as a save keeps it with its aura (#3777, `spells::SpellLook`): its seconds
 /// and level, and its scream, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "HellScreamLook")]
 pub struct SavedLook {
     seconds: f32,
     level: Level,
