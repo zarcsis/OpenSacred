@@ -1203,10 +1203,20 @@ fn flown(ground: impl Fn(f32, f32) -> f32) -> (Flight, f32) {
 }
 
 #[test]
-fn a_drop_rises_and_falls_in_place_after_about_1_6_s() {
+fn a_drop_rises_and_falls_in_place_after_about_1_3_s() {
+    // From the height 0 at 190 a second, it peaks at about 63.7 at 60 frames a second at 0.65 s
+    // and is back at 1.31 s, as the original's hooked flights (#4087).
     let (flight, t) = flown(|_, _| 0.0);
     assert!(flight.resting);
-    assert!((1.5..1.65).contains(&t), "{t}");
+    assert!((1.29..1.35).contains(&t), "{t}");
+    let mut peak = Flight::thrown(0.0, 0.0, &mut script(&[150, 75, 6, 6, 6]));
+    assert_eq!(peak.at[2], 0.0);
+    let mut highest = 0.0_f32;
+    for _ in 0..60 {
+        peak.step(1.0 / 60.0, |_, _| 0.0);
+        highest = highest.max(peak.at[2]);
+    }
+    assert!((63.5..63.8).contains(&highest), "{highest}");
     // Its velocity along the ground turning back at every frame (#478), it lands within a unit
     // of where it was thrown, as the original's do.
     let [x, y, z] = flight.at;
@@ -1281,15 +1291,15 @@ fn a_part_thrown_off_flies_faster_and_spins_more() {
 }
 
 #[test]
-fn a_drop_lands_on_a_raised_cell_at_its_height() {
-    let (flight, t) = flown(|_, _| 40.0);
-    assert!(flight.resting);
-    assert!((1.35..1.45).contains(&t), "{t}");
-    assert!((flight.at[2] - 40.0).abs() < f32::EPSILON);
-    // Above the throw's height, it lies on the ground at once.
-    let (flight, t) = flown(|_, _| 80.0);
+fn a_drop_lies_on_ground_higher_than_its_first_step_at_once() {
+    // Its first step at 60 frames a second takes it to about 3.2: on ground of 2 it flies and
+    // lands on it, on ground of 10 it lies there at once, as the original's (#4087).
+    let (flight, t) = flown(|_, _| 2.0);
+    assert!(flight.resting && (1.25..1.35).contains(&t), "{t}");
+    assert!((flight.at[2] - 2.0).abs() < f32::EPSILON);
+    let (flight, t) = flown(|_, _| 10.0);
     assert!(flight.resting && t < 0.02, "{t}");
-    assert!((flight.at[2] - 80.0).abs() < f32::EPSILON);
+    assert!((flight.at[2] - 10.0).abs() < f32::EPSILON);
 }
 
 #[test]
