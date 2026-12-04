@@ -122,6 +122,9 @@ pub struct Playing {
     graph: AssetId<AnimationGraph>,
     /// How far its clip had played, in the clip's seconds, at the last frame.
     played: f32,
+    /// The points of the Vampiress's dash at which her figures in red sparks stand, laid along its
+    /// line as it was ordered (`arts::dash`); none for a loaded save's art.
+    figures: Vec<[f32; 2]>,
 }
 
 /// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
@@ -251,6 +254,7 @@ impl crate::doings::Saves for Playing {
             clip: None,
             graph: AssetId::default(),
             played: 0.0,
+            figures: Vec::new(),
         })
     }
 }
@@ -1161,6 +1165,7 @@ fn make(
                     clip: Some(clip.clone()),
                     graph: clips.graph_id(),
                     played: 0.0,
+                    figures: Vec::new(),
                 });
                 continue;
             }
@@ -1655,6 +1660,7 @@ fn make(
                 }
                 rate = arts::panther_rate(reach);
             }
+            let mut figures = Vec::new();
             if style == Style::Dash {
                 // A straight way to its point and a place to stand there, else it ends at once
                 // (`0x5139FA`); its line ends at the first thirtieth step beyond her reach, counted
@@ -1674,10 +1680,11 @@ fn make(
                     continue;
                 }
                 let reach = arts::dash_reach(record, level);
-                let [x, z] = arts::dash_end(here.xz().into(), aimed.xz().into(), reach, |at| {
+                let dash = arts::dash(here.xz().into(), aimed.xz().into(), reach, |at| {
                     stands(Vec3::new(at[0], here.y, at[1]))
                 });
-                point = Vec3::new(x, here.y, z);
+                point = Vec3::new(dash.end[0], here.y, dash.end[1]);
+                figures = dash.figures;
             }
             if matches!(style, Style::Jump | Style::Charge) {
                 // A jump, and the Daemon's charge, want a straight way to their point and a place
@@ -1822,6 +1829,7 @@ fn make(
                 clip: Some(clip),
                 graph: clips.graph_id(),
                 played: 0.0,
+                figures,
             });
             // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
             crate::weapon_streaks::lay(
@@ -2344,14 +2352,11 @@ fn make(
             Style::Dash => {
                 // Below 0.8 left of its clip, at the world's first tick past it as her executor
                 // runs (#4071), she runs her line, a figure of her in red sparks at every 30th
-                // step of it (`0x50F857`, #3468), is put at its point, starts its regeneration
-                // and ends (`0x50E6C0`).
+                // count of it (`0x50F857`, #3468, #4126), is put at its point, starts its
+                // regeneration and ends (`0x50E6C0`).
                 let dashes = due(1.0 - arts::DASHES, done);
                 if dashes && tick.seconds.is_some() {
-                    let places = arts::dash_sparks(
-                        transform.translation.xz().into(),
-                        playing.point.xz().into(),
-                    );
+                    let places = std::mem::take(&mut playing.figures);
                     commands.queue(move |world: &mut World| {
                         crate::group_looks::figures_at(world, hero, &places, arts::DASH_SPARKS);
                     });
@@ -4411,6 +4416,7 @@ mod tests {
             clip: None,
             graph: AssetId::default(),
             played: 0.0,
+            figures: Vec::new(),
         };
         let saved = playing.saved(&Moment::default()).unwrap();
         let bytes = postcard::to_stdvec(&saved).unwrap();
