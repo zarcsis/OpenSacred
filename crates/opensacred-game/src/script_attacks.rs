@@ -250,8 +250,9 @@ fn send(attacker: Entity, target: Target, groups: bool, creatures: &mut Creature
 /// clip once (the slot of `0x522030` for the spell 1, 163 but for the dragons and Anducar, #2753),
 /// its sound at it and the teleport's sights at its feet and at its end (774 and 775,
 /// `teleports`, #2751),
-/// and stands at its end 3.35 s over its cast's rate later, as the hero's teleport takes it
-/// (`spells::teleport`): along the line to the place in steps, as far as the spell's value at the
+/// and stands at its end as its departure's sight's hold ends, 3.35 s over its cast's rate later
+/// (`teleports::Arrives`, #4079), as the hero's teleport takes it (`spells::teleport`): along the
+/// line to the place in steps, as far as the spell's value at the
 /// level that a creature lacking it casts it at, `⌊level / 5⌋ + 1`, or onto a cell of negative
 /// numbers with no test, its end worked out as it casts (`0x522742`); one not drawn (no timer
 /// listener, `+8` bit 7, which the draw registers) is put on the place at once
@@ -275,8 +276,12 @@ fn phase(
         ),
         Without<Dies>,
     >,
-    mut sounds: MessageWriter<Play>,
+    (mut sounds, mut arrives): (
+        MessageWriter<Play>,
+        MessageReader<crate::teleports::Arrives>,
+    ),
 ) {
+    let arrived: Vec<Entity> = arrives.read().map(|arrives| arrives.0).collect();
     for (entity, mut phase, mut transform, mind, way, layered) in &mut phasing {
         let here = transform.translation;
         match phase.left {
@@ -336,7 +341,7 @@ fn phase(
             }
             Some(left) => {
                 let left = left - time.delta_secs();
-                if left > 0.0 {
+                if !arrived.contains(&entity) && left > -crate::teleports::LATE {
                     phase.left = Some(left);
                     continue;
                 }

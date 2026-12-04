@@ -14287,6 +14287,12 @@ impl TeleportSight {
         ]
     }
 
+    /// Whether its hold has ended, when its caster is put at the arrival (`0x771410`): the
+    /// departure's stands where he was from then, the arrival's rides on him.
+    pub fn arrived(&self) -> bool {
+        self.stage >= TeleportStage::Waits
+    }
+
     /// A run of `dt` seconds, the ground at the height `ground` in its frame, of the rolls of
     /// `dice`; whether the hero is put at the arrival now, as its hold ends.
     pub fn update(&mut self, dt: f32, ground: f32, dice: &mut impl Dice) -> bool {
@@ -14296,19 +14302,23 @@ impl TeleportSight {
         let d = dt * self.rate;
         let tau = std::f32::consts::TAU;
         let mut arrives = false;
+        // Each of the arc's and the height's stages tests its end before it steps on, so that it
+        // ends a run after its value is reached (`0x771410`, #4079).
         match self.stage {
             TeleportStage::Opens => {
-                self.arc += TELEPORT_OPENS * d;
                 if self.arc >= tau {
                     self.arc = tau;
                     self.stage = TeleportStage::Rises;
+                } else {
+                    self.arc += TELEPORT_OPENS * d;
                 }
             }
             TeleportStage::Rises => {
-                self.height += TELEPORT_RISES * d;
                 if self.height >= TELEPORT_HEIGHT {
                     self.height = TELEPORT_HEIGHT;
                     self.stage = TeleportStage::Holds;
+                } else {
+                    self.height += TELEPORT_RISES * d;
                 }
             }
             TeleportStage::Holds => {
@@ -14326,17 +14336,19 @@ impl TeleportSight {
                 }
             }
             TeleportStage::Sinks => {
-                self.height -= TELEPORT_RISES * d;
                 if self.height <= 0.0 {
                     self.height = 0.0;
                     self.stage = TeleportStage::Closes;
+                } else {
+                    self.height -= TELEPORT_RISES * d;
                 }
             }
             TeleportStage::Closes => {
-                self.arc -= TELEPORT_OPENS * d;
                 if self.arc <= 0.0 {
                     self.arc = 0.0;
                     self.stage = TeleportStage::Done;
+                } else {
+                    self.arc -= TELEPORT_OPENS * d;
                 }
             }
             TeleportStage::Done => {}
@@ -18992,16 +19004,21 @@ mod tests {
         let mut arrival = None;
         let mut steps = 0_u32;
         while !sight.done() && steps < 2000 {
+            let before = sight.arrived();
             if sight.update(0.01, -10.0, &mut dice) {
                 arrival = Some(steps);
+                // Arrived as its hold ends, not before (#4079).
+                assert!(!before && sight.arrived());
             }
             steps += 1;
         }
-        // The hero at the arrival 3.35/1.2 = 2.8 s on, the sight over at 6.69/1.2 = 5.6 s.
+        assert!(sight.arrived());
+        // The hero at the arrival 3.35/1.2 = 2.8 s on, the sight over at 6.69/1.2 = 5.6 s, a run
+        // later for each of the four stages that test their ends before they step on.
         let at = arrival.map(|s| f32::from(u16::try_from(s).unwrap_or(0)) * 0.01);
-        assert!(at.is_some_and(|at| (2.75..=2.85).contains(&at)), "{at:?}");
+        assert!(at.is_some_and(|at| (2.78..=2.85).contains(&at)), "{at:?}");
         let end = f32::from(u16::try_from(steps).unwrap_or(0)) * 0.01;
-        assert!((5.5..=5.65).contains(&end), "{end}");
+        assert!((5.62..=5.7).contains(&end), "{end}");
         // At its full height, its ring's sparks lie 30 about it between 0 and 100 up.
         let mut sight = TeleportSight::new(1.0, &mut dice);
         for _ in 0..300 {
@@ -19021,21 +19038,17 @@ mod tests {
         let turns: Vec<f32> = sparks.iter().map(|&(_, _, turn)| turn).collect();
         assert!(turns.iter().all(|turn| (0.0..ROLLED_TURN).contains(turn)));
         assert!(turns.iter().any(|&turn| turn > 3.0) && turns.iter().any(|&turn| turn < 1.0));
-        let ringed_turns: Vec<f32> = sight
-            .sparks
-            .iter()
-            .filter(|spark| spark.loose.is_none())
-            .map(|spark| spark.turn)
-            .collect();
+        // Each spark on the ring in both frames keeps its turn.
+        let before = sight.sparks.clone();
         sight.update(0.01, -10.0, &mut dice);
-        let kept: Vec<f32> = sight
-            .sparks
+        let both: Vec<(f32, f32)> = before
             .iter()
-            .filter(|spark| spark.loose.is_none())
-            .map(|spark| spark.turn)
+            .zip(&sight.sparks)
+            .filter(|(was, is)| was.loose.is_none() && is.loose.is_none())
+            .map(|(was, is)| (was.turn, is.turn))
             .collect();
-        assert_eq!(ringed_turns.len(), kept.len());
-        assert_eq!(ringed_turns, kept);
+        assert!(both.len() > 450, "{}", both.len());
+        assert!(both.iter().all(|(was, is)| was == is));
     }
 
     #[test]

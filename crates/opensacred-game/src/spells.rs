@@ -2555,10 +2555,11 @@ fn act(
                 ));
                 let damages = bolt_damages(record, level, multipliers);
                 for k in 0..8u8 {
-                    // 170 off along the world's sin and cos, only where a creature may stand,
-                    // on the ground there (`0x52555A`, `0x636890`; #2050, #2052).
-                    let angle = spells::FROST_ANGLE + spells::FROST_STEP * f32::from(k);
-                    let at = here + Vec3::new(angle.sin(), 0.0, angle.cos()) * spells::FROST_FROM;
+                    // 170 off along the world's sin and cos, at a whole place (#4077), only
+                    // where a creature may stand, on the ground there (`0x52555A`, `0x636890`;
+                    // #2050, #2052).
+                    let [x, z] = spells::frost_place(here.xz().into(), k);
+                    let at = Vec3::new(x, here.y, z);
                     let cell = crate::paths::cell_of(at.x, at.z);
                     let Some(ground) = heights
                         .standing(at.x, at.z, body.level())
@@ -2619,7 +2620,7 @@ fn act(
                 for angle in spells::fan(act.spell, n, line.length()) {
                     launches.write(crate::bolts::Launch {
                         shooter: act.caster,
-                        direction: Vec2::from_angle(angle).rotate(base),
+                        direction: fanned(act.spell, base, angle),
                         course,
                         damages,
                         wait: 0.0,
@@ -4502,6 +4503,19 @@ pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4],
     }
 }
 
+/// The direction on the ground of a fan's bolt of `spell` at `angle` off the line `base`
+/// (`spells::fan`): the whirlwind's turned in the effects' frame, as its maker turns the line
+/// there (`0x5250F4` to `0x52518B`, #4076), so that its fan is narrower across the screen and wider
+/// up and down it than on the ground; the splinters' on the ground.
+pub(crate) fn fanned(spell: u16, base: Vec2, angle: f32) -> Vec2 {
+    if spell != spells::WHIRLWIND {
+        return Vec2::from_angle(angle).rotate(base);
+    }
+    let frame = Vec2::from(crate::iso::in_flight(base.extend(0.0).xzy()));
+    let turned = Vec2::from_angle(angle).rotate(frame);
+    crate::iso::flight(turned.into()).xz().normalize_or(base)
+}
+
 /// Counts each ring of frost's zone down, and gives each hostile creature on its level that stands
 /// in it the effect 15 keyed by the ring for 1 s, again while it stays, whose value is its time's
 /// factor (`0x59F960`, `0x5941A0`, `opensacred_rules::spells::frost_slow`).
@@ -4557,7 +4571,9 @@ fn frost(
     }
 }
 
-/// Puts each teleporting hero at its point once its time comes, and counts the water form down.
+/// Puts each teleporting hero at its point as its departure's sight's hold ends
+/// (`teleports::Arrives`, #4079), or `teleports::LATE` past its time should that sight be gone,
+/// and counts the water form down.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their components"
@@ -4572,12 +4588,14 @@ fn teleport(
         Option<&mut Teleporting>,
         Option<&mut Unseen>,
     )>,
+    mut arrives: MessageReader<crate::teleports::Arrives>,
 ) {
     let dt = time.delta_secs();
+    let arrived: Vec<Entity> = arrives.read().map(|arrives| arrives.0).collect();
     for (hero, mut transform, mut body, teleporting, unseen) in &mut heroes {
         if let Some(mut teleporting) = teleporting {
             teleporting.left -= dt;
-            if teleporting.left <= 0.0 {
+            if arrived.contains(&hero) || teleporting.left <= -crate::teleports::LATE {
                 debug!("spells: the hero teleports to {}", teleporting.to);
                 body.teleport(&mut transform, teleporting.to);
                 commands.entity(hero).remove::<Teleporting>();
@@ -4814,6 +4832,26 @@ mod tests {
     use opensacred_rules::ways;
 
     use super::*;
+
+    #[test]
+    fn the_whirlwinds_fan_turns_in_the_effects_frame() {
+        // The angle on the ground of a whirlwind turned by 0.35 off `base`, to the same side.
+        let ground = |base: Vec2| {
+            let turned = fanned(spells::WHIRLWIND, base, 0.35);
+            assert!(base.perp_dot(turned) > 0.0);
+            base.angle_to(turned)
+        };
+        let across = crate::iso::right().xz().normalize();
+        let up = across.perp();
+        // Narrower across the screen, wider up and down it, about the same along a world axis.
+        assert!((0.3..0.34).contains(&ground(across)));
+        assert!((0.36..0.4).contains(&ground(up)));
+        assert!((0.33..0.37).contains(&ground(Vec2::X)));
+        assert_eq!(fanned(spells::WHIRLWIND, Vec2::X, 0.0), Vec2::X);
+        // The splinters turn on the ground.
+        let turned = fanned(spells::SPLINTERS, across, 0.35);
+        assert!((across.angle_to(turned) - 0.35).abs() < 1e-5);
+    }
 
     #[derive(Resource, Default)]
     struct Struck(Vec<Entity>);
