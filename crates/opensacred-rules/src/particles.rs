@@ -23269,6 +23269,67 @@ mod tests {
     }
 
     #[test]
+    fn a_cast_sights_particles_take_their_styles_colours() {
+        let mut dice = Rng::of(14, 14, 791);
+        // The styles 5 to 8 and 24 roll each particle's own colour within their base's spread,
+        // which the drawing then takes as it is (#4185).
+        let own: [(u8, [u8; 3], [u8; 3]); 5] = [
+            (5, [0x80; 3], [0x6F; 3]),
+            (6, [0x50, 0x50, 0xE0], [0x30, 0x30, 0x0F]),
+            (7, [0x50; 3], [0x30; 3]),
+            (8, [0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
+            (24, [0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
+        ];
+        for (style, base, spread) in own {
+            let mut sight = CastSight::new(style, 1.0);
+            let ramp = sight.ramp();
+            let mut colours = Vec::new();
+            // Past the latest's making, the styles 8 and 24's from 4.2 to 8.0 s of its clock.
+            for _ in 0..600 {
+                sight.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+                for p in &sight.system.particles {
+                    let c = sight.colour(p, &ramp);
+                    assert_eq!(c, [p.colour[0], p.colour[1], p.colour[2], p.life / 255.0]);
+                    colours.push(c);
+                }
+            }
+            assert!(colours.len() > 1, "style {style}");
+            for c in &colours {
+                for k in 0..3 {
+                    let low = f32::from(base[k] - spread[k]) / 255.0 - 1e-3;
+                    let high = f32::from(base[k] + spread[k]) / 255.0 + 1e-3;
+                    assert!((low..=high).contains(&c[k]), "style {style}: {c:?}");
+                }
+            }
+            assert!(colours.iter().any(|c| c != &colours[0]), "style {style}");
+        }
+        // The fireball's styles 9 and 12 take a fixed colour, their alpha the particle's life.
+        let mut p = Particle {
+            place: [0.0; 3],
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 1.0,
+            life: 127.5,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [0.0; 3],
+        };
+        let fixed = |style: u8, p: &Particle| {
+            let sight = CastSight::new(style, 1.0);
+            sight.colour(p, &sight.ramp())
+        };
+        assert_eq!(fixed(9, &p), [1.0, 175.0 / 255.0, 47.0 / 255.0, 0.5]);
+        assert_eq!(
+            fixed(12, &p),
+            [143.0 / 255.0, 252.0 / 255.0, 244.0 / 255.0, 0.5]
+        );
+        p.life = 255.0;
+        assert_eq!(fixed(9, &p)[3], 1.0);
+    }
+
+    #[test]
     fn the_raising_fades_in_a_third_of_a_second_and_out_in_a_second_and_a_third() {
         let mut raising = Raising::default();
         let (dt, mut lived, mut brightest) = (0.001, 0.0, 0.0_f32);
