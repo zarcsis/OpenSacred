@@ -2058,6 +2058,24 @@ pub fn order_distance(art: u16, distance: i32) -> i32 {
     }
 }
 
+/// Whether a walk ordered while its maker makes `art` is lost, `acts` the acts the art has
+/// made (the game's count of them, a jump's flight 1 and its landing 2): the maker's `+0x200`
+/// bit `0x10`, by which the walk's event is dropped (`0x52EE6B`; docs/re/arts.md, "A walk while
+/// an art plays"). The jumps 1003 and 1017 set it at their first run and clear it at their
+/// landing, the Vampiress's 1022 and 1023 at their first run until her change; the
+/// backbreaker 1010, the Seraphim's 1018 and 1019 and the Daemon's 1091 and 1094 hold it to
+/// their end, the backbreaker's at its let-go; the Vampiress's bite 1030 and the Dwarf's
+/// flamethrower 1085 set it at their act. Any other art is cut by a walk at any time.
+pub fn walk_lost(art: u16, acts: usize) -> bool {
+    match art {
+        1003 | 1017 => acts < 2,
+        1022 | 1023 => acts == 0,
+        1010 | 1018 | 1019 | 1091 | 1094 => true,
+        1030 | 1085 => acts > 0,
+        _ => false,
+    }
+}
+
 /// What is left of its clip, as a part of it, below which a [`Style::Jump`] of a hero of the
 /// kind `kind` flies to its target, and below which it lands: the Seraphim's 0.75 and 0.4
 /// (`0x5038F0` at `0x504570`), the Gladiator's 0.8 and 0.6 (`0x4FF0B0` at `0x50057C`), the

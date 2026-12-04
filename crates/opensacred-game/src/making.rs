@@ -1846,6 +1846,19 @@ fn make(
             );
             continue;
         };
+        // A walk ordered while it plays takes the action from it at the next tick of the
+        // world, before its act or after it, and the hero walks off (`0x4EE030`); while the
+        // maker's `+0x200` bit `0x10` holds, and while a flight carries the hero, the walk is
+        // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123).
+        if body.ordered() {
+            if arts::walk_lost(making.art, playing.struck) || leaps.contains(hero) {
+                body.stop();
+            } else if tick.seconds.is_some() {
+                info!("making: a walk takes the action from {}", making.art);
+                end(&mut commands);
+                continue;
+            }
+        }
         // A loaded save's art plays its clip again from its start (#3764).
         if std::mem::take(&mut playing.resume) {
             transitions

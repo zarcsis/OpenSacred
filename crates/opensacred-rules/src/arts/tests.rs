@@ -2856,3 +2856,26 @@ fn the_executors_that_turn_the_mount_from_the_saddle() {
     assert_eq!(mount_turn(9, 1100, false), None);
     assert_eq!(mount_turn(9, 1101, true), None);
 }
+
+#[test]
+fn a_walk_is_lost_while_the_makers_bit_holds() {
+    // The jumps from their first run to their landing, her change to the change.
+    for jump in [1003, 1017] {
+        assert!(walk_lost(jump, 0) && walk_lost(jump, 1) && !walk_lost(jump, 2));
+    }
+    for change in [1022, 1023] {
+        assert!(walk_lost(change, 0) && !walk_lost(change, 1));
+    }
+    // To their end, whatever they made.
+    for art in [1010, 1018, 1019, 1091, 1094] {
+        assert!(walk_lost(art, 0) && walk_lost(art, 1));
+    }
+    // From their act.
+    for art in [1030, 1085] {
+        assert!(!walk_lost(art, 0) && walk_lost(art, 1));
+    }
+    // Any other art at any time: the Gladiator's throw, her claw jump, a `Rundum`.
+    for art in [1013, 1032, 1057] {
+        assert!(!walk_lost(art, 0) && !walk_lost(art, 1) && !walk_lost(art, 2));
+    }
+}
