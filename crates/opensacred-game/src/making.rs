@@ -4469,9 +4469,8 @@ mod tests {
             figures: Vec::new(),
         };
         let saved = playing.saved(&Moment::default()).unwrap();
-        let bytes = postcard::to_stdvec(&saved).unwrap();
-        let back =
-            Playing::again(postcard::from_bytes(&bytes).unwrap(), &Moment::default()).unwrap();
+        let text = crate::saves::text_of(&saved).unwrap();
+        let back = Playing::again(ron::from_str(&text).unwrap(), &Moment::default()).unwrap();
         assert!(back.resume);
         assert_eq!(
             (back.node, back.struck, back.regenerated),

@@ -344,8 +344,8 @@ mod tests {
                 zhadum: state.clone(),
             }]
         );
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let kept: Vec<SavedZhadum> = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: Vec<SavedZhadum> = ron::from_str(&text).unwrap();
         // Made again by its sector's `Enter`, one guarding already and one not yet.
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);

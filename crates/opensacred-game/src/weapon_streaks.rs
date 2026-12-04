@@ -377,8 +377,8 @@ mod tests {
         );
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].looks.len(), 2);
-        let bytes = postcard::to_stdvec(&(&refs, &kept)).unwrap();
-        let (refs, kept): (Refs, Vec<SavedStreaks>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
+        let (refs, kept): (Refs, Vec<SavedStreaks>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..2).map(|_| ()));

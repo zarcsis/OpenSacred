@@ -453,8 +453,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &kept)).unwrap();
-        let (refs, kept): (Refs, Vec<SavedCage>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
+        let (refs, kept): (Refs, Vec<SavedCage>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..3).map(|_| ()));

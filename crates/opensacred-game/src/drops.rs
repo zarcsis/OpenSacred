@@ -2348,8 +2348,8 @@ mod tests {
             ..lying.clone()
         };
         for laid in [lying, flying] {
-            let bytes = postcard::to_stdvec(&laid).unwrap();
-            assert_eq!(postcard::from_bytes::<Laid>(&bytes).unwrap(), laid);
+            let text = crate::saves::text_of(&laid).unwrap();
+            assert_eq!(ron::from_str::<Laid>(&text).unwrap(), laid);
         }
     }
 

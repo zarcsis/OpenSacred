@@ -441,8 +441,8 @@ mod tests {
             look: None,
         };
         let kept = shows.saved(&at).unwrap();
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let kept: RingTimer = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: RingTimer = ron::from_str(&text).unwrap();
         let again = Ring::again(kept, &at).unwrap();
         assert_eq!((again.timer, again.look), (2.5, None));
         assert_eq!(Ring::default().saved(&at), None);
