@@ -10434,7 +10434,7 @@ impl Berserk {
     /// A run of `dt` seconds at its bearer's frenzy's share `frenzy` of the effect's whole value:
     /// it fades in by 1 a second, holds through its seconds and fades out by 1 a second; once a
     /// second its beat takes `p = ⌊100·share⌋`, its ribbons `⌊p/12⌋ + 1` and their width `p/150`
-    /// (the step's case `0x3FB`, `0x5B04DC`).
+    /// held within 0.4 and 1.5 (the step's case `0x3FB`, `0x5B04DC`; `0x7B5F30`, #4082).
     pub fn update(&mut self, dt: f32, frenzy: f32) {
         self.clock += dt;
         match self.stage {
@@ -10457,7 +10457,7 @@ impl Berserk {
             self.beat += 1.0;
             let p = (100.0 * frenzy.max(0.0)).trunc();
             self.count = ribbon_count(p);
-            self.width = p / 150.0;
+            self.width = (p / 150.0).clamp(BERSERK_WIDTH.0, BERSERK_WIDTH.1);
         }
     }
 
@@ -10699,6 +10699,9 @@ impl SkullCurse {
 }
 
 /// The ribbons of the share `p` per cent: `⌊p/12⌋ + 1`, at most 8.
+/// The bounds of a berserk's ribbons' width (`0x7B5F30`, #4082).
+const BERSERK_WIDTH: (f32, f32) = (0.4, 1.5);
+
 fn ribbon_count(p: f32) -> u8 {
     #[expect(
         clippy::cast_possible_truncation,
@@ -11766,6 +11769,19 @@ pub const BURNING_BONE_LIGHT: f32 = 150.0;
 const BURNING_BONE_COUNT: usize = 300;
 const BURNING_BONE_BURNS: f32 = 0.5;
 
+/// The bones of the table of bones' names that a blaze rolls, 0 to 49, and the `+0x34` of each
+/// that burns (`0x584E17` to `0x584F60`, #4098).
+pub const BLAZE_BONES: usize = 50;
+const BLAZE_SIZE: f32 = 100.0;
+
+/// The bones of the table of bones' names that a blaze rolls to burn (`0x584E17` to `0x584F60`,
+/// #4098): as the effect 62's burn in fire is added on a creature, each of the bones 0 to 49 of a
+/// roll of 0 to 2 (`0x443B20(0, 2)`) of 0, about a third of them; of those the creature's
+/// skeleton holds, each burns ([`BurningBone::blaze`]).
+pub fn blaze_bones(dice: &mut impl Dice) -> Vec<usize> {
+    (0..BLAZE_BONES).filter(|_| dice.below(3) == 0).collect()
+}
+
 /// A burning bone, `cParticleSystem_burningBone` (`FX_BURNING_BONE`, 788, its start `0x775750`
 /// and its run `0x7754B0`), which keeps to its creature's bone (the FX event `0x14`, the bone 20,
 /// `Bip01 Head`): from `−0.1·delay` until 0.5 s on its clock a flame of `PARTICLE_FIRE01` every
@@ -11808,6 +11824,18 @@ impl BurningBone {
             grey: f32::from(u8::try_from(grey).unwrap_or(u8::MAX)) / 255.0,
             burning: true,
         }
+    }
+
+    /// A bone of a blaze of the burn's `seconds` (`0x584F60`, #4098): of the `+0x34` 100, flames
+    /// of the size 12 in the grey 135, from its clock's `−⌊10·seconds⌋ / 10` on.
+    pub fn blaze(seconds: f32) -> Self {
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "tenths of a burn's seconds, whole as `__ftol` makes them"
+        )]
+        let delay = (seconds * 10.0) as u32;
+        Self::new(BLAZE_SIZE, delay)
     }
 
     fn layer() -> Layer {
@@ -21962,6 +21990,31 @@ mod tests {
     }
 
     #[test]
+    fn a_blaze_burns_a_third_of_the_bones_its_burns_seconds_and_half_a_second_more() {
+        // Each of the 50 bones of a roll of 0 burns: rolls of 0, 1 and 2 by turns, a third.
+        let rolls: Vec<u32> = (0..50).collect();
+        let mut dice = crate::spawning::Script::new(rolls);
+        let bones = blaze_bones(&mut dice);
+        assert_eq!(dice.taken(), 50);
+        assert_eq!(bones, (0..50).step_by(3).collect::<Vec<_>>());
+        // The Dwarf's 1085 at the level 1: 3 seconds, flames of 12 in the grey 135 for 3.5 s.
+        let mut bone = BurningBone::blaze(3.0);
+        assert_eq!(bone.grey, 135.0 / 255.0);
+        assert_eq!(bone.size, 12.0);
+        let mut dice = Rng::of(7, 8, 788);
+        let at = ([0.0, 0.0, 100.0], [0.0, 0.0, 100.0]);
+        for _ in 0..69 {
+            bone.update(0.05, at, &mut dice);
+        }
+        assert!(bone.burning);
+        bone.update(0.05, at, &mut dice);
+        bone.update(0.05, at, &mut dice);
+        assert!(!bone.burning);
+        assert_eq!(BurningBone::blaze(0.29).clock, -0.2);
+        assert_eq!(BurningBone::blaze(-1.0).clock, 0.0);
+    }
+
+    #[test]
     fn a_line_of_glows_has_a_glow_a_unit_over_its_density_from_its_start() {
         let line = GlowLine {
             density: 0.5,
@@ -23592,6 +23645,15 @@ mod tests {
         // A frenzy of 60% of its whole: 6 ribbons of the width 0.4.
         berserk.update(0.6, 0.6);
         assert_eq!(berserk.ribbons(&arc).len(), 6);
+        assert!((berserk.width - 0.4).abs() < 1e-6);
+        // None: one ribbon, still of the width 0.4; a frenzy of 3 its whole: 8 of 1.5 (#4082).
+        let mut held = Berserk::new(60.0, &mut dice);
+        held.update(1.0, 0.0);
+        assert_eq!((held.ribbons(&arc).len(), held.width), (1, 0.4));
+        held.update(1.0, 3.0);
+        assert_eq!((held.ribbons(&arc).len(), held.width), (8, 1.5));
+        held.update(1.0, 0.9);
+        assert!((held.width - 0.6).abs() < 1e-6);
         berserk.update(1.0, 1.0);
         assert_eq!(berserk.ribbons(&arc).len(), 8);
         // Gone a second after its seconds.

@@ -252,11 +252,6 @@ impl Playing {
         self.target
     }
 
-    /// The rate its clip plays at, its length over its seconds (the original's `+0x3E6` over 100).
-    pub fn rate(&self) -> f32 {
-        self.length / self.seconds.max(f32::EPSILON)
-    }
-
     /// The share of its clip played on `player`, none where the clip is gone.
     pub fn done(&self, player: &AnimationPlayer) -> Option<f32> {
         player
@@ -2761,10 +2756,11 @@ fn make(
                         }
                     }
                     Style::Mortar => {
-                        // At its clip's first hit point, a shell to its target's place, else
-                        // its point, at least 200 off, which strikes 0.775 s later; its
-                        // regeneration starts and it ends (`0x514790`, `0x5B40CD`).
-                        if !due(first, done) {
+                        // At the world's first tick past its clip's first hit point, as its
+                        // executor runs (seen, #4099), a shell to its target's place, else its
+                        // point, at least 200 off, which strikes 0.775 s later; its regeneration
+                        // starts and it ends (`0x514790`, `0x5B40CD`).
+                        if !due(first, done) || (tick.seconds.is_none() && !finished) {
                             if finished {
                                 end(&mut commands);
                             }
@@ -3678,8 +3674,9 @@ fn make(
                     continue;
                 }
                 // It looks for the creatures about its bones as its executor runs, on the
-                // world's tick (**hypothesis**, #617), the Gladiator's from 0.3 of its clip.
-                if !arts::rundum_looks(arts.kind, done) || tick.seconds.is_none() {
+                // world's tick (**hypothesis**, #617), the Gladiator's from 0.3 of its clip and
+                // the Dwarf's without a gun from 0.4 (#4083).
+                if !arts::rundum_looks(making.art, done) || tick.seconds.is_none() {
                     continue;
                 }
                 // The tables apart from the arts, whose regeneration each strike starts.
