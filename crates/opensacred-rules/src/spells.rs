@@ -160,6 +160,18 @@ pub const FROST_ANGLE: f32 = std::f32::consts::PI - 0.5;
 pub const FROST_STEP: f32 = std::f32::consts::FRAC_PI_4;
 pub const FROST_REACH: f32 = 60.0;
 pub const FROST_LIFE: f32 = 25.0;
+
+/// The place on the ground of the ring of frost's `k`th object about its caster's `here`
+/// (`0x52555A`): [`FROST_FROM`] off along the world's sin and cos of its angle, the caster's place
+/// and the offset summed and the sum truncated as `_ftol` truncates it, so floored at the world's
+/// places, all positive (`0x52559F` to `0x5255B4`, #4077).
+pub fn frost_place(here: [f32; 2], k: u8) -> [f32; 2] {
+    let angle = FROST_ANGLE + FROST_STEP * f32::from(k);
+    [
+        (here[0] + FROST_FROM * angle.sin()).trunc(),
+        (here[1] + FROST_FROM * angle.cos()).trunc(),
+    ]
+}
 /// How long the ring of frost's zone slows a creature that stands in it, given again while it
 /// stays (`0x59F960`, `0x5941A0`).
 pub const FROST_SLOWS_FOR: f32 = 1.0;
@@ -246,11 +258,12 @@ pub fn whirlwind_knocks(spell: &Spell, level: u32, caster: u32) -> (f32, f32) {
 }
 
 /// Whether a whirlwind whose test's level is `below` knocks back a creature of the level
-/// `level`, a boss or not, of a big type or not (`0x5AD135`): its level, a boss's times 1.3,
-/// below it, and no big type; the event of the kind 3 comes before the strike's.
+/// `level`, a boss or not, of a big type or not (`0x5AD135`): its level, a boss's times 1.3
+/// truncated (#4076), below it, and no big type; the event of the kind 3 comes before the
+/// strike's.
 pub fn whirlwind_knocks_back(below: f32, level: u32, boss: bool, big: bool) -> bool {
     let level = if boss {
-        to_f32(level) * BOSS_LEVEL
+        narrow((f64::from(level) * f64::from(BOSS_LEVEL)).trunc())
     } else {
         to_f32(level)
     };
@@ -1794,6 +1807,31 @@ mod tests {
     }
 
     #[test]
+    fn the_ring_of_frosts_objects_lie_at_whole_places_170_about_the_caster() {
+        // Seen 2026-12-04 in the original (#4077): the caster at (221826, 142616).
+        let here = [221_826.0, 142_616.0];
+        let offsets: Vec<[f32; 2]> = (0..8)
+            .map(|k| {
+                let at = frost_place(here, k);
+                [at[0] - here[0], at[1] - here[1]]
+            })
+            .collect();
+        assert_eq!(
+            offsets,
+            [
+                [81.0, -150.0],
+                [-48.0, -164.0],
+                [-150.0, -82.0],
+                [-164.0, 47.0],
+                [-82.0, 149.0],
+                [47.0, 163.0],
+                [149.0, 81.0],
+                [163.0, -48.0],
+            ]
+        );
+    }
+
+    #[test]
     fn the_ring_of_frost_slows_a_creature_by_its_level_over_the_rings() {
         assert_eq!(frost_slow(1, 1, false, false), 0.3);
         assert_eq!(frost_slow(1, 9, false, false), 0.6);
@@ -1828,6 +1866,11 @@ mod tests {
         assert!(!whirlwind_knocks_back(5.4, 6, false, false));
         assert!(!whirlwind_knocks_back(5.4, 5, true, false));
         assert!(!whirlwind_knocks_back(5.4, 1, false, true));
+        // A boss's level times the float 1.3 truncated (#4076): 5 for 4, and 12 for 10, its
+        // product 12.9999995.
+        assert!(whirlwind_knocks_back(5.1, 4, true, false));
+        assert!(whirlwind_knocks_back(12.5, 10, true, false));
+        assert!(!whirlwind_knocks_back(12.0, 10, true, false));
     }
 
     #[test]

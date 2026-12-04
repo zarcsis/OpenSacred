@@ -4121,7 +4121,8 @@ pub(crate) fn hit_clip(commands: &mut Commands, entity: Entity, strength: f32) {
 /// Slides each knocked-back creature away from its kicker at every frame (`0x594D12`): a step of
 /// `arts::KNOCKBACK_SPEED` times the frame's time, at most `arts::KNOCKBACK_STEP` of it, taken
 /// from what is left; the step moves it where it may stand on its level, else it stays; with
-/// nothing left it is free again.
+/// nothing left it is free again. A creature that dies knocked slides on dead, on the level it
+/// died on, as the original's step runs on a corpse (`0x5941A0`, #4076).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -4135,14 +4136,23 @@ fn knock(
         Entity,
         &mut Transform,
         &mut Knocked,
-        &crate::crowd::InTheWay,
+        (
+            Option<&crate::crowd::InTheWay>,
+            Option<&crate::npcs::Corpse>,
+        ),
         Option<&crate::arrows::Size>,
     )>,
     others: Query<(Entity, &Transform, &Mind, &Health), (Without<Knocked>, Without<Dies>)>,
     mut hits: MessageWriter<fight::Hit>,
 ) {
     let dt = time.delta_secs().min(arts::KNOCKBACK_STEP);
-    for (entity, mut transform, mut knock, way, size) in &mut knocked {
+    for (entity, mut transform, mut knock, (way, corpse), size) in &mut knocked {
+        let Some(level) = way
+            .map(|way| way.level)
+            .or_else(|| corpse.map(|corpse| corpse.level))
+        else {
+            continue;
+        };
         if let Some(mut flight) = knock.throw {
             // A thrown creature flies its flight; a cell it may not enter stops it, the ground
             // ends its flight (`0x44DFE0`).
@@ -4150,7 +4160,7 @@ fn knock(
                 &mut transform,
                 &mut flight,
                 &heights,
-                way.level,
+                level,
                 time.delta_secs(),
             );
             // The first creature it meets, alive, not big, not flying, nearer than the two
@@ -4225,7 +4235,7 @@ fn knock(
         knock.left -= step;
         let to = transform.translation + away * step;
         let cell = crate::paths::cell_of(to.x, to.z);
-        if heights.walkable_on((cell.0, cell.1), way.level) {
+        if heights.walkable_on((cell.0, cell.1), level) {
             transform.translation.x = to.x;
             transform.translation.z = to.z;
         }

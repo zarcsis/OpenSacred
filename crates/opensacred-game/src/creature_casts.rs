@@ -816,7 +816,7 @@ fn act(
                 for angle in spells::fan(cast.spell, spells::count(record, level), line.length()) {
                     launches.write(crate::bolts::Launch {
                         shooter: entity,
-                        direction: Vec2::from_angle(angle).rotate(direction),
+                        direction: crate::spells::fanned(cast.spell, direction, angle),
                         course,
                         damages,
                         wait: 0.0,
