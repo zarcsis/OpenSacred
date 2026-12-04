@@ -1455,20 +1455,48 @@ fn the_claw_jump_strikes_and_holds_the_creatures_about_her_landing() {
 
 #[test]
 fn the_dash_leaves_her_figure_every_thirty_steps_behind_her() {
-    // Seen: a dash ended at its 450th step along the screen's horizontal left 15 figures, its
-    // steps 0 to 420.
-    let points = dash_sparks([0.0, 0.0], [450.0, -450.0]);
-    assert_eq!(points.len(), 15);
-    assert_eq!(points[0], [0.0, 0.0]);
-    assert_eq!(points[1], [30.0, -30.0]);
-    assert_eq!(points[14], [420.0, -420.0]);
-    // Along the longer axis, the other following; none for a dash of no step.
-    assert_eq!(
-        dash_sparks([10.0, 20.0], [100.0, 50.0]),
-        [[10.0, 20.0], [40.0, 30.0], [70.0, 40.0]]
+    let anywhere = |_: [f32; 2]| true;
+    // Seen 2026-12-04 (#4126): a line of an extent of 76 run whole, the figures at the points
+    // after 1, 31 and 61 steps, none at her landing on the goblin's place.
+    let seen = dash(
+        [221_826.0, 142_616.0],
+        [221_750.0, 142_692.0],
+        425,
+        anywhere,
     );
-    assert_eq!(dash_sparks([0.0, 0.0], [0.0, -61.0]).len(), 3);
-    assert!(dash_sparks([5.0, 5.0], [5.0, 5.0]).is_empty());
+    assert_eq!(
+        seen.figures,
+        [
+            [221_825.0, 142_617.0],
+            [221_795.0, 142_647.0],
+            [221_765.0, 142_677.0]
+        ]
+    );
+    assert_eq!(seen.end, [221_750.0, 142_692.0]);
+    // Seen: a dash ended by its reach at its 450th count along the screen's horizontal left 15
+    // figures, the counts 0 to 420, none at her landing.
+    let ended = dash([0.0, 0.0], [600.0, -600.0], 425, anywhere);
+    assert_eq!(ended.figures.len(), 15);
+    assert_eq!(ended.figures[1], [31.0, -31.0]);
+    assert_eq!(ended.figures[14], [421.0, -421.0]);
+    assert_eq!(ended.end, [451.0, -451.0]);
+    // Along the longer axis, the other following.
+    assert_eq!(
+        dash([10.0, 20.0], [100.0, 50.0], 425, anywhere).figures,
+        [[11.0, 20.0], [41.0, 30.0], [71.0, 40.0]]
+    );
+    // A line of an extent of one more than a multiple of 30 has a figure at her landing; none
+    // for a dash of no step.
+    let whole = dash([0.0, 0.0], [0.0, -61.0], 425, anywhere);
+    assert_eq!(whole.figures, [[0.0, -1.0], [0.0, -31.0], [0.0, -61.0]]);
+    assert_eq!(whole.end, [0.0, -61.0]);
+    assert_eq!(
+        dash([5.0, 5.0], [5.0, 5.0], 0, anywhere),
+        Dash {
+            end: [5.0, 5.0],
+            figures: Vec::new()
+        }
+    );
     assert_eq!(DASH_SPARKS, 0xFF84_2222);
 }
 
@@ -1492,46 +1520,46 @@ fn the_dash_puts_the_vampiress_at_its_point_within_its_reach() {
     };
     assert_eq!(dash_reach(&day, 1), 425);
     assert_eq!(dash_reach(&night, 2), 600);
-    // Along the longer axis to the first thirtieth step beyond the reach where she may stand:
-    // seen, the screen's horizontal of the level 1 ends 450 off along each axis.
+    // Along the longer axis to the first thirtieth count beyond the reach where she may stand,
+    // on its point a step on: seen, the screen's horizontal of the level 1 ends 451 off along each
+    // axis.
     let anywhere = |_: [f32; 2]| true;
+    let end =
+        |from, to, reach, stands: &dyn Fn([f32; 2]) -> bool| dash(from, to, reach, stands).end;
     assert_eq!(
-        dash_end([0.0, 0.0], [600.0, -600.0], 425, anywhere),
-        [450.0, -450.0]
+        end([0.0, 0.0], [600.0, -600.0], 425, &anywhere),
+        [451.0, -451.0]
     );
     assert_eq!(
-        dash_end([10.0, 20.0], [610.0, 320.0], 425, anywhere),
-        [460.0, 245.0]
+        end([10.0, 20.0], [610.0, 320.0], 425, &anywhere),
+        [461.0, 245.0]
     );
     // At the reach itself, not beyond it, the line goes on.
-    assert_eq!(
-        dash_end([0.0, 0.0], [0.0, 900.0], 450, anywhere),
-        [0.0, 480.0]
-    );
+    assert_eq!(end([0.0, 0.0], [0.0, 900.0], 450, &anywhere), [0.0, 481.0]);
     // Within the reach, at the action's point; and there where no step beyond it may be stood on.
     assert_eq!(
-        dash_end([0.0, 0.0], [300.0, 100.0], 425, anywhere),
+        end([0.0, 0.0], [300.0, 100.0], 425, &anywhere),
         [300.0, 100.0]
     );
     let short_of = |x: f32| move |at: [f32; 2]| at[0] < x;
     assert_eq!(
-        dash_end([0.0, 0.0], [900.0, 0.0], 425, short_of(450.0)),
+        end([0.0, 0.0], [900.0, 0.0], 425, &short_of(450.0)),
         [900.0, 0.0]
     );
     assert_eq!(
-        dash_end([0.0, 0.0], [900.0, 0.0], 425, |at| at[0] >= 500.0),
-        [510.0, 0.0]
+        end([0.0, 0.0], [900.0, 0.0], 425, &|at| at[0] >= 500.0),
+        [511.0, 0.0]
     );
-    // The last step short of the point is the last tried, the point itself its end.
+    // The last count short of the line's extent is the last tried, the point itself its end; a
+    // count that may not be stood on beyond the reach has its figure.
+    let tried = dash([0.0, 0.0], [480.0, 0.0], 425, |at| at[0] != 451.0);
+    assert_eq!(tried.end, [480.0, 0.0]);
+    assert_eq!(tried.figures.last(), Some(&[451.0, 0.0]));
     assert_eq!(
-        dash_end([0.0, 0.0], [480.0, 0.0], 425, |at| at[0] != 450.0),
-        [480.0, 0.0]
-    );
-    assert_eq!(
-        dash_end([0.0, 0.0], [480.5, 0.0], 425, |at| at[0] != 450.0),
+        end([0.0, 0.0], [480.5, 0.0], 425, &|at| at[0] != 451.0),
         [480.5, 0.0]
     );
-    assert_eq!(dash_end([5.0, 5.0], [5.0, 5.0], 0, anywhere), [5.0, 5.0]);
+    assert_eq!(end([5.0, 5.0], [5.0, 5.0], 0, &anywhere), [5.0, 5.0]);
     assert!(in_form(1028, VAMPIRESS_BY_DAY) && !in_form(1028, VAMPIRESS_BY_NIGHT));
 }
 
