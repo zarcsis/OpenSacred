@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of tools/ghidra/project.py without Ghidra: the manifest's hashes, the executables' check, the project's place,
+"""Tests of tools/ghidra/project.py without Ghidra: the manifest's hashes, the binaries' check, the project's place,
 the pause, the runs of docs/03 §4.1 in their order, the scripts' lines of a log and the comparison of two dumps.
 
 Example
@@ -20,21 +20,21 @@ class Manifest(unittest.TestCase):
         hashes = project.manifest_hashes(f'{a}  Sacred.exe\n{b} *PAK/x.pak\nnot a line\n')
         self.assertEqual(hashes, {'Sacred.exe': a, 'PAK/x.pak': b})
 
-    def test_the_executables_checked(self):
+    def test_the_binaries_checked(self):
         with tempfile.TemporaryDirectory() as game:
             hashes = {}
             for exe in project.PROGRAMS:
                 data = exe.encode()
                 (Path(game) / exe).write_bytes(data)
                 hashes[exe] = hashlib.sha256(data).hexdigest()
-            found = project.checked_executables(game, hashes)
-            self.assertEqual(list(found), list(project.PROGRAMS))
-            hashes['GameServer.exe'] = '0' * 64
-            with self.assertRaisesRegex(SystemExit, 'not the GOG 2.28'):
-                project.checked_executables(game, hashes)
+            found = project.checked_binaries(game, hashes)
+            self.assertEqual(list(found), ['Sacred.exe', 'GameServer.exe', 'granny.dll'])
+            hashes['granny.dll'] = '0' * 64
+            with self.assertRaisesRegex(SystemExit, 'granny.dll is not the GOG 2.28'):
+                project.checked_binaries(game, hashes)
             (Path(game) / 'Sacred.exe').unlink()
             with self.assertRaisesRegex(SystemExit, 'is not there'):
-                project.checked_executables(game, hashes)
+                project.checked_binaries(game, hashes)
 
 
 class Place(unittest.TestCase):
@@ -68,22 +68,26 @@ class Place(unittest.TestCase):
 
 class Steps(unittest.TestCase):
     def steps(self, dump=None):
-        executables = {'Sacred.exe': Path('g/Sacred.exe'), 'GameServer.exe': Path('g/GameServer.exe')}
-        return project.build_steps(executables, Path('s'), Path('n.tsv'), dump)
+        binaries = {'Sacred.exe': Path('g/Sacred.exe'), 'GameServer.exe': Path('g/GameServer.exe'),
+                    'granny.dll': Path('g/granny.dll')}
+        return project.build_steps(binaries, Path('s'), Path('n.tsv'), dump)
 
     def scripts(self, arguments):
         return [arguments[i + 1] for i, a in enumerate(arguments) if a == '-postScript']
 
     def test_the_order_of_docs_03(self):
         steps = dict(self.steps())
-        self.assertEqual(list(steps), ['import', 'rename-sacred', 'rename-server', 'server-classes', 'sacred',
-                                       'server-names'])
-        self.assertEqual(steps['import'], ['-import', str(Path('g/Sacred.exe')), str(Path('g/GameServer.exe'))])
+        self.assertEqual(list(steps), ['import', 'rename-sacred', 'rename-server', 'rename-granny', 'server-classes',
+                                       'sacred', 'server-names', 'granny'])
+        self.assertEqual(steps['import'], ['-import', str(Path('g/Sacred.exe')), str(Path('g/GameServer.exe')),
+                                           str(Path('g/granny.dll'))])
         self.assertEqual(self.scripts(steps['server-classes']), ['RttiClassesScript.java', 'MarkLibraryScript.java'])
         self.assertEqual(self.scripts(steps['sacred']), ['RttiClassesScript.java', 'ImportNamesScript.java',
                                                          'MarkLibraryScript.java', 'CarryNamesScript.java',
                                                          'ProjectStatsScript.java'])
         self.assertEqual(self.scripts(steps['server-names']), ['CarryNamesScript.java', 'ProjectStatsScript.java'])
+        self.assertEqual(self.scripts(steps['granny']), ['ProjectStatsScript.java'])
+        self.assertEqual(steps['granny'][:2], ['-process', 'granny.dll-9e641f'])
 
     def test_each_script_takes_its_arguments(self):
         steps = dict(self.steps())
@@ -96,6 +100,10 @@ class Steps(unittest.TestCase):
         self.assertEqual(names[names.index('CarryNamesScript.java') + 1], '/Sacred.exe-d98109')
         self.assertEqual(steps['rename-sacred'][-2:], ['/Sacred.exe', 'Sacred.exe-d98109'])
         self.assertEqual(steps['rename-server'][-2:], ['/GameServer.exe', 'GameServer.exe-6233cd'])
+        self.assertEqual(steps['rename-granny'][-2:], ['/granny.dll', 'granny.dll-9e641f'])
+        for step in ('rename-sacred', 'rename-server', 'rename-granny'):
+            renamed = steps[step][-2]
+            self.assertNotEqual(steps[step][1], renamed[1:], f'{step} renames the program its run has open')
         for step, arguments in steps.items():
             if step != 'import':
                 self.assertIn('-noanalysis', arguments, step)

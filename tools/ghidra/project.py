@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The local Ghidra project of docs/03 §4.1 rebuilt from the installation, its markup dumped and compared (#3870).
 
-Purpose: the project holds the imported `Sacred.exe` and `GameServer.exe`, the game's own files, and no markup of a
-session's own, so it is copied nowhere and made again when it is lost:
-- `build` makes it from the developer's installation in one go, as docs/03 §4.1 tells: both executables checked
-  against docs/manifest-gog-2.28.txt, imported with Ghidra's default analysis and named as pyghidra-mcp's first start
-  named them, then this directory's scripts in that section's order, over the community's names that
+Purpose: the project holds the imported `Sacred.exe`, `GameServer.exe` and `granny.dll`, the game's own files, and no
+markup of a session's own, so it is copied nowhere and made again when it is lost:
+- `build` makes it from the developer's installation in one go, as docs/03 §4.1 tells: the three binaries checked
+  against docs/manifest-gog-2.28.txt, imported with Ghidra's default analysis and named as pyghidra-mcp named them,
+  then this directory's scripts in that section's order, over the community's names that
   `community_names.py` makes from sacred-bild and sacred-sdk at the pinned commits, fetched into a temporary
   directory; `pyghidra-mcp.paused` lies in the project's directory meanwhile (docs/03 §3.2). A project already there
   is moved aside with `--replace` alone, and never while it is open.
@@ -21,7 +21,8 @@ Example
   uv run python -I tools/ghidra/project.py build --replace        # in place of the server's project, the server stopped
 
 Expected output (2026-11-26, Ghidra 12.2, a Core i9-13900KF): `build` in 5 to 8 minutes, its dump against the
-project of 2026-10-18 differing in 22 of 209,642 lines for `Sacred.exe` and in 2 of 75,544 for `GameServer.exe`.
+project of 2026-10-18 differing in 22 of 209,642 lines for `Sacred.exe` and in 2 of 75,544 for `GameServer.exe`;
+since 2026-12-04 (#4173) `granny.dll`'s too, in none of its 26,843 lines against the program `import_binary` made.
 Dependencies: standard library; Ghidra (`GHIDRA_INSTALL_DIR`) and Git.
 """
 import argparse
@@ -45,10 +46,12 @@ from installation import game_dir  # noqa: E402
 from mcp_bridge import PROJECT_NAME, REPOSITORY, default_project_dir  # noqa: E402
 
 MANIFEST = REPOSITORY / 'docs' / 'manifest-gog-2.28.txt'
-# The executables and their programs' names of pyghidra-mcp's first start (docs/03 §3.2), which tools/README.md's
-# commands and the sessions use.
-PROGRAMS = {'Sacred.exe': 'Sacred.exe-d98109', 'GameServer.exe': 'GameServer.exe-6233cd'}
-SACRED, SERVER = PROGRAMS.values()
+# The binaries and their programs' names as pyghidra-mcp named them (docs/03 §3.2), which tools/README.md's commands,
+# the sessions and the notes' addresses use: the executables of its first start, and Granny 1.2b's library, which
+# its `import_binary` added for #4167 (docs/02 §4.5).
+PROGRAMS = {'Sacred.exe': 'Sacred.exe-d98109', 'GameServer.exe': 'GameServer.exe-6233cd',
+            'granny.dll': 'granny.dll-9e641f'}
+SACRED, SERVER, GRANNY = PROGRAMS.values()
 # The community's sources of docs/03 §4.1, step 3, at the commits of the project of 2026-10-19 (community_names.py:
 # 193 sacred-bild names, 76 sacred-sdk names, 266 addresses).
 COMMUNITY = (
@@ -104,17 +107,18 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def checked_executables(game, hashes):
-    """The installation's executables of PROGRAMS, each checked against the manifest's hash."""
+def checked_binaries(game, hashes):
+    """The installation's binaries of PROGRAMS, each checked against the manifest's hash."""
     found = {}
-    for exe in PROGRAMS:
-        path = Path(game) / exe
+    for binary in PROGRAMS:
+        path = Path(game) / binary
         if not path.is_file():
             raise SystemExit(f'{path} is not there')
         digest = sha256(path)
-        if digest != hashes.get(exe):
-            raise SystemExit(f'{path} is not the GOG 2.28 release\'s (SHA-256 {digest}, the manifest\'s {hashes.get(exe)})')
-        found[exe] = path
+        if digest != hashes.get(binary):
+            raise SystemExit(f'{path} is not the GOG 2.28 release\'s (SHA-256 {digest}, '
+                             f'the manifest\'s {hashes.get(binary)})')
+        found[binary] = path
     return found
 
 
@@ -139,15 +143,18 @@ def paused(project_dir):
             path.unlink(missing_ok=True)
 
 
-def build_steps(executables, scripts, names, dump=None):
+def build_steps(binaries, scripts, names, dump=None):
     """The headless runs of docs/03 §4.1 in order, each a step's name and its arguments after the project's."""
     run = ['-noanalysis', '-scriptPath', str(scripts)]
     steps = [
-        ('import', ['-import', *(str(path) for path in executables.values())]),
+        ('import', ['-import', *(str(path) for path in binaries.values())]),
+        # A program open in a run cannot be renamed in it: each is renamed from a run on another.
         ('rename-sacred', ['-process', 'GameServer.exe', *run, '-postScript', 'RenameProgramScript.java',
                            '/Sacred.exe', SACRED]),
         ('rename-server', ['-process', SACRED, *run, '-postScript', 'RenameProgramScript.java',
                            '/GameServer.exe', SERVER]),
+        ('rename-granny', ['-process', SACRED, *run, '-postScript', 'RenameProgramScript.java',
+                           '/granny.dll', GRANNY]),
         ('server-classes', ['-process', SERVER, *run, '-postScript', 'RttiClassesScript.java',
                             '-postScript', 'MarkLibraryScript.java']),
         ('sacred', ['-process', SACRED, *run, '-postScript', 'RttiClassesScript.java',
@@ -157,6 +164,8 @@ def build_steps(executables, scripts, names, dump=None):
                     '-postScript', 'ProjectStatsScript.java']),
         ('server-names', ['-process', SERVER, *run, '-postScript', 'CarryNamesScript.java', f'/{SACRED}',
                           '-postScript', 'ProjectStatsScript.java']),
+        # Granny's library keeps the default analysis alone: no RTTI, no community's names, no library ranges.
+        ('granny', ['-process', GRANNY, *run, '-postScript', 'ProjectStatsScript.java']),
     ]
     if dump is not None:
         steps.append(('dump', dump_arguments(scripts, dump, 'rebuilt')))
@@ -227,8 +236,8 @@ def ghidra_dir(given):
 
 
 def build(args):
-    executables = checked_executables(args.game_dir or game_dir(), manifest_hashes(MANIFEST.read_text('utf-8')))
-    log(f'== the installation: {", ".join(str(path) for path in executables.values())}, as the manifest has them')
+    binaries = checked_binaries(args.game_dir or game_dir(), manifest_hashes(MANIFEST.read_text('utf-8')))
+    log(f'== the installation: {", ".join(str(path) for path in binaries.values())}, as the manifest has them')
     project_dir = Path(args.project_dir)
     project_dir.mkdir(parents=True, exist_ok=True)
     own = project_paths(project_dir, args.project_name)
@@ -261,7 +270,7 @@ def build(args):
             dumps.mkdir(parents=True, exist_ok=True)
         headless = Headless(ghidra_dir(args.ghidra_dir), project_dir, args.project_name, logs, args.max_memory)
         try:
-            for step, arguments in build_steps(executables, scripts, names, dumps):
+            for step, arguments in build_steps(binaries, scripts, names, dumps):
                 log(f'== {step}')
                 headless.run(step, arguments)
         except SystemExit:
