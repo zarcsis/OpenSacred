@@ -2833,7 +2833,11 @@ impl Mind {
         } = *sight;
         let reach = reach_f32(self.size(), hero_size);
         let (lo, hi) = (reach - BAND, reach + BAND);
-        let within = lo + BAND;
+        // The original's come-on walks to the hero's place, its stop by distance untested in the
+        // AI's state 4 (the mode 15), and the band's test at each tick ends it (docs/re/fight.md,
+        // "Where a creature that comes on stops", #4138); its walk here stops at the band's near
+        // edge, where a tick's step longer than the band would carry it through.
+        let within = lo;
         let d = (hero - here).length();
         if d > GIVES_UP {
             self.leaves_fight();
@@ -2957,6 +2961,12 @@ impl Mind {
             }
         }
         match walk {
+            // Coming on, at a tick that finds it in the band, its distance a whole number rounded
+            // to the nearest, the hero on its level, it strikes at once where it stands (the
+            // sub-state 2 of a creature that moves, `0x4E4540`–`0x4E4552`, `0x4B2350`, #4138).
+            Some(walk) if walk.comes_on && levels_meet && (lo..=hi).contains(&d.round()) => Some(
+                Pursues::Strikes((!striking && self.rests <= 0.0).then(|| rng.below(5))),
+            ),
             // Coming on, it follows the hero as it moves; any other walk it ends first (#387).
             Some(walk) if walk.comes_on && (walk.target - hero).length() > BAND => {
                 Some(Pursues::ComesOn {
@@ -8673,6 +8683,55 @@ mod tests {
     }
 
     #[test]
+    fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
+        let mut rng = Rng::of(7, 0, 2);
+        let coming = |here: Spot, levels_meet| Pursuit {
+            walk: Some(Walking {
+                target: Spot::default(),
+                comes_on: true,
+                runs: true,
+            }),
+            levels_meet,
+            ..listed(here, 0, here)
+        };
+        // Seen (#4138): the goblin warrior that ran 19 units along each axis from 151 off stood a
+        // tick on 124.5 off and struck there; at 145.4 and 114.6, its distance by the nearest
+        // whole unit 145 and 115, it strikes too.
+        for here in [at(-88.0, 88.0), at(145.4, 0.0), at(114.6, 0.0)] {
+            let mut goblin = goblin();
+            let pursues = goblin.pursue(&coming(here, true), || true, &mut rng);
+            assert!(matches!(pursues, Some(Pursues::Strikes(_))), "{here:?}");
+        }
+        // A blow already under way, it rolls no new one.
+        let busy = Pursuit {
+            striking: true,
+            ..coming(at(-88.0, 88.0), true)
+        };
+        assert_eq!(
+            goblin().pursue(&busy, || true, &mut Rng::of(7, 0, 3)),
+            Some(Pursues::Strikes(None))
+        );
+        // Beyond the band, at 145.6, it walks on; its target on another level, it strikes not.
+        let mut goblin = goblin();
+        let beyond = goblin.pursue(&coming(at(145.6, 0.0), true), || true, &mut rng);
+        assert_eq!(beyond, None);
+        let elsewhere = goblin.pursue(&coming(at(-88.0, 88.0), false), || true, &mut rng);
+        assert!(!matches!(elsewhere, Some(Pursues::Strikes(_))));
+        // Coming on from afar, its walk stops at the band's near edge at the latest.
+        assert_eq!(
+            goblin.pursue(
+                &listed(at(600.0, 0.0), 0, at(600.0, 0.0)),
+                || true,
+                &mut rng
+            ),
+            Some(Pursues::ComesOn {
+                runs: false,
+                within: 115.0
+            })
+        );
+    }
+
+    #[test]
     fn a_creature_strikes_its_target_on_its_own_level_alone() {
         let mut rng = Rng::of(7, 0, 1);
         let at = |x, y| Spot::new(x, y);
@@ -8967,7 +9026,7 @@ mod tests {
             second.pursue(&listed(far, 1, first), || true, &mut rng),
             Some(Pursues::ComesOn {
                 runs,
-                within: 130.0
+                within: 115.0
             })
         );
         let close = at(-60.0, 60.0);
