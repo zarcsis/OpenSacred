@@ -8805,6 +8805,132 @@ impl GladSight {
     }
 }
 
+/// The Gladiator's heroic courage's rings' textures (842, its constructor `0x78E910`): the five
+/// rings `FX_RINGX1` to `FX_RINGX5` and the glow `FX_RINGXGLOW` under them, each drawn as a flat
+/// square of [`GLAD_RINGS_HALF`].
+pub const GLAD_RINGS_TEXTURES: [&str; 6] = [
+    "FX_RINGX1",
+    "FX_RINGX2",
+    "FX_RINGX3",
+    "FX_RINGX4",
+    "FX_RINGX5",
+    "FX_RINGXGLOW",
+];
+/// The dagger stare's rays' texture (842's `+0x2580`), of [`GLAD_RAYS_SEGMENTS`] segments a ring.
+pub const GLAD_RAYS_TEXTURE: &str = "FX_GRADIENT3";
+pub const GLAD_RAYS_SEGMENTS: u16 = 15;
+/// The half side of each of the heroic courage's squares, in the models' units (`0x78ED70`).
+pub const GLAD_RINGS_HALF: f32 = 75.0;
+/// Every 842's light (`+0x9C`).
+pub const GLAD_RINGS_LIGHT: f32 = 200.0;
+/// The heroic courage's ramp's dim blue (32, 32, 128) and its pulse's raise at its peak, (144,
+/// 144, 80) more (the floats 176 at `0x898298` and 208 at `0x898294`).
+const COURAGE_DIM: [f32; 3] = [32.0, 32.0, 128.0];
+const COURAGE_PULSE: [f32; 3] = [144.0, 144.0, 80.0];
+/// The entries of the clock a second and of the lag of each ring behind the one within it (the
+/// floats 100 at `0x890998` and −100 at `0x892120`, the ring's index times 40).
+const COURAGE_ENTRIES: f32 = 100.0;
+const COURAGE_LAG: i64 = 40;
+/// The dagger stare's three rings' first values, how fast each grows a second and where it goes
+/// back to 0 (the float 40 at `0x890974`), and its radii's inner and outer offsets
+/// (`0x89076C`, `0x8907D0`).
+const STARE_STARTS: [f32; 3] = [0.0, -5.0, -10.0];
+const STARE_GROWS: f32 = 40.0;
+const STARE_INNER: f32 = 10.0;
+const STARE_OUTER: f32 = 50.0;
+/// The dagger stare's rays' colour at their brightest, (128, 96, 32) (`0x892118`, `0x896770`).
+const STARE_COLOUR: [f32; 3] = [128.0, 96.0, 32.0];
+
+/// The Gladiator's rings under the bearer of his heroic courage (1015) or his dagger stare (1016)
+/// (842 of the value 1015 or 1016, its start `0x78F180`, run `0x78EA70` and draw `0x78ED70`;
+/// docs/re/effects.md, "The hit sparks"), lying for the art's effect's seconds: the heroic
+/// courage's dim blue disc of five rings and a glow, a pale pulse running out across it every 2.56
+/// s; the dagger stare's three orange-yellow rings of rays swelling out to the radius 90 every
+/// second. No particle.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GladRings {
+    /// The art, 1015 or 1016.
+    pub art: u16,
+    /// Its clock and its seconds, the effect's.
+    pub clock: f32,
+    pub seconds: f32,
+    /// The dagger stare's three rings' values, each from 0 to 40 (`+0x20AC`…).
+    values: [f32; 3],
+}
+
+impl GladRings {
+    /// The rings of `art` for `seconds`, where it is the heroic courage or the dagger stare.
+    pub fn new(art: u16, seconds: f32) -> Option<Self> {
+        matches!(art, 1015 | 1016).then_some(Self {
+            art,
+            clock: 0.0,
+            seconds,
+            values: STARE_STARTS,
+        })
+    }
+
+    /// Runs it `dt` seconds on: its clock, and each of the dagger stare's values by 40 a second,
+    /// back to 0 once it passes 40; whether it still lies (`0x78EA70`).
+    pub fn update(&mut self, dt: f32) -> bool {
+        self.clock += dt;
+        for value in &mut self.values {
+            *value += STARE_GROWS * dt;
+            if *value > STARE_GROWS {
+                *value = 0.0;
+            }
+        }
+        self.clock <= self.seconds
+    }
+
+    /// The heroic courage's six squares' colours, the five rings' and then the glow's, in 0 to 1:
+    /// the ring `k` in the ramp's entry `(⌊100·t⌋ − 40·k) mod 256`, the glow in `⌊100·t⌋ mod 256`
+    /// (`0x78ED70`); `None` for the dagger stare.
+    pub fn courage(&self) -> Option<[[f32; 4]; 6]> {
+        if self.art != 1015 {
+            return None;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a clock of some seconds times 100, its whole part, as `__ftol` takes it"
+        )]
+        let now = (self.clock * COURAGE_ENTRIES).clamp(0.0, 1.0e9) as i64;
+        let lags: [i64; 6] = [0, 1, 2, 3, 4, 0];
+        Some(lags.map(|k| {
+            courage_entry(u8::try_from((now - COURAGE_LAG * k).rem_euclid(256)).unwrap_or(0))
+        }))
+    }
+
+    /// The dagger stare's rings that show: each one's inner and outer radius, `v + 10` and
+    /// `v + 50`, and its colour `(⌊128·s⌋, ⌊96·s⌋, ⌊32·s⌋)`, `s = sin(π·(1 − v/40)²)`, of each
+    /// value `v` of 0 or more (`0x78EA70`, `0x78ED70`); none for the heroic courage.
+    pub fn rays(&self) -> Vec<(f32, f32, [f32; 4])> {
+        if self.art != 1016 {
+            return Vec::new();
+        }
+        self.values
+            .iter()
+            .filter(|&&value| value >= 0.0)
+            .map(|&value| {
+                let s = (std::f32::consts::PI * (1.0 - value / STARE_GROWS).powi(2)).sin();
+                let [r, g, b] = STARE_COLOUR.map(|top| (top * s).trunc().max(0.0) / 255.0);
+                (value + STARE_INNER, value + STARE_OUTER, [r, g, b, 1.0])
+            })
+            .collect()
+    }
+}
+
+/// The heroic courage's ramp's entry `entry`, of 0 to 255 (`0x78F180`): the dim blue outside 64
+/// to 191, and within them the pulse `dim + raise·cos((i − 128)·π/128)`, its peak at 128.
+fn courage_entry(entry: u8) -> [f32; 4] {
+    let c = if (64..=191).contains(&entry) {
+        (f32::from(entry.abs_diff(128)) * std::f32::consts::PI / 128.0).cos()
+    } else {
+        0.0
+    };
+    let channel = |k: usize| (COURAGE_DIM[k] + COURAGE_PULSE[k] * c).trunc() / 255.0;
+    [channel(0), channel(1), channel(2), 1.0]
+}
+
 /// The domination's textures (857, `cParticleSystem_beherrschung`, its constructor `0x79D480`):
 /// the band's runes laid over, their red glow added, and the glow at the band's head.
 pub const DOMINATION_TEXTURES: [&str; 3] =
@@ -17901,6 +18027,68 @@ pub fn footprint_axes([dx, dy]: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_heroic_courages_pulse_runs_out_across_its_rings_and_the_dagger_stares_rays_swell() {
+        assert!(GladRings::new(1014, 40.0).is_none());
+        let mut courage = GladRings::new(1015, 40.0).unwrap();
+        let dim = [32.0 / 255.0, 32.0 / 255.0, 128.0 / 255.0, 1.0];
+        // At the making the glow and the inner ring at the entry 0, dim, and each ring outside
+        // 40 entries behind the one within it, back round the ramp: the second at 216, dim, the
+        // third at 176, in the pulse's fall.
+        let made = courage.courage().unwrap();
+        assert_eq!([made[0], made[1], made[5]], [dim; 3]);
+        assert_eq!(made[2], courage_entry(176));
+        assert!(made[2][0] > dim[0]);
+        assert!(courage.rays().is_empty());
+        // At 1.28 s the inner ring and the glow at the pulse's peak, the second ring 0.4 s behind.
+        assert!(courage.update(1.28));
+        let colours = courage.courage().unwrap();
+        let peak = [176.0 / 255.0, 176.0 / 255.0, 208.0 / 255.0, 1.0];
+        assert_eq!((colours[0], colours[5]), (peak, peak));
+        assert_eq!(colours[1], courage_entry(88));
+        assert!(colours[1][0] > dim[0] && colours[1][0] < peak[0]);
+        assert_eq!(colours[4], courage_entry(224));
+        // A quarter of the way from the peak, cos π/4: (133, 133, 184), on either side of it.
+        let quarter = [133.0 / 255.0, 133.0 / 255.0, 184.0 / 255.0, 1.0];
+        assert_eq!([courage_entry(96), courage_entry(160)], [quarter; 2]);
+        // At 1.0 s the inner ring at the entry 100, in the pulse's rise, the second at 60, dim.
+        let mut early = GladRings::new(1015, 40.0).unwrap();
+        early.update(1.0);
+        let colours = early.courage().unwrap();
+        assert_eq!(colours[1], dim);
+        assert!(colours[0][0] > dim[0]);
+        // The whole again every 2.56 s, and gone past its seconds.
+        let mut again = GladRings::new(1015, 40.0).unwrap();
+        again.update(2.56 + 1.28);
+        assert_eq!(again.courage().unwrap()[0], peak);
+        assert!(!courage.update(39.0));
+
+        let mut stare = GladRings::new(1016, 40.0).unwrap();
+        assert!(stare.courage().is_none());
+        // At first the inner ring alone, at 0, black (`s` = sin π = 0).
+        let rays = stare.rays();
+        assert_eq!(rays.len(), 1);
+        assert_eq!((rays[0].0, rays[0].1), (10.0, 50.0));
+        assert!(rays[0].2[0] < 1e-6);
+        // At 0.25 s all three, the first at 10 and brightest near there.
+        stare.update(0.25);
+        let rays = stare.rays();
+        assert_eq!(rays.len(), 3);
+        assert!((rays[0].0 - 20.0).abs() < 1e-4 && (rays[2].0 - 10.0).abs() < 1e-4);
+        let s = (std::f32::consts::PI * 0.75_f32.powi(2)).sin();
+        assert!((rays[0].2[0] - (128.0 * s).trunc() / 255.0).abs() < 1e-6);
+        assert!((rays[0].2[1] - (96.0 * s).trunc() / 255.0).abs() < 1e-6);
+        assert!((rays[0].2[2] - (32.0 * s).trunc() / 255.0).abs() < 1e-6);
+        // Past 40 each goes back to 0; at 40 it stays.
+        stare.update(0.8);
+        assert!(stare.rays()[0].0 < 15.0);
+        let mut whole = GladRings::new(1016, 40.0).unwrap();
+        for _ in 0..4 {
+            whole.update(0.25);
+        }
+        assert_eq!(whole.rays()[0].0, 50.0);
+    }
+
     use super::*;
 
     #[test]
