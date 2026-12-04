@@ -8579,6 +8579,29 @@ mod tests {
     }
 
     #[test]
+    fn at_the_bands_near_edge_it_strikes_where_it_stands_deciding_or_taking_its_place() {
+        let mut rng = Rng::of(7, 0, 1);
+        let at = |x, y| Spot::new(x, y);
+        // The band's near edge 115 from the hero: no step back, as it decides.
+        let edge = listed(at(115.0, 0.0), 0, at(115.0, 0.0));
+        assert!(matches!(
+            goblin().pursue(&edge, || true, &mut rng),
+            Some(Pursues::Strikes(_))
+        ));
+        // Nor where its place held it a tick, the second of the hero's hostiles.
+        let mut second = goblin();
+        let held = listed(at(-115.0, 0.0), 1, at(-100.0, 100.0));
+        assert!(matches!(
+            second.pursue(&held, || true, &mut rng),
+            Some(Pursues::TakesPlace { .. })
+        ));
+        assert!(matches!(
+            second.pursue(&held, || true, &mut rng),
+            Some(Pursues::Strikes(_))
+        ));
+    }
+
+    #[test]
     fn the_heroes_class_never_steps_back_and_strikes_where_it_stands() {
         let mut rng = Rng::of(7, 0, 1);
         let mut hero_like = goblin();
