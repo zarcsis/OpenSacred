@@ -1,8 +1,9 @@
 //! The heroes' exports (#2551, a part of #2358; docs/re/underworld.md, "When the original writes
 //! one"): a hero of a game written to one of the choice's eight slots, `heroes/hero%02d.hero`
 //! beside the saves, in the game's own format (PLAN.md, ADR-08) in place of the original's
-//! `Save\Hero%.2d.pax`: its summary, which the choices' pedestals read alone, and the hero as a
-//! save keeps it, whose character a game started with it takes again. The console's
+//! `Save\Hero%.2d.pax`: a ZIP of RON parts as a save is (#4095), its summary, which the choices'
+//! pedestals read alone, and the hero as a save keeps it, whose character a game started with it
+//! takes again. The console's
 //! `export SLOT` writes one, and so does the menu over a game's Export through the choice in its
 //! export mode (`choice`, #2554), whose Delete erases one (#2552).
 
@@ -10,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use opensacred_data::archive::Archive;
 use serde::{Deserialize, Serialize};
 
 use crate::game::Class;
@@ -20,9 +22,13 @@ use crate::saves::{self, Hero};
 const DIRECTORY: &str = "heroes";
 const EXTENSION: &str = "hero";
 pub const SLOTS: u8 = 8;
+/// An exported hero's entries (#4095): its summary and the hero.
+const SUMMARY: &str = "summary.ron";
+const HERO: &str = "hero.ron";
 
 /// What the choices' pedestals show of an exported hero (the original's summary `0xC3`, docs/02
-/// §9): the version of the saves it was written by, its name, class and level, the items in its
+/// §9): the version of the saves it was written by, a record that refuses nothing (#4095), its
+/// name, class and level, the items in its
 /// equipment's slots by the slots, what its figure wears (`0x6F4E60`), its wins of each
 /// difficulty (#2464), which the choice offers the difficulties by (`0x6F4F20`), and its hardcore
 /// mode, which the game does not have.
@@ -85,45 +91,52 @@ pub fn export(world: &mut bevy::prelude::World, slot: u8) -> Result<PathBuf> {
     Ok(path)
 }
 
-/// Writes `summary` and `hero` at `path`, the summary first, which a pedestal reads alone.
+/// Writes `summary` and `hero` at `path` (#4095), the summary first, which a pedestal reads
+/// alone.
 fn write(path: &Path, summary: &Summary, hero: &Hero) -> Result<()> {
-    let mut bytes = postcard::to_stdvec(summary).context("writing the summary")?;
-    bytes.extend(postcard::to_stdvec(hero).context("writing the hero")?);
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
-    }
-    fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+    let summary = saves::text_of(summary).context("writing the summary")?;
+    let hero = saves::text_of(hero).context("writing the hero")?;
+    saves::write_parts(
+        path,
+        &[(SUMMARY, summary.as_bytes()), (HERO, hero.as_bytes())],
+    )
 }
 
-/// The summary of the exported hero whose file holds `bytes` and the bytes after it, refused
-/// where it was written by another version of the saves.
-fn summary_of(bytes: &[u8]) -> Result<(Summary, &[u8])> {
-    let (summary, rest): (Summary, _) =
-        postcard::take_from_bytes(bytes).context("reading the summary")?;
-    ensure!(
-        summary.version == saves::VERSION,
-        "an exported hero of the version {}, not {}",
-        summary.version,
-        saves::VERSION
-    );
-    Ok((summary, rest))
+/// The exported hero's archive at `path`.
+fn archive(path: &Path) -> Result<Archive> {
+    Archive::open(path).with_context(|| format!("reading {}", path.display()))
 }
 
-/// The exported hero at `path`: its summary and the hero.
+/// The summary of the exported hero at `path`, read alone (#4095), of whatever version of the
+/// saves.
+fn summary_of(path: &Path) -> Result<Summary> {
+    saves::part_of(&archive(path)?, SUMMARY).with_context(|| path.display().to_string())
+}
+
+/// The exported hero at `path`: its summary and the hero, refused where a part does not read
+/// (#4095), the error naming the file, the part and RON's place and message.
 pub fn read(path: &Path) -> Result<(Summary, Hero)> {
-    let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let (summary, rest) = summary_of(&bytes)?;
-    let (hero, _): (Hero, _) = postcard::take_from_bytes(rest).context("reading the hero")?;
-    Ok((summary, hero))
+    let archive = archive(path)?;
+    let parts = || -> Result<_> {
+        Ok((
+            saves::part_of(&archive, SUMMARY)?,
+            saves::part_of(&archive, HERO)?,
+        ))
+    };
+    parts().with_context(|| path.display().to_string())
 }
 
-/// The exported heroes of `dir`, each slot's summary, those of no other version.
+/// The exported heroes of `dir`, each slot's summary; a slot whose file does not read is left
+/// out, its error in the log (#4095).
 pub fn list(dir: &Path) -> Vec<(u8, Summary)> {
     (0..SLOTS)
         .filter_map(|slot| {
-            let bytes = fs::read(file(dir, slot)).ok()?;
-            match summary_of(&bytes) {
-                Ok((summary, _)) => Some((slot, summary)),
+            let path = file(dir, slot);
+            if !path.is_file() {
+                return None;
+            }
+            match summary_of(&path) {
+                Ok(summary) => Some((slot, summary)),
                 Err(e) => {
                     bevy::log::warn!("exports: the slot {slot}: {e:#}");
                     None
@@ -156,13 +169,26 @@ mod tests {
         assert_eq!(read_summary, summary);
         assert_eq!(read_hero.experience, hero.experience);
         assert_eq!(list(&dir), vec![(3, summary.clone())]);
-        // One of another version is not listed.
+        // One of another version is listed and read (#4095).
         let old = Summary {
             version: saves::VERSION - 1,
-            ..summary
+            ..summary.clone()
         };
         write(&file(&dir, 5), &old, &hero).unwrap();
-        assert_eq!(list(&dir).len(), 1);
+        assert_eq!(list(&dir), vec![(3, summary), (5, old.clone())]);
+        assert_eq!(read(&file(&dir, 5)).unwrap().0, old);
+        // One whose hero does not read is refused by its file and its part, and one of the
+        // postcard before is not listed.
+        let text = saves::text_of(&old).unwrap();
+        let path = file(&dir, 6);
+        saves::write_parts(&path, &[(SUMMARY, text.as_bytes()), (HERO, b"(at: ")]).unwrap();
+        let error = format!("{:#}", read(&path).unwrap_err());
+        assert!(
+            error.contains("hero06.hero") && error.contains(HERO),
+            "{error}"
+        );
+        fs::write(file(&dir, 7), postcard::to_stdvec(&old).unwrap()).unwrap();
+        assert_eq!(list(&dir).len(), 3);
         let _ = fs::remove_dir_all(&dir);
     }
 }

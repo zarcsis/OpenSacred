@@ -253,8 +253,8 @@ mod tests {
         let mut world = World::new();
         let prison = world.spawn(shown(4, 7)).id();
         let kept = saved(&mut world);
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let kept: Vec<SavedLook> = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: Vec<SavedLook> = ron::from_str(&text).unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].object, prison);
         let mut loaded = World::new();

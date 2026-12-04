@@ -2387,8 +2387,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &objects)).unwrap();
-        let (refs, objects): (Refs, Vec<SavedCastObject>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &objects)).unwrap();
+        let (refs, objects): (Refs, Vec<SavedCastObject>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..5).map(|_| ()));

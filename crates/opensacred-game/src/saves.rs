@@ -1,9 +1,11 @@
 //! The saves (#1095; docs/re/saves.md): a game kept in a file of its own and given back, as the
-//! original's `cEngine::save` keeps its game in `SAVE/GAMEnn.PAK`, in the game's own versioned
-//! format (PLAN.md ADR-08). A save is postcard: its [`Header`] and its picture (`save_picture`,
-//! #1991), which the saves' lists read alone, then its [`Hero`], its [`Scripts`] and its
-//! [`World`]; a save of another version is refused, as the original's load refuses one
-//! (`0x61B6F0`). The saves lie in `saves/` beside the settings' file.
+//! original's `cEngine::save` keeps its game in `SAVE/GAMEnn.PAK`, in the game's own format
+//! (PLAN.md ADR-08). A save is a ZIP of RON parts (#4095): its [`Header`] and its picture's PNG
+//! (`save_picture`, #1991), which the saves' lists read alone, then its [`Hero`], its
+//! [`Scripts`], its [`World`] and what [`Live`]s, each a text that a player can read and edit;
+//! written into a file beside it and renamed over it once whole ([`write_parts`]). A load
+//! refuses a save only where a part does not read, naming the file, the part and RON's error,
+//! not for its version ([`VERSION`]). The saves lie in `saves/` beside the settings' file.
 //!
 //! The first part (#1957) keeps the hero: its class, name, difficulty, values, items, arts,
 //! combos, effects, statistics and place, and the calendar. A load starts a game of the save's
@@ -40,18 +42,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use bevy::ecs::entity::MapEntities;
 use bevy::prelude::{
     App, Commands, Entity, IntoScheduleConfigs, NextState, OnEnter, OnExit, Plugin, Projection,
     Query, Real, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, in_state, info,
     not, resource_exists, warn,
 };
+use opensacred_data::archive::{Archive, Writer};
 use opensacred_rules::arts::Arts;
 use opensacred_rules::drops::Difficulty;
 use opensacred_rules::explored::{Explored, Sectors};
 use opensacred_rules::fight::Experience;
 use opensacred_rules::trade::stock::Stock;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::art_slots::ArtSlots;
@@ -76,9 +80,13 @@ use crate::town_stash::Chest;
 use crate::world_map::Map;
 use crate::{arts, drops, making};
 
-/// The saves' version, raised at each change of a saved structure's layout, which postcard reads
-/// by the fields' order alone, and which a test traces from the types and pins beside it
-/// (`the_saves_layout_is_its_versions`, #2306): a save of another is refused. The version 5
+/// The saves' version, the layout that wrote a save, which its header keeps and a report can
+/// name: raised at each change of a saved structure's layout, which a test traces from the types
+/// and pins beside it (`the_saves_layout_is_its_versions`, #2306). Since the version 92 (#4095)
+/// a save is RON, read by its fields' names, and a load refuses one only where a part does not
+/// read, never for its version alone; up to the version 91 it was postcard, read by the fields'
+/// order alone, and a save of another version was refused, as the original's load refuses one
+/// (`0x61B6F0`). The version 5
 /// (#1125) keeps the levels of the scripts' items lying and the creatures' placements as they
 /// stand since #2249, #2290 and #2305, which the version 4 had changed under it (#2306); the
 /// version 6 keeps no effect's source (#2308); the version 7 the hero's own horse (#2301); the
@@ -137,11 +145,19 @@ use crate::{arts, drops, making};
 /// version 86 a stuck arrow's place in its creature's neck's frame (#3978); the version 87 a
 /// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
 /// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056);
-/// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098).
-pub const VERSION: u32 = 91;
+/// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098);
+/// the version 92 the save a ZIP of RON parts (#4095).
+pub const VERSION: u32 = 92;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
+/// A save's entries (#4095): its header, its picture's PNG, where it has one, and its parts.
+const HEADER: &str = "header.ron";
+const PICTURE: &str = "picture.png";
+const HERO: &str = "hero.ron";
+const SCRIPTS: &str = "scripts.ron";
+const WORLD: &str = "world.ron";
+const LIVE: &str = "live.ron";
 
 /// What the saves' list shows of a save, read alone: the version, its name, the hero's class,
 /// name, difficulty and level, the game's calendar and the computer's time of the save, as the
@@ -628,50 +644,96 @@ fn file(dir: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir.join(format!("{name}.{EXTENSION}")))
 }
 
-/// Writes a save of `header`, its `picture`, `hero`, `scripts`, `world` and `live` at `path`, the
-/// picture after the header, which the saves' list reads with it.
+/// The text of a part of a save or of an exported hero (#4095): pretty RON, UTF-8, its lines
+/// ending in `\n` alone, the fields' names written and the structures' not.
+pub(crate) fn text_of<T: Serialize>(value: &T) -> Result<String> {
+    let config = ron::ser::PrettyConfig::default().new_line("\n");
+    Ok(ron::ser::to_string_pretty(value, config)?)
+}
+
+/// The part `name` of `archive` read from its RON (#4095), an error naming the part and RON's
+/// place and message where it does not read.
+pub(crate) fn part_of<T: DeserializeOwned>(archive: &Archive, name: &str) -> Result<T> {
+    let bytes = archive
+        .read(name)
+        .with_context(|| format!("no {name}"))?
+        .with_context(|| format!("reading {name}"))?;
+    ron::de::from_bytes(&bytes).with_context(|| format!("reading {name}"))
+}
+
+/// Writes the ZIP of `entries` at `path` (#4095), each a name and its bytes, deflated but a PNG:
+/// into a file beside it first, renamed over it once whole, so that a write that fails leaves
+/// what `path` held as it was.
+pub(crate) fn write_parts(path: &Path, entries: &[(&str, &[u8])]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    }
+    let mut partial = path.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = PathBuf::from(partial);
+    let zip = || -> std::io::Result<()> {
+        let mut writer = Writer::create(&partial)?;
+        for (name, data) in entries {
+            writer.add(name, data, !name.ends_with(".png"))?;
+        }
+        writer.finish()?;
+        fs::rename(&partial, path)
+    };
+    let written = zip();
+    if written.is_err() {
+        // What was written of the file beside it goes; where that fails too, the next
+        // save's write takes the file over.
+        fs::remove_file(&partial).ok();
+    }
+    written.with_context(|| format!("writing {}", path.display()))
+}
+
+/// Writes a save of `header`, its `picture`, `hero`, `scripts`, `world` and `live` at `path`
+/// (#4095): the header first, then the picture, which the saves' list reads with it, then the
+/// parts.
 pub fn write(
     path: &Path,
     (header, picture): (&Header, Option<&Picture>),
     (hero, scripts, world, live): (&Hero, &Scripts, &World, &Live),
 ) -> Result<()> {
-    let mut bytes = postcard::to_stdvec(header).context("writing the header")?;
-    bytes.extend(postcard::to_stdvec(&picture).context("writing the picture")?);
-    bytes.extend(postcard::to_stdvec(hero).context("writing the hero")?);
-    bytes.extend(postcard::to_stdvec(scripts).context("writing the scripts")?);
-    bytes.extend(postcard::to_stdvec(world).context("writing the world")?);
-    bytes.extend(postcard::to_stdvec(live).context("writing what lives")?);
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
-    }
-    fs::write(path, bytes).with_context(|| format!("writing {}", path.display()))
+    let header = text_of(header).context("writing the header")?;
+    let parts = [
+        (HERO, text_of(hero).context("writing the hero")?),
+        (SCRIPTS, text_of(scripts).context("writing the scripts")?),
+        (WORLD, text_of(world).context("writing the world")?),
+        (LIVE, text_of(live).context("writing what lives")?),
+    ];
+    let mut entries = vec![(HEADER, header.as_bytes())];
+    entries.extend(picture.map(|picture| (PICTURE, picture.0.as_slice())));
+    entries.extend(parts.iter().map(|(name, text)| (*name, text.as_bytes())));
+    write_parts(path, &entries)
 }
 
-/// A save's header, its picture and the bytes after them, refused where its version is not
-/// [`VERSION`].
-fn header(bytes: &[u8]) -> Result<(Header, Option<Picture>, &[u8])> {
-    let (header, rest) =
-        postcard::take_from_bytes::<Header>(bytes).context("reading the header")?;
-    let (picture, rest) = match header.version {
-        VERSION => postcard::take_from_bytes(rest).context("reading the picture")?,
-        version => bail!("a save of the version {version}, where the game reads {VERSION}"),
-    };
-    Ok((header, picture, rest))
+/// The header of the save at `path` and its picture, read alone (#4095).
+fn header(path: &Path) -> Result<(Header, Option<Picture>)> {
+    let archive = Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let header = part_of(&archive, HEADER).with_context(|| path.display().to_string())?;
+    let picture = archive
+        .read(PICTURE)
+        .transpose()
+        .with_context(|| format!("{}: reading {PICTURE}", path.display()))?;
+    Ok((header, picture.map(Picture)))
 }
 
-/// Reads the save at `path`.
+/// Reads the save at `path` (#4095), whatever version wrote it: refused where a part does not
+/// read, the error naming the file, the part and RON's place and message.
 pub fn read(path: &Path) -> Result<(Header, Hero, Scripts, World, Live)> {
-    let bytes = fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    let (header, _, rest) = header(&bytes).with_context(|| path.display().to_string())?;
-    let (hero, rest) = postcard::take_from_bytes(rest)
-        .with_context(|| format!("{}: reading the hero", path.display()))?;
-    let (scripts, rest) = postcard::take_from_bytes(rest)
-        .with_context(|| format!("{}: reading the scripts", path.display()))?;
-    let (world, rest) = postcard::take_from_bytes(rest)
-        .with_context(|| format!("{}: reading the world", path.display()))?;
-    let live = postcard::from_bytes(rest)
-        .with_context(|| format!("{}: reading what lives", path.display()))?;
-    Ok((header, hero, scripts, world, live))
+    let archive = Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
+    let parts = || -> Result<_> {
+        Ok((
+            part_of(&archive, HEADER)?,
+            part_of(&archive, HERO)?,
+            part_of(&archive, SCRIPTS)?,
+            part_of(&archive, WORLD)?,
+            part_of(&archive, LIVE)?,
+        ))
+    };
+    parts().with_context(|| path.display().to_string())
 }
 
 /// The saves in `dir`, each its file's name and its header, the newest first; a file that does
@@ -685,8 +747,7 @@ pub fn list(dir: &Path) -> Vec<(String, Header)> {
         .map(|entry| entry.path())
         .filter(|path| path.extension().is_some_and(|e| e == EXTENSION))
         .filter_map(|path| {
-            let bytes = fs::read(&path).ok()?;
-            let (header, _, _) = header(&bytes).ok()?;
+            let (header, _) = header(&path).ok()?;
             let stem = path.file_stem()?.to_string_lossy().into_owned();
             Some((stem, header))
         })
@@ -696,8 +757,8 @@ pub fn list(dir: &Path) -> Vec<(String, Header)> {
 }
 
 /// A slot's save as the saves' window lists it (#1990): its file's name, its header and its
-/// picture, and whether it is of another version of the saves, which the window lists and does
-/// not load (#3171).
+/// picture, and whether it does not read, a postcard save of before #4095 or one whose header
+/// does not read ([`unread_header`]), which the window lists and does not load (#3171).
 #[derive(Clone, Debug)]
 pub struct Slot {
     pub stem: String,
@@ -706,15 +767,28 @@ pub struct Slot {
     pub stale: bool,
 }
 
-/// The header of a save of another version than [`VERSION`] (#3171): its own where it reads as
-/// this version's layout, else one of the version it begins with, named by its file's `stem` and
-/// dated by the file's time `saved`; none for a file of this version or of no version at all.
-fn stale_header(bytes: &[u8], stem: &str, saved: u64) -> Option<Header> {
-    if let Ok((header, _)) = postcard::take_from_bytes::<Header>(bytes) {
-        return (header.version != VERSION).then_some(header);
-    }
-    let (version, _) = postcard::take_from_bytes::<u32>(bytes).ok()?;
-    (version != VERSION).then(|| Header {
+/// The header that the saves' window lists a save at `path` by where its own does not read
+/// (#3171, #4095): a postcard save's of before #4095 where it reads as the last postcard
+/// layout's, else one of the version that its bytes begin with, named by its file's `stem` and
+/// dated by the file's time; one of no version so named for a ZIP whose header does not read,
+/// `error` in the log; none for a file of neither, an empty one among them.
+fn unread_header(path: &Path, stem: &str, error: &anyhow::Error) -> Option<Header> {
+    let version = if Archive::open(path).is_ok() {
+        warn!("saves: {error:#}");
+        0
+    } else {
+        let bytes = fs::read(path).ok()?;
+        if let Ok((header, _)) = postcard::take_from_bytes::<Header>(&bytes) {
+            return Some(header);
+        }
+        postcard::take_from_bytes::<u32>(&bytes).ok()?.0
+    };
+    let saved = fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |since| since.as_secs());
+    Some(Header {
         version,
         name: stem.to_owned(),
         class: Class::default(),
@@ -740,8 +814,8 @@ fn slot_of(stem: &str) -> Option<u32> {
 }
 
 /// The slots' saves in `dir` (`0x71EAA0`): the quick save of the slot 0 apart, the others by
-/// their files' names as text, as the original sorts them; a save of another version among them
-/// ([`stale_header`], #3171), a file that does not read at all left out.
+/// their files' names as text, as the original sorts them; a save that does not read among them
+/// ([`unread_header`], #3171, #4095), a file of no save at all left out.
 pub fn slots(dir: &Path) -> (Option<Slot>, Vec<Slot>) {
     let Ok(entries) = fs::read_dir(dir) else {
         return (None, Vec::new());
@@ -753,23 +827,19 @@ pub fn slots(dir: &Path) -> (Option<Slot>, Vec<Slot>) {
         .filter_map(|path| {
             let stem = path.file_stem()?.to_string_lossy().into_owned();
             let slot = slot_of(&stem)?;
-            let bytes = fs::read(&path).ok()?;
-            let slot_of = |header, picture, stale| Slot {
-                stem: stem.clone(),
-                header,
-                picture,
-                stale,
+            let (header, picture, stale) = match header(&path) {
+                Ok((header, picture)) => (header, picture, false),
+                Err(e) => (unread_header(&path, &stem, &e)?, None, true),
             };
-            if let Ok((header, picture, _)) = header(&bytes) {
-                return Some((slot, slot_of(header, picture, false)));
-            }
-            let saved = fs::metadata(&path)
-                .and_then(|meta| meta.modified())
-                .ok()
-                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |since| since.as_secs());
-            let stale = stale_header(&bytes, &stem, saved)?;
-            Some((slot, slot_of(stale, None, true)))
+            Some((
+                slot,
+                Slot {
+                    stem,
+                    header,
+                    picture,
+                    stale,
+                },
+            ))
         })
         .collect();
     slots.sort_by(|a, b| a.1.stem.cmp(&b.1.stem));
@@ -791,6 +861,33 @@ pub fn erase(dir: &Path, stem: &str) -> Result<()> {
     fs::remove_file(&path).with_context(|| format!("erasing {}", path.display()))?;
     info!("saves: {} erased", path.display());
     Ok(())
+}
+
+/// The hash-ordered sets and maps of a save written sorted (#4095), through
+/// `#[serde(serialize_with)]`: a hash set or map writes its items in another order at each
+/// write, so that the same game saved twice would differ in its text and two saves would not
+/// compare line by line. They read back as they are.
+pub(crate) mod sorted {
+    use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+    use std::hash::BuildHasher;
+
+    use serde::{Serialize, Serializer};
+
+    /// `set`'s items in their order.
+    pub fn set<T: Ord + Serialize, H: BuildHasher, S: Serializer>(
+        set: &HashSet<T, H>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(set.iter().collect::<BTreeSet<_>>())
+    }
+
+    /// `map`'s entries in their keys' order.
+    pub fn map<K: Ord + Serialize, V: Serialize, H: BuildHasher, S: Serializer>(
+        map: &HashMap<K, V, H>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(map.iter().collect::<BTreeMap<_, _>>())
+    }
 }
 
 /// The hero and the game as they stand, to save as `name`.
@@ -2321,9 +2418,11 @@ pub(crate) mod tests {
             parts,
         )
         .unwrap();
-        // The picture after the header, read with it.
-        let bytes = fs::read(file(&dir, "first").unwrap()).unwrap();
-        assert_eq!(super::header(&bytes).unwrap().1, Some(picture));
+        // The picture read with the header alone.
+        assert_eq!(
+            super::header(&file(&dir, "first").unwrap()).unwrap().1,
+            Some(picture.clone())
+        );
         let (read_header, read_hero, read_scripts, read_world, read_live) =
             read(&file(&dir, "first").unwrap()).unwrap();
         assert_eq!(read_live, Live::default());
@@ -2350,12 +2449,53 @@ pub(crate) mod tests {
         assert!(read_world.sectors.entered((50, 39)));
         let names: Vec<String> = list(&dir).into_iter().map(|(name, _)| name).collect();
         assert_eq!(names, ["second one", "first"]);
+        // Written again from what it read, the same bytes.
+        let again = dir.join("again.sav");
+        write(
+            &again,
+            (&read_header, Some(&picture)),
+            (&read_hero, &read_scripts, &read_world, &read_live),
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read(&again).unwrap(),
+            fs::read(file(&dir, "first").unwrap()).unwrap()
+        );
+        // The write leaves no file beside it.
+        let files = fs::read_dir(&dir).unwrap().count();
+        assert_eq!(files, 3);
         fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// The layout of every structure that a save holds, which postcard reads by its fields' order
-    /// alone (#2306), traced from their types: each container's fields in order with their
-    /// formats, each enum's variants, of which a digest is recorded beside the version.
+    #[test]
+    fn a_save_writes_its_hash_ordered_sets_and_maps_sorted() {
+        let names: Vec<String> = (0..64).map(|n| format!("trigger{n:02}")).collect();
+        let laid: Vec<(usize, u32)> = (0..64_u32)
+            .map(|n| (usize::try_from(n).unwrap(), n * 3))
+            .collect();
+        let forward = crate::npcs::Saved {
+            opened: names.iter().cloned().collect(),
+            laid: laid.iter().copied().collect(),
+            ..Default::default()
+        };
+        let backward = crate::npcs::Saved {
+            opened: names.iter().rev().cloned().collect(),
+            laid: laid.iter().rev().copied().collect(),
+            ..Default::default()
+        };
+        let text = text_of(&forward).unwrap();
+        assert_eq!(text, text_of(&backward).unwrap());
+        let at = |item: &str| text.find(item).unwrap();
+        assert!(at("\"trigger00\"") < at("\"trigger01\""));
+        assert!(at("\"trigger62\"") < at("\"trigger63\""));
+        assert!(at("62: 186") < at("63: 189"));
+        let back: crate::npcs::Saved = ron::from_str(&text).unwrap();
+        assert_eq!(back, forward);
+    }
+
+    /// The layout of every structure that a save holds (#2306), traced from their types: each
+    /// container's fields in order with their formats, each enum's variants, of which a digest is
+    /// recorded beside the version.
     fn layout_digest() -> u64 {
         // The tracer follows only the first variant of an enum within another type: the enums
         // that it leaves incomplete are traced again, round by round, until none is left.
@@ -2396,7 +2536,6 @@ pub(crate) mod tests {
         let samples = Samples::new();
         for round in 0..=ROUNDS {
             tracer.trace_type_once::<Header>(&samples)?;
-            tracer.trace_type_once::<Option<Picture>>(&samples)?;
             tracer.trace_type_once::<Hero>(&samples)?;
             tracer.trace_type_once::<Scripts>(&samples)?;
             tracer.trace_type_once::<World>(&samples)?;
@@ -2414,14 +2553,16 @@ pub(crate) mod tests {
     fn the_saves_layout_is_its_versions() {
         assert_eq!(
             (VERSION, layout_digest()),
-            (91, 0xFA9D_E91B_EEB6_9FA7),
-            "a saved structure's layout changed: raise VERSION and record the new digest beside \
-             it (only the digest where nothing but a name or the tracer changed)"
+            (92, 0x9F10_0256_7A9E_17FC),
+            "a saved structure's layout changed: keep the saves before it reading (a new field an \
+             Option, or #[serde(default)] where its default is right for them; a renamed field or \
+             variant #[serde(alias)]), raise VERSION and record the new digest beside it (only \
+             the digest where nothing but a name or the tracer changed)"
         );
     }
 
     #[test]
-    fn a_save_of_another_version_stands_in_the_slots_and_is_not_loaded() {
+    fn a_save_that_does_not_read_stands_in_the_slots_and_is_not_loaded() {
         let dir = scratch("stale");
         let live = Live::default();
         let parts = (&hero(), &saved_scripts(), &World::default(), &live);
@@ -2431,17 +2572,21 @@ pub(crate) mod tests {
             parts,
         )
         .unwrap();
-        // An older save whose header reads as this layout, and one of whose bytes only the
-        // version reads.
-        let old = Header {
-            version: VERSION - 1,
+        // A postcard save of before #4095 whose header reads as the last postcard layout's, and
+        // one of whose bytes only the version reads.
+        let mut before = postcard::to_allocvec(&Header {
+            version: 91,
             ..header("old", 1)
-        };
-        write(&file(&dir, "GAME02").unwrap(), (&old, None), parts).unwrap();
-        let mut bytes = postcard::to_allocvec(&(VERSION - 5)).unwrap();
+        })
+        .unwrap();
+        before.extend([0xFF; 3]);
+        fs::write(file(&dir, "GAME02").unwrap(), before).unwrap();
+        let mut bytes = postcard::to_allocvec(&86_u32).unwrap();
         bytes.extend([0xFF; 3]);
         fs::write(file(&dir, "GAME03").unwrap(), bytes).unwrap();
         fs::write(file(&dir, "GAME04").unwrap(), []).unwrap();
+        // A save whose header does not read.
+        write_parts(&file(&dir, "GAME05").unwrap(), &[(HEADER, b"(version: ")]).unwrap();
         let (_, listed) = slots(&dir);
         let shown: Vec<(&str, &str, bool)> = listed
             .iter()
@@ -2452,26 +2597,29 @@ pub(crate) mod tests {
             [
                 ("GAME01", "now", false),
                 ("GAME02", "old", true),
-                ("GAME03", "GAME03", true)
+                ("GAME03", "GAME03", true),
+                ("GAME05", "GAME05", true)
             ]
         );
         assert!(listed[1].picture.is_none() && listed[2].header.saved > 0);
+        assert_eq!(
+            (listed[2].header.version, listed[3].header.version),
+            (86, 0)
+        );
         assert!(read(&file(&dir, "GAME02").unwrap()).is_err());
         fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn a_name_finds_the_first_slot_of_this_version_whose_save_bears_it() {
+    fn a_name_finds_the_first_slot_that_reads_whose_save_bears_it() {
         let dir = scratch("named");
         let live = Live::default();
         let parts = (&hero(), &saved_scripts(), &World::default(), &live);
-        let stale = Header {
-            version: VERSION - 1,
-            ..header("old", 1)
-        };
+        // A postcard save of before #4095.
+        let before = postcard::to_allocvec(&header("old", 1)).unwrap();
+        fs::write(file(&dir, "GAME01").unwrap(), before).unwrap();
         for (stem, header) in [
             ("GAME00", header(QUICK_SAVE, 1)),
-            ("GAME01", stale),
             ("GAME02", header("mage", 2)),
             ("GAME04", header("old", 3)),
             ("GAME05", header("mage", 4)),
@@ -2482,7 +2630,7 @@ pub(crate) mod tests {
         assert_eq!(slot_named(&dir, QUICK_SAVE).as_deref(), Some("GAME00"));
         // The first slot by its file's name, the console's own files left out.
         assert_eq!(slot_named(&dir, "mage").as_deref(), Some("GAME02"));
-        // A slot of another version is passed over.
+        // A slot that does not read is passed over.
         assert_eq!(slot_named(&dir, "old").as_deref(), Some("GAME04"));
         // A name that no slot bears: the console's save takes the first free slot.
         assert_eq!(slot_named(&dir, "dwarf"), None);
@@ -2491,26 +2639,90 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_save_of_another_version_or_a_bad_name_is_refused() {
+    fn a_save_of_another_version_reads_and_one_whose_part_does_not_is_refused() {
         let dir = scratch("version");
-        let old = Header {
-            version: VERSION + 1,
-            ..header("old", 1)
-        };
         let live = Live::default();
         let parts = (&hero(), &saved_scripts(), &World::default(), &live);
-        write(&file(&dir, "old").unwrap(), (&old, None), parts).unwrap();
-        let error = format!("{:#}", read(&file(&dir, "old").unwrap()).unwrap_err());
-        assert!(error.contains("version"), "{error}");
-        assert!(list(&dir).is_empty());
-        // A save of the version before, of the layout before, is refused too.
-        let before = Header {
-            version: VERSION - 1,
-            ..header("before", 2)
+        for version in [VERSION - 1, VERSION + 1] {
+            let other = Header {
+                version,
+                ..header("other", 1)
+            };
+            write(&file(&dir, "other").unwrap(), (&other, None), parts).unwrap();
+            assert_eq!(read(&file(&dir, "other").unwrap()).unwrap().0, other);
+            assert_eq!(list(&dir), [("other".to_owned(), other)]);
+        }
+        // A header edited: a field missing reads where it is an `Option`, an unknown one is
+        // passed over, and a field missing that is neither refuses it, by its file and part.
+        let path = file(&dir, "edited").unwrap();
+        let texts = [
+            text_of(&hero()).unwrap(),
+            text_of(&saved_scripts()).unwrap(),
+            text_of(&World::default()).unwrap(),
+            text_of(&live).unwrap(),
+        ];
+        let with_header = |header: &str| {
+            let entries = [
+                (HEADER, header.as_bytes()),
+                (HERO, texts[0].as_bytes()),
+                (SCRIPTS, texts[1].as_bytes()),
+                (WORLD, texts[2].as_bytes()),
+                (LIVE, texts[3].as_bytes()),
+            ];
+            write_parts(&path, &entries).unwrap();
+            read(&path).map(|(header, ..)| header)
         };
-        write(&file(&dir, "before").unwrap(), (&before, None), parts).unwrap();
-        let error = format!("{:#}", read(&file(&dir, "before").unwrap()).unwrap_err());
-        assert!(error.contains("version"), "{error}");
+        let text = text_of(&header("edited", 2)).unwrap();
+        let edited = |field: &str, with: &str| {
+            let lines = text.lines().map(|line| {
+                if line.trim_start().starts_with(field) {
+                    with
+                } else {
+                    line
+                }
+            });
+            lines.collect::<Vec<_>>().join("\n")
+        };
+        assert_eq!(
+            with_header(&edited("tree:", "    gone: 3,")).unwrap(),
+            Header {
+                tree: None,
+                ..header("edited", 2)
+            }
+        );
+        let error = format!("{:#}", with_header(&edited("level:", "")).unwrap_err());
+        assert!(
+            error.contains("edited.sav") && error.contains(HEADER) && error.contains("level"),
+            "{error}"
+        );
+        // A part that does not parse is refused by its file and part.
+        let error = format!("{:#}", with_header("(version: 92,").unwrap_err());
+        assert!(
+            error.contains("edited.sav") && error.contains(HEADER),
+            "{error}"
+        );
+        // And a part that is not there.
+        write_parts(&path, &[(HEADER, text.as_bytes())]).unwrap();
+        let error = format!("{:#}", read(&path).unwrap_err());
+        assert!(error.contains("no hero.ron"), "{error}");
+        // A field of a default missing reads as its default, the reading of every part.
+        #[derive(Deserialize, Debug, PartialEq)]
+        struct Part {
+            name: String,
+            #[serde(default)]
+            count: u32,
+        }
+        write_parts(&path, &[(HERO, b"(name: \"Elda\")")]).unwrap();
+        let archive = Archive::open(&path).unwrap();
+        let part: Part = part_of(&archive, HERO).unwrap();
+        assert_eq!(
+            part,
+            Part {
+                name: "Elda".to_owned(),
+                count: 0
+            }
+        );
+        drop(archive);
         for bad in ["", "../up", "a/b", "a.sav"] {
             assert!(file(&dir, bad).is_err(), "{bad}");
         }

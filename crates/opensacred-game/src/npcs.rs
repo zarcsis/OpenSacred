@@ -1537,18 +1537,23 @@ impl Stood {
 struct Kept {
     /// The kept placements that went, by index: where each stood or its held body lies, or
     /// `None` once killed.
+    #[serde(serialize_with = "crate::saves::sorted::map")]
     went: HashMap<usize, Option<Stood>>,
     /// The kept placements spawned, living somewhere: not placed again while they are.
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     out: HashSet<usize>,
     /// The living creatures of each sector's fills that went with it.
+    #[serde(serialize_with = "crate::saves::sorted::map")]
     filled: HashMap<(u32, u32), Vec<(Placement, Stood)>>,
     /// The sectors that kept a time, keeping a fill's living creature as they went (`+0x59C`).
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     times: HashSet<(u32, u32)>,
     /// The region whose sector filled last (`0x94E080`).
     last: Option<u16>,
     /// The next serial of a creature made in play (`names::Id::Born`, #3755).
     born: u32,
     /// The world's time of each sector's respawn's gate's last pass, by [`Self::clock`] (#3786).
+    #[serde(serialize_with = "crate::saves::sorted::map")]
     passed: HashMap<(u32, u32), f64>,
     /// The world's time since the game began, in seconds, which a pause stands and a save keeps:
     /// the respawn's gate's clock, in place of the original's real clock.
@@ -1556,6 +1561,7 @@ struct Kept {
     /// The sectors that were in the world at a save, whose first coming after its load puts back
     /// what they kept whatever the gate and the region, as their creatures stood in the world
     /// (#3761), as the original's sectors of the bit `0x800` run no `Enter` at a load.
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     standing: HashSet<(u32, u32)>,
 }
 
@@ -4458,11 +4464,17 @@ pub type Equipped = (usize, Vec<u32>, Vec<u32>);
 #[serde(rename = "SavedPlacements")]
 pub struct Saved {
     pub records: Vec<Vec<Record>>,
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     pub opened: HashSet<String>,
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     pub marked: HashSet<String>,
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     pub locked: HashSet<String>,
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     pub taken: HashSet<usize>,
+    #[serde(serialize_with = "crate::saves::sorted::set")]
     pub emptied: HashSet<usize>,
+    #[serde(serialize_with = "crate::saves::sorted::map")]
     pub laid: HashMap<usize, u32>,
 }
 
@@ -18426,8 +18438,8 @@ mod tests {
         assert_eq!(kept.lies(5), None);
         // Through a save's bytes, as a load puts it back.
         kept.gone(&shareefa, Some(lying));
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let loaded: Kept = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let loaded: Kept = ron::from_str(&text).unwrap();
         assert_eq!(loaded.again(5), Again::AtStood(lying));
         // A fill's body is not kept with its sector.
         let wolf = Placed {
@@ -18559,8 +18571,8 @@ mod tests {
             entered: Vec::new(),
         };
         // Through the save's bytes, as a load puts them back.
-        let bytes = postcard::to_stdvec(&creatures).unwrap();
-        let mut loaded: Creatures = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&creatures).unwrap();
+        let mut loaded: Creatures = ron::from_str(&text).unwrap();
         assert_eq!(loaded, creatures);
         // Its queue on the clock of the run that loads it: the wait's 3 s left from then.
         let (index, queue) = loaded.queues[0].clone();
@@ -18594,8 +18606,8 @@ mod tests {
             ]
             .into(),
         );
-        let bytes = postcard::to_stdvec(&running.saved(10.0)).unwrap();
-        let back = postcard::from_bytes::<SavedQueue>(&bytes).unwrap().0;
+        let text = crate::saves::text_of(&running.saved(10.0)).unwrap();
+        let back = ron::from_str::<SavedQueue>(&text).unwrap().0;
         assert_eq!(
             back[0],
             Queued::Wait {
@@ -18634,8 +18646,8 @@ mod tests {
             emerges: true,
             ..Placement::default()
         };
-        let bytes = postcard::to_allocvec(&emerging).expect("saved");
-        let loaded: Placement = postcard::from_bytes(&bytes).expect("loaded");
+        let text = crate::saves::text_of(&emerging).expect("saved");
+        let loaded: Placement = ron::from_str(&text).expect("loaded");
         assert!(loaded.emerges);
         assert_eq!(loaded, emerging);
     }
@@ -18766,18 +18778,15 @@ mod tests {
             lain: Some(7.5),
             queue: SavedQueue(vec![Queued::Sound(7), Queued::Call("sprich_15".into())]),
         };
-        let bytes = postcard::to_stdvec(&following).unwrap();
-        assert_eq!(
-            postcard::from_bytes::<Following>(&bytes).unwrap(),
-            following
-        );
+        let text = crate::saves::text_of(&following).unwrap();
+        assert_eq!(ron::from_str::<Following>(&text).unwrap(), following);
         let summoned = Made::Roams {
             creature: 1026,
             rank: fight::Rank::Common,
             born: Some(41),
         };
-        let bytes = postcard::to_stdvec(&summoned).unwrap();
-        assert_eq!(postcard::from_bytes::<Made>(&bytes).unwrap(), summoned);
+        let text = crate::saves::text_of(&summoned).unwrap();
+        assert_eq!(ron::from_str::<Made>(&text).unwrap(), summoned);
     }
 
     #[test]
@@ -18798,8 +18807,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &kept)).unwrap();
-        let (refs, kept): (Refs, SavedStrikes) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
+        let (refs, kept): (Refs, SavedStrikes) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..3).map(|_| ()));
@@ -18901,11 +18910,8 @@ mod tests {
             (2, true, true)
         );
         assert_eq!(body.corpse, corpse);
-        let bytes = postcard::to_stdvec(&saved).unwrap();
-        assert_eq!(
-            postcard::from_bytes::<Vec<SavedBody>>(&bytes).unwrap(),
-            saved
-        );
+        let text = crate::saves::text_of(&saved).unwrap();
+        assert_eq!(ron::from_str::<Vec<SavedBody>>(&text).unwrap(), saved);
         assert!(world.get_entity(goblin).is_ok());
     }
 
@@ -18940,8 +18946,8 @@ mod tests {
         walk.within = 40.0;
         walk.onto = Some(None);
         let saved = walk.saved(&Moment::default()).unwrap();
-        let bytes = postcard::to_stdvec(&saved).unwrap();
-        let back = Walk::again(postcard::from_bytes(&bytes).unwrap(), &Moment::default()).unwrap();
+        let text = crate::saves::text_of(&saved).unwrap();
+        let back = Walk::again(ron::from_str(&text).unwrap(), &Moment::default()).unwrap();
         assert_eq!(back.saved(&Moment::default()), Some(saved));
         assert!(back.course.is_none());
     }
@@ -18992,8 +18998,8 @@ mod tests {
         kept.clock = 330.0;
         assert!(kept.enter((50, 39), Some(1), 300.0, region_of).fill);
         // A save keeps the passes and the clock.
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let loaded: Kept = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let loaded: Kept = ron::from_str(&text).unwrap();
         assert_eq!(loaded, kept);
     }
 
@@ -19022,8 +19028,8 @@ mod tests {
         };
         kept.gone(&wolf, Some(stood));
         // A save keeps the count and the serial.
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let mut kept: Kept = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let mut kept: Kept = ron::from_str(&text).unwrap();
         assert_eq!(kept.born, 2);
         let back = kept.enter((50, 39), None, 0.0, |_| 0).back;
         assert_eq!(back.len(), 1);

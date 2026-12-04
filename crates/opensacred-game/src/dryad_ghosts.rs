@@ -448,8 +448,8 @@ mod tests {
         ));
         let mut refs = Refs::default();
         let doings = crate::doings::gather(saved.world_mut(), &mut refs);
-        let bytes = postcard::to_stdvec(&(&refs, &doings)).unwrap();
-        let (refs, doings): (Refs, Doings) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &doings)).unwrap();
+        let (refs, doings): (Refs, Doings) = ron::from_str(&text).unwrap();
         // The load makes the dummy anew by its fill, its ghost not made yet.
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);

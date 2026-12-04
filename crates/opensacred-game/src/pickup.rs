@@ -2177,8 +2177,7 @@ mod tests {
         let held = pack.held.clone();
         assert!(held.is_some());
         // Through the save's format and back, into a pack that held something else.
-        let kept: Kept =
-            postcard::from_bytes(&postcard::to_allocvec(&pack.kept()).unwrap()).unwrap();
+        let kept: Kept = ron::from_str(&crate::saves::text_of(&pack.kept()).unwrap()).unwrap();
         let mut loaded = Pack::default();
         assert!(loaded.hold(dropped(Kind::Other, 6005, 1), (1, 1)));
         loaded.restore(kept);

@@ -981,38 +981,13 @@ fn pressed(
     if !listing.enabled(button) || !questions.is_empty() {
         return;
     }
-    // A save of another version is not loaded: the busy dialog tells it over a Cancel alone
-    // (docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)", #3171).
+    // A save that does not read is not loaded (#3171, #4095).
     if button == Button::Load
         && listing
             .save_of(listing.selected)
             .is_some_and(|save| save.stale)
     {
-        let buttons = busy_dialog::spawn(
-            &mut commands,
-            (&choices, &assets, texts.as_deref()),
-            (
-                (Question, DespawnOnExit(Screen::Load)),
-                (
-                    "UI_BUSY_SAVEGAME_VER",
-                    "The saved game is of another version.",
-                ),
-            ),
-            &[(
-                Answer::Load(false),
-                busy_dialog::OK_ALONE,
-                ("UI_NET_CANCEL", "Cancel"),
-            )],
-        );
-        for (entity, answer) in buttons {
-            commands.entity(entity).observe(
-                move |click: On<PointerClick>, mut commands: Commands| {
-                    if click.button == PointerButton::Primary {
-                        commands.run_system_cached_with(answered, answer);
-                    }
-                },
-            );
-        }
+        commands.run_system_cached(unreadable);
         return;
     }
     let (line, yes, no) = match button {
@@ -1064,8 +1039,44 @@ fn pressed(
     }
 }
 
+/// A save that does not read, which is not loaded: the busy dialog tells that it is of another
+/// version over a Cancel alone, as the original's tells of one (docs/re/menus.md, "The busy
+/// dialog (`DEFAULT_BUSYDLG`)", #3171), whether its header did not read and the list marked it
+/// or a part of it did not as it loaded, its error in the log (#4095).
+fn unreadable(
+    mut commands: Commands,
+    (choices, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
+) {
+    let buttons = busy_dialog::spawn(
+        &mut commands,
+        (&choices, &assets, texts.as_deref()),
+        (
+            (Question, DespawnOnExit(Screen::Load)),
+            (
+                "UI_BUSY_SAVEGAME_VER",
+                "The saved game is of another version.",
+            ),
+        ),
+        &[(
+            Answer::Load(false),
+            busy_dialog::OK_ALONE,
+            ("UI_NET_CANCEL", "Cancel"),
+        )],
+    );
+    for (entity, answer) in buttons {
+        commands
+            .entity(entity)
+            .observe(move |click: On<PointerClick>, mut commands: Commands| {
+                if click.button == PointerButton::Primary {
+                    commands.run_system_cached_with(answered, answer);
+                }
+            });
+    }
+}
+
 /// A question answered: OK loads the selected save, erases it, its list read anew, or saves over
-/// it; either answer closes the question.
+/// it; either answer closes the question. A save that does not read as it loads is told of
+/// ([`unreadable`]).
 fn answered(
     In(answer): In<Answer>,
     mut commands: Commands,
@@ -1081,6 +1092,9 @@ fn answered(
             };
             if let Err(e) = saves::load(world, &stem) {
                 warn!("saves window: {e:#}");
+                if let Err(e) = world.run_system_cached(unreadable) {
+                    warn!("saves window: {e}");
+                }
             }
         }),
         Answer::Erase(true) => commands.queue(|world: &mut World| {
