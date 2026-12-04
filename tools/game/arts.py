@@ -16,8 +16,11 @@ capture drives one of them at a time, so the two may run one after the other.
   type, `assets-src/tables/arts.ron`). Then frames at the times of `--times` after the order, and the numbers: every
   art's time still to run, the hero's and the goblin's `stats` before and after, the creatures about the hero, the
   log since the order. The game's frames are taken with its world paused at each time; the original's with its world
-  running at the wall's times, which its world's time follows within some 0.04 s, since the driver's `pause` hands the
-  world 0.2 to 0.3 s more at each resume (#4108), the hero's AI and action polled between them (`timeline`).
+  running at the wall's times, which its world's time follows within some 0.04 s, the hero's AI and action polled
+  between them (`timeline`). `--hold` holds the goblin still in both games (`hold ID`, #4116) from before the order,
+  for the arts that do not move their target, so that it neither walks off nor strikes back; a knock-back, a stun or
+  the effect 15 set their own hold in its place, and a conversion, a change of side or a flight in fear waits for its
+  end, so those take `--let-go` too, which lets the goblin go as the order is given.
 - `levels` (`--original`): the hero's `stats`, `skills` and `arts` at the levels 1, 2, 5, 10, 30, 60 and 100 from a
   fresh load, the level-up's frames, and each art raised by 1, 4 and 9 levels at the level 30.
 - `saves`: the game's saves `<prefix><class>` of each class, from a new game with every art at the level of the
@@ -49,6 +52,7 @@ Example
   uv run python -I tools/game/arts.py capture --root <scratch>/arts --set A --classes seraphim,mage
   uv run python -I tools/game/arts.py capture --original --root <scratch>/arts --set A --classes seraphim,mage
   uv run python -I tools/game/arts.py capture --root <scratch>/arts --set B --classes dwarf --hero-level 30 --raise 9
+  uv run python -I tools/game/arts.py capture --original --root <scratch>/arts --set H --classes mage --arts 35 --hold
   uv run python -I tools/game/arts.py capture --root <scratch>/arts --set night --classes vampiress --arts 1030,1031 \
       --setup "arts ready; arts make 1022 {hero}; sleep 5.5"
   uv run python -I tools/game/arts.py numbers --root <scratch>/arts --set A
@@ -278,27 +282,43 @@ def hero_line(ep, made):
             'nearest': now.get('nearest')}
 
 
-def shoot_paused(ep, folder, times, result):
-    """The game's frames: its world paused at each time after the order, so that the frames' times are the world's."""
-    frames, elapsed = [], 0.0
+def timed(ep, line):
+    """A command run, and the moment it took effect: the middle of its call's round trip."""
+    start = time.monotonic()
+    output = ep.try_exec(line)
+    return output, (start + time.monotonic()) / 2
+
+
+def shoot_paused(ep, folder, times, result, ordered=None):
+    """The game's frames: its world paused at each time after the order, so that the frames' times are the world's.
+    The world's time is counted from the order (`ordered`, the middle of its call) and then over each run of the world,
+    from the middle of a `pause off`'s call to the middle of the next `pause on`'s, so that the calls' own times are
+    counted as the world ran them rather than added to the frames' (#4118); each frame's own time is kept
+    (`world_times`)."""
+    frames, ran, world = [], 0.0, []
+    resumed = time.monotonic() if ordered is None else ordered
     for i, t in enumerate(times):
-        time.sleep(max(0.0, t - elapsed))
-        elapsed = t
-        ep.try_exec('pause on')
+        # The `pause on` takes effect about half its call after it is sent.
+        time.sleep(max(0.0, t - ran - (time.monotonic() - resumed) - 0.01))
+        _, paused = timed(ep, 'pause on')
+        ran += paused - resumed
+        world.append(round(ran, 3))
         try:
             frames.append(ep.screenshot(os.path.join(folder, f'f{i:02d}.png')))
         except (OSError, RuntimeError) as e:
             frames.append(f'ERROR {e}')
         if i == MIDDLE:
             middle(ep, result)
-        ep.try_exec('pause off')
+        _, resumed = timed(ep, 'pause off')
+    result['world_times'] = world
     return frames
 
 
-def shoot_running(ep, folder, times, result):
-    """The original's frames: its world running, each at the wall's time after the order, which its world's follows;
-    the hero's state polled between them (`timeline`) and the frames' own times kept (`shot_times`)."""
-    made = time.monotonic()
+def shoot_running(ep, folder, times, result, ordered=None):
+    """The original's frames: its world running, each at the wall's time after the order (`ordered`, the middle of its
+    call, #4118), which its world's follows; the hero's state polled between them (`timeline`) and the frames' own
+    times kept (`shot_times`)."""
+    made = time.monotonic() if ordered is None else ordered
     frames, shot, timeline = [], [], []
     for i, t in enumerate(times):
         while (wait := made + t - time.monotonic()) > 0:
@@ -346,6 +366,8 @@ def capture_art(ep, cls, art, folder, args, launch):
     time.sleep(args.settle)
     target = goblin(ep)
     result['target_before'] = target
+    if args.hold and target:
+        result['hold'] = ep.try_exec(f"hold {target['id']}")
     ep.try_exec('arts ready')
     ep.try_exec('pause on')
     result['hero_stats_before'] = ep.try_exec('stats')
@@ -367,9 +389,11 @@ def capture_art(ep, cls, art, folder, args, launch):
         line = f'arts make {art}'
     started = time.monotonic()
     result['order'] = line
-    result['make'] = ep.try_exec(line)
+    result['make'], ordered = timed(ep, line)
+    if args.hold and args.let_go and target:
+        result['let_go'] = ep.try_exec(f"hold {target['id']} off")
     shoot = shoot_running if ep.original else shoot_paused
-    frames = shoot(ep, folder, args.times, result)
+    frames = shoot(ep, folder, args.times, result, ordered)
     ep.try_exec('pause on')
     result['wall'] = time.monotonic() - started
     result['times'] = list(args.times)
@@ -452,9 +476,9 @@ def command_levels(args):
             fresh(ep, save, args.clock)
             result['level 1'] = snapshot(ep)
             after = ep.last_log()
-            result['make level 2'] = ep.try_exec('level 2')
+            result['make level 2'], ordered = timed(ep, 'level 2')
             shots = {}
-            frames = (shoot_running if ep.original else shoot_paused)(ep, folder, TIMES[:6], shots)
+            frames = (shoot_running if ep.original else shoot_paused)(ep, folder, TIMES[:6], shots, ordered)
             if ep.original:
                 ep.try_exec('pause off')
             result['levelup frames'] = frames
@@ -842,6 +866,8 @@ def main():
                                    "the hero's id in the original")
     p.add_argument('--times', type=lambda s: tuple(float(t) for t in s.split(',')), default=TIMES,
                    help='the frames\' seconds after the order, comma-separated')
+    p.add_argument('--hold', action='store_true', help='the goblin held still from before the order (hold ID)')
+    p.add_argument('--let-go', action='store_true', help='with --hold, the goblin let go as the order is given')
     p.add_argument('--arts-table', help="the converter's tables/arts.ron (else the main checkout's assets-src)")
     p.set_defaults(run=command_capture)
 

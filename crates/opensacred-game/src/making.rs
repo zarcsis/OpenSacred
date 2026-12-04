@@ -959,6 +959,7 @@ fn make(
             Option<&fight::Base>,
             Option<&crate::effects::Effects>,
             Has<OnTheWay>,
+            Has<crate::attack::Attack>,
         ),
         (
             Without<Dies>,
@@ -1013,6 +1014,7 @@ fn make(
         base,
         effects,
         on_the_way,
+        attacked,
     ) in &mut heroes
     {
         // From the saddle its spells take the rider's clips and its `Hardhit` the rider's 194
@@ -1753,13 +1755,14 @@ fn make(
                 }
             }
             // A `Rundum` and the whirling blow start their regeneration as they start, by their
-            // classes' groups (`arts::rundum_starts`, #2995); the hurled blades, the backbreaker
-            // and the domination likewise, each its own group.
+            // classes' groups (`arts::rundum_starts`, #2995), but the Gladiator's and the
+            // Dwarf's, later; the hurled blades likewise, its own group. The backbreaker starts
+            // its at its let-go and the domination at its point (#4073).
             if matches!(style, Style::Rundum | Style::Whirl) {
                 if let Some(group) = arts::rundum_starts(making.art) {
                     arts.start_with(making.art, 1.0, group);
                 }
-            } else if matches!(style, Style::Blades | Style::Backbreaker | Style::Dominate) {
+            } else if style == Style::Blades {
                 arts.start(making.art);
             }
             info!(
@@ -1826,6 +1829,11 @@ fn make(
         };
         let done = active.seek_time() / playing.length;
         let finished = active.is_finished();
+        // An art of the Vampiress's executor that has acted (`playing.struck`) plays its clip to
+        // its end, the action's ending flag set; a left click on a hostile creature waits for the
+        // act and then takes the action (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`; docs/re/arts.md, "Her
+        // arts' ends", #4072).
+        let her_tail_ends = |playing: &Playing| finished || (playing.struck > 0 && attacked);
         let hit = |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,
             sure: false,
@@ -1879,13 +1887,14 @@ fn make(
             Style::Kiss => {
                 // Below 0.6 left of its clip a skull leaves her neck and homes on its target,
                 // cursing each hostile creature it touches (`0x51042C`, `spells::kiss`); its
-                // regeneration starts; then it ends.
-                if !due(1.0 - arts::KISSES, done) {
-                    if finished {
+                // regeneration starts; its clip plays on to its end.
+                if playing.struck > 0 || !due(1.0 - arts::KISSES, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
                 // Its regeneration as the skull leaves her, whatever its target (`0x50E6C0`,
                 // #2827).
                 arts.start(making.art);
@@ -1908,18 +1917,21 @@ fn make(
                         making.art, playing.target
                     );
                 }
-                end(&mut commands);
             }
             Style::Dominate => {
                 // Below 0.6 left of its clip its target, no boss nor champion, is stopped and takes
-                // the effect 13, under which it does not fight her (`ai`); then it ends
-                // (`0x50E6C0`).
-                if !due(1.0 - arts::DOMINATES, done) {
-                    if finished {
+                // the effect 13, under which it does not fight her (`ai`); its clip plays on to its
+                // end (`0x50E6C0`).
+                if playing.struck > 0 || !due(1.0 - arts::DOMINATES, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
+                // Its regeneration starts there, whatever the target, with the group 1024 for
+                // both arts (`0x51258F`–`0x5125A9`, `0x512CCB`, #4073).
+                arts.start_with(making.art, 1.0, Some(arts::DOMINATION));
                 let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                 let ranked = ranks.get(playing.target).map(|rank| rank.0).ok();
                 let common = !matches!(
@@ -1963,7 +1975,6 @@ fn make(
                         making.art, playing.target
                     );
                 }
-                end(&mut commands);
             }
             Style::Trap => {
                 // Below 0.7 left of its clip he throws its ball to the action's point, which makes
@@ -1997,35 +2008,33 @@ fn make(
                 end(&mut commands);
             }
             Style::Bats => {
-                // Below 0.87 left of its clip a bat of its type beside her as her follower, sent at
-                // its target, her bats of that type beyond its factor dismissed; its regeneration
-                // starts; then it ends (`0x50E6C0`).
-                if !due(1.0 - arts::BATS, done) {
-                    if finished {
+                // Below 0.87 left of its clip a bat of its type beside her as her follower, her
+                // older bats of that type beyond its number killed; its regeneration starts; its
+                // clip plays on to its end (`0x50E6C0`).
+                if playing.struck > 0 || !due(1.0 - arts::BATS, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
                 arts.start(making.art);
                 if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
                     crate::followers::bats(
                         &mut commands,
                         hero,
-                        playing.target,
                         arts::bat(making.art),
-                        playing.level,
                         arts::bats_most(record, playing.level),
                     );
                 }
-                end(&mut commands);
             }
             Style::MasterBite => {
                 // Below 0.6 left of its clip its target, of no big type and below her bound,
                 // takes the effect 14 for 12 + 3·L s, which turns
-                // its sides over, so that it fights its old friends (seen); then it ends
-                // (`0x50E6C0`).
-                if !due(1.0 - arts::MASTER_BITES, done) {
-                    if finished {
+                // its sides over, so that it fights its old friends (seen); its clip plays on to
+                // its end (`0x50E6C0`).
+                if playing.struck > 0 || !due(1.0 - arts::MASTER_BITES, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
@@ -2042,6 +2051,7 @@ fn make(
                     }
                     continue;
                 }
+                playing.struck = 1;
                 arts.start(making.art);
                 let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                 let boss = ranks
@@ -2090,18 +2100,18 @@ fn make(
                         making.art, playing.target
                     );
                 }
-                end(&mut commands);
             }
             Style::Raise => {
                 // Below 0.6 left of its clip its dead creature rises as her follower, its level
                 // `⌊3·L + 0.4·l⌋`, for twice its factor in seconds (the effect 29); its
-                // regeneration starts; then it ends (`0x511088`).
-                if !due(1.0 - arts::RAISES, done) {
-                    if finished {
+                // regeneration starts; its clip plays on to its end (`0x511088`).
+                if playing.struck > 0 || !due(1.0 - arts::RAISES, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
                 arts.start(making.art);
                 let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                 if let Some(record) = record
@@ -2124,19 +2134,19 @@ fn make(
                         Some(arts::raised_seconds(record, playing.level)),
                     );
                 }
-                end(&mut commands);
             }
             Style::Summon => {
                 // Below 0.6 left of its clip a summoning at the first point about the call's that a
                 // straight way from her reaches, which makes her a wolf of her level and the
                 // call's for her follower; its regeneration starts whether one is made or not;
-                // then it ends (`0x512A13`, `0x512AEC`).
-                if !due(1.0 - arts::SUMMONS, done) {
-                    if finished {
+                // its clip plays on to its end (`0x512A13`, `0x512AEC`).
+                if playing.struck > 0 || !due(1.0 - arts::SUMMONS, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
                 arts.start(making.art);
                 let level = body.level();
                 let reaches = |[x, z]: [f32; 2]| {
@@ -2156,18 +2166,18 @@ fn make(
                     ),
                     None => info!("making: {} finds no point to summon at", making.art),
                 }
-                end(&mut commands);
             }
             Style::Bite => {
                 // Below 0.9 left of its clip its target is held with the effect 15 and struck with
                 // a fixed physical damage of its drain, and she takes as much health as a heal,
-                // her poisons cured; then it ends (`0x50E6C0`).
-                if !due(1.0 - arts::BITES, done) {
-                    if finished {
+                // her poisons cured; its clip plays on to its end (`0x50E6C0`).
+                if playing.struck > 0 || !due(1.0 - arts::BITES, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
                 // Its regeneration, with a target or none, whatever her bones and her beam reach
                 // (`0x50E6C0` at `0x510418`, #2827).
                 arts.start(making.art);
@@ -2204,18 +2214,19 @@ fn make(
                         art: u32::from(making.art),
                         ..opensacred_rules::fight::Effect::new(15, 0.0)
                     };
-                    let mut bitten = commands.entity(playing.target);
-                    bitten.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-                    bitten
-                        .entry::<Mind>()
-                        .and_modify(|mut mind| mind.stunned(arts::BITE_HOLD));
-                    bitten
+                    // Its effect 15 freezes it in what it does (`npc_time`).
+                    commands
+                        .entity(playing.target)
                         .entry::<crate::effects::Effects>()
                         .or_default()
                         .and_modify(move |mut effects| effects.add(effect, arts::BITE_HOLD));
+                    // A record of fixed damages of the kind 0, which takes no hit chance
+                    // (`0x5102EA`, `0x56B939`, #4106).
                     hits.write(fight::Hit {
                         share: 1.0,
                         fixed: Some([to_f32(drain), 0.0, 0.0, 0.0]),
+                        sure: true,
+                        marks: false,
                         ..hit(playing.target, &playing)
                     });
                     // Her health by her own event 6 of the sub-kind 3, the heal's, which cures
@@ -2229,7 +2240,6 @@ fn make(
                     crate::effects::heal_cures(&mut commands, hero);
                     info!("making: {} drains {drain}", making.art);
                 }
-                end(&mut commands);
             }
             Style::Backbreaker => {
                 // At its point it lets its target go with its strike, thrown from his right hand
@@ -2237,12 +2247,16 @@ fn make(
                 // `backbreaker`); the target stays held by a roll, else its timer comes back
                 // within 0.5 s (`0x4FF0B0`).
                 let point = playing.points.first().copied().unwrap_or(0.5);
+                // Its regeneration starts at its end, whether it let its target go or found it
+                // gone, with the group 0 (`0x4FFB49`–`0x4FFB5A`, #4073).
                 if !due(point, done) {
                     if finished {
+                        arts.start_with(making.art, 1.0, None);
                         end(&mut commands);
                     }
                     continue;
                 }
+                arts.start_with(making.art, 1.0, None);
                 if let Ok((_, _, _, health)) = creatures.get(playing.target)
                     && health.current > 0
                 {
@@ -2298,10 +2312,12 @@ fn make(
                 end(&mut commands);
             }
             Style::Dash => {
-                // Below 0.8 left of its clip she runs her line, a figure of her in red sparks at
-                // every 30th step of it (`0x50F857`, #3468), is put at its point, starts its
-                // regeneration and ends (`0x50E6C0`).
-                if due(1.0 - arts::DASHES, done) {
+                // Below 0.8 left of its clip, at the world's first tick past it as her executor
+                // runs (#4071), she runs her line, a figure of her in red sparks at every 30th
+                // step of it (`0x50F857`, #3468), is put at its point, starts its regeneration
+                // and ends (`0x50E6C0`).
+                let dashes = due(1.0 - arts::DASHES, done);
+                if dashes && tick.seconds.is_some() {
                     let places = arts::dash_sparks(
                         transform.translation.xz().into(),
                         playing.point.xz().into(),
@@ -2312,20 +2328,22 @@ fn make(
                     body.teleport(&mut transform, playing.point);
                     arts.start(making.art);
                     end(&mut commands);
-                } else if finished {
+                } else if finished && !dashes {
                     end(&mut commands);
                 }
             }
             Style::Changeling => {
                 // Below 0.5 left of its clip the Vampiress changes her form: 1022 into her
                 // night's for its time and its regeneration started, 1023 back to her day's, the
-                // change setting 1022's regeneration whole again (seen; `0x50E6C0`, `0x557040`).
-                if !due(1.0 - arts::CHANGES, done) {
-                    if finished {
+                // change setting 1022's regeneration whole again (seen; `0x50E6C0`, `0x557040`);
+                // its clip plays on to its end where the new form's model still plays it.
+                if playing.struck > 0 || !due(1.0 - arts::CHANGES, done) {
+                    if her_tail_ends(&playing) {
                         end(&mut commands);
                     }
                     continue;
                 }
+                playing.struck = 1;
                 let night = making.art == 1022;
                 let seconds = arts
                     .tables
@@ -2351,7 +2369,6 @@ fn make(
                 if night || arts.kind != opensacred_rules::arts::VAMPIRESS_BY_NIGHT {
                     arts.start(making.art);
                 }
-                end(&mut commands);
             }
             Style::Panther => {
                 // Below 0.7 left of its clip it leaps to its point in half its clip's time and
@@ -2375,11 +2392,13 @@ fn make(
                 }
             }
             Style::Viper => {
-                // Below 0.2 left of its clip, its target and each hostile of the hero's look
-                // within its radius of the target, by a kick's roll, stunned with the effect 35;
-                // then it ends (`0x506770` at `0x508C3B`).
-                if !due(1.0 - arts::VIPER_LEFT, done) {
-                    if finished {
+                // Below 0.2 left of its clip, at the world's first tick past it as its executor
+                // runs (seen 2.18 s into its clip, #4069), its target and each hostile of the
+                // hero's look within its radius of the target, by a kick's roll, stunned with the
+                // effect 35; then it ends (`0x506770` at `0x508C3B`).
+                let stings = due(1.0 - arts::VIPER_LEFT, done);
+                if !stings || tick.seconds.is_none() {
+                    if finished && !stings {
                         end(&mut commands);
                     }
                     continue;
@@ -3142,10 +3161,12 @@ fn make(
                                         .entry::<Mind>()
                                         .and_modify(|mut mind| mind.stunned(arts::CLAW_HOLD));
                                 }
-                                // Its landing's record of the kind 0 (`0x51308A`).
+                                // Its landing's record of the kind 0 (`0x51308A`), of fixed
+                                // damages, which takes no hit chance (`0x56B939`, #4106).
                                 hits.write(fight::Hit {
                                     share: 1.0,
                                     fixed: Some([damage, 0.0, 0.0, 0.0]),
+                                    sure: true,
                                     marks: false,
                                     ..hit(entity, &playing)
                                 });
@@ -3337,6 +3358,21 @@ fn make(
                             && let Some(&(_, seconds)) = boon.effects.first()
                         {
                             crate::sera_sights::bolts(&mut commands, hero, seconds);
+                        }
+                        // The heroic courage's and the dagger stare's object 842 at their
+                        // bearer for their effects' seconds, made with them (`0x500030`,
+                        // `0x5002B5`; `glad_rings`, #4074).
+                        if matches!(making.art, 1015 | 1016)
+                            && let Some(&(_, seconds)) = boon.effects.first()
+                        {
+                            commands.spawn((
+                                crate::glad_rings::Rings {
+                                    bearer,
+                                    art: making.art,
+                                    seconds,
+                                },
+                                DespawnOnExit(crate::game::AppState::InGame),
+                            ));
                         }
                         // The arrowproof's object 883 and the spellproof's 870 about him for
                         // their effects' seconds, made with them (`0x5085DE`, `0x50894B`;
@@ -3627,11 +3663,12 @@ fn make(
                     }
                     continue;
                 }
-                // Without one its regeneration below 0.6 of its clip left, once, of the group 0
-                // (`0x51556D`, #3011).
-                if making.art == arts::DWARF_RUNDUM
+                // The Gladiator's, and the Dwarf's without a gun, start their regeneration below
+                // a part of the clip left, once, of the group 0 (`0x500CCC`, `0x51556D`; #3011,
+                // #4073).
+                if let Some(left) = arts::rundum_starts_late(making.art)
                     && !playing.regenerated
-                    && due(1.0 - arts::DWARF_RUNDUM_STARTS, done)
+                    && due(1.0 - left, done)
                 {
                     arts.start_with(making.art, 1.0, None);
                     playing.regenerated = true;
@@ -3706,8 +3743,14 @@ fn make(
                             arts.start_with(making.art, arts::RUNDUM_HOP, Some(making.art));
                         }
                         // The whirling blow knocks back each creature it strikes by a kick's roll
-                        // (`0x5038F0` at `0x50522A`).
-                        if playing.style == Style::Whirl
+                        // (`0x5038F0` at `0x50522A`), and so do the Dark Elf's 1065 and the
+                        // generic 1000, 200 whatever its level (`0x5073CF`, #4066).
+                        let knockback = if playing.style == Style::Whirl {
+                            Some(to_f32(arts::whirl_knockback(record, playing.level)))
+                        } else {
+                            arts::rundum_knockback(making.art)
+                        };
+                        if let Some(left) = knockback
                             && let Ok((_, _, mind, _)) = creatures.get(chosen)
                             && knocks_back(&mut dice.0, playing.level, mind)
                         {
@@ -3717,7 +3760,7 @@ fn make(
                                 .insert(Knocked {
                                     by: hero,
                                     from: here,
-                                    left: to_f32(arts::whirl_knockback(record, playing.level)),
+                                    left,
                                     held: 0.0,
                                     throw: None,
                                     unheld: false,

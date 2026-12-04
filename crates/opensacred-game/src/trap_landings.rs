@@ -317,7 +317,7 @@ fn run(
                 }
                 flat(
                     &mut quads[0],
-                    (particles::PENTAGRAM_GLOW_HALF * s, 0.0, 0.0),
+                    (particles::PENTAGRAM_GLOW_HALF, 0.0, 0.0),
                     particles::PENTAGRAM_GLOW_COLOUR,
                 );
                 for spark in pentagram.sparks(&mut dice.0) {
@@ -349,12 +349,12 @@ fn run(
                 let (big, small, rise) = confusion.circles();
                 flat(
                     &mut quads[0],
-                    (particles::CONFUSION_CIRCLE_HALF * s, big, 0.0),
+                    (particles::CONFUSION_CIRCLE_HALF, big, 0.0),
                     [1.0; 4],
                 );
                 flat(
                     &mut quads[1],
-                    (particles::CONFUSION_SPINNER_HALF * s, small, rise),
+                    (particles::CONFUSION_SPINNER_HALF, small, rise),
                     [1.0; 4],
                 );
                 let [r, g, b] = particles::CONFUSION_HELIX_COLOUR;
@@ -373,13 +373,13 @@ fn run(
                 if *circle {
                     flat(
                         &mut quads[0],
-                        (particles::POISON_CIRCLE_HALF * s, poison.turn(), 0.0),
+                        (particles::POISON_CIRCLE_HALF, poison.turn(), 0.0),
                         particles::POISON_CIRCLE_COLOUR,
                     );
                 }
                 flat(
                     &mut quads[1],
-                    (particles::POISON_STAIN_HALF * s, 0.0, 0.0),
+                    (particles::POISON_STAIN_HALF, 0.0, 0.0),
                     [1.0; 4],
                 );
                 let ramp = GroundPoison::ramp();

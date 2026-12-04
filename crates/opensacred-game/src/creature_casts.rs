@@ -603,7 +603,7 @@ fn act(
     >,
     places: Query<&GlobalTransform>,
     (held, children, bones, worn): (
-        Query<(Option<&crate::effects::Effects>, Has<crate::hero::Body>)>,
+        Query<Option<&crate::effects::Effects>>,
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
@@ -848,7 +848,7 @@ fn act(
                 // The stone, or the plant cage about the hero (its objects 849, `0x52494F`): the
                 // effect 15 keyed by its spell, refused on a hero held by it already, 3 s as a
                 // creature casts it (`0x5B5CC8`).
-                let Ok((effects, hero)) = held.get(cast.target) else {
+                let Ok(effects) = held.get(cast.target) else {
                     continue;
                 };
                 if effects.is_some_and(|effects| effects.holds_any(&[cast.spell])) {
@@ -869,16 +869,10 @@ fn act(
                         .entry::<crate::effects::Effects>()
                         .or_default()
                         .and_modify(move |mut effects| effects.add(effect, seconds));
-                    // The stone's sight and skin as long (822, `stones`).
+                    // The stone's sight and skin as long (822, `stones`); its effect 15 freezes
+                    // the hero (`hero_held`) or a creature that set 52 turned it onto
+                    // (`npc_time`) in what it does.
                     crate::stones::stone(&mut commands, cast.target, seconds);
-                    if !hero {
-                        // A creature that set 52 turned it onto stops and stands stunned.
-                        let mut stoned = commands.entity(cast.target);
-                        stoned.remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
-                        stoned
-                            .entry::<Mind>()
-                            .and_modify(move |mut mind| mind.stunned(seconds));
-                    }
                 } else {
                     // The cages about the hero (849, `plant_cages`), or about the creature that
                     // set 52 turned them onto, which hold it as they have grown (#3166).

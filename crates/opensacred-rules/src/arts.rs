@@ -256,8 +256,9 @@ pub enum Style {
     MasterBite,
     /// The Vampiress's bats, 1035 (`GUI_MOVE_BAT_ATTACK`), 1036 (`GUI_MOVE_BAT_CONFUSE`) and 1037
     /// (`GUI_MOVE_BAT_DEFEND`), by night, of the launch type 0 (`0x50E6C0`): once what is left of
-    /// its clip is below [`BATS`] a bat of its type ([`bat`]) beside her as her follower, sent at
-    /// its target, her bats of that type beyond [`bats_most`] dismissed.
+    /// its clip is below [`BATS`] a bat of its type ([`bat`]) beside her as her follower, of its
+    /// mark ([`bat_mark`]) and at [`bat_level`], sent at no target, her older bats of that type
+    /// beyond [`bats_most`] killed.
     Bats,
     /// The Vampiress's death's kiss 1033 (`GUI_MOVE_TODESKUSS`, `0x50E6C0`), by night: once what is
     /// left of its clip is below [`KISSES`] a skull leaves her neck and homes on its target
@@ -428,7 +429,8 @@ pub fn soul_speed(age: f32) -> f32 {
 /// the level `level`, `39 + L` at most 90 taken whole (`spell`), keyed by 1044; and the effect
 /// `0x22` keyed by 1044 for 0.8 of his shown time of the art, `shown`, its time over his weapon
 /// arts' speed (`0x539E70` given no seconds, `0x5828E0`; docs/re/arts.md, "The first table: the spells",
-/// #3439), by which the art is refused while it holds; and it ends.
+/// #3439), by which the art is refused while it holds; and its clip plays on to its end, the
+/// action's ending flag set (`0x507E94`, #4068).
 pub fn soulcatcher(spell: &Spell, level: u32, shown: f32) -> Boon {
     let [base, step] = spell.values[0].map(u32::from);
     let mut seconds = base + step * level;
@@ -452,7 +454,7 @@ pub fn soulcatcher(spell: &Spell, level: u32, shown: f32) -> Boon {
         clears: Vec::new(),
         starts: Vec::new(),
         replaces: Vec::new(),
-        ends: true,
+        ends: false,
     }
 }
 
@@ -628,16 +630,44 @@ pub fn rundum_hops(art: u16) -> bool {
     matches!(art, 1000 | 1020 | 1038 | 1061 | 1065 | 1069 | 1073)
 }
 
+/// How far a creature slides that a `Rundum` knocks back by a kick's roll after each strike: the
+/// event of kind 3 of the whole value 200, whatever the creature's level, with no hit clip
+/// (docs/re/arts.md, "The Dark Elf's `Rundum` knocks back", #4066).
+pub const RUNDUM_KNOCKBACK: f32 = 200.0;
+
+/// How far the `Rundum` `art` knocks back a creature it strikes, where a kick's roll lets it: the
+/// Dark Elf's 1065 (`0x506770` at `0x5073CF` and `0x507882`) and the generic executor's 1000
+/// (`0x50CD10` at `0x50D8CE` and `0x50DD5A`) [`RUNDUM_KNOCKBACK`]; none for the others, the
+/// Seraphim's whirling blow knocking by its own value ([`whirl_knockback`]).
+pub fn rundum_knockback(art: u16) -> Option<f32> {
+    matches!(art, 1000 | 1065).then_some(RUNDUM_KNOCKBACK)
+}
+
 /// How a `Rundum`'s first frame starts its regeneration (#2995): the generic executor's 1000
-/// none, the Dwarf's none ([`DWARF_RUNDUM_STARTS`]), the Dark Elf's 1065 its own id the group
-/// (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's 1038 and 1073 so its time
-/// to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a start of no group, `None`
-/// no start.
+/// none, the Gladiator's and the Dwarf's none ([`rundum_starts_late`]), the Dark Elf's 1065 its
+/// own id the group (`0x5070E8`), every other with the group 0 (`None`: the Vampiress's 1038 and
+/// 1073 so its time to her bites and bats 1030 to 1037 too, `0x50EF94`); `Some(None)` a start of
+/// no group, `None` no start.
 pub fn rundum_starts(art: u16) -> Option<Option<u16>> {
     match art {
-        1000 | DWARF_RUNDUM => None,
+        1000 | GLADIATOR_RUNDUM | DWARF_RUNDUM => None,
         1065 => Some(Some(art)),
         _ => Some(None),
+    }
+}
+
+/// The Gladiator's `Rundum` (`GUI_MOVE_RUNDUMSCHLAG` of his executor `0x4FF0B0`).
+pub const GLADIATOR_RUNDUM: u16 = 1057;
+
+/// What is left of its clip, as a part of it, below which the `Rundum` `art` starts its
+/// regeneration, once, with the group 0, where its first frame starts none ([`rundum_starts`]):
+/// the Gladiator's [`RUNDUM_LEFT`], at the run at which his bones first strike (`0x500CCC`–
+/// `0x500D0C`, #4073), and the Dwarf's without a gun [`DWARF_RUNDUM_STARTS`] (`0x51556D`, #3011).
+pub fn rundum_starts_late(art: u16) -> Option<f32> {
+    match art {
+        GLADIATOR_RUNDUM => Some(RUNDUM_LEFT),
+        DWARF_RUNDUM => Some(DWARF_RUNDUM_STARTS),
+        _ => None,
     }
 }
 pub const DWARF_HARDHIT: u16 = 1079;
@@ -2097,6 +2127,10 @@ pub fn curse(record: &WeaponArt, level: u32) -> f32 {
 pub const DOMINATES: f32 = 0.6;
 pub const DOMINATED: u32 = 13;
 
+/// The group of the regeneration that both dominations start at their point, 1024 for 1024 and
+/// 1025 (the group `0x400` at `0x51259E`, #4073).
+pub const DOMINATION: u16 = 1024;
+
 /// How long the domination of `record` at the level in play `level` holds a target of the level
 /// `target` (`0x50E6C0`): its factor `L·[+0x54] + [+0x50]` in seconds, 17 + 3·L by day and
 /// 21 + 4·L by night, times `5L/M` where the target's level `M` is above `5L` (seen: 20 s on a
@@ -2166,7 +2200,6 @@ pub fn fog_takes(level: u32, creature: u32, proof: bool) -> bool {
 /// level they come at for each level of the art, and their flags word's bits of a critter that
 /// passes through the creatures (`0x1200000`).
 pub const BATS: f32 = 0.87;
-const BAT_LEVELS: u32 = 5;
 pub const BATS_FLAGS: u32 = 0x120_0000;
 
 /// The type of the bat that `art` calls (`0x50E6C0`): 594 for 1035, 595 for 1036, 596 for 1037.
@@ -2179,18 +2212,87 @@ pub fn bat(art: u16) -> u32 {
 }
 
 /// How many bats of its type the art `record` keeps at the level in play `level` (`0x50E6C0`):
-/// its factor, `[+0x50] + [+0x54]·L`, at least 1 (5·L for 1035, 2 for 1036 and 1037).
+/// 1035 its factor, `[+0x50] + [+0x54]·L` (5·L), at least 1 (`0x51CC30`); 1036 and 1037
+/// `⌊(34·L + 8)/(7·L + 35)⌋` of the floats compiled in, whatever their records' factors
+/// (`0x5113C3`, `0x51065A`): 1 at the levels 1 to 3, 2 at 4 to 7, 3 at 8 to 21 and 4 from 22 on
+/// (#4101).
 pub fn bats_most(record: &WeaponArt, level: u32) -> u32 {
-    u32::try_from(whole_units(f64::from(factor(record, level))))
-        .unwrap_or(1)
-        .max(1)
+    if record.id == 1035 {
+        u32::try_from(whole_units(f64::from(factor(record, level))))
+            .unwrap_or(1)
+            .max(1)
+    } else {
+        let most = BATS_KEPT
+            .0
+            .saturating_mul(level)
+            .saturating_add(BATS_KEPT.1)
+            / BATS_KEPT
+                .2
+                .saturating_mul(level)
+                .saturating_add(BATS_KEPT.3);
+        most.max(1)
+    }
 }
 
-/// The level of a bat that the Vampiress of level `hero` calls at the level in play `level` in a
-/// sector whose range's middle is `middle` (`sdk_HIRE`, `0x564D60`): the greater of hers and the
-/// middle, at most `5·L`.
-pub fn bat_level(hero: u32, middle: u32, level: u32) -> u32 {
-    hero.max(middle).min(BAT_LEVELS * level).max(1)
+/// The four numbers of 1036's and 1037's count of bats kept, `⌊(34·L + 8)/(7·L + 35)⌋` (the floats
+/// at `0x8910B4`, `0x890918`, `0x8909EC` and `0x8910B0`).
+const BATS_KEPT: (u32, u32, u32, u32) = (34, 8, 7, 35);
+
+/// The level of a bat that the Vampiress of level `hero` calls in a sector whose range's middle
+/// is `middle` (`sdk_HIRE` at `0x510B38`, `0x5118B9`, `0x5120BE`): the greater of hers and the
+/// middle, the art's own `min(5·L, l)` set before it by `0x564D60` undone by the hire (seen 37 at
+/// 64,41 for her of level 1 with the art at 1, #4101).
+pub fn bat_level(hero: u32, middle: u32) -> u32 {
+    hero.max(middle).max(1)
+}
+
+/// The mark's bit of her blood bat 594 (`+0x25F`, `0x511FB4`), by which each of its strikes feeds
+/// her ([`feed`]); it swoops (`opensacred_rules::minds`' swoops' marks).
+pub const BAT_FEEDS: u16 = 0x100;
+/// The mark's bit of her distracting bat 595 (`0x5116A0`), by which it swoops (#3589).
+pub const BAT_DISTRACTS: u16 = 0x80;
+/// The mark's bit of her guarding bat 596 (`0x51092F`), by which it takes her damage on itself
+/// ([`guard`]) and the alert of a creature coming at her passes it over (`0x4E0183`, #4103).
+pub const BAT_GUARDS: u16 = 0x200;
+
+/// The mark's bit that the bat of type `bat` takes as her art makes it, over the mask of `0xF000`
+/// and its own bit (`(mark & (0xF000 | bit)) | bit`): 594's [`BAT_FEEDS`], 595's
+/// [`BAT_DISTRACTS`], 596's [`BAT_GUARDS`] (#4103).
+pub fn bat_mark(bat: u32) -> u16 {
+    match bat {
+        594 => BAT_FEEDS,
+        595 => BAT_DISTRACTS,
+        _ => BAT_GUARDS,
+    }
+}
+
+/// How much of a strike's whole damage `damage` an attacker of the flags' bit `0x100` and the
+/// mark's bit `0x100` that has a master gives the master's health, at most what it lacks: half,
+/// truncated, of a damage above 1 (`0x56F9B0`–`0x56FB0B`; docs/re/fight.md, "The health's
+/// transfers"), her blood bat's feeding (#4103).
+pub fn feed(damage: u32) -> u32 {
+    damage / 2
+}
+
+/// What her guarding bats of the healths `bats`, in her list's order, take of a strike's damage
+/// `damage` at her (`0x54E350`, docs/re/arts.md, "The Vampiress's"), each health left in place,
+/// and how many of them the guard passed and what it gives her back: a bat whose health passes
+/// what is left takes it all from its health, the taken set to it, not added (`0x54E618`, so
+/// that a second bat forgets the first's part), and the guard stops; else it lifts its health's
+/// worth, which it keeps (its strike for the rest dropped, its master no foe of it), and the
+/// guard goes on (#4103).
+pub fn guard(damage: u32, bats: &mut [u32]) -> (usize, u32) {
+    let mut left = damage;
+    let mut taken = 0;
+    for (passed, health) in bats.iter_mut().enumerate() {
+        if left < *health {
+            *health -= left;
+            return (passed + 1, left);
+        }
+        left -= *health;
+        taken += *health;
+    }
+    (bats.len(), taken)
 }
 
 /// What is left of its clip, as a part of it, below which the master's bite takes its target

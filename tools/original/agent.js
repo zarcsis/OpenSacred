@@ -1075,6 +1075,14 @@ const WORLD = {
   renderer: ptr('0xaa4544'),
   weatherEvent: ptr('0x419a70'),     // the renderer: thiscall (renderer, cEventWeather*)
   weatherVtable: ptr('0x890928'),    // cEventWeather's vtable: +8 the kind, +0x0C the value, +0x14 kept on this machine
+  // The timer's pause setter, thiscall (timer, flag), which the key P, the options, the map and the scripts'
+  // GameActive call on the timer (docs/re/menus.md): it writes the flag into the timer's first byte, a pause records
+  // its start (+0x50), and its end the span (+0x54) and the frame's last time (+0x38) as now, so that the frame after
+  // a pause takes none of its time (#4108).
+  setPause: ptr('0x641720'),
+  // cCreature: thiscall (creature, 1, 0), stops what it does where it is not idle: the AI's state 0 and the action 0
+  // (docs/re/ai.md, "The holds that stop").
+  stop: ptr('0x54e6d0'),
 };
 const CELL = 53.66563;               // a cell's side in world units
 const CREATURE = {
@@ -1093,7 +1101,11 @@ const CREATURE = {
   // and a guard keeps its post, and where the hero rises after its death (0x5413ED): StartPosition (0x491B30) and
   // cEngine::cEngine copy the hero's position into it, SetNPCState's 0x4D sets it (docs/re/netscript.md).
   home: 0x2b9, homeX: 0x2bd, homeY: 0x2c1, homeFloor: 0x2c5,
+  // Its hold (docs/re/ai.md, "A held creature"): the bit 0x40000 of +0x200 while it is held, and its timer's period
+  // and count (floats, seconds), whose firing as the count passes the period clears the bit.
+  holds: 0x200, period: 0x204, count: 0x208,
 };
+const HELD = 0x40000;
 const SLOTS = 19;
 const CLOCK = { dayRate: 0x10, nightRate: 0x14, hours: 0x20, minutes: 0x22, seconds: 0x24, fraction: 0x28 };
 // A creature's stats at +0x3A8 (docs/re/fight.md, docs/re/items.md, "The bonus slots in the values").
@@ -1149,6 +1161,8 @@ const sendOrder = new NativeFunction(WORLD.sendOrder, 'void', ['pointer', 'point
 const slotOf = new NativeFunction(WORLD.slotOf, 'int32', ['pointer', 'uint32'], 'thiscall');
 const putInSlot = new NativeFunction(WORLD.putInSlot, 'void', ['pointer', 'uint32', 'uint32', 'uint32'], 'thiscall');
 const weatherEvent = new NativeFunction(WORLD.weatherEvent, 'void', ['pointer', 'pointer'], 'thiscall');
+const setPause = new NativeFunction(WORLD.setPause, 'void', ['pointer', 'uint8'], 'thiscall');
+const stopCreature = new NativeFunction(WORLD.stop, 'void', ['pointer', 'uint8', 'uint8'], 'thiscall');
 // A creature's combat arts (docs/re/arts.md, "A creature's arts"): entries of 22 bytes between the pointers at
 // +0x102 and +0x106 of its stats.
 const ART = { list: 0x102, end: 0x106, size: 22, table: 0, id: 4, level: 6, bonus: 7, flags: 8, time: 10, factor: 14,
@@ -1598,16 +1612,44 @@ const COMMANDS = {
     weatherEvent(renderer, event);
     return { kind, value };
   },
-  // The world's time stands, as under the menu over a game, without the menu (#567): the first byte of the timer,
-  // which the state reads as the screen `paused`; the frames go on.
+  // The world's time stands, as under the menu over a game, without the menu (#567): the timer's first byte, which
+  // the state reads as the screen `paused`, set and cleared by the timer's own pause setter, as the key P pauses the
+  // game; the frames go on. A resume hands the creatures as much more time as the key P's does, their first update
+  // after it taking the pause's ticks held to 0.3 s (docs/re/ai.md, "The world's tick", #4108). A switch to the state the
+  // timer is in already changes nothing, since the setter's end takes the span since the last pause's start.
   pause: (engine, { on }) => {
     const timer = ADDRESSES.timer.readPointer();
     if (timer.isNull()) {
       throw new Error('no timer');
     }
-    const want = on ?? timer.readU8() === 0;
-    timer.writeU8(want ? 1 : 0);
+    const paused = timer.readU8() !== 0;
+    const want = on ?? !paused;
+    if (want !== paused) {
+      setPause(timer, want ? 1 : 0);
+    }
     return { paused: want };
+  },
+  // A creature held still as a knock-back holds it, by its fields alone (#4116, docs/re/ai.md, "A hold set from
+  // outside"): stopped where it is not idle, the bit 0x40000 of +0x200 set and its timer's count set back from its
+  // period by the seconds, at most 150 and a period, which the creatures' update would put to 0; `off` sets the
+  // count to the period, so that the next update fires the timer, wakes it and clears the bit.
+  hold: (engine, { id, on, seconds }) => {
+    const object = objectById(id);
+    if (object === null || !isCreature(object)) {
+      throw new Error(`no creature ${id}`);
+    }
+    const period = object.add(CREATURE.period).readFloat();
+    const count = object.add(CREATURE.count);
+    if (on) {
+      stopCreature(object, 1, 0);
+      const holds = object.add(CREATURE.holds);
+      holds.writeU32((holds.readU32() | HELD) >>> 0);
+      count.writeFloat(period - Math.min(seconds, 150 + period));
+    } else {
+      count.writeFloat(period);
+    }
+    return { creature: readCreature(object), held: (object.add(CREATURE.holds).readU32() & HELD) !== 0,
+      period, count: count.readFloat() };
   },
   // A creature's combat arts, the hero's by default (#569); `learn` raises the hero's art by levels as runes do,
   // through the original's own functions, `ready` ends every art's regeneration, `use` starts it as a use of the
