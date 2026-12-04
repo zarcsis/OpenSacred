@@ -28,8 +28,10 @@
 //! and added, in a grey rising by 0.3 a second to full and falling by 0.2 a second to nothing
 //! (`opensacred_rules::spells::emerging_glow`), its own meshes and their copies of a translucent
 //! texture and of the effect not drawn while it rises, its shadow as ever. The items it wears,
-//! merged onto its model (`GrannyWearSequence`), take the skin with it; those it holds in a hand or
-//! carries on its back, objects of their own, keep their looks.
+//! merged onto its model (`GrannyWearSequence`), take the skin with it, and so do those it holds
+//! in a hand or carries on its back, objects of their own, as the original's draw hands each its
+//! holder's state, timer and texture (`0x44B87C`, #4078; docs/re/effects.md, "The overlay on what
+//! a creature holds").
 
 use std::collections::HashMap;
 
@@ -448,10 +450,9 @@ fn texture(data: Option<&Data>, server: &AssetServer, overlay: Overlay) -> Optio
 fn dress(
     mut commands: Commands,
     mut skins: Query<(Entity, &mut Skin)>,
-    (children, meshes, held, looks): (
+    (children, meshes, looks): (
         Query<&Children>,
         Query<ModelMesh>,
-        Query<(), Or<(With<crate::npcs::Wielded>, With<crate::npcs::Shouldered>)>>,
         Query<
             (
                 Option<&RenderLayers>,
@@ -472,9 +473,6 @@ fn dress(
         let mut own = Vec::new();
         let mut stack = vec![bearer];
         while let Some(entity) = stack.pop() {
-            if entity != bearer && held.contains(entity) {
-                continue;
-            }
             if meshes.contains(entity) {
                 own.push(entity);
             }
@@ -667,9 +665,14 @@ fn run(
             commands.entity(bearer).remove::<Skin>();
             continue;
         }
-        // Its bearer's model made anew (a quickening's pace, an item worn), its copies went with
-        // its meshes: it is dressed again on the new ones.
-        if skin.copies.iter().any(|&copy| !visibilities.contains(copy)) {
+        // Its bearer's model made anew (a quickening's pace, an item worn or taken in hand), its
+        // copies or its swapped meshes went with its meshes: it is dressed again on the new ones.
+        if skin.copies.iter().any(|&copy| !visibilities.contains(copy))
+            || skin
+                .swapped
+                .iter()
+                .any(|&(mesh, _)| !visibilities.contains(mesh))
+        {
             skin.undress(&mut commands);
             skin.dressed = false;
             continue;

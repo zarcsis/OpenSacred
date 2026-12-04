@@ -4571,7 +4571,9 @@ fn frost(
     }
 }
 
-/// Puts each teleporting hero at its point once its time comes, and counts the water form down.
+/// Puts each teleporting hero at its point as its departure's sight's hold ends
+/// (`teleports::Arrives`, #4079), or `teleports::LATE` past its time should that sight be gone,
+/// and counts the water form down.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their components"
@@ -4586,12 +4588,14 @@ fn teleport(
         Option<&mut Teleporting>,
         Option<&mut Unseen>,
     )>,
+    mut arrives: MessageReader<crate::teleports::Arrives>,
 ) {
     let dt = time.delta_secs();
+    let arrived: Vec<Entity> = arrives.read().map(|arrives| arrives.0).collect();
     for (hero, mut transform, mut body, teleporting, unseen) in &mut heroes {
         if let Some(mut teleporting) = teleporting {
             teleporting.left -= dt;
-            if teleporting.left <= 0.0 {
+            if arrived.contains(&hero) || teleporting.left <= -crate::teleports::LATE {
                 debug!("spells: the hero teleports to {}", teleporting.to);
                 body.teleport(&mut transform, teleporting.to);
                 commands.entity(hero).remove::<Teleporting>();

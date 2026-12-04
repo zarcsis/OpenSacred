@@ -1,11 +1,11 @@
 //! The teleport's sights (774 `FX_TELEPORT_OUT`, 775 `FX_TELEPORT_IN`, #1092; docs/re/effects.md,
 //! "The teleport"): as the Mage's teleport acts, or a creature's that a script's `Attack` orders
 //! (`script_attacks`, #1831), a ring of blue sparks about his feet and another at the arrival,
-//! each opening, rising into a cylinder, putting him at the arrival as it holds (`spells`'s
-//! `Teleporting` or `script_attacks`' `Phase`, at the same 3.35 s over the cast's rate), then
-//! sinking and closing; the departure's rides on him until then and stays where he was, the
-//! arrival's rides on him from then (`opensacred_rules::particles::TeleportSight`). Each lights
-//! the night by 170; none is tinted by it.
+//! each opening, rising into a cylinder, holding, then sinking and closing; as the departure's
+//! hold ends it puts him at the arrival ([`Arrives`], which `spells`' `Teleporting` and
+//! `script_attacks`' `Phase` take, #4079) and stays where he was, its rides on him over, and the
+//! arrival's rides on him from then (`0x771410`, `opensacred_rules::particles::TeleportSight`).
+//! Each lights the night by 170; none is tinted by it.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -19,6 +19,15 @@ use crate::fx::{Effect, Quads, empty, particle_material, particle_texture};
 use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
+
+/// The departure's sight's hold over: its caster is put at the arrival now (`0x52F206`, the
+/// event 8 that the departure sends him, #4079).
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Arrives(pub(crate) Entity);
+
+/// How long past its time a teleport waits for its departure's sight before it puts its caster at
+/// the arrival all the same, should the sight be gone.
+pub(crate) const LATE: f32 = 1.0;
 
 /// A sight to make at its entity's place ([`make`]): its caster, whether it is the departure's,
 /// and the cast's rate.
@@ -152,17 +161,20 @@ fn make(
             })
             .clone();
         let mesh = meshes.add(empty());
+        let look = resumed.map_or_else(
+            || TeleportSight::new(unmade.rate, &mut dice.0),
+            |crate::fx::Resumes(look)| look.clone(),
+        );
         let mut shown = commands.entity(entity);
         shown
             .remove::<(Unmade, crate::fx::Resumes<TeleportSight>)>()
             .insert(Shown {
                 caster: unmade.caster,
-                rides: unmade.departure,
+                // The departure's on him until its hold ends, the arrival's from then, a loaded
+                // one by its stage (#4079).
+                rides: unmade.departure != look.arrived(),
                 departure: unmade.departure,
-                look: resumed.map_or_else(
-                    || TeleportSight::new(unmade.rate, &mut dice.0),
-                    |crate::fx::Resumes(look)| look.clone(),
-                ),
+                look,
                 mesh: mesh.clone(),
             });
         if let Some(material) = material {
@@ -177,15 +189,20 @@ fn make(
     }
 }
 
-/// Runs each sight a frame on (`0x771410`, `0x771C10`): on its caster's feet while it rides,
-/// the departure's left where he was and the arrival's riding on him from his arrival, its sparks
-/// facing the camera in its blue corners; it goes once it is closed.
+/// Runs each sight a frame on (`0x771410`, `0x771C10`): on its caster's feet while it rides; as
+/// the departure's hold ends its caster is put at the arrival ([`Arrives`]) and it stays where he
+/// was, and the arrival's rides on him from then; its sparks face the camera in its blue corners;
+/// it goes once it is closed.
 fn run(
     mut commands: Commands,
     time: Res<Time>,
     mut sights: Query<(Entity, &mut Shown, &mut Transform)>,
     places: Query<&GlobalTransform>,
-    (mut meshes, mut dice): (ResMut<Assets<Mesh>>, ResMut<Dice>),
+    (mut meshes, mut dice, mut arrives): (
+        ResMut<Assets<Mesh>>,
+        ResMut<Dice>,
+        MessageWriter<Arrives>,
+    ),
     orders: crate::fx::Orders,
 ) {
     let dt = time.delta_secs();
@@ -198,6 +215,9 @@ fn run(
         }
         if shown.look.update(dt, 0.0, &mut dice.0) {
             shown.rides = !shown.departure;
+            if shown.departure {
+                arrives.write(Arrives(shown.caster));
+            }
         }
         if shown.look.done() {
             commands.entity(entity).despawn();
@@ -229,6 +249,7 @@ impl Plugin for TeleportsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Looks>()
             .init_resource::<Dice>()
+            .add_message::<Arrives>()
             .add_systems(
                 Update,
                 (make, run)
