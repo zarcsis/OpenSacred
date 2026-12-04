@@ -39,8 +39,13 @@ pub struct Stats {
     /// Meshes drawn only with unnamed color materials: helper geometry, not exported.
     pub helper_meshes: usize,
     pub primitives: usize,
-    /// glTF vertices: distinct corners of position, normal, texture coordinates and color.
+    /// glTF vertices: distinct corners of position, normal, texture coordinates and color, and a
+    /// vertex for each position that no corner uses.
     pub vertices: usize,
+    /// Vertices of Granny's rendering states, which come first in each mesh (docs/02 §4.5).
+    pub state_vertices: usize,
+    /// Positions that no corner uses, each a vertex of its state at the origin, not drawn.
+    pub unused_positions: usize,
     pub triangles: usize,
     /// Triangle corners with a zero normal, which get the normal of their triangle.
     pub zero_normals: usize,
@@ -83,6 +88,8 @@ impl Stats {
             helper_meshes,
             primitives,
             vertices,
+            state_vertices,
+            unused_positions,
             triangles,
             zero_normals,
             reduced_vertices,
@@ -103,6 +110,8 @@ impl Stats {
         self.helper_meshes += helper_meshes;
         self.primitives += primitives;
         self.vertices += vertices;
+        self.state_vertices += state_vertices;
+        self.unused_positions += unused_positions;
         self.triangles += triangles;
         self.zero_normals += zero_normals;
         self.reduced_vertices += reduced_vertices;
@@ -443,6 +452,83 @@ struct Corner {
     color: Attribute,
 }
 
+/// The vertices of a mesh's Granny rendering state, as `0x1000AC40` makes them from its passes
+/// (docs/02 §4.5): a slot for each of the mesh's positions, which the first corner of that
+/// position fills, then each corner whose normal and sources' values differ from those of every
+/// vertex made for its position before, in the order they are first met (`0x1000BC30`,
+/// `0x1000BE30`). A slot that no corner fills stays at the origin, skinned by its position's
+/// weights.
+struct State {
+    /// Each position's slot: the glTF vertex of the corner that filled it.
+    slots: Vec<Option<usize>>,
+    /// The vertices made after the slots: their glTF vertices.
+    appended: Vec<usize>,
+    /// The normal and the two sources' values of the vertices made for each position, compared
+    /// as floats, as Granny compares them: 0 and −0 alike, a NaN equal to nothing.
+    made: Vec<Vec<[f32; 9]>>,
+}
+
+/// A glTF vertex in the order written: a corner's, or one of a position that no corner uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Vertex {
+    Corner(usize),
+    Unused(usize),
+}
+
+impl State {
+    fn new(positions: usize) -> Self {
+        Self {
+            slots: vec![None; positions],
+            appended: Vec::new(),
+            made: vec![Vec::new(); positions],
+        }
+    }
+
+    /// Welds a corner of `position` whose normal and sources hold `values`, the glTF vertex
+    /// `vertex`: into a vertex made for its position before whose values are equal, else into
+    /// its position's slot if that is empty, else into a vertex appended.
+    fn weld(&mut self, position: usize, values: [f32; 9], vertex: usize) -> Result<()> {
+        let made = self
+            .made
+            .get_mut(position)
+            .with_context(|| format!("position {position} past the mesh's"))?;
+        if made.contains(&values) {
+            return Ok(());
+        }
+        made.push(values);
+        match &mut self.slots[position] {
+            slot @ None => *slot = Some(vertex),
+            Some(_) => self.appended.push(vertex),
+        }
+        Ok(())
+    }
+
+    /// The glTF vertices in the order written: the state's, the slots and then those appended,
+    /// and after them every other of the `corners`, in their order; and the state's count.
+    fn order(&self, corners: usize) -> (Vec<Vertex>, usize) {
+        let mut order: Vec<Vertex> = self
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(position, slot)| slot.map_or(Vertex::Unused(position), Vertex::Corner))
+            .chain(self.appended.iter().copied().map(Vertex::Corner))
+            .collect();
+        let state = order.len();
+        let mut placed = vec![false; corners];
+        for vertex in &order {
+            if let &Vertex::Corner(corner) = vertex {
+                placed[corner] = true;
+            }
+        }
+        order.extend(
+            (0..corners)
+                .filter(|&corner| !placed[corner])
+                .map(Vertex::Corner),
+        );
+        (order, state)
+    }
+}
+
 impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
     /// One node per bone with the bind pose in glTF's frame, in bone order, then an outer node
     /// for every bone marked in `sheared` (see [`Shear`]); and the bind-pose world transform of
@@ -521,7 +607,9 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
         Ok((nodes, world))
     }
 
-    /// The mesh with one primitive per pass in `passes` and attributes shared by them.
+    /// The mesh with one primitive per pass in `passes` and attributes shared by them, its
+    /// vertices in the order of its Granny rendering state ([`State`]) and the state's count in
+    /// its extras (`state`), the other vertices after them.
     fn mesh(&mut self, name: &str, mesh: &Mesh, passes: &[&Pass]) -> Result<Value> {
         let with_texcoords = passes.iter().any(|p| matches!(p.texcoords, Source::Set(_)));
         let with_colors = passes.iter().any(|p| matches!(p.color, Source::Set(_)));
@@ -533,18 +621,19 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
 
         let mut corners: Vec<Corner> = Vec::new();
         let mut index: HashMap<Corner, u32> = HashMap::new();
-        let mut primitives = Vec::with_capacity(passes.len());
+        let mut state = State::new(mesh.positions.len());
+        let mut passes_drawn = Vec::with_capacity(passes.len());
         for pass in passes {
             let mut indices = Vec::with_capacity(pass.triangles.len() * 3);
             for drawn in &pass.triangles {
                 let triangle = &mesh.triangles[drawn.triangle];
                 for corner in 0..3 {
-                    let normal = triangle.normals[corner];
-                    let normal = if mesh.normals[normal] == [0.0; 3] {
+                    let stored = mesh.normals[triangle.normals[corner]];
+                    let normal = if stored == [0.0; 3] {
                         self.stats.zero_normals += 1;
                         Normal::Face(drawn.triangle)
                     } else {
-                        Normal::Stored(normal)
+                        Normal::Stored(triangle.normals[corner])
                     };
                     let key = Corner {
                         position: triangle.positions[corner],
@@ -553,33 +642,76 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
                         color: Attribute::of(pass.color, drawn.color, corner),
                     };
                     let next = u32::try_from(corners.len()).context("too many vertices")?;
-                    indices.push(match index.entry(key) {
+                    let vertex = match index.entry(key) {
                         Entry::Occupied(slot) => *slot.get(),
                         Entry::Vacant(slot) => {
                             corners.push(key);
                             *slot.insert(next)
                         }
-                    });
+                    };
+                    let [u, v, w] = key.texcoords.value(mesh);
+                    let [r, g, b] = key.color.value(mesh);
+                    let [x, y, z] = stored;
+                    state.weld(
+                        key.position,
+                        [x, y, z, u, v, w, r, g, b],
+                        usize::try_from(vertex)?,
+                    )?;
+                    indices.push(vertex);
                 }
             }
             self.stats.triangles += pass.triangles.len();
+            passes_drawn.push((indices, pass.material));
+        }
+        let (order, in_state) = state.order(corners.len());
+        let mut written = vec![0; corners.len()];
+        for (at, vertex) in order.iter().enumerate() {
+            if let &Vertex::Corner(corner) = vertex {
+                written[corner] = u32::try_from(at).context("too many vertices")?;
+            }
+        }
+        let mut primitives = Vec::with_capacity(passes_drawn.len());
+        for (indices, material) in passes_drawn {
+            let indices: Vec<u32> = indices
+                .iter()
+                .map(|&vertex| usize::try_from(vertex).map(|vertex| written[vertex]))
+                .collect::<Result<_, _>>()?;
             let indices = self.indices(&indices);
-            primitives.push((indices, self.material(pass.material)));
+            primitives.push((indices, self.material(material)));
         }
         self.stats.primitives += primitives.len();
-        self.stats.vertices += corners.len();
+        self.stats.vertices += order.len();
+        self.stats.state_vertices += in_state;
+        let unused = order
+            .iter()
+            .filter(|vertex| matches!(vertex, Vertex::Unused(_)))
+            .count();
+        self.stats.unused_positions += unused;
 
-        let positions: Vec<_> = corners
+        let corner = |vertex: &Vertex| match *vertex {
+            Vertex::Corner(corner) => Some(corners[corner]),
+            Vertex::Unused(_) => None,
+        };
+        let position = |vertex: &Vertex| match *vertex {
+            Vertex::Corner(corner) => corners[corner].position,
+            Vertex::Unused(position) => position,
+        };
+        let positions: Vec<_> = order
             .iter()
-            .map(|c| to_gltf(mesh.positions[c.position]))
+            .map(|vertex| match corner(vertex) {
+                Some(c) => to_gltf(mesh.positions[c.position]),
+                // Granny's slot of a position no corner uses keeps its zeroes.
+                None => to_gltf([0.0; 3]),
+            })
             .collect();
-        let normals: Vec<_> = corners
+        let normals: Vec<_> = order
             .iter()
-            .map(|c| match c.normal {
-                Normal::Stored(n) => {
+            .map(|vertex| match corner(vertex).map(|c| c.normal) {
+                Some(Normal::Stored(n)) => {
                     normalized(to_gltf(mesh.normals[n])).unwrap_or([0.0, 1.0, 0.0])
                 }
-                Normal::Face(t) => face_normal(mesh, t),
+                Some(Normal::Face(t)) => face_normal(mesh, t),
+                None => [0.0, 1.0, 0.0],
             })
             .collect();
         let mut attributes = json!({
@@ -587,10 +719,10 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
             "NORMAL": self.vectors(&normals, false),
         });
         if with_texcoords {
-            let uv: Vec<_> = corners
+            let uv: Vec<_> = order
                 .iter()
-                .map(|c| {
-                    let [u, v, _] = c.texcoords.value(mesh);
+                .map(|vertex| {
+                    let [u, v, _] = corner(vertex).map_or([0.0; 3], |c| c.texcoords.value(mesh));
                     [u, v]
                 })
                 .collect();
@@ -598,16 +730,20 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
         }
         if with_colors {
             // glTF colors stay in 0..=1; a set holds values such as -6e-8.
-            let rgb: Vec<_> = corners
+            let rgb: Vec<_> = order
                 .iter()
-                .map(|c| c.color.value(mesh).map(|v| v.clamp(0.0, 1.0)))
+                .map(|vertex| {
+                    corner(vertex)
+                        .map_or([0.0; 3], |c| c.color.value(mesh))
+                        .map(|v| v.clamp(0.0, 1.0))
+                })
                 .collect();
             attributes["COLOR_0"] = json!(self.vectors(&rgb, false));
         }
-        let mut joints = Vec::with_capacity(corners.len());
-        let mut weights = Vec::with_capacity(corners.len());
-        for corner in &corners {
-            let (j, w) = influences(mesh, corner.position)?;
+        let mut joints = Vec::with_capacity(order.len());
+        let mut weights = Vec::with_capacity(order.len());
+        for vertex in &order {
+            let (j, w) = influences(mesh, position(vertex))?;
             joints.push(j);
             weights.push(w);
         }
@@ -620,7 +756,7 @@ impl<F: Fn(&[u8]) -> Option<String>> Builder<'_, F> {
                 json!({"attributes": attributes, "indices": indices, "material": material})
             })
             .collect();
-        Ok(json!({"name": name, "primitives": primitives}))
+        Ok(json!({"name": name, "primitives": primitives, "extras": {"state": in_state}}))
     }
 
     /// The skin of `mesh`: its bones as joints, with the inverses of their bind-pose transforms;
@@ -1349,6 +1485,8 @@ mod tests {
                 // The body's corners (2, 1, 3) and (0, 1, 2) share position 1 with the same
                 // normal and coordinates; position 2 comes once with the zero normal replaced.
                 vertices: 5 + 3,
+                // Position 2's two corners differ by their normals in Granny's state too.
+                state_vertices: 5 + 3,
                 triangles: 3,
                 zero_normals: 1,
                 reduced_vertices: 1,
@@ -1711,12 +1849,18 @@ mod tests {
         assert_eq!(primitives.len(), 2);
         let attributes = &primitives[0]["attributes"];
         assert_eq!(attributes, &primitives[1]["attributes"]);
-        // Pass 0 draws triangle 1, pass 3 triangle 0; corner 1 of both is position 1.
-        assert_eq!(glb.ints(&primitives[0]["indices"]), [0, 1, 2]);
-        assert_eq!(glb.ints(&primitives[1]["indices"]), [3, 1, 4]);
+        // Pass 0 draws triangle 1, pass 3 triangle 0; corner 1 of both is position 1. The
+        // vertices are in their state's order: the positions' slots, then position 2's second.
+        assert_eq!(glb.ints(&primitives[0]["indices"]), [2, 1, 3]);
+        assert_eq!(glb.ints(&primitives[1]["indices"]), [0, 1, 4]);
+        assert_eq!(body["extras"], json!({"state": 5}));
         let positions = glb.floats(&attributes["POSITION"]);
-        assert_near(&positions[3..6], &[1.0, 0.0, -0.0]);
-        assert_near(&positions[6..9], &[1.0, 1.0, -0.0]);
+        assert_near(
+            &positions,
+            &[
+                0.0, 0.0, -0.0, 1.0, 0.0, -0.0, 0.0, 1.0, -0.0, 1.0, 1.0, -0.0, 0.0, 1.0, -0.0,
+            ],
+        );
         let accessor = &glb.json["accessors"][glb.field(&attributes["POSITION"])];
         assert_eq!(accessor["min"], json!([0.0, 0.0, -0.0]));
         assert_eq!(accessor["max"], json!([1.0, 1.0, -0.0]));
@@ -1726,8 +1870,71 @@ mod tests {
             assert_near(normal, &[0.0, 0.0, 1.0]);
         }
         let uv = glb.floats(&attributes["TEXCOORD_0"]);
-        assert_near(&uv, &[0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_near(&uv, &[0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
         assert!(attributes.get("COLOR_0").is_none());
+    }
+
+    #[test]
+    fn a_position_no_corner_uses_keeps_its_states_slot_at_the_origin() {
+        let mut model = model();
+        let body = &mut model.meshes[0];
+        body.positions.push([5.0, 5.0, 5.0]);
+        body.positions.push([6.0, 6.0, 6.0]);
+        body.weights.push(weights(&[(2, 1.0)]));
+        body.weights.push(weights(&[(3, 1.0)]));
+        let (data, stats) = export(&skeleton(), &model, &[], &[], uri).unwrap();
+        let glb = Glb::read(&data);
+        assert_eq!((stats.state_vertices, stats.unused_positions), (7 + 3, 2));
+        assert_eq!(stats.vertices, 7 + 3);
+        let body = &glb.json["meshes"][0];
+        // The four slots, the two unused ones, then position 2's second vertex.
+        assert_eq!(body["extras"], json!({"state": 7}));
+        let primitives = body["primitives"].as_array().unwrap();
+        assert_eq!(glb.ints(&primitives[0]["indices"]), [2, 1, 3]);
+        assert_eq!(glb.ints(&primitives[1]["indices"]), [0, 1, 6]);
+        let attributes = &primitives[0]["attributes"];
+        let positions = glb.floats(&attributes["POSITION"]);
+        assert_near(&positions[12..18], &[0.0, 0.0, -0.0, 0.0, 0.0, -0.0]);
+        assert_near(&positions[18..21], &[0.0, 1.0, -0.0]);
+        let normals = glb.floats(&attributes["NORMAL"]);
+        assert_near(&normals[12..18], &[0.0, 1.0, 0.0, 0.0, 1.0, 0.0]);
+        // Each unused slot keeps its own position's weights.
+        let joints = glb.ints(&attributes["JOINTS_0"]);
+        assert_eq!(joints[16..24], [2, 0, 0, 0, 3, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_state_welds_a_corner_into_a_vertex_of_equal_values() {
+        let mut state = State::new(3);
+        let values = |n: f32, u: f32| [0.0, n, 0.0, u, 0.0, 0.0, 1.0, 1.0, 1.0];
+        // Position 1's first corner fills its slot; the second, alike, joins it.
+        state.weld(1, values(1.0, 0.5), 0).unwrap();
+        state.weld(1, values(1.0, 0.5), 1).unwrap();
+        // A corner of other coordinates becomes a vertex of its own, after the slots.
+        state.weld(1, values(1.0, 0.25), 2).unwrap();
+        // 0 and −0 alike: the zero normal of position 0 is welded once.
+        state.weld(0, values(0.0, 0.0), 3).unwrap();
+        state.weld(0, values(-0.0, 0.0), 4).unwrap();
+        // A NaN is equal to nothing, itself included.
+        state.weld(0, values(f32::NAN, 0.0), 5).unwrap();
+        state.weld(0, values(f32::NAN, 0.0), 6).unwrap();
+        let (order, count) = state.order(8);
+        assert_eq!(count, 3 + 3);
+        assert_eq!(
+            order,
+            [
+                Vertex::Corner(3),
+                Vertex::Corner(0),
+                Vertex::Unused(2),
+                Vertex::Corner(2),
+                Vertex::Corner(5),
+                Vertex::Corner(6),
+                Vertex::Corner(1),
+                Vertex::Corner(4),
+                Vertex::Corner(7),
+            ]
+        );
+        assert!(state.weld(3, values(0.0, 0.0), 0).is_err());
     }
 
     #[test]
@@ -1736,15 +1943,18 @@ mod tests {
         let attributes = &glb.json["meshes"][0]["primitives"][0]["attributes"];
         let joints = glb.ints(&attributes["JOINTS_0"]);
         let weights = glb.floats(&attributes["WEIGHTS_0"]);
-        // Vertex 0 is position 2: of five influences the largest four, renormalized.
-        assert_eq!(joints[..4], [0, 1, 2, 3]);
+        // Vertex 2 is position 2: of five influences the largest four, renormalized.
+        assert_eq!(joints[8..12], [0, 1, 2, 3]);
         assert_near(
-            &weights[..4],
+            &weights[8..12],
             &[0.3 / 0.9, 0.25 / 0.9, 0.2 / 0.9, 0.15 / 0.9],
         );
-        // Vertex 1 is position 1, two influences; vertex 2 position 3, one.
-        assert_eq!(joints[4..12], [1, 0, 0, 0, 4, 0, 0, 0]);
-        assert_near(&weights[4..12], &[0.5, 0.5, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]);
+        // Vertex 0 is position 0, one influence; vertex 1 position 1, two; vertex 3 position 3,
+        // one.
+        assert_eq!(joints[..8], [0, 0, 0, 0, 1, 0, 0, 0]);
+        assert_near(&weights[..8], &[1.0, 0.0, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0]);
+        assert_eq!(joints[12..16], [4, 0, 0, 0]);
+        assert_near(&weights[12..16], &[1.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
@@ -1850,8 +2060,10 @@ mod tests {
         let glb = Glb::read(&data);
         let attributes = &glb.json["meshes"][0]["primitives"][0]["attributes"];
         let colors = glb.floats(&attributes["COLOR_0"]);
-        assert_near(&colors[..3], &[1.0, 0.5, 0.0]);
-        // Pass 3 has a white constant color.
+        // Vertex 1, position 1's slot, is pass 0's corner, of the set.
+        assert_near(&colors[3..6], &[1.0, 0.5, 0.0]);
+        // Pass 3 has a white constant color: position 0's slot and the last vertex.
+        assert_near(&colors[..3], &WHITE);
         assert_near(&colors[colors.len() - 3..], &WHITE);
     }
 }
