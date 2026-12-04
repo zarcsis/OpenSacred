@@ -34,14 +34,16 @@ pub struct KnockDownPlugin;
 
 impl Plugin for KnockDownPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (fall, lie, pushed, slide, clear)
-                .chain()
-                .after(crate::fight::resolve)
-                .after(crate::hero::run)
-                .in_set(Unpaused),
-        );
+        app.init_resource::<Dice>()
+            .add_message::<Knock>()
+            .add_systems(
+                Update,
+                (knocks, fall, lie, pushed, slide, unhold, clear)
+                    .chain()
+                    .after(crate::fight::resolve)
+                    .after(crate::hero::run)
+                    .in_set(Unpaused),
+            );
     }
 }
 
@@ -74,6 +76,83 @@ fn fall(
             commands
                 .entity(creature)
                 .try_remove::<crate::npcs::Strikes>();
+        }
+    }
+}
+
+/// How long a knock-back holds the player's hero: its timer's 3 s, as a creature's (the event of
+/// the kind 3, `+0x208`, the float 3.0 at `0x890768`; #4147).
+pub const KNOCK_HOLD: f32 = 3.0;
+
+/// The player's hero held by a knock-back (`+0x200` bit `0x40000`): the seconds left of its hold.
+/// It takes no step (`hero::run`), every blow's damage is 0 and plays no hit clip, its terror
+/// fells nothing, and its foes stand off from it (`fight`, `hit_clips`, `ai`; docs/re/ai.md, "The
+/// player's hero held", #4147). A save keeps it not.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct KnockHeld(pub f32);
+
+/// A player's hero knocked back `left` from `from` (the event of the kind 3, `0x531AF7`), taken
+/// after the strikes are resolved, so that the strike that sends it lands first (the type 56's
+/// dash, `0x4E166B`–`0x4E1641`, #4133).
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct Knock {
+    pub hero: Entity,
+    pub from: Vec3,
+    pub left: f32,
+}
+
+/// The knocks' dice, of set 55's refusal.
+#[derive(Resource)]
+struct Dice(crate::spawning::Rng);
+
+impl Default for Dice {
+    fn default() -> Self {
+        Self(crate::seed::dice(0x4147))
+    }
+}
+
+/// Knocks each hero sent a [`Knock`] back and holds it [`KNOCK_HOLD`], each knock anew, burning in
+/// the light of the holds (`0x531AF7`, `0x531BB6`), unless its set 55 refuses the knock-back by
+/// its roll (`0x531AE8`'s query `0x50`, `0x55D260`; docs/re/sets.md §5, #3437).
+fn knocks(
+    mut commands: Commands,
+    mut knocks: MessageReader<Knock>,
+    holdings: Query<Option<&crate::fight::Holding>, With<Body>>,
+    mut dice: ResMut<Dice>,
+) {
+    for knock in knocks.read() {
+        let Ok(holding) = holdings.get(knock.hero) else {
+            continue;
+        };
+        if holding.is_some_and(|holding| holding.0.sets.refuses_knock(dice.0.below(32_768))) {
+            debug!("knock_down: the hero's set refuses a knock-back");
+            continue;
+        }
+        info!(
+            "knock_down: the hero is knocked back {:.0} and held",
+            knock.left
+        );
+        commands.entity(knock.hero).insert((
+            Pushed {
+                from: knock.from,
+                left: knock.left,
+            },
+            KnockHeld(KNOCK_HOLD),
+        ));
+        crate::holding_sights::burn(
+            &mut commands,
+            knock.hero,
+            opensacred_rules::particles::BURNING_KNOCKED,
+        );
+    }
+}
+
+/// Counts the hero's knock-back hold down and ends it (its timer's firing, `0x53952A`).
+fn unhold(mut commands: Commands, time: Res<Time>, mut heroes: Query<(Entity, &mut KnockHeld)>) {
+    for (hero, mut held) in &mut heroes {
+        held.0 -= time.delta_secs();
+        if held.0 <= 0.0 {
+            commands.entity(hero).remove::<KnockHeld>();
         }
     }
 }
@@ -282,6 +361,53 @@ mod tests {
         let moved = app.world().get::<Transform>(hero).unwrap().translation - start;
         assert!(
             (moved.x - 80.0).abs() < 0.01 && moved.z.abs() < 0.01,
+            "{moved}"
+        );
+    }
+
+    #[test]
+    fn a_hero_knocked_back_by_a_knock_slides_and_is_held_3_s_from_each_knock() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(open())
+            .insert_resource(GameSpeed(1.0))
+            .init_resource::<Dice>()
+            .add_message::<Knock>()
+            .add_systems(Update, (knocks, pushed, slide, unhold).chain());
+        let start = crate::iso::ground(20.5, 20.5);
+        let hero = app
+            .world_mut()
+            .spawn((Transform::from_translation(start), Body::standing()))
+            .id();
+        app.update();
+        let knock = Knock {
+            hero,
+            from: start - Vec3::X * 10.0,
+            left: 60.0,
+        };
+        app.world_mut().write_message(knock);
+        app.update();
+        // It slides its 60 and is held on, then knocked again at 2 s, held 3 s from then.
+        for _ in 0..39 {
+            app.update();
+        }
+        assert!(app.world().get::<Pushed>(hero).is_none());
+        assert!(app.world().get::<KnockHeld>(hero).is_some());
+        app.world_mut().write_message(knock);
+        for _ in 0..55 {
+            app.update();
+        }
+        assert!(app.world().get::<KnockHeld>(hero).is_some());
+        for _ in 0..10 {
+            app.update();
+        }
+        assert!(app.world().get::<KnockHeld>(hero).is_none());
+        let moved = app.world().get::<Transform>(hero).unwrap().translation - start;
+        assert!(
+            (moved.x - 120.0).abs() < 0.01 && moved.z.abs() < 0.01,
             "{moved}"
         );
     }

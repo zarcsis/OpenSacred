@@ -1408,6 +1408,7 @@ fn pursue(
             Has<crate::hero_held::HeroHeld>,
             Option<&crate::fight::Health>,
             &Body,
+            Has<crate::knock_down::KnockHeld>,
         ),
         (Without<crate::npcs::Dies>,),
     >,
@@ -1474,10 +1475,17 @@ fn pursue(
         hero_held,
         hero_health,
         body,
+        knock_held,
     )) = hero.iter().next()
     else {
         return;
     };
+    // The chance in 1,000 at a tick that a creature stands off from the hero held by a knock-back
+    // (#4147).
+    let stands_off = rules.as_deref().map_or(
+        opensacred_rules::fight::Rules::default().stands_off(),
+        |rules| rules.0.stands_off(),
+    );
     // The level the hero stands on, against which a creature in melee strikes it (#3852).
     let hero_layer = body.level();
     let hero_health = hero_health.map(|health| (health.current, health.most));
@@ -1724,7 +1732,7 @@ fn pursue(
             }
             walk => walk,
         };
-        let sight = Pursuit {
+        let mut sight = Pursuit {
             here: spot(here),
             hero: spot(target),
             walk: walk.map(|walk| Walking {
@@ -1750,6 +1758,9 @@ fn pursue(
                     minds::struck_down(hero_level, difficulty, rules.on_bronze(mind.level))
                 }),
             levels_meet: target_level == way.level,
+            way: false,
+            // The hero held by a knock-back (`+0x200` bit `0x40000`, #4147).
+            held: (foe.is_none() && knock_held).then_some(stands_off),
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;
@@ -1784,6 +1795,14 @@ fn pursue(
                 })
             })
         };
+        // The type 56's straight way at its target, which its dash's decision asks (`0x4FCC80`,
+        // the flag 0, #4133).
+        sight.way = mind.creature == minds::DASHER
+            && {
+                let d = (hero - here).xz().length().round();
+                d > minds::DASH_FROM && d < minds::DASH_TO
+            }
+            && walked();
         let stares = opensacred_rules::casts::stare(mind.creature).is_some();
         let demon = opensacred_rules::casts::big_demon(mind.creature);
         // A magician's friends within its reach of them, the first wounded and the first that
@@ -2359,6 +2378,84 @@ fn pursue(
                 } else {
                     debug!("ai: {entity}'s {spell} turned onto no hostile of the hero");
                 }
+            }
+            // From the hero held by a knock-back it stands off, its strike and walk ended
+            // (`0x54E6D0(1, 0)`, #4147).
+            Pursues::StandsOff => {
+                debug!("ai: {entity} stands off from the held hero");
+                commands.entity(entity).remove::<(Walk, Strikes)>();
+            }
+            // The type 56's dash: turned to its target, a figure of it in red sparks at each point
+            // of the tick's line, and put on the last (`0x4E18CF`–`0x4E1A29`, `0x5FCCB0`, #4133).
+            Pursues::Dashes => {
+                transform.rotation = crate::hero::facing(hero - here);
+                let line = minds::dash_line(spot(here), spot(hero));
+                if let Some(&last) = line.last() {
+                    let places: Vec<[f32; 2]> = line.iter().map(|p| [p.x, p.y]).collect();
+                    commands.queue(move |world: &mut World| {
+                        crate::group_looks::figures_at(
+                            world,
+                            entity,
+                            &places,
+                            opensacred_rules::arts::DASH_SPARKS,
+                        );
+                    });
+                    let to = point(last, here.y);
+                    let y = heights.standing(to.x, to.z, way.level).unwrap_or(here.y);
+                    transform.translation = Vec3::new(to.x, y, to.z);
+                }
+                commands.entity(entity).remove::<(Walk, Strikes)>();
+            }
+            // Its dash reaches its target: a plain strike with no clip, the knock-back of 60 from
+            // where it stands and the 842's green sparks at its target, hit or miss
+            // (`0x4E166B`–`0x4E1716`, [`PASS_SPARKS`], #4133).
+            Pursues::DashStrikes => {
+                transform.rotation = crate::hero::facing(hero - here);
+                debug!("ai: {entity} dashes into {aimed}");
+                hits.write(crate::fight::Hit {
+                    attacker: entity,
+                    target: aimed,
+                    share: 1.0,
+                    ranged: false,
+                    art: None,
+                    fixed: None,
+                    sure: false,
+                    poison: false,
+                    ward: false,
+                    hurled: false,
+                    object: false,
+                    mount: false,
+                    marks: false,
+                });
+                if aimed == the_hero {
+                    commands.queue(move |world: &mut World| {
+                        world.write_message(crate::knock_down::Knock {
+                            hero: aimed,
+                            from: here,
+                            left: minds::DASH_KNOCKBACK,
+                        });
+                    });
+                } else {
+                    crate::making::hit_clip(&mut commands, aimed, minds::DASH_KNOCKBACK);
+                    commands.entity(aimed).remove::<(Walk, Strikes)>().insert(
+                        crate::making::Knocked {
+                            by: entity,
+                            from: here,
+                            left: minds::DASH_KNOCKBACK,
+                            held: 0.0,
+                            throw: None,
+                            unheld: false,
+                        },
+                    );
+                }
+                commands.queue(move |world: &mut World| {
+                    world.write_message(crate::hit_sparks::Spark {
+                        art: PASS_SPARKS,
+                        by: aimed,
+                        on: aimed,
+                    });
+                });
+                commands.entity(entity).remove::<Walk>();
             }
             Pursues::Faces => {
                 if walk.is_none() {

@@ -494,6 +494,7 @@ pub(crate) fn resolve(
                     Option<&KnockMarks>,
                     Option<&crate::npcs::ScriptClip>,
                     Option<&crate::hero_defence::Defending>,
+                    Has<crate::knock_down::KnockHeld>,
                 ),
                 (
                     Has<crate::followers::Follower>,
@@ -569,7 +570,7 @@ pub(crate) fn resolve(
                     guarded,
                     arms,
                     seat,
-                    (downed, knock_marks, clip, hero_defends),
+                    (downed, knock_marks, clip, hero_defends, knock_held),
                     (followed, rises, talks, on_death, undead_marked),
                 ),
             )),
@@ -1119,12 +1120,13 @@ pub(crate) fn resolve(
             None => damage,
         };
         // A heavy blow knocks a player's hero down (`0x56E366`–`0x56E8CC`, #2311), outside the
-        // god mode: one down takes none; one struck by an attacker more than 4 and a roll levels
+        // god mode: one held, down or knocked back, takes none (`0x56E38D`, #4147); one struck by
+        // an attacker more than 4 and a roll levels
         // above it, for at least its health, twice at most until its marks are cleared, falls
         // (`knock_down`), thrown off its horse first, keeping a ninth of its health.
         let damage = if hero_hit && !immortal {
             let marks = knock_marks.copied().unwrap_or_default();
-            if downed.is_some() {
+            if downed.is_some() || knock_held {
                 0
             } else if opensacred_rules::fight::knocks_down(
                 (level, health.level),
@@ -2242,6 +2244,7 @@ pub fn terrify(
             Option<&Combat>,
             Option<&Holding>,
             Has<Downed>,
+            Has<crate::knock_down::KnockHeld>,
         ),
         Without<crate::ai::Mind>,
     >,
@@ -2260,9 +2263,12 @@ pub fn terrify(
     if !nearest.looked || nearest.hostiles.is_empty() {
         return;
     }
-    let Some((at, body, effects, hero_combat, holding, downed)) = hero.iter().next() else {
+    let Some((at, body, effects, hero_combat, holding, downed, knock_held)) = hero.iter().next()
+    else {
         return;
     };
+    // Held, down or knocked back, its terror fells none (`0x5474AB`, #4147).
+    let downed = downed || knock_held;
     let value = holding.map_or(0.0, |holding| {
         opensacred_rules::fight::item_effect(
             &holding.0.items,

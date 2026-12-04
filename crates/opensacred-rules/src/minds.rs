@@ -705,6 +705,46 @@ pub enum PassTerror {
 /// How many plant cages a swooping flyer's pass's terror makes about it (`0x4E26F1`).
 pub const PASS_CAGES: u32 = 10;
 
+/// The type of the mark 9 (`TYPE_NPC_TATZELANNOY`, `0x43C540`), whose special is its dash at its
+/// target (docs/re/ai.md, "The other marks", #4133).
+pub const DASHER: u32 = 56;
+/// Its dash's decision: one tick in [`DASH_ONE_IN`] (`rand() % 11` of 0, `0x4D5B77`), its target
+/// farther than [`DASH_FROM`] and nearer than [`DASH_TO`] (`0x5370B0`), with a straight way to it
+/// that the creatures on it block ([`Pursuit::way`]).
+const DASH_ONE_IN: u32 = 11;
+pub const DASH_FROM: f32 = 150.0;
+pub const DASH_TO: f32 = 700.0;
+/// A tick of its dash ([`dash_line`]): of the line of cells to its target at most [`DASH_LINE`]
+/// steps, and a figure at its first step and at every [`DASH_EVERY`]th after it.
+const DASH_LINE: u32 = 110;
+const DASH_EVERY: u32 = 19;
+/// Its dash's strike's knock-back, the event 3 of the strength 60 (`0x4E1641`).
+pub const DASH_KNOCKBACK: f32 = 60.0;
+
+/// The places of one tick of the type 56's dash from `from` at its target `to` (`0x4E18CF`,
+/// `0x4E1A0F`, `0x4E1A29`; docs/re/ai.md, "The other marks", the mark 9, #4133): along the line
+/// of cells to its target, its steps the longer of the two distances in whole units, at most
+/// [`DASH_LINE`] of them taken, the point after its first step and after every [`DASH_EVERY`]th
+/// after it, each a figure of it in sparks; it stands on the last after the tick. A point lies its
+/// steps along the longer axis, the other axis following the line's slope to the nearest whole
+/// unit (seen: 89 across after 96 along a line of (−376, +407)), so that a tick takes it 96 on.
+pub fn dash_line(from: Spot, to: Spot) -> Vec<Spot> {
+    let delta = Spot::new((to.x - from.x).trunc(), (to.y - from.y).trunc());
+    let steps = delta.x.abs().max(delta.y.abs());
+    let taken = steps.min(units(DASH_LINE));
+    (0_u32..)
+        .map(|k| k * DASH_EVERY)
+        .take_while(|&count| units(count) < taken)
+        .map(|count| {
+            let along = units(count + 1) / steps;
+            Spot::new(
+                from.x + (delta.x * along).round(),
+                from.y + (delta.y * along).round(),
+            )
+        })
+        .collect()
+}
+
 /// The terror of a swooping flyer's pass on its target, after its strike (`0x4E25E0`–`0x4E28A4`;
 /// docs/re/ai.md, "The flyers", #3597): the target's items giving the effect 855 of the value
 /// `caging` (`0x4E2616`) and its set 41 the faces `faces` of 101 (M16, `⌊20·D⌋`,
@@ -1023,6 +1063,14 @@ pub struct Mind {
     charge: Charge,
     /// A swooping flyer's step in melee ([`Swoop`], #3589).
     swoop: Swoop,
+    /// The type 56's dash at its target, the melee's sub-state 13 (#4133), which a save keeps
+    /// not: a load takes its fight up anew.
+    #[serde(skip)]
+    dashing: bool,
+    /// Whether it stands off from its target, a player's hero held by a knock-back, until the hold
+    /// ends (#4147), which a save keeps not.
+    #[serde(skip)]
+    stands_off: bool,
     /// At range: whether it moves at a run (`+0x1F8`), the chain of its shots (`+0x210`), and
     /// whether a call to fight reached it in mid-shot since its last update.
     runs_at_range: bool,
@@ -1153,6 +1201,8 @@ impl Mind {
             rides: None,
             charge: Charge::None,
             swoop: Swoop::Pass,
+            dashing: false,
+            stands_off: false,
             runs_at_range: false,
             shots: Chain::default(),
             called: false,
@@ -2031,6 +2081,8 @@ impl Mind {
         self.fighting = false;
         self.fled = false;
         self.swoop = Swoop::Pass;
+        self.dashing = false;
+        self.stands_off = false;
         self.placing = None;
         self.stepped = false;
         self.shot = false;
@@ -2775,6 +2827,8 @@ impl Mind {
             outdoors,
             strikes_down,
             levels_meet,
+            way,
+            held,
             ..
         } = *sight;
         let reach = reach_f32(self.size(), hero_size);
@@ -2784,6 +2838,39 @@ impl Mind {
         if d > GIVES_UP {
             self.leaves_fight();
             return Some(Pursues::GivesUp);
+        }
+        // From a player's hero held by a knock-back it stands off, the type 56 always and another
+        // by the balance's roll in 1,000 at a tick, until the hold ends (`0x4E066C`–`0x4E069B`,
+        // `0x54E6D0(1, 0)` at `0x4E4C69`; docs/re/ai.md, "A held creature", #4147).
+        match held {
+            Some(chance)
+                if self.stands_off || self.creature == DASHER || rng.below(1000) < chance =>
+            {
+                self.stands_off = true;
+                self.dashing = false;
+                return Some(Pursues::StandsOff);
+            }
+            Some(_) => {}
+            None => self.stands_off = false,
+        }
+        // The type 56's dash, a tick at a time until its target lies within its reach, where it
+        // strikes it (the sub-state 13, `0x4E1522`–`0x4E1ADE`, #4133).
+        if self.dashing {
+            if d.round() <= reach {
+                self.dashing = false;
+                return Some(Pursues::DashStrikes);
+            }
+            return Some(Pursues::Dashes);
+        }
+        if self.creature == DASHER
+            && !striking
+            && d.round() > DASH_FROM
+            && d.round() < DASH_TO
+            && rng.below(DASH_ONE_IN) == 0
+            && way
+        {
+            self.dashing = true;
+            return Some(Pursues::Dashes);
         }
         // A flyer of the mark 2 on the ground takes its swoop by its roll (`0x4DB7E0`, #3707).
         if !self.flying && self.swoops_by_roll() && rng.below(4) == SWOOP_ROLL {
@@ -3684,6 +3771,13 @@ pub struct Pursuit {
     /// the melee's decision strikes it only so, and else comes on, its way through the door
     /// (docs/re/fight.md, "Across a building's levels", #3852).
     pub levels_meet: bool,
+    /// Whether a straight way leads to its target that the creatures on it block but the target
+    /// (`0x4FCC80`, its flag 0), which the dash's type alone asks ([`DASHER`], #4133).
+    pub way: bool,
+    /// Where its target is a player's hero held by a knock-back (`+0x200` bit `0x40000`), the
+    /// chance in 1,000 at a tick that it stands off from it (`SleepIdleSetIdleChance`,
+    /// [`crate::fight::Rules::stands_off`], #4147).
+    pub held: Option<u32>,
 }
 
 /// The types whose models have the slot 179 (`*_FLY_LOOP`), of the flying types the crows alone
@@ -3917,6 +4011,13 @@ pub enum Pursues {
     /// A caster blinks away from its target (the black magician 10's, #1855): to the first of
     /// [`casts::BLINK_TRIES`] points about it ([`casts::blink_try`]) that a straight way reaches.
     Blinks,
+    /// The type 56 dashes a tick on at its target ([`dash_line`], #4133).
+    Dashes,
+    /// The type 56's dash reaches its target: a plain strike with no clip, the knock-back of
+    /// [`DASH_KNOCKBACK`] and the green sparks at its target (`0x4E166B`–`0x4E1716`, #4133).
+    DashStrikes,
+    /// It stands off from its target, a player's hero held by a knock-back (#4147).
+    StandsOff,
     /// It makes the weapon art `art` at its target, as a special orders it (the AI's state 11,
     /// #2564).
     MakesArt { art: u16 },
@@ -5597,6 +5698,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -5756,6 +5859,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -5869,6 +5974,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -5953,6 +6060,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         };
         let cast = |ranged_target| CastSight {
             ranged_target,
@@ -6038,6 +6147,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -6121,6 +6232,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         }
     }
 
@@ -7165,6 +7278,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -7508,6 +7623,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
             here: at(0.0, 0.0),
             hero: at(300.0, 0.0),
             walk: Some(Walking {
@@ -7564,6 +7681,8 @@ mod tests {
             outdoors: true,
             strikes_down,
             levels_meet: true,
+            way: false,
+            held: None,
             here: at(0.0, 0.0),
             hero: at(150.0, 0.0),
             walk: None,
@@ -7625,6 +7744,8 @@ mod tests {
             outdoors,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
             here: at(0.0, 0.0),
             hero: at(150.0, 0.0),
             walk: None,
@@ -7667,6 +7788,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
             here: at(0.0, 0.0),
             hero: at(150.0, 0.0),
             walk: Some(Walking {
@@ -7702,6 +7825,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
             here: Spot::default(),
             hero: at(d, 0.0),
             walk,
@@ -8364,6 +8489,161 @@ mod tests {
         assert_eq!(gargoyle.swoop, Swoop::Pass);
     }
 
+    /// Dice that give their rolls in turn.
+    struct Rolls(Vec<u32>);
+
+    impl crate::spawning::Dice for Rolls {
+        fn below(&mut self, _: u32) -> u32 {
+            self.0.remove(0)
+        }
+    }
+
+    /// The type 56 (class 8) fighting the hero in melee.
+    fn dasher() -> Mind {
+        let mut dasher = Mind::new(
+            Spot::default(),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (DASHER, 8),
+        );
+        dasher.fighting = true;
+        dasher
+    }
+
+    #[test]
+    fn the_type_56s_dash_takes_it_96_on_a_tick_a_figure_at_every_19th_step() {
+        let along = |line: Vec<Spot>| line.into_iter().map(|p| (p.x, p.y)).collect::<Vec<_>>();
+        // Seen (#4133): on a line of (−376, +407) the points after 1, 20, 39, 58, 77 and 96 steps,
+        // 89 across after 96 along.
+        assert_eq!(
+            along(dash_line(at(0.0, 0.0), at(-376.0, 407.0))),
+            [
+                (-1.0, 1.0),
+                (-18.0, 20.0),
+                (-36.0, 39.0),
+                (-54.0, 58.0),
+                (-71.0, 77.0),
+                (-89.0, 96.0)
+            ]
+        );
+        // A line of 50 whole units along its longer axis: the points after 1, 20 and 39 steps,
+        // from where it stands.
+        assert_eq!(
+            along(dash_line(at(1000.5, 2000.0), at(1051.2, 2010.0))),
+            [(1001.5, 2000.0), (1020.5, 2004.0), (1039.5, 2008.0)]
+        );
+        // Of 96 steps the last point is the line's end; of 95 it stops at the 77th.
+        assert_eq!(
+            dash_line(at(0.0, 0.0), at(0.0, -96.0)).last(),
+            Some(&at(0.0, -96.0))
+        );
+        assert_eq!(
+            dash_line(at(0.0, 0.0), at(95.0, 0.0)).last(),
+            Some(&at(77.0, 0.0))
+        );
+        assert!(dash_line(at(3.0, 4.0), at(3.5, 4.0)).is_empty());
+    }
+
+    #[test]
+    fn the_type_56_dashes_at_its_target_by_its_roll_and_strikes_it_within_its_reach() {
+        let sight = |x: f32, way: bool| Pursuit {
+            way,
+            ..listed(at(x, 0.0), 0, at(x, 0.0))
+        };
+        let dashes = |mut mind: Mind, sight: &Pursuit| {
+            mind.pursue(sight, || true, &mut Rolls(vec![0; 20])) == Some(Pursues::Dashes)
+        };
+        // By its roll of 0 in 11, its target from 151 to 699 off by a straight way that the
+        // creatures block, it takes the dash.
+        for x in [151.0, 500.0, 699.0] {
+            assert!(dashes(dasher(), &sight(x, true)), "{x}");
+        }
+        for x in [150.0, 700.0] {
+            assert!(!dashes(dasher(), &sight(x, true)), "{x}");
+        }
+        assert!(!dashes(dasher(), &sight(500.0, false)));
+        assert!(!dashes(goblin(), &sight(500.0, true)));
+        let striking = Pursuit {
+            striking: true,
+            ..sight(500.0, true)
+        };
+        assert!(!dashes(dasher(), &striking));
+        let mut fives = Rolls(vec![5; 20]);
+        assert_ne!(
+            dasher().pursue(&sight(500.0, true), || true, &mut fives),
+            Some(Pursues::Dashes)
+        );
+        // Dashing, it rolls nothing and asks no way: a tick on beyond its reach, the strike within
+        // it, and then it fights hand to hand.
+        let mut dasher = dasher();
+        let reach = reach_f32(dasher.size(), SIZE);
+        let none = &mut Rolls(Vec::new());
+        assert_eq!(
+            dasher.pursue(&sight(500.0, true), || true, &mut Rolls(vec![0])),
+            Some(Pursues::Dashes)
+        );
+        for x in [404.0, reach + 1.0] {
+            assert_eq!(
+                dasher.pursue(&sight(x, false), || true, none),
+                Some(Pursues::Dashes)
+            );
+        }
+        assert_eq!(
+            dasher.pursue(&sight(reach, false), || true, none),
+            Some(Pursues::DashStrikes)
+        );
+        assert!(matches!(
+            dasher.pursue(&sight(reach, false), || true, &mut Rolls(vec![1; 20])),
+            Some(Pursues::Strikes(_))
+        ));
+    }
+
+    #[test]
+    fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_till_the_hold_ends() {
+        let free = |x: f32| listed(at(x, 0.0), 0, at(x, 0.0));
+        let held = |x: f32| Pursuit {
+            held: Some(20),
+            ..free(x)
+        };
+        let none = &mut Rolls(Vec::new());
+        // The type 56 at once, its dash ended.
+        let mut dasher = dasher();
+        dasher.dashing = true;
+        assert_eq!(
+            dasher.pursue(&held(400.0), || true, none),
+            Some(Pursues::StandsOff)
+        );
+        assert_ne!(
+            dasher.pursue(&free(400.0), || true, &mut Rolls(vec![1; 20])),
+            Some(Pursues::Dashes)
+        );
+        // Another type by the balance's roll in 1,000: 20 fights on, 19 stands off, and standing
+        // off it rolls no more until its target is free again, when it strikes.
+        let mut goblin = goblin();
+        assert_ne!(
+            goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
+            Some(Pursues::StandsOff)
+        );
+        assert_eq!(
+            goblin.pursue(&held(130.0), || true, &mut Rolls(vec![19])),
+            Some(Pursues::StandsOff)
+        );
+        assert_eq!(
+            goblin.pursue(&held(130.0), || true, none),
+            Some(Pursues::StandsOff)
+        );
+        assert!(matches!(
+            goblin.pursue(&free(130.0), || true, &mut Rolls(vec![1; 20])),
+            Some(Pursues::Strikes(_))
+        ));
+        assert_ne!(
+            goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
+            Some(Pursues::StandsOff)
+        );
+    }
+
     /// A goblin warrior (76, class 8) fighting the hero in melee.
     fn goblin() -> Mind {
         let mut goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 8));
@@ -8379,6 +8659,8 @@ mod tests {
             outdoors: true,
             strikes_down: false,
             levels_meet: true,
+            way: false,
+            held: None,
             here,
             hero: Spot::default(),
             walk: None,
@@ -8407,6 +8689,8 @@ mod tests {
         for x in [130.0, 60.0] {
             let apart = Pursuit {
                 levels_meet: false,
+                way: false,
+                held: None,
                 ..listed(at(x, 0.0), 0, at(x, 0.0))
             };
             assert!(matches!(

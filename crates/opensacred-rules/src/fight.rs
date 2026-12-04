@@ -896,6 +896,9 @@ pub struct Rules {
     /// The riding skill's curve of a rider's `A` multiplier, per cent (`ReitenSkOff`,
     /// `ReitenSKLev`, `ReitenSKMW`, `0xAD578C` to `0xAD5794`; [`combat_with`]).
     riding: [f32; 3],
+    /// The chance in 1,000 at a tick that a creature stands off from a player's hero held by a
+    /// knock-back (`SleepIdleSetIdleChance`, `0xAD577C`; [`Rules::stands_off`]).
+    stands_off: u32,
 }
 
 impl Default for Rules {
@@ -941,6 +944,7 @@ impl Default for Rules {
             leech_with_distance: true,
             exchange: [100, 500, 2_000],
             riding: [67.0, 30.0, 100.0],
+            stands_off: 20,
             hardened: Hardened::No,
             of: Difficulty::Bronze,
         }
@@ -1382,9 +1386,20 @@ impl Rules {
                 }
                 values
             },
+            stands_off: b
+                .i32("SleepIdleSetIdleChance")
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(default.stands_off),
             hardened,
             of: difficulty,
         }
+    }
+
+    /// The chance in 1,000 at a tick that a creature of another type than the dash's stands off
+    /// from its target, a player's hero held by a knock-back (`SleepIdleSetIdleChance`, 20 in
+    /// GOG 2.28's balance; `0x4E066C`–`0x4E069B`, docs/re/ai.md, "A held creature", #4147).
+    pub fn stands_off(&self) -> u32 {
+        self.stands_off
     }
 
     /// The combat master's exchange's price of `runes` runes (`0xAD4B2C`'s word by the count): 0
