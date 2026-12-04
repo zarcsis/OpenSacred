@@ -845,6 +845,8 @@ fn a_rundum_looks_from_its_classs_part_of_its_clip() {
     // The Dwarf's without a gun from 0.4 of it (#4083).
     assert!(!rundum_looks(DWARF_RUNDUM, 0.39));
     assert!(rundum_looks(DWARF_RUNDUM, 0.41));
+    // Not at the very point: what is left must be less than its share (`0x515536`).
+    assert!(!rundum_looks(DWARF_RUNDUM, 1.0 - DWARF_RUNDUM_STARTS));
     // The Seraphim's throughout: her 1069 struck at +215 and +1249 ms of about 1.45 s.
     assert!(rundum_looks(1069, 0.0));
     assert!(rundum_looks(1069, 0.86));
