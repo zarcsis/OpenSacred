@@ -6194,6 +6194,22 @@ mod tests {
     }
 
     #[test]
+    fn a_held_heros_foe_stands_off_by_the_balances_chance() {
+        // 20 in 1,000 of GOG 2.28's balance, read from its `SleepIdleSetIdleChance`.
+        assert_eq!(Rules::default().stands_off(), 20);
+        let balance = Balance {
+            variables: vec![BalanceVariable {
+                name: "SleepIdleSetIdleChance".to_owned(),
+                offset: 0,
+                value: BalanceValue::I32(35),
+            }],
+            ..Balance::default()
+        };
+        let read = Rules::at(Some(&balance), Difficulty::Bronze);
+        assert_eq!(read.stands_off(), 35);
+    }
+
+    #[test]
     fn a_type_without_a_record_is_made_as_the_originals_crab() {
         let crab = recordless(163);
         assert_eq!((crab.class, crab.flags, crab.speed), (0, 0, [100, 200]));
