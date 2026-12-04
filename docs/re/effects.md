@@ -974,7 +974,7 @@ The game's ring follows these numbers (`poison_rings`), its clip and its ring ti
 **Seen** 2026-12-04 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, his 1099 made on himself 4 s before, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held by `hold`, `arts make 1101` on it; the order's call `0x617030`, the clips' player `0x593320`, the objects' making `0x5FBA82`, the ring's start `0x7AF840` and the strikes traced; frames by the wall clock): his clip 155 began at the blend 0.5 0.07 s after the order, and the ring, the object 1008, was made at his place and started at 1.47 s, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"); the goblin took 26 at 1.57 s and 26 more at 2.60 s.
 Its frames show his hands' green sparks alone at 1.3 and 1.4 s, a bright green disk about him some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading at 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s.
 `tools/game/arts.py capture` of both games the same day (#4119's time base, the goblin held, 1099 made 4 s before): the original's frames show his hands' sparks alone at 1.4 s, the ring about the goblin at 1.7 s and widest and faint at 2.0 s; the game's a bright disk at his feet at 1.4 s, some 210 pixels across, a ring as wide as the original's at 1.7 s, some 250 pixels, and a fainter and narrower one at 2.0 s.
-So the game's ring starts some 0.14 s before the original's, at 1.33 s against 1.47 s, by the clip's start and the act's lag that the original adds (not followed, #4135, which holds that lag for every art).
+So the game's ring starts some 0.14 s before the original's, at 1.33 s against 1.47 s, by the clip's start and the act's lag that the original adds, which the game takes for every art since #4135.
 
 ## The Daemon's blast
 
@@ -2993,7 +2993,7 @@ Read 2026-11-07 for #1092 in Ghidra and by scans of the executable (**confirmed*
 `opensacred-game` draws it since #1092 (`war_cries`, `opensacred_rules::particles::WarCry`): as the hero's war cry starts, at his casts' speed over 100 since #4085 (`fight::Combat`, 1.2 at the start), the three ghosts' models facing as the Dwarf faced, added (`models::Pass::Added`), the glow and the sparks where it burst at their own depths from his root (`fx::Orders::borne_by`); untinted.
 Since #4038 the ghosts are drawn at his place in the order, their texels at their own depths from his root as a model's, depth tested against the models and writing no depth, so that they lie over him where they are nearer and behind him where they are farther; before, they lay wholly under his model (`models::Pass::Under`), by the reading of #2178 that the original draws the system before him.
 The ghosts grow by `0.013·φ` per sixtieth of a second, the original's pace at 60 frames a second, rather than per frame.
-Not followed: the object is made as the order is taken, not at the world's first tick after it (#4135).
+Since #4135 the object is made at the world's first tick after the order, as the art's clip starts there.
 **Seen** 2026-11-07 in the game (not beside the original): the Dwarf of level 1 crying, three translucent blue dwarfs rising over him one after another, then blue sparks leaping about his feet in a ring of light.
 
 ## The Dwarf's war cry's sign
