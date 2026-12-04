@@ -2192,3 +2192,16 @@ fn the_effects_records_are_read_from_the_images_0x9dc() {
     assert_eq!((norms[0][0], norms[1][0]), (1.5, 2.5));
     assert!(names::norms(&image[..image.len() - 1]).is_empty());
 }
+
+#[test]
+fn a_dropped_item_read_without_its_amount_and_sockets_is_one_with_none() {
+    // A save written or trimmed by hand may leave both out (#4100).
+    let mut text = serde_json::to_value(gold_pile(7)).expect("a drop as JSON");
+    let fields = text.as_object_mut().expect("a drop's fields");
+    fields.remove("amount");
+    fields.remove("socketed");
+    let read: Dropped = serde_json::from_value(text).expect("a drop without them");
+    assert_eq!(read.amount, 1);
+    assert!(read.socketed.is_empty());
+    assert_eq!(read.item, gold_pile(7).item);
+}
