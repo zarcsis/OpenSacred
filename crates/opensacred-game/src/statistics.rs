@@ -154,6 +154,9 @@ impl Tally {
 /// last, and by each type below 768 the kills, the highest level killed and the two hit chances
 /// at its first kill of that level.
 #[derive(Resource, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the regions' kills (`opensacred_rules::regions::Kills`), which the saves'
+// layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "HeroKills")]
 pub struct Kills {
     latest: std::collections::VecDeque<Foe>,
     types: std::collections::BTreeMap<u32, Kind>,

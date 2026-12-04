@@ -89,6 +89,9 @@ const SEED: usize = 0x335;
 /// whose and its bearer by its name, and its flames, dice, place and the place before, none for
 /// one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "FireSkinLook")]
 pub struct SavedLook {
     spiral: bool,
     hero: bool,

@@ -20,6 +20,9 @@ use crate::spawning::Rng;
 
 /// The counts of the hero's effects 18, each in the entry's first word (`+8`), in their order.
 #[derive(Component, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the quests' counts (`opensacred_rules::quests::Counts`), which the saves'
+// layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "GlanceCounts")]
 pub(crate) struct Counts(Vec<u32>);
 
 impl bevy::ecs::entity::MapEntities for Counts {

@@ -7,6 +7,16 @@
 //! refuses a save only where a part does not read, naming the file, the part and RON's error,
 //! not for its version ([`VERSION`]). The saves lie in `saves/` beside the settings' file.
 //!
+//! The saves of an older layout keep loading (#4097): a field added to a saved structure is an
+//! `Option`, or takes `#[serde(default)]` where its type's default is the state that an older save
+//! stands for, else `#[serde(default = "…")]`; a renamed field or variant keeps its old name by
+//! `#[serde(alias = "…")]`; a removed field is passed over by the read. A removed variant, a
+//! changed type, or a new field with no right state for older saves is a deliberate break, made
+//! only where keeping them costs more than it is worth: it removes the recorded layouts that it
+//! cannot read, and its pull request names it. Each layout since the RON saves is recorded in
+//! `saves-layouts/` beside the crate's manifest, and a test reads sample saves of every one with
+//! today's types (`layouts`).
+//!
 //! The first part (#1957) keeps the hero: its class, name, difficulty, values, items, arts,
 //! combos, effects, statistics and place, and the calendar. A load starts a game of the save's
 //! hero as a new game starts, then puts the saved values back once the hero stands, after the
@@ -82,11 +92,11 @@ use crate::{arts, drops, making};
 
 /// The saves' version, the layout that wrote a save, which its header keeps and a report can
 /// name: raised at each change of a saved structure's layout, which a test traces from the types
-/// and pins beside it (`the_saves_layout_is_its_versions`, #2306). Since the version 92 (#4095)
-/// a save is RON, read by its fields' names, and a load refuses one only where a part does not
-/// read, never for its version alone; up to the version 91 it was postcard, read by the fields'
-/// order alone, and a save of another version was refused, as the original's load refuses one
-/// (`0x61B6F0`). The version 5
+/// and compares with the layout recorded for the version in `saves-layouts/` (#2306, #4097). Since
+/// the version 92 (#4095) a save is RON, read by its fields' names, and a load refuses one only
+/// where a part does not read, never for its version alone; up to the version 91 it was postcard,
+/// read by the fields' order alone, and a save of another version was refused, as the original's
+/// load refuses one (`0x61B6F0`). The version 5
 /// (#1125) keeps the levels of the scripts' items lying and the creatures' placements as they
 /// stand since #2249, #2290 and #2305, which the version 4 had changed under it (#2306); the
 /// version 6 keeps no effect's source (#2308); the version 7 the hero's own horse (#2301); the
@@ -2145,6 +2155,9 @@ impl Plugin for SavesPlugin {
 }
 
 #[cfg(test)]
+mod layouts;
+
+#[cfg(test)]
 pub(crate) mod tests {
     use super::*;
 
@@ -2491,74 +2504,6 @@ pub(crate) mod tests {
         assert!(at("62: 186") < at("63: 189"));
         let back: crate::npcs::Saved = ron::from_str(&text).unwrap();
         assert_eq!(back, forward);
-    }
-
-    /// The layout of every structure that a save holds (#2306), traced from their types: each
-    /// container's fields in order with their formats, each enum's variants, of which a digest is
-    /// recorded beside the version.
-    fn layout_digest() -> u64 {
-        // The tracer follows only the first variant of an enum within another type: the enums
-        // that it leaves incomplete are traced again, round by round, until none is left.
-        let mut again: Vec<String> = Vec::new();
-        loop {
-            match traced(&again) {
-                Ok(registry) => {
-                    // FNV-1a over the registry's text, its containers in the order of their names.
-                    return format!("{registry:?}")
-                        .bytes()
-                        .fold(0xCBF2_9CE4_8422_2325, |digest, byte| {
-                            (digest ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)
-                        });
-                }
-                Err(serde_reflection::Error::MissingVariants(names)) => {
-                    assert!(
-                        names.iter().any(|name| !again.contains(name)),
-                        "the enums {names:?} stay incomplete after {ROUNDS} rounds"
-                    );
-                    again.extend(names);
-                    again.sort();
-                    again.dedup();
-                }
-                Err(e) => panic!("tracing the saves' layout: {e}"),
-            }
-        }
-    }
-
-    /// The rounds of tracing that cover every variant of the enums within the saved structures,
-    /// each round one more variant of each.
-    const ROUNDS: usize = 256;
-
-    /// The saved structures traced in [`ROUNDS`] rounds, the enums `again` traced again at each
-    /// but the last, which tells those still incomplete.
-    fn traced(again: &[String]) -> serde_reflection::Result<serde_reflection::Registry> {
-        use serde_reflection::{Samples, Tracer, TracerConfig};
-        let mut tracer = Tracer::new(TracerConfig::default());
-        let samples = Samples::new();
-        for round in 0..=ROUNDS {
-            tracer.trace_type_once::<Header>(&samples)?;
-            tracer.trace_type_once::<Hero>(&samples)?;
-            tracer.trace_type_once::<Scripts>(&samples)?;
-            tracer.trace_type_once::<World>(&samples)?;
-            tracer.trace_type_once::<Live>(&samples)?;
-            if round < ROUNDS {
-                for name in again {
-                    tracer.check_incomplete_enum(name);
-                }
-            }
-        }
-        tracer.registry()
-    }
-
-    #[test]
-    fn the_saves_layout_is_its_versions() {
-        assert_eq!(
-            (VERSION, layout_digest()),
-            (92, 0x9F10_0256_7A9E_17FC),
-            "a saved structure's layout changed: keep the saves before it reading (a new field an \
-             Option, or #[serde(default)] where its default is right for them; a renamed field or \
-             variant #[serde(alias)]), raise VERSION and record the new digest beside it (only \
-             the digest where nothing but a name or the tracer changed)"
-        );
     }
 
     #[test]

@@ -53,6 +53,9 @@ const SEED: usize = 0x352;
 /// A lost soul's look as a save keeps it with its disk (#3776, `spells::SpellLook`): its seconds,
 /// and its soul, dice, place and the place before, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "LostSoulLook")]
 pub struct SavedLook {
     seconds: f32,
     shown: Option<(LostSoul, Rng, Vec3, Option<Vec3>)>,

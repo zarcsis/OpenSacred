@@ -79,6 +79,7 @@ cargo nextest run -p opensacred-rules --run-ignored only -E 'binary(oracle)'   #
 cargo nextest run --workspace --run-ignored only -E 'test(scene)'   # the screenshot test (a GPU)
 UPDATE_SCREENSHOTS=1 cargo nextest run --workspace --run-ignored only -E 'test(scene)'   # new reference
 UPDATE_CODE_MAP=1 cargo nextest run -p opensacred-docs   # docs/11-code-map.md made again from the sources' headers
+UPDATE_SAVES_LAYOUT=1 cargo nextest run -p opensacred-game -E 'test(/saves::layouts/)'   # the saves' layout recorded as crates/opensacred-game/saves-layouts/<saves::VERSION>.ron, once VERSION is raised (#4097)
 cargo deny check                                    # licenses, vulnerabilities, sources
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items   # the doc comments' links, as CI checks them
 cargo mutants -p opensacred-rules --jobs 16 --output <scratch>   # the crate's mutants, the missed ones in <scratch>/mutants.out/missed.txt (.cargo/mutants.toml; --iterate skips those caught before, --in-diff FILE keeps to a diff's lines; docs/03 §3.4)

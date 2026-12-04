@@ -59,6 +59,9 @@ const SEED: usize = 0x348;
 /// An iceberg's look as a save keeps it with its object (#3775): its seconds, and its ice and
 /// dice, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
+// RON writes no names.
+#[serde(rename = "IcebergLook")]
 pub struct SavedLook {
     seconds: f32,
     shown: Option<(Iceberg, Rng)>,

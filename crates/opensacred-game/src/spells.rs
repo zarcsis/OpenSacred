@@ -126,6 +126,9 @@ struct Disarms(u32);
 
 /// Whom an [`Aura`] strikes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+// Named apart from the bolts' strikes (`bolts::Strikes`), which the saves' layouts trace by name
+// (#4097); RON writes no names.
+#[serde(rename = "AuraStrikes")]
 enum Strikes {
     About,
     Bearer,
@@ -315,7 +318,7 @@ fn stand_in(
 /// play, its damages' multipliers and its strikes' factor (`fight::Rules::trap_factor`), where it
 /// flies from and to, its level, the part of its course flown, and whether its throw has sounded.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(rename = "TrapBall")]
+#[serde(rename = "SpellTrapBall")]
 struct Ball {
     #[serde(with = "crate::names::required")]
     caster: Entity,
@@ -334,6 +337,9 @@ struct Ball {
 /// factor, its level, the time until it is armed and its life, and the level at or below which it
 /// slays outright.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' pentagram (`opensacred_rules::particles::Pentagram`), which the
+// saves' layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "TrapPentagram")]
 struct Pentagram {
     #[serde(with = "crate::names::required")]
     caster: Entity,
@@ -1190,6 +1196,9 @@ fn inside(zone: &Banishing, at: Vec3) -> bool {
 /// A meteor of the Mage's hail: its caster, where it lands, its damages, its level, and how long
 /// until it lands.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' meteor (`opensacred_rules::particles::Meteor`), which the saves'
+// layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "SpellMeteor")]
 struct Meteor {
     #[serde(with = "crate::names::required")]
     caster: Entity,
@@ -1761,6 +1770,9 @@ pub(crate) struct Fades(pub(crate) f32);
 /// The demon fire's object (1015, `0x528566`): until when it strikes and how long it lives
 /// (`opensacred_rules::spells::hellfire_times`); its look is `demon_fires`'.
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' demon fire (`opensacred_rules::particles::DemonFire`), which the
+// saves' layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "SpellDemonFire")]
 pub(crate) struct DemonFire {
     pub(crate) times: (f32, f32),
 }
@@ -1768,6 +1780,9 @@ pub(crate) struct DemonFire {
 /// The Dwarf's sign of his mines, going with him: its caster, the mines it still carries and
 /// all it carried, its cooldown, the mines' damages and its level; its look is `mines`'.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' mine sign (`opensacred_rules::particles::MineSign`), which the
+// saves' layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "SpellMineSign")]
 pub(crate) struct MineSign {
     #[serde(with = "crate::names::required")]
     caster: Entity,
@@ -3593,6 +3608,9 @@ fn killed(
 /// A tentacle at a corpse (1013 of the variant 1, `0x7B1990`): how long it stands before it
 /// sinks; its tendrils and rings rise from it (`tentacles`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' tentacle (`opensacred_rules::particles::Tentacle`), which the
+// saves' layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "CorpseTentacle")]
 pub(crate) struct Tentacle {
     pub(crate) stands: f32,
 }
@@ -3601,6 +3619,9 @@ pub(crate) struct Tentacle {
 /// follows and for how long, his effect's seconds; its rings turn about his feet
 /// (`tentacles`), which ends it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+// Named apart from the particles' tentacle aura (`opensacred_rules::particles::TentacleAura`),
+// which the saves' layouts trace by name (#4097); RON writes no names.
+#[serde(rename = "SpellTentacleAura")]
 pub(crate) struct TentacleAura {
     #[serde(with = "crate::names::required")]
     pub(crate) bearer: Entity,
