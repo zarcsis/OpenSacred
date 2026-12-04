@@ -70,6 +70,13 @@ impl Attack {
         self.target
     }
 
+    /// Its target `from` handed to `to` (`spells`' changeling).
+    pub(crate) fn hand_target(&mut self, from: Entity, to: Entity) {
+        if self.target == Some(from) {
+            self.target = Some(to);
+        }
+    }
+
     /// The hero's attack on `target`, as a click on it orders it, the button not held (the
     /// console's `attack`).
     pub fn ordered(target: Entity) -> Self {

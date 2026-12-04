@@ -1537,7 +1537,8 @@ pub struct Boon {
     pub starts: Vec<(Effect, f32)>,
     /// The keys whose effects it takes off at its point, before it gives its own.
     pub replaces: Vec<u32>,
-    /// Whether it ends as it gives them, the rest of its clip cut (the Seraphim's 1018).
+    /// Whether it ends as it gives them, the rest of its clip cut (the Dark Elf's 1044, the
+    /// Daemon's 1094).
     pub ends: bool,
 }
 
@@ -1551,8 +1552,8 @@ pub struct Boon {
 ///   seconds (`0x506770`);
 /// - the Gladiator's 1015 below 0.3 the effects 1 and 2 of `a` for `b` seconds (`0x4FF0B0`);
 /// - the Seraphim's 1018 below 0.5 the effect [`BFG`] of the whole value `L` for `b` seconds,
-///   and it ends (`0x5038F0`; seen: 30 s at the level 1), and her 1019 below 0.35 the effect
-///   [`RAILGUN`] so (its object 844 left out);
+///   its clip playing on to its end (`0x5038F0`, `0x503B52`; seen: 30 s at the level 1, #4065),
+///   and her 1019 below 0.35 the effect [`RAILGUN`] so (its object 844 left out);
 /// - the Dwarf's 1089 below 0.2 the effects 1 of `a` and 2 of `b` for `L·[+0x64] + [+0x60]`
 ///   hundredths of a second (`0x514790`; to the hero, whom `0x51D840` refuses it while they
 ///   hold; a friend's effects of it raised by `0x5904E0`, not followed);
@@ -1596,8 +1597,8 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
             ends: true,
         });
     }
-    // The Seraphim's 1018 and 1019 their effects of the whole value `L`, and they end
-    // (`0x5038F0`).
+    // The Seraphim's 1018 and 1019 their effects of the whole value `L`, their clips playing on
+    // to their ends, which lift her and raise the staff (`0x5038F0`, `0x503B52`; #4065).
     if let Some((id, point)) = match record.id {
         1018 => Some((BFG, 0.5)),
         1019 => Some((RAILGUN, 0.65)),
@@ -1616,7 +1617,7 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
             clears: Vec::new(),
             starts: Vec::new(),
             replaces: Vec::new(),
-            ends: true,
+            ends: false,
         });
     }
     // The Dwarf's 1082 below 0.9 its effect 47 of the whole value `b`, the value `[+0x60]` and
@@ -2416,10 +2417,12 @@ pub fn jump_landing(from: [f32; 2], to: [f32; 2], reach: Option<u32>) -> [f32; 2
 /// - 1097: the effects 3 (the physical damage's multiplier) of `([+0x60] + [+0x64]·L) / 100`
 ///   and 1 (`A`'s) of `([+0x68] + [+0x6C]·L) / 100`, 0.15 + 0.05·L each, and 7 (the first
 ///   resistance) of `[+0x58] + [+0x5C]·L` (10 + 20·L);
-/// - 1098, 1099 and 1100: the effect 53 (`fight::effects::TURNS`) of the whole value 1, the value
-///   `[+0x6C] / 1000` (0.871) and the level `0x100`, `0x300` or `0x200`, turning 0.129 of the
-///   physical damage into fire, poison or magic, and the effect 8, 10 or 9 (that kind's
-///   resistance) of 10 + 20·L;
+/// - 1098, 1099 and 1100: the effect 53 (`fight::effects::TURNS`) of the whole value `L`, the
+///   value `[+0x6C] / 1000` (0.871) and the level `0x100`, `0x300` or `0x200`, turning
+///   `1 − 0.871^L` of the physical damage into fire, poison or magic
+///   ([`crate::fight::turned`]), and the effect 8, 10 or 9 (that kind's resistance) of 10 + 20·L;
+///   while it holds, the recompute raises a kind's second multiplier by `0.02·L`
+///   ([`crate::fight::form_rise`]);
 ///
 /// each keyed by the art, with the effect 60 keyed by [`DAEMON_FORM`] (its whole value, an id, not
 /// kept).
@@ -2438,10 +2441,10 @@ pub fn form(record: &WeaponArt, level: u32) -> Option<Boon> {
     let seconds = by_level(record.factor).min(180.0);
     let resistance = by_level(record.value_58);
     let aura = narrow(f64::from(record.value_68[1]) / 1000.0);
-    // The effect 53 of the whole value 1 and the kinds from the physical to the form's.
+    // The effect 53 of the whole value `L` and the kinds from the physical to the form's.
     let turns = |kinds| Effect {
         level: kinds,
-        ..keyed(53, 1, aura, art)
+        ..keyed(53, i32::try_from(level).unwrap_or(i32::MAX), aura, art)
     };
     let mut effects = match record.id {
         1097 => vec![

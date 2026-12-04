@@ -20,7 +20,7 @@
 
 use opensacred_data::tables::{Arts as Tables, Spell, WeaponArt};
 use opensacred_rules::arts::{self, Arts, Speeds};
-use opensacred_rules::fight::KINDS;
+use opensacred_rules::fight::{self, KINDS};
 
 use super::{Line, Piece, WHITE};
 
@@ -1206,12 +1206,19 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 1099 => ("UI_REDIRECT_PHY2POISON", "INVENTAR_RES_POISON"),
                 _ => ("UI_REDIRECT_PHY2MAGIC", "INVENTAR_RES_MAGIC"),
             };
-            let kept = v.weapon.map_or(0.0, |w| {
-                (f64::from(0.001_f32) * f64::from(w.value_68[1]))
-                    .powi(i32::try_from(v.level).unwrap_or(i32::MAX))
-            });
+            // The part its effect 53 turns, as the recompute turns it (`fight::turned`).
+            let turned = v
+                .weapon
+                .and_then(|w| arts::form(w, v.level))
+                .and_then(|boon| {
+                    boon.effects
+                        .iter()
+                        .find(|(effect, _)| effect.id == fight::effects::TURNS)
+                        .map(|(effect, _)| fight::turned(effect))
+                })
+                .unwrap_or(0.0);
             vec![
-                pc(k(redirect), ftol(100.0 * (1.0 - kept))),
+                pc(k(redirect), ftol(100.0 * f64::from(turned))),
                 plain(format!("{} {:+}", k(resistance), ftol(v.w58()))),
                 seconds(n(1097), ftol(v.w50().min(180.0))),
             ]

@@ -4304,10 +4304,27 @@ fn banish(
 /// `HELF_VERWANDLUNG_HIT`, which the changeling's object plays as it starts (845, `0x795E20`).
 const CHANGE_SOUND: u32 = 2064;
 
+/// Hands the foe `from` of every creature, and the hero's target, to `to`: to the changeling's
+/// animal as it stands in for its creature, and back to the creature as it changes back. The
+/// original's change keeps the creature's own object, so that a target held by it still names it,
+/// and its followers and the creatures that fought it fight it on (the effect 20's adder,
+/// `0x5848A8`; docs/re/arts.md, "The changed creature", #4089).
+fn hand_foes(world: &mut World, from: Entity, to: Entity) {
+    let mut minds = world.query::<&mut ai::Mind>();
+    for mut mind in minds.iter_mut(world) {
+        mind.hand_foe(from, to);
+    }
+    let mut attacks = world.query::<&mut crate::attack::Attack>();
+    for mut attack in attacks.iter_mut(world) {
+        attack.hand_target(from, to);
+    }
+}
+
 /// Changes `original` into an `animal` for `seconds` (the effect 20's adder, `0x5848A8`): an
 /// animal of its level and health where it stands, made peaceful and then standing in for it
-/// ([`stand_in`]), it hidden, its mind and its place in the way kept, with the changeling's
-/// sound there ([`CHANGE_SOUND`]).
+/// ([`stand_in`]), it hidden, its mind and its place in the way kept, the foes it was and the
+/// hero's target handed to the animal ([`hand_foes`]), with the changeling's sound there
+/// ([`CHANGE_SOUND`]).
 fn change(world: &mut World, original: Entity, animal: u32, seconds: f32) {
     let (Some(at), Some(mind), Some(way), Some(health)) = (
         world.get::<Transform>(original).map(|at| at.translation),
@@ -4373,6 +4390,7 @@ fn change(world: &mut World, original: Entity, animal: u32, seconds: f32) {
             left: seconds,
         },
     ));
+    hand_foes(world, original, made);
     world
         .entity_mut(original)
         .remove::<(ai::Mind, InTheWay, crate::npcs::Walk, crate::npcs::Strikes)>()
@@ -4386,10 +4404,10 @@ fn change(world: &mut World, original: Entity, animal: u32, seconds: f32) {
 }
 
 /// Changes each changeling's creature back once its time is out, where the animal stands with
-/// the animal's health, the animal gone (the effect 20's taker, `0x587F6A`). One whose animal
-/// died dies there unseen and goes, its death's function run: the animal's death was its kill,
-/// its drop and its body, as the original's creature dies as the animal (docs/re/arts.md, "The
-/// changed creature").
+/// the animal's health, the animal gone and the foes it was handed back ([`hand_foes`]; the
+/// effect 20's taker, `0x587F6A`). One whose animal died dies there unseen and goes, its death's
+/// function run: the animal's death was its kill, its drop and its body, as the original's
+/// creature dies as the animal (docs/re/arts.md, "The changed creature").
 fn changelings(
     mut commands: Commands,
     time: Res<Time>,
@@ -4438,6 +4456,7 @@ fn changelings(
                 entity.insert((dies, crate::fight::Vanishes::default()));
             } else {
                 entity.insert(Visibility::Inherited);
+                hand_foes(world, animal, original);
             }
         });
     }

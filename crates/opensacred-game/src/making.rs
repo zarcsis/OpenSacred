@@ -116,6 +116,12 @@ pub struct Playing {
     /// original's load plays the slot in play anew: its hits, shots and regeneration counted on,
     /// so that none acts twice.
     resume: bool,
+    /// Its clip, none for a loaded save's art until its clip plays again.
+    clip: Option<Handle<AnimationClip>>,
+    /// The hero's graph its node lies in ([`Clips::graph_id`]).
+    graph: AssetId<AnimationGraph>,
+    /// How far its clip had played, in the clip's seconds, at the last frame.
+    played: f32,
 }
 
 /// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
@@ -242,6 +248,9 @@ impl crate::doings::Saves for Playing {
             level: saved.level,
             factor: saved.factor,
             resume: true,
+            clip: None,
+            graph: AssetId::default(),
+            played: 0.0,
         })
     }
 }
@@ -1147,6 +1156,9 @@ fn make(
                     level,
                     factor: 1.0,
                     resume: false,
+                    clip: Some(clip.clone()),
+                    graph: clips.graph_id(),
+                    played: 0.0,
                 });
                 continue;
             }
@@ -1804,6 +1816,9 @@ fn make(
                 level,
                 factor,
                 resume: false,
+                clip: Some(clip),
+                graph: clips.graph_id(),
+                played: 0.0,
             });
             // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
             crate::weapon_streaks::lay(
@@ -1818,12 +1833,27 @@ fn make(
         if std::mem::take(&mut playing.resume) {
             transitions
                 .play(&mut player, playing.node, Duration::ZERO)
-                .set_speed(playing.length / playing.seconds.max(f32::EPSILON));
+                .set_speed(playing.rate());
+            playing.graph = clips.graph_id();
+            playing.clip = clips.clip_at(playing.node).cloned();
+        } else if playing.graph != clips.graph_id() {
+            // The hero's clips made anew under it, its model kept, as the BFG comes into the
+            // Seraphim's hands at her 1018's act (`arsenal`): its clip plays on in the new graph
+            // from where it was, as the original's plays on to its end (`0x503B52`, #4065).
+            if let Some(node) = playing.clip.as_ref().and_then(|clip| clips.node_of(clip)) {
+                transitions
+                    .play(&mut player, node, Duration::ZERO)
+                    .seek_to(playing.played)
+                    .set_speed(playing.rate());
+                playing.node = node;
+            }
+            playing.graph = clips.graph_id();
         }
         let Some(active) = player.animation(playing.node) else {
             end(&mut commands);
             continue;
         };
+        playing.played = active.seek_time();
         let done = active.seek_time() / playing.length;
         let finished = active.is_finished();
         let hit = |target: Entity, playing: &Playing| fight::Hit {
@@ -3276,7 +3306,7 @@ fn make(
                             );
                             boon_of(arts, record, playing.level, (glance, flight_times))
                         });
-                    // The Seraphim's 1018 and 1019 end as they give their effects (`0x5038F0`).
+                    // The soulcatcher and the Daemon's 1094 end as they give their effects.
                     let ends = boon.as_ref().is_some_and(|boon| boon.ends);
                     // An art of the launch type 2 made on a friend gives it its effects and its
                     // sights there (`0x5490B0`; 1015's target, the wards' objects at it; #3124).
@@ -4323,6 +4353,9 @@ mod tests {
             level: 3,
             factor: 1.0,
             resume: false,
+            clip: None,
+            graph: AssetId::default(),
+            played: 0.0,
         };
         let saved = playing.saved(&Moment::default()).unwrap();
         let bytes = postcard::to_stdvec(&saved).unwrap();

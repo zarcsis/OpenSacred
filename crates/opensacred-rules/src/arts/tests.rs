@@ -1594,6 +1594,9 @@ fn the_daemons_forms_replace_each_other() {
         (53, 1, 0x100, 8)
     );
     assert!((aura.value - 0.871).abs() < 1e-6 && (resistance.value - 30.0).abs() < 1e-6);
+    // The effect 53's whole value is the form's level, the power of its value (#4096).
+    let tenth = form(&record(1098, [0, 0], [0, 871]), 10).unwrap();
+    assert_eq!(tenth.effects[0].0.whole, 10);
     assert_eq!(
         form(&record(1099, [0, 0], [0, 871]), 1).unwrap().effects[1]
             .0
@@ -1921,7 +1924,8 @@ fn the_seraphims_energy_bolts_give_her_their_effect_at_their_own_clip() {
     // Seen at the level 1: the effect 17 of the whole value 1 for 30 s, below 0.35 of its clip.
     let given = boon(&bolts, 1, 1.0).unwrap();
     assert_eq!(given.point, 0.65);
-    assert!(given.ends);
+    // Its clip plays on to its end (`0x503B52`, #4065).
+    assert!(!given.ends);
     assert_eq!(
         given
             .effects
