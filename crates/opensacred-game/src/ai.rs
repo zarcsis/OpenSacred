@@ -56,6 +56,12 @@ use crate::paths;
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
 
+/// The sparks of a flyer's swoop and a rider's pass at their target: the object 842 made there
+/// with the art 1002, whose start bursts its plain 600 green sparks at the target's neck and
+/// lights the night at it (`0x4E28A4`, `0x4E2FE6`; docs/re/effects.md, "The hit sparks"), as
+/// `hit_sparks` bursts the Gladiator's awe's (the trample's); not 1002, whose strikes `hit_sparks`
+/// bursts as the Wood Elf's.
+const PASS_SPARKS: u16 = crate::trample::TRAMPLE_SPARKS;
 /// How near a door's point, along each axis, a creature going for the door stands where it is
 /// (`0x53A170`).
 const AT_THE_DOOR_POINT: f32 = 25.0;
@@ -2005,8 +2011,8 @@ fn pursue(
             }
             Pursues::Passes { to } => {
                 debug!("ai: {entity} strikes the hero in passing");
-                // A plain strike with no clip, and the 842's sparks at its target
-                // (`0x4EA3F0`, the value 1002; **hypothesis**: the green hit sparks).
+                // A plain strike with no clip, and the 842's sparks at its target, their light
+                // there (`0x4E2FE6`–`0x4E308D`, [`PASS_SPARKS`]).
                 commands.queue(move |world: &mut World| {
                     world.write_message(crate::fight::Hit {
                         attacker: entity,
@@ -2024,8 +2030,8 @@ fn pursue(
                         marks: false,
                     });
                     world.write_message(crate::hit_sparks::Spark {
-                        art: crate::trample::TRAMPLE_SPARKS,
-                        by: entity,
+                        art: PASS_SPARKS,
+                        by: aimed,
                         on: aimed,
                     });
                 });
@@ -2050,6 +2056,15 @@ fn pursue(
                     passes.write(SwoopPassed {
                         flyer: entity,
                         target: aimed,
+                    });
+                    // The 842's sparks at its target after each pass's strike, whatever the
+                    // terror, their light there (`0x4E28A4`–`0x4E2948`, [`PASS_SPARKS`], #4104).
+                    commands.queue(move |world: &mut World| {
+                        world.write_message(crate::hit_sparks::Spark {
+                            art: PASS_SPARKS,
+                            by: aimed,
+                            on: aimed,
+                        });
                     });
                     hits.write(crate::fight::Hit {
                         attacker: entity,

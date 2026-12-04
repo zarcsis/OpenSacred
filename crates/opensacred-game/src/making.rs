@@ -1753,13 +1753,14 @@ fn make(
                 }
             }
             // A `Rundum` and the whirling blow start their regeneration as they start, by their
-            // classes' groups (`arts::rundum_starts`, #2995); the hurled blades, the backbreaker
-            // and the domination likewise, each its own group.
+            // classes' groups (`arts::rundum_starts`, #2995), but the Gladiator's and the
+            // Dwarf's, later; the hurled blades likewise, its own group. The backbreaker starts
+            // its at its let-go and the domination at its point (#4073).
             if matches!(style, Style::Rundum | Style::Whirl) {
                 if let Some(group) = arts::rundum_starts(making.art) {
                     arts.start_with(making.art, 1.0, group);
                 }
-            } else if matches!(style, Style::Blades | Style::Backbreaker | Style::Dominate) {
+            } else if style == Style::Blades {
                 arts.start(making.art);
             }
             info!(
@@ -1920,6 +1921,9 @@ fn make(
                     }
                     continue;
                 }
+                // Its regeneration starts there, whatever the target, with the group 1024 for
+                // both arts (`0x51258F`–`0x5125A9`, `0x512CCB`, #4073).
+                arts.start_with(making.art, 1.0, Some(arts::DOMINATION));
                 let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                 let ranked = ranks.get(playing.target).map(|rank| rank.0).ok();
                 let common = !matches!(
@@ -2234,12 +2238,16 @@ fn make(
                 // `backbreaker`); the target stays held by a roll, else its timer comes back
                 // within 0.5 s (`0x4FF0B0`).
                 let point = playing.points.first().copied().unwrap_or(0.5);
+                // Its regeneration starts at its end, whether it let its target go or found it
+                // gone, with the group 0 (`0x4FFB49`–`0x4FFB5A`, #4073).
                 if !due(point, done) {
                     if finished {
+                        arts.start_with(making.art, 1.0, None);
                         end(&mut commands);
                     }
                     continue;
                 }
+                arts.start_with(making.art, 1.0, None);
                 if let Ok((_, _, _, health)) = creatures.get(playing.target)
                     && health.current > 0
                 {
@@ -3626,11 +3634,12 @@ fn make(
                     }
                     continue;
                 }
-                // Without one its regeneration below 0.6 of its clip left, once, of the group 0
-                // (`0x51556D`, #3011).
-                if making.art == arts::DWARF_RUNDUM
+                // The Gladiator's, and the Dwarf's without a gun, start their regeneration below
+                // a part of the clip left, once, of the group 0 (`0x500CCC`, `0x51556D`; #3011,
+                // #4073).
+                if let Some(left) = arts::rundum_starts_late(making.art)
                     && !playing.regenerated
-                    && due(1.0 - arts::DWARF_RUNDUM_STARTS, done)
+                    && due(1.0 - left, done)
                 {
                     arts.start_with(making.art, 1.0, None);
                     playing.regenerated = true;
