@@ -624,7 +624,8 @@ fn execute(command: Command) -> Result<ExitCode> {
                 let s = summary.stats;
                 println!(
                     "{pak}: {} models, {} motions -> {}\n  {} meshes ({} helper meshes left out), \
-                     {} primitives, {} vertices, {} triangles\n  replaced: {} zero normals; \
+                     {} primitives, {} vertices ({} of Granny's rendering states, {} of them \
+                     positions no corner uses), {} triangles\n  replaced: {} zero normals; \
                      reduced to 4 influences: {} vertices; outer scale/shear nodes: {} bones, \
                      sampled for shear: {} tracks\n  embedded textures: {} written into the file, {} \
                      bound to texture.pak by name; texture materials without image: {} not in \
@@ -638,6 +639,8 @@ fn execute(command: Command) -> Result<ExitCode> {
                     s.helper_meshes,
                     s.primitives,
                     s.vertices,
+                    s.state_vertices,
+                    s.unused_positions,
                     s.triangles,
                     s.zero_normals,
                     s.reduced_vertices,

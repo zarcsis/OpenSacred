@@ -703,6 +703,66 @@ mod tests {
         fs::remove_dir_all(out).unwrap();
     }
 
+    /// `DWARF.GRN`'s meshes, the body, the head and the skirt, hold their Granny rendering states'
+    /// vertices first, as many as the original's states probed for #4167 (docs/02 §4.5): 1,017,
+    /// two of them the body's positions that no corner uses, 584 and 110. glTF-Validator
+    /// (`GLTF_VALIDATOR`, else `gltf_validator` from `PATH`) finds no error and no warning.
+    #[test]
+    #[ignore = "needs the game files in OriginalGame/ and glTF-Validator"]
+    fn the_dwarfs_meshes_hold_the_originals_states() {
+        let game = opensacred_locate::original();
+        let out = scratch_dir("models-states");
+        let (pak, dir_name) = PAKS[0];
+        let dst = output_dir(&out, dir_name);
+        let textures = TextureIndex::read(&game).unwrap();
+        let only = ["dwarf.grn".to_owned()];
+        let summary = convert_pak(&game.join(pak), &dst, &textures, &only).unwrap();
+        assert_eq!(summary.models, 1);
+        assert_eq!(
+            (summary.stats.state_vertices, summary.stats.unused_positions),
+            (1017 + 584 + 110, 2)
+        );
+
+        let path = dst.join("0722-dwarf.glb");
+        let glb = fs::read(&path).unwrap();
+        let json_len =
+            usize::try_from(u32::from_le_bytes(glb[12..16].try_into().unwrap())).unwrap();
+        let json: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+        let states: Vec<u64> = json["meshes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|mesh| mesh["extras"]["state"].as_u64().unwrap())
+            .collect();
+        assert_eq!(states, [1017, 584, 110]);
+
+        // The textures it refers to, converted next to it.
+        let texture_pak = read_game_file(&game.join(textures::PAKS[0].0)).unwrap();
+        let texture_pak = TexPak::parse(&texture_pak).unwrap();
+        let texture_dir = textures::output_dir(&out, textures::PAKS[0].1);
+        fs::create_dir_all(&texture_dir).unwrap();
+        for image in json["images"].as_array().unwrap() {
+            let uri = image["uri"].as_str().unwrap();
+            let index = uri.rsplit('/').next().unwrap()[..5].parse().unwrap();
+            textures::convert_record(&texture_pak, index, &texture_dir).unwrap();
+        }
+        let validator =
+            std::env::var("GLTF_VALIDATOR").unwrap_or_else(|_| "gltf_validator".to_owned());
+        let output = Command::new(&validator)
+            .arg("-o")
+            .arg(&path)
+            .output()
+            .unwrap_or_else(|e| panic!("cannot run `{validator}` (set GLTF_VALIDATOR): {e}"));
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let issues = &report["issues"];
+        assert_eq!(
+            (issues["numErrors"].as_u64(), issues["numWarnings"].as_u64()),
+            (Some(0), Some(0)),
+            "{issues:#}"
+        );
+        fs::remove_dir_all(out).unwrap();
+    }
+
     /// `HORNISSE.GRN` at the client's scale of its load, 0.33 (`model_scales`, #2578): its meshes,
     /// 326.1 × 103.2 × 171.0 units in the file, lie within a third of that.
     #[test]
