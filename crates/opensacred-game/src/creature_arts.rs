@@ -215,7 +215,8 @@ fn start(
 
 /// Gives each creature whose boon's clip has passed its point the boon's effects, on itself
 /// (`0x582D50`), the energy bolts' sights at its hands with 1019's; the art ends with them where
-/// it does so, the Seraphim's 1018 and 1019 (`0x5038F0`, #2899).
+/// it does so, the others' clips playing on to their ends (the Seraphim's 1018 and 1019,
+/// `0x503B52`, #4065).
 fn give(mut commands: Commands, makers: Query<(Entity, &Makes), With<npcs::ClipActs>>) {
     for (entity, makes) in &makers {
         let Some((art, boon)) = &makes.boon else {

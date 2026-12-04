@@ -546,6 +546,57 @@ impl Clips {
         self.idle
     }
 
+    /// Its graph, which a new model or new clips make anew ([`spawn`]).
+    pub fn graph_id(&self) -> AssetId<AnimationGraph> {
+        self.graph.id()
+    }
+
+    /// The node of `clip` among the clips that an art plays ([`Self::played`]), none where it
+    /// has no such clip.
+    pub fn node_of(&self, clip: &Handle<AnimationClip>) -> Option<AnimationNodeIndex> {
+        self.played()
+            .find(|(_, of)| *of == clip)
+            .map(|(node, _)| node)
+    }
+
+    /// The clip at `node` among the clips that an art plays ([`Self::played`]).
+    pub fn clip_at(&self, node: AnimationNodeIndex) -> Option<&Handle<AnimationClip>> {
+        self.played()
+            .find(|&(at, _)| at == node)
+            .map(|(_, clip)| clip)
+    }
+
+    /// The clips that an art plays (`making`) and their nodes: the arts', the attacks', the walk's
+    /// and the run's, the rider's and the Daemon's form's.
+    fn played(&self) -> impl Iterator<Item = (AnimationNodeIndex, &Handle<AnimationClip>)> {
+        let arts = self
+            .arts
+            .iter()
+            .filter_map(|art| Some((art.node?, art.clip.as_ref()?)));
+        let attacks = self
+            .attacks
+            .iter()
+            .chain(&self.riding_attack)
+            .chain(self.soaring.as_ref().map(|form| &form.strike))
+            .map(|(node, clip, _)| (*node, clip));
+        let others = self
+            .moving
+            .iter()
+            .map(|(clip, node)| (*node, clip))
+            .chain(
+                self.riding
+                    .iter()
+                    .flatten()
+                    .map(|(node, clip)| (*node, clip)),
+            )
+            .chain(
+                self.soaring
+                    .as_ref()
+                    .map(|form| (form.moving.0, &form.moving.1)),
+            );
+        arts.chain(attacks).chain(others)
+    }
+
     pub fn of(&self, gait: Gait) -> &(Handle<AnimationClip>, AnimationNodeIndex) {
         match gait {
             Gait::Walk => &self.moving[0],

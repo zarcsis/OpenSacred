@@ -860,6 +860,9 @@ pub struct Rules {
     spell_ranks: [f32; 2],
     multi_shot: f32,
     geschick: f32,
+    /// The hundredths that a level of the Daemon's form raises a kind's second damage multiplier
+    /// by (`DaemonDamageBonus`, `0x57B57F`).
+    daemon_damage: f32,
     /// The terror's base (`SchreckenBase`, `0x5903F0`).
     terror_base: i32,
     /// The dragons' fires on the ground's damages of the four kinds a level (`dragonfire_dmg_ph`,
@@ -923,6 +926,7 @@ impl Default for Rules {
             spell_ranks: [1.4, 1.2],
             multi_shot: 0.83,
             geschick: 200.0,
+            daemon_damage: 2.0,
             terror_base: 25,
             dragon_fire: [2.0, 2.5, 0.0, 0.0],
             dryad_ghost: [2.0, 2.5, 0.0, 0.0],
@@ -1305,6 +1309,7 @@ impl Rules {
             ],
             multi_shot: b.f32("Multipfeil").unwrap_or(default.multi_shot),
             geschick: b.f32("BalanceGeschick").unwrap_or(default.geschick),
+            daemon_damage: b.f32("DaemonDamageBonus").unwrap_or(default.daemon_damage),
             terror_base: b.i32("SchreckenBase").unwrap_or(default.terror_base),
             dragon_fire: {
                 let kinds = ["ph", "fi", "ma", "po"];
@@ -3892,22 +3897,49 @@ impl Effect {
     }
 }
 
+/// The part of a kind's damage that the effect 53 `turns` turns into another's (`0x57CA45`):
+/// `1 − value^whole`, the value held between 0 and 1, stored as a float.
+pub fn turned(turns: &Effect) -> f32 {
+    let value = f64::from(turns.value.clamp(0.0, 1.0));
+    stored(1.0 - value.powi(turns.whole))
+}
+
 /// Turns a part of one kind's least and most damage into another's by the effect 53 `turns`
-/// (`0x5796A0` at `0x57CA45`): each part `part · end + 0.5` truncated, `part` `1 − value^whole`
-/// stored as a float, taken from the one kind and added to the other.
+/// (`0x5796A0` at `0x57CA45`): each part `part · end + 0.5` truncated, `part` [`turned`], taken
+/// from the one kind and added to the other.
 fn turn_damage(damage: &mut [[f32; 2]; KINDS], turns: &Effect) {
     let from = usize::from(turns.level & 0xF);
     let to = usize::from((turns.level >> 8) & 0xF);
     if from >= KINDS || to >= KINDS {
         return;
     }
-    let value = f64::from(turns.value.clamp(0.0, 1.0));
-    let part = f64::from(stored(1.0 - value.powi(turns.whole)));
+    let part = f64::from(turned(turns));
     let moved = damage[from].map(|end| to_f32(whole_f64(part * f64::from(end) + 0.5)));
     for (end, moved) in moved.into_iter().enumerate() {
         damage[from][end] -= moved;
         damage[to][end] += moved;
     }
+}
+
+/// The kind whose weapon's second damage multiplier (`+0xA6` to `+0xB2`) a form of the Daemon
+/// raises while it holds, and by how much, where `effect` is its effect 53 (`0x5796A0`, from
+/// `0x57B57F` to `0x57B684`, before the effects' loop): `DaemonDamageBonus` times the float 0.01
+/// times the form's level `L`, its whole value, that is `0.02·L`; the poison's for the fire form
+/// 1098 and for the poison form 1099, the magic's for the energy form 1100 (docs/re/arts.md, "The
+/// Daemon's", "The forms' rise").
+pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
+    if effect.id != effects::TURNS {
+        return None;
+    }
+    let kind = match effect.art {
+        1098 | 1099 => 3,
+        1100 => 2,
+        _ => return None,
+    };
+    Some((
+        kind,
+        f64::from(rules.daemon_damage) * f64::from(0.01_f32) * f64::from(effect.whole),
+    ))
 }
 
 pub(crate) mod magic;
@@ -4210,6 +4242,12 @@ pub fn combat_with(
     if damage[0][1] == 0.0 && (!armed || !made) {
         damage[0][1] += 0.15 * (2.0 * a[0] + a[2]) + l / 2.0;
         damage[0][0] += 0.175 * (a[0] + a[2]) + l / 2.0;
+    }
+    // The Daemon's forms' rise of a second multiplier, before the effects' loop.
+    for effect in effects {
+        if let Some((kind, rise)) = form_rise(effect, rules) {
+            weapon_items[kind] = stored(f64::from(weapon_items[kind]) + rise);
+        }
     }
     // The effects (`0x5796A0`, #651), after the items, before the skills. The attack speed is a
     // whole number of the stats by then (`+0x3C`).
@@ -10214,6 +10252,85 @@ mod tests {
             },
         );
         assert_eq!(same, [[10.0, 20.0]; KINDS]);
+    }
+
+    #[test]
+    fn the_effect_53_of_the_forms_level_10_turns_three_quarters() {
+        // The original's fire form at the level 10: 30.7 to 34.7 physical became 7.7 to 8.7 and
+        // 23 to 26 fire (#4096).
+        let mut damage = [[30.7, 34.7], [0.0, 0.0], [0.0, 0.0], [0.0, 0.0]];
+        let turns = Effect {
+            whole: 10,
+            level: 0x100,
+            ..Effect::new(effects::TURNS, 0.871)
+        };
+        assert!((turned(&turns) - 0.7487).abs() < 1e-4);
+        turn_damage(&mut damage, &turns);
+        assert_eq!(damage[1], [23.0, 26.0]);
+        assert!((damage[0][0] - 7.7).abs() < 1e-4 && (damage[0][1] - 8.7).abs() < 1e-4);
+        // The value is held between 0 and 1.
+        assert_eq!(
+            turned(&Effect {
+                value: 1.5,
+                ..turns
+            }),
+            0.0
+        );
+        assert_eq!(
+            turned(&Effect {
+                value: -0.5,
+                ..turns
+            }),
+            1.0
+        );
+    }
+
+    #[test]
+    fn the_daemons_forms_raise_a_second_multiplier_by_their_level() {
+        let rules = Rules::default();
+        let form = |art, whole| Effect {
+            whole,
+            art,
+            level: 0x100,
+            ..Effect::new(effects::TURNS, 0.871)
+        };
+        // The fire form and the poison form raise the poison's, the energy form the magic's, by
+        // `DaemonDamageBonus` (2) times 0.01 times the level.
+        let rise = |art, whole| form_rise(&form(art, whole), &rules);
+        assert_eq!(rise(1098, 10).map(|(kind, _)| kind), Some(3));
+        assert_eq!(rise(1099, 10).map(|(kind, _)| kind), Some(3));
+        assert_eq!(rise(1100, 10).map(|(kind, _)| kind), Some(2));
+        let by = |art, whole| rise(art, whole).map_or(0.0, |(_, by)| by);
+        assert!((by(1100, 10) - 0.2).abs() < 1e-6);
+        assert!((by(1098, 1) - 0.02).abs() < 1e-6);
+        // Another art's effect 53, or another effect of the form, raises none.
+        assert_eq!(rise(1097, 10), None);
+        assert_eq!(rise(1101, 10), None);
+        let resistance = Effect {
+            art: 1100,
+            ..Effect::new(9, 210.0)
+        };
+        assert_eq!(form_rise(&resistance, &rules), None);
+        // In the recompute the energy form of the level 10 raises the magic's multiplier by 0.2,
+        // as #4096's measures in the original, and no other.
+        let wolf = a_wolf();
+        let with =
+            |effects: &[Effect]| combat_with(&wolf, 10, Holds::default(), &[], effects, &rules);
+        let plain = with(&[resistance]);
+        let energy = with(&[
+            Effect {
+                level: 0x200,
+                ..form(1100, 10)
+            },
+            resistance,
+        ]);
+        assert!((energy.multipliers[2] - plain.multipliers[2] - 0.2).abs() < 1e-5);
+        assert!((energy.multipliers[3] - plain.multipliers[3]).abs() < 1e-6);
+        assert!((energy.multipliers[1] - plain.multipliers[1]).abs() < 1e-6);
+        // The fire form raises the poison's.
+        let fire = with(&[form(1098, 10), resistance]);
+        assert!((fire.multipliers[3] - plain.multipliers[3] - 0.2).abs() < 1e-5);
+        assert!((fire.multipliers[1] - plain.multipliers[1]).abs() < 1e-6);
     }
 
     #[test]

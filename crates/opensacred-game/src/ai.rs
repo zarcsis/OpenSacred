@@ -253,6 +253,14 @@ impl Mind {
         self.foe.filter(|_| self.fighting())
     }
 
+    /// Its foe `from` handed to `to`, the same creature in another entity (`spells`'
+    /// changeling).
+    pub(crate) fn hand_foe(&mut self, from: Entity, to: Entity) {
+        if self.foe == Some(from) {
+            self.foe = Some(to);
+        }
+    }
+
     /// A follower called off its fight, its foe forgotten, to be put near its master
     /// (`followers`).
     pub fn called_off(&mut self) {
