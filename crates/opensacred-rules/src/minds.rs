@@ -779,6 +779,41 @@ pub fn step_off(here: Spot, target: Spot, reach: f32, rng: &mut impl Dice) -> Sp
     )
 }
 
+/// The point to which a creature of the heroes' class that moves nearer than its band to its
+/// target pushes it as it strikes at once (`0x4E4589`–`0x4E4672`; docs/re/fight.md, "Stepping
+/// off its target", #4156): the band's lower bound, `reach` less 15, from its own place `here`
+/// along the line from it through its target at `target`, their distance a whole number
+/// rounded to the nearest and each axis's share cut toward 0 as the integer division cuts it;
+/// its own place where the two stand on one, the line's vector 0. So the creature it walks
+/// into is put back to the band's lower bound.
+pub fn push_off(here: Spot, target: Spot, reach: f32) -> Spot {
+    let (dx, dy) = ((target.x - here.x).trunc(), (target.y - here.y).trunc());
+    let d = (dx * dx + dy * dy).sqrt().round();
+    if d == 0.0 {
+        return here;
+    }
+    let lo = reach - BAND;
+    Spot::new(
+        here.x + (lo * dx / d).trunc(),
+        here.y + (lo * dy / d).trunc(),
+    )
+}
+
+/// How far from a creature that does not move, along each axis, the point of an order to walk
+/// only turns it to face the point (the event 4, `0x52F07A`–`0x52F0E9`; docs/re/ai.md, "An order
+/// to walk: the event 4").
+pub const ORDER_TURNS_WITHIN: f32 = 30.0;
+
+/// Whether a creature at `here` walks to the point `to` of an order to walk (the event 4,
+/// `0x52F07A`–`0x52F177`; docs/re/ai.md, "An order to walk: the event 4", #4156): moving
+/// (`moving`, the action 1), whatever the point; standing or striking, to a point farther than
+/// [`ORDER_TURNS_WITHIN`] along an axis, a nearer one only turning it to face the point.
+pub fn walks_to_order(moving: bool, here: Spot, to: Spot) -> bool {
+    moving
+        || (to.x - here.x).abs() > ORDER_TURNS_WITHIN
+        || (to.y - here.y).abs() > ORDER_TURNS_WITHIN
+}
+
 /// A whole number of units of the original's doubles as a float.
 #[expect(
     clippy::cast_possible_truncation,
@@ -1366,7 +1401,8 @@ impl Mind {
     /// Ordered off from its target, struck ([`Self::runs_off_struck`]): its fight's flight, the
     /// AI's state 4 in its sub-state 3, its target kept and its place about it and its step back
     /// forgotten, so that its run goes on until it ends and its fight then takes it back to its
-    /// target ([`Self::pursue`]).
+    /// target ([`Self::pursue`]). So is one pushed by a creature of the heroes' class (#4156),
+    /// whose order to walk (the AI's state 2) its idle state follows by taking its target again.
     pub fn ordered_off(&mut self) {
         self.placing = None;
         self.stepped = false;
@@ -3009,6 +3045,14 @@ impl Mind {
             // Coming on, at a tick that finds it in the band, its distance a whole number rounded
             // to the nearest, the hero on its level, it strikes at once where it stands (the
             // sub-state 2 of a creature that moves, `0x4E4540`–`0x4E4552`, `0x4B2350`, #4138).
+            // The heroes' class, coming on nearer than the band, strikes at once and pushes its
+            // target back to the band's lower bound (`0x4E4589`–`0x4E4672`, #4156).
+            Some(walk) if walk.comes_on && levels_meet && heroes && d.round() < lo => {
+                Some(Pursues::Pushes {
+                    to: push_off(here, hero, reach),
+                    choice: (!striking && self.rests <= 0.0).then(|| rng.below(5)),
+                })
+            }
             Some(walk) if walk.comes_on && levels_meet && (lo..=hi).contains(&d.round()) => Some(
                 Pursues::Strikes((!striking && self.rests <= 0.0).then(|| rng.below(5))),
             ),
@@ -4046,6 +4090,10 @@ pub enum Pursues {
     /// Too near the hero, it steps back to the point, walking backwards (`+0x200` bit `0x800`,
     /// `0x4E20DC`–`0x4E2102`; docs/re/movement.md, "The walk backwards").
     StepsBack(Spot),
+    /// Of the heroes' class, moving nearer than its band to its target, it strikes at once by
+    /// the choice of its attack's clip, as [`Pursues::Strikes`] does, and sends its target an
+    /// order to walk to the point ([`push_off`], `0x4E4589`–`0x4E4672`, #4156).
+    Pushes { to: Spot, choice: Option<u32> },
     /// Too far from home, it walks home and leaves the fight ([`Mind::leash`], which the caller
     /// asks).
     GoesBack,
@@ -5108,6 +5156,18 @@ const CHAIN_MOST: f32 = 1.7;
 /// unless it strikes at once, where it stands; else it stops, turns to it and strikes.
 pub fn hero_comes_on(at_once: bool, distance: f32, reach: u32) -> bool {
     !at_once && distance > units(reach) + HERO_BAND
+}
+
+/// Where the hero at `here`, moving (`moving`) as a tick finds it in its melee, coming on to
+/// its target at `target` of the reach `reach` ([`reach`]), pushes that target as it strikes at
+/// once: nearer than its band's lower bound, `R − 15`, their distance a whole number rounded to
+/// the nearest, to the point [`push_off`] gives (the heroes' class moving in the sub-state 2,
+/// `0x4E4589`–`0x4E4672`; docs/re/fight.md, "Stepping off its target", #4156); none where it
+/// stands or is not so near.
+pub fn hero_pushes(moving: bool, here: Spot, target: Spot, reach: u32) -> Option<Spot> {
+    let reach = units(reach);
+    (moving && (target - here).length().round() < reach - BAND)
+        .then(|| push_off(here, target, reach))
 }
 
 /// How far the hero with a ranged weapon shoots from where it stands, and how near it comes on to
@@ -8611,6 +8671,104 @@ mod tests {
             hero_like.pursue(&sight, || true, &mut rng),
             Some(Pursues::Strikes(_))
         ));
+    }
+
+    #[test]
+    fn the_heroes_class_coming_on_nearer_than_its_band_strikes_and_pushes_its_target_back() {
+        let mut rng = Rng::of(7, 0, 2);
+        let coming = |here: Spot| Pursuit {
+            walk: Some(Walking {
+                target: Spot::default(),
+                comes_on: true,
+                runs: true,
+            }),
+            ..listed(here, 0, here)
+        };
+        let mut hero_like = goblin();
+        hero_like.class = HEROES_CLASS;
+        // 100 from the hero, below the band's lower bound of 115: the point 115 from it, through
+        // the hero, 15 beyond the hero's place.
+        assert!(matches!(
+            hero_like.pursue(&coming(at(100.0, 0.0)), || true, &mut rng),
+            Some(Pursues::Pushes { to, choice: Some(_) }) if to == at(-15.0, 0.0)
+        ));
+        // At 114.6, 115 by the nearest whole unit, it strikes in the band and pushes nothing.
+        assert!(matches!(
+            hero_like.pursue(&coming(at(114.6, 0.0)), || true, &mut rng),
+            Some(Pursues::Strikes(_))
+        ));
+        // At 114.4 it pushes; a blow under way, it rolls none.
+        let busy = Pursuit {
+            striking: true,
+            ..coming(at(114.4, 0.0))
+        };
+        assert!(matches!(
+            hero_like.pursue(&busy, || true, &mut rng),
+            Some(Pursues::Pushes { choice: None, .. })
+        ));
+        // Another class pushes none; nor does the heroes' class standing, or with its target on
+        // another level.
+        let mut other = goblin();
+        assert!(!matches!(
+            other.pursue(&coming(at(100.0, 0.0)), || true, &mut rng),
+            Some(Pursues::Pushes { .. })
+        ));
+        let standing = listed(at(100.0, 0.0), 0, at(100.0, 0.0));
+        assert!(matches!(
+            hero_like.pursue(&standing, || true, &mut rng),
+            Some(Pursues::Strikes(_))
+        ));
+        let elsewhere = Pursuit {
+            levels_meet: false,
+            ..coming(at(100.0, 0.0))
+        };
+        assert!(!matches!(
+            hero_like.pursue(&elsewhere, || true, &mut rng),
+            Some(Pursues::Pushes { .. })
+        ));
+    }
+
+    #[test]
+    fn a_push_puts_its_target_at_the_bands_lower_bound_from_the_pusher() {
+        // Seen (#4156): the Vampiress at (222307, 142399), her goblin 44 off at (−31, −31), her
+        // `R − 15` 85: the point (222248, 142340), each share of −59.9 cut toward 0.
+        assert_eq!(
+            push_off(at(222_307.0, 142_399.0), at(222_276.0, 142_368.0), 100.0),
+            at(222_248.0, 142_340.0)
+        );
+        assert_eq!(
+            push_off(at(0.0, 0.0), at(31.0, 31.0), 100.0),
+            at(59.0, 59.0)
+        );
+        // On its target's own place the point is its own.
+        assert_eq!(push_off(at(5.0, 7.0), at(5.4, 7.4), 100.0), at(5.0, 7.0));
+    }
+
+    #[test]
+    fn the_hero_moving_nearer_than_its_band_pushes_its_target() {
+        let reach = reach(SIZE, SIZE);
+        let lo = units(reach) - BAND;
+        let target = at(500.0, 300.0);
+        let off = |x: f32| at(500.0 + x, 300.0);
+        // Moving, nearer than the band's lower bound by the nearest whole unit: it pushes.
+        assert_eq!(
+            hero_pushes(true, off(lo - 0.6), target, reach),
+            Some(push_off(off(lo - 0.6), target, units(reach)))
+        );
+        // At the bound by the nearest whole unit, or standing, it does not.
+        assert_eq!(hero_pushes(true, off(lo - 0.4), target, reach), None);
+        assert_eq!(hero_pushes(false, off(lo - 10.0), target, reach), None);
+    }
+
+    #[test]
+    fn an_order_to_walk_within_30_along_each_axis_only_turns_one_that_stands() {
+        let here = at(100.0, 100.0);
+        // Standing or striking: within 30 along both axes it turns, beyond along either it walks.
+        assert!(!walks_to_order(false, here, at(130.0, 70.0)));
+        assert!(walks_to_order(false, here, at(130.5, 100.0)));
+        assert!(walks_to_order(false, here, at(100.0, 69.0)));
+        // Moving, it walks to any point, its own place too.
+        assert!(walks_to_order(true, here, here));
     }
 
     /// The type 56 (class 8) fighting the hero in melee.
