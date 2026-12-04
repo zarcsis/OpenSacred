@@ -12,7 +12,9 @@
 // colour, which holds the frame's values, before its alpha premultiplies an added one, and a
 // system's added and laid layers drawn as one mesh are premultiplied each by its own (`MIXED`); one of list 4 (`LIST_4`, `fx::over_all`) takes the samples over which no model's
 // texel lies nearer than its true point. A blended particle or model's pass that the untinted
-// camera draws is dimmed by the faded sprites before it (`VEILED`, `veil`, #3851, #3856). A model drawn apart from the world by a camera of its own, whose frame takes linear
+// cameras draw is drawn by the one of what lies behind the veil where it lies behind the faded
+// sprites, by the other where it does not (`VEIL_SPLIT`, `veil::Behind`, #3851, #3856, #4080); a
+// lamp's glow is dimmed by them (`VEILED`, #3889). A model drawn apart from the world by a camera of its own, whose frame takes linear
 // light (`model_effects::ApartMaterial`, `LINEAR`), keeps its colour linear, its effect laid
 // under it in sRGB values all the same; a figure of the choice of the hero is lit by the
 // figures' own two lights in the frame's values (`model_effects::FigureMaterial`,
@@ -113,16 +115,27 @@ const FIGURE_SECOND_COLOUR: vec3<f32> = vec3<f32>(0.65, 0.8, 1.0);
 /// that texel dims it, in world units: a particle at the faded texel's own place is not before it.
 const VEIL_SLACK: f32 = 1.0;
 
-/// What the faded sprites before a particle's fragment at `position` let through of it: the
-/// veil's product at its share of the screen where the fragment lies behind the veil's nearest
-/// texel there, else all of it.
+/// The veil's texel at a fragment's `position`, by its share of the screen.
 @if(VEILED)
-fn let_through(position: vec4<f32>) -> f32 {
+fn veil_at(position: vec4<f32>) -> vec4<f32> {
     let share = (position.xy - view.viewport.xy) / view.viewport.zw;
     let size = vec2<f32>(textureDimensions(veil_texture));
     let at = vec2<i32>(clamp(share * size, vec2(0.0), size - 1.0));
-    let texel = textureLoad(veil_texture, at, 0);
-    return select(1.0, texel.a, veil::toward(position.z) < texel.r - VEIL_SLACK);
+    return textureLoad(veil_texture, at, 0);
+}
+
+/// Whether a fragment at `position` lies behind the veil's nearest faded texel there, `texel`.
+@if(VEILED)
+fn behind(position: vec4<f32>, texel: vec4<f32>) -> bool {
+    return veil::toward(position.z) < texel.r - VEIL_SLACK;
+}
+
+/// What the faded sprites before a fragment at `position` let through of it: the veil's product
+/// where the fragment lies behind the veil's nearest texel there, else all of it.
+@if(VEILED && !VEIL_SPLIT)
+fn let_through(position: vec4<f32>) -> f32 {
+    let texel = veil_at(position);
+    return select(1.0, texel.a, behind(position, texel));
 }
 
 /// The fragment's colour and, for a model's, the samples it takes.
@@ -345,10 +358,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
 }
 }
 }
-// Drawn over the night, blended, a particle or a model's pass is dimmed by the faded sprites before
-// it, as the original blends each sprite drawn after it over it by its alpha (`veil`, #3851,
-// #3856): a premultiplied colour whole, else its alpha.
-@if(VEILED) {
+// Drawn over the night by the untinted cameras, blended, a particle or a model's pass lies
+// behind the faded sprites or not: the camera of what lies behind them draws it whole where it
+// does, the frame's copy then laid back over it by what they let through (`veil::Behind`,
+// #4080), and the other camera where it does not, as the original blends each sprite drawn
+// after it over it by its alpha (`veil`, #3851, #3856).
+@if(VEIL_SPLIT) {
+    if behind(in.position, veil_at(in.position)) != veil::draws_behind() {
+        discard;
+    }
+}
+// Drawn among the sprites, blended, a lamp's glow is dimmed by the faded sprites before it
+// (`blended::Veiled`, #3889): a premultiplied colour whole, else its alpha.
+@if(VEILED && !VEIL_SPLIT) {
     let through = let_through(in.position);
 @if(PREMULTIPLY_ALPHA) {
     out.color *= through;

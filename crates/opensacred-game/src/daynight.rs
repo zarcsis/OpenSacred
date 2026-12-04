@@ -315,12 +315,17 @@ fn untinted_shows(
 /// samples, resolved them again and ran its own output pass whatever its layer held, some 1 ms a
 /// frame at 3,840 × 2,160 (research #2637). The interface goes with it: Bevy draws it through
 /// the window's camera of the highest order, the untinted one while it draws (over the effects),
-/// else the world's (`IsDefaultUiCamera`), after the night's pass either way.
-fn on_demand(
+/// else the world's (`IsDefaultUiCamera`), after the night's pass either way. Its second, of what
+/// lies behind the veil (`veil::Behind`), draws while it does and the veil holds a fade.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+pub(crate) fn on_demand(
     mut commands: Commands,
     mut untinted: Query<
         (Entity, &mut Camera, &ChildOf, Has<IsDefaultUiCamera>),
-        With<crate::iso::Untinted>,
+        (With<crate::iso::Untinted>, Without<crate::veil::Behind>),
     >,
     worlds: Query<
         (&Camera, &GlobalTransform, Has<IsDefaultUiCamera>),

@@ -528,6 +528,7 @@ impl MaterialExtension for Particles {
             // camera draws its effects among the sprites' translucent texels.
             if crate::veil::veiled(key.mesh_key) {
                 fragment.shader_defs.push("VEILED".into());
+                fragment.shader_defs.push("VEIL_SPLIT".into());
             }
             if key.bind_group_data.whole {
                 fragment.shader_defs.push("WHOLE".into());
