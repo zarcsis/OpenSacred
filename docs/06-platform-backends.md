@@ -80,12 +80,12 @@ Done with M5 (#1094).
 
 ## 6. Saves and settings
 
-* **Saves:** our own format (`saves`, #1095, #4095; docs/re/saves.md): a ZIP of RON parts, `saves/GAMEnn.sav` beside the settings' file, its header with the version and its picture's PNG, which the saves' list reads alone, then the hero, the scripts' state, the world and what lives, written beside it and renamed over it once whole.
+* **Saves:** our own format (`saves`, #1095, #4095; docs/re/saves.md): a ZIP of RON parts, `saves/GAMEnn.sav` beside the settings' file, its header with the version and its picture's PNG, which the saves' list reads alone, then the hero's character, its game's state, the scripts' state, the world and what lives, written beside it and renamed over it once whole.
   A save is RON read by its fields' names (#4095): a save of another version reads where its parts do, a change of a saved structure keeping the older saves reading by an `Option`, a default or an alias, and the version, raised at each change of a saved structure's layout, which a test traces from the types (#2306), is a record of the layout that wrote a save.
   RON in every build, deflated in the ZIP, took the place of the design's RON in debug builds and zstd compression (#4095).
   The saves' window loads, saves and deletes them (`saves_window`, #1990), F9 or Control+Z saves the quick save and F8 or Control+X loads it (#1988).
   The autosave as the original's: the scripts' `AutoSave` records as the main quests are done, where `[gameplay] autosave` allows it (docs/re/saves.md, #1961, #1989); the original has no timer.
-  A hero exported from a game lies in `heroes/hero<slot>.hero` beside the saves: a ZIP of its summary and the hero as a save keeps it, each RON (`exports`, #2551, #4095).
+  A hero exported from a game lies in `heroes/hero<slot>.ron` beside the saves: its character in RON, as a save's `character.ron` is (`exports`, #2551, #4192).
 * **Directories:** `%APPDATA%\OpenSacred` on Windows, `$XDG_CONFIG_HOME/OpenSacred` (`~/.config/OpenSacred`) on Linux, app storage on Android.
   Since 2026-10-19 the game takes them from the environment (`APPDATA`, `XDG_CONFIG_HOME`, `HOME`), which needs no crate; `directories` stays the option when Android needs its app storage.
   The log goes to the state directory: `%LOCALAPPDATA%\OpenSacred\logs\` on Windows, `$XDG_STATE_HOME/OpenSacred` (`~/.local/state/OpenSacred`) on Linux (docs/10 §5).
