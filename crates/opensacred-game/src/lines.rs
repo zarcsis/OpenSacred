@@ -1,7 +1,8 @@
 //! The lines over the creatures (#270): a line of the game's texts that a creature shows over
-//! itself for a while, in a colour, as the original's children and the Daemon's onlookers do
-//! (the engine's event of type 6; docs/re/ai.md, "The townsfolk"). The texts come from
-//! `text/en-US/global.ftl` by name (`opensacred_data::text`).
+//! itself, rising and fading, in a colour, as the original's experience, rewards' gold, children
+//! and the Daemon's onlookers do (the engine's event of type 6; docs/re/ai.md, "The townsfolk",
+//! "The lines over the creatures"). The texts come from `text/en-US/global.ftl` by name
+//! (`opensacred_data::text`).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,11 +14,19 @@ use crate::files;
 use crate::frame::Step;
 use crate::game::{AppState, FONT};
 
-/// How long a line shows, in seconds, and how high over a creature's feet, in world units
-/// (**hypothesis**: the event 6's time and place are not read).
+/// How long a line shows, in seconds of the real time, fading evenly from its colour to nothing
+/// (docs/decisions/interface.md, "Lines over the creatures fade by the time").
 const SHOWS: f32 = 3.0;
-const ABOVE: f32 = 150.0;
-const FONT_SIZE: f32 = 14.0;
+/// How far right of a creature's point on the ground of the height 0 a line starts and how high
+/// over it, in the original's pixels at the zoom 1, which the zoom scales (`0x6190B5`), and how
+/// fast it rises, in pixels of the screen a second, which it does not (the slot's `0x41E4D0`, its
+/// draw `0x41E590`; docs/re/ai.md, "The lines over the creatures"). The interface's pixels are
+/// the original's (`hud::scale`).
+const RIGHT: f32 = 20.0;
+const ABOVE: f32 = 120.0;
+const RISES: f32 = 25.0;
+/// The font 1's size, as the game's other texts of it take it (`foe_panel`).
+const FONT_SIZE: f32 = 19.5;
 /// How wide a line's box is, in logical pixels, centred over the creature.
 const WIDTH: f32 = 320.0;
 
@@ -183,22 +192,29 @@ impl Line {
 }
 
 /// How far each line shows under the one before, in logical pixels.
-const LINE_HEIGHT: f32 = 16.0;
+const LINE_HEIGHT: f32 = 20.0;
 
-/// Shows each creature's lines over it, following it on the screen, each until its time is out.
+/// Where a line that has shown `shown` of its [`SHOWS`] seconds stands above its place, and its
+/// colour's share left: it rises [`RISES`] pixels a second and fades evenly.
+fn run(shown: f32) -> (f32, f32) {
+    (RISES * shown, (1.0 - shown / SHOWS).clamp(0.0, 1.0))
+}
+
+/// Shows each creature's lines over it, following it on the screen, each rising and fading until
+/// its time is out, on the real time, the world paused or not (`0x41E520`).
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 fn show(
     mut commands: Commands,
-    time: Res<Time>,
+    time: Res<Time<Real>>,
     texts: Option<Res<Texts>>,
     assets: Res<AssetServer>,
     cameras: Query<(&Camera, &GlobalTransform), crate::iso::Eye>,
     ui_scale: Res<UiScale>,
     mut speakers: Query<(Entity, &GlobalTransform, &mut Says)>,
-    mut nodes: Query<&mut Node>,
+    mut nodes: Query<(&mut Node, &mut TextColor)>,
 ) {
     let Some((camera, view)) = cameras.iter().next() else {
         return;
@@ -224,25 +240,34 @@ fn show(
             commands.entity(entity).remove::<Says>();
             continue;
         }
-        let Ok(point) = camera.world_to_viewport(view, at.translation() + Vec3::Y * ABOVE) else {
+        // Its point on the ground of the height 0, moved right and up as the original's at the
+        // zoom 1, which the view's zoom scales with the world.
+        let ground = at.translation().with_y(0.0);
+        let start = ground
+            + crate::iso::right() * (RIGHT / crate::iso::PIXELS_PER_UNIT)
+            + crate::iso::up() * (ABOVE / crate::iso::PIXELS_PER_UNIT);
+        let Ok(point) = camera.world_to_viewport(view, start) else {
             continue;
         };
         // The window's pixels in the interface's, which `UiScale` scales (`hud::scale`).
         let point = point / ui_scale.0;
         let mut top = point.y;
         for said in &mut says.lines {
-            let (left, at_top) = (Val::Px(point.x - WIDTH / 2.0), Val::Px(top));
+            let (risen, share) = run(SHOWS - said.left);
+            let (left, at_top) = (Val::Px(point.x - WIDTH / 2.0), Val::Px(top - risen));
             top += LINE_HEIGHT;
+            let color = said.color.with_alpha(said.color.alpha() * share);
             match said.label.map(|label| nodes.get_mut(label)) {
-                Some(Ok(mut node)) => {
+                Some(Ok((mut node, mut shown))) => {
                     node.left = left;
                     node.top = at_top;
+                    shown.0 = color;
                 }
                 _ => {
                     let label = commands
                         .spawn(label(
                             text(said).unwrap_or_default(),
-                            said.color,
+                            color,
                             assets.load(FONT),
                             (left, at_top),
                         ))
@@ -307,6 +332,15 @@ mod tests {
         assert_eq!(texts.len(), 3);
         let texts = Texts(texts);
         assert_eq!(texts.named("1"), Some("Seraphim"));
+    }
+
+    #[test]
+    fn a_line_rises_25_pixels_a_second_and_fades_evenly_over_3_s() {
+        assert_eq!(run(0.0), (0.0, 1.0));
+        let (risen, share) = run(1.5);
+        assert!((risen - 37.5).abs() < 1e-4 && (share - 0.5).abs() < 1e-6);
+        assert_eq!(run(SHOWS).1, 0.0);
+        assert_eq!(run(4.0).1, 0.0);
     }
 
     #[test]

@@ -6,8 +6,8 @@
 //! the models' upright plane, facing the viewer, and is untinted by the night; its light of 200
 //! stands where its object was made (`opensacred_rules::particles::LightStrike`). The strike and
 //! its glow, which the original draws with their depth not tested (`0x770F30`), lie at one depth
-//! after their bearer's model in the order (`fx::Orders::borne_by`, `fx::Quads::at_order`, #3156):
-//! over the bearer and what the order draws before it, under what it draws after.
+//! before their bearer's model in the order (`fx::Orders::before`, `fx::Quads::at_order`, #3156,
+//! #4081): over the whole bearer and what the order draws before it, under what it draws after.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -285,9 +285,9 @@ fn run(
             (Vec2::ZERO, 1.0),
             shown.look.kind.glow_colour(shown.creature),
         );
-        // At one depth after its bearer's model, as the original draws the system after the
-        // creature, its depth not tested (#3156).
-        let order = orders.borne_by(shown.bearer);
+        // At one depth before its bearer's whole model, as the original draws the system after
+        // the creature, its depth not tested (#3156, #4081).
+        let order = orders.before(shown.bearer);
         for (handle, mut part) in shown.parts.iter().zip(quads) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 part.at_order(order, transform.translation);

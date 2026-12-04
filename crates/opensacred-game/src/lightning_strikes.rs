@@ -8,9 +8,9 @@
 //! `Bip01 Neck`, else its root, following it while it lives (the FX event `0x1F`, its flags
 //! `0x1200`): the bolts' foot, the sparks' burst and the glow 2 under it (#3156). Its bolts and
 //! its glow, which the original draws with their depth not tested (`0x77D000`), lie at one depth
-//! of its place in the order, after the struck creature's model (`fx::Orders::borne_by`,
-//! `fx::Quads::at_order`, #3156; docs/decisions/drawing.md, "Effects at their bearers' places"):
-//! over the creature and what the order draws before it, under what it draws after.
+//! of its place in the order, before the struck creature's whole model (`fx::Orders::before`,
+//! `fx::Quads::at_order`, #3156, #4081; docs/decisions/drawing.md, "Effects at their bearers'
+//! places"): over the creature and what the order draws before it, under what it draws after.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -320,8 +320,8 @@ fn run(
         let origin = place.translation;
         let order = strike
             .struck
-            .and_then(|struck| orders.borne_by(struck))
-            .or_else(|| orders.at(origin));
+            .and_then(|struck| orders.before(struck))
+            .or_else(|| orders.before_at(origin));
         for (handle, mut quads) in strike.parts.iter().zip([bolts, glow]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 quads.at_order(order, origin);

@@ -238,11 +238,12 @@ fn show(
 }
 
 /// Runs each purgatory's look a frame on (`0x7762D0`, `0x776390`): while its object lives, flames
-/// at its place, its column and its glow, all drawn at its object's place in the order of
-/// drawing, just behind a creature standing in its cell (`fx::Orders::at`, #2178), where the
-/// original draws the system after the creatures of its cell (the row "Effects at their bearers'
-/// places" of docs/decisions/drawing.md), on an upper storey's floor no further back than its plane
-/// (#2220); then its flames burn out and it goes, its lamp with it; quenched ([`Quenched`]), it
+/// at its place, its column and its glow, each quad where a model's texel at its point of its
+/// cell lies (`fx::Orders::drawn_at_level`, #4081), the column and the glow by its object's cell,
+/// the flames, which spread over the cells about it, each by the cell under its centre (#4080), as
+/// the original draws the system after the creatures of its cell, depth tested against them (the
+/// row "Effects at their bearers' places" of docs/decisions/drawing.md), on an upper storey's
+/// floor no further back than its plane (#2220); then its flames burn out and it goes, its lamp with it; quenched ([`Quenched`]), it
 /// goes at once.
 #[expect(
     clippy::type_complexity,
@@ -324,10 +325,17 @@ fn burn(
             );
         }
         let quads = [crate::breath::wall_quads(fire, &look.flames), column, glow];
-        let order = orders.at_level(look.place, look.level);
-        for (handle, mut part) in look.parts.iter().zip(quads) {
+        let order = orders.drawn_at_level(look.place, look.level);
+        let (place, level) = (look.place, look.level);
+        for (index, (handle, mut part)) in look.parts.iter().zip(quads).enumerate() {
             if let Some(mut mesh) = meshes.get_mut(handle) {
-                part.in_order(order, Vec3::ZERO);
+                if index == 0 {
+                    part.in_cells(Vec3::ZERO, |centre| {
+                        orders.drawn_at_level(centre.with_y(place.y), level)
+                    });
+                } else {
+                    part.in_order(order, Vec3::ZERO);
+                }
                 part.into_mesh(&mut mesh);
             }
         }

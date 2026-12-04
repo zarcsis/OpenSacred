@@ -188,8 +188,10 @@ fn run(
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&shown.mesh) {
-            // At its place in the order, just behind a creature standing there (#2188).
-            quads.in_order(orders.at(at.translation), at.translation);
+            // At its place in the order (#2188), each quad where a model's texel at its point of
+            // the cell lies, as the original depth tests the sparks against the creatures of its
+            // cell (#4081).
+            quads.in_order(orders.drawn_at(at.translation), at.translation);
             quads.into_mesh(&mut mesh);
         }
     }
