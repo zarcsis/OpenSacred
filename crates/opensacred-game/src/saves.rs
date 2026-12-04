@@ -136,8 +136,9 @@ use crate::{arts, drops, making};
 /// fixed attack slots' clips (#3894); the version 85 a creature that another carries (#3959); the
 /// version 86 a stuck arrow's place in its creature's neck's frame (#3978); the version 87 a
 /// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
-/// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056).
-pub const VERSION: u32 = 89;
+/// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056);
+/// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098).
+pub const VERSION: u32 = 91;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
@@ -456,6 +457,8 @@ pub struct Looks {
     pub spark_lamps: Vec<crate::hit_sparks::SavedLamp>,
     /// The changeling's rings' objects (#4056).
     pub changeling_rings: Vec<crate::changeling_rings::SavedLook>,
+    /// The Gladiator's rings under the bearers of his heroic courage and his dagger stare (#4074).
+    pub glad_rings: Vec<crate::glad_rings::SavedRings>,
 }
 
 impl MapEntities for Looks {
@@ -472,6 +475,7 @@ impl MapEntities for Looks {
         self.cages.map_entities(mapper);
         self.healings.map_entities(mapper);
         self.wards.map_entities(mapper);
+        self.glad_rings.map_entities(mapper);
         self.helices.map_entities(mapper);
         self.armours.map_entities(mapper);
         self.berserks.map_entities(mapper);
@@ -1148,6 +1152,7 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
         poison_rings: crate::poison_rings::saved(world),
         spark_lamps: crate::hit_sparks::saved(world),
         changeling_rings: crate::changeling_rings::saved(world),
+        glad_rings: crate::glad_rings::saved(world),
     };
     let looks = crate::names::mapped(
         looks,
@@ -1555,6 +1560,7 @@ fn resume(world: &mut bevy::prelude::World) {
     crate::poison_rings::again(world, looks.poison_rings);
     crate::hit_sparks::again(world, looks.spark_lamps);
     crate::changeling_rings::again(world, looks.changeling_rings);
+    crate::glad_rings::again(world, looks.glad_rings);
     // The scripts' special objects, once the creatures they hunt are back (#3768).
     let (specials, lost_specials) = loaded(world, &live.refs, live.specials);
     let lost = lost + lost_specials;
@@ -2408,7 +2414,7 @@ pub(crate) mod tests {
     fn the_saves_layout_is_its_versions() {
         assert_eq!(
             (VERSION, layout_digest()),
-            (89, 0xF962_D682_84E7_BB3E),
+            (91, 0xFA9D_E91B_EEB6_9FA7),
             "a saved structure's layout changed: raise VERSION and record the new digest beside \
              it (only the digest where nothing but a name or the tracer changed)"
         );

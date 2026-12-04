@@ -3,12 +3,13 @@
 //! `FADESTREAK` along each weapon in the hands it streaks, between the weapon's bones
 //! `weapon_fx01` and `weapon_fx02`, a pair of points laid at each frame for the art's clip and
 //! left where they lie, each fading within 0.255 s, so that the blade sweeps a band of light that
-//! fades behind it; pale blue for most, green for the Wood Elf's, red for the Vampiress's, a
-//! creature Gladiator's by its weapon (`opensacred_rules::particles::{WeaponStreak, streak_hands,
-//! streak_colour}`). Added by its alpha, untinted by the night, drawn at its bearer's place in the
-//! order, each quad at its own depth from the root, as the original draws the system after the
-//! creature it follows (`fx::Orders::borne_by`, #3458). A shield,
-//! a cosmetic item and a weapon whose model lacks the bones show none.
+//! fades behind it; pale blue for most, green for the Wood Elf's, yellow for the Dark Elf's, red
+//! for the Vampiress's, a creature Gladiator's by its weapon
+//! (`opensacred_rules::particles::{WeaponStreak, streak_hands, streak_colour}`). Added by its
+//! alpha, untinted by the night, drawn at its bearer's place in the order, each quad at its own
+//! depth from the root, as the original draws the system after the creature it follows
+//! (`fx::Orders::borne_by`, #3458). A shield, a cosmetic item and a weapon whose model lacks the
+//! bones show none.
 //!
 //! Not followed: the streak of an art that plays no clip of its own (a jump that fails, the
 //! Seraphim's 1013, 1020 and 1054 refused with a bow), which the original lays on the clip it

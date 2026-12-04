@@ -124,6 +124,7 @@ mod fx;
 mod fx_lights;
 mod fx_loops;
 mod game;
+mod glad_rings;
 mod glad_sights;
 mod glance;
 mod glitter;
@@ -198,6 +199,7 @@ mod motions;
 mod movies;
 mod music;
 mod names;
+mod npc_time;
 mod npcs;
 mod options;
 mod opus;
@@ -665,6 +667,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         fx_lights::FxLightsPlugin,
         fx_loops::FxLoopsPlugin,
         game::GamePlugin,
+        glad_rings::GladRingsPlugin,
         glad_sights::GladSightsPlugin,
         glance::GlancePlugin,
         glitter::GlitterPlugin,
@@ -752,6 +755,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         movies::MoviesPlugin,
         music::MusicPlugin,
         names::NamesPlugin,
+        npc_time::NpcTimePlugin,
         npcs::NpcsPlugin,
         options::OptionsPlugin,
         opus::OpusPlugin,

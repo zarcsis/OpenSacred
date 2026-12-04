@@ -1,6 +1,6 @@
 //! The look of the Dwarf's war cry (1089, 1023, `cParticleSystem_kriegsschrei`; #1092;
-//! docs/re/effects.md, "The Dwarf's war cry"): as the art starts, at its clip's rate, a blue glow
-//! flat at his feet growing; three dwarf ghosts (`fx_dwar_ghost`) rising one after another over
+//! docs/re/effects.md, "The Dwarf's war cry"): as the art starts, at his casts' speed over 100
+//! (1.2), a blue glow flat at his feet growing; three dwarf ghosts (`fx_dwar_ghost`) rising one after another over
 //! him, facing as he does, growing, glowing up dark blue and dark again; a burst of sparks leaping
 //! and bouncing where he stood, white through blue to black; the glow shrinking after it. Added
 //! and unlit, untinted by the night, and drawn after his model as the original draws its system
@@ -116,7 +116,7 @@ pub(crate) fn again(world: &mut World, cries: Vec<SavedCry>) {
 }
 
 /// Makes the war cry's look as the art starts (`0x518ABA`, `0x7B7DD0`, `0x7B8300`): at the
-/// Dwarf, at his clip's rate, facing as he does.
+/// Dwarf, at the rate of his casts' speed over 100 whatever his clip's, facing as he does (#4085).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -127,8 +127,8 @@ fn start(
         (
             Entity,
             &Making,
-            &crate::making::Playing,
             &GlobalTransform,
+            Option<&crate::fight::Combat>,
             Option<&crate::fx::Resumes<(WarCry, Quat, Option<Vec3>)>>,
         ),
         Added<crate::making::Playing>,
@@ -141,7 +141,7 @@ fn start(
         ResMut<Assets<ModelMaterial>>,
     ),
 ) {
-    for (bearer, making, playing, at, resumed) in &started {
+    for (bearer, making, at, combat, resumed) in &started {
         if making.art != WAR_CRY {
             continue;
         }
@@ -204,7 +204,11 @@ fn start(
                 bearer,
                 // A loaded cry goes on as it went (#3777).
                 look: resumed.map_or_else(
-                    || WarCry::new(playing.rate()),
+                    || {
+                        WarCry::new(combat.map_or(opensacred_rules::arts::GUN_RATE, |combat| {
+                            combat.0.cast / 100.0
+                        }))
+                    },
                     |crate::fx::Resumes((look, _, _))| look.clone(),
                 ),
                 facing: resumed.map_or(facing, |crate::fx::Resumes((_, facing, _))| *facing),

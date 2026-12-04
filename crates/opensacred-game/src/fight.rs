@@ -452,7 +452,7 @@ pub(crate) fn resolve(
         Option<ResMut<crate::statistics::Kills>>,
         Query<&crate::making::Making, With<crate::making::Playing>>,
     ),
-    (hero_arts, effects, (clock, dungeons), mut lusts): (
+    (hero_arts, effects, (clock, dungeons), mut lusts, guarding): (
         Option<Res<crate::arts::HeroArts>>,
         Query<&crate::effects::Effects>,
         (
@@ -460,6 +460,7 @@ pub(crate) fn resolve(
             Option<Res<crate::daynight::Dungeons>>,
         ),
         Query<&mut Bloodlust>,
+        Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
     ),
     attackers: Query<(
         &Combat,
@@ -541,6 +542,18 @@ pub(crate) fn resolve(
                 targets.get(horse).ok().map(|(health, ..)| health.level)
             })
             .flatten();
+        // The struck one's guarding bats and their healths, in her list's order (`0x54E350`,
+        // #4103; **hypothesis** for the order: the entities' order is the hires').
+        let mut guards: Vec<(Entity, u32)> = guarding
+            .iter()
+            .filter(|(_, follower, mind)| {
+                follower.master == hit.target
+                    && mind.flags & opensacred_rules::minds::FOLLOWS != 0
+                    && mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0
+            })
+            .filter_map(|(bat, ..)| Some((bat, targets.get(bat).ok()?.0.current)))
+            .collect();
+        guards.sort_unstable();
         let (
             Ok((attacker, hero, mind, from, (ranked, follower, holding, caster_arms, saddle))),
             Ok((
@@ -1214,6 +1227,25 @@ pub(crate) fn resolve(
             let choice = dice.0.below(2);
             commands.queue(move |world: &mut World| crate::riding::fell(world, horse, choice));
         }
+        // An attacker of the flags' bit `0x100` and the mark's bit `0x100` that has a master, the
+        // Vampiress's blood bat, feeds its master half of its strike, at most what it lacks
+        // (`0x56F9B0`–`0x56FB0B`, #4103).
+        if let (Some(mind), Some(follower)) = (mind, follower)
+            && mind.flags & opensacred_rules::minds::FOLLOWS != 0
+            && mind.mark() & opensacred_rules::arts::BAT_FEEDS != 0
+        {
+            let fed = opensacred_rules::arts::feed(damage);
+            if fed > 0 {
+                commands
+                    .entity(follower.master)
+                    .entry::<Health>()
+                    .and_modify(move |mut fed_one| {
+                        if fed_one.current > 0 {
+                            fed_one.current = (fed_one.current + fed).min(fed_one.most);
+                        }
+                    });
+            }
+        }
         // The attacker's effect 842 then raises the damage that the resolution returns by what it
         // pays of its own health, keeping 1 (`0x5706F8`–`0x5707F1`, #1366): the struck one's
         // health has fallen already, so the raise takes none of it, while the wound and the
@@ -1303,6 +1335,24 @@ pub(crate) fn resolve(
                 at: Some(hit.target),
                 rate: (0.5, crate::sfx::Roll::None),
             });
+        }
+        // Her guarding bats take the damage that the resolution answered on themselves, in her
+        // list's order, and her health rises by what they took, at most to its most, before her
+        // death is asked (`0x54E350` at `0x532727`; docs/re/arts.md, "The Vampiress's", #4103).
+        if damage > 0 && !guards.is_empty() && !immortal && !unharmed {
+            let mut healths: Vec<u32> = guards.iter().map(|&(_, health)| health).collect();
+            let (passed, taken) = opensacred_rules::arts::guard(damage, &mut healths);
+            for (&(bat, _), left) in guards.iter().zip(healths).take(passed) {
+                commands
+                    .entity(bat)
+                    .entry::<Health>()
+                    .and_modify(move |mut health| health.current = left);
+            }
+            health.current = (health.current + taken).min(health.most);
+            debug!(
+                "fight: {}'s guarding bats take {taken} of {damage}",
+                hit.target
+            );
         }
         if health.current > 0 {
             wound(
