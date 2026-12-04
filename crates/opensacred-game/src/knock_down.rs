@@ -125,11 +125,7 @@ pub(crate) fn hold(commands: &mut Commands, hero: Entity, from: Vec3, left: f32)
     commands
         .entity(hero)
         .insert((Pushed { from, left }, KnockHeld(KNOCK_HOLD)));
-    crate::holding_sights::burn(
-        commands,
-        hero,
-        opensacred_rules::particles::BURNING_KNOCKED,
-    );
+    crate::holding_sights::burn(commands, hero, opensacred_rules::particles::BURNING_KNOCKED);
 }
 
 /// Knocks each hero sent a [`Knock`] back and holds it ([`hold`]), unless its set 55 refuses the
