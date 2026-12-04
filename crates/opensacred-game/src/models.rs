@@ -823,7 +823,7 @@ impl Plugin for ModelsPlugin {
 /// The anchor of a model whose root stands at `position`: the centre of its cell, at the cell's
 /// height and as high again over it as the root stands over its own ground (on a building's
 /// floor), from which the model's own depth is measured, after the cell's statics.
-fn anchor(heights: &Heights, position: Vec3) -> Vec4 {
+pub(crate) fn anchor(heights: &Heights, position: Vec3) -> Vec4 {
     let centre = iso::ground(
         (position.x / iso::CELL).floor() + 0.5,
         (position.z / iso::CELL).floor() + 0.5,

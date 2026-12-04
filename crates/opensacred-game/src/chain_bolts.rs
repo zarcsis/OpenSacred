@@ -521,9 +521,10 @@ fn run_impacts(
             (Vec2::ZERO, 1.0),
             [g, g, g, 1.0],
         );
-        // At its object's place in the order, as the original draws the system (#2188).
+        // At its object's place in the order, as the original draws the system (#2188), each quad where a model's texel at its point of the cell lies, as the original depth tests
+        // the system against the creatures of its cell (#4081).
         let origin = place.translation();
-        let order = orders.at(origin);
+        let order = orders.drawn_at(origin);
         for (handle, mut part) in impact.parts.iter().zip([sparks, glow]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 part.in_order(order, origin);

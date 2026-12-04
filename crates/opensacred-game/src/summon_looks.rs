@@ -1,8 +1,9 @@
 //! The summonings' sights (777, `FX_BIGSUMMON`, #1092; docs/re/effects.md, "The summoning"): at
 //! each summoning's point, a hero's (`followers`) or a creature's (`creature_casts`), twenty
 //! orbits swell out from its middle 20 over the ground to 160 and back over 3.14 s, a rim of ten
-//! translucent triangles of the caster's colour drawn with their depth not tested, at the
-//! summoning's depth in the order (`fx::Quads::at_order`, #2220), two glows at the middle,
+//! translucent triangles of the caster's colour drawn with their depth not tested, at one depth
+//! before a creature standing at the summoning's place (`fx::Orders::before_at`,
+//! `fx::Quads::at_order`, #2220, #4081), two glows at the middle,
 //! white bolts from it as the creature comes, and for a hero's the runes on the ground, turning
 //! either way and fading in and out (`opensacred_rules::particles::BigSummon`); its light on the
 //! night swells with it; none is tinted by the night.
@@ -230,8 +231,9 @@ fn line(quads: &mut Quads, (from, to): (Vec3, Vec3), width: f32, colour: [f32; 4
 }
 
 /// Runs each sight a frame on (`0x769C60`, `0x769FC0`): its runes flat on the ground, its
-/// triangles and its bolts at its depth in the order whole, its glows facing the camera at its
-/// middle, its light; it goes once it is over.
+/// triangles and its bolts at one depth before a creature standing at its place, its glows facing
+/// the camera at its middle, each of their quads where a model's texel at its point of the cell
+/// lies (#4081), its light; it goes once it is over.
 fn run(
     mut commands: Commands,
     time: Res<Time>,
@@ -293,21 +295,26 @@ fn run(
         for half in shown.look.glows() {
             glows.push(middle, half * s, 0.0, (Vec2::ZERO, 1.0), SUMMON_GLOW_COLOUR);
         }
-        // At its object's place in the order, as the original draws the system (#2188).
+        // At its object's place in the order, as the original draws the system (#2188): the
+        // runes and the glows each quad where a model's texel at its point of the cell lies, as
+        // the original depth tests them against the creatures of its cell; the triangles and the
+        // bolts, of no depth test in the original, at one depth before a creature standing there
+        // (#2220, #4081).
         let origin = place.translation();
-        let order = orders.at(origin);
-        // The triangles and the bolts, of no depth test in the original, at its depth whole
-        // (#2220).
-        triangles.at_order(order, origin);
-        bolts.at_order(order, origin);
-        let [plain, glowing] = runes;
-        for (handle, mut quads) in shown
+        let order = orders.drawn_at(origin);
+        let before = orders.before_at(origin);
+        let [mut plain, mut glowing] = runes;
+        for quads in [&mut plain, &mut glowing, &mut glows] {
+            quads.in_order(order, origin);
+        }
+        triangles.at_order(before, origin);
+        bolts.at_order(before, origin);
+        for (handle, quads) in shown
             .meshes
             .iter()
             .zip([plain, glowing, triangles, bolts, glows])
         {
             if let Some(mut mesh) = meshes.get_mut(handle) {
-                quads.in_order(order, origin);
                 quads.into_mesh(&mut mesh);
             }
         }

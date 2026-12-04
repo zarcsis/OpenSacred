@@ -950,6 +950,25 @@ impl Quads {
         }
     }
 
+    /// Lays each quad where a model's texel at its point of the cell under its centre lies
+    /// ([`InOrder::drawn`]), `order_at` giving that cell's order for the centre in the world, the
+    /// mesh's origin at `origin`: a system whose quads spread over many cells, each depth tested
+    /// by the original against the creatures about it (the fire spiral's flames, #4080). A quad
+    /// of no order stays as it is.
+    pub(crate) fn in_cells(&mut self, origin: Vec3, order_at: impl Fn(Vec3) -> Option<InOrder>) {
+        for quad in self.positions.chunks_mut(4) {
+            let centre = quad.iter().fold(Vec3::ZERO, |sum, &position| {
+                sum + Vec3::from_array(position)
+            }) * 0.25;
+            let Some(order) = order_at(origin + centre) else {
+                continue;
+            };
+            for position in quad {
+                *position = order.drawn(Vec3::from_array(*position), origin).to_array();
+            }
+        }
+    }
+
     /// Appends the quads of `other` to its own: the systems of many objects in one mesh, each
     /// laid in its own order first ([`Self::in_order`]; the items' glitter, #2220).
     pub(crate) fn append(&mut self, other: Quads) {
@@ -989,6 +1008,12 @@ const SQUEEZE: f32 = 0.01;
 /// behind it, so that the bearer's model, whose texels lie at their own depths from its root,
 /// covers it.
 const BODY: f32 = 20.0;
+/// How far before its bearer's root a system that the original draws after the bearer's model,
+/// its depth not tested, lays its quads, in world units of a model's own depth
+/// ([`Orders::before`]): before every texel of the model, whose own depth spreads less than that
+/// either way (**estimate**), and far short of the next diagonal's cells, some 33 world units
+/// nearer, so that what the order draws after that cell still covers it.
+const BEFORE: f32 = 400.0;
 /// How far nearer the camera than a texel of a model at its place a system drawn over the model
 /// lays its vertices, in world units of its own depth ([`Orders::over`]): a quad at a vertex of
 /// the model's surface covers the surface about it rather than meeting it, as the original's
@@ -1096,7 +1121,10 @@ pub(crate) fn lay(
 /// creature's cell; its billboards are depth tested and write no depth, so a model drawn before
 /// them hides each quad behind its surface and one drawn after them covers them. The game draws
 /// a system that a creature carries at the creature's place in the order, each quad at its own
-/// depth from its root ([`Orders::borne_by`], #3458), and one at an object's place just behind a
+/// depth from its root ([`Orders::borne_by`], #3458); one at an object's place that the original
+/// depth tests against the creatures of its cell each quad where a model's texel at its point of
+/// the cell lies ([`Orders::drawn_at`], #4081), one of no depth test at one depth before a
+/// creature there ([`Orders::before`], [`Orders::before_at`]), and the others just behind a
 /// creature standing there ([`Orders::at`]; the row "Effects at their bearers' places" of
 /// docs/decisions/drawing.md), the models' texels writing their depths (`models.wesl`); the
 /// systems drawn by the [`iso::Untinted`] camera test the world's depth too.
@@ -1156,6 +1184,72 @@ impl Orders<'_, '_> {
     /// place of its cell, as just behind a creature standing there.
     pub(crate) fn at(&self, position: Vec3) -> Option<InOrder> {
         self.order(crate::models::place_of(position), 0.0, position)
+    }
+
+    /// The depth of a system whose object stands at `position`, carried by no model, that the
+    /// original draws after the creatures of its cell with its billboards depth tested against
+    /// their models (docs/re/drawing.md, "The effects at a creature, by their depth test",
+    /// #4081): each vertex where a model's texel at that point of the cell lies, its own depth
+    /// from the cell's anchor squeezed as `models.wesl` squeezes a texel's
+    /// ([`Quads::in_order`]), so that a creature's texel before a quad covers it and the quad
+    /// covers those behind it.
+    pub(crate) fn drawn_at(&self, position: Vec3) -> Option<InOrder> {
+        self.rooted(position, |rise| -rise).map(|order| InOrder {
+            drawn: true,
+            ..order
+        })
+    }
+
+    /// [`Self::drawn_at`] for a system of an object on `level`: on an upper storey's floor, no
+    /// further back than the floor's plane where each of its vertices shows, as a creature
+    /// standing there (#2220).
+    pub(crate) fn drawn_at_level(
+        &self,
+        position: Vec3,
+        level: crate::terrain::Level,
+    ) -> Option<InOrder> {
+        let order = self.drawn_at(position)?;
+        let part = self.heights.as_deref().and_then(|heights| {
+            heights
+                .floor(level)
+                .and_then(|floor| crate::models::upper(heights, floor))
+        });
+        let rise = (position.y - self.anchor_at(position).y) * -iso::forward().y;
+        let place = crate::models::place_of(position);
+        self.on_storey(order, part, (place, position), -rise)
+    }
+
+    /// The depth of a system that the original draws after the model of `bearer` with its depth
+    /// not tested, over every texel of the model and under what a later cell draws (the light
+    /// strikes, the lightning; docs/re/drawing.md, "The effects at a creature, by their depth
+    /// test", #4081): one depth, [`BEFORE`] before the model's root ([`Quads::at_order`]).
+    /// `None` as [`Self::borne_by`].
+    pub(crate) fn before(&self, bearer: Entity) -> Option<InOrder> {
+        self.borne(bearer, |rise| -BEFORE - rise)
+    }
+
+    /// [`Self::before`] for a system whose object stands at `position`, carried by no model, as
+    /// before a model rooted there (the summoning's triangles and bolts).
+    pub(crate) fn before_at(&self, position: Vec3) -> Option<InOrder> {
+        self.rooted(position, |rise| -BEFORE - rise)
+    }
+
+    /// The anchor of a model rooted at `position` (`models::anchor`): its cell's centre at the
+    /// cell's height, at the root's height where the world has no heights.
+    fn anchor_at(&self, position: Vec3) -> Vec4 {
+        self.heights.as_deref().map_or_else(
+            || crate::models::place_of(position).with_y(position.y),
+            |heights| crate::models::anchor(heights, position),
+        )
+    }
+
+    /// The depth of a system at `position`, `behind` units of a model's own depth behind a model
+    /// rooted there, given how far the root's own depth lies before its own depth along the
+    /// ground, as [`Self::borne`] takes a bearer's.
+    fn rooted(&self, position: Vec3, behind: impl Fn(f32) -> f32) -> Option<InOrder> {
+        let anchor = self.anchor_at(position);
+        let behind = behind((position.y - anchor.y) * -iso::forward().y);
+        Some(InOrder::of(anchor, 0.0, position, self.looked()?, behind))
     }
 
     /// The depth of a system whose object has stood at `position` from the world's start, a
@@ -2693,6 +2787,100 @@ mod tests {
             // it, under those before it.
             let depth = true_depth(spark) - texel(anchor, own(was));
             assert!((depth - SQUEEZE * OVER).abs() < 2e-3, "{depth}");
+        }
+    }
+
+    #[test]
+    fn a_system_tested_against_its_cells_creatures_lies_where_their_texels_would() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let back = -iso::forward();
+        let looked = iso::ground(10.0, 10.0);
+        // `order.wesl`'s order of a model's texel of the place `anchor` and its own depth `own`,
+        // and a point's true depth, as above.
+        let texel = |anchor: Vec4, own: f32| {
+            let place = Vec3::new(anchor.x, 0.0, anchor.z);
+            (place - looked).dot(back)
+                + ACROSS * (place - looked).dot(iso::right())
+                + CHAIN * anchor.w
+                + SQUEEZE * own
+        };
+        let true_depth = |point: Vec3| (point - looked).dot(back);
+        let mut world = World::new();
+        world.init_resource::<Assets<bevy::render::storage::ShaderBuffer>>();
+        world.init_resource::<crate::models::Anchors>();
+        world.spawn((
+            Camera3d::default(),
+            GlobalTransform::from_translation(looked - iso::forward() * iso::DISTANCE),
+        ));
+        // An object off its cell's centre at the height 12, the world of no heights: a model
+        // rooted there takes its cell's centre at that height for its anchor.
+        let origin = iso::ground(22.7, 13.6) + Vec3::Y * 12.0;
+        let anchor = iso::ground(22.5, 13.5)
+            .with_y(12.0)
+            .extend(crate::models::PLACE);
+        let own = |point: Vec3| (point - anchor.xyz()).dot(back);
+        // A column's quads before the object, behind it and up; a flame of the spiral in the
+        // cell a row nearer.
+        let points = [
+            back * 10.0 + Vec3::Y * 50.0,
+            -back * 12.0 + Vec3::Y * 30.0,
+            Vec3::Y * 110.0,
+        ];
+        let next = iso::ground(23.5, 13.5)
+            .with_y(12.0)
+            .extend(crate::models::PLACE);
+        let nearer = next.xyz() - origin;
+        let quads = move |flame: bool| {
+            let mut quads = Quads::default();
+            for point in points {
+                quads.push(point, 8.0, 0.3, (Vec2::ZERO, 1.0), [1.0; 4]);
+            }
+            if flame {
+                quads.push(
+                    nearer + Vec3::Y * 20.0,
+                    8.0,
+                    0.0,
+                    (Vec2::ZERO, 1.0),
+                    [1.0; 4],
+                );
+            }
+            quads
+        };
+        let was = quads(true).positions;
+        let (drawn, flames, before) = world
+            .run_system_once(move |orders: Orders| {
+                let (mut quads, mut flames) = (quads(false), quads(true));
+                quads.in_order(orders.drawn_at(origin), origin);
+                flames.in_cells(origin, |centre| orders.drawn_at(centre.with_y(12.0)));
+                (quads, flames, orders.before_at(origin))
+            })
+            .expect("the orders");
+        for (index, (was, now)) in was.iter().zip(&flames.positions).enumerate() {
+            let (was, now) = (origin + Vec3::from(*was), origin + Vec3::from(*now));
+            // Where it shows on screen, it shows still.
+            assert!((now - was).dot(iso::right()).abs() < 1e-3, "{was} {now}");
+            assert!((now - was).dot(iso::up()).abs() < 1e-3, "{was} {now}");
+            // At the depth of a model's texel there in the cell under its quad's centre: under
+            // a creature's texels before it, over those behind it.
+            let cell = if index < 12 { anchor } else { next };
+            let own = (was - cell.xyz()).dot(back);
+            assert!((true_depth(now) - texel(cell, own)).abs() < 2e-3, "{index}");
+            // The quads of the object's cell laid alike by its order whole.
+            if let Some(&laid) = drawn.positions.get(index) {
+                assert!((Vec3::from(laid) - Vec3::from(flames.positions[index])).length() < 1e-3);
+            }
+        }
+        // Of no depth test: at one depth before every texel of a model rooted at the object,
+        // whose own depth spreads less than 300 units either way, and behind the texels of a
+        // model in the cell a row nearer, which the order draws after it.
+        let mut strike = quads(false);
+        strike.at_order(before, origin);
+        let a_row_nearer = texel(next, -40.0);
+        for now in &strike.positions {
+            let depth = true_depth(origin + Vec3::from(*now));
+            assert!((depth - texel(anchor, own(origin) + BEFORE)).abs() < 2e-3);
+            assert!(texel(anchor, own(origin) + 300.0) < depth && depth < a_row_nearer);
         }
     }
 

@@ -396,12 +396,19 @@ fn run(
                 }
             }
         }
-        // At its object's place in the order, as the original draws the system (#2188).
+        // At its object's place in the order, as the original draws the system (#2188), each
+        // quad where a model's texel at its point of the cell lies, as the original depth tests
+        // the system against the creatures there (#4081); the rising puffs and the helix, which
+        // spread over the cells about it, each by the cell under its centre (#4080).
         let origin = at.translation();
-        let order = orders.at(origin);
-        for (mesh, mut quads) in look.meshes.iter().zip(quads) {
+        let order = orders.drawn_at(origin);
+        for (part, (mesh, mut quads)) in look.meshes.iter().zip(quads).enumerate() {
             if let Some(mut mesh) = meshes.get_mut(mesh) {
-                quads.in_order(order, origin);
+                if part == 2 {
+                    quads.in_cells(origin, |centre| orders.drawn_at(centre.with_y(origin.y)));
+                } else {
+                    quads.in_order(order, origin);
+                }
                 quads.into_mesh(&mut mesh);
             }
         }

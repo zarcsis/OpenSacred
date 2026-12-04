@@ -240,9 +240,10 @@ fn run(
                 [r, g, b, particles::HOLY_SPARK_COLOUR[3]],
             );
         }
-        // At its object's place in the order, as the original draws the system (#2188).
+        // At its object's place in the order, as the original draws the system (#2188), each quad where a model's texel at its point of the cell lies, as the original depth tests
+        // the system against the creatures of its cell (#4081).
         let origin = place.translation();
-        let order = orders.at(origin);
+        let order = orders.drawn_at(origin);
         for (handle, mut quads) in shown.parts.iter().zip([column, symbol, glow, sparks]) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 quads.in_order(order, origin);

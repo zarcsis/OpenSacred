@@ -270,8 +270,10 @@ fn show(
 /// Runs each look a frame on (`0x78BB00`, `0x78BBA0`; `0x775A70`, `0x775BC0`): while its object
 /// lives, flames at its place and, for a fire skin, the glow under it, both drawn at its bearer's
 /// place in the order, each quad at its own depth from the root, as the original draws the system
-/// after the creature it follows (#3458), a spiral's flames at its object's place (#2188); then
-/// its flames burn out and it goes, its lamp with it.
+/// after the creature it follows (#3458); a spiral's flames, which its moving object leaves over
+/// many cells, each quad where a model's texel at its point of the cell under its centre lies, as
+/// the original depth tests them against the creatures about them (#4080); then its flames burn
+/// out and it goes, its lamp with it.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -314,12 +316,12 @@ fn burn(
         }
         skin.before = Some(skin.place);
         // A skin at its bearer's place, each quad at its own depth from the root (#3458); a
-        // spiral's flame at its object's place, which moves and so heads its cell's list, drawn
-        // before a creature standing in its cell (#2188).
+        // spiral's glow at its object's place, each quad where a model's texel at its point of the
+        // cell lies (#4080).
         if burning {
             skin.order = match skin.bearer {
                 Some(bearer) => orders.borne_by(bearer),
-                None => orders.at(skin.place),
+                None => orders.drawn_at(skin.place),
             };
         }
         if !burning && skin.flames.particles.is_empty() {
@@ -332,7 +334,12 @@ fn burn(
         }
         if let Some(mut mesh) = meshes.get_mut(&skin.parts[0]) {
             let mut flames = crate::breath::wall_quads(fire, &skin.flames);
-            flames.in_order(skin.order, Vec3::ZERO);
+            if skin.bearer.is_some() {
+                flames.in_order(skin.order, Vec3::ZERO);
+            } else {
+                let ground = skin.place.y;
+                flames.in_cells(Vec3::ZERO, |centre| orders.drawn_at(centre.with_y(ground)));
+            }
             flames.into_mesh(&mut mesh);
         }
         if let Some(mut mesh) = meshes.get_mut(&skin.parts[1]) {
