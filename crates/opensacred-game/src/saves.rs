@@ -17,6 +17,14 @@
 //! `saves-layouts/` beside the crate's manifest, and a test reads sample saves of every one with
 //! today's types (`layouts`).
 //!
+//! A part lists what differs from nothing of it (#4100; docs/10 §10): a field whose absence is
+//! plainly harmless takes a default, the state that the game is in where there is nothing of it
+//! (an empty list, `false`, a counter at 0, the zoom and the shots' chain at 1), so that a save
+//! can be written or trimmed by hand; what anchors a save (the header, the hero's place, the seed,
+//! the scripts' state), the references and what a new game makes of the class stay required, as
+//! a save refused with its field named is better than one loaded wrong. A game writes every field
+//! whatever its value, so that a later change of a default does not change what a save meant.
+//!
 //! The first part (#1957) keeps the hero: its class, name, difficulty, values, items, arts,
 //! combos, effects, statistics and place, and the calendar. A load starts a game of the save's
 //! hero as a new game starts, then puts the saved values back once the hero stands, after the
@@ -201,49 +209,70 @@ pub struct Hero {
     pub experience: Experience,
     pub base: opensacred_rules::fight::Base,
     pub health: u32,
+    #[serde(default)]
     pub effects: Effects,
     pub arts: Arts,
     pub slots: ArtSlots,
     pub selected: Option<u16>,
+    #[serde(default)]
     pub combos: HeroCombos,
     pub pack: pickup::Kept,
     pub sets: WeaponSets,
     pub home: Option<Teleport>,
+    #[serde(default)]
     pub tally: Tally,
+    #[serde(default)]
     pub kills: Kills,
+    #[serde(default)]
     pub history: History,
     /// The hero's wins of each difficulty (#2464).
+    #[serde(default)]
     pub wins: Wins,
     /// The runes of its class that the quests gave it (`rewards::RunesGiven`, #2799).
+    #[serde(default)]
     pub runes_given: u32,
     /// Its counts of its quests' rewards and of those since its last set's piece
     /// (`rewards::QuestCounts`, #2886).
+    #[serde(default)]
     pub quests: opensacred_rules::rewards::QuestCounts,
     /// The survival counter's seconds (`drops::Survival`), which the original's save keeps as
     /// whole seconds in its header's `+0x44` (#3785).
+    #[serde(default)]
     pub survival: f32,
     pub clock: Clock,
     /// The steps of its queue under the scripts' anim mode, a `Teleport`'s among them (#2890).
+    #[serde(default)]
     pub queue: crate::npcs::SavedQueue,
     /// Its shots' chain (`attack::ShotChain`), which the original's creature's stream keeps
     /// (`0x54B761`, #3568).
+    #[serde(default = "one")]
     pub chain: f32,
     /// Its knock-downs' marks (`fight::KnockMarks`), the stats' `+0x2B7` word that the stream
     /// keeps whole (`0x54B856`, #3673).
+    #[serde(default)]
     pub marks: u8,
     /// The camera's zoom, which the original's save keeps as its current view's `+0xB60` in its
     /// views' part `0x82` and its load gives back (`0x6288F0`, #3740).
+    #[serde(default = "one")]
     pub zoom: f32,
     /// Where it was going, which it goes on to after the load (#3742).
     pub walk: Option<Walk>,
     /// The windows that showed, which show again after the load (#3741).
+    #[serde(default)]
     pub windows: Windows,
+}
+
+/// 1, the camera's zoom and the hero's shots' chain where nothing gives one, which [`gather`]
+/// takes so and a save without them reads (#4100).
+fn one() -> f32 {
+    1.0
 }
 
 /// Whether the quest book and the inventory's windows show, as the original's save keeps them in
 /// its interface's part `0x9C` (the interface manager's `+0xA8` and `+0x84`, `0x75A970`,
 /// `0x75A990`) and its load shows or hides each to match (#3741).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(default)]
 pub struct Windows {
     pub book: bool,
     pub inventory: bool,
@@ -326,6 +355,7 @@ pub struct Scripts {
 /// the world map's pin, the weather, its timers of real time from the save's, the buildings'
 /// states, the scripts' traps as they stand and their gold arrows.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct World {
     pub creatures: crate::npcs::Creatures,
     pub followers: Vec<crate::npcs::Following>,
@@ -359,15 +389,21 @@ pub struct World {
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Live {
     pub refs: Refs,
+    #[serde(default)]
     pub doings: crate::doings::Doings,
+    #[serde(default)]
     pub things: Things,
     /// The dead creatures' bodies, lying and dying (#3762).
+    #[serde(default)]
     pub bodies: Vec<crate::npcs::SavedBody>,
     /// The changelings' animals, which no sector keeps (#3767).
+    #[serde(default)]
     pub animals: Vec<crate::npcs::SavedAnimal>,
     /// The scripts' special objects (#3768).
+    #[serde(default)]
     pub specials: Specials,
     /// The looks (#3773).
+    #[serde(default)]
     pub looks: Looks,
 }
 
@@ -375,6 +411,7 @@ pub struct Live {
 /// sparks, the changelings' sparks, the poison rings', the lightnings' and the scripts' smokes and
 /// the level-ups' sparks are made (`puffs`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct Looks {
     pub puffs: Vec<crate::puffs::SavedPuff>,
     /// The bolts' and the guns' looks (#3774): the grenades' impacts, the hard rays' steps, the
@@ -539,6 +576,7 @@ impl MapEntities for Looks {
 /// and the big demon's illusion, which their sectors place no more and a load makes again of
 /// their placements, and the zhadums' guards, whose sector's `Enter` makes them again.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct Specials {
     pub slaves: Vec<crate::shaddar_slaves::SavedSlave>,
     pub illusions: Vec<crate::demon_illusions::SavedIllusion>,
@@ -554,6 +592,7 @@ impl MapEntities for Specials {
 /// The things in flight as a save keeps them (#3760, the epic #3753): the arrows flying and stuck
 /// (`arrows`) and the bolts (`bolts`), each with its references by their names.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
 pub struct Things {
     pub arrows: Vec<crate::arrows::SavedArrow>,
     pub stuck: Vec<crate::arrows::SavedStuck>,
@@ -924,7 +963,7 @@ pub(crate) fn gather(
     ), With<Body>>();
     let (transform, body, base, health, (effects, queue, chain, marks)) =
         heroes.iter(world).next().context("no hero to save")?;
-    let chain = chain.map_or(1.0, |chain| chain.0);
+    let chain = chain.map_or_else(one, |chain| chain.0);
     let marks = marks.map_or(0, |marks| marks.0);
     // A dead hero, which rises at its home, is not saved: its save would load it dead.
     ensure!(health.current > 0, "the hero is dead");
@@ -970,7 +1009,7 @@ pub(crate) fn gather(
             Projection::Orthographic(ortho) => Some(ortho.scale),
             _ => None,
         })
-        .unwrap_or(1.0);
+        .unwrap_or_else(one);
     let hero = Hero {
         at,
         floor,
@@ -2672,5 +2711,145 @@ pub(crate) mod tests {
             assert!(file(&dir, bad).is_err(), "{bad}");
         }
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A part's text without its top-level fields `fields`, as a player trims it by hand.
+    fn without(text: &str, fields: &[&str]) -> String {
+        let mut dropping = false;
+        let mut kept = Vec::new();
+        for line in text.lines() {
+            let field = line
+                .strip_prefix("    ")
+                .and_then(|rest| rest.split_once(':'))
+                .map(|(name, _)| name)
+                .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+            match field {
+                Some(name) if !name.is_empty() => dropping = fields.contains(&name),
+                _ if !line.starts_with(' ') => dropping = false,
+                _ => {}
+            }
+            if !dropping {
+                kept.push(line);
+            }
+        }
+        kept.join("\n")
+    }
+
+    #[test]
+    fn a_save_of_its_required_fields_alone_reads_the_rest_at_their_defaults() {
+        // The hero's fields of a default left out, its required ones kept.
+        let defaulted = [
+            "effects",
+            "selected",
+            "combos",
+            "home",
+            "tally",
+            "kills",
+            "history",
+            "wins",
+            "runes_given",
+            "quests",
+            "survival",
+            "queue",
+            "chain",
+            "marks",
+            "zoom",
+            "walk",
+            "windows",
+        ];
+        let trimmed = without(&text_of(&hero()).unwrap(), &defaulted);
+        for field in defaulted {
+            assert!(!trimmed.contains(&format!("\n    {field}:")), "{field}");
+        }
+        let read: Hero = ron::from_str(&trimmed).unwrap();
+        let nothing = Hero {
+            effects: Effects::default(),
+            selected: None,
+            combos: HeroCombos::default(),
+            home: None,
+            tally: Tally::default(),
+            kills: Kills::default(),
+            history: History::default(),
+            wins: Wins::default(),
+            runes_given: 0,
+            quests: opensacred_rules::rewards::QuestCounts::default(),
+            survival: 0.0,
+            queue: crate::npcs::SavedQueue::default(),
+            chain: 1.0,
+            marks: 0,
+            zoom: 1.0,
+            walk: None,
+            windows: Windows::default(),
+            ..hero()
+        };
+        assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
+        // The world and what lives, written by hand: nothing of it but the names' table.
+        let world: World = ron::from_str("()").unwrap();
+        assert_eq!(world, World::default());
+        let live: Live = ron::from_str("(refs: ([]))").unwrap();
+        assert_eq!(live, Live::default());
+        // A structure of counters gives what it lists, and nothing of the rest.
+        let tally: Tally = ron::from_str("(kills: 3)").unwrap();
+        assert_eq!(
+            tally,
+            Tally {
+                kills: 3,
+                ..Tally::default()
+            }
+        );
+        let world: World = ron::from_str("(ridden: true, arrows: [((1.0, 2.0, 3.0), 4)])").unwrap();
+        assert_eq!(
+            world,
+            World {
+                ridden: true,
+                arrows: vec![(Vec3::new(1.0, 2.0, 3.0), 4)],
+                ..World::default()
+            }
+        );
+        // An item without its amount and sockets is one item with none.
+        let item: opensacred_rules::drops::Dropped = ron::from_str(
+            "(kind: Gold, item: 1712, level: 0, key: 16, quality: 0, values: None, named: None)",
+        )
+        .unwrap();
+        assert_eq!((item.amount, item.socketed.len()), (1, 0));
+    }
+
+    #[test]
+    fn a_save_without_a_required_field_is_refused_by_its_name() {
+        let refused = |text: String, field: &str| {
+            assert!(!text.contains(&format!("\n    {field}:")), "{field}");
+            text
+        };
+        let error = ron::from_str::<Hero>(&refused(
+            without(&text_of(&hero()).unwrap(), &["health"]),
+            "health",
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("`health`"), "{error}");
+        let error = ron::from_str::<Hero>(&refused(
+            without(&text_of(&hero()).unwrap(), &["pack"]),
+            "pack",
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("`pack`"), "{error}");
+        let error = ron::from_str::<Header>(&refused(
+            without(&text_of(&header("hand", 1)).unwrap(), &["class"]),
+            "class",
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("`class`"), "{error}");
+        let error = ron::from_str::<Scripts>(&refused(
+            without(&text_of(&saved_scripts()).unwrap(), &["seed"]),
+            "seed",
+        ))
+        .unwrap_err();
+        assert!(error.to_string().contains("`seed`"), "{error}");
+        let error = ron::from_str::<Live>("()").unwrap_err();
+        assert!(error.to_string().contains("`refs`"), "{error}");
+        let error = ron::from_str::<opensacred_rules::drops::Dropped>(
+            "(kind: Gold, level: 0, key: 16, quality: 0)",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("`item`"), "{error}");
     }
 }

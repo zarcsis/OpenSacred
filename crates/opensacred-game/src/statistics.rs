@@ -111,6 +111,7 @@ pub(crate) struct LastFoe(pub Option<Foe>);
 #[derive(
     Resource, Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize,
 )]
+#[serde(default)]
 pub struct Tally {
     pub kills: u32,
     pub rises: u32,
@@ -156,7 +157,7 @@ impl Tally {
 #[derive(Resource, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the regions' kills (`opensacred_rules::regions::Kills`), which the saves'
 // layouts trace by name (#4097); RON writes no names.
-#[serde(rename = "HeroKills")]
+#[serde(rename = "HeroKills", default)]
 pub struct Kills {
     latest: std::collections::VecDeque<Foe>,
     types: std::collections::BTreeMap<u32, Kind>,
@@ -266,6 +267,7 @@ impl LevelRecord {
 /// `+0x56E8` the highest kept, #1613): as the hero rises, the record of the moment for each level
 /// it passes, from its old level up to the new one less 1 (`0x424CA0`).
 #[derive(Resource, Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct History {
     levels: Vec<LevelRecord>,
     /// The hero's level last seen, none before the game's first.

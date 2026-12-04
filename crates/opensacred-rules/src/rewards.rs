@@ -29,6 +29,7 @@ const EXPERIENCE_FACTORS: [f64; 5] = [1.0, 2.0, 10.0, 20.0, 30.0];
 /// The hero's counts of its quests' rewards (`+0x2CF`) and of those since the last that had it
 /// drop a set's piece (`+0x2CD`), which its object keeps and its file with it (`0x54B8BD`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct QuestCounts {
     pub quests: u16,
     pub since_piece: u16,

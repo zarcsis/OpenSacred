@@ -10,6 +10,7 @@
 * **On the screen:** the first HUD's portrait, health bar and gait went (#168), the original's bar and portrait in their place since #1087; F7 shows a debug overlay (the frame rate and times, the hero's place), F12 the log, which a file keeps too.
 * **Commands:** one set of commands, which the command line's scripts, the console on `~` and the remote protocol run alike; the command line's options become commands.
 * **Remote control:** Bevy's Remote Protocol (JSON-RPC over HTTP, loopback only, off by default) with the game's own methods: run a command, read the state, send the player's input, take a screenshot, read the log; a client in `tools/game/` and the project skill `game` for Claude Code, no MCP server.
+* **Saves by hand:** a save is a ZIP of RON parts, which a player can edit and trim: the fields whose absence is plainly harmless read as nothing of them (§10, #4100).
 * **Work:** the issue #165 and its sub-issues #166–#181 and #189, in M2, then #196, #198 and #202; done 2026-10-19 and 2026-10-20.
 
 ## 1. Goals
@@ -322,3 +323,33 @@ Every key is in a file of its own, `controls.toml` beside `settings.toml` (#1553
 H shows these keys in the game, with the console's, by where the keys work (a module `help`, 2026-10-19, #196); the command `keys on|off` shows and hides it.
 Over the inventory, the smith's, the merchant's or the combat master's window or the world map, H shows in the list's stead the original's boxes that tell that window's parts, at their places (`help_boxes`, #4003; docs/re/interface.md, "The help screen"), and the help ends as the inventory hides, as the original's.
 Its words are Fluent messages of `crates/opensacred-game/text/en-US/help.ftl`, embedded in the game, the game's own texts beside the original's converted `global.ftl` (`own_texts`, #1986).
+
+## 10. Saves by hand (#4100)
+
+A save is `saves/GAMEnn.sav` beside the settings' file (`%APPDATA%\OpenSacred\saves\` by default), a ZIP that 7-Zip opens, of text parts in RON, each read by its fields' names (docs/re/saves.md, "For `opensacred-game`"):
+
+| Entry | What it holds |
+|---|---|
+| `header.ron` | what the saves' window lists: the version of the layout that wrote it, the save's name, the hero's class, name, difficulty and level, the game's time of day, the computer's time of the save, and the script tree of an Underworld game |
+| `picture.png` | the save's picture, which a save may lack |
+| `hero.ron` | the hero: its place, floor and heading, its experience, attributes and skills, health, effects, arts, art slots and selected art, combos, pack (the gold, the backpack, the items worn, the quests' items, the books read), weapon sets, home, statistics, the calendar, the camera's zoom, its walk under way and the windows shown |
+| `scripts.ron` | the game's seed, the scripts' state and what their play changed of the placements |
+| `world.ron` | the creatures that the sectors keep, the followers, the hero's own horse, the drops, the town stash, the merchants' stock, the land explored, the weather, the buildings' states, the scripts' traps and gold arrows |
+| `live.ron` | the names that the save's references point at (`refs`), the creatures' doings, the things in flight, the bodies, the changelings' animals, the scripts' special objects and the looks |
+
+A value changed in a part is what the game loads: the gold in `hero.ron`'s `pack`, a skill's base in its `base`.
+
+A field may be left out where its absence is plainly harmless: it reads as the state that the game is in when there is nothing of it (`saves.rs`):
+- in `hero.ron`, its effects, the selected art, its combos, its home, the statistics (`tally`, `kills`, `history`, `wins`), the runes given, the quests' counts, the survival counter, the scripts' queue, the shots' chain (1), the knock-downs' marks, the camera's zoom (1), the walk under way and the windows shown;
+- `world.ron` whole: no creature kept, no follower, no horse, nothing dropped, an empty town stash, the merchants' stock not made yet, nothing explored, no weather, the buildings as they stand at first, no trap and no arrow;
+- in `live.ron`, everything but `refs`;
+- in an item, its amount (1) and its sockets;
+- anywhere, a field that is an `Option`, which reads as `None`.
+
+Every other field is required, and a save without one is refused, the log naming its file, its part and the field:
+- the header's every field but its script tree;
+- the hero's place, floor and heading, its experience, attributes and skills (`base`), health, arts, art slots, pack, weapon sets and calendar;
+- the scripts' part whole, and the names' table `refs`;
+- an item's kind, type, level, key and quality, and a creature's type.
+A part whose text is no longer RON is refused the same way, and a save whose header does not read stands in the saves' window as a row that does not load.
+A game writes every field of every part, whatever its value.
