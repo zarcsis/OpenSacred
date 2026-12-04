@@ -8,9 +8,9 @@
 // night's pass then leaves by the frame's alpha (`LEAVES_NIGHT`, #3693); its other passes lay its
 // effect under its texels
 // (`EFFECT`, `HOLOGRAM`) or draw it in the water form's look or a vision's (`WATER`, `VISION`).
-// A particle's colour (`fx::Effect`, `PARTICLES`) is encoded before its alpha premultiplies an
-// added one, and a system's added and laid layers drawn as one mesh are premultiplied each by its
-// own (`MIXED`); one of list 4 (`LIST_4`, `fx::over_all`) takes the samples over which no model's
+// A particle's texel (`fx::Effect`, `PARTICLES`) is encoded and then multiplied by its vertices'
+// colour, which holds the frame's values, before its alpha premultiplies an added one, and a
+// system's added and laid layers drawn as one mesh are premultiplied each by its own (`MIXED`); one of list 4 (`LIST_4`, `fx::over_all`) takes the samples over which no model's
 // texel lies nearer than its true point. A blended particle or model's pass that the untinted
 // camera draws is dimmed by the faded sprites before it (`VEILED`, `veil`, #3851, #3856). A model drawn apart from the world by a camera of its own, whose frame takes linear
 // light (`model_effects::ApartMaterial`, `LINEAR`), keeps its colour linear, its effect laid
@@ -171,7 +171,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
         discard;
     }
 }
-    var pbr_input = pbr_input_from_standard_material(in, is_front);
+    var input = in;
+@if(PARTICLES && VERTEX_COLORS) {
+    // A particle's vertices' colour is taken apart from its texel, which it multiplies in the
+    // frame's values below.
+    input.color = vec4<f32>(1.0);
+}
+    var pbr_input = pbr_input_from_standard_material(input, is_front);
 @if(HOLOGRAM) {
     // The kind 8's texture is added whole, whatever its alpha (`ONE`, `ONE`).
     pbr_input.material.base_color.a = 1.0;
@@ -288,14 +294,19 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
         out.color = pbr_input.material.base_color;
     }
 @if(PARTICLES) {
-    // A particle's colour in the frame's values, then times its alpha where Bevy's last steps
-    // premultiply an added one: the texel's and the colour's values laid or added as they are,
-    // as the original's device blends its particles (`SRCALPHA` with `INVSRCALPHA` or `ONE`,
-    // `fx::Particles`); one added whole takes no alpha (`ONE`, `ONE`).
-@if(WHOLE) {
-    out.color = vec4<f32>(out.color.rgb, 1.0);
+    // A particle's texel in the frame's values times its vertices' colour, which holds them,
+    // as the original's device modulates the two (`MODULATE`; docs/re/effects.md, "Drawing and
+    // blending", #4148), then times its alpha where Bevy's last steps premultiply an added one:
+    // the product laid or added as it is, as the device blends its particles (`SRCALPHA` with
+    // `INVSRCALPHA` or `ONE`, `fx::Particles`); one added whole takes no alpha (`ONE`, `ONE`).
+    var frame = encode(out.color);
+@if(VERTEX_COLORS) {
+    frame *= in.color;
 }
-    out.color = main_pass_post_lighting_processing(pbr_input, encode(out.color));
+@if(WHOLE) {
+    frame = vec4<f32>(frame.rgb, 1.0);
+}
+    out.color = main_pass_post_lighting_processing(pbr_input, frame);
 @if(MIXED) {
     // A system's added and laid layers in one mesh, in their particles' slots' order, as the
     // original switches the blend at each change of layer (`0x761B00`, `fx::mixed_material`),
