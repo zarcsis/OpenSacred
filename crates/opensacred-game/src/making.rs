@@ -3355,6 +3355,21 @@ fn make(
                         {
                             crate::sera_sights::bolts(&mut commands, hero, seconds);
                         }
+                        // The heroic courage's and the dagger stare's object 842 at their
+                        // bearer for their effects' seconds, made with them (`0x500030`,
+                        // `0x5002B5`; `glad_rings`, #4074).
+                        if matches!(making.art, 1015 | 1016)
+                            && let Some(&(_, seconds)) = boon.effects.first()
+                        {
+                            commands.spawn((
+                                crate::glad_rings::Rings {
+                                    bearer,
+                                    art: making.art,
+                                    seconds,
+                                },
+                                DespawnOnExit(crate::game::AppState::InGame),
+                            ));
+                        }
                         // The arrowproof's object 883 and the spellproof's 870 about him for
                         // their effects' seconds, made with them (`0x5085DE`, `0x50894B`;
                         // `dark_wards`).

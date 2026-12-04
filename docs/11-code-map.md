@@ -235,6 +235,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/fx_lights.rs`: The effects' own lights on the models
 - `crates/opensacred-game/src/fx_loops.rs`: The element stones' and the stargates' loops
 - `crates/opensacred-game/src/game.rs`: The game's states
+- `crates/opensacred-game/src/glad_rings.rs`: The Gladiator's rings under the bearer of his heroic courage (1015) or his dagger stare (1016)
 - `crates/opensacred-game/src/glad_sights.rs`: The Gladiator's arts' sights
 - `crates/opensacred-game/src/glance.rs`: The Gladiator's 1016's effect
 - `crates/opensacred-game/src/glitter.rs`: The glitter over the items lying on the ground and flying as they are thrown
