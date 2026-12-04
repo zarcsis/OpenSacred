@@ -1860,7 +1860,14 @@ impl Mind {
     /// bits but `0xF000` cleared (`(mark & 0xF080) | 0x80`, `0x5116A0`), so that it swoops
     /// ([`Self::swoops`], #3589).
     pub fn distracts(&mut self) {
-        self.phase = Some((self.mark() & 0xF080) | 0x80);
+        self.bat_marked(crate::arts::BAT_DISTRACTS);
+    }
+
+    /// The Vampiress's bat takes its art's mark's bit `bit` as her art makes it, the other bits but
+    /// `0xF000` cleared: `(mark & (0xF000 | bit)) | bit` (`0x511FB4`, `0x5116A0`, `0x51092F`;
+    /// `crate::arts::bat_mark`, #4103).
+    pub fn bat_marked(&mut self, bit: u16) {
+        self.phase = Some((self.mark() & (0xF000 | bit)) | bit);
     }
 
     /// Whether it swoops at its target in melee: its mark one of [`SWOOPS`] (`0x4D74F9`), or the
