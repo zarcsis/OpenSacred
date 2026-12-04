@@ -4,7 +4,8 @@
 //! about it and a trail of orange glows runs behind it, both added and untinted by the night
 //! (`opensacred_rules::particles::HellDisk`). Stopped past its seconds, it stays where it is until
 //! its trail is gone. Its model casts its shadow on the ground under it as it flies, shifted by
-//! half its height (`shadows::Plane`, `0x7ADC84`, #3162).
+//! half its height (`shadows::Plane`, `0x7ADC84`, #3162). Its model shows from the frame its
+//! meshes are dressed in the lava and its clip plays, never white in its rest pose (#4090).
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::gltf::Gltf;
@@ -45,7 +46,8 @@ struct Looks {
 
 /// A disk's look, which outlives its disk while its trail fades: its disk while it flies, its
 /// system, its model, its place and the place before, its meshes of the trail and of the glow,
-/// its model's materials once its meshes are dressed in them, and whether its clip plays.
+/// its model's materials once its meshes are dressed in them, whether its clip plays, and whether
+/// its model is shown.
 #[derive(Component)]
 struct Shown {
     disk: Option<Entity>,
@@ -56,6 +58,7 @@ struct Shown {
     meshes: [Handle<Mesh>; 2],
     materials: Option<[Handle<ModelMaterial>; 2]>,
     playing: bool,
+    visible: bool,
 }
 
 /// A mesh of a model: its mesh, its joints, its tag and its bounds.
@@ -147,6 +150,8 @@ fn show(
                     Transform::from_translation(place.translation)
                         .with_scale(Vec3::splat(particles::HELL_DISK_SCALE * iso::MODEL_SCALE)),
                     model_looks::Ordered::default(),
+                    // Hidden until `dress` has dressed it and started its clip (#4090).
+                    Visibility::Hidden,
                     // Its shadow on the ground under it (`0x406FF0`).
                     crate::shadows::Casts,
                     crate::shadows::Plane(ground_of(&heights, place.translation)),
@@ -194,13 +199,15 @@ fn show(
             meshes: parts,
             materials: None,
             playing: false,
+            visible: false,
         });
     }
 }
 
 /// Dresses each disk's model in the lava once its meshes are there, lit in its own material and
-/// again added over itself, white and unlit (`0x405C90`, `0x40D310`), and plays its clip's loop
-/// once its player is there.
+/// again added over itself, white and unlit (`0x405C90`, `0x40D310`), plays its clip's loop once
+/// its player is there, and shows the model once both are done, so that no frame draws it white
+/// in its rest pose (#4090).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -225,12 +232,15 @@ fn dress(
             continue;
         };
         if !look.playing {
-            let clip = sources
+            let gltf = sources
                 .get(model)
                 .ok()
-                .and_then(|source| gltfs.get(&source.0))
-                .and_then(|gltf| gltf.animations.first().cloned());
-            if let Some(clip) = clip {
+                .and_then(|source| gltfs.get(&source.0));
+            // A model with no clip has none to wait for.
+            if gltf.is_some_and(|gltf| gltf.animations.is_empty()) {
+                look.playing = true;
+            }
+            if let Some(clip) = gltf.and_then(|gltf| gltf.animations.first().cloned()) {
                 for entity in children.iter_descendants(model) {
                     if let Ok(mut player) = players.get_mut(entity) {
                         let (graph, node) = AnimationGraph::from_clip(clip.clone());
@@ -242,6 +252,11 @@ fn dress(
                     }
                 }
             }
+        }
+        // It shows once its clip plays and its meshes are dressed, or with no lava to dress them in.
+        if look.playing && !look.visible && (look.materials.is_some() || looks.frames.is_empty()) {
+            commands.entity(model).insert(Visibility::Inherited);
+            look.visible = true;
         }
         if look.materials.is_some() {
             continue;
@@ -292,6 +307,10 @@ fn dress(
             }
         }
         look.materials = Some(made);
+        if look.playing {
+            commands.entity(model).insert(Visibility::Inherited);
+            look.visible = true;
+        }
     }
 }
 
