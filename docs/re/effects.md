@@ -3600,7 +3600,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 | The last deaths' burnings (`0x541BB2`, `0x5416FD`, `0x542035`) | 0, 7, 8 | `0xFFFF4040` for 0 | the corpse |
 | `Partikel` (`0x4A91F6`, `0x4A9385`) | the record's | the record's | docs/re/netscript.md |
 | `0x4A0120`, in `0x49FC50` | 1 | `0x000080FF` | not read |
-| The Vampiress's dash, 1028 and 1029 (`0x50F857`, in her executor `0x50E6C0`) | 0 | `0xFF842222` | herself at every thirtieth unit of her line, her figure in red sparks standing where made and fading within some 2 s (**seen**; docs/re/arts.md, "The Vampiress's") |
+| The Vampiress's dash, 1028 and 1029 (`0x50F857`, in her executor `0x50E6C0`) | 0 | `0xFF842222` | herself at the points after the steps 1, 31, 61, … of her line, her model posed again at each with no time passed, her figure in red sparks standing where made and fading within some 2 s (**seen**, the places by probes 2026-12-04; docs/re/arts.md, "The Vampiress's") |
 | `0x4E1A1F`, in the melee state `0x4E0300` | 0 | `0xFF842222` | the type 56 at each 19th count of its dash's line, six a tick, its standing figure in red sparks falling into a pink sheet and gone by 3 s (**seen**; "The type 56's figures" above) |
 | `0x545157`, in the standing action `0x544890` | 0 | `0xFF804020` | not read |
 | `0x483757` in `CreateNPC`, `0x487941` in `CreateObj`, `0x59DF56` and `0x59E054` in the queue's step `0x59A840` | not read | not read | not read |
@@ -3615,6 +3615,10 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
   - The stun's burning light (862, "The burning light and the holy conversion"): three bursts beside the goblin's head and shoulders at 0.05 s, 0.22 s and 0.40 s, each a white ball as it is made, which scatter into small pale blue sparks, fall, and are gone 1.2 s after the stun.
   - The variant 8 at three magic skeletons 48 that died their last death in one frame: pale blue-white flames taller than a skeleton from 0.5 s to 1.0 s after the death, gone at 1.6 s, a black scorch left under each and no corpse.
   - Not seen: 846's white flash, the variant 9, the glows of the effects 62 and 31, and a rider's second flash at its mount.
+- **Seen** 2026-12-04 for #4126 (the driver of #448 and `opensacred-game` beside it, both at 1024 × 768, running free; the Vampiress's dash 1028 at 12:00, docs/re/arts.md, "The Vampiress's"): the variant 0 in `0xFF842222` at her three figures.
+  - In the original each figure is red at its rim and white where its sparks crowd, white over most of its upper body in its first third of a second; by 1.0 to 1.6 s its sparks have scattered across the line, filling the 30 steps between the figures, each lone spark drawn taller than wide (the median lone blob 6 × 12 to 6 × 19 pixels).
+  - In the game at the same ages each figure is a narrower column with half as many white pixels and more red ones, and its sparks stay in that column, rounder (5 × 3 to 7 × 8) (the counts: docs/re/arts.md, "The Vampiress's").
+  - Which of her pose at the dash, the sparks' shape or their speed across makes the difference is not settled (**hypothesis** each).
 
 `opensacred-game` draws the variant 0 at a creature's figure in any colour (`group_looks::flash`, `opensacred_rules::particles::generic_sparks`, drawn by `puffs`) and the variant 2 (`level_sparks`, `particles::vertex_sparks`).
 Since #3081 the fight draws its flashes so (`fight`): a critical hit's at its defender in `particles::CRITICAL_FLASH`, at every one (docs/decisions/drawing.md, "A critical hit flashes every time"), and 842's at its attacker where it pays, in `particles::PAINKILLER_FLASH` of the alpha 255, whatever the value, as the original's adds whole; and a stun's sparks are the burning light's for 0.5 s (`holding_sights::burn`, `particles::STUN_LIGHT`).
