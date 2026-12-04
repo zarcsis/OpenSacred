@@ -137,8 +137,8 @@ use crate::{arts, drops, making};
 /// version 86 a stuck arrow's place in its creature's neck's frame (#3978); the version 87 a
 /// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
 /// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056);
-/// the version 90 the Gladiator's rings (#4074).
-pub const VERSION: u32 = 90;
+/// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098).
+pub const VERSION: u32 = 91;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
@@ -2414,7 +2414,7 @@ pub(crate) mod tests {
     fn the_saves_layout_is_its_versions() {
         assert_eq!(
             (VERSION, layout_digest()),
-            (90, 0x37E4_40B0_2041_210B),
+            (91, 0xFA9D_E91B_EEB6_9FA7),
             "a saved structure's layout changed: raise VERSION and record the new digest beside \
              it (only the digest where nothing but a name or the tracer changed)"
         );
