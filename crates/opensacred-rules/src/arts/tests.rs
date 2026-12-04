@@ -2067,7 +2067,7 @@ fn the_soulcatcher_gives_its_effect_for_its_spells_time_and_its_souls_heal() {
     catcher.values = [[39, 1], [10, 30], [0, 0]];
     catcher.caps = [90, 0, 0];
     let given = soulcatcher(&catcher, 1, 60.0);
-    assert_eq!((given.point, given.ends), (0.0, true));
+    assert_eq!((given.point, given.ends), (0.0, false));
     assert_eq!(
         given
             .effects
@@ -2480,6 +2480,15 @@ fn a_hurled_weapons_damages_are_raised_and_rolled_at_the_hundredth() {
     let least = thrown_damage(&sword, 1.4, &mut Given(vec![0]));
     let most = thrown_damage(&sword, 1.4, &mut Given(vec![840]));
     assert!((least[0] - 39.42).abs() < 1e-4 && (most[0] - 47.82).abs() < 1e-4);
+}
+
+#[test]
+fn the_dark_elfs_and_the_generic_rundum_knock_back_200() {
+    assert_eq!(rundum_knockback(1065), Some(200.0));
+    assert_eq!(rundum_knockback(1000), Some(200.0));
+    for art in [1020, 1057, 1061, 1069, 1073, DWARF_RUNDUM] {
+        assert_eq!(rundum_knockback(art), None, "{art}");
+    }
 }
 
 #[test]

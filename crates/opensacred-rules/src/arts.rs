@@ -428,7 +428,8 @@ pub fn soul_speed(age: f32) -> f32 {
 /// the level `level`, `39 + L` at most 90 taken whole (`spell`), keyed by 1044; and the effect
 /// `0x22` keyed by 1044 for 0.8 of his shown time of the art, `shown`, its time over his weapon
 /// arts' speed (`0x539E70` given no seconds, `0x5828E0`; docs/re/arts.md, "The first table: the spells",
-/// #3439), by which the art is refused while it holds; and it ends.
+/// #3439), by which the art is refused while it holds; and its clip plays on to its end, the
+/// action's ending flag set (`0x507E94`, #4068).
 pub fn soulcatcher(spell: &Spell, level: u32, shown: f32) -> Boon {
     let [base, step] = spell.values[0].map(u32::from);
     let mut seconds = base + step * level;
@@ -452,7 +453,7 @@ pub fn soulcatcher(spell: &Spell, level: u32, shown: f32) -> Boon {
         clears: Vec::new(),
         starts: Vec::new(),
         replaces: Vec::new(),
-        ends: true,
+        ends: false,
     }
 }
 
@@ -626,6 +627,19 @@ pub const RUNDUM_HOP: f32 = 0.2;
 /// `0x50CD10`; #2995).
 pub fn rundum_hops(art: u16) -> bool {
     matches!(art, 1000 | 1020 | 1038 | 1061 | 1065 | 1069 | 1073)
+}
+
+/// How far a creature slides that a `Rundum` knocks back by a kick's roll after each strike: the
+/// event of kind 3 of the whole value 200, whatever the creature's level, with no hit clip
+/// (docs/re/arts.md, "The Dark Elf's `Rundum` knocks back", #4066).
+pub const RUNDUM_KNOCKBACK: f32 = 200.0;
+
+/// How far the `Rundum` `art` knocks back a creature it strikes, where a kick's roll lets it: the
+/// Dark Elf's 1065 (`0x506770` at `0x5073CF` and `0x507882`) and the generic executor's 1000
+/// (`0x50CD10` at `0x50D8CE` and `0x50DD5A`) [`RUNDUM_KNOCKBACK`]; none for the others, the
+/// Seraphim's whirling blow knocking by its own value ([`whirl_knockback`]).
+pub fn rundum_knockback(art: u16) -> Option<f32> {
+    matches!(art, 1000 | 1065).then_some(RUNDUM_KNOCKBACK)
 }
 
 /// How a `Rundum`'s first frame starts its regeneration (#2995): the generic executor's 1000
