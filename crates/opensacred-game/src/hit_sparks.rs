@@ -24,12 +24,13 @@
 //! `arrow_sights`'; a horse's floops are `floops`' (#2329), the Dark Elf's 1042 and 1046 to 1048
 //! `dark_sights`' (#2923), the Vampiress's 1030, 1031 and 1033 `bite_sights`' (#3062). A horse's trample sends the awe's at each creature it knocks and at the
 //! horse (`trample`), and a riding creature's strike in passing and a flyer's swoop the same at
-//! their target, their light there (`ai`, #4104).
+//! their target, their light there (`ai`, #4104). Each guarding bat that a strike at the
+//! Vampiress passes through bursts her class's at its root (`0x54E350`, [`Guarded`], #4130).
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{DWARF_ATTACKE, DWARF_HARDHIT, DWARF_RUNDUM};
 use opensacred_rules::particles::{
-    SPARKS_LIFE, SPARKS_LIGHT, SparksAt, hit_sparks, sparks_if_alive, sparks_of,
+    SPARKS_LIFE, SPARKS_LIGHT, Sparks, SparksAt, hit_sparks, sparks_if_alive, sparks_of,
 };
 use opensacred_rules::spawning::Rng;
 
@@ -45,6 +46,13 @@ pub struct Spark {
     pub by: Entity,
     pub on: Entity,
 }
+
+/// A guarding bat of the Vampiress that the guard of a strike at her passes through
+/// (`fight::resolve`): the hits' plain burst of her class at its root, the object 862 of the
+/// value 1074 at the bone 0 that `0x54E350` makes at each (docs/re/effects.md, "The hit
+/// sparks", #4130), its light at the bat.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Guarded(pub Entity);
 
 /// The neck's and the feet's bones (3, 36 and 37).
 const NECK: [&str; 1] = ["Bip01 Neck"];
@@ -87,10 +95,14 @@ impl Default for Rolls {
 /// an art that sparks only at a creature left alive wait for their strike's resolution
 /// (`fight::Struck`) and burst where its creature lives on, or where its death is not its last
 /// (`npcs::Dies::rises`); a creature that dies of it otherwise bursts ([`crate::undead::Bursts`],
-/// `0x5BC8FE`–`0x5BC9E9`).
+/// `0x5BC8FE`–`0x5BC9E9`); and the guarding bats' ([`Guarded`]).
 fn burst(
     mut commands: Commands,
-    (mut sparks, mut struck): (MessageReader<Spark>, MessageReader<crate::fight::Struck>),
+    (mut sparks, mut struck, mut guarded): (
+        MessageReader<Spark>,
+        MessageReader<crate::fight::Struck>,
+        MessageReader<Guarded>,
+    ),
     hero: Option<Res<crate::hero::Hero>>,
     (places, lives, deaths): (
         Query<&GlobalTransform>,
@@ -143,27 +155,32 @@ fn burst(
         waits.frames += 1;
         waits.frames <= WAITS
     });
-    for spark in &due {
-        let Some((kind, at)) = sparks_of(spark.art) else {
-            continue;
-        };
-        if gun && matches!(spark.art, DWARF_ATTACKE | DWARF_HARDHIT | DWARF_RUNDUM) {
-            continue;
-        }
+    // Each burst's class, its place, its striker and its struck creature.
+    let mut bursts: Vec<(Sparks, SparksAt, Entity, Entity)> = due
+        .into_iter()
+        .filter(|spark| !(gun && matches!(spark.art, DWARF_ATTACKE | DWARF_HARDHIT | DWARF_RUNDUM)))
+        .filter_map(|spark| sparks_of(spark.art).map(|(kind, at)| (kind, at, spark.by, spark.on)))
+        .collect();
+    bursts.extend(
+        guarded
+            .read()
+            .map(|&Guarded(bat)| (Sparks::Vamp, SparksAt::Root, bat, bat)),
+    );
+    for (kind, at, by, on) in bursts {
         let (whom, names): (Entity, &[&str]) = match at {
-            SparksAt::Neck => (spark.on, &NECK),
-            SparksAt::Root => (spark.on, &[]),
-            SparksAt::RightFoot => (spark.by, &RIGHT_FOOT),
-            SparksAt::LeftFoot => (spark.by, &LEFT_FOOT),
+            SparksAt::Neck => (on, &NECK),
+            SparksAt::Root => (on, &[]),
+            SparksAt::RightFoot => (by, &RIGHT_FOOT),
+            SparksAt::LeftFoot => (by, &LEFT_FOOT),
         };
         let Some(point) = crate::making::bone(whom, names, &children, (&bones, &worn))
             .or_else(|| places.get(whom).ok().map(GlobalTransform::translation))
         else {
             continue;
         };
-        debug!("hit_sparks: {:?} of {} at {point}", kind, spark.art);
+        debug!("hit_sparks: {kind:?} at {on}, at {point}");
         crate::puffs::spawn(&mut commands, hit_sparks(kind, &mut rolls.0), point, None);
-        if let Ok(by) = places.get(spark.by) {
+        if let Ok(by) = places.get(by) {
             commands.spawn((
                 Lamp(SPARKS_LIFE),
                 crate::daynight::Light(SPARKS_LIGHT),
@@ -222,6 +239,7 @@ pub struct HitSparksPlugin;
 impl Plugin for HitSparksPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Spark>()
+            .add_message::<Guarded>()
             .init_resource::<Rolls>()
             .init_resource::<Waiting>()
             // After the strikes' resolution, whose deaths it reads, and before the dead are laid
@@ -247,6 +265,7 @@ mod tests {
         app.add_plugins(MinimalPlugins)
             .add_message::<Spark>()
             .add_message::<Struck>()
+            .add_message::<Guarded>()
             .init_resource::<Rolls>()
             .init_resource::<Waiting>()
             .add_systems(Update, burst);
@@ -333,6 +352,29 @@ mod tests {
         assert!(app.world().get::<crate::undead::Bursts>(rises).is_none());
         assert_eq!(bursts(&mut app), 1);
         assert!(app.world().resource::<Waiting>().0.is_empty());
+    }
+
+    #[test]
+    fn a_guarding_bat_bursts_her_classs_sparks_at_its_root() {
+        let mut app = app();
+        let bat = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(3.0, 4.0, 5.0),
+                GlobalTransform::from_xyz(3.0, 4.0, 5.0),
+            ))
+            .id();
+        app.world_mut().write_message(Guarded(bat));
+        app.update();
+        let mut made = app
+            .world_mut()
+            .query::<(&Transform, &crate::puffs::Unmade)>();
+        let (at, _) = made.single(app.world()).unwrap();
+        assert_eq!(at.translation, Vec3::new(3.0, 4.0, 5.0));
+        // Its light at the bat's place on the ground.
+        let mut lamps = app.world_mut().query::<(&Lamp, &Transform)>();
+        let (_, lamp) = lamps.single(app.world()).unwrap();
+        assert_eq!(lamp.translation, Vec3::new(3.0, 0.0, 5.0));
     }
 
     #[test]
