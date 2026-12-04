@@ -281,8 +281,8 @@ mod tests {
             Transform::from_xyz(7.0, 1.0, 3.0),
         ));
         let kept = saved(&mut world);
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let kept: Vec<SavedLook> = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: Vec<SavedLook> = ron::from_str(&text).unwrap();
         let mut loaded = World::new();
         again(&mut loaded, kept);
         let made: Vec<(Vec3, f32, bool)> = loaded

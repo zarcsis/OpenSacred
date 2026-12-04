@@ -1258,8 +1258,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &doing)).unwrap();
-        let (refs, doing): (Refs, Doing) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &doing)).unwrap();
+        let (refs, doing): (Refs, Doing) = ron::from_str(&text).unwrap();
         // The loaded world makes the hero at another slot; the unnamed one a save names not.
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);

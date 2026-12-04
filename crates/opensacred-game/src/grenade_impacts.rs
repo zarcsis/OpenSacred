@@ -315,8 +315,8 @@ mod tests {
         ));
         world.spawn((Unmade, Transform::from_translation(Vec3::X)));
         let kept = saved(&mut world);
-        let bytes = postcard::to_stdvec(&kept).unwrap();
-        let kept: Vec<SavedImpact> = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: Vec<SavedImpact> = ron::from_str(&text).unwrap();
         let mut loaded = World::new();
         again(&mut loaded, kept);
         let mut made = loaded.query::<(&Transform, Option<&crate::fx::Resumes<GrenadeImpact>>)>();

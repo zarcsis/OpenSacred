@@ -470,9 +470,8 @@ mod tests {
             }
         );
         let alone = saved(&mut world);
-        let bytes = postcard::to_stdvec(&(&with_object, &alone)).unwrap();
-        let (with_object, alone): (SavedLook, Vec<SavedLook>) =
-            postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&with_object, &alone)).unwrap();
+        let (with_object, alone): (SavedLook, Vec<SavedLook>) = ron::from_str(&text).unwrap();
         assert_eq!(alone.len(), 1);
         assert_eq!(alone[0].system, System::Pentagram(fading));
         let mut loaded = World::new();

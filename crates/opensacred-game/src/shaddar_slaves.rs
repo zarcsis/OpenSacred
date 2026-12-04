@@ -671,8 +671,8 @@ mod tests {
         let mut refs = Refs::default();
         let mut slaves = saved_slaves(saved.world_mut(), &mut refs);
         slaves.sort_by_key(|slave| slave.index);
-        let bytes = postcard::to_stdvec(&(&refs, &slaves)).unwrap();
-        let (refs, slaves): (Refs, Vec<SavedSlave>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &slaves)).unwrap();
+        let (refs, slaves): (Refs, Vec<SavedSlave>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..4).map(|_| ()));

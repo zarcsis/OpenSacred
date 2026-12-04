@@ -767,8 +767,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &kept)).unwrap();
-        let (refs, read): (Refs, Effects) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
+        let (refs, read): (Refs, Effects) = ron::from_str(&text).unwrap();
         // The loaded world's spider, at another slot, gives the poison; where it is not there
         // yet, nobody.
         let mut loaded = App::new();

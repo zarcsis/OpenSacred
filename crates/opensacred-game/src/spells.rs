@@ -5295,8 +5295,8 @@ mod tests {
             doings.owners().collect::<Vec<_>>(),
             [Id::Placed(12), Id::Born(3)]
         );
-        let bytes = postcard::to_stdvec(&(&refs, &doings)).unwrap();
-        let (refs, doings): (Refs, Doings) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &doings)).unwrap();
+        let (refs, doings): (Refs, Doings) = ron::from_str(&text).unwrap();
         // The load makes the creature anew by its placement, as it stood, and its animal under
         // its name, at other slots.
         let mut loaded = App::new();
@@ -5397,8 +5397,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &objects)).unwrap();
-        let (refs, objects): (Refs, Vec<SavedSpellObject>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &objects)).unwrap();
+        let (refs, objects): (Refs, Vec<SavedSpellObject>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..4).map(|_| ()));
@@ -5501,8 +5501,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &objects)).unwrap();
-        let (refs, objects): (Refs, Vec<SavedSpellObject>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &objects)).unwrap();
+        let (refs, objects): (Refs, Vec<SavedSpellObject>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..3).map(|_| ()));
@@ -5592,8 +5592,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &objects)).unwrap();
-        let (refs, objects): (Refs, Vec<SavedSpellObject>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &objects)).unwrap();
+        let (refs, objects): (Refs, Vec<SavedSpellObject>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..2).map(|_| ()));
@@ -5670,8 +5670,8 @@ mod tests {
                 refs: &mut refs,
             },
         );
-        let bytes = postcard::to_stdvec(&(&refs, &objects)).unwrap();
-        let (refs, objects): (Refs, Vec<SavedSpellObject>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &objects)).unwrap();
+        let (refs, objects): (Refs, Vec<SavedSpellObject>) = ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn(Named(Id::Hero));

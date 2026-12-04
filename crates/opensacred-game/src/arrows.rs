@@ -1237,9 +1237,9 @@ mod tests {
             refs: &mut refs,
         };
         let kept = (mapped(arrows, &mut saving), mapped(stuck, &mut saving));
-        let bytes = postcard::to_stdvec(&(&refs, &kept)).unwrap();
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
         let (refs, kept): (Refs, (Vec<SavedArrow>, Vec<SavedStuck>)) =
-            postcard::from_bytes(&bytes).unwrap();
+            ron::from_str(&text).unwrap();
         let mut loaded = App::new();
         loaded.add_plugins(NamesPlugin);
         loaded.world_mut().spawn_batch((0..5).map(|_| ()));

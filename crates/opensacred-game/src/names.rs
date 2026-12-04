@@ -316,8 +316,8 @@ mod tests {
         assert_eq!(refs.len(), 2);
         assert_eq!(kept[2], Entity::PLACEHOLDER);
         assert_eq!(kept[0], kept[3]);
-        let bytes = postcard::to_stdvec(&(&refs, &kept)).unwrap();
-        let (refs, kept): (Refs, Vec<Entity>) = postcard::from_bytes(&bytes).unwrap();
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
+        let (refs, kept): (Refs, Vec<Entity>) = ron::from_str(&text).unwrap();
         // The loaded world makes them anew, at other slots, the goblin not yet.
         let mut loaded = app();
         loaded.world_mut().spawn_batch((0..5).map(|_| ()));
