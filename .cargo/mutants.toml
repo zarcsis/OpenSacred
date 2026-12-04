@@ -28,4 +28,7 @@ exclude_re = [
     # Equivalent: the order's `distance > at` as `>=` differs only at `distance == at`, which the
     # branch before takes, within its band (#3943); the function's one `>`.
     'replace > with >= in at_order$',
+    # Equivalent: a bat's mark's kept bits `mark & 0xF000` and its art's bit `| bit` as `^ bit`,
+    # the two apart (#4103); the function's one `|`.
+    'replace \| with \^ in Mind::bat_marked$',
 ]

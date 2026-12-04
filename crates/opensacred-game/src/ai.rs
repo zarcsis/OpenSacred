@@ -56,6 +56,12 @@ use crate::paths;
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
 
+/// The sparks of a flyer's swoop and a rider's pass at their target: the object 842 made there
+/// with the art 1002, whose start bursts its plain 600 green sparks at the target's neck and
+/// lights the night at it (`0x4E28A4`, `0x4E2FE6`; docs/re/effects.md, "The hit sparks"), as
+/// `hit_sparks` bursts the Gladiator's awe's (the trample's); not 1002, whose strikes `hit_sparks`
+/// bursts as the Wood Elf's.
+const PASS_SPARKS: u16 = crate::trample::TRAMPLE_SPARKS;
 /// How near a door's point, along each axis, a creature going for the door stands where it is
 /// (`0x53A170`).
 const AT_THE_DOOR_POINT: f32 = 25.0;
@@ -1021,7 +1027,10 @@ fn think(
             &mut Mind,
             Has<Walk>,
             &Layered,
-            Has<crate::making::Knocked>,
+            (
+                Option<&crate::making::Knocked>,
+                Has<crate::backbreaker::Flung>,
+            ),
             Option<&crate::effects::Effects>,
         ),
         (
@@ -1085,7 +1094,13 @@ fn think(
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
     let on_bronze = |level| rules.as_ref().map_or(level, |rules| rules.on_bronze(level));
-    for (entity, transform, way, mut mind, walking, layered, sliding, effects) in &mut creatures {
+    for (entity, transform, way, mut mind, walking, layered, (knocked, flung), effects) in
+        &mut creatures
+    {
+        // Knocked, it slides; thrown by the Dwarf's 1083 or let go by the backbreaker, it is in a
+        // throw's flight, which its timer counts not (`+0x14` bit `0x100000`, #4115).
+        let sliding = knocked.is_some();
+        let flight = flung || knocked.is_some_and(|knocked| knocked.throw.is_some());
         // A knocked creature thinks nothing while it slides, but for its timer while it is held
         // (`opensacred_rules::minds::Mind::knocked`).
         if sliding && !mind.held() {
@@ -1096,7 +1111,7 @@ fn think(
         // the same, as the creatures' update runs it, so that a hold ends while a clip plays
         // (`0x53947B`, #3628).
         if queued.contains(entity) && !mind.fighting() {
-            mind.run_timer(dt, sliding, &mut minds.rng);
+            mind.run_timer(dt, (sliding, flight), &mut minds.rng);
             continue;
         }
         let here = transform.translation;
@@ -1183,6 +1198,7 @@ fn think(
             ),
             walking,
             sliding,
+            flight,
             hero_size,
             foes: &foes,
             listed: &listed,
@@ -1265,7 +1281,8 @@ fn think(
     // A group's members, the stepper among them, step by the same step, each within 50 more and
     // its home within 50 of its target; a walking member is sent anew (`0x54F2AE` to `0x54F725`).
     for (group, step) in grouped {
-        for (entity, transform, _, mut mind, _, _, sliding, _) in &mut creatures {
+        for (entity, transform, _, mut mind, _, _, (knocked, _), _) in &mut creatures {
+            let sliding = knocked.is_some();
             // Not one that goes for a door, nor one knocked back.
             if mind.group != Some(group) || mind.to_door() || sliding || mind.held() {
                 continue;
@@ -1994,8 +2011,8 @@ fn pursue(
             }
             Pursues::Passes { to } => {
                 debug!("ai: {entity} strikes the hero in passing");
-                // A plain strike with no clip, and the 842's sparks at its target
-                // (`0x4EA3F0`, the value 1002; **hypothesis**: the green hit sparks).
+                // A plain strike with no clip, and the 842's sparks at its target, their light
+                // there (`0x4E2FE6`–`0x4E308D`, [`PASS_SPARKS`]).
                 commands.queue(move |world: &mut World| {
                     world.write_message(crate::fight::Hit {
                         attacker: entity,
@@ -2013,8 +2030,8 @@ fn pursue(
                         marks: false,
                     });
                     world.write_message(crate::hit_sparks::Spark {
-                        art: crate::trample::TRAMPLE_SPARKS,
-                        by: entity,
+                        art: PASS_SPARKS,
+                        by: aimed,
                         on: aimed,
                     });
                 });
@@ -2039,6 +2056,15 @@ fn pursue(
                     passes.write(SwoopPassed {
                         flyer: entity,
                         target: aimed,
+                    });
+                    // The 842's sparks at its target after each pass's strike, whatever the
+                    // terror, their light there (`0x4E28A4`–`0x4E2948`, [`PASS_SPARKS`], #4104).
+                    commands.queue(move |world: &mut World| {
+                        world.write_message(crate::hit_sparks::Spark {
+                            art: PASS_SPARKS,
+                            by: aimed,
+                            on: aimed,
+                        });
                     });
                     hits.write(crate::fight::Hit {
                         attacker: entity,

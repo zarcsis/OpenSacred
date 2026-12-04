@@ -198,6 +198,7 @@ mod motions;
 mod movies;
 mod music;
 mod names;
+mod npc_time;
 mod npcs;
 mod options;
 mod opus;
@@ -752,6 +753,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         movies::MoviesPlugin,
         music::MusicPlugin,
         names::NamesPlugin,
+        npc_time::NpcTimePlugin,
         npcs::NpcsPlugin,
         options::OptionsPlugin,
         opus::OpusPlugin,

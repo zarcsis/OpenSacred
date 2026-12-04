@@ -117,6 +117,11 @@ const STEP: i32 = 150;
 const FELLOW: i32 = 50;
 /// The periods of the creatures' timers, and the jitter of each firing (`0x5375C0`).
 const PERIOD: f32 = 5.0;
+/// The least count of a creature's timer that its update keeps, a count set back further put to
+/// 0 (`0x8911C8`), and the most period, a longer one put to [`PERIOD`] (`0x891024`): its bounds
+/// (`0x537F45`–`0x537F71`, docs/re/ai.md, "Its timer's count").
+const COUNT_LEAST: f32 = -150.0;
+const PERIOD_MOST: f32 = 150.0;
 const PERIOD_HOSTILE: f32 = 2.5;
 const JITTER: f32 = 1.5;
 /// The flags whose creatures' own timers wake them: the hostile ones and the townsfolk.
@@ -1476,11 +1481,23 @@ impl Mind {
     /// Runs its timer `dt` seconds on (the creatures' update, `0x53947B`–`0x53954A`): a creature
     /// of the timed flags or held counts it, and its firing wakes it, the jitter taken off what
     /// the timer kept (`0x5375C0`, #617), and lets a held creature go where it slides no more.
-    /// The update runs it whatever its AI does: [`Self::think`] runs it first, and a creature
-    /// that thinks not, a script's clip or queue running, still runs it (#3628).
-    pub fn run_timer(&mut self, dt: f32, sliding: bool, rng: &mut impl Dice) {
+    /// Before it counts, a count set back below [`COUNT_LEAST`] is put to 0 and a period above
+    /// [`PERIOD_MOST`] to [`PERIOD`], so that no hold lasts longer than [`PERIOD_MOST`] and a
+    /// period; and it counts no time while the creature is in a throw's `flight`, though it tests
+    /// its firing (`0x537F3D`–`0x537F8E`, #4115). The update runs it whatever its AI does:
+    /// [`Self::think`] runs it first, and a creature that thinks not, a script's clip or queue
+    /// running, still runs it (#3628).
+    pub fn run_timer(&mut self, dt: f32, (sliding, flight): (bool, bool), rng: &mut impl Dice) {
         if self.flags & TIMED != 0 || self.held {
-            self.clock += dt;
+            if !flight {
+                if self.clock < COUNT_LEAST {
+                    self.clock = 0.0;
+                }
+                if self.period > PERIOD_MOST {
+                    self.period = PERIOD;
+                }
+                self.clock += dt;
+            }
             if fires(&mut self.clock, self.period) {
                 let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
                 self.clock -= jitter - JITTER;
@@ -1527,13 +1544,14 @@ impl Mind {
             takes_on,
             walking,
             sliding,
+            flight,
             foes,
             hero_size,
             listed,
             own,
         } = *senses;
         let mut thought = Thought::default();
-        self.run_timer(dt, sliding, rng);
+        self.run_timer(dt, (sliding, flight), rng);
         // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (the AI's state 2,
         // which the look, the idle action and its group's alarm, all of the state 0, do not
         // reach; #3073).
@@ -1860,7 +1878,14 @@ impl Mind {
     /// bits but `0xF000` cleared (`(mark & 0xF080) | 0x80`, `0x5116A0`), so that it swoops
     /// ([`Self::swoops`], #3589).
     pub fn distracts(&mut self) {
-        self.phase = Some((self.mark() & 0xF080) | 0x80);
+        self.bat_marked(crate::arts::BAT_DISTRACTS);
+    }
+
+    /// The Vampiress's bat takes its art's mark's bit `bit` as her art makes it, the other bits but
+    /// `0xF000` cleared: the original's `(mark & (0xF000 | bit)) | bit`, which is `(mark & 0xF000) |
+    /// bit` (`0x511FB4`, `0x5116A0`, `0x51092F`; `crate::arts::bat_mark`, #4103).
+    pub fn bat_marked(&mut self, bit: u16) {
+        self.phase = Some((self.mark() & 0xF000) | bit);
     }
 
     /// Whether it swoops at its target in melee: its mark one of [`SWOOPS`] (`0x4D74F9`), or the
@@ -3536,6 +3561,9 @@ pub struct Senses<'a> {
     /// Whether it slides from a knockback (`+0x200` bit `0x20000`), which holds it on
     /// ([`Mind::knocked`]).
     pub sliding: bool,
+    /// Whether it is in a throw's flight (`+0x14` bit `0x100000`), through which its timer counts
+    /// no time ([`Mind::run_timer`]).
+    pub flight: bool,
     /// The hero's size ([`size`]), of which and the creature's the reach is the mean.
     pub hero_size: u32,
     pub foes: &'a [Foe],
@@ -8803,6 +8831,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             foes: &[],
             listed: &[],
             own: 0.0,
@@ -8836,7 +8865,7 @@ mod tests {
         let mut same = rng.clone();
         let jitter = f32::from(u16::try_from(same.below(31)).unwrap_or(0)) * 0.1;
         assert!(jitter > 0.0 && (jitter - JITTER).abs() > 0.05, "{jitter}");
-        timed.run_timer(2.55, false, &mut rng);
+        timed.run_timer(2.55, (false, false), &mut rng);
         assert!(timed.awake);
         assert!(
             (timed.clock - (0.05 - (jitter - JITTER))).abs() < 1e-4,
@@ -8847,7 +8876,7 @@ mod tests {
         let mut early = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
         early.clock = 0.0;
         early.awake = false;
-        early.run_timer(2.4, false, &mut rng);
+        early.run_timer(2.4, (false, false), &mut rng);
         assert!(!early.awake);
         // A creature of none of the timed flags counts no time but held, and its hold ends by it.
         let mut untimed = Mind::new(
@@ -8860,13 +8889,70 @@ mod tests {
         );
         untimed.clock = 0.0;
         untimed.awake = false;
-        untimed.run_timer(30.0, false, &mut rng);
+        untimed.run_timer(30.0, (false, false), &mut rng);
         assert!(!untimed.awake && untimed.clock == 0.0);
         untimed.stunned(3.0);
-        untimed.run_timer(2.9, false, &mut rng);
+        untimed.run_timer(2.9, (false, false), &mut rng);
         assert!(untimed.held());
-        untimed.run_timer(0.2, false, &mut rng);
+        untimed.run_timer(0.2, (false, false), &mut rng);
         assert!(!untimed.held() && untimed.awake);
+    }
+
+    #[test]
+    fn no_hold_lasts_past_its_bounds_and_a_throws_flight_counts_no_time() {
+        let mut rng = Rng::of(50, 40, 8);
+        let held = |seconds| {
+            let mut mind = Mind::new(
+                Spot::default(),
+                0x4000,
+                (false, false),
+                None,
+                SPEEDS,
+                (76, 8),
+            );
+            mind.stunned(seconds);
+            mind
+        };
+        // Held for 400 s, its count set back to −395: put to 0 at its next update, it is let go
+        // a period later (`0x537F45`).
+        let mut long = held(400.0);
+        long.run_timer(0.1, (false, false), &mut rng);
+        assert!(
+            long.held() && (long.clock - 0.1).abs() < 1e-5,
+            "{}",
+            long.clock
+        );
+        long.run_timer(PERIOD, (false, false), &mut rng);
+        assert!(!long.held());
+        // Held for 100 s, within the bounds, it stays held past a period.
+        let mut kept = held(100.0);
+        kept.run_timer(10.0, (false, false), &mut rng);
+        assert!(kept.held());
+        // A period above 150 is put to 5 s (`0x537F5E`).
+        let mut slow = held(3.0);
+        slow.period = 200.0;
+        slow.clock = 0.0;
+        slow.run_timer(0.1, (false, false), &mut rng);
+        assert_eq!(slow.period, PERIOD);
+        // A count of −150 and a period of 150 are within them.
+        let mut edge = held(3.0);
+        edge.clock = COUNT_LEAST;
+        edge.period = PERIOD_MOST;
+        edge.run_timer(0.5, (false, false), &mut rng);
+        assert!(
+            (edge.clock - (COUNT_LEAST + 0.5)).abs() < 1e-4,
+            "{}",
+            edge.clock
+        );
+        assert_eq!(edge.period, PERIOD_MOST);
+        // In a throw's flight its count stands, and its firing is tested still.
+        let mut thrown = held(3.0);
+        let count = thrown.clock;
+        thrown.run_timer(2.9, (false, true), &mut rng);
+        assert!(thrown.held() && thrown.clock == count);
+        thrown.clock = thrown.period + 0.1;
+        thrown.run_timer(0.1, (false, true), &mut rng);
+        assert!(!thrown.held());
     }
 
     #[test]
@@ -8882,6 +8968,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding,
+            flight: false,
             foes: &[],
             listed: &[],
             own: 0.0,
@@ -8968,7 +9055,7 @@ mod tests {
         let mut clipped = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
         clipped.stunned(5.0);
         for _ in 0..49 {
-            clipped.run_timer(0.1, false, &mut rng);
+            clipped.run_timer(0.1, (false, false), &mut rng);
         }
         assert!(clipped.held());
         let thought = clipped.think(&senses(0.11, false), |_| true, || false, &mut rng);
@@ -8999,6 +9086,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             foes: &[],
             listed: &[],
             own: 0.0,
@@ -10048,6 +10136,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             hero_size: SIZE,
             foes: &[foe(50.0)],
             listed: &listed,
@@ -10084,6 +10173,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             hero_size: SIZE,
             foes: &[],
             listed: &[],
@@ -10109,6 +10199,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             hero_size: SIZE,
             foes: &[],
             listed: &[],
@@ -10193,6 +10284,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             hero_size: SIZE,
             foes: &[],
             listed: &[],
@@ -10323,6 +10415,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             hero_size: SIZE,
             foes,
             listed: &[],
@@ -10479,6 +10572,7 @@ mod tests {
             takes_on: true,
             walking: false,
             sliding: false,
+            flight: false,
             hero_size: SIZE,
             foes: &[],
             listed: &listed,

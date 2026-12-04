@@ -13894,15 +13894,16 @@ pub enum StreakHands {
 /// hero's type `executor` (`crate::casts::executor`; 1 the Seraphim to 9 the Daemon, 6 and 7 the
 /// Vampiress by day and by night), none for an art that streaks nothing: the Gladiator's 1003,
 /// 1013, 1054 and 1057 to 1059, one hand; the Seraphim's 1003, 1013, 1017, 1020, 1054 and 1069 to
-/// 1071, the Wood Elf's 1061 to 1063, the generic 1000 to 1002 of the Magician's type, the
-/// Vampiress's 1073 to 1075, the Dwarf's 1078 to 1080 and the Daemon's 1091 and 1092, both; the
-/// Dark Elf's none (the executors' switches after their first runs, docs/re/effects.md, "The
-/// arts' streaks", #3454).
+/// 1071, the Wood Elf's 1061 to 1063, the generic 1000 to 1002 of the Magician's type, the Dark
+/// Elf's 1065 to 1067 (`0x50A5E8`, #4070), the Vampiress's 1073 to 1075, the Dwarf's 1078 to 1080
+/// and the Daemon's 1091 and 1092, both (the executors' switches after their first runs,
+/// docs/re/effects.md, "The arts' streaks", #3454).
 pub fn streak_hands(executor: u32, art: u16) -> Option<StreakHands> {
     let streaks = match executor {
         1 => matches!(art, 1003 | 1013 | 1017 | 1020 | 1054 | 1069..=1071),
         2 => matches!(art, 1003 | 1013 | 1054 | 1057..=1059),
         3 => matches!(art, 1000..=1002),
+        4 => matches!(art, 1065..=1067),
         5 => matches!(art, 1061..=1063),
         6 | 7 => matches!(art, 1073..=1075),
         8 => matches!(art, 1078..=1080),
@@ -13924,11 +13925,13 @@ pub fn streaks_on(category: u8) -> bool {
 }
 
 /// A streak's colour, of 1, made through the executor `executor`: the Wood Elf's a pale green,
-/// the Vampiress's a pale red, the others' a pale blue; a Gladiator's of no player's by its
-/// weapon's most damages `most` (physical, fire, magic, poison): a poison's a pale green, else a
-/// magic's a blue, else a fire's a pale red, else a grey (`0x5BEB30(−1)`).
+/// the Dark Elf's a pale yellow (`0x50A5E8`, #4070), the Vampiress's a pale red, the others' a
+/// pale blue; a Gladiator's of no player's by its weapon's most damages `most` (physical, fire,
+/// magic, poison): a poison's a pale green, else a magic's a blue, else a fire's a pale red, else
+/// a grey (`0x5BEB30(−1)`).
 pub fn streak_colour(executor: u32, player: bool, most: [f32; 4]) -> [f32; 3] {
     let colour: u32 = match executor {
+        4 => 0xFF_FF80,
         5 => 0x80_FF80,
         6 | 7 => 0xFF_8080,
         2 if !player => {
@@ -18634,8 +18637,10 @@ mod tests {
 
     #[test]
     fn the_arts_streak_their_weapons_by_their_executors() {
-        // The Gladiator's one hand, the others' both, the Dark Elf's none.
+        // The Gladiator's one hand, the others' both.
         assert_eq!(streak_hands(2, 1003), Some(StreakHands::One));
+        assert_eq!(streak_hands(4, 1065), Some(StreakHands::Both));
+        assert_eq!(streak_hands(4, 1067), Some(StreakHands::Both));
         assert_eq!(streak_hands(2, 1059), Some(StreakHands::One));
         assert_eq!(streak_hands(1, 1003), Some(StreakHands::Both));
         assert_eq!(streak_hands(1, 1071), Some(StreakHands::Both));
@@ -18661,7 +18666,8 @@ mod tests {
         ] {
             assert!(streak_hands(executor, art).is_some(), "{executor} {art}");
         }
-        // The kicks, the Seraphim's casts, the Gladiator's others, the Dark Elf's, another type.
+        // The kicks, the Seraphim's casts, the Gladiator's others, the Dark Elf's others, another
+        // type.
         for (executor, art) in [
             (1, 1072),
             (2, 1060),
@@ -18678,7 +18684,9 @@ mod tests {
             (9, 1090),
             (9, 1093),
             (3, 1003),
-            (4, 1066),
+            (4, 1064),
+            (4, 1068),
+            (4, 1042),
             (4, 1003),
             (0, 1003),
         ] {
@@ -18697,6 +18705,7 @@ mod tests {
         assert_eq!(streak_colour(1, true, [0.0; 4]), blue);
         assert_eq!(streak_colour(2, true, [9.0, 0.0, 0.0, 5.0]), blue);
         assert_eq!(streak_colour(5, false, [0.0; 4]), green);
+        assert_eq!(streak_colour(4, true, [0.0; 4]), [1.0, 1.0, 128.0 / 255.0]);
         assert_eq!(streak_colour(6, true, [0.0; 4]), red);
         assert_eq!(streak_colour(7, false, [0.0; 4]), red);
         assert_eq!(streak_colour(8, false, [0.0, 0.0, 0.0, 9.0]), blue);
