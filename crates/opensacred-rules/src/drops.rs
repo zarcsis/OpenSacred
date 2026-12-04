@@ -2670,9 +2670,10 @@ pub fn upright(item: u32) -> bool {
 const ARC_PEAK: f32 = 80.0;
 const ARC_SECONDS: f32 = 0.9;
 
-/// How high a drop leaves, in units of the models' height, wherever the ground lies there
-/// (`0x44D7B0`, `0x44D520`), and how fast it rises at first (`0x559BF0`).
+/// How high a part thrown off and an item dropped off the cursor leave, in units of the models'
+/// height (`0x44D520`).
 pub const THROWN_AT: f32 = 60.0;
+/// How fast a death's drop rises at first (`0x559BF0`).
 const RISES: f32 = 190.0;
 /// How fast an item dropped off the cursor rises at first (`0x611620`).
 const DROPPED_RISES: f32 = 50.0;
@@ -2720,14 +2721,18 @@ pub struct Arc {
 }
 
 impl Flight {
-    /// A drop thrown from the point `(x, y)` (`0x559BF0`): at the height 60, with the velocity
-    /// `(10·R(−75, 75), 10·R(−75, 75), 190)` and the spin `R(−6, 6)` about each axis.
+    /// A drop thrown from the point `(x, y)` (`0x559BF0`): at the height 0 of the world, with
+    /// the velocity `(10·R(−75, 75), 10·R(−75, 75), 190)` and the spin `R(−6, 6)` about each
+    /// axis. The original's maker asks for the height 60 before the object has a model, which
+    /// leaves it unwritten (`0x44D520` at `0x55C18D`), so that the flight starts at the world's 0
+    /// and a drop on ground higher than its first step lies on it at once (docs/re/items.md,
+    /// #4087).
     pub fn thrown(x: f32, y: f32, dice: &mut impl Dice) -> Self {
         let mut roll = |half: u32| to_f32(dice.below(2 * half + 1)) - to_f32(half);
         let velocity = [10.0 * roll(75), 10.0 * roll(75), RISES];
         let spin = [roll(6), roll(6), roll(6)];
         Self {
-            at: [x, y, THROWN_AT],
+            at: [x, y, 0.0],
             velocity,
             angles: [0.0; 3],
             spin,
