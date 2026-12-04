@@ -1699,8 +1699,8 @@ pub struct Base {
     pub hardened: Hardened,
 }
 
-/// The casts' speed `+0x3E` that a creature starts with (seen 120 for the Mage and the
-/// Vampiress by day, #672, #792).
+/// The casts' speed `+0x3E` that a creature starts with but the Wood Elf ([`cast_speed`]; seen
+/// 120 for the Mage and the Vampiress by day, #672, #792).
 pub const CAST_SPEED: f32 = 120.0;
 
 /// What the Vampiress's night form takes off the attack speed, `+0x3E` and the pace, after the
@@ -3841,6 +3841,14 @@ pub fn attack_speed(id: u32) -> f32 {
     if id == 5 { 100.0 } else { 140.0 }
 }
 
+/// The casts' speed `+0x3E` of a creature of type `id` before its items, skills and effects, which
+/// the recomputation of its stats starts from beside its attack speed and pace (`0x5796A0`, at
+/// `0x579A61`): [`CAST_SPEED`], 120, for every type but the 5th's (the Wood Elf's), 100 (seen
+/// 2026-12-03 for #4092).
+pub fn cast_speed(id: u32) -> f32 {
+    if id == 5 { 100.0 } else { CAST_SPEED }
+}
+
 /// Whether an item of the category `category` (`items.pak +0x2E`) above its holder's level and
 /// armour lore lowers its pace (`0x579F7B`, its table `0x57D560`): the armour and the shields,
 /// not the Dwarf's cannons (33), which the switch leaves to its default (#2520).
@@ -4206,7 +4214,7 @@ pub fn combat_with(
     // The effects (`0x5796A0`, #651), after the items, before the skills. The attack speed is a
     // whole number of the stats by then (`+0x3C`).
     let mut speed = start_speed + speed_bonus;
-    let mut cast = CAST_SPEED;
+    let mut cast = cast_speed(base.id);
     let mut speeds_changed = false;
     for effect in effects {
         let kind = |first: u32| usize::try_from(effect.id.checked_sub(first)?).ok();
@@ -6413,6 +6421,31 @@ mod tests {
             &[],
         );
         assert_eq!((slow.speed, slow.pace), (120.0, 110.0));
+        // The items' attack speed (811) is in the speed that the effects change.
+        let mut bonuses = [Bonus::default(); BONUSES];
+        bonuses[0] = Bonus {
+            condition: 0,
+            effect: 811,
+            value: 10,
+        };
+        let quick_blade = Holds {
+            items: vec![ItemValues {
+                bonuses,
+                ..ItemValues::default()
+            }],
+            ..Holds::default()
+        };
+        let slowed = |effects: &[Effect]| {
+            combat_with(&wolf, 10, quick_blade.clone(), &[], effects, &rules).speed
+        };
+        assert_eq!(slowed(&[]), 150.0);
+        assert_eq!(
+            slowed(&[Effect {
+                whole: 20,
+                ..Effect::new(effects::SLOWS, 0.0)
+            }]),
+            130.0
+        );
         // The ids the recomputation does not follow change nothing.
         assert_eq!(
             with(&[Effect::new(34, 9.0), Effect::new(40, 1.0)], &[]),
@@ -8004,6 +8037,20 @@ mod tests {
         assert!((attack_speed(5) - 100.0).abs() < f32::EPSILON);
         let goblin = combat(&a_goblin(), 1, Holds::default(), &[], &Rules::default());
         assert!((goblin.clip_speed() - 1.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn every_creature_casts_at_120_per_cent_but_the_wood_elf_at_100() {
+        assert!((cast_speed(76) - 120.0).abs() < f32::EPSILON);
+        assert!((cast_speed(5) - 100.0).abs() < f32::EPSILON);
+        let goblin = combat(&a_goblin(), 1, Holds::default(), &[], &Rules::default());
+        assert!((goblin.cast - 120.0).abs() < f32::EPSILON);
+        let elf = Base {
+            id: 5,
+            ..a_goblin()
+        };
+        let elf = combat(&elf, 1, Holds::default(), &[], &Rules::default());
+        assert!((elf.cast - 100.0).abs() < f32::EPSILON);
     }
 
     #[test]
