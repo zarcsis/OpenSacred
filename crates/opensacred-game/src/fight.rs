@@ -1349,6 +1349,9 @@ pub(crate) fn resolve(
                     .entity(bat)
                     .entry::<Health>()
                     .and_modify(move |mut health| health.current = left);
+                // The hits' plain burst at each bat that the guard passes through
+                // (`0x54E350`, #4130).
+                commands.write_message(crate::hit_sparks::Guarded(bat));
             }
             health.current = (health.current + taken).min(health.most);
             debug!(
