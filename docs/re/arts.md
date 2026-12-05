@@ -923,7 +923,7 @@ So the next art's clip blends in over the last 0.3 of the one before at its own 
 Since #4210 `making` blends each art's clip in over the blend of its executor (`opensacred_rules::arts::ArtAction`'s `blend`, a rider's clip's by `saddle_blend`) over the rate the art plays it at, not its motion's own factor, at most 0.2 s (`opensacred_rules::arts::clip_blend`), a combo's arts alike; until then it blended every one in over 0.2 s.
 The stance after the Seraphim's and the Gladiator's jumps comes whole at the clip's end (`opensacred_rules::arts::stance_blend`); an `Attacke` with no target left plays the standing clip at its executor's blend and ends (`attacke_end_blend`), and the Daemon's charge as it lands his stance out of his form at 0.5; the Daemon's rage's form plays its stance at 0.5 over the rate 1.0, 0.2 s, where it took 0.5 s before.
 Not followed: an art that its way's test refuses ends with the stance that `hero::run` blends in over 0.15 s, not 0.1 at the rate 1.0, the clip in play then most often the stance already.
-The riders' clips of 1016 and of the Vampiress's arts that `saddle_clip` lacks or plays at the rate 1.0 wait for #4212, and 1010's one slot 202 for #4213.
+The riders' clips of 1016 and of the Vampiress's arts that `saddle_clip` lacks or plays at the rate 1.0 wait for #4212.
 
 ### A `Rundum`'s run
 
