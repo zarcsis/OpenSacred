@@ -205,8 +205,10 @@ pub const SPIRAL_TURNS: f32 = 3.054;
 pub const SPIRAL_GROWS: f32 = 150.0;
 pub const SPIRAL_MOST: f32 = 175.0;
 pub const SPIRAL_REACH: f32 = 50.0;
-/// The purgatory's speed (`0x5A780B`); it looks for a creature as far as the hell disk does and
-/// strikes one as near ([`DISK_LOOKS`], [`DISK_REACH`]).
+/// The purgatory's speed (`0x5A780B`), in the effects' frame, which its flight brings to the
+/// ground (`0x5A79D0`; docs/re/effects.md, "The frames of the offsets about a point"); it looks
+/// for a creature as far as the hell disk does and strikes one as near ([`DISK_LOOKS`],
+/// [`DISK_REACH`]).
 pub const PURGATORY_SPEED: f32 = 40.0;
 /// The meteors (`0x524A83`, `0x7866C0`): how far from the point each lands along each axis, its
 /// most wait in milliseconds, its fall's time, and its reach with the creature's size.
@@ -297,7 +299,9 @@ pub fn count(spell: &Spell, level: u32) -> u32 {
 
 /// The angles off the line to the aim of the `n` whirlwinds (`0x524EA2`): `−0.05·n + 0.1·i` for
 /// `i` from 1 to `n`; and of the `n` splinters at the distance `d` to the aim, held from 50 to
-/// 300 (`0x5258B5`): `(15/d)·(i − n/2)` for `i` from 0.
+/// 300 (`0x5259F4` to `0x525B62`): `(15/d)·(i + 1 − n/2)` for `i` from 0, one more toward the
+/// turn's side than away from it where `n` is even. The original takes both in the models'
+/// frame, `d` too (docs/re/effects.md, "The frames of the offsets about a point").
 pub fn fan(spell: u16, n: u32, distance: f32) -> Vec<f32> {
     match spell {
         WHIRLWIND => (1..=n)
@@ -306,7 +310,7 @@ pub fn fan(spell: u16, n: u32, distance: f32) -> Vec<f32> {
         _ => {
             let step = 15.0 / distance.clamp(50.0, 300.0);
             (0..n)
-                .map(|i| step * (to_f32(i) - to_f32(n) / 2.0))
+                .map(|i| step * (to_f32(i) + 1.0 - to_f32(n) / 2.0))
                 .collect()
         }
     }
@@ -1760,10 +1764,13 @@ mod tests {
         assert_eq!(count(&whirlwind, 1), 7);
         let winds = fan(WHIRLWIND, 7, 0.0);
         assert!((winds[0] + 0.25).abs() < 1e-6 && (winds[6] - 0.35).abs() < 1e-6);
-        // Four splinters at 100: 0.15 apart, from −0.3.
+        // Four splinters at 100: 0.15 apart, from −0.15 to 0.3, as the original's at 82.09 (#4224).
         let shards = fan(SPLINTERS, 4, 100.0);
-        assert!((shards[0] + 0.3).abs() < 1e-6 && (shards[3] - 0.15).abs() < 1e-6);
-        assert!((fan(SPLINTERS, 2, 20.0)[0] + 0.3).abs() < 1e-6);
+        assert!((shards[0] + 0.15).abs() < 1e-6 && (shards[3] - 0.3).abs() < 1e-6);
+        let seen = fan(SPLINTERS, 4, 82.09);
+        assert!((seen[0] + 15.0 / 82.09).abs() < 1e-6 && (seen[3] - 30.0 / 82.09).abs() < 1e-6);
+        assert_eq!(fan(SPLINTERS, 2, 20.0), [0.0, 0.3]);
+        assert!((fan(SPLINTERS, 3, 300.0)[0] + 0.025).abs() < 1e-6);
         // The spiral's flame at its full growth, 40 to 120.
         assert!((spiral_radius(175.0, 0.0) - 120.0).abs() < 1e-4);
         assert!((spiral_radius(175.0, std::f32::consts::PI) - 40.0).abs() < 1e-4);

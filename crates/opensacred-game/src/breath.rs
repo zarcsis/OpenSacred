@@ -2,10 +2,11 @@
 //! his point at `150·(1 − t/10)` units a second, bouncing over the ground, turning back from a cell
 //! that may not be walked on, and burns each hostile creature it meets once
 //! (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point, at most 650, it
-//! stops, lays a pair of fires every 0.15 s across its line (`wall_spreads`), and goes; each fire
-//! burns for 10 s each creature it meets once. At each bounce of its hop while it flies, one every
-//! 1.05 s, it leaves a small fire of the variant 1 on the ground, whose strikes are his
-//! (`fx::SmallFire`, `opensacred_rules::particles::breath_small_fire`), and a burst of sparks
+//! stops, lays a pair of fires every 0.15 s across its line in the effects' frame (`wall_spreads`,
+//! `iso::flight`), and goes; each fire burns for 10 s each creature it meets once. At each bounce
+//! of its hop while it flies, one every 1.05 s, it leaves a small fire of the variant 1 on the
+//! ground, whose strikes are his (`fx::SmallFire`,
+//! `opensacred_rules::particles::breath_small_fire`), and a burst of sparks
 //! (`opensacred_rules::particles::bounce_sparks`, `puffs`; #3301).
 //! They look as their systems (#1092; docs/re/effects.md, "The breath of fire"): the breath leaves
 //! flames and smoke along its way while it flies, its glow at it and its light of 100 with it
@@ -633,7 +634,7 @@ fn breathe(
             let next =
                 |laid: usize| WALL_EVERY * f32::from(u16::try_from(laid + 1).unwrap_or(u16::MAX));
             while laid < spreads.len() && breath.time >= next(laid) {
-                let across = Vec2::new(-breath.direction.y, breath.direction.x) * spreads[laid];
+                let across = across(breath.direction, spreads[laid]);
                 for at in [here + across, here - across] {
                     if !heights.walkable_on(paths::cell_of(at.x, at.y), breath.level) {
                         continue;
@@ -691,6 +692,16 @@ fn breathe(
             breath.time = 0.0;
         }
     }
+}
+
+/// The offset on the ground of a wall's fire at `spread` across the breath's way `direction`:
+/// across it in the effects' frame and of the frame's units, which the wall's flight brings to the
+/// ground (`0x5B3DC4` to `0x5B3E39`; docs/re/effects.md, "The frames of the offsets about a
+/// point"), so that its spread is 1.516 world units a unit across the screen and 1.356 up or down
+/// it, and the wall lies across the way as the screen shows it.
+fn across(direction: Vec2, spread: f32) -> Vec2 {
+    let way = crate::spells::in_frame(direction).normalize_or(Vec2::X);
+    iso::flight((way.perp() * spread).into()).xz()
 }
 
 /// Burns what each fire of a wall meets while it burns, and runs its flames a frame on
@@ -782,6 +793,21 @@ mod tests {
                 .advance_by(Duration::from_millis(50));
             app.update();
         }
+    }
+
+    #[test]
+    fn its_wall_lies_across_its_way_in_the_effects_frame() {
+        let (right, down) = iso::fx_axes();
+        // A way to the left on the screen: its first fires 30 of the frame up and down the
+        // screen, 28.8 world units along each of the world's x and y, as the original's of 32.8
+        // were 31.5 (#4224).
+        let fire = across(-right.xz(), 30.0);
+        assert!(fire.normalize().dot(down.xz()).abs() > 0.9999);
+        assert!((fire.x.abs() - 28.76).abs() < 0.01 && (fire.y.abs() - 28.76).abs() < 0.01);
+        // A way down the screen: across it on the screen, 1.516 world units a unit.
+        let fire = across(down.xz(), 30.0);
+        assert!(fire.normalize().dot(right.xz()).abs() > 0.9999);
+        assert!((fire.length() - 30.0 * iso::MODEL_SCALE).abs() < 0.01);
     }
 
     #[test]
