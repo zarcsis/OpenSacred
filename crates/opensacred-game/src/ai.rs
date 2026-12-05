@@ -39,9 +39,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 pub use opensacred_rules::minds::of_type;
 use opensacred_rules::minds::{
-    self, AT_THE_DOOR, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen, Evening, Foe, Pursues,
-    Pursuit, Senses, Spot, Walking, Why, activity, child, daemon_fear, daemon_near,
-    door_in_the_way, evening_way, follow, opens, runs_from, steps_off, townsperson, trader_for,
+    self, AT_THE_DOOR, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen, Entry, Evening, Foe,
+    Pursues, Pursuit, Senses, Spot, TakeUp, Walking, Why, activity, child, daemon_fear,
+    daemon_near, door_in_the_way, evening_way, follow, opens, runs_from, steps_off, townsperson,
+    trader_for,
 };
 use opensacred_rules::ways::DoorPoints;
 
@@ -378,6 +379,18 @@ fn odd(home: Spot) -> bool {
 /// shot (`0x535DD3`): no hero's.
 const TURNS_STRIKERS: u16 = 0x80;
 
+/// Where in the world's tick the hit `hit` sends its target into its fight (docs/re/ai.md, "The
+/// ticks before a fight acts", #4300): between two ticks for an arrow's, a bolt's, a hurled
+/// item's or an effect's object's, which land in no creature's update; in its attacker's update
+/// for a strike's and for the hero's gun's shot (`gun`), which strikes as its clip begins.
+pub(crate) fn hit_entry(hit: &crate::fight::Hit, gun: bool) -> Entry {
+    if hit.object || hit.hurled || (hit.ranged && !gun) {
+        Entry::Between
+    } else {
+        Entry::Sent
+    }
+}
+
 /// Turns each creature struck by an attacker hostile to it on that attacker, where it is hostile
 /// to the hero or the hero's follower, no horse ridden and alive (the event 5's handler's tail,
 /// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures", #3470, #3590), a follower
@@ -386,9 +399,11 @@ const TURNS_STRIKERS: u16 = 0x80;
 /// waits for it, it casts or makes a weapon art, or its own strike or shot plays and the
 /// attacker's mark has no bit `0x80`. A Fetzer that it
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
-/// else `0x217` (`0x535C4B`–`0x535C7F`, #3499); one that fights already keeps its choosing. A
-/// changeling's animal is turned on none: it strikes nothing (`spells::StandsIn`;
-/// docs/decisions/arts.md, "Changeling a stand-in for its creature").
+/// else `0x217` (`0x535C4B`–`0x535C7F`, #3499); one that fights already keeps its choosing. One
+/// turned from another state stands the ticks of the hit's entry ([`hit_entry`],
+/// `minds::Mind::enters`), as the hit's tick runs after its fight. A changeling's animal is turned
+/// on none: it strikes nothing (`spells::StandsIn`; docs/decisions/arts.md, "Changeling a
+/// stand-in for its creature").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -396,7 +411,7 @@ const TURNS_STRIKERS: u16 = 0x80;
 fn turn_on_attackers(
     mut hits: MessageReader<crate::fight::Hit>,
     mut rolls: ResMut<Minds>,
-    heroes: Query<(), With<Body>>,
+    heroes: Query<Option<&crate::fight::Holding>, With<Body>>,
     mut minds: Query<
         (
             &mut Mind,
@@ -426,6 +441,9 @@ fn turn_on_attackers(
             continue;
         }
         let by_hero = heroes.contains(hit.attacker);
+        let gun = heroes
+            .get(hit.attacker)
+            .is_ok_and(|holding| holding.is_some_and(|holding| holding.0.gun));
         let attacker = if by_hero {
             None
         } else {
@@ -463,6 +481,9 @@ fn turn_on_attackers(
                 "ai: {} turns on {}, which struck it",
                 hit.target, hit.attacker
             );
+            if calm {
+                mind.enters(hit_entry(hit, gun), false);
+            }
             if calm && mind.mark() == opensacred_rules::casts::FETZER_CHOOSES {
                 let roll = rolls.rng.below(3);
                 mind.fetzer_struck(roll);
@@ -1417,7 +1438,10 @@ fn think(
                     strikes.retarget(the_hero);
                 }
             } else if !mind.fighting() {
-                mind.hears_alarm(group);
+                // In the update of its raiser, before the tick's fight (#4300).
+                if mind.hears_alarm(group) {
+                    mind.enters(Entry::Sent, true);
+                }
                 mind.foe = None;
             }
         }
@@ -1798,10 +1822,16 @@ fn pursue(
                 hero_layer,
             ),
         };
-        // Its target taken up by its idle state at this tick or the one before, it stands until its
-        // fight's first decision acts, an idle step walking on (`0x542B20`, `0x4E0300`, #4289).
-        if mind.takes_up() {
-            continue;
+        // Gone into its fight at this tick or the ones before, it stands until its fight's first
+        // decision acts, a walk it began before going on until its melee decides (`0x542B20`,
+        // `0x4E0300`, #4289, #4300).
+        match mind.takes_up() {
+            TakeUp::Acts => {}
+            TakeUp::Waits => continue,
+            TakeUp::Decides => {
+                commands.entity(entity).remove::<Walk>();
+                continue;
+            }
         }
         // A walk begun outside the fight (an idle step, a walk home) it ends as it fights: the
         // original's sub-state 1 points its move at the target at once (`0x4E2066`–`0x4E20FA`,
@@ -3185,7 +3215,9 @@ fn behave(
             );
             mind.foe = (foe.entity != the_hero).then_some(foe.entity);
             mind.activity = activity::FIGHTS;
-            stops.push(entity);
+            // The event `0x100` it sends itself stops nothing: a stroll walks on until its
+            // melee decides (#4300).
+            mind.enters(Entry::Own, true);
             continue;
         }
         // Its doing at every run of its behaviour: a guard's post, one that stands its own
@@ -3834,26 +3866,39 @@ fn face_shooed(
 /// does not wake, wake as the boss strikes one of them and take their guards' behaviour. A
 /// member in mid-shot that the alarm of a member that fights reaches takes it in its shots' chain
 /// and aims its playing shot at that member's foe (docs/re/fight.md, "The shots' chain", #3313).
+/// A member sent at a foe stands the ticks of the hit's entry ([`hit_entry`],
+/// `minds::Mind::enters`, #4300).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 fn alarm(
     mut commands: Commands,
     mut hits: MessageReader<crate::fight::Hit>,
     mut creatures: Query<(Entity, &mut Mind)>,
     ridden: Query<&crate::riding::Ridden>,
-    (mut shots, heroes): (Query<&mut Strikes>, Query<Entity, With<Body>>),
+    (mut shots, heroes): (
+        Query<&mut Strikes>,
+        Query<(Entity, Option<&crate::fight::Holding>), With<Body>>,
+    ),
 ) {
-    let the_hero = heroes.iter().next();
-    // The struck members, their groups and whom they fight: a creature, the hero, or no one.
-    let mut alarms: Vec<(Entity, u32, Option<Option<Entity>>)> = Vec::new();
+    let the_hero = heroes.iter().next().map(|(hero, _)| hero);
+    // The struck members, their groups, whom they fight (a creature, the hero, or no one) and
+    // where in the tick the hit sends the alarm's members.
+    let mut alarms: Vec<(Entity, u32, Option<Option<Entity>>, Entry)> = Vec::new();
     for hit in hits.read() {
         if let Ok((_, mind)) = creatures.get(hit.target)
             && let Some(group) = mind.group
             && !alarms.iter().any(|&(struck, ..)| struck == hit.target)
         {
             let fights = mind.fighting().then(|| mind.foe());
-            alarms.push((hit.target, group, fights));
+            let gun = heroes
+                .get(hit.attacker)
+                .is_ok_and(|(_, holding)| holding.is_some_and(|holding| holding.0.gun));
+            alarms.push((hit.target, group, fights, hit_entry(hit, gun)));
         }
     }
-    for (struck, group, fights) in alarms {
+    for (struck, group, fights, entry) in alarms {
         let mut woken = 0;
         // The riders that their horses send the event `0x100` on to, and whom at.
         let mut forwarded: Vec<(Entity, Option<Entity>)> = Vec::new();
@@ -3892,6 +3937,7 @@ fn alarm(
                     let joins = mind.joins(group);
                     if joins {
                         mind.foe = Some(foe);
+                        mind.enters(entry, false);
                     }
                     joins
                 }
@@ -3902,6 +3948,7 @@ fn alarm(
                     let hears = mind.hears_alarm(group);
                     if hears {
                         mind.foe = None;
+                        mind.enters(entry, false);
                     }
                     hears
                 }
@@ -3923,6 +3970,7 @@ fn alarm(
                     None => mind.send_at_hero(),
                 };
                 if goes {
+                    mind.enters(entry, false);
                     debug!(
                         "ai: {rider}'s horse sends it its group {group}'s alarm against {foe:?}"
                     );
