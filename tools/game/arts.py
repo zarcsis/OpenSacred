@@ -18,10 +18,11 @@ capture drives one of them at a time, so the two may run one after the other.
   the times of `--times` after the art's clip's start (`--from-order`: after the order), and the numbers: every art's
   time still to run, the hero's and the goblin's `stats` before and after, the creatures about the hero, the log
   since the order. The clip's start (`started`, seconds after the order, #4272) is the game's log record `making:
-  ART begins where the hero stands` against its order's record, and the original's hero's action first an art's,
-  polled from the order, each where the hero walked to the target first; where none comes within `--start-within`
-  (3 s; an art refused), the frames are timed from the order (`timed_from`), those already past taken at once. The game's frames are taken with its world paused at each time; the
-  original's with its world running at the wall's times, which its world's time follows within some 0.04 s, the
+  ART begins where the hero stands`, or a spell's `making: the hero casts ART` (#4285), against its order's record,
+  and the original's hero's action first an art's, polled from the order, each where the hero walked to the target
+  first; where none comes within `--start-within` (3 s; an art refused), the frames are timed from the order
+  (`timed_from`), those already past taken at once. The game's frames are taken with its world paused at each time;
+  the original's with its world running at the wall's times, which its world's time follows within some 0.04 s, the
   hero's AI and action polled between them (`timeline`). `--hold` holds the goblin through the art too, for the arts
   that do not move their target, so that it neither walks off nor strikes back; a knock-back, a stun or the effect 15
   set their own hold in its place, and a conversion, a change of side or a flight in fear waits for its end, so
@@ -292,9 +293,10 @@ def offset(text):
 
 def started_after(ep, art, ordered, after, within):
     """Seconds from the order to the art's clip's start, or None where it did not start within `within` seconds of
-    it (#4272). The game's: its record `making: ART begins where the hero stands` against its order's own record
-    (`remote: > arts make …`), both on the game's clock. The original's: its hero's action (`+0x150`) first an art's, neither 0
-    (standing) nor 1 (walking), as its driver's state reports it, between the poll before and the poll that saw it."""
+    it (#4272). The game's: its record `making: ART begins where the hero stands`, or a spell's `making: the hero
+    casts ART at level …`, where its cast's clip starts (#4285), against its order's own record (`remote: > arts make
+    …`), both on the game's clock. The original's: its hero's action (`+0x150`) first an art's, neither 0 (standing)
+    nor 1 (walking), as its driver's state reports it, between the poll before and the poll that saw it."""
     end = ordered + within
     if ep.original:
         seen = ordered
@@ -318,7 +320,10 @@ def started_after(ep, art, ordered, after, within):
         for r in records:
             if r['target'] == 'remote' and r['message'].startswith('> arts make'):
                 order = r['seconds']
-            elif order is not None and r['message'] == f'making: {art} begins where the hero stands':
+            elif order is not None and (
+                r['message'] == f'making: {art} begins where the hero stands'
+                or r['message'].startswith(f'making: the hero casts {art} at level ')
+            ):
                 return round(r['seconds'] - order, 3)
         time.sleep(0.02)
     return None
