@@ -236,7 +236,9 @@ impl Default for Sparks {
 /// [`arts::RAILGUN`] comes, before [`bear`] takes the weapons out of its hands: the adder's case
 /// 17 (`0x582D50`) makes an object 856 of the variant 2 at each, whose start takes every
 /// `⌊V/500⌋`th vertex of the item's model as last drawn (`0x767FB0`,
-/// `opensacred_rules::particles::{vertex_picks, vertex_sparks}`), drawn by `puffs`.
+/// `opensacred_rules::particles::{vertex_picks, vertex_sparks}`), drawn over the hero's model and
+/// depth tested against it, as the original tests them at the weapon's vertices
+/// ([`crate::puffs::spawn_over`]; docs/re/effects.md, "The bursts over her figure, measured").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -273,7 +275,7 @@ fn shatter(
                 "arsenal: the weapon {weapon} bursts into {} sparks",
                 points.len()
             );
-            crate::puffs::spawn(
+            crate::puffs::spawn_over(
                 &mut commands,
                 opensacred_rules::particles::vertex_sparks(
                     &points,
@@ -281,7 +283,7 @@ fn shatter(
                     &mut dice.0,
                 ),
                 origin,
-                None,
+                body,
             );
         }
     }
