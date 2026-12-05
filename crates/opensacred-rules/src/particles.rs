@@ -11006,7 +11006,8 @@ impl Burrow {
         self.phase
     }
 
-    /// Its turn about the upright, a radian a second (D3DX's turn about `z`).
+    /// Its turn about the upright in the models' frame, a radian a second (`0x653790`,
+    /// anticlockwise as seen from above).
     pub fn turn(&self) -> f32 {
         self.clock
     }

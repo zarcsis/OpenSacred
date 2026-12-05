@@ -285,7 +285,8 @@ fn make(
 /// `0x76DF00`, the flat quad `0x7631E0`) unturned, its `u` and `v` running from 0 at `(−s, −s)`
 /// to 1 at `(s, s)`; a blow's splashes (`0x7A5970`, `0x7A59E0`) each blob a square of its half
 /// side flat on the ground about its place, turned by its angle, of its frame of the texture's
-/// 2 × 2, in its ramp's colour at its life; each goes once faded. Each lies in the original's
+/// 2 × 2, its `u` along the square's `x` and its `v` against its `y` as the billboards' template
+/// lays it, in its ramp's colour at its life; each goes once faded. Each lies in the original's
 /// order ([`in_order`]).
 fn run(
     mut commands: Commands,
@@ -323,7 +324,9 @@ fn run(
                         corner(1.0, 1.0),
                         corner(-1.0, 1.0),
                     ],
-                    [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y].map(|uv| cell + uv * side),
+                    // The billboards' template (`0x761C6F`): `v` against the quad's `y`
+                    // within the frame.
+                    [Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO].map(|uv| cell + uv * side),
                     splashes.ramp.at(blob.life),
                 );
             }
