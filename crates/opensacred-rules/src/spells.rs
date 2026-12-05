@@ -220,12 +220,21 @@ pub const METEOR_REACH: f32 = 65.0;
 /// reaches.
 pub const WHIRLWIND_COURSE: (f32, f32, f32) = (200.0, 2.0, 50.0);
 pub const SPLINTERS_COURSE: (f32, f32, f32) = (150.0, 3.0, 40.0);
-/// The zones (`0xAD2530`): how far from a zone's cell along each axis a creature stands in it
-/// (`0x59F960`, `0x5941A0`); and how far beyond its place a creature that the banishing circle
-/// takes runs away from its centre (`0x539F60`), with its runes' distance about the caster.
+/// The zones (`0xAD2530`): the reach of a zone's record, below which a cell's difference from
+/// the zone's along each axis stands it in the zone ([`in_zone`]); and how far beyond its place a
+/// creature that the banishing circle takes runs away from its centre (`0x539F60`), with its
+/// runes' distance about the caster.
 pub const ZONE_REACH: i32 = 5;
 pub const BANISHED_RUNS: f32 = 700.0;
 pub const RUNES_FROM: f32 = 200.0;
+
+/// Whether the cell `cell` stands in the zone about the cell `zone`, the banishing circle's, the
+/// ring of frost's or the fog's: its difference from it along each axis below the reach, so
+/// within 4 cells, 9 by 9 cells (the unsigned tests `jae` of the cast `0x59FB43`, of a step
+/// `0x597309`, and of the effects' remover `0x5876F6` and `0x586E49`).
+pub fn in_zone((x, y): (i32, i32), (zx, zy): (i32, i32)) -> bool {
+    (x - zx).abs() < ZONE_REACH && (y - zy).abs() < ZONE_REACH
+}
 
 /// Whether the banishing circle at the level `level` takes at its cast a creature of the level
 /// `creature`, a boss or a champion (`proof`) or not (`0x522DE3`, `0x59F960`): neither, its level
@@ -234,8 +243,11 @@ pub fn banishes(level: u32, creature: u32, proof: bool) -> bool {
     !proof && creature <= 5 * level + 3
 }
 
-/// Where a creature at `here` that the banishing circle about `centre` takes runs (`0x539F60`):
-/// 700 beyond its place away from the centre, along the line (or along x from the centre itself).
+/// Where a creature at `here` that the banishing circle about `centre` takes runs (`0x539F60`), at
+/// its cast and at each cell it steps onto within it: 700 beyond its place away from the centre,
+/// along the line (or along x from the centre itself), where the original's line, the cells'
+/// difference, reads its negative parts as unsigned and is reversed at a step (docs/decisions/
+/// arts.md, "Banished run away from the circle's centre").
 pub fn banished_to([x, y]: [f32; 2], [cx, cy]: [f32; 2]) -> [f32; 2] {
     let (dx, dy) = (x - cx, y - cy);
     let d = (dx * dx + dy * dy).sqrt();
@@ -1860,6 +1872,17 @@ mod tests {
         assert!(!banishes(10, 1, true));
         assert_eq!(banished_to([300.0, 400.0], [0.0, 0.0]), [720.0, 960.0]);
         assert_eq!(banished_to([5.0, 5.0], [5.0, 5.0]), [705.0, 5.0]);
+    }
+
+    #[test]
+    fn a_zone_holds_the_cells_within_4_along_each_axis() {
+        assert!(in_zone((10, 10), (10, 10)));
+        assert!(in_zone((14, 6), (10, 10)));
+        assert!(in_zone((6, 14), (10, 10)));
+        assert!(!in_zone((15, 10), (10, 10)));
+        assert!(!in_zone((5, 10), (10, 10)));
+        assert!(!in_zone((10, 15), (10, 10)));
+        assert!(!in_zone((10, 5), (10, 10)));
     }
 
     #[test]

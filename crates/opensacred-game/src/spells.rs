@@ -881,9 +881,8 @@ fn fogs(
             continue;
         }
         for (creature, at, way, mind, health, rank, effects) in &creatures {
-            let (x, y) = crate::paths::cell_of(at.translation.x, at.translation.z);
-            let inside = (x - zone.cell.0).abs() <= spells::ZONE_REACH
-                && (y - zone.cell.1).abs() <= spells::ZONE_REACH;
+            let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
+            let inside = spells::in_zone(cell, zone.cell);
             // Given again before it goes, so that no tick sees it gone while the creature stays.
             let held = effects.is_some_and(|effects| {
                 effects.timed().iter().any(|timed| {
@@ -1194,11 +1193,10 @@ struct Banished {
     from: Vec3,
 }
 
-/// Whether world point `at` stands in `zone`: within 5 cells of its cell along each axis
-/// (`0x59F960`).
+/// Whether world point `at` stands in `zone`: within 4 cells of its cell along each axis
+/// (`opensacred_rules::spells::in_zone`).
 fn inside(zone: &Banishing, at: Vec3) -> bool {
-    let (x, y) = crate::paths::cell_of(at.x, at.z);
-    (x - zone.cell.0).abs() <= spells::ZONE_REACH && (y - zone.cell.1).abs() <= spells::ZONE_REACH
+    spells::in_zone(crate::paths::cell_of(at.x, at.z), zone.cell)
 }
 
 /// A meteor of the Mage's hail: its caster, where it lands, its damages, its level, and how long
@@ -2530,7 +2528,7 @@ fn act(
                 }
             }
             spells::BANISHING => {
-                // Eight runes at 200 about him, and a zone of 5 cells along each axis about his
+                // Eight runes at 200 about him, and a zone of 4 cells along each axis about his
                 // cell for `v₀` seconds, which sends the creatures in it away (`0x522DE3`).
                 let seconds = fight_seconds(spells::value(record, 0, act.level));
                 let cell = crate::paths::cell_of(here.x, here.z);
@@ -2568,7 +2566,7 @@ fn act(
                 );
             }
             spells::FROST_RING => {
-                // And its zone, 5 cells along each axis about his cell for 25 s (`0x52555A`).
+                // And its zone, 4 cells along each axis about his cell for 25 s (`0x52555A`).
                 commands.spawn((
                     Frosting {
                         cell: crate::paths::cell_of(here.x, here.z),
@@ -4299,10 +4297,11 @@ fn spiral(
     }
 }
 
-/// Counts each banishing circle down, and sends away each hostile creature on its level that
-/// stands in it, but one that runs out of it already (a creature's step, `0x5941A0`); each
-/// banished creature leaves its fight and runs 700 beyond its place away from the circle's centre
-/// (`0x539F60`), where it comes on again as it will.
+/// Counts each banishing circle down, and sends away anew each hostile creature on its level at
+/// each cell it steps onto within one, whatever its level or rank (a creature's step, `0x5941A0`,
+/// `0x597D73`); each banished creature leaves its fight and runs 700 beyond its place away from
+/// the circle's centre (`0x539F60`, `opensacred_rules::spells::banished_to`), where it comes on
+/// again as it will.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -4318,7 +4317,6 @@ fn banish(
             &Transform,
             &InTheWay,
             &mut ai::Mind,
-            Option<&crate::npcs::Walk>,
             Option<&Banished>,
         ),
         (Without<Body>, Without<Dies>),
@@ -4328,43 +4326,33 @@ fn banish(
     if zones.is_empty() {
         cells.clear();
     }
-    // A hostile creature's step onto another cell within a zone makes the fear's symbol at its
-    // feet anew (`0x597206` to `0x597216`, `0x597D87`).
-    for (creature, at, way, mind, ..) in creatures.iter().filter(|_| !zones.is_empty()) {
+    // A hostile creature's step onto another cell within a zone sends it away anew and makes the
+    // fear's symbol at its feet (`0x597206` to `0x597216`, `0x597D73`, `0x597D87`).
+    for (creature, at, way, mind, _) in creatures.iter().filter(|_| !zones.is_empty()) {
         let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
         let moved = cells
             .insert(creature, cell)
             .is_some_and(|last| last != cell);
-        if moved
-            && mind.hostile()
-            && zones
-                .iter()
-                .any(|(_, zone)| way.level == zone.level && inside(zone, at.translation))
+        if !moved || !mind.hostile() {
+            continue;
+        }
+        if let Some((_, zone)) = zones
+            .iter()
+            .find(|(_, zone)| way.level == zone.level && inside(zone, at.translation))
         {
             commands.spawn(fear(creature));
+            commands
+                .entity(creature)
+                .insert(Banished { from: zone.centre });
         }
     }
     for (entity, mut zone) in &mut zones {
         zone.left -= dt;
         if zone.left <= 0.0 {
             commands.entity(entity).despawn();
-            continue;
-        }
-        for (creature, at, way, mind, walk, banished) in &creatures {
-            let runs_out = walk.is_some_and(|walk| !inside(&zone, walk.target()));
-            if banished.is_none()
-                && !runs_out
-                && way.level == zone.level
-                && mind.hostile()
-                && inside(&zone, at.translation)
-            {
-                commands
-                    .entity(creature)
-                    .insert(Banished { from: zone.centre });
-            }
         }
     }
-    for (creature, at, way, mut mind, _, banished) in &mut creatures {
+    for (creature, at, way, mut mind, banished) in &mut creatures {
         let Some(banished) = banished else {
             continue;
         };
@@ -4667,9 +4655,8 @@ fn frost(
             continue;
         }
         for (creature, at, way, mind, health, rank, effects) in &creatures {
-            let (x, y) = crate::paths::cell_of(at.translation.x, at.translation.z);
-            let inside = (x - zone.cell.0).abs() <= spells::ZONE_REACH
-                && (y - zone.cell.1).abs() <= spells::ZONE_REACH;
+            let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
+            let inside = spells::in_zone(cell, zone.cell);
             let slowed = effects.is_some_and(|effects| effects.holds_any(&[spells::FROST_RING]));
             if !inside || slowed || way.level != zone.level || !mind.hostile() {
                 continue;
