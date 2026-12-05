@@ -3315,7 +3315,7 @@ impl Mind {
     ///
     /// It goes to melee (`0x4D4B70`, [`melee_switch`]) when the hero attacks it (`targeted`) from
     /// within 1.5 times the reach, in one case of two, as it decides not to shoot and as it would
-    /// back off standing: its bow put away, a sword, a dagger, a bastard sword or a mace in its
+    /// back off standing, unless it is a player's follower (`hired`, #4309): its bow put away, a sword, a dagger, a bastard sword or a mace in its
     /// right hand, and, by its type, the bit by which it takes a bow again
     /// ([`Self::pursue`]). Before all that, one of class 5 within 150 of the hero goes to melee in
     /// one case of four with its bow put away and no other weapon, unless its mark (`+0x25F`,
@@ -3333,9 +3333,12 @@ impl Mind {
             striking,
             targeted,
             hero_size,
+            hired,
             ..
         } = *sight;
         let within = SWITCHES_WITHIN * reach_f32(self.size(), hero_size);
+        // A player's follower goes to no melee from its bow (`0x4D4BFC`–`0x4D4C06`, #4309).
+        let targeted = targeted && !hired;
         // The shot's action plays while its AI is idle (the AI's state 0, `0x4DC9A3`).
         if striking {
             return None;
@@ -3350,10 +3353,7 @@ impl Mind {
         }
         if self.deciding {
             self.backs = 0;
-            if std::mem::take(&mut self.shot)
-                && self.flags & FOLLOWS == 0
-                && !(d < ATTACKS_WITHIN && clear())
-            {
+            if std::mem::take(&mut self.shot) && !hired && !(d < ATTACKS_WITHIN && clear()) {
                 self.leaves_fight();
                 return Some(Pursues::GivesUp);
             }
@@ -3432,8 +3432,9 @@ impl Mind {
 
     /// Whether an archer `d` from the hero goes to melee (`0x4D4B70`): the hero attacking it
     /// (`targeted`) from within 1.5 times the reach (`within`), by [`melee_switch`]. The
-    /// original's other conditions hold for every creature of the game: its id above 16, no
-    /// companion of a player (`+0x251`), its `+0x1F0` not 12.
+    /// original's other conditions, its id above 16 and its `+0x1F0` not 12, hold for every
+    /// creature of the game; a player's follower it refuses, for which [`Self::at_range`] gives
+    /// no `targeted` (#4309).
     fn switches(
         &mut self,
         d: f32,
@@ -3909,6 +3910,11 @@ pub struct Pursuit {
     /// chance in 1,000 at a tick that it stands off from it (`SleepIdleSetIdleChance`,
     /// [`crate::fight::Rules::stands_off`], #4147).
     pub held: Option<u32>,
+    /// Whether it is a player's follower, its master the hero (`+0x251` from 1 to 16), the flag
+    /// 4's followers, the summoned and the raised among them: its bow sends it to no melee
+    /// (`0x4D4BFC`–`0x4D4C06`), and its shot ends no fight (docs/re/fight.md, "A player's
+    /// follower at range", #4309).
+    pub hired: bool,
 }
 
 /// The types whose models have the slot 179 (`*_FLY_LOOP`), of the flying types the crows alone
@@ -5976,6 +5982,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -6137,6 +6144,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -6252,6 +6260,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -6338,6 +6347,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         };
         let cast = |ranged_target| CastSight {
             ranged_target,
@@ -6425,6 +6435,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -6510,6 +6521,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         }
     }
 
@@ -7549,6 +7561,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
         };
         let cast = CastSight {
             ranged_target: false,
@@ -7907,6 +7920,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
             here: at(0.0, 0.0),
             hero: at(300.0, 0.0),
             walk: Some(Walking {
@@ -7965,6 +7979,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
             here: at(0.0, 0.0),
             hero: at(150.0, 0.0),
             walk: None,
@@ -8028,6 +8043,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
             here: at(0.0, 0.0),
             hero: at(150.0, 0.0),
             walk: None,
@@ -8072,6 +8088,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
             here: at(0.0, 0.0),
             hero: at(150.0, 0.0),
             walk: Some(Walking {
@@ -8109,6 +8126,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
             here: Spot::default(),
             hero: at(d, 0.0),
             walk,
@@ -8311,8 +8329,9 @@ mod tests {
             let next = bandit.pursue(&at_range(d, None), || line, rng);
             (next, bandit.fighting)
         };
-        // Seen in the original: the thief of 50,41 dropped its target at 875 and 940 (#972).
-        for d in [875.0, 940.0] {
+        // Seen in the original: the thief of 50,41 dropped its target at 875 and 940 (#972); at
+        // 800 it is no longer within.
+        for d in [800.0, 875.0, 940.0] {
             assert_eq!(
                 after_shot(d, true, &mut rng),
                 (Some(Pursues::GivesUp), false)
@@ -8346,18 +8365,35 @@ mod tests {
             bandit.pursue(&at_range(875.0, None), || true, &mut rng),
             Some(Pursues::ComesOn { .. })
         ));
-        // A follower keeps its foe.
+        // A player's follower keeps its foe.
+        let hired = |d| Pursuit {
+            hired: true,
+            ..at_range(d, None)
+        };
         let mut follower = archer();
-        follower.flags |= FOLLOWS;
-        follower.pursue(&at_range(630.0, None), || true, &mut rng);
-        assert_eq!(
-            follower.pursue(&at_range(875.0, None), || true, &mut rng),
-            None
-        );
+        follower.pursue(&hired(630.0), || true, &mut rng);
+        assert_eq!(follower.pursue(&hired(875.0), || true, &mut rng), None);
         assert!(matches!(
-            follower.pursue(&at_range(875.0, None), || true, &mut rng),
+            follower.pursue(&hired(875.0), || true, &mut rng),
             Some(Pursues::ComesOn { .. })
         ));
+    }
+
+    #[test]
+    fn a_players_follower_goes_to_no_melee_from_its_bow() {
+        let mut rng = Rng::of(48, 38, 9);
+        // Its foe striking it from near, it neither switches as it decides nor as it would back
+        // off: it backs off at the next tick, its band kept (#4309).
+        let struck = Pursuit {
+            hired: true,
+            ..attacked(190.0)
+        };
+        for _ in 0..100 {
+            let mut follower = archer();
+            assert_eq!(follower.pursue(&struck, || true, &mut rng), None);
+            let next = follower.pursue(&struck, || true, &mut rng);
+            assert!(matches!(next, Some(Pursues::BacksOff { .. })), "{next:?}");
+        }
     }
 
     /// The rolls of `rolls` in turn, each checked against the bound asked for: a scripted
@@ -9096,6 +9132,7 @@ mod tests {
         let free = |x: f32| listed(at(x, 0.0), 0, at(x, 0.0));
         let held = |x: f32| Pursuit {
             held: Some(20),
+            hired: false,
             ..free(x)
         };
         let none = &mut Rolls(Vec::new());
@@ -9152,6 +9189,7 @@ mod tests {
             levels_meet: true,
             way: false,
             held: None,
+            hired: false,
             here,
             hero: Spot::default(),
             walk: None,
@@ -9231,6 +9269,7 @@ mod tests {
                 levels_meet: false,
                 way: false,
                 held: None,
+                hired: false,
                 ..listed(at(x, 0.0), 0, at(x, 0.0))
             };
             assert!(matches!(
