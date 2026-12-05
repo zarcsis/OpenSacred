@@ -128,6 +128,10 @@ pub struct Playing {
     /// The world's ticks since the stance queued after its clip started, by which it ends
     /// (`arts::ends_after_stance`); none before.
     stance: Option<u8>,
+    /// How long its first clip blends in, in seconds, until which it does not act
+    /// ([`Playing::blended`]); none once that has run, for a cast, which does not wait, and for
+    /// a loaded save's art, whose clip plays again with no blend.
+    blend: f32,
 }
 
 /// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
@@ -260,6 +264,7 @@ impl crate::doings::Saves for Playing {
             figures: Vec::new(),
             acted: None,
             stance: None,
+            blend: 0.0,
         })
     }
 }
@@ -284,6 +289,19 @@ impl Playing {
     /// Its last act made: the ticks after it counted from here on.
     fn act(&mut self) {
         self.acted.get_or_insert(0);
+    }
+
+    /// Whether its first clip has blended in, `done` of its clip played: until then each later
+    /// run of a weapon art's executor returns at once, so that its act comes at the first run
+    /// after the blend however early its point lies (its maker's `+0x241`, the slot blending in,
+    /// which the animation step clears at the blend's end; the eight executors' tests from
+    /// `0x4FF2D2` to `0x5194EF`; docs/re/arts.md, "The wait for the clip's blend", #4259).
+    /// Once blended it waits no more, a later clip of it included.
+    fn blended(&mut self, done: f32) -> bool {
+        if done * self.seconds >= self.blend {
+            self.blend = 0.0;
+        }
+        self.blend <= 0.0
     }
 
     /// The rate its clip plays at, its length over its seconds (the original's `+0x3E6` over 100).
@@ -1195,6 +1213,9 @@ fn make(
                     figures: Vec::new(),
                     acted: None,
                     stance: None,
+                    // A spell's cast acts at its share whatever its blend (`0x522480` and
+                    // `0x51D150` read no `+0x241`).
+                    blend: 0.0,
                 });
                 continue;
             }
@@ -1891,6 +1912,7 @@ fn make(
                 figures,
                 acted: None,
                 stance: None,
+                blend: blend.as_secs_f32(),
             });
             // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
             crate::weapon_streaks::lay(
@@ -2009,9 +2031,11 @@ fn make(
         // whole (`arts::ends_after_stance`, #4203). An attack ordered while it plays is taken at
         // the second tick after its last act (`Playing::act`), and its strike's clip ends the art
         // (`attack::engage`); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
-        // docs/re/arts.md, "Her arts' ends", "The click after the act", #4072).
+        // docs/re/arts.md, "Her arts' ends", "The click after the act", #4072). It acts only
+        // once its first clip has blended in (`Playing::blended`, #4259).
         let finished = arts::ends_after_stance(playing.stance);
-        let due = |point: f32, done: f32| at_tick && arts::due(point, done);
+        let blended = playing.blended(done);
+        let due = |point: f32, done: f32| at_tick && blended && arts::due(point, done);
         let hit = |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,
             sure: false,
@@ -3088,8 +3112,10 @@ fn make(
                 // Below 0.3 of its clip, once: the ring of poison burns every hostile creature
                 // alive within its reach and the creature's size (`0x5192E0` at `0x51A9B7`), or
                 // the fan of bolts leaves him toward his target, else his point (at `0x51AD88`);
-                // its regeneration starts and it ends.
-                if !due(1.0 - arts::DAEMON_ACTS, done) {
+                // its regeneration starts, and the art plays on to its end after the stance, as
+                // the original's AI state 11 holds, which keeps his health ring (`0x599A04`,
+                // #4239).
+                if playing.struck > 0 || !due(1.0 - arts::DAEMON_ACTS, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -3176,13 +3202,15 @@ fn make(
                     }
                 }
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
             }
             Style::Charge => {
                 // At its first run once its clip has blended in, 0.2 s, mostly the third tick of
                 // the world, he flies to his target short of half the two's reach, or to its
                 // point, in a flight of his own (`0x5192E0` at `0x519BD0`; it waits at `0x5194EF`
-                // while his `+0x241`, the slot blending in, holds, #4221); landed, at the next
+                // while his `+0x241`, the slot blending in, holds, #4221, `Playing::blended`, as
+                // every weapon art, #4259); landed, at the next
                 // tick, his rage's effects go (those keyed by 1094 and `DAEMON_FORM`), its
                 // regeneration starts, he strikes his target within the reach, else the first of
                 // his hostiles within it, makes his blast about him and ends (at `0x519D41`).
@@ -3190,7 +3218,7 @@ fn make(
                     continue;
                 }
                 if playing.struck == 0 {
-                    if done * playing.seconds < arts::clip_blend(arts::CLIP_BLEND, 1.0) {
+                    if !blended {
                         continue;
                     }
                     playing.struck = 1;
@@ -4580,6 +4608,48 @@ mod tests {
     }
 
     #[test]
+    fn an_art_acts_only_once_its_first_clip_has_blended_in() {
+        let mut world = World::new();
+        let target = world.spawn_empty().id();
+        // The Dwarf's 1080 bare-handed: its hit point at 0.015 of a clip of 3.98 s, its blend
+        // 0.2 s (docs/re/arts.md, "The wait for the clip's blend").
+        let mut playing = Playing {
+            style: Style::Attacke,
+            node: AnimationNodeIndex::new(7),
+            length: 3.98,
+            seconds: 3.98,
+            point: Vec3::ZERO,
+            points: vec![0.015],
+            struck: 0,
+            fired: 0,
+            gathered: Vec::new(),
+            regenerated: false,
+            target,
+            last: None,
+            level: 1,
+            factor: 1.0,
+            resume: false,
+            clip: None,
+            graph: AssetId::default(),
+            played: 0.0,
+            figures: Vec::new(),
+            acted: None,
+            stance: None,
+            blend: 0.2,
+        };
+        // Past its point at 0.1 s, but blending: it waits.
+        assert!(!playing.blended(0.1 / 3.98));
+        assert!(!playing.blended(0.199 / 3.98));
+        // The blend has run just after 0.2 s, and from then on it waits no more, a later
+        // clip's start included.
+        assert!(playing.blended(0.201 / 3.98));
+        assert!(playing.blended(0.0));
+        // A cast's, with no blend, never waits.
+        playing.blend = 0.0;
+        assert!(playing.blended(0.0));
+    }
+
+    #[test]
     fn an_art_playing_plays_its_clip_again_after_a_load_its_hits_counted_on() {
         use crate::doings::{Moment, Saves};
         let mut world = World::new();
@@ -4606,6 +4676,7 @@ mod tests {
             figures: Vec::new(),
             acted: Some(1),
             stance: Some(1),
+            blend: 0.0,
         };
         let saved = playing.saved(&Moment::default()).unwrap();
         let text = crate::saves::text_of(&saved).unwrap();
