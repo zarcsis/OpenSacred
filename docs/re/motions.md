@@ -307,6 +307,7 @@ By the code, the NPCs also take it at the start of the process, before the hero 
 - at the Wood Elf's start, the dark elf 693 (319, holding class 1) stood in slot 2 with the nearest wolf at 653, and took slot 15 as a goblin was spawned near;
 - the soldiers' model has only the slot 21 of the stances, so the guards holding class 1 keep their standing slot (the guard 23: slot 1, its attacks 84).
 The start of the process, when the first value is 0, and a kill that leaves no other hostile in the look's range were not caught: the hero's first look fills the list within 0.3 s, and the start's sectors have hostiles in range.
+**Seen** 2026-12-05 for #4222 (the Vampiress by day at 4133,2657 with a sword and a shield in her hands, a goblin warrior spawned hostile two cells off and held by the driver's `hold`): the held goblin was listed by her look as any hostile, her bit `0x8000` set at each look (`0x547E6B`), and `0x5467A0` gave her the slot 15 throughout, her stance standing with the sword lowered and the shield at her side, which the comparison of #4222 had taken for a peaceful stance.
 
 ## In `opensacred-game`
 
