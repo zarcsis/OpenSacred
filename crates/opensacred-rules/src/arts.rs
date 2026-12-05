@@ -1216,14 +1216,16 @@ pub enum ArtClip {
 
 /// What a creature's art plays: its clip, and the rate it plays at as a factor of its attack's
 /// clip speed (the attack speed over 100, `0x584FE0`), or, `fixed`, the rate itself (the kicks',
-/// the Dwarf's and the Daemon's), and the slot it falls back to where the model lacks the clip's
-/// (the Dwarf's).
+/// the Dwarf's and the Daemon's), the slot it falls back to where the model lacks the clip's
+/// (the Dwarf's), and the blend its executor gives the player (`0x593320`), which
+/// [`clip_blend`] makes seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ArtAction {
     pub clip: ArtClip,
     pub rate: f32,
     pub fixed: bool,
     pub fallback: Option<u16>,
+    pub blend: f32,
 }
 
 /// The Seraphim's `Attacke`'s rate with a weapon of the classes it plays the slot 211 for
@@ -1242,8 +1244,10 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
     // A spell's clip is its slot's whatever the class and the hand, at the rate of the casts'
     // speed (`0x51E110`).
     if let Style::Cast(slot) = style {
+        // At the blend 0.2, on foot and from the saddle (`0x521BD2` to `0x521C0F`).
         return Some(ArtAction {
             fixed: true,
+            blend: RIDER_BLEND,
             ..slot_of(slot)
         });
     }
@@ -1267,6 +1271,12 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
     let attack = ArtAction {
         clip: ArtClip::Attack,
         ..slot_of(0)
+    };
+    // The Wood Elf's `Attacke`, `Hardhit` and `Rundum` at the blend 0.25 (`0x50C232` to
+    // `0x50C4D5`).
+    let elfs = |slot| ArtAction {
+        blend: WOOD_ELFS_BLEND,
+        ..slot_of(slot)
     };
     match (kind, style) {
         (1, Style::Attacke) => Some(match class {
@@ -1340,19 +1350,19 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             8 => 225,
             _ => 220,
         })),
-        (5, Style::Attacke) => Some(slot(match class {
+        (5, Style::Attacke) => Some(elfs(match class {
             0 => 210,
             4 => 214,
             5 => 215,
             _ => 211,
         })),
-        (5, Style::Hardhit) => Some(slot(match class {
+        (5, Style::Hardhit) => Some(elfs(match class {
             0 => 201,
             4 => 205,
             5 => 206,
             _ => 202,
         })),
-        (5, Style::Rundum) => Some(slot(match class {
+        (5, Style::Rundum) => Some(elfs(match class {
             0 => 219,
             4 => 223,
             5 => 224,
@@ -1379,11 +1389,18 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         (1, Style::Whirl) => Some(plain(149)),
         // The Seraphim's 1017 the slot 147 at the blend 0.15 (`0x5038F0` at `0x505C99`), its
         // rate by its distance ([`jump_rate`]).
-        (1, Style::Jump) => Some(plain(147)),
+        (1, Style::Jump) => Some(ArtAction {
+            blend: JUMP_BLEND,
+            ..plain(147)
+        }),
         // The Gladiator's 1003 the slot 144 at the blend 0.15 (`0x4FF0B0` at `0x502619`), at the
         // same rate.
-        (2, Style::Jump) => Some(plain(144)),
-        // The Vampiress's claw jump by night: the slot 153 (seen at the rate 3).
+        (2, Style::Jump) => Some(ArtAction {
+            blend: JUMP_BLEND,
+            ..plain(144)
+        }),
+        // The Vampiress's claw jump by night: the slot 153 at the blend 0.5 (`0x5137FD`; seen at
+        // the rate 3).
         (7, Style::Jump) => Some(plain(153)),
         // Her blood bite by night: the slot 144 at the rate 1.0 (seen).
         (7, Style::Bite) => Some(plain(144)),
@@ -1409,9 +1426,11 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         // The Dark Elf's 1043 the slot 182 at the blend 0.5 (`0x506770` at `0x50A04D`), its rate
         // by its reach ([`panther_rate`]).
         (4, Style::Panther) => Some(plain(182)),
-        // The changeling in either form: the slot 144 at the rate 0.7 (seen).
+        // The changeling in either form: the slot 144 at the blend 0.25 and the rate 0.7
+        // (`0x513D10`, `0x513DB0`; seen).
         (6 | 7, Style::Changeling) => Some(ArtAction {
             rate: CHANGELING_RATE,
+            blend: CHANGELING_BLEND,
             ..plain(144)
         }),
         // The dash: the slot 144 at the rate 5 (seen by day).
@@ -1471,7 +1490,10 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         (9, Style::Breath) => Some(plain(157)),
         // The Daemon's forms the slot 160 at the blend 0.2 and the rate 1.0 on himself
         // (`0x5192E0` at `0x51BEF5`; 197 at the attack's rate otherwise, not followed).
-        (9, Style::Form) => Some(plain(160)),
+        (9, Style::Form) => Some(ArtAction {
+            blend: RIDER_BLEND,
+            ..plain(160)
+        }),
         // The Gladiator's 1015 the slot 151 (`0x4FF0B0` at `0x502C5A`; 169 mounted), and his
         // 1016 the slot 150 (at `0x502C85`).
         (2, Style::Boon) => Some(plain(151)),
@@ -1555,6 +1577,48 @@ fn slot_of(slot: u16) -> ArtAction {
         rate: 1.0,
         fixed: false,
         fallback: None,
+        blend: CLIP_BLEND,
+    }
+}
+
+/// The blend that most executors give an art's clip (`0x593320`'s 0.5), and the standing clip
+/// that some play at its end ([`attacke_end_blend`], the Daemon's charge as it lands at
+/// `0x519E6E`, his rage's form at `0x519B89`).
+pub const CLIP_BLEND: f32 = 0.5;
+/// The blend of the jumps' clips, the Seraphim's 1017 and the Gladiator's 1003.
+const JUMP_BLEND: f32 = 0.15;
+/// The blend of the Wood Elf's `Attacke`, `Hardhit` and `Rundum`.
+const WOOD_ELFS_BLEND: f32 = 0.25;
+/// The blend of the Vampiress's changeling 1022 and 1023.
+const CHANGELING_BLEND: f32 = 0.25;
+/// The blend of a rider's clip of an art (194, 197, 199), of a spell's cast and of the Daemon's
+/// forms' 160.
+pub const RIDER_BLEND: f32 = 0.2;
+/// The Gladiator's rider's clip of 1014 to 1016, which takes the blend 0.5 (`0x502C35`,
+/// `0x502C60`, `0x502C8B`).
+const GLADIATORS_SADDLE: u16 = 169;
+
+/// The blend that an executor gives the rider's clip `slot` that an art plays from the saddle
+/// ([`saddle_clip`], a `Hardhit`'s 194): the Gladiator's 169 at 0.5, the others at 0.2
+/// (docs/re/arts.md, "The blends of the arts' clips").
+pub fn saddle_blend(slot: u16) -> f32 {
+    if slot == GLADIATORS_SADDLE {
+        CLIP_BLEND
+    } else {
+        RIDER_BLEND
+    }
+}
+
+/// The blend of the standing clip that an `Attacke` of a hero of the kind `kind` plays as it
+/// finds no target left for its next strike and ends: 0.5 in the Gladiator's, the Seraphim's, the
+/// Dark Elf's, the Dwarf's and the Daemon's executors (`0x4FF7EB`, `0x504051`, `0x506ED6`,
+/// `0x514C83`, `0x5199B6`), 0.15 in the Wood Elf's, the Vampiress's and the generic one
+/// (`0x50B33C`, `0x50EDBB`, `0x50D3EA`).
+pub fn attacke_end_blend(kind: u32) -> f32 {
+    if matches!(kind, 1 | 2 | 4 | 8 | 9) {
+        CLIP_BLEND
+    } else {
+        JUMP_BLEND
     }
 }
 
@@ -2076,12 +2140,29 @@ pub fn walk_lost(art: u16, acts: usize) -> bool {
     }
 }
 
-/// How long the stance queued after an art's clip blends in, in seconds, at the maker's attack
-/// speed `speed` (in hundredths, quickened): the slot's 0.1 over the speed's rate, 0.065 for the
-/// Seraphim's 154 and 0.071 for the Gladiator's 140 (`0x5467A0(0)`, `0x5491F0`; docs/re/arts.md,
-/// "The art's end and the stance after it").
-pub fn stance_blend(speed: f32) -> f32 {
-    STANCE_BLEND * 100.0 / speed.max(1.0)
+/// How long an art's clip blends in, in seconds, `blend` the blend its executor gives the
+/// player and `rate` the rate it plays at, its motion's own factor in it, not the game's speed:
+/// the blend over the rate, at most 0.2 s, on the clock of the clips (`0x593320`; docs/re/motions.md,
+/// "The player"); 0.0375 s for the Gladiator's 1003 at 0.15 and the rate 4.
+pub fn clip_blend(blend: f32, rate: f32) -> f32 {
+    (blend / rate.max(f32::EPSILON)).min(LONGEST_BLEND)
+}
+
+/// The longest blend of a clip that the player starts (`0x593320`).
+const LONGEST_BLEND: f32 = 0.2;
+
+/// How long the stance queued after the clip of an art of the style `style` of a hero of the
+/// kind `kind` blends in, in seconds, at the maker's attack speed `speed` (in hundredths,
+/// quickened): the slot's 0.1 over the speed's rate, 0.065 for the Seraphim's 154 and 0.071 for
+/// the Gladiator's 140 (`0x5467A0(0)`, `0x5491F0`; docs/re/arts.md, "The art's end and the
+/// stance after it"); none after the Seraphim's and the Gladiator's jumps, whose stance comes
+/// whole at the clip's end (`0x505CCD`, `0x50263B`; docs/re/arts.md, "The art's later clips").
+pub fn stance_blend(kind: u32, style: Style, speed: f32) -> f32 {
+    if matches!(kind, 1 | 2) && style == Style::Jump {
+        0.0
+    } else {
+        STANCE_BLEND * 100.0 / speed.max(1.0)
+    }
 }
 
 /// The queued stance's own blend, before the attack speed's rate.

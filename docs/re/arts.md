@@ -689,7 +689,7 @@ The slot is the class's by the art and the class of what the creature holds (`0x
   Its walk does stand, the moving action doing nothing while it is held (read 2026-11-24 for #3622, **confirmed** by code, `0x4F479E`, and **seen**: docs/re/ai.md, "A held creature"): a goblin so held, the hero walking past it to 3 cells beyond, took its melee's walk at once and stood on its cell for 1.1 s until its timer fired, then walked a cell and struck; so held, it strikes a foe within its band and follows none.
   `opensacred-game` holds it so since #3429 (`opensacred_rules::minds::Mind::held_at_least`, `making`), the hero holding nothing.
   The game's creature does the same (read for #3502): its held mind thinks nothing (`opensacred_rules::minds::Mind::think`), which for one that fights is nothing of its fight, since the fight is `ai::pursue`'s, which reads no hold; so a creature that fights strikes on through the hold, and only one out of a fight stands until its timer fires; since #3622 its walk takes no step through the hold, as the original's (`npcs::walk`).
-- With a flag of its order set a `Hardhit` plays 194 (**hypothesis**: on horseback).
+- On horseback, the executor's flag of a rider set as it starts, a `Hardhit` plays the rider's 194 at the blend 0.2 (**confirmed** by code, read 2026-12-05 for #4210; "The blends of the arts' clips" below).
 - The models' clips in those slots are named for them: `GLAD_SPECIAL_MULTI_*` (210 to 216), `GLAD_SPECIAL_MGEG_*` (220 to 222), `GLAD_SPECIAL_HHIT_*` (201 to 207), `SERA_SPECIAL_MULTI_*` (211 to 216) and `SERA_ATTACK_SPECIAL10` (153).
 
 An art's hit points are its clip's floats from `MotionDesc +0xA0`: an `Attacke` reads its `n`-th as `0x4135D0(model, slot, 8 + n)`, `+0x80` and `4·(8 + n)`, which is `floats_62[1 + n]` of `tables/motions.ron` (docs/02 §4.1), and ends at the first that is not above 0; a `Hardhit` reads the first, 0.5 where it is not within (0, 1].
@@ -788,7 +788,7 @@ So the stance blends in over the clip's last 0.07 s and stands whole at its end,
 
 Read 2026-10-23 (#510) in the other executors' first runs, which play an art's clip with `0x593320(slot, blend, 1.0, rate)` as the Gladiator's and the Seraphim's do.
 With a bow or a crossbow (7, 12) a class's `Rundum`, `Hardhit` and `Attacke` are shots, the action 5 with `+0x184` 1 and the special projectiles `0x3D`, `0x3E` and `0x3F`, `min(L + 1, 5)` arrows for the first and the last (docs/re/fight.md); on horseback a `Hardhit` plays 194 at the blend 0.2, turned to its target first.
-`opensacred-game` plays from the saddle a `Hardhit`'s rider's attack since #2908, and since #3134 the other arts' riders' clips that their executors name (`opensacred_rules::arts::saddle_clip`, `making`): the Gladiator's 1014 and 1015 the slot 169, the Dark Elf's 1044 to 1053 the rider's 194 at his attack speed, the Vampiress's 1026 and 1027 the slot 199 at her attack speed and her 1034 199 at the rate 1.0, the Daemon's forms 1097 to 1100 the rider's 197 at the rate 1.0, each at its own hit points where its motion has them, else at the art's, blended in over 0.2 s as the game blends every art's clip.
+`opensacred-game` plays from the saddle a `Hardhit`'s rider's attack since #2908, and since #3134 the other arts' riders' clips that their executors name (`opensacred_rules::arts::saddle_clip`, `making`): the Gladiator's 1014 and 1015 the slot 169, the Dark Elf's 1044 to 1053 the rider's 194 at his attack speed, the Vampiress's 1026 and 1027 the slot 199 at her attack speed and her 1034 199 at the rate 1.0, the Daemon's forms 1097 to 1100 the rider's 197 at the rate 1.0, each at its own hit points where its motion has them, else at the art's, blended in since #4210 over their blends of "The blends of the arts' clips" below.
 The slots by the class of what the creature holds (`0x546F80`, docs/re/motions.md):
 
 | Executor | Rate, blend | `Attacke` | `Hardhit` | `Rundum` | Kick |
@@ -809,6 +809,121 @@ The slots by the class of what the creature holds (`0x546F80`, docs/re/motions.m
   Read again 2026-11-21 for #3173 (**confirmed** by code): every art's first run (the sub-state 0, `0x51B306`) tests the way only for the launch type 1 of a distance above 0 (`+0x4C`, `+0x48`), so not 1091's; 1091's own start (`0x51B5AC`, by the table at `0x51CAC4`) turns him to his target, then wants a straight way from him to the order's point on his floor (`0x4FCC80`, the flag 1, at `0x51B65D`) and a place for him to stand there (`0x4EBC40`), and without either ends the art at once (the sub-state 2), as the jumps' first run; else it plays the clip and sets `+0x200` bit `0x10`.
   `opensacred-game` tests it so since #3173 (`making`, `Style::Charge`, `point_reached`).
 - The kicks' and the generic arts' clips, and the Dwarf's and the Daemon's, play at the rate 1.0, not at the attack speed.
+
+### The blends of the arts' clips
+
+Read 2026-12-05 for #4210 in every executor's first run and later runs, the spells' cast and the combos' runner (**confirmed** by code unless marked; **seen** where a run of the original cited in the class's section below showed it).
+
+**How a blend becomes seconds.**
+`0x593320(slot, blend, loops, rate)` blends its clip in over `blend / (rate · f)` seconds, at most 0.2 s (the float at `0x8907D8`), `f` the creature's time factor `+0x2C9`, which is 1.0 but under the effect 15 that holds a creature (docs/re/motions.md, "The player").
+Neither `GameSpeed` nor the motion's own factor (`MotionDesc +0x9C`, which `0x413610` lays on the clip's speed alone) divides it: the blend runs on Granny's clock, which the frames' real time advances, so that 1003's blend of 0.15 at the rate 4 took 0.04 s, where `GameSpeed` 1.25 would have made it 0.03 s (**seen** 2026-12-04, "The Gladiator's" below).
+So a blend of 0.5 is 0.2 s at any rate up to 2.5, and the attack speed never passes 2.2 (the stats' `+0x3C` at most 220, over 100): only the smaller blends and the rates above 2.5 come in under 0.2 s.
+A queued clip (`0x5491F0`) keeps its blend over the attack speed times `f` (`+0x221`), with no cap, and starts once that much of the clip in play is left (docs/re/motions.md, "A queued clip").
+With a queued blend of 0 the animation step drops the clip in play at its end and starts the queued one whole, with no blend, its start set back by the frame's overshoot (`0x594793` to `0x5947ED`, `0x594813` to `0x594895`).
+
+**The first clip of each art.**
+In the table `a` is the attack speed over 100 (`0x584FE0` times the float 0.01, 1.40 for the Gladiator and 1.54 for the Seraphim at their starts), `c` the cast's speed over 100 (the creature's `+0x3E6`, 1.2 at the start), `r` a jump's rate by the distance (5 within 10, `5 − ⌊d/99⌋` up to 500, 1 beyond; "The Seraphim's" below) and `p` the Dark Elf's leap's by the reach (5 below 10, `6 − 0.0101·r` up to 500, else 1; "The Dark Elf's" below).
+"By what it holds" is the slot of the tables in "The arts' clips" and "The other classes' clips" above.
+"No saddle" marks an art whose flags' bit 0 forbids horseback (`tables/arts.ron`, the weapon arts' `flags`): the horse takes the art's event and refuses it before the rider's executor runs (docs/re/horses.md, "Fighting from horseback"), so that a hero never reaches the executor's mounted case where it has one; the Dwarf never rides.
+The seconds are the blend's at the rate given.
+
+| Art | On foot: slot, blend, rate | On horseback: slot, blend, rate | Seconds | Where | Status |
+|---|---|---|---|---|---|
+| the Gladiator's `Attacke` 1059 | by what he holds, and the NPCs' slots of "The arts' clips"; 0.5, `a` | no saddle | 0.2 | `0x5026D9` to `0x5028A5` | **seen** 210 and the NPCs' at 0.5 and 1.4 |
+| his `Rundum` 1057 | by what he holds; 0.5, `a` | no saddle | 0.2 | `0x5029BE` to `0x502A01` | confirmed |
+| his `Hardhit` 1058 | by what he holds; 0.5, `a` | 194; 0.2, `a`, the mount turned first | 0.2; mounted `0.2/a`, 0.143 at 1.4 | `0x502B0B` to `0x502B9A`; `0x502AF7` | **seen** 202 at 1.4 on foot |
+| his kick 1060 | 148; 0.5, 1.0 | no saddle | 0.2 | `0x502949` | confirmed |
+| his jump 1003 | 144; 0.15, `r` | no saddle | `0.15/r`, 0.0375 at 4 | `0x502619` | **seen** 0.15 at 4, blended over 0.04 s |
+| his backbreaker 1010 | 202 whatever he holds; 0.5, 1.0 | no saddle | 0.2 | `0x50317E` to `0x50318D` | **seen** 202 at 0.5 and 1.0 |
+| 1012 | 146; 0.5, 1.0 | no saddle | 0.2 | `0x502C16` | confirmed |
+| the hurled blades 1013 | 147; 0.5, 1.0 | no saddle (its case: 194; 0.2, `a`, the mount turned by `0x4DBAD0`) | 0.2 | `0x50325C`; `0x503246` | confirmed |
+| 1014 | 149; 0.5, 1.0 | 169; 0.5, 1.0 | 0.2 | `0x502C35` | **seen** 149 at 1.0 on foot |
+| 1015 | 151; 0.5, 1.0 | 169; 0.5, 1.0 | 0.2 | `0x502C60` | **seen** 151 at 1.0 on foot |
+| 1016 | 150; 0.5, 1.0 | 169; 0.5, 1.0 | 0.2 | `0x502C8B` | confirmed |
+| his executor's other arts | 146, 147 for the classes 2 and 3; 0.5, 1.0 | as on foot | 0.2 | `0x503197` | confirmed |
+| the Seraphim's `Attacke` 1071 | 212, 214 or 216; 0.5, `a`; else 211 at 0.5 and `0.73·a` | no saddle | 0.2 | `0x505DA1` to `0x505E04` | confirmed |
+| her `Rundum` 1069 | 153; 0.5, `a` | no saddle | 0.2 | `0x505F52` | confirmed |
+| her `Hardhit` 1070 | the action 4's clip; 0.5, `a` | 194; 0.2, `a`, the mount turned first | 0.2; mounted `0.2/a`, 0.13 at 1.54 | `0x505ED0`; `0x505EB7` | mounted **seen** for #2908 (docs/re/horses.md) |
+| her kick 1072 | 81; 0.5, 1.0 | no saddle | 0.2 | `0x505D67` | confirmed |
+| her jump 1017 | 147; 0.15, `r` | no saddle | `0.15/r` | `0x505C99` | confirmed |
+| 1054 | 148; 0.5, 1.6 | no saddle | 0.2 | `0x505D44` | confirmed |
+| 1018 | 149, 154 for the type 141; 0.5, 1.0 | no saddle | 0.2 | `0x506017` | **seen** 154 for the ice druid |
+| 1019 | 152, 154 for the type 141; 0.5, 1.0 | no saddle | 0.2 | `0x506137` | **seen** 152 at 0.5 and 1.0 |
+| 1020 | 149; 0.5, 1.0 | no saddle | 0.2 | `0x50619A` | **seen** 149 at 0.5 and 1.0 |
+| her executor's other arts | 146, 147 for the classes 2 and 3; 0.5, 1.0 | as on foot | 0.2 | `0x506203` | confirmed |
+| the Dark Elf's `Attacke` 1067 | by what he holds; 0.5, `a` | no saddle | 0.2 | `0x50A1C5` to `0x50A21F` | confirmed |
+| his `Rundum` 1065 | by what he holds; 0.5, `a` | no saddle | 0.2 | `0x50A43C` to `0x50A4B2` | **seen** 219 at 0.5 and 1.4 |
+| his `Hardhit` 1066 | by what he holds, else the action 4's clip; 0.5, `a` | 194; 0.2, `a`, the mount turned first | 0.2; mounted `0.2/a` | `0x50A309` to `0x50A3B1`; `0x50A2EB` | confirmed |
+| his kick 1068 | 144; 0.5, 1.0 | no saddle | 0.2 | `0x50A55E` | confirmed |
+| 1042 | 148; 0.5, 1.0 | no saddle | 0.2 | `0x509DEE` | **seen** 148 at 0.5 and 1.0 |
+| his leap 1043 | 182, 144 for the types 186 and 333; 0.5, `p` | no saddle | `0.5/p`, below 0.2 where `p` is above 2.5 (a reach below 347), 0.1 at 5 | `0x50A03E`, `0x50A057` | confirmed |
+| 1044, 1047, 1048 | 180; 0.5, 1.0 | 194; 0.2, `a` | 0.2; mounted `0.2/a` | `0x50A07E`, `0x50A0B8` | confirmed |
+| 1045 | 146; 0.5, 1.0 | 194; 0.2, `a` | 0.2; mounted `0.2/a` | `0x509E07` | confirmed |
+| 1046 | 147; 0.5, 1.0 | 194; 0.2, `a` | 0.2; mounted `0.2/a` | `0x509E41` | confirmed |
+| the traps 1049 to 1053 | the first of 109, 84 and 79 that his model has; 0.5, 1.0 | 194; 0.2, `a` | 0.2; mounted `0.2/a` | `0x50A0D9`, `0x50A0FC` | confirmed |
+| the Wood Elf's `Attacke` 1063 | by what she holds; 0.25, `a` | no saddle | `0.25/a`, 0.179 at 1.4, 0.114 at 2.2 | `0x50C232` to `0x50C28C` | confirmed |
+| her `Rundum` 1061 | by what she holds; 0.25, `a` | no saddle | `0.25/a` | `0x50C476` to `0x50C4D5` | confirmed |
+| her `Hardhit` 1062 | by what she holds; 0.25, `a` | 194; 0.2, `a`, the mount turned first | `0.25/a`; mounted `0.2/a` | `0x50C371` to `0x50C3D7`; `0x50C353` | confirmed |
+| her kick 1064 | 146, 147 for the classes 2 and 3; 0.5, 1.0 | no saddle | 0.2 | `0x50C833` | confirmed |
+| 1003 in her executor (no art of hers) | 84; 0.15, `r` | no saddle | `0.15/r` | `0x50C1AC` | confirmed |
+| the generic `Attacke` 1002 | by what it holds; 0.25, 1.0 | no saddle | 0.2 | `0x50E0F7` | confirmed |
+| the generic `Hardhit` 1001 | the action 4's clip; 0.5, 1.0 | 194; 0.2, 1.0, the mount turned first (no saddle for a hero) | 0.2 | `0x50E20F`; `0x50E1F6` | confirmed |
+| the generic `Rundum` 1000 | by what it holds; 0.5, 1.0 | no saddle | 0.2 | `0x50E22D` | confirmed |
+| the generic kick 1009 | 146, 147 for the classes 2 and 3; 0.5, 1.0 | no saddle | 0.2 | `0x50E0CC` | confirmed |
+| the Vampiress's `Attacke` 1040, 1075 | by what she holds, the claws by night; 0.5, `a` | no saddle | 0.2 | `0x5133C8` to `0x513452` | confirmed |
+| her `Hardhit` 1039, 1074 | the claws 201, else the action 4's clip; 0.5, `a` | 194; 0.2, `a`, the mount turned first | 0.2; mounted `0.2/a` | `0x513529`; `0x5134EF` | confirmed |
+| her `Rundum` 1038, 1073 | the claws 219, 225 with the class 8, else 221; 0.5, `a` | no saddle | 0.2 | `0x5135B3` | confirmed |
+| her kick 1041, 1076 | 151; 0.5, 1.0 | no saddle | 0.2 | `0x513642` | confirmed |
+| the changeling 1022, 1023 | 144; 0.25, 0.7 | 197; 0.2, `a` | 0.2; mounted `0.2/a` | `0x513D10`, `0x513DB0`; `0x513CFA`, `0x513D9A` | **seen** 144 at 0.25 and 0.7 on foot |
+| 1024, 1025 | 149; 0.5, 1.0 | no saddle (its case: 199; 0.2, `a`) | 0.2 | `0x5139C8` | **seen** 149 at 0.5 and 1.0 |
+| the wolves 1026, 1027 | 147; 0.5, 1.0 | 199; 0.2, `a` | 0.2; mounted `0.2/a` | `0x513C73` | confirmed |
+| her dash 1028, 1029 | 144; 0.5, 5 | no saddle (its case ends the art at once, `0x513A93`) | 0.1 | `0x513A9E` | **seen** 144 at 0.5 and 5 |
+| 1030 | 144; 0.5, 1.0 | 197; 0.2, `a` | 0.2; mounted `0.2/a` | `0x5136CA` | **seen** 144 at 0.5 and 1.0 on foot |
+| 1031 | 154; 0.5, 1.0 | 197; 0.2, `a` | 0.2; mounted `0.2/a` | `0x513661` | **seen** 154 at 0.5 and 1.0 on foot |
+| her leap 1032 | 153; 0.5, 3 | no saddle | 0.167 | `0x5137FD` | **seen** 153 at 0.5 and 3 |
+| 1033 | 148; 0.5, 1.0 | no saddle (its case: 197; 0.2, `a`) | 0.2 | `0x513733` | **seen** 148 at 0.5 and 1.0 |
+| 1034 | 150; 0.5, 1.0 | 199; 0.2, `a` | 0.2; mounted `0.2/a` | `0x5138E3` | confirmed |
+| 1035, 1036, 1037 | 145; 0.5, 1.0 | 199; 0.2, `a` | 0.2; mounted `0.2/a` | `0x513BEC`, `0x513B86`, `0x513B1D` | **seen** 145 at 0.5 and 1.0 for 1036 on foot |
+| her executor's other arts | 146, 147 for the classes 2 and 3; 0.5, `a` | as on foot | 0.2 | the default of the table at `0x5146BC` | confirmed |
+| the Dwarf's `Attacke` 1080 | by what he holds, 248 with a gun; 0.5, 1.0 | he never rides | 0.2 | `0x51867F` | confirmed |
+| his `Hardhit` 1079 | by what he holds, 247 or 148 with a gun; 0.5, 1.0 | its case: 194; 0.2, 1.0, the mount turned first | 0.2 | `0x5189AD` | confirmed |
+| his `Rundum` 1078 | by what he holds, 248 with a gun; 0.5, 1.0 | he never rides | 0.2 | `0x5188CE` | **seen** 248 at 0.5 and 1.0 |
+| 1082 | 157; 0.5, 1.0 | he never rides | 0.2 | `0x518AA1` | confirmed |
+| 1083, 1088 | 201; 0.5, 1.0 | he never rides | 0.2 | `0x518E07` | confirmed |
+| 1084 | 144; 0.5, 1.0 | he never rides | 0.2 | `0x518BE6` | confirmed |
+| the war cry 1089 | 154; 0.5, 1.0 | he never rides | 0.2 | `0x518BA4` | confirmed |
+| the guns 1085, 1086, 1087 | 147, 145, 146; 0.5, `c` | he never rides | 0.2 | `0x518D6A`, `0x518CD9`, `0x518DFB` | **seen** 145 at 0.5 and 1.2 for 1086 |
+| the Daemon's `Attacke` 1092 | by what he holds; 0.5, 1.0 | no saddle | 0.2 | `0x51B475` | confirmed |
+| his charge 1091 | his running slot (`0x5467A0(2)`), his form's 148 or 149; 0.5, 1.0 | no saddle | 0.2 | `0x51B677` to `0x51B692` | **seen** 148 at 0.5 and 1.0 |
+| the rage 1094 | 150; 0.5, 1.0 | no saddle | 0.2 | `0x51BC63` | **seen** 150 at 0.5 |
+| the forms 1097 to 1100 | 160; 0.2, 1.0 | 197; 0.2, 1.0, the mount turned first | 0.2 | `0x51BEE6`, `0x51BE92` and the like for each | confirmed |
+| 1101 | 155; 0.5, 1.0 | no saddle | 0.2 | `0x51BA61` | confirmed |
+| the breath 1102 | 157; 0.5, 1.0 | no saddle (its case: 197; 0.5, 1.0, the mount turned by `0x4DBC10`) | 0.2 | `0x51B769`; `0x51B726` | **seen** 157 at 0.5 and 1.0 |
+| 1103 | 144; 0.5, 1.0 | no saddle | 0.2 | `0x51BBA5` | confirmed |
+| a spell's cast (`0x51E110`) | the spell's slot (`0x522030`; "The spells' cast" below); 0.2, `c` | 199 or 197; 0.2, `c` | `0.2/c`, 0.167 at 1.2 | `0x521BD2` to `0x521C0F` | confirmed |
+
+The shots that the classes' `Rundum`, `Hardhit` and `Attacke` become with a bow or a crossbow play their slots as any shot does, by `0x4DCB80` at the blend 0.25 (`0x4DCE6F` to `0x4DCEA6`; docs/re/fight.md, "0, the start").
+
+**The art's later clips.**
+Beyond its first clip and the stance queued after it, a maker's art plays these by `0x593320` and `0x5491F0`, and no other (the executors' calls of both listed; `0x593770` lays only the struck creatures' clip 175 at the rate 3.0 and the weight 0.25, at `0x4FFCE8`, `0x501B0B`, `0x5041A6`, `0x507B88`, `0x51269D` and `0x5178C9`):
+
+- The stance queued at the first run, its standing slot (`0x5467A0(0)`), 10,000 loops at the rate 1.0, at the blend 0.1, which the queue divides by the attack speed whatever the art's rate, so `0.1/a` before the clip's end, 0.071 s at 1.40 ("The art's end and the stance after it" above).
+- The jumps' stance alone is queued at the blend 0: the Gladiator's 1003 (`0x50263B`), the Seraphim's 1017 (`0x505CCD`) and the Wood Elf's executor's jump of the slot 84 (`0x50C1D7`), so that it comes at the clip's end whole, with no blend; **seen** for 1003, whose stance came at about 0.66 s after the order for a clip that ended at 0.64 s (`0x593320` at 0.074 s, 0.563 s long).
+- An `Attacke` that finds no target left for its next strike plays the standing slot, a loop at the rate 1.0, and ends: at the blend 0.5, 0.2 s, in the Gladiator's (`0x4FF7EB` to `0x4FF805`), the Seraphim's (`0x504051`), the Dark Elf's (`0x506ED6`), the Dwarf's (`0x514C83`) and the Daemon's (`0x5199B6`) executors, and at 0.15, 0.15 s, in the Wood Elf's (`0x50B33C`), the Vampiress's (`0x50EDBB`) and the generic one (`0x50D3EA`).
+- A first run that refuses the art where its way's test fails (`0x4FCC80`) plays the standing slot at the blend 0.1 and the rate 1.0, its loops `0x7F7FFFFF`, and ends the AI's state and the action: the Gladiator's `0x502372`, the Seraphim's `0x5059F8`, the Dark Elf's `0x509C82`, the Wood Elf's `0x50BF4A`, the Vampiress's `0x513185` and the Daemon's `0x51B3A8`.
+- The Daemon's charge 1091 at its landing plays his fight stance (`0x5467A0(3)`) at the blend 0.5 and the rate 1.0 (`0x519E6E` to `0x519E8F`), 0.2 s; **seen** as the slot 14 at 0.33 s ("The Daemon's" below).
+- His rage 1094 at its point plays his form's stance, 146 holding the class 2 else 145, at the blend 0.5, one loop at the rate 1.0 (`0x519B89` to `0x519BBE`), 0.2 s; **seen** at the blend 0.5 for #3907.
+- The Dwarf's 1083 at its act strikes, starts its regeneration, plays the standing slot at the blend 0.15 and the rate 1.0 and ends (the ending flag and the sub-state 2, `0x5183A1` to `0x5183C8`), cutting its clip in 0.15 s; the path beside it (`0x5183D3` to `0x5183FF`) does the same, its art not placed.
+- A spell's cast, once acted with less than 0.3 s of its clip to play, plays the standing slot at the blend 0.15, 10,000 loops at the rate 1.0 (`0x51D68E` in the cast's action `0x51D150`), 0.15 s.
+
+**A combo's arts** play their clips with the same slots, blends and rates as alone (**confirmed** by code): the combo's runner (`0x4FE870`) plays no clip, but waits while at least 0.3 of the clip's loop in play is left (not where that clip is the standing slot, nor for 1005), then sets the action and the AI to 0, clears `+0x200` bit `0x10` and sends the event `0x105` of the next step, whose order makes the art by its executor's first run with the same arguments as a click does; that run reads the combo's `+0x2B4`, `+0x2B3` and `+0x401` for the art's level alone.
+So the next art's clip blends in over the last 0.3 of the one before at its own blend, 0.2 s for a 0.5, and the stance queued is the new art's (`0x5491F0` writes `+0x214` anew); a later run that comes to the next step after its act does so through the same runner (`0x502281`, `0x505928`).
+
+**In the game.**
+Since #4210 `making` blends each art's clip in over the blend of its executor (`opensacred_rules::arts::ArtAction`'s `blend`, a rider's clip's by `saddle_blend`) over the rate the art plays it at, not its motion's own factor, at most 0.2 s (`opensacred_rules::arts::clip_blend`), a combo's arts alike; until then it blended every one in over 0.2 s.
+The stance after the Seraphim's and the Gladiator's jumps comes whole at the clip's end (`opensacred_rules::arts::stance_blend`); an `Attacke` with no target left plays the standing clip at its executor's blend and ends (`attacke_end_blend`), and the Daemon's charge as it lands his stance out of his form at 0.5; the Daemon's rage's form plays its stance at 0.5 over the rate 1.0, 0.2 s, where it took 0.5 s before.
+Not followed: an art that its way's test refuses ends with the stance that `hero::run` blends in over 0.15 s, not 0.1 at the rate 1.0, the clip in play then most often the stance already.
+The riders' clips of 1016 and of the Vampiress's arts that `saddle_clip` lacks or plays at the rate 1.0 wait for #4212, and 1010's one slot 202 for #4213.
 
 ### A `Rundum`'s run
 
@@ -1186,16 +1301,19 @@ Its first run turns him for every art ("The maker's turn" above; read 2026-12-02
   On the same goblins the game's Gladiator struck five creatures as he landed, and the goblins stood until about 4 s after.
   **Seen** 2026-12-04 for #4205 in both games (the driver of #448 and `opensacred-game` of #4193's build, both at 1024 × 768 and the zoom 1; `load all-arts-gladiator` at 4133,2657 at 12:00 under the god mode, an immortal goblin warrior 76 of level 1 held two cells off, `arts make 1003` on it; in the original a second Frida session logging the hero's clips by `0x593320`, his flight `0x44DED0`, the streak's start `0x77CCB0`, the strikes, and at each animation step his place, action and slot; in the game his `AnimationPlayer`, his `Transform` and his components of `making` read over Bevy's remote protocol; frames of each at 0.1 to 1.0 s; times from the order):
   - the original played the slot 144 at 0.074 s, the first tick after the order, at the blend 0.15 and the rate 4, so at the speed 5.0, its 2.8 s in 0.563 s, blended in over 0.04 s (the blend over the rate, docs/re/motions.md, "The player"), and started the streak 797 then for 563 ms; the clip's own motion took him up, his feet high above the ground at 0.2 s, before any flight;
-  - his flight began at 0.274 s, the second tick after the clip's start, `left` 0.64 (the first, at 0.174 s, found 0.82), with the height 10.37 and the time 0.141; his height peaked at 10.26 units of the models' height at 0.358 s and the flight ended at about 0.45 s, some 0.18 s for its time of 0.141 (why it took the longer is not read); the landing's strike came at the next tick, 0.373 s, in mid-flight; the stance queued after the clip came at about 0.66 s, the sub-state 2 at 0.69 s and the action 0 at 0.79 s;
+  - his flight began at 0.274 s, the second tick after the clip's start, `left` 0.64 (the first, at 0.174 s, found 0.82), with the height 10.37 and the time 0.141; his height peaked at 10.26 units of the models' height at 0.358 s and the flight ended at about 0.45 s, some 0.18 s for its time of 0.141 (**hypothesis**: its step runs by the frames' smoothed time, below); the landing's strike came at the next tick, 0.373 s, in mid-flight; the stance queued after the clip came at about 0.66 s, the sub-state 2 at 0.69 s and the action 0 at 0.79 s;
   - in the frames he is high in the air under the streak at 0.2 s, crouched in mid-flight at 0.3 s, landed crouching beside the goblin at 0.4 s, and standing up by the clip's own motion from 0.52 s;
   - the game played the clip at about 0.02 s at the speed 5.0, blended in over 0.2 s (its weight 0.42 at 0.10 s, 0.67 at 0.15 s and whole at 0.21 s, a third of the clip played by then); its `Leap` flew from about 0.12 to 0.25 s, peaking at 4.4 units of the models' height; the landing's strike and the art's end came at the tick near 0.3 s (`making::Making` gone by 0.37 s), and the stance blended in over 0.15 s from the clip's 0.62, its rest dropped;
   - in its frames he is in the air, rising, at 0.2 s, landed and crouched under the streak that his rise laid above him at 0.3 s, standing as the stance comes at 0.4 s, and in the stance from 0.5 s.
   So the game's jump flies about a tick sooner after its clip's start, lower and shorter, and lands some 0.2 s before the original's, so that its Gladiator crouches under a tall streak while the original's is still in the air; and he stands up as the art ends, by the stance's blend, where the original's rises in the clip's own motion.
   What makes the difference (**confirmed** by code unless marked):
   - the flight's height: the original's is a twelfth of the distance from him to his target's place, taken before the landing is brought nearer by half the reach (`0x5005CD` to `0x50067B`, the float 1/12 at `0x891070`; the Seraphim's the same, `0x504624` to `0x5046A4`), 124 here by its height, where until #4205 `making`'s `Leap` took a twelfth of the distance to the landing (`arts::jump_height` of `(to − here)`), 53 here, so that its arc rose 0.43 of the original's; since #4205 it takes the distance to the target's place before the landing is brought nearer, the Seraphim's jump with it (**seen** 2026-12-04 in two runs polled some 20 times a second: his height peaked at 14.8 to 16.3 of the world's units against 5.7 before);
-  - the clip's blend: the original's is the slot's blend over the rate, at most 0.2 s, 0.04 s here, where `making` blends every art's clip in over 0.2 s (`BLEND`), so that the stance stays mixed into the first third of this fast clip and mutes its own crouch and spring; the Seraphim's jump plays its slot 147 at the same blend 0.15 ("The Seraphim's" above);
+  - the clip's blend: the original's is the slot's blend over the rate, at most 0.2 s, 0.04 s here, where until #4210 `making` blended every art's clip in over 0.2 s, so that the stance stayed mixed into the first third of this fast clip and muted its own crouch and spring; the Seraphim's jump plays its slot 147 at the same blend 0.15 ("The Seraphim's" above); since #4210 `making` blends each so ("The blends of the arts' clips" above);
   - the end: the original's art acts at its landing but plays its clip to its end, the stance queued after it, and its action ends two ticks later ("The art's end and the stance after it" above), where until #4203 `making`'s jump ended at its landing's strike and the stance came over the clip's rest; since #4203 its clip plays on to its end, its landing its act ("The art's end and the stance after it");
   - the flight's tick (**estimate**): both fly at the first tick past `left` 0.8, 0.113 s into this clip; the original's first tick came 0.1 s after the clip's start and found `left` above it, where the game's flew at its first, its tick coming a frame later or the player's seek a frame ahead (**hypothesis**: Bevy advances a clip in the frame that starts it).
+  - the flight's length (read 2026-12-05 for #4210, **confirmed** by code, its cause a **hypothesis**): the flight's step (`0x44DFE0`), which only the flier's draw calls (`0x44B230` at `0x44B2B6`), adds the timer's frame time to its elapsed time (`+0xF4`, `0x44E0BD` to `0x44E0D2`) and lands it once that reaches the flight's time (`+0xC8`, `0x44E742`), so that it runs neither on `GameSpeed` nor on Granny's clock.
+    The timer (`0x6413E0`, its object at `0xCD7A4C`) keeps at `+0x8` a frame rate smoothed at each update (`0x641520`) as a quarter of the last frame's rate and three quarters of the one kept, at least 1, and at `+0xC` its inverse, the frame time that the step adds (`0x64163A` to `0x641671`).
+    With uneven frames the smoothed rate runs above the frames' true mean (a mean of rates is at least the rate of the mean time), so that the step adds less than the time that passed and the flight lasts longer than its time, as the probes' second Frida session may have made the frames uneven here (not run: the timer's `+0x8` and `+0xC` against the true time at each draw through a flight would tell).
 - **1010 (`GUI_MOVE_RUECKENBRECHER`, the distance 80)** takes its target up.
   Its first run admits a target of the `Creature.pak` classes 5, 7, 8, 12 or 14 (`0x43ADC0`; the undead, the hirelings, the goblins, the elves and the class 14) that is not of the big types (`0x426CB0`) and whose type's box is no taller than 260 (`0x428850`, `0x502D85`), else ends at once, the AI's state and action 0, its regeneration not started (read again 2026-11-20 for #3128, **seen**: the right button on a creature of the type 588, the class 9, left the regeneration at 0, where a goblin warrior was taken up and its 14 s ran); it keeps the item of its right hand (`+0x1D8` at `+0x17C`), holds the target there instead, the target's own `Bip01 Neck` fastened to his `Bip01 R Hand` ("The hold" below), the target's `+0x14` bit `0x1000` and `+0x200` bit `0x40000` set and its timer set back by `2·L' + 3 − M` seconds held from 5 to 10 (`L'` the Gladiator's level `+0x3FE`, `M` the target's).
   Once `left` is below 0.5 (0.7 with a weapon of the classes 2 and 3) it lets the target go: the right hand empty again, the target put down by its bone's point and thrown (`0x44DED0`), with a strike of the hit's kind 1 and the factor `1 + 0.1·L` (`0x4D1EB0` gives the same; the record's `+0x50` and `+0x54`, 70 and 6, are not the strike's but the throw's, below); unless a roll of 0 to 99 is at most `100·L/M` (times 0.769 for a boss), the target's timer comes back within 0.5 s.

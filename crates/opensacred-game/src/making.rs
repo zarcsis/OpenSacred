@@ -38,13 +38,9 @@ use crate::motions::Slots;
 use crate::npcs::Dies;
 use crate::spawning::Rng;
 
-/// How long the Daemon's form's stance blends in over 1094's clip (its second run's `0x593320`
-/// at the blend 0.5; seen, #3907).
-const FORM_BLEND: Duration = Duration::from_millis(500);
-
-/// The blend into an art's clip (`0x593320`'s 0.5 over the attack speed, at most 0.2 s;
-/// **hypothesis**: seconds).
-const BLEND: Duration = Duration::from_millis(200);
+/// The blend that the Daemon's 1094 gives his form's stance over its clip (its second run's
+/// `0x593320` at the rate 1.0; seen, #3907).
+const FORM_BLEND: f32 = 0.5;
 /// The bones a `Rundum` strikes about: a weapon's effects' bone, else the right hand
 /// (`0x44CA30`).
 const WEAPON_BONES: [&str; 2] = ["weapon_fx01", "Weapon_fx01"];
@@ -419,6 +415,7 @@ pub fn clips(
             rate: action.rate,
             fixed: action.fixed,
             halved: class == 8,
+            blend: action.blend,
         })
     })
     .collect()
@@ -1165,9 +1162,13 @@ fn make(
                     .map_or(1.0, AnimationClip::duration)
                     .max(0.01);
                 let cast = combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast);
-                // Times its motion's own factor (`0x413610`, #3567).
-                let played = speed.0 * cast / 100.0 * factors.of(clip);
-                transitions.play(&mut player, node, BLEND).set_speed(played);
+                // Times its motion's own factor (`0x413610`, #3567), and blended in over its
+                // blend, 0.2, over the casts' speed, not that factor (`0x593320` from
+                // `0x521BD2`).
+                let rate = cast / 100.0;
+                let played = speed.0 * rate * factors.of(clip);
+                let blend = Duration::from_secs_f32(arts::clip_blend(action.blend, rate));
+                transitions.play(&mut player, node, blend).set_speed(played);
                 info!(
                     "making: the hero casts {} at level {level} on {}",
                     making.art, making.target
@@ -1617,7 +1618,14 @@ fn make(
                 None
             } else if style == Style::Hardhit {
                 clips.riding_attack.as_ref().map(|(node, clip, fractions)| {
-                    (*node, clip.clone(), vec![fractions[0]], SaddleRate::Attack)
+                    let points = vec![fractions[0]];
+                    (
+                        *node,
+                        clip.clone(),
+                        points,
+                        SaddleRate::Attack,
+                        arts::RIDER_BLEND,
+                    )
                 })
             } else {
                 arts::saddle_clip(making.art).and_then(|(slot, rate)| {
@@ -1630,12 +1638,18 @@ fn make(
                     } else {
                         own.points.clone()
                     };
-                    Some((own.node?, own.clip.clone()?, points, rate))
+                    Some((
+                        own.node?,
+                        own.clip.clone()?,
+                        points,
+                        rate,
+                        arts::saddle_blend(slot),
+                    ))
                 })
             };
             // The art's clip, or one of the attack's at random for the Seraphim's `Hardhit`.
             let (node, clip, mut points) = match (action.node, &action.clip) {
-                _ if let Some((node, clip, points, _)) = &saddle => {
+                _ if let Some((node, clip, points, ..)) = &saddle => {
                     (*node, clip.clone(), points.clone())
                 }
                 // The Daemon's charge plays his running clip, his form's while it holds
@@ -1752,14 +1766,18 @@ fn make(
             // #2908).
             // Times its motion's own factor, the Vampiress's clip of the slot 221 among them
             // (`0x413610`, #3567).
-            let played = factors.of(&clip)
-                * match saddle.as_ref().map(|saddle| saddle.3) {
-                    Some(SaddleRate::Attack) => speed.0 * clip_speed,
-                    Some(SaddleRate::One) => speed.0,
-                    None if action.fixed => speed.0 * rate,
-                    None => speed.0 * clip_speed * rate,
-                };
-            transitions.play(&mut player, node, BLEND).set_speed(played);
+            let rate = match saddle.as_ref().map(|saddle| saddle.3) {
+                Some(SaddleRate::Attack) => clip_speed,
+                Some(SaddleRate::One) => 1.0,
+                None if action.fixed => rate,
+                None => clip_speed * rate,
+            };
+            let played = speed.0 * factors.of(&clip) * rate;
+            // Blended in over its executor's blend over that rate, not its motion's factor, at
+            // most 0.2 s (`0x593320`; docs/re/arts.md, "The blends of the arts' clips").
+            let blend = saddle.as_ref().map_or(action.blend, |saddle| saddle.4);
+            let blend = Duration::from_secs_f32(arts::clip_blend(blend, rate));
+            transitions.play(&mut player, node, blend).set_speed(played);
             let factor = if style == Style::Backbreaker {
                 arts::backbreaker_factor(level)
             } else {
@@ -1963,12 +1981,13 @@ fn make(
                 playing.played = seek;
                 // The stance queued after its clip, of what the hero holds then, starts once
                 // what is left of the clip is the stance's blend, 0.1 over the rate of the attack
-                // speed, at the rate 1.0 (docs/re/arts.md, "The art's end and the stance after
-                // it", #4203).
+                // speed, none after the jumps, at the rate 1.0 (docs/re/arts.md, "The art's end
+                // and the stance after it", #4203, "The art's later clips").
                 let left = (playing.length - seek).max(0.0) / rate.abs().max(f32::EPSILON);
-                let blend = arts::stance_blend(combat.map_or(100.0, |combat| {
+                let quickened = combat.map_or(100.0, |combat| {
                     arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0))
-                }));
+                });
+                let blend = arts::stance_blend(arts.kind, playing.style, quickened);
                 if playing.stance.is_none() && arts::stance_starts(left, blend) {
                     transitions
                         .play(&mut player, standing, Duration::from_secs_f32(blend))
@@ -3227,6 +3246,14 @@ fn make(
                         here,
                     ));
                 }
+                // Landed, he plays his stance, out of his form, over the charge's clip at the
+                // blend 0.5 (`0x519E6E`; docs/re/arts.md, "The art's later clips").
+                let stance = clips.standing(&nearest, holding, (riding, None));
+                let blend = arts::clip_blend(arts::CLIP_BLEND, 1.0);
+                transitions
+                    .play(&mut player, stance, Duration::from_secs_f32(blend))
+                    .repeat()
+                    .set_speed(speed.0);
                 end(&mut commands);
             }
             Style::Jump => {
@@ -3618,12 +3645,14 @@ fn make(
                     arts.start(making.art);
                     if ends {
                         // The Daemon's 1094 cuts its clip at its point with his form's stance,
-                        // blended in over 0.5 s (its second run's `0x593320`; seen, #3907).
+                        // blended in over its blend at the rate 1.0, so 0.2 s (its second run's
+                        // `0x593320`; seen, #3907).
                         if making.art == arts::FORM
                             && let Some(node) = clips.soaring_stand()
                         {
+                            let blend = arts::clip_blend(FORM_BLEND, 1.0);
                             transitions
-                                .play(&mut player, node, FORM_BLEND)
+                                .play(&mut player, node, Duration::from_secs_f32(blend))
                                 .repeat()
                                 .set_speed(speed.0);
                         }
@@ -3697,6 +3726,13 @@ fn make(
                     .and_then(|index| found.get(index))
                     .map(|&(entity, _)| entity)
                 else {
+                    // With no target left for its next strike it plays the standing clip over
+                    // its own and ends (docs/re/arts.md, "The art's later clips").
+                    let blend = arts::clip_blend(arts::attacke_end_blend(arts.kind), 1.0);
+                    transitions
+                        .play(&mut player, standing, Duration::from_secs_f32(blend))
+                        .repeat()
+                        .set_speed(speed.0);
                     end(&mut commands);
                     continue;
                 };
