@@ -2541,10 +2541,12 @@ fn make(
                             holding.map_or(1.0, |holding| holding.0.sets.night_form_times()),
                         )
                     });
+                // Her change's event with no ring (`0x51285A`, `0x512963`, #4249).
                 commands.trigger(crate::forms::Change {
                     night,
                     seconds,
                     again: false,
+                    ring: false,
                 });
                 // 1022 its own start; 1023 its own only out of her night's form, which it is
                 // made in, so none then (`0x5129D7`); her change of form then sets her day's
