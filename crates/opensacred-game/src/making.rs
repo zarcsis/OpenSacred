@@ -3162,6 +3162,9 @@ fn make(
                         .ok()
                         .filter(|(.., health)| health.current > 0);
                     let to = target.map_or(playing.point, |(_, at, ..)| at.translation());
+                    // Its height a twelfth of the way to its target's place, before its landing
+                    // comes short of it (`0x5005CD`–`0x50067B`, `0x504624`–`0x5046A4`; #4205).
+                    let peak = arts::jump_height((to - here).xz().length(), 0.5);
                     let within = target.map(|(_, _, mind, _)| reach(mind));
                     let [x, z] = arts::jump_landing(here.xz().into(), to.xz().into(), within);
                     let to = Vec3::new(x, here.y, z);
@@ -3170,7 +3173,7 @@ fn make(
                         to,
                         time: playing.seconds * arts::JUMP_FLIGHT,
                         flown: 0.0,
-                        peak: arts::jump_height((to - here).xz().length(), 0.5),
+                        peak,
                         stops: arts::flight_stops(arts.kind),
                     });
                     arts.start(making.art);
