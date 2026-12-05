@@ -1069,10 +1069,13 @@ fn the_backbreaker_takes_up_the_small_of_five_classes_alone() {
 #[test]
 fn the_backbreaker_holds_its_target_and_lets_it_go_at_its_point() {
     assert_eq!(style(1010), Some(Style::Backbreaker));
-    assert_eq!(
-        action(2, Style::Backbreaker, 1).map(|a| (a.clip, a.rate, a.fixed)),
-        Some((ArtClip::Slot(202), 1.0, true))
-    );
+    // The slot 202 whatever he holds.
+    for class in [0, 1, 2, 3, 8] {
+        assert_eq!(
+            action(2, Style::Backbreaker, class).map(|a| (a.clip, a.rate, a.fixed)),
+            Some((ArtClip::Slot(202), 1.0, true))
+        );
+    }
     assert_eq!(backbreaker_lets_go(1), 0.5);
     assert_eq!(backbreaker_lets_go(3), 0.7);
     // `2·L' + 3 − M` from 5 to 10.
