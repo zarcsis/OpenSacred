@@ -940,19 +940,22 @@ pub enum SaddleRate {
 /// The clip that the art `art` plays from the saddle in place of its own, where the executor's
 /// flag of a rider (`+0x14` bit 2 and a mount at `+0x1EC`) gives it one, and its rate
 /// (docs/re/arts.md, "The Gladiator's", "The Dark Elf's", "The Vampiress's" and "The Daemon's",
-/// #3134): the Gladiator's roar and heroism 1014 and 1015 the slot 169 (`0x502C2F`, `0x502C5A`)
-/// at their rate 1.0; the Dark Elf's arts of the launch types 0 and 5, 1044 to 1053, the
-/// rider's 194 at his attack speed (`0x509DE7`'s cases, `0x50A0B8`); the Vampiress's wolves 1026
-/// and 1027 the slot 199 at her attack speed (`0x513C6D`), her awakening 1034 199 at the rate
-/// 1.0 of its clip on foot (**hypothesis**: its rate mounted not read); the Daemon's forms 1097 to
-/// 1100 the rider's 197 at the rate 1.0 (`0x51BEF5` and its like). A `Hardhit` plays the
-/// rider's attack of its class, the spells their riding slots ([`crate::spells::riding_slot`]).
+/// #3134, "The blends of the arts' clips", #4212): the Gladiator's 1014, 1015 and 1016 the slot
+/// 169 (`0x502C35`, `0x502C60`, `0x502C8B`) at their rate 1.0; the Dark Elf's arts of the launch
+/// types 0 and 5, 1044 to 1053, the rider's 194 at his attack speed (`0x509DE7`'s cases,
+/// `0x50A0B8`); the Vampiress's changeling 1022 and 1023, 1030 and 1031 the slot 197 at her
+/// attack speed (`0x513CFA`, `0x513D9A`, `0x5136CA`, `0x513661`), her wolves 1026 and 1027, her
+/// awakening 1034 and her bats 1035 to 1037 the slot 199 so (`0x513C73`, `0x5138E3`, `0x513BEC`,
+/// `0x513B86`, `0x513B1D`); the Daemon's forms 1097 to 1100 the rider's 197 at the rate 1.0
+/// (`0x51BEF5` and its like). A `Hardhit` plays the rider's attack of its class, the spells their
+/// riding slots ([`crate::spells::riding_slot`]). The arts whose flags forbid horseback never
+/// come to theirs.
 pub fn saddle_clip(art: u16) -> Option<(u16, SaddleRate)> {
     Some(match art {
-        1014 | 1015 => (169, SaddleRate::One),
+        1014..=1016 => (169, SaddleRate::One),
         1044..=1053 => (194, SaddleRate::Attack),
-        1026 | 1027 => (199, SaddleRate::Attack),
-        1034 => (199, SaddleRate::One),
+        1022 | 1023 | 1030 | 1031 => (197, SaddleRate::Attack),
+        1026 | 1027 | 1034..=1037 => (199, SaddleRate::Attack),
         1097..=1100 => (197, SaddleRate::One),
         _ => return None,
     })

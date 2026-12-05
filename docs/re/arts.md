@@ -788,7 +788,7 @@ So the stance blends in over the clip's last 0.07 s and stands whole at its end,
 
 Read 2026-10-23 (#510) in the other executors' first runs, which play an art's clip with `0x593320(slot, blend, 1.0, rate)` as the Gladiator's and the Seraphim's do.
 With a bow or a crossbow (7, 12) a class's `Rundum`, `Hardhit` and `Attacke` are shots, the action 5 with `+0x184` 1 and the special projectiles `0x3D`, `0x3E` and `0x3F`, `min(L + 1, 5)` arrows for the first and the last (docs/re/fight.md); on horseback a `Hardhit` plays 194 at the blend 0.2, turned to its target first.
-`opensacred-game` plays from the saddle a `Hardhit`'s rider's attack since #2908, and since #3134 the other arts' riders' clips that their executors name (`opensacred_rules::arts::saddle_clip`, `making`): the Gladiator's 1014 and 1015 the slot 169, the Dark Elf's 1044 to 1053 the rider's 194 at his attack speed, the Vampiress's 1026 and 1027 the slot 199 at her attack speed and her 1034 199 at the rate 1.0, the Daemon's forms 1097 to 1100 the rider's 197 at the rate 1.0, each at its own hit points where its motion has them, else at the art's, blended in since #4210 over their blends of "The blends of the arts' clips" below.
+`opensacred-game` plays from the saddle a `Hardhit`'s rider's attack since #2908, and since #3134 the other arts' riders' clips that their executors name (`opensacred_rules::arts::saddle_clip`, `making`): the Gladiator's 1014, 1015 and (since #4212) 1016 the slot 169, the Dark Elf's 1044 to 1053 the rider's 194 at his attack speed, the Vampiress's 1026, 1027 and 1034 the slot 199 at her attack speed, and since #4212 her 1022, 1023, 1030 and 1031 the slot 197 and her 1035 to 1037 the slot 199 so (1034 at the rate 1.0 until then), the Daemon's forms 1097 to 1100 the rider's 197 at the rate 1.0, each at its own hit points where its motion has them, else at the art's, blended in since #4210 over their blends of "The blends of the arts' clips" below.
 The slots by the class of what the creature holds (`0x546F80`, docs/re/motions.md):
 
 | Executor | Rate, blend | `Attacke` | `Hardhit` | `Rundum` | Kick |
@@ -923,7 +923,6 @@ So the next art's clip blends in over the last 0.3 of the one before at its own 
 Since #4210 `making` blends each art's clip in over the blend of its executor (`opensacred_rules::arts::ArtAction`'s `blend`, a rider's clip's by `saddle_blend`) over the rate the art plays it at, not its motion's own factor, at most 0.2 s (`opensacred_rules::arts::clip_blend`), a combo's arts alike; until then it blended every one in over 0.2 s.
 The stance after the Seraphim's and the Gladiator's jumps comes whole at the clip's end (`opensacred_rules::arts::stance_blend`); an `Attacke` with no target left plays the standing clip at its executor's blend and ends (`attacke_end_blend`), and the Daemon's charge as it lands his stance out of his form at 0.5; the Daemon's rage's form plays its stance at 0.5 over the rate 1.0, 0.2 s, where it took 0.5 s before.
 Not followed: an art that its way's test refuses ends with the stance that `hero::run` blends in over 0.15 s, not 0.1 at the rate 1.0, the clip in play then most often the stance already.
-The riders' clips of 1016 and of the Vampiress's arts that `saddle_clip` lacks or plays at the rate 1.0 wait for #4212, and 1010's one slot 202 for #4213.
 
 ### A `Rundum`'s run
 
