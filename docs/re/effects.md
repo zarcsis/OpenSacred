@@ -774,6 +774,49 @@ Other makers of these types, not read and not followed: 801 at `0x4D3FA8`; 778 a
 - `+0xA9`, written by the handler (`0x5A3A4A` to `0x5A3A7B`): 0 for a caster of an id up to 16 (a hero), else 1 where the caster's object is gone and 2 where it is there, 0 again where the event's `+0x28` is 1.0.
 - The base's `+0xB4` is a Direct3D 7 light (`0x642880`, `0x642B90`), moved at each draw (`0x642EF0`), taken off by the base's destructor (`0x761A67`).
 
+#### The frames of the offsets about a point
+
+Read 2026-12-05 for #4224 over the makings of the spells and of the arts that make objects (`0x522480`'s cases, the Daemon's `0x51A7EC` and `0x51AEAD`, the creatures' casts' cases `0x528024` to `0x52914E`; **confirmed** by code unless marked otherwise, **seen** where marked).
+An offset, a turn or a speed about a point is taken in one of three frames:
+- the world's: added to a whole place (`+0x1C`, `+0x20`) in world units, or to a cell in cells, and most of them truncated to whole units (`_ftol`, `0x84A1F4`);
+- the models' frame brought to the ground: taken on a system's position or direction (`+0x7C` to `+0x84`, the world's place put into it by `0x6239C0`), and the object put on the ground through the view by `0x623AD0` (`0x5AA330`, "Their flight" above), so that a unit of it is 1.516 world units across the screen and 1.356 up or down it, its turns the screen's (`iso::flight` and `iso::in_flight` in `opensacred-game`);
+- flat by the identity: a quad drawn with the identity matrix about its system's position, its units 1.516 world units across and up the screen alike, as the Dwarf's mines' sign is ("The Dwarf's mines", #4218; `bolt_looks::world`).
+Every moving object takes its system's place through `0x5AA330`, which the object's update `0x5A6680` calls at each of its motions (`0x5A68A8` the flight `0x10`, `0x5A6C00` the spiral, `0x5A7017` the hop `0x800`, `0x5A79D0` the way to a target `0x20`, `0x5A853E` the homing `0x10000`, and `0x5A7140`, `0x5A7CD4`, `0x5A8959`, `0x5A8C40`, `0x5A91FE`, `0x5A92FB`, `0x5A9576`, `0x5A971B`), so that every speed of a moving object and every distance along its way is in the models' frame.
+**Seen** 2026-12-05 in the running original (the driver of #448; the Mage's all-arts save at 4133,2657 at 12:00 under the god mode, a hostile goblin warrior 76 of level 1 spawned at −2,+2 or −3,+3 and held by the driver's `hold`):
+- the purgatory (23) made at her place went from (221826, 142616) to (221790, 142651) in 0.832 s toward the goblin at her lower left, 60.4 world units a second along the screen's horizontal, its 40 a second times 1.516 (`0x5A79D0` probed at each frame);
+- the ice splinters (34) on the goblin took the line to it as (−82.09, 0) in the frame, the goblin 124.5 world units off along the screen's horizontal, and their four directions (−0.983, 0.182), (−1, 0), (−0.983, −0.182) and (−0.934, −0.357), the angles −1, 0, 1 and 2 times 15/82.09 about the line (`0x525A78`, `0x525B3A` and `0x525B62` probed);
+- the Daemon's 1103 (in 1100's form) on the goblin took its line as (−83.03, 0, 0.19) in the frame (`0x51AF7E` probed), and his breath 1102 (in 1098's form) laid its wall's lines at one frame position along its way and each tick 30 to 34 farther along the frame's second axis, the first 32.8 of it, 31.5 world units along each of the world's x and y (`0x5B3E39` probed).
+
+| Art or spell | The offset | The original's frame | `opensacred-game`'s | The difference |
+|---|---|---|---|---|
+| The teleport (1) | steps of 10 along the line to the point | the world's (`0x522812` to `0x52294B`) | the world's (`opensacred_rules::spells::TELEPORT_STEP`, `spells`) | none |
+| The fire spiral (11) | its flames at `r` about the cast's place | the models' (`0x5A6C00`; docs/re/arts.md, "The Mage's other spells", **seen**) | the models' since #4217 (`spells::spiral`) | none |
+| The banishing circle (16), its runes | eight at 200 about the caster, at `i·π/4 + π − 0.5`, `x + 200·sin a` and `y + 200·cos a` truncated | the world's (`0x522DE3`) | the world's, not truncated (`banishing_runes::circle`) | under a unit |
+| The banishing circle (16), its run | 700 from the creature's place along the cells' difference | the world's, by cells (`0x59FC1D`, `0x597CB4`; docs/re/arts.md, "The Mage's other spells", **seen**) | the world's (`opensacred_rules::spells::banished_to`) | its direction (#4223) |
+| The purgatory (23) | 40 a second toward its target | the models' (`0x5A780B` to `0x5A79D0`, **seen**) | the world's (`spells::disk`, `Flight::Homes`) | 1.36 to 1.52 times slower |
+| The hail of meteors (26) | `120 − (rand() % 241)` along each of x and y, whole | the world's (`0x524A83` to `0x524B30`) | the world's (`spells::meteors`) | none |
+| The whirlwind (29) | its fan's turns about the line | the models' (#4076) | the models' (`spells::fanned`) | none |
+| The ice splinters (34) | its fan: `d` the line's length held to 50 to 300, the angles `(15/d)·(i + 1 − n/2)` for `i` from 0 to `n − 1` | the models', `d` too (`0x5259F4` to `0x525B62`, **seen**) | the world's turn by `(15/d)·(i − n/2)`, `d` the world's length (`opensacred_rules::spells::fan`, `spells::fanned`, the line in `spells` and `creature_casts`) | the frame of the turn and of `d`, and a step of `15/d` toward the frame's second axis |
+| The ring of frost (35) | eight objects at 170 about the caster, truncated | the world's (`0x52555A`, **seen** for #4077) | the world's, truncated (`opensacred_rules::spells::frost_place`) | none |
+| The changeling (36) | its ring about the caster, truncated | the world's | the world's, truncated (`opensacred_rules::particles::changeling_ring`) | none |
+| The thorns (39) | `U[−75, 75]` along y, then along x | the world's (`0x52615A` to `0x5261CF`) | the world's (`opensacred_rules::spells::THORNS_SCATTER`) | none |
+| The plant cage (40) | none | | | |
+| The lost souls (41), their start | `(50·sin a, 50·cos a)` about the caster | the world's (`0x52693D` to `0x5269AF`) | the world's (`opensacred_rules::spells::SOULS_FROM`) | none |
+| The lost souls (41), their flight | 150 a second, turning toward the target's bone, a jitter of ±50 on each axis where they home on nothing | the models' (`0x5A853E`; **hypothesis** as not seen) | the world's speed, the jitter flat by `bolt_looks::world` (`spells::disk`, `Flight::Soul`) | 1.36 to 1.52 times slower, and the jitter 1.516 world units a unit up and down the screen for 1.356 |
+| The Dwarf's mines (56) | the mines at whole places about him; the sign's tongues | the world's; flat by the identity (#4218) | the same since #4218 (`mines`) | none |
+| The hell disk (60) | 250 a second, turning | the models' (`0x5AA330`; **hypothesis** as not seen) | the world's (`spells::hell_disk`) | 1.36 to 1.52 times slower |
+| The fear (67) | five objects at 160, at `0.733 + k·2π/5`, `(cos, sin)` | the world's (`0x528024` to `0x528116`) | the world's (`opensacred_rules::spells::FEAR_FROM`) | none |
+| The ring of flames (69) | rings of `k·160`, `(cos, sin)` | the world's (`0x528CBE` to `0x528D2B`) | the world's (`creature_casts`) | none |
+| The fan of flames (71) | its fan about the line | the world's (`0x5290AF` to `0x52914E`) | the world's (`creature_casts`) | none |
+| The Daemon's breath (1102), its flight | `150·(1 − t/10)` a second, at most 650 off, its hops | the models' (`0x51AB17` to `0x51AB59`, `0x5A7017`; **hypothesis** as not seen) | the world's (`breath::breathe`, `opensacred_rules::arts::breath_speed`) | 1.36 to 1.52 times slower and shorter |
+| The Daemon's breath (1102), its wall | its lines at ± its spread across its way, the spread growing at 200 a second | the models' (`0x5B3DC4` to `0x5B3E39`, **seen**) | the world's perpendicular in world units (`breath::breathe`, `opensacred_rules::arts::wall_spreads`) | the frame: a wall 1.36 to 1.52 times wider, along the frame's axis across the way |
+| The Daemon's 1103 | its fan: `d` the line's length in the frame, the height's part too, held to 50 to 300, `(2n + 1)·25/d` radians about the line | the models' (`0x51AF2B` to `0x51B0BC`, the line **seen**) | the world's (`opensacred_rules::arts::fan`, its line in `making`) | the frame of the turn and of `d` |
+| A creature's spit | `300 + 100·U` along its facing turned into the frame | the models' ("The creatures' spit") | the facing in the world times `iso::MODEL_SCALE` (`spits`) | up and down the screen 1.516 for 1.356, a bend of up to 3° |
+
+The whirlwind's and the splinters' casts by creatures take the same fan (`creature_casts`), and the creatures' homings of 910 and 1164 fly as the hell disk does (**hypothesis**, not seen).
+The arrows (`0x5BB010`) are no particle systems and fly at world places (docs/re/fight.md, "The archers"); their fans were not read for #4224.
+The departures seen, the splinters', the Daemon's 1103 and 1102's wall and the purgatory's, are #4228's to repair; those read by code alone, the souls', the hell disk's, the homings', the breath's flight and the spit's, and the arrows' fans wait for #4229.
+
 ### The railgun (801)
 
 - No particles drawn: its 15, its block and its layer are filled and never emitted (no call of `0x764760`, `0x7640C0` or `0x761B00` in its class).
@@ -1210,6 +1253,7 @@ Read 2026-11-04 for #1092 in Ghidra (**confirmed** by code unless marked otherwi
 - Its draw (`0x776390`), while it burns: the states of the depth test on, its write off, the lighting off, the blending `SRCALPHA` and `ONE`, the linear filter and no faces culled; its vertices' colours its colour, of the alphas 160 at the cylinder's foot and 128 at the bands' inner feet, 0 elsewhere; no texture, the world transform the identity; the cylinder (26 vertices) and the bands' outer halves (from 7 to 17.5 on either side, 4 vertices each) as triangle strips; then a flat quad (`0x7631E0`) of `PARTICLE_GLOW03` of a half side of 75 in its colour, added (`ONE`, `ONE`).
   Then, burning or not, its particles as billboards of the flags `0x89` (the ramp's colour, standing on their feet, added by their alpha), its 4 × 4 frames by their age, of `PARTICLE_FIRE02` (a creature's `09`).
 - The object's run (`0x5A780B`, the flag `0x20`) moves it at its speed toward its target's place along the unit vector between them in three dimensions.
+  Its speed and that vector are the models' frame's, its place brought to the ground by `0x5AA330` at `0x5A79D0` ("The frames of the offsets about a point"; read 2026-12-05 for #4224, **confirmed** by code and **seen** there): 40 a second is 60.6 world units a second across the screen and 54.2 up or down it, where `opensacred-game` moves it 40 world units a second on the ground (`spells::disk`, `Flight::Homes`).
   Then, after its strikes, it tests its cell on its level (`0x5A7B7F`, `0x636D20`, one that may be walked on or that an arrow flies over): at one that fails its system's `+0x74` is set to 2 (`0x7CBA10`), by which the system ends at once, its flames with it (read 2026-11-21 for #3158, **confirmed** by code).
 
 `opensacred-game` draws it since #1092 (`purgatories`, `opensacred_rules::particles::{hellfire, hellfire_column}`, the column by `holy_lights::column_quads`, the flames by `breath::wall_quads`): the object that `spells` makes, the Mage's or a creature's (#1854) in blue, gets a look of its own on the ground under it, its flames, its column of light and its glow while it lives, untinted by the night, its light of 200, its flames burning out after; one that ends at a cell that it may not pass goes at once, its flames too (`purgatories::Quenched`, #3158).
