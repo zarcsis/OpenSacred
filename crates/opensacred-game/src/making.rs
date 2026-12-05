@@ -1187,6 +1187,8 @@ fn make(
                 let played = speed.0 * rate * factors.of(clip);
                 let blend = Duration::from_secs_f32(arts::clip_blend(action.blend, rate));
                 transitions.play(&mut player, node, blend).set_speed(played);
+                // Its clip starts here: the spells' captures time their frames from this record
+                // (`tools/game/arts.py`, #4285).
                 info!(
                     "making: the hero casts {} at level {level} on {}",
                     making.art, making.target
