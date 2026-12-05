@@ -1734,7 +1734,7 @@ fn pursue(
         layered,
         ended,
         effects,
-        (rank, casting, _, _, shot_ended, hands),
+        (rank, casting, _, follower, shot_ended, hands),
     ) in &mut creatures
     {
         mind.begins_update();
@@ -1876,6 +1876,7 @@ fn pursue(
             way: false,
             // The hero held by a knock-back (`+0x200` bit `0x40000`, #4147).
             held: (foe.is_none() && knock_held).then_some(stands_off),
+            hired: follower.is_some(),
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;
