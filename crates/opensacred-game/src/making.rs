@@ -280,6 +280,11 @@ impl Playing {
         arts::click_taken(self.acted)
     }
 
+    /// Its clip, none for a loaded save's art until its clip plays again.
+    pub(crate) fn clip(&self) -> Option<&Handle<AnimationClip>> {
+        self.clip.as_ref()
+    }
+
     /// Its last act made: the ticks after it counted from here on.
     fn act(&mut self) {
         self.acted.get_or_insert(0);

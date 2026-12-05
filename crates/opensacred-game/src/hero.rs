@@ -536,6 +536,10 @@ pub struct Clips {
     pub hit: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The Daemon's clips in the form of 1094, where the model has them (#3887).
     pub soaring: Option<Soaring>,
+    /// The clip that an art played as the clips were made anew for the same model, where they
+    /// lack it, so that the art plays it on to its end (1013's throw takes the weapon out of the
+    /// hands, #4203).
+    carried: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The entity of the model's animation player.
     pub player: Option<Entity>,
 }
@@ -567,7 +571,8 @@ impl Clips {
     }
 
     /// The clips that an art plays (`making`) and their nodes: the arts', the attacks', the walk's
-    /// and the run's, the rider's and the Daemon's form's.
+    /// and the run's, the rider's, the Daemon's form's and the one carried over from the clips
+    /// before.
     fn played(&self) -> impl Iterator<Item = (AnimationNodeIndex, &Handle<AnimationClip>)> {
         let arts = self
             .arts
@@ -593,7 +598,8 @@ impl Clips {
                 self.soaring
                     .as_ref()
                     .map(|form| (form.moving.0, &form.moving.1)),
-            );
+            )
+            .chain(self.carried.iter().map(|(node, clip)| (*node, clip)));
         arts.chain(attacks).chain(others)
     }
 
@@ -709,7 +715,7 @@ pub fn spawn(
     mut hero: ResMut<Hero>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    bodies: Query<Entity, With<Body>>,
+    bodies: Query<(Entity, Option<&crate::making::Playing>), With<Body>>,
     wielded: Query<
         (
             Entity,
@@ -834,6 +840,14 @@ pub fn spawn(
         if let Some((stand, (moving, _), strike, _)) = &soaring {
             clips.extend([stand.clone(), moving.clone(), strike.clone()]);
         }
+        // The clip an art plays, which the same model's new clips lack, after them (#4203).
+        let carried = bodies
+            .iter()
+            .find_map(|(_, playing)| playing?.clip())
+            .filter(|clip| hero.kept && hero.worn && !clips.contains(clip))
+            .cloned();
+        let carried_at = clips.len();
+        clips.extend(carried.iter().cloned());
         let (graph, nodes) = AnimationGraph::from_clips(clips);
         let riding = riding.map(|clip| {
             let clip = clip?;
@@ -902,6 +916,7 @@ pub fn spawn(
             defend,
             hit,
             soaring,
+            carried: carried.and_then(|clip| Some((*nodes.get(carried_at)?, clip))),
             player: None,
         });
     }
@@ -936,7 +951,7 @@ pub fn spawn(
             }
             hero.equipment = equipment;
         }
-        for body in &bodies {
+        for (body, _) in &bodies {
             let mut body = commands.entity(body);
             body.insert(Size(hero.size));
             if !kept {
@@ -1682,9 +1697,12 @@ pub fn run(
         let Some(clips) = clips.as_ref() else {
             continue;
         };
+        // Its gait's clip gone, so that the standing clip an art leaves playing plays on after it
+        // (`making`, #4203).
         if striking || making || picking || dying || (defending && moving.is_none()) {
             body.moving = None;
             body.stopping = None;
+            body.reversed = false;
             continue;
         }
         // Arrived, it runs in place until its moving action ends (#640).
@@ -2118,6 +2136,7 @@ mod tests {
                 defend: None,
                 hit: None,
                 soaring: None,
+                carried: None,
                 player: None,
             });
         }
@@ -2183,6 +2202,7 @@ mod tests {
             defend: None,
             hit: None,
             soaring: None,
+            carried: None,
             player: None,
         };
         let with = clips(Some(node(4)));
@@ -2219,6 +2239,7 @@ mod tests {
                 moving_name: "DAEM_ATTACK_SPECIAL05".to_owned(),
                 strike: (node(7), Handle::default(), [0.27, 0.0]),
             }),
+            carried: None,
             player: None,
         };
         // Standing, in a fight or not, his form's stance; moving at either gait, its move.
