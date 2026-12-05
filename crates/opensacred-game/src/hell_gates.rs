@@ -240,9 +240,10 @@ fn flat_quads(system: &System, ramps: &[Ramp], blends: &[Blend]) -> Quads {
         };
         let (sin, cos) = particle.angle.sin_cos();
         let s = particle.size;
+        // Turned as `0x653790` turns it, its `x` toward its `−y`.
         let corner = |x: f32, y: f32| {
             let [cx, cy, cz] = particle.place;
-            world([cx + x * cos - y * sin, cy + x * sin + y * cos, cz])
+            world([cx + x * cos + y * sin, cy - x * sin + y * cos, cz])
         };
         let (at, side) = frame_of(particle, GATE_DOWN_GRID);
         quads.push_corners(

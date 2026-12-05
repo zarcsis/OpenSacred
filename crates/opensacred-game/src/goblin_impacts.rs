@@ -166,16 +166,16 @@ fn make(
 }
 
 /// A crack flat on the ground (`0x761B00` with the identity matrix and the flags `0x18C`): from
-/// its particle's place out to twice its size along its angle, its size to each side, of its
-/// frame of the 2 × 2 grid.
+/// its particle's place out to twice its size along its angle, turned as `0x653790` turns it, its
+/// `x` toward its `−y`, its size to each side, of its frame of the 2 × 2 grid.
 fn crack(quads: &mut Quads, particle: &Particle, colour: [f32; 4]) {
     let (sin, cos) = particle.angle.sin_cos();
     let [x, y, _] = particle.place;
     let size = particle.size;
     let corner = |(across, out): (f32, f32)| {
         world([
-            x + across * cos - out * sin,
-            y + across * sin + out * cos,
+            x + across * cos + out * sin,
+            y - across * sin + out * cos,
             0.0,
         ]) + Vec3::Y * GROUND_LIFT
     };
