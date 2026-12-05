@@ -141,6 +141,37 @@ JOB_OBJECT_EXTENDED_LIMIT_INFORMATION = 9
 WAIT_OBJECT_0 = 0
 STILL_ACTIVE = 259
 
+wtsapi32 = ctypes.WinDLL('wtsapi32', use_last_error=True)
+wtsapi32.WTSQuerySessionInformationW.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.c_int,
+                                                 ctypes.POINTER(wintypes.LPWSTR), ctypes.POINTER(wintypes.DWORD)]
+wtsapi32.WTSQuerySessionInformationW.restype = wintypes.BOOL
+wtsapi32.WTSFreeMemory.argtypes = [wintypes.LPVOID]
+WTS_CURRENT_SESSION, WTS_CONNECT_STATE, WTS_DISCONNECTED = 0xFFFFFFFF, 8, 4
+
+
+def session_disconnected():
+    """Whether this Windows session is disconnected, its console another's: the original then finds no display
+    device and crashes as it starts (#4311)."""
+    buffer, size = wintypes.LPWSTR(), wintypes.DWORD()
+    if not wtsapi32.WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTS_CONNECT_STATE, ctypes.byref(buffer),
+                                                ctypes.byref(size)):
+        return False
+    try:
+        return ctypes.cast(buffer, ctypes.POINTER(ctypes.c_int)).contents.value == WTS_DISCONNECTED
+    finally:
+        wtsapi32.WTSFreeMemory(buffer)
+
+
+def exit_status(code):
+    """The game's exit code as `os._exit` takes it: a crash's NTSTATUS (as 0xC0000005) is a DWORD above a C int's
+    range, passed on as the same 32 bits signed (#4311)."""
+    return code - (1 << 32) if code >= 1 << 31 else code
+
+
+def code_text(code):
+    """The game's exit code for the journal, an NTSTATUS in hexadecimal too."""
+    return f'{code} (0x{code:08X})' if code >= 1 << 31 else str(code)
+
 
 class BasicLimits(ctypes.Structure):
     _fields_ = [('PerProcessUserTimeLimit', ctypes.c_int64), ('PerJobUserTimeLimit', ctypes.c_int64),
@@ -434,6 +465,10 @@ class Host:
         if running:
             raise SystemExit(f'error: a Sacred.exe runs already (pid {running[0]}) under no host that recorded its '
                              'holder; one original runs at a time')
+        if session_disconnected():
+            raise SystemExit("error: this Windows session is disconnected (its console is another user's): the "
+                             'original would find no display device and crash as it starts; run it once the session '
+                             'is connected again (#4311)')
         set_dgvoodoo(self.game_dir, self.args.interactive, self.journal)
         set_settings(self.game_dir, self.args.sound, self.args.mute, self.args.interactive, self.journal)
         with open(self.args.agent, encoding='utf-8') as f:
@@ -500,7 +535,7 @@ class Host:
         code = wintypes.DWORD()
         kernel32.GetExitCodeProcess(self.process, ctypes.byref(code))
         self.exit_code = code.value
-        self.journal.push('INFO', 'host', f'the game exited with code {code.value}')
+        self.journal.push('INFO', 'host', f'the game exited with code {code_text(code.value)}')
         self.ended.set()
 
     def kill(self, code):
@@ -1729,15 +1764,15 @@ def main():
     # end, not of its play: its Granny teardown breaks the heap after creatures' deaths, which the agent's `close`
     # leaves out (#3183, #3378; docs/re/window.md, "The game's end"), so that this warning should no longer come.
     if host.quitting and code != 0:
-        journal.push('WARN', 'host', f"the game's end after the quit did not finish cleanly (code {code}): a fault of "
-                     'its end, not of its play (#3183)')
+        journal.push('WARN', 'host', f"the game's end after the quit did not finish cleanly (code {code_text(code)}): "
+                     'a fault of its end, not of its play (#3183)')
         code = 0
     # Out at once, past the interpreter's finalizers: frida's binding, its target crashed in its end, crashed the host
     # in them (its exit 139, #3183).
     release(record, HOLDER)
     if journal.file:
         journal.file.flush()
-    os._exit(code)
+    os._exit(exit_status(code))
 
 
 if __name__ == '__main__':
