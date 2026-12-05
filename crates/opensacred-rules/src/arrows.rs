@@ -279,12 +279,12 @@ impl Frame {
                 0.0
             }
         };
-        let up = if self.up.abs() < f32::EPSILON {
-            0.0
-        } else {
-            v.height / self.up
-        };
-        [along(self.across), along(self.down), up]
+        let up = v.height / self.up;
+        [
+            along(self.across),
+            along(self.down),
+            if up.is_finite() { up } else { 0.0 },
+        ]
     }
 
     /// The world's velocity of `speed` units of the frame a second along the world's way `way`,
@@ -814,6 +814,8 @@ mod tests {
         let rising = Arrow::new(Point::default(), Point::new(across * 1000.0, 100.0), frame);
         let turned = rising.turned_by(0.3, frame);
         assert!((turned.velocity().height - rising.velocity().height).abs() < 1e-3);
+        assert!((frame.length(turned.velocity()) - SPEED).abs() < 1e-2);
+        assert!((frame.length(rising.velocity()) - SPEED).abs() < 1e-2);
         // The ray's steps 40 of the frame apart: 60.6 world units across the screen.
         let (points, length) = ray(Spot::new(0.0, 0.0), across * 500.0, |_| true, frame);
         assert!(((points[1] - points[0]).length() - 60.64).abs() < 0.01);
@@ -824,6 +826,66 @@ mod tests {
         assert!((back.velocity().ground.length() - 813.6).abs() < 0.1);
         let blade = Arrow::homing(Point::default(), level(across), 6.0, frame);
         assert!((blade.velocity().ground.length() - 606.4).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_blade_homes_from_its_own_place_and_height() {
+        let open = |_: Point| true;
+        let low = |_: Point| Some(-100.0);
+        // From (100, 50) 20 high toward (100, 150) as high: along y, level.
+        let blade = Arrow::homing(
+            Point::new(Spot::new(100.0, 50.0), 20.0),
+            Point::new(Spot::new(100.0, 150.0), 20.0),
+            6.0,
+            Frame::WORLD,
+        );
+        let v = blade.velocity();
+        assert!(v.ground.x.abs() < 1e-3 && v.height.abs() < 1e-3);
+        assert!((v.ground.y - HOMING_SPEED).abs() < 1e-3);
+        // Flying level along x 50 high, its target ahead as high: no turn.
+        let mut level = Arrow::homing(
+            Point::new(Spot::new(0.0, 0.0), 50.0),
+            Point::new(Spot::new(100.0, 0.0), 50.0),
+            6.0,
+            Frame::WORLD,
+        );
+        let ahead = |high: f32| Point::new(Spot::new(1000.0, 0.0), high);
+        level.home(0.1, ahead(50.0), open, low, Frame::WORLD);
+        assert!(level.velocity().height.abs() < 1e-3);
+        // Its target 100 above it 1000 ahead, within its turn: onto the line, rising a tenth of
+        // its way.
+        level.home(0.1, ahead(150.0), open, low, Frame::WORLD);
+        let v = level.velocity();
+        assert!((v.height / v.ground.x - 0.1).abs() < 1e-3, "{v:?}");
+        // The ray from its own place: along its line.
+        let (points, _) = ray(
+            Spot::new(0.0, 100.0),
+            Spot::new(300.0, 100.0),
+            |_| true,
+            Frame::WORLD,
+        );
+        assert!((points[1] - Spot::new(40.0, 100.0)).length() < 1e-3);
+    }
+
+    #[test]
+    fn a_frame_without_an_axis_takes_nothing_along_it() {
+        let flat = Frame {
+            across: Spot::new(0.0, 0.0),
+            down: Spot::new(0.0, 2.0),
+            up: 0.0,
+        };
+        assert_eq!(
+            flat.frame(Point::new(Spot::new(3.0, 4.0), 5.0)),
+            [0.0, 2.0, 0.0]
+        );
+        assert_eq!(
+            flat.world([1.0, 2.0, 3.0]),
+            Point::new(Spot::new(0.0, 4.0), 0.0)
+        );
+        assert_eq!(
+            Frame::WORLD.frame(Point::new(Spot::new(3.0, 4.0), 5.0)),
+            [3.0, 4.0, 5.0]
+        );
     }
 
     #[test]
