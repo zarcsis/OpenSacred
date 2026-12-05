@@ -2966,3 +2966,26 @@ fn an_arts_clip_blends_in_over_its_blend_over_its_rate_at_most_a_fifth_of_a_seco
         assert!((attacke_end_blend(kind) - 0.15).abs() < 1e-6);
     }
 }
+
+#[test]
+fn few_arts_end_at_their_act_the_rest_play_on_to_their_stance() {
+    // An `Attacke` with no target left: the Dwarf's ends at the next tick, the others' at the
+    // second, as its stance would.
+    assert_eq!(attacke_end_counted(8), 1);
+    for kind in [1, 2, 3, 4, 5, 6, 7, 9] {
+        assert_eq!(attacke_end_counted(kind), 0);
+    }
+    assert!(!ends_after_stance(Some(attacke_end_counted(9) + 1)));
+    assert!(ends_after_stance(Some(attacke_end_counted(8) + 1)));
+    // A target gone from the world ends the Gladiator's and the Daemon's at the next tick.
+    for kind in [1, 9] {
+        assert!(attacke_ends_with_target_gone(kind));
+    }
+    for kind in [2, 3, 4, 5, 6, 7, 8] {
+        assert!(!attacke_ends_with_target_gone(kind));
+    }
+    // The Dwarf's Hardhit cuts its clip at 0.15 and ends; the others' play on.
+    assert_eq!(hardhit_cut(DWARF_HARDHIT), Some(0.15));
+    assert_eq!(hardhit_cut(1058), None);
+    assert_eq!(hardhit_cut(DWARF_HARDHIT + 1), None);
+}
