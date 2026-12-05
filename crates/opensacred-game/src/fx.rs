@@ -172,7 +172,8 @@ pub struct StepFire {
 /// that it never strikes: none here (docs/re/arts.md, "The creatures' own spells"; #2898).
 ///
 /// The Daemon's breath leaves one of the variant 1 at each bounce, narrower and shorter, its
-/// caster the breath's (`0x5AA5A9`, `breath`; #3301): `breath`.
+/// caster the breath's (`0x5AA5A9`, `breath`; #3301), with no burnt ground under it, which the
+/// original draws for the variant 2 alone (`0x79F7D0`, #4221): `breath`.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SmallFire {
     pub at: Vec3,
@@ -1606,7 +1607,7 @@ fn kindle(
             &mut commands,
             (&step_fires, fire, &mut meshes),
             (at, level, None),
-            caster,
+            (caster, !breath),
         );
     }
     let Some((hero, body, holding, layered)) = heroes.iter().next() else {
@@ -1622,13 +1623,14 @@ fn kindle(
             &mut commands,
             (&step_fires, &step_fires.fire, &mut meshes),
             (at, body.level(), layered.copied()),
-            Some(hero),
+            (Some(hero), true),
         );
     }
 }
 
 /// A small fire at `at` on `level`, in the layer of a building's of `layered`, whose strikes are
-/// those of `caster`, none for none.
+/// those of `caster`, none for none, over its burnt ground where `burnt` asks for it (the variant
+/// 2's, `0x79F7D0` by its byte `+0x20AC`).
 fn light_small_fire(
     commands: &mut Commands,
     (step_fires, variant, meshes): (&StepFires, &Arc<Fire>, &mut Assets<Mesh>),
@@ -1637,7 +1639,7 @@ fn light_small_fire(
         crate::terrain::Level,
         Option<crate::buildings::Layered>,
     ),
-    caster: Option<Entity>,
+    (caster, burnt): (Option<Entity>, bool),
 ) {
     {
         let mut handles = Vec::new();
@@ -1664,7 +1666,7 @@ fn light_small_fire(
                     untinted.clone(),
                 ));
             }
-            if let Some(material) = step_fires.ground.clone() {
+            if let Some(material) = step_fires.ground.clone().filter(|_| burnt) {
                 let mesh = meshes.add(empty());
                 ground = Some(mesh.clone());
                 parts.spawn((
@@ -2502,7 +2504,7 @@ mod tests {
                 fire: Arc::new(small_fire()),
                 breath: Arc::new(breath_small_fire()),
                 layers: Vec::new(),
-                ground: None,
+                ground: Some(Handle::default()),
             })
             .add_systems(Update, kindle);
         let at = Vec3::new(100.0, 0.0, 200.0);
@@ -2518,6 +2520,7 @@ mod tests {
         assert_eq!(place.translation, at);
         assert!(fire.caster.is_none() && fire.level.is_none());
         assert_eq!(fire.fire.light, small_fire().light);
+        assert!(fire.ground.is_some());
         // No hero, no steps' fire.
         app.world_mut()
             .write_message(crate::sound::HeroStep(Vec3::ZERO));
@@ -2540,6 +2543,8 @@ mod tests {
             .unwrap();
         assert_eq!(bounce.fire.light, 100.0);
         assert_eq!(light.0, 100.0);
+        // With no burnt ground under it (#4221).
+        assert!(bounce.ground.is_none());
     }
 
     #[test]
