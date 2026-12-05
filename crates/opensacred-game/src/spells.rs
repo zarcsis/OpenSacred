@@ -2533,13 +2533,15 @@ fn act(
                     left: seconds,
                 };
                 // At its cast, the creatures in it of no boss nor champion and of a level up to
-                // 5·L + 3.
+                // 5·L + 3; every hostile one in it, sent away or not, gets the fear's symbol at
+                // its feet (`0x59F960`, the object 864 of 16 at `0x59FD33`).
                 for (entity, at, mind, ..) in &hearers {
+                    if !inside(&zone, at.translation()) || !mind.hostile() {
+                        continue;
+                    }
+                    commands.spawn(fear(entity));
                     let boss = proof(targets.get(entity).ok().and_then(|(.., rank)| rank));
-                    if inside(&zone, at.translation())
-                        && mind.hostile()
-                        && spells::banishes(act.level, mind.level, boss)
-                    {
+                    if spells::banishes(act.level, mind.level, boss) {
                         commands.entity(entity).insert(Banished { from: here });
                     }
                 }
@@ -4217,7 +4219,10 @@ fn spiral(
         let radius = spells::spiral_radius(flame.grows, flame.angle);
         let at = flame.angle
             + std::f32::consts::TAU * f32::from(flame.index) / f32::from(spells::SPIRAL_FLAMES);
-        let place = flame.centre + Vec3::new(at.cos(), 0.0, at.sin()) * radius;
+        // At `(−r·sin θ, r·cos θ)` in the effects' frame about its centre, which its flight takes
+        // to the ground, the first flame toward the viewer (`0x7CBB00` at `0x5A6B1E` to
+        // `0x5A6C00`, `0x5AA330`; docs/re/effects.md, "The fire spiral").
+        let place = flame.centre + crate::iso::flight([-radius * at.sin(), radius * at.cos()]);
         transform.translation = place.with_y(transform.translation.y);
         flame.cooldown = (flame.cooldown - dt).max(0.0);
         if flame.cooldown > 0.0 {
@@ -4267,6 +4272,7 @@ fn spiral(
 fn banish(
     mut commands: Commands,
     time: Res<Time>,
+    mut cells: Local<std::collections::HashMap<Entity, (i32, i32)>>,
     mut zones: Query<(Entity, &mut Banishing)>,
     mut creatures: Query<
         (
@@ -4281,6 +4287,25 @@ fn banish(
     >,
 ) {
     let dt = time.delta_secs();
+    if zones.is_empty() {
+        cells.clear();
+    }
+    // A hostile creature's step onto another cell within a zone makes the fear's symbol at its
+    // feet anew (`0x597206` to `0x597216`, `0x597D87`).
+    for (creature, at, way, mind, ..) in creatures.iter().filter(|_| !zones.is_empty()) {
+        let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
+        let moved = cells
+            .insert(creature, cell)
+            .is_some_and(|last| last != cell);
+        if moved
+            && mind.hostile()
+            && zones
+                .iter()
+                .any(|(_, zone)| way.level == zone.level && inside(zone, at.translation))
+        {
+            commands.spawn(fear(creature));
+        }
+    }
     for (entity, mut zone) in &mut zones {
         zone.left -= dt;
         if zone.left <= 0.0 {
@@ -4318,6 +4343,19 @@ fn banish(
                 mind.run,
             ));
     }
+}
+
+/// The fear's symbol at the feet of the creature `bearer` that the banishing circle takes, as it
+/// follows it and fades (the object 864 of the event's `+0x3C` 16; docs/re/arts.md, "The Mage's
+/// other spells").
+fn fear(bearer: Entity) -> impl Bundle {
+    crate::dark_sights::sight(crate::dark_sights::Sight {
+        bearer,
+        kind: opensacred_rules::particles::DarkSightKind::Fear,
+        seconds: 0.0,
+        bone: None,
+        follows: true,
+    })
 }
 
 /// `HELF_VERWANDLUNG_HIT`, which the changeling's object plays as it starts (845, `0x795E20`).

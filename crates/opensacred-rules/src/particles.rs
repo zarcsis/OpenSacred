@@ -7868,7 +7868,8 @@ pub enum DarkSightKind {
     /// 1046: the symbol of the kind of a turned spell's largest damage under a creature it
     /// strikes (0 the physical, 1 the magic, 2 the fire, 3 the poison), fading.
     Symbol(u8),
-    /// 16: the fear's symbol under a thrown weapon's target, fading.
+    /// 16: the fear's symbol under a creature that the banishing circle takes, at its cast and at
+    /// each cell it steps onto within it, fading (`0x59FD33`, `0x597D87`).
     Fear,
     /// 1047, red, and 1048, yellow: a boon's crackle of lightning at his hand, for its seconds.
     Crackle { red: bool },
