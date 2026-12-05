@@ -346,8 +346,7 @@ pub(crate) fn aim(
             (true, None) => {
                 let mut hero = commands.entity(hero);
                 // An art under way keeps its order, as the button leaves it (`making::aim`):
-                // `making::make` alone ends its clip, and the attack waits for that (`engage`,
-                // #1215).
+                // the attack waits for its act, or its end (`engage`, #1215, #4203).
                 if !playing {
                     hero.remove::<crate::making::Making>();
                 }
@@ -453,7 +452,7 @@ fn engage(
             Option<&fight::Holding>,
             Option<&fight::Frenzy>,
             Option<&crate::effects::Effects>,
-            Has<crate::making::Playing>,
+            Option<&crate::making::Playing>,
             Option<&crate::riding::Seat>,
             Option<&mut ShotChain>,
         ),
@@ -522,8 +521,9 @@ fn engage(
         mut chain,
     ) in &mut heroes
     {
-        // Ordered while an art plays, it waits for the art's clip to end (`aim`, #1215).
-        if playing {
+        // Ordered while an art plays, it waits until the second tick after the art's last act,
+        // or the art's end (`aim`, #1215; docs/re/arts.md, "The click after the act", #4203).
+        if playing.is_some_and(|playing| !playing.lets_go()) {
             continue;
         }
         let target = attack
@@ -983,6 +983,10 @@ fn engage(
         transitions
             .play(&mut player, *node, blend)
             .set_speed(played);
+        // Over the clip of an art that has let it go, which ends with it.
+        if playing.is_some() {
+            crate::making::end_art(&mut commands, hero);
+        }
         attack.asked = false;
         attack.phase = Phase::Deciding;
         // The attack's first strike speaks (`0x4E52D1`, the action's sub-state 0); the strikes it
@@ -1047,7 +1051,11 @@ impl Plugin for AttackPlugin {
                     aim.in_set(Control)
                         .in_set(crate::frame::OnWorld)
                         .before(hero::steer),
-                    engage.after(hero::steer).before(hero::take_orders),
+                    // After the arts, whose acts and ends it waits for (#4203).
+                    engage
+                        .after(hero::steer)
+                        .after(crate::making::Made)
+                        .before(hero::take_orders),
                 )
                     .in_set(Unpaused)
                     .in_set(Step::HeroMove),

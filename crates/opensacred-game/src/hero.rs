@@ -630,6 +630,18 @@ impl Clips {
         }
     }
 
+    /// The clip the hero stands in, as [`run`] plays it: its stance while the last look found a
+    /// hostile near ([`in_fight`]), else idle; riding, its ride; in the Daemon's form, his form's
+    /// standing clip.
+    pub(crate) fn standing(
+        &self,
+        nearest: &crate::crowd::Nearest,
+        holding: Option<&crate::fight::Holding>,
+        (riding, effects): (bool, Option<&crate::effects::Effects>),
+    ) -> AnimationNodeIndex {
+        self.node(None, in_fight(nearest, holding), (riding, soaring(effects)))
+    }
+
     /// The Daemon's form's standing clip's node, where the model has his form's clips (#3887).
     pub fn soaring_stand(&self) -> Option<AnimationNodeIndex> {
         self.soaring.as_ref().map(|form| form.stand)
@@ -676,6 +688,13 @@ pub struct Soaring {
 /// key and its seconds (`0x5469F2`).
 pub fn soaring(effects: Option<&crate::effects::Effects>) -> bool {
     effects.is_some_and(|effects| effects.holds(opensacred_rules::arts::FORMED))
+}
+
+/// Whether the hero stands in its stance: the last look found a hostile within 350 units, 1,000
+/// with a ranged weapon in hand (the client's bit `0x8000`, `0x547070`, #2914).
+fn in_fight(nearest: &crate::crowd::Nearest, holding: Option<&crate::fight::Holding>) -> bool {
+    let ranged = holding.is_some_and(|holding| holding.0.ranged);
+    nearest.found && nearest.distance < opensacred_rules::fight::in_fight_within(ranged)
 }
 
 pub fn load(mut hero: ResMut<Hero>, assets: Res<AssetServer>) {
@@ -1672,12 +1691,11 @@ pub fn run(
         if moving.is_none() && body.stopping.is_some() {
             moving = body.moving;
         }
-        // Standing, in its stance while the last look found a hostile within 350 units, 1,000
-        // with a ranged weapon (the client's bit `0x8000`, `0x547070`, #2914).
-        let ranged = holding.is_some_and(|holding| holding.0.ranged);
-        let fight =
-            nearest.found && nearest.distance < opensacred_rules::fight::in_fight_within(ranged);
-        let node = clips.node(moving, fight, (riding, soaring(effects)));
+        let node = clips.node(
+            moving,
+            in_fight(&nearest, holding),
+            (riding, soaring(effects)),
+        );
         let Some((mut player, mut transitions)) =
             clips.player.and_then(|e| players.get_mut(e).ok())
         else {
