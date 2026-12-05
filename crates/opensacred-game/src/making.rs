@@ -3179,16 +3179,20 @@ fn make(
                 end(&mut commands);
             }
             Style::Charge => {
-                // At its run after its first, the world's next tick, he flies to his target short
-                // of half the two's reach, or to its point, in a flight of his own (`0x5192E0` at
-                // `0x519BD0`); landed, at the next tick, his rage's effects go (those keyed by 1094
-                // and `DAEMON_FORM`), its regeneration starts, he strikes his target within the
-                // reach, else the first of his hostiles within it, makes his blast about him and
-                // ends (at `0x519D41`).
+                // At its first run once its clip has blended in, 0.2 s, mostly the third tick of
+                // the world, he flies to his target short of half the two's reach, or to its
+                // point, in a flight of his own (`0x5192E0` at `0x519BD0`; it waits at `0x5194EF`
+                // while his `+0x241`, the slot blending in, holds, #4221); landed, at the next
+                // tick, his rage's effects go (those keyed by 1094 and `DAEMON_FORM`), its
+                // regeneration starts, he strikes his target within the reach, else the first of
+                // his hostiles within it, makes his blast about him and ends (at `0x519D41`).
                 if tick.seconds.is_none() {
                     continue;
                 }
                 if playing.struck == 0 {
+                    if done * playing.seconds < arts::clip_blend(arts::CLIP_BLEND, 1.0) {
+                        continue;
+                    }
                     playing.struck = 1;
                     let target = creatures
                         .get(playing.target)
