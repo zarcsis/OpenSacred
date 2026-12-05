@@ -880,6 +880,8 @@ pub const SWITCHED: [u32; 6] = [
 /// warrior, which takes it back only in one case of three (`0x4D4B70`).
 const BLACK_RIDER: u32 = 256;
 const GOBLIN_WARRIOR: u32 = 76;
+/// The black horse, which takes no idle action, as no creature riding takes one (`0x54EA61`).
+const BLACK_HORSE: u32 = 261;
 /// How far from the hero a creature of a behaviour goes dormant again (`0x5370B0`, the distance).
 pub const BEHAVES_WITHIN: f32 = 1_500.0;
 /// One that an animal may fear ([`Mind::fears`]): where it stands, whether it is an animal (the
@@ -3837,11 +3839,16 @@ enum Idle {
     Fidget(Fidget),
 }
 
-/// What the idle action makes a creature at `here` do (`0x54EA30`): in one case of ten it
-/// fidgets ([`fidget`]), else in one case of four it steps: within 150 along each axis, or home
-/// in one case of four, for a creature of an `Init` function or the start script; its place
-/// turned about the hero by −30° to +30°, for one of an `Enter` function; `None` otherwise.
+/// What the idle action makes a creature at `here` do (`0x54EA30`): nothing, before its rolls,
+/// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`) and for a black horse
+/// (`0x54EA61`, #4319); else in one case of ten it fidgets ([`fidget`]), else in one case of four
+/// it steps: within 150 along each axis, or home in one case of four, for a creature of an `Init`
+/// function or the start script; its place turned about the hero by −30° to +30°, for one of an
+/// `Enter` function; `None` otherwise.
 fn idle_action(mind: &Mind, here: Spot, hero: Spot, rng: &mut impl Dice) -> Option<Idle> {
+    if mind.rides.is_some() || mind.creature == BLACK_HORSE {
+        return None;
+    }
     if rng.below(10) == 0 {
         return Some(Idle::Fidget(fidget(mind.fun, rng)));
     }
@@ -11001,6 +11008,30 @@ mod tests {
         assert!((350..550).contains(&(steps + homes)), "{steps} {homes}");
         assert!(homes > 50 && homes < steps, "{steps} {homes}");
         assert!((130..270).contains(&fidgets), "{fidgets}");
+    }
+
+    #[test]
+    fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
+        let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));
+        let mut rider = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_RIDER, 5));
+        rider.rides = Some(true);
+        let horse = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_HORSE, 0));
+        let (mut rng, mut fresh) = (Rng::of(48, 22, 1), Rng::of(48, 22, 1));
+        for _ in 0..500 {
+            assert!(idle_action(&rider, here, hero, &mut rng).is_none());
+            assert!(idle_action(&horse, here, hero, &mut rng).is_none());
+        }
+        // No roll taken: the dice go on as fresh ones.
+        assert_eq!(
+            [(); 8].map(|()| rng.below(1000)),
+            [(); 8].map(|()| fresh.below(1000))
+        );
+        // On foot the rider fidgets and steps again, as any other creature.
+        rider.rides = None;
+        let acts = (0..500)
+            .filter(|_| idle_action(&rider, here, hero, &mut rng).is_some())
+            .count();
+        assert!((50..250).contains(&acts), "{acts}");
     }
 
     #[test]

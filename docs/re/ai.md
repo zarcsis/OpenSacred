@@ -113,6 +113,8 @@ A rider walks as its horse would, the game's rider and horse moving as one; a pl
 ## The idle action
 
 `0x54EA30` acts only on a creature that stands (AI 0, action 0, `+0x152` below 100), that no one owns and whose `REFKEY` is its type; when its group fights it alerts the group instead ("Groups" below).
+It returns at once, before its rolls, for a creature with a mount (`+0x1EC`, `0x54EA53`) and for any creature of the type 261, the black horse (`0x54EA61`), so that neither a rider on its horse nor a black horse fidgets or steps (read 2026-12-05 for #4315, **confirmed** by code; docs/re/horses.md, "Who steers").
+`opensacred-game` follows it since #4319 (`opensacred_rules::minds::Mind::think`, by its idle action); until #4319 a riding black rider fidgeted and stepped about as any idle creature.
 
 - In one case of ten it fidgets: half of those times with one of its model's `*_FUN_IDLE_*` clips (the slots 180 to 192, each tried with a chance of one half; 39 models have one), the other half with its attack's clip.
   Read 2026-11-07 for #1364 (`0x54EA30`, **confirmed** by code): `rand() % 10 == 9` fidgets; the clip is first its attack's, the action 4's slot of `0x5467A0` (79 + 5 × its class), and in one case of two (`rand() % 2 == 0`) the model's slots 180 to 192 that it has, found once and kept as a mask at `+0xF8`, are tried from 180 up, each taken where `rand() % 2` is not 0, the first taken played, the attack's where none is; the standing action (`+0x150` 0) then plays that slot (`+0x154`) once, its sub-state `+0x152` 101 (`0x65`), as a script's `PlayAnim` does, and the idle action passes over it meanwhile.
