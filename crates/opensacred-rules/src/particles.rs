@@ -19434,9 +19434,14 @@ mod tests {
             .collect();
         assert!(colours.len() > 50, "{}", colours.len());
         // Opaque at every life (#4246).
-        let (frame, colour) = NatureHealing::butterfly(&healing.system.particles[0]);
-        assert!(frame < 64 && (colour[3] - 1.0).abs() < f32::EPSILON);
-        assert!(healing.system.particles[0].life < 255.0);
+        let first = &healing.system.particles[0];
+        let (frame, colour) = NatureHealing::butterfly(first);
+        let [r, g, b] = first.colour;
+        assert_eq!(colour, [r, g, b, 1.0]);
+        assert!(r < 0.99);
+        assert_eq!(frame, age_frame(first.life, NATURE_HEALING_GRID));
+        assert!((2..64).contains(&frame), "{frame}");
+        assert!(first.life < 255.0);
         for _ in 0..200 {
             healing.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice);
         }
