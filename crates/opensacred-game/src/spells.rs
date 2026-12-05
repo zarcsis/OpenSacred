@@ -990,9 +990,6 @@ impl Skull {
     }
 }
 
-/// How high over a creature's place the skull aims, for its neck (**estimate**).
-const NECK_HEIGHT: f32 = 90.0;
-
 /// Sends the death's kiss's skull of `caster` at `target` from `from`, her neck, with its curse's
 /// value and its bleeding's, for `life` seconds on `level` (`0x51042C`, the FX event `0x75`): it
 /// leaves her going straight up.
@@ -1021,9 +1018,11 @@ pub fn kiss(
     ));
 }
 
-/// Flies each skull at 150 a second, turning toward its aim by at most 3 radians a second: its
-/// target's neck, else the nearest hostile creature's within about 316, else hovering about its
-/// caster's (`0x5A6680` with the flag `0x10000`); each hostile creature it touches (20 and its
+/// Flies each skull at 150 a second, turning toward its aim by at most 3 radians a second, its
+/// speed and its turn the effects' frame's as a soul's ([`homing`], #4222): its target's neck,
+/// else the nearest hostile creature's within about 316, else its caster's within 50 at random
+/// along each of the frame's axes on the ground, rolled anew at each run (`0x5A6680` with the flag
+/// `0x10000`, `0x5A7DBF`); each hostile creature it touches (20 and its
 /// size) that holds no effect keyed by 1033 takes the effects 2 and 1 of its curse and 23 of its
 /// bleeding for 5 s keyed by 1033, and the skull turns to the nearest other one so uncursed within
 /// 1,000, ending without one (`0x5ABD80` at `0x5AF091`); past its life or at a cell that may not
@@ -1039,6 +1038,11 @@ fn skulls(
     heights: Res<crate::terrain::Heights>,
     mut skulls: Query<(Entity, &mut Skull, &mut Transform)>,
     casters: Query<&Transform, (With<Body>, Without<Skull>)>,
+    (children, bones, worn): (
+        Query<&Children>,
+        Query<(&Name, &GlobalTransform)>,
+        crate::making::Worn,
+    ),
     creatures: Query<
         (
             Entity,
@@ -1088,31 +1092,32 @@ fn skulls(
         if skull.target.and_then(foe).is_none() {
             skull.target = nearest(opensacred_rules::arts::SKULL_LOOKS, false, &given);
         }
-        // Its aim: its target's neck, else about its caster's, ±50 along each axis.
-        let aim = match skull.target.and_then(foe) {
-            Some((_, at, ..)) => at.translation + Vec3::Y * NECK_HEIGHT,
-            None => {
-                let Ok(caster) = casters.get(skull.caster) else {
-                    commands.entity(entity).despawn();
-                    continue;
-                };
-                let mut roll = || f32::from(u16::try_from(dice.0.below(101)).unwrap_or(50)) - 50.0;
-                caster.translation + Vec3::new(roll(), NECK_HEIGHT, roll())
-            }
+        // Its aim: its target's neck, else about its caster's, ±50 along each of the frame's axes
+        // on the ground.
+        let target = skull.target.and_then(foe).map(|(target, ..)| target);
+        let whom = target.unwrap_or(skull.caster);
+        let Some(mut aim) = crate::making::bone(whom, &SOUL_AIM, &children, (&bones, &worn))
+            .or_else(|| match target {
+                Some(_) => creatures.get(whom).ok().map(|(_, at, ..)| at.translation),
+                None => casters.get(whom).ok().map(|at| at.translation),
+            })
+        else {
+            commands.entity(entity).despawn();
+            continue;
         };
-        let want = (aim - here).normalize_or_zero();
-        let angle = skull.direction.angle_between(want);
-        if want != Vec3::ZERO && angle > 0.001 {
-            let axis = skull
-                .direction
-                .cross(want)
-                .try_normalize()
-                .unwrap_or(Vec3::Y);
-            let turn = angle.min(opensacred_rules::arts::SKULL_TURNS * dt);
-            skull.direction =
-                (Quat::from_axis_angle(axis, turn) * skull.direction).normalize_or(Vec3::Y);
+        if target.is_none() {
+            let mut jitter = || fight_seconds(dice.0.below(0x8000)) / 32_767.0 * 100.0 - 50.0;
+            let (x, y) = (jitter(), jitter());
+            aim += crate::iso::flight([x, y]);
         }
-        let next = here + skull.direction * opensacred_rules::arts::SKULL_SPEED * dt;
+        let (turned, step) = homing(
+            skull.direction,
+            aim - here,
+            |angle| angle.min(opensacred_rules::arts::SKULL_TURNS * dt),
+            opensacred_rules::arts::SKULL_SPEED * dt,
+        );
+        skull.direction = turned;
+        let next = here + step;
         transform.translation = next;
         let cell = crate::paths::cell_of(next.x, next.z);
         if skull.left <= 0.0 || !heights.walkable_on(cell, level) {
