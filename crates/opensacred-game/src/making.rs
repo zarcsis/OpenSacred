@@ -1458,6 +1458,11 @@ fn make(
                 }
             }
             body.stop();
+            // Its clip starts in this run, or its shot or its act where it has none, as the
+            // original's executor's first run plays its clip at the tick its action is set
+            // (`0x4FD0F0`): the arts' captures time their frames from here (`tools/game/arts.py`,
+            // #4272).
+            info!("making: {} begins where the hero stands", making.art);
             // A combo's step at its own level (`0x56ABE0`).
             let (Some(style), Some(level)) = (
                 arts::style(making.art),
