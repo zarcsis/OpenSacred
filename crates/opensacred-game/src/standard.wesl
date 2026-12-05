@@ -50,7 +50,7 @@ const OPAQUE: f32 = 254.5 / 255.0;
 /// (`models::CUTOFF`).
 const CUTOFF: f32 = 64.5 / 255.0;
 
-/// The device's default material's specular power (`models::specular`).
+/// The device's default material's specular power (`models::Specular`).
 const SPECULAR_POWER: f32 = 30.0;
 /// The world's ambient light, of which a model takes its share `s` (docs/re/drawing.md, "The
 /// models' light"): 0.7 times the world's colour at its place.
@@ -254,7 +254,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
     // colour `g` at its place, and each effect's light's diffuse in its colour, falling by
     // `1 / (1 + 0.000125 d²)` within 200 of its own place (`0x642B90`); each channel held at 1,
     // times the texel in the frame's sRGB values, as the device modulates them. Where the draw
-    // turns the specular on (`models::specular`, `SPECULARENABLE`), the Blinn-Phong term of the
+    // turns the specular on (`models::Specular`, `SPECULARENABLE`), the Blinn-Phong term of the
     // default material's power 30 in each light's colour is added after the texture. The normal is
     // the vertices' own, unflipped, as the device takes it; the sun is the world's directional
     // light, its direction the original's.

@@ -2595,6 +2595,8 @@ An NPC given the effect 58 (by the console's `effect`; the burrowing gives it to
 The Dwarf of a new game took `A` from 25.5 to 31 under the steel, his fire and poison resistances from 1.8 and 1.3 to 43.5 under the armour, his `D` from 25.2 to 22 under the greed and to 35 under the burrowing; two mines laid as he walked went off under a goblin of level 1 and killed it.
 The sign's effect 35 is left out, a marker held while the sign lasts that changes nothing ("The effects"), unless the cast's test refuses a second cast by its key, which #2844 asks; the mines, their sign and their blast look as the original's since #1092 (docs/re/effects.md, "The Dwarf's mines").
 The hero's walk now takes its pace from its effects too (the quickening's, the burrowing's).
+Compared 2026-12-05 beside the original for #4218 (docs/re/effects.md, "The Dwarf's mines" and docs/re/effects.md, "The Dwarf's burrowing"; **confirmed** by the frames of both): the mines' sign draws as the original's, its ring hidden only where his own model stands over it, which his facing decides, as neither spell turns him ("The spells' cast"); the burrowing's dome in the game showed paler and duller, its lit and added passes drawn in either order and its lit pass with a specular highlight that the original's draws not, and since #4218 its added pass is drawn last and its lit pass draws no highlight, the rest of the gap left to #4226.
+The game's saves keep the hero's heading (`saves`, #3744), so that the two all-arts Dwarfs' facings come from the saves' making, each from its own new game (**estimate**).
 
 #### The Daemon's spells
 

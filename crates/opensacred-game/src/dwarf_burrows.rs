@@ -29,6 +29,12 @@ use crate::models::{self as model_looks, Anchors, ModelMaterial, Pass, in_order}
 /// How far over the ground the glow lies, in the models' units, clear of its triangles.
 const GROUND_LIFT: f32 = 0.5;
 
+/// How much later in the objects' layer the added pass's copies sort than the lit pass's meshes
+/// they copy, in world units along the line of sight: two steps of the order's float there
+/// (`blended::Layer::bias`), so that each copy draws over its mesh rather than tie with it in
+/// Bevy's sort, which draws either first (#4218).
+const ADDED_AFTER_LIT: f32 = 1.0;
+
 /// A model's mesh as its scene makes it, which the dome's passes dress and copy.
 type ModelMesh = (
     Entity,
@@ -190,11 +196,26 @@ fn make(
                     .id()
             })
         });
-        // The lit pass's material and the added pass's, which every phase's meshes share.
+        // The lit pass's material and the added pass's, which every phase's meshes share. The lit
+        // pass draws no specular highlight: the draw turns `0x80` on (`0x7B9B72`), but the lit
+        // pass's states turn it off again (`0x40D0EF`).
         let [lit, added] = looks.textures.clone();
+        let mut added = in_order(
+            StandardMaterial {
+                base_color: Color::WHITE,
+                base_color_texture: added,
+                unlit: true,
+                ..default()
+            },
+            &anchors,
+            Pass::Added(Layer::Objects),
+        );
+        // The added pass over the lit one, as the original draws them (`0x7B9BD6`, then
+        // `0x7B9C30`): its copies sort after their meshes, at the same places, by their order's
+        // bias (`blended`'s sense: higher later), a world unit, too little to pass another model.
+        added.base.depth_bias += ADDED_AFTER_LIT;
         let made = [
-            // Its lit pass with the device's specular highlights (`0x80`, #3169).
-            model_looks::specular(in_order(
+            in_order(
                 StandardMaterial {
                     base_color: Color::WHITE,
                     base_color_texture: lit,
@@ -203,17 +224,8 @@ fn make(
                 },
                 &anchors,
                 Pass::Blended(Layer::Objects),
-            )),
-            in_order(
-                StandardMaterial {
-                    base_color: Color::WHITE,
-                    base_color_texture: added,
-                    unlit: true,
-                    ..default()
-                },
-                &anchors,
-                Pass::Added(Layer::Objects),
             ),
+            added,
         ]
         .map(|material| materials.add(material));
         let glow = meshes.add(empty());
