@@ -3314,7 +3314,9 @@ impl Mind {
     /// What a creature with a ranged weapon that fights the hero does next, by what it sees and
     /// whether a straight line leads to the hero (`clear`), as `0x4DBFC0` keeps it 300 to 800
     /// from the hero: while its shot plays it waits; deciding, it shoots from 250 to 650, else it
-    /// moves to its band; moving, it gives up farther than 2,000; nearer than 300, up to ten times
+    /// orders nothing in that tick, a walk going on, and moves to its band from the next (docs/re/
+    /// fight.md, "The tick between the decision and the move", #4306); moving, it gives up farther
+    /// than 2,000; nearer than 300, up to ten times
     /// since it last decided and not fled, it backs off once it stands, as far again from the
     /// hero, at a walk backwards in one case of two, else at a run (a walk for one of class 5); farther than
     /// 800 it comes on, after the hero as it moves, stopping within 450; between, without a
@@ -3400,7 +3402,10 @@ impl Mind {
             if let Some(switch) = self.switches(d, targeted, within, rng) {
                 return Some(switch);
             }
+            // Else it takes the sub-state 1 and orders nothing in that update: its move, or its
+            // shot beyond 650, comes at its next, a walk going on meanwhile (`0x4DCB31`, #4306).
             self.deciding = false;
+            return None;
         }
         if d > GIVES_UP {
             self.leaves_fight();
@@ -8096,9 +8101,18 @@ mod tests {
                 "{d}"
             );
         }
-        // At 700 it moves to its band, where it shoots along a straight line, but not while its
-        // shot plays.
+        // At 700 it orders nothing as it decides, its walk going on, and shoots in its band along
+        // a straight line at the next tick (#4306), but not while its shot plays.
         let mut bandit = archer();
+        let strolling = Some(Walking {
+            target: at(0.0, 300.0),
+            comes_on: false,
+            runs: false,
+        });
+        assert_eq!(
+            bandit.pursue(&at_range(700.0, strolling), || true, &mut rng),
+            None
+        );
         let shot = bandit.pursue(&at_range(700.0, None), || true, &mut rng);
         assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
         let playing = Pursuit {
@@ -8142,6 +8156,11 @@ mod tests {
     fn an_archer_backs_off_ten_times_then_shoots_near() {
         let mut rng = Rng::of(48, 38, 2);
         let mut bandit = archer();
+        // Deciding, it orders nothing (#4306).
+        assert_eq!(
+            bandit.pursue(&at_range(200.0, None), || true, &mut rng),
+            None
+        );
         let (mut runs, mut walks) = (0, 0);
         for _ in 0..10 {
             match bandit.pursue(&at_range(200.0, None), || true, &mut rng) {
@@ -8181,7 +8200,11 @@ mod tests {
             bandit.pursue(&at_range(200.0, None), || true, &mut rng),
             Some(Pursues::Shoots { .. })
         ));
-        // A shot counts the backs anew.
+        // A shot counts the backs anew, its next decision a tick before its back off.
+        assert_eq!(
+            bandit.pursue(&at_range(200.0, None), || true, &mut rng),
+            None
+        );
         assert!(matches!(
             bandit.pursue(&at_range(200.0, None), || true, &mut rng),
             Some(Pursues::BacksOff { .. })
@@ -8192,6 +8215,11 @@ mod tests {
     fn an_archer_comes_on_from_afar_goes_round_without_a_line_and_gives_up_beyond_2000() {
         let mut rng = Rng::of(48, 38, 3);
         let mut bandit = archer();
+        // Deciding, it orders nothing; it comes on at the next tick (#4306).
+        assert_eq!(
+            bandit.pursue(&at_range(900.0, None), || true, &mut rng),
+            None
+        );
         assert_eq!(
             bandit.pursue(&at_range(900.0, None), || true, &mut rng),
             Some(Pursues::ComesOn {
@@ -8262,17 +8290,26 @@ mod tests {
             after_shot(500.0, false, &mut rng),
             (Some(Pursues::GivesUp), false)
         );
-        // Within 800 along its line, it decides again: it shoots, or moves to its band.
+        // Within 800 along its line, it decides again: it shoots from 250 to 650, else it orders
+        // nothing and acts in its band at the next tick (#4306).
         assert!(matches!(
             after_shot(630.0, true, &mut rng),
             (Some(Pursues::Shoots { .. }), true)
         ));
+        assert_eq!(after_shot(750.0, true, &mut rng), (None, true));
+        let mut bandit = archer();
+        bandit.pursue(&at_range(630.0, None), || true, &mut rng);
+        bandit.pursue(&at_range(750.0, None), || true, &mut rng);
         assert!(matches!(
-            after_shot(750.0, true, &mut rng),
-            (Some(Pursues::Shoots { .. }), true)
+            bandit.pursue(&at_range(750.0, None), || true, &mut rng),
+            Some(Pursues::Shoots { .. })
         ));
         // Before any shot, as its fight starts, it comes on from beyond 800.
         let mut bandit = archer();
+        assert_eq!(
+            bandit.pursue(&at_range(875.0, None), || true, &mut rng),
+            None
+        );
         assert!(matches!(
             bandit.pursue(&at_range(875.0, None), || true, &mut rng),
             Some(Pursues::ComesOn { .. })
@@ -8281,6 +8318,10 @@ mod tests {
         let mut follower = archer();
         follower.flags |= FOLLOWS;
         follower.pursue(&at_range(630.0, None), || true, &mut rng);
+        assert_eq!(
+            follower.pursue(&at_range(875.0, None), || true, &mut rng),
+            None
+        );
         assert!(matches!(
             follower.pursue(&at_range(875.0, None), || true, &mut rng),
             Some(Pursues::ComesOn { .. })
@@ -8342,7 +8383,11 @@ mod tests {
         let (mut melee, mut weapons, mut bits) = (0, HashSet::new(), 0);
         for _ in 0..400 {
             let mut bandit = archer();
-            match bandit.pursue(&attacked(190.0), || true, &mut rng) {
+            // Its switch as it decides, else its back off at the next tick (#4306).
+            let next = bandit
+                .pursue(&attacked(190.0), || true, &mut rng)
+                .or_else(|| bandit.pursue(&attacked(190.0), || true, &mut rng));
+            match next {
                 Some(Pursues::ToMelee(Some(weapon))) => {
                     melee += 1;
                     weapons.insert(weapon);
@@ -8362,6 +8407,7 @@ mod tests {
         for sight in [at_range(190.0, None), attacked(200.0)] {
             for _ in 0..50 {
                 let mut bandit = archer();
+                assert_eq!(bandit.pursue(&sight, || true, &mut rng), None);
                 let next = bandit.pursue(&sight, || true, &mut rng);
                 assert!(matches!(next, Some(Pursues::BacksOff { .. })), "{next:?}");
             }
@@ -8454,7 +8500,12 @@ mod tests {
             .count();
         assert!((60..140).contains(&gone), "{gone}");
         for _ in 0..50 {
-            let next = skeleton().pursue(&at_range(160.0, None), || true, &mut rng);
+            let mut archer = skeleton();
+            assert_eq!(
+                archer.pursue(&at_range(160.0, None), || true, &mut rng),
+                None
+            );
+            let next = archer.pursue(&at_range(160.0, None), || true, &mut rng);
             assert!(matches!(next, Some(Pursues::BacksOff { .. })), "{next:?}");
         }
         // Not at 150 itself; the distance is the hero's from where the archer stands.
