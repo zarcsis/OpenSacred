@@ -1,6 +1,7 @@
 //! The archers' arrows (#391; docs/re/fight.md, "The archers"): a shot's arrow, `ARROW_LONG.GRN`
 //! (type 3070), leaves its shooter's left hand (`Bip01 L Hand`) toward its target's neck
-//! (`Bip01 Neck`, `0x44CBB0`), flies straight at 600 a second for 1.5 s, ends on a cell that may
+//! (`Bip01 Neck`, `0x44CBB0`), flies straight at 600 a second of the effects' frame for 1.5 s
+//! ([`frame`]), ends on a cell that may
 //! not be walked on but the ground's nibble 2 or at the ground, and in each frame hits its target,
 //! or the first creature, nearer its way than the sum of the two sizes, alive and hostile to the
 //! shooter (`0x5BB010`): the hit is the fight's ([`fight::Hit`], at range), and the arrow sticks
@@ -387,6 +388,20 @@ fn lay_trail(
     }
 }
 
+/// The effects' frame, in which the arrows fly, as the rules take it (`0x5BB010`, `0x623AD0`;
+/// docs/re/fight.md, "The archers"): a unit [`iso::flight`]'s across the screen and down it, and
+/// [`iso::MODEL_SCALE`] high, so that an arrow goes 1.516 world units a unit across the screen and
+/// 1.356 up or down it.
+fn frame() -> arrows::Frame {
+    let across = iso::flight([1.0, 0.0]);
+    let down = iso::flight([0.0, 1.0]);
+    arrows::Frame {
+        across: Spot::new(across.x, across.z),
+        down: Spot::new(down.x, down.z),
+        up: iso::MODEL_SCALE,
+    }
+}
+
 /// The rules' point of world point `at`.
 fn point(at: Vec3) -> Point {
     Point::new(Spot::new(at.x, at.z), at.y)
@@ -478,7 +493,7 @@ fn loose(
             Some(_) => target,
             None => bone(shot.target, NECK).unwrap_or(target),
         };
-        let first = arrows::Arrow::new(point(from), point(toward));
+        let first = arrows::Arrow::new(point(from), point(toward), frame());
         let level = ways.get(shot.shooter).ok().and_then(|way| way.level);
         let art = shot.special.map(|special| special.art);
         let kind = arrows::projectile(art);
@@ -528,15 +543,15 @@ fn loose(
                     Spot::new(from.x, from.z),
                     Spot::new(toward.x, toward.z),
                     walkable,
+                    frame(),
                 )
             })
-            .map(|steps| {
+            .map(|(steps, length)| {
                 // An object 887 at each step, at the hand's height (the FX event `0x68`, #2279).
                 let along = (toward - from).with_y(0.0);
                 for step in &steps {
                     crate::hard_rays::lay(&mut commands, Vec3::new(step.x, from.y, step.y), along);
                 }
-                let length = f32::from(u16::try_from(steps.len()).unwrap_or(0)) * arrows::RAY_STEP;
                 debug!("arrows: the ray of {} reaches {length:.0}", shot.shooter);
                 length
             });
@@ -550,7 +565,7 @@ fn loose(
         // The blades home on their target for their time (`0x5BD2D0`).
         let (first, homing) = match (shot.special.and_then(|special| special.seconds), ray) {
             (Some(seconds), _) => (
-                arrows::Arrow::homing(point(from), point(toward), seconds),
+                arrows::Arrow::homing(point(from), point(toward), seconds, frame()),
                 Some(Homing {
                     aim: toward.y - target.y,
                     wait: 0.0,
@@ -582,8 +597,8 @@ fn loose(
                     Some(bone(foe, NECK).unwrap_or(place))
                 });
             let flight = match aimed {
-                Some(at) => arrows::Arrow::new(point(from), point(at)),
-                None => first.turned_by(arrows::fanned_for(i, count, art)),
+                Some(at) => arrows::Arrow::new(point(from), point(at), frame()),
+                None => first.turned_by(arrows::fanned_for(i, count, art), frame()),
             };
             debug!(
                 "arrows: {} looses an arrow at {} from {:.0},{:.0},{:.0} toward {:.0},{:.0},{:.0}",
@@ -721,7 +736,7 @@ fn fly(
                 let at = world(p);
                 heights.standing(at.x, at.z, level)
             };
-            arrow.flight.home(dt, toward, walkable, ground);
+            arrow.flight.home(dt, toward, walkable, ground, frame());
             transform.rotation = pointing(arrow.flight.velocity());
         }
         let open = |p: Point| {
@@ -846,7 +861,7 @@ fn fly(
                             }
                             Err(_) => random(&mut dice),
                         };
-                        arrow.flight.turn(direction);
+                        arrow.flight.turn(direction, frame());
                         arrow.shooter = hero_entity;
                         // Its target the hero that sent it back (`+0x204`), which it meets no
                         // more: it strikes the first creature hostile to the hero on its way, its
@@ -857,7 +872,7 @@ fn fly(
                     }
                     arrows::Deflected::Away => {
                         let direction = random(&mut dice);
-                        arrow.flight.turn(direction);
+                        arrow.flight.turn(direction, frame());
                         arrow.shooter = hero_entity;
                         transform.rotation = pointing(arrow.flight.velocity());
                     }
@@ -1202,6 +1217,7 @@ mod tests {
                 ground: Spot::new(300.0, 0.0),
                 height: 10.0,
             },
+            frame(),
         );
         world.spawn((
             Arrow {
