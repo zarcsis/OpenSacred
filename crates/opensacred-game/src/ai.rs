@@ -1473,8 +1473,9 @@ impl Default for FightRules {
 /// walkable cells to the hero, and without a way to it, goes for the door in its way, or gives
 /// up (`opensacred_rules::minds::Mind::blocked`). One with a ranged weapon keeps 300 to 800 from
 /// the hero (`0x4DBFC0`, #391): it backs off, comes on, goes round where no straight line leads to
-/// the hero, and shoots, standing turned to the hero. As a strike in melee ends, its next chains
-/// or waits for the AI's two steps, as the rules decide (`Mind::ends_strike`, #466).
+/// the hero, and shoots, standing turned to the hero. As a strike in melee ends, its next chains,
+/// or it stands for the tick of the strike's end and that of its decision and acts at the one
+/// after, as the rules decide (`Mind::ends_strike`, #466, #4308).
 /// One that fights a creature, its foe (#630), fights it so, in melee or at range (#670), steered
 /// by the foe alone without places about it; it leaves the fight once its foe is dead or gone
 /// (**hypothesis**).
@@ -1486,7 +1487,6 @@ impl Default for FightRules {
 fn pursue(
     mut commands: Commands,
     mut lines: MessageWriter<crate::voices::Speak>,
-    tick: Res<crate::frame::WorldTick>,
     mut minds: ResMut<Minds>,
     (heights, dungeons, crowd): (
         Res<Heights>,
@@ -1563,7 +1563,6 @@ fn pursue(
     ),
     (mut hits, mut passes): (MessageWriter<crate::fight::Hit>, MessageWriter<SwoopPassed>),
 ) {
-    let dt = tick.seconds.unwrap_or_default();
     let Some((
         the_hero,
         hero,
@@ -1738,7 +1737,7 @@ fn pursue(
         (rank, casting, _, _, shot_ended, hands),
     ) in &mut creatures
     {
-        mind.rest(dt);
+        mind.begins_update();
         if ended {
             let roll = minds.rng.below(4);
             if mind.ends_strike(roll) {
@@ -1824,7 +1823,8 @@ fn pursue(
         };
         // Gone into its fight at this tick or the ones before, it stands until its fight's first
         // decision acts, a walk it began before going on until its melee decides (`0x542B20`,
-        // `0x4E0300`, #4289, #4300).
+        // `0x4E0300`, #4289, #4300); so after a strike that did not chain and after its switch
+        // from a bow, until its melee's next decision acts (`0x4E09D7`, #4308).
         match mind.takes_up() {
             TakeUp::Acts => {}
             TakeUp::Waits => continue,
