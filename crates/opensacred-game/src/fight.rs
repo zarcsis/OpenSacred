@@ -2492,20 +2492,20 @@ fn keep_health(
     }
 }
 
-/// How long a damage's number shows, in seconds, and how long of it at full strength before it
-/// fades out; how high over the target's feet it starts, in world units, and how fast it rises,
-/// in screen pixels a second at zoom 1; its colour over another than the hero and over the hero.
-/// As seen in the original (#470): pure yellow and pure red, full for about 0.7 s and gone 1.5 to
-/// 2.2 s after the hit, rising about 30 pixels a second; its code is not read.
-const NUMBER_SHOWS: f32 = 2.0;
-const NUMBER_FULL: f32 = 0.7;
+/// How long a damage's number shows, in seconds: its alpha falls by 60 of its 255 a second from
+/// its start, and it is freed below 0 (`0x41E4D0`, `0x41E520`, #4255); how high over the
+/// target's feet it starts, in world units, and how fast it rises, in the interface's pixels a
+/// second, whatever the zoom (its velocity (0, −25)); its colour over another than the hero and
+/// over the hero (`0x5325BD`).
+const NUMBER_SHOWS: f32 = 255.0 / 60.0;
 const NUMBER_ABOVE: f32 = 110.0;
-const NUMBER_RISES: f32 = 30.0;
+const NUMBER_RISES: f32 = 25.0;
 const NUMBER_COLOR: Color = Color::srgb(1.0, 1.0, 0.0);
 const HERO_HIT: Color = Color::srgb(1.0, 0.0, 0.0);
 const NUMBER_SIZE: f32 = 16.0;
-/// How wide a number's box is, in logical pixels, centred over the place.
-const NUMBER_WIDTH: f32 = 80.0;
+/// The height of the font's capitals at [`NUMBER_SIZE`], in the interface's pixels: a number's
+/// box in the layout is its text's width and this height, 2 pixels larger each way (`0x41E590`).
+const NUMBER_CAP: f32 = 11.0;
 
 /// A damage's number over the place of its target, rising and fading until its time is out.
 #[derive(Component)]
@@ -2517,15 +2517,32 @@ struct Number {
     label: Option<Entity>,
 }
 
-/// How far a number has risen, in world units, and its strength, 1 to 0, with `left` seconds of
-/// its time left: full for its first moments, then fading out to its end.
+/// How far a number has risen, in the interface's pixels, and its strength, 1 to 0, with `left`
+/// seconds of its time left: fading from its start (`0x41E520`).
 fn shown(left: f32) -> (f32, f32) {
-    let risen = crate::iso::height(NUMBER_RISES) * (NUMBER_SHOWS - left);
-    (risen, (left / (NUMBER_SHOWS - NUMBER_FULL)).min(1.0))
+    (
+        NUMBER_RISES * (NUMBER_SHOWS - left),
+        (left / NUMBER_SHOWS).clamp(0.0, 1.0),
+    )
 }
 
-/// Shows each damage's number over its place, rising and, after its first moments, fading, and
-/// takes it away when its time is out.
+/// A number's label: its place, its colour, whether it shows and its measured size.
+type NumberLabels<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut Node,
+        &'static mut TextColor,
+        &'static mut Visibility,
+        &'static ComputedNode,
+    ),
+>;
+
+/// Shows each damage's number over its place, rising and fading, and takes it away when its
+/// time is out. The numbers are laid out anew at each frame, older first, by the labels' search
+/// (`0x60E8A0`, `cLabelLayout`, #4240): a number where one before it stands moves to the search's
+/// first free place, the second of two at one place 14 pixels up, and one of no free place is
+/// not drawn.
 fn rise(
     mut commands: Commands,
     time: Res<Time>,
@@ -2533,11 +2550,14 @@ fn rise(
     cameras: Query<(&Camera, &GlobalTransform), crate::iso::Eye>,
     ui_scale: Res<UiScale>,
     mut numbers: Query<(Entity, &mut Number)>,
-    mut labels: Query<(&mut Node, &mut TextColor)>,
+    mut labels: NumberLabels,
 ) {
     let Some((camera, view)) = cameras.iter().next() else {
         return;
     };
+    // Each measured number's time left, its label and its box wanted: its text's width and the
+    // capitals' height, 2 pixels larger each way, centred over its place and risen.
+    let mut wanted: Vec<(f32, Entity, Rect)> = Vec::new();
     for (entity, mut number) in &mut numbers {
         number.left -= time.delta_secs();
         if number.left <= 0.0 {
@@ -2548,42 +2568,71 @@ fn rise(
             continue;
         }
         let (risen, strength) = shown(number.left);
-        let Ok(point) = camera.world_to_viewport(view, number.at + Vec3::Y * risen) else {
+        let color = number.color.with_alpha(strength);
+        let Some((label, (_, mut text, mut visibility, computed))) = number
+            .label
+            .and_then(|label| labels.get_mut(label).ok().map(|found| (label, found)))
+        else {
+            // Hidden until its text is measured; drawn as the original's `" %d "` (`0x8EB478`).
+            let label = commands
+                .spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        ..default()
+                    },
+                    Text::new(format!(" {} ", number.text)),
+                    TextFont {
+                        font: assets.load(FONT).into(),
+                        font_size: FontSize::Px(NUMBER_SIZE),
+                        ..default()
+                    },
+                    TextColor(color),
+                    Visibility::Hidden,
+                    DespawnOnExit(AppState::InGame),
+                ))
+                .id();
+            number.label = Some(label);
             continue;
         };
+        text.0 = color;
+        let width = computed.size().x * computed.inverse_scale_factor();
+        let Ok(point) = camera.world_to_viewport(view, number.at) else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        if width <= 0.0 {
+            continue;
+        }
         // The window's pixels in the interface's, which `UiScale` scales (`hud::scale`).
         let point = point / ui_scale.0;
-        let (left, top) = (Val::Px(point.x - NUMBER_WIDTH / 2.0), Val::Px(point.y));
-        let color = number.color.with_alpha(strength);
-        match number.label.map(|label| labels.get_mut(label)) {
-            Some(Ok((mut node, mut text))) => {
-                node.left = left;
-                node.top = top;
-                text.0 = color;
+        let size = Vec2::new(width, NUMBER_CAP) + 2.0;
+        let corner = Vec2::new(point.x - size.x / 2.0, point.y - risen);
+        wanted.push((
+            number.left,
+            label,
+            Rect::from_corners(corner, corner + size),
+        ));
+    }
+    // Older first, as the engine's texts take their slots in turn (**hypothesis** where a newer
+    // one takes a slot an older one freed).
+    wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let corners: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.min).collect();
+    let sizes: Vec<Vec2> = wanted.iter().map(|(_, _, rect)| rect.size()).collect();
+    let order: Vec<usize> = (0..wanted.len()).collect();
+    let laid = crate::labels::lay_out_in(&order, &corners, &sizes);
+    for ((_, label, _), laid) in wanted.iter().zip(laid) {
+        let Ok((mut node, _, mut visibility, _)) = labels.get_mut(*label) else {
+            continue;
+        };
+        match laid {
+            Some(rect) => {
+                // The text within its box's margin of a pixel.
+                node.left = Val::Px(rect.min.x + 1.0);
+                node.top = Val::Px(rect.min.y);
+                visibility.set_if_neq(Visibility::Inherited);
             }
-            _ => {
-                let label = commands
-                    .spawn((
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left,
-                            top,
-                            width: Val::Px(NUMBER_WIDTH),
-                            justify_content: JustifyContent::Center,
-                            ..default()
-                        },
-                        Text::new(number.text.clone()),
-                        TextFont {
-                            font: assets.load(FONT).into(),
-                            font_size: FontSize::Px(NUMBER_SIZE),
-                            ..default()
-                        },
-                        TextColor(color),
-                        TextLayout::justify(Justify::Center),
-                        DespawnOnExit(AppState::InGame),
-                    ))
-                    .id();
-                number.label = Some(label);
+            None => {
+                visibility.set_if_neq(Visibility::Hidden);
             }
         }
     }
@@ -4067,14 +4116,23 @@ mod tests {
     }
 
     #[test]
-    fn a_number_rises_30_pixels_a_second_and_fades_after_its_first_moments() {
+    fn a_number_rises_25_pixels_a_second_and_fades_from_its_start() {
         assert_eq!(shown(NUMBER_SHOWS), (0.0, 1.0));
-        // Full for 0.7 s, half at 1.35 s, gone at 2 s.
-        assert_eq!(shown(NUMBER_SHOWS - NUMBER_FULL).1, 1.0);
-        assert!((shown(0.65).1 - 0.5).abs() < 1e-6);
+        // 60 of the alpha's 255 a second: 135 of it 2 s on, 50 pixels risen, gone at 4.25 s.
+        let (risen, strength) = shown(NUMBER_SHOWS - 2.0);
+        assert!((risen - 50.0).abs() < 1e-3);
+        assert!((strength - 135.0 / 255.0).abs() < 1e-6);
+        assert!((NUMBER_SHOWS - 4.25).abs() < 1e-6);
         assert_eq!(shown(0.0).1, 0.0);
-        // A second risen: 30 pixels at zoom 1, a world unit's height showing as 1.1 pixels.
-        let (risen, _) = shown(NUMBER_SHOWS - 1.0);
-        assert!((risen - crate::iso::height(30.0)).abs() < 1e-3 && (27.0..28.0).contains(&risen));
+    }
+
+    #[test]
+    fn two_numbers_at_one_place_stand_one_over_the_other() {
+        // " 30 " twice at one place, as the original laid them (#4240): the second 14 up.
+        let size = Vec2::new(29.0, NUMBER_CAP) + 2.0;
+        let corner = Vec2::new(346.0, 264.0);
+        let laid = crate::labels::lay_out_in(&[0, 1], &[corner; 2], &[size; 2]);
+        assert_eq!(laid[0].map(|rect| rect.min), Some(corner));
+        assert_eq!(laid[1].map(|rect| rect.min), Some(corner - Vec2::Y * 14.0));
     }
 }
