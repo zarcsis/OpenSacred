@@ -1032,10 +1032,12 @@ pub fn kiss(
     reason = "a Bevy system takes its queries with their filters"
 )]
 fn skulls(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut dice: ResMut<Dice>,
-    heights: Res<crate::terrain::Heights>,
+    (mut commands, time, mut dice, heights): (
+        Commands,
+        Res<Time>,
+        ResMut<Dice>,
+        Res<crate::terrain::Heights>,
+    ),
     mut skulls: Query<(Entity, &mut Skull, &mut Transform)>,
     casters: Query<&Transform, (With<Body>, Without<Skull>)>,
     (children, bones, worn): (
