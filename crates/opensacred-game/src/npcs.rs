@@ -14840,9 +14840,10 @@ fn hits_within(size: u32, other: u32) -> f32 {
 /// 0, so that its first bolt leaves at the first tick after its start (#3303) and a railgun's
 /// second at the first tick after it at which the stance has played 0.6 of its loop
 /// (`opensacred_rules::arts::second_bolt_due`, #3562). A shot ends at the second tick after its
-/// arrow or its last bolt, whatever is left of its clip (`0x4DCB80`'s sub-state 2; seen, #3312),
-/// one that plays no clip at the first after a railgun's second bolt
-/// (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
+/// arrow or its last bolt, whatever is left of its clip, and never at its clip's end, a clip
+/// played out before that tick holding its last pose till then (`0x4DCB80`'s sub-state 2,
+/// `0x4DFD47`; seen, #3312, #4315), one that plays no clip at the first after a railgun's second
+/// bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
 /// ([`ShotEnded`]); one that played no clip starts its standing clip anew at the rate 1.0,
 /// blended in over 0.2 s from its other node ([`Clips::again`]).
 #[expect(
@@ -15016,22 +15017,27 @@ fn strike(
             continue;
         };
         let done = active.seek_time() / length;
-        // At a tick, or as the clip ends between two, which the next tick's thought then sees; a
-        // second hit for a creature of the heroes' class alone, with two weapons whatever the clip
-        // (`0x4EA1F0`, `0x4E726C`, #2748, #3686); the first marked whether or not the target is
-        // within reach (`0x4EA304`), so that one beyond it takes nothing that swing.
-        let due = (tick.seconds.is_some() || active.is_finished())
-            && match (strikes.shot, strikes.struck) {
-                (Some(_), 0) => opensacred_rules::minds::looses(fractions[0], done),
-                (Some(_), _) => false,
-                (None, struck) => opensacred_rules::minds::hit_due(
-                    fractions,
-                    struck,
-                    done,
-                    npc.hits.class,
-                    mind.is_some_and(|mind| mind.class == minds::HEROES_CLASS),
-                ),
-            };
+        // At a tick, or for a strike as the clip ends between two, which the next tick's thought
+        // then sees, a shot's at a tick alone (`0x4DD8DF`, #4315); a second hit for a creature of
+        // the heroes' class alone, with two weapons whatever the clip (`0x4EA1F0`, `0x4E726C`,
+        // #2748, #3686); the first marked whether or not the target is within reach
+        // (`0x4EA304`), so that one beyond it takes nothing that swing.
+        let shot = strikes.shot.is_some();
+        let due = opensacred_rules::minds::strike_steps(
+            shot,
+            tick.seconds.is_some(),
+            active.is_finished(),
+        ) && match (strikes.shot, strikes.struck) {
+            (Some(_), 0) => opensacred_rules::minds::looses(fractions[0], done),
+            (Some(_), _) => false,
+            (None, struck) => opensacred_rules::minds::hit_due(
+                fractions,
+                struck,
+                done,
+                npc.hits.class,
+                mind.is_some_and(|mind| mind.class == minds::HEROES_CLASS),
+            ),
+        };
         // A shot's arrow leaves the bow at the frame its clip reaches its first fraction or its
         // repaired release, not at the tick after (docs/decisions/fight.md, "Arrows leave the bow
         // before it swings aside"); at the clip's end at the latest.
@@ -15107,12 +15113,12 @@ fn strike(
                 });
             }
         }
-        // A shot's ticks after its arrow, the tick that loosed it aside.
-        let shot = strikes.shot.is_some();
+        // A shot's ticks after its arrow, the tick that loosed it aside; a strike ends with its
+        // clip, a shot at the second of them alone (`0x4DFD47`, #4315).
         if shot && strikes.struck > 0 && !due && tick.seconds.is_some() {
             strikes.after += 1;
         }
-        if active.is_finished() || (shot && strikes.after >= 2) {
+        if opensacred_rules::minds::strike_ends(shot, strikes.after, active.is_finished()) {
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();
             if shot {
