@@ -678,7 +678,10 @@ pub(crate) fn empty() -> Mesh {
 /// Quads facing the camera, as the original's billboards (`0x761B00`), each of a centre about
 /// its entity, a half side in world units, an angle in the screen's plane, a square of the texture
 /// (its corner and its side, in shares of the texture) and a colour of the frame's values, which
-/// an [`Effect`] multiplies the texels' values by, as the original's device does.
+/// an [`Effect`] multiplies the texels' values by, as the original's device does. A growing angle
+/// turns a quad's `x` from the screen's right toward its foot, clockwise on the screen, as the
+/// flag `0x04`'s turn by `0x653790` does in the camera's matrix (docs/re/effects.md, "The
+/// billboards").
 #[derive(Default)]
 pub(crate) struct Quads {
     positions: Vec<[f32; 3]>,
@@ -699,8 +702,8 @@ impl Quads {
         let (right, up) = (iso::right(), iso::up());
         let (sin, cos) = angle.sin_cos();
         let (r, u) = (
-            (right * cos + up * sin) * size,
-            (up * cos - right * sin) * size,
+            (right * cos - up * sin) * size,
+            (up * cos + right * sin) * size,
         );
         let base = u32::try_from(self.positions.len()).unwrap_or(0);
         for (offset, [s, t]) in [
@@ -731,8 +734,8 @@ impl Quads {
         let (right, up) = (iso::right(), iso::up());
         let (sin, cos) = angle.sin_cos();
         let (r, u) = (
-            (right * cos + up * sin) * size,
-            (up * cos - right * sin) * size,
+            (right * cos - up * sin) * size,
+            (up * cos + right * sin) * size,
         );
         self.push_corners(
             [foot - r, foot + r, foot + r + u * 2.0, foot - r + u * 2.0],
@@ -763,7 +766,7 @@ impl Quads {
         }
         let (right, up) = (iso::right(), iso::up());
         let (sin, cos) = angle.sin_cos();
-        let (r, along) = ((right * cos + up * sin) * across, up * cos - right * sin);
+        let (r, along) = ((right * cos - up * sin) * across, up * cos + right * sin);
         let (from, to) = (foot + along * hidden.max(0.0), foot + along * length);
         let v = 1.0 - hidden.max(0.0) / length;
         self.push_corners(
@@ -792,8 +795,8 @@ impl Quads {
         let (right, up) = (iso::right(), iso::up());
         let (sin, cos) = angle.sin_cos();
         let (r, u) = (
-            (right * cos + up * sin) * size,
-            (up * cos - right * sin) * size,
+            (right * cos - up * sin) * size,
+            (up * cos + right * sin) * size,
         );
         let Ok(first) = u32::try_from(self.positions.len()) else {
             return;
@@ -2337,6 +2340,30 @@ impl Plugin for FxPlugin {
 mod tests {
     use super::*;
     use crate::statics::tests::{ORDER, shader_constant};
+
+    #[test]
+    fn a_growing_angle_turns_a_facing_quad_clockwise_on_the_screen() {
+        // Turned a quarter, its `x` points to the screen's foot, and its corner of the texture's
+        // bottom right (`r − u`) lies at the screen's bottom left, as `0x653790` turns it.
+        let mut quads = Quads::default();
+        quads.push(
+            Vec3::ZERO,
+            1.0,
+            std::f32::consts::FRAC_PI_2,
+            (Vec2::ZERO, 1.0),
+            [1.0; 4],
+        );
+        let corner = Vec3::from_array(quads.positions[1]);
+        assert!(
+            corner.distance(-(iso::up() + iso::right())) < 1e-4,
+            "{corner}"
+        );
+        // Unturned, that corner lies at the bottom right.
+        let mut quads = Quads::default();
+        quads.push(Vec3::ZERO, 1.0, 0.0, (Vec2::ZERO, 1.0), [1.0; 4]);
+        let corner = Vec3::from_array(quads.positions[1]);
+        assert!(corner.distance(iso::right() - iso::up()) < 1e-4, "{corner}");
+    }
 
     #[test]
     fn a_loads_first_frame_runs_the_fixed_systems_on_for_six_seconds_first() {
