@@ -39,8 +39,10 @@ use crate::npcs::Dies;
 use crate::terrain::{Heights, Level};
 use crate::{arrows, daynight, iso, paths};
 
-/// How high the breath rises over the ground at its start (`+0xAC`, its maker's height and 80).
-const RISE: f32 = 80.0;
+/// How high the breath rises over the ground at its start (`+0xAC`, its maker's height and 80):
+/// 80 of the effects' frame's height, the models' units (`iso::flight_3d`, #4229; **estimate**
+/// that its height is the models').
+const RISE: f32 = 80.0 * iso::MODEL_SCALE;
 
 /// What a breath and its fires burn with: its maker, its fire a blow and its seconds.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -253,7 +255,8 @@ impl Breath {
             fire,
             from,
             direction: line.normalize_or(Vec2::X),
-            distance: line.length().min(BREATH_MOST),
+            // The frame's, as its flight's (`0x51AB17` to `0x51AB59`; its height's part left out).
+            distance: crate::spells::in_frame(line).length().min(BREATH_MOST),
             time: 0.0,
             level,
             touched: Vec::new(),
@@ -655,8 +658,7 @@ fn breathe(
             }
             continue;
         }
-        let step = breath.direction * breath_speed(breath.time) * dt;
-        let mut at = here + step;
+        let mut at = here + stepped(breath.direction, breath_speed(breath.time) * dt);
         if !heights.walkable_on(paths::cell_of(at.x, at.y), breath.level) {
             breath.direction = -breath.direction;
             at = here;
@@ -686,12 +688,22 @@ fn breathe(
         let burned = met(creatures.iter(), at, breath.level, &breath.touched);
         breath.touched.extend(&burned);
         burn(&mut commands, breath.fire, burned);
-        if (at - breath.from).length() >= breath.distance || breath_speed(breath.time) <= 0.0 {
+        if crate::spells::in_frame(at - breath.from).length() >= breath.distance
+            || breath_speed(breath.time) <= 0.0
+        {
             debug!("breath: {entity} stops at {:.0},{:.0}", at.x, at.y);
             breath.laid = Some(0);
             breath.time = 0.0;
         }
     }
+}
+
+/// The breath's step on the ground of `travel` along its way `direction` in the effects' frame
+/// (`0x5A6DF7` to `0x5A7040`; docs/re/effects.md, "The frames of the offsets about a point"):
+/// 1.516 world units a unit across the screen and 1.356 up or down it (#4234).
+fn stepped(direction: Vec2, travel: f32) -> Vec2 {
+    let way = crate::spells::in_frame(direction).normalize_or(Vec2::X);
+    iso::flight((way * travel).into()).xz()
 }
 
 /// The offset on the ground of a wall's fire at `spread` across the breath's way `direction`:
@@ -808,6 +820,34 @@ mod tests {
         let fire = across(down.xz(), 30.0);
         assert!(fire.normalize().dot(right.xz()).abs() > 0.9999);
         assert!((fire.length() - 30.0 * iso::MODEL_SCALE).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_breath_flies_and_reaches_in_the_effects_frame() {
+        let (right, down) = iso::fx_axes();
+        // 100 of the frame: 151.6 world units across the screen, 135.6 up or down it.
+        assert!((stepped(right.xz(), 100.0).length() - 151.6).abs() < 0.1);
+        assert!((stepped(-down.xz(), 100.0).length() - 135.6).abs() < 0.1);
+        assert!(stepped(down.xz(), 100.0).normalize().dot(down.xz()) > 0.9999);
+        // Its reach of 650 of the frame: 985 world units across the screen, 881 up or down it.
+        let fire = Fire {
+            by: Entity::PLACEHOLDER,
+            damage: 1.0,
+            seconds: 1.0,
+        };
+        let reach = |way: Vec3, far: f32| {
+            let breath = Breath::new(fire, Vec2::ZERO, way.xz() * far, None);
+            breath.distance
+        };
+        assert!((reach(right, 500.0) - 500.0 / iso::MODEL_SCALE).abs() < 0.1);
+        assert!((reach(right, 2000.0) - BREATH_MOST).abs() < 1e-3);
+        assert!(
+            (reach(down, 881.0) - 649.8).abs() < 0.2,
+            "{}",
+            reach(down, 881.0)
+        );
+        // It rises 80 of the models' units, 121 world units.
+        assert!((RISE - 121.3).abs() < 0.1);
     }
 
     #[test]

@@ -212,9 +212,20 @@ fn unit(dice: &mut Rng) -> f32 {
     f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
 }
 
+/// The way on the ground from the spit's start to its end, `reach` ahead along `facing` in the
+/// effects' frame (`0x4E5A2A` to `0x4E5B60`, #4229): the facing turned into the frame's axes, a
+/// unit there, and that many of the frame's units along it brought to the ground ([`iso::flight`]),
+/// so that it reaches farther across the screen than up or down it.
+fn spit_way(facing: Vec3, reach: f32) -> Vec3 {
+    let (across, down) = iso::fx_axes();
+    let way = Vec2::new(facing.dot(across), facing.dot(down)).normalize_or(Vec2::X);
+    iso::flight((way * reach).into())
+}
+
 /// Spits for each creature whose clip reaches its share (`0x4E4CF0`'s sub-state 5, `0x4E5A2A`):
 /// the giant spider bears its young where the first roll asks it, else the spit flies from the
-/// spitter's head toward a point ahead of it along its facing, 300 to 400 away, level with it.
+/// spitter's head toward a point ahead of it along its facing, 300 to 400 of the effects' frame
+/// away ([`spit_way`]), level with it.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -277,8 +288,7 @@ fn spit(
         let part = spit_part(dice);
         let reach = spit_reach(unit(dice));
         let place = at.translation;
-        let facing = (at.rotation * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
-        let end = place + facing * reach * iso::MODEL_SCALE;
+        let end = place + spit_way(at.rotation * Vec3::X, reach);
         let start =
             crate::making::bone(spitter, &[HEAD], &children, (&bones, &worn)).unwrap_or(place);
         let flight = Spit::new(crab, ([0.0; 3], models(end - start)), dice);
@@ -573,5 +583,32 @@ impl Plugin for SpitsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_spit_reaches_in_the_effects_frame() {
+        let (right, down) = iso::fx_axes();
+        // 300 of the frame: 454.8 world units across the screen, 406.8 up or down it, on the
+        // ground, along its facing.
+        let across = spit_way(right, 300.0);
+        assert!((across.length() - 300.0 * iso::MODEL_SCALE).abs() < 0.1);
+        assert!(across.normalize().dot(right) > 0.9999);
+        let up = spit_way(-down, 300.0);
+        assert!((up.length() - 406.8).abs() < 0.1, "{}", up.length());
+        assert!(up.normalize().dot(-down) > 0.9999);
+        assert!(across.y.abs() < 1e-4 && up.y.abs() < 1e-4);
+        // Along a world axis, half a frame's way between the two: the frame's facing a unit,
+        // not the world's.
+        let along = spit_way(Vec3::X, 300.0);
+        assert!(
+            (431.0..432.0).contains(&along.length()),
+            "{}",
+            along.length()
+        );
     }
 }

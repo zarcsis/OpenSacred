@@ -124,6 +124,19 @@ pub fn in_flight(world: Vec3) -> [f32; 2] {
     ]
 }
 
+/// The world's vector of `[x, y, z]` in the effects' systems' frame in three dimensions, as their
+/// flight takes a system's place to the world (`0x5AA330`): [`flight`]'s on the ground, its
+/// height `z` of the models' units, [`MODEL_SCALE`] world units each.
+pub fn flight_3d([x, y, z]: [f32; 3]) -> Vec3 {
+    flight([x, y]) + Vec3::Y * (z * MODEL_SCALE)
+}
+
+/// The effects' frame's `[x, y, z]` of the world's vector `world`, [`flight_3d`]'s inverse.
+pub fn in_flight_3d(world: Vec3) -> [f32; 3] {
+    let [x, y] = in_flight(world);
+    [x, y, world.y / MODEL_SCALE]
+}
+
 /// The world's projection at `zoom` (clamped to the original's range), the [`Untinted`]
 /// camera's too.
 fn projection(zoom: f32) -> Projection {
@@ -207,6 +220,15 @@ pub fn untinted() -> impl Bundle {
         Camera {
             order: UNTINTED_ORDER,
             clear_color: bevy::camera::ClearColorConfig::None,
+            // The last of the world's cameras, which share one frame: that frame holds the whole
+            // picture by then, and is laid onto the window whole. Bevy lays a later camera's
+            // frame by its alpha, which a lit blended pass lowers for the night's pass
+            // (`models`' `lit_blended`), so that every effect drawn here where one lay kept
+            // only that share of its light (#4226; docs/re/drawing.md, "The models' light").
+            output_mode: bevy::camera::CameraOutputMode::Write {
+                blend_state: Some(bevy::render::render_resource::BlendState::REPLACE),
+                clear_color: bevy::camera::ClearColorConfig::None,
+            },
             ..default()
         },
         Tonemapping::None,
@@ -294,6 +316,30 @@ mod tests {
     /// projection of the origin.
     fn screen(point: Vec3) -> Vec2 {
         Vec2::new(point.dot(right()), -point.dot(up())) * PIXELS_PER_UNIT
+    }
+
+    #[test]
+    fn the_untinted_camera_lays_its_frame_onto_the_window_whole() {
+        let mut world = World::new();
+        let camera = world.spawn(untinted()).id();
+        let camera = world.get::<Camera>(camera).expect("a camera");
+        assert_eq!(camera.order, UNTINTED_ORDER);
+        let bevy::camera::CameraOutputMode::Write { blend_state, .. } = camera.output_mode else {
+            panic!("it writes its frame");
+        };
+        assert_eq!(
+            blend_state,
+            Some(bevy::render::render_resource::BlendState::REPLACE)
+        );
+    }
+
+    #[test]
+    fn the_effects_frames_height_is_the_models() {
+        let v = flight_3d([3.0, -2.0, 5.0]);
+        assert!((v.with_y(0.0) - flight([3.0, -2.0])).length() < 1e-4);
+        assert!((v.y - 5.0 * MODEL_SCALE).abs() < 1e-4);
+        let back = in_flight_3d(v);
+        assert!((Vec3::from(back) - Vec3::new(3.0, -2.0, 5.0)).length() < 1e-4);
     }
 
     #[test]
