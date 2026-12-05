@@ -280,7 +280,7 @@ fn grow(
             // The models' frame's scale across and up: the glTF's x and z across, its y up.
             let [across, _, up] = spike.scale();
             *transform = Transform::from_translation(look.place + world(spike.offset))
-                .with_rotation(Quat::from_rotation_y(spike.turn))
+                .with_rotation(iso::model_turn(spike.turn))
                 .with_scale(Vec3::new(across, up, across) * s);
             *visibility = if spike.shown() {
                 Visibility::Inherited

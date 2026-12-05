@@ -486,7 +486,7 @@ fn run(
             && let Ok(mut at) = models.get_mut(*model)
         {
             *at = Transform::from_translation(origin + world([0.0, 0.0, lift]))
-                .with_rotation(Quat::from_rotation_y(phase))
+                .with_rotation(iso::model_turn(phase))
                 .with_scale(Vec3::splat(scale * s));
         }
         for (pass, offset) in shown.passes.iter().zip(glyph_offsets(clock)) {

@@ -254,7 +254,7 @@ fn run(
         for (sphere, (size, turn)) in shown.spheres.iter().zip(shown.fire.spheres()) {
             if let Some(mut at) = sphere.and_then(|sphere| spheres.get_mut(sphere).ok()) {
                 *at = Transform::from_translation(centre)
-                    .with_rotation(Quat::from_rotation_y(turn))
+                    .with_rotation(iso::model_turn(turn))
                     .with_scale(Vec3::splat(size * s));
             }
         }

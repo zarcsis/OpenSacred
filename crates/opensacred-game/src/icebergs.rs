@@ -188,7 +188,7 @@ fn show(
             let mut berg = commands.spawn((
                 models::scene(&assets, model),
                 Transform::from_translation(place)
-                    .with_rotation(Quat::from_rotation_y(ice.turn))
+                    .with_rotation(iso::model_turn(ice.turn))
                     .with_scale(Vec3::splat(iso::MODEL_SCALE)),
                 Visibility::Hidden,
                 models::Ordered::default(),

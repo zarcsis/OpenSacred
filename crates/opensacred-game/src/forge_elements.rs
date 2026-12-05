@@ -297,10 +297,10 @@ fn column(element: &ForgeElement, foot: [f32; 3], radius: f32, height: f32) -> Q
 }
 
 /// A flat square over its place at `lift`, of the half side `half`, turned by `turn` about the
-/// upright, the whole texture, white.
+/// upright as `0x653790` turns it, the frame's `x` toward its `−y`, the whole texture, white.
 fn flat(lift: f32, half: f32, turn: f32) -> Quads {
     let (sin, cos) = turn.sin_cos();
-    let corner = |x: f32, y: f32| world([x * cos - y * sin, x * sin + y * cos, lift]);
+    let corner = |x: f32, y: f32| world([x * cos + y * sin, -x * sin + y * cos, lift]);
     let mut quads = Quads::default();
     quads.push_corners(
         [
@@ -375,7 +375,7 @@ fn run(
             let width = if visible { scale * fade * s } else { 0.0 };
             *transform =
                 Transform::from_translation(origin + world([0.0, 0.0, shown.element.model_lift()]))
-                    .with_rotation(Quat::from_rotation_y(shown.element.model_turn()))
+                    .with_rotation(iso::model_turn(shown.element.model_turn()))
                     .with_scale(Vec3::new(width, if visible { s } else { 0.0 }, width));
         }
         let order = orders.at(origin);

@@ -146,7 +146,7 @@ fn lay(
             let mut made = commands.spawn((
                 models::scene(&assets, model),
                 Transform::from_translation(at)
-                    .with_rotation(Quat::from_rotation_y(look.turn))
+                    .with_rotation(iso::model_turn(look.turn))
                     .with_scale(Vec3::splat(particles::MINE_SCALE * iso::MODEL_SCALE)),
                 models::Ordered::default(),
                 DespawnOnExit(AppState::InGame),
