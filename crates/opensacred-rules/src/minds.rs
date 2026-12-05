@@ -1131,8 +1131,10 @@ pub struct Mind {
     shot: bool,
     backs: u8,
     /// Riding a horse (out of the world with a mount, `+0x14` bit 2 and `+0x1EC`), and
-    /// whether its id is odd, which turns its horse's circling about the hero one way or the
-    /// other ([`Self::circles`], #2288); none on foot.
+    /// whether its id is odd, by which the original's horse bends its rider's come-on about the
+    /// hero within 600 one way or the other (`0x4F4A85`), a bend that the game's rider, shooting
+    /// nearer than 800 from its horse's place, never reaches (docs/re/fight.md, "A rider at
+    /// range", #2288, #4310); none on foot.
     pub rides: Option<bool>,
     /// Its charge's step, a riding black rider's (#2288) or the hornet hunter's (#2562).
     charge: Charge,
