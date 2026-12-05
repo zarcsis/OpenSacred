@@ -1169,10 +1169,15 @@ pub struct Mind {
     /// Knocked back and held (`+0x200` bit `0x40000`): it thinks nothing until its timer fires
     /// with its slide over ([`Self::knocked`]).
     held: bool,
-    /// The ticks it still stands after its idle state took its target up, before its fight's
-    /// first decision acts ([`take_up_ticks`], [`Self::takes_up`]), which a save keeps not.
+    /// The ticks it still stands after it went into its fight, before its fight's first decision
+    /// acts ([`Self::enters`], [`Self::takes_up`]), which a save keeps not.
     #[serde(skip)]
     taking_up: u8,
+    /// Its sides turned over, it found none of the hero's hostiles at its last thought, and so
+    /// waits for one in the AI's state 2, whose behaviour sends it at one in the tick it finds
+    /// it (`0x544303`, `0x4EFE3F`), which a save keeps not.
+    #[serde(skip)]
+    waits_turned: bool,
 }
 
 impl Mind {
@@ -1296,6 +1301,7 @@ impl Mind {
             rests: 0.0,
             held: false,
             taking_up: 0,
+            waits_turned: false,
         }
     }
 
@@ -1686,6 +1692,9 @@ impl Mind {
         } = *senses;
         let mut thought = Thought::default();
         self.run_timer(dt, (sliding, flight), rng);
+        if !self.turned {
+            self.waits_turned = false;
+        }
         // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (the AI's state 2,
         // which the look, the idle action and its group's alarm, all of the state 0, do not
         // reach; #3073).
@@ -1743,7 +1752,7 @@ impl Mind {
                     if takes_on && distance < ATTACKS_WITHIN && clear(target) {
                         self.fighting = true;
                         self.deciding = true;
-                        self.taking_up = take_up_ticks(self.ranged);
+                        self.enters(Entry::Own, true);
                         thought.attacks = true;
                         thought.foe = foe;
                         // In a group, in one case of two, it raises the alarm (`0x46AE70`).
@@ -1762,11 +1771,22 @@ impl Mind {
                 // Its sides turned over (the effect 14), the hero no foe of its: its behaviour of
                 // `0x40000` takes the nearest of the hero's hostiles within 1,000 and fights it,
                 // its index after the fighters' (`0x4EF150` at `0x4EFE3F`, #3976).
+                // Its idle state gives it the AI's state 2 (`0x544303`), whose behaviour sends it at
+                // its foe at the next tick, or at the tick it finds one where it waited for one.
                 if let Some(index) = turned_foe(listed) {
                     self.fighting = true;
                     self.deciding = true;
+                    let entry = if self.waits_turned {
+                        Entry::Own
+                    } else {
+                        Entry::Turned
+                    };
+                    self.waits_turned = false;
+                    self.enters(entry, true);
                     thought.attacks = true;
                     thought.foe = Some(foes.len() + index);
+                } else {
+                    self.waits_turned = true;
                 }
             } else if self.flags & BEHAVIOURS != 0 && !self.fighting {
                 // A guard that fights takes its behaviour again once its fight is over.
@@ -1791,18 +1811,34 @@ impl Mind {
         thought
     }
 
-    /// Whether it stands through this tick after its idle state took its target up, which it
-    /// counts: the idle handler sets the fight's state, its sub-state 0 and its target alone
-    /// (`0x54427A`–`0x5442A3`) and orders nothing, so that the melee decides at the next tick and
-    /// walks or strikes at the one after (`0x4E0300`), and the fight at range shoots at the next
-    /// (`0x4DBFC0`); an idle step walks on meanwhile (docs/re/ai.md, "The two steps after its
-    /// end", #4289).
-    pub fn takes_up(&mut self) -> bool {
+    /// Gone into its fight by `entry`: it stands through [`Self::takes_up`] for the ticks before
+    /// its fight's first walk, strike or shot ([`entry_ticks`]), counted from this tick's
+    /// [`Self::takes_up`] where it is still to come (`before`), else from the next tick's.
+    pub fn enters(&mut self, entry: Entry, before: bool) {
+        let ticks = entry_ticks(entry, self.ranged);
+        self.taking_up = if before {
+            ticks
+        } else {
+            ticks.saturating_sub(1)
+        };
+    }
+
+    /// What it does at this tick after it went into its fight ([`Self::enters`]), which it
+    /// counts: a way into a fight sets the fight's state, its sub-state 0 and its target alone and
+    /// orders nothing, so that the melee decides at its next update and walks or strikes at the one
+    /// after (`0x4E0300`), its decision stopping a walk that went on meanwhile, and the fight at
+    /// range shoots at its next (`0x4DBFC0`; docs/re/ai.md, "The two steps after its end", "The
+    /// ticks before a fight acts", #4289, #4300).
+    pub fn takes_up(&mut self) -> TakeUp {
         let Some(left) = self.taking_up.checked_sub(1) else {
-            return false;
+            return TakeUp::Acts;
         };
         self.taking_up = left;
-        true
+        if left == 0 && !self.ranged {
+            TakeUp::Decides
+        } else {
+            TakeUp::Waits
+        }
     }
 
     /// The step of a group's member, the stepper among them, whose fellow of an `Enter` function
@@ -2178,6 +2214,7 @@ impl Mind {
     /// It leaves its fight, with the hero or a creature.
     fn leaves_fight(&mut self) {
         self.fighting = false;
+        self.taking_up = 0;
         self.fled = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;
@@ -5391,13 +5428,51 @@ pub fn motion_factor(factor: f32) -> f32 {
     }
 }
 
-/// How many of the world's ticks a creature stands after its idle state took its target up, the
-/// tick of the take-up among them, before its fight's first decision acts ([`Mind::takes_up`],
-/// `0x542B20`, `0x4E0300`, `0x4DBFC0`; docs/re/ai.md, "The two steps after its end", #4289): two
-/// in melee, which decides at the next tick and walks or strikes at the one after, one with a
-/// `ranged` weapon in hand, whose decision of the next tick shoots.
-pub fn take_up_ticks(ranged: bool) -> u8 {
-    if ranged { 1 } else { 2 }
+/// Where in the world's tick a creature goes into its fight, which none orders an action: its
+/// first walk, strike or shot waits for its own updates after it (docs/re/ai.md, "The ticks
+/// before a fight acts", #4300).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// In its own update, its AI's switch run already: its idle state's take-up (`0x542B20`), a
+    /// guard's attack and a follower's taking its master's target (the event `0x100` sent to
+    /// itself, `0x4EF150`, `0x4F4044`), and a turned creature's where it waited for a foe.
+    Own,
+    /// By the behaviour of a turned creature (`0x4EFE3F`), whose idle state gave it the AI's state
+    /// 2 at the tick before (`0x544303`): a tick more than [`Entry::Own`].
+    Turned,
+    /// In the update of the creature that sends it, its own coming after that one's: a group's
+    /// alarm (`0x46AE70`), a strike's tail (`0x535C32`), a follower's alert (`0x4E0010`) and a
+    /// struck master's call (`0x535E8F`), so that it decides in that tick.
+    Sent,
+    /// Between two ticks, in no creature's update: the hit of an arrow, a bolt, a hurled item or
+    /// an effect's object.
+    Between,
+}
+
+/// How many of the world's ticks after the tick of its entry `entry` a creature makes its fight's
+/// first walk or strike, or with a `ranged` weapon in hand its first shot (`0x4E0300`,
+/// `0x4DBFC0`): the melee decides at its first update after the entry and acts at the second,
+/// the fight at range shoots at the first (docs/re/ai.md, "The ticks before a fight acts", #4289,
+/// #4300).
+pub fn entry_ticks(entry: Entry, ranged: bool) -> u8 {
+    let melee = match entry {
+        Entry::Own | Entry::Between => 2,
+        Entry::Turned => 3,
+        Entry::Sent => 1,
+    };
+    melee - u8::from(ranged)
+}
+
+/// What a creature gone into its fight does at a tick before its fight's first decision acts
+/// ([`Mind::takes_up`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TakeUp {
+    /// Its fight acts.
+    Acts,
+    /// It waits for its fight, a walk it began before going on.
+    Waits,
+    /// Its melee decides: it stands, a walk it began before stopped (seen, #4300).
+    Decides,
 }
 
 /// How many ticks after the hero's look wakes a creature whose shot ended it shoots again, its
@@ -9639,8 +9714,6 @@ mod tests {
 
     #[test]
     fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_range() {
-        assert_eq!(take_up_ticks(false), 2);
-        assert_eq!(take_up_ticks(true), 1);
         let senses = Senses {
             hero_size: SIZE,
             dt: 0.1,
@@ -9661,17 +9734,68 @@ mod tests {
             let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
             goblin.ranged = ranged;
             // Not yet taken up, it does not stand.
-            assert!(!goblin.takes_up());
+            assert_eq!(goblin.takes_up(), TakeUp::Acts);
             let thought = goblin.think(&senses, |_| true, || false, &mut rng);
             assert!(thought.attacks && goblin.fighting);
-            for _ in 0..ticks {
-                assert!(goblin.takes_up());
+            for tick in 1..=ticks {
+                let decides = tick == ticks && !ranged;
+                let stands = if decides {
+                    TakeUp::Decides
+                } else {
+                    TakeUp::Waits
+                };
+                assert_eq!(goblin.takes_up(), stands);
             }
-            assert!(!goblin.takes_up());
+            assert_eq!(goblin.takes_up(), TakeUp::Acts);
             // Fighting, it takes nothing up again at its next thought.
             goblin.think(&senses, |_| true, || false, &mut rng);
-            assert!(!goblin.takes_up());
+            assert_eq!(goblin.takes_up(), TakeUp::Acts);
         }
+    }
+
+    #[test]
+    fn each_way_into_a_fight_takes_the_original_ticks_to_its_first_act() {
+        // To the first walk or strike, and to the first shot (docs/re/ai.md, "The ticks before a
+        // fight acts", #4300).
+        for (entry, melee, shot) in [
+            (Entry::Own, 2, 1),
+            (Entry::Turned, 3, 2),
+            (Entry::Sent, 1, 0),
+            (Entry::Between, 2, 1),
+        ] {
+            assert_eq!(entry_ticks(entry, false), melee, "{entry:?}");
+            assert_eq!(entry_ticks(entry, true), shot, "{entry:?}");
+        }
+        let stands = |mind: &mut Mind| {
+            std::iter::from_fn(|| Some(mind.takes_up()))
+                .take_while(|&up| up != TakeUp::Acts)
+                .collect::<Vec<_>>()
+        };
+        let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+        // Sent by an alarm before the tick's fight ran: it decides in that tick.
+        goblin.enters(Entry::Sent, true);
+        assert_eq!(stands(&mut goblin), [TakeUp::Decides]);
+        // By a strike's tail after it ran: it acts at the next tick.
+        goblin.enters(Entry::Sent, false);
+        assert!(stands(&mut goblin).is_empty());
+        // By an arrow after it ran: it decides at the next tick and acts at the one after.
+        goblin.enters(Entry::Between, false);
+        assert_eq!(stands(&mut goblin), [TakeUp::Decides]);
+        // A guard's attack before it ran: its walk goes on through that tick.
+        goblin.enters(Entry::Own, true);
+        assert_eq!(stands(&mut goblin), [TakeUp::Waits, TakeUp::Decides]);
+        // At range it shoots at its first update, after the arrow at the next tick.
+        let mut archer = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+        archer.ranged = true;
+        archer.enters(Entry::Between, false);
+        assert!(stands(&mut archer).is_empty());
+        archer.enters(Entry::Turned, true);
+        assert_eq!(stands(&mut archer), [TakeUp::Waits, TakeUp::Waits]);
+        // Leaving its fight it waits no more.
+        goblin.enters(Entry::Turned, true);
+        goblin.fighting = true;
+        goblin.loses_foe();
+        assert_eq!(goblin.takes_up(), TakeUp::Acts);
     }
 
     #[test]
@@ -10864,6 +10988,13 @@ mod tests {
         let thought = goblin.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
         assert!(thought.attacks && goblin.fighting);
         assert_eq!(thought.foe, Some(1 + 1));
+        // From its idle state's thought, three ticks to its first walk or strike (#4300).
+        let up = |mind: &mut Mind| (0..3).map(|_| mind.takes_up()).collect::<Vec<_>>();
+        assert_eq!(
+            up(&mut goblin),
+            [TakeUp::Waits, TakeUp::Waits, TakeUp::Decides]
+        );
+        assert_eq!(goblin.takes_up(), TakeUp::Acts);
         // With none of the hero's hostiles near it, it takes none.
         let mut alone = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
         alone.turned = true;
@@ -10873,6 +11004,27 @@ mod tests {
         };
         let thought = alone.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
         assert!(!thought.attacks && !alone.fighting);
+        // So it waits for one, and goes at the one it finds a tick sooner.
+        let thought = alone.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+        assert!(thought.attacks && alone.fighting);
+        assert_eq!(
+            up(&mut alone),
+            [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
+        );
+        // Its sides turned back meanwhile, it waits for none.
+        let mut back = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+        back.turned = true;
+        back.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
+        back.turned = false;
+        let unseen = Senses { seen: false, ..far };
+        back.think(&unseen, |_| true, || true, &mut Rng::of(1, 2, 3));
+        back.turned = true;
+        let thought = back.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+        assert!(thought.attacks);
+        assert_eq!(
+            up(&mut back),
+            [TakeUp::Waits, TakeUp::Waits, TakeUp::Decides]
+        );
     }
 
     #[test]

@@ -1043,6 +1043,13 @@ fn keep(
             .get(1)
             .and_then(|&second| others.get(second).ok())
             .map(|(second, at, _)| (second, spot(at.translation())));
+        // The alert comes in the update of the creature that comes at the master; the follower's
+        // own behaviour takes its master's target, both after the tick's fight (#4300).
+        let entry = if defends.is_some() {
+            minds::Entry::Sent
+        } else {
+            minds::Entry::Own
+        };
         let foe = defends
             .map(|&(foe, ..)| foe)
             .or_else(|| {
@@ -1054,6 +1061,7 @@ fn keep(
         if let Some(foe) = foe
             && mind.send_at(foe)
         {
+            mind.enters(entry, false);
             debug!("followers: {entity} goes at {foe} for {}", follower.master);
             sent.push(foe);
             follower.stepping_off = false;
@@ -1352,6 +1360,9 @@ fn answer_strikes(
             if follower.master != hit.target || follower.escorted || guards || !mind.send_at(foe) {
                 continue;
             }
+            // In the update of its master's striker, or between two ticks for a missile, after
+            // the tick's fight (#4300); no creature holds a gun.
+            mind.enters(crate::ai::hit_entry(hit, false), false);
             debug!(
                 "followers: {entity} goes at {foe}, as {} struck {}",
                 hit.attacker, hit.target
