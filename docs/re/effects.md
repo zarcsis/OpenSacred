@@ -3103,8 +3103,17 @@ The light that each adds, against the frame without the dome, in thousands over 
 - The original's whole is near the sum of its passes, its added light whole over the lit pass's veil: the added pass's light in the whole, the whole less the frame without the added pass, is 0.93 to 1.02 of its light alone (**confirmed** by the frames).
   The game's whole is 0.39 to 0.70 of the sum of its own passes (**confirmed** by the frames).
   Its lit meshes and their added copies (`dwarf_burrows::dress`) are the same meshes in the same layer of the blended things (`models::Pass::Blended(Layer::Objects)`, `Pass::Added(Layer::Objects)`), at the same centres within a hundredth of a unit (read over BRP), so that Bevy's sort, by their centres and their materials' `depth_bias` (`blended`), tied them and drew either first: the frames show the dome in both orders from one capture to another, the added pass's light in the whole 0.17 to 0.53 of its light alone with the copies drawn first (an order's bias of −100,000) against 0.51 to 0.84 with them drawn last (+1 and +100,000; **confirmed** by the frames, 2026-12-05 for #4218).
-  So the order takes some of the added pass's caustics, which make its glossy, bright facets, but not all of the gap: drawn last, the game's added pass still keeps only half to four fifths of its light in the whole, for a cause not found (#4226).
-- The lit pass alone adds a third to three fifths of the original's blue at a like loss of red and green: its veil is greyer than the original's violet-blue (**confirmed** by the frames); the original lights it as an object without the specular (above), as the game lights its slot (the share 0.8, `models::PLAIN_LIGHT`), and why the game's is greyer is open, the same without its specular since #4218, (−205, −226, 384) at the second clock (**hypothesis**: the alpha that it lays its texels by, the texture's alpha as converted, or the frame's blending; #4226).
+  So the order takes some of the added pass's caustics, which make its glossy, bright facets, but not all of the gap: drawn last, the game's added pass still kept only half to four fifths of its light in the whole.
+  The rest was the window's blending of the untinted camera's frame (found 2026-12-05 for #4226, **confirmed** by the frames): Bevy laid that frame over the world camera's by the frame's alpha, which the lit pass lowers by its own as it does for the night's pass, so that the whole dome, its added light and its lit pass's veil included, kept `1 − a` of its light where the lit pass lay (docs/re/drawing.md, "The models' light").
+  Since #4226 the untinted camera lays its frame whole.
+- **Measured** 2026-12-05 for #4226 in the game alone, its clock 2.718 s at its second pause (the same box and units as the table): the glows (356, 378, 911), the lit pass (−422, −493, 667), the added pass (896, 1712, 1724) and the whole (698, 1472, 2959).
+  - The added pass's light in the whole is 0.99 to 1.01 of its light alone.
+  - The whole is 0.84 to 0.92 of the sum of its passes, and 0.71, 0.82 and 0.85 of the original's whole.
+  - Before, at 2.690 s, the same frames gave the whole (426, 879, 2010) and the added pass's share 0.51 to 0.66.
+- The lit pass alone still differs.
+  It darkens red and green some 2.1 and 1.5 times as much as the original's (−202, −334, 1227 at the second clock) and adds 0.54 of its blue: its veil is darker and less violet-blue (**confirmed** by the frames).
+  The original lights it as an object without the specular (above), as the game lights its slot (the share 0.8, `models::PLAIN_LIGHT`).
+  Why the game's is darker is open (#4232; **hypothesis**: the alpha that it lays its texels by, the original's `⌊128·b⌋` times the texture's alpha, or the texture's alpha as converted).
 
 ## The Dwarf's berserk
 
