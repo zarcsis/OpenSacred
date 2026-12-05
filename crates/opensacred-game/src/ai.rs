@@ -1751,8 +1751,11 @@ fn pursue(
         // first (`0x542B20`, `0x547070`, `0x4E0300`, `0x4DBFC0`; seen 0.20 to 0.45 s and 0.30 to
         // 0.67 s from a shot's end to the next, #3312, and tick by tick, #3572).
         if let Some(mut wait) = shot_ended {
+            // A rider's horse wakes it in its shot's end's tick, and it takes its target up at
+            // the next, the first that finds the shot ended, whatever the look (`0x54443E`–
+            // `0x5444AC`; docs/re/fight.md, "A rider at range", #4310).
             wait.woken = match wait.woken {
-                None if nearest.looked => Some(0),
+                None if nearest.looked || mind.rides.is_some() => Some(0),
                 None => continue,
                 Some(ticks) => Some(ticks.saturating_add(1)),
             };
@@ -2239,15 +2242,6 @@ fn pursue(
                     .insert(Walk::fly(point(to, here.y), way.level, mind.fly));
             }
             Pursues::RidesAway { to } => {
-                commands
-                    .entity(entity)
-                    .insert(Walk::run(point(to, here.y), way.level, mind.run));
-            }
-            Pursues::Circles { to } => {
-                debug!(
-                    "ai: {entity} rides round the hero to {:.0},{:.0}",
-                    to.x, to.y
-                );
                 commands
                     .entity(entity)
                     .insert(Walk::run(point(to, here.y), way.level, mind.run));

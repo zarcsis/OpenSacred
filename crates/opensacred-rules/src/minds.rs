@@ -617,13 +617,9 @@ const SHOOTS: (f32, f32) = (250.0, 650.0);
 const SWITCHES_WITHIN: f32 = 1.5;
 const DROPS_BOW_WITHIN: f32 = 150.0;
 const KEEPS_BOW_MARK: u16 = 0xA;
-/// How near a rider shoots from the saddle (`0x4DBFC0`'s sub-state 1), and how its horse turns
-/// about the hero between its shots, the vector from the hero shorter than four times the reach
-/// lengthened to five times it (`0x4F4A85`, `0x5455A4`; #2288).
+/// How near a rider shoots at once in the sub-state 1 of its fight at range, whatever its walk
+/// and its line (`0x4DC693`–`0x4DC698`; docs/re/fight.md, "A rider at range", #4310).
 const RIDER_SHOOTS: f32 = 800.0;
-const CIRCLES_TURN: f32 = 45.0;
-const CIRCLES_SHORT: f32 = 4.0;
-const CIRCLES_LONG: f32 = 5.0;
 /// The charge (the melee's sub-states 11 and 12, `0x4E2E93`–`0x4E345F`; #2288): one decision
 /// in eleven of a riding black rider (`rand() % 11` above 9, `0x4D5A98`), its run at its target
 /// until within the reach less 15 or for 20 updates, its legs away of 400 turned ±30°, at most
@@ -1192,23 +1188,6 @@ impl Mind {
     /// Its size, of which and another's the reach of two creatures is the mean ([`size`]).
     pub fn size(&self) -> u32 {
         size(self.creature, self.armed)
-    }
-
-    /// The point that a riding archer's horse takes about the hero at `hero` from `here`, of the
-    /// reach `reach` of the two (`0x5455A4`, `0x4F4A85`, #2288): the vector from the hero turned
-    /// by the original's +45° for an odd id or −45° for an even one, counterclockwise on the
-    /// ground's `x` and `y` ([`Spot::turned`] of −45° and +45°, the floats `0x890EA8` and
-    /// `0x890EA4`), lengthened to five times the reach where it is shorter than four times it and
-    /// not 0.
-    fn circles(here: Spot, hero: Spot, odd: bool, reach: f32) -> Spot {
-        let away = here - hero;
-        let length = away.length();
-        let away = if length > 0.0 && length < CIRCLES_SHORT * reach {
-            away * (CIRCLES_LONG * reach / length)
-        } else {
-            away
-        };
-        hero + away.turned(if odd { -CIRCLES_TURN } else { CIRCLES_TURN })
     }
 
     /// The mind of a creature made at `home` with the flags word `flags`, by an `Enter` function
@@ -3327,7 +3306,10 @@ impl Mind {
     /// ends in the AI's state 0, from which the idle handler takes the creature into the state 8
     /// again only for a target within 800 along a straight line of walkable cells (`0x542B20`),
     /// so that it leaves the fight for one gone farther or out of its line, and takes its idle
-    /// action again (#972). A follower, whose idle handler is its master's, keeps fighting.
+    /// action again (#972). A follower, whose idle handler is its master's, keeps fighting. A rider
+    /// decides as any archer; moving, it gives up farther than 2,000, shoots nearer than 800
+    /// whatever its walk and its line, and comes on at a run beyond, its horse standing between
+    /// its shots (docs/re/fight.md, "A rider at range", #4310).
     ///
     /// It goes to melee (`0x4D4B70`, [`melee_switch`]) when the hero attacks it (`targeted`) from
     /// within 1.5 times the reach, in one case of two, as it decides not to shoot and as it would
@@ -3355,29 +3337,6 @@ impl Mind {
         // The shot's action plays while its AI is idle (the AI's state 0, `0x4DC9A3`).
         if striking {
             return None;
-        }
-        // A rider shoots from the saddle within 800 at once, never backing off nor switching to
-        // melee (`0x4DBFC0`'s sub-state 1, the mark 10 passed over at `0x4DC152`), and between
-        // its shots its horse takes it round the hero ([`Self::circles`]; **estimate** for their
-        // alternation, the original's horse moving while its rider shoots); farther it comes on
-        // (#2288).
-        if let Some(odd) = self.rides {
-            if walk.is_some() {
-                return None;
-            }
-            if std::mem::take(&mut self.shot) {
-                let reach = reach_f32(self.size(), hero_size);
-                return Some(Pursues::Circles {
-                    to: Self::circles(here, hero, odd, reach),
-                });
-            }
-            if (hero - here).length() <= RIDER_SHOOTS {
-                return Some(self.shoot(rng));
-            }
-            return Some(Pursues::ComesOn {
-                runs: true,
-                within: COMES_WITHIN,
-            });
         }
         let d = (hero - here).length();
         if d < DROPS_BOW_WITHIN
@@ -3411,6 +3370,11 @@ impl Mind {
             self.leaves_fight();
             return Some(Pursues::GivesUp);
         }
+        // A rider shoots nearer than 800 at once, its shot cutting a walk, whatever its line: it
+        // never backs off nor goes round (`0x4DC693`–`0x4DC698`, #4310).
+        if self.rides.is_some() && d < RIDER_SHOOTS {
+            return Some(self.shoot(rng));
+        }
         if d < KEEPS.0 && !self.fled && self.backs < BACKS_OFF {
             if walk.is_some() {
                 return None;
@@ -3430,8 +3394,9 @@ impl Mind {
         if d > KEEPS.1 {
             return match walk {
                 Some(walk) if walk.comes_on && (walk.target - hero).length() <= BAND => None,
+                // A rider's horse runs (`0x4F4C4D`).
                 _ => Some(Pursues::ComesOn {
-                    runs: self.runs_at_range,
+                    runs: self.runs_at_range || self.rides.is_some(),
                     within: COMES_WITHIN,
                 }),
             };
@@ -4140,8 +4105,6 @@ pub enum Pursues {
     StruckDown,
     /// It comes on at the hero, at a run or not, and stops within `within` of it.
     ComesOn { runs: bool, within: f32 },
-    /// A riding archer's horse takes it round the hero to the point, at a run (#2288).
-    Circles { to: Spot },
     /// A riding black rider, or the hornet hunter, charges the hero at a run, the rider again
     /// with the effect 24 (#2288, #2562).
     Charges { to: Spot, again: bool },
@@ -5784,18 +5747,89 @@ mod tests {
     }
 
     #[test]
-    fn a_riding_archers_horse_takes_it_round_the_hero_by_its_parity() {
-        let hero = Spot::new(0.0, 0.0);
-        // Nearer than four times the reach of 130: lengthened to 650, then turned −45° (odd).
-        let odd = Mind::circles(Spot::new(100.0, 0.0), hero, true, 130.0);
-        assert!(
-            (odd.x - 459.62).abs() < 0.1 && (odd.y - 459.62).abs() < 0.1,
-            "{odd:?}"
+    fn a_riding_archer_decides_as_any_and_shoots_nearer_than_800_whatever_its_walk_and_line() {
+        let mut rng = Rng::of(48, 22, 1);
+        let riding = || {
+            let mut rider = archer();
+            rider.creature = BLACK_RIDER;
+            rider.rides = Some(true);
+            rider
+        };
+        // Deciding from 250 to 650 it shoots at once; elsewhere it orders nothing in that tick.
+        for d in [250.0, 593.0, 650.0] {
+            let mut rider = riding();
+            assert!(matches!(
+                rider.pursue(&at_range(d, None), || false, &mut rng),
+                Some(Pursues::Shoots { .. })
+            ));
+        }
+        let mut rider = riding();
+        assert_eq!(
+            rider.pursue(&at_range(705.0, None), || false, &mut rng),
+            None
         );
-        // Even: +45°; farther, not lengthened.
-        let even = Mind::circles(Spot::new(1000.0, 0.0), hero, false, 130.0);
-        assert!((even.length() - 1000.0).abs() < 0.1, "{even:?}");
-        assert!(even.y < 0.0, "{even:?}");
+        // At the next tick nearer than 800 it shoots, walking or not, with no line, and never
+        // backs off nor goes round.
+        let walking = Some(Walking {
+            target: at(-900.0, 0.0),
+            comes_on: true,
+            runs: true,
+        });
+        for (d, walk) in [
+            (705.0, None),
+            (705.0, walking),
+            (120.0, None),
+            (799.0, None),
+        ] {
+            let mut rider = riding();
+            rider.deciding = false;
+            let next = rider.pursue(&at_range(d, walk), || false, &mut rng);
+            assert!(
+                matches!(next, Some(Pursues::Shoots { .. })),
+                "{d}: {next:?}"
+            );
+        }
+        // At 800 it takes any archer's moves: without a line, the going round.
+        let mut rider = riding();
+        rider.deciding = false;
+        assert!(matches!(
+            rider.pursue(&at_range(800.0, None), || false, &mut rng),
+            Some(Pursues::GoesRound { .. })
+        ));
+        // Beyond 800 it comes on at a run; beyond 2,000 it gives up.
+        let mut rider = riding();
+        rider.deciding = false;
+        assert_eq!(
+            rider.pursue(&at_range(1080.0, None), || true, &mut rng),
+            Some(Pursues::ComesOn {
+                runs: true,
+                within: COMES_WITHIN
+            })
+        );
+        let mut rider = riding();
+        rider.deciding = false;
+        assert_eq!(
+            rider.pursue(&at_range(2001.0, None), || true, &mut rng),
+            Some(Pursues::GivesUp)
+        );
+        // After a shot it decides again, as any archer: no ride round the hero.
+        let mut rider = riding();
+        rider.pursue(&at_range(593.0, None), || true, &mut rng);
+        assert!(matches!(
+            rider.pursue(&at_range(593.0, None), || true, &mut rng),
+            Some(Pursues::Shoots { .. })
+        ));
+        // Attacked from near it goes to melee as any archer, in one case of two as it decides.
+        let switched = (0..200)
+            .filter(|_| {
+                let mut rider = riding();
+                matches!(
+                    rider.pursue(&attacked(190.0), || true, &mut rng),
+                    Some(Pursues::ToMelee(Some(_)))
+                )
+            })
+            .count();
+        assert!((60..140).contains(&switched), "{switched}");
     }
 
     #[test]
