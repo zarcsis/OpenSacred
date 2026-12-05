@@ -5497,6 +5497,29 @@ pub fn loose_at(a: f32) -> f32 {
     if a >= 1.0 { 0.5 } else { a.max(0.0) }
 }
 
+/// How many ticks after its arrow or its bolts a shot that plays a clip ends (`0x4DCB80`'s
+/// sub-state 2, `0x4DFD47`; seen, #3312).
+pub const SHOT_ENDS_AFTER: u8 = 2;
+
+/// Whether a creature's strike or shot takes its step at this frame (`0x4EA1F0`, `0x4DD8DF`): at
+/// a tick of the world (`tick`), or for a strike, not a `shot`, as its clip ends between two
+/// (`finished`), which the next tick's thought then sees; a shot at a tick alone (#4315).
+pub fn strike_steps(shot: bool, tick: bool, finished: bool) -> bool {
+    tick || (!shot && finished)
+}
+
+/// Whether a creature's strike or shot ends at this frame: a strike with its clip (`finished`), a
+/// `shot` at the [`SHOT_ENDS_AFTER`]th tick after its arrow or its bolts (`after`) alone, whatever
+/// is left of its clip, a clip played out before then holding its last pose (`0x4DFD47`; seen,
+/// #3312, #4315).
+pub fn strike_ends(shot: bool, after: u8, finished: bool) -> bool {
+    if shot {
+        after >= SHOT_ENDS_AFTER
+    } else {
+        finished
+    }
+}
+
 /// Whether the hero's hit lands on a target `distance` away on the ground: within 1.5 times the
 /// reach `reach`.
 pub fn hero_hits(distance: f32, reach: u32) -> bool {
@@ -10086,6 +10109,19 @@ mod tests {
             [-0.2, 0.0, 0.536, 1.0, 1.2].map(loose_at),
             [0.0, 0.0, 0.536, 0.5, 0.5]
         );
+    }
+
+    #[test]
+    fn a_shot_steps_at_ticks_alone_and_ends_at_its_second_tick_after_its_arrow() {
+        // A strike steps at a tick or as its clip ends, a shot at a tick alone (#4315).
+        assert!(strike_steps(false, true, false) && strike_steps(false, false, true));
+        assert!(strike_steps(true, true, false) && strike_steps(true, true, true));
+        assert!(!strike_steps(true, false, true) && !strike_steps(false, false, false));
+        // A strike ends with its clip whatever its ticks, a shot at its second tick after its
+        // arrow whatever is left of its clip.
+        assert!(strike_ends(false, 0, true) && !strike_ends(false, 2, false));
+        assert!(!strike_ends(true, 1, true) && !strike_ends(true, 0, true));
+        assert!(strike_ends(true, 2, false) && strike_ends(true, 3, true));
     }
 
     #[test]
