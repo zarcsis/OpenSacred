@@ -1833,11 +1833,12 @@ fn pursue(
                 continue;
             }
         }
-        // A walk begun outside the fight (an idle step, a walk home) it ends as it fights: the
-        // original's sub-state 1 points its move at the target at once (`0x4E2066`–`0x4E20FA`,
-        // #2489); the fight's own walks run on (#387).
+        // A walk begun outside the fight (an idle step, a walk home) it ends as it fights in melee:
+        // the original's sub-state 1 points its move at the target at once (`0x4E2066`–`0x4E20FA`,
+        // #2489); the fight's own walks run on (#387). At range it walks on until its fight's
+        // move takes it over or waits for its end, or its shot cuts it (`0x4DC5FC`, #4306).
         let walk = match walk {
-            Some(walk) if walk.is_idle() && mind.fighting() => {
+            Some(walk) if walk.is_idle() && mind.fighting() && !mind.ranged => {
                 commands.entity(entity).remove::<Walk>();
                 None
             }
