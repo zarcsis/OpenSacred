@@ -1619,6 +1619,33 @@ pub fn attacke_end_blend(kind: u32) -> f32 {
     }
 }
 
+/// The ticks of the world already counted toward an `Attacke`'s end ([`ends_after_stance`]) as it
+/// finds no target left for its next strike and plays the standing clip over its own
+/// ([`attacke_end_blend`]), `kind` its hero's kind: the Dwarf's executor writes the sub-state 2
+/// at once, so that the art ends at the next tick (`0x514C83`, `0x515507`); the others' clip
+/// empties the queued stance, so that their next run ends it, at the second tick (`0x593320`;
+/// docs/re/arts.md, "Which arts end at their act", #4264).
+pub fn attacke_end_counted(kind: u32) -> u8 {
+    if kind == 8 { 1 } else { 0 }
+}
+
+/// Whether an `Attacke` whose target is gone from the world ends at the next tick, its clip
+/// playing on, rather than strike another hostile, `kind` its hero's kind: the Gladiator's and
+/// the Daemon's executors write the sub-state 2 as its id names no object (`0x4FF827`,
+/// `0x5199E4`); the Dark Elf's looks for another, and the other executors' are not read
+/// (**hypothesis**: as the Dark Elf's; docs/re/arts.md, "Which arts end at their act", #4264).
+pub fn attacke_ends_with_target_gone(kind: u32) -> bool {
+    matches!(kind, 1 | 9)
+}
+
+/// The blend of the standing clip that a `Hardhit` of the art `art` plays over its own at its
+/// strike, ending at the next tick, if it does: the Dwarf's 1079, at 0.15 (`0x515500`,
+/// `0x515507`); every other plays on to its stance's end (docs/re/arts.md, "Which arts end at
+/// their act", #4264).
+pub fn hardhit_cut(art: u16) -> Option<f32> {
+    (art == DWARF_HARDHIT).then_some(JUMP_BLEND)
+}
+
 /// What a boon art gives its maker ([`Style::Boon`]): the part of its clip at which it gives
 /// it, and each effect with its seconds; and as it starts, the keys whose effects it takes off
 /// (`0x5888F0`) and the effects it gives then.

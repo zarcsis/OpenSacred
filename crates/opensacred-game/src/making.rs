@@ -2182,8 +2182,10 @@ fn make(
             }
             Style::Trap => {
                 // Below 0.7 left of its clip he throws its ball to the action's point, which makes
-                // the trap where it lands; its regeneration starts; then it ends (`0x506770`).
-                if !due(1.0 - arts::TRAPS, done) {
+                // the trap where it lands; its regeneration starts; then it plays on to its end
+                // after the stance (`0x506770`; docs/re/arts.md, "Which arts end at their act",
+                // #4264).
+                if playing.struck > 0 || !due(1.0 - arts::TRAPS, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -2209,7 +2211,8 @@ fn make(
                     (multipliers, trap),
                     (hand, playing.point, body.level()),
                 );
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
             }
             Style::Bats => {
                 // Below 0.87 left of its clip a bat of its type beside her as her follower, her
@@ -2457,10 +2460,13 @@ fn make(
                 // within 0.5 s (`0x4FF0B0`).
                 let point = playing.points.first().copied().unwrap_or(0.5);
                 // Its regeneration starts at its end, whether it let its target go or found it
-                // gone, with the group 0 (`0x4FFB49`–`0x4FFB5A`, #4073).
-                if !due(point, done) {
+                // gone, with the group 0 (`0x4FFB49`–`0x4FFB5A`, #4073). After its let-go it
+                // plays on to its end after the stance (`0x5019C9`, #4264).
+                if playing.struck > 0 || !due(point, done) {
                     if finished {
-                        arts.start_with(making.art, 1.0, None);
+                        if playing.struck == 0 {
+                            arts.start_with(making.art, 1.0, None);
+                        }
                         end(&mut commands);
                     }
                     continue;
@@ -2518,14 +2524,16 @@ fn make(
                             .and_modify(|mut mind| mind.let_go(arts::LET_GO));
                     }
                 }
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
             }
             Style::Dash => {
                 // Below 0.8 left of its clip, at the world's first tick past it as her executor
                 // runs (#4071), she runs her line, a figure of her in red sparks at every 30th
                 // count of it (`0x50F857`, #3468, #4126), is put at its point, starts its
-                // regeneration and ends (`0x50E6C0`).
-                let dashes = due(1.0 - arts::DASHES, done);
+                // regeneration and plays on to its end after the stance (`0x50E6C0`, `0x50F980`,
+                // #4264).
+                let dashes = playing.struck == 0 && due(1.0 - arts::DASHES, done);
                 if dashes && tick.seconds.is_some() {
                     let places = std::mem::take(&mut playing.figures);
                     commands.queue(move |world: &mut World| {
@@ -2533,8 +2541,9 @@ fn make(
                     });
                     body.teleport(&mut transform, playing.point);
                     arts.start(making.art);
-                    end(&mut commands);
-                } else if finished && !dashes {
+                    playing.struck = 1;
+                    playing.act();
+                } else if finished {
                     end(&mut commands);
                 }
             }
@@ -2602,8 +2611,9 @@ fn make(
                 // Below 0.2 left of its clip, at the world's first tick past it as its executor
                 // runs (seen 2.18 s into its clip, #4069), its target and each hostile of the
                 // hero's look within its radius of the target, by a kick's roll, stunned with the
-                // effect 35; then it ends (`0x506770` at `0x508C3B`).
-                let stings = due(1.0 - arts::VIPER_LEFT, done);
+                // effect 35; then it plays on to its end after the stance (`0x506770` at
+                // `0x508C3B`, `0x5090B7`, #4264).
+                let stings = playing.struck == 0 && due(1.0 - arts::VIPER_LEFT, done);
                 if !stings || tick.seconds.is_none() {
                     if finished && !stings {
                         end(&mut commands);
@@ -2663,7 +2673,8 @@ fn make(
                         stung.len()
                     );
                 }
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
             }
             Style::Roar => {
                 // At its first run each hostile creature within its radius of the hero, or of
@@ -2907,8 +2918,9 @@ fn make(
                     Style::Flamer => {
                         // At its clip's first hit point its regeneration starts; while what is
                         // left of its clip lies within the flames' part, every hostile creature
-                        // along the line before him burns, once a burn; below it, it ends
-                        // (`0x516D45`).
+                        // along the line before him burns, once a burn (`0x516D45`); below it, its
+                        // act marked, it plays on to its end after the stance (`0x517208`,
+                        // #4264).
                         if playing.struck == 0 && due(first, done) {
                             playing.struck = 1;
                             arts.start(making.art);
@@ -2921,8 +2933,15 @@ fn make(
                             );
                         }
                         let left = 1.0 - done;
-                        if left < arts::FLAMES[1] || finished {
+                        if finished {
                             end(&mut commands);
+                            continue;
+                        }
+                        if left < arts::FLAMES[1] {
+                            if playing.struck == 1 {
+                                playing.struck = 2;
+                                playing.act();
+                            }
                             continue;
                         }
                         if left < arts::FLAMES[0] {
@@ -2973,8 +2992,12 @@ fn make(
                         // At the world's first tick past its clip's first hit point, as its
                         // executor runs (seen, #4099), a shell to its target's place, else its
                         // point, at least 200 off, which strikes 0.775 s later; its regeneration
-                        // starts and it ends (`0x514790`, `0x5B40CD`).
-                        if !due(first, done) || (tick.seconds.is_none() && !finished) {
+                        // starts and it plays on to its end after the stance (`0x514790`,
+                        // `0x5B40CD`, `0x516BE8`, #4264).
+                        if playing.struck > 0
+                            || !due(first, done)
+                            || (tick.seconds.is_none() && !finished)
+                        {
                             if finished {
                                 end(&mut commands);
                             }
@@ -3007,13 +3030,15 @@ fn make(
                             damages,
                         ));
                         arts.start(making.art);
-                        end(&mut commands);
+                        playing.struck = 1;
+                        playing.act();
                     }
                     _ => {
                         // While what is left of its clip lies above `0.5 − 0.0002·d` he turns to
                         // his target; then the shot along the line to it, to the first cell
                         // that stops it, strikes every hostile creature on it and may knock it
-                        // back; its regeneration starts and it ends (`0x5174E7`).
+                        // back; its regeneration starts and it plays on to its end after the
+                        // stance (`0x5174E7`, `0x517AF4`, #4264).
                         // Its flash 1017 once what is left of its clip falls below
                         // `1 − h₀ + 0.05·r` (`0x5172F0`).
                         if playing.struck == 0 && due(first - 0.05 * arts::GUN_RATE, done) {
@@ -3028,8 +3053,12 @@ fn make(
                         }
                         let aim = target.unwrap_or(playing.point);
                         let line = (aim - here).xz();
-                        if !due(1.0 - arts::cannon_left(line.length()), done) {
-                            if target.is_some() && line.length() > f32::EPSILON {
+                        if playing.struck > 1 || !due(1.0 - arts::cannon_left(line.length()), done)
+                        {
+                            if playing.struck < 2
+                                && target.is_some()
+                                && line.length() > f32::EPSILON
+                            {
                                 transform.rotation = hero::facing(line.extend(0.0).xzy());
                             }
                             if finished {
@@ -3104,7 +3133,8 @@ fn make(
                             }
                         }
                         arts.start(making.art);
-                        end(&mut commands);
+                        playing.struck = 2;
+                        playing.act();
                     }
                 }
             }
@@ -3213,8 +3243,15 @@ fn make(
                 // every weapon art, #4259); landed, at the next
                 // tick, his rage's effects go (those keyed by 1094 and `DAEMON_FORM`), its
                 // regeneration starts, he strikes his target within the reach, else the first of
-                // his hostiles within it, makes his blast about him and ends (at `0x519D41`).
+                // his hostiles within it, makes his blast about him (at `0x519D41`) and plays on
+                // through a loop of his stance (#4264).
                 if tick.seconds.is_none() {
+                    continue;
+                }
+                if playing.struck > 1 {
+                    if finished {
+                        end(&mut commands);
+                    }
                     continue;
                 }
                 if playing.struck == 0 {
@@ -3282,14 +3319,30 @@ fn make(
                     ));
                 }
                 // Landed, he plays his stance, out of his form, over the charge's clip at the
-                // blend 0.5 (`0x519E6E`; docs/re/arts.md, "The art's later clips").
+                // blend 0.5 (`0x519E6E`; docs/re/arts.md, "The art's later clips"), queues his
+                // standing clip again and marks his act (`0x519EB6`, `0x519ECF`): the art plays
+                // on through that loop, its clip now, and ends a tick after the stance after it
+                // (docs/re/arts.md, "Which arts end at their act", #4264).
                 let stance = clips.standing(&nearest, holding, (riding, None));
                 let blend = arts::clip_blend(arts::CLIP_BLEND, 1.0);
                 transitions
                     .play(&mut player, stance, Duration::from_secs_f32(blend))
                     .repeat()
                     .set_speed(speed.0);
-                end(&mut commands);
+                let Some(clip) = clips.clip_at(stance).cloned() else {
+                    end(&mut commands);
+                    continue;
+                };
+                let length = animations
+                    .get(&clip)
+                    .map_or(1.0, AnimationClip::duration)
+                    .max(0.01);
+                playing.node = stance;
+                playing.length = length;
+                playing.seconds = length / speed.0.max(f32::EPSILON);
+                playing.clip = Some(clip);
+                playing.struck = 2;
+                playing.act();
             }
             Style::Jump => {
                 // Once what is left of its clip is below its first point it flies to its target,
@@ -3489,8 +3542,9 @@ fn make(
                             on: entity,
                         });
                     }
+                    // It plays on to its end after the stance (`0x4FFB3A`, #4264).
                     arts.start(making.art);
-                    end(&mut commands);
+                    playing.act();
                 } else if finished {
                     end(&mut commands);
                 }
@@ -3701,8 +3755,12 @@ fn make(
             Style::Attacke => {
                 // Its strikes at its points, then its clip plays on to its end, its last strike
                 // its act (seen for 1059, docs/re/arts.md, "The click after the act", #4203).
+                // With no hit points its act is marked at once and it plays on so too (#4264).
                 let Some(&point) = playing.points.get(playing.struck) else {
-                    if playing.points.is_empty() || finished {
+                    if playing.points.is_empty() {
+                        playing.act();
+                    }
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
@@ -3755,6 +3813,14 @@ fn make(
                     .iter()
                     .find(|(entity, _)| *entity == playing.target)
                     .map(|&(_, c)| c);
+                // A target gone from the world ends the Gladiator's and the Daemon's at the next
+                // tick, its clip playing on (`0x4FF827`, `0x5199E4`, #4264).
+                if current.is_none() && arts::attacke_ends_with_target_gone(arts.kind) {
+                    playing.struck = playing.points.len();
+                    playing.stance = Some(1);
+                    playing.act();
+                    continue;
+                }
                 let others: Vec<Candidate> = found.iter().map(|&(_, c)| c).collect();
                 let Some(chosen) = attacke_target(current, &others)
                     .and_then(|id| usize::try_from(id).ok())
@@ -3762,13 +3828,17 @@ fn make(
                     .map(|&(entity, _)| entity)
                 else {
                     // With no target left for its next strike it plays the standing clip over
-                    // its own and ends (docs/re/arts.md, "The art's later clips").
+                    // its own, which empties its queued stance, marks its act and ends at the
+                    // second tick, the Dwarf's at the next (docs/re/arts.md, "The art's later
+                    // clips", "Which arts end at their act", #4264).
                     let blend = arts::clip_blend(arts::attacke_end_blend(arts.kind), 1.0);
                     transitions
                         .play(&mut player, standing, Duration::from_secs_f32(blend))
                         .repeat()
                         .set_speed(speed.0);
-                    end(&mut commands);
+                    playing.struck = playing.points.len();
+                    playing.stance = Some(arts::attacke_end_counted(arts.kind));
+                    playing.act();
                     continue;
                 };
                 if playing.struck == 0 {
@@ -3858,6 +3928,19 @@ fn make(
                     arts.start(making.art);
                     playing.struck = 1;
                     playing.act();
+                    // The Dwarf's cuts its clip with the standing clip and ends at the next tick
+                    // (`0x515500`, `0x515507`, #4264).
+                    if let Some(blend) = arts::hardhit_cut(making.art) {
+                        transitions
+                            .play(
+                                &mut player,
+                                standing,
+                                Duration::from_secs_f32(arts::clip_blend(blend, 1.0)),
+                            )
+                            .repeat()
+                            .set_speed(speed.0);
+                        playing.stance = Some(1);
+                    }
                 } else if finished {
                     end(&mut commands);
                 }
