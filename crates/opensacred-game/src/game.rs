@@ -106,6 +106,15 @@ impl Class {
         }
     }
 
+    /// The class whose hero is of the creature type `creature` ([`Self::creature`]), none where
+    /// no class's is.
+    pub fn of_creature(creature: u32) -> Option<Self> {
+        Self::value_variants()
+            .iter()
+            .copied()
+            .find(|class| class.creature() == creature)
+    }
+
     /// The class's colour (`0x43C250`), as ARGB: a saved hero's label's on its pedestal.
     pub fn colour(self) -> u32 {
         match self {
@@ -242,16 +251,12 @@ pub struct NewGame {
     /// The difficulty: bronze (by default), silver, gold, platinum or niobium
     #[arg(long, value_parser = parse_difficulty)]
     pub difficulty: Option<opensacred_rules::drops::Difficulty>,
-    /// A hero that the installation ships for the Underworld campaign, by its slot (6 the Dwarf,
-    /// 7 the Daemon; `heroes.ron`'s saved heroes), whose values, skills and combat arts the hero
-    /// of its class takes (#2362)
+    /// A hero of the heroes' folder, by its slot of the choice's pedestals, 0 to 7 (`exports`:
+    /// those the player exported, and the installation's, the Dwarf of 6 and the Daemon of 7, as
+    /// the game makes the folder), whose whole character, its values, skills, combat arts, items,
+    /// gold and statistics, the hero of its class takes as it stands (#2552, #4193)
     #[arg(long)]
-    pub saved: Option<u8>,
-    /// A hero exported to the slot of the choice's pedestals (`exports`, 0 to 7), whose whole
-    /// character, its values, skills, combat arts, items, gold and statistics, the hero of its
-    /// class takes as it stands (#2552)
-    #[arg(long)]
-    pub exported: Option<u8>,
+    pub chosen: Option<u8>,
 }
 
 /// The game's difficulty (`0x182EE44`, docs/re/fight.md, "The difficulty"), which its rules take
@@ -279,7 +284,7 @@ fn parse_difficulty(text: &str) -> Result<opensacred_rules::drops::Difficulty, S
 impl NewGame {
     /// Whether these options name a game rather than leave it to the menu: any but the zoom,
     /// which is about how it shows, the first windows left open, and the name, the difficulty and
-    /// a saved or an exported hero's slot, which a game of the menus takes from the choice of the
+    /// a chosen hero's slot, which a game of the menus takes from the choice of the
     /// hero (`choice`).
     pub fn named(&self) -> bool {
         self.class.is_some()
@@ -379,7 +384,6 @@ struct Loaded {
     backpack: crate::pickup::Starting,
     sets: crate::sets::Starting,
     maker: arsenal::Maker,
-    carry: Option<crate::carry::Carry>,
 }
 
 /// The record of creature `id` in `Creature.pak`: the hero's speeds (see `hero::Hero`) and the
@@ -420,15 +424,6 @@ fn template(assets: &Path, class: Class) -> Option<opensacred_data::heroes::Hero
                 .into_iter()
                 .find(|hero| hero.class == class.creature())
         })
-}
-
-/// The installation's saved hero of the slot `slot` (`heroes.ron`'s `saved`, #1676); none where
-/// the index lacks it.
-fn saved_hero(assets: &Path, slot: u8) -> Option<opensacred_data::heroes::SavedHero> {
-    files::read_to_string(assets.join("heroes").join(opensacred_data::heroes::INDEX))
-        .ok()
-        .and_then(|text| ron::from_str::<opensacred_data::heroes::Heroes>(&text).ok())
-        .and_then(|index| index.saved.into_iter().find(|saved| saved.slot == slot))
 }
 
 /// Loads the game `game` would start, of the seed `seed`: the hero at its start, the first sector
@@ -513,18 +508,6 @@ fn load(
     // The hero's template's items (#486): their values in its fight, the class of those in its
     // hands, by which it picks its clips, and their models (#488).
     let template = template(assets, class);
-    // A saved hero of the installation's, of the class (#2362): its combat arts from the start,
-    // its values carried once it stands (`carry`).
-    let saved = game
-        .saved
-        .and_then(|slot| {
-            let saved = saved_hero(assets, slot);
-            if saved.is_none() {
-                bevy::log::warn!("game: no saved hero in the slot {slot}");
-            }
-            saved
-        })
-        .filter(|saved| saved.hero.class == class.creature());
     let backpack = crate::pickup::Starting(
         template
             .as_ref()
@@ -728,11 +711,7 @@ fn load(
     let arts = arts::HeroArts::new_game(
         assets,
         class.creature(),
-        saved
-            .as_ref()
-            .map(|saved| &saved.hero)
-            .or(template.as_ref())
-            .map_or(&[][..], |hero| &hero.arts),
+        template.as_ref().map_or(&[][..], |hero| &hero.arts),
         skills.clone(),
         balance,
     );
@@ -808,7 +787,6 @@ fn load(
         backpack,
         sets,
         maker,
-        carry: saved.map(|saved| crate::carry::Carry::of(&saved.hero)),
     })
 }
 
@@ -1027,31 +1005,14 @@ fn begin(
     speed: Res<hero::GameSpeed>,
     screen: Res<LoadingScreen>,
     assets: Res<AssetServer>,
-    settings: Option<Res<crate::settings::SettingsFile>>,
     mut games: Local<u64>,
 ) {
     let (shared, sound) = (Arc::clone(&data.0), Arc::clone(&index.0));
-    // The hero the player exported to the slot `NewGame::exported`, whose character the game's
-    // hero takes as it stands (`saves::Import`, #2552).
-    let import = request.0.exported.and_then(|slot| {
-        let dir = crate::exports::directory_of(settings.as_deref())?;
-        match crate::exports::read(&crate::exports::file(&dir, slot)) {
-            Ok(character) => {
-                info!(
-                    "game: the exported {} of the slot {slot} comes into the game",
-                    character.name
-                );
-                Some(crate::saves::Import(Box::new(character)))
-            }
-            Err(e) => {
-                warn!("game: no exported hero in the slot {slot}: {e:#}");
-                None
-            }
-        }
-    });
-    match import {
-        Some(import) => commands.insert_resource(import),
-        None => commands.remove_resource::<crate::saves::Import>(),
+    // The hero of the heroes' folder of the slot `NewGame::chosen`, whose character the game's
+    // hero takes as it stands (`saves::Chosen`, #2552, #4193).
+    match request.0.chosen {
+        Some(slot) => commands.insert_resource(crate::saves::Chosen(slot)),
+        None => commands.remove_resource::<crate::saves::Chosen>(),
     }
     let (game, speed) = (request.0.clone(), speed.0);
     let resume = resume.map(|resume| (resume.0.clone(), resume.1.clone()));
@@ -1159,10 +1120,6 @@ fn finish(
     commands.insert_resource(loaded.backpack);
     commands.insert_resource(loaded.sets);
     commands.insert_resource(loaded.maker);
-    match loaded.carry {
-        Some(carry) => commands.insert_resource(carry),
-        None => commands.remove_resource::<crate::carry::Carry>(),
-    }
     commands.insert_resource(loaded.music);
     commands.insert_resource(atmosphere::Atmosphere::default());
     next.set(AppState::InGame);
@@ -1336,11 +1293,10 @@ mod tests {
         let parse = |args: &[&str]| Line::parse_from(["game"].iter().chain(args)).game;
         assert!(!parse(&[]).named());
         assert!(!parse(&["--zoom", "1.5"]).named());
-        // The name, the difficulty and a saved or an exported hero's slot alone lead to the
-        // menu, whose choice of the hero sets them again.
+        // The name, the difficulty and a chosen hero's slot alone lead to the menu, whose
+        // choice of the hero sets them again.
         assert!(!parse(&["--name", "Ann", "--difficulty", "gold"]).named());
-        assert!(!parse(&["--saved", "1"]).named());
-        assert!(!parse(&["--exported", "1"]).named());
+        assert!(!parse(&["--chosen", "6"]).named());
         assert!(parse(&["--class", "dwarf"]).named());
         assert!(parse(&["--sector", "50,39"]).named());
         assert!(parse(&["--time", "20:00"]).named());

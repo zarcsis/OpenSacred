@@ -271,8 +271,8 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// The items in the equipment's slots by the slots, as a hero's summary keeps them (`+0x8C`,
-    /// docs/02 §9), what its figure on a pedestal wears (#2551).
+    /// The items it wears in the equipment's slots by the slots, the hands' not among them, which
+    /// the weapon sets hold (`saves::Character::equipment` adds them, #2551).
     pub fn equipment(&self) -> Vec<(u8, u32)> {
         (0_u8..)
             .zip(&self.worn)

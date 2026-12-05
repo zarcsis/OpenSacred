@@ -362,7 +362,7 @@ fn quest_runes(
 }
 
 /// Whether the hero's experience was put back or carried since [`experience_line`] last looked
-/// (`saves`, `carry`), not gained: no line shows of it.
+/// (`saves`), not gained: no line shows of it.
 #[derive(Resource, Default)]
 pub struct Unearned(pub bool);
 
