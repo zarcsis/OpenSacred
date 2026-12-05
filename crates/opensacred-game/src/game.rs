@@ -1134,12 +1134,16 @@ fn setup(mut commands: Commands) {
         brightness: 600.0,
         ..default()
     });
+    // On the world's layer and the untinted cameras' too: a view takes only the lights of its
+    // layers, and the burrowing dome's lit pass, which those cameras draw, takes the world's
+    // light as the original's does (#4232; docs/re/drawing.md, "The models' light").
     commands.spawn((
         DirectionalLight {
             illuminance: 4_000.0,
             ..default()
         },
         Transform::IDENTITY.looking_to(world_light(), Vec3::Y),
+        bevy::camera::visibility::RenderLayers::from_layers(&[0, iso::UNTINTED]),
     ));
 }
 
