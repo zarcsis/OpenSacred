@@ -780,13 +780,14 @@ fn read_figures(
         .into_iter()
         .map(|(slot, character)| {
             let won: Vec<bool> = character.wins.0.iter().map(|&count| count > 0).collect();
+            let equipment = character.equipment();
             let saved = Saved {
                 level: character.level(),
                 highest: highest_won(&won),
                 slot,
                 name: character.name,
             };
-            (slot, character.class, saved, character.pack.equipment())
+            (slot, character.class, saved, equipment)
         })
         .filter_map(|(slot, class, saved, equipment)| {
             let pedestal = usize::from(slot);

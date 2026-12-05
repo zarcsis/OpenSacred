@@ -158,7 +158,6 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/busy_dialog.rs`: The interface's busy dialog
 - `crates/opensacred-game/src/butterflies.rs`: The butterflies
 - `crates/opensacred-game/src/carried.rs`: The creatures that another carries in its right hand
-- `crates/opensacred-game/src/carry.rs`: A saved hero carried into a game
 - `crates/opensacred-game/src/cast_sights.rs`: The sights of the casts in their casters' hands
 - `crates/opensacred-game/src/chain_bolts.rs`: The look of the chain lightning
 - `crates/opensacred-game/src/change_sparks.rs`: The look of the Wood Elf's changeling
@@ -381,6 +380,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/shadows.wesl`: The models' shadows' shader
 - `crates/opensacred-game/src/sheet_pool.rs`: The pool of the ground's tile sheets that the loaded sectors share
 - `crates/opensacred-game/src/shields.rs`: The shields and the regenerations about their bearers
+- `crates/opensacred-game/src/shipped_heroes.rs`: The installation's heroes of the Underworld campaign
 - `crates/opensacred-game/src/skies.rs`: The weather drawn and heard
 - `crates/opensacred-game/src/skies.wesl`: The weather drawn over the world
 - `crates/opensacred-game/src/skins.rs`: The skins over a creature's model

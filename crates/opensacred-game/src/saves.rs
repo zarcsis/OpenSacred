@@ -263,7 +263,30 @@ impl Character {
     pub fn level(&self) -> u32 {
         self.experience.level
     }
+
+    /// The items in its equipment's slots by the slots, as a hero's summary keeps them (`+0x8C`,
+    /// docs/02 §9), what its figure on a pedestal wears (`0x6F4E60`): those its pack wears, and
+    /// in the hands' slots, 12 the left's and 13 the right's, the halves of its selected weapon
+    /// set, which the pack does not hold.
+    pub fn equipment(&self) -> Vec<(u8, u32)> {
+        let mut equipment = self.pack.equipment();
+        if let Some(halves) = self.sets.halves.get(self.sets.selected) {
+            for (slot, half) in HANDS.into_iter().zip(halves) {
+                if let Some(half) = half
+                    && !equipment.iter().any(|&(at, _)| at == slot)
+                {
+                    equipment.push((slot, half.item));
+                }
+            }
+        }
+        equipment.sort_unstable_by_key(|&(slot, _)| slot);
+        equipment
+    }
 }
+
+/// The equipment's slots of the hands, the left's and the right's, whose items are the selected
+/// weapon set's halves (#1271).
+pub(crate) const HANDS: [u8; 2] = [12, 13];
 
 /// The hero as a save keeps it beside its [`Character`]: the state of its game.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -732,8 +755,8 @@ fn file(dir: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir.join(format!("{name}.{EXTENSION}")))
 }
 
-/// The text of a part of a save or of an exported hero (#4095): pretty RON, UTF-8, its lines
-/// ending in `\n` alone, the fields' names written and the structures' not.
+/// The text of a part of a save or of a hero of the heroes' folder (#4095): pretty RON, UTF-8,
+/// its lines ending in `\n` alone, the fields' names written and the structures' not.
 pub(crate) fn text_of<T: Serialize>(value: &T) -> Result<String> {
     let config = ron::ser::PrettyConfig::default().new_line("\n");
     Ok(ron::ser::to_string_pretty(value, config)?)
@@ -2281,7 +2304,7 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<Filling>();
 }
 
-/// The saves: a loaded game's hero and world put back, an exported hero's import, the quick save
+/// The saves: a loaded game's hero and world put back, a chosen hero's import, the quick save
 /// and load and the scripts' autosave.
 pub struct SavesPlugin;
 

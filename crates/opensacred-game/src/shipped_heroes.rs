@@ -23,12 +23,8 @@ use opensacred_rules::drops::{Dropped, Kind};
 use crate::drops::Tables;
 use crate::game::Class;
 use crate::pickup::Pack;
-use crate::saves::Character;
+use crate::saves::{Character, HANDS};
 use crate::sets::{SETS, WeaponSets};
-
-/// The equipment's slots of the hands, the left's and the right's, whose items are the selected
-/// weapon set's (#1271).
-const HANDS: [u8; 2] = [12, 13];
 
 /// The installation's heroes of `shared`'s assets (`heroes.ron`'s `saved`), each its slot's
 /// character, its items made by `tables`; none where the index lacks them, and one that cannot be
@@ -475,6 +471,8 @@ mod tests {
         let items: Vec<u32> = pack.items.iter().map(|(_, item)| item.item).collect();
         assert_eq!(items, [1848]);
         assert_eq!(character.pack.equipment(), [(0, 7725)]);
+        // Its figure wears its hands' set too.
+        assert_eq!(character.equipment(), [(0, 7725), (12, 3096)]);
         let in_hands = character.sets.halves[0][0].as_ref().map(|half| half.item);
         assert_eq!((character.sets.selected, in_hands), (0, Some(3096)));
         assert_eq!(character.wins.0, [1, 0, 0, 0, 0]);
