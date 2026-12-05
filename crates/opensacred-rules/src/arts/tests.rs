@@ -2713,19 +2713,27 @@ fn the_backbreaker_throws_its_target_by_the_levels() {
 
 #[test]
 fn the_arts_from_the_saddle_play_the_riders_clips_of_their_executors() {
-    assert_eq!(saddle_clip(1014), Some((169, SaddleRate::One)));
-    assert_eq!(saddle_clip(1015), Some((169, SaddleRate::One)));
+    for art in [1014, 1015, 1016] {
+        assert_eq!(saddle_clip(art), Some((169, SaddleRate::One)), "{art}");
+    }
     for art in [1044, 1047, 1048, 1049, 1053] {
         assert_eq!(saddle_clip(art), Some((194, SaddleRate::Attack)), "{art}");
     }
-    assert_eq!(saddle_clip(1026), Some((199, SaddleRate::Attack)));
-    assert_eq!(saddle_clip(1027), Some((199, SaddleRate::Attack)));
-    assert_eq!(saddle_clip(1034), Some((199, SaddleRate::One)));
+    // The Vampiress's at her attack speed.
+    for art in [1022, 1023, 1030, 1031] {
+        assert_eq!(saddle_clip(art), Some((197, SaddleRate::Attack)), "{art}");
+    }
+    for art in [1026, 1027, 1034, 1035, 1036, 1037] {
+        assert_eq!(saddle_clip(art), Some((199, SaddleRate::Attack)), "{art}");
+    }
     for art in [1097, 1100] {
         assert_eq!(saddle_clip(art), Some((197, SaddleRate::One)), "{art}");
     }
-    // The Dark Elf's 1042 and 1043, the generic arts and the spells keep their own.
-    for art in [1042, 1043, 1013, 1016, 1028, 1096, 1101, 1001, 7] {
+    // The Dark Elf's 1042 and 1043, the arts that forbid horseback, the generic arts and the
+    // spells keep their own.
+    for art in [
+        1042, 1043, 1013, 1017, 1024, 1025, 1028, 1029, 1032, 1033, 1096, 1101, 1001, 7,
+    ] {
         assert_eq!(saddle_clip(art), None, "{art}");
     }
 }
