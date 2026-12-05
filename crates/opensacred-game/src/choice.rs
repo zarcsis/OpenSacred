@@ -799,15 +799,15 @@ fn read_figures(
             };
             Some((hero.slot, class, saved, hero.equipment))
         });
-    let own = exported.into_iter().map(|(slot, summary)| {
-        let won: Vec<bool> = summary.wins.iter().map(|&count| count > 0).collect();
+    let own = exported.into_iter().map(|(slot, character)| {
+        let won: Vec<bool> = character.wins.0.iter().map(|&count| count > 0).collect();
         let saved = Saved {
-            name: summary.name,
-            level: summary.level,
+            level: character.level(),
             highest: highest_won(&won),
             exported: Some(slot),
+            name: character.name,
         };
-        (slot, summary.class, saved, summary.equipment)
+        (slot, character.class, saved, character.pack.equipment())
     });
     let saved = installed
         .chain(own)

@@ -25,9 +25,6 @@ use crate::sets::{SETS, WeaponSets};
 /// The equipment's slots of the hands, the left's and the right's, whose items are the selected
 /// weapon set's (#1271).
 const HANDS: [u8; 2] = [12, 13];
-/// How many frames the carried hero's health is held full after the carry, while its items'
-/// values come into its most health (`equipment`, `sets`, `fight::keep_health`).
-const FILLING: u8 = 8;
 
 /// A saved hero to carry into the game once its hero stands: its level, its creature section's
 /// stats and its items.
@@ -224,10 +221,6 @@ fn dropped(
     }
 }
 
-/// The carried hero's health held full for a few more frames ([`FILLING`]).
-#[derive(Resource)]
-struct Filling(u8);
-
 /// Carries the saved hero into the game once its hero stands in place (`hero::Ready`): its
 /// experience, its base's skills and points, its gold, its items and weapon sets, its bar's art
 /// slots, its values made anew at its level and its health full; the taskbar's "+" as its points
@@ -270,7 +263,7 @@ fn carry(
     carry.pack(&mut pack, tables.as_deref());
     commands.insert_resource(carry.sets(tables.as_deref()));
     commands.insert_resource(carry.art_slots());
-    commands.insert_resource(Filling(FILLING));
+    commands.insert_resource(crate::saves::Filling::new());
     crate::statistics::refit(
         carry.level,
         &rules,
@@ -293,21 +286,6 @@ fn carry(
     );
 }
 
-/// Holds the carried hero's health at its most while its items' values come into it.
-fn fill(
-    mut commands: Commands,
-    mut filling: ResMut<Filling>,
-    mut heroes: Query<&mut Health, With<Body>>,
-) {
-    for mut health in &mut heroes {
-        health.current = health.most;
-    }
-    filling.0 = filling.0.saturating_sub(1);
-    if filling.0 == 0 {
-        commands.remove_resource::<Filling>();
-    }
-}
-
 /// Carries a saved hero's values into its game.
 pub struct CarryPlugin;
 
@@ -315,13 +293,7 @@ impl Plugin for CarryPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(OnEnter(AppState::Menu), |mut commands: Commands| {
             commands.remove_resource::<Carry>();
-            commands.remove_resource::<Filling>();
         })
-        .add_systems(
-            PostUpdate,
-            fill.run_if(in_state(AppState::InGame))
-                .run_if(resource_exists::<Filling>),
-        )
         .add_systems(
             Update,
             carry

@@ -1,8 +1,9 @@
 //! The saves (#1095; docs/re/saves.md): a game kept in a file of its own and given back, as the
 //! original's `cEngine::save` keeps its game in `SAVE/GAMEnn.PAK`, in the game's own format
 //! (PLAN.md ADR-08). A save is a ZIP of RON parts (#4095): its [`Header`] and its picture's PNG
-//! (`save_picture`, #1991), which the saves' lists read alone, then its [`Hero`], its
-//! [`Scripts`], its [`World`] and what [`Live`]s, each a text that a player can read and edit;
+//! (`save_picture`, #1991), which the saves' lists read alone, then its hero's [`Character`]
+//! (#4192), its [`Hero`] in its game, its [`Scripts`], its [`World`] and what [`Live`]s, each a
+//! text that a player can read and edit;
 //! written into a file beside it and renamed over it once whole ([`write_parts`]). A load
 //! refuses a save only where a part does not read, naming the file, the part and RON's error,
 //! not for its version ([`VERSION`]). The saves lie in `saves/` beside the settings' file.
@@ -25,10 +26,11 @@
 //! a save refused with its field named is better than one loaded wrong. A game writes every field
 //! whatever its value, so that a later change of a default does not change what a save meant.
 //!
-//! The first part (#1957) keeps the hero: its class, name, difficulty, values, items, arts,
-//! combos, effects, statistics and place, and the calendar. A load starts a game of the save's
-//! hero as a new game starts, then puts the saved values back once the hero stands, after the
-//! resets of a game's start (`OnEnter(InGame)`), the hero where it stood.
+//! The first part (#1957) keeps the hero: its character apart since #4192, its class, name,
+//! values, items, arts, combos and statistics, which an export keeps alone (`exports`); then the
+//! state of its game, its place, health and effects, and the calendar. A load starts a game of
+//! the save's character as a new game starts, then puts the saved values back once the hero
+//! stands, after the resets of a game's start (`OnEnter(InGame)`), the hero where it stood.
 //!
 //! The second (#1958) keeps the scripts: the game's seed, their state, the functions done and
 //! their `rand()`, and what their play changed of the placements. A load's start runs of the
@@ -54,7 +56,7 @@
 //!
 //! The saves' window (#1990, `saves_window`) lists the slots' files with their pictures
 //! ([`slots`]) and erases one ([`erase`]). An exported hero's character is put on the hero of a
-//! new game once it stands ([`Import`], #2552).
+//! new game once it stands, at full health ([`Import`], #2552, #4192).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,9 +65,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, ensure};
 use bevy::ecs::entity::MapEntities;
 use bevy::prelude::{
-    App, Commands, Entity, IntoScheduleConfigs, NextState, OnEnter, OnExit, Plugin, Projection,
-    Query, Real, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, in_state, info,
-    not, resource_exists, warn,
+    App, Commands, Entity, IntoScheduleConfigs, NextState, OnEnter, OnExit, Plugin, PostUpdate,
+    Projection, Query, Real, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With,
+    in_state, info, not, resource_exists, warn,
 };
 use opensacred_data::archive::{Archive, Writer};
 use opensacred_rules::arts::Arts;
@@ -164,14 +166,16 @@ use crate::{arts, drops, making};
 /// shot's release and whether its arrow has left (#3983); the version 88 the hurled weapon's own
 /// item in flight, out of its weapon set (#4029); the version 89 the changeling's rings (#4056);
 /// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098);
-/// the version 92 the save a ZIP of RON parts (#4095).
-pub const VERSION: u32 = 92;
+/// the version 92 the save a ZIP of RON parts (#4095); the version 93 the hero's character in a
+/// part of its own (#4192).
+pub const VERSION: u32 = 93;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
 /// A save's entries (#4095): its header, its picture's PNG, where it has one, and its parts.
 const HEADER: &str = "header.ron";
 const PICTURE: &str = "picture.png";
+const CHARACTER: &str = "character.ron";
 const HERO: &str = "hero.ron";
 const SCRIPTS: &str = "scripts.ron";
 const WORLD: &str = "world.ron";
@@ -197,20 +201,19 @@ pub struct Header {
     pub tree: Option<String>,
 }
 
-/// The hero as a save keeps it.
+/// The hero's character (#4102, #4192): what it carries from game to game, which a save keeps in
+/// a part of its own and an export alone (`exports`), and which [`put_character`] puts on a hero
+/// of its class once it stands: its name and class, its base values (its attributes and skills),
+/// experience and points, combat arts, art slots and selected art, combos, pack (the gold, the
+/// backpack, the items worn, the quests' items, the books read), weapon sets, statistics, wins,
+/// runes given, quests' counts and survival counter. Its health is the game's ([`Hero`]): a hero
+/// carried into a new game stands at full health, as the original's loader makes it (`0x6058A0`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct Hero {
-    /// Where it stands, in world units over the ground's plane, and its floor, 0 the ground.
-    pub at: (f32, f32),
-    pub floor: u8,
-    /// The heading it faces, in a placement's degrees (`npcs::degrees`), as the original's
-    /// creature's record keeps its direction `+0x70` (`0x44FC50`, #3744).
-    pub heading: f32,
+pub struct Character {
+    pub name: String,
+    pub class: Class,
     pub experience: Experience,
     pub base: opensacred_rules::fight::Base,
-    pub health: u32,
-    #[serde(default)]
-    pub effects: Effects,
     pub arts: Arts,
     pub slots: ArtSlots,
     pub selected: Option<u16>,
@@ -218,7 +221,6 @@ pub struct Hero {
     pub combos: HeroCombos,
     pub pack: pickup::Kept,
     pub sets: WeaponSets,
-    pub home: Option<Teleport>,
     #[serde(default)]
     pub tally: Tally,
     #[serde(default)]
@@ -239,6 +241,43 @@ pub struct Hero {
     /// whole seconds in its header's `+0x44` (#3785).
     #[serde(default)]
     pub survival: f32,
+}
+
+impl Character {
+    /// The character of a save of the version 92 or older, whose `hero.ron` held it with the
+    /// game's state (#4192): `hero`'s text read as a character, its name and class the header's,
+    /// the game's state's fields passed over.
+    pub(crate) fn older(hero: &str, (name, class): (&str, Class)) -> Result<Self> {
+        let open = hero.find('(').context("no structure in hero.ron")?;
+        let text = format!(
+            "{}(name: {}, class: {}, {}",
+            &hero[..open],
+            ron::to_string(name)?,
+            ron::to_string(&class)?,
+            &hero[open + 1..]
+        );
+        Ok(ron::from_str(&text)?)
+    }
+
+    /// The hero's level, its experience's.
+    pub fn level(&self) -> u32 {
+        self.experience.level
+    }
+}
+
+/// The hero as a save keeps it beside its [`Character`]: the state of its game.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Hero {
+    /// Where it stands, in world units over the ground's plane, and its floor, 0 the ground.
+    pub at: (f32, f32),
+    pub floor: u8,
+    /// The heading it faces, in a placement's degrees (`npcs::degrees`), as the original's
+    /// creature's record keeps its direction `+0x70` (`0x44FC50`, #3744).
+    pub heading: f32,
+    pub health: u32,
+    #[serde(default)]
+    pub effects: Effects,
+    pub home: Option<Teleport>,
     pub clock: Clock,
     /// The steps of its queue under the scripts' anim mode, a `Teleport`'s among them (#2890).
     #[serde(default)]
@@ -737,16 +776,21 @@ pub(crate) fn write_parts(path: &Path, entries: &[(&str, &[u8])]) -> Result<()> 
     written.with_context(|| format!("writing {}", path.display()))
 }
 
-/// Writes a save of `header`, its `picture`, `hero`, `scripts`, `world` and `live` at `path`
-/// (#4095): the header first, then the picture, which the saves' list reads with it, then the
-/// parts.
+/// Writes a save of `header`, its `picture`, `character`, `hero`, `scripts`, `world` and `live`
+/// at `path` (#4095): the header first, then the picture, which the saves' list reads with it,
+/// then the parts.
 pub fn write(
     path: &Path,
     (header, picture): (&Header, Option<&Picture>),
-    (hero, scripts, world, live): (&Hero, &Scripts, &World, &Live),
+    (character, hero): (&Character, &Hero),
+    (scripts, world, live): (&Scripts, &World, &Live),
 ) -> Result<()> {
     let header = text_of(header).context("writing the header")?;
     let parts = [
+        (
+            CHARACTER,
+            text_of(character).context("writing the character")?,
+        ),
         (HERO, text_of(hero).context("writing the hero")?),
         (SCRIPTS, text_of(scripts).context("writing the scripts")?),
         (WORLD, text_of(world).context("writing the world")?),
@@ -769,18 +813,44 @@ fn header(path: &Path) -> Result<(Header, Option<Picture>)> {
     Ok((header, picture.map(Picture)))
 }
 
+/// A save's parts as [`read`] gives them.
+#[derive(Debug)]
+pub struct Parts {
+    pub header: Header,
+    pub character: Character,
+    pub hero: Hero,
+    pub scripts: Scripts,
+    pub world: World,
+    pub live: Live,
+}
+
 /// Reads the save at `path` (#4095), whatever version wrote it: refused where a part does not
-/// read, the error naming the file, the part and RON's place and message.
-pub fn read(path: &Path) -> Result<(Header, Hero, Scripts, World, Live)> {
+/// read, the error naming the file, the part and RON's place and message. A save of the version
+/// 92 or older, which has no character's part, takes its character from its hero's
+/// ([`Character::older`], #4192).
+pub fn read(path: &Path) -> Result<Parts> {
     let archive = Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
     let parts = || -> Result<_> {
-        Ok((
-            part_of(&archive, HEADER)?,
-            part_of(&archive, HERO)?,
-            part_of(&archive, SCRIPTS)?,
-            part_of(&archive, WORLD)?,
-            part_of(&archive, LIVE)?,
-        ))
+        let header: Header = part_of(&archive, HEADER)?;
+        let character = if archive.contains(CHARACTER) {
+            part_of(&archive, CHARACTER)?
+        } else {
+            let bytes = archive
+                .read(HERO)
+                .with_context(|| format!("no {HERO}"))?
+                .with_context(|| format!("reading {HERO}"))?;
+            let text = String::from_utf8(bytes).with_context(|| format!("reading {HERO}"))?;
+            Character::older(&text, (&header.hero, header.class))
+                .with_context(|| format!("reading the character of {HERO}"))?
+        };
+        Ok(Parts {
+            header,
+            character,
+            hero: part_of(&archive, HERO)?,
+            scripts: part_of(&archive, SCRIPTS)?,
+            world: part_of(&archive, WORLD)?,
+            live: part_of(&archive, LIVE)?,
+        })
     };
     parts().with_context(|| path.display().to_string())
 }
@@ -939,12 +1009,13 @@ pub(crate) mod sorted {
     }
 }
 
-/// The hero and the game as they stand, to save as `name`.
+/// The hero and the game as they stand, to save as `name`: the save's header, the hero's
+/// character and its game's state.
 pub(crate) fn gather(
     world: &mut bevy::prelude::World,
     name: &str,
     refs: &mut Refs,
-) -> Result<(Header, Hero)> {
+) -> Result<(Header, Character, Hero)> {
     let request = world
         .get_resource::<crate::game::Request>()
         .map(|request| request.0.clone())
@@ -1010,14 +1081,16 @@ pub(crate) fn gather(
             _ => None,
         })
         .unwrap_or_else(one);
-    let hero = Hero {
-        at,
-        floor,
-        heading,
+    let class = request.class.unwrap_or_default();
+    let hero_name = request
+        .name
+        .clone()
+        .unwrap_or_else(|| class.name().to_owned());
+    let character = Character {
+        name: hero_name.clone(),
+        class,
         experience: experience.0,
         base,
-        health,
-        effects,
         arts: world
             .get_resource::<arts::HeroArts>()
             .map(|arts| arts.arts.clone())
@@ -1039,7 +1112,6 @@ pub(crate) fn gather(
             .get_resource::<WeaponSets>()
             .cloned()
             .unwrap_or_default(),
-        home: world.get_resource::<HeroHome>().and_then(|home| home.0),
         tally: world.get_resource::<Tally>().copied().unwrap_or_default(),
         kills: world.get_resource::<Kills>().cloned().unwrap_or_default(),
         history: world.get_resource::<History>().cloned().unwrap_or_default(),
@@ -1054,6 +1126,14 @@ pub(crate) fn gather(
         survival: world
             .get_resource::<drops::Survival>()
             .map_or(0.0, drops::Survival::seconds),
+    };
+    let hero = Hero {
+        at,
+        floor,
+        heading,
+        health,
+        effects,
+        home: world.get_resource::<HeroHome>().and_then(|home| home.0),
         clock: clock.clone(),
         queue,
         chain,
@@ -1072,11 +1152,8 @@ pub(crate) fn gather(
     let header = Header {
         version: VERSION,
         name: name.trim().to_owned(),
-        class: request.class.unwrap_or_default(),
-        hero: request
-            .name
-            .clone()
-            .unwrap_or_else(|| request.class.unwrap_or_default().name().to_owned()),
+        class,
+        hero: hero_name,
         difficulty,
         level: experience.0.level,
         clock: clock.minutes() * 60.0,
@@ -1085,7 +1162,7 @@ pub(crate) fn gather(
             .map_or(0, |since| since.as_secs()),
         tree: request.tree.clone(),
     };
-    Ok((header, hero))
+    Ok((header, character, hero))
 }
 
 /// The scripts as they stand, to save.
@@ -1208,7 +1285,7 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
     let path = file(&dir, stem)?;
     let mut refs = Refs::default();
-    let (header, hero) = gather(world, name, &mut refs)?;
+    let (header, character, hero) = gather(world, name, &mut refs)?;
     let scripts = scripts(world)?;
     let kept = world_of(world, &mut refs)?;
     let doings = crate::doings::gather(world, &mut refs);
@@ -1323,7 +1400,8 @@ pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) 
     write(
         &path,
         (&header, picture.as_ref()),
-        (&hero, &scripts, &kept, &live),
+        (&character, &hero),
+        (&scripts, &kept, &live),
     )?;
     info!("saves: {} saved in {}", header.name, path.display());
     Ok(path)
@@ -1336,9 +1414,10 @@ pub fn saves(world: &bevy::prelude::World) -> Vec<(String, Header)> {
         .unwrap_or_default()
 }
 
-/// A saved hero and world to put back once the loaded game's hero stands.
+/// A saved hero, its character and its game's state, and world to put back once the loaded
+/// game's hero stands.
 #[derive(Resource)]
-pub struct Restore(pub Box<Hero>, pub Box<World>, pub Box<Live>);
+pub struct Restore(pub Box<(Character, Hero)>, pub Box<World>, pub Box<Live>);
 
 /// A loaded save's scripts and what its sectors kept of their creatures, which its game's load
 /// takes ([`crate::game`]'s `begin`).
@@ -1358,12 +1437,19 @@ pub fn load_named(world: &mut bevy::prelude::World, name: &str) -> Result<Header
 /// creatures, whose hero and world [`restore`] puts back.
 pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
-    let (header, hero, scripts, mut kept, live) = read(&file(&dir, stem)?)?;
+    let Parts {
+        header,
+        character,
+        hero,
+        scripts,
+        world: mut kept,
+        live,
+    } = read(&file(&dir, stem)?)?;
     let shows = world
         .get_resource::<crate::game::Shows>()
         .copied()
         .unwrap_or_default();
-    let game = game_of(&header, &hero, shows);
+    let game = game_of((&header, &character), &hero, shows);
     // Its start shows no window, and the saved game's are left to the player.
     world.remove_resource::<crate::talk::CloseFirst>();
     world.insert_resource(crate::game::Request(game));
@@ -1373,7 +1459,11 @@ pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
     if let Some(mut ready) = world.get_resource_mut::<crate::hero::Ready>() {
         ready.0 = false;
     }
-    world.insert_resource(Restore(Box::new(hero), Box::new(kept), Box::new(live)));
+    world.insert_resource(Restore(
+        Box::new((character, hero)),
+        Box::new(kept),
+        Box::new(live),
+    ));
     world.insert_resource(Resume(scripts, creatures));
     world
         .resource_mut::<NextState<AppState>>()
@@ -1382,16 +1472,20 @@ pub fn load(world: &mut bevy::prelude::World, stem: &str) -> Result<Header> {
     Ok(header)
 }
 
-/// The game that a load of the save of `header` and `hero` starts: its hero's in the hero's
-/// sector, which [`restore`] puts it back in, at the save's zoom where the run's `--zoom`
-/// (`shows`) names none (#3740).
-fn game_of(header: &Header, hero: &Hero, shows: crate::game::Shows) -> NewGame {
+/// The game that a load of the save of `header`, `character` and `hero` starts: its character's
+/// class and name, in the hero's sector, which [`restore`] puts it back in, at the save's zoom
+/// where the run's `--zoom` (`shows`) names none (#3740).
+fn game_of(
+    (header, character): (&Header, &Character),
+    hero: &Hero,
+    shows: crate::game::Shows,
+) -> NewGame {
     let cell = crate::paths::cell_of(hero.at.0, hero.at.1);
     let side = i32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
     let sector = |c: i32| u32::try_from(c.div_euclid(side)).unwrap_or(0);
     let mut game = shows.fill(NewGame {
-        class: Some(header.class),
-        name: Some(header.hero.clone()),
+        class: Some(character.class),
+        name: Some(character.name.clone()),
         difficulty: Some(header.difficulty),
         sector: Some((sector(cell.0), sector(cell.1))),
         tree: header.tree.clone(),
@@ -1410,10 +1504,10 @@ fn restore(world: &mut bevy::prelude::World) {
     let Some(entity) = heroes.iter(world).next() else {
         return;
     };
-    let Some(Restore(hero, kept, live)) = world.remove_resource::<Restore>() else {
+    let Some(Restore(saved, kept, live)) = world.remove_resource::<Restore>() else {
         return;
     };
-    let hero = *hero;
+    let (character, hero) = *saved;
     // Its effects' sources, the creatures that bear their names now (#3755).
     let (mut effects, lost) = loaded(world, &live.refs, hero.effects.clone());
     effects.forget_lost();
@@ -1436,7 +1530,7 @@ fn restore(world: &mut bevy::prelude::World) {
             entity.insert(crate::fight::KnockMarks(hero.marks));
         }
     }
-    put_character(world, entity, &hero);
+    put_character(world, entity, &character, Some(hero.health));
     world.insert_resource(HeroHome(hero.home));
     world.insert_resource(hero.clock);
     // The scripts' timers count on from the clock put back, not the minutes across its change.
@@ -1729,19 +1823,26 @@ fn resume(world: &mut bevy::prelude::World) {
     }
 }
 
-/// Puts the character of `hero` on the hero `entity` (#1095, #2552): its values and health at its
-/// level, its experience and points, combat arts and their slots, combos, pack and weapon sets, its
-/// statistics and wins and the survival counter, its values made anew with them; not where it
-/// stands, its home, its effects or the clock, which a save puts back and an import does not.
-fn put_character(world: &mut bevy::prelude::World, entity: Entity, hero: &Hero) {
+/// Puts `character` on the hero `entity` (#1095, #2552, #4192): its values at its level, its
+/// experience and points, combat arts and their slots, combos, pack and weapon sets, its
+/// statistics and wins and the survival counter, its values made anew with them, and its health,
+/// a save's as saved (`health`), else full once its items' values are in it, as the original's
+/// loader gives a hero of its file (`0x6058A0`, [`Filling`]); not where it stands, its home, its
+/// effects or the clock, which a save puts back and an import does not.
+fn put_character(
+    world: &mut bevy::prelude::World,
+    entity: Entity,
+    hero: &Character,
+    health: Option<u32>,
+) {
     if let Ok(mut entity) = world.get_entity_mut(entity) {
         if let Some(mut base) = entity.get_mut::<crate::fight::Base>() {
             base.0 = hero.base;
         }
         // Its health at its level, so that no level-up fills it (`fight::level_up`).
-        if let Some(mut health) = entity.get_mut::<Health>() {
-            health.current = hero.health;
-            health.level = hero.experience.level;
+        if let Some(mut now) = entity.get_mut::<Health>() {
+            now.current = health.unwrap_or(u32::MAX);
+            now.level = hero.experience.level;
         }
     }
     // The taskbar's "+" as the hero's points left it (`0x585260`, #1992).
@@ -1772,11 +1873,46 @@ fn put_character(world: &mut bevy::prelude::World, entity: Entity, hero: &Hero) 
     if let Err(e) = world.run_system_cached(refit) {
         warn!("saves: making the hero's values anew: {e}");
     }
+    if health.is_none() {
+        world.insert_resource(Filling::new());
+    }
 }
 
-/// An exported hero to put into the game once its hero stands ([`import`], #2552).
+/// How many frames a hero carried into a game is held at its most health after its character is
+/// put on it, while its items' values come into its most (`equipment`, `sets`,
+/// `fight::keep_health`).
+const FILLING: u8 = 8;
+
+/// A hero carried into a game held at its most health for a few more frames ([`FILLING`]).
 #[derive(Resource)]
-pub struct Import(pub Box<Hero>);
+pub(crate) struct Filling(pub(crate) u8);
+
+impl Filling {
+    /// A hold of [`FILLING`] frames.
+    pub(crate) fn new() -> Self {
+        Self(FILLING)
+    }
+}
+
+/// Holds the carried hero's health at its most while its items' values come into it.
+fn fill(
+    mut commands: Commands,
+    mut filling: ResMut<Filling>,
+    mut heroes: Query<&mut Health, With<Body>>,
+) {
+    for mut health in &mut heroes {
+        health.current = health.most;
+    }
+    filling.0 = filling.0.saturating_sub(1);
+    if filling.0 == 0 {
+        commands.remove_resource::<Filling>();
+    }
+}
+
+/// A hero of the heroes' folder to put into the game once its hero stands ([`import`], #2552,
+/// #4192).
+#[derive(Resource)]
+pub struct Import(pub Box<Character>);
 
 /// Puts an exported hero's character on the game's hero once it stands (`IMPORT_DO`'s hero's
 /// file over the hero of its class, `0x70DC20`; docs/re/underworld.md), where the game's start
@@ -1789,10 +1925,11 @@ fn import(world: &mut bevy::prelude::World) {
     let Some(Import(hero)) = world.remove_resource::<Import>() else {
         return;
     };
-    put_character(world, entity, &hero);
+    put_character(world, entity, &hero, None);
     info!(
-        "saves: the exported hero stands, of level {}",
-        hero.experience.level
+        "saves: the exported {} stands, of level {}",
+        hero.name,
+        hero.level()
     );
 }
 
@@ -2119,6 +2256,7 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<RideOn>();
     commands.remove_resource::<Resume>();
     commands.remove_resource::<drops::Again>();
+    commands.remove_resource::<Filling>();
 }
 
 /// The saves: a loaded game's hero and world put back, an exported hero's import, the quick save
@@ -2172,6 +2310,11 @@ impl Plugin for SavesPlugin {
                     .after(restore)
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<RideOn>),
+            )
+            .add_systems(
+                PostUpdate,
+                fill.run_if(in_state(AppState::InGame))
+                    .run_if(resource_exists::<Filling>),
             )
             .add_systems(
                 Update,
@@ -2272,7 +2415,7 @@ pub(crate) mod tests {
         dir
     }
 
-    fn header(name: &str, saved: u64) -> Header {
+    pub(crate) fn header(name: &str, saved: u64) -> Header {
         Header {
             version: VERSION,
             name: name.to_owned(),
@@ -2286,26 +2429,18 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn hero() -> Hero {
-        Hero {
-            at: (1234.5, 6789.0),
-            floor: 1,
-            heading: 135.0,
+    pub(crate) fn character() -> Character {
+        Character {
+            name: "Elda".to_owned(),
+            class: Class::Seraphim,
             experience: Experience::default(),
             base: opensacred_rules::fight::Base::default(),
-            health: 99,
-            effects: Effects::default(),
             arts: Arts::default(),
             slots: ArtSlots::default(),
             selected: Some(1078),
             combos: HeroCombos::default(),
             pack: Pack::default().kept(),
             sets: WeaponSets::default(),
-            home: Some(Teleport {
-                cell: (3236, 2511),
-                layer: 1,
-                heading: None,
-            }),
             tally: Tally::default(),
             kills: Kills::default(),
             history: History::default(),
@@ -2316,6 +2451,38 @@ pub(crate) mod tests {
                 since_piece: 5,
             },
             survival: 125.0,
+        }
+    }
+
+    /// The `hero.ron` of a save of the version 92 or older (#4192): the fields of `character`
+    /// but its name and class, and those of [`hero`]'s game's state, in one structure.
+    pub(crate) fn older_hero_text(character: &Character) -> String {
+        let fields = |text: String| {
+            text.trim_end()
+                .trim_start_matches('(')
+                .trim_end_matches(')')
+                .to_owned()
+        };
+        let character = without(&text_of(character).unwrap(), &["name", "class"]);
+        format!(
+            "({}{})\n",
+            fields(character),
+            fields(text_of(&hero()).unwrap())
+        )
+    }
+
+    pub(crate) fn hero() -> Hero {
+        Hero {
+            at: (1234.5, 6789.0),
+            floor: 1,
+            heading: 135.0,
+            health: 99,
+            effects: Effects::default(),
+            home: Some(Teleport {
+                cell: (3236, 2511),
+                layer: 1,
+                heading: None,
+            }),
             clock: Clock::at(21, 30),
             queue: crate::npcs::SavedQueue::default(),
             chain: 1.5,
@@ -2340,13 +2507,13 @@ pub(crate) mod tests {
             1,
         );
         night.turn(true);
-        let saved = Hero {
+        let saved = Character {
             slots: night,
-            ..hero()
+            ..character()
         };
         let mut world = bevy::prelude::World::new();
         let entity = world.spawn_empty().id();
-        put_character(&mut world, entity, &saved);
+        put_character(&mut world, entity, &saved, Some(99));
         let slots = world.resource::<ArtSlots>();
         assert_eq!(
             (slots.arts, slots.selected),
@@ -2376,9 +2543,14 @@ pub(crate) mod tests {
 
     #[test]
     fn a_load_starts_at_the_saves_zoom_but_where_the_run_names_one() {
-        let (header, hero) = (header("zoomed", 10), hero());
-        let game = game_of(&header, &hero, crate::game::Shows::default());
+        let (header, character, hero) = (header("zoomed", 10), character(), hero());
+        let game = game_of((&header, &character), &hero, crate::game::Shows::default());
         assert_eq!(game.zoom, Some(1.5));
+        // The character's class and name, not the header's, which the saves' list shows.
+        assert_eq!(
+            (game.class, game.name.as_deref()),
+            (Some(Class::Seraphim), Some("Elda"))
+        );
         // The hero's sector, of its cell.
         let cell = crate::paths::cell_of(hero.at.0, hero.at.1);
         let side = i32::try_from(opensacred_data::world::SIDE).unwrap();
@@ -2390,7 +2562,7 @@ pub(crate) mod tests {
             zoom: Some(0.5),
             ..NewGame::default()
         });
-        assert_eq!(game_of(&header, &hero, shows).zoom, Some(0.5));
+        assert_eq!(game_of((&header, &character), &hero, shows).zoom, Some(0.5));
     }
 
     /// The scripts of a game in the middle of its quests: a variable, a quest set up, a timer, a
@@ -2456,17 +2628,20 @@ pub(crate) mod tests {
     fn a_save_reads_back_as_written_and_lists_the_newest_first() {
         let dir = scratch("round");
         let live = Live::default();
-        let parts = (&hero(), &saved_scripts(), &saved_world(), &live);
+        let people = (&character(), &hero());
+        let parts = (&saved_scripts(), &saved_world(), &live);
         let picture = Picture::sample(&[90; 1024 * 768 * 4], 1024, 768).unwrap();
         write(
             &file(&dir, "first").unwrap(),
             (&header("first", 10), Some(&picture)),
+            people,
             parts,
         )
         .unwrap();
         write(
             &file(&dir, "second one").unwrap(),
             (&header("second one", 20), None),
+            people,
             parts,
         )
         .unwrap();
@@ -2475,22 +2650,32 @@ pub(crate) mod tests {
             super::header(&file(&dir, "first").unwrap()).unwrap().1,
             Some(picture.clone())
         );
-        let (read_header, read_hero, read_scripts, read_world, read_live) =
-            read(&file(&dir, "first").unwrap()).unwrap();
+        let Parts {
+            header: read_header,
+            character: read_character,
+            hero: read_hero,
+            scripts: read_scripts,
+            world: read_world,
+            live: read_live,
+        } = read(&file(&dir, "first").unwrap()).unwrap();
         assert_eq!(read_live, Live::default());
         assert_eq!(read_header, header("first", 10));
+        assert_eq!(
+            text_of(&read_character).unwrap(),
+            text_of(&character()).unwrap()
+        );
         assert_eq!(read_hero.at, (1234.5, 6789.0));
         assert_eq!(read_hero.heading, 135.0);
         assert_eq!((read_hero.floor, read_hero.health), (1, 99));
-        assert_eq!(read_hero.selected, Some(1078));
-        assert_eq!(read_hero.runes_given, 3);
+        assert_eq!(read_character.selected, Some(1078));
+        assert_eq!(read_character.runes_given, 3);
         assert_eq!(read_hero.chain, 1.5);
         assert_eq!(read_hero.marks, crate::fight::KnockMarks::SECOND);
         assert_eq!(read_hero.zoom, 1.5);
         assert_eq!(read_hero.walk, hero().walk);
         assert_eq!(read_hero.windows, hero().windows);
-        assert_eq!(read_hero.quests.quests, 12);
-        assert_eq!(read_hero.quests.since_piece, 5);
+        assert_eq!(read_character.quests.quests, 12);
+        assert_eq!(read_character.quests.since_piece, 5);
         assert_eq!(read_hero.home.map(|home| home.cell), Some((3236, 2511)));
         assert!((read_hero.clock.minutes() - (21.0 * 60.0 + 30.0)).abs() < 1e-6);
         // The scripts whole: their state, the functions done, the `rand()` and the placements'.
@@ -2506,7 +2691,8 @@ pub(crate) mod tests {
         write(
             &again,
             (&read_header, Some(&picture)),
-            (&read_hero, &read_scripts, &read_world, &read_live),
+            (&read_character, &read_hero),
+            (&read_scripts, &read_world, &read_live),
         )
         .unwrap();
         assert_eq!(
@@ -2549,10 +2735,12 @@ pub(crate) mod tests {
     fn a_save_that_does_not_read_stands_in_the_slots_and_is_not_loaded() {
         let dir = scratch("stale");
         let live = Live::default();
-        let parts = (&hero(), &saved_scripts(), &World::default(), &live);
+        let people = (&character(), &hero());
+        let parts = (&saved_scripts(), &World::default(), &live);
         write(
             &file(&dir, "GAME01").unwrap(),
             (&header("now", 2), None),
+            people,
             parts,
         )
         .unwrap();
@@ -2598,7 +2786,8 @@ pub(crate) mod tests {
     fn a_name_finds_the_first_slot_that_reads_whose_save_bears_it() {
         let dir = scratch("named");
         let live = Live::default();
-        let parts = (&hero(), &saved_scripts(), &World::default(), &live);
+        let people = (&character(), &hero());
+        let parts = (&saved_scripts(), &World::default(), &live);
         // A postcard save of before #4095.
         let before = postcard::to_allocvec(&header("old", 1)).unwrap();
         fs::write(file(&dir, "GAME01").unwrap(), before).unwrap();
@@ -2609,7 +2798,7 @@ pub(crate) mod tests {
             ("GAME05", header("mage", 4)),
             ("mage", header("mage", 5)),
         ] {
-            write(&file(&dir, stem).unwrap(), (&header, None), parts).unwrap();
+            write(&file(&dir, stem).unwrap(), (&header, None), people, parts).unwrap();
         }
         assert_eq!(slot_named(&dir, QUICK_SAVE).as_deref(), Some("GAME00"));
         // The first slot by its file's name, the console's own files left out.
@@ -2626,20 +2815,22 @@ pub(crate) mod tests {
     fn a_save_of_another_version_reads_and_one_whose_part_does_not_is_refused() {
         let dir = scratch("version");
         let live = Live::default();
-        let parts = (&hero(), &saved_scripts(), &World::default(), &live);
+        let people = (&character(), &hero());
+        let parts = (&saved_scripts(), &World::default(), &live);
         for version in [VERSION - 1, VERSION + 1] {
             let other = Header {
                 version,
                 ..header("other", 1)
             };
-            write(&file(&dir, "other").unwrap(), (&other, None), parts).unwrap();
-            assert_eq!(read(&file(&dir, "other").unwrap()).unwrap().0, other);
+            write(&file(&dir, "other").unwrap(), (&other, None), people, parts).unwrap();
+            assert_eq!(read(&file(&dir, "other").unwrap()).unwrap().header, other);
             assert_eq!(list(&dir), [("other".to_owned(), other)]);
         }
         // A header edited: a field missing reads where it is an `Option`, an unknown one is
         // passed over, and a field missing that is neither refuses it, by its file and part.
         let path = file(&dir, "edited").unwrap();
         let texts = [
+            text_of(&character()).unwrap(),
             text_of(&hero()).unwrap(),
             text_of(&saved_scripts()).unwrap(),
             text_of(&World::default()).unwrap(),
@@ -2648,13 +2839,14 @@ pub(crate) mod tests {
         let with_header = |header: &str| {
             let entries = [
                 (HEADER, header.as_bytes()),
-                (HERO, texts[0].as_bytes()),
-                (SCRIPTS, texts[1].as_bytes()),
-                (WORLD, texts[2].as_bytes()),
-                (LIVE, texts[3].as_bytes()),
+                (CHARACTER, texts[0].as_bytes()),
+                (HERO, texts[1].as_bytes()),
+                (SCRIPTS, texts[2].as_bytes()),
+                (WORLD, texts[3].as_bytes()),
+                (LIVE, texts[4].as_bytes()),
             ];
             write_parts(&path, &entries).unwrap();
-            read(&path).map(|(header, ..)| header)
+            read(&path).map(|parts| parts.header)
         };
         let text = text_of(&header("edited", 2)).unwrap();
         let edited = |field: &str, with: &str| {
@@ -2737,12 +2929,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_save_of_its_required_fields_alone_reads_the_rest_at_their_defaults() {
-        // The hero's fields of a default left out, its required ones kept.
+        // The character's and the hero's fields of a default left out, their required ones kept.
         let defaulted = [
-            "effects",
             "selected",
             "combos",
-            "home",
             "tally",
             "kills",
             "history",
@@ -2750,12 +2940,27 @@ pub(crate) mod tests {
             "runes_given",
             "quests",
             "survival",
-            "queue",
-            "chain",
-            "marks",
-            "zoom",
-            "walk",
-            "windows",
+        ];
+        let trimmed = without(&text_of(&character()).unwrap(), &defaulted);
+        for field in defaulted {
+            assert!(!trimmed.contains(&format!("\n    {field}:")), "{field}");
+        }
+        let read: Character = ron::from_str(&trimmed).unwrap();
+        let nothing = Character {
+            selected: None,
+            combos: HeroCombos::default(),
+            tally: Tally::default(),
+            kills: Kills::default(),
+            history: History::default(),
+            wins: Wins::default(),
+            runes_given: 0,
+            quests: opensacred_rules::rewards::QuestCounts::default(),
+            survival: 0.0,
+            ..character()
+        };
+        assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
+        let defaulted = [
+            "effects", "home", "queue", "chain", "marks", "zoom", "walk", "windows",
         ];
         let trimmed = without(&text_of(&hero()).unwrap(), &defaulted);
         for field in defaulted {
@@ -2764,16 +2969,7 @@ pub(crate) mod tests {
         let read: Hero = ron::from_str(&trimmed).unwrap();
         let nothing = Hero {
             effects: Effects::default(),
-            selected: None,
-            combos: HeroCombos::default(),
             home: None,
-            tally: Tally::default(),
-            kills: Kills::default(),
-            history: History::default(),
-            wins: Wins::default(),
-            runes_given: 0,
-            quests: opensacred_rules::rewards::QuestCounts::default(),
-            survival: 0.0,
             queue: crate::npcs::SavedQueue::default(),
             chain: 1.0,
             marks: 0,
@@ -2826,12 +3022,14 @@ pub(crate) mod tests {
         ))
         .unwrap_err();
         assert!(error.to_string().contains("`health`"), "{error}");
-        let error = ron::from_str::<Hero>(&refused(
-            without(&text_of(&hero()).unwrap(), &["pack"]),
-            "pack",
-        ))
-        .unwrap_err();
-        assert!(error.to_string().contains("`pack`"), "{error}");
+        for field in ["name", "class", "pack"] {
+            let error = ron::from_str::<Character>(&refused(
+                without(&text_of(&character()).unwrap(), &[field]),
+                field,
+            ))
+            .unwrap_err();
+            assert!(error.to_string().contains(&format!("`{field}`")), "{error}");
+        }
         let error = ron::from_str::<Header>(&refused(
             without(&text_of(&header("hand", 1)).unwrap(), &["class"]),
             "class",
@@ -2851,5 +3049,50 @@ pub(crate) mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("`item`"), "{error}");
+    }
+
+    #[test]
+    fn a_save_of_the_version_92_reads_its_character_from_its_hero() {
+        let dir = scratch("older");
+        let path = file(&dir, "older").unwrap();
+        let header = Header {
+            version: 92,
+            class: Class::Seraphim,
+            hero: "Elda".to_owned(),
+            ..header("older", 1)
+        };
+        let texts = [
+            text_of(&header).unwrap(),
+            older_hero_text(&character()),
+            text_of(&saved_scripts()).unwrap(),
+            text_of(&World::default()).unwrap(),
+            text_of(&Live::default()).unwrap(),
+        ];
+        let entries = [HEADER, HERO, SCRIPTS, WORLD, LIVE]
+            .into_iter()
+            .zip(&texts)
+            .map(|(name, text)| (name, text.as_bytes()))
+            .collect::<Vec<_>>();
+        write_parts(&path, &entries).unwrap();
+        let parts = read(&path).unwrap();
+        assert_eq!(
+            text_of(&parts.character).unwrap(),
+            text_of(&character()).unwrap()
+        );
+        assert_eq!(text_of(&parts.hero).unwrap(), text_of(&hero()).unwrap());
+        // Written again, it holds its character apart.
+        let again = file(&dir, "again").unwrap();
+        write(
+            &again,
+            (&parts.header, None),
+            (&parts.character, &parts.hero),
+            (&parts.scripts, &parts.world, &parts.live),
+        )
+        .unwrap();
+        let archive = Archive::open(&again).unwrap();
+        let character: Character = part_of(&archive, CHARACTER).unwrap();
+        assert_eq!(character.name, "Elda");
+        drop(archive);
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

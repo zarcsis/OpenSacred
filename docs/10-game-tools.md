@@ -332,15 +332,17 @@ A save is `saves/GAMEnn.sav` beside the settings' file (`%APPDATA%\OpenSacred\sa
 |---|---|
 | `header.ron` | what the saves' window lists: the version of the layout that wrote it, the save's name, the hero's class, name, difficulty and level, the game's time of day, the computer's time of the save, and the script tree of an Underworld game |
 | `picture.png` | the save's picture, which a save may lack |
-| `hero.ron` | the hero: its place, floor and heading, its experience, attributes and skills, health, effects, arts, art slots and selected art, combos, pack (the gold, the backpack, the items worn, the quests' items, the books read), weapon sets, home, statistics, the calendar, the camera's zoom, its walk under way and the windows shown |
+| `character.ron` | the hero's character, what it carries from game to game (#4192): its name and class, its experience, attributes and skills (`base`), arts, art slots and selected art, combos, pack (the gold, the backpack, the items worn, the quests' items, the books read), weapon sets, statistics, wins and counters; copied as `heroes/heroNN.ron` beside the saves, it stands on the choice's pedestal NN |
+| `hero.ron` | the state of its game: its place, floor and heading, health, effects, home, the calendar, the scripts' queue, the shots' chain, the knock-downs' marks, the camera's zoom, its walk under way and the windows shown |
 | `scripts.ron` | the game's seed, the scripts' state and what their play changed of the placements |
 | `world.ron` | the creatures that the sectors keep, the followers, the hero's own horse, the drops, the town stash, the merchants' stock, the land explored, the weather, the buildings' states, the scripts' traps and gold arrows |
 | `live.ron` | the names that the save's references point at (`refs`), the creatures' doings, the things in flight, the bodies, the changelings' animals, the scripts' special objects and the looks |
 
-A value changed in a part is what the game loads: the gold in `hero.ron`'s `pack`, a skill's base in its `base`.
+A value changed in a part is what the game loads: the gold in `character.ron`'s `pack`, a skill's base in its `base`.
 
 A field may be left out where its absence is plainly harmless: it reads as the state that the game is in when there is nothing of it (`saves.rs`):
-- in `hero.ron`, its effects, the selected art, its combos, its home, the statistics (`tally`, `kills`, `history`, `wins`), the runes given, the quests' counts, the survival counter, the scripts' queue, the shots' chain (1), the knock-downs' marks, the camera's zoom (1), the walk under way and the windows shown;
+- in `character.ron`, the selected art, its combos, the statistics (`tally`, `kills`, `history`, `wins`), the runes given, the quests' counts and the survival counter;
+- in `hero.ron`, its effects, its home, the scripts' queue, the shots' chain (1), the knock-downs' marks, the camera's zoom (1), the walk under way and the windows shown;
 - `world.ron` whole: no creature kept, no follower, no horse, nothing dropped, an empty town stash, the merchants' stock not made yet, nothing explored, no weather, the buildings as they stand at first, no trap and no arrow;
 - in `live.ron`, everything but `refs`;
 - in an item, its amount (1) and its sockets;
@@ -348,7 +350,8 @@ A field may be left out where its absence is plainly harmless: it reads as the s
 
 Every other field is required, and a save without one is refused, the log naming its file, its part and the field:
 - the header's every field but its script tree;
-- the hero's place, floor and heading, its experience, attributes and skills (`base`), health, arts, art slots, pack, weapon sets and calendar;
+- the character's name, class, experience, attributes and skills (`base`), arts, art slots, pack and weapon sets;
+- the hero's place, floor and heading, health and calendar;
 - the scripts' part whole, and the names' table `refs`;
 - an item's kind, type, level, key and quality, and a creature's type.
 A part whose text is no longer RON is refused the same way, and a save whose header does not read stands in the saves' window as a row that does not load.
