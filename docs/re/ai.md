@@ -576,6 +576,7 @@ So the difference that #4276 saw was the game's, at every hold's end and every t
 - the kick 1060's knock-back and the jump 1003's stun on it, immortal: its decision logged as its hold ended, 3.88 and 4.45 s after the order, and its first step 0.08 and 0.04 s after that.
 
 Since #4289 a take-up by the idle state in `Mind::think` gives the creature the ticks of `minds::take_up_ticks`, two in melee and one with a ranged weapon in hand, the take-up's own among them, through which `ai::pursue` leaves it standing (`Mind::takes_up`), an idle step walking on; its fight's first decision acts at the tick after them, as the original's.
+**Seen** 2026-12-05 after #4289 (the branch's release build, the Gladiator's new game at 4133,2657 under the god mode, a goblin warrior 76 of level 1 spawned at −4,+4 and let go by `hold … off` three times, its `Transform` polled over BRP): its first step 0.27 to 0.37 s after the let-go, where the original's came 0.23 to 0.31 s after it and the game's before 0.05 to 0.08 s.
 The other ways into a fight (a creature struck turning on its striker, a group's alarm, the event `0x100`, a guard's attack, the turned creature's behaviour) take no such ticks, their timing in the original not read.
 
 ## The guards' mode on a hostile creature
