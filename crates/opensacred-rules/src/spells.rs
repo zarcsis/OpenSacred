@@ -275,7 +275,8 @@ pub const CHAIN_LEAPS: f32 = 0.2;
 pub const CHAIN_LOOKS: f32 = 316.2;
 
 /// The fire spiral's flame's radius about its centre, `v` its growth and `angle` its angle
-/// (`0x5A6B1E`): `(v/175)·(80 + 40·cos a)`.
+/// (`0x5A6B1E`): `(v/175)·(80 + 40·cos a)`, in the effects' frame, whose flight takes it to the
+/// ground (docs/re/effects.md, "The fire spiral").
 pub fn spiral_radius(v: f32, angle: f32) -> f32 {
     v / SPIRAL_MOST * (80.0 + 40.0 * angle.cos())
 }
