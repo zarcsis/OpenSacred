@@ -1,8 +1,9 @@
 //! The Wood Elf's multi-shot's sight (1005, 861, `cParticleSystem_elve_sm_cast`; #1092;
 //! docs/re/effects.md, "The Wood Elf's sights"): at her left hand's third finger for the art's
 //! seconds, green comets going round the hand on axes at random, each a star with a tail of
-//! shrinking glows, after a first burst of sparks pulled back to the hand; all added whole,
-//! facing the camera, untinted by the night (`opensacred_rules::particles::MultiShot`).
+//! shrinking glows, after a first burst of sparks that stand in the world where they burst,
+//! pulled toward the hand (#4202); all added whole, facing the camera, untinted by the night
+//! (`opensacred_rules::particles::MultiShot`).
 //!
 //! The `Rundum` with a bow's ring (861 of 1061, #2240): as its arrows leave, for 1.3 s at the
 //! shooter's root, a horizontal ring of green glows through its left hand's third finger and a
@@ -374,14 +375,18 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
-        shown.look.update(dt, &mut dice.0);
+        transform.translation =
+            crate::making::bone(shown.bearer, &[MULTI_SHOT_BONE], &children, (&bones, &worn))
+                .unwrap_or(place);
+        shown.look.update(
+            dt,
+            crate::bolt_looks::models(transform.translation),
+            &mut dice.0,
+        );
         if shown.look.done() {
             commands.entity(entity).despawn();
             continue;
         }
-        transform.translation =
-            crate::making::bone(shown.bearer, &[MULTI_SHOT_BONE], &children, (&bones, &worn))
-                .unwrap_or(place);
         let mut quads: [Quads; 3] = std::array::from_fn(|_| Quads::default());
         let whole = (Vec2::ZERO, 1.0);
         for (tail, head) in shown.look.comets() {
@@ -396,9 +401,9 @@ fn run(
                 MULTI_SHOT_GREEN,
             );
         }
-        for spark in &shown.look.sparks.particles {
+        for (place, spark) in shown.look.sparks_at_hand() {
             quads[2].push(
-                frame(spark.place),
+                frame(place),
                 spark.size * s,
                 0.0,
                 whole,
