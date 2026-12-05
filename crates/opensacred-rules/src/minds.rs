@@ -4633,6 +4633,19 @@ pub fn sees(here: Spot, heading: Spot, hero: Spot) -> bool {
 /// "Followers"), which a hiring gives a creature with its master (`+0x251`): it keeps near the
 /// master and fights for it ([`keeps`], [`Mind::helps`], [`defends`]).
 pub const FOLLOWS: u32 = 0x100;
+
+/// The bits of a creature's flags word that its hire keeps (`sdk_HIRE` at `0x54D088` to
+/// `0x54D094`): the kept body's `0x2000` (`undead::LIES_ON`), the confusion's and the effect
+/// 14's, the flyer's, a sight pending ([`SIGHT`]), the raised dead's (`undead::RAISED_DEAD`), the
+/// parting's hold and the rest of the high bits; its townsfolk's, guards' and animals' modes, the
+/// boss's `0x80000` and the juggler's `0x10000000` go (docs/re/ai.md, "The kept body's bit").
+const KEPT_BY_HIRE: u32 = 0xEFF6_2000;
+
+/// A hired creature's flags word: its bits that the hire keeps, and the follower's [`FOLLOWS`]
+/// (`(F & 0xEFF62000) | 0x100`, `0x54D094`; #4279).
+pub fn hired_flags(flags: u32) -> u32 {
+    (flags & KEPT_BY_HIRE) | FOLLOWS
+}
 /// How far from its master a follower standing is put near it (`0x5370B0`), walks to it and
 /// stands, how near it a follower's walk to it stops (`+0x176`), and how far a follower steps off
 /// to.
@@ -7485,6 +7498,19 @@ mod tests {
             let home = thief.home - target;
             assert!(home.x.abs() <= 50.0 && home.y.abs() <= 50.0);
         }
+    }
+
+    #[test]
+    fn a_hire_keeps_the_kept_body_and_the_high_bits_and_drops_the_modes() {
+        // The Dark Elf's quest master of the word 0x2000, hired (probed for #4268).
+        assert_eq!(hired_flags(0x2000), 0x2100);
+        assert_eq!(hired_flags(0), FOLLOWS);
+        // A guard's and a townsperson's modes, the boss's and the juggler's bits go.
+        assert_eq!(hired_flags(0x4000 | 0x8 | 0x8_0000 | 0x1000_0000), FOLLOWS);
+        // A sight pending, the raised dead's and the parting's hold stay, with the high bits.
+        let kept = SIGHT | 0x200_0000 | 0x800_0000 | 0x8000_0000 | 0x2_0000 | 0x4_0000;
+        assert_eq!(hired_flags(kept | 0xFFF), kept | FOLLOWS);
+        assert_eq!(hired_flags(u32::MAX), 0xEFF6_2100);
     }
 
     #[test]
