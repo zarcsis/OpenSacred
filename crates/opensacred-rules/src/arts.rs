@@ -2076,6 +2076,40 @@ pub fn walk_lost(art: u16, acts: usize) -> bool {
     }
 }
 
+/// How long the stance queued after an art's clip blends in, in seconds, at the maker's attack
+/// speed `speed` (in hundredths, quickened): the slot's 0.1 over the speed's rate, 0.065 for the
+/// Seraphim's 154 and 0.071 for the Gladiator's 140 (`0x5467A0(0)`, `0x5491F0`; docs/re/arts.md,
+/// "The art's end and the stance after it").
+pub fn stance_blend(speed: f32) -> f32 {
+    STANCE_BLEND * 100.0 / speed.max(1.0)
+}
+
+/// The queued stance's own blend, before the attack speed's rate.
+const STANCE_BLEND: f32 = 0.1;
+
+/// Whether the stance queued after an art's clip starts, `left` the seconds of the clip still to
+/// play and `blend` the stance's ([`stance_blend`]): once at most its blend is left, so that the
+/// stance stands whole as the clip ends (the animation step's `0x5948FA`).
+pub fn stance_starts(left: f32, blend: f32) -> bool {
+    left <= blend
+}
+
+/// Whether an art ends at this tick of the world, `ticks` the ticks since its queued stance
+/// started (none before): at the second, the first finding the stance gone and setting the
+/// sub-state 2, the second ending the action (the Seraphim's `0x503B20`–`0x503B52` and
+/// `0x503AA4`–`0x503B04`, the Gladiator's `0x4FF2A0`–`0x4FF82E` and `0x4FF257`–`0x4FF281`).
+pub fn ends_after_stance(ticks: Option<u8>) -> bool {
+    ticks.is_some_and(|ticks| ticks >= 2)
+}
+
+/// Whether a left click on a hostile creature, given while an art plays, is taken at this tick of
+/// the world, `ticks` the ticks since the art's last act (none before it): at the second, the
+/// executor's run at the first having set `+0x2B8` bit 8 (docs/re/arts.md, "The click after the
+/// act").
+pub fn click_taken(ticks: Option<u8>) -> bool {
+    ticks.is_some_and(|ticks| ticks >= 2)
+}
+
 /// What is left of its clip, as a part of it, below which a [`Style::Jump`] of a hero of the
 /// kind `kind` flies to its target, and below which it lands: the Seraphim's 0.75 and 0.4
 /// (`0x5038F0` at `0x504570`), the Gladiator's 0.8 and 0.6 (`0x4FF0B0` at `0x50057C`), the

@@ -125,6 +125,13 @@ pub struct Playing {
     /// The points of the Vampiress's dash at which her figures in red sparks stand, laid along its
     /// line as it was ordered (`arts::dash`); none for a loaded save's art.
     figures: Vec<[f32; 2]>,
+    /// The world's ticks since its last act, by which an attack ordered meanwhile is taken
+    /// ([`Playing::lets_go`]); none before it, for an art whose act is not marked, and for a
+    /// loaded save's art.
+    acted: Option<u8>,
+    /// The world's ticks since the stance queued after its clip started, by which it ends
+    /// (`arts::ends_after_stance`); none before.
+    stance: Option<u8>,
 }
 
 /// The hero walks to the distance of the art it was ordered to make, or steps back to it from a
@@ -255,6 +262,8 @@ impl crate::doings::Saves for Playing {
             graph: AssetId::default(),
             played: 0.0,
             figures: Vec::new(),
+            acted: None,
+            stance: None,
         })
     }
 }
@@ -263,6 +272,22 @@ impl Playing {
     /// Its target.
     pub fn target(&self) -> Entity {
         self.target
+    }
+
+    /// Whether an attack ordered while it plays is taken at this tick: at the second tick after
+    /// its last act (`arts::click_taken`; docs/re/arts.md, "The click after the act", #4203).
+    pub(crate) fn lets_go(&self) -> bool {
+        arts::click_taken(self.acted)
+    }
+
+    /// Its clip, none for a loaded save's art until its clip plays again.
+    pub(crate) fn clip(&self) -> Option<&Handle<AnimationClip>> {
+        self.clip.as_ref()
+    }
+
+    /// Its last act made: the ticks after it counted from here on.
+    fn act(&mut self) {
+        self.acted.get_or_insert(0);
     }
 
     /// The rate its clip plays at, its length over its seconds (the original's `+0x3E6` over 100).
@@ -281,6 +306,14 @@ impl Playing {
 /// The hero's making of its arts, which the combos' steps follow (`combos`).
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Made;
+
+/// Ends the art that `hero` makes: its order and its action taken away, the stance or the clip
+/// that plays left as it is.
+pub(crate) fn end_art(commands: &mut Commands, hero: Entity) {
+    commands
+        .entity(hero)
+        .remove::<(Making, Playing, OnTheWay)>();
+}
 
 /// The dice of the hero's arts (the `Hardhit` of an attack's clip at random).
 #[derive(Resource)]
@@ -965,7 +998,6 @@ fn make(
             Option<&fight::Base>,
             Option<&crate::effects::Effects>,
             Has<OnTheWay>,
-            Has<crate::attack::Attack>,
         ),
         (
             Without<Dies>,
@@ -1020,7 +1052,6 @@ fn make(
         base,
         effects,
         on_the_way,
-        attacked,
     ) in &mut heroes
     {
         // From the saddle its spells take the rider's clips and its `Hardhit` the rider's 194
@@ -1042,11 +1073,7 @@ fn make(
             continue;
         };
         let here = transform.translation;
-        let end = |commands: &mut Commands| {
-            commands
-                .entity(hero)
-                .remove::<(Making, Playing, OnTheWay)>();
-        };
+        let end = |commands: &mut Commands| end_art(commands, hero);
         let Some(mut playing) = playing else {
             // The order's state runs at the world's ticks alone, so that the art's clip starts
             // at the first tick after its order (`0x4FD0F0` in the creature's update at
@@ -1165,6 +1192,8 @@ fn make(
                     graph: clips.graph_id(),
                     played: 0.0,
                     figures: Vec::new(),
+                    acted: None,
+                    stance: None,
                 });
                 continue;
             }
@@ -1842,6 +1871,8 @@ fn make(
                 graph: clips.graph_id(),
                 played: 0.0,
                 figures,
+                acted: None,
+                stance: None,
             });
             // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
             crate::weapon_streaks::lay(
@@ -1865,6 +1896,17 @@ fn make(
                 continue;
             }
         }
+        let at_tick = tick.seconds.is_some();
+        // The world's ticks since its last act and since its stance started, each counted at
+        // the ticks after it.
+        if at_tick {
+            let Playing { acted, stance, .. } = &mut *playing;
+            for ticks in [acted, stance].into_iter().flatten() {
+                *ticks = ticks.saturating_add(1);
+            }
+        }
+        // The clip the hero stands in after the art, of what it holds now.
+        let standing = clips.standing(&nearest, holding, (riding, effects));
         // A loaded save's art plays its clip again from its start (#3764).
         if std::mem::take(&mut playing.resume) {
             transitions
@@ -1872,6 +1914,14 @@ fn make(
                 .set_speed(playing.rate());
             playing.graph = clips.graph_id();
             playing.clip = clips.clip_at(playing.node).cloned();
+        } else if playing.graph != clips.graph_id() && playing.stance.is_some() {
+            // The hero's clips made anew while its stance blends in: the new graph's stance at
+            // once.
+            transitions
+                .play(&mut player, standing, Duration::ZERO)
+                .repeat()
+                .set_speed(speed.0);
+            playing.graph = clips.graph_id();
         } else if playing.graph != clips.graph_id() {
             // The hero's clips made anew under it, its model kept, as the BFG comes into the
             // Seraphim's hands at her 1018's act (`arsenal`): its clip plays on in the new graph
@@ -1904,24 +1954,45 @@ fn make(
             }
             playing.graph = clips.graph_id();
         }
-        let Some(active) = player.animation(playing.node) else {
-            end(&mut commands);
-            continue;
+        // Its clip, gone once the stance after it has blended in.
+        let clip = player
+            .animation(playing.node)
+            .map(|active| (active.seek_time(), active.speed()));
+        let done = match clip {
+            Some((seek, rate)) => {
+                playing.played = seek;
+                // The stance queued after its clip, of what the hero holds then, starts once
+                // what is left of the clip is the stance's blend, 0.1 over the rate of the attack
+                // speed, at the rate 1.0 (docs/re/arts.md, "The art's end and the stance after
+                // it", #4203).
+                let left = (playing.length - seek).max(0.0) / rate.abs().max(f32::EPSILON);
+                let blend = arts::stance_blend(combat.map_or(100.0, |combat| {
+                    arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0))
+                }));
+                if playing.stance.is_none() && arts::stance_starts(left, blend) {
+                    transitions
+                        .play(&mut player, standing, Duration::from_secs_f32(blend))
+                        .repeat()
+                        .set_speed(speed.0);
+                    playing.stance = Some(0);
+                }
+                seek / playing.length
+            }
+            None if playing.stance.is_some() => 1.0,
+            None => {
+                end(&mut commands);
+                continue;
+            }
         };
-        playing.played = active.seek_time();
-        let done = active.seek_time() / playing.length;
-        let finished = active.is_finished();
         // Its executor runs at the world's ticks alone: it acts at the first tick past its share
         // of the clip, counted from the clip's start at a tick (docs/re/arts.md, "At the world's
-        // ticks", #4135); it ends as its clip ends, its stance coming then.
-        let at_tick = tick.seconds.is_some();
+        // ticks", #4135); it ends at the second tick after its stance started, the stance then
+        // whole (`arts::ends_after_stance`, #4203). An attack ordered while it plays is taken at
+        // the second tick after its last act (`Playing::act`), and its strike's clip ends the art
+        // (`attack::engage`); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
+        // docs/re/arts.md, "Her arts' ends", "The click after the act", #4072).
+        let finished = arts::ends_after_stance(playing.stance);
         let due = |point: f32, done: f32| at_tick && arts::due(point, done);
-        // An art of the Vampiress's executor that has acted (`playing.struck`) plays its clip to
-        // its end, the action's ending flag set; a left click on a hostile creature waits for the
-        // act and then takes the action (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`; docs/re/arts.md, "Her
-        // arts' ends", #4072).
-        let her_tail_ends =
-            |playing: &Playing| finished || (playing.struck > 0 && attacked && at_tick);
         let hit = |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,
             sure: false,
@@ -1977,12 +2048,13 @@ fn make(
                 // cursing each hostile creature it touches (`0x51042C`, `spells::kiss`); its
                 // regeneration starts; its clip plays on to its end.
                 if playing.struck > 0 || !due(1.0 - arts::KISSES, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 // Its regeneration as the skull leaves her, whatever its target (`0x50E6C0`,
                 // #2827).
                 arts.start(making.art);
@@ -2011,12 +2083,13 @@ fn make(
                 // the effect 13, under which it does not fight her (`ai`); its clip plays on to its
                 // end (`0x50E6C0`).
                 if playing.struck > 0 || !due(1.0 - arts::DOMINATES, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 // Its regeneration starts there, whatever the target, with the group 1024 for
                 // both arts (`0x51258F`–`0x5125A9`, `0x512CCB`, #4073).
                 arts.start_with(making.art, 1.0, Some(arts::DOMINATION));
@@ -2100,12 +2173,13 @@ fn make(
                 // older bats of that type beyond its number killed; its regeneration starts; its
                 // clip plays on to its end (`0x50E6C0`).
                 if playing.struck > 0 || !due(1.0 - arts::BATS, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 arts.start(making.art);
                 if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
                     crate::followers::bats(
@@ -2122,7 +2196,7 @@ fn make(
                 // its sides over, so that it fights its old friends (seen); its clip plays on to
                 // its end (`0x50E6C0`).
                 if playing.struck > 0 || !due(1.0 - arts::MASTER_BITES, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
@@ -2140,6 +2214,7 @@ fn make(
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 arts.start(making.art);
                 let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                 let boss = ranks
@@ -2194,12 +2269,13 @@ fn make(
                 // `⌊3·L + 0.4·l⌋`, for twice its factor in seconds (the effect 29); its
                 // regeneration starts; its clip plays on to its end (`0x511088`).
                 if playing.struck > 0 || !due(1.0 - arts::RAISES, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 arts.start(making.art);
                 let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                 if let Some(record) = record
@@ -2229,12 +2305,13 @@ fn make(
                 // call's for her follower; its regeneration starts whether one is made or not;
                 // its clip plays on to its end (`0x512A13`, `0x512AEC`).
                 if playing.struck > 0 || !due(1.0 - arts::SUMMONS, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 arts.start(making.art);
                 let level = body.level();
                 let reaches = |[x, z]: [f32; 2]| {
@@ -2260,12 +2337,13 @@ fn make(
                 // a fixed physical damage of its drain, and she takes as much health as a heal,
                 // her poisons cured; its clip plays on to its end (`0x50E6C0`).
                 if playing.struck > 0 || !due(1.0 - arts::BITES, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 // Its regeneration, with a target or none, whatever her bones and her beam reach
                 // (`0x50E6C0` at `0x510418`, #2827).
                 arts.start(making.art);
@@ -2423,12 +2501,13 @@ fn make(
                 // change setting 1022's regeneration whole again (seen; `0x50E6C0`, `0x557040`);
                 // its clip plays on to its end, the new form's model playing it on (#4124).
                 if playing.struck > 0 || !due(1.0 - arts::CHANGES, done) {
-                    if her_tail_ends(&playing) {
+                    if finished {
                         end(&mut commands);
                     }
                     continue;
                 }
                 playing.struck = 1;
+                playing.act();
                 let night = making.art == 1022;
                 let seconds = arts
                     .tables
@@ -2657,10 +2736,11 @@ fn make(
             }
             Style::Throw => {
                 // Once what is left of its clip is below 0.6, once: the weapon leaves the hero's
-                // hand toward where its target stands (`hurled`), its regeneration starts, and
-                // the art ends at the throw (`0x501D39`, `0x50226D`).
+                // hand toward where its target stands (`hurled`) and its regeneration starts
+                // (`0x501D39`, `0x50226D`); its clip plays on to its end, the throw its act (seen
+                // for 1013, docs/re/arts.md, "The click after the act", #4203).
                 let point = playing.points.first().copied().unwrap_or(0.4);
-                if !due(point, done) {
+                if playing.struck > 0 || !due(point, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -2677,7 +2757,8 @@ fn make(
                     clip_left: playing.seconds * (1.0 - done.clamp(0.0, 1.0)),
                 });
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
             }
             Style::Sweep => {
                 // Once what is left of its clip is below its first hit point: its target alive and
@@ -3153,7 +3234,8 @@ fn make(
                 // short of it by half the two's reach, or to its point; below its second it lands:
                 // the Seraphim strikes her target where it lives (`0x5038F0` at `0x504570`), the
                 // Gladiator every hostile of his list about him, stunning some by the kicks' roll
-                // (`0x4FF0B0` at `0x50057C`).
+                // (`0x4FF0B0` at `0x50057C`); then its clip plays on to its end (seen for 1003,
+                // docs/re/arts.md, "The Gladiator's", #4203).
                 let [flies, lands] = arts::jump_points(arts.kind);
                 if playing.struck == 0 && due(1.0 - flies, done) {
                     playing.struck = 1;
@@ -3275,7 +3357,8 @@ fn make(
                             }
                         }
                     }
-                    end(&mut commands);
+                    // Its clip plays on to its end, the landing its act (#4203).
+                    playing.act();
                 } else if finished {
                     end(&mut commands);
                 }
@@ -3552,8 +3635,12 @@ fn make(
                 }
             }
             Style::Attacke => {
+                // Its strikes at its points, then its clip plays on to its end, its last strike
+                // its act (seen for 1059, docs/re/arts.md, "The click after the act", #4203).
                 let Some(&point) = playing.points.get(playing.struck) else {
-                    end(&mut commands);
+                    if playing.points.is_empty() || finished {
+                        end(&mut commands);
+                    }
                     continue;
                 };
                 if !due(point, done) {
@@ -3583,7 +3670,7 @@ fn make(
                     }
                     playing.struck += 1;
                     if playing.struck >= playing.points.len() {
-                        end(&mut commands);
+                        playing.act();
                     }
                     continue;
                 }
@@ -3635,7 +3722,7 @@ fn make(
                 playing.target = chosen;
                 playing.struck += 1;
                 if playing.struck >= playing.points.len() {
-                    end(&mut commands);
+                    playing.act();
                 }
             }
             Style::Kick => {
@@ -3675,13 +3762,16 @@ fn make(
                         }
                     }
                     arts.start(making.art);
+                    playing.act();
                 }
                 if finished {
                     end(&mut commands);
                 }
             }
             Style::Hardhit => {
-                if due(hardhit_point(&playing.points), done) {
+                // One strike at its point, then its clip plays on to its end (seen for 1058,
+                // docs/re/arts.md, "The art's end and the stance after it", #4203).
+                if playing.struck == 0 && due(hardhit_point(&playing.points), done) {
                     // The Dwarf's fires a gun held at its point (`0x515298`).
                     if making.art == arts::DWARF_HARDHIT {
                         fires.write(crate::sfx::Gunfire { shooter: hero });
@@ -3695,7 +3785,8 @@ fn make(
                         });
                     }
                     arts.start(making.art);
-                    end(&mut commands);
+                    playing.struck = 1;
+                    playing.act();
                 } else if finished {
                     end(&mut commands);
                 }
@@ -4470,11 +4561,15 @@ mod tests {
             graph: AssetId::default(),
             played: 0.0,
             figures: Vec::new(),
+            acted: Some(1),
+            stance: Some(1),
         };
         let saved = playing.saved(&Moment::default()).unwrap();
         let text = crate::saves::text_of(&saved).unwrap();
         let back = Playing::again(ron::from_str(&text).unwrap(), &Moment::default()).unwrap();
         assert!(back.resume);
+        // Its clip plays again from its start: no act nor stance counted from before the save.
+        assert_eq!((back.acted, back.stance), (None, None));
         assert_eq!(
             (back.node, back.struck, back.regenerated),
             (playing.node, 1, true)

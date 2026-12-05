@@ -2879,3 +2879,21 @@ fn a_walk_is_lost_while_the_makers_bit_holds() {
         assert!(!walk_lost(art, 0) && !walk_lost(art, 1) && !walk_lost(art, 2));
     }
 }
+
+#[test]
+fn an_arts_stance_blends_in_over_its_clips_end_and_the_art_ends_two_ticks_after() {
+    // The Seraphim's 154 and the Gladiator's 140, as seen; a speed of nothing no blend of ever.
+    assert!((stance_blend(154.0) - 0.065).abs() < 0.001);
+    assert!((stance_blend(140.0) - 0.071).abs() < 0.001);
+    assert!((stance_blend(100.0) - 0.1).abs() < 1e-6);
+    assert!((stance_blend(0.0) - 10.0).abs() < 1e-6);
+    // It starts once at most its blend is left of the clip.
+    assert!(!stance_starts(0.08, 0.071));
+    assert!(stance_starts(0.071, 0.071));
+    assert!(stance_starts(0.0, 0.071));
+    // The art ends at the second tick after, and a click is taken at the second after the act.
+    for ends in [ends_after_stance, click_taken] {
+        assert!(!ends(None) && !ends(Some(0)) && !ends(Some(1)));
+        assert!(ends(Some(2)) && ends(Some(3)));
+    }
+}
