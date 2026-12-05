@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-18.
 The draw lists and the cells' chains are in [docs/02 §6.1](../02-data-formats.md#61-itemspak-itm-v5-the-object-template-database) and [§5.5](../02-data-formats.md#55-staticpak-floorpak-triggerspak); the depth formula is in [§5.3](../02-data-formats.md#53-heights-and-the-render-contract).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`statics`, `backpack`, `fade_points`, `models`, `blended`, `buildings`, `shadows`, `shadow_dots`, `fx`, `model_effects`, `choice`, `skins`, `terrain`, `iso`, `srgb`, `sprites.wesl`, `models.wesl`, `order.wesl`, `standard.wesl`, `prepass.wesl`, `nearest.wesl`, `shadows.wesl`), `opensacred-rules` (`spells`), `opensacred-convert` (`world`, `model_scales`), `opensacred-data` (`world`, `tables`) and `opensacred-formats` (`world`, `items`).
+Implemented in `opensacred-game` (`statics`, `backpack`, `fade_points`, `models`, `blended`, `buildings`, `shadows`, `shadow_dots`, `fx`, `model_effects`, `choice`, `skins`, `terrain`, `iso`, `hero`, `overview`, `srgb`, `sprites.wesl`, `models.wesl`, `order.wesl`, `standard.wesl`, `prepass.wesl`, `nearest.wesl`, `shadows.wesl`), `opensacred-rules` (`spells`), `opensacred-convert` (`world`, `model_scales`), `opensacred-data` (`world`, `tables`) and `opensacred-formats` (`world`, `items`).
 
 ## The rows
 
@@ -667,6 +667,9 @@ The world's draw centres the screen on the current point, the weather's jolt add
   A creature of the `+0x14` bit `0x4000000` in the AI's state 1 with the sub-state 4 or 5 and the action 0 (docs/re/ai.md) gives its bone `Bip01`'s place instead (when that holds is not read).
   Without the bit 4 the mouse at the screen's edges scrolls the view instead (`0x625180`), a free view that a game does not use (**hypothesis**).
 - **Seen**: the view closes half the distance at each drawn frame and stands within a pixel of its goal once the hero stands (its x 34,811, 34,815, 34,820, 34,824 behind a hero walking about 5 pixels a frame); on a cell where the hero stood at the height 10.5, its point lay 18.6 pixels above its flat place.
+- **A leap's rise** (read 2026-12-05 for #4219, **confirmed** by code and **seen**): the hero's point takes the height of the ground or the floor under his place alone, never a flight's, so that a leap or a jump lifts his model and leaves the view on the ground.
+  A flight (`0x44DED0`, its step `0x44DFE0`) raises his model by its parabola over the line on the ground between its ends, and `0x44D820` asks `0x449950` for the height at his place of the moment, the ground's (`0x636520`) or a floor's (`28·n`), with no word of the flight in it.
+  **Seen** in the running original (the driver of #448, `load all-arts-dark-elf` at 4133,2657 at 12:00, the Dark Elf's 1043 on a goblin warrior two cells off, frames from 0.2 to 6.0 s): through the leap the screen's background moved across with him (76 pixels by 0.9 s) and not up or down (0 pixels), while the game's, on the same setup, rose 16 pixels with him at 0.9 s, the arc's top of a twelfth of his 112 units of flight at 1.717 pixels a unit.
 - **The offset** (`0x6250B0`, the engine's event `0xD`, which the equipment window sends, docs/re/inventory.md): the event's two numbers replace the offset and move the point asked by them at once.
   Every point asked then (`cWorldView::setViewPosition`, `0x624FC0`) is the point given plus the offset times the zoom, so that the halving settles on the hero's point plus twice the offset times the zoom, and a jump on the hero's point plus the offset times the zoom: in pixels of the screen, twice the offset at any zoom.
   The equipment window's show gives (100, 40) and its hide (0, −30), and a change of the engine's view (`0x610210`) carries the offset over to the new one.
@@ -698,6 +701,8 @@ It is a stop, not a clamp: a view already beyond a line (placed there at the sta
 - at 22,95 the zoom 2 let the view go to the hero, its right edge then 463 beyond the line, and back at zoom 1 it stayed on the hero.
 
 `opensacred-game`'s camera looks at the hero's place at every frame, its height included (`hero::follow`, `iso::view_of`), with no lag, no offset and no stop at the rim (docs/decisions/drawing.md, "Camera on the hero at the grid's rim" and "Camera without the view's lag and offset"); the overview takes the camera's point since #3730 (`overview`).
+While he flies a leap or a jump (`making::Leap`), whose arc raises his body's translation (`making::leap`), it takes the ground's or the floor's height under his place instead (`hero::seen_at`, #4219), so that the camera stays on the ground under him as the original's does (above, "A leap's rise"), and so does the overview's hero's point (`overview::hero_point`).
+Until #4219 the camera rose with every leap and jump of his, the Dark Elf's 1043 16 pixels at its arc's top and the Daemon's charge 1091 19 to 21 pixels at 0.2 s after its order (seen 2026-12-05 for #4219 and #4221).
 
 ## What the game does with it
 

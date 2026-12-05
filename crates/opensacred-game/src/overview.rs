@@ -144,12 +144,28 @@ fn hold(
     }
 }
 
+/// The hero's place, body and leap, of which [`hero_point`] takes its point.
+type Heroes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static GlobalTransform,
+        &'static crate::hero::Body,
+        Has<crate::making::Leap>,
+    ),
+>;
+
 /// The camera's point on the iso plane, which the lens shows (`0x6113C0`, `0x6113D0`;
-/// docs/re/maps.md, "The overview map", #3730): the hero's place, which the camera looks at
-/// (`hero::follow`), raised on the screen by its height.
-fn hero_point(heroes: &Query<&GlobalTransform, With<crate::hero::Body>>) -> Option<Vec2> {
-    let at = heroes.iter().next()?.translation();
-    Some(raised(at))
+/// docs/re/maps.md, "The overview map", #3730): the hero's point, which the camera looks at
+/// (`hero::follow`, `hero::seen_at`), raised on the screen by its height.
+fn hero_point(heroes: &Heroes, heights: &crate::terrain::Heights) -> Option<Vec2> {
+    let (at, body, leaping) = heroes.iter().next()?;
+    Some(raised(crate::hero::seen_at(
+        at.translation(),
+        leaping,
+        body.level(),
+        heights,
+    )))
 }
 
 /// The iso plane's point where the world point `at` shows: its ground's point raised by its
@@ -179,14 +195,14 @@ fn show(
     ),
     roots: Query<Entity, With<OverviewRoot>>,
     mut planes: Query<&mut Node, With<Plane>>,
-    heroes: Query<&GlobalTransform, With<crate::hero::Body>>,
+    (heroes, heights): (Heroes, Res<crate::terrain::Heights>),
     (live, seek, map): (
         Option<NonSend<crate::scripts::Live>>,
         crate::compass::Seek,
         Option<Res<crate::world_map::Map>>,
     ),
 ) {
-    let point = hero_point(&heroes).filter(|_| overview.shown);
+    let point = hero_point(&heroes, &heights).filter(|_| overview.shown);
     let Some(point) = point else {
         for root in &roots {
             commands.entity(root).despawn();

@@ -1952,16 +1952,29 @@ pub fn fall(
     }
 }
 
-/// Keeps the camera on the hero.
+/// Keeps the camera on the hero's point ([`seen_at`]).
 pub fn follow(
-    bodies: Query<&Transform, (With<Body>, Without<Camera>)>,
+    bodies: Query<(&Transform, &Body, Has<crate::making::Leap>), Without<Camera>>,
     mut cameras: Query<&mut Transform, crate::iso::Eye<With<Camera>>>,
+    heights: Res<Heights>,
 ) {
-    let Some(hero) = bodies.iter().next() else {
+    let Some((hero, body, leaping)) = bodies.iter().next() else {
         return;
     };
+    let at = seen_at(hero.translation, leaping, body.level(), &heights);
     for mut camera in &mut cameras {
-        *camera = iso::view_of(hero.translation);
+        *camera = iso::view_of(at);
+    }
+}
+
+/// The hero's point that the view takes, of its place `at` on `level` (`0x44D820`, `0x449950`;
+/// docs/re/drawing.md, "A leap's rise"): its place, but on the ground or the floor under it while
+/// it flies a leap or a jump (`making::Leap`), whose arc lifts its model alone.
+pub(crate) fn seen_at(at: Vec3, leaping: bool, level: Level, heights: &Heights) -> Vec3 {
+    if leaping {
+        at.with_y(heights.standing(at.x, at.z, level).unwrap_or(at.y))
+    } else {
+        at
     }
 }
 
@@ -2008,6 +2021,41 @@ impl Plugin for HeroPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_stays_on_the_ground_under_a_leap() {
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let ground = heights.standing(100.0, 100.0, None).expect("the ground");
+        // In a leap the hero's model rises on its arc, the view's point not (#4219).
+        let flying = Vec3::new(100.0, ground + 40.0, 100.0);
+        assert_eq!(
+            seen_at(flying, true, None, &heights),
+            Vec3::new(100.0, ground, 100.0)
+        );
+        // Out of one, its place itself, a floor's height or a walk's between two heights.
+        assert_eq!(seen_at(flying, false, None, &heights), flying);
+    }
 
     #[test]
     fn a_queue_steers_a_body_short_of_its_target_only() {
