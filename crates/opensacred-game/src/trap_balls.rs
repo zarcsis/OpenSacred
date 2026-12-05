@@ -2,7 +2,7 @@
 //! balls"): each ball of the Dark Elf's traps and of the goblin mages' spell 53 shows its bottle
 //! tumbling as it flies and leaves a trail of glows behind it, added in its variant's colour and
 //! untinted by the night (`opensacred_rules::particles::TrapBall`); its ball landed, its trail
-//! fades out and its bottle goes with its last glow.
+//! shrinks away and its bottle goes with its last glow.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -39,7 +39,7 @@ struct Looks {
     glows: Option<Handle<Effect>>,
 }
 
-/// A ball's look, which outlives its ball while its glows fade: its ball while it flies, its
+/// A ball's look, which outlives its ball while its glows live: its ball while it flies, its
 /// system, its model, its place and the place before, and its glows' mesh.
 #[derive(Component)]
 struct Shown {
@@ -262,7 +262,7 @@ fn fly(
                 glow.size * s,
                 0.0,
                 (Vec2::ZERO, 1.0),
-                look.look.glow_colour(glow.life),
+                look.look.glow_colour(),
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&look.mesh) {

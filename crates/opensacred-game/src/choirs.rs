@@ -170,7 +170,7 @@ fn show(
 }
 
 /// Runs each choir's look a frame on (`0x7B0040`, `0x7B0110`): with its creature, its wisps riding
-/// with it and its discs under it; then its wisps fade and it goes.
+/// with it and its discs under it; then its last wisps die and it goes.
 fn sing(
     mut commands: Commands,
     time: Res<Time>,
@@ -205,7 +205,7 @@ fn sing(
                 wisp.size * s,
                 0.0,
                 (Vec2::ZERO, 1.0),
-                Choir::wisp(wisp.life),
+                Choir::WISP,
             );
         }
         let mut discs = Quads::default();
