@@ -207,6 +207,15 @@ pub fn untinted() -> impl Bundle {
         Camera {
             order: UNTINTED_ORDER,
             clear_color: bevy::camera::ClearColorConfig::None,
+            // The last of the world's cameras, which share one frame: that frame holds the whole
+            // picture by then, and is laid onto the window whole. Bevy lays a later camera's
+            // frame by its alpha, which a lit blended pass lowers for the night's pass
+            // (`models`' `lit_blended`), so that every effect drawn here where one lay kept
+            // only that share of its light (#4226; docs/re/drawing.md, "The models' light").
+            output_mode: bevy::camera::CameraOutputMode::Write {
+                blend_state: Some(bevy::render::render_resource::BlendState::REPLACE),
+                clear_color: bevy::camera::ClearColorConfig::None,
+            },
             ..default()
         },
         Tonemapping::None,
@@ -294,6 +303,21 @@ mod tests {
     /// projection of the origin.
     fn screen(point: Vec3) -> Vec2 {
         Vec2::new(point.dot(right()), -point.dot(up())) * PIXELS_PER_UNIT
+    }
+
+    #[test]
+    fn the_untinted_camera_lays_its_frame_onto_the_window_whole() {
+        let mut world = World::new();
+        let camera = world.spawn(untinted()).id();
+        let camera = world.get::<Camera>(camera).expect("a camera");
+        assert_eq!(camera.order, UNTINTED_ORDER);
+        let bevy::camera::CameraOutputMode::Write { blend_state, .. } = camera.output_mode else {
+            panic!("it writes its frame");
+        };
+        assert_eq!(
+            blend_state,
+            Some(bevy::render::render_resource::BlendState::REPLACE)
+        );
     }
 
     #[test]
