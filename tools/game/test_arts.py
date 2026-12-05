@@ -202,5 +202,46 @@ class Levels(unittest.TestCase):
             self.assertAlmostEqual(kept, ran, delta=0.01)
 
 
+class Start(unittest.TestCase):
+    def test_the_goblin_made_is_named_in_both_games_answers(self):
+        self.assertEqual(arts.spawned(['1 creatures of type 76 about 4131,2659: 10743v3']), '10743v3')
+        self.assertEqual(arts.spawned(['2 creatures of type 76 about 4131,2659: 10743v3, 10744v1']), '10743v3')
+        made = 'made 1090 type 76 cell 4131,2659 health 52/52 level 1 ai 0.0 action 0.0 hostile immortal'
+        self.assertEqual(arts.spawned([made]), '1090')
+        self.assertIsNone(arts.spawned(['ERROR no such type']))
+        self.assertEqual(arts.offset('-2,+2'), (-2, 2))
+
+    def test_the_games_start_is_its_clips_record_after_its_orders(self):
+        class Game:
+            original = False
+
+            def records(self, after):
+                making = 'opensacred_game::making'
+                return [{'target': 'remote', 'seconds': 10.0, 'message': '> arts make 1022'},
+                        {'target': making, 'seconds': 10.03, 'message': 'making: 1062 begins where the hero stands'},
+                        {'target': making, 'seconds': 10.087, 'message': 'making: 1022 begins where the hero stands'}]
+
+        self.assertEqual(arts.started_after(Game(), 1022, time.monotonic(), 0, 0.5), 0.087)
+        self.assertIsNone(arts.started_after(Game(), 1023, time.monotonic(), 0, 0.1))
+
+    def test_the_originals_start_is_its_heros_first_action_of_an_art(self):
+        class Original:
+            original = True
+
+            def __init__(self, actions):
+                self.actions = list(actions)
+
+            def state(self):
+                time.sleep(0.01)
+                return {'hero_state': {'action': self.actions.pop(0) if len(self.actions) > 1 else self.actions[0]}}
+
+        ordered = time.monotonic()
+        start = arts.started_after(Original([[0, 0], [1, 0], [13, 1]]), 1022, ordered, 0, 0.5)
+        # Between the poll that saw it walking and the one that saw the art, each some 10 ms.
+        self.assertGreater(start, 0.01)
+        self.assertLess(start, 0.2)
+        self.assertIsNone(arts.started_after(Original([[1, 0]]), 1022, time.monotonic(), 0, 0.05))
+
+
 if __name__ == '__main__':
     unittest.main()

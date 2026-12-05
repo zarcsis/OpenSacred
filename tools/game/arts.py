@@ -11,16 +11,21 @@ capture drives one of them at a time, so the two may run one after the other.
   `all-arts-` by default; a hero of level 1 with every art learnt and no experience): a fresh load, the hero onto
   4133,2657 (open grass by the stable of 64,41, whose horses and folk are peaceful), god mode, the clock, the zoom 1,
   the hero's level (`--hero-level`) and the art's raise (`--raise`), the steps of `--setup`, a hostile goblin warrior
-  of level 1 two cells to the hero's lower left, every art ready, and the art made as the right button makes it: on
-  the goblin, on the hero for an art on a friend or on itself, on the goblin's body for an art on the dead (its launch
-  type, `assets-src/tables/arts.ron`). Then frames at the times of `--times` after the order, and the numbers: every
-  art's time still to run, the hero's and the goblin's `stats` before and after, the creatures about the hero, the
-  log since the order. The game's frames are taken with its world paused at each time; the original's with its world
-  running at the wall's times, which its world's time follows within some 0.04 s, the hero's AI and action polled
-  between them (`timeline`). `--hold` holds the goblin still in both games (`hold ID`, #4116) from before the order,
-  for the arts that do not move their target, so that it neither walks off nor strikes back; a knock-back, a stun or
-  the effect 15 set their own hold in its place, and a conversion, a change of side or a flight in fear waits for its
-  end, so those take `--let-go` too, which lets the goblin go as the order is given.
+  of level 1 on the cell two to the hero's lower left (`--goblin-at=-2,+2`), held still from its making to the order
+  (`hold ID`, #4116) so that it stands there in both games rather than walking toward the hero (#4272), every art
+  ready, and the art made as the right button makes it: on the goblin, on the hero for an art on a friend or on
+  itself, on the goblin's body for an art on the dead (its launch type, `assets-src/tables/arts.ron`). Then frames at
+  the times of `--times` after the art's clip's start (`--from-order`: after the order), and the numbers: every art's
+  time still to run, the hero's and the goblin's `stats` before and after, the creatures about the hero, the log
+  since the order. The clip's start (`started`, seconds after the order, #4272) is the game's log record `making:
+  ART begins where the hero stands` against its order's record, and the original's hero's action first an art's,
+  polled from the order, each where the hero walked to the target first; where none comes within `--start-within`
+  (3 s; an art refused), the frames are timed from the order (`timed_from`), those already past taken at once. The game's frames are taken with its world paused at each time; the
+  original's with its world running at the wall's times, which its world's time follows within some 0.04 s, the
+  hero's AI and action polled between them (`timeline`). `--hold` holds the goblin through the art too, for the arts
+  that do not move their target, so that it neither walks off nor strikes back; a knock-back, a stun or the effect 15
+  set their own hold in its place, and a conversion, a change of side or a flight in fear waits for its end, so
+  those take `--let-go` too, which lets the goblin go as the order is given, as without `--hold`.
 - `levels` (`--original`): the hero's `stats`, `skills` and `arts` at the levels 1, 2, 5, 10, 30, 60 and 100 from a
   fresh load, the level-up's frames, and each art raised by 1, 4 and 9 levels at the level 30.
 - `saves`: the game's saves `<prefix><class>` of each class, from a new game with every art at the level of the
@@ -39,9 +44,10 @@ capture drives one of them at a time, so the two may run one after the other.
 
 The captures go to `ROOT/game/<set>/<class><suffix>/<art>/` and `ROOT/original/<set>/…` (`fNN.png`, `result.json`),
 the level-ups to `ROOT/<game>/levels/<class>/`; ROOT belongs in the scratchpad, the frames being the converted assets
-and the original's (docs/08 §3). What to allow for when reading them: the original's hero takes the order at its next
-tick of the world, 0.02 to 0.27 s after it, and turns first from its facing after the load; a strike's hit and damage
-are dice, one sample each; the goblin walks, so the hero may walk to the art's distance first; the blood shows in the
+and the original's (docs/08 §3). What to allow for when reading them: the game takes an order at the world's next
+tick, the original under its driver mostly at its next frame (#4272), which the frames timed from the clip's start
+leave out; the hero turns first from its facing after the load; a strike's hit and damage are dice, one sample each;
+the goblin stands two cells off at the order, so the hero may walk to the art's distance first; the blood shows in the
 original alone (the game's violence is off); a regeneration is shared by the arts of its kind, so an art's time still
 to run shows what started it only with the frames; the Vampiress's night arts need her night form, and the Daemon's
 second arts his form, first (`--setup`), as the original makes the art of a pair that the hero's form allows
@@ -142,9 +148,13 @@ class Endpoint:
 
     def logs(self, after):
         try:
-            return [f"{r['target']}: {r['message']}" for r in self.call('opensacred/logs', {'after': after + 1})]
+            return [f"{r['target']}: {r['message']}" for r in self.records(after)]
         except (OSError, RuntimeError) as e:
             return [f'ERROR {e}']
+
+    def records(self, after):
+        """The log's records after the number `after`, each with its `seconds` since the game's start."""
+        return self.call('opensacred/logs', {'after': after + 1})
 
 
 def endpoint(args):
@@ -264,6 +274,56 @@ def goblin(ep):
     return hostile[0] if hostile else None
 
 
+def spawned(lines):
+    """The id of the first creature of a `spawn`'s answer: the game's `1 creatures of type 76 about 4131,2659:
+    10743v3`, the original's `made 1090 type 76 cell 4131,2659 …`."""
+    for line in lines or []:
+        m = re.match(r'^made (\S+) type ', line) or re.match(r'^\d+ creatures? of type .*?: ([^,\s]+)', line)
+        if m:
+            return m[1]
+    return None
+
+
+def offset(text):
+    """`--goblin-at`'s cells from the hero, as -2,+2."""
+    dx, dy = (int(v) for v in text.split(','))
+    return dx, dy
+
+
+def started_after(ep, art, ordered, after, within):
+    """Seconds from the order to the art's clip's start, or None where it did not start within `within` seconds of
+    it (#4272). The game's: its record `making: ART begins where the hero stands` against its order's own record
+    (`remote: > arts make …`), both on the game's clock. The original's: its hero's action (`+0x150`) first an art's, neither 0
+    (standing) nor 1 (walking), as its driver's state reports it, between the poll before and the poll that saw it."""
+    end = ordered + within
+    if ep.original:
+        seen = ordered
+        while time.monotonic() < end:
+            sent = time.monotonic()
+            try:
+                hero = ep.state().get('hero_state') or {}
+            except (OSError, RuntimeError):
+                return None
+            now = (sent + time.monotonic()) / 2
+            if (hero.get('action') or [0])[0] not in (0, 1):
+                return round((seen + now) / 2 - ordered, 3)
+            seen = now
+        return None
+    order = None
+    while time.monotonic() < end:
+        try:
+            records = ep.records(after)
+        except (OSError, RuntimeError):
+            return None
+        for r in records:
+            if r['target'] == 'remote' and r['message'].startswith('> arts make'):
+                order = r['seconds']
+            elif order is not None and r['message'] == f'making: {art} begins where the hero stands':
+                return round(r['seconds'] - order, 3)
+        time.sleep(0.02)
+    return None
+
+
 def middle(ep, result):
     result['arts_mid'] = ep.try_exec('arts')
     result['hero_stats_mid'] = ep.try_exec('stats')
@@ -362,12 +422,20 @@ def capture_art(ep, cls, art, folder, args, launch):
         result['learn'] = ep.try_exec(f'arts learn {art} {args.raise_by}')
     if args.setup:
         result['setup_output'] = run_setup(ep, setup_steps(args.setup))
-    result['spawn'] = ep.try_exec(f'spawn {GOBLIN} --at {TARGET[0]:+d},{TARGET[1]:+d} --level 1 --hostile')
+    dx, dy = args.goblin_at
+    result['goblin_at'] = [dx, dy]
+    result['spawn'] = ep.try_exec(f'spawn {GOBLIN} --at {dx:+d},{dy:+d} --level 1 --hostile')
+    # Held at once where it was made, so that it stands at the same cells from the hero in both games at the order
+    # rather than walking toward the hero for the settle's time (#4272).
+    made = spawned(result['spawn'])
+    if made:
+        result['hold'] = ep.try_exec(f'hold {made}')
     time.sleep(args.settle)
     target = goblin(ep)
     result['target_before'] = target
-    if args.hold and target:
-        result['hold'] = ep.try_exec(f"hold {target['id']}")
+    if not made and target:
+        made = target['id']
+        result['hold'] = ep.try_exec(f'hold {made}')
     ep.try_exec('arts ready')
     ep.try_exec('pause on')
     result['hero_stats_before'] = ep.try_exec('stats')
@@ -387,15 +455,19 @@ def capture_art(ep, cls, art, folder, args, launch):
         line = f'arts make {art} {on}'
     else:
         line = f'arts make {art}'
-    started = time.monotonic()
+    wall = time.monotonic()
     result['order'] = line
     result['make'], ordered = timed(ep, line)
-    if args.hold and args.let_go and target:
-        result['let_go'] = ep.try_exec(f"hold {target['id']} off")
+    if made and (not args.hold or args.let_go):
+        result['let_go'] = ep.try_exec(f'hold {made} off')
+    # The frames at their times after the art's clip's start, else after the order.
+    start = None if args.from_order else started_after(ep, art, ordered, after, args.start_within)
+    result['started'] = start
+    result['timed_from'] = 'order' if start is None else 'start'
     shoot = shoot_running if ep.original else shoot_paused
-    frames = shoot(ep, folder, args.times, result, ordered)
+    frames = shoot(ep, folder, [(start or 0.0) + t for t in args.times], result, ordered)
     ep.try_exec('pause on')
-    result['wall'] = time.monotonic() - started
+    result['wall'] = time.monotonic() - wall
     result['times'] = list(args.times)
     result['frames'] = frames
     result['arts_after'] = ep.try_exec('arts')
@@ -431,7 +503,8 @@ def made_line(result, art, original):
     answer = (result.get('make') or [''])[0]
     head = answer if not original or answer.startswith('ERROR') else result.get('order', '')
     after = arts_of(result.get('arts_after')).get(art)
-    return head + (f"; to run {after['run']} s" if after else '')
+    timing = '' if result.get('timed_from') != 'order' else '; timed from the order'
+    return head + (f"; to run {after['run']} s" if after else '') + timing
 
 
 def command_capture(args):
@@ -866,8 +939,15 @@ def main():
                                    "the hero's id in the original")
     p.add_argument('--times', type=lambda s: tuple(float(t) for t in s.split(',')), default=TIMES,
                    help='the frames\' seconds after the order, comma-separated')
-    p.add_argument('--hold', action='store_true', help='the goblin held still from before the order (hold ID)')
-    p.add_argument('--let-go', action='store_true', help='with --hold, the goblin let go as the order is given')
+    p.add_argument('--hold', action='store_true', help='the goblin held still through the art too (hold ID), not '
+                   'only from its making to the order')
+    p.add_argument('--let-go', action='store_true', help='with --hold, the goblin let go as the order is given, as '
+                   'without --hold')
+    p.add_argument('--goblin-at', type=offset, default=TARGET, help="the goblin's cell from the hero's, as -2,+2")
+    p.add_argument('--from-order', action='store_true', help="the frames timed from the order, not from the art's "
+                   "clip's start")
+    p.add_argument('--start-within', type=float, default=3.0, help="seconds after the order within which the clip's "
+                   'start is awaited, a walk to the target included')
     p.add_argument('--arts-table', help="the converter's tables/arts.ron (else the main checkout's assets-src)")
     p.set_defaults(run=command_capture)
 
