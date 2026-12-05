@@ -161,12 +161,16 @@ impl Forms {
 
 /// A change of the hero's form: into its night's for `seconds`, or back to its day's; `again`
 /// for a load's, which puts back the form that the save kept with its effect 22 ([`wear_again`]):
-/// no ring and no sound, the effect and the day's arts' waits as they are.
+/// the effect and the day's arts' waits as they are; `ring` for the end of the night's form by
+/// its effect's time ([`wear_off`]), whose event alone makes the ring and plays its sound, not
+/// the changes by 1022 and 1023 (the event `0x115`'s `+0x18`; docs/re/arts.md, "Her change's
+/// event", #4249).
 #[derive(Event, Clone, Copy, Debug, PartialEq)]
 pub struct Change {
     pub night: bool,
     pub seconds: f32,
     pub again: bool,
+    pub ring: bool,
 }
 
 /// Puts the night's form back on a loaded hero whose save kept her in it, its effect 22 holding
@@ -187,6 +191,7 @@ pub(crate) fn wear_again(world: &mut World) {
             night: true,
             seconds: 0.0,
             again: true,
+            ring: false,
         });
     }
 }
@@ -282,9 +287,11 @@ fn change(
         if !change.night && !change.again {
             commands.trigger(crate::followers::RaisedEnd(body));
         }
-        // The change's event (0x115 of the ring's flag, `0x51285A`) makes the object 781 of the
-        // variant 2 at her, riding with her: its ring (`puffs`), and its sound once (`0x76D545`).
-        if !change.again {
+        // The change's event of the ring's flag (0x115's `+0x18`, at the night form's end, not
+        // at 1022's `0x51285A` nor 1023's `0x512963`) makes the object 781 of the variant 2 at
+        // her, riding with her: its ring (`puffs`), and its sound once (`0x5306A9`,
+        // `0x76D545`, #4249).
+        if change.ring {
             crate::puffs::spawn(
                 &mut commands,
                 opensacred_rules::particles::change_ring(),
@@ -369,6 +376,7 @@ fn wear_off(
             night: false,
             seconds: 0.0,
             again: false,
+            ring: true,
         });
     }
 }
