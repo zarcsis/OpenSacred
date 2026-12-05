@@ -14806,8 +14806,9 @@ fn paced(
 #[derive(Component)]
 pub struct StrikeEnded;
 
-/// An NPC whose shot has just ended, standing dormant until the hero's look wakes it and its
-/// decisions take it up again (`ai::pursue`; the ticks since its wake, none before it).
+/// An NPC whose shot has just ended, standing dormant until the hero's look wakes it, or a
+/// rider's horse, and its decisions take it up again (`ai::pursue`; the ticks since its wake,
+/// none before it).
 #[derive(Component, Default)]
 pub struct ShotEnded {
     pub woken: Option<u8>,
@@ -16592,9 +16593,16 @@ fn rearm(
         let in_hands: Vec<InHand> = arms.holding.iter().map(|&(held, _)| held).collect();
         npc.hands_empty = in_hands.is_empty();
         mind.ranged = ranged_of(&in_hands);
-        // Its clips by what it holds now: its graph is made anew (`animate`).
+        // Its clips by what it holds now, a rider's from the saddle: its graph is made anew
+        // (`animate`).
         if let Some(slots) = npcs.slots.get(&arms.model) {
-            npc.names = ClipNames::of(slots, class_of(&in_hands)).of_creature(mind.creature);
+            let class = class_of(&in_hands);
+            npc.names = if mind.rides.is_some() {
+                ClipNames::riding(slots, class)
+            } else {
+                ClipNames::of(slots, class)
+            }
+            .of_creature(mind.creature);
             npc.graph = None;
             if let Some(player) = npc.player.take() {
                 commands
