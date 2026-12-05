@@ -907,8 +907,16 @@ fn fly(
             "arrows: {entity} of {} hits {on} {distance:.0} from its shooter",
             arrow.shooter
         );
-        // The spider arrow ends at its first hit with no strike: its spiders about the creature
-        // it hit (`0x5BB010`, `followers::spiders`), and its sound there (`0x5BBF1A`).
+        let size = creatures
+            .get(on)
+            .ok()
+            .and_then(|(.., size)| size.map(|size| size.0))
+            .unwrap_or(arrows::size(0));
+        let sticks = arrows::sticks(size, hero_hit) && places.contains(on);
+        let direction = world(arrow.flight.velocity()).normalize_or_zero();
+        // The spider arrow stops at its first hit with no strike: its spiders about the creature
+        // it hit (`0x5BB010`, `followers::spiders`), and its sound there (`0x5BBF1A`); it sticks
+        // there as a plain arrow does (the case `0xC02` calls `0x5BAB40`, #4220).
         if let Some(special) = arrow.special.filter(|special| special.art == 1006) {
             sounds.write(crate::sfx::Play {
                 sound: crate::sfx::Of::Id(SPIDER_ARROW_SOUND),
@@ -931,7 +939,7 @@ fn fly(
                 look: crate::arrow_sights::Look::Spider,
                 on,
             });
-            commands.entity(entity).despawn();
+            stop(&mut commands, entity, on, sticks.then_some(direction));
             continue;
         }
         // The club arrow knocks back a creature below its bound whose type a kick may move, by
@@ -1040,24 +1048,30 @@ fn fly(
             }
             continue;
         }
-        let size = creatures
-            .get(on)
-            .ok()
-            .and_then(|(.., size)| size.map(|size| size.0))
-            .unwrap_or(arrows::size(0));
         // The `Hardhit`'s ray ends at its hit, sticking nowhere (`0x5BB010`'s case `0xBFC`).
         let ray = arrow
             .special
             .is_some_and(|special| special.art == opensacred_rules::arts::BOW_HARDHIT);
-        if !ray && arrows::sticks(size, hero_hit) && places.contains(on) {
-            let direction = world(arrow.flight.velocity()).normalize_or_zero();
+        stop(
+            &mut commands,
+            entity,
+            on,
+            (!ray && sticks).then_some(direction),
+        );
+    }
+}
+
+/// Stops the arrow `entity` at its hit on `on`: stuck in it along its flight's world `direction`
+/// where it sticks (`0x5BAB40`, [`stick`]), else gone.
+fn stop(commands: &mut Commands, entity: Entity, on: Entity, direction: Option<Vec3>) {
+    match direction {
+        Some(direction) => {
             commands.entity(entity).remove::<Arrow>().insert(Sticks {
                 holder: on,
                 direction,
             });
-        } else {
-            commands.entity(entity).despawn();
         }
+        None => commands.entity(entity).despawn(),
     }
 }
 
