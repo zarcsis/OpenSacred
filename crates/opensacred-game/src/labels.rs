@@ -172,7 +172,8 @@ fn lay_out(corners: &[Vec2], sizes: &[Vec2]) -> Vec<Option<Rect>> {
 
 /// Lays out the boxes of the sizes `sizes`, each wanted with its top left at its corner of
 /// `corners`, in the order `order` by the same search as [`lay_out`] (`cLabelLayout`,
-/// `0x6620F0`): the lens's quests' icons in their list's order (`world_map`, #3107).
+/// `0x6620F0`): the lens's quests' icons in their list's order (`world_map`, #3107), the damage
+/// numbers older first (`fight`, #4240).
 pub(crate) fn lay_out_in(order: &[usize], corners: &[Vec2], sizes: &[Vec2]) -> Vec<Option<Rect>> {
     let mut laid = vec![None; corners.len().min(sizes.len())];
     let mut placed: Vec<Rect> = Vec::with_capacity(order.len());
