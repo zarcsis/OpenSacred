@@ -717,7 +717,15 @@ Read 2026-10-26 (#657) by the static reading of `Sacred.exe`; **confirmed** by c
   5. its side, level and home stay (the home is moved by a teleport of the hero), and so does the word that the hire stripped: it stands idle unless a mode in the same record (applied before) or the scripts move it.
 - **A quest's release** (`0x471790` mode 1, `0x472300` to `0x47245E`): in a quest of the type 2 (`+9` 1, state bit 2) with enough of its creatures in the hero's list, each record of the flags 4 or `0x10` is let go: flag 4 cleared, master −1, removed from the list, `+0x200` bit `0x200` cleared, and an order (the event 4) to walk to the hook's creature's place (**hypothesis**: the quest's giver at its solution).
 
-Not read: what `0x182EE3C` bit `0x10000` is; what reads a record's kind (0, 1 or 100); the quests' hook beyond the branches above.
+**The Dark Elf's master in the arts' arena** (seen 2026-12-05 for #4242, both games under their drivers, `tools/game/arts.py`'s arena at 4133,2657, the Dark Elf's all-arts saves, a goblin warrior 76 of level 1 spawned hostile at −2,+2):
+- The peaceful creature of the type 134 that went at the goblin in the game is her first quest's master (`res:17459`, made by that quest's start, `QIS_OnEnter1`, with its dialogue), whom the game's save held hired: his dialogue gone, his flags word (`+0x1F4`) `0x100`, following her (the driver's `creatures`).
+  The quest 10's start hires him (`set_npc_state` of `res:17459` with the tag `0x4B`, above), once her first quest's dialogue has been taken.
+- The original's save held him unhired, his flags word `0x2000` and no master, his dialogue standing, and so does a new game of the game's (`creatures`: the type 134 at 3440,2703, peaceful, with its dialogue).
+- A hired master of `0x100` fights her foes in both, as "Followers" tells of the fighting follower (**seen** in the original, the master hired, going at the goblin as the game's did), as the Wood Elf's follower 319 does in both games.
+- So the difference is the game's save, which holds a quest's state that the original's does not, and not the creatures' choice of their targets: a peaceful creature that follows no one leaves a hostile creature that is not the heroes' alone in both ("Foes among the creatures"; **confirmed** for this master by the original's frames, a **hypothesis** for the game's until its save is made again from a new game).
+- The game's hire writes the follower's word `0x100` alone (`followers::hire`), where the original's keeps the bits `0xEFF62000` of the word before it, `0x2000` among them, so that this master would keep `0x2000` hired in the original and lose it in the game; what the flags word's `0x2000` does is not read.
+
+Not read: what `0x182EE3C` bit `0x10000` is; what reads a record's kind (0, 1 or 100); the quests' hook beyond the branches above; what the flags word's (`+0x1F4`) `0x2000` does.
 
 ### A hireling's hands
 
