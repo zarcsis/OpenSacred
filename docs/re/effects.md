@@ -190,6 +190,11 @@ A spread `s` adds a uniform `[−s, s]`.
 - With the first block's interval 0 the emission is a burst: up to `+0x5C` particles into dead slots at once (the classes call it at their clock's 0).
 - Else it emits as many particles as whole intervals have passed since the last emission, each pre-aged by its share of the time, their places spread along the line from the last emission's point to the present one, so that a moving system leaves an even trail; a shortage of dead slots is logged (`ParticleSystem %s WARNING`).
   The interval is the first block's, and so is the offset `+0x38` of every particle's place but the very first's: a particle of another block takes that block's spreads `+0x44` about the first block's offset, never its own block's offset (read 2026-11-04 for #2070, **confirmed** by code; **seen** by the magic fire, below).
+- The very first is emitted at once (read 2026-12-05 for #4270, **confirmed** by code and by the running original, "The flying skull"): while the moment of the last emission (`+0x2084`) is 0, the call emits one particle into the first dead slot (`+0x1A40` their list, none while `+0x2080`, their count, is 0), of the block that `0x7687F0` picks, at the present point plus that block's own offset `+0x38` and its spreads, of the life 255 and not aged.
+  It then takes the clock as the moment of the last emission and that particle's point as the last point (`+0x2088` … `+0x2090`), so that the next particle comes a whole interval after the first call, not after the clock's 0.
+  A first call at the clock 0 leaves the moment 0, and the next call emits at once again (**confirmed** by code; no system seen to do so).
+  `opensacred-game` follows it since #4270: `opensacred_rules::particles::System::emit_at`, through which `System::emit`, `emit_along` and `emit_along_segment` emit, emits its first particle at once while its moment of the last emission (`System::last`) is 0, and takes the clock for that moment, its clock's 0 included.
+  Until #4270 it counted from the clock's 0, so that its first particle came at the clock's first whole interval, aged from it, none at once, and every later one at the clock's whole intervals rather than at the first call's moment plus them.
 - Each particle takes the block of a layer that `0x7687F0` picks: with `n` 1 the first; with 2 the first four times in five, the second once; with 3 or 4 by the blocks' rates of emission (the inverse of their intervals), by one roll of `rand() / 32767`.
 
 The intervals are multiplied by the detail (`DETAILLEVEL`, the byte `0x182EE78`): 1.0 at 2, 1.5 at 1, 2.2 at 0, in every class read.
@@ -1956,6 +1961,15 @@ Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code) and seen in the runn
 
 `opensacred-game` draws it since #1092 (`flying_skulls`, `opensacred_rules::particles::{FlyingSkull, skull_turn}`): each skull of the death's kiss shows its model turned to its heading and its trail, untinted by the night; its Direct3D light follows since #2106.
 **Seen** 2026-11-05 beside the original: in both a small red skull at the head of a trail of orange glows flying from the Vampiress at the goblin; the game's trail shorter and wider.
+
+**Probed** 2026-12-05 for #4270 in the running original (the Vampiress's all-arts save at 4133,2657 by noon under her 1022, 1033 at the level 1 on a held goblin; a second Frida session on the start `0x7A6370` and the run `0x7A5F40`, reading the system's clock `+0x20A0`, its moment of the last emission `+0x2084` and its glows; **confirmed**):
+- at the start, the detail 2 (`0x182EE78`), the interval 0.05 s, the layer's life −300 and size −15 a second, the moment 0, as read above;
+- at the first run, its clock 0.0144 s, one glow of the life 255 at the skull, and the moment set to 0.0144;
+- no other until the run of the clock 0.0952, which emitted one glow and set the moment to 0.0644 ("The emission").
+Until #4270 the game's skull (`opensacred_rules::particles::FlyingSkull`, through `System::emit_along`) emitted its first glow at its clock's 0.05 s and the others at each 0.05 s after it ("The emission"), so that its trail lacked the original's first glow, and its glows were born at the clock's whole intervals where the original's are born 0.0144 s, its first run's clock, past them; since #4270 it emits its first at once, as every steady system does.
+By the ramp, the life and the size above, the light of the trail, its glows' squared sizes times their colours summed, was in the game until #4270 0.58 of the original's at the skull's age of 0.067 s, 0.76 at 0.155 s, and 0.86 to 1.0 from 0.27 s on (an **estimate**, the original's first run at 0.0144 s).
+**Seen** 2026-12-05 for #4270 (`tools/game/arts.py` in both games, the same setup, frames 0.1 s apart laid side by side at about equal ages of the skull): in the first frame the original's skull has a glow at its head where the game's has none, in the second the original's glow is the wider and brighter, and from the third the two trails look alike.
+In the same frames the original's skull shows its face as it rises from her and the game's its side, a red crescent (its turn not compared; #4287).
 
 ## The thorns' plants
 

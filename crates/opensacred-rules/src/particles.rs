@@ -272,8 +272,8 @@ pub fn rolled_colour(colour: [f32; 3], spread: [f32; 3], dice: &mut impl Dice) -
     [16, 8, 0].map(|shift| f32::from(u8::try_from((word >> shift) & 0xFF).unwrap_or(0)) / 255.0)
 }
 
-/// A system's particles, its clock, when it last emitted, and the detail's factor of its
-/// intervals ([`interval_factor`]).
+/// A system's particles, its clock, when it last emitted (0 before its first emission), and the
+/// detail's factor of its intervals ([`interval_factor`]).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct System {
     pub particles: Vec<Particle>,
@@ -357,10 +357,10 @@ impl System {
         self.particles.retain(Particle::alive);
     }
 
-    /// Emits, at the system's place (the origin), as many particles as whole intervals of the
-    /// first block, times the detail's factor, have passed since the last emission, each of a block
-    /// that `pick` chooses and
-    /// aged by its share of the time (`0x764760`), up to `count` alive.
+    /// Emits, at the system's place (the origin), its first particle at once and then as many
+    /// particles as whole intervals of the first block, times the detail's factor, have passed
+    /// since the last emission, each of a block that `pick` chooses and aged by its share of the
+    /// time (`0x764760`), up to `count` alive.
     pub fn emit(&mut self, blocks: &[Block], layers: &[Layer], count: usize, dice: &mut impl Dice) {
         self.emit_at(blocks, layers, count, dice, |_, _| [0.0; 3]);
     }
@@ -443,6 +443,25 @@ impl System {
         let interval = first.interval * self.factor;
         if interval <= 0.0 {
             return;
+        }
+        // While it has not emitted, the moment of its last emission 0, its first particle at
+        // once, of the block that `pick` chooses at that block's own offset, unaged, and the
+        // moment its clock, so that the others come whole intervals after it; with no room,
+        // none, and it tries again at its next call (`0x764760`'s `+0x2084`, #4270).
+        if self.last == 0.0 {
+            if self.particles.len() >= count {
+                return;
+            }
+            let layer = pick(blocks, dice);
+            if let (Some(block), Some(_)) = (blocks.get(layer), layers.get(layer)) {
+                let mut particle = born(block, layer, dice);
+                let at = place(self.clock, dice);
+                for (axis, at) in particle.place.iter_mut().zip(at) {
+                    *axis += at;
+                }
+                self.particles.push(particle);
+            }
+            self.last = self.clock;
         }
         while self.last + interval <= self.clock {
             self.last += interval;
@@ -22612,8 +22631,10 @@ mod tests {
             let x = f32::from(k) * 5.0;
             ball.update(0.01, ([x, 0.0, 40.0], [x + 5.0, 0.0, 40.0]), &mut dice);
         }
-        // Two a hundredth of a second, the first born 0.1 s ago and still alive (7 ± 2 by 30).
-        assert!((19..=20).contains(&ball.system.particles.len()));
+        // The first at once and then two a hundredth of a second, the first born 0.09 s ago and
+        // still alive (7 ± 2 by 30).
+        let glows = ball.system.particles.len();
+        assert!((18..=19).contains(&glows), "{glows}");
         assert!(ball.turns.iter().all(|turn| (0.2..=0.4).contains(turn)));
         assert_eq!(ball.glow_colour(), colour);
         ball.end();
@@ -24161,7 +24182,8 @@ mod tests {
             }
             splashes.system.particles.len()
         };
-        assert!(fallen_by(2) > 20);
+        // The first at once, then one every 0.04 s after it.
+        assert!(fallen_by(2) > 10, "{}", fallen_by(2));
         assert_eq!(fallen_by(2), fallen_by(3));
         // Whole in its blood until its last 36 parts, then fading.
         assert_eq!(splashes.ramp.at(255.0), [170.0 / 255.0, 0.0, 0.0, 1.0]);
@@ -24279,6 +24301,49 @@ mod tests {
     }
 
     #[test]
+    fn a_system_emits_its_first_particle_at_once_and_the_others_by_its_moment() {
+        let blocks = [Block {
+            size: spread(5.0, 0.0),
+            offset: spread([1.0, 2.0, 3.0], [0.0; 3]),
+            interval: 0.05,
+            ..Block::default()
+        }];
+        let layers = [Layer {
+            life: -100.0,
+            ..Layer::default()
+        }];
+        let mut dice = crate::spawning::Rng::of(1, 2, 3);
+        let mut system = System::at_factor(10, 1.0);
+        // At its first call, one at once at its place and its block's offset, unaged.
+        system.clock = 0.0144;
+        system.emit_at(&blocks, &layers, 10, &mut dice, |_, _| [10.0, 0.0, 0.0]);
+        assert_eq!(system.particles.len(), 1);
+        assert_eq!(system.particles[0].place, [11.0, 2.0, 3.0]);
+        assert_eq!(system.particles[0].life, 255.0);
+        // The next a whole interval after that call, not after the clock's 0.
+        system.clock = 0.0640;
+        system.emit(&blocks, &layers, 10, &mut dice);
+        assert_eq!(system.particles.len(), 1);
+        system.clock = 0.0650;
+        system.emit(&blocks, &layers, 10, &mut dice);
+        assert_eq!(system.particles.len(), 2);
+        assert!(system.particles[1].life < 255.0);
+        // With no room none, and it tries again at its next call.
+        let mut full = System::at_factor(0, 1.0);
+        full.clock = 0.5;
+        full.emit(&blocks, &layers, 0, &mut dice);
+        assert!(full.particles.is_empty());
+        full.emit(&blocks, &layers, 1, &mut dice);
+        assert_eq!(full.particles.len(), 1);
+        // A first call at the clock's 0 leaves its moment 0, and the next emits at once again.
+        let mut early = System::at_factor(10, 1.0);
+        early.emit(&blocks, &layers, 10, &mut dice);
+        early.clock = 0.01;
+        early.emit(&blocks, &layers, 10, &mut dice);
+        assert_eq!(early.particles.len(), 2);
+    }
+
+    #[test]
     fn the_detail_stretches_the_emitters_intervals() {
         assert_eq!([0, 1, 2, 3].map(interval_factor), [2.2, 1.5, 1.0, 1.0]);
         let blocks = [Block {
@@ -24289,19 +24354,18 @@ mod tests {
         let layers = [Layer::default()];
         let emitted = |factor: f32| {
             let mut system = System::at_factor(100, factor);
-            system.clock = 1.0;
-            system.emit(
-                &blocks,
-                &layers,
-                100,
-                &mut crate::spawning::Rng::of(1, 2, 3),
-            );
+            let mut dice = crate::spawning::Rng::of(1, 2, 3);
+            for clock in [0.5, 1.5] {
+                system.clock = clock;
+                system.emit(&blocks, &layers, 100, &mut dice);
+            }
             system.particles.len()
         };
-        // Every 0.125 s at the detail 2, every 0.1875 s at 1, every 0.275 s at 0.
+        // The first at once, then every 0.125 s at the detail 2, every 0.1875 s at 1, every
+        // 0.275 s at 0.
         assert_eq!(
             [2, 1, 0].map(|detail| emitted(interval_factor(detail))),
-            [8, 5, 3]
+            [1 + 8, 1 + 5, 1 + 3]
         );
     }
 
