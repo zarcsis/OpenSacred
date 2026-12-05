@@ -1169,6 +1169,10 @@ pub struct Mind {
     /// Knocked back and held (`+0x200` bit `0x40000`): it thinks nothing until its timer fires
     /// with its slide over ([`Self::knocked`]).
     held: bool,
+    /// The ticks it still stands after its idle state took its target up, before its fight's
+    /// first decision acts ([`take_up_ticks`], [`Self::takes_up`]), which a save keeps not.
+    #[serde(skip)]
+    taking_up: u8,
 }
 
 impl Mind {
@@ -1291,6 +1295,7 @@ impl Mind {
             period: if woken { PERIOD_HOSTILE } else { PERIOD },
             rests: 0.0,
             held: false,
+            taking_up: 0,
         }
     }
 
@@ -1738,6 +1743,7 @@ impl Mind {
                     if takes_on && distance < ATTACKS_WITHIN && clear(target) {
                         self.fighting = true;
                         self.deciding = true;
+                        self.taking_up = take_up_ticks(self.ranged);
                         thought.attacks = true;
                         thought.foe = foe;
                         // In a group, in one case of two, it raises the alarm (`0x46AE70`).
@@ -1783,6 +1789,20 @@ impl Mind {
             }
         }
         thought
+    }
+
+    /// Whether it stands through this tick after its idle state took its target up, which it
+    /// counts: the idle handler sets the fight's state, its sub-state 0 and its target alone
+    /// (`0x54427A`–`0x5442A3`) and orders nothing, so that the melee decides at the next tick and
+    /// walks or strikes at the one after (`0x4E0300`), and the fight at range shoots at the next
+    /// (`0x4DBFC0`); an idle step walks on meanwhile (docs/re/ai.md, "The two steps after its
+    /// end", #4289).
+    pub fn takes_up(&mut self) -> bool {
+        let Some(left) = self.taking_up.checked_sub(1) else {
+            return false;
+        };
+        self.taking_up = left;
+        true
     }
 
     /// The step of a group's member, the stepper among them, whose fellow of an `Enter` function
@@ -5369,6 +5389,15 @@ pub fn motion_factor(factor: f32) -> f32 {
     } else {
         1.0
     }
+}
+
+/// How many of the world's ticks a creature stands after its idle state took its target up, the
+/// tick of the take-up among them, before its fight's first decision acts ([`Mind::takes_up`],
+/// `0x542B20`, `0x4E0300`, `0x4DBFC0`; docs/re/ai.md, "The two steps after its end", #4289): two
+/// in melee, which decides at the next tick and walks or strikes at the one after, one with a
+/// `ranged` weapon in hand, whose decision of the next tick shoots.
+pub fn take_up_ticks(ranged: bool) -> u8 {
+    if ranged { 1 } else { 2 }
 }
 
 /// How many ticks after the hero's look wakes a creature whose shot ended it shoots again, its
@@ -9606,6 +9635,43 @@ mod tests {
         thrown.clock = thrown.period + 0.1;
         thrown.run_timer(0.1, (false, true), &mut rng);
         assert!(!thrown.held());
+    }
+
+    #[test]
+    fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_range() {
+        assert_eq!(take_up_ticks(false), 2);
+        assert_eq!(take_up_ticks(true), 1);
+        let senses = Senses {
+            hero_size: SIZE,
+            dt: 0.1,
+            seen: true,
+            here: Spot::default(),
+            hero: at(100.0, 0.0),
+            hero_moves: false,
+            takes_on: true,
+            walking: false,
+            sliding: false,
+            flight: false,
+            foes: &[],
+            listed: &[],
+            own: 0.0,
+        };
+        for (ranged, ticks) in [(false, 2), (true, 1)] {
+            let mut rng = Rng::of(50, 40, 8);
+            let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+            goblin.ranged = ranged;
+            // Not yet taken up, it does not stand.
+            assert!(!goblin.takes_up());
+            let thought = goblin.think(&senses, |_| true, || false, &mut rng);
+            assert!(thought.attacks && goblin.fighting);
+            for _ in 0..ticks {
+                assert!(goblin.takes_up());
+            }
+            assert!(!goblin.takes_up());
+            // Fighting, it takes nothing up again at its next thought.
+            goblin.think(&senses, |_| true, || false, &mut rng);
+            assert!(!goblin.takes_up());
+        }
     }
 
     #[test]
