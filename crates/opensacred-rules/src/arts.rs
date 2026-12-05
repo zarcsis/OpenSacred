@@ -3179,9 +3179,12 @@ pub fn fan_magic(record: &WeaponArt, level: u32, multiplier: f32) -> f32 {
     narrow(f64::from(i32::try_from(whole_units(value)).unwrap_or(0)))
 }
 
-/// The directions on the ground of the `2n + 1` bolts of the Daemon's 1103 toward `aim`, the
-/// line to its target or point (`0x51B170`): over `(2n + 1)·25/d` radians about it, `d` its
-/// length held to 50 to 300, in even steps, so that neighbours lie about 25 apart at `d`.
+/// The directions of the `2n + 1` bolts of the Daemon's 1103 toward `aim`, the line to its target
+/// or point (`0x51AF2B` to `0x51B0BC`, `0x51B170`): over `(2n + 1)·25/d` radians about it, `d` its
+/// length held to 50 to 300, in even steps, so that neighbours lie about 25 apart at `d`. The
+/// original takes the line, `d` and the turns in the effects' frame, which the bolts' flight
+/// brings to the ground (docs/re/effects.md, "The frames of the offsets about a point"): `aim`
+/// and the directions are the frame's.
 pub fn fan(aim: [f32; 2], n: u32) -> Vec<[f32; 2]> {
     let length = aim[0].hypot(aim[1]);
     let d = f64::from(length.clamp(50.0, 300.0));

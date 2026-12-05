@@ -813,10 +813,11 @@ fn act(
                 } else {
                     crate::bolts::Course::passing(spells::SPLINTERS_COURSE, 5)
                 };
-                for angle in spells::fan(cast.spell, spells::count(record, level), line.length()) {
+                let distance = crate::spells::in_frame(line).length();
+                for angle in spells::fan(cast.spell, spells::count(record, level), distance) {
                     launches.write(crate::bolts::Launch {
                         shooter: entity,
-                        direction: crate::spells::fanned(cast.spell, direction, angle),
+                        direction: crate::spells::fanned(direction, angle),
                         course,
                         damages,
                         wait: 0.0,

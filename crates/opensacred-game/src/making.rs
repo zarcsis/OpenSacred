@@ -3155,7 +3155,10 @@ fn make(
                         let n = arts::daemon_ratio(record, playing.level);
                         let physical = arts::ring_poison(record, playing.level, multipliers[0]);
                         let magic = arts::fan_magic(record, playing.level, multipliers[2]);
-                        let fan = arts::fan((aim - here).xz().into(), n);
+                        // The line, its length and its turns in the effects' frame, the bolts'
+                        // directions brought to the ground (`0x51AF2B`; #4228).
+                        let line = (aim - here).xz();
+                        let fan = arts::fan(crate::spells::in_frame(line).into(), n);
                         info!(
                             "making: {} fans out {} bolts of {magic} magic",
                             making.art,
@@ -3164,7 +3167,7 @@ fn make(
                         for direction in fan {
                             launches.write(crate::bolts::Launch {
                                 shooter: hero,
-                                direction: Vec2::from(direction),
+                                direction: crate::iso::flight(direction).xz().normalize_or(line),
                                 course: crate::bolts::Course::emperor(),
                                 damages: [physical, 0.0, magic, 0.0],
                                 wait: 0.0,
