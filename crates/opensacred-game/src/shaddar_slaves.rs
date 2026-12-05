@@ -506,12 +506,13 @@ fn mark(
 
 /// The emblem's corners about its bearer's head at the turn `turn`: from `MARK_HALF` to each
 /// side and from `MARK_FROM` to `MARK_TO` up, turned about the upright from the screen's
-/// horizontal toward the viewer; from the bottom left, anticlockwise.
+/// horizontal away from the viewer, as `0x653790` turns the frame's `x` toward its `−y`; from the
+/// bottom left, anticlockwise.
 fn emblem(head: Vec3, turn: f32) -> [Vec3; 4] {
     let s = iso::MODEL_SCALE;
     let (across, down) = iso::fx_axes();
     let (sin, cos) = turn.sin_cos();
-    let side = (across * cos + down * sin) * MARK_HALF * s;
+    let side = (across * cos - down * sin) * MARK_HALF * s;
     let [from, to] = [MARK_FROM, MARK_TO].map(|height| head + Vec3::Y * height * s);
     [from - side, from + side, to + side, to - side]
 }
@@ -642,6 +643,10 @@ mod tests {
         assert!((across(bottom_left, bottom_right) - 30.0 * s).abs() < 1e-3);
         let [left, right, ..] = emblem(head, std::f32::consts::FRAC_PI_2);
         assert!(across(left, right).abs() < 1e-3);
+        // Its side turned away from the viewer, the frame's `x` toward its `−y`, as `0x653790`
+        // turns it.
+        let (_, down) = iso::fx_axes();
+        assert!(((right - left).dot(down) + 30.0 * s).abs() < 1e-3);
     }
 
     #[test]

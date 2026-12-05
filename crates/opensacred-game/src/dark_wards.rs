@@ -303,7 +303,7 @@ fn run(
         if let Ok(mut model) = models.get_mut(ward.model) {
             let (across, upright) = (ward.look.breadth(), ward.look.height());
             *model = Transform::from_translation(place)
-                .with_rotation(Quat::from_rotation_y(ward.look.turn()))
+                .with_rotation(iso::model_turn(ward.look.turn()))
                 .with_scale(Vec3::new(across, upright, across) * iso::MODEL_SCALE);
         }
         if let Some(mut material) = ward

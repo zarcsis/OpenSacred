@@ -138,7 +138,7 @@ fn make(
         made.remove::<Unmade>().insert((
             crate::models::scene(&assets, &model),
             Transform::from_translation(at.translation())
-                .with_rotation(Quat::from_rotation_y(turn))
+                .with_rotation(iso::model_turn(turn))
                 .with_scale(Vec3::splat(iso::MODEL_SCALE)),
             crate::models::Ordered::default(),
             Stone {

@@ -1807,7 +1807,8 @@ fn smoulder(
                     f32::from(frame / GROUND_GRID % GROUND_GRID),
                 ) / grid;
                 let side = 1.0 / grid;
-                // Turned by a half turn: the texture's far corner at the near one.
+                // The angle π and the grid's half turn of each frame cancel: the frame lies
+                // upright, `u` along its `x`, its top row on the far side.
                 quads.push_corners(
                     [
                         world([-half, -half, 0.0]),
@@ -1816,10 +1817,10 @@ fn smoulder(
                         world([-half, half, 0.0]),
                     ],
                     [
-                        corner + Vec2::splat(side),
-                        corner + Vec2::new(0.0, side),
                         corner,
                         corner + Vec2::new(side, 0.0),
+                        corner + Vec2::splat(side),
+                        corner + Vec2::new(0.0, side),
                     ],
                     [1.0; 4],
                 );

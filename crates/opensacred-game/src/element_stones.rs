@@ -274,7 +274,7 @@ fn run(
         {
             *transform =
                 Transform::from_translation(origin + world([0.0, 0.0, ELEMENT_STONE_LIFT]))
-                    .with_rotation(Quat::from_rotation_y(shown.stone.phase))
+                    .with_rotation(iso::model_turn(shown.stone.phase))
                     .with_scale(Vec3::splat(ELEMENT_STONE_SCALE * s));
         }
         // `rand()` over 32,767 (`0x849B40`, `0x890718`).
