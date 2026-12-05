@@ -265,11 +265,13 @@ fn play(
 }
 
 /// The corners of a flat square of the half side `half` (the models' units) about the origin,
-/// turned by `angle` in the frame, `lift` over the ground.
+/// turned by `angle` in the frame as `0x653790` turns it, its `x` toward its `−y`, `lift` over the
+/// ground.
 fn flat(half: f32, angle: f32, lift: f32) -> [Vec3; 4] {
     let (sin, cos) = angle.sin_cos();
-    let corner =
-        |x: f32, y: f32| world([x * cos - y * sin, x * sin + y * cos, 0.0]) * half + Vec3::Y * lift;
+    let corner = |x: f32, y: f32| {
+        world([x * cos + y * sin, -x * sin + y * cos, 0.0]) * half + Vec3::Y * lift
+    };
     [
         corner(-1.0, -1.0),
         corner(1.0, -1.0),
@@ -410,5 +412,20 @@ impl Plugin for PongPlugin {
                 .in_set(Playing)
                 .run_if(in_state(AppState::InGame)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flat_square_turns_its_x_toward_its_minus_y_as_its_angle_grows() {
+        // Turned a quarter, its corner of `(+1, −1)` lies at `(−1, −1)`, as `0x653790` turns it.
+        let [_, turned, ..] = flat(1.0, std::f32::consts::FRAC_PI_2, 0.0);
+        assert!(turned.distance(world([-1.0, -1.0, 0.0])) < 1e-3);
+        // Unturned, it lies where it is.
+        let [_, unturned, ..] = flat(1.0, 0.0, 0.0);
+        assert!(unturned.distance(world([1.0, -1.0, 0.0])) < 1e-3);
     }
 }
