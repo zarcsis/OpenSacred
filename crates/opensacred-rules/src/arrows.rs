@@ -9,14 +9,16 @@
 //! Wood Elf's special arrows (their types, her homing blades, her club arrow's knock), the
 //! `Hardhit`'s ray with a bow, the arrows that pass through what they hit, a hero's deflection of
 //! an arrow, and the element that an arrow or a weapon in hand shows ([`Element`]).
+//! The arrows fly in the effects' frame ([`Frame`]): their speed, their reach, their fans' turns,
+//! the ray's steps and the blades' turns are the frame's, their points and their hits the world's.
 //! `opensacred-game` (`arrows`) makes the arrows, draws them, finds the creatures near them and
 //! sends the hits; this module is the rules alone, over points of the ground ([`Spot`]) and
 //! heights.
 
 use crate::minds::Spot;
 
-/// How fast an arrow flies, in world units a second (`+0x200`), and how long, in seconds
-/// (`+0x234`): at most 900 from the hand.
+/// How fast an arrow flies, in the effects' frame's units a second (`+0x200`, [`Frame`]), and how
+/// long, in seconds (`+0x234`): at most 900 of the frame from the hand.
 pub const SPEED: f32 = 600.0;
 pub const LIFE: f32 = 1.5;
 /// The size of a type whose `items.pak +0x14` is 0, as the arrows' and the heroes' are
@@ -45,7 +47,7 @@ pub const ZEAL_ARROW: u32 = 3079;
 const ZEAL_FAN: f32 = 0.01;
 
 /// The `Hardhit`'s ray with a bow (`0x4DCB80` at its case `0x3E`, #2275): from the shooter's
-/// left hand along the ground toward its target, a step of 40 at a time while the point's cell may
+/// left hand along the ground toward its target, a step of 40 of the frame at a time while the point's cell may
 /// be walked on or its ground's nibble is 2, which the arrows fly over (`0x636A60`, which takes
 /// `0x636C10` or that nibble), at most 25, each step laying the object 887 (`FX_HARDHIT_BOW`); its
 /// arrow stands at the hand for 1 s (`0x5BD2D0`: its speed 0, `+0x234` 1.0) and tests the whole
@@ -54,24 +56,25 @@ pub const RAY_STEP: f32 = 40.0;
 pub const RAY_STEPS: u32 = 25;
 pub const RAY_LIFE: f32 = 1.0;
 
-/// The `Hardhit`'s ray's points from `from` toward `toward` on the ground ([`RAY_STEP`]): the
-/// first [`RAY_STEPS`] at most, each while `walkable` lets its cell be walked or flown over; the ray's length
-/// is their count times the step (`0x4DCB80`). With no way to its target every point is `from`.
-pub fn ray(from: Spot, toward: Spot, walkable: impl Fn(Spot) -> bool) -> Vec<Spot> {
-    let way = toward - from;
-    let length = way.length();
-    let step = if length >= 1e-7 {
-        way * (RAY_STEP / length)
-    } else {
-        Spot::new(0.0, 0.0)
-    };
+/// The `Hardhit`'s ray's points from `from` toward `toward` on the ground, [`RAY_STEP`] of
+/// `frame` apart: the first [`RAY_STEPS`] at most, each while `walkable` lets its cell be walked
+/// or flown over; and the ray's length, their count times the step, in world units (`0x4DCB80`).
+/// With no way to its target every point is `from`.
+pub fn ray(
+    from: Spot,
+    toward: Spot,
+    walkable: impl Fn(Spot) -> bool,
+    frame: Frame,
+) -> (Vec<Spot>, f32) {
+    let step = frame.along(Point::new(toward - from, 0.0), RAY_STEP).ground;
     let mut points = Vec::new();
     let mut at = from;
     while points.len() < usize::try_from(RAY_STEPS).unwrap_or(usize::MAX) && walkable(at) {
         points.push(at);
         at = at + step;
     }
-    points
+    let length = f32::from(u16::try_from(points.len()).unwrap_or(u16::MAX)) * step.length();
+    (points, length)
 }
 
 /// The type of the arrows that a shot of the combat art `art` makes (`0x4DCB80`, the byte
@@ -241,9 +244,71 @@ impl Point {
     }
 }
 
+/// The effects' frame (the models'), in which the arrows fly (`0x5BB010`, `0x5BAA60` by
+/// `0x623AD0`; docs/re/fight.md, "The archers"): the world's vectors of its three units, the first
+/// two on the ground and square to each other, the third up. A frame's straight flight is a
+/// straight one in the world, so that an arrow keeps its point and its velocity in the world while
+/// its speed and its turns are the frame's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Frame {
+    pub across: Spot,
+    pub down: Spot,
+    pub up: f32,
+}
+
+impl Frame {
+    /// The world's own units, a unit of the frame a world unit along each axis.
+    pub const WORLD: Self = Self {
+        across: Spot::new(1.0, 0.0),
+        down: Spot::new(0.0, 1.0),
+        up: 1.0,
+    };
+
+    /// The world's vector of the frame's `[x, y, z]`.
+    pub fn world(self, [x, y, z]: [f32; 3]) -> Point {
+        Point::new(self.across * x + self.down * y, self.up * z)
+    }
+
+    /// The frame's `[x, y, z]` of the world's vector `v`, [`Frame::world`]'s inverse.
+    pub fn frame(self, v: Point) -> [f32; 3] {
+        let along = |axis: Spot| {
+            let square = axis.x * axis.x + axis.y * axis.y;
+            if square > 0.0 {
+                (v.ground.x * axis.x + v.ground.y * axis.y) / square
+            } else {
+                0.0
+            }
+        };
+        let up = if self.up.abs() < f32::EPSILON {
+            0.0
+        } else {
+            v.height / self.up
+        };
+        [along(self.across), along(self.down), up]
+    }
+
+    /// The world's velocity of `speed` units of the frame a second along the world's way `way`,
+    /// none for no way.
+    fn along(self, way: Point, speed: f32) -> Point {
+        let [x, y, z] = self.frame(way);
+        let length = (x * x + y * y + z * z).sqrt();
+        if length >= 1e-7 {
+            self.world([x, y, z].map(|v| v * (speed / length)))
+        } else {
+            Point::default()
+        }
+    }
+
+    /// The length in the frame of the world's vector `v`.
+    fn length(self, v: Point) -> f32 {
+        let [x, y, z] = self.frame(v);
+        (x * x + y * y + z * z).sqrt()
+    }
+}
+
 /// An arrow in flight (`cArrow3D`, `0x5BB010`): where it is, its velocity a second, fixed at its
 /// start in three dimensions without gravity, how long it still flies, and a ray's length, along
-/// which a ray tests its hits standing ([`Arrow::ray`]).
+/// which a ray tests its hits standing ([`Arrow::ray`]); all in world units.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Arrow {
     at: Point,
@@ -253,14 +318,13 @@ pub struct Arrow {
 }
 
 impl Arrow {
-    /// An arrow from `from` toward `toward`, straight at 600 a second for 1.5 s (`0x4EB700`); it
-    /// leads no moving target. One aimed at its own point stands where it is.
-    pub fn new(from: Point, toward: Point) -> Self {
+    /// An arrow from `from` toward `toward`, straight at 600 of `frame` a second for 1.5 s
+    /// (`0x4EB700`); it leads no moving target. One aimed at its own point stands where it is.
+    pub fn new(from: Point, toward: Point, frame: Frame) -> Self {
         Self {
             at: from,
-            velocity: along(
-                toward.ground - from.ground,
-                toward.height - from.height,
+            velocity: frame.along(
+                Point::new(toward.ground - from.ground, toward.height - from.height),
                 SPEED,
             ),
             left: LIFE,
@@ -284,14 +348,13 @@ impl Arrow {
         }
     }
 
-    /// A blade of the Wood Elf's 1008 from `from` toward `toward`, at [`HOMING_SPEED`] for
-    /// `seconds` (`0x5BD2D0`), which [`Arrow::home`] turns toward its target.
-    pub fn homing(from: Point, toward: Point, seconds: f32) -> Self {
+    /// A blade of the Wood Elf's 1008 from `from` toward `toward`, at [`HOMING_SPEED`] of `frame`
+    /// for `seconds` (`0x5BD2D0`), which [`Arrow::home`] turns toward its target.
+    pub fn homing(from: Point, toward: Point, seconds: f32, frame: Frame) -> Self {
         Self {
             at: from,
-            velocity: along(
-                toward.ground - from.ground,
-                toward.height - from.height,
+            velocity: frame.along(
+                Point::new(toward.ground - from.ground, toward.height - from.height),
                 HOMING_SPEED,
             ),
             left: seconds,
@@ -301,31 +364,35 @@ impl Arrow {
 
     /// A homing arrow's turn in a frame of `dt` seconds before its flight (`0x5BB010`, `+0x1E4`
     /// bit `0x10`): its direction turned toward `toward` by at most [`HOMING_TURN`] times `dt`
-    /// radians, its speed kept; then, where its next point's cell may not be walked on
-    /// (`walkable`), its velocity turned back, and else, where that point would lie at or below
-    /// the ground (`ground`), its rise.
+    /// radians of `frame`, its speed there kept; then, where its next point's cell may not be
+    /// walked on (`walkable`), its velocity turned back, and else, where that point would lie at
+    /// or below the ground (`ground`), its rise.
     pub fn home(
         &mut self,
         dt: f32,
         toward: Point,
         walkable: impl FnOnce(Point) -> bool,
         ground: impl FnOnce(Point) -> Option<f32>,
+        frame: Frame,
     ) {
-        let speed = self.speed();
+        let speed = frame.length(self.velocity);
         if speed < 1e-7 {
             return;
         }
-        let [vx, vy, vz] = [
-            self.velocity.ground.x / speed,
-            self.velocity.ground.y / speed,
-            self.velocity.height / speed,
-        ];
-        let to = along(
+        let [vx, vy, vz] = frame.frame(self.velocity).map(|v| v / speed);
+        let way = Point::new(
             toward.ground - self.at.ground,
             toward.height - self.at.height,
-            1.0,
         );
-        let [tx, ty, tz] = [to.ground.x, to.ground.y, to.height];
+        let [tx, ty, tz] = {
+            let to = frame.frame(way);
+            let length = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
+            if length >= 1e-7 {
+                to.map(|v| v / length)
+            } else {
+                [0.0; 3]
+            }
+        };
         let dot = (vx * tx + vy * ty + vz * tz).clamp(-1.0, 1.0);
         let angle = dot.acos();
         if angle > 0.001 {
@@ -335,8 +402,7 @@ impl Arrow {
             if length >= 1e-7 {
                 let (sin, cos) = angle.min(HOMING_TURN * dt).sin_cos();
                 let turned = |v: f32, u: f32| (v * cos + u / length * sin) * speed;
-                self.velocity =
-                    Point::new(Spot::new(turned(vx, ux), turned(vy, uy)), turned(vz, uz));
+                self.velocity = frame.world([turned(vx, ux), turned(vy, uy), turned(vz, uz)]);
             }
         }
         let next = self.at.on(self.velocity, dt);
@@ -345,10 +411,6 @@ impl Arrow {
         } else if ground(next).is_some_and(|ground| next.height <= ground) {
             self.velocity.height = -self.velocity.height;
         }
-    }
-
-    fn speed(&self) -> f32 {
-        (self.velocity.ground.length().powi(2) + self.velocity.height.powi(2)).sqrt()
     }
 
     /// Where it is.
@@ -361,21 +423,19 @@ impl Arrow {
         self.velocity
     }
 
-    /// The arrow turned in the plane by `angle` radians, its speed kept.
-    pub fn turned_by(mut self, angle: f32) -> Self {
+    /// The arrow turned about the vertical by `angle` radians in `frame`'s plane, its speed and its
+    /// rise there kept (`0x4DCB80`'s fans).
+    pub fn turned_by(mut self, angle: f32, frame: Frame) -> Self {
         let (sin, cos) = angle.sin_cos();
-        let g = self.velocity.ground;
-        self.velocity = Point::new(
-            Spot::new(g.x * cos - g.y * sin, g.x * sin + g.y * cos),
-            self.velocity.height,
-        );
+        let [x, y, z] = frame.frame(self.velocity);
+        self.velocity = frame.world([x * cos - y * sin, x * sin + y * cos, z]);
         self
     }
 
-    /// The arrow turned where it is along `direction` at [`SPEED`], its time going on
-    /// (`0x561090`).
-    pub fn turn(&mut self, direction: Point) {
-        self.velocity = along(direction.ground, direction.height, SPEED);
+    /// The arrow turned where it is along the world's `direction` at [`SPEED`] of `frame`, its
+    /// time going on (`0x561090`).
+    pub fn turn(&mut self, direction: Point, frame: Frame) {
+        self.velocity = frame.along(direction, SPEED);
     }
 
     /// Its flight in a frame of `dt` seconds (`0x5BB010`): none once its time is out, when it is
@@ -680,7 +740,7 @@ mod tests {
         // From a hand 90 over the ground toward a neck 130 over it, 600 away along x.
         let from = Point::new(at(0.0, 0.0), 90.0);
         let toward = Point::new(at(600.0, 0.0), 130.0);
-        let mut arrow = Arrow::new(from, toward);
+        let mut arrow = Arrow::new(from, toward, Frame::WORLD);
         let speed = arrow.velocity();
         let length = (speed.ground.length().powi(2) + speed.height.powi(2)).sqrt();
         assert!((length - SPEED).abs() < 1e-3, "{length}");
@@ -704,11 +764,99 @@ mod tests {
         assert_eq!(arrow.fly(0.1, |_| true), None);
     }
 
+    /// The game's effects' frame: a unit 1.516 world units across the screen, along (1, −1), and
+    /// 1.356 down it, along (1, 1), and 1.516 high.
+    fn screen() -> Frame {
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let scale = 1.516;
+        let tilt = 0.894_427_2;
+        Frame {
+            across: Spot::new(half * scale, -half * scale),
+            down: Spot::new(half * scale * tilt, half * scale * tilt),
+            up: scale,
+        }
+    }
+
+    #[test]
+    fn the_arrows_fly_and_turn_in_the_effects_frame() {
+        let frame = screen();
+        let across = Spot::new(1.0, -1.0) * std::f32::consts::FRAC_1_SQRT_2;
+        let down = Spot::new(1.0, 1.0) * std::f32::consts::FRAC_1_SQRT_2;
+        let level = |way: Spot| Point::new(way * 1000.0, 0.0);
+        // 600 of the frame a second: 909.6 world units across the screen, 813.6 down it, on the
+        // world's line to the target; its 1.5 s reach 1,364 and 1,220.
+        let shot = Arrow::new(Point::default(), level(across), frame);
+        assert!((shot.velocity().ground.length() - 909.6).abs() < 0.1);
+        assert!(
+            (shot.velocity().ground.x * across.y - shot.velocity().ground.y * across.x).abs()
+                < 1e-3
+        );
+        let shot = Arrow::new(Point::default(), level(down), frame);
+        assert!((shot.velocity().ground.length() - 813.6).abs() < 0.1);
+        let mut shot = Arrow::new(Point::default(), level(across), frame);
+        let mut flown = 0.0;
+        while let Some((last, next)) = shot.fly(0.125, |_| true) {
+            flown += (next - last).length();
+        }
+        assert!((flown - 1364.4).abs() < 0.5, "{flown}");
+        // A fan's 0.05 rad in the frame is 0.0447 on the ground about the screen's horizontal,
+        // 0.894 of it, and 0.0559 about its vertical, 1.118 of it; its speed in the frame kept.
+        let angle = |arrow: Arrow, from: Spot| {
+            let v = arrow.velocity().ground;
+            (from.x * v.y - from.y * v.x).atan2(from.x * v.x + from.y * v.y)
+        };
+        let first = Arrow::new(Point::default(), level(across), frame);
+        assert!((angle(first.turned_by(0.05, frame), across) - 0.0447).abs() < 1e-4);
+        assert!((frame.length(first.turned_by(0.05, frame).velocity()) - SPEED).abs() < 1e-2);
+        let first = Arrow::new(Point::default(), level(down), frame);
+        assert!((angle(first.turned_by(0.05, frame), down) - 0.0559).abs() < 1e-4);
+        // Its rise kept by the turn.
+        let rising = Arrow::new(Point::default(), Point::new(across * 1000.0, 100.0), frame);
+        let turned = rising.turned_by(0.3, frame);
+        assert!((turned.velocity().height - rising.velocity().height).abs() < 1e-3);
+        // The ray's steps 40 of the frame apart: 60.6 world units across the screen.
+        let (points, length) = ray(Spot::new(0.0, 0.0), across * 500.0, |_| true, frame);
+        assert!(((points[1] - points[0]).length() - 60.64).abs() < 0.01);
+        assert!((length - 25.0 * 60.64).abs() < 0.5);
+        // Sent back at 600 of the frame, and a blade's 400 of it.
+        let mut back = Arrow::new(Point::default(), level(across), frame);
+        back.turn(Point::new(down * -1.0, 0.0), frame);
+        assert!((back.velocity().ground.length() - 813.6).abs() < 0.1);
+        let blade = Arrow::homing(Point::default(), level(across), 6.0, frame);
+        assert!((blade.velocity().ground.length() - 606.4).abs() < 0.1);
+    }
+
+    #[test]
+    fn a_blade_turns_in_the_effects_frame() {
+        let frame = screen();
+        let across = Spot::new(1.0, -1.0) * std::f32::consts::FRAC_1_SQRT_2;
+        let down = Spot::new(1.0, 1.0) * std::f32::consts::FRAC_1_SQRT_2;
+        // Along the screen's horizontal, its target down the screen: half a radian in a tenth of a
+        // second in the frame, its speed there kept.
+        let mut blade = Arrow::homing(
+            Point::default(),
+            Point::new(across * 100.0, 0.0),
+            6.0,
+            frame,
+        );
+        blade.home(
+            0.1,
+            Point::new(down * 1000.0, 0.0),
+            |_| true,
+            |_| None,
+            frame,
+        );
+        let [x, y, z] = frame.frame(blade.velocity());
+        assert!((y.atan2(x) - 0.5).abs() < 1e-4 && z.abs() < 1e-4);
+        assert!((frame.length(blade.velocity()) - HOMING_SPEED).abs() < 1e-2);
+    }
+
     #[test]
     fn an_arrow_ends_where_it_may_not_fly_on() {
         let mut arrow = Arrow::new(
             Point::new(at(0.0, 0.0), 90.0),
             Point::new(at(600.0, 0.0), 0.0),
+            Frame::WORLD,
         );
         // The frame it meets a wall it stays where it was, its way tested for hits still, and
         // it is gone the next.
@@ -769,8 +917,12 @@ mod tests {
         // The blades round the circle: four a quarter of it apart, the last opposite the first.
         assert!((fanned_for(1, 4, Some(1008)) - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert!((fanned_for(3, 4, Some(1008)) - std::f32::consts::PI).abs() < 1e-6);
-        let arrow = Arrow::new(Point::default(), Point::new(Spot::new(600.0, 0.0), 0.0));
-        let turned = arrow.turned_by(std::f32::consts::FRAC_PI_2);
+        let arrow = Arrow::new(
+            Point::default(),
+            Point::new(Spot::new(600.0, 0.0), 0.0),
+            Frame::WORLD,
+        );
+        let turned = arrow.turned_by(std::f32::consts::FRAC_PI_2, Frame::WORLD);
         assert!(turned.velocity().ground.x.abs() < 1e-3);
         assert!((turned.velocity().ground.y - SPEED).abs() < 1e-3);
     }
@@ -789,8 +941,12 @@ mod tests {
         assert_eq!(deflected(0x1E), Deflected::Gone);
         assert_eq!(deflected(7), Deflected::Passes);
         // Sent back along a new direction at its speed, where it is.
-        let mut arrow = Arrow::new(Point::default(), Point::new(Spot::new(600.0, 0.0), 0.0));
-        arrow.turn(Point::new(Spot::new(0.0, -3.0), 0.0));
+        let mut arrow = Arrow::new(
+            Point::default(),
+            Point::new(Spot::new(600.0, 0.0), 0.0),
+            Frame::WORLD,
+        );
+        arrow.turn(Point::new(Spot::new(0.0, -3.0), 0.0), Frame::WORLD);
         assert_eq!(arrow.at(), Point::default());
         assert!((arrow.velocity().ground.y + SPEED).abs() < 1e-3);
     }
@@ -836,10 +992,16 @@ mod tests {
     fn the_hardhits_ray_stands_and_tests_its_whole_length() {
         // Its points 40 apart while their cells may be walked on, at most 25.
         let from = Spot::new(0.0, 0.0);
-        let points = ray(from, Spot::new(300.0, 0.0), |at| at.x < 200.0);
+        let (points, length) = ray(from, Spot::new(300.0, 0.0), |at| at.x < 200.0, Frame::WORLD);
         assert_eq!(points.len(), 5);
         assert!((points[4].x - 160.0).abs() < 1e-3);
-        assert_eq!(ray(from, Spot::new(0.0, 9.0), |_| true).len(), 25);
+        assert!((length - 200.0).abs() < 1e-3);
+        assert_eq!(
+            ray(from, Spot::new(0.0, 9.0), |_| true, Frame::WORLD)
+                .0
+                .len(),
+            25
+        );
         // It stands a second, its way the ray's whole length along its line.
         let mut arrow = Arrow::ray(
             Point::new(from, 80.0),
@@ -862,21 +1024,29 @@ mod tests {
             Point::default(),
             Point::new(Spot::new(100.0, 0.0), 0.0),
             6.0,
+            Frame::WORLD,
         );
         assert!((blade.velocity().ground.x - HOMING_SPEED).abs() < 1e-3);
         let target = Point::new(Spot::new(0.0, 1000.0), 0.0);
-        blade.home(0.1, target, open, low);
+        blade.home(0.1, target, open, low, Frame::WORLD);
         // A tenth of a second turns it by half a radian, its speed kept.
         let v = blade.velocity();
         assert!((v.ground.y.atan2(v.ground.x) - 0.5).abs() < 1e-4);
-        assert!((blade.speed() - HOMING_SPEED).abs() < 1e-2);
+        assert!((Frame::WORLD.length(blade.velocity()) - HOMING_SPEED).abs() < 1e-2);
         // Near its line it turns onto it.
         let mut near = Arrow::homing(
             Point::default(),
             Point::new(Spot::new(100.0, 0.0), 0.0),
             6.0,
+            Frame::WORLD,
         );
-        near.home(0.1, Point::new(Spot::new(1000.0, 100.0), 0.0), open, low);
+        near.home(
+            0.1,
+            Point::new(Spot::new(1000.0, 100.0), 0.0),
+            open,
+            low,
+            Frame::WORLD,
+        );
         let v = near.velocity();
         assert!((v.ground.y.atan2(v.ground.x) - 0.1_f32.atan()).abs() < 1e-4);
         // A cell that may not be walked on sends it back; the ground turns its rise.
@@ -884,18 +1054,30 @@ mod tests {
             Point::default(),
             Point::new(Spot::new(100.0, 0.0), 0.0),
             6.0,
+            Frame::WORLD,
         );
-        back.home(0.1, Point::new(Spot::new(1000.0, 0.0), 0.0), |_| false, low);
+        back.home(
+            0.1,
+            Point::new(Spot::new(1000.0, 0.0), 0.0),
+            |_| false,
+            low,
+            Frame::WORLD,
+        );
         assert!((back.velocity().ground.x + HOMING_SPEED).abs() < 1e-3);
         let mut up = Arrow::homing(
             Point::new(Spot::default(), 10.0),
             Point::new(Spot::new(100.0, 0.0), 0.0),
             6.0,
+            Frame::WORLD,
         );
         let falling = up.velocity().height;
-        up.home(0.1, Point::new(Spot::new(1000.0, 0.0), -90.0), open, |_| {
-            Some(8.0)
-        });
+        up.home(
+            0.1,
+            Point::new(Spot::new(1000.0, 0.0), -90.0),
+            open,
+            |_| Some(8.0),
+            Frame::WORLD,
+        );
         assert!(falling < 0.0 && up.velocity().height > 0.0);
     }
 
