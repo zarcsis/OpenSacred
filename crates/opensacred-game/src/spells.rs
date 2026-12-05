@@ -2634,10 +2634,10 @@ fn act(
                         experience.level,
                     ));
                 }
-                for angle in spells::fan(act.spell, n, line.length()) {
+                for angle in spells::fan(act.spell, n, in_frame(line).length()) {
                     launches.write(crate::bolts::Launch {
                         shooter: act.caster,
-                        direction: fanned(act.spell, base, angle),
+                        direction: fanned(base, angle),
                         course,
                         damages,
                         wait: 0.0,
@@ -3745,9 +3745,7 @@ fn disk(
                     .map(|at| at.translation().xz())
             });
             if let Some(toward) = toward {
-                let to = toward - here;
-                let step = (disk.speed * dt).min(to.length());
-                let next = here + to.normalize_or_zero() * step;
+                let next = homed(here, toward, disk.speed * dt);
                 transform.translation = Vec3::new(next.x, transform.translation.y, next.y);
             }
             if disk.cooldown > 0.0 {
@@ -3866,9 +3864,7 @@ fn disk(
             }
             Flight::Homes => {
                 if let Some(toward) = toward {
-                    let to = toward - here;
-                    let step = (disk.speed * dt).min(to.length());
-                    let next = here + to.normalize_or_zero() * step;
+                    let next = homed(here, toward, disk.speed * dt);
                     transform.translation = Vec3::new(next.x, transform.translation.y, next.y);
                 }
             }
@@ -3915,6 +3911,20 @@ fn disk(
         disk.last = Some(struck);
         disk.target = nearest(Some(struck)).or(Some(struck));
     }
+}
+
+/// The purgatory's place on the ground after it homes from `here` toward `toward` by `travel` of
+/// the effects' frame, never past it: its speed and its line are the frame's, which its flight
+/// brings to the ground (`0x5A780B` to `0x5A79D0`; docs/re/effects.md, "The frames of the offsets
+/// about a point"), so that it goes 1.516 times as far across the screen as along a world axis
+/// and 1.356 times as far up or down it.
+fn homed(here: Vec2, toward: Vec2, travel: f32) -> Vec2 {
+    let line = in_frame(toward - here);
+    let length = line.length();
+    if length <= travel {
+        return toward;
+    }
+    here + crate::iso::flight((line / length * travel).into()).xz()
 }
 
 /// Ends each purgatory at once at a cell that it may not pass, after its move and its strikes,
@@ -4581,17 +4591,20 @@ pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4],
     }
 }
 
-/// The direction on the ground of a fan's bolt of `spell` at `angle` off the line `base`
-/// (`spells::fan`): the whirlwind's turned in the effects' frame, as its maker turns the line
-/// there (`0x5250F4` to `0x52518B`, #4076), so that its fan is narrower across the screen and wider
-/// up and down it than on the ground; the splinters' on the ground.
-pub(crate) fn fanned(spell: u16, base: Vec2, angle: f32) -> Vec2 {
-    if spell != spells::WHIRLWIND {
-        return Vec2::from_angle(angle).rotate(base);
-    }
-    let frame = Vec2::from(crate::iso::in_flight(base.extend(0.0).xzy()));
-    let turned = Vec2::from_angle(angle).rotate(frame);
+/// The direction on the ground of a fan's bolt at `angle` off the line `base` (`spells::fan`),
+/// the whirlwind's and the splinters': turned in the effects' frame, as their makers turn the
+/// line there (`0x5250F4` to `0x52518B`, #4076; `0x525A78` to `0x525B62`, #4228), so that the
+/// fan is narrower across the screen and wider up and down it than on the ground.
+pub(crate) fn fanned(base: Vec2, angle: f32) -> Vec2 {
+    let turned = Vec2::from_angle(angle).rotate(in_frame(base));
     crate::iso::flight(turned.into()).xz().normalize_or(base)
+}
+
+/// The effects' frame's vector of the ground's `line` (the world's x and z), in which the makers
+/// of the fans measure the distance to the aim and turn the line (`iso::in_flight`; docs/re/
+/// effects.md, "The frames of the offsets about a point").
+pub(crate) fn in_frame(line: Vec2) -> Vec2 {
+    Vec2::from(crate::iso::in_flight(line.extend(0.0).xzy()))
 }
 
 /// Counts each ring of frost's zone down, and gives each hostile creature on its level that stands
@@ -4912,10 +4925,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_whirlwinds_fan_turns_in_the_effects_frame() {
-        // The angle on the ground of a whirlwind turned by 0.35 off `base`, to the same side.
+    fn the_fans_turn_in_the_effects_frame() {
+        // The angle on the ground of a bolt turned by 0.35 off `base`, to the same side.
         let ground = |base: Vec2| {
-            let turned = fanned(spells::WHIRLWIND, base, 0.35);
+            let turned = fanned(base, 0.35);
             assert!(base.perp_dot(turned) > 0.0);
             base.angle_to(turned)
         };
@@ -4925,10 +4938,47 @@ mod tests {
         assert!((0.3..0.34).contains(&ground(across)));
         assert!((0.36..0.4).contains(&ground(up)));
         assert!((0.33..0.37).contains(&ground(Vec2::X)));
-        assert_eq!(fanned(spells::WHIRLWIND, Vec2::X, 0.0), Vec2::X);
-        // The splinters turn on the ground.
-        let turned = fanned(spells::SPLINTERS, across, 0.35);
-        assert!((across.angle_to(turned) - 0.35).abs() < 1e-5);
+        assert_eq!(fanned(Vec2::X, 0.0), Vec2::X);
+        // A line of 124.5 world units across the screen is 82.1 frame units long, the original's
+        // 82.09 to the goblin of #4224; up the screen, 124.5 is 91.8 of them.
+        assert!((in_frame(across * 124.5).length() - 82.1).abs() < 0.1);
+        assert!((in_frame(up * 124.5).length() - 91.8).abs() < 0.1);
+        // The original's splinters' directions in the frame, its line (−82.09, 0): the turn by
+        // `15/82.09` toward the frame's second axis's less, up the screen.
+        let line = -across;
+        let first = in_frame(fanned(line, -15.0 / 82.09)).normalize();
+        assert!(
+            (first - Vec2::new(-0.983, 0.182)).length() < 1e-3,
+            "{first}"
+        );
+        let last = in_frame(fanned(line, 30.0 / 82.09)).normalize();
+        assert!((last - Vec2::new(-0.934, -0.357)).length() < 1e-3, "{last}");
+        let down = crate::iso::fx_axes().1.xz();
+        assert!(fanned(line, 30.0 / 82.09).dot(down) < 0.0);
+    }
+
+    #[test]
+    fn the_purgatory_homes_at_its_speed_in_the_effects_frame() {
+        let across = crate::iso::right().xz().normalize();
+        let down = crate::iso::fx_axes().1.xz();
+        let here = Vec2::new(1000.0, 2000.0);
+        // 40 of the frame a second: 60.6 world units across the screen, as the original's 60.4
+        // seen for #4224, and 54.2 up or down it.
+        let a_second = |line: Vec2| (homed(here, here + line * 500.0, 40.0) - here).length();
+        assert!(
+            (a_second(-across) - 60.6).abs() < 0.1,
+            "{}",
+            a_second(-across)
+        );
+        assert!((a_second(down) - 54.2).abs() < 0.1, "{}", a_second(down));
+        // Along its line, and never past its target.
+        let toward = here + Vec2::new(300.0, -40.0);
+        let next = homed(here, toward, 40.0);
+        assert!((next - here).normalize().dot((toward - here).normalize()) > 0.9999);
+        assert_eq!(
+            homed(here, here + across * 50.0, 40.0),
+            here + across * 50.0
+        );
     }
 
     #[derive(Resource, Default)]
