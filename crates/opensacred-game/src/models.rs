@@ -163,7 +163,7 @@ pub struct InOrder {
     #[uniform(108)]
     glows: Vec4,
     pass: Pass,
-    /// Whether it draws the device's specular highlights ([`specular`]).
+    /// Whether it draws the device's specular highlights ([`Specular`]).
     specular: bool,
     /// Whether its base is lit, by which its pixels leave the night's pass ([`set_lit`], #3693).
     lit: bool,
@@ -485,18 +485,13 @@ impl Ordered {
 pub struct Sinks;
 
 /// The root of a model whose draw turns the device's specular highlights on (`SPECULARENABLE`;
-/// the gold arrow and the iceberg, `0x405C90`, #3169): its materials draw them ([`specular`]).
+/// the gold arrow and the iceberg, `0x405C90`, #3169): the materials of its own texture draw
+/// them (`standard.wesl`'s `SPECULAR`): the default material's specular 1 of the power 30
+/// (docs/re/effects.md, "The systems' Direct3D lights"), the fixed function's Blinn-Phong term in
+/// the light's colour added after the texture, as `SPECULARENABLE` adds it, where Bevy's own
+/// highlight is a far fainter spot.
 #[derive(Component)]
 pub struct Specular;
-
-/// `material` with the device's specular highlights (`standard.wesl`'s `SPECULAR`): the
-/// default material's specular 1 of the power 30 (docs/re/effects.md, "The systems' Direct3D
-/// lights"), the fixed function's Blinn-Phong term in the light's colour added after the texture,
-/// as `SPECULARENABLE` adds it, where Bevy's own highlight is a far fainter spot.
-pub fn specular(mut material: ModelMaterial) -> ModelMaterial {
-    material.extension.specular = true;
-    material
-}
 
 /// The root of a [`Sinks`] model that stands in a liquid cell: its place in the order lies as far
 /// back as the liquid cells' miniatures ([`statics::UNDER_LIQUIDS_BACK`]), under the surfaces,
