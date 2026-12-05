@@ -106,8 +106,8 @@ const EYES_HIGH: f32 = 165.0;
 
 /// A homing fire of a creature (the big demons' `FX_DAEMONFIRE`, 910, of the spell 50, and
 /// Anducar's guard's, of 70; docs/re/arts.md, "The creatures' own spells"): held at its caster
-/// for its charge, then flying at [`casts::HOMING_SPEED`] toward its target, turning by at most
-/// [`casts::HOMING_TURN`] radians a second, for [`casts::HOMING_FLIGHT`] seconds; at its first
+/// for its charge, then flying at [`casts::HOMING_SPEED`] toward its target's neck in the effects'
+/// frame, turning by at most [`casts::HOMING_TURN`] radians a second, for [`casts::HOMING_FLIGHT`] seconds; at its first
 /// contact with the hero, on its level and within its size and the hero's, it bursts and strikes
 /// it once with its damages.
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1947,8 +1947,9 @@ const DEMON_FIRE_JOLT: u32 = 18;
 const DEMON_FIRE_SOUND: u32 = 2084;
 
 /// Flies each homing fire a frame on (the object update's flag `0x10000`, `0x5A7DBF`): held at its
-/// caster while it charges, then toward its target, turning by at most its turn a second, ending at
-/// its time, at a cell it may not pass, or as it bursts on the hero.
+/// caster while it charges, then toward its target's neck, turning by at most its turn a second,
+/// its speed and its turn the effects' frame's in three dimensions (`spells::homing`, #4234),
+/// ending at its time, at a cell it may not pass, or as it bursts on the hero.
 fn home(
     mut commands: Commands,
     (time, heights): (Res<Time>, Res<Heights>),
@@ -1983,15 +1984,43 @@ fn home(
             continue;
         }
         fire.left -= dt;
-        let here = transform.translation.xz();
-        if let Ok(target) = places.get(fire.target)
-            && let Some(aim) = (target.translation().xz() - here).try_normalize()
-        {
-            let turn = fire.direction.angle_to(aim);
-            let most = casts::HOMING_TURN * dt;
-            fire.direction = Vec2::from_angle(turn.clamp(-most, most)).rotate(fire.direction);
-        }
-        let ground = here + fire.direction * casts::HOMING_SPEED * dt;
+        let here = transform.translation;
+        // Toward its target's neck, else its root, in three dimensions of the effects' frame
+        // (`0x44CBB0` of the kind 3 with no jitter; #4229): its heading's rise is not kept from
+        // one move to the next, but turned toward the neck's height again at each.
+        let aim = crate::making::bone(
+            fire.target,
+            &[crate::arrows::NECK],
+            &children,
+            (&bones, &worn),
+        )
+        .or_else(|| {
+            places
+                .get(fire.target)
+                .ok()
+                .map(GlobalTransform::translation)
+        });
+        let heading = fire.direction.extend(0.0).xzy();
+        let (turned, step) = match aim {
+            Some(aim) => crate::spells::homing(
+                heading,
+                aim - here,
+                |angle| angle.min(casts::HOMING_TURN * dt),
+                casts::HOMING_SPEED * dt,
+            ),
+            None => (
+                heading,
+                crate::iso::flight_3d(
+                    (Vec3::from(crate::iso::in_flight_3d(heading)).normalize_or(Vec3::X)
+                        * casts::HOMING_SPEED
+                        * dt)
+                        .into(),
+                ),
+            ),
+        };
+        fire.direction = turned.xz().normalize_or(fire.direction);
+        let next = here + step;
+        let ground = next.xz();
         let cell = crate::paths::cell_of(ground.x, ground.y);
         if fire.left <= 0.0 || !heights.walkable_on(cell, fire.level) {
             // A cell that stops it bursts it (its word `+0x74` bit 2); its flight's end does not.
@@ -2004,10 +2033,11 @@ fn home(
             commands.entity(entity).despawn();
             continue;
         }
+        // Never under the ground.
         let height = heights
             .standing(ground.x, ground.y, fire.level)
-            .unwrap_or(transform.translation.y - crate::bolts::HEIGHT);
-        transform.translation = Vec3::new(ground.x, height + crate::bolts::HEIGHT, ground.y);
+            .map_or(next.y, |floor| next.y.max(floor));
+        transform.translation = Vec3::new(ground.x, height, ground.y);
         let struck: Vec<Entity> = heroes
             .iter()
             .filter(|(_, at, body, health)| {
