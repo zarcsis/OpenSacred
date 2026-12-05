@@ -11,7 +11,7 @@
 //! from the combos page (the kind 4) and into a slot as an art does (the message 6, `combos_page`);
 //! a slot that holds one runs it with the right button (`combos`, #1531). The keys F1 to F6 put
 //! the arts bound to them into the selected slot (`spells_page`, #1536). A save keeps the slots
-//! (`saves`), and a hero carried from its file brings its own (`carry`, #2370).
+//! (`saves`), and an installation's hero brings its file's (`shipped_heroes`, #2370).
 //!
 //! The slots are kept twice, a bank for each of the Vampiress's forms (`+0xC90`, the slot `s` of
 //! the bank `b` at `20·(2s + b)`): her change of form turns the bank (`0x557040` calls

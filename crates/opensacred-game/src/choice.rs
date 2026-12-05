@@ -7,13 +7,14 @@
 //! silver (#1145), Import, Back and Start Game, which shows a class's description while the cursor
 //! is on its figure.
 //!
-//! A saved hero is one that the installation ships or one that the player exported (`exports`,
-//! #2552), which takes its slot's pedestal from the installation's. The Ancaria campaign's Import
-//! shows the same choice of the saved heroes, of any level, for a game of the Ancaria campaign
-//! (#2552), and the menu over a game's Export shows it over the paused game, where any pedestal
-//! takes the game's hero (#2554). A chosen hero that the player exported shows an erase button
-//! with its tooltip (#2556), which asks in the busy dialog before it erases the hero. A choice's
-//! screen stays under a black veil until all that it draws has loaded (#2490).
+//! A saved hero is one of the heroes' folder (`exports`, #2552, #4193): one that the player
+//! exported, or one of the installation's two that the game wrote there as it made the folder.
+//! The Ancaria campaign's Import shows the same choice of the saved heroes, of any level, for a
+//! game of the Ancaria campaign (#2552), and the menu over a game's Export shows it over the
+//! paused game, where any pedestal takes the game's hero (#2554). A chosen saved hero shows an
+//! erase button with its tooltip (#2556), which asks in the busy dialog before it erases the
+//! hero. A choice's screen stays under a black veil until all that it draws has loaded (#2490),
+//! and is made anew as the heroes' folder is checked where it came before (`exports::Checked`).
 //!
 //! The figures stand in their own scene ([`FIGURES`]), which the original's camera draws into a
 //! texture of its frustum's shape, stretched over the picture as the original's frustum is over
@@ -300,14 +301,13 @@ struct Stand {
 }
 
 /// A saved hero: its name and level, the highest difficulty it won as `0x6F4F20` reads its
-/// summary, bronze's where it won none, and its slot where it is one the player exported
-/// (`exports`, #2552), none for the installation's.
+/// summary, bronze's where it won none, and its slot of the heroes' folder (`exports`, #2552).
 #[derive(Clone)]
 struct Saved {
     name: String,
     level: u32,
     highest: usize,
-    exported: Option<u8>,
+    slot: u8,
 }
 
 /// The highest difficulty that a saved hero won (`0x6F4F20`): the last of its summary's bytes
@@ -725,16 +725,10 @@ fn choose(choice: &mut Choice, words: &Words, pedestal: usize) {
     choice.chosen = Some(pedestal);
 }
 
-/// The class of a creature type, among the heroes'.
-fn class_of(creature: u32) -> Option<Class> {
-    ORDER.into_iter().find(|class| class.creature() == creature)
-}
-
 /// Reads the figures from the client's table and the game's data as a choice's screen comes: the
-/// classes', each on the pedestal of its entry, and the saved heroes', those of `heroes.ron` and
-/// those that the player exported (`exports`, #2552), which take a slot from the installation's,
-/// each on the pedestal of its slot, in its summary's items (`0x70C7E0`, `0x6F4E60`); none where
-/// the table was not converted.
+/// classes', each on the pedestal of its entry, and the saved heroes', those of the heroes' folder
+/// (`exports`, #2552, #4193), each on the pedestal of its slot, in the items it wears
+/// (`0x70C7E0`, `0x6F4E60`); none where the table was not converted.
 fn read_figures(
     data: Option<Res<Data>>,
     settings: Option<Res<crate::settings::SettingsFile>>,
@@ -769,7 +763,7 @@ fn read_figures(
         .iter()
         .enumerate()
         .filter_map(|(pedestal, figure)| {
-            let class = class_of(figure.class)?;
+            let class = Class::of_creature(figure.class)?;
             let stand = Stand { class, saved: None };
             Some(look(
                 shared,
@@ -780,37 +774,21 @@ fn read_figures(
             ))
         })
         .collect();
-    // The player's exported heroes, each on its slot's pedestal over the installation's there
-    // (#2552; docs/decisions/interface.md, "The installation's Underworld heroes").
-    let exported = crate::exports::directory_of(settings.as_deref())
+    let saved = crate::exports::directory_of(settings.as_deref())
         .map(|dir| crate::exports::list(&dir))
-        .unwrap_or_default();
-    let taken: Vec<u8> = exported.iter().map(|(slot, _)| *slot).collect();
-    let installed = saved_heroes(assets)
+        .unwrap_or_default()
         .into_iter()
-        .filter(|hero| !taken.contains(&hero.slot))
-        .filter_map(|hero| {
-            let class = class_of(hero.hero.class)?;
+        .map(|(slot, character)| {
+            let won: Vec<bool> = character.wins.0.iter().map(|&count| count > 0).collect();
+            let equipment = character.equipment();
             let saved = Saved {
-                name: hero.name,
-                level: hero.hero.level,
-                highest: highest_won(&hero.won),
-                exported: None,
+                level: character.level(),
+                highest: highest_won(&won),
+                slot,
+                name: character.name,
             };
-            Some((hero.slot, class, saved, hero.equipment))
-        });
-    let own = exported.into_iter().map(|(slot, character)| {
-        let won: Vec<bool> = character.wins.0.iter().map(|&count| count > 0).collect();
-        let saved = Saved {
-            level: character.level(),
-            highest: highest_won(&won),
-            exported: Some(slot),
-            name: character.name,
-        };
-        (slot, character.class, saved, character.pack.equipment())
-    });
-    let saved = installed
-        .chain(own)
+            (slot, character.class, saved, equipment)
+        })
         .filter_map(|(slot, class, saved, equipment)| {
             let pedestal = usize::from(slot);
             let figure = table.get(pedestal)?;
@@ -828,25 +806,6 @@ fn read_figures(
         saved,
         windows,
     });
-}
-
-/// The saved heroes of the Underworld campaign's choice (`heroes.ron`'s `saved`, #1676), none
-/// where the index lacks them.
-fn saved_heroes(assets: &std::path::Path) -> Vec<opensacred_data::heroes::SavedHero> {
-    let path = assets.join("heroes").join(opensacred_data::heroes::INDEX);
-    match files::read_to_string(&path)
-        .map(|text| ron::from_str::<opensacred_data::heroes::Heroes>(&text))
-    {
-        Ok(Ok(index)) => index.saved,
-        Ok(Err(e)) => {
-            warn!("choice: no saved heroes: parsing {}: {e}", path.display());
-            Vec::new()
-        }
-        Err(e) => {
-            warn!("choice: no saved heroes: reading {}: {e}", path.display());
-            Vec::new()
-        }
-    }
 }
 
 /// A figure of `stand` on `pedestal`, at the place of the table's `figure`, wearing `slots`'
@@ -1124,8 +1083,7 @@ fn screen(
     );
 }
 
-/// Whether a saved hero stands on a pedestal, the installation's or one the player exported,
-/// which the Ancaria campaign's Import takes (`0x70CEF6`, the count of `0x70C4A0`).
+/// Whether a saved hero stands on a pedestal, which the Ancaria campaign's Import takes (`0x70CEF6`, the count of `0x70C4A0`).
 fn importable(figures: &Figures) -> bool {
     figures
         .0
@@ -1137,7 +1095,7 @@ fn importable(figures: &Figures) -> bool {
 /// campaign's import (the mode 7 in either, #2552): the same picture, the saved heroes standing
 /// on their pedestals, each labelled with its name and level, and the free pedestals labelled
 /// free; the panel's name, the difficulty once a hero is chosen, the erase button while a hero
-/// the player exported is chosen, Back and Start Game, greyed until a hero is chosen. The
+/// is chosen, Back and Start Game, greyed until a hero is chosen. The
 /// Underworld campaign's has no Import (`0x70D25C`) and titles the level a hero needs while the
 /// cursor is on one below it (`0x70F450`); the import has in Import's place the button back to
 /// the classes. The export over a game (the mode 5, #2554) titles itself local and has Back and
@@ -1243,8 +1201,8 @@ fn saved_screen(
     });
 }
 
-/// The erase button at the name's field's right end, shown while a hero the player exported is
-/// chosen (`0x70CA30`; [`show`]); a click asks whether to erase it ([`ask_erase`]).
+/// The erase button at the name's field's right end, shown while a saved hero is chosen
+/// (`0x70CA30`; [`show`]); a click asks whether to erase it ([`ask_erase`]).
 fn erase_button(picture: &mut ChildSpawnerCommands, (images, assets): (&UiImages, &AssetServer)) {
     let (image, node) = bar::piece(images, assets, ERASE, ERASE_AT, Vec2::ZERO);
     picture
@@ -1274,7 +1232,7 @@ fn erase_tip(
     mut rest: Local<crate::tooltip::Rest>,
 ) {
     let button = Rect::from_corners(ERASE_AT, ERASE_AT + Vec2::splat(2.0 * ERASE_HALF));
-    let on = chosen_export(&choice).is_some()
+    let on = chosen_slot(&choice).is_some()
         && crate::inventory::screen_point(&pointer, &ui_scale, &windows)
             .is_some_and(|at| button.contains(at));
     let (gone, due) = rest.step(on.then_some(0), time.elapsed_secs());
@@ -1323,8 +1281,8 @@ fn title(
         .id()
 }
 
-/// A question of the choice's in the busy dialog, OK and Cancel, and its answers: erase the
-/// exported hero of a slot, export the hero over the slot's, or nothing.
+/// A question of the choice's in the busy dialog, OK and Cancel, and its answers: erase the hero
+/// of a slot, export the hero over the slot's, or nothing.
 #[derive(Component)]
 struct Question;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -1374,7 +1332,7 @@ fn ask(
     }
 }
 
-/// Asks whether to erase the chosen hero, one the player exported (`0x70EE60`:
+/// Asks whether to erase the chosen saved hero (`0x70EE60`:
 /// `UI_CHAR_ERASE_CONFIRM` in the busy dialog, OK and Cancel).
 fn ask_erase(
     mut commands: Commands,
@@ -1386,7 +1344,7 @@ fn ask_erase(
     ),
     questions: Query<(), With<Question>>,
 ) {
-    let (Some(slot), Some(scope)) = (chosen_export(&choice), choice.scope) else {
+    let (Some(slot), Some(scope)) = (chosen_slot(&choice), choice.scope) else {
         return;
     };
     if !questions.is_empty() {
@@ -1445,13 +1403,13 @@ fn write_export(world: &mut World, slot: u8) {
     }
 }
 
-/// The slot of the chosen hero where the player exported it.
-fn chosen_export(choice: &Choice) -> Option<u8> {
+/// The slot of the chosen hero where it is a saved hero.
+fn chosen_slot(choice: &Choice) -> Option<u8> {
     choice
         .chosen
         .and_then(|pedestal| choice.stand(pedestal))
         .and_then(|stand| stand.saved.as_ref())
-        .and_then(|saved| saved.exported)
+        .map(|saved| saved.slot)
 }
 
 /// A question answered: the erase's OK erases the hero's file (`0x720FDC`, `0x7F0CB0`) and
@@ -1478,7 +1436,7 @@ fn answered(
                 return;
             };
             match crate::exports::erase(&dir, slot) {
-                Ok(()) => info!("choice: the exported hero of the slot {slot} erased"),
+                Ok(()) => info!("choice: the hero of the slot {slot} erased"),
                 Err(e) => warn!("choice: {e:#}"),
             }
             match (choice.scope, screen, export) {
@@ -2381,13 +2339,25 @@ fn classes(mut screen: ResMut<NextState<Screen>>) {
     screen.set(Screen::Heroes);
 }
 
+/// Makes a choice's screen anew as the heroes' folder is checked (`exports::Checked`), where the
+/// screen came before it: its saved heroes, the installation's among them, and the classes'
+/// Import by them.
+fn checked(screen: Option<Res<State<Screen>>>, next: Option<ResMut<NextState<Screen>>>) {
+    let (Some(screen), Some(mut next)) = (screen, next) else {
+        return;
+    };
+    let at = *screen.get();
+    if matches!(at, Screen::Heroes | Screen::Underworld | Screen::Import) {
+        next.set(at);
+    }
+}
+
 /// Starts a game of the hero chosen, of its name, if one is: a class's of the Ancaria campaign,
 /// or a saved hero's, the Underworld campaign's in its class's tree of the add-on, whose start
 /// script places it (`IMPORT_DO`, `0x70DC20`; docs/re/underworld.md), the import's in the class's
-/// own tree of the Ancaria campaign (#2552); the installation's saved hero's values, skills,
-/// combat arts and items are carried (`carry`, #2362), and a hero that the player exported gives
-/// the game's hero its whole character (`exports`, #2552). The game begins from what the command
-/// line asked for, whatever a game loaded before left in the request (#2712).
+/// own tree of the Ancaria campaign (#2552); a saved hero gives the game's hero its whole
+/// character (`saves::Chosen`, #2552, #4193). The game begins from what the command line asked
+/// for, whatever a game loaded before left in the request (#2712).
 fn start(
     choice: Res<Choice>,
     (mut request, launch): (ResMut<Request>, Option<Res<Launch>>),
@@ -2416,18 +2386,8 @@ fn start(
     request.0.name = Some(choice.name.clone());
     request.0.difficulty = Some(choice.difficulty);
     request.0.tree = tree;
-    // The installation's saved hero's slot, its pedestal's, whose values its game carries
-    // (#2362), or the slot of a hero the player exported, whose whole character it takes
-    // (#2552).
-    let slot = choice
-        .chosen
-        .and_then(|pedestal| u8::try_from(pedestal).ok());
-    request.0.saved = stand
-        .saved
-        .as_ref()
-        .filter(|saved| saved.exported.is_none())
-        .and(slot);
-    request.0.exported = stand.saved.as_ref().and_then(|saved| saved.exported);
+    // The saved hero's slot of the heroes' folder, whose whole character the game's hero takes.
+    request.0.chosen = stand.saved.as_ref().map(|saved| saved.slot);
     state.set(AppState::Loading);
 }
 
@@ -2565,7 +2525,7 @@ fn show(
                 }
             }
             Part::Erase => {
-                *visibility = if chosen_export(&choice).is_some() {
+                *visibility = if chosen_slot(&choice).is_some() {
                     Visibility::Inherited
                 } else {
                     Visibility::Hidden
@@ -3006,6 +2966,10 @@ impl Plugin for ChoicePlugin {
             (read_figures, saved_screen).chain(),
         )
         .add_systems(Update, erase_tip.run_if(choosing_saved))
+        .add_systems(
+            Update,
+            checked.run_if(resource_added::<crate::exports::Checked>),
+        )
         .add_systems(OnExit(Screen::Underworld), drop_tips)
         .add_systems(OnExit(Screen::Import), drop_tips)
         .add_systems(
@@ -3084,7 +3048,7 @@ mod tests {
                 name: "Hero".into(),
                 level,
                 highest,
-                exported: None,
+                slot: 6,
             }),
         };
         let mut choice = Choice::default();
@@ -3162,7 +3126,7 @@ mod tests {
                 name: "Hero".into(),
                 level: 29,
                 highest: 0,
-                exported: None,
+                slot: 6,
             }),
         });
         choose(&mut choice, &Words::default(), 6);
@@ -3179,7 +3143,7 @@ mod tests {
         assert_eq!(request.name.as_deref(), Some("Hero"));
         assert_eq!(request.difficulty, Some(Difficulty::Silver));
         assert_eq!(request.tree.as_deref(), Some("addon-type_npc_zwerg"));
-        assert_eq!(request.saved, Some(6));
+        assert_eq!(request.chosen, Some(6));
     }
 
     /// A new game chosen after a load starts at its class's start, from the command line's game,
@@ -3227,7 +3191,7 @@ mod tests {
                 name: "Elda".into(),
                 level,
                 highest: 0,
-                exported: Some(2),
+                slot: 2,
             }),
         };
         // The Underworld campaign's choice takes no hero below level 25, the import any.
@@ -3242,19 +3206,16 @@ mod tests {
         choice.stands[2] = Some(exported(3));
         choose(&mut choice, &Words::default(), 2);
         assert_eq!(choice.chosen, Some(2));
-        // The erase button shows for a hero the player exported.
-        assert_eq!(chosen_export(&choice), Some(2));
+        // The erase button shows for a saved hero.
+        assert_eq!(chosen_slot(&choice), Some(2));
         app.insert_resource(choice);
         app.world_mut().run_system_cached(start).unwrap();
         app.update();
         let request = &app.world().resource::<Request>().0;
         assert_eq!(request.class, Some(Class::WoodElf));
         assert_eq!(request.name.as_deref(), Some("Elda"));
-        // In the class's own tree of the Ancaria campaign, the exported hero's whole character.
-        assert_eq!(
-            (request.tree.as_deref(), request.saved, request.exported),
-            (None, None, Some(2))
-        );
+        // In the class's own tree of the Ancaria campaign, the saved hero's whole character.
+        assert_eq!((request.tree.as_deref(), request.chosen), (None, Some(2)));
     }
 
     #[test]
@@ -3265,7 +3226,7 @@ mod tests {
                 name: "Hero".into(),
                 level: 3,
                 highest: 0,
-                exported: None,
+                slot: 6,
             }),
         };
         let mut choice = Choice {
@@ -3353,7 +3314,7 @@ mod tests {
         assert_eq!(request.name.as_deref(), Some("Seraphimx"));
         assert_eq!(request.difficulty, Some(Difficulty::Bronze));
         // The Ancaria campaign's game runs in the class's own tree, of the class's template.
-        assert_eq!((request.tree.as_deref(), request.saved), (None, None));
+        assert_eq!((request.tree.as_deref(), request.chosen), (None, None));
     }
 
     #[test]

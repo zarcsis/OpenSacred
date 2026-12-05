@@ -55,8 +55,8 @@
 //! picture first and waits for it ([`waited`]).
 //!
 //! The saves' window (#1990, `saves_window`) lists the slots' files with their pictures
-//! ([`slots`]) and erases one ([`erase`]). An exported hero's character is put on the hero of a
-//! new game once it stands, at full health ([`Import`], #2552, #4192).
+//! ([`slots`]) and erases one ([`erase`]). The character of a hero of the heroes' folder is put
+//! on the hero of a new game once it stands, at full health ([`Chosen`], #2552, #4192, #4193).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -263,7 +263,30 @@ impl Character {
     pub fn level(&self) -> u32 {
         self.experience.level
     }
+
+    /// The items in its equipment's slots by the slots, as a hero's summary keeps them (`+0x8C`,
+    /// docs/02 §9), what its figure on a pedestal wears (`0x6F4E60`): those its pack wears, and
+    /// in the hands' slots, 12 the left's and 13 the right's, the halves of its selected weapon
+    /// set, which the pack does not hold.
+    pub fn equipment(&self) -> Vec<(u8, u32)> {
+        let mut equipment = self.pack.equipment();
+        if let Some(halves) = self.sets.halves.get(self.sets.selected) {
+            for (slot, half) in HANDS.into_iter().zip(halves) {
+                if let Some(half) = half
+                    && !equipment.iter().any(|&(at, _)| at == slot)
+                {
+                    equipment.push((slot, half.item));
+                }
+            }
+        }
+        equipment.sort_unstable_by_key(|&(slot, _)| slot);
+        equipment
+    }
 }
+
+/// The equipment's slots of the hands, the left's and the right's, whose items are the selected
+/// weapon set's halves (#1271).
+pub(crate) const HANDS: [u8; 2] = [12, 13];
 
 /// The hero as a save keeps it beside its [`Character`]: the state of its game.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -732,8 +755,8 @@ fn file(dir: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir.join(format!("{name}.{EXTENSION}")))
 }
 
-/// The text of a part of a save or of an exported hero (#4095): pretty RON, UTF-8, its lines
-/// ending in `\n` alone, the fields' names written and the structures' not.
+/// The text of a part of a save or of a hero of the heroes' folder (#4095): pretty RON, UTF-8,
+/// its lines ending in `\n` alone, the fields' names written and the structures' not.
 pub(crate) fn text_of<T: Serialize>(value: &T) -> Result<String> {
     let config = ron::ser::PrettyConfig::default().new_line("\n");
     Ok(ron::ser::to_string_pretty(value, config)?)
@@ -1909,25 +1932,47 @@ fn fill(
     }
 }
 
-/// A hero of the heroes' folder to put into the game once its hero stands ([`import`], #2552,
-/// #4192).
+/// The slot of the heroes' folder whose hero's character the game's hero takes once it stands
+/// ([`import`], `--chosen`, the choice of a saved hero; #2552, #4193).
 #[derive(Resource)]
-pub struct Import(pub Box<Character>);
+pub struct Chosen(pub u8);
 
-/// Puts an exported hero's character on the game's hero once it stands (`IMPORT_DO`'s hero's
-/// file over the hero of its class, `0x70DC20`; docs/re/underworld.md), where the game's start
-/// placed it, its clock the game's own.
+/// Puts the chosen hero's character on the game's hero once it stands (`IMPORT_DO`'s hero's file
+/// over the hero of its class, `0x70DC20`; docs/re/underworld.md), where the game's start placed
+/// it, its clock the game's own; read from its slot's file once the folder is checked
+/// (`exports::Checked`), so that the installation's heroes are in it; refused where it does not
+/// read or is not of the game's hero's class.
 fn import(world: &mut bevy::prelude::World) {
     let mut heroes = world.query_filtered::<Entity, With<Body>>();
     let Some(entity) = heroes.iter(world).next() else {
         return;
     };
-    let Some(Import(hero)) = world.remove_resource::<Import>() else {
+    let Some(Chosen(slot)) = world.remove_resource::<Chosen>() else {
         return;
     };
+    let read = crate::exports::directory(world)
+        .context("no directory for the heroes")
+        .and_then(|dir| crate::exports::read(&crate::exports::file(&dir, slot)));
+    let hero = match read {
+        Ok(hero) => hero,
+        Err(e) => {
+            warn!("saves: no hero of the slot {slot}: {e:#}");
+            return;
+        }
+    };
+    let kind = world
+        .get_resource::<crate::hero::Hero>()
+        .map(|hero| hero.creature);
+    if kind != Some(hero.class.creature()) {
+        warn!(
+            "saves: the hero of the slot {slot}, a {}, is not of the game's hero's class",
+            hero.class.name()
+        );
+        return;
+    }
     put_character(world, entity, &hero, None);
     info!(
-        "saves: the exported {} stands, of level {}",
+        "saves: {} of the slot {slot} stands, of level {}",
         hero.name,
         hero.level()
     );
@@ -2259,7 +2304,7 @@ fn forget(mut commands: Commands) {
     commands.remove_resource::<Filling>();
 }
 
-/// The saves: a loaded game's hero and world put back, an exported hero's import, the quick save
+/// The saves: a loaded game's hero and world put back, a chosen hero's import, the quick save
 /// and load and the scripts' autosave.
 pub struct SavesPlugin;
 
@@ -2321,7 +2366,8 @@ impl Plugin for SavesPlugin {
                 import
                     .after(Step::HeroSpawn)
                     .run_if(in_state(AppState::InGame))
-                    .run_if(resource_exists::<Import>)
+                    .run_if(resource_exists::<Chosen>)
+                    .run_if(resource_exists::<crate::exports::Checked>)
                     .run_if(|ready: Option<Res<crate::hero::Ready>>| ready.is_some_and(|r| r.0)),
             )
             // Not while a load puts its game back, whose hero a save would not hold yet.
