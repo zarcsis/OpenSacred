@@ -389,7 +389,8 @@ fn summoned(world: &mut World, entity: Entity) {
 }
 
 /// Hires `entity` as `master`'s follower (`sdk_HIRE`, `0x54CF70`): its flags word kept to the
-/// follower's behaviour (the bits `0xEFF62000`, none of which the game reads, and `0x100`), its
+/// follower's behaviour and the bits the hire keeps (`opensacred_rules::minds::hired_flags`, the
+/// kept body's, a sight pending, the raised dead's and the parting's hold among them, #4279), its
 /// side 3 where it was the animals' or hostile to its master, out of the hero's hostiles; with an
 /// entry in the portraits' column where `listed` (the hire's third argument, #3102).
 fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
@@ -397,7 +398,7 @@ fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
         return;
     };
     if let Some(mut mind) = creature.get_mut::<Mind>() {
-        mind.flags = minds::FOLLOWS;
+        mind.flags = minds::hired_flags(mind.flags);
         if mind.side == 6 || mind.hostile() {
             mind.side = HIRED_SIDE;
         }
