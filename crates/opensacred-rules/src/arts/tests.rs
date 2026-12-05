@@ -1039,15 +1039,28 @@ fn the_changeling_changes_the_vampiress_for_the_night_forms_time() {
     // Set 42 at 6 pieces on silver: 1.4·1.34 times as long, by night too (#3136).
     let times = crate::set_bonuses::night_times(1.34);
     assert!((changeling_seconds(&changeling, 1, false, times) - 60.0 * 1.876).abs() < 1e-3);
-    // Her day arts by day, her night arts by night, the others in either.
+    // Her day arts by day, her night arts by night (1025, 1027, 1029 to 1041), the others in
+    // either, 1023 too (#4222).
     assert!(in_form(1022, VAMPIRESS_BY_DAY));
     assert!(!in_form(1022, VAMPIRESS_BY_NIGHT));
     assert!(in_form(1023, VAMPIRESS_BY_NIGHT));
-    assert!(!in_form(1023, VAMPIRESS_BY_DAY));
+    assert!(in_form(1023, VAMPIRESS_BY_DAY));
     assert!(in_form(1038, VAMPIRESS_BY_NIGHT));
     assert!(!in_form(1073, VAMPIRESS_BY_NIGHT));
-    assert!(in_form(1030, VAMPIRESS_BY_DAY));
+    assert!(!in_form(1030, VAMPIRESS_BY_DAY));
+    assert!(in_form(1030, VAMPIRESS_BY_NIGHT));
     assert!(in_form(1043, 4));
+    assert!(in_form(1030, 4));
+    let night: Vec<u16> = (1000..1100).filter(|&art| night_art(art)).collect();
+    let mut want = vec![1025, 1027];
+    want.extend(1029..=1041);
+    assert_eq!(night, want);
+    let day: Vec<u16> = (1000..1100).filter(|&art| day_art(art)).collect();
+    assert_eq!(day, [1022, 1024, 1026, 1028, 1073, 1074, 1075, 1076]);
+    for art in 1000..1100 {
+        assert_eq!(in_form(art, VAMPIRESS_BY_DAY), !night_art(art));
+        assert_eq!(in_form(art, VAMPIRESS_BY_NIGHT), !day_art(art));
+    }
 }
 
 #[test]

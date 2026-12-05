@@ -2904,16 +2904,27 @@ pub fn wants_cannon(art: u16) -> bool {
     matches!(art, 1085..=1087)
 }
 
-/// Whether a Vampiress of type `kind` may make `art` in her form (`0x51D840`): a day art of her
-/// pairs by day alone, a night art by night alone; any other art in either.
+/// Whether a Vampiress of type `kind` may make `art` in her form (`0x51D840`): by day none of her
+/// night arts ([`night_art`]), by night none of her day arts ([`day_art`]), any other art in
+/// either, 1023 too.
 pub fn in_form(art: u16, kind: u32) -> bool {
-    if VAMPIRESS.iter().any(|&(day, _)| day == art) {
-        return kind != VAMPIRESS_BY_NIGHT;
+    match kind {
+        VAMPIRESS_BY_DAY => !night_art(art),
+        VAMPIRESS_BY_NIGHT => !day_art(art),
+        _ => true,
     }
-    if VAMPIRESS.iter().any(|&(_, night)| night == art) {
-        return kind != VAMPIRESS_BY_DAY;
-    }
-    true
+}
+
+/// Whether `art` is one of the Vampiress's night arts, refused by day (`0x4D1D60`, its table's
+/// bytes at `0x4D1D8C`): 1025, 1027 and 1029 to 1041.
+pub fn night_art(art: u16) -> bool {
+    matches!(art, 1025 | 1027 | 1029..=1041)
+}
+
+/// Whether `art` is one of the Vampiress's day arts, refused by night (`0x4D1DA0`, its table's
+/// bytes at `0x4D1DCC`): 1022, 1024, 1026, 1028 and 1073 to 1076.
+pub fn day_art(art: u16) -> bool {
+    matches!(art, 1022 | 1024 | 1026 | 1028 | 1073..=1076)
 }
 
 /// What is left of its clip, as a part of it, below which a [`Style::Panther`] leaps, and the

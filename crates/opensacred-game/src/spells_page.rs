@@ -62,10 +62,6 @@ const WOOD_ELF: u32 = 5;
 /// The flash (`0x6C2D50`): its texture's 4 × 4 frames, 13 a second.
 pub(crate) const FLASH: &str = "fx_buttonflash";
 const FLASH_FRAMES: f32 = 13.0;
-/// The arts that a press refuses by day (`0x4D1D60`): the Vampiress's night arts.
-const NIGHT_ARTS: [u16; 3] = [1025, 1027, 1029];
-const NIGHT_ARTS_FROM: u16 = 1030;
-const NIGHT_ARTS_TO: u16 = 1041;
 /// The Vampiress's two types, her first eight arts as they are by night, and the place from which
 /// her later arts are grey by day.
 const VAMPIRESS: [u32; 2] = [6, 7];
@@ -285,9 +281,9 @@ fn look(held: bool, kind: u32, night: bool, i: usize) -> Look {
 }
 
 /// Whether a press refuses the art `art` at the hour `night`, or with the master's window shown
-/// as by night (`0x4D1D60`): a night art by day.
+/// as by night (`0x4D1D60`): a night art by day (`arts::night_art`).
 fn refused(art: u16, night: bool) -> bool {
-    !night && (NIGHT_ARTS.contains(&art) || (NIGHT_ARTS_FROM..=NIGHT_ARTS_TO).contains(&art))
+    !night && opensacred_rules::arts::night_art(art)
 }
 
 /// The art held by the hero under the point `at` of the original's screen on the page of its type
