@@ -124,6 +124,19 @@ pub fn in_flight(world: Vec3) -> [f32; 2] {
     ]
 }
 
+/// The world's vector of `[x, y, z]` in the effects' systems' frame in three dimensions, as their
+/// flight takes a system's place to the world (`0x5AA330`): [`flight`]'s on the ground, its
+/// height `z` of the models' units, [`MODEL_SCALE`] world units each.
+pub fn flight_3d([x, y, z]: [f32; 3]) -> Vec3 {
+    flight([x, y]) + Vec3::Y * (z * MODEL_SCALE)
+}
+
+/// The effects' frame's `[x, y, z]` of the world's vector `world`, [`flight_3d`]'s inverse.
+pub fn in_flight_3d(world: Vec3) -> [f32; 3] {
+    let [x, y] = in_flight(world);
+    [x, y, world.y / MODEL_SCALE]
+}
+
 /// The world's projection at `zoom` (clamped to the original's range), the [`Untinted`]
 /// camera's too.
 fn projection(zoom: f32) -> Projection {
@@ -318,6 +331,15 @@ mod tests {
             blend_state,
             Some(bevy::render::render_resource::BlendState::REPLACE)
         );
+    }
+
+    #[test]
+    fn the_effects_frames_height_is_the_models() {
+        let v = flight_3d([3.0, -2.0, 5.0]);
+        assert!((v.with_y(0.0) - flight([3.0, -2.0])).length() < 1e-4);
+        assert!((v.y - 5.0 * MODEL_SCALE).abs() < 1e-4);
+        let back = in_flight_3d(v);
+        assert!((Vec3::from(back) - Vec3::new(3.0, -2.0, 5.0)).length() < 1e-4);
     }
 
     #[test]

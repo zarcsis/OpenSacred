@@ -135,8 +135,9 @@ enum Strikes {
     OneAtRandom,
 }
 
-/// The bone a soul turns toward, its target's or its caster's (`0x44CBB0` of the bone 1).
-const SOUL_HAND: [&str; 1] = ["Bip01 L Hand"];
+/// The bone a soul turns toward, its target's or its caster's, else the root: `0x44CBB0`'s bone of
+/// the kind 3, the neck, its second argument 1 asking for no jitter of its own (#4229).
+const SOUL_AIM: [&str; 1] = [arrows::NECK];
 
 /// The Daemon's hell disk, the Mage's purgatory or a lost soul of the Wood Elf's: its caster, the
 /// creature it homes on, the one it struck last, its damages, its level, its time left, its
@@ -3633,7 +3634,8 @@ pub(crate) struct TentacleAura {
 /// A hell disk's move of `dt` seconds at `speed` along its `heading` in three dimensions on its
 /// `level` (`0x5A7F4B`, #2115), toward `aim`, its target's neck, else its root, else 50 of the
 /// models' frame over its caster's neck, where it `hovers`, slowing within 10 and stopping within
-/// 6; its heading turns toward its aim once more than its slack off it. A cell it may not pass
+/// 6; its heading turns toward its aim once more than its slack off it. Its speed, its turns and
+/// its distances are the effects' frame's ([`homing`], #4234). A cell it may not pass
 /// turns it back about the vertical and undoes its move; at or below the ground its heading turns
 /// up (the original flips its vertical part, **estimate**: only while it goes down, so that it
 /// does not flip back below the ground). Its new heading.
@@ -3645,19 +3647,15 @@ fn hell_disk(
     level: Level,
     heights: &crate::terrain::Heights,
 ) -> Vec3 {
-    let s = crate::iso::MODEL_SCALE;
     let to = aim - transform.translation;
-    let toward = to.normalize_or_zero();
-    let angle = heading.dot(toward).clamp(-1.0, 1.0).acos();
-    let axis = heading.cross(toward).try_normalize().unwrap_or(Vec3::Y);
-    let mut heading = (Quat::from_axis_angle(axis, spells::disk_turns(angle, dt)) * heading)
-        .normalize_or(heading);
-    let step = if hovers {
-        speed * dt * spells::disk_slows(to.length() / s)
+    let travel = if hovers {
+        speed * dt * spells::disk_slows(Vec3::from(crate::iso::in_flight_3d(to)).length())
     } else {
         speed * dt
     };
-    let next = transform.translation + heading * step;
+    let (turned, step) = homing(heading, to, |angle| spells::disk_turns(angle, dt), travel);
+    let mut heading = turned;
+    let next = transform.translation + step;
     if heights.passes(crate::paths::cell_of(next.x, next.z), level) {
         transform.translation = next;
     } else {
@@ -3672,6 +3670,30 @@ fn hell_disk(
         heading.y = -heading.y;
     }
     heading
+}
+
+/// A homing flight's turn and step (`0x5A7DBF` to `0x5A853E`), all of it in the effects' frame in
+/// three dimensions (`iso::in_flight_3d`; docs/re/effects.md, "The frames of the offsets about a
+/// point"): the world's `heading` turned toward the world's line `to` by `turn` of its angle off it
+/// (radians of the frame), and the step of `travel` frame units along the turned heading. Its new
+/// heading and its step, both the world's.
+pub(crate) fn homing(
+    heading: Vec3,
+    to: Vec3,
+    turn: impl Fn(f32) -> f32,
+    travel: f32,
+) -> (Vec3, Vec3) {
+    let frame = Vec3::from(crate::iso::in_flight_3d(heading)).normalize_or(Vec3::Z);
+    let aim = Vec3::from(crate::iso::in_flight_3d(to)).normalize_or_zero();
+    let angle = (frame.dot(aim) * 0.9999).clamp(-1.0, 1.0).acos();
+    let turned = match frame.cross(aim).try_normalize() {
+        Some(axis) => (Quat::from_axis_angle(axis, turn(angle)) * frame).normalize_or(frame),
+        None => frame,
+    };
+    (
+        crate::iso::flight_3d(turned.into()).normalize_or(heading),
+        crate::iso::flight_3d((turned * travel).into()),
+    )
 }
 
 /// The call of death's value falls with the time to no less than 1 (`0x56373E`); the effects'
@@ -3690,9 +3712,10 @@ fn doom(time: Res<Time>, mut heroes: Query<&mut Effects, With<Body>>) {
 /// Flies each hell disk on its target at its speed, the nearest hostile creature within its
 /// look else, hovering over its caster with none ([`hell_disk`]); once a second it strikes the
 /// first creature it touches and turns to the nearest other, else the same (`0x5A7DE0`,
-/// `0x5AF93F`). A soul flies along its heading, which turns toward its target's left hand, else
-/// its caster's within 50 at random along each axis of the ground, rolled anew at each run, at
-/// its turn a second at most (`0x5A7DBF`, #2058). The purgatory homes over the ground.
+/// `0x5AF93F`). A soul flies along its heading, which turns toward its target's neck, else its
+/// caster's within 50 at random along each of the effects' frame's axes on the ground, rolled anew
+/// at each run, at its turn a second at most (`0x5A7DBF`, #2058), its speed and its turn the
+/// frame's ([`homing`], #4234). The purgatory homes over the ground.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -3814,25 +3837,23 @@ fn disk(
         match disk.flight {
             Flight::Soul { heading, turn } => {
                 let whom = goal.unwrap_or(disk.caster);
-                let hand = crate::making::bone(whom, &SOUL_HAND, &children, (&bones, &worn))
+                let neck = crate::making::bone(whom, &SOUL_AIM, &children, (&bones, &worn))
                     .or_else(|| casters.get(whom).ok().map(GlobalTransform::translation));
-                if let Some(mut point) = hand {
+                if let Some(mut point) = neck {
                     if goal.is_none() {
+                        // Along each of the frame's axes on the ground, its height kept.
                         let mut jitter =
                             || fight_seconds(dice.0.below(0x8000)) / 32_767.0 * 100.0 - 50.0;
                         let (x, y) = (jitter(), jitter());
-                        point += crate::bolt_looks::world([x, y, 0.0]);
+                        point += crate::iso::flight([x, y]);
                     }
-                    let to = (point - transform.translation).normalize_or_zero();
-                    let angle = (heading.dot(to) * 0.9999).clamp(-1.0, 1.0).acos();
-                    let axis = heading.cross(to).normalize_or_zero();
-                    let turned = if axis == Vec3::ZERO {
-                        heading
-                    } else {
-                        Quat::from_axis_angle(axis, angle.min(turn * dt)) * heading
-                    };
-                    let turned = turned.normalize_or(heading);
-                    transform.translation += turned * disk.speed * dt;
+                    let (turned, step) = homing(
+                        heading,
+                        point - transform.translation,
+                        |angle| angle.min(turn * dt),
+                        disk.speed * dt,
+                    );
+                    transform.translation += step;
                     disk.flight = Flight::Soul {
                         heading: turned,
                         turn,
@@ -5033,6 +5054,31 @@ mod tests {
             .add_message::<fight::Hit>()
             .add_systems(Update, (chain, collect).chain());
         app
+    }
+
+    #[test]
+    fn a_homing_flight_turns_and_steps_in_the_effects_frame_in_three_dimensions() {
+        let (right, down) = crate::iso::fx_axes();
+        let in_frame_3d = |world: Vec3| Vec3::from(crate::iso::in_flight_3d(world));
+        // Straight on across the screen, a step of 10 of the frame is 15.16 world units; down
+        // the screen, 13.56.
+        let (heading, step) = homing(right, right * 500.0, |angle| angle, 10.0);
+        assert!(heading.dot(right) > 0.9999);
+        assert!((step.length() - 15.16).abs() < 0.01, "{}", step.length());
+        let (heading, step) = homing(down, down * 500.0, |angle| angle, 10.0);
+        assert!(heading.dot(down) > 0.9999);
+        assert!((step.length() - 13.56).abs() < 0.01, "{}", step.length());
+        // A neck as high over the ground ahead as it is far, of the frame: turned by at most
+        // 0.1 rad of the frame, the flight rises by that, its step still 10 of the frame.
+        let to = (right + Vec3::Y) * 100.0;
+        let (heading, step) = homing(right, to, |angle| angle.min(0.1), 10.0);
+        let frame = in_frame_3d(heading).normalize();
+        assert!((frame.z - 0.1_f32.sin()).abs() < 1e-3, "{frame}");
+        assert!((in_frame_3d(step).length() - 10.0).abs() < 1e-3);
+        assert!(step.y > 0.0);
+        // Turned the whole way: along its line.
+        let (heading, _) = homing(right, to, |angle| angle, 10.0);
+        assert!(heading.dot(to.normalize()) > 0.999);
     }
 
     #[test]
