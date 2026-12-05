@@ -5,10 +5,11 @@
 //! Gladiator, the Dwarf, the Daemon and the Vampiress's kick, `FX_SERA_SM_HIT` (843) blue for the
 //! Seraphim and the Mage's `Hardhit` and `Rundum`, `FX_ELVE_SM_HIT` (860) green for the Wood Elf
 //! and the Mage's `Attacke`, `FX_VAMP_SM_HIT` (862) red for the Vampiress, `FX_DARK_SM_HIT` (864)
-//! yellow for the Dark Elf (`particles::hit_sparks`, drawn by `puffs`, untinted by the night); and
-//! its object lights the night by 200 at the striker's place on the ground while it lives. A
-//! hero's flight that a cell stops bursts the Dark Elf's at the hero's own neck, whatever the class
-//! (`making::leap`, #3203). The Gladiator's hurled weapon 1013 bursts the Dark Elf's at the
+//! yellow for the Dark Elf (`particles::hit_sparks`, drawn by `puffs` over the creature they
+//! burst at, depth tested against its model, untinted by the night, #4205); and its object lights
+//! the night by 200 at the striker's place on the ground while it lives. A hero's flight that a
+//! cell stops bursts the Dark Elf's at the hero's own neck, whatever the class (`making::leap`,
+//! #3203). The Gladiator's hurled weapon 1013 bursts the Dark Elf's at the
 //! creature it strikes (`hurled`, `0x44E570`), and the Wood Elf's explosive arrow 1004 the Wood
 //! Elf's at a creature its strike leaves alive, once the strike is resolved (`arrows`,
 //! `opensacred_rules::particles::sparks_if_alive`, `0x5BC958`), its light at that creature, the
@@ -179,7 +180,9 @@ fn burst(
             continue;
         };
         debug!("hit_sparks: {kind:?} at {on}, at {point}");
-        crate::puffs::spawn(&mut commands, hit_sparks(kind, &mut rolls.0), point, None);
+        // Over the creature it bursts at, depth tested against its model as the original's
+        // (docs/re/effects.md, "The Gladiator's 842 measured").
+        crate::puffs::spawn_over(&mut commands, hit_sparks(kind, &mut rolls.0), point, whom);
         if let Ok(by) = places.get(by) {
             commands.spawn((
                 Lamp(SPARKS_LIFE),
