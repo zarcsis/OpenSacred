@@ -1798,6 +1798,11 @@ fn pursue(
                 hero_layer,
             ),
         };
+        // Its target taken up by its idle state at this tick or the one before, it stands until its
+        // fight's first decision acts, an idle step walking on (`0x542B20`, `0x4E0300`, #4289).
+        if mind.takes_up() {
+            continue;
+        }
         // A walk begun outside the fight (an idle step, a walk home) it ends as it fights: the
         // original's sub-state 1 points its move at the target at once (`0x4E2066`–`0x4E20FA`,
         // #2489); the fight's own walks run on (#387).
