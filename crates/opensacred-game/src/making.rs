@@ -3112,8 +3112,10 @@ fn make(
                 // Below 0.3 of its clip, once: the ring of poison burns every hostile creature
                 // alive within its reach and the creature's size (`0x5192E0` at `0x51A9B7`), or
                 // the fan of bolts leaves him toward his target, else his point (at `0x51AD88`);
-                // its regeneration starts and it ends.
-                if !due(1.0 - arts::DAEMON_ACTS, done) {
+                // its regeneration starts, and the art plays on to its end after the stance, as
+                // the original's AI state 11 holds, which keeps his health ring (`0x599A04`,
+                // #4239).
+                if playing.struck > 0 || !due(1.0 - arts::DAEMON_ACTS, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -3200,7 +3202,8 @@ fn make(
                     }
                 }
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
             }
             Style::Charge => {
                 // At its first run once its clip has blended in, 0.2 s, mostly the third tick of
