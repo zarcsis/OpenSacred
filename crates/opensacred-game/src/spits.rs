@@ -3,9 +3,9 @@
 //! melee's state 9 (`creature_casts`, `opensacred_rules::casts::SPIT`), play their clip and, at
 //! its share, spit a gib part of the giant spider's set ahead of them along their facing, from the
 //! spider's head (`Head_02`) or the queen's feet (`opensacred_rules::particles::Spit`): it flies
-//! its arc tumbling, trailing green blobs (the queen's red) laid over by their alpha and tinted by
-//! the night, strikes once a second every creature hostile to its spitter it comes within its size
-//! and theirs of, the hero among them, with the spit's fixed damages and no hit chance
+//! its arc tumbling, trailing green blobs (the queen's red), opaque at every life, laid over by
+//! their texture's alpha and untinted by the night, strikes once a second every creature hostile
+//! to its spitter it comes within its size and theirs of, the hero among them, with the spit's fixed damages and no hit chance
 //! (`opensacred_rules::fight::Rules::spit_damages`), and lands, laying a mark of blood and
 //! sounding; over a cell that may not be walked on it ends at once. In one case of three the giant
 //! spider bears two to four young of half its level and one on its spot instead. The eiterblume
@@ -13,7 +13,7 @@
 //! decision (#2226, `opensacred_rules::casts::flower`), and the crab queen, by an odd roll, first
 //! drops its ten plant cages on its target, which hold it 3 s (`plant_cages`).
 
-use bevy::camera::visibility::NoFrustumCulling;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
 use opensacred_rules::casts::{
     CRAB_CAGES, CRAB_CAGES_HOLD, CRAB_QUEEN, SPIT_LANDS, SPIT_MARK_HALF, SPIT_MARK_HOLDS,
@@ -168,6 +168,7 @@ fn spit_again(
                 MeshMaterial3d(material),
                 Transform::IDENTITY,
                 NoFrustumCulling,
+                RenderLayers::layer(crate::iso::UNTINTED),
             ));
         }
         flying.insert(Flight {
@@ -197,12 +198,7 @@ impl Looks {
             if image.is_none() {
                 warn!("spits: no texture {name}; its blobs are not drawn");
             }
-            image.map(|image| {
-                materials.add(crate::fx::among_objects(particle_material(
-                    image,
-                    AlphaMode::Blend,
-                )))
-            })
+            image.map(|image| materials.add(particle_material(image, AlphaMode::Blend)))
         });
     }
 }
@@ -325,6 +321,7 @@ fn spit(
                 MeshMaterial3d(material),
                 Transform::IDENTITY,
                 NoFrustumCulling,
+                RenderLayers::layer(crate::iso::UNTINTED),
             ));
         }
         flying.insert(Flight {
@@ -403,8 +400,8 @@ fn frame(frame: u8) -> (Vec2, f32) {
 /// Flies each spit a frame on (`0x77B180`, `0x5A6680`'s flags 8 and `0x40000`): over a cell that
 /// may not be walked on it ends at once; it strikes the creatures hostile to its spitter that it
 /// comes within its size and theirs of on its level, the hero among them, once a second; landed,
-/// it lays its mark and sounds; its model tumbles at twice its size and its blobs fade; it goes
-/// with its last blob.
+/// it lays its mark and sounds; its model tumbles at twice its size and its blobs shrink away; it
+/// goes with its last blob.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -550,6 +547,9 @@ fn fly(
                 .with_scale(Vec3::splat(SPIT_SCALE * s));
         }
         let mut quads = Quads::default();
+        // Opaque at every life, the blocks' alpha byte `0xFF` taking the life ORed into it
+        // unchanged, and untinted, the flag `0x20` reading no tint (docs/re/effects.md, "The
+        // classes' alphas", #4278).
         for blob in &spit.system.particles {
             let [r, g, b] = blob.colour;
             quads.push(
@@ -557,7 +557,7 @@ fn fly(
                 blob.size * s,
                 blob.angle,
                 frame(blob.frame),
-                [r, g, b, blob.life / 255.0],
+                [r, g, b, 1.0],
             );
         }
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {

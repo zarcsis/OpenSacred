@@ -3726,8 +3726,9 @@ pub fn soul_glow(t: f32) -> (f32, [f32; 4]) {
 /// "The choir"), which goes with its creature for its seconds: it fades in over its first second,
 /// then black wisps of `PARTICLE_GLOW01` rise from within its base of the creature's size over 6
 /// along each axis of the ground, one every 0.07 s, of a half side of 6 ± 3 shrinking by 2 a
-/// second, rising ever faster by 20 ± 15 a second, fading over 2.55 s, laid over by their
-/// alpha (the flags 2); and five black discs under it ([`Choir::discs`]). Its seconds over, it
+/// second, rising ever faster by 20 ± 15 a second, living 2.55 s, opaque at every life and laid
+/// over by their texture's alpha (the flags 2, [`Choir::WISP`]); and five black discs under it
+/// ([`Choir::discs`]). Its seconds over, it
 /// makes no more and ends with its last wisp.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Choir {
@@ -5028,10 +5029,10 @@ impl Choir {
         self.fade = 1.0;
     }
 
-    /// Its wisps' colour at the life `life`: black at the alpha of their life (the flags 2).
-    pub fn wisp(life: f32) -> [f32; 4] {
-        [0.0, 0.0, 0.0, life.clamp(0.0, 255.0) / 255.0]
-    }
+    /// Its wisps' colour: black, opaque at every life, its corners' word `0xFF000000` taking the
+    /// life ORed into its alpha byte unchanged (the flags 2; docs/re/effects.md, "The classes'
+    /// alphas", #4278).
+    pub const WISP: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
     /// Its discs (`0x7631E0`): the `k`-th of five `3 k` over its place, of the half side
     /// `(10 − k)(sin t + b) f`, `t` its clock, `b` its base and `f` its fade, black, laid over
@@ -10124,8 +10125,9 @@ const SPIT_COUNT: usize = 500;
 /// as 60 to 80 over the line at its middle, in 0.83 to 1.11 s (its share of the way rising by 0.9
 /// to 1.2 a second), leaving a trail of green blobs every 0.005 s, of a size of 15 ± 5 shrinking by
 /// 25 a second and living 0.51 s, each turned at random and of a frame of 2 × 2 at random, in a
-/// colour of its own ([`Spit::colour`]) fading by its life, laid over by their alpha; the crab
-/// queen's of red blobs. It strikes in flight the creatures it comes within its size and theirs of
+/// colour of its own ([`Spit::colour`]), opaque at every life and untinted, laid over by their
+/// texture's alpha (its block's alpha byte `0xFF`, the flags `0x164`); the crab queen's of red
+/// blobs. It strikes in flight the creatures it comes within its size and theirs of
 /// ([`Spit::strikes`]) and flies on; landed, it lays a mark and ends with its trail.
 /// A save keeps it but its blobs, which a load starts anew.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -14897,9 +14899,9 @@ pub fn ball_colour(variant: u16) -> Option<[f32; 4]> {
 /// about the models' x and y at 2 to 4 radians a second each, rolled as it is thrown, and a
 /// trail of glows of [`BALL_TEXTURE`] behind it, one every 0.005 s at the detail 2, of the size
 /// 7 ± 2 falling by 30 a second and the buoyancy 0 ± 5, within 3 of its place along each axis,
-/// their life falling by 350 a second, added by their alpha in its colour times their life (the
-/// billboards' flags 3). Landed, it makes no more and ends with its last glow, its model drawn
-/// till then.
+/// their life falling by 350 a second, added by their alpha in its colour, whole at every life
+/// (the billboards' flags 3, its alpha byte `0xFF`). Landed, it makes no more and ends with its
+/// last glow, its model drawn till then.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TrapBall {
     pub system: System,
@@ -14965,10 +14967,11 @@ impl TrapBall {
         self.out && self.system.particles.is_empty()
     }
 
-    /// A glow's colour: its colour, its alpha times its life's share.
-    pub fn glow_colour(&self, life: f32) -> [f32; 4] {
-        let [r, g, b, a] = self.colour;
-        [r, g, b, a * (life / 255.0).clamp(0.0, 1.0)]
+    /// A glow's colour: its colour whole at every life, its corners' alpha byte `0xFF` taking
+    /// the life ORed into it unchanged, so that a glow thins by its size alone (docs/re/effects.md,
+    /// "The classes' alphas", #4278).
+    pub fn glow_colour(&self) -> [f32; 4] {
+        self.colour
     }
 }
 
@@ -15301,9 +15304,9 @@ pub enum TrailKind {
 /// start `0x78A170`, run `0x789EA0` and draw `0x789F50`), puffs of [`WINDSTRIKE_TEXTURE`] in the
 /// colour of the ground under its caster, one every 0.01 s at the detail 2, shot up at 350 ± 50
 /// and falling back at the buoyancy 700, of the size 10 ± 5 growing by 30 a second, within 15 of
-/// its way, living 0.64 s, laid over the scene by their life's alpha and tinted by the light, left
-/// in the world along its way, a column of dust about 90 high behind it, gone at once at a cell
-/// that stops it; or the fire bolt's (922, `cParticleSystem_shaddar_magic`, `0x7AAC20`,
+/// its way, living 0.64 s, laid over the scene by their life's alpha and untinted (the flags
+/// `0x64`, whose tint reads no particle's own colour), left in the world along its way, a column
+/// of dust about 90 high behind it, gone at once at a cell that stops it; or the fire bolt's (922, `cParticleSystem_shaddar_magic`, `0x7AAC20`,
 /// `0x7AAA60`, `0x7AAB90`), puffs of [`SHADDAR_TEXTURE`]'s first frame riding with it, one every
 /// 0.05 s, of the size 12 ± 6 growing by 13 a second, flying off at up to 18 along each axis and
 /// turning, living 0.57 s, of the ramp [`BoltTrail::ramp`] added by their alpha, a cloud of green
@@ -21027,7 +21030,7 @@ mod tests {
         assert_eq!(discs[4].0, 12.0);
         let t = choir.clock;
         assert!((discs[0].1 - 10.0 * (t.sin() + 10.0)).abs() < 1e-3);
-        assert_eq!(Choir::wisp(255.0), [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(Choir::WISP, [0.0, 0.0, 0.0, 1.0]);
         for _ in 0..200 {
             choir.update(0.025, &mut dice);
         }
@@ -22612,7 +22615,7 @@ mod tests {
         // Two a hundredth of a second, the first born 0.1 s ago and still alive (7 ± 2 by 30).
         assert!((19..=20).contains(&ball.system.particles.len()));
         assert!(ball.turns.iter().all(|turn| (0.2..=0.4).contains(turn)));
-        assert!(ball.glow_colour(127.5)[3] - 0.5 < 1e-6);
+        assert_eq!(ball.glow_colour(), colour);
         ball.end();
         for _ in 0..40 {
             ball.update(0.01, ([50.0, 0.0, 40.0], [50.0, 0.0, 40.0]), &mut dice);

@@ -1,8 +1,8 @@
 //! The looks of the Mage's whirlwind and of the fire bolt (#1092; docs/re/effects.md, "The
 //! whirlwind and the fire bolt"): the whirlwind's (831, `cParticleSystem_windstrike`) dust left
-//! in the world along its way in the colour of the ground under its caster, laid over by its
-//! alpha and tinted by the light at it; the fire bolt's (922, `cParticleSystem_shaddar_magic`)
-//! green smoke riding with it, added and untinted by the night
+//! in the world along its way in the colour of the ground under its caster, laid over by the
+//! alpha of its life and untinted by the night; the fire bolt's (922,
+//! `cParticleSystem_shaddar_magic`) green smoke riding with it, added and untinted by the night
 //! (`opensacred_rules::particles::BoltTrail`). A whirlwind that a cell stops vanishes at once, one
 //! flown out its time leaves its dust to settle; a fire bolt's smoke fades where it ends.
 
@@ -136,14 +136,7 @@ fn show(
                 if image.is_none() {
                     warn!("bolt trails: no texture {texture}; its trails are not drawn");
                 }
-                // The dust, which the world's camera draws, among the objects (#3459).
-                image.map(|image| {
-                    let material = particle_material(image, alpha_mode);
-                    effects.add(match trail.0 {
-                        TrailKind::Windstrike => crate::fx::among_objects(material),
-                        TrailKind::Shaddar => material,
-                    })
-                })
+                image.map(|image| effects.add(particle_material(image, alpha_mode)))
             })
             .clone();
         let at = place.translation;
@@ -167,12 +160,9 @@ fn show(
                 Transform::IDENTITY,
                 NoFrustumCulling,
             );
-            // The dust tinted by the light at it (the flag `0x40`), drawn with the world under
-            // the night's pass; the smoke untinted.
-            match trail.0 {
-                TrailKind::Windstrike => shown.with_child(drawn),
-                TrailKind::Shaddar => shown.with_child((drawn, RenderLayers::layer(iso::UNTINTED))),
-            };
+            // Both untinted by the night: the dust's flag `0x40` tints none of its own colours of
+            // `0x20` (docs/re/effects.md, "The classes' alphas", #4278).
+            shown.with_child((drawn, RenderLayers::layer(iso::UNTINTED)));
         }
         // The fire bolt's Direct3D light, at its place while it flies (`0x7AA980`, `0x7AAB90`).
         if matches!(trail.0, TrailKind::Shaddar) && !alone {
