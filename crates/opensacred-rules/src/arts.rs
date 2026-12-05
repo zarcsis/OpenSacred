@@ -1310,15 +1310,9 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         // The hurled blades 1013 the slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`),
         // which need an item in a hand (`0x5031C6`; **hypothesis**: the class 0 holds none).
         (2, Style::Throw) if class != 0 => Some(plain(147)),
-        // The backbreaker: his `Hardhit`'s slot at the rate 1.0 (seen: 202 with a one-handed
-        // weapon; the others' **hypothesis**).
-        (2, Style::Backbreaker) => Some(plain(match class {
-            0 => 201,
-            2 => 203,
-            3 => 204,
-            8 => 207,
-            _ => 202,
-        })),
+        // The backbreaker: the slot 202 at the rate 1.0, whatever he holds (`0x50317E` to
+        // `0x50318D`; seen with a one-handed weapon).
+        (2, Style::Backbreaker) => Some(plain(202)),
         (4, Style::Attacke) => Some(slot(match class {
             0 => 210,
             2 => 212,
