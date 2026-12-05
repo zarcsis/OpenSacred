@@ -6851,12 +6851,14 @@ impl NatureHealing {
         self.system.clock > NATURE_HEALING_EMITS && self.system.particles.is_empty()
     }
 
-    /// A butterfly's frame of the grid by its age, and its colour at the alpha of its life.
+    /// A butterfly's frame of the grid by its age, and its colour, opaque at every life: the
+    /// block's colour word holds the alpha `0xFF`, which the billboards' alpha of the life is
+    /// ORed into (`0x79C2EE`, `0x76232A`; docs/re/effects.md, "The billboards", #4246).
     pub fn butterfly(butterfly: &Particle) -> (u8, [f32; 4]) {
         let [r, g, b] = butterfly.colour;
         (
             age_frame(butterfly.life, NATURE_HEALING_GRID),
-            [r, g, b, (butterfly.life / 255.0).clamp(0.0, 1.0)],
+            [r, g, b, 1.0],
         )
     }
 }
@@ -19431,8 +19433,10 @@ mod tests {
             .map(|p| p.colour[0].to_bits())
             .collect();
         assert!(colours.len() > 50, "{}", colours.len());
+        // Opaque at every life (#4246).
         let (frame, colour) = NatureHealing::butterfly(&healing.system.particles[0]);
-        assert!(frame < 64 && colour[3] < 1.0);
+        assert!(frame < 64 && (colour[3] - 1.0).abs() < f32::EPSILON);
+        assert!(healing.system.particles[0].life < 255.0);
         for _ in 0..200 {
             healing.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice);
         }

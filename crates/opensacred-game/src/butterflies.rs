@@ -299,7 +299,9 @@ fn draw(
                     SIZE * iso::MODEL_SCALE,
                     0.0,
                     (corner, 1.0 / GRID),
-                    [r, g, b, fly.life / 255.0],
+                    // Opaque at every life: the block's colour word holds the alpha `0xFF`
+                    // (`0x79B7F5`; docs/re/effects.md, "The billboards", #4246).
+                    [r, g, b, 1.0],
                 );
             }
             if swarm.glow
