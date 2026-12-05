@@ -251,7 +251,7 @@ fn fly(
                     at.translation = look.place + world(wobble);
                     if let Some(heading) = heading {
                         let [x, y, _] = models(heading);
-                        at.rotation = Quat::from_rotation_y(skull_turn([x, y]));
+                        at.rotation = iso::model_turn(skull_turn([x, y]));
                     }
                 }
             }

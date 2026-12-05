@@ -220,7 +220,8 @@ fn run(
                     corner(half, half),
                     corner(-half, half),
                 ],
-                [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
+                // The billboards' template (`0x761C6F`): `v` against the quad's `y`.
+                [Vec2::Y, Vec2::ONE, Vec2::X, Vec2::ZERO],
                 shown.look.colour(particle.life),
             );
         }

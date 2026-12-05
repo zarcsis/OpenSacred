@@ -6,7 +6,7 @@
 //! `[cx, cx + 1] × [cy, cy + 1]` cells along X and Z. On screen, X runs right-down and Z
 //! left-down, as `48 (cx − cy)`, `24 (cx + cy)` do in the original.
 
-use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_6, SQRT_2};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_4, FRAC_PI_6, SQRT_2};
 
 use bevy::camera::ScalingMode;
 use bevy::core_pipeline::prepass::DepthPrepass;
@@ -99,6 +99,14 @@ pub fn fx_axes() -> (Vec3, Vec3) {
         Vec3::new(FRAC_1_SQRT_2, 0.0, -FRAC_1_SQRT_2),
         Vec3::new(FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2),
     )
+}
+
+/// The world's turn about the upright of a model turned by `a` in the effects' systems' frame
+/// (`0x653790`, anticlockwise as seen from above): Bevy's turn by `a + π/4`, the frame's axes
+/// ([`fx_axes`]) an eighth of a turn about the upright from the world's X and Z
+/// (docs/re/effects.md, "The turns about the upright and the quads' sides").
+pub fn model_turn(a: f32) -> Quat {
+    Quat::from_rotation_y(a + FRAC_PI_4)
 }
 
 /// The foreshortening of the effects' frame's second axis on the ground, the camera's tilt
