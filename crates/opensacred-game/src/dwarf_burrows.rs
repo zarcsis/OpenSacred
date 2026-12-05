@@ -346,7 +346,7 @@ fn run(
                 continue;
             };
             *at = Transform::from_translation(place)
-                .with_rotation(Quat::from_rotation_y(dome.look.turn()))
+                .with_rotation(iso::model_turn(dome.look.turn()))
                 .with_scale(Vec3::splat(BURROW_SCALE * s));
             *visible = if phase == dome.look.phase() {
                 Visibility::Inherited

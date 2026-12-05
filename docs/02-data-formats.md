@@ -185,7 +185,7 @@ Implemented the same day: `opensacred_formats::mdl`, cross-checked against the s
     The world's draw adds no scale of its own (docs/re/drawing.md, "The models' scale").
     The minus on the middle axis is the same on every model; on the screen it does not show: the models of the original and of our glTF, whose frame is a rotation (§4.5), have one handedness (**confirmed** in the original 2026-10-22 with its driver, #445).
     The guard 26 (`wache2_rg1`, type 295) at his post at (3347, 2535), at noon at zoom 0.5, faces the viewer and a little to the left in the original and in `opensacred-game` alike, and holds his sword in his right hand, on the screen's left, his cloak and his belt's buckle falling the same way; a mirrored model would hold it, by the same right hand's bone, on the screen's right.
-    So the client's view or its turn takes the mirror back out (not read: which of the two), and the converter's frame needs none.
+    So the client's view takes the mirror back out, its frame shown left-handed as Direct3D's view space is, its turns being rotations (read 2026-12-05 for #4281, docs/re/drawing.md, "The models' turn"), and the converter's frame needs none.
     At 0.33 a gold coin, a disc 14.76 units across in its file, is 4.9 units across, and `GOLDCOINS_01`, 29.39 × 29.36 units on the ground in its file, is 9.70 × 9.69.
     `opensacred_formats::mdl` reads it (`Record::scale`), cross-checked against `grn_dump.py`'s `scale` column, and `opensacred-convert models` applies it (§4.5).
   `+0x47C u32` and `+0x4A8 u16` hold the MSVC fill `0xCC` in the pak; the cache fills them in.
