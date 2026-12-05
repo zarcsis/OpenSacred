@@ -72,6 +72,8 @@ pub struct ArtClipName {
     pub fixed: bool,
     /// Whether its strikes' factors are halved, the hero holding two weapons (`0x4EA3F0`).
     pub halved: bool,
+    /// The blend its executor gives the player (`opensacred_rules::arts::ArtAction`).
+    pub blend: f32,
 }
 
 /// An art's action's clip in the hero's graph: its node and clip, none for one of its attacks'.
@@ -84,6 +86,7 @@ pub struct ArtNode {
     pub rate: f32,
     pub fixed: bool,
     pub halved: bool,
+    pub blend: f32,
 }
 
 /// A strike's clip in the hero's graph: its node, its clip and the fractions at which it hits.
@@ -887,6 +890,7 @@ pub fn spawn(
                 rate: art.rate,
                 fixed: art.fixed,
                 halved: art.halved,
+                blend: art.blend,
             })
             .collect();
         commands.insert_resource(Clips {

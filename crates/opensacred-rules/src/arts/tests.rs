@@ -2886,10 +2886,14 @@ fn a_walk_is_lost_while_the_makers_bit_holds() {
 #[test]
 fn an_arts_stance_blends_in_over_its_clips_end_and_the_art_ends_two_ticks_after() {
     // The Seraphim's 154 and the Gladiator's 140, as seen; a speed of nothing no blend of ever.
-    assert!((stance_blend(154.0) - 0.065).abs() < 0.001);
-    assert!((stance_blend(140.0) - 0.071).abs() < 0.001);
-    assert!((stance_blend(100.0) - 0.1).abs() < 1e-6);
-    assert!((stance_blend(0.0) - 10.0).abs() < 1e-6);
+    assert!((stance_blend(1, Style::Hardhit, 154.0) - 0.065).abs() < 0.001);
+    assert!((stance_blend(2, Style::Hardhit, 140.0) - 0.071).abs() < 0.001);
+    assert!((stance_blend(2, Style::Attacke, 100.0) - 0.1).abs() < 1e-6);
+    assert!((stance_blend(4, Style::Rundum, 0.0) - 10.0).abs() < 1e-6);
+    // The Seraphim's and the Gladiator's jumps' stance comes whole, the Vampiress's not.
+    assert!(stance_blend(1, Style::Jump, 154.0).abs() < 1e-6);
+    assert!(stance_blend(2, Style::Jump, 140.0).abs() < 1e-6);
+    assert!((stance_blend(7, Style::Jump, 100.0) - 0.1).abs() < 1e-6);
     // It starts once at most its blend is left of the clip.
     assert!(!stance_starts(0.08, 0.071));
     assert!(stance_starts(0.071, 0.071));
@@ -2898,5 +2902,46 @@ fn an_arts_stance_blends_in_over_its_clips_end_and_the_art_ends_two_ticks_after(
     for ends in [ends_after_stance, click_taken] {
         assert!(!ends(None) && !ends(Some(0)) && !ends(Some(1)));
         assert!(ends(Some(2)) && ends(Some(3)));
+    }
+}
+
+#[test]
+fn an_arts_clip_blends_in_over_its_blend_over_its_rate_at_most_a_fifth_of_a_second() {
+    // The Gladiator's 1003 at 0.15 and the rate 4, as seen; the slower ones held to 0.2 s.
+    assert!((clip_blend(0.15, 4.0) - 0.0375).abs() < 1e-6);
+    assert!((clip_blend(0.5, 5.0) - 0.1).abs() < 1e-6);
+    assert!((clip_blend(0.5, 2.5) - 0.2).abs() < 1e-6);
+    assert!((clip_blend(0.5, 1.54) - 0.2).abs() < 1e-6);
+    assert!((clip_blend(0.15, 1.0) - 0.15).abs() < 1e-6);
+    // No rate blends over the longest.
+    assert!((clip_blend(0.5, 0.0) - 0.2).abs() < 1e-6);
+    // Most executors give 0.5; the jumps 0.15, the Wood Elf's three 0.25, the changeling 0.25,
+    // the Daemon's forms and the spells' casts 0.2.
+    let blend = |kind, style, class| action(kind, style, class).map(|a| a.blend);
+    let near = |blend: Option<f32>, to: f32| blend.is_some_and(|b| (b - to).abs() < 1e-6);
+    assert!(near(blend(2, Style::Smite, 1), 0.5));
+    assert!(near(blend(1, Style::Hardhit, 1), 0.5));
+    assert!(near(blend(5, Style::Kick, 1), 0.5));
+    assert!(near(blend(7, Style::Jump, 0), 0.5));
+    assert!(near(blend(1, Style::Jump, 1), 0.15));
+    assert!(near(blend(2, Style::Jump, 1), 0.15));
+    for style in [Style::Attacke, Style::Hardhit, Style::Rundum] {
+        assert!(near(blend(5, style, 1), 0.25));
+        assert!(near(blend(4, style, 1), 0.5));
+    }
+    assert!(near(blend(6, Style::Changeling, 0), 0.25));
+    assert!(near(blend(9, Style::Form, 1), 0.2));
+    assert!(near(blend(3, Style::Cast(118), 1), 0.2));
+    // The riders' clips at 0.2, the Gladiator's 169 at 0.5.
+    assert!((saddle_blend(169) - 0.5).abs() < 1e-6);
+    for slot in [194, 197, 199] {
+        assert!((saddle_blend(slot) - 0.2).abs() < 1e-6);
+    }
+    // The standing clip of an `Attacke` with no target left.
+    for kind in [1, 2, 4, 8, 9] {
+        assert!((attacke_end_blend(kind) - 0.5).abs() < 1e-6);
+    }
+    for kind in [3, 5, 6, 7] {
+        assert!((attacke_end_blend(kind) - 0.15).abs() < 1e-6);
     }
 }
