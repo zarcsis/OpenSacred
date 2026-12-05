@@ -230,9 +230,13 @@ enum Command {
     /// Export the hero to the slot SLOT of the choice's pedestals, 0 to 7, over what it held
     /// (#2551)
     Export { slot: u8 },
-    /// The exported heroes, each slot's: its name, class, level, experience and wins of each
-    /// difficulty (#2551)
-    Exports,
+    /// The heroes of the heroes' folder, each slot's: its name, class, level, experience and wins
+    /// of each difficulty (#2551); `restore` first writes the installation's two heroes into
+    /// their slots again where those are free (#4193)
+    Exports {
+        #[command(subcommand)]
+        action: Option<ExportsAction>,
+    },
     /// Set the hero's experience to N, or add N to it with +N: its level follows as its kills
     /// raise it
     Experience { points: String },
@@ -373,6 +377,14 @@ enum SkillsAction {
         #[arg(value_parser = clap::value_parser!(u8).range(1..))]
         base: Option<u8>,
     },
+}
+
+/// What `exports` does before it lists the heroes of the heroes' folder.
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+enum ExportsAction {
+    /// Write the installation's heroes, the Dwarf and the Daemon, into their slots 6 and 7 where
+    /// those hold no hero
+    Restore,
 }
 
 /// What `combos` does before it lists the hero's combos.
@@ -1547,15 +1559,21 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 path.display()
             )))
         }
-        Command::Exports => {
+        Command::Exports { action } => {
             let dir = crate::exports::directory(world)
                 .ok_or_else(|| "no directory for the heroes".to_owned())?;
+            let mut lines = Vec::new();
+            if action == Some(ExportsAction::Restore) {
+                let shipped = crate::exports::shipped(world);
+                if shipped.is_empty() {
+                    return Err("no installation's heroes to write".to_owned());
+                }
+                let written =
+                    crate::exports::restore(&dir, &shipped).map_err(|e| format!("{e:#}"))?;
+                lines.push(format!("{written} of the installation's heroes written"));
+            }
             let listed = crate::exports::list(&dir);
-            let mut lines = vec![format!(
-                "{} exported heroes in {}",
-                listed.len(),
-                dir.display()
-            )];
+            lines.push(format!("{} heroes in {}", listed.len(), dir.display()));
             for (slot, character) in listed {
                 lines.push(format!(
                     "{slot}: {} the {:?}, level {}, experience {}, wins {:?}",

@@ -50,7 +50,6 @@ mod burns;
 mod busy_dialog;
 mod butterflies;
 mod carried;
-mod carry;
 mod cast_sights;
 mod chain_bolts;
 mod change_sparks;
@@ -256,6 +255,7 @@ mod shadow_dots;
 mod shadows;
 mod sheet_pool;
 mod shields;
+mod shipped_heroes;
 mod skies;
 mod skins;
 mod soul_sparks;
@@ -589,7 +589,6 @@ fn run(cli: Cli) -> Result<AppExit> {
         busy_dialog::BusyDialogPlugin,
         butterflies::ButterfliesPlugin,
         carried::CarriedPlugin,
-        carry::CarryPlugin,
         cast_sights::CastSightsPlugin,
         chain_bolts::ChainBoltsPlugin,
         change_sparks::ChangeSparksPlugin,
@@ -644,6 +643,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         explored::ExploredPlugin,
     ))
     .add_plugins(explosions::ExplosionsPlugin)
+    .add_plugins(exports::ExportsPlugin)
     .add_plugins(fade_points::FadePointsPlugin)
     .add_plugins((
         fades::FadesPlugin,

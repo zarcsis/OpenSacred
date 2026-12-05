@@ -1,17 +1,24 @@
-//! The heroes' folder (#2551, #4192; docs/re/underworld.md, "When the original writes one"): a
-//! hero of a game written to one of the choice's eight slots, `heroes/hero%02d.ron` beside the
-//! saves, its character (`saves::Character`) in RON as a save's `character.ron` is (PLAN.md,
-//! ADR-08), in place of the original's `Save\Hero%.2d.pax`; the choices' pedestals show it, and a
-//! game started with it takes its character again. The console's `export SLOT` writes one, and so
-//! does the menu over a game's Export through the choice in its export mode (`choice`, #2554),
-//! whose Delete erases one (#2552). A slot's `hero%02d.hero` of the format before (#2551, #4095),
-//! a ZIP of its summary and its hero, is written again as its `.ron` where the slot holds none, as
-//! the folder is read, and is left in place until the slot's hero is erased.
+//! The heroes' folder (#2551, #4192, #4193; docs/re/underworld.md, "When the original writes
+//! one"): a hero of a game written to one of the choice's eight slots, `heroes/hero%02d.ron`
+//! beside the saves, its character (`saves::Character`) in RON as a save's `character.ron` is
+//! (PLAN.md, ADR-08), in place of the original's `Save\Hero%.2d.pax`; the choices' pedestals show
+//! it, and a game started with it takes its character again (`saves::Chosen`). The game makes the
+//! folder where there is none, once the items' tables are read, with the installation's two heroes
+//! of the Underworld campaign in it (`shipped_heroes`), `hero06.ron` and `hero07.ron`, as the
+//! original's installer lays its `Save\Hero06.pax` and `Hero07.pax` ([`check`]). The console's
+//! `export SLOT` writes a hero, and so does the menu over a game's Export through the choice in
+//! its export mode (`choice`, #2554), whose Delete erases one (#2552); the console's `exports
+//! restore` writes the installation's again into their slots where those are free. A slot's
+//! `hero%02d.hero` of the format before (#2551, #4095), a ZIP of its summary and its hero, is
+//! written again as its `.ron` where the slot holds none, as the folder is read, and is left in
+//! place until the slot's hero is erased.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
+use bevy::prelude::{App, Commands, IntoScheduleConfigs, Plugin, Res, Resource, Update};
+use bevy::prelude::{not, resource_exists};
 use opensacred_data::archive::Archive;
 use serde::Deserialize;
 
@@ -35,6 +42,11 @@ struct OlderSummary {
     name: String,
     class: Class,
 }
+
+/// The heroes' folder is known: made where there was none, with the installation's heroes in it
+/// ([`check`]), so that the choice and a game's start read it whole.
+#[derive(Resource)]
+pub struct Checked;
 
 /// The heroes' directory: `heroes/` beside the saves' directory.
 pub fn directory(world: &bevy::prelude::World) -> Option<PathBuf> {
@@ -121,6 +133,84 @@ fn read_older(path: &Path) -> Result<Character> {
     parts().with_context(|| path.display().to_string())
 }
 
+/// Makes the heroes' folder `dir` where there is none, with `heroes` in it, each in its slot
+/// (#4193); a folder that is there is left as it is, its heroes erased staying erased. The count
+/// of the heroes written.
+pub fn seed(dir: &Path, heroes: &[(u8, Character)]) -> Result<usize> {
+    if dir.exists() {
+        return Ok(0);
+    }
+    fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
+    restore(dir, heroes)
+}
+
+/// Writes each of `heroes` into its slot of the folder `dir` where the slot holds no hero, of
+/// this format or the one before (the console's `exports restore`, #4193). The count of the heroes
+/// written.
+pub fn restore(dir: &Path, heroes: &[(u8, Character)]) -> Result<usize> {
+    let mut written = 0;
+    for (slot, character) in heroes {
+        ensure!(*slot < SLOTS, "a hero's slot is 0 to {}", SLOTS - 1);
+        if file(dir, *slot).is_file() || older_file(dir, *slot).is_file() {
+            continue;
+        }
+        write(&file(dir, *slot), character)?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// The installation's heroes made characters by the game's tables in `world`, none before the
+/// items' tables are read (`shipped_heroes`).
+pub fn shipped(world: &bevy::prelude::World) -> Vec<(u8, Character)> {
+    match (
+        world.get_resource::<crate::game::Data>(),
+        world.get_resource::<crate::drops::Tables>(),
+    ) {
+        (Some(data), Some(tables)) => crate::shipped_heroes::characters(&data.0, tables),
+        _ => Vec::new(),
+    }
+}
+
+/// Makes the heroes' folder where there is none, the installation's heroes in it ([`seed`]),
+/// once the items' tables are read, and marks the folder [`Checked`].
+fn check(
+    mut commands: Commands,
+    (data, tables): (Res<crate::game::Data>, Res<crate::drops::Tables>),
+    settings: Option<Res<crate::settings::SettingsFile>>,
+) {
+    commands.insert_resource(Checked);
+    let Some(dir) = directory_of(settings.as_deref()) else {
+        return;
+    };
+    if dir.exists() {
+        return;
+    }
+    let heroes = crate::shipped_heroes::characters(&data.0, &tables);
+    match seed(&dir, &heroes) {
+        Ok(written) => bevy::log::info!(
+            "exports: {} made, with the installation's {written} heroes",
+            dir.display()
+        ),
+        Err(e) => bevy::log::warn!("exports: {e:#}"),
+    }
+}
+
+/// The heroes' folder made with the installation's heroes.
+pub struct ExportsPlugin;
+
+impl Plugin for ExportsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            check
+                .run_if(not(resource_exists::<Checked>))
+                .run_if(resource_exists::<crate::game::Data>)
+                .run_if(resource_exists::<crate::drops::Tables>),
+        );
+    }
+}
+
 /// The heroes of `dir`, each slot's character; a slot's hero of the format before written again
 /// in the folder's where the slot holds none; a slot whose file does not read is left out, its
 /// error in the log (#4095).
@@ -186,6 +276,27 @@ mod tests {
         // The erase takes the slot's file away.
         erase(&dir, 3).unwrap();
         assert!(list(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_installations_heroes_are_written_into_a_new_folder_and_not_into_one_that_is_there() {
+        let dir = scratch("seed");
+        let character = saves::tests::character();
+        let heroes = [(6, character.clone()), (7, character)];
+        assert_eq!(seed(&dir, &heroes).unwrap(), 2);
+        let slots: Vec<u8> = list(&dir).iter().map(|(slot, _)| *slot).collect();
+        assert_eq!(slots, [6, 7]);
+        // Erased, the hero stays erased as the folder is there.
+        erase(&dir, 7).unwrap();
+        assert_eq!(seed(&dir, &heroes).unwrap(), 0);
+        assert_eq!(list(&dir).len(), 1);
+        // The console's restore writes it into its free slot again, and not over the other.
+        fs::write(file(&dir, 6), "(name: ").unwrap();
+        assert_eq!(restore(&dir, &heroes).unwrap(), 1);
+        let slots: Vec<u8> = list(&dir).iter().map(|(slot, _)| *slot).collect();
+        assert_eq!(slots, [7]);
+        assert!(restore(&dir, &[(8, saves::tests::character())]).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
 
