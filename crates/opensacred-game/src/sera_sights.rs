@@ -8,7 +8,8 @@
 //!   4.3 s, with its light (`opensacred_rules::particles::SeraCharge`);
 //! - her energy bolts' sight (1019) at each hand for the effect's seconds, from its point
 //!   (`0x504B96`, `0x504C4F`): four blue comets going round the hand after a burst of sparks
-//!   (`opensacred_rules::particles::MultiShot::seraphim`).
+//!   that stand in the world where they burst, pulled toward the hand
+//!   (`opensacred_rules::particles::MultiShot::seraphim`, #4202).
 //!
 //! The ice druid that makes her arts shows them as she does (`creature_arts`, #2899).
 
@@ -322,7 +323,11 @@ fn run(
                 }
             }
             Look::Bolts(sight) => {
-                sight.update(dt, &mut dice.0);
+                sight.update(
+                    dt,
+                    crate::bolt_looks::models(transform.translation),
+                    &mut dice.0,
+                );
                 if sight.done() {
                     commands.entity(entity).despawn();
                     continue;
@@ -333,9 +338,9 @@ fn run(
                         quads[0].push(frame(point), half * s, 0.0, whole, colour);
                     }
                 }
-                for spark in &sight.sparks.particles {
+                for (place, spark) in sight.sparks_at_hand() {
                     quads[1].push(
-                        frame(spark.place),
+                        frame(place),
                         spark.size * s,
                         0.0,
                         whole,

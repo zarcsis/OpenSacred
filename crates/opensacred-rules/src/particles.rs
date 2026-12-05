@@ -7218,8 +7218,8 @@ fn turned(v: [f32; 3], axis: [f32; 3], angle: f32) -> [f32; 3] {
 /// finger for the art's seconds, `min(L + 1, 6)` green comets going round the hand on axes at
 /// random at 5 radians a second, each a star of the half side 5 with a tail of 20 glows shrinking
 /// behind it over 3 radians; and at its first run a burst of 200 sparks that fly out at up to 60
-/// along each axis and are pulled back to the hand, pale green fading to black over 0.64 s; all
-/// added whole, untinted.
+/// along each axis from the hand's place, standing in the world and pulled toward the hand's
+/// place of the moment, pale green fading to black over 0.64 s; all added whole, untinted.
 ///
 /// The Seraphim's bolts' sight (844 of 1019, `cParticleSystem_sera_sm_cast`, its start
 /// `0x790CE0`, its run `0x790680`, its draw `0x790820`) is the same but for its comets, four
@@ -7233,6 +7233,13 @@ pub struct MultiShot {
     seconds: f32,
     burst: bool,
     seraphim: bool,
+    /// The hand's place in the models' frame where its burst left it, from which its sparks'
+    /// places are taken: none before its first run, or in a save made before #4202.
+    #[serde(default)]
+    from: Option<[f32; 3]>,
+    /// The hand's place in the models' frame at its last run.
+    #[serde(default)]
+    hand: [f32; 3],
 }
 
 /// `count` axes at random, each three `rand()` of −1 to 1 made unit.
@@ -7264,6 +7271,8 @@ impl MultiShot {
             seconds,
             burst: false,
             seraphim: false,
+            from: None,
+            hand: [0.0; 3],
         }
     }
 
@@ -7277,13 +7286,19 @@ impl MultiShot {
             seconds,
             burst: false,
             seraphim: true,
+            from: None,
+            hand: [0.0; 3],
         }
     }
 
-    /// A run of `dt` seconds: its burst at its first, its sparks aged and pulled back to the hand
-    /// (`0x7640C0` applies a layer's pull to every system, #2198), its comets' angle on by 5
-    /// radians a second, wrapping.
-    pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
+    /// A run of `dt` seconds, the hand at `hand` in the models' frame: its burst at its first, from
+    /// the hand's place then, its sparks aged where they stand in the world and pulled toward the
+    /// hand's place of the moment (`0x7640C0` applies a layer's pull to every system toward its
+    /// place, #2198; docs/re/effects.md, "The bursts over her figure, measured"), its comets'
+    /// angle on by 5 radians a second, wrapping.
+    pub fn update(&mut self, dt: f32, hand: [f32; 3], dice: &mut impl Dice) {
+        let from = *self.from.get_or_insert(hand);
+        self.hand = hand;
         if !self.burst {
             self.burst = true;
             let block = Block {
@@ -7299,8 +7314,20 @@ impl MultiShot {
             pull: 250.0,
             ..Layer::default()
         }];
-        self.sparks.update_toward(dt, &layers, [0.0; 3]);
+        self.sparks
+            .update_toward(dt, &layers, std::array::from_fn(|k| hand[k] - from[k]));
         self.angle = (self.angle + MULTI_SHOT_TURN * dt).rem_euclid(std::f32::consts::TAU);
+    }
+
+    /// Its burst's sparks, each with its place from the hand at its last run, in the models'
+    /// frame: where it stands in the world from the burst's place.
+    pub fn sparks_at_hand(&self) -> impl Iterator<Item = ([f32; 3], &Particle)> + '_ {
+        let from = self.from.unwrap_or(self.hand);
+        let shift: [f32; 3] = std::array::from_fn(|k| from[k] - self.hand[k]);
+        self.sparks
+            .particles
+            .iter()
+            .map(move |spark| (std::array::from_fn(|k| spark.place[k] + shift[k]), spark))
     }
 
     /// Whether its seconds are over.
@@ -19435,7 +19462,7 @@ mod tests {
         let mut dice = Rng::of(11, 13, 17);
         let mut sight = MultiShot::new(1, 20.0, &mut dice);
         assert_eq!(MultiShot::new(9, 20.0, &mut dice).comets().len(), 6);
-        sight.update(0.01, &mut dice);
+        sight.update(0.01, [0.0; 3], &mut dice);
         assert_eq!(sight.sparks.particles.len(), 200);
         // Two comets at the level 1, each 20 glows and a head 4 from the hand.
         let comets = sight.comets();
@@ -19452,7 +19479,7 @@ mod tests {
         // `v²/500` from it, 22 at most (#2198), where without the pull the fastest would be 31
         // away by 0.3 s.
         for _ in 0..30 {
-            sight.update(0.01, &mut dice);
+            sight.update(0.01, [0.0; 3], &mut dice);
         }
         assert!(!sight.sparks.particles.is_empty());
         let farthest = sight
@@ -19463,7 +19490,7 @@ mod tests {
             .fold(0.0_f32, f32::max);
         assert!(farthest < 23.0, "{farthest}");
         for _ in 0..40 {
-            sight.update(0.01, &mut dice);
+            sight.update(0.01, [0.0; 3], &mut dice);
         }
         assert!(sight.sparks.particles.is_empty());
         assert_eq!(
@@ -19477,7 +19504,7 @@ mod tests {
     fn the_seraphims_bolts_go_round_her_hand_in_four_headless_blue_comets() {
         let mut dice = Rng::of(5, 9, 21);
         let mut sight = MultiShot::seraphim(30.0, &mut dice);
-        sight.update(0.01, &mut dice);
+        sight.update(0.01, [0.0; 3], &mut dice);
         assert_eq!(sight.sparks.particles.len(), 200);
         let comets = sight.comets();
         assert_eq!(comets.len(), 4);
@@ -19498,9 +19525,61 @@ mod tests {
         assert_eq!(MultiShot::new(1, 20.0, &mut dice).head(), Some(5.0));
         // Its seconds the effect's.
         for _ in 0..3000 {
-            sight.update(0.01, &mut dice);
+            sight.update(0.01, [0.0; 3], &mut dice);
         }
         assert!(sight.done());
+    }
+
+    #[test]
+    fn the_bolts_sparks_stand_in_the_world_and_are_pulled_toward_the_moving_hand() {
+        let mean = |sight: &MultiShot| -> [f32; 3] {
+            let mut sum = [0.0_f32; 3];
+            let mut count = 0.0_f32;
+            for (place, _) in sight.sparks_at_hand() {
+                for k in 0..3 {
+                    sum[k] += place[k];
+                }
+                count += 1.0;
+            }
+            sum.map(|v| v / count)
+        };
+        // Burst at a hand standing at (100, 50, 40), the sparks' mean at the hand.
+        let mut dice = Rng::of(5, 9, 21);
+        let mut sight = MultiShot::seraphim(30.0, &mut dice);
+        let hand = [100.0, 50.0, 40.0];
+        sight.update(0.01, hand, &mut dice);
+        let at_burst = mean(&sight);
+        assert!(at_burst.iter().all(|v| v.abs() < 3.0), "{at_burst:?}");
+        // The hand still for 0.3 s: the sparks pulled toward it where it stands, their mean at it.
+        for _ in 0..30 {
+            sight.update(0.01, hand, &mut dice);
+        }
+        let still = mean(&sight);
+        assert!(still.iter().all(|v| v.abs() < 3.0), "{still:?}");
+        // Then it rises 17 in 0.03 s: the sparks stay behind it, their mean about 17 below the
+        // hand, where riding the hand they would keep with it.
+        let risen = [100.0, 50.0, 57.0];
+        for step in 1..=3 {
+            let z = 40.0 + 17.0 * f32::from(u8::try_from(step).unwrap_or(0)) / 3.0;
+            sight.update(0.01, [100.0, 50.0, z], &mut dice);
+        }
+        assert_eq!(sight.hand, risen);
+        let behind = mean(&sight);
+        assert!((behind[2] + 17.0).abs() < 4.0, "{behind:?}");
+        // Pulled toward the hand where it stands now: the mean rises toward it.
+        for _ in 0..20 {
+            sight.update(0.01, risen, &mut dice);
+        }
+        let pulled = mean(&sight);
+        assert!(pulled[2] > behind[2] + 2.0, "{pulled:?} against {behind:?}");
+        // A sight saved before #4202, of no burst's place, takes the hand's place at its next run.
+        let mut old = MultiShot::seraphim(30.0, &mut dice);
+        old.update(0.01, [0.0; 3], &mut dice);
+        old.from = None;
+        old.update(0.01, hand, &mut dice);
+        assert_eq!(old.from, Some(hand));
+        let near = mean(&old);
+        assert!(near.iter().all(|v| v.abs() < 5.0), "{near:?}");
     }
 
     #[test]
