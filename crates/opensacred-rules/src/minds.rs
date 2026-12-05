@@ -962,10 +962,11 @@ const STAYS: u32 = 0x800_0000;
 const ASIDE_WITHIN: f32 = 91.0;
 const ASIDE: i32 = 200;
 const ASIDE_TRIES: usize = 10;
-/// How long a creature in melee waits after a strike that does not chain before it strikes again:
-/// its AI decides again in its state 4, in two of its steps of about 0.1 s (the sub-states 6 and
-/// 2, read in the original frame by frame, #466).
-const RESTS: f32 = 0.2;
+/// The ticks from the one that puts a creature's melee to its decision to the decision's first
+/// walk or strike, that one's own among them: the decision comes at its next update and acts at
+/// the one after (the sub-states 0 and 6, `0x4E09D7`; docs/re/fight.md, "The decision's tick",
+/// #466, #4308).
+const DECIDES_IN: u8 = 2;
 /// The types whose mark (`+0x25F`, which the creature's maker gives by the type, `0x43C540`) lets
 /// their next strike chain in one case of four only (`0x4E4CF0`, #466): the goblins (76 and 118)
 /// among them.
@@ -1163,14 +1164,13 @@ pub struct Mind {
     awake: bool,
     clock: f32,
     period: f32,
-    /// How long it waits still before it strikes again, in melee, its strike not chained
-    /// ([`Self::ends_strike`]).
-    rests: f32,
     /// Knocked back and held (`+0x200` bit `0x40000`): it thinks nothing until its timer fires
     /// with its slide over ([`Self::knocked`]).
     held: bool,
-    /// The ticks it still stands after it went into its fight, before its fight's first decision
-    /// acts ([`Self::enters`], [`Self::takes_up`]), which a save keeps not.
+    /// The ticks it still stands before its fight's decision acts, after it went into its fight
+    /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]) and after
+    /// it put its bow away ([`Self::goes_to_melee`]), which [`Self::takes_up`] counts and a save
+    /// keeps not.
     #[serde(skip)]
     taking_up: u8,
     /// Its sides turned over, it found none of the hero's hostiles at its last thought, and so
@@ -1298,7 +1298,6 @@ impl Mind {
             awake: woken,
             clock: 0.0,
             period: if woken { PERIOD_HOSTILE } else { PERIOD },
-            rests: 0.0,
             held: false,
             taking_up: 0,
             waits_turned: false,
@@ -1511,19 +1510,22 @@ impl Mind {
 
     /// As its strike in melee ends, whether the next one chains (`0x4E4CF0`, the attack action's
     /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one of a marked type
-    /// ([`marked`]) chains on a `roll` of 0 of `0..4`, any other always; one that does not chain
-    /// waits [`RESTS`] before it strikes again, while its AI decides again. Whether it chains.
+    /// ([`marked`]) chains on a `roll` of 0 of `0..4`, any other always. One that does not chain
+    /// and fights takes the sub-state 6 in that tick, decides at its next and strikes, comes on or
+    /// steps back at the one after (`0x4E81EB`–`0x4E81FA`, `0x4E09D7`; docs/re/fight.md, "The
+    /// decision's tick", #4308): it stands through [`Self::takes_up`] for the two ticks, the
+    /// strike's end coming before this tick's. Whether it chains.
     pub fn ends_strike(&mut self, roll: u32) -> bool {
         self.shots.reset();
         let chains = self.class != 1 && (!marked(self.creature) || roll == 0);
-        self.rests = if chains { 0.0 } else { RESTS };
+        if !chains && self.fighting {
+            self.taking_up = DECIDES_IN;
+        }
         chains
     }
 
-    /// The time `dt` gone by of its wait before its next strike, at its update, after which it
-    /// hears a call to fight again ([`Self::called_mid_shot`]).
-    pub fn rest(&mut self, dt: f32) {
-        self.rests = (self.rests - dt).max(0.0);
+    /// At its update: it hears a call to fight again ([`Self::called_mid_shot`]).
+    pub fn begins_update(&mut self) {
         self.called = false;
     }
 
@@ -1828,7 +1830,9 @@ impl Mind {
     /// orders nothing, so that the melee decides at its next update and walks or strikes at the one
     /// after (`0x4E0300`), its decision stopping a walk that went on meanwhile, and the fight at
     /// range shoots at its next (`0x4DBFC0`; docs/re/ai.md, "The two steps after its end", "The
-    /// ticks before a fight acts", #4289, #4300).
+    /// ticks before a fight acts", #4289, #4300). So after a strike in melee that does not chain
+    /// ([`Self::ends_strike`]) and after a switch from its bow ([`Self::goes_to_melee`]), whose
+    /// melee decides at its next update too (#4308).
     pub fn takes_up(&mut self) -> TakeUp {
         let Some(left) = self.taking_up.checked_sub(1) else {
             return TakeUp::Acts;
@@ -3055,16 +3059,14 @@ impl Mind {
                 self.stepped = true;
                 steps_back()
             } else {
-                Pursues::Strikes((!striking && self.rests <= 0.0).then(|| rng.below(5)))
+                Pursues::Strikes((!striking).then(|| rng.below(5)))
             });
         }
         // Stopped after its step back, still in the sub-state 2 (`0x4E43C5`), it decides nothing
         // anew: the hero not beyond its band, it strikes where it stands; a creature made at the
         // hero's own point steps back to where it stands and strikes (#2513).
         if stepped && walk.is_none() && d <= hi {
-            return Some(Pursues::Strikes(
-                (!striking && self.rests <= 0.0).then(|| rng.below(5)),
-            ));
+            return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
         }
         let roll = rng.below(FLEES_ONE_IN);
         if let Some(health) = health
@@ -3107,12 +3109,12 @@ impl Mind {
             Some(walk) if walk.comes_on && levels_meet && heroes && d.round() < lo => {
                 Some(Pursues::Pushes {
                     to: push_off(here, hero, reach),
-                    choice: (!striking && self.rests <= 0.0).then(|| rng.below(5)),
+                    choice: (!striking).then(|| rng.below(5)),
                 })
             }
-            Some(walk) if walk.comes_on && levels_meet && (lo..=hi).contains(&d.round()) => Some(
-                Pursues::Strikes((!striking && self.rests <= 0.0).then(|| rng.below(5))),
-            ),
+            Some(walk) if walk.comes_on && levels_meet && (lo..=hi).contains(&d.round()) => {
+                Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
+            }
             // Coming on, it follows the hero as it moves; any other walk it ends first (#387).
             Some(walk) if walk.comes_on && (walk.target - hero).length() > BAND => {
                 Some(Pursues::ComesOn {
@@ -3126,9 +3128,9 @@ impl Mind {
                 runs: walk.runs,
                 within,
             }),
-            Some(_) if stepped && d >= lo => Some(Pursues::Strikes(
-                (!striking && self.rests <= 0.0).then(|| rng.below(5)),
-            )),
+            Some(_) if stepped && d >= lo => {
+                Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
+            }
             Some(_) => {
                 self.stepped = stepped;
                 None
@@ -3143,9 +3145,7 @@ impl Mind {
                 self.stepped = true;
                 Some(Pursues::StepsBack(step_off(here, hero, reach, rng)))
             }
-            None => Some(Pursues::Strikes(
-                (!striking && self.rests <= 0.0).then(|| rng.below(5)),
-            )),
+            None => Some(Pursues::Strikes((!striking).then(|| rng.below(5)))),
         }
     }
 
@@ -3226,13 +3226,13 @@ impl Mind {
             }
         };
         match self.charge {
-            // In its decision, as a strike would start: once a strike's rest is over; the hornet
-            // hunter by its special, in one decision of three whatever it does (`0x4DB7B6`).
+            // In its decision, as a strike would start; the hornet hunter by its special, in one
+            // decision of three whatever it does (`0x4DB7B6`).
             Charge::None => {
                 let enters = if self.creature == casts::HUNTER {
                     rng.below(HUNTER_CHARGES_ONE_IN) == HUNTER_CHARGES_ONE_IN - 1
                 } else {
-                    !moving && self.rests <= 0.0 && rng.below(CHARGES_ONE_IN) == CHARGES_ONE_IN - 1
+                    !moving && rng.below(CHARGES_ONE_IN) == CHARGES_ONE_IN - 1
                 };
                 if !enters {
                     return None;
@@ -3483,9 +3483,12 @@ impl Mind {
     }
 
     /// It puts its bow away and fights in melee (the AI's state 4, deciding), with `weapon` in its
-    /// right hand if it takes one.
+    /// right hand if it takes one: its melee decides at its next update and walks or strikes at
+    /// the one after (`0x4D4B70`; docs/re/fight.md, "The decision's tick", #4308), through
+    /// [`Self::takes_up`] from the next tick's, the switch coming in this tick's [`Self::pursue`].
     fn goes_to_melee(&mut self, weapon: Option<u32>) -> Pursues {
         self.ranged = false;
+        self.taking_up = DECIDES_IN - 1;
         self.armed = weapon.is_some();
         self.deciding = true;
         self.backs = 0;
@@ -5468,8 +5471,8 @@ pub fn entry_ticks(entry: Entry, ranged: bool) -> u8 {
     melee - u8::from(ranged)
 }
 
-/// What a creature gone into its fight does at a tick before its fight's first decision acts
-/// ([`Mind::takes_up`]).
+/// What a creature gone into its fight, or whose melee is to decide again, does at a tick before
+/// its decision acts ([`Mind::takes_up`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TakeUp {
     /// Its fight acts.
@@ -6869,7 +6872,7 @@ mod tests {
         let mut riding = fighting(76);
         riding.rides = Some(true);
         assert!(not_charging(&mut riding, vec![10, 0, 0, 0, 0, 0]));
-        // A riding one by its roll of 10 of 11, standing and rested alone.
+        // A riding one by its roll of 10 of 11, standing alone.
         let mut rider = fighting(BLACK_RIDER);
         rider.rides = Some(true);
         let at_rider = (at(500.0, 0.0), at(0.0, 0.0));
@@ -6884,13 +6887,6 @@ mod tests {
                 .charges(at_rider, false, 130.0, &mut roll(9))
                 .is_none()
         );
-        rider.rests = 1.0;
-        assert!(
-            rider
-                .charges(at_rider, false, 130.0, &mut roll(10))
-                .is_none()
-        );
-        rider.rests = 0.0;
         assert!(
             rider
                 .charges(at_rider, false, 130.0, &mut roll(10))
@@ -8393,6 +8389,11 @@ mod tests {
                     weapons.insert(weapon);
                     bits += u32::from(bandit.takes_bow);
                     assert!(!bandit.ranged);
+                    // Its melee decides at its next tick and acts at the one after (#4308).
+                    assert_eq!(
+                        [(); 2].map(|()| bandit.takes_up()),
+                        [TakeUp::Decides, TakeUp::Acts]
+                    );
                 }
                 // Not this time: it backs off, as one not attacked.
                 Some(Pursues::BacksOff { .. }) => {}
@@ -9511,41 +9512,39 @@ mod tests {
     fn a_marked_creatures_strike_chains_in_one_case_of_four() {
         assert!(marked(76) && marked(118) && marked(34) && marked(573) && marked(701));
         assert!(!marked(77) && !marked(572) && !marked(1) && !marked(36));
-        // A goblin warrior chains on a roll of 0, else waits 0.2 s, standing turned to the hero
-        // in the band without a strike, and strikes again once it has waited.
+        // A goblin warrior chains on a roll of 0, acting at once, else stands for the tick of
+        // its strike's end and that of its decision, and acts at the one after (#4308).
         let mut rng = Rng::of(51, 39, 7);
         let mut warrior = goblin();
-        warrior.ends_strike(0);
-        assert!(warrior.rests.abs() < f32::EPSILON);
+        assert!(warrior.ends_strike(0));
+        assert_eq!(warrior.takes_up(), TakeUp::Acts);
         for roll in 1..4 {
-            warrior.ends_strike(roll);
-            assert!((warrior.rests - RESTS).abs() < f32::EPSILON);
+            assert!(!warrior.ends_strike(roll));
+            assert_eq!(
+                [(); 3].map(|()| warrior.takes_up()),
+                [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
+            );
         }
         let band = listed(at(-120.0, 0.0), 0, at(-120.0, 0.0));
-        assert_eq!(
-            warrior.pursue(&band, || true, &mut rng),
-            Some(Pursues::Strikes(None))
-        );
-        warrior.rest(0.1);
-        assert_eq!(
-            warrior.pursue(&band, || true, &mut rng),
-            Some(Pursues::Strikes(None))
-        );
-        warrior.rest(0.15);
         assert!(matches!(
             warrior.pursue(&band, || true, &mut rng),
             Some(Pursues::Strikes(Some(_)))
         ));
+        // Out of its fight as its strike ends, it waits for nothing.
+        let mut done = goblin();
+        done.fighting = false;
+        assert!(!done.ends_strike(1));
+        assert_eq!(done.takes_up(), TakeUp::Acts);
         // One of a type not marked always chains; one of class 1 never does.
         let mut unmarked = goblin();
         unmarked.creature = 77;
-        unmarked.ends_strike(3);
-        assert!(unmarked.rests.abs() < f32::EPSILON);
+        assert!(unmarked.ends_strike(3));
+        assert_eq!(unmarked.takes_up(), TakeUp::Acts);
         let mut human = goblin();
         human.creature = 77;
         human.class = 1;
-        human.ends_strike(0);
-        assert!((human.rests - RESTS).abs() < f32::EPSILON);
+        assert!(!human.ends_strike(0));
+        assert_eq!(human.takes_up(), TakeUp::Waits);
     }
 
     #[test]
@@ -10964,7 +10963,7 @@ mod tests {
         assert!(mind.called_mid_shot(4));
         assert!(!mind.called_mid_shot(4));
         assert!((mind.chain() - 1.1).abs() < 1e-6);
-        mind.rest(0.1);
+        mind.begins_update();
         assert!(mind.called_mid_shot(4));
         assert!((mind.chain() - 1.2).abs() < 1e-6);
         // A strike's end sets it back.

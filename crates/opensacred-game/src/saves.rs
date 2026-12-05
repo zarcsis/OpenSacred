@@ -168,8 +168,9 @@ use crate::{arts, drops, making};
 /// the version 90 the Gladiator's rings (#4074); the version 91 a burning bone's bone (#4098);
 /// the version 92 the save a ZIP of RON parts (#4095); the version 93 the hero's character in a
 /// part of its own (#4192); the version 94 the place where a multiple shot's sight burst and its
-/// hand's (#4202).
-pub const VERSION: u32 = 94;
+/// hand's (#4202); the version 95 a creature's wait after a strike in melee no more kept, counted
+/// in ticks as its fight's take-up's (#4308).
+pub const VERSION: u32 = 95;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
