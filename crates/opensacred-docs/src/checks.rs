@@ -30,7 +30,7 @@ pub const LINE_BUDGET: usize = 400;
 pub const FILE_BUDGET: usize = 200_000;
 
 /// The largest `CLAUDE.md`, in bytes: every session and subagent loads it.
-pub const CLAUDE_BUDGET: usize = 48_000;
+pub const CLAUDE_BUDGET: usize = 23_000;
 
 /// The lowest and the highest address of the original's image that a comment's hexadecimal
 /// number of six or seven digits is taken for.

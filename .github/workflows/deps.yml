@@ -1,4 +1,4 @@
-# The daily dependency update (#1550; CLAUDE.md, "Work order"; docs/03 §3.3): tools/deps/daily.py runs `cargo update`
+# The daily dependency update (#1550; docs/03 §3.3): tools/deps/daily.py runs `cargo update`
 # and `uv lock --upgrade` with the holds of tools/deps/holds.toml put back, opens a pull request
 # `Dependencies: cargo update` that merges itself once its checks are green, files a `deps` issue for each newer
 # incompatible release, and closes the previous day's update if it is still open, with an issue of what kept it. It
