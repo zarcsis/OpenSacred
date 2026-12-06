@@ -37,6 +37,7 @@ After the checks of `CLAUDE.md`, "Before finishing a task":
 ```bash
 git diff --stat origin/main HEAD                  # only the task's files
 cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or follows the lines changed (CLAUDE.md's step 6)
+cargo run -p opensacred-docs -- gaps <scratch>/pr.md        # no gap marker left of an issue the description closes (CI checks it too)
 git push -u origin <branch>
 gh pr create --assignee @me --label <issue's label> --title "Scope: what (#N)" --body-file <scratch>/pr.md
 uv run python -I tools/usage/pr_usage.py <PR> --update
