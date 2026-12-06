@@ -556,6 +556,7 @@ pub const FEAR: u16 = 67;
 /// the dragons' fire (923), the spit (880), the Daemon's walls of fire (1006 to 1008) and blast
 /// (1168), the Dwarf's cannon's impact (1151) and the fires and smokes of the world.
 pub fn warded(key: u16) -> bool {
+    // Not followed (#4408): the objects 838 and 855 strike once, asking the magic defence.
     matches!(
         key,
         FIREBALL

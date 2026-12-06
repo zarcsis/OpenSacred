@@ -60,7 +60,7 @@ impl Default for Experience {
     }
 }
 
-/// The skill slots a hero holds at the start (**hypothesis**, docs/re/fight.md).
+/// The skill slots a hero holds at the start (**hypothesis**, docs/re/character.md).
 const HELD_SKILLS: u32 = 2;
 /// The highest level (`0x57F8D0`).
 const TOP_LEVEL: u32 = 216;
@@ -215,9 +215,10 @@ impl Rank {
     }
 
     /// The rank of a `CreateNPC`'s creature of the level tag `0x1F`, `tag` (`0x4843C9`): a boss
-    /// for [`BOSS_TAG`], else common (the bosses of the tag `0x72`, which only the dynamic quests'
-    /// records carry, are not followed).
+    /// for [`BOSS_TAG`], else common.
     pub fn of_tag(tag: u32) -> Self {
+        // Not followed (#4412): the tag `0x72`, which only the dynamic quests' records carry,
+        // makes a boss too.
         if tag == BOSS_TAG {
             Self::Boss
         } else {
@@ -465,8 +466,8 @@ pub fn experience_of(worth: [u16; 2], level: u32, hero: u32, rules: &Rules) -> u
 /// effect 843 ([`items_experience`]) and the values of its blue potions' effects (the effect 33
 /// of the whole value 5, at `0x57DC62`; `potions::mentored`); and its sets' share `sets`, by
 /// which the experience grows after the levels' weighing (`0x57DDE3`,
-/// `set_bonuses::Stats::experience`, #1727). The others (the stats' `+0x4F0` bit `0x800000`'s, a
-/// network game's team's) are not followed.
+/// `set_bonuses::Stats::experience`, #1727). The others (the stats' `+0x4F0` bit `0x800000`'s,
+/// #4410, and a network game's team's) are not followed.
 pub fn experience_with(
     [a, b]: [u16; 2],
     level: u32,
@@ -2121,7 +2122,9 @@ pub const KNOCK_DOWNS: u8 = 2;
 /// Whether a blow knocks a player's hero down (`0x56B130` at `0x56E366`–`0x56E3FB`, #2311): its
 /// attacker's level `attacker` above the struck one's `struck` by more than 4 and the roll `roll`
 /// (`rand() & 1`, 0 or 1), its damage `damage` at least the struck one's health `health`, and the
-/// struck one knocked down fewer than [`KNOCK_DOWNS`] times since its marks were cleared (`marks`).
+/// struck one knocked down fewer than [`KNOCK_DOWNS`] times since its marks were cleared (`marks`);
+/// no `+0x2B7` bit 8 spares it (docs/decisions/fight.md, "A knock-down's unconscious line and
+/// `+0x2B7` bit 8").
 pub fn knocks_down(
     (attacker, struck): (u32, u32),
     roll: u32,
@@ -4255,7 +4258,8 @@ pub fn combat_with(
     ]) {
         *value += of;
     }
-    // Unarmed, or with a weapon whose values are not made, the default.
+    // No physical damage, and unarmed or with no item, held or worn, of a physical most: the
+    // default (#486).
     let made = holds.items.iter().any(|item| item.damage[0][1] > 0.0);
     if damage[0][1] == 0.0 && (!armed || !made) {
         damage[0][1] += 0.15 * (2.0 * a[0] + a[2]) + l / 2.0;
@@ -4444,7 +4448,8 @@ pub fn combat_with(
     };
     // An item above its holder's level and skill lowers its speeds (`0x57C6BB`, `0x579FBF`,
     // `0x57CA0A`; #844): the highest level of its weapons the attack speed, the armour's least
-    // factor its pace, each item's level its game's where it knows it (#3080).
+    // factor its pace, each item's level its game's where it knows it (#3080); not the casts'
+    // speed (docs/decisions/fight.md, "Clips' rate not lowered by an item above its holder").
     let level_of = |index: usize, item: &ItemValues| match holds.levels.get(index) {
         Some(&known) if known > 0 => known,
         _ => item_level(item, rules),
@@ -4723,7 +4728,7 @@ pub const HERO_RESISTANCE: f32 = 2.0;
 /// its attacker's level and the attacker above level 6, the factor of the levels ([`weighing`]) of
 /// the defender's level against the attacker's, by the balance's `UnterExpAnteil`,
 /// `UnterExpVoll` and `ObereEXPVoll`, at least 0.04; none else. Its branch above `ObereEXPVoll`,
-/// which takes the attacker's level over the defender's, no lower defender reaches.
+/// `ObereEXPVoll/r`, no lower defender reaches.
 pub fn levels_weighing((attacker, defender): (u32, u32), rules: &Rules) -> Option<f32> {
     if attacker <= 6 || defender >= attacker {
         return None;
@@ -4841,9 +4846,9 @@ pub fn range_factor(distance: f32, rules: &Rules) -> f32 {
 
 /// The divisor of a shot's range factor from a horse ([`range_factor`]; `0x56B48E`–`0x56B562`,
 /// #2259): where the shooter has the bit 2 of its `+0x14` and a creature at its `+0x1EC` (a rider's
-/// horse, **hypothesis**), the factor is divided by 3, 2, 1.6 or 1 as `x = ⌊s₇/2⌋ + s₂₂` is below
-/// 2, below 5, below 8 or not, `s₇` and `s₂₂` the levels of the skills 7 and 22 (22 the riding,
-/// **hypothesis**), each its base and its items' bonus held at 255 (`0x582400`), 0 where the
+/// horse), the factor is divided by 3, 2, 1.6 or 1 as `x = ⌊s₇/2⌋ + s₂₂` is below
+/// 2, below 5, below 8 or not, `s₇` and `s₂₂` the levels of the skills 7 and 22 (22 the
+/// riding), each its base and its items' bonus held at 255 (`0x582400`), 0 where the
 /// creature lacks the skill. The code reads them off the struck one's stats (`[esp + 0x34]`, whose
 /// health the resolution takes down), not the shooter's (**confirmed** by code; a quirk).
 pub fn mounted_range_divisor(s7: u8, s22: u8) -> f32 {
@@ -4953,11 +4958,11 @@ pub(crate) fn truncated(value: f64) -> i64 {
         .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64
 }
 
-/// The damage that a strike of `attacker` deals `defender`, the strike's factor `share`, or
-/// none when it misses (`0x56B130`): the chance `A/(A + D)` (`0x43EEE0`) against a roll of 0 to
-/// 1,000 over 1,000; each kind's damage `d` rolled, then `d·(1 − 1/(1 + d/r)^k)` against the
-/// kind's resistance `r`, `d²/(d + r)` for the exponent `k` of 1, less the defender's damping
-/// of bronze; the sum, a float, times the factor of the attacker's level and the strike's factor
+/// The damage that a strike of `attacker` deals `defender`, the strike's factor `share`, or none
+/// when it misses (`0x56B130`): the chance `A/(A + D)` (`0x43EEE0`) against a roll of 0 to 1,000
+/// over 1,000; each kind's damage `d` rolled, then `d·(1 − 1/(1 + d/r)^k)` against the kind's
+/// resistance `r`, `d²/(d + r)` for the exponent `k` of 1, less the defender's damping by the
+/// difficulty; the sum, a float, times the factor of the attacker's level and the strike's factor
 /// ([`taken`]), at least 1, held at a player's cap, whole. `blow` holds those factors, `k`, the
 /// rolled damage's and the cap.
 pub fn strike(
@@ -5143,8 +5148,9 @@ fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice)
 }
 
 /// The poison that a strike which landed gives its defender, the effect 30 ([`effects::SLOWS`];
-/// `0x56B130` at `0x56DFC8`, #1354): where the poison's damage as rolled `p` passes the
-/// defender's poison resistance `q` by more than 99, or by more than a roll of 1 to 100
+/// `0x56B130`, its test at `0x56DFB3` and its effect added at `0x56E082`, #1354): where the
+/// poison's damage as rolled `p` passes the defender's poison resistance `q` by more than 99, or
+/// by more than a roll of 1 to 100
 /// (`rand() % 100 + 1`, drawn only then), its whole value `⌊5·p/q⌋`, its value a tenth of the
 /// poison let through, `p/q` seconds, and `⌊p/q⌋` gathered toward its first strike (the adder's
 /// key, `+0x1C`, `0x582D50`'s sixth argument, 0xEFFF from 0x10000), each taken as the x87 unit

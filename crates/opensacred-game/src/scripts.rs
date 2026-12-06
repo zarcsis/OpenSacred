@@ -2448,18 +2448,17 @@ impl Tags<'_> {
     }
 
     /// An `IF`'s answer, every test of it to hold (`0x4987B0`): `0x48` a variable equal to the
-    /// number, `0x6D` greater, `0x6E` less, `0x49` its bit set and `0x4A` clear, each false for
-    /// a missing variable; `0x52` the hero's tree, `tree`, named (**hypothesis**: the hero's
-    /// type, by the name of its script, `TYPE_NPC_GLADIATOR`, which the quests' `OnEnter` ask
-    /// before they place a class's own NPCs); `0x3A` the hero holding the named object in its
-    /// list of the main quest's items (#1257) or among the items it carries, `carried` (#3147),
-    /// never another creature; `0x96` to `0x9A` the game
-    /// on bronze to niobium, and `0x9B` and `0x9C` the hero's quest bit of the number set and
-    /// clear, the variable `HeroQBit` that `HeroQBit`'s records set and clear (the original keeps
-    /// it per difficulty with the hero, of which a game plays one; #1125); `0x40` the named
-    /// creature among `party`, the hero's followers and its horse, not known at the start
-    /// (#2440); `0xA0` a game of one player, which holds, and `0x91` a network game, which does
-    /// not (`0x182EBEC`, #1946); a test of any other tag has no meaning yet.
+    /// number, `0x6D` greater, `0x6E` less, `0x49` its bit set and `0x4A` clear, each false for a
+    /// missing variable; `0x52` the hero's tree, `tree`, named (**hypothesis**: the hero's type, by
+    /// the name of its script, `TYPE_NPC_GLADIATOR`, which the quests' `OnEnter` ask before they
+    /// place a class's own NPCs); `0x3A` the hero holding the named object in its list of the main
+    /// quest's items (#1257) or among the items it carries, `carried` (#3147), never another
+    /// creature; `0x96` to `0x9A` the game on bronze to niobium, and `0x9B` and `0x9C` the hero's
+    /// quest bit of the number set and clear, the variable `HeroQBit` that `HeroQBit`'s records set
+    /// and clear (#1125); `0x40` the named creature among `party`, the hero's followers and its
+    /// horse, not known at the start (#2440); `0xA0` a game of one player, which holds, and `0x91`
+    /// a network game, which does not (`0x182EBEC`, #1946); a test of any other tag has no meaning
+    /// yet.
     fn test(
         &self,
         tree: &str,
@@ -2579,6 +2578,8 @@ impl Tags<'_> {
 
 /// The `IF`s' tags that hold on bronze to niobium (`0x4987B0`).
 const DIFFICULTY_TESTS: [&str; 5] = ["_96", "_97", "_98", "_99", "_9A"];
+// Not followed (#4417): the original keeps the quest bits with the hero, a word per difficulty,
+// so that a hero carried into another game keeps them.
 /// The variable of the hero's quest bits of the difficulty played (`HeroQBit`).
 const QUEST_BITS: &str = "HeroQBit";
 

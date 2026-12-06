@@ -511,8 +511,9 @@ fn bleed(
 
 /// Each creature's poisons at each tick of the world (`0x560340` at `0x5605D3`, the hero's too;
 /// #1354): each strike sends its bearer the strike of its poison's damage from the creature that
-/// poisoned it, or from itself where none is (`0x560766`), the event 5 of the kind 17 with fixed
-/// damage, which rolls no hit and poisons no more (`0x5607C3`), so that a death of the poison
+/// poisoned it, or from itself where none is (`0x560766`), the event 5 of the kind 0 whose second
+/// word is 17, of fixed damage, which rolls no hit and poisons no more (`0x5607C3`), so that a
+/// death of the poison
 /// is its poisoner's kill; a dead bearer's poisons end. Each strike makes the generic system's
 /// variant 6 at its bearer, green glows rising about its figure, and at the horse of a riding one
 /// (`0x560872`, `0x560968`; `group_looks::poison_glow`, #3081).

@@ -406,7 +406,7 @@ pub fn glance(record: &WeaponArt, level: u32, factor: f64) -> Option<Boon> {
 }
 
 /// The Dark Elf's effect of 1044 (`GUI_MOVE_SOULCATCHER`, `0x23`), which his object 869 gives
-/// him for its life: while it holds, each creature that dies within [`SOUL_REACH`] of him sends
+/// him for its life: while it holds, each body that vanishes within [`SOUL_REACH`] of him sends
 /// him a soul that heals him ([`soul_speed`], [`soul_heals`]; docs/re/arts.md, "The Dark Elf's").
 pub const SOULCATCHER: u32 = 35;
 
@@ -1954,8 +1954,9 @@ pub fn hit_clip_weight(start: f32, seconds: f32) -> f32 {
 /// blows).
 pub const BOWLED_CLIP: u16 = 173;
 
-/// Whether a knock of the strength `strength` (`+0x24D`) plays its creature's hit clip: above 10
-/// (`0x4FF0B0`'s kicks, the roar 1014, the cannon 1087 and the blast 1091; docs/re/arts.md, "The
+/// Whether a knock of the strength `strength` (`+0x24D`) plays its creature's hit clip: above 10,
+/// as `0x4FF0B0`'s kicks and the blast 1091 test it; the roar 1014 and the cannon 1087 play it
+/// with no test, their strengths (`52 + 4·L`, 100) always above 10 (docs/re/arts.md, "The
 /// kicks", #3141).
 pub fn knock_plays_hit_clip(strength: f32) -> bool {
     strength > 10.0

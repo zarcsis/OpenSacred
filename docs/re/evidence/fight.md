@@ -1,0 +1,761 @@
+# The evidence of docs/re/fight.md
+
+What runs of the original showed, as docs/re/evidence/README.md tells.
+
+## The animals' foe: a rabbit and the item 7203
+
+**Seen** 2026-11-22 under the driver of #448 (a Seraphim's new game at 3250,2500): a rabbit 516 of the side 6 made beside her was peaceful to her (the driver's `creatures`, which asks `0x549000`); with the item 7203 put into her hand (`wear 7203`, the slot 13) the same rabbit and the fills' rabbits about her were hostile to her, and a creature of the side 3 beside them peaceful as before.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
+## A ridden horse's side: arrows and spells at a rider across a sector's border
+
+**Seen** again 2026-11-23 for #3083 with the god mode off (docs/re/horses.md, "What strikes a ridden horse"): the arrows of a fill's archers struck the rider himself in the sector where he mounted (37 strikes) and through his horse after he rode across a sector's border (37 strikes, hits of 131 to 145), the spells' hits of three orc shamans struck him twice in his mount's sector, once himself and once through the horse, and the horse's health never fell until a lethal blow felled it in his place.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
+## The decision's tick: the melee's updates traced
+
+**Seen** 2026-12-05 in the traces of #4300 (re-read for #4306; each update of the creatures logged at its entry and its return): goblin warriors 76 striking the hero about 4133,2657 ended 22 strikes, each taking the sub-state 6 in the update that ended it, deciding at the next (4.2) and striking at the one after, every time; a goblin of a group about 3140,2744 whose walk in the sub-state 6 ended decided at the next update (4.1) and walked at the one after (4.2, the moving action); the guard 23, deciding as it strolled, stood in that update (4.1, the action 0.1) and walked at the next (docs/re/ai.md, "The ticks before a fight acts"); an archer of the garrison of 52,39 sent to melee from its sub-state 1 decided its melee at its next update and struck at the one after (docs/re/fight.md, "The tick between the decision and the move").
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## Stepping off its target: goblins under the Vampiress's dash
+
+**Seen** 2026-12-04 in the running original (the driver of #448; the Vampiress's new game, `arts learn 1028`, `cell 4133,2657`, `god on`, `time 12:00`, a goblin warrior 76 of level 1 spawned hostile at −2,+2, then from the same save one at +2,−2, `arts ready` and `arts make 1028` on it; its states polled every 0.1 s, and probes at `0x4E1EB5`, `0x4E1F09`, `0x4E4677`, `0x4E4474` and `0x4E46C0` reading the goblin's place and the target's in world units):
+- 1028 put her on the goblin's own place, (221746, 142696) both; the goblin, striking her, ended its strike, and its states went 4.6, 4.1 and 4.2 a tick apart, 0.3 to 0.5 s after the order in the first run and 0.6 to 0.8 s in the second;
+- at the tick of 4.2 the roll gave 123 degrees in the first run, the point (221691, 142779), 100 from its place at that angle, and 338 degrees in the second from (221907, 142536), the point (221999, 142498); the issue's run of the same commands had its goblin step along the world's −y;
+- the goblin then went 33 to 43 units a tick along that line, steered to the mirrored point at each of the next two ticks (`0x4E4677`), 33 and 67 from her, and struck at the third (`0x4E46C0`), 109 and 101 from her in the two runs; so its bound `R − 15` lay between 80 and 100, 85 for its `R` of 100, as the step's 100 gives it, and as the first goblin steered by the mirror at 79 from her before the dash shows;
+- before the dash, the first goblin coming on stepped back from 75 to the point 100 from its place away from her, (221773, 142669) to (221703, 142739) (`0x4E1F09`), as the line gives it;
+- the Vampiress, from the same save, clicking a third goblin held by the driver's `hold` 60 from her went 4.0, 4.1 and 4.2 a tick apart, her class's test answering 1 at `0x4E1E31`, without a move.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## The heroes' class's push: the Vampiress and a creature of the type 1
+
+**Seen** 2026-12-04 for #4156 in the running original (the driver of #448; the save `all-arts-vampiress`, the Vampiress of level 1 at 4144,2655 at 12:00 under the god mode; probes of the push `0x4E4589`, the band's strike `0x4E46C0`, the event 4's case `0x52EE60` and its turn `0x52F0AC`, the state 2's walk `0x4EE26A`, the moving action's order `0x4F5158` and its walk backwards `0x4F4F8D`, reading places in world units):
+- her push: a goblin warrior 76 of level 1 made hostile 3 cells off, both sped up by the driver's effect 28 of 4 so that they ran at each other, and her click on it; at 44 from it (her `R − 15` 85, `R + 45` 145) she sent it the event 4 of the mode 1 and the walk's mode 17 to the point 85 from her along the line through it, (222248, 142340) from her (222307, 142399), each part of the offset −59, −31·85/44 cut toward 0; the goblin, in its melee (the AI's state 4) and moving, took the state 2's walk in that tick with the walk's mode 17 and walked backwards, the bit `0x800` set at each of its three ticks; her blow came 0.33 s after the push and missed, and the goblin struck at her again 1.4 s later from a cell back;
+- pushed: a creature of the type 1, of the heroes' class, made hostile 1 to 5 cells off and sped up so, came at her and pushed her in four runs, at 44 to 63 from her (its `R − 15` 70, `R + 15` 100); its point lay 6 to 26 from her along each axis, and she, standing (the action 0) or striking (the action 3), only turned (`0x52F0AC`); in some 20 runs where she walked past it or into it, no push found her moving, the creature catching her only as she stood;
+- her own clicks on the ground came as the event 4 of the sender 0, the mode 2 and the walk's mode 0, the state 2's walk in the same tick and the moving action's order with her gait 2 (`+0x1F8`), a run.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## Where a creature that comes on stops: goblins at the Mage
+
+**Seen** 2026-12-04 in the running original (the driver of #448; the save `all-arts-mage`, the Mage at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2 six times; probes of the come-on `0x4E20C5`, of the moving test `0x4E4552` and of the strike `0x4E46C0`): every goblin came on from (−107, +107) of her, 151 off, and one tick later, 6 or 7 frames, stood in the band and struck at once: the five that ran had stepped 19 units along each axis, to (−88, +88), 124 off (124.5), and the one that walked 11, to (−96, +96), 136 off (135.8); its `R + 15` was 145, `R` 130.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## The strike's end and its chain: a goblin's strikes at the Seraphim
+
+**Seen** 2026-10-22 for #466 in the original frame by frame under the driver of #448: the AI's state 4 between two strikes stepped about every 0.1 s, the sub-state 6 for 6 or 7 frames and the sub-state 2 for 6 or 7, then the strike.
+Observed with a goblin warrior of level 1 at the Seraphim standing 119.5 off (`R + 30` 145): the halves 38 to 40 frames each, the hit 633 to 733 ms into the strike; a chained strike 77 to 82 frames after the last one's start, one through the AI 89 to 93; 15 of 47 strikes chained (about the one in four), 1.49 s apart on average over 77 strikes.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## A hero's strike: a click in mid-strike and a Ctrl click on the ground
+
+**Seen** 2026-11-23 for #3568 under the driver of #448, the Mage of "A hero's chain: the Mage's runs" below with a sword in his hand: a click 0.4 s into a Mage's strike with a sword, before its hit, waited at eight ticks (`0x53AC2A`) and reached no decision; a Ctrl click on the ground raised the chain to 1.1 in a strike's first half, and the landing in the same tick set it to 1.0; so a hero's strikes stay at 1.0.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## The second hit: an Amazon's, goblins' and a skeleton warrior's swings
+
+**Seen** 2026-11-24 (the driver of #448, the Seraphim of level 1 at 3250,2620 under the god mode; an immortal Amazon 316 of level 1 made hostile two cells off with empty hands, whose model's one bare-handed attack `AMAZ_ATTACK_BH_A` carries the fractions 0.238929 and 0.449757; the step probed at `0x4EA2A5` with the block's `+0x38`, the clip's length, what was left of it and the two fractions it read, the NPC's leaving probed at `0x4E726C`, the strikes traced): in each of 8 swings the step read both fractions and ran at each tick until the first past 0.2389 (0.21 of the clip played at the tick before, 0.31 to 0.33 at the hit), the strike and the leaving came in that tick, and no step ran again before the next swing's clip; goblin warriors 76 beside her, of one fraction, did the same.
+- **Seen** 2026-11-23 for #3314, so explained: a grave's skeleton warrior with a dagger, swinging the stand-in timed by the record 0 (a second fraction of 0.508987), hit once a swing, its step not run again after the first hit before its next swing (docs/re/motions.md, "Where the model lacks the slot").
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## The hero's defence: Shift held among four foes
+
+**Seen** 2026-11-22 under the driver of #448 (a Seraphim of level 1, the item 7203 in her hand, in the god mode among four hostile creatures that struck her; Shift held for 600 frames by the driver's `key`, probes at `0x546452` and `0x56B998`, the hit chance's calls traced): the clip's start was reached every 95 to 99 frames, 1.6 s, for as long as the key was held, her arm raised before her in the frames.
+The strikes at her met `D` 24.4 before the key and 195.2, eight times it, while the clip was in play, a goblin's chance to hit her of `A` 14.3 falling from 0.370 to 0.068; a hit that landed then met her four resistances at 31.05, 3.54, 3.05 and 3.51, twice the 15.53, 1.77, 1.52 and 1.75 of the hits before.
+The strikes resolved 0.10 to 0.23 s after a clip's start met the plain 24.4, and those at the start's own frame and from 0.35 s after it the 195.2: a gap of about a quarter of a second in each 1.6 s (**hypothesis** for its cause: the standing clip comes into play between two defending clips, and the slot in play is the defending one again only once the blend to the new clip ends, docs/re/motions.md, "Where the model lacks the slot").
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## The hero's defence: Shift among a town's children
+
+**Seen** 2026-11-23 for #3150 in the running original: the Seraphim among a town's children played her defending clip (the slot 54, from the ordered clip's start `0x544C39`, at the blend 0.25 and the rate 1.54) one tick after the stance that the same run gave her, after 6 of the 7 shoos that left her a run before the look, and her standing slot 2 some 0.83 to 0.88 s after it, the clip of 1.94 s played at 1.25 · 1.54 and ended 0.2 s before its end.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## From a shot's end to the next: the druid's and the soldier's ticks
+
+**Seen** 2026-11-21 for #3303 under the driver of #448, its probes of `0x542B20`, `sdk_WAKE`, `0x547070`, `0x4E0300`, `0x4DBFC0` and `0x4DCB80` on an ice druid, a soldier 279 and four thieves 304: the next shot came 0.20 to 0.45 s after the last one's end, the median 0.23 s, over 140 shots of the soldier, and 0.30 to 0.67 s, the median 0.43 s, over 182 of the druid.
+The druid's ticks were **seen** one by one 2026-11-23 for #3572 (the look one to three ticks after the end in 356 shots, its idle handler's search in the look's tick, the state 8 at the next and the shot at the one after in 355, docs/re/fight.md, "The archers"), the archer's one tick from the look to the shot by code alone, which the soldier's two to four ticks fit.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## The shots' chain: thieves of a fill, a soldier and druids
+
+**Seen** 2026-11-21 for #3303 under the driver of #448: four thieves 304 of a fill, about 15 cells from the hero, took the state 8 once in each shot and shot 0.1 faster each time, their rate from 1.4 to 2.38; a soldier 279 of a fill 6 cells off shot 140 times at the rate 1.4, and three ice druids made by the driver 300 times at theirs, the chain 1 (**hypothesis**: the thieves' group's alarm sent them, docs/re/fight.md, "The shots' chain").
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## The tick between the decision and the move: the garrison's archers
+
+**Seen** 2026-12-05 in the trace of #4300 (re-read for #4306; the garrison of 52,39, the Gladiator at 3365,2530 under the god mode and a goblin warrior 76 spawned hostile and immortal at 3380,2531, each update of the archers of the type 288 logged at its entry and its return): 13 decisions of four archers took the sub-state 1.
+- Of the 9 taken standing, 8 walked at the archer's next update (5 walking backwards, the bit `0x800` set, as a back off walks in one case of two, and 3 at a run), and one, the archer 32, went to melee there, decided its melee at the update after (4.2) and struck at the one after that (the action 3).
+- The 4 taken as their archers strolled were walking at the next update, the stroll's action going on; the archer 34 walked on along its stroll's line for five updates in the sub-state 1, and walked off at the first update whose action was no longer the move, as a back off waits for it.
+- The archer 32, backing off at a run from its decision's next update, shot two updates after its back off began, still moving, its distance past 300 by then as the shot of a moving creature in the sub-state 1 wants (by code; its target's place was not logged).
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: the runs at 48,22
+
+**Seen** 2026-12-05 for #4310 under the driver of #448, the runs that the entries below share: the fill of 48,22, seven black riders of the level 27, two of them with the bow, about the Seraphim under the god mode at 3103,1461 and then put at 3110,1471; each update of the riders and their horses logged with the state 8's branches, `0x4D4B70`'s answer, the idle take-up (`0x5442A9`) and the horse's wake (`0x5444AC`).
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its decisions
+
+**Seen** in the runs of "A rider at range: the runs at 48,22" above: the riders 313 and 593 from the hero shot in their decisions' updates, 29 shots each in 25 s, and never reached the sub-state 1; the rider 705 away took the sub-state 1 at each of its 31 decisions, `0x4D4B70` answering 0, the hero not striking it.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its sub-state 1
+
+**Seen** in the runs of "A rider at range: the runs at 48,22" above, at 705: at the update after each decision the rider's test was reached with that distance and the shot followed in that update; not seen: a shot cutting a come-on, the give-up, and a rider nearer than 250.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its horse's gait in the come-on
+
+**Seen** in the runs of "A rider at range: the runs at 48,22" above, in each tick: the rider's update came before its horse's; the horse entered its update with its rider's gait 0, which the handoff copies, and left it with the gait 2 that its bend writes (`0x4F4C4D`); the bend's points were not logged (docs/re/fight.md, "Its place while it fights" for the come-on seen).
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its horse standing between its shots
+
+**Seen** in the runs of "A rider at range: the runs at 48,22" above: the horses of the riders shooting from 313, 593 and 705 stood at one place through all their updates (230 in 25 s, 279 in 30 s), their action 0 and their gait 2.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its horse's wake
+
+**Seen** in the runs of "A rider at range: the runs at 48,22" above: the rider's update came first, the shot ended in it (its action 0), its horse woke it in the same tick, its idle handler took the hero up at the next and it decided at the one after, shooting there from 313 and 593 (eight ticks from a shot's order to the next) and at the tick after from 705 (nine).
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its shot of six ticks
+
+**Seen** 2026-12-05 for #4315 (the driver of #448; the fill of 48,22, its riders of the level 26, about the Seraphim of the level 27 under the god mode at 3103,1461, the rider 1195 with the bow shooting at the hero's hired archer 1546, 269 from it; each update of the riders logged with the calls of `0x593320`, the sub-state 1's entry `0x4DD5BD` and its read of the clip `0x4DD8DF`, the sub-state 2's store `0x4DF099`, the end `0x4DFD47`, the blend's end in `0x5941A0` and the arrows' start `0x5BD2D0`): 19 shots alike, each asking the slot 195 at the blend 0.25 and the rate 2.8, its stats' attack speed 140 doubled, the blend over 68 to 85 ms after the order on the render's frame, the clip 0.5619 s long on Granny's clock (its start the order's moment), the share of the clip read at the four ticks after the order 0.18 to 0.24, 0.36 to 0.48, 0.53 to 0.68 and 0.71 to 0.83, the arrow at the fourth, the sub-state 2 at the fifth, the end at the sixth, the take-up at the seventh, and the next shot at the eighth, every one of the 18 gaps eight ticks; its chain stayed 1.0.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A rider at range: its come-on from where it last stood idle
+
+**Seen** in the runs of "A rider at range: the runs at 48,22" above: the hero put 1,080 from where the rider 1053 had last stood idle, the rider ordered the come-on at each of its 279 updates in 30 s, the rider's test reached with 1,080 each time, and never shot; its place never moved.
+Its horse rode back and forth on that side of the hero, 483 to 835 from it at some 39 units a tick, for 12 s, and then stood 539 from it in its moving action's sub-state 2 to the run's end, each come-on ordered anew keeping that sub-state (`0x4DC7DC`–`0x4DC7E5`).
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A player's follower at range: the hired archers of 52,39
+
+**Seen** 2026-12-05 for #4309 under the driver of #448, the runs that the entries below share: the garrison of 52,39's archers 30 and 32 of the type 288, hired by the driver's `hire` as `SetNPCState`'s `0x4B` hires, against goblin warriors 76 made hostile and immortal, the Seraphim under the god mode on the meadow about 3300,2585; each update of the follower logged with the state 8's branches, `0x4D4B70`'s answer, the events `0x100` (`0x52FB25`), the strikes' tails (`0x535C4B`) and its arrows' flights (`0x5BB010`), and the strikes traced; six runs, 80 shots.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A player's follower at range: no switch to melee
+
+**Seen** in the runs of "A player's follower at range: the hired archers of 52,39" above: `0x4D4B70` answered 0 at each of the follower's 67 decisions, 14 of them while its target struck it from beside it (112 to 133 away), where an archer of no master goes to melee in one case of two; it shot in its decision's update from 557, 499, 436, 435, 368, 333 and 305.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A player's follower at range: its shots' distances
+
+**Seen** in the runs of "A player's follower at range: the hired archers of 52,39" above: its 80 shots came from 55 to 1,474 from its target, from where it stood or walked, and not one back off, come-on or going round was ordered.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A player's follower at range: its shots cutting its walk
+
+**Seen** in the runs of "A player's follower at range: the hired archers of 52,39" above: walking round a copse after its master, it decided as it walked and shot so eight times, each shot stopping its walk.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A player's follower at range: how far its shots went
+
+**Seen** in the runs of "A player's follower at range: the hired archers of 52,39" above:
+- Its shots from 1,136 and 1,457 sent it back to the state 8's sub-state 0 as they started, and the decision of the next update left it in the state 0.
+- The arrows of its shots from 1,457 and 1,390, nearly up the screen, flew their 1.5 s, 1,221 along their lines, and ended 150 short of the goblin, striking nothing; from 1,303 its arrow reached the goblin and struck it.
+- Standing below a copse whose cells may not be walked on, and then walking round it after its master, it shot eight times from 1,136 down to 194 with no straight line: each arrow ended at the copse after 29 to 391, and none struck; its ninth, from 116 with a straight line, struck.
+- In another run, walking up from a road past a rock and bushes, its 14 shots from 1,474 down to 557 struck nothing, the first three beyond the arrow's reach (the arrows not logged; **hypothesis** for the others: cells on the way that may not be walked on), and every shot from 499 on struck.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A player's follower at range: what ends its fight
+
+**Seen** in the runs of "A player's follower at range: the hired archers of 52,39" above:
+- Each of its 80 shots left it in the AI's state 0.
+- In its band it stood, and the event that sent it again, its foe's strike at it (the tail) or its foe's alert as the foe came at its master (the event `0x100`), came in the end's own tick or up to five ticks after it, once 26.
+- Outside its band, its master not fighting, its idle handler gave it the state 2 at the tick after the end and its behaviour walked it after its master, until its foe's alert at the master sent it again, in the end's own tick or up to twelve ticks after it, its decision taken as it walked.
+- Released 1,563 from its master, it was put some 530 from it at once, 1,024 over the zoom 2 (docs/re/ai.md, "Put near the master").
+- Not caught: its behaviour taking its fighting master's target, the one run with the hero fighting finding the follower in its band under its own foe's blows.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: the Mage's runs
+
+**Seen** 2026-11-23 for #3568 under the driver of #448, the runs that the entries below share: the Mage of a new game in the god mode at 3283,2533, a long bow 1733 and a kite shield 1200 in his hands, shooting at an immortal goblin warrior 76 a few cells off; probes at the field's reads `0x4DCCFD`, `0x4DF18D` and `0x4E5067`, its raises `0x4DF2AA`, `0x4DC51A` and `0x4E14AD`, its stores `0x4DC5B5`, `0x4E1443`, `0x4E14EF`, `0x4E7230` and `0x4E8513`, and the state 1's tests `0x53AB5A`, `0x53AB68` and `0x53AC2A`.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: a hold's goings on
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: a hold from 1.0 rose by 0.1 at each going on to 1.5000001 and stayed there.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: a click in mid-shot
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: a click 0.4 s into a shot found the action 5 at nine ticks running (`0x53AB5A`), reached no raise, and the shot ended unheld; the state 8 came at the next tick and the new shot 0.33 s after the end, at the chain 1.5000001 as before; a Ctrl click on the goblin did the same.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: Ctrl clicks on the ground and their arrows
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: at 1.5000001 such a click 0.6 s into a shot reached the raise, and the shot went on at 1.6000001, its target no object, the button up, and then ended; the next click's shot started at 1.6000001, a Ctrl click on the ground raised it to 1.70000017, and one more, whose press and release fell in two ticks and so reached the decision twice, raised nothing and made the shot go on once more.
+**Where its arrows fly, seen** 2026-11-23 for #3577 (#3601; the driver of #448, the Seraphim of level 1 at 3283,2533 under the god mode with a long bow 1733, immortal goblin warriors 76 striking her from two cells off, the Ctrl clicks on the ground 6 cells west of her, at 3277,2533, and 6 north, at 3283,2527, timed from the shot's start in the log; a probe in the arrow's start at `0x5BD41B` reading its place, its direction, its target's word `+0x204` and its shooter):
+- the decision's new target is the order's word, the clicked point's world `x` (175,890 and 176,211 for the two clicks, within the cells 3277 and 3283 at 53.66563 a cell), and the arrow's direction is the unit line from the shooter's hand to the click's point: every arrow of such a shot left at (−0.7093, −0.7049) toward the first point and (0.7071, −0.7071) toward the second, whatever the creature shot at before, and struck nothing;
+- a Ctrl click 0.15 s into a shot at a goblin, before its arrow, sent that shot's own arrow (0.33 s into it) and the going on's (0.77 s later) to the point;
+- a Ctrl click 0.45 s into a shot at a goblin, after its arrow had flown to the goblin, made the shot go on without a new clip, and the going on's arrow, 0.75 s after the first, flew to the point;
+- a Ctrl click after the shot's end started a new shot at the point;
+- in all, the shots and their goings on played at the chain 1.7 (the rate 2.159, 1.27 × 1.7) once it had been raised so.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: a strike's reset
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: with a sword 1753 put in the bow's place at the chain 1.70000017, the first click on the goblin set it to 1.0 at the decision and the strike started at 1.0; with the bow back, the next shot started at 1.0.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: what keeps it
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: single clicks' shots started at 1.5000001, 1.6000001 and 1.70000017 as the chain stood; at 1.70000017 after a walk of six cells away and back, after the target was killed and another shot at, and after two casts of the spell 5, whose clip (the slot 155) played at the cast's own rate 1.2 with no chain; at 1.5000001 after a save and its load.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## A hero's chain: a hold's first shots
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: a hold released after the going on that raised the chain to 1.4000001 left it so; the next hold's first shot started at 1.4000001 and its first going on took its speed at 1.4000001 and raised the chain to 1.5000001, the later ones at 1.5000001.
+So were the two first shots of #3563's second hold, "at the chain 1.5 but for its first two shots" (docs/re/movement.md, "The motions' own factors"): its first hold had left the chain at 1.4, which it still was after the hero had stood some 70 s with the goblin striking at him, and the chain was still 1.5 at the shots of a crossbow put into his hand after.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## The containers made again: the records of a new game counted
+
+**Seen** 2026-11-09 for #2292 in the running original: a trace of `0x4946C8` in the Seraphim's new game counted 1,881 records.
+
+The claims it bears: docs/re/fight.md, "Doors in the way".
+
+## Doors in the way: a goblin at the merchant's door of 50,40
+
+**Seen** 2026-10-25 (#227, check 28) at the merchant's door of 50,40, the hero inside on the building's floor and a goblin warrior outside:
+- with the door closed and unmarked, as it starts, the goblin searched every 0.3 s and found none, staying idle;
+- with the door opened and closed again by the hero, the goblin walked to its outer point (the AI's state 1, the door its target) and the door opened;
+- it then stayed outside, since no straight line leads from the ground to a hero on the building's floor, and an open door is no candidate.
+The hero's door, open, stayed open for two minutes at dusk while the townsfolk inside walked through its cell, where an unmarked door that a passer-by had opened was closed again within 0.5 s.
+
+The claims it bears: docs/re/fight.md, "Doors in the way".
+
+## The hero's click: the walks to the door 1383 of 58,1
+
+**Seen** 2026-11-26 for #3831 under the driver of #448: the Seraphim in the dungeon hall of 58,1, the door 1383 of the type 5700 at 3724,88, its trigger 4225 on the cells 3723,88 and 3724,88, the one way into the kitchen of the rows 78 to 87; probes at `0x53A3C7`, where the point is taken, and at `0x53BF09`, as the event goes, with traces of `0x4F7710` and of the trigger's set and reset.
+From 3718,93 in the hall, 419 from the door, the click on the closed door took the point (−30, +100) from the door's position, 104 from it on the hall's side, in the cell 3723,90.
+The hero walked its way there, by 3719,93, 3719,92, 3720,92, 3721,91 and 3722,91, in 1.4 s, stopped 25 short of the point (24 and 7 along the axes), 120 from the door, and the door opened as it stood, 1.43 s after the click, its trigger's state 0 to 1.
+- From the kitchen at 3720,82 the click on the open door took the point on the kitchen's side, (−74, −120) from the door's position, in the cell 3723,86; the hero walked to 3722,86 in a second, 157 from the door, and the event closed the door, its trigger's state 1 to 0: a click on an open door closes it.
+- From 3722,86, within 25 of that point along each axis, the click on the closed door opened it at the next tick, 0.12 s after the point was taken, the hero not moving.
+
+The claims it bears: docs/re/fight.md, "Doors in the way".
+
+## From the AI's states 4 and 8: the Seraphim's melee and the door 1383
+
+**Seen** 2026-11-26 for #3832 in the setup of "The hero's click: the walks to the door 1383 of 58,1" above: with the door 1383 marked by the hero's earlier opening and shut again, the Seraphim in the kitchen at 3722,86 clicked a hostile scorpion (69, of the class 2, which seeks no door itself) at 3716,93 in the hall; her melee's sub-state 2, standing, called the door search from `0x4E4931`, which found the door, the melee's next read of its target named the door 1383, and she stood after in the AI's state 0 with no target, the door shut.
+
+The claims it bears: docs/re/fight.md, "Doors in the way".
+
+## Across a building's levels: casts, arts and shots at the merchant's house of 50,40
+
+**Seen** 2026-11-26 under the driver of #448:
+- at the chapel of 50,39, the Seraphim outside on its steps, three black mages (267) on its floor 1 stood idle 60 s and cast nothing, their line failing at the porch (docs/re/drawing.md, "Buildings: masks and layers");
+- at the merchant's house of 50,40, its door at 3256,2578 opened by her, its exit at 3256,2579 walkable on the house's floor 1 and the cells south of it no building's: black mages made inside at 3256,2576 and 3255,2575 stood on the floor 1, she outside on the ground from 3256,2581 to 3256,2587, and the idle handler's line from each (a probe at `0x54413D`: their `+0x24` 1, hers 0) answered 1, so that they took their fight at once (the AI's states 4 and 6);
+- a mage's cast from the floor 1 (the spell 26) was refused: the launch test (`0x51E1BC`) answered 0 for the caster's layer `0xB9667` (the house's floor 1, record 759399), the cast's start answered 0 (`0x51D23E`), its action stood at 4.5 and no sight (791) was made inside in nine runs of two or three mages; each mage went out by the door onto the ground and cast there, its meteors (823) falling about her;
+- two ice druids (141) of level 10 made inside took a weapon art from the floor 1 at her (the AI's state 11, the action 9), and one a cast that was refused as the mages' (4.5); what the art did was not read.
+- **Seen** 2026-11-26 for #3857 under the driver of #448, at the same house, its door open, the Seraphim of level 1 under the god mode:
+- her weapon art 1071 (the launch type 1) ordered from the floor 1 (her layer `0xB9667`) on a goblin warrior at the exit on the ground was refused (`0x4FD484`, 0); ordered from the ground at 3256,2583 on a goblin on the floor 1 at 3256,2577, the test took the goblin's layer `0xB9667` against her 0 (`0x51DD2A`) and refused it; each time she stood where she was, no clip played, the art's regeneration stayed at 0, and nothing came in the game's log or on the screen;
+- her spell 15 (the launch type 3) ordered from the floor 1 on that goblin and on a villager outside was refused at the point's test (`0x51DEF3`: the layer 0 of the point's floor 0 against hers), its regeneration at 0; ordered from the ground, the driver's order, which names no floor of its point (its sender's search skipped), put the point on the ground under the house and the test refused it at its cell after its line had passed, so the refusal of a point on a floor from the ground is by code alone;
+- an ice druid made inside cast its spell 17 (the launch type 2) from the floor 1, the test answering 1 (its target not read), and made its 1018 (the launch type 5) there at her on the ground, so that it took the staff of the effect 16 across the levels (docs/re/arts.md, "The special weapon arts");
+- its shots from the floor 1 at her on the ground within 300 (about 289 and 268, two runs) struck nothing: no strike of its in 6 and in 12 readings of its shot's action, its bolts (875) made; once out on the ground it struck her;
+- a druid at 3258,2576 on the floor 1, her at 3256,2586 (about 547 from it), stood 20 s in the AI's state 0 with her as its target and shot nothing, its line failing at the wall; one at 3252,2577 the same at about 304 and 528;
+- a shot through the open door from 300 to 800 was not seen: in two runs the druids left the door's axis, or walked out onto the ground before they had their staff.
+
+The claims it bears: docs/re/fight.md, "Across a building's levels".
+
+## Across a building's levels: a druid's refused spell 17
+
+**Seen** 2026-11-26 under the driver of #448, at the merchant's house of 50,40 of the entry above: a druid's casts of the spell 17, of the launch type 2, were refused eight times in 17 s, 0.4 to 2.9 s apart, and once accepted among them; their targets were not read.
+
+The claims it bears: docs/re/fight.md, "Across a building's levels".
+
+## The hero's held shot: the pointer moved onto another foe
+
+**Seen** 2026-11-23 for #3578 (#3601; the Seraphim with a long bow 1733 as above, the button held 8 s on one of two immortal goblins striking her from two cells off, the pointer moved onto the other 2.4 s in, the arrows' starts probed at `0x5BD41B`): the three arrows before the move flew to the first goblin, the third leaving 0.8 s after the move from a going on that came just before it; from the next going on every arrow, four of them, flew to the second goblin and struck it, the shot going on without a new clip, so the turn comes at the first going on after the pointer reaches the other foe.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The hero's held shot: the Mage's goings on
+
+**Seen** 2026-11-23 for #3563 (the Mage with a long bow, the button held on a goblin warrior; docs/re/movement.md, "The motions' own factors"): each going on set the speed `1.25 · 1.15 · c · 1.4` of the chain `c` before its raise, the chain rising from 1.0 by 0.1 at each and staying at 1.5 (1.5000001 in single precision, which is not below 1.5); the clip's end lay seven eighths of its length before the change after the going on, and its start that end less its length at the new speed.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## A gun's shot: the Dwarf's musket and pistol
+
+**Seen** 2026-11-28 for #3960 under the driver of #448 (the Dwarf of the shipped `hero06.pax` at the Underworld's start, the god mode on; an immortal goblin warrior 76 of the level 20 made hostile 6 cells east; a click on it; probes of the clip's player `0x593320`, the flash's start `0x7C3AC0`, the line's test `0x4DD2B4` and its yes `0x4DD306`, the strike's resolution, the arrow's start `0x5BD2D0`, the impact's start `0x7B9180` and the shot's end `0x4DF099`):
+- with the musket 1849 the clip of the slot 139 was asked at the blend 0.25, the loops 1 and the rate 1.144 (143 over 100, times 0.8), and in the same frame came the flash, the line's yes and the strike, 125 of damage at the goblin 6 cells off; the shot's end came 0.865 s later;
+- with the pistol 1855 the slot 242 at 0.25 and 1.43, and in its frame the flash, the line and the strike, 238 at the goblin 3 cells off; the end 0.749 s later;
+- neither reached the arrow's start nor the impact's; the frames show the flash at the muzzle, the pistol's the larger (its scale 2), the damage's number over the goblin at once, and nothing between them;
+- each strike drew a pink beam from the goblin to the Dwarf: the leech 841 of the shipped Dwarf's items (`0x570B97` probed; docs/re/effects.md, "The laser beams"), the resolution's, not the shot's;
+- the blend of 0.25, where the start gives a gun's clip 0 unless its shooter has `+0x200` bit `0x8000`, says the hero had that bit (**hypothesis**: what sets it not read).
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The shot's steps: a soldier's, druids' and the Mage's shots
+
+**Seen** 2026-11-21 (#3303; the ticks 0.10 to 0.12 s):
+
+- a soldier 279 with a bow, 6 cells from the hero: the slot 114 (`SOLD_ATTACK_BOGEN_A`, 2.78 s) at the rate 1.4, so 1.589 s long, its `a` 0.609467; the blend ran at the tick after the start and was over at the second; no arrow at the fraction 0.6085 and one at the next tick's 0.6715; its 140 arrows left 0.97 to 1.08 s after the shot's start, the shot ended 0.18 to 0.23 s after the arrow (two ticks), about 0.35 s before its clip's end, and the next started 0.20 to 0.45 s later, an arrow each 1.38 to 1.75 s (the median 1.50 s);
+- an ice druid with the effect 16, 5 to 6 cells off: the stand-in clip of the slot 89 at the rate 2.1, 1.242 s long, its `a` the record 0's 0.401854; its 194 bolts left 0.47 to 0.72 s after the shot's start (the median 0.55 s, the fifth tick), the shot ended two ticks later (0.17 to 0.32 s) and the next started 0.30 to 0.67 s after that, a bolt each 0.97 to 1.42 s (the median 1.20 s);
+- an ice druid with the effect 17: no clip of its own, its stance `ICEF_FIDLE_BH` in play (0.82 s, 0.656 s a loop, or 0.5046 s where the druid's search of a way as it took its target up again came after the stance's blend, docs/re/motions.md, "Where the model lacks the slot"); its 106 first bolts left at the tick after the start, the second one to five ticks later (0.08 to 0.53 s, the median 0.12 s) as the stance's loop passed 0.6, the shot ended at the next tick and the next started 0.30 to 0.60 s later, a pair each 0.62 to 1.22 s (the median 0.87 s).
+
+**Seen** 2026-11-23 (#3563; the probes of docs/re/movement.md, "The motions' own factors"): the Mage clicking once on a goblin warrior beside him with a long bow, the slot 114 (`MAGE_ATTACK_BOGEN_A`, 4.70 s, its own factor 1.4, its `a` 0.688136), asked at the rate 1.15: the speed 2.0125, the clip 2.3354 s long, the blend over at the second tick; no arrow at the fraction 0.6852 and one at the next tick's 0.7137, 1.667 s after the start, where the clip at `1.25 · 1.15` alone would have played 3.2696 s and loosed after some 2.25 s.
+
+**Seen** 2026-11-23 for #3572 (the driver of #448; the Seraphim of level 1 under the god mode on the grass at 3283,2533 and then at 3267,2533, ice druids of level 10 made hostile 5 to 7 cells west of her, in her sector and in the next, each with the driver's effect 17; probes of the hero's and each druid's update `0x5375C0`, of the look `0x547070`, `sdk_WAKE`, the idle handler's search `0x544217`, the state 4's change to 8 `0x4E03CD`, the clip player `0x593320`, the shot's read `0x4DD855`, its second bolt `0x4DE20A` and its end `0x4DFD47`; 2,649 ticks of 0.100 to 0.283 s, 0.108 s on average, and 359 shots of the slot 164 by three druids):
+
+- in every tick the hero's update, its look within it, came before each druid's, six druids in two sectors (three dead or standing among them);
+- the shot ended at the tick after its second bolt, 359 times of 359;
+- the look that woke the druid came 1 (152 times), 2 (83) or 3 (121) ticks after the end, the first look of a later tick, the looks 3 or 2 ticks apart (rarely 1, after a long tick); its idle handler's search came in that same tick (356 of 356), the state 8 at the next (355) and the shot's start at the one after (355);
+- the first bolt left at the tick after the shot's start, its first read, where the stance's `a` of 0 looses it (355 of 356); the second at the next tick where the stance played at 1.0 (157 of 157), the shot so ending three ticks after its start, and 2 to 4 ticks after the first where it played at 1.3 (3 in 128 of 197), the shot ending 4 to 6 ticks after its start;
+- the stance played at 1.0 after a search one tick after the end (100 to 134 ms; 150 of 152), and at its pace's 1.3 after a search two ticks after it (200 to 234 ms; 77 of 83, the six others at 200 ms) or three (300 to 417 ms; 117 of 121, the four others' clip a walk), the blend of 0.2 s being over at the second tick or not quite (docs/re/motions.md, "Where the model lacks the slot");
+- from a shot's start to the next: 6 ticks (73 times), 8 (80) or rarely 7 (4) after a shot on a stance at 1.0, 0.60 to 0.98 s, 0.833 s the median; 8 (78), 9 (75), 11 (32) or rarely 7 or 10 after one on a stance at 1.3, 0.77 to 1.43 s, 0.95 s the median; 0.867 s the median of all.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The arrow: the Wood Elf's shot and the Seraphim's strike timed
+
+**Seen** 2026-10-24 (#785, the driver of #448 probing `0x4DD855` and `0x4EA1F0`): for the Wood Elf's shot the end lay 1.0019 s after the start, her clip's 1.34 s at the speed 1.3375 (`GameSpeed` 1.25 times her attack speed 1.07, Granny's parameter 2 as `0x413610` set it), with the loops 1; the Seraphim's one-handed strike had the length 0.98701 s, her clip's 1.9 s at 1.25 · 1.54.
+The Wood Elf's model was her type's, `ELVE_SORCERESS.GRN`: the probe saw the part of her clip left at 0.551 and then 0.434 at the action's steps, and the arrow leave at the second, 0.57 s into the clip, and strike a creature beside her in the same frame.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The arrow's frame: the Wood Elf's plain arrow and multi-shot
+
+**Seen** 2026-12-05 for #4229 in the running original (the driver of #448; `load all-arts-wood-elf` at 4133,2657 at 12:00 under the god mode with her bow, a goblin warrior 76 held at −4,+4 or −5,+5 and a left click on it, once plainly and once under the effect 21 of the whole value 5; `0x5BAA96` probed, in `0x5BAA60` after `0x623AD0`, at each step of each arrow):
+- the plain arrow went 588 to 613 frame units a second step by step by the frames' times, its direction (−0.9947, −0.0755, −0.0692) in the frame, and its world place 889 to 927 world units a second, 911 on the whole, along the world heading 138.9°, the screen's horizontal being 135°;
+- the multi-shot's five arrows left the same point with the same height's part, −0.0893, at the frame angles −175.68° and then −172.81° and −178.54°, −169.95° and 178.59°, 0.05 and 0.1 radians (2.865° and 5.73°) to either side of the first in the frame, each 602 to 606 frame units a second; their world headings were 138.8° and then 141.5° and 136.3°, 144.0° and 133.9°, turns of 2.5° to 2.6° and of 5.0° to 5.2° on the ground, where the game's are 2.86° and 5.73°.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The arrowproof's effect on the Dark Elf
+
+**Seen** 2026-11-22 under the driver of #448, of the effect alone: the Dark Elf's arrowproof learnt to 3 with 1 more of his items gave the effect 25 of the value 1.2 for 48 s, keyed by 1045, its whole value the id of its object (the adder's arguments, probed).
+Not seen: an arrow sent back and its hit, the driver's `spawn` making no archer (three soldiers 279 and ten thieves 304 all came on to strike); it wants a fill's archer.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The hero's attack: Ctrl clicks on the ground with a Gladiator
+
+**Seen** 2026-11-22 for #3346 under the driver of #448 with a Gladiator, the id read as the handler takes the state 4 (`0x52EEBD`): after a walk each such click struck the air; after an attack on a goblin still alive it struck that goblin again, the click on the ground beside it; after an attack on a goblin since dead, and with a living one left out of sight, he stood and struck nothing.
+The button held 7 s on the ground under Ctrl struck once at the press and once at the release (the release's own event 4, sent with Ctrl down, `0x617CBB`), and not between.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The hero's attack: one click and a held button
+
+**Seen** 2026-10-23 for #705 under the driver of #448, the hero's AI and action states read every 10 ms: after one click the hero struck once and stood; held for 150 frames, 5 strikes, for 1,000 frames, 20, and it stood after the release; while the button was held, the AI went from state 4 (its sub-states 0 and 2, about 0.1 s) to 0 and the attack action 3 stayed in its sub-state 1, its sub-state 2 playing the clip out on release; clicked again and again, each click in a strike's sub-state 2 started sub-state 1 anew, a strike each.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The hero's attack: the pace of a hold
+
+**Seen** 2026-10-23 for #704 under the driver of #448: the Seraphim of level 1, her button held on an immortal goblin warrior of level 1, struck 20 times 0.78 to 0.92 s apart, about 0.87 s on average, with no trend from the first to the last; clicked about three times a second, 1.0 to 1.4 s apart; and her `+0x210`, read every 10 ms, stayed 1.0 throughout.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The hero's attack: a click's ticks
+
+**Seen** 2026-10-23 for #617 under the driver of #448: with the target in the band, the AI's state 4 came at the click's tick, its sub-state 2 at the next, the strike at the one after, and its hit 4 ticks into it; eight clicks of the driver, 1.8 s apart, each struck its hit 0.80 to 0.90 s after the frame read just before the click, a call of about 0.1 s earlier.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The hero's attack: the Wood Elf's click on a goblin
+
+**Seen** 2026-10-24 for #784 under the driver of #448, the Wood Elf's new game at 3250,2511, her bow in hand, a left click on a goblin warrior, her AI's and action's states read about every 0.4 s: from 107 and from 537 she shot once at once where she stood, her AI's state 8.0 at the click's next reading, then 0.0 with the action 5.1 (the shot) for about a second, then the action 0.1; she neither came on nor backed off, and one click shot one arrow, which, as the creatures' do, hit a creature in its way first.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The hero's attack: the Wood Elf's shot's clip
+
+**Seen** 2026-10-24 for #786 under the driver of #448: the Wood Elf's shot played the slot 114 at the blend 0.25 (a trace of `0x593320`), the first of her class 7's attack slots, and its arrow struck about 0.56 s after the clip began, about 95 off (so it left about 0.4 s in); what she does farther than her band was not seen (the clicks there fell off the screen).
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## A strike's resolution: the two records probed
+
+**Seen** 2026-11-23 for #3480, the two records probed after their calls (`0x56B96A`, the attacker's at `[esp + 0xD4]`; `0x56B6D1`, the struck one's at `[esp + 0x144]`): an 801 against the goblins in the attacker's, an 810 against `0x80` in the struck one's, and the purple potion's part in both (docs/re/items.md, "The slots against a class of opponents (`0x568D70`)", "Seen").
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The levels' factor: the Seraphim of level 20 striking goblins
+
+**Seen** 2026-11-10 under the driver (`D` read at `0x56B8C6` and `0x56B8E5`): the Seraphim of level 20 striking goblins 76 of the levels 5 and 18, their `D` 31 and 83 taken to 1.24 and 44.839, the factors 0.04 and 0.54023, `(27/29 − 0.85)/0.15`.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The hit chance: the Seraphim striking a thief
+
+**Seen** 2026-11-10 under the driver of #448: the Seraphim of level 1, striking an immortal thief 313 of level 1 beside her, landed 18 of 21 strikes, about the chance of 0.71 that the oracle's formula gives on the same values, the driver's `stats` giving the values of the thief and of the hero.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The factor of the attacker's level: the bandits of level 0
+
+**Seen** 2026-11-21 for #2870 in the running original: the bandits of 83,54, of the level 0 that their sector without levels holds them at, struck the Seraphim of level 1 for 75, the cap of `E` 1 on bronze, then for her last 44.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The factor of the attacker's level: a goblin's strikes at the Seraphim
+
+**Seen** 2026-10-23 for #615 under the driver of #448: a goblin warrior (76) of level 1 striking the Seraphim of level 1 rolled the physical damages 19.467, 17.37 and 17.658 (after `ProzDmg`), which came through her resistance of 2.2414 as 17.457, 15.385 and 15.669, and she lost 11, 10 and 10, the sums times 0.65 (11.35, 10.00 and 10.18) rounded; over 41 strikes its hits were 6 to 11, 8.4 on average.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution", and docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The damage's numbers: two bolts' numbers at one place
+
+**Seen** 2026-12-05 for #4240 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00, 1100 made on himself, a goblin warrior 76 of level 1 held two cells off and the Daemon's 1103 made on it, whose two bolts struck it for 30 each at one tick; `0x41E731` and `0x41E753` probed, the box wanted and the box laid): both numbers wanted the box at (346, 264) of the text 29 by 10, laid as 31 by 12; the first stood there and the second at (346, 250), and so at each frame as they rose a pixel every 40 ms or so; with them a third text, 104 pixels wide, over the hero: the experience that the kill gave, which the game shows too.
+- **Seen** in the same capture: the two numbers stood one over the other from 2.0 s after the order to 2.8 s, showed at about half strength at 4.0 s, 2 s after the hits, and were gone by 6.0 s, as the fade of 60 a second gives, where #470's earlier sighting had them gone 1.5 to 2.2 s after the hit.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The record's damages written back: a fire weapon's strike and a fireball
+
+**Seen** under the driver (a probe at `0x532C27` of the handler, the record at `edi`, the answer at `[esp + 0x30]`): a strike of the Dark Elf's with a weapon of fire left the words 58, 75, 0 and 0 beside the answer 134, and the Mage's fireball of the level 1 the words 0, 55, 7 and 0 beside 63.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The poison's sight: the green halo at each strike
+
+**Seen** 2026-11-22 in the running original (the driver's `effect 30 8 --seconds 8` on the Seraphim and on a goblin warrior, a probe at `0x560855` of the bearer at `[ebp + 4]`): the probe was reached once a strike, eight times in the 8 s and about a second apart, and at each a vivid green halo rose about the bearer for half a second, by day and by night alike (docs/re/effects.md, "The generic system's flashes", "Seen"); with each strike the bearer bled as at a hit, and the strike's number showed.
+
+The claims it bears: docs/re/fight.md, "The poison".
+
+## The poison's own strike: eight strikes on the Seraphim
+
+**Seen** 2026-11-23 for #3480 (the driver of #448, the Seraphim of level 1, her poison resistance 1.44 times 1.218, the driver's `effect 30 8 --seconds 8` on her, `strike` traced): eight strikes about a second apart took 8, 8, 7, 8, 8, 8, 8 and 8 of her health, where her resistance would have let 6.6 through; the one 7 is the gathered whole's (its rest of 100 carried to the next).
+
+The claims it bears: docs/re/fight.md, "The poison".
+
+## The mount's and the rider's share: a riding Seraphim's kills
+
+**Seen** 2026-11-22 under the driver of #448 (a Seraphim of level 1 on a horse 551 of level 2 made beside her and mounted by a click; a probe at `addExperience`'s start of the stats' type, the amount, the level and the points, `0x57D860` traced; goblins 76 made and killed as her kills by the driver's `kill`):
+
+- at each kill `addExperience` ran twice in the same frame, for her and then for the horse, of the same amount: 45 for a goblin of level 2, then 68 and, she at level 2, 75 for goblins of level 4;
+- the horse stood at 300 points, the start of its level 2, before the first, and rose kill by kill; past 1,200, at 1,217, it was of level 3, its health 66 of 66 where it had been 55 of 55, and its whole figure flared red in the frame taken then, the level-up's sparks of a creature that follows no player (docs/re/fight.md, "The hero's levels");
+- a soldier 279 hired by the driver's `hire` (its master 1) killed a goblin of level 1 that struck her: `0x57D860` ran with the levels 1 and 2 and a killer that was not the hero (by its pointer) and gave 18, and `addExperience` ran for her and for her horse, of 18 each, and not for the follower.
+  The follower hired takes its master's level, so the run does not tell the hero's level from the killer's in that call; that is the code's reading.
+
+The claims it bears: docs/re/fight.md, "The mount's and the rider's share"; docs/re/fight.md, "Who is sent the experience".
+
+## The trample's kill: a horse's strikes and kills under the Seraphim
+
+**Seen** 2026-11-23 for #3586 (#3601; the driver of #448, the Seraphim on a horse 551 of level 1 made beside her and mounted by a click, the god mode on, goblin warriors 76 of level 1 made beside her and brought to 1 to 5 health by the driver's `heal`; the horse's trample started by the right button with her kick 1072 selected, which the art's flags forbid on horseback, and the horse ridden to and fro through the goblins by `go`; the strikes' resolution, `0x57D860`, `addExperience` (`0x57E160`, a probe of its stats and its amount) and the effects' adder traced):
+- the trample's start added the effect 24 to the horse's stats of the value 25, the factor 5 and 10 s; the driver's `arts make` of the same art from the saddle started none, the rider striking with a plain attack instead (**hypothesis**: the driver's order goes to the rider, where the right button's reaches the horse, docs/re/horses.md, "Fighting from horseback");
+- each trample's strike named the horse as its attacker, 1 or 2 of damage, a goblin of 5 health taking three in three frames running;
+- each kill so made ran `0x57D860` with the victim's level 1 and the killer's level 1 and the horse as the killer (its pointer, not the hero's of her own kills), which gave 27, then `addExperience` for the horse and then for her, 27 each, in that order, where her own kills ran it for her first and the horse after;
+- with her raised to the level 8 by the driver's `level`, the horse still of level 1, three trample's kills ran `0x57D860` with the levels 1 and 1 again, 27 each, and her experience rose by 81, from 24,700 to 24,781: the kill's experience is the horse's level's, and the rider takes the same number.
+
+The claims it bears: docs/re/fight.md, "The mount's and the rider's share".
+
+## The sudden death: the pentagram of the trap 1050 on goblins
+
+**Seen** 2026-12-02 for #4044 in the running original, the Dark Elf's new game on bronze at level 1 with the driver's god mode, the trap 1050 learnt at its level 1 (its value 1 the level 2), and goblin warriors (type 76) made hostile at level 2 by the driver's `spawn`, in two runs:
+- the trap made on a goblin that stood striking the hero (the driver's `arts make`), which burst it once armed;
+- the trap laid on the ground two cells from the hero by the right button, and a goblin made five cells off that walked onto it once armed.
+In both the pentagram lay unarmed, then the burst's column of fire rose where the goblin stood, and in the next frame taken (about half a second on) the goblin was gone: no dying clip, no body, nothing dropped on the ground, and no number over it (the first run's only red numbers were the goblin's own strikes at the hero, rising from the hero's head; the second showed none).
+The experience's yellow line rose over the hero with 45, and the hero's experience grew by 45 each time; the driver's list of creatures no longer held the goblin.
+The traces logged, in one frame, the case at `0x52F3C3`, the experience `0x57D860` of the levels 2 and 1 (45) and the call of `sdk_DESTROY` at `0x52FA42`; nothing reached the strike's resolution (`0x56B130`) on the goblin, the dead creature's state (`0x53E7C0`), the drop (`0x559BF0`) or the statistics' record (`0x424250`).
+A goblin of the same type and level killed by the hero's strike (the driver's `kill`) gave the same 45 of the same levels, and reached the drop's call (which rolled nothing that time), the statistics' record and the dead state: it fell in its dying clip, and its body lay in its blood.
+The run was muted, so no line was heard.
+
+The claims it bears: docs/re/fight.md, "The sudden death (the event 9)".
+
+## The raised dead's end: the Vampiress's raised goblins
+
+**Seen** 2026-12-02 for #4047 in the running original (the driver of #448, the Vampiress's new game at 3250,2511 under the god mode, her 1022 at its level 3 and 1034 at its level 1 by the driver's `arts learn`, goblin warriors 76 of the level 1 made hostile and killed by the driver's `spawn` and `kill`, raised by the driver's `arts make 1034`; probes at `0x530972`, `0x530C6C`, `0x52F3C3`, `0x52FA42`, `0x5411B7` and `0x54134E`, frames every 0.57 s):
+- each goblin raised stood as her follower of the level 3 with 73 health, peaceful, of the flags `0x2000100` and its master the hero;
+- her 1023 by night, which ends her night form: in one frame the night's end in the change's handler (`0x530972`), the event 9 sent (`0x530C6C`), its case (`0x52F3C3`) and the destruction (`0x52FA42`); in the frames the raised goblin stood, then its figure was black smoke where it stood, darker in the next frame and thinning in the one after, gone about 1.2 s on; the driver's list of creatures no longer held it;
+- the effect 22 of her 1022 run out by itself (her type 7 until a poll, 6 at the next): the same four probes in one frame and the raised goblin gone;
+- her death (the god mode off, her health set to 1, two goblin warriors of the level 30 made beside her): her raised goblin stood over her body while it lay, and 5.13 s after the killing strike, in one frame, her body's vanishing time (`0x5411B7`), the event sent (`0x54134E`), its case and the destruction, the game's log telling of a death without a killer and the hero carried home in the same frame, so that the vanishing showed nowhere on the screen; the change's handler (`0x530972`) was not reached at the death nor at the return;
+- no experience was given at any of these ends (the experience's `0x57D860` traced in the last two runs), no body lay and nothing dropped.
+
+The claims it bears: docs/re/fight.md, "The senders of the event 9".
+
+## The critical hit's flash: one a creature's id
+
+**Seen** 2026-11-22 in the running original (the driver: the Seraphim of level 60 with `wear 2017`, whose slot of 859 has no condition and the value 21, striking a goblin warrior of level 1 that the driver keeps alive; a trace of `0x5FA150` as a `cdecl` of the id, the type, a word and the mode, and a probe at `0x56EF58`): the gate was asked with the mode 1 at each critical hit, about one strike in five; at the goblin's first it answered 1, the flash was made and the gate was asked again with the mode 2; at each of its ten later ones in 100 s it answered 0 and no flash was made.
+A second goblin flashed at its first critical hit and at none of its eight later ones.
+The flash's own end, 3.5 s after it was made, asked the gate with the flash's id, 788, −1 and the mode 0, and nothing asked it with the goblin's id again: one flash a creature's id, as read; a creature made into a freed id was not tried.
+
+The claims it bears: docs/re/fight.md, "The rare effects".
+
+## The critical hit: the item 1779 against a goblin
+
+**Seen** 2026-11-22 for #3371 in the running original: the item 1779's slot of 859 carries the condition of the class 9 (the byte at the item's `+0x3A` of its slot, read through a probe at `0x571000`), so that against a goblin, of the side 8, the value kept at `0x56E8F0` was 0 and 89 strikes brought no critical hit.
+
+The claims it bears: docs/re/fight.md, "The rare effects".
+
+## The stun: its sparks on a goblin
+
+**Seen** 2026-11-22 in the running original (the driver: the Seraphim of level 60 with `wear 3130`, its 862 at 18 with no condition, striking a goblin warrior of level 75 healed between the strikes; probes at `0x56D70E` of the defender and at `0x56D75B` of `sdk_CREATE`'s answer): the block was reached at three of some eighty strikes, each time with an object made, and at each the goblin stood still while bursts of white sparks broke out beside its head and shoulders for half a second, scattered pale blue-white, fell and were gone about 1.2 s after the strike (docs/re/effects.md, "The generic system's flashes", "Seen").
+On a goblin that the driver's `--immortal` keeps alive, whose health each strike of that hero brings to 0 before the agent puts it back, the block was reached as often and no spark showed in the second after (**hypothesis**: the light ends with a bearer of no health), so that the stun's sight wants a target that outlives the strike.
+
+The claims it bears: docs/re/fight.md, "The rare effects".
+
+## The kind 8's branch: probes reached by no strike
+
+**Seen** 2026-11-22 for #3443 in the running original: probes at `0x56FB20` (the kind 8's branch) and `0x56F9F7` (the master's heal) were reached by no strike over the Seraphim's, the Mage's and the Gladiator's runs: goblins and hornets, the dryads and their ghosts, gargoyles, harpies, ghouls and other demons at the level 30, Shaddar, the 691 boss, the traps' strikes from nobody and the hero's own strikes and arts; which creature strikes with the kind 8, if any, stays open (#3460).
+Nor were they reached 2026-11-23 for #3480 over some 2,000 strikes of four new games (the same probes held through each): the Seraphim's six arts, her poison and her strikes at goblins, a wolf, a skeleton warrior, thieves, a goblin mage, ice druids and hell golems; three magic skeletons 48 killed beside her, whose deaths draw their drain's beam (docs/re/effects.md, "The laser beams"); a soldier 279 hired by the driver's `hire` (the flags' bit `0x100` without the mark's) striking goblins 17 times; the Gladiator's eleven arts at hell golems and minimummies; the Dwarf's nine arts with a cannon mounted; and the Daemon's hellfire, his breath's burns and seven other arts (**hypothesis** still that no strike of a game of one player carries the kind 8).
+
+The claims it bears: docs/re/fight.md, "The rare effects".
+
+## The strike paid with the health: its flashes and its raise
+
+**Seen** 2026-11-22 in the running original (the driver: the Seraphim of level 60 with `wear 3140`, its 842 at 15, then with `wear 1714`, its 842 at 10, striking a goblin warrior; a probe at `0x5707CA` of the attacker, the value at `[esp + 20]` and the word at `[esp + 24]`): at each strike that landed the hero's own figure burst into sparks, red at their rim and yellow-white where they crowd, as bright at the value 10, an alpha of 25, as at 15, an alpha of 38, and as the critical hit's of a whole alpha.
+At the value 10 a strike whose number over the goblin read 393, the probe's word too, took 34 from the hero's health: a damage of 359 with its raise of 34, so that the number shown holds the raise (one strike read so).
+The poison's strikes reach this block: with the hero standing idle, each strike of the poison that her weapon had put on the goblin (1714 carries a poison damage) reached the probe in the strike's own frame with the hero as the attacker, four of four, so that a poisoner of 842 flashes and pays at each strike of its poison.
+
+The claims it bears: docs/re/fight.md, "The rare effects".
+
+## The strikes' kinds: the heroes' strikes, arts and arrows probed
+
+**Seen** 2026-11-24 under the driver of #448 (probes at `0x532AEE` of the record's `+0x14`, `+0x18` and `+0x08` and the struck one's type and id, at `0x53F3B5` of the fountain's roll and its threshold, at `0x56B1B9` of every resolution's record and at `0x5BD3E7` of each arrow's start; goblin warriors 76 of the level 1, most brought to a few health by the driver's `heal`):
+- the Seraphim's plain strikes, her fireball 5 (the record's weapon 778) and lightning 13, the driver's `kill` and the goblins' own strikes at her: the kind 0, and at each death the threshold 10;
+- her 1071: the kind 1 at each strike, and 30 at both kills;
+- the Gladiator's 1059: 1, and 30; his 1013, his weapon 7900 thrown with his id 1 as the attacker: 3, and 30;
+- the Wood Elf's plain arrow 3070 at a goblin seven cells off: its shot's record 0, its hit 0, and 10; her 1062 (a 3068), 1061 (two 3069) and 1008 (a 3077): the shot's record 2, the hit 1, and 30;
+- the Dwarf's 1083 with his axe 1738: 1 at its target; the ticks of an effect that his strikes left on it after, once a second from him: 0, their second word 17; the blows of a creature he throws were not staged (an immortal goblin thrown did not fly).
+
+The claims it bears: docs/re/fight.md, "The rare effects".
+
+## The hit clip: the Seraphim and goblins struck
+
+**Seen** 2026-11-24 for #3637 (the driver of #448, the Seraphim of level 1 under the god mode at 3283,2533 and from 3250,2560 to 3250,2620, striking with her sword and later shooting a long bow 1733; immortal goblin warriors 76, an immortal goblin mage 127 and an Amazon 316 of level 1 made hostile one or two cells off; probes at `0x534FAB` and `0x535889` with the struck creature's `+0x200`, `+0xFC`, `+0x150`, `+0x152` and `+0x14`, at `0x535925`, `0x593770` traced with its slot, rate and weight, the strikes traced; Granny's controls probed in `granny.dll` at `0x100016E0`):
+
+- The hero standing idle (the states 0 and 0.1) played 175 at 3.0 and 0.1 at each of 254 blows; striking (the action 3, 6 blows), shooting (5, 59) and in the AI's states 1 and 8 with the action 0.1 (20) she played none.
+- Goblins played 175 at 3.0 and 0.25 at each blow in their strike (3.1, 3.2), standing or walking in their fight (4, 0.0 to 1.1, struck from beside her), and a goblin mage in its strike and fight alike; their own strikes went on, one landing in the frame of the blow and others 0.1 s after it.
+- Each of 61 misses of the hero, which left the immortal goblins' health untouched, played it as each of 175 hits did.
+- The goblin mage struck in its cast (the AI's state 6, the action 4.1, `+0x200` 0x10) reached `0x534FAB` and neither the reaction nor the clip; struck later in the same cast (4.4, the bit cleared), it played it.
+- A goblin killed by a blow reached none of them.
+- The hit clip's control held the speed 3.75, the loops 1, the weights 0.1 or 0.25 at its start and end and 1.0 between, the ease-in 10.0 and the ease-out 0, as `0x593770` sets them; it was the last of the 23 controls in the first time step after its start, and was laid at each frame's step until the one that passed its end (30 steps, 0.4834 s to 0.5001 s after its start for the Seraphim's clip of 0.496 s; 29 for a goblin's of 0.483 s), never after.
+- Not staged: a walking creature shot from afar, the goblins coming on and reaching the hero before her first arrow.
+
+The claims it bears: docs/re/fight.md, "The struck creature's hit clip".
+
+## The hit clip: a walk's stop and the Daemon's blast
+
+**Seen** 2026-11-25 for #3701 (the driver of #448):
+
+- The stop (the Seraphim of level 4 under the god mode at 3283,2533 with the long bow 1733 put into her slot 12 by the driver's `wear`, goblin warriors 76 of the levels 5 and 12 made hostile 16 and 18 cells east by the driver's `spawn`; probes at `0x5358E0` with the struck one's `+0x150` and `+0xFC`, at `0x5358F4` with the distance, at `0x535925`, at `0x535950` and at the melee's switch `0x4E06C6` with its sub-state and action, `0x593770` and the strikes traced): her first arrow at each goblin standing (the AI's state 0, the action 0) played its slot 175 at 3.0 and 0.25.
+  Each of three arrows that struck a goblin coming at her, in its melee's sub-state 2 with the action 1, from 860, 966 and 762, took the stop and played no hit clip; at the next tick the goblin's melee was in its sub-state 0 with the action 0, at the one after in its sub-state 1, and at the third in its sub-state 2 with the action 1 again, walking on: it stood two ticks, about 0.2 s.
+- The blast (a Daemon of level 1 under the god mode, his 1094 made by the right button on a goblin and then his 1091, three immortal goblin warriors 76 of level 1 about him; probes at `0x5B1EE9`, `0x5B1F6C` and `0x535950`, `0x593770` and the strikes traced): the charge's own strike played the clip once on its target; the blast then struck each of the three goblins in turn over 0.17 s, and each played 175 at 3.0 and 0.25 twice in the frame of its strike, by the reaction (`0x535950`) and by the blast (`0x5B1F6C`).
+
+The claims it bears: docs/re/fight.md, "The struck creature's hit clip".
+
+## The damage's multipliers: the Dwarf's items and spent points
+
+**Seen** 2026-11-09 for #2370 in the running original: the installation's Dwarf carried into the Underworld, of the spent points 0, 0, 14, 14, 0, 0 (`+0x1C`, read by a trace) and the items' 2, 6, 8, 0, 0, 2, held the multipliers `+0x96` plus `+0xA6` of 3.5350768, 3.3837771, 2.6682353 and 3.0071747, his gun's physical part `g2` and the others as the formulas give them, to the float.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The spells' multipliers: the Mage's stats
+
+**Seen** 2026-10-25 on the Mage of a new game (the driver of #448, `stats` and probes at `0x57B3FE` and `0x57B434`): `+0x96` 1, 1, 1, 1; `+0xA6` 0.217, 0.244, 0.407, 0.170; `+0xB6` 0.527, 0.927, 0.527, 0.527, the magic part 0.407 and the magic lore's 0.12 for every kind, and his staff's bonus 806 of 40 with the bit 13 for the fire.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The bonuses 805: a shield and a two-hander on the Seraphim
+
+**Seen** on the Seraphim of the level 14 (the driver's `wear` and `stats`, a frame after the recomputation): the shield 3186's 805 of 40 with the bit 15 raised her `+0xD6` physical from 1.2796 to 1.6796, and the two-hander 2024's 805 of 15 with the bit 14 her `+0xA6` physical by 0.15 beside its weapon lore's 0.19 for every kind.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The attack speed: the Gladiator's two swords and the skill 6
+
+**Seen** 2026-11-22 (#3346; the driver's `stats`, and the sound events' value the same where both were read, at 140, 100 and 220): the Gladiator of level 1 has 140 with his sword 7900, and with a second 7900 in his other hand 140, 146 with the skill 6 at 1, 174 at 10 and 220 at 60; with a second sword 1724 made by the driver's `wear` he has 100 (**hypothesis**: it asks more than his level, docs/re/fight.md, "An NPC's attack, defence and damage").
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## When a held item counts: the black riders of 48,22
+
+**Seen** 2026-12-05 for #4318 (the driver of #448; the fill of 48,22 made anew about the Seraphim of the level 27 under the god mode, its six riders of the level 28; the recomputation `0x5796A0` with its caller, 811's addition `0x57A8A8`, the item maker `0x5D5080` and the clips' player `0x593320` traced; the driver's `stats`):
+
+- Each rider was recomputed once as it was made, by its level setter, before its weapon was made, and not again in the fill; undrawn, each had the attack speed 140, `A` 129.5 and the damage of `Creature.pak`'s bonuses, physical 30.6 to 59.2 and magic 60.2 to 118.4, whatever it held.
+- At a rider's first drawn frame the attachment's recomputation and the render's came in turn (`0x55594C`, `0x59A306`), adding the bow's 811 to 140 in each: the riders with the bow had 156, 157 and 159 (811 of 16, 17 and 19), `A` 194.5 and the bow's physical damage 66 to 77; those with the axe 140 and their axe's damage.
+- In one run, the rider 1185 with the bow, never drawn, shot seven times in 5 s at the rate 2.8, 140 doubled, and the rider 1197 with the bow, drawn at the run's start, at 3.18, 159 doubled.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## An item above its holder: the Seraphim holding 3809
+
+**Seen** 2026-10-24 (#448's driver, the probes at `0x57C6BB` and `0x57C706`): the Seraphim of level 1 holding 3809 (`R` 8, `v` 1, the family 21 and so the skill 3 at 0) had `140 · (10/17)²`, 48, held at 100: her 100.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The level-up's sparks on the Seraphim
+
+**Seen** 2026-11-16 with the driver at the console's `level`: the Seraphim's whole figure flaring yellow for about a second.
+
+The claims it bears: docs/re/fight.md, "The hero's levels".
+
+## The killer's bonuses: a blue potion's half more
+
+**Seen** with #1353: a goblin warrior of the level 2 gave the Seraphim of the level 2 45 experience, and under a blue potion 67, the half more.
+
+The claims it bears: docs/re/fight.md, "The hero's levels".
+
+## The heroes of level 1: their values in new games
+
+**Seen** by 2026-10-22, for #227, #486, #490 and #492, in the running original (the driver of #448, a new game of each class on bronze, the hero's values read with its template's items): the Seraphim had `A` 28.50, `D` 26.40, the resistances 2.24, 1.77, 1.52 and 1.75 and the attack speed 154, her physical damage about 30 against a goblin, and a goblin warrior of level 1 landed 29 % of its strikes on her; the Gladiator had `A` 28.50, `D` 22.60, the physical damage 40.19 to 49.60 and the resistances 2.41, 1.41, 0 and 1.46; the Wood Elf's physical multiplier with her bow was 1.514.
+**Seen** 2026-11-01 for #1712: the Seraphim of the level 14 holding the shield 3186 had the physical resistance 25.6, the shield's 11 and her own 4.2 times 1.68, and the shield's tooltip told the protection 18.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The regeneration in the fight stance
+
+**Seen** under the driver of #448: the bit set as a goblin coming at the Seraphim crossed about 300; standing by it, struck, she regained 8 in 25 s, `RegInFight`'s rate (9.8), not `RegEnemyNear`'s (13).
+
+The claims it bears: docs/re/fight.md, "Health".
+
+## The hero's death: the Seraphim killed by goblins of level 40
+
+**Seen** 2026-10-25 for #227 in the running original (the driver of #448: a new game of the Seraphim on bronze at level 2, killed by goblin warriors of level 40 beside her, her state read every half second): she rose about 5 s after she fell (4.8 s in three deaths), at the start's place, the chapel's ground floor at (3236, 2511) of 50,39, whether she fell there or 45 cells off in 51,39, with her health full, her level and her experience; the creatures that killed her stayed where they were.
+With her home set to (3255, 2600) on the ground by a second session, she rose there after a death in 51,39.
+On bronze her 18 gold stayed 18 through a death, and 500 became 475 and then 452.
+
+The claims it bears: docs/re/fight.md, "The hero's death".
+
+## The exorcism: magic skeletons killed beside the item 7650
+
+**Seen** 2026-11-22 in the running original (the driver: the Seraphim with `wear 7650`, ten magic skeletons 48 made by `spawn` and killed at once by `kill`, a probe at `0x533451` of the dead at `ebp`): the probe was reached for two of the ten in the frame of their deaths; those two and a third, which the probe did not name (**hypothesis**: the rise's own failed roll), had a most health of 0 a second later, dropped and never rose, and the other seven stood again within 11 s.
+The three burned alike in the last death's pale blue-white flames from half a second after the kill, the flames gone a second later and a scorch left under each; nothing more showed at the two laid to rest than at the third.
+
+The claims it bears: docs/re/fight.md, "The undead that rise again".
+
+## The fire's share: the Dark Elf's fire weapon and the Mage's fireball
+
+**Seen** 2026-11-22 under the driver (a probe at `0x532C27`: the chance after this halving in `esi`, `d` at `[esp + 0x30]`, the record at `edi`): the Dark Elf striking magic skeletons 48 with a weapon of fire (the type 1720) left the chance 45 at the damages 134, 167, 151, 156, 152 and 143, the fire's parts 75, 73, 79, 94, 77 and 79, and 90 at 149, 137, 127 and 165, the parts 72, 62, 62 and 90, six halved of ten; the Mage's fireball of the levels 1 and 2 (the record's `+0x14` 0, 55 or 56 of fire and 7 or 8 of magic, `d` 63 or 65) left 45 five times of seven; his bare strike of no fire (7 of magic, `d` 8) 90 each of three times.
+
+The claims it bears: docs/re/fight.md, "The undead that rise again".
+
+## The mark against the undead: the Dark Elf's weapon of the class 5's slot
+
+**Seen** 2026-11-22 under the driver (a probe at the dying state's start `0x53E7C0`, the word `+0x2B7`, the most health and the flags word read): of 30 magic skeletons that the Dark Elf killed by `kill` holding his first weapon none bore the mark and 28 rose; of 30 that he killed holding the type 1720, whose first bonus slot is of the class 5, every one bore it and 13 rose; the exorcism's test (`0x590570`, the chance in `esi`) was then reached with 45 and 22.
+
+The claims it bears: docs/re/fight.md, "The undead that rise again".
+
+## The undead's rise timed
+
+**Seen** 2026-10-27 for #1199 in the running original (the driver of #448, a Seraphim's new game on bronze, creatures of level 5 made and killed by its commands): the undead rose 4.06 to 4.11 s after the kill with a quarter, a half or a third of their most health (34, 69 and 46 of 139) and fought at once.
+
+The claims it bears: docs/re/fight.md, "The undead that rise again".
+
+## The undead's last deaths burning
+
+**Seen** 2026-10-27 for #1199 in the running original (the driver of #448, a Seraphim's new game on bronze, creatures of level 5 made and killed by its commands): the last deaths burnt 0.23 to 0.33 s after the kill, their bodies gone.
+
+The claims it bears: docs/re/fight.md, "The undead that rise again".
+
+## The undead that rise again: creatures of level 5 made and killed
+
+**Seen** 2026-10-27 for #1199 in the running original (the driver of #448, a Seraphim's new game on bronze, creatures of level 5 made and killed by its commands): an undead boss's or champion's death was its last, and no undead's first death gave drops, experience or a kill's count, its last giving them once.
+
+The claims it bears: docs/re/fight.md, "The undead that rise again".
+
+## The skeleton warriors' parts: heads and bones made
+
+**Seen** in the maintainer's frame of the original for #2730: a warrior's head of physical 1–3 and magic 2–5, its level 4, the level it asks 1, its price 164 for a hero of the level 2.
+**Seen** in the original under its driver (the object maker `0x5FB530` traced): seven warriors of type 32 at 3242,2858 killed by `kill`, the parts 0, 1 and 2 made 5100, 933 and 928; the heads lay as items labelled with their type's name under Alt, several cells apart; the bones did not stay in the world (the driver found none of their objects).
+
+The claims it bears: docs/re/fight.md, "The other deaths of class 5".
+
+## An arm's bone: warriors' changes and their parts traced
+
+**Seen** 2026-11-22 under the driver (the Seraphim at 3242,2858, `VIOLENCE` 1; two warriors 32 made by `spawn` and killed by `kill` to their last deaths, with the factory, `0x550580`, its cast's answer at `0x5506C3`, `0x4E9900` and `0x44DED0` traced): the changes 32, 112, 114, 115 and 32, 116, 117, 115; each of the two heads (the part 0) made a 5100 by the factory's case 7, its cast answered an object and `0x44DED0` flew it; the four arms (the parts 1, 2, 2 and 1) made 933, 931, 929 and 934 by the factory's case 1, each cast answered 0 and no flight followed; `0x4E9900` answered 0 for the slots 13 and 12 each time, the driver's warriors holding nothing there.
+In the frames at the nearest zoom (the Dwarf's game, a warrior that changed 32, 112, 114) the head flew off and lay as an item, and at the right arm's loss nothing left the warrior: its model alone changed, the arm gone.
+With the Dwarf six of the eight rolls of the warriors' change failed, with the Seraphim none of six (**hypothesis**: a halving of the rise's chance by the Dwarf's strike, not read; #3076).
+
+The claims it bears: docs/re/fight.md, "The other deaths of class 5".
+
+## A boss's or a champion's warrior: changes and rises
+
+**Seen** 2026-11-22 under the driver (the Dark Elf's game, the warriors made by `spawn` with a rank, levelled at his look and killed by `kill`, `creatures` read after each kill): two champions of the level 4, the most health 261 and the flags `0x201` fell as 113 and 112 and rose with 93 and 136 of 261, fell again as 114 and 117 and rose with 131 and 88, then as 115, and died their last deaths at the fourth kill, champions of the level 4 and those flags throughout; of six bosses of the flags `0x80201` and the most health 326 four changed at their first deaths, one to 113 and three to 112, and rose with 163 or 108 of 326, bosses still, and two died at once; of nine common ones eight changed.
+
+The claims it bears: docs/re/fight.md, "The other deaths of class 5".
+
+## The bodies' end: the vanishing and the souls beside a soulcatcher
+
+**Seen** 2026-11-10 at `DETAILLEVEL` 2: three goblins 76 killed by the driver vanished at 20.10 s and were destroyed at 25.02 s; two thieves 313 of a script's names and death's function at 20.07 s and 25.0 s; two wolves 588 at 20.07 s and 25.03 s.
+Each body went at once, neither fading nor sinking, and a bright white-green copy of it rose and was gone some 2.5 s later.
+- **Seen** 2026-11-22 for #3076 at `DETAILLEVEL` 2 (the Dark Elf of the level 1, his 1044 of the level 1, his health set to 20; probes at the stamp's putting back `0x53E8BC`, at the handler's homing `0x5A4847` and at the 780's start `0x76CD50`, his health read ten times a second): with no soulcatcher two thieves 313 killed by `kill` left their souls 20.05 s after their deaths, homing on nothing.
+Three goblin warriors 76 killed two cells from him under his soulcatcher had their stamps put back, vanished 2.12 s after their deaths, and their souls homed and raised his health from 22 to 63, to 104 and to his most, 124, within 4.1 s of the kill: 40 each, beside a point of his own regeneration.
+Three more killed with no soulcatcher, which he cast 8.5 s after their deaths, had no stamp put back and vanished 20.09 s after them; their souls homed as well and healed him 40 each.
+Six magic skeletons 48 killed beside his soulcatcher had their stamps put back too: the one that was to rise stood again 1.5 s after the kill, where two without the soulcatcher stood again after 4.3 s, and the five at their last deaths were destroyed 7.3 s after it.
+
+The claims it bears: docs/re/fight.md, "The bodies' end".
+
+## The blood puddle: wolves outdoors and in the chapel
+
+**Seen** 2026-11-10 under the driver: the wolves 588 killed by `kill` had `+0x14` `0x6008000` at their first ticks of lying and `0x4008000` some 0.55 s later, when their 907 started; outdoors their puddles lay under their bodies, red, beside the scattered drops of the 903 at the hits; in the chapel of 50,39 none showed on its floor.
+
+The claims it bears: docs/re/fight.md, "The bodies' end".
+
+## The hero's own puddle: the Seraphim's and the Dwarf's deaths
+
+**Seen** 2026-11-22 (the Seraphim on bronze, `DETAILLEVEL` 2, `VIOLENCE` 1, at 3246,2860 with her home put at 3250,2862, two goblins 76 of the level 40 beside her and her health put to 1 before each death; probes at `0x53EC03`, `0x53F360`, `0x53FB29`, `0x53FC5C`, `0x53FCBB`, `0x540025`, `0x53F38F` and `0x541400`): eleven deaths, her dying state's first run 0.12 s after the lethal strike (read at three), her first tick of lying 0.20 to 0.22 s after that run and her rise 5.0 to 5.1 s after it, at her home; her master 0, her `+0xB0` 0, and the fountain's roll never reached.
+At seven of the deaths her `+0x14` lost `0x2000000` 0.95 to 1.03 s after the dying state's first run, and that tick made a 907 and set the mark; at the other four the bit stood until she rose and no 907 was made.
+The clip's slot was read at eight of them: 228 at the five that laid a puddle, 173, 173 and 174 at the three that laid none.
+In the frames she falls flat within a second at a death of the slot 228 and a red puddle grows under her body from then on, left where she died as she rises at her home; at a death of the long clip she sinks to her knees and lies down over some 4 s with no blood under her, and rises.
+**Seen** the same day with the Dwarf (at 3250,2862, its home there, three goblins 76 of the level 40, the same probes and the maker `0x4E87E0`): fourteen deaths, its master 0, its part 1.
+At the first, by a blow that knocked it down, no clip was asked (the slot 173 in play), no fountain rolled, and its 907 was made at its first tick of lying, 0.22 s after the dying state's first run, where its body was then, its fall going on some three cells off.
+At the thirteen others the slot 173 was asked, the bit went 3.17 to 3.27 s after that run and that tick made a 907, each before the rise at 5.0 s.
+Its fountain's roll was reached at those thirteen and the maker called at six of them with the part 1 (the second knock-down's mark stood from its second death on); the first call set `+0xB0`'s `0x40`, which stood at every later death, and each puddle from then on was laid with `+0xB0` at `0x43`, under the bone 43.
+In the frames a red jet leaves its left upper arm as it falls, at the first of those six and again at the later ones, and its puddle starts beside that arm as the fall ends.
+
+The claims it bears: docs/re/fight.md, "The bodies' end".
+
+## The hero's ring after the Daemon's 1103
+
+**Seen** 2026-12-05 for #4239 in the running original (the driver of #448 and `tools/game/arts.py capture`: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, 1100 made on himself, a goblin warrior 76 of level 1 held two cells off and 1103 made on it, its AI and action polled every 0.07 s, frames from 1.6 to 10 s after the order, two makings): the goblin fell to his bolts about 2.0 s after the order, his AI's state 11 held until 2.80 s and was 0 by 2.89 s, and his ring showed at 2.8, 4.0 and 6.0 s and was gone by 7.0 s.
+
+The claims it bears: docs/re/fight.md, "The health rings".
+
+## The health ring of the Seraphim at 20 of 119
+
+**Seen** 2026-11-10 under the driver: the Seraphim of level 1 at 20 of 119 health beside a goblin, her orange ring about 140 pixels across at the 768-high screen, its band from six o'clock round toward four.
+
+The claims it bears: docs/re/fight.md, "The health rings".
+
+## The champions' and the bosses' symbols under two goblins
+
+**Seen** 2026-11-11 under the driver: a goblin 76 spawned as a champion and another as a boss at 3250,2500, a small red circle of arrowheads and one of spikes under their feet.
+
+The claims it bears: docs/re/fight.md, "The health rings".
+
+## A rider's ring: the Seraphim on a horse
+
+**Seen** 2026-11-22 beside the original's frame (the Seraphim on a horse 551, a goblin striking her, in both): her orange ring flat on the grass under the horse's belly, its centre between the horse's legs, some 140 pixels across on the original's 768 lines and some 200 on the game's 1,080, alike in its place, its size and its band.
+
+The claims it bears: docs/re/fight.md, "The health rings".

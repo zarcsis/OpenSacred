@@ -69,8 +69,9 @@ impl crate::doings::Saves for Opens {
 /// (`under_cursor`) becomes the hero's to turn, and the hero goes by a way to the door's point
 /// on its own side on its level, its outer point on the ground and its inner on a building's
 /// floor (`0x53A170`, `0x43B290`; docs/re/fight.md, "The hero's click"), or stands where it is
-/// within 25 of it along each axis, in place of the click's ground (`hero::steer`); any press
-/// ends the last such order.
+/// within 25 of it along each axis, in place of the click's ground (`hero::steer`), as near as its
+/// way goes where none reaches the point (docs/decisions/fight.md, "The hero's walk to a door with
+/// no way"); any press ends the last such order.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"

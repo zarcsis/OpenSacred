@@ -24,8 +24,8 @@ pub const LIFE: f32 = 1.5;
 /// The size of a type whose `items.pak +0x14` is 0, as the arrows' and the heroes' are
 /// (`0x428CE0`).
 pub const SIZE: f32 = 50.0;
-/// The effect of the multi-shot (`0x15`): a shot of a hero with it looses as many arrows as its
-/// whole value (`+0x25D`, 1 to 20).
+/// The effect of the multi-shot (`0x15`): a shot of any shooter with it looses as many arrows as
+/// its whole value (`+0x25D`, 1 to 20).
 pub const MULTI_SHOT: u32 = 0x15;
 /// The most arrows of a shot (`+0x25D`).
 const MOST_ARROWS: u32 = 20;
@@ -102,8 +102,8 @@ pub fn volley_of(count: u32, whole: Option<i32>) -> u32 {
     (count.max(1) * volley(whole)).clamp(1, MOST_ARROWS)
 }
 
-/// The arrows of a shot of a hero with the multi-shot's whole value `whole` (`+0x25D`): that many,
-/// 1 to 20, 1 without it.
+/// The arrows of a shot of a shooter with the multi-shot's whole value `whole` (`+0x25D`): that
+/// many, 1 to 20, 1 without it.
 pub fn volley(whole: Option<i32>) -> u32 {
     whole
         .and_then(|whole| u32::try_from(whole).ok())

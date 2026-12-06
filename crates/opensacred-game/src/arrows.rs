@@ -41,7 +41,8 @@ use crate::{ai, iso, models, paths};
 const HAND: &str = "Bip01 L Hand";
 pub const NECK: &str = "Bip01 Neck";
 /// How high over its feet an arrow leaves a shooter whose model has no left hand, in world
-/// units (**hypothesis**: about a hand's height).
+/// units (**hypothesis**: about a hand's height; docs/decisions/fight.md, "Archers' melee switch
+/// and rearming").
 const HAND_HEIGHT: f32 = 80.0;
 
 /// A shot's arrow leaving its shooter's hand toward its target (`cEventArrow`, the event 9,
@@ -706,6 +707,8 @@ fn fly(
         ResMut<TrailDice>,
     ),
 ) {
+    // Not followed (#4407): the effects' objects 776 and 778 of `+0x68` 0 stop the arrows 3069 to
+    // 3071, and the spell 24's deflection makes an object 877 in one case of five.
     let dt = time.delta_secs();
     let hero = hero.iter().next();
     for (entity, mut arrow, mut transform, elemental) in &mut flying {

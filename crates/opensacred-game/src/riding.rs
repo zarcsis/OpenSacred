@@ -551,7 +551,9 @@ pub(crate) fn mount_facing(
     Some(Quat::from_rotation_y(-angle) * crate::hero::facing(direction))
 }
 
-/// A horse that the hero rides, its place in the way kept aside: it stands under the hero.
+/// A horse that the hero rides, its place in the way kept aside: it stands under the hero, and a
+/// hit that reaches it strikes its rider once (docs/decisions/fight.md, "A ridden horse's hit
+/// strikes its rider once").
 #[derive(Component, Clone, Debug)]
 pub struct Ridden {
     pub rider: Entity,
@@ -1063,7 +1065,7 @@ fn carry(
 /// (`0x56F8DB`, the horse's action set to the dying one, 6): it dies with no killer, giving
 /// nobody experience, dropping nothing and counted in no kills, its region's nor the scripts'
 /// (#2829), its dying clip the one of two that `choice` names, and its death throws its rider off
-/// ([`carry`]).
+/// ([`carry`]; docs/decisions/fight.md, "A ridden horse's hit strikes its rider once").
 pub(crate) fn fell(world: &mut World, horse: Entity, choice: u32) {
     let Ok(mut entity) = world.get_entity_mut(horse) else {
         return;

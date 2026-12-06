@@ -602,7 +602,8 @@ pub fn clear_by(
     true
 }
 
-/// A door's outer and inner points as cells (docs/re/ai.md, "Houses and doors"; #273, #431),
+/// A door's outer and inner points as cells (docs/re/ai.md, "Houses and doors"; #273, #431;
+/// docs/decisions/fight.md, "Doors' measured points and giving up"),
 /// measured from the doors' models, placements and the floors' grids rather than taken from the
 /// client's table of its types (`0x43B290`): of the four cells that share a side with the door's
 /// own, the one that lies the most along the door's normal on each side of its leaf.

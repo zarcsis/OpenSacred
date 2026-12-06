@@ -42,8 +42,8 @@ pub struct Hit {
     /// Whether it lands without the hit chance's roll (the event 5 of the Gladiator's 1016's
     /// effect and of the Seraphim's bolts; seen, #854).
     pub sure: bool,
-    /// Whether it is a poison's own strike, the event 5 of the kind 17 (`0x5607C3`), which
-    /// poisons no more (`0x56DFB3`; #1354).
+    /// Whether it is a poison's own strike, the event 5 of the kind 0 whose second word (`+0x18`)
+    /// is 17 (`0x5607C3`), which poisons no more (`0x56DFB3`; #1354).
     pub poison: bool,
     /// Whether it is the strike of a spell's object that asks its target's magic defence first
     /// (`0x561860`, the sets' M17, #2277; `opensacred_rules::spells::warded`), which may turn it
@@ -66,10 +66,11 @@ pub struct Hit {
     /// #3586).
     pub mount: bool,
     /// Whether its record's kind (`+0x14`) is not 0 (docs/re/fight.md, "The strikes' kinds"): a
-    /// combat art's strike of an executor's, a bow art's arrow at its hit, a thrown item's, a
-    /// blow of a creature that the Dwarf's 1083 throws, the Daemon's blast 1168, the horse's
-    /// strike at a big creature and set 58's kill, but the Vampiress's 1032 at its landing; a
-    /// death by it marks the struck one (`0x532AF5`, [`KnockMarks::SECOND`]).
+    /// combat art's strike of an executor's, a bow art's arrow at its hit, a thrown item's, a blow
+    /// of a creature that the Dwarf's 1083 throws, the Daemon's blast 1168, the horse's strike at a
+    /// big creature and set 58's kill, but the Vampiress's bite 1030 and her 1032 at its landing
+    /// and the Dwarf's cannon 1087; a death by it marks the struck one (`0x532AF5`,
+    /// [`KnockMarks::SECOND`]).
     pub marks: bool,
 }
 
@@ -270,7 +271,8 @@ pub struct Worth(pub [u16; 2]);
 pub struct Points(pub u64);
 
 /// A strike resolved at its target (`0x56B130`, the creature events' handler `0x52E590`'s event
-/// 5): its target, the damage it did, 0 for a miss or a damage resisted whole, and the target's
+/// 5): its target, the damage it did, 1 or more for a hit and 0 for a miss, a strike paid in
+/// gold, a hold or Shaddar's ward, and the target's
 /// most health, which the blows' sights take (`blow_sights`: the bleed and the parade); and its
 /// shooter where it is a shot of a ranged weapon, an arrow's or a gun's, whose record carries the
 /// weapon (`0x427ED0`'s kinds 7, 12, 13 and 14), by which a walking creature struck from afar
@@ -425,7 +427,7 @@ fn marked_after(
 /// `0x56A890`): a target without a health, or dying, ignores it; else the strike may miss, and
 /// its damage takes the target's health down, but for one that the scripts' mark spares
 /// ([`marked_after`]), shows over it, and at 0 the target dies (the AI's
-/// state 9, `0x53E7C0`), one of its two dying clips at random, and a hero that killed it earns
+/// state 9, `0x53E7C0`), its dying clip `npcs::die`'s roll, and a hero that killed it earns
 /// its experience (the event 9, `0x57D860`), the hero's follower's kill too, a creature that
 /// killed it through a [`Kill`].
 #[expect(
@@ -983,7 +985,7 @@ pub(crate) fn resolve(
             );
             sounds.write(crate::pickup::gold_sound());
         }
-        // Its poison, where it passes the target's resistance (`0x56DFC8`, #1354); none of the
+        // Its poison, where it passes the target's resistance (`0x56DFB3`, #1354); none of the
         // poison's own strikes, of the kind 17.
         if !hit.poison
             && let Some(poison) = poisons(&landed, &mut dice.0)
@@ -1099,7 +1101,10 @@ pub(crate) fn resolve(
         // The attacker's rare effects on the whole damage (#1779): its wounds' (867, its items',
         // its sets' and its berserk's per cent, the effect 47's list word,
         // `opensacred_rules::arts::berserk`; `0x56E15D`), then its critical hit's (859 against
-        // the struck one, the hero's sets' terms; `0x56E8CC`). Its red flash is not followed.
+        // the struck one, the hero's sets' terms; `0x56E8CC`), with its red flash.
+        // Not followed (#4409): the bonus 846 splits the struck creature (`0x56F011`–`0x56F679`),
+        // with two white sparks 856.
+        // Not followed (#4416): the rare effect's kind 8, its drain (`0x56FB20`).
         let items = holding.map_or(&[][..], |holding| &holding.0.items[..]);
         let berserk = effects.get(hit.attacker).ok().map_or(0.0, |effects| {
             effects
@@ -1680,6 +1685,9 @@ pub(crate) fn die_suddenly(
     >,
     mut kills: MessageWriter<Kill>,
 ) {
+    // Not followed (#4413): the effect 54's bit spares the victim; the victim is taken off its
+    // mount or its rider (`0x551E40`); the burst's event 9 of a living creature; the hardcore
+    // byte.
     for death in deaths.read() {
         let Ok((mut health, worth, rank, immortal, talks)) = targets.get_mut(death.target) else {
             continue;
@@ -1844,7 +1852,7 @@ fn burn(
             "fight: nobody strikes {} for {damage}, health {}/{}",
             burn.target, health.current, health.most
         );
-        // Its poison, as any strike's (`0x56DFC8`): nobody's, by which the poisons it gives add
+        // Its poison, as any strike's (`0x56DFB3`): nobody's, by which the poisons it gives add
         // up as one source's, and whose strikes the poisoned one takes from itself.
         if let Some(poison) = poisons(&landed, &mut dice.0) {
             debug!(
@@ -1961,7 +1969,7 @@ fn whole_damage(damage: u32, factor: f32) -> u32 {
 /// its sets' share ([`fell`]).
 type KillWorth = (Worth, Option<Ranked>, (f32, f32));
 
-/// Fells `target`, at `health`: it dies, one of its two dying clips at random, and where the
+/// Fells `target`, at `health`: it dies, its dying clip `npcs::die`'s roll, and where the
 /// hero killed it, of `worth`, its rank and the hero's bonuses (`potions::mentored`, its sets'),
 /// the hero earns its experience (the event 9, `0x57D860`), twice for a boss and 1.5 times for a
 /// champion; the experience earned. A creature
@@ -1982,6 +1990,8 @@ fn fell(
     health: &Health,
     (worth, mount): (Option<KillWorth>, Option<u32>),
 ) -> u32 {
+    // A coin that `npcs::die`'s roll of the dying clip overrides, drawn still for the dice's
+    // stream.
     let choice = dice.0.below(2);
     let mut dies = if by_creature {
         Dies::by_creature(choice)

@@ -484,6 +484,9 @@ pub struct Stats {
     pub arts_speed: f32,
     /// The pace's factor, where a set gives one.
     pub pace_times: Option<f32>,
+    // Not followed (#4410): nothing reads three of these bits, which the original reads: `0x80000`
+    // raises the most health ×104/100, `0x800000` the kill's experience by the difficulty's
+    // value, and `0x8000000` cuts the defender's resistance to `max(0, 1 − 0.4·f)`.
     /// The bits of the stats' flags `+0x148` and of the creature's `+0x1FC`.
     pub flags: u32,
     pub creature_flags: u32,

@@ -18,7 +18,7 @@
 //! hostile creature taking another that fights for its foe (`0x54338B`) and a group's alarm
 //! (`0x46AE70`); the followers keeping by their masters and fighting for them ([`keeps`],
 //! [`defends`]; docs/re/ai.md, "Followers"); the casters' decisions by their marks and the
-//! bosses' keep-back ([`Mind::cast`], with [`crate::casts`]); the riders' circling and charge;
+//! bosses' keep-back ([`Mind::cast`], with [`crate::casts`]); the riders' charge;
 //! the flyers' take-off, height and landing ([`take_off`], [`climbs`], [`lands`]); a creature's
 //! sight of the hero ([`sees`]); the holds of a knockback and a stun ([`Mind::knocked`]); and
 //! the townsfolk's doings and their icons ([`activity`]).
@@ -1643,8 +1643,9 @@ impl Mind {
     /// axes; a hostile creature not fighting walks home in one case of six from farther than
     /// 200, else takes for its target the hero or, in one tick of three, a creature that fights
     /// near it ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and comes at it from
-    /// within 800 when it takes it on or has it within its reach and a straight line of walkable
-    /// cells leads to it (`clear`, asked with the target's point), raising its group's alarm in
+    /// within 800 when it takes it on or has it within its reach and it has a line of sight to it
+    /// as a flyer would, over the water and the fences (`clear`, asked with the target's point),
+    /// raising its group's alarm in
     /// one case of two (`0x46AE70`); without that line one that goes for doors
     /// ([`Self::seeks_doors`]) goes for the door in its way that `door` finds (`0x5442E8`,
     /// `0x4D4800`), and otherwise in one case of three it takes the idle action; a peaceful
@@ -1730,8 +1731,8 @@ impl Mind {
                         Some(foe) => (foe.at, foe.takes_on, foe.size),
                         None => (hero, takes_on, hero_size),
                     };
-                    // Its target worth experience to it, or within its reach, within 800, a
-                    // straight line of walkable cells to it: it comes at it (`0x542B20`).
+                    // Its target worth experience to it, or within its reach, within 800, a line
+                    // of sight to it with the flyer's flag: it comes at it (`0x542B20`).
                     let distance = (here - target).length();
                     let takes_on = takes_on || distance <= reach_f32(self.size(), size);
                     if takes_on && distance < ATTACKS_WITHIN && clear(target) {
@@ -1815,7 +1816,9 @@ impl Mind {
     /// range shoots at its next (`0x4DBFC0`; docs/re/ai.md, "The two steps after its end", "The
     /// ticks before a fight acts", #4289, #4300). So after a strike in melee that does not chain
     /// ([`Self::ends_strike`]) and after a switch from its bow ([`Self::goes_to_melee`]), whose
-    /// melee decides at its next update too (#4308).
+    /// melee decides at its next update too (#4308). The decision acts in its own tick, so that a
+    /// flight comes a tick after the original's (docs/decisions/fight.md, "The melee decides and
+    /// acts in one tick").
     pub fn takes_up(&mut self) -> TakeUp {
         let Some(left) = self.taking_up.checked_sub(1) else {
             return TakeUp::Acts;
@@ -2896,11 +2899,12 @@ impl Mind {
     /// What a creature that fights the hero does next, by what it sees (`0x4E0300`): farther
     /// than 2,000 it gives up; wounded to a third, near the hero, it flees 700 from it at a run,
     /// once a fight (`flees`); farther than the band of its reach it comes on, at a run by its
-    /// rolls ([`Self::comes_on_runs`]), after the hero as it moves; nearer, it steps back as far
-    /// again, steered by the hero as it goes, striking at once in the band, and strikes where it
-    /// stops, the hero still nearer (the sub-state 2, [`Self::stepped`]); else it stands
-    /// in the band, turned to the hero, where it strikes (#280), and decides again when the
-    /// strike ends (`0x4E2147`): at once when the strike chains, else once it has waited
+    /// rolls ([`Self::comes_on_runs`]), after the hero as it moves; nearer, it steps back to the
+    /// band's middle off its own place ([`step_off`]), steered by the hero as it goes, striking at
+    /// once in the band, and strikes where it stops, the hero still nearer (the sub-state 2,
+    /// [`Self::stepped`]); else it stands in the band, turned to the hero, where it strikes
+    /// (#280), and decides again when the strike ends (`0x4E81EB`–`0x4E81FA`): at once when the
+    /// strike chains, else once it has waited
     /// ([`Self::ends_strike`]). Deciding, the second, third or fourth of the hero's list of
     /// hostiles that stands nearer than `R − 15` to the first takes its place about the hero
     /// instead ([`place`], the sub-state 5): farther than the band from it, it walks there at a
@@ -2909,7 +2913,7 @@ impl Mind {
     /// back nearer. One that went to melee from its bow ([`Self::at_range`]) takes a bow again,
     /// deciding, coming on or in the band, for the hero beyond its reach + 100 (`0x4D4A80`, at
     /// `0x4E0C63`, `0x4E1B78` and `0x4E43C5`). One with a ranged weapon fights at range instead
-    /// ([`Self::at_range`]), where a straight line of walkable cells to the hero (`clear`)
+    /// ([`Self::at_range`]), where a line of sight to the hero with the flyer's flag (`clear`)
     /// counts. `None` while it does not fight, or walks on. The leash, by which it goes home from
     /// too far and leaves the fight, is the caller's to ask before ([`Self::leash`]).
     pub fn pursue(
@@ -2959,7 +2963,8 @@ impl Mind {
         // The original's come-on walks to the hero's place, its stop by distance untested in the
         // AI's state 4 (the mode 15), and the band's test at each tick ends it (docs/re/fight.md,
         // "Where a creature that comes on stops", #4138); its walk here stops at the band's near
-        // edge, where a tick's step longer than the band would carry it through.
+        // edge, where a tick's step longer than the band would carry it through
+        // (docs/decisions/fight.md, "Coming on stops at the band's near edge").
         let within = lo;
         let d = (hero - here).length();
         if d > GIVES_UP {
@@ -3046,8 +3051,8 @@ impl Mind {
             });
         }
         // Stopped after its step back, still in the sub-state 2 (`0x4E43C5`), it decides nothing
-        // anew: the hero not beyond its band, it strikes where it stands; a creature made at the
-        // hero's own point steps back to where it stands and strikes (#2513).
+        // anew: the hero not beyond its band, it strikes where it stands; one that stood on the
+        // hero's own point stepped off it in a direction rolled ([`step_off`]).
         if stepped && walk.is_none() && d <= hi {
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
         }
@@ -3083,6 +3088,9 @@ impl Mind {
                 });
             }
         }
+        // Not followed (#4401): with both melee counters (`+0x12A`, `+0x12B`) above 0 as it moves,
+        // the original steers it to the point `R` from its target (stop 20, mode 1), and with
+        // both above 3 it strikes at once (`0x4E4404`–`0x4E446C`).
         match walk {
             // Coming on, at a tick that finds it in the band, its distance a whole number rounded
             // to the nearest, the hero on its level, it strikes at once where it stands (the
@@ -3120,6 +3128,9 @@ impl Mind {
             }
             // Its target on another level it does not strike, in its band or not: it comes on,
             // its way taking the door (`0x4E1DE8`–`0x4E1E12`, #3852).
+            // Not followed (#4402): its target on another floor or layer nearer than `R − 15`,
+            // the original walks to its own place mirrored about the target's
+            // (`0x4E20DC`–`0x4E20FF`).
             None if d > hi || !levels_meet => Some(Pursues::ComesOn {
                 runs: self.comes_on_runs(rng),
                 within,
@@ -3150,8 +3161,8 @@ impl Mind {
         }
     }
 
-    /// Whether it steps back from too near at a run (`0x4E20DC`–`0x4E2102`, #2489): a type not of
-    /// class 5 in two cases of three.
+    /// Whether it steps back from too near at a run (the step back `0x4E1E22`–`0x4E1F57`, its
+    /// upgrade to a run at `0x4E2102`, #2489): a type not of class 5 in two cases of three.
     pub fn steps_back_runs(&self, rng: &mut impl Dice) -> bool {
         self.class != 5 && rng.below(3) != 0
     }
@@ -3295,22 +3306,24 @@ impl Mind {
     }
 
     /// What a creature with a ranged weapon that fights the hero does next, by what it sees and
-    /// whether a straight line leads to the hero (`clear`), as `0x4DBFC0` keeps it 300 to 800
+    /// whether it has a line of sight to the hero with the flyer's flag (`clear`), as `0x4DBFC0`
+    /// keeps it 300 to 800
     /// from the hero: while its shot plays it waits; deciding, it shoots from 250 to 650, else it
     /// orders nothing in that tick, a walk going on, and moves to its band from the next (docs/re/
     /// fight.md, "The tick between the decision and the move", #4306); moving, it gives up farther
     /// than 2,000; nearer than 300, up to ten times
     /// since it last decided and not fled, it backs off once it stands, as far again from the
     /// hero, at a walk backwards in one case of two, else at a run (a walk for one of class 5); farther than
-    /// 800 it comes on, after the hero as it moves, stopping within 450; between, without a
-    /// straight line, it goes round once it stands to its place turned about the hero by −30° to
-    /// +30°, stopping within 25; else it shoots, whether it walks or not. A shot is one of its
-    /// attack's clips (one of five), each 0.1 faster than the last up to 1.7 times (`+0x210`,
-    /// which no other action of the game's archers breaks), and it decides again after it: a shot
-    /// ends in the AI's state 0, from which the idle handler takes the creature into the state 8
-    /// again only for a target within 800 along a straight line of walkable cells (`0x542B20`),
-    /// so that it leaves the fight for one gone farther or out of its line, and takes its idle
-    /// action again (#972). A follower, whose idle handler is its master's, keeps fighting. A rider
+    /// 800 it comes on, after the hero as it moves, stopping within 450; between, without that
+    /// line, it goes round once it stands to its place turned about the hero by −30° to +30°,
+    /// stopping within 25; else it shoots, whether it walks or not. A shot is one of its attack's
+    /// clips (one of five) at its chain's factor (`+0x210`, [`Chain`]), which only a call to fight
+    /// that reaches it mid-shot raises and its melee sets back, and it decides again after it: a
+    /// shot ends in the AI's state 0, from which the idle handler takes the creature into the
+    /// state 8 again only for a target within 800 in its line of sight (`0x542B20`), so that it
+    /// leaves the fight for one gone farther or out of its line, and takes its idle action again
+    /// (#972). A player's follower keeps fighting (docs/decisions/fight.md, "A player's follower
+    /// keeps the archers' band"). A rider
     /// decides as any archer; moving, it gives up farther than 2,000, shoots nearer than 800
     /// whatever its walk and its line, and comes on at a run beyond, its horse standing between
     /// its shots (docs/re/fight.md, "A rider at range", #4310).
@@ -3338,6 +3351,8 @@ impl Mind {
             hired,
             ..
         } = *sight;
+        // Not followed (#4403): a creature of the heroes' class, or whose target is no object,
+        // shoots from anywhere, skipping the hostility, the 2,000, the rider's test and the moves.
         let within = SWITCHES_WITHIN * reach_f32(self.size(), hero_size);
         // A player's follower goes to no melee from its bow (`0x4D4BFC`–`0x4D4C06`, #4309).
         let targeted = targeted && !hired;
@@ -4071,9 +4086,10 @@ pub fn size(creature: u32, armed: bool) -> u32 {
 
 /// The share of its rate at which a strike's clip plays, of a creature of the type `creature`
 /// holding what is of the class `class`, where `opens` the strike begins its attack (the attack
-/// action's sub-state 0) rather than chaining onto one: the Dwarf's with a weapon of the class 2
-/// at 0.65, every other at its whole rate (`0x4E5229`–`0x4E5252`, the float `0x890F50`;
-/// docs/re/fight.md, "Melee: the AI's state 4", #3353).
+/// action's sub-state 0) rather than chaining onto one: the Dwarf's opening strike with a weapon
+/// of the class 2 at 0.65, every other opening strike at its whole rate (`0x4E5229`–`0x4E5252`,
+/// the float `0x890F50`; docs/re/fight.md, "Melee: the AI's state 4", #3353); a chained strike
+/// plays at its whole rate too, the original's for it not read.
 pub fn strike_clip_share(creature: u32, class: u8, opens: bool) -> f32 {
     if opens && creature == crate::horses::DWARF && class == 2 {
         0.65
@@ -4131,7 +4147,8 @@ pub enum Pursues {
     /// It rides another leg of its charge away to the point (#2288).
     RidesAway { to: Spot },
     /// Too near the hero, it steps back to the point, walking backwards (`+0x200` bit `0x800`,
-    /// `0x4E20DC`–`0x4E2102`; docs/re/movement.md, "The walk backwards").
+    /// `0x4E1E22`–`0x4E1F57`, its upgrade at `0x4E2102`; docs/re/movement.md, "The walk
+    /// backwards").
     StepsBack(Spot),
     /// Of the heroes' class, moving nearer than its band to its target, it strikes at once by
     /// the choice of its attack's clip, as [`Pursues::Strikes`] does, and sends its target an
@@ -4260,9 +4277,9 @@ pub fn door_in_the_way<T>(
 }
 
 /// Whether a rider goes for a door of the type `door` in its way (`0x53A170`, a creature of
-/// `+0x200` bit 4, a rider in the saddle; #2293): the 19 gates, palisades, fences and cages
-/// among the door types, 5674, 5676 to 5679, 5740 to 5750 and 5756 to 5758; before another door
-/// it takes its mount (`+0x1EC`) for its target instead, which gets it off its horse.
+/// `+0x200` bit 2, the value 4, a rider in the saddle; #2293): the 19 gates, palisades, fences and
+/// cages among the door types, 5674, 5676 to 5679, 5740 to 5750 and 5756 to 5758; before another
+/// door it takes its mount (`+0x1EC`) for its target instead, which gets it off its horse.
 pub fn rides_through(door: u32) -> bool {
     matches!(door, 5674 | 5676..=5679 | 5740..=5750 | 5756..=5758)
 }
@@ -5354,8 +5371,9 @@ pub fn strike_gives_way(
 /// 4, docs/re/motions.md, "The heroes' own cases"; #3893): with more than one, a roll `first` of
 /// `rand()/32767` at most 0.2 takes one of the others at even odds by a second such roll `second`,
 /// `1 + ⌊second · (count − 1)⌋`, held to the last where the original's one roll in 32,768 runs past
-/// it; any other roll the first, so that the first plays four times in five. `second` is asked
-/// only where `first` takes the others.
+/// it (docs/decisions/fight.md, "The hero's attack clip of the 1-in-32768 roll"); any other roll
+/// the first, so that the first plays four times in five. `second` is asked only where `first`
+/// takes the others.
 pub fn hero_attack(count: usize, first: f32, second: impl FnOnce() -> f32) -> usize {
     if count < 2 || first > 0.2 {
         return 0;
@@ -5543,6 +5561,9 @@ pub fn attack_ends(at_once: bool, ends: bool, alive: bool, asked: bool) -> bool 
     at_once || ends || !alive || !asked
 }
 
+// Not followed (#4404): the original raises the chain also by the awake idle handler of a creature
+// of flags bit 2, by a strike from an attacker of mark bit `0x80` and by a shot's start beyond
+// 1,000, and sets it back at a decision in another action (`0x4DC5B5`).
 /// The chain of an archer's shots (`+0x210`; docs/re/fight.md, "The shots' chain"): the factor
 /// of a shot's speed as the shot starts (`0x4DCCFD`), 1 as the creature is made (`0x52DFB6`),
 /// raised by a call to fight that reaches it in mid-shot and set back by its melee, never by a
