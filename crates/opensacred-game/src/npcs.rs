@@ -78,7 +78,9 @@ use bevy::prelude::{
     Remove, Res, ResMut, Resource, StandardMaterial, Time, Transform, Update, Vec2, Vec3, With,
     Without, WorldAssetRoot,
 };
-use bevy::world_serialization::{WorldAsset, WorldInstanceReady};
+use bevy::world_serialization::{
+    WorldAsset, WorldInstance, WorldInstanceReady, WorldInstanceSpawner,
+};
 use opensacred_data::heroes::Worn;
 use opensacred_data::netscript::{Body, Record, Tree, Value};
 use opensacred_data::tables::{Creature, Item};
@@ -9181,6 +9183,23 @@ pub fn equipment(assets: &AssetServer, held: &[Held]) -> Equipment {
     )
 }
 
+impl Equip {
+    /// The item of `piece` that its holder takes, its model and texture loading: ready to attach
+    /// at once where the holder's scene has spawned (`settled`), else waiting for it as an item
+    /// given at the holder's making does ([`equipment_ready`], [`SETTLES`]), so that a creature
+    /// made anew, an undead that changes its type, holds what it is given once its model is in
+    /// (#4329).
+    fn taken(piece: Piece, assets: &AssetServer, settled: bool) -> Self {
+        Self {
+            gltf: assets.load(piece.model.clone()),
+            texture: piece.texture.as_ref().map(|t| load_texture(assets, t)),
+            piece,
+            ready: settled,
+            waits: if settled { 0 } else { SETTLES },
+        }
+    }
+}
+
 impl Equipment {
     /// The equipment ready to attach at once: its holder's scene is in place already, as a hero's
     /// whose form keeps its model (`hero::Hero::wear`).
@@ -16475,7 +16494,8 @@ fn bone_place(world: &bevy::prelude::World, entity: Entity, bone: &str) -> Optio
 /// Changes the weapons of each NPC that rearms ([`Rearms`]): the items it puts away leave its
 /// hands and their models go, the new item, made at its level (`0x5D5080`) unless it comes with
 /// its values or was held before, goes into its hand with its model, what it puts on that goes
-/// in no hand is worn, and its attack, defence, damage and resistances, its hits' share, its
+/// in no hand is worn, their models attached once its scene has spawned ([`Equip::taken`]), and
+/// its attack, defence, damage and resistances, its hits' share, its
 /// clips by the class of what it holds (`motions::Slots::stance`, `attacks`) and whether it
 /// fights at range are made anew, a disarmed one keeping a share of its values alone.
 #[expect(
@@ -16494,13 +16514,23 @@ fn rearm(
         &mut ai::Mind,
         &mut fight::Combat,
         &fight::Ranked,
-        Option<&mut Equipment>,
+        (Option<&mut Equipment>, Option<&WorldInstance>),
         &Transform,
     )>,
     wielded: Query<(Entity, &Wielded, &models::OrderedWith)>,
+    spawner: Res<WorldInstanceSpawner>,
 ) {
-    for (entity, rearms, mut arms, mut npc, mut mind, mut combat, rank, equipment, transform) in
-        &mut armed
+    for (
+        entity,
+        rearms,
+        mut arms,
+        mut npc,
+        mut mind,
+        mut combat,
+        rank,
+        (equipment, instance),
+        transform,
+    ) in &mut armed
     {
         commands.entity(entity).remove::<Rearms>();
         let before = arms.holding.clone();
@@ -16523,6 +16553,8 @@ fn rearm(
                 .0
                 .retain(|item| !item.piece.mount.handed() || !gone(item.piece.hand));
         }
+        // Whether its scene has spawned, its bones there for what it takes ([`Equip::taken`]).
+        let settled = instance.is_some_and(|instance| spawner.instance_is_ready(**instance));
         let grade = mind.level;
         let mut equips = Vec::new();
         for &(item, hand, given) in &rearms.takes {
@@ -16552,19 +16584,14 @@ fn rearm(
             };
             arms.holding.push((held, values));
             if let Some(model) = &gear.model {
-                equips.push(Equip {
-                    piece: Piece {
-                        item,
-                        model: model.clone(),
-                        texture: gear.texture.clone(),
-                        hand,
-                        mount: Mount::held(gear.category),
-                    },
-                    gltf: assets.load(model.clone()),
-                    texture: gear.texture.as_ref().map(|t| load_texture(&assets, t)),
-                    ready: true,
-                    waits: 0,
-                });
+                let piece = Piece {
+                    item,
+                    model: model.clone(),
+                    texture: gear.texture.clone(),
+                    hand,
+                    mount: Mount::held(gear.category),
+                };
+                equips.push(Equip::taken(piece, &assets, settled));
             }
         }
         // What it puts on that goes in no hand, with its values given, else made at its level,
@@ -16582,13 +16609,7 @@ fn rearm(
             });
             arms.worn.push((*item, *category, values));
             if let Some(held) = held {
-                equips.push(Equip {
-                    piece: held.piece(),
-                    gltf: assets.load(held.model.clone()),
-                    texture: held.texture.as_ref().map(|t| load_texture(&assets, t)),
-                    ready: true,
-                    waits: 0,
-                });
+                equips.push(Equip::taken(held.piece(), &assets, settled));
             }
         }
         match equipment {
@@ -17035,6 +17056,42 @@ mod tests {
         // Another hand is another piece.
         assert!(!equipment.take(&piece("sword.glb", Hand::Left)));
         assert_eq!(equipment.0.len(), 1);
+    }
+
+    #[test]
+    fn an_item_taken_before_its_holders_scene_spawns_waits_for_it() {
+        use bevy::asset::AssetApp;
+        let mut app = App::new();
+        app.add_plugins((
+            bevy::prelude::MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+        ))
+        .init_asset::<Gltf>()
+        .init_asset::<GltfNode>()
+        .init_asset::<WorldAsset>()
+        .init_asset::<Image>()
+        .add_systems(Update, equip);
+        let assets = app.world().resource::<AssetServer>().clone();
+        let sword = Piece {
+            item: 1753,
+            model: "sword.glb".into(),
+            texture: None,
+            hand: Hand::Right,
+            mount: Mount::Hand,
+        };
+        // A holder whose scene is in takes it at once; one whose scene is still to spawn, an
+        // undead changed into a type whose model is still loading, waits for it (#4329).
+        let at_once = Equip::taken(sword.clone(), &assets, true);
+        assert!(at_once.ready);
+        assert_eq!(at_once.waits, 0);
+        let later = Equip::taken(sword, &assets, false);
+        assert!(!later.ready);
+        assert_eq!(later.waits, SETTLES);
+        // Its holder has no bones yet, and the item stays to attach.
+        let holder = app.world_mut().spawn(Equipment(vec![later])).id();
+        app.update();
+        let equipment = app.world().get::<Equipment>(holder);
+        assert_eq!(equipment.map(|equipment| equipment.0.len()), Some(1));
     }
 
     #[test]
