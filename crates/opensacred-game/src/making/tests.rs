@@ -1,0 +1,418 @@
+
+use super::*;
+
+#[test]
+fn a_point_on_another_floor_is_refused_where_either_stands_above_the_ground() {
+    let floor = Some((0, 0, 1));
+    // Both on the ground, or both on one floor: made.
+    assert!(!point_refused(None, None));
+    assert!(!point_refused(floor, floor));
+    // From a floor at the ground outside, or from the ground at a floor: refused (#3857).
+    assert!(point_refused(floor, None));
+    assert!(point_refused(None, floor));
+    assert!(point_refused(floor, Some((0, 0, 2))));
+}
+
+#[test]
+fn an_art_acts_only_once_its_first_clip_has_blended_in() {
+    let mut world = World::new();
+    let target = world.spawn_empty().id();
+    // The Dwarf's 1080 bare-handed: its hit point at 0.015 of a clip of 3.98 s, its blend
+    // 0.2 s (docs/re/arts.md, "The wait for the clip's blend").
+    let mut playing = Playing {
+        style: Style::Attacke,
+        node: AnimationNodeIndex::new(7),
+        length: 3.98,
+        seconds: 3.98,
+        point: Vec3::ZERO,
+        points: vec![0.015],
+        struck: 0,
+        fired: 0,
+        gathered: Vec::new(),
+        regenerated: false,
+        target,
+        last: None,
+        level: 1,
+        factor: 1.0,
+        resume: false,
+        clip: None,
+        graph: AssetId::default(),
+        played: 0.0,
+        figures: Vec::new(),
+        acted: None,
+        stance: None,
+        blend: 0.2,
+    };
+    // Past its point at 0.1 s, but blending: it waits.
+    assert!(!playing.blended(0.1 / 3.98));
+    assert!(!playing.blended(0.199 / 3.98));
+    // The blend has run just after 0.2 s, and from then on it waits no more, a later
+    // clip's start included.
+    assert!(playing.blended(0.201 / 3.98));
+    assert!(playing.blended(0.0));
+    // A cast's, with no blend, never waits.
+    playing.blend = 0.0;
+    assert!(playing.blended(0.0));
+}
+
+#[test]
+fn an_art_playing_plays_its_clip_again_after_a_load_its_hits_counted_on() {
+    use crate::doings::{Moment, Saves};
+    let mut world = World::new();
+    let (target, gone) = (world.spawn_empty().id(), Entity::PLACEHOLDER);
+    let playing = Playing {
+        style: Style::Hardhit,
+        node: AnimationNodeIndex::new(7),
+        length: 1.2,
+        seconds: 0.8,
+        point: Vec3::ZERO,
+        points: vec![0.4],
+        struck: 1,
+        fired: 0,
+        gathered: vec![target, gone],
+        regenerated: true,
+        target,
+        last: Some(gone),
+        level: 3,
+        factor: 1.0,
+        resume: false,
+        clip: None,
+        graph: AssetId::default(),
+        played: 0.0,
+        figures: Vec::new(),
+        acted: Some(1),
+        stance: Some(1),
+        blend: 0.0,
+    };
+    let saved = playing.saved(&Moment::default()).unwrap();
+    let text = crate::saves::text_of(&saved).unwrap();
+    let back = Playing::again(ron::from_str(&text).unwrap(), &Moment::default()).unwrap();
+    assert!(back.resume);
+    // Its clip plays again from its start: no act nor stance counted from before the save.
+    assert_eq!((back.acted, back.stance), (None, None));
+    assert_eq!(
+        (back.node, back.struck, back.regenerated),
+        (playing.node, 1, true)
+    );
+    assert_eq!((back.gathered.clone(), back.last), (vec![target], None));
+    assert!((back.length / back.seconds - 1.5).abs() < 1e-6);
+}
+
+#[test]
+fn a_knock_above_10_plays_the_hit_clip_and_a_weaker_none() {
+    let mut world = World::new();
+    let strong = world.spawn_empty().id();
+    let weak = world.spawn_empty().id();
+    let mut queue = bevy::ecs::world::CommandQueue::default();
+    {
+        let mut commands = Commands::new(&mut queue, &world);
+        hit_clip(&mut commands, strong, 1_000.0);
+        hit_clip(&mut commands, weak, 10.0);
+    }
+    queue.apply(&mut world);
+    // Laid over the clip in play from 0.25 whatever the creature (#3637).
+    assert_eq!(
+        world.get::<crate::hit_clips::HitClipAsked>(strong),
+        Some(&crate::hit_clips::HitClipAsked {
+            weight: 0.25,
+            layers: 1
+        })
+    );
+    assert!(world.get::<crate::hit_clips::HitClipAsked>(weak).is_none());
+}
+
+#[test]
+fn a_rundum_looks_about_the_right_blade_then_the_left_one() {
+    let (right, hand, left, here) = (Vec3::X, Vec3::Y, Vec3::Z, Vec3::ONE);
+    let points = |r, h: Option<Vec3>, l| rundum_points((r, || h), l, here).collect::<Vec<_>>();
+    assert_eq!(
+        points(Some(right), Some(hand), Some(left)),
+        [(right, true), (left, false)]
+    );
+    // No weapon's bone in the right hand: the hand's own; the left's alone without its hand.
+    assert_eq!(points(None, Some(hand), None), [(hand, true)]);
+    assert_eq!(
+        points(None, None, Some(left)),
+        [(here, true), (left, false)]
+    );
+}
+
+/// Sector (0, 0) walked on, but for the column of cells 3, open at the row `gap` if any.
+fn column_walled(gap: Option<usize>) -> crate::terrain::Heights {
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let cell = |ground| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground,
+    };
+    let cells = (0..SIDE * SIDE)
+        .map(|k| {
+            let wall = k % SIDE == 3 && Some(k / SIDE) != gap;
+            cell(if wall { 0x41 } else { 0x40 })
+        })
+        .collect();
+    let mut heights = crate::terrain::Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    heights
+}
+
+#[test]
+fn an_art_on_an_enemy_wants_a_line_of_sight_or_a_way() {
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let walled = column_walled(None);
+    // On the same side, the line.
+    assert!(enemy_reached((at(5.0, 5.0), None), at(9.0, 5.0), &walled));
+    // Beyond the wall, neither a line nor a way (#3361).
+    assert!(!enemy_reached((at(1.0, 5.0), None), at(6.0, 5.0), &walled));
+    // A gap down the wall: no line, but a way.
+    let gapped = column_walled(Some(20));
+    assert!(enemy_reached((at(1.0, 5.0), None), at(6.0, 5.0), &gapped));
+}
+
+#[test]
+fn the_dwarfs_gun_rundum_gathers_the_hostiles_in_his_sight() {
+    let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, y + 0.5);
+    let walled = column_walled(None);
+    let mut world = World::new();
+    let [target, behind, dead, far, near, nearer, next] =
+        std::array::from_fn(|_| world.spawn_empty().id());
+    let here = at(5.0, 5.0);
+    // Nearest first: its target, one behind the wall, one dead, one 1,000 off or more, and
+    // three in his sight, of which the first two fill the slots left.
+    let listed = [
+        (target, at(6.0, 5.0), 60, true),
+        (behind, at(1.0, 5.0), 60, true),
+        (dead, at(7.0, 5.0), 60, false),
+        (near, at(8.0, 5.0), 60, true),
+        (nearer, at(9.0, 5.0), 60, true),
+        (next, at(10.0, 5.0), 60, true),
+        (far, here + Vec3::X * 1_000.0, 60, true),
+    ];
+    assert_eq!(
+        gathers((here, None, target), listed, &walled),
+        [near, nearer, next]
+    );
+    // The wall gapped, the one behind it is in sight.
+    let gapped = column_walled(Some(5));
+    assert_eq!(
+        gathers((here, None, target), listed, &gapped),
+        [behind, near, nearer]
+    );
+    // Only the target listed: none.
+    assert!(gathers((here, None, target), listed.into_iter().take(1), &walled).is_empty());
+}
+
+#[test]
+fn a_flight_that_a_wall_stops_sparks_at_its_flier() {
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    use std::time::Duration;
+    #[derive(Resource, Default)]
+    struct Seen(Vec<crate::hit_sparks::Spark>);
+    fn seen(mut sparks: MessageReader<crate::hit_sparks::Spark>, mut seen: ResMut<Seen>) {
+        seen.0.extend(sparks.read().copied());
+    }
+    // The ground of sector (0, 0) walked on, but for the column of cells 3.
+    let cell = |ground| Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground,
+    };
+    let cells = (0..SIDE * SIDE)
+        .map(|k| cell(if k % SIDE == 3 { 0x41 } else { 0x40 }))
+        .collect();
+    let mut heights = crate::terrain::Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells,
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(50),
+        ))
+        .insert_resource(heights)
+        .init_resource::<Seen>()
+        .add_message::<crate::hit_sparks::Spark>()
+        .add_systems(Update, (leap, seen).chain());
+    let at = |cells: f32| Vec3::new(cells * crate::iso::CELL, 0.0, 30.0);
+    // A hero's flight from the column 1 to the 5, over the wall, stops there with the sparks;
+    // one within the open ground lands with none.
+    for (to, sparked) in [(5.5, true), (2.5, false)] {
+        app.world_mut().resource_mut::<Seen>().0.clear();
+        let flier = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(at(1.5)),
+                Leap {
+                    from: at(1.5),
+                    to: at(to),
+                    time: 0.5,
+                    flown: 0.0,
+                    peak: 0.0,
+                    stops: true,
+                },
+            ))
+            .id();
+        for _ in 0..15 {
+            app.update();
+        }
+        let expected = if sparked {
+            vec![crate::hit_sparks::Spark {
+                art: FLIGHT_STOP_SPARKS,
+                by: flier,
+                on: flier,
+            }]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(app.world().resource::<Seen>().0, expected);
+        // Stopped short of the wall, or landed on its point.
+        let x = app.world().get::<Transform>(flier).map(|t| t.translation.x);
+        let landed = |x: f32| (x - to * crate::iso::CELL).abs() < 1.0;
+        assert!(x.is_some_and(|x| x < 3.0 * crate::iso::CELL && landed(x) != sparked));
+    }
+}
+
+#[test]
+fn a_wearers_bone_is_its_own_not_its_worn_items() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    let at = |y: f32| GlobalTransform::from_translation(Vec3::Y * y);
+    let wearer = world.spawn(GlobalTransform::IDENTITY).id();
+    world.spawn((Name::new(HAND_BONE), at(60.0), ChildOf(wearer)));
+    // The worn item's node of the same name, at its rest pose, its last child, met first.
+    let piece = world
+        .spawn((
+            crate::npcs::WornBy(wearer),
+            GlobalTransform::IDENTITY,
+            ChildOf(wearer),
+        ))
+        .id();
+    world.spawn((Name::new(HAND_BONE), at(-36.0), ChildOf(piece)));
+    let found = world
+        .run_system_once(
+            move |children: Query<&Children>,
+                  bones: Query<(&Name, &GlobalTransform)>,
+                  worn: Worn| {
+                bone(wearer, &[HAND_BONE], &children, (&bones, &worn))
+            },
+        )
+        .ok()
+        .flatten();
+    assert_eq!(found, Some(Vec3::Y * 60.0));
+}
+
+#[test]
+fn the_heroes_arts_play_their_models_clips_with_their_hit_points() {
+    let slots = Slots::of([
+        (211, "SERA_SPECIAL_MULTI_1H"),
+        (153, "SERA_ATTACK_SPECIAL10"),
+    ]);
+    let points = HashMap::from([(
+        "SERA_SPECIAL_MULTI_1H".to_owned(),
+        vec![0.137, 0.228, 0.316, 0.454, 0.577, 0.726, 0.747, 0.0],
+    )]);
+    let clips = clips(1, 1, Some(&slots), &points);
+    let attacke = clips.iter().find(|c| c.style == Style::Attacke).unwrap();
+    assert_eq!(attacke.clip.as_deref(), Some("SERA_SPECIAL_MULTI_1H"));
+    assert_eq!((attacke.points.len(), attacke.rate), (7, 0.73));
+    let rundum = clips.iter().find(|c| c.style == Style::Rundum).unwrap();
+    assert!(rundum.points.is_empty());
+    // Her `Hardhit` plays one of the attack's clips.
+    let hardhit = clips.iter().find(|c| c.style == Style::Hardhit).unwrap();
+    assert_eq!(hardhit.clip, None);
+    // The Mage, whose weapon arts' executor is not read, has none of those; his spells play
+    // the clip of their slot whatever he holds, at their own rate (#872).
+    assert!(super::clips(3, 1, Some(&slots), &points).is_empty());
+    let mage = Slots::of([(155, "MAGE_CAST_MAGIC02"), (161, "MAGE_CAST_MAGIC08")]);
+    let casts = super::clips(3, 4, Some(&mage), &points);
+    let fireball = arts::style(spells::FIREBALL).unwrap();
+    let cast = casts.iter().find(|c| c.style == fireball).unwrap();
+    assert_eq!(cast.clip.as_deref(), Some("MAGE_CAST_MAGIC02"));
+    assert!(cast.fixed && cast.rate == 1.0);
+    assert_eq!(
+        casts.iter().map(|c| c.style).collect::<Vec<_>>(),
+        [Style::Cast(155), Style::Cast(161)]
+    );
+}
+
+#[test]
+fn the_mortar_wants_its_point_on_the_makers_floor_and_a_straight_way_in_a_dungeon() {
+    let cell = crate::iso::CELL;
+    let here = Vec3::new(0.5, 0.0, 0.5) * cell;
+    let point = Vec3::new(6.5, 0.0, 0.5) * cell;
+    // A wall across the line at the cell 3.
+    let walkable = |(x, _): crate::paths::Cell| x != 3;
+    let floor = Some((1, 2, 0));
+    // Outside a dungeon the shell flies over the wall.
+    assert!(mortar_reaches((here, None), (point, None), false, walkable));
+    // In one it wants a straight way.
+    assert!(!mortar_reaches((here, None), (point, None), true, walkable));
+    assert!(mortar_reaches((here, None), (point, None), true, |_| true));
+    // Its point on another floor than the maker's, never.
+    assert!(!mortar_reaches((here, None), (point, floor), false, |_| {
+        true
+    }));
+    assert!(!mortar_reaches((here, floor), (point, None), true, |_| {
+        true
+    }));
+    assert!(mortar_reaches((here, floor), (point, floor), true, |_| {
+        true
+    }));
+}
+
+#[test]
+fn a_point_wants_a_straight_way_a_place_to_stand_and_the_makers_floor() {
+    let cell = crate::iso::CELL;
+    let here = Vec3::new(0.5, 0.0, 0.5) * cell;
+    let point = Vec3::new(6.5, 0.0, 0.5) * cell;
+    let floor = Some((1, 2, 0));
+    let open = |_| true;
+    assert!(point_reached((here, None), (point, None), (open, open)));
+    // A wall across the line at the cell 3, wherever.
+    assert!(!point_reached(
+        (here, None),
+        (point, None),
+        (|(x, _)| x != 3, open)
+    ));
+    // The water there, which the line flies over and nothing stands on (#3358).
+    assert!(point_reached(
+        (here, None),
+        (point, None),
+        (open, |(x, _)| x != 3)
+    ));
+    // The point's own cell not to be stood on.
+    assert!(!point_reached(
+        (here, None),
+        (point, None),
+        (open, |(x, _)| x != 6)
+    ));
+    // Another floor than the maker's.
+    assert!(!point_reached((here, None), (point, floor), (open, open)));
+    assert!(point_reached((here, floor), (point, floor), (open, open)));
+}

@@ -1,0 +1,6092 @@
+
+use std::collections::HashSet;
+
+use super::*;
+
+#[test]
+fn a_heros_attack_is_its_first_four_times_in_five() {
+    // One clip or none, no roll.
+    for count in [0, 1] {
+        assert_eq!(hero_attack(count, 0.0, || panic!("no second roll")), 0);
+    }
+    // Above 0.2 the first, without the second roll.
+    assert_eq!(hero_attack(5, 0.21, || panic!("no second roll")), 0);
+    assert_eq!(hero_attack(5, 1.0, || panic!("no second roll")), 0);
+    // At most 0.2 one of the others by the second roll, the last held at its end.
+    assert_eq!(hero_attack(5, 0.2, || 0.0), 1);
+    assert_eq!(hero_attack(5, 0.0, || 0.249), 1);
+    assert_eq!(hero_attack(5, 0.1, || 0.25), 2);
+    assert_eq!(hero_attack(5, 0.1, || 0.999), 4);
+    assert_eq!(hero_attack(5, 0.1, || 1.0), 4);
+    assert_eq!(hero_attack(2, 0.1, || 0.999), 1);
+    assert_eq!(hero_attack(3, 0.1, || 0.5), 2);
+}
+
+#[test]
+fn some_types_strike_by_a_fixed_slot() {
+    for kind in [315, 689, 690] {
+        assert_eq!(fixed_attack_slot(kind, 0), Some(84));
+        assert_eq!(fixed_attack_slot(kind, 4), Some(84));
+        assert_eq!(fixed_attack_slot(kind, 1), None);
+        assert_eq!(fixed_attack_slot(kind, 3), None);
+    }
+    for kind in [52, 74, 88, 100, 103] {
+        assert_eq!(fixed_attack_slot(kind, 2), Some(80));
+    }
+    assert_eq!(fixed_attack_slot(73, 1), Some(79));
+    for kind in [51, 53, 72, 99, 104, 314, 316, 688, 691] {
+        assert_eq!(fixed_attack_slot(kind, 0), None, "{kind}");
+    }
+    for slot in [84, 80, 79] {
+        assert!(FIXED_ATTACK_SLOTS.contains(&slot));
+    }
+}
+
+#[test]
+fn a_minds_deadline_moves_with_the_real_clock_and_a_save_keeps_it() {
+    let mut mind = Mind::new(
+        Spot::new(10.0, 20.0),
+        0x1,
+        (false, true),
+        None,
+        [70.0, 180.0],
+        (76, 2),
+    );
+    mind.cast_deadline = 130.5;
+    // A save keeps it from the save's time, 100 s, and a load at 7 s puts it 30.5 s ahead.
+    mind.rebase(-100.0);
+    assert!((mind.cast_deadline - 30.5).abs() < 1e-9);
+    let bytes = serde_json::to_vec(&mind).unwrap();
+    let mut back: Mind = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(back, mind);
+    back.rebase(7.0);
+    assert!((back.cast_deadline - 37.5).abs() < 1e-9);
+}
+
+#[test]
+fn the_dwarfs_sword_strike_opens_at_its_share_of_the_rate() {
+    assert!((strike_clip_share(8, 2, true) - 0.65).abs() < f32::EPSILON);
+    // Chained, of another class or another type, at the whole rate.
+    assert!((strike_clip_share(8, 2, false) - 1.0).abs() < f32::EPSILON);
+    assert!((strike_clip_share(8, 1, true) - 1.0).abs() < f32::EPSILON);
+    assert!((strike_clip_share(2, 2, true) - 1.0).abs() < f32::EPSILON);
+}
+use crate::spawning::Rng;
+use crate::ways::{CRITTER, HOSTILE, constructed};
+
+#[test]
+fn a_creature_sees_the_hero_near_it_and_before_it_on_the_screen() {
+    // The original's orc champion of quest 43, probed as its sight ran (#2475): about 19.5°
+    // between its heading and the hero on the screen's plane.
+    let here = Spot::new(154_154.0, 170_807.0);
+    let heading = Spot::new(0.0, -124.0);
+    assert!(sees(here, heading, Spot::new(154_261.0, 170_629.0)));
+    // Behind it, and beyond the box along x or y.
+    assert!(!sees(here, heading, Spot::new(154_154.0, 171_000.0)));
+    assert!(!sees(
+        here,
+        heading,
+        Spot::new(154_154.0 + 600.0, 170_807.0)
+    ));
+    assert!(!sees(
+        here,
+        heading,
+        Spot::new(154_154.0, 170_807.0 - 400.0)
+    ));
+    // Just within the angle, either way round.
+    let east = Spot::new(1.0, -1.0);
+    assert!(sees(Spot::default(), east, Spot::new(100.0, -100.0)));
+    assert!(!sees(Spot::default(), east, Spot::new(-100.0, 100.0)));
+    assert!(sees(Spot::default(), east, Spot::new(100.0, 40.0)));
+    assert!(!sees(Spot::default(), east, Spot::new(100.0, 70.0)));
+}
+
+#[test]
+fn the_heros_look_wakes_for_its_sight_the_hostile_of_bit_0_near_and_the_peaceful() {
+    // A hostile creature of the bit 0 within 800, 400 while the hero moves, not fighting.
+    assert!(look_wakes(true, 0x1, false, 799.0, false));
+    assert!(!look_wakes(true, 0x1, false, 800.0, false));
+    assert!(look_wakes(true, 0x1, false, 399.0, true));
+    assert!(!look_wakes(true, 0x1, false, 400.0, true));
+    assert!(!look_wakes(true, 0x4000, false, 100.0, false));
+    assert!(!look_wakes(true, 0x1, true, 100.0, false));
+    // One not hostile within the look's range.
+    assert!(look_wakes(false, 0, false, RANGE - 1.0, true));
+    assert!(!look_wakes(false, 0, false, RANGE, false));
+}
+
+const SPEEDS: [f32; 2] = [70.0, 140.0];
+
+#[test]
+fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
+    let mut mind = Mind::new(
+        Spot::default(),
+        1,
+        (false, false),
+        None,
+        SPEEDS,
+        (BLACK_RIDER, 5),
+    );
+    mind.rides = Some(true);
+    let mut dice = Rng::of(1, 2, 2288);
+    let (hero, far, near) = (
+        Spot::new(0.0, 0.0),
+        Spot::new(500.0, 0.0),
+        Spot::new(100.0, 0.0),
+    );
+    // Standing, it charges in one case of eleven, sooner or later; moving, never.
+    assert_eq!(mind.charges((far, hero), true, 130.0, &mut dice), None);
+    let started = (0..200)
+        .find_map(|_| mind.charges((far, hero), false, 130.0, &mut dice))
+        .expect("a charge");
+    assert_eq!(
+        started,
+        Pursues::Charges {
+            to: hero,
+            again: false
+        }
+    );
+    // Far, it runs on at the hero; within the reach less 15, it strikes in passing and rides
+    // 400 beyond the hero.
+    assert!(matches!(
+        mind.charges((far, hero), true, 130.0, &mut dice),
+        Some(Pursues::Charges { .. })
+    ));
+    let Some(Pursues::Passes { to }) = mind.charges((near, hero), true, 130.0, &mut dice) else {
+        panic!("a strike in passing");
+    };
+    assert!((to.length() - 400.0).abs() < 0.1 && to.x < 0.0, "{to:?}");
+    // Riding away within 300 it rides on; stopped there, another leg.
+    assert_eq!(mind.charges((near, hero), true, 130.0, &mut dice), None);
+    assert!(matches!(
+        mind.charges((near, hero), false, 130.0, &mut dice),
+        Some(Pursues::RidesAway { .. })
+    ));
+}
+
+#[test]
+fn a_creature_goes_home_only_far_from_it_and_from_the_hero_in_another_sector() {
+    let thief = |level| {
+        let mut mind = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (313, 14));
+        assert!(mind.sent_at());
+        mind.level = level;
+        mind
+    };
+    let full = Some((42, 42));
+    // Of the hero's level, 3,000 from home: never; 6,000: it goes, the hero 600 off.
+    assert!(!thief(1).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
+    assert!(thief(1).leash(at(6_000.0, 0.0), (600.0, 1), true, full));
+    // Not in melee, nor in its home's sector, nor wounded.
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (200.0, 1), true, full));
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), false, full));
+    assert!(!thief(1).leash(at(6_000.0, 0.0), (600.0, 1), true, Some((30, 42))));
+    // More than 3 levels above the hero, 3,000 from home: it goes; 3 above, not.
+    assert!(thief(5).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
+    assert!(!thief(4).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
+    // Gone, it fights no more.
+    let mut gone = thief(1);
+    assert!(gone.leash(at(6_000.0, 0.0), (600.0, 1), true, full));
+    assert!(!gone.fighting());
+}
+
+#[test]
+fn a_creature_comes_on_at_a_run_in_29_cases_of_33_one_of_class_5_in_7_of_11() {
+    let mut rng = Rng::of(1, 2, 2489);
+    let share = |mind: &Mind, rng: &mut Rng| {
+        let runs = (0..20_000).filter(|_| mind.comes_on_runs(rng)).count();
+        runs as f64 / 20_000.0
+    };
+    let thief = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (313, 14));
+    let undead = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (32, 5));
+    assert!((share(&thief, &mut rng) - 29.0 / 33.0).abs() < 0.015);
+    assert!((share(&undead, &mut rng) - 7.0 / 11.0).abs() < 0.015);
+    // Its band near the target at a run but for class 5; its step back in 2 of 3.
+    assert!(thief.keeps_band_runs(200.0, &mut rng));
+    assert!(!undead.keeps_band_runs(200.0, &mut rng));
+    assert!(!undead.steps_back_runs(&mut rng));
+}
+
+#[test]
+fn a_riding_archer_decides_as_any_and_shoots_nearer_than_800_whatever_its_walk_and_line() {
+    let mut rng = Rng::of(48, 22, 1);
+    let riding = || {
+        let mut rider = archer();
+        rider.creature = BLACK_RIDER;
+        rider.rides = Some(true);
+        rider
+    };
+    // Deciding from 250 to 650 it shoots at once; elsewhere it orders nothing in that tick.
+    for d in [250.0, 593.0, 650.0] {
+        let mut rider = riding();
+        assert!(matches!(
+            rider.pursue(&at_range(d, None), || false, &mut rng),
+            Some(Pursues::Shoots { .. })
+        ));
+    }
+    let mut rider = riding();
+    assert_eq!(
+        rider.pursue(&at_range(705.0, None), || false, &mut rng),
+        None
+    );
+    // At the next tick nearer than 800 it shoots, walking or not, with no line, and never
+    // backs off nor goes round.
+    let walking = Some(Walking {
+        target: at(-900.0, 0.0),
+        comes_on: true,
+        runs: true,
+    });
+    for (d, walk) in [
+        (705.0, None),
+        (705.0, walking),
+        (120.0, None),
+        (799.0, None),
+    ] {
+        let mut rider = riding();
+        rider.deciding = false;
+        let next = rider.pursue(&at_range(d, walk), || false, &mut rng);
+        assert!(
+            matches!(next, Some(Pursues::Shoots { .. })),
+            "{d}: {next:?}"
+        );
+    }
+    // At 800 it takes any archer's moves: without a line, the going round.
+    let mut rider = riding();
+    rider.deciding = false;
+    assert!(matches!(
+        rider.pursue(&at_range(800.0, None), || false, &mut rng),
+        Some(Pursues::GoesRound { .. })
+    ));
+    // Beyond 800 it comes on at a run; beyond 2,000 it gives up.
+    let mut rider = riding();
+    rider.deciding = false;
+    assert_eq!(
+        rider.pursue(&at_range(1080.0, None), || true, &mut rng),
+        Some(Pursues::ComesOn {
+            runs: true,
+            within: COMES_WITHIN
+        })
+    );
+    let mut rider = riding();
+    rider.deciding = false;
+    assert_eq!(
+        rider.pursue(&at_range(2001.0, None), || true, &mut rng),
+        Some(Pursues::GivesUp)
+    );
+    // After a shot it decides again, as any archer: no ride round the hero.
+    let mut rider = riding();
+    rider.pursue(&at_range(593.0, None), || true, &mut rng);
+    assert!(matches!(
+        rider.pursue(&at_range(593.0, None), || true, &mut rng),
+        Some(Pursues::Shoots { .. })
+    ));
+    // Attacked from near it goes to melee as any archer, in one case of two as it decides.
+    let switched = (0..200)
+        .filter(|_| {
+            let mut rider = riding();
+            matches!(
+                rider.pursue(&attacked(190.0), || true, &mut rng),
+                Some(Pursues::ToMelee(Some(_)))
+            )
+        })
+        .count();
+    assert!((60..140).contains(&switched), "{switched}");
+}
+
+#[test]
+fn the_animals_flags_are_their_two_bits() {
+    assert_eq!(WILDS, WILD | WILD_TOO);
+    assert_eq!(FARMS, FARM | FARM_LOOSE);
+}
+
+#[test]
+fn the_animals_write_their_doings_as_they_decide_standing() {
+    use crate::spawning::Script;
+    let fear = Some(at(50.0, 0.0));
+    // A farm animal (class 5): its step away 22, its stroll 23, nothing else changes it.
+    let mut cow = Mind::new(at(0.0, 0.0), FARM, (true, true), None, SPEEDS, (524, 5));
+    cow.behaves(
+        at(0.0, 0.0),
+        fear,
+        (false, None, true),
+        &mut Script::new(vec![1]),
+    );
+    assert_eq!(cow.activity, activity::STEPS_AWAY);
+    assert_eq!(activity_icon(&cow), Some(0x50));
+    cow.behaves(
+        at(0.0, 0.0),
+        None,
+        (false, None, true),
+        &mut Script::new(vec![0]),
+    );
+    assert_eq!(cow.activity, activity::FARM_STROLLS);
+    cow.behaves(
+        at(0.0, 0.0),
+        None,
+        (false, None, true),
+        &mut Script::new(vec![1]),
+    );
+    assert_eq!(cow.activity, activity::FARM_STROLLS);
+    // Walking, it decides nothing and keeps its doing.
+    cow.behaves(
+        at(0.0, 0.0),
+        fear,
+        (false, Some(at(9.0, 9.0)), true),
+        &mut Script::new(vec![1]),
+    );
+    assert_eq!(cow.activity, activity::FARM_STROLLS);
+    // A wild animal: its flight 24, its stroll 25, and 0 where it does none.
+    let mut deer = Mind::new(at(0.0, 0.0), WILD, (true, true), None, SPEEDS, (500, 5));
+    deer.behaves(
+        at(0.0, 0.0),
+        fear,
+        (false, None, true),
+        &mut Script::new(vec![1]),
+    );
+    assert_eq!(deer.activity, activity::FLEES);
+    deer.behaves(
+        at(0.0, 0.0),
+        None,
+        (false, None, true),
+        &mut Script::new(vec![0]),
+    );
+    assert_eq!(deer.activity, activity::WILD_WALKS);
+    deer.behaves(
+        at(0.0, 0.0),
+        None,
+        (false, None, true),
+        &mut Script::new(vec![1]),
+    );
+    assert_eq!(deer.activity, activity::NONE);
+    // Far from home it walks back, 25 too.
+    deer.behaves(
+        at(900.0, 0.0),
+        None,
+        (false, None, true),
+        &mut Script::new(vec![1]),
+    );
+    assert_eq!(deer.activity, activity::WILD_WALKS);
+    // A guard's stroll writes no animal's doing.
+    let mut guard = Mind::new(at(0.0, 0.0), GUARD, (true, true), None, SPEEDS, (300, 1));
+    guard.activity = activity::GUARDS;
+    let stroll = guard.behaves(
+        at(0.0, 0.0),
+        None,
+        (false, None, true),
+        &mut Script::new(vec![0]),
+    );
+    assert!(matches!(stroll, Some((_, Why::Strolls))));
+    assert_eq!(guard.activity, activity::GUARDS);
+}
+
+#[test]
+fn a_townsperson_walks_off_within_250_of_itself() {
+    use crate::spawning::Script;
+    let to = walks_off(at(100.0, 100.0), &mut Script::new(vec![0, 500]));
+    assert_eq!(to, at(-150.0, 350.0));
+}
+
+#[test]
+fn a_townsperson_shows_its_doing_while_alt_is_held() {
+    let mut folk = Mind::new(at(0.0, 0.0), TOWNSFOLK, (true, true), None, SPEEDS, (1, 0));
+    assert_eq!(activity_icon(&folk), None);
+    folk.activity = activity::GOES_HOME;
+    assert_eq!(activity_icon(&folk), Some(0x55));
+    folk.activity = activity::TRADER;
+    assert_eq!(activity_icon(&folk), Some(0x21));
+    folk.activity = activity::TOPICS + 6;
+    assert_eq!(activity_icon(&folk), Some(0x47));
+    // Past the table, none.
+    folk.activity = 40;
+    assert_eq!(activity_icon(&folk), None);
+    // An animal, and a creature of none of the flags, show none.
+    let mut cow = Mind::new(at(0.0, 0.0), TOWNSFOLK, (true, true), None, SPEEDS, (1, 6));
+    cow.activity = activity::GOES_HOME;
+    assert_eq!(activity_icon(&cow), None);
+    let mut foe = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (76, 2));
+    foe.activity = activity::GOES_HOME;
+    assert_eq!(activity_icon(&foe), None);
+    // A talker's doing: its talk or a topic.
+    let mut dice = Rng::of(1, 2, 3);
+    assert!((0..20).all(|_| {
+        let doing = folk.talks_of(&mut dice);
+        doing == activity::TALKS || (activity::TOPICS..activity::TOPICS + 7).contains(&doing)
+    }));
+}
+
+#[test]
+fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
+    use crate::spawning::Script;
+    let mut skeleton = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (48, 5));
+    skeleton.level = 10;
+    assert!(skeleton.sent_at());
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 100.4,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    // In its band: no stone (its roll 0), its casting path (1), its cast (2), its deadline's
+    // roll (0): five seconds from the clock's whole second.
+    let mut rolls = Script::new(vec![0, 1, 2, 0]);
+    assert_eq!(
+        skeleton.cast(&sight(270.0), &cast, || true, &mut rolls),
+        Some(Pursues::Casts {
+            spell: crate::spells::FIREBALL,
+            variant: 1
+        })
+    );
+    assert_eq!(skeleton.cast_deadline, 105.0);
+    // It then stands facing its target for its ten decisions.
+    let mut none = Script::new(Vec::new());
+    for _ in 0..casts::STANDS {
+        assert_eq!(
+            skeleton.cast(&sight(270.0), &cast, || true, &mut none),
+            Some(Pursues::Faces)
+        );
+    }
+    // Nearer than 240 after its cast, it walks back to 270 from its target.
+    let mut rolls = Script::new(vec![0, 1]);
+    assert_eq!(
+        skeleton.cast(&sight(200.0), &cast, || true, &mut rolls),
+        Some(Pursues::KeepsBand(at(-70.0, 0.0)))
+    );
+    // Walking into its band, it decides nothing until it stands.
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(-70.0, 0.0),
+            comes_on: false,
+            runs: false,
+        }),
+        ..sight(200.0)
+    };
+    assert_eq!(
+        skeleton.cast(&walking, &cast, || true, &mut none),
+        Some(Pursues::Faces)
+    );
+    // Coming on to its target, it decides none of its casts, its stands kept.
+    skeleton.cast_ends();
+    skeleton.stands = 3;
+    let coming = Pursuit {
+        walk: Some(Walking {
+            target: at(200.0, 0.0),
+            comes_on: true,
+            runs: true,
+        }),
+        ..sight(500.0)
+    };
+    assert_eq!(skeleton.cast(&coming, &cast, || true, &mut none), None);
+    assert_eq!(skeleton.stands, 3);
+    // Its cast over, it takes its melee up from its start: near, it keeps no band, and its
+    // deadline still running, it stands.
+    skeleton.cast_ends();
+    let mut rolls = Script::new(vec![0, 1, 2, 2]);
+    assert_eq!(
+        skeleton.cast(&sight(200.0), &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    // Off its casting path it fights hand to hand; another type never casts.
+    skeleton.stands = 0;
+    let mut rolls = Script::new(vec![0, 0]);
+    assert_eq!(
+        skeleton.cast(&sight(270.0), &cast, || true, &mut rolls),
+        None
+    );
+    let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (76, 2));
+    assert!(goblin.sent_at());
+    assert_eq!(goblin.cast(&sight(270.0), &cast, || true, &mut rolls), None);
+}
+
+#[test]
+fn a_raised_creature_keeps_of_its_mark_the_0xf000_bits_alone() {
+    let mut raised = Mind::new(at(0.0, 0.0), 0x1, (false, false), None, SPEEDS, (76, 2));
+    raised.phase = Some(0x9284);
+    raised.raised();
+    assert_eq!(raised.mark(), 0x9000);
+    assert!(!raised.swoops());
+    // A mark of none of those bits is cleared whole.
+    let mut plain = Mind::new(at(0.0, 0.0), 0x1, (false, false), None, SPEEDS, (76, 2));
+    plain.phase = Some(0x0284);
+    plain.raised();
+    assert_eq!(plain.mark(), 0);
+}
+
+#[test]
+fn a_struck_creature_turns_on_its_attacker_unless_busy_or_striking() {
+    // A dormant goblin of no bit 0 struck: it takes the bit and the state 4, deciding (#3470).
+    let mut goblin = Mind::new(at(0.0, 0.0), 0x4000, (false, false), None, SPEEDS, (76, 2));
+    assert!(!goblin.fighting);
+    assert!(goblin.turns_on(false, false, false));
+    assert!(goblin.fighting && goblin.deciding && !goblin.active);
+    assert_eq!(goblin.flags & 0x1, 0x1);
+    // Busy, in its own strike or in a throw's flight, it keeps what it does, the bit taken all
+    // the same.
+    for (busy, striking, flying) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let mut other = Mind::new(at(0.0, 0.0), 0x4000, (false, false), None, SPEEDS, (76, 2));
+        assert!(!other.turns_on(busy, striking, flying));
+        assert!(!other.fighting && other.flags & 0x1 == 0x1);
+    }
+    // Held, it waits for its timer, its hold as it was (#3622).
+    let mut stunned = Mind::new(at(0.0, 0.0), 0x4000, (false, false), None, SPEEDS, (76, 2));
+    stunned.stunned(5.0);
+    let clock = stunned.clock;
+    assert!(!stunned.turns_on(false, false, false));
+    assert!(!stunned.fighting && stunned.held() && stunned.flags & 0x1 == 0x1);
+    assert_eq!(stunned.clock, clock);
+}
+
+#[test]
+fn a_dragon_casts_its_meteors_from_beyond_its_reach_and_then_stands() {
+    use crate::spawning::Script;
+    let mut dragon = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (52, 10));
+    dragon.level = 30;
+    assert!(dragon.sent_at());
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 0.0,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    let far = reach_f32(dragon.size(), SIZE) + casts::DRAGON_BEYOND + 1.0;
+    // Far, by its roll of 0: its meteors, with no deadline and no test of the way.
+    let mut rolls = Script::new(vec![0]);
+    assert_eq!(
+        dragon.cast(&sight(far), &cast, || false, &mut rolls),
+        Some(Pursues::Casts {
+            spell: casts::METEORS,
+            variant: 0
+        })
+    );
+    let mut none = Script::new(Vec::new());
+    for _ in 0..casts::STANDS {
+        assert_eq!(
+            dragon.cast(&sight(far), &cast, || false, &mut none),
+            Some(Pursues::Faces)
+        );
+    }
+    // By its roll of 1, or nearer, it fights hand to hand.
+    let mut rolls = Script::new(vec![1, 0]);
+    assert_eq!(dragon.cast(&sight(far), &cast, || true, &mut rolls), None);
+    assert_eq!(
+        dragon.cast(&sight(far - 2.0), &cast, || true, &mut rolls),
+        None
+    );
+    // Standing off its target within its reach and 400 more, it breathes in two decisions of
+    // three, and in the third at a ranged target (#3263); the fire ghoul shoots so.
+    let reach = reach_f32(dragon.size(), SIZE);
+    for (roll, ranged, breathes) in [
+        (1, false, true),
+        (2, false, true),
+        (0, false, false),
+        (0, true, true),
+    ] {
+        let mut rolls = Script::new(vec![roll]);
+        let sighted = CastSight {
+            ranged_target: ranged,
+            ..cast
+        };
+        let decided = dragon.cast(&sight(reach + 200.0), &sighted, || true, &mut rolls);
+        let breath = Pursues::Casts {
+            spell: casts::DRAGON_FIRE,
+            variant: 0,
+        };
+        assert_eq!(decided, breathes.then_some(breath), "{roll} {ranged}");
+    }
+    let mut none = Script::new(Vec::new());
+    assert_eq!(dragon.cast(&sight(reach), &cast, || true, &mut none), None);
+    let mut ghoul = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (73, 2));
+    ghoul.level = 10;
+    assert!(ghoul.sent_at());
+    let reach = reach_f32(ghoul.size(), SIZE);
+    let mut rolls = Script::new(vec![1]);
+    assert_eq!(
+        ghoul.cast(&sight(reach + 100.0), &cast, || true, &mut rolls),
+        Some(Pursues::Casts {
+            spell: casts::GHOUL_FIREBALL,
+            variant: 0
+        })
+    );
+    let mut rolls = Script::new(vec![0]);
+    assert_eq!(
+        ghoul.cast(&sight(reach + 100.0), &cast, || true, &mut rolls),
+        None
+    );
+}
+
+#[test]
+fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
+    use crate::spawning::Script;
+    let sight = |comes_on: bool| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(100.0, 0.0),
+        walk: comes_on.then_some(Walking {
+            target: at(100.0, 0.0),
+            comes_on: true,
+            runs: true,
+        }),
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 0.0,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    let shot = Some(Pursues::Casts {
+        spell: casts::SPIDER_SHOT,
+        variant: 0,
+    });
+    let spider = |group| {
+        let mut spider = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            group,
+            SPEEDS,
+            (crate::undead::MEDIUM_SPIDER, 0),
+        );
+        assert!(spider.sent_at());
+        spider
+    };
+    // Of no group, a fill's: at every decision beside its target, whatever the dice.
+    let mut lone = spider(None);
+    for _ in 0..3 {
+        assert_eq!(
+            lone.cast(&sight(false), &cast, || true, &mut Script::new(vec![0])),
+            shot
+        );
+    }
+    // Of a group: in one decision of three, by a roll of 2 of `0..3`.
+    let mut grouped = spider(Some(7));
+    assert_eq!(
+        grouped.cast(&sight(false), &cast, || true, &mut Script::new(vec![2])),
+        shot
+    );
+    assert_eq!(
+        grouped.cast(&sight(false), &cast, || true, &mut Script::new(vec![1])),
+        None
+    );
+    // Coming on, by the approach's roll alone.
+    assert_eq!(
+        lone.cast(&sight(true), &cast, || true, &mut Script::new(vec![50])),
+        None
+    );
+}
+
+#[test]
+fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
+    use crate::spawning::Script;
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    };
+    let cast = |ranged_target| CastSight {
+        ranged_target,
+        now: 0.0,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    let spit = Some(Pursues::Casts {
+        spell: casts::SPIT,
+        variant: 0,
+    });
+    for creature in [casts::GIANT_SPIDER, casts::CRAB_QUEEN] {
+        let mut spitter = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 0),
+        );
+        assert!(spitter.sent_at());
+        let reach = reach_f32(spitter.size(), SIZE);
+        let mut decide = |distance: f32, ranged, rolls: Vec<u32>| {
+            spitter.cast(
+                &sight(distance),
+                &cast(ranged),
+                || true,
+                &mut Script::new(rolls),
+            )
+        };
+        // By the roll of 2, at any distance, within its reach too.
+        assert_eq!(decide(1.0, false, vec![2]), spit);
+        // Else within its special's band, in two decisions of three, or at an archer.
+        assert_eq!(decide(reach + 100.0, false, vec![0, 1]), spit);
+        assert_eq!(decide(reach + 100.0, false, vec![0, 0]), None);
+        assert_eq!(decide(reach + 100.0, true, vec![0, 0]), spit);
+        // Else hand to hand: within its reach, or beyond the band.
+        assert_eq!(decide(1.0, false, vec![0, 1]), None);
+        assert_eq!(decide(reach + 500.0, false, vec![0, 1]), None);
+    }
+}
+
+#[test]
+fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
+    use crate::spawning::Script;
+    let mut demon = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (53, 2));
+    demon.level = 40;
+    assert!(demon.sent_at());
+    let sight = |distance: f32, comes_on: bool| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: comes_on.then_some(Walking {
+            target: at(distance, 0.0),
+            comes_on: true,
+            runs: true,
+        }),
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 0.0,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    // Coming on from 600, by its roll below 5: the eye lasers.
+    let mut rolls = Script::new(vec![4, 0]);
+    assert_eq!(
+        demon.cast(&sight(600.0, true), &cast, || true, &mut rolls),
+        Some(Pursues::Casts {
+            spell: casts::EYE_LASERS,
+            variant: 0
+        })
+    );
+    // Standing, in its decision of three with a way: the fire by its choice of 2.
+    let mut rolls = Script::new(vec![0, 2]);
+    assert_eq!(
+        demon.cast(&sight(200.0, false), &cast, || true, &mut rolls),
+        Some(Pursues::Casts {
+            spell: casts::DEMON_FIRE,
+            variant: 0
+        })
+    );
+    // Without a way it walks to a point 280 about its target (the gait 1, #2497), then stands
+    // 50 decisions.
+    let mut rolls = Script::new(vec![0, 0]);
+    assert_eq!(
+        demon.cast(&sight(200.0, false), &cast, || false, &mut rolls),
+        Some(Pursues::Strolls(at(200.0 + casts::STROLL, 0.0), false))
+    );
+    let mut none = Script::new(Vec::new());
+    for _ in 0..casts::DEMON_STANDS {
+        assert_eq!(
+            demon.cast(&sight(200.0, false), &cast, || false, &mut none),
+            Some(Pursues::Faces)
+        );
+    }
+    // Its other decisions it fights hand to hand.
+    let mut rolls = Script::new(vec![1]);
+    assert_eq!(
+        demon.cast(&sight(200.0, false), &cast, || true, &mut rolls),
+        None
+    );
+}
+
+/// A sight of the hero `distance` along `x` from a creature at the origin, of the tests of the
+/// Underworld's hornets and larvae (#2562).
+fn hornets_sight(distance: f32, targeted: bool) -> Pursuit {
+    Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    }
+}
+
+fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight {
+    CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: true,
+        nearest: false,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id,
+        hornets,
+        hornet_lives,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    }
+}
+
+fn fighting(creature: u32) -> Mind {
+    let mut mind = Mind::new(
+        at(0.0, 0.0),
+        0x1,
+        (true, false),
+        None,
+        SPEEDS,
+        (creature, 2),
+    );
+    mind.fighting = true;
+    mind
+}
+
+#[test]
+fn the_ice_druid_and_the_guards_hold_the_hero_and_set_52_turns_the_cage() {
+    use crate::spawning::Script;
+    let decide = |creature: u32, uncaged: bool, rolls: Vec<u32>| {
+        let mut mind = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        mind.fighting = true;
+        mind.level = 10;
+        let cast = CastSight {
+            uncaged,
+            ..hornets_cast(0, (0, false), false)
+        };
+        mind.cast(
+            &hornets_sight(600.0, false),
+            &cast,
+            || true,
+            &mut Script::new(rolls),
+        )
+    };
+    let casts = |spell| Some(Pursues::Casts { spell, variant: 0 });
+    // A roll of 2 of 4 holds the hero, the deadline's roll after it: the ice druid's and the
+    // prince's guards' cage, Anducar's guards' fire.
+    assert_eq!(decide(141, false, vec![2, 0]), casts(casts::CAGE));
+    assert_eq!(decide(205, false, vec![2, 0]), casts(casts::CAGE));
+    assert_eq!(decide(184, false, vec![2, 0]), casts(casts::GUARDS_FIRE));
+    // At a hero of set 52 a roll of 0 of 3 turns the cage, an odd coin onto the caster, an
+    // even one onto the hero's nearest hostile; a roll of 1 leaves it; the fire never turns.
+    let turned = |onto| {
+        Some(Pursues::HoldsTurned {
+            spell: casts::CAGE,
+            onto,
+        })
+    };
+    assert_eq!(
+        decide(141, true, vec![2, 0, 0, 1]),
+        turned(casts::Turned::Caster)
+    );
+    assert_eq!(
+        decide(205, true, vec![2, 0, 0, 0]),
+        turned(casts::Turned::Nearest)
+    );
+    assert_eq!(decide(141, true, vec![2, 0, 1]), casts(casts::CAGE));
+    assert_eq!(
+        decide(184, true, vec![2, 0, 0, 1]),
+        casts(casts::GUARDS_FIRE)
+    );
+}
+
+#[test]
+fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        ranged_target: false,
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    // A hero of the size by which the two's reach is 100, five times it within 600.
+    let druids = fighting(141).size();
+    assert!(druids < 200);
+    let sight = |distance: f32| Pursuit {
+        hero_size: 200 - druids,
+        ..hornets_sight(distance, false)
+    };
+    let decide = |mind: &mut Mind, sight: &Pursuit, rolls: Vec<u32>| {
+        mind.stands = 0;
+        mind.cast(sight, &cast, || true, &mut Script::new(rolls))
+    };
+    // Within five times its reach by 0 of 3: the blades about itself by 1 or 2 of 3.
+    let mut druid = fighting(141);
+    assert_eq!(
+        decide(&mut druid, &sight(300.0), vec![0, 1]),
+        Some(Pursues::Casts {
+            spell: casts::BLADES,
+            variant: 0,
+        })
+    );
+    assert!(druid.cast_ordered && druid.stands == casts::ART_STANDS);
+    // Else the BFG by 1 to 5 of 6, the energy bolts by 0.
+    let art = |art| Some(Pursues::MakesArt { art });
+    let mut druid = fighting(141);
+    assert_eq!(
+        decide(&mut druid, &sight(499.0), vec![0, 0, 5]),
+        art(casts::ICE_DRUIDS_BFG)
+    );
+    assert!(druid.cast_ordered && druid.stands == casts::ART_STANDS);
+    assert_eq!(
+        decide(&mut fighting(141), &sight(300.0), vec![0, 0, 0]),
+        art(casts::ICE_DRUIDS_BOLTS)
+    );
+    // Else a run to 280 about its target at a whole degree, standing 3 after.
+    let mut druid = fighting(141);
+    let Some(Pursues::Strolls(to, true)) = decide(&mut druid, &sight(300.0), vec![2, 90]) else {
+        panic!("the druid strolls");
+    };
+    assert!((to - at(300.0, casts::STROLL)).length() < 0.01, "{to:?}");
+    assert_eq!(druid.stands, casts::ICE_DRUID_STROLL_STANDS);
+    assert!(!druid.cast_ordered);
+    // From five times its reach it strolls without the order's roll.
+    let Some(Pursues::Strolls(to, true)) = decide(&mut fighting(141), &sight(500.0), vec![0])
+    else {
+        panic!("the druid strolls from afar");
+    };
+    assert!(
+        (to - at(500.0 + casts::STROLL, 0.0)).length() < 0.01,
+        "{to:?}"
+    );
+    // Ordered before, nearer than its band, it walks to its band's point.
+    let mut ordered = fighting(141);
+    ordered.cast_ordered = true;
+    assert_eq!(
+        decide(&mut ordered, &sight(100.0), vec![]),
+        Some(Pursues::KeepsBand(at(100.0 - casts::BAND_POINT, 0.0)))
+    );
+    assert!(ordered.banding);
+    // Its band by the distance between the two, wherever they stand.
+    let aside = Pursuit {
+        here: at(1000.0, 0.0),
+        hero: at(1300.0, 0.0),
+        ..sight(300.0)
+    };
+    assert!(matches!(
+        decide(&mut fighting(141), &aside, vec![2, 0]),
+        Some(Pursues::Strolls(_, true))
+    ));
+    // Beyond 600 too, facing its target while it walks.
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(700.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..sight(700.0)
+    };
+    assert_eq!(
+        decide(&mut fighting(141), &walking, vec![]),
+        Some(Pursues::Faces)
+    );
+}
+
+#[test]
+fn a_hornet_flanks_the_hero_while_another_of_its_mark_is_listed() {
+    use crate::spawning::Script;
+    let mut hornet = fighting(casts::HORNET);
+    let sight = hornets_sight(300.0, false);
+    // Alone, it fights in melee.
+    let mut rolls = Script::new(vec![0]);
+    assert_eq!(
+        hornet.cast(
+            &sight,
+            &hornets_cast(0, (0, false), false),
+            || true,
+            &mut rolls
+        ),
+        None
+    );
+    // Another that strikes: at once, 400 off for an even id of the low bits 0, the line from
+    // the hero to it turned the even way.
+    let mut rolls = Script::new(vec![]);
+    let Some(Pursues::Strolls(to, true)) = hornet.cast(
+        &sight,
+        &hornets_cast(0, (1, true), true),
+        || true,
+        &mut rolls,
+    ) else {
+        panic!("no flank");
+    };
+    assert!(((to - at(300.0, 0.0)).length() - 400.0).abs() < 1e-3);
+    assert_eq!(to, at(300.0, 0.0) + (at(-1.0, 0.0) * 400.0).turned(-45.0));
+    // 550 for the low bits 3, turned the odd way.
+    let mut rolls = Script::new(vec![]);
+    let Some(Pursues::Strolls(to, true)) = hornet.cast(
+        &sight,
+        &hornets_cast(7, (1, true), true),
+        || true,
+        &mut rolls,
+    ) else {
+        panic!("no flank");
+    };
+    assert_eq!(to, at(300.0, 0.0) + (at(-1.0, 0.0) * 550.0).turned(45.0));
+    // Two that do not strike: a roll of three each, the first 0 flanks.
+    let mut rolls = Script::new(vec![2, 0]);
+    assert!(matches!(
+        hornet.cast(
+            &sight,
+            &hornets_cast(1, (2, false), true),
+            || true,
+            &mut rolls
+        ),
+        Some(Pursues::Strolls(_, true))
+    ));
+    let mut rolls = Script::new(vec![1, 2]);
+    assert_eq!(
+        hornet.cast(
+            &sight,
+            &hornets_cast(1, (2, false), true),
+            || true,
+            &mut rolls
+        ),
+        None
+    );
+}
+
+#[test]
+fn the_queen_circles_the_hero_while_another_hornet_lives() {
+    use crate::spawning::Script;
+    let mut queen = fighting(casts::QUEEN);
+    let sight = hornets_sight(300.0, false);
+    let mut rolls = Script::new(vec![]);
+    let alone = hornets_cast(0, (0, false), false);
+    assert_eq!(queen.cast(&sight, &alone, || true, &mut rolls), None);
+    // Another lives: 480 off, its angle turned one way for an odd id, the other for an even.
+    let turn = casts::QUEEN_TURN.to_degrees();
+    let away = at(-1.0, 0.0) * casts::QUEEN_CIRCLE;
+    let odd = hornets_cast(1, (0, false), true);
+    assert_eq!(
+        queen.cast(&sight, &odd, || true, &mut rolls),
+        Some(Pursues::Strolls(at(300.0, 0.0) + away.turned(turn), true))
+    );
+    assert_eq!(queen.stands, casts::QUEEN_STANDS);
+    queen.stands = 0;
+    let even = hornets_cast(4, (0, false), true);
+    assert_eq!(
+        queen.cast(&sight, &even, || true, &mut rolls),
+        Some(Pursues::Strolls(at(300.0, 0.0) + away.turned(-turn), true))
+    );
+    // On its way, 100 or more from its point, it walks on; nearer, it decides anew.
+    let walking = |target| Pursuit {
+        here: at(50.0, 50.0),
+        walk: Some(Walking {
+            target,
+            comes_on: false,
+            runs: true,
+        }),
+        ..sight
+    };
+    let none = hornets_cast(1, (0, false), false);
+    queen.stands = 0;
+    assert_eq!(
+        queen.cast(&walking(at(50.0, 200.0)), &none, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    queen.stands = 0;
+    assert_eq!(
+        queen.cast(&walking(at(50.0, 100.0)), &none, || true, &mut rolls),
+        None
+    );
+}
+
+#[test]
+fn a_larva_dithers_and_hides_from_the_hero_near_it() {
+    use crate::spawning::Script;
+    let mut larva = fighting(191);
+    let cast = hornets_cast(0, (0, false), false);
+    let near = hornets_sight(100.0, false);
+    // A roll of 0 of 3: it stands its ten decisions.
+    let mut rolls = Script::new(vec![0]);
+    assert_eq!(
+        larva.cast(&near, &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(larva.stands, casts::LARVA_STANDS);
+    // No straight line to the hero: it stands.
+    larva.stands = 0;
+    let mut rolls = Script::new(vec![1]);
+    assert_eq!(
+        larva.cast(&near, &cast, || false, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    // From twice its reach on it fights in melee; within it, it may hide.
+    let reach = reach_f32(larva.size(), SIZE);
+    larva.stands = 0;
+    let mut rolls = Script::new(vec![1]);
+    let far = hornets_sight(2.0 * reach, false);
+    assert_eq!(larva.cast(&far, &cast, || true, &mut rolls), None);
+    larva.stands = 0;
+    let mut rolls = Script::new(vec![1, 1, 0]);
+    let within = hornets_sight(1.5 * reach, false);
+    assert!(matches!(
+        larva.cast(&within, &cast, || true, &mut rolls),
+        Some(Pursues::Hides { .. })
+    ));
+    // Finding nowhere to hide, it decides again at once.
+    larva.hides_nowhere();
+    assert_eq!(larva.stands, 0);
+    // Near, by its coin, or attacked whatever the coin, it hides from an angle at random.
+    let mut rolls = Script::new(vec![1, 1, 90]);
+    assert_eq!(
+        larva.cast(&near, &cast, || true, &mut rolls),
+        Some(Pursues::Hides { from: 90 })
+    );
+    larva.stands = 0;
+    let mut rolls = Script::new(vec![1, 0, 30]);
+    let attacked = hornets_sight(100.0, true);
+    assert_eq!(
+        larva.cast(&attacked, &cast, || true, &mut rolls),
+        Some(Pursues::Hides { from: 30 })
+    );
+    larva.stands = 0;
+    let mut rolls = Script::new(vec![1, 0]);
+    assert_eq!(larva.cast(&near, &cast, || true, &mut rolls), None);
+    // Its points: 800 from it, 20° apart from the angle, onward.
+    let points: Vec<Spot> = hiding_points(at(0.0, 0.0), 90).collect();
+    assert_eq!(points.len(), 18);
+    assert!((points[0] - at(0.0, 800.0)).length() < 1e-2);
+    let second = 110f32.to_radians();
+    assert!((points[1] - at(second.cos(), second.sin()) * 800.0).length() < 1e-2);
+}
+
+#[test]
+fn the_hornet_hunter_charges_in_one_decision_of_three() {
+    use crate::spawning::Script;
+    let sight = hornets_sight(300.0, false);
+    let not_charging = |mind: &mut Mind, rolls: Vec<u32>| {
+        !matches!(
+            mind.pursue(&sight, || true, &mut Script::new(rolls)),
+            Some(Pursues::Charges { .. })
+        )
+    };
+    // Not the roll of 2 of 3: it decides as any other.
+    assert!(not_charging(
+        &mut fighting(casts::HUNTER),
+        vec![1, 0, 0, 0, 0, 0]
+    ));
+    let mut hunter = fighting(casts::HUNTER);
+    assert_eq!(
+        hunter.pursue(&sight, || true, &mut Script::new(vec![2])),
+        Some(Pursues::Charges {
+            to: at(300.0, 0.0),
+            again: false
+        })
+    );
+    // Whatever it does: moving too.
+    let mut hunter = fighting(casts::HUNTER);
+    let at_hunter = (at(300.0, 0.0), at(0.0, 0.0));
+    let mut rolls = Script::new(vec![2]);
+    assert!(hunter.charges(at_hunter, true, 130.0, &mut rolls).is_some());
+    // Another creature charges by no roll, nor a black rider on foot.
+    assert!(not_charging(&mut fighting(76), vec![2, 10, 0, 0, 0, 0]));
+    assert!(not_charging(
+        &mut fighting(BLACK_RIDER),
+        vec![10, 0, 0, 0, 0, 0]
+    ));
+    // A creature riding but no black rider neither.
+    let mut riding = fighting(76);
+    riding.rides = Some(true);
+    assert!(not_charging(&mut riding, vec![10, 0, 0, 0, 0, 0]));
+    // A riding one by its roll of 10 of 11, standing alone.
+    let mut rider = fighting(BLACK_RIDER);
+    rider.rides = Some(true);
+    let at_rider = (at(500.0, 0.0), at(0.0, 0.0));
+    let roll = |n| Script::new(vec![n]);
+    assert!(
+        rider
+            .charges(at_rider, true, 130.0, &mut roll(10))
+            .is_none()
+    );
+    assert!(
+        rider
+            .charges(at_rider, false, 130.0, &mut roll(9))
+            .is_none()
+    );
+    assert!(
+        rider
+            .charges(at_rider, false, 130.0, &mut roll(10))
+            .is_some()
+    );
+}
+
+#[test]
+fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
+    use crate::spawning::Script;
+    let sight = |distance: f32, current: u32| Pursuit {
+        health: Some((current, 120)),
+        here: at(10.0, 10.0),
+        hero: at(10.0 + distance, 10.0),
+        ..hornets_sight(distance, false)
+    };
+    let boss = |listed: u32| CastSight {
+        ranged_target: false,
+        elite: true,
+        listed,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let decide = |mind: &mut Mind, sight: &Pursuit, cast: &CastSight, rolls: Vec<u32>| {
+        mind.cast(sight, cast, || true, &mut Script::new(rolls))
+    };
+    let near = sight(270.0, 120);
+    // A goblin (the mark 0x400) of no rank, a wounded boss, the first of the list, a list of
+    // one, or one the hero attacks: the melee decides.
+    let mut goblin = fighting(76);
+    let common = CastSight {
+        ranged_target: false,
+        elite: false,
+        ..boss(3)
+    };
+    assert_eq!(decide(&mut goblin, &near, &common, vec![2, 0]), None);
+    assert_eq!(
+        decide(&mut goblin, &sight(270.0, 110), &boss(3), vec![2, 0]),
+        None
+    );
+    assert_eq!(goblin.stands, 0);
+    let first = CastSight {
+        ranged_target: false,
+        nearest: true,
+        ..boss(3)
+    };
+    assert_eq!(decide(&mut goblin, &near, &first, vec![2, 0]), None);
+    assert_eq!(decide(&mut goblin, &near, &boss(1), vec![2, 0]), None);
+    let attacked = Pursuit {
+        targeted: true,
+        ..near
+    };
+    assert_eq!(decide(&mut goblin, &attacked, &boss(3), vec![2, 0]), None);
+    assert_eq!(goblin.stands, 0);
+    // A list of two keeps it back already.
+    assert!(decide(&mut goblin, &near, &boss(2), vec![2, 0]).is_some());
+    goblin.stands = 0;
+    // Missing less than a twelfth (9 of 120 below 10): it walks to 280 from the hero at the
+    // angle of its roll, by its roll of 2 of 3, and stands 25 decisions.
+    let to = decide(&mut goblin, &sight(270.0, 111), &boss(3), vec![2, 90]);
+    let Some(Pursues::Strolls(to, false)) = to else {
+        panic!("no keep-back: {to:?}");
+    };
+    assert!((to - at(280.0, 290.0)).length() < 1e-2, "{to:?}");
+    assert_eq!(goblin.stands, casts::KEEP_STANDS);
+    // Else by a roll of 4 of 6 the melee decides; else it turns to the hero where the list
+    // holds more than three, else by a roll of 4 or 5 of 6.
+    let mut goblin = fighting(76);
+    assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 4]), None);
+    assert_eq!(goblin.stands, casts::KEEP_PAUSE);
+    goblin.stands = 0;
+    let faces = Some(Pursues::Faces);
+    assert_eq!(decide(&mut goblin, &near, &boss(4), vec![0, 0]), faces);
+    goblin.stands = 0;
+    assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 0, 4]), faces);
+    goblin.stands = 0;
+    assert_eq!(decide(&mut goblin, &near, &boss(3), vec![0, 0, 3]), None);
+    // Walking, it walks not off.
+    goblin.stands = 0;
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(0.0, 0.0),
+            comes_on: false,
+            runs: false,
+        }),
+        ..near
+    };
+    assert_eq!(decide(&mut goblin, &walking, &boss(3), vec![2, 0]), None);
+    // At 300 it keeps back; from beyond, it comes on, the melee deciding, for 25 moves; then
+    // it keeps back.
+    let mut goblin = fighting(76);
+    assert!(decide(&mut goblin, &sight(300.0, 120), &boss(3), vec![2, 0]).is_some());
+    let mut goblin = fighting(76);
+    for _ in 0..24 {
+        goblin.stands = 0;
+        assert_eq!(
+            decide(&mut goblin, &sight(301.0, 120), &boss(3), vec![2, 0]),
+            None
+        );
+    }
+    goblin.stands = 0;
+    assert!(matches!(
+        decide(&mut goblin, &sight(301.0, 120), &boss(3), vec![2, 0]),
+        Some(Pursues::Strolls(_, false))
+    ));
+    // Within 240 it comes on once ordered alone.
+    let mut goblin = fighting(76);
+    assert!(matches!(
+        decide(&mut goblin, &sight(239.0, 120), &boss(3), vec![2, 0]),
+        Some(Pursues::Strolls(..))
+    ));
+    let mut goblin = fighting(76);
+    goblin.cast_ordered = true;
+    assert_eq!(
+        decide(&mut goblin, &sight(239.0, 120), &boss(3), vec![2, 0]),
+        None
+    );
+    goblin.stands = 0;
+    assert!(matches!(
+        decide(&mut goblin, &sight(240.0, 120), &boss(3), vec![2, 0]),
+        Some(Pursues::Strolls(..))
+    ));
+    // A mark not of the keep-back: its own special.
+    let mut hornet = fighting(casts::HORNET);
+    assert_eq!(decide(&mut hornet, &near, &boss(3), vec![2, 0]), None);
+    // A dragon of no rank casts as ever: the keep-back is no caster's gate.
+    let mut dragon = fighting(52);
+    let far = hornets_sight(2_000.0, false);
+    let cast = hornets_cast(0, (0, false), false);
+    assert!((0..2).any(|roll| matches!(
+        dragon.cast(&far, &cast, || true, &mut Script::new(vec![roll, 0, 0])),
+        Some(Pursues::Casts { .. })
+    )));
+}
+
+#[test]
+fn a_lich_and_an_animated_conjurer_throw_their_traps_by_a_roll_of_three() {
+    use crate::spawning::Script;
+    let cast = hornets_cast(0, (0, false), false);
+    // Point-blank: no test of the distance nor of the way (#2731).
+    let near = hornets_sight(10.0, false);
+    let trap = |spell| Some(Pursues::Casts { spell, variant: 0 });
+    let mut lich = fighting(34);
+    let mut dice = Script::new(vec![1, 0]);
+    assert_eq!(
+        lich.cast(&near, &cast, || false, &mut dice),
+        trap(casts::VENOM)
+    );
+    // The roll of three, and the deadline's.
+    assert_eq!(dice.taken(), 2);
+    assert_eq!(lich.stands, casts::ART_STANDS);
+    assert!(lich.cast_ordered);
+    let renewed = cast.now.floor() + f64::from(casts::deadline(lich.level, false, 0, 0));
+    assert!((lich.cast_deadline - renewed).abs() < 1e-9);
+    // Its deadline not below the clock: melee, whatever the roll.
+    lich.stands = 0;
+    lich.cast_deadline = cast.now;
+    assert_eq!(
+        lich.cast(&near, &cast, || true, &mut Script::new(vec![1, 0])),
+        None
+    );
+    lich.cast_deadline = cast.now - 0.5;
+    assert_eq!(
+        lich.cast(&near, &cast, || true, &mut Script::new(vec![1, 0])),
+        trap(casts::VENOM)
+    );
+    // Rolls of 0 and 2: melee.
+    for roll in [0, 2] {
+        let mut lich = fighting(34);
+        assert_eq!(
+            lich.cast(&near, &cast, || true, &mut Script::new(vec![roll, 0])),
+            None
+        );
+    }
+    // The animated conjurer its explosive charge.
+    let mut conjurer = fighting(81);
+    assert_eq!(
+        conjurer.cast(&near, &cast, || true, &mut Script::new(vec![1, 0])),
+        trap(casts::BOMB)
+    );
+    assert_eq!(casts::own_mark(34), Some(casts::OwnMark::Trapper));
+    assert!(casts::throws_trap(casts::VENOM) && casts::throws_trap(casts::BOMB));
+    assert!(!casts::throws_trap(casts::FLOWER_LEAP));
+    assert_eq!(casts::clip(casts::VENOM, 34, false), casts::TRAP_CLIP);
+    assert_eq!(casts::clip(casts::BOMB, 81, false), casts::TRAP_CLIP);
+    // Thrown once less than 0.7 of its clip is left.
+    assert!((casts::TRAP_THROWN - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
+    use crate::spawning::Script;
+    let cast = hornets_cast(0, (0, false), false);
+    let near = hornets_sight(100.0, false);
+    let order = |art| Some(Pursues::MakesArt { art });
+    let decide = |mind: &mut Mind, sight: &Pursuit, cast: &CastSight, rolls: Vec<u32>| {
+        mind.cast(sight, cast, || true, &mut Script::new(rolls))
+    };
+    // The ice elf champion within its reach and 30, by a roll of 0 of 3, the coin's art.
+    let mut champion = fighting(146);
+    let reach = reach_f32(champion.size(), SIZE);
+    let edge = hornets_sight(reach + casts::ICE_CHAMPION_REACH, false);
+    assert_eq!(
+        decide(&mut champion, &edge, &cast, vec![0, 0]),
+        order(casts::DARK_ELFS_ATTACKE)
+    );
+    assert_eq!(champion.stands, casts::ART_STANDS);
+    assert!(champion.cast_ordered);
+    let mut champion = fighting(146);
+    assert_eq!(
+        decide(&mut champion, &near, &cast, vec![0, 1]),
+        order(casts::DARK_ELFS_HARDHIT)
+    );
+    assert_eq!(decide(&mut fighting(146), &near, &cast, vec![1]), None);
+    let beyond = hornets_sight(reach + casts::ICE_CHAMPION_REACH + 1.0, false);
+    assert_eq!(decide(&mut fighting(146), &beyond, &cast, vec![0, 0]), None);
+    // A hell golem by its roll of 15 p, 3 on bronze: R(1, 100) of 2 passes, of 3 not.
+    assert_eq!(
+        decide(&mut fighting(204), &near, &cast, vec![1]),
+        order(casts::GLADIATORS_ATTACKE)
+    );
+    assert_eq!(decide(&mut fighting(350), &near, &cast, vec![2]), None);
+    // A queen of 0x217 by 50 p, 65 on niobium.
+    let niobium = CastSight {
+        ranged_target: false,
+        difficulty: Difficulty::Niobium,
+        ..cast
+    };
+    assert_eq!(
+        decide(&mut fighting(247), &near, &niobium, vec![63]),
+        order(casts::DARK_ELFS_ATTACKE)
+    );
+    assert_eq!(decide(&mut fighting(354), &near, &niobium, vec![64]), None);
+    // The rolls and the executors.
+    assert!(casts::special_passes(30, Difficulty::Bronze, 5));
+    assert!(!casts::special_passes(30, Difficulty::Bronze, 6));
+    assert!(casts::special_passes(15, Difficulty::Gold, 11));
+    assert!(!casts::special_passes(15, Difficulty::Gold, 12));
+    assert_eq!(casts::executor(146), Some(4));
+    assert_eq!(casts::executor(204), Some(2));
+    assert_eq!(casts::executor(218), Some(5));
+    assert_eq!(casts::executor(76), Some(4));
+    // `0x5500D0` whole (#2731): a hero's type its own, and those it names.
+    assert_eq!(casts::executor(34), Some(4));
+    assert_eq!(casts::executor(5), Some(5));
+    assert_eq!(casts::executor(80), Some(7));
+    assert_eq!(casts::executor(137), Some(3));
+    assert_eq!(casts::executor(701), Some(3));
+    assert_eq!(casts::executor(141), Some(1));
+}
+
+#[test]
+fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
+    use crate::spawning::Script;
+    let cast = |fetzer| CastSight {
+        ranged_target: false,
+        fetzer,
+        difficulty: Difficulty::Niobium,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let near = hornets_sight(100.0, false);
+    let decide = |mind: &mut Mind, fetzer: Option<bool>, rolls: Vec<u32>| {
+        mind.stands = 0;
+        mind.cast(&near, &cast(fetzer), || true, &mut Script::new(rolls))
+    };
+    let art = Some(Pursues::MakesArt {
+        art: casts::DARK_ELFS_ATTACKE,
+    });
+    // No other Fetzer fights the hero: 0x217 at once, standing a decision.
+    let mut fetzer = fighting(202);
+    assert_eq!(fetzer.mark(), casts::FETZER_CHOOSES);
+    assert_eq!(decide(&mut fetzer, None, vec![]), Some(Pursues::Faces));
+    assert_eq!(fetzer.mark(), casts::FETZER_PHASE);
+    assert_eq!(fetzer.stands, casts::FETZER_STANDS);
+    // Then by 50 p, 65 on niobium.
+    assert_eq!(decide(&mut fetzer, None, vec![63]), art);
+    assert_eq!(decide(&mut fetzer, None, vec![64]), None);
+    // Another fights the hero, the hero not attacking it: it waits.
+    let mut waiting = fighting(344);
+    assert_eq!(
+        decide(&mut waiting, Some(false), vec![]),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(waiting.mark(), casts::FETZER_CHOOSES);
+    // One that the hero attacks: 0x21B by 0 of 3, else 0x217.
+    let mut fast = fighting(202);
+    decide(&mut fast, Some(true), vec![0]);
+    assert_eq!(fast.mark(), casts::FETZER_FAST);
+    let mut plain = fighting(202);
+    decide(&mut plain, Some(true), vec![2]);
+    assert_eq!(plain.mark(), casts::FETZER_PHASE);
+    // 0x21B by 15 p, 19 on niobium; 344 of 0x217 by 30 p, 39.
+    assert_eq!(decide(&mut fast, None, vec![17]), art);
+    assert_eq!(decide(&mut fast, None, vec![18]), None);
+    waiting.phase = Some(casts::FETZER_PHASE);
+    assert_eq!(decide(&mut waiting, None, vec![37]), art);
+    assert_eq!(decide(&mut waiting, None, vec![38]), None);
+    // Struck while it chooses it takes its phase, and keeps it after.
+    let mut struck = fighting(202);
+    struck.fetzer_struck(0);
+    assert_eq!(struck.mark(), casts::FETZER_FAST);
+    struck.fetzer_struck(1);
+    assert_eq!(struck.mark(), casts::FETZER_FAST);
+    let mut other = fighting(344);
+    other.fetzer_struck(1);
+    assert_eq!(other.mark(), casts::FETZER_PHASE);
+    // Of its phase 0x217 a whole boss keeps back as the mark's others.
+    assert!(casts::KEEPS_BACK.contains(&other.mark()));
+}
+
+#[test]
+fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
+    use crate::spawning::Script;
+    let cast = |stare| CastSight {
+        ranged_target: false,
+        stare,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let near = hornets_sight(300.0, false);
+    let decide = |mind: &mut Mind, stare: Option<f32>, clear: bool, rolls: Vec<u32>| {
+        mind.stands = 0;
+        mind.cast(&near, &cast(stare), || clear, &mut Script::new(rolls))
+    };
+    // Its roll of 30 p, 6 on bronze: R(1, 100) of 5 passes, of 6 not.
+    let mut footer = fighting(203);
+    assert_eq!(decide(&mut footer, Some(0.5), true, vec![5, 0]), None);
+    assert_eq!(
+        decide(&mut footer, Some(0.5), true, vec![4, 0]),
+        Some(Pursues::Stares { strength: 0.5 })
+    );
+    assert_eq!(footer.stands, casts::STARE_STANDS);
+    // Its deadline renewed as the casters', from the clock's whole second: none while it runs.
+    assert!(footer.cast_deadline > 50.0);
+    assert_eq!(decide(&mut footer, Some(0.5), true, vec![0, 0]), None);
+    // Nor without a straight line, nor with its deadline more than 100 s ahead.
+    let mut footer = fighting(351);
+    assert_eq!(decide(&mut footer, Some(0.5), false, vec![0, 0]), None);
+    footer.cast_deadline = 151.0;
+    assert_eq!(decide(&mut footer, Some(0.5), true, vec![0, 0]), None);
+    // Too weak: by a coin it fails, standing and its deadline renewed, or fights in melee.
+    let mut weak = fighting(352);
+    assert_eq!(decide(&mut weak, None, true, vec![0, 1]), None);
+    assert_eq!(
+        decide(&mut weak, None, true, vec![0, 0, 0]),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(weak.stands, casts::STARE_STANDS);
+    assert!(weak.cast_deadline > 50.0);
+    // Its strength by the levels.
+    let terms = (0.85, 1.0, 1.1);
+    let close = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 1e-3);
+    assert!(close(casts::stare_strength(20, 20, terms), 0.3));
+    assert!(close(
+        casts::stare_strength(22, 20, terms),
+        0.3 + 0.4 * (31.0 / 29.0 - 1.0) / 0.1
+    ));
+    assert!(close(casts::stare_strength(30, 20, terms), 1.0));
+    assert!(close(
+        casts::stare_strength(17, 20, terms),
+        0.1 + 0.2 * (26.0 / 29.0 - 0.85) / 0.15
+    ));
+    assert_eq!(casts::stare_strength(15, 20, terms), None);
+    // At most 0.04 of the way to UnterExpVoll: none.
+    assert_eq!(casts::stare_strength(50, 60, terms), None);
+    assert!(casts::stare_strength(51, 60, terms).is_some());
+    // Up to the hero's level 10 the threshold is (H + 6)/(H + 9), from 92 (H − 6)/(H + 9).
+    assert!(close(
+        casts::stare_strength(4, 5, terms),
+        0.1 + 0.2 * (13.0 / 14.0 - 11.0 / 14.0) / (1.0 - 11.0 / 14.0)
+    ));
+    assert!(close(casts::stare_strength(92, 92, terms), 0.3));
+    assert_eq!(casts::stare_strength(77, 92, terms), None);
+    assert!(casts::stare_strength(80, 92, terms).is_some());
+    assert_eq!(casts::stare_strength(179, 200, terms), None);
+    // The balance's terms, the installation's defaults.
+    assert_eq!(
+        crate::fight::Rules::default().weighing_terms(),
+        (0.85, 1.0, 1.1)
+    );
+    // Its kinds by its type.
+    assert_eq!(
+        casts::stare(203).map(|s| (s.variant, s.whole)),
+        Some((10, 2))
+    );
+    let blue = casts::stare(351).unwrap();
+    assert!(blue.spells && !blue.weapon_arts && blue.combos);
+    let yellow = casts::stare(352).unwrap();
+    assert!(!yellow.spells && yellow.weapon_arts && yellow.combos);
+    assert_eq!(casts::stare(76), None);
+}
+
+#[test]
+fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
+    use crate::spawning::Script;
+    let decide = |mind: &mut Mind, sight: &Pursuit, cast: &CastSight, rolls: Vec<u32>| {
+        mind.stands = 0;
+        mind.cast(sight, cast, || true, &mut Script::new(rolls))
+    };
+    let to = at(400.0, 0.0);
+    let found = CastSight {
+        ranged_target: false,
+        leap: Some(to),
+        ..hornets_cast(0, (0, false), false)
+    };
+    let none = hornets_cast(0, (0, false), false);
+    let mut dryad = fighting(218);
+    let reach = reach_f32(dryad.size(), SIZE);
+    let near = hornets_sight(2.0 * reach.floor() - 1.0, false);
+    let far = hornets_sight(2.0 * reach.floor(), false);
+    // Near, in one decision of three, it leaps to the point found, or does nothing special.
+    assert_eq!(
+        decide(&mut dryad, &near, &found, vec![0]),
+        Some(Pursues::Leaps(to))
+    );
+    assert!(dryad.cast_ordered && dryad.stands == casts::DRYAD_STANDS);
+    assert_eq!(decide(&mut fighting(218), &near, &found, vec![1]), None);
+    assert_eq!(decide(&mut fighting(218), &near, &none, vec![0]), None);
+    // Nothing while it does not fight, or while it strikes.
+    let mut idle = fighting(218);
+    idle.fighting = false;
+    assert_eq!(decide(&mut idle, &near, &found, vec![0]), None);
+    let striking = Pursuit {
+        striking: true,
+        ..near
+    };
+    assert_eq!(decide(&mut fighting(218), &striking, &found, vec![0]), None);
+    // Far, in one of six: 1062 by a roll of 0 of 3, else 1004 or 1008 by a coin; none with a
+    // bow, which shoots over it.
+    for (rolls, art) in [
+        (vec![1, 0], 1062),
+        (vec![1, 1, 0], 1004),
+        (vec![1, 2, 1], 1008),
+    ] {
+        assert_eq!(
+            decide(&mut fighting(219), &far, &none, rolls),
+            Some(Pursues::MakesArt { art }),
+            "{art}"
+        );
+    }
+    assert_eq!(decide(&mut fighting(218), &far, &none, vec![0]), None);
+    let mut archer = fighting(218);
+    archer.ranged = true;
+    assert_eq!(decide(&mut archer, &far, &none, vec![1]), None);
+    // Landed (`0x210`): far, its bow of the two by a coin; with one, nothing; near, `0x20E`.
+    for (coin, bow) in [(0, 1732), (1, 1733)] {
+        let mut landed = fighting(218);
+        landed.phase = Some(casts::DRYAD_LANDED);
+        assert_eq!(
+            decide(&mut landed, &far, &none, vec![coin]),
+            Some(Pursues::TakesBow(bow))
+        );
+        assert!(landed.ranged);
+    }
+    let mut landed = fighting(218);
+    landed.phase = Some(casts::DRYAD_LANDED);
+    landed.ranged = true;
+    assert_eq!(decide(&mut landed, &far, &none, vec![]), None);
+    assert_eq!(decide(&mut landed, &near, &none, vec![]), None);
+    assert_eq!(landed.mark(), 0x20E);
+}
+
+#[test]
+fn a_leaps_search_turns_by_a_tenth_from_its_angle_at_300_to_500() {
+    use crate::spawning::Script;
+    // From the angle 0, the first try 300 off along it; the second 0.1 on, 500 off.
+    let mut tries = Vec::new();
+    let found = casts::leap_point(at(0.0, 0.0), &mut Script::new(vec![0, 0, 200]), |to| {
+        tries.push(to);
+        tries.len() == 2
+    });
+    assert!((tries[0] - at(300.0, 0.0)).length() < 1e-3);
+    let second = at(0.1f32.cos() * 500.0, 0.1f32.sin() * 500.0);
+    assert_eq!(found, Some(tries[1]));
+    assert!((tries[1] - second).length() < 1e-2);
+    // None fits: some 603 tries, then none.
+    let mut count = 0;
+    let mut rng = crate::spawning::Rng::of(1, 2, 3);
+    assert_eq!(
+        casts::leap_point(at(0.0, 0.0), &mut rng, |_| {
+            count += 1;
+            false
+        }),
+        None
+    );
+    assert!((602..=604).contains(&count), "{count}");
+}
+
+#[test]
+fn a_minimummy_blinks_throws_runs_or_strikes() {
+    use crate::spawning::Script;
+    let cast = |elite, group_strike| CastSight {
+        ranged_target: false,
+        elite,
+        group_strike,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let decide = |mind: &mut Mind, sight: &Pursuit, cast: &CastSight, rolls: Vec<u32>| {
+        mind.stands = 0;
+        mind.cast(sight, cast, || true, &mut Script::new(rolls))
+    };
+    let boss = cast(true, None);
+    // Walking, it walks on.
+    let mut mummy = fighting(192);
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(0.0, 0.0),
+            comes_on: false,
+            runs: false,
+        }),
+        ..hornets_sight(300.0, false)
+    };
+    assert_eq!(
+        decide(&mut mummy, &walking, &boss, vec![]),
+        Some(Pursues::Faces)
+    );
+    // A boss nearer than 1.5 reaches blinks to 3 reaches from the hero at its angle.
+    let reach = reach_f32(mummy.size(), SIZE);
+    let near = hornets_sight((1.5 * reach).floor() - 1.0, false);
+    let Some(Pursues::BlinksTo(to)) = decide(&mut mummy, &near, &boss, vec![90]) else {
+        panic!("no blink");
+    };
+    assert!(
+        (to - (near.hero + at(0.0, 3.0 * reach))).length() < 1e-2,
+        "{to:?}"
+    );
+    assert!((mummy.cast_deadline - 52.0).abs() < 1e-9);
+    // Its deadline running, it runs about the hero at 3 reaches, standing 15 decisions.
+    let far = hornets_sight(3.0 * reach, false);
+    let Some(Pursues::Strolls(to, true)) = decide(&mut mummy, &far, &boss, vec![0]) else {
+        panic!("no run");
+    };
+    assert!(((to - far.hero).length() - 3.0 * reach).abs() < 1e-2);
+    assert_eq!(mummy.stands, casts::MUMMY_STANDS);
+    // Its deadline passed, by a coin of 0 it takes a dagger into its empty hand, and holding
+    // one throws it and 2 to 4 more; Tuktuk whatever its deadline.
+    assert_eq!(
+        decide(&mut fighting(192), &far, &boss, vec![0]),
+        Some(Pursues::TakesDagger)
+    );
+    let armed = CastSight {
+        ranged_target: false,
+        armed: true,
+        ..boss
+    };
+    for (roll, more) in [(0, 2), (2, 4)] {
+        let mut thrower = fighting(192);
+        assert_eq!(
+            decide(&mut thrower, &far, &armed, vec![0, roll]),
+            Some(Pursues::ThrowsDaggers { more })
+        );
+        assert!(thrower.cast_ordered && thrower.stands == casts::ART_STANDS);
+        assert!((thrower.cast_deadline - 52.0).abs() < 1e-9);
+    }
+    assert!(matches!(
+        decide(&mut fighting(192), &far, &boss, vec![1, 0]),
+        Some(Pursues::Strolls(..))
+    ));
+    let mut tuktuk = fighting(casts::TUKTUK);
+    tuktuk.cast_deadline = 100.0;
+    assert_eq!(
+        decide(&mut tuktuk, &far, &cast(false, None), vec![0]),
+        Some(Pursues::TakesDagger)
+    );
+    // A plain one: two of its group strike, it runs round the hero at 1.5 of its reach and
+    // theirs.
+    let mut plain = fighting(342);
+    let Some(Pursues::Strolls(to, true)) =
+        decide(&mut plain, &far, &cast(false, Some(SIZE)), vec![0])
+    else {
+        panic!("no round");
+    };
+    let round = (1.5 * reach_f32(plain.size(), SIZE)).floor();
+    assert!(((to - far.hero).length() - round).abs() < 1e-2);
+    // Else the Gladiator's Attacke by 40 p, 8 on bronze.
+    let plain_cast = cast(false, None);
+    assert_eq!(
+        decide(&mut fighting(343), &far, &plain_cast, vec![6]),
+        Some(Pursues::MakesArt {
+            art: casts::GLADIATORS_ATTACKE
+        })
+    );
+    assert_eq!(decide(&mut fighting(343), &far, &plain_cast, vec![7]), None);
+    // At 1.5 reaches no blink; a deadline at the clock's second is not passed; the daggers'
+    // and the plain one's deadlines 2 s on.
+    let edge = hornets_sight((1.5 * reach).floor(), false);
+    assert!(!matches!(
+        decide(&mut fighting(192), &edge, &boss, vec![0, 0]),
+        Some(Pursues::BlinksTo(_))
+    ));
+    let mut due = fighting(192);
+    due.cast_deadline = 50.0;
+    assert!(matches!(
+        decide(&mut due, &far, &boss, vec![0]),
+        Some(Pursues::Strolls(..))
+    ));
+    let mut thrower = fighting(192);
+    decide(&mut thrower, &far, &boss, vec![0]);
+    assert!((thrower.cast_deadline - 52.0).abs() < 1e-9);
+    let mut striker = fighting(343);
+    decide(&mut striker, &far, &plain_cast, vec![6]);
+    assert!((striker.cast_deadline - 52.0).abs() < 1e-9);
+    // The fogs' seconds.
+    assert!((casts::blink_fog_seconds(10) - 2.2).abs() < 1e-5);
+    assert!((casts::blink_fog_seconds(200) - 6.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_black_magician_casts_keeps_its_band_and_runs_about() {
+    use crate::spawning::Script;
+    let mut mage = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (266, 2));
+    mage.level = 10;
+    assert!(mage.sent_at());
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: true,
+        hero_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    // At 500: no cage (0), its cast (1), its deadline's roll (0), the fireball (1 of 3).
+    let mut rolls = Script::new(vec![0, 1, 0, 1]);
+    assert_eq!(
+        mage.cast(&sight(500.0), &cast, || true, &mut rolls),
+        Some(Pursues::Casts {
+            spell: crate::spells::FIREBALL,
+            variant: 0
+        })
+    );
+    // Near after its cast, it walks back to 270 from its target.
+    let mut rolls = Script::new(vec![0]);
+    assert_eq!(
+        mage.cast(&sight(200.0), &cast, || true, &mut rolls),
+        Some(Pursues::KeepsBand(at(-70.0, 0.0)))
+    );
+    // At 500, its deadline running: no cast (0), it stays by its roll of 0 of 10.
+    let mut rolls = Script::new(vec![0, 0, 0]);
+    assert_eq!(
+        mage.cast(&sight(500.0), &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    // At 300 without a cast it runs to a point 300 about its target, then stands 3 ticks.
+    mage.cast_ordered = false;
+    let mut rolls = Script::new(vec![0, 0, 0, 0]);
+    assert_eq!(
+        mage.cast(&sight(380.0), &cast, || true, &mut rolls),
+        Some(Pursues::Strolls(at(680.0, 0.0), true))
+    );
+    assert_eq!(mage.stands, casts::MAGE_RUN_STANDS);
+}
+
+#[test]
+fn an_attack_turns_one_of_a_friendly_pair_against_every_side() {
+    let (monster, townsman) = ((2, 33), (3, 688));
+    // Two monsters, friends: the attacker, hostile to the heroes, turns.
+    assert_eq!(attack_sides(monster, Some(monster), false), Sided::Attacker);
+    // Two townsfolk: none, but where a group attacks a group, the target.
+    assert_eq!(
+        attack_sides(townsman, Some(townsman), false),
+        Sided::Neither
+    );
+    assert_eq!(attack_sides(townsman, Some(townsman), true), Sided::Target);
+    // Against the hero: a monster is hostile already, a townsman stays its friend.
+    assert_eq!(attack_sides(monster, None, false), Sided::Neither);
+    assert_eq!(attack_sides(townsman, None, false), Sided::Neither);
+    // The side turned is hostile to and from every side.
+    assert!(hostile(AGAINST_EVERY_SIDE, 33, 2, 33) && hostile(2, 33, AGAINST_EVERY_SIDE, 33));
+}
+
+fn at(x: f32, y: f32) -> Spot {
+    Spot::new(x, y)
+}
+
+#[test]
+fn a_group_steps_by_its_fellows_step_each_and_its_home_within_50() {
+    let mut thief = Mind::new(at(0.0, 0.0), 0x1, (true, false), Some(3), SPEEDS, (307, 14));
+    let mut rng = Rng::of(48, 38, 0);
+    for _ in 0..20 {
+        let target = thief.fellow_steps(at(100.0, 100.0), at(300.0, -40.0), &mut rng);
+        assert!((target.x - 400.0).abs() <= 50.0 && (target.y - 60.0).abs() <= 50.0);
+        let home = thief.home - target;
+        assert!(home.x.abs() <= 50.0 && home.y.abs() <= 50.0);
+    }
+}
+
+#[test]
+fn a_hire_keeps_the_kept_body_and_the_high_bits_and_drops_the_modes() {
+    // The Dark Elf's quest master of the word 0x2000, hired (probed for #4268).
+    assert_eq!(hired_flags(0x2000), 0x2100);
+    assert_eq!(hired_flags(0), FOLLOWS);
+    // A guard's and a townsperson's modes, the boss's and the juggler's bits go.
+    assert_eq!(hired_flags(0x4000 | 0x8 | 0x8_0000 | 0x1000_0000), FOLLOWS);
+    // A sight pending, the raised dead's and the parting's hold stay, with the high bits.
+    let kept = SIGHT | 0x200_0000 | 0x800_0000 | 0x8000_0000 | 0x2_0000 | 0x4_0000;
+    assert_eq!(hired_flags(kept | 0xFFF), kept | FOLLOWS);
+    assert_eq!(hired_flags(u32::MAX), 0xEFF6_2100);
+}
+
+#[test]
+fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
+    let master = at(1000.0, 1000.0);
+    let off = |d: f32| keeps(at(1000.0 + d, 1000.0), master);
+    assert_eq!(off(1_500.5), Keeps::PutNear);
+    assert_eq!(off(1_499.0), Keeps::Walks);
+    assert_eq!(off(240.5), Keeps::Walks);
+    assert_eq!([240.0, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
+    assert_eq!(off(149.0), Keeps::StepsOff);
+    // On its way to the master it heads again from beyond 270 and stops within 170; stepping
+    // off it does neither.
+    let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off);
+    assert_eq!(way(300.0, false), Some(OnTheWay::HeadsAgain));
+    assert_eq!(way(200.0, false), None);
+    assert_eq!(way(160.0, false), Some(OnTheWay::Stops));
+    assert_eq!(way(100.0, true), None);
+    assert_eq!(way(1_600.0, true), Some(OnTheWay::PutNear));
+    // Farther than 2,000 it is put near the master whatever it does.
+    assert!(pulled(at(3_001.0, 1000.0), master));
+    assert!(!pulled(at(2_999.0, 1000.0), master));
+}
+
+#[test]
+fn an_escort_steps_off_220_at_random_and_stands_far_from_a_fight() {
+    let mut dice = crate::spawning::Rng::of(50, 39, 0);
+    let master = Spot::new(1_000.0, 2_000.0);
+    let points = escort_stepping_off(master, 0, &mut dice);
+    assert_eq!(points.len(), 10);
+    for (point, on) in points {
+        assert!(((point - master).length() - 220.0).abs() < 0.01);
+        assert_eq!(on, 0);
+    }
+    let here = Spot::new(1_000.0, 1_400.0);
+    // 600 from its master: it stands while a hostile is near the hero or the master fights.
+    assert!(escort_stands(here, master, Some(250.0), false));
+    assert!(escort_stands(here, master, None, true));
+    assert!(!escort_stands(here, master, Some(350.0), false));
+    assert!(!escort_stands(
+        Spot::new(1_000.0, 1_600.0),
+        master,
+        Some(250.0),
+        true
+    ));
+}
+
+#[test]
+fn a_healer_heals_its_master_near_and_wounded_out_of_its_band() {
+    let master = Spot::new(1_000.0, 2_000.0);
+    let at = |d: f32| Spot::new(1_000.0, 2_000.0 - d);
+    let heal = u8::try_from(casts::HEAL).unwrap();
+    // The novice beside the Vampiress at 40 of 129, and at 86, two thirds whole; not at 87.
+    assert!(heals_master(heal, at(100.0), master, (40, 129)));
+    assert!(heals_master(heal, at(100.0), master, (86, 129)));
+    assert!(!heals_master(heal, at(100.0), master, (87, 129)));
+    // Farther than 240 up to 350, not at 350; not in its band, where it does nothing.
+    assert!(heals_master(heal, at(300.0), master, (40, 129)));
+    assert!(heals_master(heal, at(349.0), master, (40, 129)));
+    assert!(!heals_master(heal, at(350.0), master, (40, 129)));
+    assert!(!heals_master(heal, at(200.0), master, (40, 129)));
+    assert!(heals_master(heal, at(149.0), master, (40, 129)));
+    assert!(heals_master(heal, at(241.0), master, (40, 129)));
+    // Only the heal's mark.
+    assert!(!heals_master(5, at(100.0), master, (40, 129)));
+    assert!(!heals_master(0, at(100.0), master, (40, 129)));
+    assert_eq!(HEALS_WITHIN, 350.0);
+}
+
+#[test]
+fn a_follower_steps_off_ahead_of_its_master_then_behind_and_aside() {
+    // Each axis by a roll of its own, the y's first: 0 turns it by −50/60, 100 by +50/60.
+    struct Rolls(Vec<u32>);
+    impl crate::spawning::Dice for Rolls {
+        fn below(&mut self, _: u32) -> u32 {
+            self.0.remove(0)
+        }
+    }
+    let mut rolls = Rolls(vec![0, 100, 50, 50, 50, 50, 50, 50]);
+    let points = stepping_off(at(0.0, 0.0), 0.0, 0, &mut rolls).map(|(point, floor)| {
+        // On the ground, on the ground.
+        assert_eq!(floor, 0);
+        point
+    });
+    let turn = 50.0_f32 / 60.0;
+    let near = |p: Spot, x: f32, y: f32| (p.x - x).abs() < 0.01 && (p.y - y).abs() < 0.01;
+    assert!(
+        near(points[0], 195.0 * turn.cos(), -195.0 * turn.sin()),
+        "{:?}",
+        points[0]
+    );
+    // Then the other way and either side, unturned.
+    assert!(points[1].x < -194.9 && points[1].y.abs() < 0.2);
+    assert!(near(
+        points[2],
+        195.0 * 1.51_f32.cos(),
+        195.0 * 1.51_f32.sin()
+    ));
+    assert!(near(
+        points[3],
+        195.0 * 1.51_f32.cos(),
+        -195.0 * 1.51_f32.sin()
+    ));
+}
+
+#[test]
+fn a_follower_on_a_floor_rolls_each_points_floor_before_it() {
+    struct Rolls(Vec<(u32, u32)>);
+    impl crate::spawning::Dice for Rolls {
+        fn below(&mut self, n: u32) -> u32 {
+            let (wanted, roll) = self.0.remove(0);
+            assert_eq!(n, wanted);
+            roll
+        }
+    }
+    // On floor 2: a floor of 0 to 2, then the point's two axes, for each point.
+    let mut rolls = Rolls(
+        [0, 2, 1, 2]
+            .into_iter()
+            .flat_map(|floor| [(3, floor), (101, 50), (101, 50)])
+            .collect(),
+    );
+    let points = stepping_off(at(0.0, 0.0), 0.0, 2, &mut rolls);
+    assert_eq!(points.map(|(_, floor)| floor), [0, 2, 1, 2]);
+    assert!(points[0].0.x > 194.9 && points[1].0.x < -194.9);
+}
+
+#[test]
+fn a_follower_far_away_is_put_behind_its_master_first() {
+    let points: Vec<Spot> = put_near(at(0.0, 0.0), 0.0, 1.0).collect();
+    assert_eq!(points.len(), 63);
+    assert!((points[0].x + 1024.0).abs() < 0.01 && points[0].y.abs() < 0.01);
+    let near: Vec<Spot> = put_near(at(0.0, 0.0), 0.0, 2.0).take(1).collect();
+    assert!((near[0].length() - 512.0).abs() < 0.01);
+}
+
+#[test]
+fn a_follower_takes_the_second_hostile_near_its_master_else_the_masters_target() {
+    let wolf = Mind::new(
+        Spot::default(),
+        FOLLOWS,
+        (false, true),
+        None,
+        SPEEDS,
+        (588, 6),
+    );
+    let master = at(0.0, 0.0);
+    assert_eq!(
+        wolf.helps(master, Some(1), Some((2, at(300.0, 0.0)))),
+        Some(2)
+    );
+    assert_eq!(
+        wolf.helps(master, Some(1), Some((2, at(400.0, 0.0)))),
+        Some(1)
+    );
+    assert_eq!(wolf.helps(master, Some(1), None), Some(1));
+    assert_eq!(wolf.helps(master, None, Some((2, at(10.0, 0.0)))), None);
+    // A creature that comes at the master sends it within 350, at range 600.
+    assert!(defends(master, at(340.0, 0.0), false));
+    assert!(!defends(master, at(360.0, 0.0), false));
+    assert!(defends(master, at(590.0, 0.0), true));
+    // A strike at the master sends it at the second hostile within 300, else the attacker.
+    let struck = at(1_000.0, 0.0);
+    assert_eq!(answers_strike(struck, 1, Some((2, at(1_290.0, 0.0)))), 2);
+    assert_eq!(answers_strike(struck, 1, Some((2, at(1_000.0, 300.0)))), 1);
+    assert_eq!(answers_strike(struck, 1, Some((2, at(1_310.0, 0.0)))), 1);
+    assert_eq!(answers_strike(struck, 1, None), 1);
+    // Sent at a foe it fights, but not twice, and no leash takes it home.
+    let mut wolf = wolf;
+    assert!(wolf.follows() && wolf.sent_at() && wolf.fighting());
+    assert!(!wolf.sent_at());
+}
+
+#[test]
+fn a_creature_wounded_to_a_third_flees_once_near_a_hero_that_makes_no_art() {
+    let goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+    let health = |current| (current, 72);
+    assert!(flees(health(24), 150.0, &goblin, false, 0));
+    // More than a third left, too far, the hero making an art or a spell (a plain strike
+    // refuses none, #2497), or not this tick: it stays.
+    assert!(!flees(health(25), 150.0, &goblin, false, 0));
+    assert!(!flees(health(24), 200.0, &goblin, false, 0));
+    assert!(!flees(health(24), 150.0, &goblin, true, 0));
+    assert!(!flees(health(24), 150.0, &goblin, false, 3));
+    // Once a fight, and never a creature of the classes 1 and 5.
+    let fled = Mind {
+        fled: true,
+        ..goblin.clone()
+    };
+    assert!(!flees(health(10), 150.0, &fled, false, 0));
+    let hero_like = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (7, 1));
+    assert!(!flees(health(10), 150.0, &hero_like, false, 0));
+}
+
+#[test]
+fn a_struck_guard_that_fights_a_living_foe_runs_off_and_the_others_stand() {
+    let mut guard = on_guard();
+    assert!(!guard.hostile());
+    // Out of a fight it stands, and fighting none that lives too.
+    assert!(!guard.runs_off_struck(false, false, true));
+    guard.fighting = true;
+    assert!(guard.runs_off_struck(false, false, true));
+    assert!(!guard.runs_off_struck(false, false, false));
+    // The hero's follower, a horse, one riding a horse of its own and an animal stand.
+    assert!(!guard.runs_off_struck(true, false, true));
+    assert!(!guard.runs_off_struck(false, true, true));
+    let riding = Mind {
+        rides: Some(false),
+        ..guard.clone()
+    };
+    assert!(!riding.runs_off_struck(false, false, true));
+    let animal = Mind {
+        side: ANIMALS,
+        ..guard.clone()
+    };
+    assert!(!animal.hostile() && !animal.runs_off_struck(false, false, true));
+    // One hostile to the hero turns on its attacker instead.
+    let mut goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+    goblin.fighting = true;
+    assert!(goblin.hostile() && !goblin.runs_off_struck(false, false, true));
+}
+
+#[test]
+fn a_struck_creature_runs_off_700_from_its_target_or_about_itself() {
+    let mut none = crate::spawning::Script::new(Vec::new());
+    // From 10 to 1,000 off its target, 700 beyond its place along the line from it.
+    assert_eq!(
+        runs_off(at(110.0, 50.0), at(100.0, 50.0), &mut none),
+        at(810.0, 50.0)
+    );
+    assert_eq!(
+        runs_off(at(0.0, -1_000.0), at(0.0, 0.0), &mut none),
+        at(0.0, -1_700.0)
+    );
+    // Nearer or farther, a point within 400 of itself along each axis.
+    let mut rolls = crate::spawning::Script::new(vec![0, 800, 400, 0]);
+    assert_eq!(
+        runs_off(at(9.0, 0.0), at(0.0, 0.0), &mut rolls),
+        at(-391.0, 400.0)
+    );
+    assert_eq!(
+        runs_off(at(1_001.0, 0.0), at(0.0, 0.0), &mut rolls),
+        at(1_001.0, -400.0)
+    );
+}
+
+#[test]
+fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
+    let sight = Pursuit {
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        here: at(0.0, 0.0),
+        hero: at(300.0, 0.0),
+        walk: Some(Walking {
+            target: at(-700.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+    };
+    let mut guard = on_guard();
+    guard.fighting = true;
+    // Taking its place about its target, or stepped back, its fight would steer it at its
+    // target at once; ordered off, its run goes on.
+    for (placing, stepped) in [(Some(true), false), (None, true)] {
+        let mut mind = Mind {
+            placing,
+            stepped,
+            ..guard.clone()
+        };
+        let mut rolls = crate::spawning::Script::new(vec![1; 4]);
+        assert!(matches!(
+            mind.pursue(&sight, || true, &mut rolls),
+            Some(Pursues::ComesOn { .. })
+        ));
+        let mut mind = Mind {
+            placing,
+            stepped,
+            ..guard.clone()
+        };
+        mind.ordered_off();
+        let mut rolls = crate::spawning::Script::new(vec![1; 4]);
+        assert_eq!(mind.pursue(&sight, || true, &mut rolls), None);
+    }
+    // Its run over, it comes on at its target again.
+    let ended = Pursuit {
+        walk: None,
+        ..sight
+    };
+    let mut rolls = crate::spawning::Script::new(vec![1; 4]);
+    assert!(matches!(
+        guard.pursue(&ended, || true, &mut rolls),
+        Some(Pursues::ComesOn { .. })
+    ));
+}
+
+#[test]
+fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
+    let sight = |strikes_down| Pursuit {
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        here: at(0.0, 0.0),
+        hero: at(150.0, 0.0),
+        walk: None,
+        striking: false,
+        health: Some((10, 72)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+    };
+    let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
+    mind.fighting = true;
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    assert_eq!(
+        mind.pursue(&sight(true), || true, &mut rolls),
+        Some(Pursues::StruckDown)
+    );
+    // Struck down, it has not fled, and so may flee or be struck down again.
+    assert!(!mind.fled);
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    assert!(matches!(
+        mind.pursue(&sight(false), || true, &mut rolls),
+        Some(Pursues::Flees(_))
+    ));
+    assert!(mind.fled);
+    // The levels: the hero's, twice the difficulty's index and 2 at least the creature's on
+    // bronze's scale.
+    assert!(struck_down(10, Difficulty::Bronze, 12));
+    assert!(!struck_down(10, Difficulty::Bronze, 13));
+    assert!(struck_down(10, Difficulty::Niobium, 20));
+    assert!(!struck_down(10, Difficulty::Niobium, 21));
+}
+
+#[test]
+fn the_hero_of_set_60_cages_a_far_ranged_fighter_or_mage() {
+    // ⌊30·D⌋: 30 on bronze to 70 on niobium, as the set's two lines tell.
+    let chances = Difficulty::ALL.map(bind_chance);
+    assert_eq!(chances, [30, 40, 50, 60, 70]);
+    assert!(binds(201.0, true, 29, Difficulty::Bronze));
+    assert!(!binds(201.0, true, 30, Difficulty::Bronze));
+    assert!(binds(201.0, true, 69, Difficulty::Niobium));
+    assert!(!binds(200.0, true, 0, Difficulty::Bronze));
+    assert!(!binds(500.0, false, 0, Difficulty::Bronze));
+    // A bow in hand, a caster's mark of the bits 0x25 or a script's spell.
+    assert!(bindable(true, 76, 0));
+    assert!(bindable(false, 44, 0));
+    assert!(bindable(false, 271, 0));
+    assert!(bindable(false, 186, 0));
+    assert!(!bindable(false, 76, 0));
+    // The magicians of the mark 8 only by their script's spell.
+    assert!(!bindable(false, 105, 0));
+    assert!(bindable(false, 105, 38));
+    assert!(!bindable(false, 202, 0));
+}
+
+#[test]
+fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
+    let sight = |outdoors| Pursuit {
+        hero_size: SIZE,
+        outdoors,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        here: at(0.0, 0.0),
+        hero: at(150.0, 0.0),
+        walk: None,
+        striking: false,
+        health: Some((10, 72)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+    };
+    for (creature, outdoors, flies) in [(513, true, true), (513, false, false), (76, true, false)] {
+        let mut mind = Mind::new(
+            Spot::default(),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 6),
+        );
+        mind.fighting = true;
+        let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+        assert!(matches!(
+            mind.pursue(&sight(outdoors), || true, &mut rolls),
+            Some(Pursues::Flees(_))
+        ));
+        assert_eq!(mind.flying, flies, "{creature} {outdoors}");
+    }
+}
+
+#[test]
+fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
+    let mut goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
+    goblin.fighting = true;
+    let mut rng = Rng::of(51, 39, 0);
+    // 700 off, the hero far from where its walk heads: a flight runs on (#387), a walk that
+    // comes on turns after the hero.
+    let sight = |comes_on| Pursuit {
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        here: at(0.0, 0.0),
+        hero: at(150.0, 0.0),
+        walk: Some(Walking {
+            target: at(-700.0, 0.0),
+            comes_on,
+            runs: true,
+        }),
+        striking: false,
+        health: Some((72, 72)),
+        target_makes: true,
+        listed: None,
+        targeted: false,
+    };
+    assert_eq!(goblin.pursue(&sight(false), || true, &mut rng), None);
+    assert!(matches!(
+        goblin.pursue(&sight(true), || true, &mut rng),
+        Some(Pursues::ComesOn { runs: true, .. })
+    ));
+}
+
+/// A bandit with a bow (the type 640, class 3) fighting the hero, deciding.
+fn archer() -> Mind {
+    let mut bandit = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (640, 3));
+    bandit.ranged = true;
+    bandit.fighting = true;
+    bandit
+}
+
+/// What an archer at the origin sees of the hero at `d` along x, standing or walking.
+fn at_range(d: f32, walk: Option<Walking>) -> Pursuit {
+    Pursuit {
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        here: Spot::default(),
+        hero: at(d, 0.0),
+        walk,
+        striking: false,
+        health: Some((72, 72)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+    }
+}
+
+#[test]
+fn an_archer_shoots_from_250_to_650_as_it_decides_and_in_its_band_as_it_moves() {
+    let mut rng = Rng::of(48, 38, 1);
+    for d in [250.0, 400.0, 650.0] {
+        let mut bandit = archer();
+        assert!(
+            matches!(
+                bandit.pursue(&at_range(d, None), || true, &mut rng),
+                Some(Pursues::Shoots { .. })
+            ),
+            "{d}"
+        );
+    }
+    // At 700 it orders nothing as it decides, its walk going on, and shoots in its band along
+    // a straight line at the next tick (#4306), but not while its shot plays.
+    let mut bandit = archer();
+    let strolling = Some(Walking {
+        target: at(0.0, 300.0),
+        comes_on: false,
+        runs: false,
+    });
+    assert_eq!(
+        bandit.pursue(&at_range(700.0, strolling), || true, &mut rng),
+        None
+    );
+    let shot = bandit.pursue(&at_range(700.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    let playing = Pursuit {
+        striking: true,
+        ..at_range(400.0, None)
+    };
+    assert_eq!(bandit.pursue(&playing, || true, &mut rng), None);
+    // A shot leaves its chain as it is; a call of its group in mid-shot raises the next.
+    let mut chains: Vec<f32> = (0..10)
+        .filter_map(
+            |_| match bandit.pursue(&at_range(400.0, None), || true, &mut rng) {
+                Some(Pursues::Shoots { chain, .. }) => Some(chain),
+                _ => None,
+            },
+        )
+        .collect();
+    assert_eq!(chains.len(), 10);
+    assert!(chains.iter().all(|&chain| chain == 1.0), "{chains:?}");
+    bandit.group = Some(1);
+    bandit.called_mid_shot(1);
+    chains.clear();
+    if let Some(Pursues::Shoots { chain, .. }) =
+        bandit.pursue(&at_range(400.0, None), || true, &mut rng)
+    {
+        chains.push(chain);
+    }
+    assert_eq!(chains.len(), 1);
+    assert!((chains[0] - 1.1).abs() < 1e-5, "{chains:?}");
+}
+
+#[test]
+fn an_archer_backs_off_at_a_run_or_at_a_walk_backwards() {
+    assert_eq!(backs_off_how(0, 3), (true, false));
+    assert_eq!(backs_off_how(1, 3), (false, true));
+    // Class 5 walks where another runs.
+    assert_eq!(backs_off_how(0, 5), (false, false));
+    assert_eq!(backs_off_how(1, 5), (false, true));
+}
+
+#[test]
+fn an_archer_backs_off_ten_times_then_shoots_near() {
+    let mut rng = Rng::of(48, 38, 2);
+    let mut bandit = archer();
+    // Deciding, it orders nothing (#4306).
+    assert_eq!(
+        bandit.pursue(&at_range(200.0, None), || true, &mut rng),
+        None
+    );
+    let (mut runs, mut walks) = (0, 0);
+    for _ in 0..10 {
+        match bandit.pursue(&at_range(200.0, None), || true, &mut rng) {
+            // As far again from the hero, away from it.
+            Some(Pursues::BacksOff {
+                to,
+                runs: run,
+                backwards,
+            }) => {
+                assert!((to - at(-200.0, 0.0)).length() < 1e-3, "{to:?}");
+                // Backwards at a walk alone.
+                assert!(!(run && backwards));
+                if run {
+                    runs += 1;
+                } else {
+                    assert!(backwards);
+                    walks += 1;
+                }
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!(runs > 0 && walks > 0, "{runs} {walks}");
+    // While it walks, it walks on; the eleventh time it shoots where it stands.
+    let walking = Some(Walking {
+        target: at(-200.0, 0.0),
+        comes_on: false,
+        runs: false,
+    });
+    let mut fresh = archer();
+    fresh.deciding = false;
+    assert_eq!(
+        fresh.pursue(&at_range(200.0, walking), || true, &mut rng),
+        None
+    );
+    assert!(matches!(
+        bandit.pursue(&at_range(200.0, None), || true, &mut rng),
+        Some(Pursues::Shoots { .. })
+    ));
+    // A shot counts the backs anew, its next decision a tick before its back off.
+    assert_eq!(
+        bandit.pursue(&at_range(200.0, None), || true, &mut rng),
+        None
+    );
+    assert!(matches!(
+        bandit.pursue(&at_range(200.0, None), || true, &mut rng),
+        Some(Pursues::BacksOff { .. })
+    ));
+}
+
+#[test]
+fn an_archer_comes_on_from_afar_goes_round_without_a_line_and_gives_up_beyond_2000() {
+    let mut rng = Rng::of(48, 38, 3);
+    let mut bandit = archer();
+    // Deciding, it orders nothing; it comes on at the next tick (#4306).
+    assert_eq!(
+        bandit.pursue(&at_range(900.0, None), || true, &mut rng),
+        None
+    );
+    assert_eq!(
+        bandit.pursue(&at_range(900.0, None), || true, &mut rng),
+        Some(Pursues::ComesOn {
+            runs: false,
+            within: 450.0
+        })
+    );
+    // Coming on after the hero, it walks on; the hero gone elsewhere, it turns after it.
+    let coming = |target| {
+        Some(Walking {
+            target,
+            comes_on: true,
+            runs: false,
+        })
+    };
+    assert_eq!(
+        bandit.pursue(&at_range(900.0, coming(at(900.0, 0.0))), || true, &mut rng),
+        None
+    );
+    assert!(matches!(
+        bandit.pursue(&at_range(900.0, coming(at(600.0, 0.0))), || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
+    ));
+    // In the band without a straight line, it goes round the hero, keeping its distance.
+    for _ in 0..50 {
+        let Some(Pursues::GoesRound { to, within, .. }) =
+            bandit.pursue(&at_range(500.0, None), || false, &mut rng)
+        else {
+            panic!("goes round");
+        };
+        let hero = at(500.0, 0.0);
+        let turned = (to - hero).y.atan2(-(to - hero).x).to_degrees().abs();
+        assert!(
+            ((to - hero).length() - 500.0).abs() < 0.01 && turned <= 30.01,
+            "{to:?}"
+        );
+        assert_eq!(within, 25.0);
+    }
+    assert_eq!(
+        bandit.pursue(&at_range(2100.0, None), || true, &mut rng),
+        Some(Pursues::GivesUp)
+    );
+    assert_eq!(
+        bandit.pursue(&at_range(400.0, None), || true, &mut rng),
+        None
+    );
+}
+
+#[test]
+fn an_archer_gives_up_after_its_shot_a_hero_gone_beyond_800_or_out_of_its_line() {
+    let mut rng = Rng::of(48, 38, 4);
+    // A shot from 630, the hero then at `d`, with a straight line or not.
+    let after_shot = |d: f32, line: bool, rng: &mut Rng| {
+        let mut bandit = archer();
+        let shot = bandit.pursue(&at_range(630.0, None), || true, rng);
+        assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+        let next = bandit.pursue(&at_range(d, None), || line, rng);
+        (next, bandit.fighting)
+    };
+    // Seen in the original: the thief of 50,41 dropped its target at 875 and 940 (#972); at
+    // 800 it is no longer within.
+    for d in [800.0, 875.0, 940.0] {
+        assert_eq!(
+            after_shot(d, true, &mut rng),
+            (Some(Pursues::GivesUp), false)
+        );
+    }
+    assert_eq!(
+        after_shot(500.0, false, &mut rng),
+        (Some(Pursues::GivesUp), false)
+    );
+    // Within 800 along its line, it decides again: it shoots from 250 to 650, else it orders
+    // nothing and acts in its band at the next tick (#4306).
+    assert!(matches!(
+        after_shot(630.0, true, &mut rng),
+        (Some(Pursues::Shoots { .. }), true)
+    ));
+    assert_eq!(after_shot(750.0, true, &mut rng), (None, true));
+    let mut bandit = archer();
+    bandit.pursue(&at_range(630.0, None), || true, &mut rng);
+    bandit.pursue(&at_range(750.0, None), || true, &mut rng);
+    assert!(matches!(
+        bandit.pursue(&at_range(750.0, None), || true, &mut rng),
+        Some(Pursues::Shoots { .. })
+    ));
+    // Before any shot, as its fight starts, it comes on from beyond 800.
+    let mut bandit = archer();
+    assert_eq!(
+        bandit.pursue(&at_range(875.0, None), || true, &mut rng),
+        None
+    );
+    assert!(matches!(
+        bandit.pursue(&at_range(875.0, None), || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
+    ));
+    // A player's follower keeps its foe.
+    let hired = |d| Pursuit {
+        hired: true,
+        ..at_range(d, None)
+    };
+    let mut follower = archer();
+    follower.pursue(&hired(630.0), || true, &mut rng);
+    assert_eq!(follower.pursue(&hired(875.0), || true, &mut rng), None);
+    assert!(matches!(
+        follower.pursue(&hired(875.0), || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
+    ));
+}
+
+#[test]
+fn a_players_follower_goes_to_no_melee_from_its_bow() {
+    let mut rng = Rng::of(48, 38, 9);
+    // Its foe striking it from near, it neither switches as it decides nor as it would back
+    // off: it backs off at the next tick, its band kept (#4309).
+    let struck = Pursuit {
+        hired: true,
+        ..attacked(190.0)
+    };
+    for _ in 0..100 {
+        let mut follower = archer();
+        assert_eq!(follower.pursue(&struck, || true, &mut rng), None);
+        let next = follower.pursue(&struck, || true, &mut rng);
+        assert!(matches!(next, Some(Pursues::BacksOff { .. })), "{next:?}");
+    }
+}
+
+/// The rolls of `rolls` in turn, each checked against the bound asked for: a scripted
+/// `rand() % n`.
+fn scripted(rolls: &[u32]) -> impl FnMut(u32) -> u32 + '_ {
+    let mut rolls = rolls.iter();
+    move |n| {
+        let roll = *rolls.next().expect("a roll scripted");
+        assert!(roll < n, "{roll} of {n}");
+        roll
+    }
+}
+
+#[test]
+fn the_switch_to_melee_rolls_its_weapon_and_the_bit_in_the_originals_order() {
+    // A bandit (640, class 3): a coin to go, then the weapon, then the bit in three of four.
+    let bandit = |rolls: &[u32]| melee_switch(640, 3, &mut scripted(rolls));
+    assert_eq!(bandit(&[0]), None);
+    assert_eq!(bandit(&[1, 0, 1]), Some((SWORD, true)));
+    assert_eq!(bandit(&[1, 0, 0]), Some((SWORD, false)));
+    assert_eq!(bandit(&[1, 3, 0, 3]), Some((DAGGER, true)));
+    assert_eq!(bandit(&[1, 1, 1, 1, 2]), Some((STREITKOLBEN, true)));
+    assert_eq!(bandit(&[1, 2, 2, 0, 1]), Some((SWORD_BASTARD, true)));
+    // Of class 5, no bit and no roll for it, but the black rider (256) as the others.
+    assert_eq!(
+        melee_switch(300, 5, &mut scripted(&[1, 0])),
+        Some((SWORD, false))
+    );
+    assert_eq!(
+        melee_switch(BLACK_RIDER, 5, &mut scripted(&[1, 0, 1])),
+        Some((SWORD, true))
+    );
+    // The goblin warrior (76) only when a roll of three comes 1, then as the others.
+    let goblin = |rolls: &[u32]| melee_switch(GOBLIN_WARRIOR, 8, &mut scripted(rolls));
+    assert_eq!(goblin(&[1, 0, 0]), Some((SWORD, false)));
+    assert_eq!(goblin(&[1, 0, 2]), Some((SWORD, false)));
+    assert_eq!(goblin(&[1, 0, 1, 3]), Some((SWORD, true)));
+    assert_eq!(goblin(&[1, 0, 1, 0]), Some((SWORD, false)));
+    // The bow taken again, by a coin.
+    assert_eq!(bow(&mut scripted(&[0])), BOW_SHORT);
+    assert_eq!(bow(&mut scripted(&[1])), BOW_LONG);
+}
+
+/// What an archer at the origin sees of the hero at `d` along x attacking it, standing.
+fn attacked(d: f32) -> Pursuit {
+    Pursuit {
+        targeted: true,
+        ..at_range(d, None)
+    }
+}
+
+#[test]
+fn an_archer_attacked_from_near_goes_to_melee_in_one_case_of_two_as_it_decides_or_backs_off() {
+    let mut rng = Rng::of(48, 38, 4);
+    let (mut melee, mut weapons, mut bits) = (0, HashSet::new(), 0);
+    for _ in 0..400 {
+        let mut bandit = archer();
+        // Its switch as it decides, else its back off at the next tick (#4306).
+        let next = bandit
+            .pursue(&attacked(190.0), || true, &mut rng)
+            .or_else(|| bandit.pursue(&attacked(190.0), || true, &mut rng));
+        match next {
+            Some(Pursues::ToMelee(Some(weapon))) => {
+                melee += 1;
+                weapons.insert(weapon);
+                bits += u32::from(bandit.takes_bow);
+                assert!(!bandit.ranged);
+                // Its melee decides at its next tick and acts at the one after (#4308).
+                assert_eq!(
+                    [(); 2].map(|()| bandit.takes_up()),
+                    [TakeUp::Decides, TakeUp::Acts]
+                );
+            }
+            // Not this time: it backs off, as one not attacked.
+            Some(Pursues::BacksOff { .. }) => {}
+            other => panic!("{other:?}"),
+        }
+    }
+    // A coin as it decides, and another as it would back off: three cases of four.
+    assert!((250..350).contains(&melee), "{melee}");
+    assert_eq!(weapons.len(), 4);
+    assert!(bits * 4 > melee * 2 && bits < melee, "{bits} of {melee}");
+    // Not attacked, or attacked from beyond 1.5 times the reach, it never goes.
+    for sight in [at_range(190.0, None), attacked(200.0)] {
+        for _ in 0..50 {
+            let mut bandit = archer();
+            assert_eq!(bandit.pursue(&sight, || true, &mut rng), None);
+            let next = bandit.pursue(&sight, || true, &mut rng);
+            assert!(matches!(next, Some(Pursues::BacksOff { .. })), "{next:?}");
+        }
+    }
+    // Backing off, it goes only once it stands.
+    let mut backing = archer();
+    backing.deciding = false;
+    let walking = Some(Walking {
+        target: at(-190.0, 0.0),
+        comes_on: false,
+        runs: false,
+    });
+    let sight = Pursuit {
+        targeted: true,
+        ..at_range(190.0, walking)
+    };
+    assert_eq!(backing.pursue(&sight, || true, &mut rng), None);
+    let gone = (0..100)
+        .filter(|_| {
+            let mut standing = archer();
+            standing.deciding = false;
+            matches!(
+                standing.pursue(&attacked(190.0), || true, &mut rng),
+                Some(Pursues::ToMelee(Some(_)))
+            )
+        })
+        .count();
+    assert!((25..75).contains(&gone), "{gone}");
+}
+
+#[test]
+fn a_creature_that_went_to_melee_from_its_bow_takes_one_beyond_its_reach_and_100() {
+    let mut rng = Rng::of(48, 38, 5);
+    let mut bandit = archer();
+    while !matches!(
+        bandit.pursue(&attacked(190.0), || true, &mut rng),
+        Some(Pursues::ToMelee(Some(_)))
+    ) || !bandit.takes_bow
+    {
+        bandit = archer();
+    }
+    // In melee now: it comes on at the hero within its reach + 100.
+    assert!(matches!(
+        bandit.pursue(&attacked(230.0), || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
+    ));
+    // Beyond, coming on or not, it takes a bow and fights at range again, the bit cleared.
+    let coming = Some(Walking {
+        target: at(231.0, 0.0),
+        comes_on: true,
+        runs: true,
+    });
+    let taken = bandit.pursue(&at_range(231.0, coming), || true, &mut rng);
+    assert!(
+        matches!(taken, Some(Pursues::TakesBow(BOW_SHORT | BOW_LONG))),
+        "{taken:?}"
+    );
+    assert!(bandit.ranged && !bandit.takes_bow);
+    assert!(matches!(
+        bandit.pursue(&at_range(400.0, None), || true, &mut rng),
+        Some(Pursues::Shoots { .. })
+    ));
+    // A creature that started in melee never takes a bow.
+    let mut goblin = goblin();
+    assert!(matches!(
+        goblin.pursue(&at_range(400.0, None), || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
+    ));
+}
+
+#[test]
+fn an_archer_of_class_5_within_150_goes_to_melee_in_one_case_of_four_with_its_bow_away() {
+    let mut rng = Rng::of(48, 38, 6);
+    let skeleton = || {
+        let mut skeleton = archer();
+        skeleton.class = 5;
+        skeleton
+    };
+    let gone = (0..400)
+        .filter(|_| {
+            let mut archer = skeleton();
+            match archer.pursue(&at_range(140.0, None), || true, &mut rng) {
+                Some(Pursues::ToMelee(None)) => {
+                    assert!(!archer.ranged && !archer.takes_bow);
+                    true
+                }
+                _ => false,
+            }
+        })
+        .count();
+    assert!((60..140).contains(&gone), "{gone}");
+    for _ in 0..50 {
+        let mut archer = skeleton();
+        assert_eq!(
+            archer.pursue(&at_range(160.0, None), || true, &mut rng),
+            None
+        );
+        let next = archer.pursue(&at_range(160.0, None), || true, &mut rng);
+        assert!(matches!(next, Some(Pursues::BacksOff { .. })), "{next:?}");
+    }
+    // Not at 150 itself; the distance is the hero's from where the archer stands.
+    for _ in 0..50 {
+        let next = skeleton().pursue(&at_range(150.0, None), || true, &mut rng);
+        assert!(!matches!(next, Some(Pursues::ToMelee(_))), "{next:?}");
+    }
+    let away = Pursuit {
+        here: at(1_000.0, 0.0),
+        hero: at(1_140.0, 0.0),
+        ..at_range(140.0, None)
+    };
+    let gone = (0..100)
+        .filter(|_| {
+            let next = skeleton().pursue(&away, || true, &mut rng);
+            matches!(next, Some(Pursues::ToMelee(None)))
+        })
+        .count();
+    assert!(gone > 0, "{gone}");
+    // The black rider (256, class 5) on foot, of the mark 10, keeps his bow.
+    let rider = || {
+        let mut rider = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (256, 5));
+        rider.ranged = true;
+        rider.fighting = true;
+        rider
+    };
+    assert_eq!(rider().mark(), KEEPS_BOW_MARK);
+    for _ in 0..100 {
+        let next = rider().pursue(&at_range(140.0, None), || true, &mut rng);
+        assert!(!matches!(next, Some(Pursues::ToMelee(_))), "{next:?}");
+    }
+}
+
+#[test]
+fn a_flyer_of_the_mark_2_takes_its_swoop_by_a_roll_and_strikes_not_on_the_point() {
+    use crate::spawning::Script;
+    let at = |x, y| Spot::new(x, y);
+    let target = at(1_000.0, 500.0);
+    let off = |x, y| target + at(x, y);
+    // The gargoyle 02 (61), of the mark 2.
+    let mut gargoyle = Mind::new(off(300.0, 0.0), 0x1, (true, false), None, SPEEDS, (61, 0));
+    assert_eq!(gargoyle.mark(), SWOOPS_BY_ROLL);
+    assert!(!gargoyle.swoops());
+    gargoyle.fighting = true;
+    let sight = |here: Spot| Pursuit {
+        hero: target,
+        ..listed(here, 0, here)
+    };
+    let reach = reach_f32(gargoyle.size(), SIZE);
+    // On the ground, a roll of 0 of 4: no swoop.
+    let next = gargoyle.pursue(
+        &sight(off(reach + 100.0, 0.0)),
+        || true,
+        &mut Script::new(vec![0; 8]),
+    );
+    assert!(!matches!(next, Some(Pursues::Swoops { .. })), "{next:?}");
+    assert!(!gargoyle.flying);
+    // By a roll of 3 it takes its swoop and flies at its target, aloft.
+    let next = gargoyle.pursue(
+        &sight(off(reach + 100.0, 0.0)),
+        || true,
+        &mut Script::new(vec![3; 8]),
+    );
+    assert!(
+        matches!(next, Some(Pursues::Swoops { strikes: false, .. })),
+        "{next:?}"
+    );
+    assert!(gargoyle.swoops() && gargoyle.swooping());
+    // On its target's own point its pass strikes nothing, and flies at it again.
+    let next = gargoyle.pursue(&sight(target), || true, &mut Script::new(vec![0; 8]));
+    assert!(
+        matches!(next, Some(Pursues::Swoops { strikes: false, .. })),
+        "{next:?}"
+    );
+    // Within its band, its pass strikes and moves its home to its place.
+    let here = off(reach - SWOOP_BAND - 1.0, 0.0);
+    let next = gargoyle.pursue(&sight(here), || true, &mut Script::new(vec![0; 8]));
+    assert!(
+        matches!(next, Some(Pursues::Swoops { strikes: true, .. })),
+        "{next:?}"
+    );
+    assert_eq!(gargoyle.home, here);
+    // Sharifo's mark of many bits takes no swoop.
+    let sharifo = Mind::new(target, 0x1, (true, false), None, SPEEDS, (701, 0));
+    assert!(!sharifo.swoops_by_roll());
+}
+
+#[test]
+fn the_marks_swoop_by_their_whole_values_not_their_bits() {
+    use crate::spawning::Script;
+    let at = |x, y| Spot::new(x, y);
+    let target = at(1_000.0, 500.0);
+    // The dark elf 319 (the Wood Elf's companion) and Sharifo 701, of the marks `0x1FF` and
+    // `0x1FE`, hold the bits of `0x80` and `0x100` but are neither (#3972).
+    for creature in [319, 320, 321, 326, 133, 701] {
+        let mut mind = Mind::new(target, 0x1, (true, false), None, SPEEDS, (creature, 0));
+        assert!(mind.mark() & 0x180 != 0, "{creature}");
+        assert!(!mind.swoops(), "{creature}");
+        mind.flying = true;
+        assert!(!mind.swoops(), "{creature}");
+        // In melee beyond its reach it walks at its target, its flyer's bit cleared.
+        mind.fighting = true;
+        let here = target + at(400.0, 0.0);
+        let sight = Pursuit {
+            hero: target,
+            ..listed(here, 0, here)
+        };
+        let next = mind.pursue(&sight, || true, &mut Script::new(vec![3; 16]));
+        assert!(!matches!(next, Some(Pursues::Swoops { .. })), "{next:?}");
+        assert!(!mind.flying, "{creature}");
+    }
+    // The marks `0x80` and `0x100` swoop, and `0x80` with a bit of `0xF000` does not.
+    let mut bat = Mind::new(target, 0x1, (true, false), None, SPEEDS, (594, 0));
+    for (mark, swoops) in [(0x80, true), (0x100, true), (0x1080, false), (0x180, false)] {
+        bat.phase = Some(mark);
+        assert_eq!(bat.swoops(), swoops, "{mark:#x}");
+    }
+}
+
+#[test]
+fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
+    let mut rng = Rng::of(7, 0, 1);
+    let at = |x, y| Spot::new(x, y);
+    // Its target at (1000, 500); its home far off.
+    let target = at(1_000.0, 500.0);
+    let off = |x, y| target + at(x, y);
+    let mut bat = Mind::new(
+        off(5_000.0, 0.0),
+        0x1,
+        (true, false),
+        None,
+        SPEEDS,
+        (595, 0),
+    );
+    assert!(!bat.swoops());
+    bat.distracts();
+    assert_eq!(bat.mark(), 0x80);
+    assert!(bat.swoops());
+    // The mark keeps its high bits and its own `0x80`, clearing the rest; with a high bit it
+    // is no `0x80`, and swoops not, as the dispatch compares the whole mark (#3972).
+    bat.phase = Some(0x10A1);
+    bat.distracts();
+    assert_eq!(bat.mark(), 0x1080);
+    assert!(!bat.swoops());
+    bat.phase = None;
+    bat.distracts();
+    bat.fighting = true;
+    let sight = |here: Spot, walk: Option<Spot>| Pursuit {
+        hero: target,
+        walk: walk.map(|target| Walking {
+            target,
+            comes_on: false,
+            runs: true,
+        }),
+        ..listed(here, 0, here)
+    };
+    let reach = reach_f32(bat.size(), SIZE);
+    let band = reach - SWOOP_BAND;
+    let swoops = |next: Option<Pursues>, want: Spot, strike: bool| {
+        matches!(next, Some(Pursues::Swoops { to, strikes })
+                if (to - want).length() < 1e-2 && strikes == strike)
+    };
+    // Beyond its band, by a unit, it flies at its target, aloft.
+    let next = bat.pursue(&sight(off(band + 1.0, 0.0), None), || true, &mut rng);
+    assert!(swoops(next, target, false), "{next:?}");
+    assert!(bat.swooping());
+    // At its band, its pass strikes and flies on 350 beyond the target along its line.
+    let next = bat.pursue(&sight(off(band, 0.0), None), || true, &mut rng);
+    assert!(swoops(next, off(-SWOOP_BEYOND, 0.0), true), "{next:?}");
+    // Felled, it passes again at once.
+    bat.falls_from_swoop();
+    let next = bat.pursue(&sight(off(0.0, band), None), || true, &mut rng);
+    assert!(swoops(next, off(0.0, -SWOOP_BEYOND), true), "{next:?}");
+    // Its pass's strike moved its home to its place (#3707).
+    assert_eq!(bat.home, off(0.0, band));
+    // Turning: near its target and far from home, standing, it flies off to 350 on its side;
+    // moving, it flies on; at 300, not nearer, it does not.
+    bat.home = off(5_000.0, 0.0);
+    let next = bat.pursue(&sight(off(0.0, -200.0), None), || true, &mut rng);
+    assert!(swoops(next, off(0.0, -TURN_OFF), false), "{next:?}");
+    let moving = sight(off(-200.0, 0.0), Some(off(-350.0, 0.0)));
+    assert_eq!(bat.pursue(&moving, || true, &mut rng), None);
+    // Farther than 750 it flies at the target; at 750 it does not.
+    let next = bat.pursue(&sight(off(-751.0, 0.0), None), || true, &mut rng);
+    assert!(swoops(next, target, false), "{next:?}");
+    // Between, moving away from it, it turns its heading by 0.05 rad, as the original turns
+    // its heading's components, 300 on.
+    let away = sight(off(-500.0, 0.0), Some(off(-900.0, 0.0)));
+    let turned = at(-(TURN_STEP.cos()), -(TURN_STEP.sin())) * TURN_AHEAD;
+    let next = bat.pursue(&away, || true, &mut rng);
+    assert!(swoops(next, off(-500.0, 0.0) + turned, false), "{next:?}");
+    // Its heading's cosine to the target at 0.8 is not below it: it passes again at its next
+    // decision, the cosine taken of both components.
+    let toward = sight(off(-500.0, 0.0), Some(off(-500.0 + 400.0, 300.0)));
+    assert_eq!(bat.pursue(&toward, || true, &mut rng), None);
+    let next = bat.pursue(&sight(off(-500.0, 0.0), None), || true, &mut rng);
+    assert!(swoops(next, target, false), "{next:?}");
+    // On a diagonal: its heading's cosine to the target at 0.8 passes again, at 0.79 turns.
+    let here = off(-300.0, -400.0);
+    let heading = |x: f32, y: f32| sight(here, Some(here + at(x, y) * 100.0));
+    bat.swoop = Swoop::Turn;
+    assert_eq!(bat.pursue(&heading(0.96, 0.28), || true, &mut rng), None);
+    bat.swoop = Swoop::Turn;
+    let next = bat.pursue(&heading(0.964_5, 0.264_1), || true, &mut rng);
+    assert!(
+        matches!(next, Some(Pursues::Swoops { strikes: false, .. })),
+        "{next:?}"
+    );
+    // Turning at 300 from it with its home near: no flight off; at 750 none at the target.
+    bat.swoop = Swoop::Turn;
+    bat.home = off(-300.0, 0.0);
+    assert_eq!(
+        bat.pursue(&sight(off(-300.0, 0.0), None), || true, &mut rng),
+        None
+    );
+    bat.swoop = Swoop::Turn;
+    bat.home = off(5_000.0, 0.0);
+    assert_eq!(
+        bat.pursue(&sight(off(0.0, -300.0), None), || true, &mut rng),
+        None
+    );
+    bat.swoop = Swoop::Turn;
+    assert_eq!(
+        bat.pursue(&sight(off(-750.0, 0.0), None), || true, &mut rng),
+        None
+    );
+    // Its home 450 off is not farther than 450.
+    bat.swoop = Swoop::Turn;
+    bat.home = off(-650.0, 0.0);
+    assert_eq!(
+        bat.pursue(&sight(off(-200.0, 0.0), None), || true, &mut rng),
+        None
+    );
+    // Out of the fight its swoop starts again from its pass.
+    bat.swoop = Swoop::Turn;
+    bat.leaves_fight();
+    assert!(!bat.swooping());
+    assert_eq!(bat.swoop, Swoop::Pass);
+}
+
+#[test]
+fn a_blow_fells_a_swooping_flyer_by_its_share_of_its_health() {
+    // As seen: 11 of 26 left gives 29, 16 of 37 30, 33 of 20 62.
+    assert_eq!(swoop_fall_chance(11, 26), 29);
+    assert_eq!(swoop_fall_chance(16, 37), 30);
+    assert_eq!(swoop_fall_chance(33, 20), 62);
+    assert_eq!(swoop_fall_chance(0, 30), 0);
+    assert_eq!(swoop_fall_chance(0, 0), 0);
+    assert_eq!(swoop_fall_chance(10, 0), 100);
+    assert!(swoop_falls(18, 30) && !swoop_falls(30, 30) && !swoop_falls(0, 0));
+}
+
+#[test]
+fn a_swooping_flyers_pass_at_a_bearer_of_855_or_set_41_sets_it_down_and_855_may_cage_it() {
+    use PassTerror::{Caged, Flies, SetDown};
+    // Neither: it flies on.
+    assert_eq!(pass_terror(0.0, 0, [0, 0]), Flies);
+    // 855 sets it down whatever the first roll, and cages it below its value.
+    assert_eq!(pass_terror(20.0, 0, [100, 19]), Caged);
+    assert_eq!(pass_terror(20.0, 0, [100, 20]), SetDown);
+    assert_eq!(pass_terror(0.5, 0, [100, 0]), Caged);
+    // Set 41 alone sets it down below its faces, and never cages it.
+    assert_eq!(pass_terror(0.0, 20, [19, 0]), SetDown);
+    assert_eq!(pass_terror(0.0, 20, [20, 0]), Flies);
+    // The cage's chance: the faces of the roll's 101 below the value.
+    assert!((crate::fight::caging_chance(20.0) - 20.0 / 101.0).abs() < 1e-6);
+    assert!((crate::fight::caging_chance(0.5) - 1.0 / 101.0).abs() < 1e-6);
+    assert!(crate::fight::caging_chance(0.0).abs() < 1e-6);
+    assert!((crate::fight::caging_chance(500.0) - 1.0).abs() < 1e-6);
+    // Set down, its flying is over at once, its swoop from its pass again.
+    let mut gargoyle = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (61, 0));
+    gargoyle.flying = true;
+    gargoyle.descends = true;
+    gargoyle.swoop = Swoop::Turn;
+    gargoyle.set_down();
+    assert!(!gargoyle.flying && !gargoyle.descends);
+    assert_eq!(gargoyle.swoop, Swoop::Pass);
+}
+
+/// Dice that give their rolls in turn.
+struct Rolls(Vec<u32>);
+
+impl crate::spawning::Dice for Rolls {
+    fn below(&mut self, _: u32) -> u32 {
+        self.0.remove(0)
+    }
+}
+
+#[test]
+fn a_creature_steps_off_its_target_its_reach_along_their_line_or_at_a_rolled_angle() {
+    let at = |x, y| Spot::new(x, y);
+    // Seen (#4125): a goblin 75 from the Vampiress, its reach 100, stepped from
+    // (221773, 142669) to (221703, 142739), each axis's share cut toward 0.
+    let here = at(221_773.0, 142_669.0);
+    let hero = at(221_826.0, 142_616.0);
+    assert_eq!(
+        step_off(here, hero, 100.0, &mut Rolls(Vec::new())),
+        at(221_703.0, 142_739.0)
+    );
+    // On her place, within 2 units, at the rolled 338 degrees: 92 and −37 on (seen within a
+    // unit, its place not whole), the share of 3.14 for pi.
+    let here = at(221_907.0, 142_536.0);
+    assert_eq!(
+        step_off(here, at(221_908.0, 142_537.0), 100.0, &mut Rolls(vec![338])),
+        at(221_999.0, 142_499.0)
+    );
+    // At 3 apart the line, not a roll.
+    assert_eq!(
+        step_off(at(3.0, 0.0), Spot::default(), 100.0, &mut Rolls(Vec::new())),
+        at(103.0, 0.0)
+    );
+}
+
+#[test]
+fn at_the_bands_near_edge_it_strikes_where_it_stands_deciding_or_taking_its_place() {
+    let mut rng = Rng::of(7, 0, 1);
+    let at = |x, y| Spot::new(x, y);
+    // The band's near edge 115 from the hero: no step back, as it decides.
+    let edge = listed(at(115.0, 0.0), 0, at(115.0, 0.0));
+    assert!(matches!(
+        goblin().pursue(&edge, || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+    // Nor where its place held it a tick, the second of the hero's hostiles.
+    let mut second = goblin();
+    let held = listed(at(-115.0, 0.0), 1, at(-100.0, 100.0));
+    assert!(matches!(
+        second.pursue(&held, || true, &mut rng),
+        Some(Pursues::TakesPlace { .. })
+    ));
+    assert!(matches!(
+        second.pursue(&held, || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+}
+
+#[test]
+fn the_heroes_class_never_steps_back_and_strikes_where_it_stands() {
+    let mut rng = Rng::of(7, 0, 1);
+    let mut hero_like = goblin();
+    hero_like.class = HEROES_CLASS;
+    let sight = listed(Spot::new(40.0, 0.0), 0, Spot::new(40.0, 0.0));
+    assert!(matches!(
+        hero_like.pursue(&sight, || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+}
+
+#[test]
+fn the_heroes_class_coming_on_nearer_than_its_band_strikes_and_pushes_its_target_back() {
+    let mut rng = Rng::of(7, 0, 2);
+    let coming = |here: Spot| Pursuit {
+        walk: Some(Walking {
+            target: Spot::default(),
+            comes_on: true,
+            runs: true,
+        }),
+        ..listed(here, 0, here)
+    };
+    let mut hero_like = goblin();
+    hero_like.class = HEROES_CLASS;
+    // 100 from the hero, below the band's lower bound of 115: the point 115 from it, through
+    // the hero, 15 beyond the hero's place.
+    assert!(matches!(
+        hero_like.pursue(&coming(at(100.0, 0.0)), || true, &mut rng),
+        Some(Pursues::Pushes { to, choice: Some(_) }) if to == at(-15.0, 0.0)
+    ));
+    // At 114.6, 115 by the nearest whole unit, it strikes in the band and pushes nothing.
+    assert!(matches!(
+        hero_like.pursue(&coming(at(114.6, 0.0)), || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+    // At 114.4 it pushes; a blow under way, it rolls none.
+    let busy = Pursuit {
+        striking: true,
+        ..coming(at(114.4, 0.0))
+    };
+    assert!(matches!(
+        hero_like.pursue(&busy, || true, &mut rng),
+        Some(Pursues::Pushes { choice: None, .. })
+    ));
+    // Another class pushes none; nor does the heroes' class standing, or with its target on
+    // another level.
+    let mut other = goblin();
+    assert!(!matches!(
+        other.pursue(&coming(at(100.0, 0.0)), || true, &mut rng),
+        Some(Pursues::Pushes { .. })
+    ));
+    let standing = listed(at(100.0, 0.0), 0, at(100.0, 0.0));
+    assert!(matches!(
+        hero_like.pursue(&standing, || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+    let elsewhere = Pursuit {
+        levels_meet: false,
+        ..coming(at(100.0, 0.0))
+    };
+    assert!(!matches!(
+        hero_like.pursue(&elsewhere, || true, &mut rng),
+        Some(Pursues::Pushes { .. })
+    ));
+}
+
+#[test]
+fn a_push_puts_its_target_at_the_bands_lower_bound_from_the_pusher() {
+    // Seen (#4156): the Vampiress at (222307, 142399), her goblin 44 off at (−31, −31), her
+    // `R − 15` 85: the point (222248, 142340), each share of −59.9 cut toward 0.
+    assert_eq!(
+        push_off(at(222_307.0, 142_399.0), at(222_276.0, 142_368.0), 100.0),
+        at(222_248.0, 142_340.0)
+    );
+    assert_eq!(
+        push_off(at(0.0, 0.0), at(31.0, 31.0), 100.0),
+        at(59.0, 59.0)
+    );
+    // On its target's own place the point is its own.
+    assert_eq!(push_off(at(5.0, 7.0), at(5.4, 7.4), 100.0), at(5.0, 7.0));
+}
+
+#[test]
+fn the_hero_moving_nearer_than_its_band_pushes_its_target() {
+    let reach = reach(SIZE, SIZE);
+    let lo = units(reach) - BAND;
+    let target = at(500.0, 300.0);
+    let off = |x: f32| at(500.0 + x, 300.0);
+    // Moving, nearer than the band's lower bound by the nearest whole unit: it pushes.
+    assert_eq!(
+        hero_pushes(true, off(lo - 0.6), target, reach),
+        Some(push_off(off(lo - 0.6), target, units(reach)))
+    );
+    // At the bound by the nearest whole unit, or standing, it does not.
+    assert_eq!(hero_pushes(true, off(lo - 0.4), target, reach), None);
+    assert_eq!(hero_pushes(false, off(lo - 10.0), target, reach), None);
+}
+
+#[test]
+fn an_order_to_walk_within_30_along_each_axis_only_turns_one_that_stands() {
+    let here = at(100.0, 100.0);
+    // Standing or striking: within 30 along both axes it turns, beyond along either it walks.
+    assert!(!walks_to_order(false, here, at(130.0, 70.0)));
+    assert!(walks_to_order(false, here, at(130.5, 100.0)));
+    assert!(walks_to_order(false, here, at(100.0, 69.0)));
+    // Moving, it walks to any point, its own place too.
+    assert!(walks_to_order(true, here, here));
+}
+
+/// The type 56 (class 8) fighting the hero in melee.
+fn dasher() -> Mind {
+    let mut dasher = Mind::new(
+        Spot::default(),
+        0x1,
+        (true, false),
+        None,
+        SPEEDS,
+        (DASHER, 8),
+    );
+    dasher.fighting = true;
+    dasher
+}
+
+#[test]
+fn the_type_56s_dash_takes_it_96_on_a_tick_a_figure_at_every_19th_step() {
+    let along = |line: Vec<Spot>| line.into_iter().map(|p| (p.x, p.y)).collect::<Vec<_>>();
+    // Seen (#4133): on a line of (−376, +407) the points after 1, 20, 39, 58, 77 and 96 steps,
+    // 89 across after 96 along.
+    assert_eq!(
+        along(dash_line(at(0.0, 0.0), at(-376.0, 407.0))),
+        [
+            (-1.0, 1.0),
+            (-18.0, 20.0),
+            (-36.0, 39.0),
+            (-54.0, 58.0),
+            (-71.0, 77.0),
+            (-89.0, 96.0)
+        ]
+    );
+    // A line of 50 whole units along its longer axis: the points after 1, 20 and 39 steps,
+    // from where it stands.
+    assert_eq!(
+        along(dash_line(at(1000.5, 2000.0), at(1051.2, 2010.0))),
+        [(1001.5, 2000.0), (1020.5, 2004.0), (1039.5, 2008.0)]
+    );
+    // Of 96 steps the last point is the line's end; of 95 it stops at the 77th.
+    assert_eq!(
+        dash_line(at(0.0, 0.0), at(0.0, -96.0)).last(),
+        Some(&at(0.0, -96.0))
+    );
+    assert_eq!(
+        dash_line(at(0.0, 0.0), at(95.0, 0.0)).last(),
+        Some(&at(77.0, 0.0))
+    );
+    assert!(dash_line(at(3.0, 4.0), at(3.5, 4.0)).is_empty());
+}
+
+#[test]
+fn the_type_56_dashes_at_its_target_by_its_roll_and_strikes_it_within_its_reach() {
+    let sight = |x: f32, way: bool| Pursuit {
+        way,
+        ..listed(at(x, 0.0), 0, at(x, 0.0))
+    };
+    let dashes = |mut mind: Mind, sight: &Pursuit| {
+        mind.pursue(sight, || true, &mut Rolls(vec![0; 20])) == Some(Pursues::Dashes)
+    };
+    // By its roll of 0 in 11, its target from 151 to 699 off by a straight way that the
+    // creatures block, it takes the dash.
+    for x in [151.0, 500.0, 699.0] {
+        assert!(dashes(dasher(), &sight(x, true)), "{x}");
+    }
+    for x in [150.0, 700.0] {
+        assert!(!dashes(dasher(), &sight(x, true)), "{x}");
+    }
+    assert!(!dashes(dasher(), &sight(500.0, false)));
+    assert!(!dashes(goblin(), &sight(500.0, true)));
+    let striking = Pursuit {
+        striking: true,
+        ..sight(500.0, true)
+    };
+    assert!(!dashes(dasher(), &striking));
+    let mut fives = Rolls(vec![5; 20]);
+    assert_ne!(
+        dasher().pursue(&sight(500.0, true), || true, &mut fives),
+        Some(Pursues::Dashes)
+    );
+    // Dashing, it rolls nothing and asks no way: a tick on beyond its reach, the strike within
+    // it, and then it fights hand to hand.
+    let mut dasher = dasher();
+    let reach = reach_f32(dasher.size(), SIZE);
+    let none = &mut Rolls(Vec::new());
+    assert_eq!(
+        dasher.pursue(&sight(500.0, true), || true, &mut Rolls(vec![0])),
+        Some(Pursues::Dashes)
+    );
+    for x in [404.0, reach + 1.0] {
+        assert_eq!(
+            dasher.pursue(&sight(x, false), || true, none),
+            Some(Pursues::Dashes)
+        );
+    }
+    assert_eq!(
+        dasher.pursue(&sight(reach, false), || true, none),
+        Some(Pursues::DashStrikes)
+    );
+    assert!(matches!(
+        dasher.pursue(&sight(reach, false), || true, &mut Rolls(vec![1; 20])),
+        Some(Pursues::Strikes(_))
+    ));
+}
+
+#[test]
+fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_till_the_hold_ends() {
+    let free = |x: f32| listed(at(x, 0.0), 0, at(x, 0.0));
+    let held = |x: f32| Pursuit {
+        held: Some(20),
+        hired: false,
+        ..free(x)
+    };
+    let none = &mut Rolls(Vec::new());
+    // The type 56 at once, its dash ended.
+    let mut dasher = dasher();
+    dasher.dashing = true;
+    assert_eq!(
+        dasher.pursue(&held(400.0), || true, none),
+        Some(Pursues::StandsOff)
+    );
+    assert_ne!(
+        dasher.pursue(&free(400.0), || true, &mut Rolls(vec![1; 20])),
+        Some(Pursues::Dashes)
+    );
+    // Another type by the balance's roll in 1,000: 20 fights on, 19 stands off, and standing
+    // off it rolls no more until its target is free again, when it strikes.
+    let mut goblin = goblin();
+    assert_ne!(
+        goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
+        Some(Pursues::StandsOff)
+    );
+    assert_eq!(
+        goblin.pursue(&held(130.0), || true, &mut Rolls(vec![19])),
+        Some(Pursues::StandsOff)
+    );
+    assert_eq!(
+        goblin.pursue(&held(130.0), || true, none),
+        Some(Pursues::StandsOff)
+    );
+    assert!(matches!(
+        goblin.pursue(&free(130.0), || true, &mut Rolls(vec![1; 20])),
+        Some(Pursues::Strikes(_))
+    ));
+    assert_ne!(
+        goblin.pursue(&held(130.0), || true, &mut Rolls(vec![20; 20])),
+        Some(Pursues::StandsOff)
+    );
+}
+
+/// A goblin warrior (76, class 8) fighting the hero in melee.
+fn goblin() -> Mind {
+    let mut goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 8));
+    goblin.fighting = true;
+    goblin
+}
+
+/// What a goblin at `here` sees of the hero at the origin, standing, the `index`-th of the
+/// hero's hostiles, whose first stands at `first`.
+fn listed(here: Spot, index: usize, first: Spot) -> Pursuit {
+    Pursuit {
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        here,
+        hero: Spot::default(),
+        walk: None,
+        striking: false,
+        health: Some((72, 72)),
+        target_makes: false,
+        listed: Some((index, first)),
+        targeted: false,
+    }
+}
+
+#[test]
+fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
+    let mut rng = Rng::of(7, 0, 2);
+    let coming = |here: Spot, levels_meet| Pursuit {
+        walk: Some(Walking {
+            target: Spot::default(),
+            comes_on: true,
+            runs: true,
+        }),
+        levels_meet,
+        ..listed(here, 0, here)
+    };
+    // Seen (#4138): the goblin warrior that ran 19 units along each axis from 151 off stood a
+    // tick on 124.5 off and struck there; at 145.4 and 114.6, its distance by the nearest
+    // whole unit 145 and 115, it strikes too.
+    for here in [at(-88.0, 88.0), at(145.4, 0.0), at(114.6, 0.0)] {
+        let mut goblin = goblin();
+        let pursues = goblin.pursue(&coming(here, true), || true, &mut rng);
+        assert!(matches!(pursues, Some(Pursues::Strikes(_))), "{here:?}");
+    }
+    // A blow already under way, it rolls no new one.
+    let busy = Pursuit {
+        striking: true,
+        ..coming(at(-88.0, 88.0), true)
+    };
+    assert_eq!(
+        goblin().pursue(&busy, || true, &mut Rng::of(7, 0, 3)),
+        Some(Pursues::Strikes(None))
+    );
+    // Beyond the band, at 145.6, it walks on; its target on another level, it strikes not.
+    let mut goblin = goblin();
+    let beyond = goblin.pursue(&coming(at(145.6, 0.0), true), || true, &mut rng);
+    assert_eq!(beyond, None);
+    let elsewhere = goblin.pursue(&coming(at(-88.0, 88.0), false), || true, &mut rng);
+    assert!(!matches!(elsewhere, Some(Pursues::Strikes(_))));
+    // Coming on from afar, its walk stops at the band's near edge at the latest.
+    assert_eq!(
+        goblin.pursue(
+            &listed(at(600.0, 0.0), 0, at(600.0, 0.0)),
+            || true,
+            &mut rng
+        ),
+        Some(Pursues::ComesOn {
+            runs: false,
+            within: 115.0
+        })
+    );
+}
+
+#[test]
+fn a_creature_strikes_its_target_on_its_own_level_alone() {
+    let mut rng = Rng::of(7, 0, 1);
+    let at = |x, y| Spot::new(x, y);
+    // In the band of an armed goblin and a hero of the size 130, 115 to 145, its far edge
+    // too, on one level: it strikes.
+    for x in [130.0, 145.0] {
+        let sight = listed(at(x, 0.0), 0, at(x, 0.0));
+        assert!(matches!(
+            goblin().pursue(&sight, || true, &mut rng),
+            Some(Pursues::Strikes(_))
+        ));
+    }
+    // On another, as through a doorway, it comes on, in its band or nearer (#3852).
+    for x in [130.0, 60.0] {
+        let apart = Pursuit {
+            levels_meet: false,
+            way: false,
+            held: None,
+            hired: false,
+            ..listed(at(x, 0.0), 0, at(x, 0.0))
+        };
+        assert!(matches!(
+            goblin().pursue(&apart, || true, &mut rng),
+            Some(Pursues::ComesOn { .. })
+        ));
+    }
+}
+
+#[test]
+fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
+    let mut rng = Rng::of(7, 0, 1);
+    let at = |x, y| Spot::new(x, y);
+    // The band of an armed goblin and a hero of the size 130: 115 to 145 about the reach of
+    // 130, which it steps from its own place away from the hero.
+    let mut near = goblin();
+    let sight = listed(at(40.0, 0.0), 0, at(40.0, 0.0));
+    assert_eq!(
+        near.pursue(&sight, || true, &mut rng),
+        Some(Pursues::StepsBack(at(170.0, 0.0)))
+    );
+    // Stepping back, it strikes as it reaches the band, and comes on beyond it.
+    let stepping = |x| Pursuit {
+        walk: Some(Walking {
+            target: at(170.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..listed(at(x, 0.0), 0, at(x, 0.0))
+    };
+    assert_eq!(near.pursue(&stepping(60.0), || true, &mut rng), None);
+    assert!(matches!(
+        near.pursue(&stepping(120.0), || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // Stopped short of the band, it strikes where it stands, the second of the hero's
+    // hostiles too, deciding no place anew (the sub-state 2).
+    let mut short = goblin();
+    assert!(matches!(
+        short.pursue(&sight, || true, &mut rng),
+        Some(Pursues::StepsBack(_))
+    ));
+    let stopped = listed(at(90.0, 30.0), 2, at(90.0, 90.0));
+    assert!(matches!(
+        goblin().pursue(&stopped, || true, &mut rng),
+        Some(Pursues::TakesPlace { .. })
+    ));
+    assert!(matches!(
+        short.pursue(&stopped, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // Then, at the strike's end, it decides anew.
+    assert!(matches!(
+        short.pursue(&stopped, || true, &mut rng),
+        Some(Pursues::TakesPlace { .. })
+    ));
+    // One made at the hero's own point steps off it its reach in a rolled direction, and
+    // where it stops it strikes (#2513, #4134).
+    let off = |pursues| match pursues {
+        Some(Pursues::StepsBack(to)) => (to - Spot::default()).length(),
+        other => panic!("{other:?}"),
+    };
+    let mut risen = goblin();
+    let on_the_hero = listed(Spot::default(), 0, Spot::default());
+    let step = off(risen.pursue(&on_the_hero, || true, &mut rng));
+    assert!((128.0..=130.0).contains(&step), "{step}");
+    assert!(matches!(
+        risen.pursue(&on_the_hero, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // So does the second of the hero's hostiles there, whose place lies within its band.
+    let mut second = goblin();
+    let crowded = listed(Spot::default(), 1, at(50.0, 0.0));
+    let step = off(second.pursue(&crowded, || true, &mut rng));
+    assert!((128.0..=130.0).contains(&step), "{step}");
+    assert!(matches!(
+        second.pursue(&crowded, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+}
+
+#[test]
+fn the_reach_is_the_mean_of_the_two_types_sizes() {
+    // The Seraphim, the Gladiator and the Mage beside a goblin warrior, of the default size.
+    assert_eq!(reach(size(1, true), size(76, false)), 115);
+    assert_eq!(reach(size(2, true), size(76, false)), 125);
+    assert_eq!(reach(size(3, true), size(76, false)), 130);
+    // The Dark Elf by what he holds, the Wood Elf, the types 32 to 34, a great beast.
+    assert_eq!(size(4, false), 80);
+    assert_eq!(size(4, true), 110);
+    assert_eq!(size(290, true), 110);
+    assert_eq!(size(5, true), 70);
+    assert_eq!(size(33, false), 100);
+    assert_eq!(size(52, false), 480);
+    // In whole units: 70 and 125 reach 97.
+    assert_eq!(reach(70, 125), 97);
+    let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (4, 0));
+    assert_eq!(mind.size(), 80);
+    mind.armed = true;
+    assert_eq!(mind.size(), 110);
+    // The hero's band and hits by its reach with its target.
+    assert!(!hero_comes_on(false, 160.0, 115));
+    assert!(hero_comes_on(false, 161.0, 115));
+    assert!(hero_hits(172.0, 115));
+    assert!(!hero_hits(173.0, 115));
+}
+
+#[test]
+fn the_heros_attack_strikes_on_while_the_player_asks() {
+    // Held or clicked again, it strikes on at its living target.
+    assert!(!attack_ends(false, false, true, true));
+    // Released with no click owed, it ends with its strike.
+    assert!(attack_ends(false, false, true, false));
+    // A strike at once, a click elsewhere or the target's death end it, held or not.
+    assert!(attack_ends(true, false, true, true));
+    assert!(attack_ends(false, true, true, true));
+    assert!(attack_ends(false, false, false, true));
+}
+
+#[test]
+fn a_ctrl_click_on_the_ground_raises_the_chain_to_1_7() {
+    // As seen: 1.5000001 to 1.6000001, then 1.7000001, which stays.
+    let mut chain = 1.500_000_1;
+    chain = ground_shot_chain(chain);
+    assert!((chain - 1.6).abs() < 1e-5 && chain < GROUND_SHOT_CHAIN);
+    chain = ground_shot_chain(chain);
+    assert!((chain - 1.7).abs() < 1e-5 && chain >= GROUND_SHOT_CHAIN);
+    assert_eq!(ground_shot_chain(chain), chain);
+    assert_eq!(ground_shot_chain(GROUND_SHOT_CHAIN), GROUND_SHOT_CHAIN);
+    // From the strikes' 1.0 it rises too.
+    assert!((ground_shot_chain(1.0) - 1.1).abs() < 1e-6);
+    // The held going on's raise leaves a chain above 1.5 as it is.
+    assert_eq!(held_shot_chain(chain), chain);
+}
+
+#[test]
+fn the_heros_held_shot_goes_on_raising_its_chain_to_1_5() {
+    // Five raises from 1.0, the last to 1.5000001, which stays.
+    let mut chain = 1.0;
+    let mut raised = Vec::new();
+    for _ in 0..7 {
+        chain = held_shot_chain(chain);
+        raised.push(chain);
+    }
+    assert_eq!(raised[4], 1.500_000_1);
+    assert_eq!(raised[5..], [1.500_000_1, 1.500_000_1]);
+    assert!((raised[0] - 1.1).abs() < 1e-6 && raised[3] < HELD_SHOT_CHAIN);
+    // A chain of 1.5 itself is not below 1.5, nor one raised to 1.7 by the state 8.
+    assert_eq!(held_shot_chain(HELD_SHOT_CHAIN), HELD_SHOT_CHAIN);
+    assert_eq!(held_shot_chain(1.7), 1.7);
+    // It goes on with less than 0.1 s of its clip left.
+    assert!(held_shot_goes_on(0.099) && held_shot_goes_on(0.0) && !held_shot_goes_on(0.1));
+    // An eighth into its clip, or from its start with the effect 17 or a gun.
+    assert_eq!(held_shot_restart(1.6, false), 0.2);
+    assert_eq!(held_shot_restart(1.6, true), 0.0);
+}
+
+#[test]
+fn a_held_strike_gives_way_to_the_next_before_its_clip_ends() {
+    // The Seraphim's one-handed clip: one hit, 0.987 s at 1.54 times 1.25; the next starts with
+    // 0.13 s left, 0.857 s after the strike's start.
+    let speed = 1.54;
+    assert!(!strike_gives_way([0.39, 0.0], 0, (0.1, speed), 1));
+    assert!(!strike_gives_way([0.39, 0.0], 1, (0.14, speed), 1));
+    assert!(strike_gives_way([0.39, 0.0], 1, (0.129, speed), 1));
+    assert!((0.987 - STRIKE_TURN / speed - 0.857).abs() < 0.001);
+    // A clip of two hits waits for its second.
+    assert!(!strike_gives_way([0.3, 0.95], 1, (0.05, speed), 1));
+    assert!(strike_gives_way([0.3, 0.95], 2, (0.05, speed), 1));
+    // A faster strike turns sooner.
+    assert!(!strike_gives_way([0.39, 0.0], 1, (0.1, 2.2), 1));
+    // Two weapons' strike of one hit point waits for its second hit too (#2748).
+    assert!(!strike_gives_way([0.39, 0.0], 1, (0.05, speed), 8));
+    assert!(strike_gives_way([0.39, 0.0], 2, (0.05, speed), 8));
+}
+
+#[test]
+fn two_weapons_hit_twice_whatever_the_clip() {
+    // A clip of one hit point hits once with one weapon, and with two a second time at the
+    // step after the first (`0x4EA1F0`, #2748).
+    assert!(!hit_due([0.4, 0.0], 0, 0.39, 8, true));
+    assert!(hit_due([0.4, 0.0], 0, 0.4, 1, true));
+    assert!(!hit_due([0.4, 0.0], 1, 1.0, 1, true));
+    assert!(hit_due([0.4, 0.0], 1, 0.4, 8, true));
+    assert!(!hit_due([0.4, 0.0], 2, 1.0, 8, true));
+    // A clip of two hit points hits its second at its own point.
+    assert!(!hit_due([0.3, 0.4], 1, 0.39, 8, true));
+    assert!(hit_due([0.3, 0.4], 1, 0.4, 1, true));
+    // A first point of 0 is the clip's half.
+    assert!(!hit_due([0.0, 0.0], 0, 0.49, 1, true));
+    assert!(hit_due([0.0, 0.0], 0, 0.5, 1, true));
+    assert_eq!(
+        [-0.1, 0.0, 0.3, 1.2].map(first_hit_at),
+        [0.5, 0.5, 0.3, 1.2]
+    );
+    assert!(hits_twice(0.0, 8) && hits_twice(0.4, 1) && !hits_twice(0.0, 1));
+}
+
+#[test]
+fn a_creature_not_of_the_heroes_class_lands_one_hit_a_swing() {
+    // Its first at its first fraction (seen: an Amazon 316 at the first tick past 0.2389,
+    // #3686), and no second, whatever its clip's second fraction or its two weapons.
+    assert!(!hit_due([0.238_929, 0.449_757], 0, 0.21, 0, false));
+    assert!(hit_due([0.238_929, 0.449_757], 0, 0.24, 0, false));
+    assert!(!hit_due([0.238_929, 0.449_757], 1, 1.0, 0, false));
+    assert!(!hit_due([0.4, 0.0], 1, 1.0, 8, false));
+    assert!(hit_due([0.0, 0.0], 0, 0.5, 8, false));
+}
+
+#[test]
+fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
+    let hero = at(1000.0, 1000.0);
+    let first = at(880.0, 1000.0);
+    let near = at(900.0, 1060.0);
+    // Along the world's +x, −y and +y, 115 from the hero; the first and the fifth have none,
+    // nor one 115 or more from the first.
+    assert_eq!(
+        place(near, hero, (1, first), 130.0),
+        Some(at(1115.0, 1000.0))
+    );
+    assert_eq!(
+        place(near, hero, (2, first), 130.0),
+        Some(at(1000.0, 885.0))
+    );
+    assert_eq!(
+        place(near, hero, (3, first), 130.0),
+        Some(at(1000.0, 1115.0))
+    );
+    assert_eq!(place(near, hero, (0, first), 130.0), None);
+    assert_eq!(place(near, hero, (4, first), 130.0), None);
+    assert_eq!(place(at(880.0, 1115.0), hero, (1, first), 130.0), None);
+    // The second, in the band, its place farther than 145 from it: it walks there for a
+    // tick, stopping within 40, at a run in one case of two.
+    let mut rng = Rng::of(51, 39, 4);
+    let here = at(-100.0, 60.0);
+    let first = at(-120.0, 0.0);
+    let mut runs = 0;
+    for _ in 0..200 {
+        let mut second = goblin();
+        match second.pursue(&listed(here, 1, first), || true, &mut rng) {
+            Some(Pursues::TakesPlace {
+                to,
+                runs: run,
+                within,
+            }) => {
+                assert_eq!((to, within), (at(115.0, 0.0), 40.0));
+                runs += usize::from(run);
+            }
+            other => panic!("{other:?}"),
+        }
+        // Then, walking there, it is steered by the hero alone: in the band it strikes.
+        let walking = Pursuit {
+            walk: Some(Walking {
+                target: at(115.0, 0.0),
+                comes_on: false,
+                runs: false,
+            }),
+            ..listed(here, 1, first)
+        };
+        assert!(matches!(
+            second.pursue(&walking, || true, &mut rng),
+            Some(Pursues::Strikes(Some(_)))
+        ));
+    }
+    assert!((70..130).contains(&runs), "{runs}");
+    // Beyond the band it comes on at its place's gait, nearer it steps back.
+    let mut second = goblin();
+    let far = at(-140.0, 60.0);
+    let Some(Pursues::TakesPlace { runs, .. }) =
+        second.pursue(&listed(far, 1, first), || true, &mut rng)
+    else {
+        panic!("takes its place");
+    };
+    assert_eq!(
+        second.pursue(&listed(far, 1, first), || true, &mut rng),
+        Some(Pursues::ComesOn {
+            runs,
+            within: 115.0
+        })
+    );
+    let close = at(-60.0, 60.0);
+    assert!(matches!(
+        second.pursue(&listed(close, 1, first), || true, &mut rng),
+        Some(Pursues::TakesPlace { .. })
+    ));
+    assert!(matches!(
+        second.pursue(&listed(close, 1, first), || true, &mut rng),
+        Some(Pursues::StepsBack(_))
+    ));
+    // One of class 5 walks; one whose place lies within 145 of it fights as the others.
+    let mut undead = goblin();
+    undead.class = 5;
+    for _ in 0..50 {
+        assert!(matches!(
+            undead.pursue(&listed(here, 1, first), || true, &mut rng),
+            Some(Pursues::TakesPlace { runs: false, .. })
+        ));
+        undead.placing = None;
+    }
+    let by_its_place = at(100.0, 60.0);
+    let mut third = goblin();
+    assert!(matches!(
+        third.pursue(&listed(by_its_place, 1, at(30.0, 100.0)), || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // The first itself fights as the others.
+    let mut nearest = goblin();
+    assert!(matches!(
+        nearest.pursue(&listed(first, 0, first), || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+}
+
+#[test]
+fn a_marked_creatures_strike_chains_in_one_case_of_four() {
+    assert!(marked(76) && marked(118) && marked(34) && marked(573) && marked(701));
+    assert!(!marked(77) && !marked(572) && !marked(1) && !marked(36));
+    // A goblin warrior chains on a roll of 0, acting at once, else stands for the tick of
+    // its strike's end and that of its decision, and acts at the one after (#4308).
+    let mut rng = Rng::of(51, 39, 7);
+    let mut warrior = goblin();
+    assert!(warrior.ends_strike(0));
+    assert_eq!(warrior.takes_up(), TakeUp::Acts);
+    for roll in 1..4 {
+        assert!(!warrior.ends_strike(roll));
+        assert_eq!(
+            [(); 3].map(|()| warrior.takes_up()),
+            [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
+        );
+    }
+    let band = listed(at(-120.0, 0.0), 0, at(-120.0, 0.0));
+    assert!(matches!(
+        warrior.pursue(&band, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // Out of its fight as its strike ends, it waits for nothing.
+    let mut done = goblin();
+    done.fighting = false;
+    assert!(!done.ends_strike(1));
+    assert_eq!(done.takes_up(), TakeUp::Acts);
+    // One of a type not marked always chains; one of class 1 never does.
+    let mut unmarked = goblin();
+    unmarked.creature = 77;
+    assert!(unmarked.ends_strike(3));
+    assert_eq!(unmarked.takes_up(), TakeUp::Acts);
+    let mut human = goblin();
+    human.creature = 77;
+    human.class = 1;
+    assert!(!human.ends_strike(0));
+    assert_eq!(human.takes_up(), TakeUp::Waits);
+}
+
+#[test]
+fn a_creature_goes_for_the_nearest_closed_door_that_a_hero_turned() {
+    let door = |door, x, layer, open, barred, marked| DoorSeen {
+        door,
+        at: at(x, 0.0),
+        layer,
+        open,
+        barred,
+        marked,
+    };
+    let doors = [
+        door("open", 50.0, 0, true, false, true),
+        door("unmarked", 60.0, 0, false, false, false),
+        door("barred", 70.0, 0, false, true, true),
+        door("upstairs", 80.0, 2, false, false, true),
+        door("far", 900.0, 1, false, false, true),
+        door("farther", -1000.0, 0, false, false, true),
+    ];
+    assert_eq!(door_in_the_way(Spot::default(), 0, doors), Some("far"));
+    assert_eq!(door_in_the_way(Spot::default(), 2, doors), Some("upstairs"));
+    assert_eq!(door_in_the_way(Spot::default(), 3, doors), None);
+    assert_eq!(door_in_the_way::<&str>(Spot::default(), 0, []), None);
+    // The ground and the first floor meet either way, no other two.
+    assert!(meets(0, 1) && meets(1, 0) && meets(2, 2) && !meets(0, 2) && !meets(2, 1));
+    // It opens a door within 300 on a layer that meets the door's.
+    assert!(opens(at(0.0, 0.0), 0, at(300.0, 0.0), 1));
+    assert!(!opens(at(0.0, 0.0), 0, at(250.0, 200.0), 0));
+    assert!(!opens(at(0.0, 0.0), 2, at(10.0, 0.0), 1));
+}
+
+#[test]
+fn a_creature_without_a_line_to_the_hero_goes_for_a_door_or_gives_up() {
+    let mut rng = Rng::of(50, 40, 7);
+    let hero = at(500.0, 0.0);
+    // A way to the hero, or to its point moved by up to 50: it comes on.
+    let mut coming = goblin();
+    let blocked = coming.blocked(hero, |_| true, || panic!("no door asked"), &mut rng);
+    assert_eq!(blocked, Blocked::ComesOn);
+    assert!(coming.fighting);
+    let mut tries = Vec::new();
+    assert_eq!(
+        coming.blocked(
+            hero,
+            |to| {
+                tries.push(to);
+                tries.len() == 2
+            },
+            || false,
+            &mut rng
+        ),
+        Blocked::ComesOn
+    );
+    let astray = tries[1] - hero;
+    assert!(tries[0] == hero && astray.x.abs() <= 50.0 && astray.y.abs() <= 50.0);
+    // No way: the door, leaving the fight, or else it gives up.
+    let mut opener = goblin();
+    assert_eq!(
+        opener.blocked(hero, |_| false, || true, &mut rng),
+        Blocked::Door
+    );
+    assert!(!opener.fighting && opener.to_door());
+    let mut stuck = goblin();
+    assert_eq!(
+        stuck.blocked(hero, |_| false, || false, &mut rng),
+        Blocked::GivesUp
+    );
+    assert!(!stuck.fighting && !stuck.to_door());
+    // The beasts, the undead of no mark and the animals seek no door.
+    for class in [2, 5, 6] {
+        let mut beast = goblin();
+        beast.class = class;
+        // A skeleton warrior's type, of no mark (#1369).
+        beast.creature = 32;
+        let blocked = beast.blocked(hero, |_| false, || panic!("no door asked"), &mut rng);
+        assert_eq!(blocked, Blocked::GivesUp);
+    }
+    // Going for its door it thinks nothing and hears no alarm, and at the door it looks for
+    // the hero again at once.
+    opener.group = Some(9);
+    opener.hears_alarm(9);
+    assert!(!opener.fighting);
+    let senses = Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen: true,
+        here: Spot::default(),
+        hero,
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    let thought = opener.think(&senses, |_| true, || true, &mut rng);
+    assert_eq!(thought, Thought::default());
+    opener.left_door();
+    assert!(!opener.to_door() && opener.awake);
+}
+
+#[test]
+fn the_hero_with_a_bow_shoots_where_it_stands_within_its_band() {
+    // As the original's Wood Elf shot at once from 107 and from 537.
+    assert!(!hero_comes_on_to_shoot(false, 107.0, false));
+    assert!(!hero_comes_on_to_shoot(false, 537.0, false));
+    // From farther it comes on, until within 450; at once it shoots where it stands.
+    assert!(hero_comes_on_to_shoot(false, 966.0, false));
+    assert!(hero_comes_on_to_shoot(false, 600.0, true));
+    assert!(!hero_comes_on_to_shoot(false, 440.0, true));
+    assert!(!hero_comes_on_to_shoot(true, 966.0, false));
+}
+
+#[test]
+fn a_timer_fires_after_its_period_less_its_jitter_and_counts_for_the_timed_and_the_held() {
+    let mut rng = Rng::of(50, 40, 8);
+    // A hostile creature woken by `CreateNPC` (the period 2.5 s), its clock at 0: run 2.55 s,
+    // its timer fires, wakes it and keeps 0.05 s less the jitter `0.1·r − 1.5`.
+    let mut timed = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    timed.clock = 0.0;
+    timed.awake = false;
+    let mut same = rng.clone();
+    let jitter = f32::from(u16::try_from(same.below(31)).unwrap_or(0)) * 0.1;
+    assert!(jitter > 0.0 && (jitter - JITTER).abs() > 0.05, "{jitter}");
+    timed.run_timer(2.55, (false, false), &mut rng);
+    assert!(timed.awake);
+    assert!(
+        (timed.clock - (0.05 - (jitter - JITTER))).abs() < 1e-4,
+        "{}",
+        timed.clock
+    );
+    // Not yet at its period, it sleeps on.
+    let mut early = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    early.clock = 0.0;
+    early.awake = false;
+    early.run_timer(2.4, (false, false), &mut rng);
+    assert!(!early.awake);
+    // A creature of none of the timed flags counts no time but held, and its hold ends by it.
+    let mut untimed = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, false),
+        None,
+        SPEEDS,
+        (76, 8),
+    );
+    untimed.clock = 0.0;
+    untimed.awake = false;
+    untimed.run_timer(30.0, (false, false), &mut rng);
+    assert!(!untimed.awake && untimed.clock == 0.0);
+    untimed.stunned(3.0);
+    untimed.run_timer(2.9, (false, false), &mut rng);
+    assert!(untimed.held());
+    untimed.run_timer(0.2, (false, false), &mut rng);
+    assert!(!untimed.held() && untimed.awake);
+}
+
+#[test]
+fn no_hold_lasts_past_its_bounds_and_a_throws_flight_counts_no_time() {
+    let mut rng = Rng::of(50, 40, 8);
+    let held = |seconds| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            0x4000,
+            (false, false),
+            None,
+            SPEEDS,
+            (76, 8),
+        );
+        mind.stunned(seconds);
+        mind
+    };
+    // Held for 400 s, its count set back to −395: put to 0 at its next update, it is let go
+    // a period later (`0x537F45`).
+    let mut long = held(400.0);
+    long.run_timer(0.1, (false, false), &mut rng);
+    assert!(
+        long.held() && (long.clock - 0.1).abs() < 1e-5,
+        "{}",
+        long.clock
+    );
+    long.run_timer(PERIOD, (false, false), &mut rng);
+    assert!(!long.held());
+    // Held for 100 s, within the bounds, it stays held past a period.
+    let mut kept = held(100.0);
+    kept.run_timer(10.0, (false, false), &mut rng);
+    assert!(kept.held());
+    // A period above 150 is put to 5 s (`0x537F5E`).
+    let mut slow = held(3.0);
+    slow.period = 200.0;
+    slow.clock = 0.0;
+    slow.run_timer(0.1, (false, false), &mut rng);
+    assert_eq!(slow.period, PERIOD);
+    // A count of −150 and a period of 150 are within them.
+    let mut edge = held(3.0);
+    edge.clock = COUNT_LEAST;
+    edge.period = PERIOD_MOST;
+    edge.run_timer(0.5, (false, false), &mut rng);
+    assert!(
+        (edge.clock - (COUNT_LEAST + 0.5)).abs() < 1e-4,
+        "{}",
+        edge.clock
+    );
+    assert_eq!(edge.period, PERIOD_MOST);
+    // In a throw's flight its count stands, and its firing is tested still.
+    let mut thrown = held(3.0);
+    let count = thrown.clock;
+    thrown.run_timer(2.9, (false, true), &mut rng);
+    assert!(thrown.held() && thrown.clock == count);
+    thrown.clock = thrown.period + 0.1;
+    thrown.run_timer(0.1, (false, true), &mut rng);
+    assert!(!thrown.held());
+}
+
+#[test]
+fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_range() {
+    let senses = Senses {
+        hero_size: SIZE,
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(100.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    for (ranged, ticks) in [(false, 2), (true, 1)] {
+        let mut rng = Rng::of(50, 40, 8);
+        let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+        goblin.ranged = ranged;
+        // Not yet taken up, it does not stand.
+        assert_eq!(goblin.takes_up(), TakeUp::Acts);
+        let thought = goblin.think(&senses, |_| true, || false, &mut rng);
+        assert!(thought.attacks && goblin.fighting);
+        for tick in 1..=ticks {
+            let decides = tick == ticks && !ranged;
+            let stands = if decides {
+                TakeUp::Decides
+            } else {
+                TakeUp::Waits
+            };
+            assert_eq!(goblin.takes_up(), stands);
+        }
+        assert_eq!(goblin.takes_up(), TakeUp::Acts);
+        // Fighting, it takes nothing up again at its next thought.
+        goblin.think(&senses, |_| true, || false, &mut rng);
+        assert_eq!(goblin.takes_up(), TakeUp::Acts);
+    }
+}
+
+#[test]
+fn each_way_into_a_fight_takes_the_original_ticks_to_its_first_act() {
+    // To the first walk or strike, and to the first shot (docs/re/ai.md, "The ticks before a
+    // fight acts", #4300).
+    for (entry, melee, shot) in [
+        (Entry::Own, 2, 1),
+        (Entry::Turned, 3, 2),
+        (Entry::Sent, 1, 0),
+        (Entry::Between, 2, 1),
+    ] {
+        assert_eq!(entry_ticks(entry, false), melee, "{entry:?}");
+        assert_eq!(entry_ticks(entry, true), shot, "{entry:?}");
+    }
+    let stands = |mind: &mut Mind| {
+        std::iter::from_fn(|| Some(mind.takes_up()))
+            .take_while(|&up| up != TakeUp::Acts)
+            .collect::<Vec<_>>()
+    };
+    let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    // Sent by an alarm before the tick's fight ran: it decides in that tick.
+    goblin.enters(Entry::Sent, true);
+    assert_eq!(stands(&mut goblin), [TakeUp::Decides]);
+    // By a strike's tail after it ran: it acts at the next tick.
+    goblin.enters(Entry::Sent, false);
+    assert!(stands(&mut goblin).is_empty());
+    // By an arrow after it ran: it decides at the next tick and acts at the one after.
+    goblin.enters(Entry::Between, false);
+    assert_eq!(stands(&mut goblin), [TakeUp::Decides]);
+    // A guard's attack before it ran: its walk goes on through that tick.
+    goblin.enters(Entry::Own, true);
+    assert_eq!(stands(&mut goblin), [TakeUp::Waits, TakeUp::Decides]);
+    // At range it shoots at its first update, after the arrow at the next tick.
+    let mut archer = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    archer.ranged = true;
+    archer.enters(Entry::Between, false);
+    assert!(stands(&mut archer).is_empty());
+    archer.enters(Entry::Turned, true);
+    assert_eq!(stands(&mut archer), [TakeUp::Waits, TakeUp::Waits]);
+    // Leaving its fight it waits no more.
+    goblin.enters(Entry::Turned, true);
+    goblin.fighting = true;
+    goblin.loses_foe();
+    assert_eq!(goblin.takes_up(), TakeUp::Acts);
+}
+
+#[test]
+fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
+    let mut rng = Rng::of(50, 40, 8);
+    let senses = |dt, sliding| Senses {
+        hero_size: SIZE,
+        dt,
+        seen: true,
+        here: Spot::default(),
+        hero: at(100.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    // A creature of a script, woken as it is made, with the period 2.5 s.
+    let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    let thought = goblin.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    assert!(thought.attacks && goblin.fighting);
+    goblin.knocked(0.0);
+    assert!(goblin.held() && !goblin.fighting);
+    // Held, it thinks nothing for 3 s, the hero beside it.
+    for _ in 0..29 {
+        let thought = goblin.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        assert_eq!(thought, Thought::default());
+    }
+    assert!(goblin.held());
+    // Its timer fires: it goes, and takes the hero on again.
+    let thought = goblin.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(!goblin.held() && thought.attacks);
+    // A firing while it slides holds it on.
+    goblin.knocked(0.0);
+    for _ in 0..31 {
+        goblin.think(&senses(0.1, true), |_| true, || false, &mut rng);
+    }
+    assert!(goblin.held());
+    // The roar's hold of 3.35 s outlasts the event's 3.
+    let mut roared = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    roared.knocked(3.35);
+    for _ in 0..33 {
+        roared.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    }
+    assert!(roared.held());
+    roared.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    assert!(!roared.held());
+    // A stunned creature is held without a slide, at least 2 s.
+    let mut stunned = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    stunned.stunned(0.5);
+    for _ in 0..19 {
+        stunned.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    }
+    assert!(stunned.held());
+    stunned.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(!stunned.held());
+    // The cannon's knock leaves the fight and holds nothing (#3430).
+    let mut shot = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    shot.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    assert!(shot.fighting);
+    shot.to_door = true;
+    shot.knocked_unheld();
+    assert!(!shot.held() && !shot.fighting && !shot.to_door);
+    // The bare-handed Attacke holds it 3 s at least, its fight kept (#3429).
+    let mut gripped = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    gripped.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    assert!(gripped.fighting);
+    gripped.held_at_least(3.0);
+    assert!(gripped.held() && gripped.fighting);
+    for _ in 0..29 {
+        gripped.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    }
+    assert!(gripped.held());
+    gripped.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(!gripped.held());
+    // A timer due later than 3 s keeps its own.
+    let mut later = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    later.knocked(5.0);
+    later.held_at_least(3.0);
+    for _ in 0..45 {
+        later.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    }
+    assert!(later.held());
+    // The backbreaker's let-go brings a stun's 5 s back to 0.5 s (#3621).
+    let mut thrown = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    thrown.stunned(5.0);
+    thrown.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    thrown.let_go(0.5);
+    for _ in 0..4 {
+        thrown.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    }
+    assert!(thrown.held());
+    thrown.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(!thrown.held());
+    // Its timer runs without its thought, as while a script's clip plays (#3628): a stun of
+    // 5 s run 4.9 s so and thought once at 5.0 s lets it go, and it attacks in that tick.
+    let mut clipped = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    clipped.stunned(5.0);
+    for _ in 0..49 {
+        clipped.run_timer(0.1, (false, false), &mut rng);
+    }
+    assert!(clipped.held());
+    let thought = clipped.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(!clipped.held() && thought.attacks);
+    // A hold due sooner than 0.5 s keeps its own.
+    let mut sooner = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    sooner.stunned(2.0);
+    for _ in 0..18 {
+        sooner.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    }
+    sooner.let_go(0.5);
+    sooner.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(sooner.held());
+    sooner.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    assert!(!sooner.held());
+}
+
+#[test]
+fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
+    let mut rng = Rng::of(50, 40, 8);
+    let senses = Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen: false,
+        here: Spot::default(),
+        hero: at(500.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    // A creature of a script, awake as it is made, by the hero: with a straight line it
+    // attacks; without, it goes for a door that is found, and is busy with it.
+    let made = || Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    let mut sees = made();
+    let thought = sees.think(&senses, |_| true, || panic!("no door asked"), &mut rng);
+    assert!(thought.attacks && !thought.door);
+    let mut blind = made();
+    let thought = blind.think(&senses, |_| false, || true, &mut rng);
+    assert!(thought.door && !thought.attacks && blind.to_door() && !blind.fighting);
+    // Without a door it stays as it was; a beast seeks none.
+    let mut doorless = made();
+    let thought = doorless.think(&senses, |_| false, || false, &mut rng);
+    assert!(!thought.door && !thought.attacks && !doorless.to_door());
+    let mut beast = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (75, 2));
+    let thought = beast.think(&senses, |_| false, || panic!("no door asked"), &mut rng);
+    assert!(!thought.door && !beast.to_door());
+}
+
+#[test]
+fn a_shots_arrow_leaves_at_its_clips_fraction() {
+    assert!(looses(0.0, 0.0));
+    assert!(!looses(0.4, 0.39) && looses(0.4, 0.4));
+    assert!(!looses(1.2, 0.49) && looses(1.2, 0.5));
+    assert_eq!(
+        [-0.2, 0.0, 0.536, 1.0, 1.2].map(loose_at),
+        [0.0, 0.0, 0.536, 0.5, 0.5]
+    );
+}
+
+#[test]
+fn a_shot_steps_at_ticks_alone_and_ends_at_its_second_tick_after_its_arrow() {
+    // A strike steps at a tick or as its clip ends, a shot at a tick alone (#4315).
+    assert!(strike_steps(false, true, false) && strike_steps(false, false, true));
+    assert!(strike_steps(true, true, false) && strike_steps(true, true, true));
+    assert!(!strike_steps(true, false, true) && !strike_steps(false, false, false));
+    // A strike ends with its clip whatever its ticks, a shot at its second tick after its
+    // arrow whatever is left of its clip.
+    assert!(strike_ends(false, 0, true) && !strike_ends(false, 2, false));
+    assert!(!strike_ends(true, 1, true) && !strike_ends(true, 0, true));
+    assert!(strike_ends(true, 2, false) && strike_ends(true, 3, true));
+}
+
+#[test]
+fn a_shooter_shoots_again_a_tick_after_its_wake_with_a_bow_two_without() {
+    assert_eq!(shot_wake(true), 1);
+    assert_eq!(shot_wake(false), 2);
+}
+
+#[test]
+fn a_shooter_without_a_bow_searches_a_way_in_its_wakes_tick() {
+    assert!(searches_after_shot(0, false));
+    assert!(!searches_after_shot(1, false) && !searches_after_shot(2, false));
+    assert!(!searches_after_shot(0, true));
+    // The search finds the stance in play once the shot's end's blend of 0.2 s is over.
+    assert!(!search_paces(0.199) && search_paces(0.2) && search_paces(0.3));
+}
+
+#[test]
+fn a_motions_own_factor_speeds_its_clip_from_0_8_and_below_5() {
+    // The Mage's bow, the Dwarf's crossbow, the riding crossbows' 0.8 itself, the Vampiress's
+    // art clip, and the bounds.
+    for factor in [1.4, 1.25, 0.8, 0.948_623, 4.99] {
+        assert_eq!(motion_factor(factor), factor);
+    }
+    // None, 1, the record 0's 0.6, the riding crossbows' 0.7, the Dwarf's strikes' 0.4, 5.
+    for factor in [0.0, 1.0, 0.6, 0.7, 0.79, 0.4, 5.0, 6.0] {
+        assert_eq!(motion_factor(factor), 1.0);
+    }
+}
+
+#[test]
+fn a_slot_of_79_to_153_takes_a_stand_in_and_another_none() {
+    for slot in [79, 145, 153] {
+        assert_eq!(stand_ins(slot), [89, 84, 79]);
+    }
+    for slot in [0, 78, 154, 164] {
+        assert!(stand_ins(slot).is_empty());
+    }
+}
+
+#[test]
+fn a_creature_is_hostile_to_the_hero_by_its_side() {
+    for side in [0, 1, 3, 4, 6, 7] {
+        assert!(!hostile_to_heroes(side, 295), "{side}");
+    }
+    for side in [2, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16] {
+        assert!(hostile_to_heroes(side, 295), "{side}");
+    }
+    // The spiders of type 75, whatever their side.
+    assert!(hostile_to_heroes(6, 75));
+    // A rabbit of its own side, a friend, a foe of the hero while the hero bears the bonus
+    // 864, and a friend again as it goes (#3395); turned over, the other way about.
+    let mut rabbit = Mind::new(Spot::default(), 0, (false, true), None, SPEEDS, (516, 6));
+    assert!(!rabbit.hostile());
+    rabbit.foe_of_bearer = true;
+    assert!(rabbit.hostile());
+    rabbit.turned = true;
+    assert!(!rabbit.hostile());
+    rabbit.turned = false;
+    rabbit.foe_of_bearer = false;
+    assert!(!rabbit.hostile());
+    // The creature maker: a hostile bandit of class 7 on side 2, a peaceful goblin of class 2
+    // on side 3, a rabbit on its own, an animal made hostile on side 2.
+    assert_eq!(made_side(7, 279, true), 2);
+    assert_eq!(made_side(2, 76, true), 2);
+    assert_eq!(made_side(2, 76, false), 3);
+    assert_eq!(made_side(6, 516, false), 6);
+    assert_eq!(made_side(6, 516, true), 2);
+    // `CreateNPC`: the last of `0x08` and `0x0E` and the peaceful modes counts; `0x8D`
+    // makes peaceful whatever comes before.
+    assert_eq!(created_hostility([0x08, 0x12]), Some(true));
+    assert_eq!(created_hostility([0x08, 0x0E]), Some(false));
+    assert_eq!(created_hostility([0x0E, 0x08]), Some(true));
+    assert_eq!(created_hostility([0x08, 0x2B]), Some(false));
+    assert_eq!(created_hostility([0x8D, 0x08]), Some(false));
+    assert_eq!(created_hostility([0x46, 0x13]), None);
+    let side = |class, creature, tags: &[u8]| {
+        let flags = crate::ways::flags_word(tags.iter().copied());
+        created_side(
+            class,
+            creature,
+            flags,
+            created_hostility(tags.iter().copied()),
+        )
+    };
+    // The start's captain of the garrison of 52,39 (`0E 46 13`, class 7) stays on the side 7,
+    // a friend of the hero, though its mode 2 stands in the hero's way (#580).
+    assert_eq!(side(7, 297, &[0x0E, 0x46, 0x13]), 7);
+    assert!(!hostile_to_heroes(side(7, 297, &[0x0E, 0x46, 0x13]), 297));
+    // A quest's bandit (`08 46`, class 7) on the side 14, a monster (`08 12`) on its own.
+    assert_eq!(side(7, 279, &[0x08, 0x46]), 14);
+    assert_eq!(side(2, 76, &[0x08, 0x12]), 2);
+    // Without either: its class's side, but the guards' modes make a hostile class peaceful.
+    assert_eq!(side(7, 279, &[0x12]), 7);
+    assert_eq!(side(2, 76, &[0x12]), 2);
+    assert_eq!(side(2, 76, &[0x46]), 7);
+    assert_eq!(side(2, 76, &[0x4C]), 3);
+    assert_eq!(side(3, 640, &[0x0E]), 3);
+    // The tag `0x85` puts it on the side 2.
+    assert_eq!(side(3, 640, &[0x85]), 2);
+    // `SetNPCState`: a townsperson made hostile on the side 2, or 14 with the guards' mode in
+    // the record; a monster already hostile keeps its side, an animal does not; a hostile
+    // bandit made peaceful on the side 3, or 7 on the side 14; a friend made peaceful keeps
+    // its side.
+    assert_eq!(stated_side(3, 640, 0, true), 2);
+    assert_eq!(stated_side(3, 640, 0x4000, true), 14);
+    assert_eq!(stated_side(7, 297, 0, true), 14);
+    assert_eq!(stated_side(2, 76, 0, true), 2);
+    assert_eq!(stated_side(5, 76, 0x4000, true), 5);
+    assert_eq!(stated_side(6, 516, 0, true), 2);
+    assert_eq!(stated_side(2, 279, 0, false), 3);
+    assert_eq!(stated_side(14, 279, 0x4000, false), 7);
+    assert_eq!(stated_side(3, 640, 0x4000, false), 3);
+    // `SetGroupState`: a member turned flashes red or near white, one left on its side not
+    // (#2893).
+    assert_eq!(
+        grouped_flash(3, 640, true),
+        Some(crate::particles::TURNED_HOSTILE)
+    );
+    assert_eq!(grouped_flash(2, 76, true), None);
+    assert_eq!(
+        grouped_flash(2, 279, false),
+        Some(crate::particles::TURNED_PEACEFUL)
+    );
+    assert_eq!(grouped_flash(3, 640, false), None);
+    assert_ne!(
+        crate::particles::TURNED_HOSTILE,
+        crate::particles::TURNED_PEACEFUL
+    );
+    // A mind takes the maker's side by its flags' bit 0 until it is given one.
+    let mind = |flags, class| {
+        Mind::new(
+            Spot::default(),
+            flags,
+            (true, false),
+            None,
+            SPEEDS,
+            (640, class),
+        )
+    };
+    assert!(mind(0x1, 3).hostile());
+    assert!(!mind(0x4000, 3).hostile());
+    assert!(mind(0x400, 2).hostile());
+    let mut captain = mind(0x2, 7);
+    assert!(!captain.hostile());
+    captain.side = 2;
+    assert!(captain.hostile());
+}
+
+#[test]
+fn a_hostile_creature_of_a_script_wakes_as_it_is_made_and_looks_every_2_5_s() {
+    let home = Spot::default();
+    let script = Mind::new(home, 0x1, (false, true), None, SPEEDS, (0, 0));
+    assert!(script.awake && script.period == PERIOD_HOSTILE);
+    // A fill's hostile creature and a peaceful one sleep until woken, on a timer of 5 s.
+    let fill = Mind::new(home, 0x1, (true, false), Some(7), SPEEDS, (0, 0));
+    assert!(!fill.awake && fill.period == PERIOD);
+    let villager = Mind::new(home, 0x400, (true, true), None, SPEEDS, (0, 0));
+    assert!(!villager.awake && !villager.hostile());
+    // The mode 2 is not woken (#580).
+    let captain = Mind::new(home, 0x2, (false, true), None, SPEEDS, (297, 7));
+    assert!(!captain.awake && captain.period == PERIOD);
+}
+
+#[test]
+fn the_timers_keep_what_is_above_their_period() {
+    // Ticks of 7 frames at 60 a second: the hero looks 3, 3 and then 2 ticks apart, as the
+    // original's looks came 233 or 350 ms apart (#617).
+    let mut look = Look::default();
+    let looks: Vec<bool> = (0..8).map(|_| look.looks(7.0 / 60.0)).collect();
+    assert_eq!(looks, [false, false, true, false, false, true, false, true]);
+    // Exactly at its period it waits for the next tick.
+    let mut clock = 0.3;
+    assert!(!fires(&mut clock, 0.3));
+    // A long tick fires once and keeps what is above its periods.
+    let mut clock = 1.0;
+    assert!(fires(&mut clock, 0.3) && (clock - 0.1).abs() < 1e-6);
+    // Above ten periods it starts again from 0.
+    let mut clock = 50.0;
+    assert!(fires(&mut clock, 0.3) && clock == 0.0);
+}
+
+#[test]
+fn a_peaceful_creature_of_an_enter_function_takes_a_behaviour_by_its_class() {
+    let made = |flags, created, creature, class| {
+        let made = (true, created);
+        Mind::new(
+            Spot::default(),
+            flags,
+            made,
+            None,
+            SPEEDS,
+            (creature, class),
+        )
+        .flags
+    };
+    // A fill's animals by the creature maker's lists and their constructor's critter bit: the
+    // first rabbit wild, a pig farm, the other rabbits that bit alone, which no first update
+    // replaces, so that they take no behaviour (#468).
+    let fill = |creature| of_type(creature) | constructed(creature, 0);
+    assert_eq!(made(fill(516), false, 516, 6), WILD | CRITTER);
+    assert_eq!(made(fill(520), false, 520, 6), FARM);
+    assert_eq!(made(fill(592), false, 592, 6), CRITTER);
+    // A fill's type of class 6 on neither list and no critter: the loose farm animals' at the
+    // first update.
+    assert_eq!(made(fill(529), false, 529, 6), FARM_LOOSE);
+    // `CreateNPC`'s without a tag: class 6 the loose farm animals', the jugglers theirs, the
+    // others the townsfolk's; a tag or hostility keeps its own.
+    assert_eq!(made(0, true, 560, 6), FARM_LOOSE);
+    assert_eq!(made(0, true, 78, 3), JUGGLER);
+    assert_eq!(made(0, true, 640, 3), TOWNSFOLK);
+    assert_eq!(made(0x4000, true, 640, 3), 0x4000);
+    assert_eq!(made(0x1, false, 512, 6), 0x1);
+    // An `Init` function's creature without a tag keeps none and stands.
+    let init = Mind::new(Spot::default(), 0, (false, true), None, SPEEDS, (560, 6));
+    assert_eq!(init.flags, 0);
+}
+
+#[test]
+fn a_speaker_a_trader_or_a_kept_creature_takes_no_first_update() {
+    let held = |flags, (dialogue, trader, kept)| {
+        let mut mind = Mind::new(Spot::default(), flags, (true, true), None, SPEEDS, (692, 3));
+        mind.hold(dialogue, trader, kept);
+        mind.flags
+    };
+    // The merchant of 50,40 without a tag keeps none, as the novice with a dialogue does
+    // (#482); a townsperson without either takes the townsfolk's.
+    assert_eq!(held(0, (false, true, false)), 0);
+    assert_eq!(held(0, (true, false, false)), 0);
+    assert_eq!(held(0, (false, false, true)), 0);
+    assert_eq!(held(0, (false, false, false)), TOWNSFOLK);
+    // A tag's flags stay: the first update only gives a creature without any.
+    assert_eq!(held(TOWNSFOLK, (false, true, false)), TOWNSFOLK);
+}
+
+#[test]
+fn a_crow_takes_off_from_one_near_and_walks_from_one_farther() {
+    let mut rng = Rng::of(5, 13, 250);
+    let home = at(1000.0, 1000.0);
+    let mut crow = Mind::new(home, of_type(513), (true, false), None, SPEEDS, (513, 6));
+    crow.flies = true;
+    // Nearer than 200 it takes off, its point five runs' draws and 400 along the line away:
+    // the one it fears 150 off along x, it flies 775 to 1,900 on along x.
+    for _ in 0..200 {
+        crow.flying = false;
+        let fear = Some(at(850.0, 1000.0));
+        let (to, why) = crow
+            .behaves(home, fear, (false, None, true), &mut rng)
+            .unwrap();
+        assert_eq!(why, Why::Flees);
+        assert!(crow.flying && crow.gait(why, true) == Gait::Flies);
+        assert!((1775.0..=2900.0).contains(&to.x), "{to:?}");
+        assert!((to.y - 1000.0).abs() < 1.0, "{to:?}");
+    }
+    // At 200 itself it takes off not: nearer than 200 alone.
+    crow.flying = false;
+    let (_, why) = crow
+        .behaves(home, Some(at(800.0, 1000.0)), (false, None, true), &mut rng)
+        .unwrap();
+    assert!(why == Why::Flees && !crow.flying);
+    // Farther, it walks away on the ground, and inside a dungeon or on a floor it runs.
+    crow.flying = false;
+    let fear = Some(at(750.0, 1000.0));
+    let (_, why) = crow
+        .behaves(home, fear, (false, None, true), &mut rng)
+        .unwrap();
+    assert!(!crow.flying && crow.gait(why, true) == Gait::Walks);
+    let fear = Some(at(850.0, 1000.0));
+    let (_, why) = crow
+        .behaves(home, fear, (false, None, false), &mut rng)
+        .unwrap();
+    assert!(!crow.flying && crow.gait(why, false) == Gait::Runs);
+    // A stroll takes it off, a crowded one at once.
+    let (_, why) = crow
+        .behaves(home, None, (true, None, true), &mut rng)
+        .unwrap();
+    assert!(why == Why::Strolls && crow.flying);
+    // A rabbit does not fly.
+    let mut rabbit = Mind::new(home, of_type(516), (true, false), None, SPEEDS, (516, 6));
+    let fear = Some(at(850.0, 1000.0));
+    let (_, why) = rabbit
+        .behaves(home, fear, (false, None, true), &mut rng)
+        .unwrap();
+    assert!(!rabbit.flying && rabbit.gait(why, true) == Gait::Runs);
+}
+
+#[test]
+fn a_flyer_climbs_to_its_height_and_comes_down_where_it_stands() {
+    let high = FLIES_HIGH;
+    assert_eq!(climbs(0.0, (true, true), (0.5, high)), Some(55.0));
+    // Below its height it climbs a whole step, past it; there or above, it is at it.
+    assert_eq!(climbs(100.0, (true, true), (0.5, high)), Some(155.0));
+    assert_eq!(climbs(155.0, (true, true), (0.5, high)), Some(high));
+    assert_eq!(climbs(high, (true, true), (0.5, high)), Some(high));
+    assert_eq!(climbs(100.0, (true, true), (0.1, 40.0)), Some(40.0));
+    assert_eq!(climbs(100.0, (true, false), (0.5, high)), Some(45.0));
+    assert_eq!(climbs(55.0, (true, false), (0.5, high)), None);
+    assert_eq!(climbs(80.0, (false, true), (0.1, high)), None);
+}
+
+#[test]
+fn a_flyer_in_melee_is_no_flyer_but_in_its_flight_and_comes_down() {
+    // A crow aloft in melee loses its flying at its decision, and comes down.
+    let sight = hornets_sight(300.0, false);
+    let mut crow = fighting(513);
+    crow.flying = true;
+    let mut rng = crate::spawning::Rng::of(1, 2, 3);
+    crow.pursue(&sight, || true, &mut rng);
+    assert!(!crow.flying && crow.descends);
+    // Fled and walking its flight, it keeps it; a hornet always.
+    let mut fleeing = fighting(513);
+    fleeing.flying = true;
+    fleeing.fled = true;
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: Spot::new(10.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..sight
+    };
+    fleeing.pursue(&walking, || true, &mut rng);
+    assert!(fleeing.flying && !fleeing.descends);
+    let mut hornet = fighting(190);
+    hornet.flying = true;
+    hornet.pursue(&sight, || true, &mut rng);
+    assert!(hornet.flying && !hornet.descends);
+    // Not fighting, nothing is taken.
+    let mut idle = fighting(513);
+    idle.fighting = false;
+    idle.flying = true;
+    idle.pursue(&sight, || true, &mut rng);
+    assert!(idle.flying);
+    // 110 a second, a hornet 220, to the ground.
+    assert_eq!(descends(100.0, 513, 0.5), Some(45.0));
+    assert_eq!(descends(30.0, 513, 0.5), None);
+    assert_eq!(descends(55.0, 513, 0.5), None);
+    assert_eq!(descends(150.0, 190, 0.5), Some(40.0));
+    assert_eq!(descends(100.0, 336, 0.5), None);
+}
+
+#[test]
+fn a_flyer_in_melee_flies_at_most_half_its_distance_and_the_hornets_keep_flying() {
+    // The hornets by their constructor's bit (#2569); a crow not.
+    let hornet = |creature| {
+        Mind::new(
+            Spot::default(),
+            HOSTILE | constructed(creature, crate::ways::FLIES),
+            (false, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        )
+    };
+    for creature in [190, 335, 336] {
+        assert!(hornet(creature).flying, "{creature}");
+        assert!(!lands(creature), "{creature}");
+    }
+    assert!(!hornet(513).flying && lands(513) && lands(193));
+    assert!(!lands(9) && !lands(514) && !lands(596));
+    // 120 aloft, the Daemon's type 9 60, the bats none; in melee half the whole distance.
+    assert_eq!(flies_up_to(190, None), FLIES_HIGH);
+    assert_eq!(flies_up_to(9, None), 60.0);
+    assert_eq!(flies_up_to(514, None), 0.0);
+    assert_eq!(flies_up_to(595, Some(500.0)), 0.0);
+    assert_eq!(flies_up_to(190, Some(97.9)), 48.0);
+    assert_eq!(flies_up_to(190, Some(300.0)), FLIES_HIGH);
+    assert_eq!(flies_up_to(9, Some(100.0)), 50.0);
+    assert_eq!(flies_up_to(9, Some(150.0)), 60.0);
+    assert_eq!(flies_up_to(190, Some(-4.0)), 0.0);
+}
+
+#[test]
+fn the_marked_undead_go_for_doors_and_the_rest_of_their_class_not() {
+    let home = at(0.0, 0.0);
+    let mind = |creature, class| {
+        Mind::new(home, 0, (false, false), None, SPEEDS, (creature, class)).seeks_doors()
+    };
+    // A goblin goes; a skeleton warrior and a ghoul not, a magic skeleton, a mummy and the
+    // black rider do (#1369); the beasts and the animals never.
+    assert!(mind(76, 1));
+    assert!(!mind(32, 5) && !mind(36, 5));
+    assert!(mind(48, 5) && mind(44, 5) && mind(256, 5));
+    assert!(!mind(190, 2) && !mind(516, 6));
+}
+
+#[test]
+fn an_animal_fears_one_that_attacks_from_farther() {
+    let home = at(1000.0, 1000.0);
+    let rabbit = Mind::new(home, of_type(516), (true, false), None, SPEEDS, (516, 6));
+    let pig = Mind::new(home, of_type(520), (true, false), None, SPEEDS, (520, 6));
+    let one = |x: f32, animal: bool, flags: u32, attacks: bool| Fearsome {
+        at: at(x, 1000.0),
+        animal,
+        flags,
+        attacks,
+    };
+    // The rabbit fears a creature within 300, one that attacks within 800, and an animal
+    // only while it attacks.
+    assert_eq!(rabbit.fears(&one(0.0, false, 0, false)), Some(300.0));
+    assert_eq!(rabbit.fears(&one(0.0, false, 0, true)), Some(800.0));
+    assert_eq!(rabbit.fears(&one(0.0, true, 0, false)), None);
+    assert_eq!(rabbit.fears(&one(0.0, true, 0, true)), Some(800.0));
+    // The pig within 200, an attacker within 800, a townsperson only while it attacks.
+    assert_eq!(pig.fears(&one(0.0, false, 0, false)), Some(200.0));
+    assert_eq!(pig.fears(&one(0.0, false, TOWNSFOLK, false)), None);
+    assert_eq!(pig.fears(&one(0.0, false, TOWNSFOLK, true)), Some(800.0));
+    assert_eq!(
+        rabbit.fears(&one(0.0, false, TOWNSFOLK, false)),
+        Some(300.0)
+    );
+    // The nearest within its own distance: an attacker 700 off over a walker 400 off, whom
+    // the rabbit does not fear; none beyond.
+    let feared = rabbit.nearest_feared(
+        home,
+        [one(1400.0, false, 0, false), one(1700.0, false, 0, true)],
+    );
+    assert_eq!(feared, Some(at(1700.0, 1000.0)));
+    let feared = rabbit.nearest_feared(
+        home,
+        [one(1250.0, false, 0, false), one(1700.0, false, 0, true)],
+    );
+    assert_eq!(feared, Some(at(1250.0, 1000.0)));
+    assert_eq!(
+        rabbit.nearest_feared(
+            home,
+            [one(1300.0, false, 0, false), one(1800.0, false, 0, true)]
+        ),
+        None
+    );
+    assert_eq!(
+        pig.nearest_feared(home, [one(1200.0, false, 0, false)]),
+        None
+    );
+}
+
+#[test]
+fn a_wild_animal_flees_at_a_run_and_a_farm_animal_steps_away() {
+    let mut rng = Rng::of(48, 39, 2);
+    let home = at(1000.0, 1000.0);
+    let rabbit = Mind::new(home, of_type(516), (true, false), None, SPEEDS, (516, 6));
+    let pig = Mind::new(home, of_type(520), (true, false), None, SPEEDS, (520, 6));
+    let hero = at(1100.0, 1000.0);
+    // Within 300 of the hero the rabbit runs from it, by half to twice its distance along x
+    // and across by up to half of none; beyond, it stands.
+    for _ in 0..100 {
+        let (to, why) = behaviour(&rabbit, home, Some(hero), (false, None), &mut rng).unwrap();
+        assert_eq!(why, Why::Flees);
+        assert!(
+            (800.0..=950.0).contains(&to.x) && (950.0..=1050.0).contains(&to.y),
+            "{to:?}"
+        );
+    }
+    // Within 200 the pig walks to the point beyond itself.
+    let (to, why) = behaviour(&pig, home, Some(hero), (false, None), &mut rng).unwrap();
+    assert!(
+        why == Why::StepsAway && (to - at(900.0, 1000.0)).length() < 0.01,
+        "{to:?}"
+    );
+    // Farther than 380 from home the rabbit walks back within 50 of it.
+    let strayed = home + at(0.0, 400.0);
+    let (to, why) = behaviour(&rabbit, strayed, None, (false, None), &mut rng).unwrap();
+    let d = to - home;
+    assert!(
+        why == Why::GoesBack && d.x.abs() <= 50.0 && d.y.abs() <= 50.0,
+        "{d:?}"
+    );
+    // A stroll stays within 100 of home for the rabbit, 150 for the pig.
+    for _ in 0..200 {
+        let (to, _) = behaviour(&rabbit, home, None, (true, None), &mut rng).unwrap();
+        let d = to - home;
+        assert!(d.x.abs() <= 100.0 && d.y.abs() <= 100.0, "{d:?}");
+        let (to, _) = behaviour(&pig, home, None, (true, None), &mut rng).unwrap();
+        let d = to - home;
+        assert!(d.x.abs() <= 150.0 && d.y.abs() <= 150.0, "{d:?}");
+    }
+}
+
+#[test]
+fn a_guard_strolls_about_its_post_and_goes_back_to_it() {
+    let mut rng = Rng::of(50, 39, 4);
+    let post = at(1000.0, 1000.0);
+    let guard = Mind::new(post, 0x4000, (false, true), None, SPEEDS, (0, 3));
+    // Within 90 of its post along each axis it stands; farther it walks back to it.
+    let near = post + at(90.0, -90.0);
+    assert_eq!(behaviour(&guard, near, None, (false, None), &mut rng), None);
+    let far = post + at(20.0, 95.0);
+    assert_eq!(
+        behaviour(&guard, far, None, (false, None), &mut rng),
+        Some((post, Why::GoesBack))
+    );
+    // By chance it strolls within 200 of its post, from wherever it stands; it fears no one.
+    let hero = Some(far + at(1.0, 0.0));
+    for _ in 0..100 {
+        let (to, why) = behaviour(&guard, far, hero, (true, None), &mut rng).unwrap();
+        let d = to - post;
+        assert!(
+            why == Why::Strolls && d.x.abs() <= 200.0 && d.y.abs() <= 200.0,
+            "{d:?}"
+        );
+    }
+    // Walking, it decides too: on a stroll farther than 90 it turns back to its post, within
+    // 90 it walks on, going back already it goes on, and it may stroll again (#608).
+    let stroll = Some(post + at(180.0, -150.0));
+    assert_eq!(
+        behaviour(&guard, far, None, (false, stroll), &mut rng),
+        Some((post, Why::GoesBack))
+    );
+    assert_eq!(
+        behaviour(&guard, near, None, (false, stroll), &mut rng),
+        None
+    );
+    assert_eq!(
+        behaviour(&guard, far, None, (false, Some(post)), &mut rng),
+        None
+    );
+    let (_, why) = behaviour(&guard, far, None, (true, stroll), &mut rng).unwrap();
+    assert_eq!(why, Why::Strolls);
+    // An animal decides only standing.
+    let rabbit = Mind::new(post, of_type(516), (true, false), None, SPEEDS, (516, 6));
+    let strayed = post + at(500.0, 0.0);
+    assert_eq!(
+        behaviour(&rabbit, strayed, None, (true, stroll), &mut rng),
+        None
+    );
+}
+
+#[test]
+fn a_crowded_creature_parts_about_itself_but_near_the_worlds_diagonal() {
+    let mut rng = Rng::of(50, 39, 5);
+    let near = |to: Spot, at: Spot| (to - at).x.abs() <= 100.0 && (to - at).y.abs() <= 100.0;
+    // At the start of the Seraphim, far from the diagonal: about itself, wherever home is.
+    let here = at(173_688.0, 134_781.0);
+    let home = here + at(250.0, 0.0);
+    for _ in 0..50 {
+        assert!(near(parting(home, here, &mut rng), here));
+    }
+    // Near the diagonal, its measure 30 to 400: about home.
+    let here = at(10_000.0, 10_000.0);
+    let home = at(10_100.0, 10_000.0);
+    for _ in 0..50 {
+        assert!(near(parting(home, here, &mut rng), home));
+    }
+    // On the diagonal at home, its measure 0: about itself.
+    assert!(near(parting(here, here, &mut rng), here));
+}
+
+#[test]
+fn guards_and_townsfolk_take_torches_by_night_and_put_them_away_by_day() {
+    let home = at(1000.0, 1000.0);
+    let guard = Mind::new(home, GUARD, (false, false), None, SPEEDS, (640, 3));
+    // A guard of an odd id: by night into its empty left hand, away by day or at dusk, a
+    // shield kept.
+    assert_eq!(guard.guard_torch(true, true, None), Some(Torch::Takes));
+    assert_eq!(guard.guard_torch(true, true, Some(TORCH)), None);
+    assert_eq!(
+        guard.guard_torch(true, false, Some(TORCH)),
+        Some(Torch::PutsAway)
+    );
+    assert_eq!(guard.guard_torch(true, true, Some(1753)), None);
+    assert_eq!(guard.guard_torch(true, false, Some(1753)), None);
+    assert_eq!(guard.guard_torch(true, false, None), None);
+    // Of an even id, never; nor the types spared.
+    assert_eq!(guard.guard_torch(false, true, None), None);
+    assert_eq!(guard.guard_torch(false, false, Some(TORCH)), None);
+    for spared in [71, 512, 600, 164] {
+        let spared = Mind::new(home, GUARD, (false, false), None, SPEEDS, (spared, 3));
+        assert_eq!(spared.guard_torch(true, true, None), None);
+    }
+    let animal = Mind::new(home, GUARD, (false, false), None, SPEEDS, (640, 6));
+    assert_eq!(animal.guard_torch(true, true, None), None);
+    // A townsperson on the evening's way outdoors by night takes one, not at dusk; on its
+    // other ways it puts away whatever it holds there, but outdoors by night.
+    let farmer = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (640, 3));
+    let outdoors_night = (true, true);
+    assert_eq!(
+        farmer.townsperson_torch(true, outdoors_night, None),
+        Some(Torch::Takes)
+    );
+    assert_eq!(farmer.townsperson_torch(true, (true, false), None), None);
+    assert_eq!(
+        farmer.townsperson_torch(true, outdoors_night, Some(TORCH)),
+        None
+    );
+    assert_eq!(
+        farmer.townsperson_torch(false, outdoors_night, Some(TORCH)),
+        None
+    );
+    assert_eq!(
+        farmer.townsperson_torch(false, (false, true), Some(TORCH)),
+        Some(Torch::PutsAway)
+    );
+    assert_eq!(
+        farmer.townsperson_torch(false, (true, false), Some(1753)),
+        Some(Torch::PutsAway)
+    );
+    assert_eq!(farmer.townsperson_torch(false, (true, false), None), None);
+}
+
+#[test]
+fn a_townsperson_rolls_home_an_animal_or_a_stop() {
+    let mut rng = Rng::of(50, 39, 6);
+    let home = at(1000.0, 1000.0);
+    let farmer = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (640, 3));
+    let (pig, wife) = ("pig", "wife");
+    let (mut homes, mut visits, mut stops) = (0, 0, 0);
+    let (mut partners, mut walking, mut houses) = (0, 0, 0);
+    for _ in 0..26_000 {
+        match townsperson(&farmer, Some(wife), Some(pig), None, &mut rng) {
+            Decision::GoesHome => homes += 1,
+            Decision::Visits(animal) if animal == pig => visits += 1,
+            Decision::Partner(partner, home) if partner == wife => {
+                partners += 1;
+                walking += usize::from(home);
+            }
+            Decision::House => houses += 1,
+            Decision::Stop => stops += 1,
+            other => panic!("{other:?}"),
+        }
+    }
+    // Home in one roll of 26, the animal in one, a partner in two, one of them walking home.
+    assert!((800..1_200).contains(&homes), "{homes}");
+    assert!((800..1_200).contains(&visits), "{visits}");
+    assert!((1_700..2_300).contains(&partners) && (800..1_200).contains(&walking));
+    // A house in three rolls of 26.
+    assert!((2_700..3_300).contains(&houses), "{houses}");
+    assert_eq!(homes + visits + partners + houses + stops, 26_000);
+    // Without a human or an animal those rolls walk home or stop.
+    assert!((0..100).all(|_| !matches!(
+        townsperson::<&str>(&farmer, None, None, None, &mut rng),
+        Decision::Partner(..) | Decision::Visits(_)
+    )));
+    // Without an animal the roll of 1 stops; a child always rolls 20, a juggler 9.
+    assert!((0..100).all(|_| roll(&farmer, &mut rng) != 9));
+    let child = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (702, 3));
+    assert!((0..100).all(|_| roll(&child, &mut rng) == 20));
+    let juggler = Mind::new(home, 0, (true, true), None, SPEEDS, (78, 3));
+    assert_eq!(juggler.flags, JUGGLER);
+    assert!((0..100).all(|_| roll(&juggler, &mut rng) == 9));
+    assert!((0..100).all(|_| {
+        townsperson(&juggler, Some(wife), Some(pig), None, &mut rng) == Decision::Juggle
+    }));
+}
+
+#[test]
+fn a_townsperson_visits_the_second_nearest_trader_within_800() {
+    let home = Spot::default();
+    let smith = ("smith", at(300.0, 0.0));
+    let wizard = ("wizard", at(700.0, 0.0));
+    let merchant = ("merchant", at(900.0, 0.0));
+    assert_eq!(
+        trader_for(home, vec![wizard, smith, merchant]),
+        Some("wizard")
+    );
+    assert_eq!(trader_for(home, vec![merchant, smith]), Some("smith"));
+    assert_eq!(trader_for(home, vec![merchant]), Some("merchant"));
+    assert_eq!(trader_for::<&str>(home, Vec::new()), None);
+    // A citizen visits it in two rolls of 26, a farmer of the flag 8 in a third of those.
+    let count = |flags| {
+        let mind = Mind::new(home, flags, (true, true), None, SPEEDS, (652, 3));
+        let mut rng = Rng::of(50, 39, 8);
+        (0..26_000)
+            .filter(|_| {
+                matches!(
+                    townsperson(&mind, None, None, Some(smith.0), &mut rng),
+                    Decision::Trade(_)
+                )
+            })
+            .count()
+    };
+    assert!(
+        (1_700..2_300).contains(&count(CITIZEN)),
+        "{}",
+        count(CITIZEN)
+    );
+    assert!(
+        (500..850).contains(&count(TOWNSFOLK)),
+        "{}",
+        count(TOWNSFOLK)
+    );
+}
+
+#[test]
+fn a_child_plays_outside_and_gathers_about_the_hero_on_a_settlements_ground() {
+    let mut rng = Rng::of(50, 39, 9);
+    let home = Spot::default();
+    let kid = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (702, 3));
+    let hero = at(1000.0, 0.0);
+    // The hero off a settlement's ground, it plays about itself near home, toward home from
+    // afar.
+    for _ in 0..50 {
+        let Child::Plays(to) = child(&kid, home, (hero, false, false), false, &mut rng) else {
+            panic!("plays");
+        };
+        assert!(to.x.abs() <= 400.0 && to.y.abs() <= 400.0, "{to:?}");
+        let far = at(2000.0, 0.0);
+        let Child::Plays(to) = child(&kid, far, (hero, false, false), false, &mut rng) else {
+            panic!("plays");
+        };
+        assert!((to - at(1200.0, 0.0)).length() < 0.01, "{to:?}");
+    }
+    // The hero on a settlement's ground, from afar it follows it (but in one case of 13 it
+    // plays).
+    let follows = (0..1300)
+        .filter(|_| child(&kid, home, (hero, false, false), true, &mut rng) == Child::FollowsHero)
+        .count();
+    assert!((1_150..1_250).contains(&follows), "{follows}");
+    // Near, it mostly turns to the hero.
+    let near = at(100.0, 0.0);
+    let looks = (0..1300)
+        .filter(|_| {
+            matches!(
+                child(&kid, home, (near, false, false), true, &mut rng),
+                Child::LooksUp | Child::Speaks(_)
+            )
+        })
+        .count();
+    assert!((1_050..1_250).contains(&looks), "{looks}");
+    // Before the Daemon it runs 700 away, within 400 more.
+    let Child::Flees(to) = child(&kid, home, (near, true, false), true, &mut rng) else {
+        panic!("flees");
+    };
+    assert!(
+        (to.x + 700.0).abs() <= 400.0 && to.y.abs() <= 400.0,
+        "{to:?}"
+    );
+    // The hero standing with Shift held shoos it within 500, about itself within 400, but
+    // in one case of 13 it plays; farther it stays rather than follow.
+    let shooed = (0..1300)
+        .filter_map(
+            |_| match child(&kid, home, (near, false, true), true, &mut rng) {
+                Child::Shooed(to) => Some(to),
+                _ => None,
+            },
+        )
+        .inspect(|to| assert!(to.x.abs() <= 400.0 && to.y.abs() <= 400.0, "{to:?}"))
+        .count();
+    assert!((1_150..1_250).contains(&shooed), "{shooed}");
+    let stays = (0..1300)
+        .filter(|_| child(&kid, home, (hero, false, true), true, &mut rng) == Child::Stays)
+        .count();
+    assert!((1_150..1_250).contains(&stays), "{stays}");
+}
+
+#[test]
+fn a_townsperson_runs_700_from_its_threat() {
+    let mut rng = Rng::of(50, 39, 10);
+    let (here, goblin) = (Spot::default(), at(500.0, 0.0));
+    for _ in 0..50 {
+        let to = runs_from(here, goblin, &mut rng);
+        assert!(
+            (to.x + 700.0).abs() <= 100.0 && to.y.abs() <= 100.0,
+            "{to:?}"
+        );
+    }
+}
+
+#[test]
+fn a_townsperson_follows_its_partner_and_meets_it() {
+    let here = Spot::default();
+    let partner = |d: f32| at(d, 0.0);
+    assert_eq!(follow(here, partner(950.0), false), Why::GoesBack);
+    assert_eq!(follow(here, partner(500.0), false), Why::Follows);
+    assert_eq!(follow(here, partner(220.0), false), Why::GoesBack);
+    assert_eq!(follow(here, partner(150.0), false), Why::Meets);
+    assert_eq!(follow(here, partner(81.0), false), Why::Meets);
+    assert_eq!(follow(here, partner(60.0), false), Why::StepsOff);
+    // The hero is never left behind for its distance.
+    assert_eq!(follow(here, partner(950.0), true), Why::Follows);
+    assert_eq!(follow(here, partner(220.0), true), Why::GoesBack);
+}
+
+#[test]
+fn a_stroll_and_a_parting_come_in_one_tick_of_101_and_of_6() {
+    let mut rng = Rng::of(0, 0, 3);
+    let home = at(1000.0, 1000.0);
+    let mut rabbit = Mind::new(home, of_type(516), (true, false), None, SPEEDS, (516, 6));
+    // 10,000 ticks, about 99 strolls standing alone, and about 1,667 partings crowded.
+    let strolls = (0..10_000)
+        .filter(|_| {
+            rabbit
+                .behaves(home, None, (false, None, false), &mut rng)
+                .is_some()
+        })
+        .count();
+    assert!((70..130).contains(&strolls), "{strolls}");
+    let mut farmer = Mind::new(home, TOWNSFOLK, (true, true), None, SPEEDS, (640, 3));
+    let parts = (0..10_000)
+        .filter(|_| farmer.parts(home, (true, true), &mut rng).is_some())
+        .count();
+    assert!((1_500..1_850).contains(&parts), "{parts}");
+    assert!((0..100).all(|_| farmer.parts(home, (false, true), &mut rng).is_none()));
+    assert!(!farmer.flying);
+    // A crow takes its flight to part on the ground (`0x545D36`), on a floor not; crowded
+    // or not, it takes none where it does not part.
+    let crow = || {
+        let mut crow = Mind::new(home, of_type(513), (true, false), None, SPEEDS, (513, 6));
+        crow.flies = true;
+        crow
+    };
+    let mut aloft = crow();
+    while aloft.parts(home, (true, true), &mut rng).is_none() {
+        assert!(!aloft.flying);
+    }
+    assert!(aloft.flying);
+    let mut indoors = crow();
+    while indoors.parts(home, (true, false), &mut rng).is_none() {}
+    assert!(!indoors.flying);
+    let mut alone = crow();
+    assert!((0..100).all(|_| alone.parts(home, (false, true), &mut rng).is_none()));
+    assert!(!alone.flying);
+}
+
+#[test]
+fn the_waters_crab_and_fish_take_no_behaviour() {
+    let mut rng = Rng::of(0, 0, 3);
+    let home = at(1000.0, 1000.0);
+    let hero = Some(at(1020.0, 1000.0));
+    for creature in [163, 164, 165, 166] {
+        assert!(still(creature));
+        // Made by the waters as by an `Enter` function, of class 6: the loose farm animals'
+        // flag, which it keeps, and no stroll, no step away, crowded or not.
+        let mut fish = Mind::new(home, 0, (true, false), None, SPEEDS, (creature, 6));
+        assert_eq!(fish.flags, FARM_LOOSE);
+        assert!((0..1_000).all(|_| {
+            fish.behaves(home, hero, (true, None, false), &mut rng)
+                .is_none()
+                && fish
+                    .behaves(home, None, (false, None, false), &mut rng)
+                    .is_none()
+        }));
+    }
+    // A chicken of the same flag steps away from the hero.
+    assert!(!still(560) && !still(167) && !still(162));
+    let mut chicken = Mind::new(home, 0, (true, false), None, SPEEDS, (560, 6));
+    assert!(
+        chicken
+            .behaves(home, hero, (false, None, false), &mut rng)
+            .is_some()
+    );
+}
+
+#[test]
+fn the_idle_action_steps_about_home_or_turns_about_the_hero() {
+    let hero = at(1000.0, 1000.0);
+    let here = at(1500.0, 1000.0);
+    let mut rng = Rng::of(48, 39, 1);
+    let script = Mind::new(at(1480.0, 990.0), 0x1, (false, true), None, SPEEDS, (0, 0));
+    let fill = Mind::new(here, 0x1, (true, false), None, SPEEDS, (0, 0));
+    let (mut steps, mut homes, mut fidgets) = (0, 0, 0);
+    let step = |mind: &Mind, rng: &mut Rng| match idle_action(mind, here, hero, rng) {
+        Some(Idle::Step(target)) => Some(target),
+        _ => None,
+    };
+    for _ in 0..2000 {
+        if let Some(Idle::Fidget(_)) = idle_action(&script, here, hero, &mut rng) {
+            fidgets += 1;
+        }
+        if let Some(target) = step(&script, &mut rng) {
+            if target == script.home {
+                homes += 1;
+            } else {
+                let d = target - here;
+                assert!(d.x.abs() <= 150.0 && d.y.abs() <= 150.0, "{d:?}");
+                steps += 1;
+            }
+        }
+        // An `Enter` function's creature keeps its distance from the hero.
+        if let Some(target) = step(&fill, &mut rng) {
+            let (before, after) = ((here - hero).length(), (target - hero).length());
+            assert!((before - after).abs() < 0.01, "{before} {after}");
+        }
+    }
+    // A step in about 22 % of the actions, home in a quarter of them; a fidget in a tenth.
+    assert!((350..550).contains(&(steps + homes)), "{steps} {homes}");
+    assert!(homes > 50 && homes < steps, "{steps} {homes}");
+    assert!((130..270).contains(&fidgets), "{fidgets}");
+}
+
+#[test]
+fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
+    let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));
+    let mut rider = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_RIDER, 5));
+    rider.rides = Some(true);
+    let horse = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_HORSE, 0));
+    let (mut rng, mut fresh) = (Rng::of(48, 22, 1), Rng::of(48, 22, 1));
+    for _ in 0..500 {
+        assert!(idle_action(&rider, here, hero, &mut rng).is_none());
+        assert!(idle_action(&horse, here, hero, &mut rng).is_none());
+    }
+    // No roll taken: the dice go on as fresh ones.
+    assert_eq!(
+        [(); 8].map(|()| rng.below(1000)),
+        [(); 8].map(|()| fresh.below(1000))
+    );
+    // On foot the rider fidgets and steps again, as any other creature.
+    rider.rides = None;
+    let acts = (0..500)
+        .filter(|_| idle_action(&rider, here, hero, &mut rng).is_some())
+        .count();
+    assert!((50..250).contains(&acts), "{acts}");
+}
+
+#[test]
+fn a_woman_slaps_her_partner_in_one_meeting_of_eleven_from_100_to_140() {
+    let mut rng = Rng::of(50, 39, 4);
+    let home = Spot::default();
+    let mut woman = Mind::new(home, TOWNSFOLK, (true, false), None, SPEEDS, (100, 3));
+    woman.woman = true;
+    let man = Mind::new(home, TOWNSFOLK, (true, false), None, SPEEDS, (101, 3));
+    let slaps = |mind: &Mind, distance: f32, rng: &mut Rng| {
+        (0..1100).filter(|_| mind.slaps(distance, rng)).count()
+    };
+    assert!((60..140).contains(&slaps(&woman, 120.0, &mut rng)));
+    assert_eq!(slaps(&woman, 100.0, &mut rng), 0);
+    assert_eq!(slaps(&woman, 140.0, &mut rng), 0);
+    assert_eq!(slaps(&man, 120.0, &mut rng), 0);
+}
+
+#[test]
+fn a_fidget_tries_the_models_fun_clips_in_turn_else_its_attack() {
+    let mut rng = Rng::of(48, 39, 3);
+    // Without a fun clip, its attack's always.
+    assert!((0..200).all(|_| fidget(0, &mut rng) == Fidget::Attack));
+    // With the slots 181 and 185: half the attack's and a quarter more where neither is
+    // taken; of the fun ones, the earlier taken twice as often as the later.
+    let fun = (1 << 1) | (1 << 5);
+    let (mut attack, mut first, mut second) = (0, 0, 0);
+    for _ in 0..4000 {
+        match fidget(fun, &mut rng) {
+            Fidget::Attack => attack += 1,
+            Fidget::Fun(181) => first += 1,
+            Fidget::Fun(185) => second += 1,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert!((2300..2700).contains(&attack), "{attack}");
+    assert!((800..1200).contains(&first), "{first}");
+    assert!((350..650).contains(&second), "{second}");
+}
+
+#[test]
+fn a_point_turns_about_the_vertical_as_the_worlds_do() {
+    // A quarter turn takes the grid's x to its −y, and its y to its x.
+    let x = Spot::new(1.0, 0.0).turned(90.0);
+    let y = Spot::new(0.0, 1.0).turned(90.0);
+    assert!((x - at(0.0, -1.0)).length() < 1e-6, "{x:?}");
+    assert!((y - at(1.0, 0.0)).length() < 1e-6, "{y:?}");
+    assert_eq!(Spot::default().unit(), Spot::default());
+}
+
+#[test]
+fn a_chain_of_shots_grows_by_a_tenth_up_to_1_7_and_falls_back_in_melee() {
+    let mut chain = Chain::default();
+    assert_eq!(chain.factor, 1.0);
+    chain.raise();
+    assert!((chain.factor - 1.1).abs() < 1e-6);
+    for _ in 0..10 {
+        chain.raise();
+    }
+    // Seven raises, the last from just below 1.7 to just above it.
+    assert!((chain.factor - 1.7).abs() < 1e-5, "{}", chain.factor);
+    chain.reset();
+    assert_eq!(chain.factor, 1.0);
+}
+
+#[test]
+fn a_call_to_fight_in_mid_shot_raises_the_chain_once_until_the_next_update() {
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (75, 2));
+    mind.group = Some(4);
+    assert!(!mind.called_mid_shot(5));
+    assert!(mind.called_mid_shot(4));
+    assert!(!mind.called_mid_shot(4));
+    assert!((mind.chain() - 1.1).abs() < 1e-6);
+    mind.begins_update();
+    assert!(mind.called_mid_shot(4));
+    assert!((mind.chain() - 1.2).abs() < 1e-6);
+    // A strike's end sets it back.
+    mind.ends_strike(0);
+    assert_eq!(mind.chain(), 1.0);
+}
+
+#[test]
+fn the_sides_make_two_creatures_hostile_by_the_table_and_the_spider() {
+    // A peaceful creature of a side friendly to the heroes, 3 or 7, and a hostile one of 2 are
+    // hostile both ways; two of a side are friends, as are the sides 0 and 6 of every side but
+    // 13.
+    for peaceful in [3, 7] {
+        assert!(hostile(peaceful, 689, 2, 537) && hostile(2, 537, peaceful, 689));
+    }
+    assert!(!hostile(2, 76, 2, 537) && !hostile(3, 689, 3, 297));
+    assert!(!hostile(6, 512, 2, 76) && !hostile(2, 76, 0, 0));
+    assert!((0..16).all(|side| hostile(13, 0, side, 0)));
+    // The medium spider is hostile to every creature but its own and the types 99 and 109,
+    // and they to it, whatever their sides.
+    assert!(hostile(2, 75, 2, 76) && hostile(2, 76, 2, 75));
+    assert!(!hostile(2, 75, 2, 75) && !hostile(2, 99, 2, 75) && !hostile(2, 75, 2, 109));
+    // The heroes' hostility is the same table's.
+    assert_eq!(hostile_to_heroes(2, 76), hostile(2, 76, HEROES, 0));
+    assert!(hostile_to_heroes(6, 75) && !hostile_to_heroes(3, 689));
+}
+
+#[test]
+fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() {
+    let seen = |distance| Listed {
+        creature: 76,
+        class: 8,
+        hostile: false,
+        distance,
+    };
+    let foe = |x| Foe {
+        at: at(x, 0.0),
+        takes_on: false,
+        size: SIZE,
+    };
+    // The nearest of those nearer than 1,000, whatever their order; none beyond.
+    let listed = [
+        (foe(900.0), seen(900.0)),
+        (foe(300.0), seen(300.0)),
+        (foe(1_200.0), seen(1_200.0)),
+    ];
+    assert_eq!(turned_foe(&listed), Some(1));
+    assert_eq!(turned_foe(&listed[2..]), None);
+    assert_eq!(turned_foe(&[]), None);
+    // Nearer than 1,000: one at 1,000 is not taken.
+    assert_eq!(turned_foe(&[(foe(1_000.0), seen(1_000.0))]), None);
+    // A goblin turned over by the effect 14, the hero seen near it, takes that foe at its
+    // first look and fights it, its index after the fighters' (#3976).
+    let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    goblin.turned = true;
+    assert!(!goblin.hostile());
+    let senses = Senses {
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(200.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[foe(50.0)],
+        listed: &listed,
+        own: 0.0,
+    };
+    let thought = goblin.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+    assert!(thought.attacks && goblin.fighting);
+    assert_eq!(thought.foe, Some(1 + 1));
+    // From its idle state's thought, three ticks to its first walk or strike (#4300).
+    let up = |mind: &mut Mind| (0..3).map(|_| mind.takes_up()).collect::<Vec<_>>();
+    assert_eq!(
+        up(&mut goblin),
+        [TakeUp::Waits, TakeUp::Waits, TakeUp::Decides]
+    );
+    assert_eq!(goblin.takes_up(), TakeUp::Acts);
+    // With none of the hero's hostiles near it, it takes none.
+    let mut alone = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    alone.turned = true;
+    let far = Senses {
+        listed: &listed[2..],
+        ..senses
+    };
+    let thought = alone.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
+    assert!(!thought.attacks && !alone.fighting);
+    // So it waits for one, and goes at the one it finds a tick sooner.
+    let thought = alone.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+    assert!(thought.attacks && alone.fighting);
+    assert_eq!(
+        up(&mut alone),
+        [TakeUp::Waits, TakeUp::Decides, TakeUp::Acts]
+    );
+    // Its sides turned back meanwhile, it waits for none.
+    let mut back = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
+    back.turned = true;
+    back.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
+    back.turned = false;
+    let unseen = Senses { seen: false, ..far };
+    back.think(&unseen, |_| true, || true, &mut Rng::of(1, 2, 3));
+    back.turned = true;
+    let thought = back.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+    assert!(thought.attacks);
+    assert_eq!(
+        up(&mut back),
+        [TakeUp::Waits, TakeUp::Waits, TakeUp::Decides]
+    );
+}
+
+#[test]
+fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
+    // A chicken (544, class 6) standing in for a goblin of the side 8 (#4057).
+    let mut chicken = Mind::new(at(0.0, 0.0), 0x10, (false, true), None, SPEEDS, (544, 6));
+    chicken.changed(8);
+    assert!(chicken.hostile());
+    assert_eq!((chicken.flags, chicken.side), (FARM_LOOSE, 8));
+    // The hero seen beside it, it never comes at her, where a goblin does.
+    let senses = Senses {
+        dt: 0.5,
+        seen: true,
+        here: Spot::default(),
+        hero: at(100.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    let mut rng = Rng::of(30, 73, 1);
+    let attacks = |mind: &mut Mind, rng: &mut Rng| {
+        (0..400).any(|_| mind.think(&senses, |_| true, || true, rng).attacks)
+    };
+    assert!(!attacks(&mut chicken, &mut rng) && !chicken.fighting);
+    let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 8));
+    assert!(attacks(&mut goblin, &mut rng));
+}
+
+#[test]
+fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
+    let senses = Senses {
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(1_000.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    // A plain hostile one steps about, beyond its wake's reach.
+    let mut rng = Rng::of(30, 73, 1);
+    let mut plain = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (32, 2));
+    let stepped = (0..400).any(|_| {
+        plain
+            .think(&senses, |_| true, || true, &mut rng)
+            .step
+            .is_some()
+    });
+    assert!(stepped && !plain.on_guard());
+    // A fill's skeleton of the word `0x4001` stands on guard instead, its home moved, and
+    // thinks nothing more there (#3073).
+    let mut rng = Rng::of(30, 73, 1);
+    let mut guard = Mind::new(at(0.0, 0.0), 0x4001, (false, true), None, SPEEDS, (32, 2));
+    let mut steps = 0;
+    for _ in 0..400 {
+        steps += usize::from(
+            guard
+                .think(&senses, |_| true, || true, &mut rng)
+                .step
+                .is_some(),
+        );
+        if guard.on_guard() {
+            break;
+        }
+    }
+    assert!(guard.on_guard() && steps == 0 && guard.home != at(0.0, 0.0));
+    let near = Senses {
+        hero: at(100.0, 0.0),
+        ..senses
+    };
+    let thought = guard.think(&near, |_| true, || true, &mut rng);
+    assert!(!thought.attacks && thought.step.is_none() && !guard.fighting());
+    // A foe within 500 takes it into its fight.
+    assert!(guard.guards(Spot::default(), at(400.0, 0.0)) && !guard.on_guard());
+    // Fighting, or peaceful, or of no guards' mode, it does not.
+    assert!(!guard.guards_instead() && !on_guard().guards_instead());
+    assert!(!plain.guards_instead());
+}
+
+/// A guard of the start's kind, peaceful on the side 7, awake by its behaviour.
+fn on_guard() -> Mind {
+    let mut guard = Mind::new(
+        Spot::default(),
+        0x4000,
+        (false, true),
+        None,
+        SPEEDS,
+        (689, 14),
+    );
+    guard.side = 7;
+    guard.active = true;
+    guard
+}
+
+#[test]
+fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_alarm() {
+    let mut rng = Rng::of(22, 55, 2);
+    // A bear of the start, `CreateNPC`'s mode `0x4000` with the tag `0x08`: hostile on the
+    // side 14, its flags word the mode alone, in a group.
+    let mut bear = Mind::new(
+        at(0.0, 0.0),
+        0x4000,
+        (false, true),
+        Some(7),
+        SPEEDS,
+        (537, 6),
+    );
+    bear.side = 14;
+    assert!(bear.hostile() && !bear.awake());
+    let senses = Senses {
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(300.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+    };
+    // The hero's look gives it the idle action alone, without bit 0.
+    let thought = bear.think(&senses, |_| true, || true, &mut rng);
+    assert!(!thought.attacks && !bear.active && !bear.fighting());
+    // Its group's alarm wakes it, and it takes its guard's behaviour, not the hero's pursuit.
+    assert!(!bear.wakes(8) && bear.wakes(7));
+    let thought = bear.think(&senses, |_| true, || true, &mut rng);
+    assert!(!thought.attacks && bear.active && !bear.fighting());
+    assert!(bear.guards(Spot::default(), at(300.0, 0.0)) && bear.fighting());
+    // Busy, it neither wakes nor joins; one idle joins its fellow's fight.
+    assert!(!bear.wakes(7) && !bear.joins(7));
+    let mut fellow = Mind::new(
+        at(0.0, 0.0),
+        0x4000,
+        (false, true),
+        Some(7),
+        SPEEDS,
+        (538, 6),
+    );
+    fellow.side = 14;
+    assert!(fellow.joins(7) && fellow.fighting());
+    // With bit 0 it comes at the hero as before.
+    let mut marked = Mind::new(at(0.0, 0.0), 0x4001, (false, false), None, SPEEDS, (537, 6));
+    marked.side = 14;
+    let thought = marked.think(&senses, |_| true, || true, &mut rng);
+    assert!(thought.attacks && !marked.active);
+}
+
+#[test]
+fn a_guard_attacks_the_nearest_creature_hostile_to_it_within_500() {
+    let here = Spot::default();
+    let mut guard = on_guard();
+    assert!(!guard.guards(here, at(500.0, 0.0)));
+    assert!(guard.active && !guard.fighting());
+    assert!(guard.guards(here, at(300.0, 400.0 - 0.01)));
+    // It fights, and its behaviour waits.
+    assert!(guard.fighting() && !guard.active);
+    assert!(!guard.guards(here, at(10.0, 0.0)));
+    // Its foe gone, it leaves the fight.
+    guard.loses_foe();
+    assert!(!guard.fighting() && !guard.active);
+    // Not a guard, or one asleep.
+    let mut asleep = on_guard();
+    asleep.active = false;
+    let mut farmer = on_guard();
+    farmer.flags = TOWNSFOLK;
+    for mut other in [asleep, farmer] {
+        assert!(!other.guards(here, at(100.0, 0.0)));
+    }
+    // One with a bow attacks too, to fight at range (#670).
+    let mut archer = on_guard();
+    archer.ranged = true;
+    assert!(archer.guards(here, at(100.0, 0.0)) && archer.fighting());
+}
+
+#[test]
+fn a_creature_waiting_in_its_queue_is_deaf_to_its_foes() {
+    // `+0x200` bit `0x10` (#3253): a guard waiting leaves its fight, takes no event `0x100`,
+    // its own, an alarm's or a sending's, and does not part; done, it hears them again.
+    let here = Spot::default();
+    let mut guard = on_guard();
+    guard.group = Some(7);
+    assert!(guard.guards(here, at(100.0, 0.0)));
+    guard.waits(true);
+    assert!(guard.deaf() && !guard.fighting());
+    guard.active = true;
+    assert!(!guard.guards(here, at(100.0, 0.0)));
+    assert!(!guard.sent_at());
+    assert!(!guard.joins(7));
+    assert!(!guard.hears_alarm(7));
+    let mut rng = Rng::of(1, 2, 3);
+    for _ in 0..60 {
+        assert!(guard.parts(here, (true, true), &mut rng).is_none());
+    }
+    guard.waits(false);
+    assert!(!guard.deaf());
+    assert!(guard.sent_at() && guard.fighting());
+    // Hearing again leaves a fight it took up as it was.
+    guard.waits(false);
+    assert!(guard.fighting());
+}
+
+#[test]
+fn the_groups_alarm_sends_its_hostile_idle_members_at_the_hero() {
+    let member = || {
+        Mind::new(
+            Spot::default(),
+            0x1,
+            (false, false),
+            Some(7),
+            SPEEDS,
+            (76, 14),
+        )
+    };
+    let mut idle = member();
+    assert!(idle.hostile());
+    assert!(!idle.hears_alarm(8));
+    assert!(idle.hears_alarm(7) && idle.fighting());
+    // Not one that fights already, goes for a door, waits deaf, or is no foe of the heroes.
+    assert!(!idle.hears_alarm(7));
+    let mut to_door = member();
+    to_door.to_door = true;
+    let mut deaf = member();
+    deaf.waits(true);
+    let mut friend = member();
+    friend.turned = true;
+    assert!(!friend.hostile());
+    for mut other in [to_door, deaf] {
+        assert!(!other.hears_alarm(7));
+    }
+    assert!(!friend.hears_alarm(7));
+}
+
+#[test]
+fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_three() {
+    let mut rng = Rng::of(22, 55, 1);
+    // A bear woken by the hero 600 off, its home where it stands; a boss fights 200 from it.
+    let senses = |foes| Senses {
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(600.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes,
+        listed: &[],
+        own: 0.0,
+    };
+    let bear = || {
+        let mut bear = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (537, 6));
+        bear.side = 2;
+        bear
+    };
+    let boss = [Foe {
+        at: at(0.0, 200.0),
+        takes_on: true,
+        size: SIZE,
+    }];
+    let (mut at_boss, mut at_hero) = (0, 0);
+    for _ in 0..600 {
+        let mut mind = bear();
+        let thought = mind.think(&senses(&boss), |_| true, || true, &mut rng);
+        assert!(thought.attacks && mind.fighting(), "{thought:?}");
+        match thought.foe {
+            Some(0) => at_boss += 1,
+            None => at_hero += 1,
+            other => panic!("{other:?}"),
+        }
+    }
+    // One tick in three, the boss in two cases of three of those: two in nine.
+    assert!((100..170).contains(&at_boss), "{at_boss} {at_hero}");
+    // None farther than the hero, nor beyond 800 of it; and the straight line is the foe's.
+    let far = [
+        Foe {
+            at: at(0.0, 700.0),
+            takes_on: true,
+            size: SIZE,
+        },
+        Foe {
+            at: at(-810.0, 0.0),
+            takes_on: true,
+            size: SIZE,
+        },
+    ];
+    let mut blocked = 0;
+    for _ in 0..200 {
+        let mut mind = bear();
+        let thought = mind.think(&senses(&far), |_| true, || true, &mut rng);
+        assert_eq!(thought.foe, None);
+        // With a straight line to the hero alone, it attacks the hero or, its foe taken,
+        // nothing.
+        let mut mind = bear();
+        let to_hero = |to: Spot| to == at(600.0, 0.0);
+        let thought = mind.think(&senses(&boss), to_hero, || false, &mut rng);
+        assert_eq!(thought.foe, None);
+        blocked += usize::from(!thought.attacks);
+    }
+    assert!((25..75).contains(&blocked), "{blocked}");
+    // One with a bow takes the boss as often, to fight it at range (#670).
+    let mut taken = 0;
+    for _ in 0..600 {
+        let mut archer = bear();
+        archer.ranged = true;
+        let thought = archer.think(&senses(&boss), |_| true, || true, &mut rng);
+        taken += usize::from(thought.foe == Some(0));
+    }
+    assert!((100..170).contains(&taken), "{taken}");
+}
+
+#[test]
+fn the_underworlds_pairs_are_foes_and_take_each_other_among_the_heros_hostiles() {
+    // 189 and 334 against 188 and 245, whatever their sides, both ways.
+    for hunter in UNDERWORLD_HUNTERS {
+        for hunted in UNDERWORLD_HUNTED {
+            assert!(hostile(2, hunter, 2, hunted) && hostile(2, hunted, 2, hunter));
+        }
+    }
+    assert!(!hostile(2, 189, 2, 334) && !hostile(2, 188, 2, 245));
+    let listed = |creature, class, hostile, distance| Listed {
+        creature,
+        class,
+        hostile,
+        distance,
+    };
+    let no_roll = || -> u32 { unreachable!("no roll here") };
+    // A hunter the nearest hunted within 500, with no roll.
+    let near = [
+        listed(245, 3, false, 450.0),
+        listed(188, 3, false, 300.0),
+        listed(700, 3, true, 100.0),
+    ];
+    assert_eq!(underworld_foe((189, 3), &near, 0.0, no_roll), Some(1));
+    assert_eq!(underworld_foe((334, 15), &near[..1], 0.0, no_roll), Some(0));
+    assert_eq!(
+        underworld_foe((189, 3), &[listed(188, 3, false, 500.0)], 0.0, no_roll),
+        None
+    );
+    // A dryad the nearest guard within 700 hostile one way or the other, by 1 of 2.
+    let guards = [
+        listed(10, GUARDS_CLASS, false, 100.0),
+        listed(11, GUARDS_CLASS, true, 650.0),
+        listed(12, GUARDS_CLASS, true, 300.0),
+        listed(13, GUARDS_CLASS, true, 700.0),
+    ];
+    assert_eq!(
+        underworld_foe((216, DRYADS_CLASS), &guards, 0.0, || 1),
+        Some(2)
+    );
+    assert_eq!(
+        underworld_foe((216, DRYADS_CLASS), &guards, 0.0, || 0),
+        None
+    );
+    assert_eq!(
+        underworld_foe((216, DRYADS_CLASS), &guards[3..], 0.0, no_roll),
+        None
+    );
+    // A guard the nearest dryad nearer than it stands from the hero, hostile or not.
+    let dryads = [
+        listed(216, DRYADS_CLASS, false, 400.0),
+        listed(217, DRYADS_CLASS, false, 250.0),
+    ];
+    assert_eq!(
+        underworld_foe((10, GUARDS_CLASS), &dryads, 300.0, || 3),
+        Some(1)
+    );
+    assert_eq!(
+        underworld_foe((10, GUARDS_CLASS), &dryads, 250.0, no_roll),
+        None
+    );
+    // Another creature none.
+    assert_eq!(underworld_foe((537, 3), &near, 900.0, no_roll), None);
+}
+
+#[test]
+fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
+    let mut rng = Rng::of(22, 55, 1);
+    let hunted = Foe {
+        at: at(0.0, 200.0),
+        takes_on: true,
+        size: SIZE,
+    };
+    let listed = [(
+        hunted,
+        Listed {
+            creature: 188,
+            class: 3,
+            hostile: true,
+            distance: 200.0,
+        },
+    )];
+    let senses = Senses {
+        dt: 0.1,
+        seen: true,
+        here: Spot::default(),
+        hero: at(600.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &listed,
+        own: 600.0,
+    };
+    let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
+    hunter.side = 2;
+    let thought = hunter.think(&senses, |to| to == at(0.0, 200.0), || true, &mut rng);
+    assert!(thought.attacks && thought.foe == Some(0), "{thought:?}");
+    // Its index comes after the fighters': a fighter far beyond its look, and the nearer of
+    // two hunted, the second of the list.
+    let fighter = [Foe {
+        at: at(-900.0, 0.0),
+        takes_on: true,
+        size: SIZE,
+    }];
+    let far = (
+        Foe {
+            at: at(0.0, 450.0),
+            ..hunted
+        },
+        Listed {
+            distance: 450.0,
+            ..listed[0].1
+        },
+    );
+    let two = [far, listed[0]];
+    let senses = Senses {
+        foes: &fighter,
+        listed: &two,
+        ..senses
+    };
+    let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
+    hunter.side = 2;
+    let thought = hunter.think(&senses, |to| to == at(0.0, 200.0), || true, &mut rng);
+    assert!(thought.attacks && thought.foe == Some(2), "{thought:?}");
+}
