@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-18.
 The cell record is in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-rules` (`ways`, `minds`) and `opensacred-game` (`paths`, `terrain`, `hero`, `crowd`, `npcs`, `pick`, `doors`, `buildings`, `motions`, `attack`, `making`).
+Implemented in `opensacred-convert` (`script_repairs`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `followers`, `hero`, `motions`, `npcs`, `paths`, `pick`, `saves`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `ways`) (generated from the code's citations of this note).
 
 ## Which cells may be walked on
 

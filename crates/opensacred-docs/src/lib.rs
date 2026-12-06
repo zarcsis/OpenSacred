@@ -1,11 +1,18 @@
 //! `opensacred-docs`: development only, what keeps the documents and the comments in line with
 //! the tree (#2793), with no game files and no dependency. The map of the code that
 //! `docs/11-code-map.md` holds is made from each source file's own header ([`code_map`]), and
-//! what the documents and the comments cite is looked up in the tree ([`broken_citations`]): the
-//! files, the numbered sections, the sections and paragraphs cited by their titles, the
-//! decisions' rows, and the modules that a note of `docs/re/` says implement it. The crate's
-//! tests fail when the map is stale or a citation leads nowhere, so that CI refuses a change that
-//! leaves either behind.
+//! the notes' `Implemented in …` lines from the code's citations of them ([`mod@implemented`]); what
+//! the documents and the comments cite is looked up in the tree ([`broken_citations`]); the code
+//! paths they name are looked up in an index of the code's items ([`index`]); and what the rules
+//! of the documents forbid is counted and held by ratchets ([`checks`]). The crate's tests fail
+//! when a generated text is stale, a citation leads nowhere or the debt grows, so that CI refuses
+//! a change that leaves any of them behind; `cargo run -p opensacred-docs -- report` prints what
+//! an audit targets.
+
+pub mod checks;
+pub mod implemented;
+pub mod index;
+pub mod report;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -201,7 +208,7 @@ pub fn title(paragraph: &str) -> String {
 
 /// Whether the map has a line for the file at `path`: the Rust sources and the shaders of
 /// `crates/`, but for the files of a module's tests alone, which carry no header.
-fn mapped(path: &str) -> bool {
+pub(crate) fn mapped(path: &str) -> bool {
     path.starts_with("crates/")
         && (path.ends_with(".rs") || path.ends_with(".wesl"))
         && !path.ends_with("/tests.rs")
@@ -238,7 +245,7 @@ pub fn code_map(root: &Path) -> io::Result<String> {
 /// A file's text as the citations are searched in it: of a Rust source or a shader the comment
 /// lines alone, of the others every line; each without its comment's marker, on one line, so that
 /// a citation wrapped over two lines reads whole.
-fn prose(path: &str, text: &str) -> String {
+pub(crate) fn prose(path: &str, text: &str) -> String {
     let code = path.ends_with(".rs") || path.ends_with(".wesl");
     let mut flat = String::with_capacity(text.len());
     for line in text.lines() {
@@ -258,7 +265,7 @@ fn prose(path: &str, text: &str) -> String {
 
 /// A heading or a row's name as it is compared: without backticks, in lower case, its spaces
 /// single.
-fn plain(title: &str) -> String {
+pub(crate) fn plain(title: &str) -> String {
     title
         .replace('`', "")
         .split_whitespace()
@@ -335,7 +342,7 @@ fn lead(line: &str) -> Option<&str> {
 }
 
 /// The start of the line by which a note of `docs/re/` names the code that implements it.
-const IMPLEMENTED: &str = "Implemented in ";
+pub(crate) const IMPLEMENTED: &str = "Implemented in ";
 
 /// The modules that the line `line` of the document at `path` says implement it and that are not
 /// there, pushed onto `broken`: after [`IMPLEMENTED`], each crate in a code span is followed by
