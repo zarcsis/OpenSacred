@@ -1,20 +1,23 @@
 //! `opensacred-docs`' command: `report` prints what an audit of the documents and the code
 //! targets ([`opensacred_docs::report`]), `seen` moves a note's passages into its evidence journal
-//! ([`opensacred_docs::evidence`]), and `preserved` prints what the work tree's change to the
-//! documents lost and added against a base ([`opensacred_docs::preserved`]).
+//! ([`opensacred_docs::evidence`]), `preserved` prints what the work tree's change to the
+//! documents lost and added against a base ([`opensacred_docs::preserved`]), and `gaps` fails
+//! while the tree keeps a gap marker of an issue that a text closes ([`opensacred_docs::gaps`]).
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::process::{Command, ExitCode};
 
 use opensacred_docs::evidence::{Passage, journal_path, move_passages};
+use opensacred_docs::gaps::{closed, markers};
 use opensacred_docs::preserved::{KEPT, Side, group, members, preserved};
 
 /// The usage, printed on a wrong command.
 const USAGE: &str = "usage: cargo run -p opensacred-docs -- report
        cargo run -p opensacred-docs -- seen NOTE LINE[-LINE][=HEADING]...   (NOTE: docs/re/<subsystem>.md)
-       cargo run -p opensacred-docs -- preserved [BASE]                     (BASE: origin/main)";
+       cargo run -p opensacred-docs -- preserved [BASE]                     (BASE: origin/main)
+       cargo run -p opensacred-docs -- gaps [FILE]                          (FILE: a pull request's title and body, else the input)";
 
 /// The output of `git` with `args` in the checkout, or what failed.
 fn git(args: &[&str]) -> Result<String, String> {
@@ -110,6 +113,43 @@ fn check(arguments: &[String]) -> Result<String, String> {
     Ok(preserved(&sides))
 }
 
+/// `gaps`: the issues that the text of the file `arguments` name, or of the input, closes, and the
+/// tree's gap markers of them, a failure while there is one.
+fn gaps(arguments: &[String]) -> Result<String, String> {
+    let text = match arguments {
+        [] => {
+            let mut text = String::new();
+            io::stdin()
+                .read_to_string(&mut text)
+                .map_err(|error| format!("the input: {error}"))?;
+            text
+        }
+        [file] => fs::read_to_string(file).map_err(|error| format!("{file}: {error}"))?,
+        _ => return Err(USAGE.to_owned()),
+    };
+    let issues = closed(&text);
+    let found = markers(&opensacred_docs::root(), &issues).map_err(|error| error.to_string())?;
+    let named = issues
+        .iter()
+        .map(|issue| format!("#{issue}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if found.is_empty() {
+        return Ok(format!(
+            "no gap marker of the issues closed ({named})
+"
+        ));
+    }
+    Err(found
+        .iter()
+        .map(|(path, line, issue)| {
+            format!("{path}:{line}: a gap marker of #{issue}, which this text closes: remove it or correct it")
+        })
+        .collect::<Vec<_>>()
+        .join("
+"))
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let printed = match arguments.first().map(String::as_str) {
@@ -117,6 +157,7 @@ fn main() -> ExitCode {
             .map_err(|error| error.to_string()),
         Some("seen") => seen(&arguments[1..]),
         Some("preserved") => check(&arguments[1..]),
+        Some("gaps") => gaps(&arguments[1..]),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::from(2);

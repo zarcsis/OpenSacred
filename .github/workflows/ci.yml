@@ -75,6 +75,14 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
       - run: cargo nextest run --workspace
+      # A pull request leaves no gap marker, `Not followed (#N):`, of an issue that its title or its
+      # body closes (CLAUDE.md, "Documentation"): the two are read from the event as they
+      # stood when the run started, no network.
+      - if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$TITLE" "$BODY" | cargo run -q -p opensacred-docs -- gaps
       # The screenshot test of opensacred-game's scene renders a synthetic world without a window, on
       # Mesa's software Vulkan (lavapipe). It runs over the whole workspace, as the step above:
       # `-p opensacred-game` alone unifies the dependencies' features differently and rebuilds Bevy.
