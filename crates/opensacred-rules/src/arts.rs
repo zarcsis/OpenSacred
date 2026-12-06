@@ -1945,8 +1945,8 @@ pub const HEROES_HIT_CLIP_WEIGHT: f32 = 0.1;
 pub const HIT_CLIP_EASE: f32 = 10.0;
 
 /// A hit clip's weight `seconds` after its start, its weight at its start `start`:
-/// `w0 + (1 − w0)·e/10`, 1 at most (`0x10001A30`, the envelope of `0x593770`'s control; **seen**:
-/// 0.25 to some 0.262 over a goblin's 0.48 s, #3637).
+/// `w0 + (1 − w0)·e/10`, 1 at most (`0x10001A30`, the envelope of `0x593770`'s control): 0.25 to
+/// some 0.286 over a goblin's 0.483 s, the control's parameters **seen** (#3637).
 pub fn hit_clip_weight(start: f32, seconds: f32) -> f32 {
     (start + (1.0 - start) * seconds.max(0.0) / HIT_CLIP_EASE).min(1.0)
 }

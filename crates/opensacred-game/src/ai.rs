@@ -2660,9 +2660,9 @@ fn pursue(
                     crate::creature_arts::stare(world, (entity, aimed), (creature, strength), roll);
                 });
             }
-            // A weapon art on an enemy, a friend, a point or the dead at a target on another
-            // level the launch test refuses, its creature standing; one on itself is made
-            // (`0x51D840`, #3857).
+            // A weapon art on an enemy, a point or the dead (the launch types 1, 3 and 4) at a
+            // target on another level the launch test refuses, its creature standing; one on itself
+            // is made (`0x51D840`, #3857).
             Pursues::MakesArt { art }
                 if target_level != way.level
                     && arts.as_deref().is_some_and(|arts| {

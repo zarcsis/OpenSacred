@@ -332,14 +332,15 @@ pub fn head_damage(
 /// type `from` into `to`, losing an arm (`0x550580` calling `0x4E9900` before its items are put
 /// back, `0x53305B`–`0x533440`; docs/re/fight.md, "The other deaths of class 5", #3402): the
 /// right's, 13, from 32 to 113 and from 112 to 114, the left's, 12, from 32 to 116 and from 112
-/// to 117, and from 114 or 117 to 115 the right's where `coin` (`R(0, 1)`) is 0, else the left's;
-/// none where it loses its head.
+/// to 117, and from 114 or 117 to 115 the left's where `coin` (`R(0, 1)`, `0x53342E`) is 0, else
+/// the right's, whatever arm the type still has (`0x533436`–`0x533440`); none where it loses its
+/// head.
 pub fn arm_lost(from: u32, to: u32, coin: u32) -> Option<u8> {
     use crate::equipment::{LEFT_HAND, RIGHT_HAND};
     match (from, to) {
         (WARRIOR, 113) | (HEADLESS, 114) => Some(RIGHT_HAND),
         (WARRIOR, 116) | (HEADLESS, 117) => Some(LEFT_HAND),
-        (114 | 117, 115) => Some(if coin == 0 { RIGHT_HAND } else { LEFT_HAND }),
+        (114 | 117, 115) => Some(if coin == 0 { LEFT_HAND } else { RIGHT_HAND }),
         _ => None,
     }
 }
@@ -862,8 +863,12 @@ mod tests {
             (Some(12), Some(12))
         );
         assert_eq!(
-            (arm_lost(114, 115, 0), arm_lost(117, 115, 1)),
-            (Some(13), Some(12))
+            (arm_lost(114, 115, 0), arm_lost(117, 115, 0)),
+            (Some(12), Some(12))
+        );
+        assert_eq!(
+            (arm_lost(114, 115, 1), arm_lost(117, 115, 1)),
+            (Some(13), Some(13))
         );
         assert_eq!((arm_lost(32, 112, 0), arm_lost(113, 114, 0)), (None, None));
         assert_eq!(arm_lost(116, 117, 1), None);

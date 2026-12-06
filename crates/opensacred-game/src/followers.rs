@@ -43,8 +43,8 @@ use crate::spawning::Rng;
 use crate::terrain::Heights;
 
 /// A creature hired by its master, the hero, whether it steps off from it (the walk's mode 3,
-/// `+0x164`), and whether it is of the flag 4, which never fights (the scripts' `0x37` and
-/// `0x71`).
+/// `+0x164`), and whether it is of the flag 4, which seeks no fight of its own but fights where a
+/// blow turns it on its attacker (the scripts' `0x37` and `0x71`).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Follower {
     pub master: Entity,
@@ -999,7 +999,7 @@ fn keep(
         if mind.fighting() {
             continue;
         }
-        // One of the flag 4 never fights: within 400 of its master and standing, it runs from a
+        // One of the flag 4 seeks no fight: within 400 of its master and standing, it runs from a
         // creature that comes at the master (`0x4E0010`, `0x539F60`).
         if follower.escorted {
             let comes = attackers

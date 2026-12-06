@@ -277,6 +277,14 @@ The claims it bears: docs/re/fight.md, "Doors in the way".
 
 The claims it bears: docs/re/fight.md, "Doors in the way".
 
+## The hero's click on a door
+
+**Seen** 2026-12-06 for #4418 under the driver (docs/03 §3.8): the save `all-arts-seraphim`, the Seraphim of level 1, under the god mode at 12:00, put at 3257,2582 before the merchant's house of the sector 50,40, its door at 3256,2578 closed (its trigger's state 0); a left click some 30 pixels above the door cell's pixel; probes at the door's handler `0x44BCD0` (its reach), at `0x44BD3F` (the event's type in `EAX`) and at the mark's call `0x44BD52` (the sender's id in `EAX`).
+The hero walked to 3255,2579; the handler took the event `0x21` (33) from the sender 1 and reached the call of `0x415EB0(0x2000)` at `0x44BD52`; the door then stood open (its state 1, walkable).
+An earlier reach of the handler, 0.87 s before, was of another event's type (no reach of `0x44BD3F`).
+
+The claims it bears: docs/re/fight.md, "Doors in the way".
+
 ## Across a building's levels: casts, arts and shots at the merchant's house of 50,40
 
 **Seen** 2026-11-26 under the driver of #448:
@@ -297,6 +305,14 @@ The claims it bears: docs/re/fight.md, "Across a building's levels".
 ## Across a building's levels: a druid's refused spell 17
 
 **Seen** 2026-11-26 under the driver of #448, at the merchant's house of 50,40 of the entry above: a druid's casts of the spell 17, of the launch type 2, were refused eight times in 17 s, 0.4 to 2.9 s apart, and once accepted among them; their targets were not read.
+
+The claims it bears: docs/re/fight.md, "Across a building's levels".
+
+## An arrow from a floor through a door
+
+**Seen** 2026-12-06 for #4418 under the driver (docs/03 §3.8): the save `all-arts-wood-elf`, the Wood Elf of level 1 with her bow 7902 in her right hand, under the god mode at 12:00, put on the floor 1 of the merchant's house of the sector 50,40 at 3256,2576 (`cell 3256,2576 1`), its door at 3256,2578 open; a goblin warrior 76 of level 1 made hostile and immortal by the driver's `spawn` at 3256,2582 on the ground and held by its `hold`; a left click on the goblin; a probe at the arrow's gather call `0x5BBB67` reading the arrow at `EBP` and its floor byte `+0x24`, and the preset `strike`.
+The arrow 3070, at its gathers every frame, had the floor byte 1 over the cells 3256,2577, 3256,2578 (the door) and 3256,2579 (the door's outer cell), and 0 from 3256,2580 on; it struck the goblin (the strike from the hero, the goblin at 3256,2582) at its gather of 3256,2581, 0.25 s after its first.
+Put on the ground at 3256,2583 with a goblin held on the floor 1 at 3254,2575 inside, the Wood Elf clicked on it shot nothing and walked to 3256,2579, the door's outer cell.
 
 The claims it bears: docs/re/fight.md, "Across a building's levels".
 
@@ -366,6 +382,14 @@ Not seen: an arrow sent back and its hit, the driver's `spawn` making no archer 
 
 The claims it bears: docs/re/fight.md, "The archers".
 
+## The multi-shot's factor on a spell's strike
+
+**Seen** 2026-12-06 for #4418 under the driver (docs/03 §3.8): the save `all-arts-wood-elf`, the Wood Elf of level 1 with her bow 7902 in her right hand and her follower 319 beside her, at 3283,2533 under the god mode at 12:00; a goblin warrior 76 of level 1 made hostile and immortal 3 cells east by the driver's `spawn`; the effect `0x15` of whole value 3 given her by the driver's `effect 21 1 --whole 3`, as the multi-shot of the level 3 would; her spells 38, 42 and 36 made at the goblin by `arts make`; probes at `0x56B939` (the fixed words' sum in `EBP`), at `0x56D173` (the power's start, reached past the tests of `+0x2B7` bit 4, a ranged weapon in a hand and the effect) and at `0x56D187` (the event's factor at `EDI + 0x1C` and the sum at `ESP + 0x30`), and the preset `strike`; then the driver's `wear 3809 --slot 12`, a sword in her right hand beside another in her left, and the spell 38 again.
+With the bow, each of her strikes at the goblin was of fixed damages (the sum 59, and 6 about once a second after), reached `0x56D173` and carried the factor 0.5717869 at `0x56D187` (0.83 to the power 3), the sums 57.84 and 6.00 before it; her follower's strikes (the sum 0, plain) kept the factor 1.
+With the swords, her strikes (the sums 10 and 5) reached no `0x56D173`, their factors 1.05 and 0 as they came.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
 ## The hero's attack: Ctrl clicks on the ground with a Gladiator
 
 **Seen** 2026-11-22 for #3346 under the driver of #448 with a Gladiator, the id read as the handler takes the state 4 (`0x52EEBD`): after a walk each such click struck the air; after an attack on a goblin still alive it struck that goblin again, the click on the ground beside it; after an attack on a goblin since dead, and with a living one left out of sight, he stood and struck nothing.
@@ -400,6 +424,15 @@ The claims it bears: docs/re/fight.md, "The hero's attack".
 ## The hero's attack: the Wood Elf's shot's clip
 
 **Seen** 2026-10-24 for #786 under the driver of #448: the Wood Elf's shot played the slot 114 at the blend 0.25 (a trace of `0x593320`), the first of her class 7's attack slots, and its arrow struck about 0.56 s after the clip began, about 95 off (so it left about 0.4 s in); what she does farther than her band was not seen (the clicks there fell off the screen).
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The Ctrl click on the ground, timed
+
+**Seen** 2026-12-06 for #4418 under the driver (docs/03 §3.8): the save `all-arts-gladiator`, the Gladiator of level 1, at 3283,2533 under the god mode at 12:00; a goblin warrior 76 of level 1 made hostile and immortal by the driver's `spawn` and held by its `hold`; the hero walked first by `go`; Ctrl held by the driver's `key Control --hold 40` (70 for two clicks) while a left click fell on the ground about 4 cells from him, away from the goblin; probes at the event 4's state 4 (`0x52EEBD`), the hostile picked (`0x4E4B58`, its id in `EAX`), the turns to the point (`0x4E4C15`, `0x4E4C59`), the strike clip's start (`0x4E526C`), the world's ticks (`0x60F130`) and the preset `strike`.
+The goblin 152 off: at the first tick after the click, in its frame, the handler took the state 4, the goblin 1259 was picked and the strike's clip started; the strike landed on the goblin 0.52 s later; again with the goblin some 76 off, the same.
+The goblin some 390 off: at the first tick after the click came the handler, the turn to the point at `0x4E4C59` and the clip's start.
+Two Ctrl clicks 0.53 s apart: the first struck the air at the first tick after it; at the tick after the second the handler took the state 4, and no pick, no turn and no clip's start followed in the next 3 s.
 
 The claims it bears: docs/re/fight.md, "The hero's attack".
 
@@ -443,6 +476,13 @@ The claims it bears: docs/re/fight.md, "A strike's resolution".
 ## The record's damages written back: a fire weapon's strike and a fireball
 
 **Seen** under the driver (a probe at `0x532C27` of the handler, the record at `edi`, the answer at `[esp + 0x30]`): a strike of the Dark Elf's with a weapon of fire left the words 58, 75, 0 and 0 beside the answer 134, and the Mage's fireball of the level 1 the words 0, 55, 7 and 0 beside 63.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## A fixed strike passes the difficulty's factors by
+
+**Seen** 2026-12-06 for #4418 under the driver (docs/03 §3.8): the save `all-arts-seraphim`, the Seraphim of level 1, on bronze at 3283,2533 under the god mode at 12:00; four thieves 304 of the levels 1 and 2 made hostile and immortal 13 cells east by the driver's `spawn`, which came and struck her; her spells 13, 18, 15 and 17 made at the thief 1096 by `arts make`; probes at `0x56B939` (the fixed words' sum in `EBP`), at `0x56BBB8` (the block of `ProzAW` and `ProzDmg` for an NPC striking a player) and at `0x56BC1E` (the block of `ProzAW` and `ProzRes` for a player striking an NPC), and the preset `strike`.
+Each of the thieves' strikes at her, some 30, came to `0x56B939` with the sum 0 and then reached `0x56BBB8`; the one strike of her spells that reached the resolution came to `0x56B939` with the sum 60 and reached neither `0x56BBB8` nor `0x56BC1E`.
 
 The claims it bears: docs/re/fight.md, "A strike's resolution".
 
@@ -630,6 +670,13 @@ The claims it bears: docs/re/fight.md, "The hero's levels".
 
 **Seen** by 2026-10-22, for #227, #486, #490 and #492, in the running original (the driver of #448, a new game of each class on bronze, the hero's values read with its template's items): the Seraphim had `A` 28.50, `D` 26.40, the resistances 2.24, 1.77, 1.52 and 1.75 and the attack speed 154, her physical damage about 30 against a goblin, and a goblin warrior of level 1 landed 29 % of its strikes on her; the Gladiator had `A` 28.50, `D` 22.60, the physical damage 40.19 to 49.60 and the resistances 2.41, 1.41, 0 and 1.46; the Wood Elf's physical multiplier with her bow was 1.514.
 **Seen** 2026-11-01 for #1712: the Seraphim of the level 14 holding the shield 3186 had the physical resistance 25.6, the shield's 11 and her own 4.2 times 1.68, and the shield's tooltip told the protection 18.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The Wood Elf's attack speed below 100
+
+**Seen** 2026-12-06 for #4418 under the driver (docs/03 §3.8): the save `all-arts-wood-elf`, the Wood Elf (the type 5) of level 1, under the god mode; the driver's `stats` with her own weapon 7902, then after its `wear 1733` (a long bow made at her level, into her right hand's slot 12), then after its `wear 3809` (the item asking the level 8 that an earlier run put in the Seraphim's hand, into her other hand).
+Her attack speed was 107 with her 7902, 100 with the long bow, and 82 with 3809 beside it, her casts' rate 100 and her pace 120 throughout; the skill level that the shortfall took for her two hands was not read.
 
 The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
 

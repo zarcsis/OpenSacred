@@ -4329,8 +4329,8 @@ fn bow(roll: &mut impl FnMut(u32) -> u32) -> u32 {
 
 /// The fixed damages of the four kinds of the sure strike by which the hero of set 58 strikes
 /// down a creature that would flee it (`0x4E10A1`–`0x4E10DE`: the record's first word 255, its
-/// hit's kind and word `0xFF`, which the strike's resolution takes for an attack of 100,000,
-/// `0x56D0A5`).
+/// hit's kind and word `0xFF`, for which the strike's resolution sets the hit's sum to 100,000,
+/// `0x56D0A3`–`0x56D0B9`).
 pub const STRUCK_DOWN: [f32; 4] = [255.0, 0.0, 0.0, 0.0];
 
 /// Whether the hero of set 58's six pieces, of level `hero_level`, strikes down a creature of

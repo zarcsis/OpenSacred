@@ -1872,7 +1872,8 @@ pub fn aura_quads(millis: u64) -> [(f32, f32); 2] {
 pub enum Riser {
     /// A player's hero, an id of 16 or below.
     Hero,
-    /// A creature whose master (`+0x251`) is a player, 1 to 16: a follower.
+    /// A creature whose master (`+0x251`) is a player, 1 to 16: a follower; one let go is a
+    /// creature (docs/decisions/fight.md, "A let-go follower's level-up sparks").
     Follower,
     /// Another creature, an id above 16.
     Creature,
