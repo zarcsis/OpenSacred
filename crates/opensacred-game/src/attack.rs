@@ -596,6 +596,11 @@ fn engage(
         // or of a click.
         let mut now = false;
         if let Some(mut striking) = striking {
+            // The strike stays what it began as, a shot or a swing, whatever its target does as
+            // it plays: the decision chooses the action, which holds to its end (`0x53A170` at
+            // `0x53AACE`), so that a swing of the effect 16's staff whose target dies or steps
+            // beyond 200 looses no arrow and goes on as no shot (#4325).
+            let ranged = holding.is_some_and(|holding| holding.0.ranged) || striking.bolt.is_some();
             // A loaded save's strike plays its clip again from its start (#3759).
             if std::mem::take(&mut striking.resume) {
                 transitions
