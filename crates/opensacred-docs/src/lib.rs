@@ -5,12 +5,17 @@
 //! citations are looked up in the tree ([`broken_citations`]) and their code paths in an index of
 //! the code's items ([`index`]); what the rules of the documents forbid is held by ratchets
 //! ([`checks`]). The command prints what an audit targets ([`report`]) and the impact list of a
-//! diff ([`mod@impact`]).
+//! diff ([`mod@impact`]), moves a note's observations into its evidence journal
+//! ([`mod@evidence`]), lists what a change to the notes lost ([`mod@preserved`]) and the gap
+//! markers of the issues a pull request closes ([`mod@gaps`]).
 
 pub mod checks;
+pub mod evidence;
+pub mod gaps;
 pub mod impact;
 pub mod implemented;
 pub mod index;
+pub mod preserved;
 pub mod report;
 
 use std::collections::{BTreeMap, BTreeSet};

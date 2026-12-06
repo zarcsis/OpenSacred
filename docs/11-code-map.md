@@ -66,11 +66,14 @@ A file's line is changed by changing its header.
 ## `crates/opensacred-docs`
 
 - `crates/opensacred-docs/src/checks.rs`: The documents' debt, held by ratchets
+- `crates/opensacred-docs/src/evidence.rs`: The evidence journal's mover
+- `crates/opensacred-docs/src/gaps.rs`: The gaps of the issues that a pull request closes
 - `crates/opensacred-docs/src/impact.rs`: The impact list of a diff, both ways
 - `crates/opensacred-docs/src/implemented.rs`: The notes' `Implemented in …` lines, made from the code's own citations
 - `crates/opensacred-docs/src/index.rs`: The index of the code's items
 - `crates/opensacred-docs/src/lib.rs`: `opensacred-docs`: development only
 - `crates/opensacred-docs/src/main.rs`: `opensacred-docs`' command
+- `crates/opensacred-docs/src/preserved.rs`: The preservation check of a change to the documents that hold the original's facts
 - `crates/opensacred-docs/src/report.rs`: What an audit targets, as reports that never fail
 
 ## `crates/opensacred-formats`
