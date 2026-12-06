@@ -1,7 +1,7 @@
 # The combat arts
 
 Status: **confirmed** by code where it gives an address, read 2026-10-22 (#500, Ghidra, in prose); the fields' meanings are **hypotheses** where marked.
-Implemented in `opensacred-rules` (`arts`, `spells`, `combos`, `exchange`, `fight`, `arrows`), `opensacred-game` (`arts`, `making`, `arrows`, `spells`, `effects`, `combos`, `spells_page`, `combos_page`, `master`, `art_slots`, `tooltip/art`, `arsenal`, `forms`, `glance`, `hurled`, `souls`, `followers`, `bolts`, `burns`, `guns`, `blast`, `breath`, `daemon`, `backbreaker`, `npc_time`), `opensacred-formats` (`arts`, `amh`) and `opensacred-convert` (`tables`, `heroes`).
+Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`, `amh/game_tests`, `arts`, `arts/game_tests`), `opensacred-game` (`arrows`, `arsenal`, `arts`, `attack`, `backbreaker`, `blast`, `bolt_hands`, `bolts`, `breath`, `burning_bones`, `burns`, `combos`, `combos_page`, `creature_arts`, `creature_casts`, `daemon`, `effects`, `fight`, `followers`, `forms`, `fx`, `glance`, `guns`, `hurled`, `knockouts`, `making`, `master`, `npc_time`, `npcs`, `riding`, `souls`, `spells`, `spells_page`, `tooltip/art`, `war_cry_signs`) and `opensacred-rules` (`arts`, `casts`, `combos`, `exchange`, `fight`, `minds`, `spells`) (generated from the code's citations of this note).
 
 ## Two tables
 

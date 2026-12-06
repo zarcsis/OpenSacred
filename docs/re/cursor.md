@@ -2,7 +2,7 @@
 
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra and in the running original under the driver of #448 on 2026-10-27 (#1147, a subagent of the session).
 Status: **confirmed** by code unless marked otherwise; **seen** where the running original showed it (probes of the chooser and screenshots, which include the cursor; the frames stay in the scratchpad).
-Implemented in `opensacred-game` (`cursors`, `hud`, `foe_panel`, `hover`, `labels`, `attack`, `pick`, `stashes`, `under_cursor`) and `opensacred-rules` (`fight`, `quests`, `pick`).
+Implemented in `opensacred-game` (`attack`, `cursors`, `foe_panel`, `hover`, `hud`, `terrain`, `under_cursor`) and `opensacred-rules` (`pick`) (generated from the code's citations of this note).
 
 ## Where the cursor comes from
 
