@@ -2,7 +2,7 @@
 
 [![Claude Code usage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fzarcsis%2FOpenSacred%2Fbadges%2Fusage.json)](docs/usage.md)
 
-An open-source engine for **Sacred Gold** (Sacred and its expansion Underworld, the GOG or Steam release 2.28), written in Rust on [Bevy](https://bevyengine.org/). The goal is to play Sacred and Underworld comfortably on modern hardware: Windows 11 x64 at 4K first, later Linux and macOS on Apple silicon, possibly Android. Native builds from source already run, unofficially, on Linux x86-64 ([Playing on Linux](#playing-on-linux)) and on a Mac with Apple silicon ([Playing on macOS](#playing-on-macos)).
+An open-source engine for **Sacred Gold** (Sacred and its expansion Underworld, the GOG or Steam release 2.28), written in Rust on [Bevy](https://bevyengine.org/). The goal is to play Sacred and Underworld comfortably on modern hardware: Windows 11 x64 at 4K first, later Linux, macOS on Apple silicon and Android. Native builds from source already run, unofficially, on Linux x86-64 ([Playing on Linux](#playing-on-linux)) and on a Mac with Apple silicon ([Playing on macOS](#playing-on-macos)).
 
 OpenSacred contains none of the game's files. You need your own copy of Sacred Gold from GOG or Steam:
 
@@ -24,7 +24,7 @@ Multiplayer comes after version 1.0; until then there is no networking. Original
 | M5 UI and effects: the original's main menu and choice of the hero, the difficulty levels, the interface over the world, the inventory, the character's sheet, the trade and the blacksmith, the quest log and the maps, the effects, the weather drawn, the sound by the profiles, the movies, the saves | done |
 | M6 Version 1.0 for Windows 11: the settings' menu, 4K and HiDPI, polish, the Underworld campaign's script forms, the difficulty's chances in the creatures' minds, the campaigns played through | its issues done; version 1.0 waits for the maintainer's play-through |
 | M7 HD assets: upscaling and the HD packs, built by the converter's second stage | research begun; after version 1.0 |
-| M8 Platforms: Linux, macOS on Apple silicon, possibly Android, the gamepad | after version 1.0; native builds from source run already on Linux and macOS, unofficially |
+| M8 Platforms: Linux, macOS on Apple silicon, Android, the gamepad | after version 1.0; native builds from source run already on Linux and macOS, unofficially |
 | M9 Multiplayer: the campaigns played together over the network | after version 1.0 |
 
 The game has the saves, the trade, the smith and the character's sheet; whether both campaigns play through to their ends is what the maintainer's play-through before version 1.0 checks. What is still missing is in the [issues](https://github.com/zarcsis/OpenSacred/issues), and where the game departs from the original on purpose, in [docs/decisions/](docs/decisions/). The plan and the queue are in [PLAN.md](PLAN.md), §9–§10, and in the [milestones](https://github.com/zarcsis/OpenSacred/milestones).

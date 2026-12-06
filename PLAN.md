@@ -1,7 +1,7 @@
 # Plan: OpenSacred
 
 The main plan document.
-The project's goal is to **play Sacred Gold 2.28 (GOG) comfortably on modern hardware**: Windows 11 x64 at 4K, later Linux and macOS on Apple silicon, possibly Android.
+The project's goal is to **play Sacred Gold 2.28 (GOG) comfortably on modern hardware**: Windows 11 x64 at 4K, later Linux, macOS on Apple silicon and Android.
 The tools work on the user's own installation, the GOG release or, for the converter alone, the Steam one (#1484); the repository holds no game files (§12).
 This document is self-contained; details are in `docs/01…10`, analysis scripts in `tools/` ([description](tools/README.md)).
 
@@ -43,7 +43,7 @@ Claim status is marked with the words **confirmed** (verified on GOG release fil
 | Modern toolchains: Visual Studio Build Tools 2026, latest Vulkan, newest dependencies | Latest stable Rust, scheduled dependency updates |
 | One language for the whole project, preferably Rust | Rust everywhere |
 | Only free tools and dependencies | Ghidra instead of IDA/Binary Ninja; all software and libraries are open source or free of charge |
-| Platforms: Windows 11 x64; then Linux and macOS on Apple silicon; possibly Android (changed 2026-10-23: the browser version dropped; changed 2026-11-28: macOS added, #3956) | wgpu covers all four targets with one codebase, through Metal on macOS |
+| Platforms: Windows 11 x64; then Linux, macOS on Apple silicon and Android (changed 2026-10-23: the browser version dropped; changed 2026-11-28: macOS added, #3956; changed 2026-12-06: Android planned, #4331) | wgpu covers all four targets with one codebase, through Metal on macOS |
 | Consider an existing engine (UE, Godot) | Comparison in §5 and `docs/04-language-and-engine.md` |
 
 ### 1.2 Goals and measurable criteria
@@ -56,7 +56,7 @@ Claim status is marked with the words **confirmed** (verified on GOG release fil
 | G4 | Campaign content | Quests, dialogues and triggers of the Sacred and Underworld campaigns run from converted scripts; both campaigns are completable from start to finish. Both were played through to their ends in Claude Code's driven runs on 2026-11-10 (#1099); the maintainer's play-through of G5 checks it again |
 | G5 | Playable version 1.0 for Windows 11 x64 | Full UI, saves, settings; 4K and HiDPI; a playthrough without critical bugs; the gamepad after G5, in M8 (the maintainer's decision of 2026-11-09, #1097); version 1.0 is released once the maintainer has tested the game and says so, not when M6 closes (the maintainer's decision of 2026-11-10, #2479). The research of the shadows that it also waited for ended on 2026-11-11 (#1436); every issue of M6 was closed by 2026-11-17, the audit of the documents then filed the defects it read (#2787) and the sortings of the notes what the game does not follow yet (#2845, #2950), and the maintainer's play-through comes after them (the maintainer's decisions of 2026-11-18) |
 | G6 | HD assets | The upscale pipeline produces HD packs that the game picks up on top of the base assets |
-| G7 | Other platforms | Linux and macOS on Apple silicon: the same functionality (macOS since 2026-11-28, #3956); Android: by a separate decision after G5 |
+| G7 | Other platforms | Linux and macOS on Apple silicon: the same functionality (macOS since 2026-11-28, #3956); Android after G5 too (the maintainer's decision of 2026-12-06, #4331) |
 | G8 | Multiplayer | After G5: the Sacred and Underworld campaigns played together over the network; how is decided when the work starts (§13) |
 
 **Out of scope:** networking before version 1.0 (multiplayer comes after it, G8); loading the original saves; byte-for-byte compatibility; iOS; the browser version (dropped 2026-10-23); publishing the game assets in any form.
@@ -451,12 +451,11 @@ This is not legal advice.
 
 ## 13. Open questions
 
-1. Whether Android is needed: a decision after version 1.0; the browser version was dropped on 2026-10-23.
-2. How multiplayer is made after version 1.0 (M9): our own protocol between OpenSacred games or the original's (TinCat 2, docs/09 §3.2), so that the original clients could join; a host's game or a dedicated server; which network crate.
-3. How the release's macOS build reaches the players (M8): since macOS 10.15 Gatekeeper lets software downloaded from the web open without the player's override only when it is signed with a Developer ID certificate and notarized by Apple ([Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)), and only a member of the paid Apple Developer Program gets that certificate ([Signing Mac Software with Developer ID](https://developer.apple.com/developer-id/)), while §1.1 keeps to free tools.
+1. How multiplayer is made after version 1.0 (M9): our own protocol between OpenSacred games or the original's (TinCat 2, docs/09 §3.2), so that the original clients could join; a host's game or a dedicated server; which network crate.
+2. How the release's macOS build reaches the players (M8): since macOS 10.15 Gatekeeper lets software downloaded from the web open without the player's override only when it is signed with a Developer ID certificate and notarized by Apple ([Notarizing macOS software before distribution](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)), and only a member of the paid Apple Developer Program gets that certificate ([Signing Mac Software with Developer ID](https://developer.apple.com/developer-id/)), while §1.1 keeps to free tools.
    An archive that is not notarized is opened past Gatekeeper by hand, in the system settings' Privacy & Security; the other way is macOS as a build from source alone.
 
-Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2), the channel order of format 6 textures (docs/02, §3.1), how completely the Granny animation curves carry over to glTF (all of them do, docs/02 §4.5); on 2026-10-17, where the image of the extensionless static templates of `Items.pak` lives (the `mixed.pak` sprite named at `+0x10`, docs/02 §3.3, §6.1).
+Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2), the channel order of format 6 textures (docs/02, §3.1), how completely the Granny animation curves carry over to glTF (all of them do, docs/02 §4.5); on 2026-10-17, where the image of the extensionless static templates of `Items.pak` lives (the `mixed.pak` sprite named at `+0x10`, docs/02 §3.3, §6.1); on 2026-12-06, whether Android is needed: it is, in M8 after version 1.0, by the maintainer's decision (#4331).
 
 ## 14. Document index
 
