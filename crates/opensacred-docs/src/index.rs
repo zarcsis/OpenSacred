@@ -82,7 +82,7 @@ pub struct Index {
 /// is `opensacred_rules::fight::magic`, a crate's `lib.rs` or `main.rs` and a `mod.rs` the module
 /// that holds them, a test target of `tests/` a module of its crate, a shader (`veil.wesl`) the
 /// module its name gives.
-fn module_path(path: &str) -> Option<Vec<String>> {
+pub(crate) fn module_path(path: &str) -> Option<Vec<String>> {
     let rest = path.strip_prefix("crates/")?;
     let (krate, rest) = rest.split_once('/')?;
     let rest = rest
@@ -110,7 +110,7 @@ fn identifier(word: &str) -> bool {
 }
 
 /// `line` without its visibility (`pub `, `pub(crate) `).
-fn unexposed(line: &str) -> &str {
+pub(crate) fn unexposed(line: &str) -> &str {
     let Some(rest) = line.strip_prefix("pub") else {
         return line;
     };
@@ -125,24 +125,25 @@ fn unexposed(line: &str) -> &str {
     }
 }
 
-/// The opening and the closing braces of a source's `line`, those of its strings and characters
-/// left out.
-fn braces(line: &str) -> (i32, i32) {
+/// The opening and the closing braces of a source's `line`, those of its strings, its characters
+/// and its comment left out; `in_string` tells whether a string runs on into the line, and is left
+/// telling whether one runs on out of it.
+pub(crate) fn braces(line: &str, in_string: &mut bool) -> (i32, i32) {
     let (mut opens, mut closes) = (0, 0);
-    let mut in_string = false;
     let mut previous = ' ';
     let mut chars = line.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
-            '"' if previous != '\\' => in_string = !in_string,
-            '\'' if !in_string => {
-                // A character literal of a brace, `'{'`, counts for none.
-                if matches!(chars.peek(), Some('{' | '}')) {
+            '"' if previous != '\\' => *in_string = !*in_string,
+            '\'' if !*in_string => {
+                // A character literal of a brace or a quote, `'{'` or `'"'`, counts for none.
+                if matches!(chars.peek(), Some('{' | '}' | '"')) {
                     chars.next();
                 }
             }
-            '{' if !in_string => opens += 1,
-            '}' if !in_string => closes += 1,
+            '/' if !*in_string && chars.peek() == Some(&'/') => break,
+            '{' if !*in_string => opens += 1,
+            '}' if !*in_string => closes += 1,
             _ => {}
         }
         previous = if previous == '\\' && c == '\\' {
@@ -204,9 +205,10 @@ fn declared(text: &str) -> Declared {
     let mut depth = 0;
     let mut enum_depth: Option<i32> = None;
     let mut enum_pending = false;
+    let mut in_string = false;
     for line in text.lines() {
         let line = line.trim_start();
-        if line.starts_with("//") || line.starts_with('#') {
+        if !in_string && (line.starts_with("//") || line.starts_with('#')) {
             continue;
         }
         let words: Vec<&str> = line
@@ -234,7 +236,7 @@ fn declared(text: &str) -> Declared {
                 enum_pending |= pair[0] == "enum";
             }
         }
-        let (opens, closes) = braces(line);
+        let (opens, closes) = braces(line, &mut in_string);
         let first = bare
             .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
             .map_or(bare, |at| &bare[..at]);

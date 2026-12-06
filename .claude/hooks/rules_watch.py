@@ -17,8 +17,9 @@ Dependencies: standard library, git.
 """
 import difflib, json, os, re, subprocess, sys, tempfile, time
 
-# The files whose rules a session follows: CLAUDE.md, loaded as it starts, and the process (docs/03 §3.5, §3.6).
-WATCHED = ('CLAUDE.md', 'docs/03-toolchain.md')
+# The files that hold the rules a session follows: CLAUDE.md, loaded as it starts, the process's mechanism
+# (docs/03 §3.1), its commands (the skill pr) and the decisions' rows' rules.
+WATCHED = ('CLAUDE.md', 'docs/03-toolchain.md', '.claude/skills/pr/SKILL.md', 'docs/decisions/README.md')
 # What each session read, a file by its id.
 STATE = os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'OpenSacred', 'rules-read')
 # A fetch at most this often, in seconds, so that a prompt waits for the network rarely.

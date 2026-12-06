@@ -1,19 +1,18 @@
 //! `opensacred-docs`: development only, what keeps the documents and the comments in line with
-//! the tree (#2793), with no game files and no dependency. The map of the code that
-//! `docs/11-code-map.md` holds is made from each source file's own header ([`code_map`]), and
-//! the notes' `Implemented in …` lines from the code's citations of them ([`mod@implemented`]); what
-//! the documents and the comments cite is looked up in the tree ([`broken_citations`]); the code
-//! paths they name are looked up in an index of the code's items ([`index`]); and what the rules
-//! of the documents forbid is counted and held by ratchets ([`checks`]). The crate's tests fail
-//! when a generated text is stale, a citation leads nowhere or the debt grows, so that CI refuses
-//! a change that leaves any of them behind. The command prints what an audit targets
-//! ([`report`]), moves a note's observations into its evidence journal ([`mod@evidence`]),
-//! lists what a change to the notes lost ([`mod@preserved`]) and the gap markers of the issues a
-//! pull request closes ([`mod@gaps`]).
+//! the tree (#2793), with no game files and no dependency. The map of the code `docs/11-code-map.md`
+//! is made from each source file's own header ([`code_map`]), and the notes' `Implemented in …`
+//! lines from the code's citations of them ([`mod@implemented`]); the documents' and the comments'
+//! citations are looked up in the tree ([`broken_citations`]) and their code paths in an index of
+//! the code's items ([`index`]); what the rules of the documents forbid is held by ratchets
+//! ([`checks`]). The command prints what an audit targets ([`report`]) and the impact list of a
+//! diff ([`mod@impact`]), moves a note's observations into its evidence journal
+//! ([`mod@evidence`]), lists what a change to the notes lost ([`mod@preserved`]) and the gap
+//! markers of the issues a pull request closes ([`mod@gaps`]).
 
 pub mod checks;
 pub mod evidence;
 pub mod gaps;
+pub mod impact;
 pub mod implemented;
 pub mod index;
 pub mod preserved;
@@ -336,7 +335,7 @@ impl Document {
 
 /// The bold words that begin a paragraph or a list's item, by which the notes name a passage
 /// below a heading: `**The price** (…)`, `- **The burst** (…)`, `* **Looking at frames:** …`.
-fn lead(line: &str) -> Option<&str> {
+pub(crate) fn lead(line: &str) -> Option<&str> {
     let line = line.trim_start();
     let line = line
         .strip_prefix("- ")

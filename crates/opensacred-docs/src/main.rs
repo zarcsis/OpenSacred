@@ -1,8 +1,10 @@
 //! `opensacred-docs`' command: `report` prints what an audit of the documents and the code
-//! targets ([`opensacred_docs::report`]), `seen` moves a note's passages into its evidence journal
-//! ([`opensacred_docs::evidence`]), `preserved` prints what the work tree's change to the
-//! documents lost and added against a base ([`opensacred_docs::preserved`]), and `gaps` fails
-//! while the tree keeps a gap marker of an issue that a text closes ([`opensacred_docs::gaps`]).
+//! targets ([`opensacred_docs::report`]), `impact` the impact list of the work tree's diff against
+//! a base, or of a diff's file ([`opensacred_docs::impact`]), `seen` moves a note's passages into
+//! its evidence journal ([`opensacred_docs::evidence`]), `preserved` prints what the work tree's
+//! change to the documents lost and added against a base ([`opensacred_docs::preserved`]), and
+//! `gaps` fails while the tree keeps a gap marker of an issue that a text closes
+//! ([`opensacred_docs::gaps`]).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -11,10 +13,12 @@ use std::process::{Command, ExitCode};
 
 use opensacred_docs::evidence::{Passage, journal_path, move_passages};
 use opensacred_docs::gaps::{closed, markers};
+use opensacred_docs::impact::{impact, parse};
 use opensacred_docs::preserved::{KEPT, Side, group, members, preserved};
 
 /// The usage, printed on a wrong command.
 const USAGE: &str = "usage: cargo run -p opensacred-docs -- report
+       cargo run -p opensacred-docs -- impact [BASE | --diff FILE]           (BASE: origin/main)
        cargo run -p opensacred-docs -- seen NOTE LINE[-LINE][=HEADING]...   (NOTE: docs/re/<subsystem>.md)
        cargo run -p opensacred-docs -- preserved [BASE]                     (BASE: origin/main)
        cargo run -p opensacred-docs -- gaps [FILE]                          (FILE: a pull request's title and body, else the input)";
@@ -35,6 +39,26 @@ fn git(args: &[&str]) -> Result<String, String> {
         ));
     }
     String::from_utf8(output.stdout).map_err(|error| format!("git {}: {error}", args.join(" ")))
+}
+
+/// The diff that `impact`'s arguments name: a file's, or the work tree's against the merge base of
+/// the base and `HEAD`.
+fn diff(arguments: &[String]) -> Result<String, String> {
+    if let [flag, file] = arguments
+        && flag == "--diff"
+    {
+        return fs::read_to_string(file).map_err(|error| format!("{file}: {error}"));
+    }
+    let base = arguments.first().map_or("origin/main", String::as_str);
+    let merge_base = git(&["merge-base", base, "HEAD"])?;
+    git(&[
+        "diff",
+        "--no-color",
+        "--no-renames",
+        "--no-ext-diff",
+        "--unified=0",
+        merge_base.trim(),
+    ])
 }
 
 /// The text of the file at `path` of the checkout, empty where there is none.
@@ -135,10 +159,7 @@ fn gaps(arguments: &[String]) -> Result<String, String> {
         .collect::<Vec<_>>()
         .join(", ");
     if found.is_empty() {
-        return Ok(format!(
-            "no gap marker of the issues closed ({named})
-"
-        ));
+        return Ok(format!("no gap marker of the issues closed ({named})\n"));
     }
     Err(found
         .iter()
@@ -146,15 +167,16 @@ fn gaps(arguments: &[String]) -> Result<String, String> {
             format!("{path}:{line}: a gap marker of #{issue}, which this text closes: remove it or correct it")
         })
         .collect::<Vec<_>>()
-        .join("
-"))
+        .join("\n"))
 }
 
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let root = opensacred_docs::root();
     let printed = match arguments.first().map(String::as_str) {
-        Some("report") => opensacred_docs::report::report(&opensacred_docs::root())
-            .map_err(|error| error.to_string()),
+        Some("report") => opensacred_docs::report::report(&root).map_err(|error| error.to_string()),
+        Some("impact") => diff(&arguments[1..])
+            .and_then(|diff| impact(&root, &parse(&diff)).map_err(|error| error.to_string())),
         Some("seen") => seen(&arguments[1..]),
         Some("preserved") => check(&arguments[1..]),
         Some("gaps") => gaps(&arguments[1..]),

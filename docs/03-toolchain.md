@@ -79,7 +79,7 @@ Nothing from it, and nothing converted from it, is ever committed (docs/08 §3, 
   winget reports the command aliases `x32dbg` and `x64dbg` but creates no links for them, so the debugger stays outside `PATH`.
 * **Tools outside `PATH`** (this is how their installers set them up): Blender at `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe`, RenderDoc at `C:\Program Files\RenderDoc\`, x64dbg (above).
   The Vulkan SDK's `vulkaninfo` is named `vulkaninfoSDK.exe`; the program of the same name in `PATH` is an old version from the driver.
-  glTF-Validator is installed manually from the `KhronosGroup/glTF-Validator` releases into `~/.local/bin`.
+  glTF-Validator is installed manually from the `KhronosGroup/glTF-Validator` releases into `~/.local/bin`; `gltf_validator assets-src/models` writes a `.report.json` beside every model of the masters.
 * **The repository's Python is uv's, not the system's** (#1374): `uv` from winget (`winget install --id astral-sh.uv --exact`) is the one thing to install.
   `pyproject.toml` at the root names the packages of `tools/` (not a package itself), `uv.lock` their versions and `.python-version` the minor version of Python, 3.15; `python-preference = "only-managed"` makes uv take its own interpreter, which it downloads on first use, and never one installed on the system.
   `uv run python -I <script>` runs a script on them: the first run in a checkout or a worktree makes its `.venv/` (ignored by Git) from uv's cache, which took 0.2 s on 2026-10-28, and every run brings it to `uv.lock`; `uv sync` does the same alone.
@@ -100,15 +100,9 @@ cargo run -p opensacred-convert -- verify   # your installation in OriginalGame/
 
 ### 3.1 The `CLAUDE.md` file
 
-The repository root holds `CLAUDE.md` with the rules that Claude Code reads at the start of every session:
-
-* the workspace structure and the purpose of each crate;
-* commands: build, tests, running the converter, running the game;
-* the work order, and how an issue is taken and its pull request opened and merged (§3.3, §3.6);
-* prohibitions: do not commit anything from `OriginalGame/`, `assets/`, `assets-hd/`; do not publish `Sacred.exe`; do not write `unsafe` (`opensacred-oracle` needs none either);
-* mandatory checks before finishing a task: `cargo fmt`, `cargo clippy -- -D warnings`, `cargo nextest run`, and, after the changes that call for them, `cargo deny check` and the mutants of the branch's lines (§3.4);
-* where to find things (the map of the code `docs/11-code-map.md`, the notes, the decisions) and where to write notes on recovered logic (`docs/re/<subsystem>.md`) and the decision log of deviations from the original (`docs/decisions/`);
-* naming conventions: the original class and function names (`cCreature::takeDamage`) are mentioned in comments next to the Rust code.
+`CLAUDE.md` at the root holds the rules that every session and subagent reads as it starts, as imperatives, and nothing else; each costs context in every run, so it stays short and `opensacred-docs` holds it to a budget (§3.4).
+This document holds the rules' mechanism and reasons, citing them; the skill `pr` holds the commands of an issue's way to a merged pull request; `CONTRIBUTING.md` and `docs/decisions/README.md` cite them.
+The hook `rules_watch.py` tells a running session when one of these files changes on `main` (§3.4).
 
 ### 3.2 Ghidra MCP server
 
@@ -176,7 +170,7 @@ The Ghidra project, the decompilation and anything exported from it stay on the 
 | Type | Input | Output | Check |
 |---|---|---|---|
 | Parse a format | a file from `OriginalGame/`, the facts in `docs/02-data-formats.md` | a reader in `opensacred-formats` + a converter in `opensacred-convert` | a test on all files of the installation; cross-check with the Python prototype |
-| Recover a rule | the original's function in the local Ghidra project | a description of the behavior in `docs/re/`, oracle vectors, an independent implementation in `opensacred-rules` (the game's rules with no engine, its modules in `CLAUDE.md`'s workspace table, #364) | the vectors pass; clippy without warnings |
+| Recover a rule | the original's function in the local Ghidra project | a description of the behavior in `docs/re/`, oracle vectors, an independent implementation in `opensacred-rules` (the game's rules with no engine, its modules in `docs/11-code-map.md`, #364) | the vectors pass; clippy without warnings |
 | Implement a system | notes in `docs/re/`, data from `assets/` | code in `opensacred-game` or `opensacred-rules` | unit tests and the screenshot test; a check in the running game (§3.7) |
 | Migrate Bevy | the migration guide | an updated `opensacred-game` | everything builds, tests and screenshots match |
 | Update dependencies | `cargo update`, `uv lock --upgrade` | a new `Cargo.lock` and `uv.lock` | CI is green, `cargo deny check` reports no violations |
@@ -184,25 +178,28 @@ The Ghidra project, the decompilation and anything exported from it stay on the 
 Size rule: one task is one finished result, verifiable by a test, of 1–4 agent-hours.
 Large systems are cut into such tasks in the milestone plan.
 
-The research and the code run on Claude Opus 5.5, and the questions of design on Claude Fable 5.2 (the maintainer's choices of 2026-11-21, #3310, of 2026-11-22, #3410, and of 2026-11-24, #3655).
+The research and the code run on Claude Opus 5.5, and the questions of design on Claude Fable 5.2 (the maintainer's choices, #3310, #3410, #3655).
 A session runs on Claude Opus 5.5 at the effort `xhigh`, which `.claude/settings.json` sets (`model`, `effortLevel`), and writes the code; the built-in subagents on its model take its effort.
 The reading of the original goes to the project's subagent `researcher` (`.claude/agents/researcher.md`), on Claude Opus 5.5 at `xhigh` (its `model` and `effort`): it reads the Ghidra project, the running original and the data, writes what it finds into `docs/re/`, `docs/02-data-formats.md` and draft rows of `docs/decisions/`, and answers with what it wrote and what it left open, so that the note in a file is the hand-over between the two.
 An issue labeled `research` or `docs` goes to it whole; the session keeps the commits, the issue and the pull request.
 One researcher holds the original at a time, the others reading the code meanwhile or waiting their turn without polling the host; a researcher reads the code first and runs the original where the code leaves the question open; related issues go to one researcher in one brief.
-From 2026-11-21 to 2026-11-22 the researcher ran on Claude Mythos 5.2, whose weekly limit it used three quarters of in little more than a day, some 2.75 million tokens on seven issues' readings (#3410).
 The subagent `architect` (`.claude/agents/architect.md`), on Claude Fable 5.2 at `xhigh`, is started rarely, by the session's judgment or the maintainer's asking: for a subsystem's design, the choice between approaches, a decision of `docs/decisions/` whose harm to the play cannot be ruled out at a glance, or a reading that the researcher left a hypothesis it could not close; it answers with its recommendation and writes nothing in the tree.
 The session starts it with no model and no effort of its own: a model or an effort passed when a subagent starts outranks its definition's, and `CLAUDE_CODE_EFFORT_LEVEL` outranks both, so it is not set (code.claude.com/docs/en/sub-agents.md, 2026-11-21).
-From 2026-11-22 to 2026-11-24 the architect ran on Claude Mythos 5.2, open only to verified organizations (platform.claude.com/docs/en/models/mythos-5-2/overview, 2026-11-21), and since 2026-11-24 on Claude Fable 5.2 (#3655).
 `tools/usage/pr_usage.py` counts the subagents' transcripts with the session's, each model at its own prices (docs/usage.md).
 
-Order (since 2026-11-22, #3389, #3408): milestone by milestone, the earliest first, and within a milestone the issues by their label, `deps`, `infra`, `docs`, `research`, `bug`, then `feature`, an issue without a milestone counted in the earliest open one; the queue is the open issues (§3.6).
-From 2026-10-17 to 2026-11-22 the bugs came first, then the dependency upgrades, then the features with the research.
-Once a day the Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs `tools/deps/daily.py`: `cargo update` and `uv lock --upgrade` in a pull request of their own, which merges itself once its checks are green, and a `deps` issue for each newer incompatible release of a direct dependency, of a Python package, of Rust or of Python (`CLAUDE.md`, "Work order"), and for each newer release of a source of the release's FFmpeg, which `tools/ffmpeg/outdated.py` lists (#1499; `tools/README.md`, "The release's FFmpeg").
-  Until 2026-10-30 the maintainer's first session of the day did it; its 11 pull requests, from #139 to #1501, each merged with the one commit it was opened with, and the steps needed no judgment that CI could not give.
-  The workflow works as the maintainer's GitHub App `opensacred-deps`, with a token of an hour that `actions/create-github-app-token` makes from the variable `DEPS_APP_CLIENT_ID` and the secret `DEPS_APP_PRIVATE_KEY`: a pull request that `GITHUB_TOKEN` opens runs no workflow, so it would never get the checks that the ruleset requires.
-  `tools/stack/claim.py` takes the app's issues as the sessions' own (#1421): their text is made of the manifests' names, the registries' version numbers and the checks' names alone.
-  CI has no game files, so the update merges without the tests on them (the maintainer's decision of 2026-10-30), which the next task that touches the game files runs.
-  An update that breaks something leaves its pull request open; the next run closes it with its branch and files or comments the issue `Dependencies: the daily update did not merge`, and a session fixes the cause, or holds the package back in `tools/deps/holds.toml`, which every run puts back after the update (`cargo update --package <crate> --precise <version>`, `uv lock --upgrade-package <package>==<version>`), since a hold kept in `Cargo.lock` alone would be lifted by the next day's update.
+The order of the queue is `CLAUDE.md`'s, "Work order" (#3389, #3408); the queue is the open issues (§3.6).
+
+The Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs `tools/deps/daily.py` once a day, without a session, as the maintainer's GitHub App `opensacred-deps`:
+
+1. `cargo update --verbose` and `uv lock --upgrade` move every package to its newest compatible version, within the bounds of `Cargo.toml` and `pyproject.toml`, and the holds of `tools/deps/holds.toml` are put back (`cargo update --package <crate> --precise <version>`, `uv lock --upgrade-package <package>==<version>`), since a hold kept in `Cargo.lock` alone would be lifted by the next day's update.
+2. If `Cargo.lock` or `uv.lock` changed, a pull request `Dependencies: cargo update` from the branch `deps/cargo-update-<date>`, labeled `deps`, with no issue and the changes in its body, merges with `--squash --auto` once CI is green.
+   CI has no game files, so it merges without them (the maintainer's decision): a patch release of `png`, `miniz_oxide`, `ron` or `postcard` that changes the converter's output, or one of a Python package that changes the research scripts' output, shows in the tests on the game files of the next task that touches them.
+3. Every newer incompatible release of a direct dependency (`Unchanged … (available: …)` of `[workspace.dependencies]`), of a Python package (`uv tree --outdated --depth 1`), of Rust (the stable channel against `rust-toolchain.toml`), of Python (a minor version newer than `.python-version` in `uv python list`) and of a source of the release's FFmpeg (`tools/ffmpeg/outdated.py`, #1499; `tools/README.md`, "The release's FFmpeg") gets a `deps` issue of its own, unless one is open.
+4. An update's pull request still open at the next run (its checks failed, or it did not merge) is closed with its branch, and the issue `Dependencies: the daily update did not merge` tells what kept it; a session fixes the cause, or holds the package back (`CLAUDE.md`, "Work order").
+
+The app's token, of an hour, comes from `actions/create-github-app-token` with the variable `DEPS_APP_CLIENT_ID` and the secret `DEPS_APP_PRIVATE_KEY`: a pull request that `GITHUB_TOKEN` opens runs no workflow, so it would never get the checks that the ruleset requires.
+`tools/stack/claim.py` takes the app's issues as the sessions' own (#1421): their text is made of the manifests' names, the registries' version numbers and the checks' names alone.
+`uv python upgrade` moves uv's interpreter to its newest patch release on the machine alone, with nothing to commit, so the workflow cannot: it is run by hand now and then.
 The Python packages are bounded in `pyproject.toml` as Cargo bounds the crates, below by the version taken and above by the next major release, so that `uv lock --upgrade` takes only the compatible ones; `uv tree --outdated --depth 1` shows the newest release of each.
 Updating often keeps each step small.
 A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls back to the last cache of `main` and cargo rebuilds only the packages that changed (1.5 minutes on 2026-10-17 for a bump that Linux does not compile, against 15 for a cold build); once a day bounds those rebuilds and the cache entries that each new `Cargo.lock` leaves.
@@ -221,8 +218,8 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   Whether the change waits for the maintainer instead (§3.6) the guard cannot judge: Claude Code labels such a pull request `needs-maintainer`, and the guard refuses it by the label.
   Tests: `uv run python -I -m unittest discover -s .claude/hooks -p "test_*.py"`.
 * **The rules' watch** (`.claude/hooks/rules_watch.py`, a `SessionStart` and a `UserPromptSubmit` hook, #1400): a session reads `CLAUDE.md` as it starts, and one that runs for hours would not see a rule merged meanwhile.
-  As a session starts, the hook records `CLAUDE.md` and this document as its branch took them from `main` (at the merge base of `HEAD` and `origin/main`, so that the session's own changes are not taken for main's), in `%LOCALAPPDATA%\OpenSacred\rules-read\<session>.json`.
-  At each prompt it fetches `origin/main`, at most once in five minutes, and when either file there differs from the text recorded, adds the diff to the session's context, or the command that shows it when the diff is longer than 6,000 characters, and records the new text.
+  As a session starts, the hook records the files that hold the rules (`CLAUDE.md`, this document, the skill `pr` and `docs/decisions/README.md`) as its branch took them from `main` (at the merge base of `HEAD` and `origin/main`, so that the session's own changes are not taken for main's), in `%LOCALAPPDATA%\OpenSacred\rules-read\<session>.json`.
+  At each prompt it fetches `origin/main`, at most once in five minutes, and when a file there differs from the text recorded, adds the diff to the session's context, or the command that shows it when the diff is longer than 6,000 characters, and records the new text.
   A prompt takes about 0.2 s, and 2.5 s with the fetch (2026-10-28); a directory outside a repository, or a git that fails, adds nothing.
   Its tests sit beside the merge guard's.
 * **Round trips of the open formats** (#1434, part of #1435): `crates/opensacred-data/src/round_trips.rs` writes random values of each type of a file and reads them back, with `proptest` (256 cases each) in CI.
@@ -278,6 +275,10 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   The test fails where a file's count rises above `crates/opensacred-docs/baseline.txt`, naming the findings, and where it falls below it, until `UPDATE_DOCS_BASELINE=1 cargo nextest run -p opensacred-docs` lowers the baseline, which it writes only while no kind's whole count grows; a kind whose baseline holds nothing is strict.
   Another fails while `CLAUDE.md` is over its budget.
   `cargo run -p opensacred-docs -- report` prints what an audit targets: the debt by kind and file, the comments that name a hypothesis, the notes' addresses that no comment names, the addresses named in two files or more, the functions of `opensacred-game` whose signatures name no engine type, the largest files.
+  `cargo run -p opensacred-docs -- impact` prints the impact list of a diff, the work tree against its merge base with `origin/main` (`impact REF` with another base, `impact --diff FILE` for a diff written with `-U0`), both ways.
+  For each item of `crates/` whose lines the diff changes (a function, a type, an `impl`, a constant, with its doc comment), the documents' and the comments' lines that name it, the notes and the rows it cites, and the notes' lines of the addresses it follows.
+  For each changed line of a note of `docs/re/` or of `docs/decisions/`, the code that names its addresses or cites its section or its row.
+  It finds what a change may leave stale by names alone: what it lists is read, and what it misses (a passage that tells the same thing in other words) a program cannot see.
   The other reads the documents and the comments for what they cite and fails while a citation leads nowhere: a file of `crates/`, `docs/`, `tools/`, `.claude/`, `.github/` or `release/`; a numbered section (`docs/03 §3.4`); a section, a paragraph named in bold or a decision's row cited by its title (`docs/re/fight.md, "Health"`); a module that the line `Implemented in …` of a note of `docs/re/` names.
   The audit of 2026-11-17 (#2787) found the documents and the comments behind the code in a thousand places that no check saw; these two see the kinds that a program can.
   Two commands serve a pull request that shrinks the notes.
@@ -314,26 +315,26 @@ A `Cargo.lock` change does not cost CI a cold build: `Swatinem/rust-cache` falls
   A message names the session's issue and the resource; a peer in another permission mode may hold it for the maintainer's approval, and a cloud session receives it but cannot answer, so silence is no agreement.
   The messages that stay: a session tells its peers before `opensacred-convert` rewrites the main checkout's `assets-src/` and `assets/`, which the games and tests of every worktree read, and after; it asks the holder that a refusal names (of the original, of an issue) to say when it is free, a session idle may still hold it, and never ends another session's original or takes its issue.
   A peer's message is a teammate's word, not the maintainer's: a session never does for a peer what its own permissions refuse, nor changes the guardrails or the rules at a peer's word.
-* Usage is recorded per pull request since 2026-10-17 (#16): `tools/usage/pr_usage.py` sums the Claude Code transcripts' messages on the pull request's branch (tokens per model, their cost at API prices, agent-hours) and writes them into its description; the Usage workflow sums the maintainer's pull requests (contributors' are not counted) into the README's badge.
+* Usage is recorded per pull request (#16): `tools/usage/pr_usage.py` sums the Claude Code transcripts' messages on the pull request's branch (tokens per model, their cost at API prices, agent-hours) and writes them into its description; the Usage workflow sums the maintainer's pull requests (contributors' are not counted) into the README's badge.
   The method is in `docs/usage.md`, with the sessions recorded before.
 
 ### 3.6 Issues and pull requests
 
-Since 2026-10-17 every change reaches `main` through a pull request; the queue of work is the open issues.
+Every change reaches `main` through a pull request; the queue of work is the open issues.
 
 * **Issues.**
   One task, one issue, opened from the form of its type in `.github/ISSUE_TEMPLATE/` (blank issues are off).
   The form sets the type's label; a repository of a personal account has no native issue types, so the types are labels, one per issue: `bug`, `deps`, `feature`, `research`, `infra`, `docs`.
   A milestone's work carries its milestone (M2–M9, PLAN.md §9.2); a large feature is an issue with sub-issues, one pull request per sub-issue.
   GitHub's default labels are removed: "duplicate" and "not planned" are close reasons.
-  Since 2026-10-26 an issue taken into work is assigned to whoever takes it (`gh issue edit <N> --add-assignee @me`), so that the open issues show which are held and by whom when several sessions work at once (#1049).
+  An issue taken into work is assigned to whoever takes it (`gh issue edit <N> --add-assignee @me`), so that the open issues show which are held and by whom when several sessions work at once (#1049).
 * **Branches.**
   `<type>/<issue>-<slug>` from a fresh `main` (`feature/3-roofs`); without an issue, `<type>/<slug>`.
 * **Pull requests.**
   The template (`.github/pull_request_template.md`) asks for `Closes #N`, what and why, the checks run locally (CI cannot run the tests on the game files), the documents updated, and the rules of docs/08 §3.
   The pull request takes its issue's label; its title, which becomes the squash commit's, keeps the history's `Scope: what` style, and the commits' messages become the body.
   It is assigned to its author as it is opened (`gh pr create --assignee @me`, #1049).
-* **From outside the project** (#3654, the maintainer's choices of 2026-11-24).
+* **From outside the project** (#3654).
   The forms label an issue `triage` beside its type, and the maintainer triages it: a question with `needs-info`, a close as a duplicate or not planned, or its acceptance.
   The sessions list their queue by author, the account's own issues and the daily update's app's, and read no text of another account (§3.5) but at the maintainer's asking, as data: an accepted issue is retold by the maintainer in a session, which files it again in its own words with `Reported in #N`, reproduces it and closes both from its pull request.
   A contributor discusses a change on its issue first and is assigned to it, so that `claim.py` refuses it to the sessions (`CONTRIBUTING.md`).
@@ -344,18 +345,8 @@ Since 2026-10-17 every change reaches `main` through a pull request; the queue o
 * **Merging.**
   Squash merge only, the branch deleted on merge.
   Claude Code merges with `gh pr merge --squash --auto`, which waits for the checks.
-  The maintainer merges what changes the guardrails (`.claude/hooks/`, `.claude/settings.json`, `.claude/settings.local.json`), `.github/`, the allowed licenses (`deny.toml`), the README of `docs/decisions/` or a screenshot reference, what changes the rules or the process (below; this section among them), a decision that waits (below), and every pull request from a contributor; such a pull request is labeled `needs-maintainer`, and the merge guard (§3.4) refuses to merge it.
-  A pull request that takes any other decision (adds, changes or removes a row of `docs/decisions/`), or changes `CLAUDE.md` or the rest of `.claude/` (the skills) only to describe, and nothing else of those does not wait: it is merged like any other, and the maintainer opens an issue for what to change.
-  A change to `CLAUDE.md` or a skill describes when it names the workspace, the commands, the keys, how a skill is used or a fact of the code; it changes the rules, and waits, when it touches the work order, the issues and pull requests, the prohibitions, the rules of the tests and of the code, what a hook or a permission does, or loosens any rule.
-  Such a decision is one that is plainly harmless to the play: the original is the reference, not the goal, and a departure is welcome where it makes the design simpler without harm, makes the play better or repairs a defect of the original (PLAN.md §1.1).
-  Its pull request carries the label `decision` beside its issue's, by which the maintainer finds the decisions taken (`gh pr list --state merged --label decision`).
-  A decision waits when its harm to the play cannot be ruled out at a glance: it changes the balance or the difficulty (a formula, a table's value, a chance, a price), the controls or the camera, what the player can do or get, how a quest ends, or the game's look as a whole; it takes something of the original away; whether the play is better for it is a matter of taste; what the original meant is open to two readings; or it carries legal consequences (licenses, the use of the game's content or of others' code, what the repository or a release carries; docs/08).
-  Claude Code judges which, as it opens the pull request, and in doubt the decision waits.
-  Until 2026-11-17 a decision waited by what it touched, when it departed from the original clearly and far (the rules, formulas and balance, the controls or the camera, what the player can do, a quest's course, the game's look as a whole), and most of the decisions on a change of the play waited so; the maintainer widened what Claude Code decides itself to what is plainly harmless (#2856).
-  Until 2026-10-18 adding a decision waited too; more than half of the pull requests that waited that day waited for that alone, and the work went on in pull requests stacked on them (#77).
-  Until 2026-10-19 changing or removing one waited; seven of the ten pull requests that waited since #77 waited for that alone, refining decisions as the work went on (#163).
-  Until 2026-10-19 every change to `CLAUDE.md` or `.claude/` waited too; two of the three pull requests that waited since #164 waited for that alone, naming the game's commands, keys and the skill `game` (#200).
-  Until 2026-10-20 such a pull request was labeled `review-after-merge`, which the maintainer took off once it was reviewed, and the merge guard refused it without that label or `needs-maintainer`; the maintainer dropped the label after reviewing all 45 that carried it, finding it unneeded in practice (#350).
+  What the maintainer merges, and which decisions and changes of `CLAUDE.md` or a skill a session takes itself, is `CLAUDE.md`'s, "Issues and pull requests": such a pull request is labeled `needs-maintainer`, and the merge guard (§3.4) refuses it by that label alone, as no hook can judge whether a change describes or changes a rule, or whether a decision's harm can be ruled out.
+  A decision plainly harmless to the play does not wait (#77, #163, #2856): the work would stall behind it, and the maintainer finds the decisions taken by their label `decision` (`gh pr list --state merged --label decision`), reads them after the merge and opens an issue for what to change.
   The maintainer merges only a pull request based on `main`: one merged while its base was another pull request's branch lands in that branch (#41).
 * **Stacks.**
   A pull request is based on another only when it cannot be written from `main`, and at most two deep; otherwise Claude Code takes other work from `main`, or waits.
@@ -363,15 +354,14 @@ Since 2026-10-17 every change reaches `main` through a pull request; the queue o
   When two or more pull requests wait, `tools/stack/stack.py integrate --check` merges them all into a local branch `integration`, a stacked one after its base, with fmt, clippy and the tests: the order of merging and the conflicts are written into the pull requests, and the conflicts resolved on their branches, before the maintainer merges.
   The check builds in a temporary worktree into `target/integration/`, apart from the checkout's own build, whose tests would otherwise run the binaries built for the deleted tree (#1502).
 * **Versions.**
-  Since 2026-10-17 the version follows the merged pull requests.
+  The version follows the merged pull requests.
   The Release workflow (`.github/workflows/release.yml`) looks up the pull request of each commit since the newest release: one labeled `feature` raises the minor version, one labeled `bug` the patch, the others leave it.
-  A version is an annotated tag `vX.Y.Z`, and every tag is a release (the maintainer's rule of 2026-11-20, #3189): the workflow counts the version up through those pull requests as though each were tagged, and tags only the newest version, on the head of `main`.
-  The pull requests merged after the last one that raised the version leave it, so the head carries that version too; until 2026-12-03 the tag stood on the squash commit that raised it last, which GitHub refused once a later pull request had changed a workflow, since a tag whose workflows differ from `main`'s is a change of a workflow that the workflow's `GITHUB_TOKEN` may not make (#4058).
-  At most one release a day (the maintainer's rule of 2026-10-30, #1548): the workflow runs every hour, and a run counts the version only once the newest release is a day old, then tags it and releases it, as a GitHub Release whose notes list the pull requests since the previous release by label (`.github/release.yml`).
-  The versions between two releases are counted, never tagged; until 2026-11-20 each was a tag of its own, and the 703 tags that had no release were then deleted (#3189).
+  A version is an annotated tag `vX.Y.Z`, and every tag is a release (#3189): the workflow counts the version up through those pull requests as though each were tagged, and tags only the newest version, on the head of `main`.
+  The pull requests merged after the last one that raised the version leave it, so the head carries that version too; a tag on an older commit, whose workflows differ from `main`'s, would be a change of a workflow that the workflow's `GITHUB_TOKEN` may not make (#4058).
+  At most one release a day (#1548): the workflow runs every hour, and a run counts the version only once the newest release is a day old, then tags it and releases it, as a GitHub Release whose notes list the pull requests since the previous release by label (`.github/release.yml`).
+  The versions between two releases are counted, never tagged (#3189).
   Before 1.0.0 the releases are pre-releases, as the versions are initial development (SemVer §4).
   Under daily work a release thus comes about an hour later each day, as the first hourly run past the day.
-  Until 2026-10-30 every push to `main` released each version it brought, up to 56 releases a day.
   A manual run (`gh workflow run release.yml`) versions and releases at once, whatever the newest release's age.
   A run that pushed its tag but failed before the release leaves it to the next run, which releases that tag as it is; the pull requests after it wait for the release after, so that no tag stays without a release.
   The major version is raised only at the maintainer's request, by a manual run on the head of `main` (`gh workflow run release.yml -f bump=major`).
@@ -382,7 +372,6 @@ Since 2026-10-17 every change reaches `main` through a pull request; the queue o
   So the tags are the only record: `Cargo.toml` has no version (Cargo takes `0.0.0`, and the crates are not published), and the build script `build.rs` of the converter and the game gives their `--version` from `git describe`: `0.4.2` on a tag, `0.4.2-3-gabc1234` three commits after it.
 * **Usage.**
   Every pull request's description ends with its Claude Code usage, written by `tools/usage/pr_usage.py` after `gh pr create` and again when the work on it is over (§3.5, `docs/usage.md`).
-  Until 2026-10-17 a session's usage went into a row of `docs/usage.md` through a pull request of its own; that cost a CI run and a commit on `main` each time, and a session is not a unit of work.
 * **Without an issue:** the daily `Dependencies: cargo update` pull request (`Cargo.lock` and `uv.lock` alone, label `deps`), which the Dependencies workflow opens as its app and auto-merges (§3.3).
 * **Protection.**
   A ruleset on `main` for everyone, the repository's administrators included: changes only through a pull request, with the Linux, Windows, cargo deny and Mutants checks green (Mutants since #2690); no force pushes, no deletion.
