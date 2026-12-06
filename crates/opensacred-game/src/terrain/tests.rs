@@ -1,4 +1,3 @@
-
 use opensacred_data::world::{Cell, Layer, LayerCell};
 
 use super::*;

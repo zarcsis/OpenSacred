@@ -1,4 +1,3 @@
-
 use std::collections::BTreeMap;
 
 use opensacred_data::luau::Entry;

@@ -1,4 +1,3 @@
-
 use opensacred_data::tables::{BalanceValue, BalanceVariable};
 
 use super::*;

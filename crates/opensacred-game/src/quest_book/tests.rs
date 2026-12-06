@@ -1,4 +1,3 @@
-
 use super::*;
 
 /// A spot is lit by the pointer over it alone: a mark, an arrow, a row wherever along it

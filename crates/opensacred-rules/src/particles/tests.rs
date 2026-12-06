@@ -1,4 +1,3 @@
-
 #[test]
 fn the_heroic_courages_pulse_runs_out_across_its_rings_and_the_dagger_stares_rays_swell() {
     assert!(GladRings::new(1014, 40.0).is_none());
