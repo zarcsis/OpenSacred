@@ -3639,7 +3639,8 @@ pub(crate) struct TentacleAura {
 /// A hell disk's move of `dt` seconds at `speed` along its `heading` in three dimensions on its
 /// `level` (`0x5A7F4B`, #2115), toward `aim`, its target's neck, else its root, else 50 of the
 /// models' frame over its caster's neck, where it `hovers`, slowing within 10 and stopping within
-/// 6; its heading turns toward its aim once more than its slack off it. Its speed, its turns and
+/// 6, or a point of its way there ([`disk_way`]); its heading turns toward its aim once more than
+/// its slack off it. Its speed, its turns and
 /// its distances are the effects' frame's ([`homing`], #4234). A cell it may not pass
 /// turns it back about the vertical and undoes its move; at or below the ground its heading turns
 /// up (the original flips its vertical part, **estimate**: only while it goes down, so that it
@@ -3676,6 +3677,41 @@ fn hell_disk(
     }
     heading
 }
+
+/// Where a hell disk at `from` heads on its way to `aim` over the cells it may pass (`passes`):
+/// `aim` itself while the line to it on the ground crosses only those, else the centre of the
+/// farthest cell of the way of the fewest steps to a cell beside `aim`'s
+/// (`opensacred_rules::ways::path_beside`, within its window of 64 cells about the disk's) that the
+/// line from the disk reaches, at `aim`'s height, so that it flies round a wall or a fence that
+/// the original's beats against (#4330); `aim` itself again where the way's end is reached and
+/// `aim`'s own cell may not be passed. `None` where no way leads there.
+fn disk_way(from: Vec3, aim: Vec3, passes: impl Fn(crate::paths::Cell) -> bool) -> Option<Vec3> {
+    let (here, there) = (from.xz(), aim.xz());
+    if crate::paths::clear(here, there, &passes) {
+        return Some(aim);
+    }
+    let way = crate::paths::path_beside(
+        (crate::paths::cell_of(here.x, here.y), ()),
+        crate::paths::cell_of(there.x, there.y),
+        |()| true,
+        |(cell, ())| {
+            crate::paths::around(cell, &passes)
+                .map(|next| (next, ()))
+                .collect()
+        },
+    )?;
+    let point = way
+        .iter()
+        .skip(1)
+        .rev()
+        .map(|&(cell, ())| crate::paths::centre(cell))
+        .find(|&point| crate::paths::clear(here, point, &passes));
+    Some(point.map_or(aim, |point| Vec3::new(point.x, aim.y, point.y)))
+}
+
+/// How long a hell disk that found no way to a creature leaves it be (#4330): a foe it may not
+/// reach is not taken again, nor a way to its caster searched again, for so many seconds.
+const UNREACHED: f32 = 1.0;
 
 /// A homing flight's turn and step (`0x5A7DBF` to `0x5A853E`), all of it in the effects' frame in
 /// three dimensions (`iso::in_flight_3d`; docs/re/effects.md, "The frames of the offsets about a
@@ -3715,7 +3751,9 @@ fn doom(time: Res<Time>, mut heroes: Query<&mut Effects, With<Body>>) {
 }
 
 /// Flies each hell disk on its target at its speed, the nearest hostile creature within its
-/// look else, hovering over its caster with none ([`hell_disk`]); once a second it strikes the
+/// look else, hovering over its caster with none ([`hell_disk`]), round what blocks its line by
+/// a way over the cells it may pass, leaving a foe that no way reaches for a moment
+/// ([`disk_way`], [`UNREACHED`]); once a second it strikes the
 /// first creature it touches and turns to the nearest other, else the same (`0x5A7DE0`,
 /// `0x5AF93F`). A soul flies along its heading, which turns toward its target's neck, else its
 /// caster's within 50 at random along each of the effects' frame's axes on the ground, rolled anew
@@ -3752,8 +3790,13 @@ fn disk(
         ),
         (Without<Body>, Without<Disk>, Without<Dies>),
     >,
+    mut unreached: Local<std::collections::HashMap<(Entity, Entity), f32>>,
 ) {
     let dt = time.delta_secs();
+    unreached.retain(|_, left| {
+        *left -= dt;
+        *left > 0.0
+    });
     for (entity, mut disk, mut transform) in &mut disks {
         disk.left -= dt;
         disk.cooldown = (disk.cooldown - dt).max(0.0);
@@ -3803,12 +3846,22 @@ fn disk(
             }
             continue;
         }
+        // The foes it found no way to lately, which it leaves be ([`UNREACHED`]).
+        let unreachable: Vec<Entity> = unreached
+            .keys()
+            .filter(|&&(disk, _)| disk == entity)
+            .map(|&(_, target)| target)
+            .collect();
         let live = |target: Entity| {
             creatures
                 .get(target)
                 .ok()
                 .filter(|(_, _, way, mind, health, _)| {
-                    way.creature && way.level == level && mind.hostile() && health.current > 0
+                    !unreachable.contains(&target)
+                        && way.creature
+                        && way.level == level
+                        && mind.hostile()
+                        && health.current > 0
                 })
         };
         let nearest = |not: Option<Entity>| {
@@ -3816,6 +3869,7 @@ fn disk(
                 .iter()
                 .filter(|(target, at, way, mind, health, _)| {
                     Some(*target) != not
+                        && !unreachable.contains(target)
                         && way.creature
                         && way.level == level
                         && mind.hostile()
@@ -3877,10 +3931,27 @@ fn disk(
                         .map(|neck| neck + Vec3::Y * spells::DISK_HOVERS * crate::iso::MODEL_SCALE),
                 };
                 if let Some(aim) = aim {
+                    // Round what blocks the line to it, by a way over the cells it may pass; a
+                    // foe that no way reaches is left for another, and with no way to its caster
+                    // it flies straight on, as the original's does (#4330).
+                    let whom = goal.unwrap_or(disk.caster);
+                    let toward = match unreached.entry((entity, whom)) {
+                        std::collections::hash_map::Entry::Occupied(_) => aim,
+                        std::collections::hash_map::Entry::Vacant(left) => {
+                            disk_way(transform.translation, aim, |cell| {
+                                heights.passes(cell, level)
+                            })
+                            .unwrap_or_else(|| {
+                                debug!("spells: {entity} finds no way to {whom}");
+                                left.insert(UNREACHED);
+                                aim
+                            })
+                        }
+                    };
                     let heading = hell_disk(
                         &mut transform,
                         heading,
-                        (aim, goal.is_none()),
+                        (toward, goal.is_none() && toward == aim),
                         (disk.speed, dt),
                         level,
                         &heights,
@@ -5005,6 +5076,11 @@ mod tests {
 
     /// The ground of sector (0, 0) walked on, but for the cells of the column `wall` where one is.
     fn ground(wall: Option<i32>) -> crate::terrain::Heights {
+        ground_by(|x, _| Some(x) == wall)
+    }
+
+    /// One sector of flat ground whose cells that `closed` takes may not be walked on.
+    fn ground_by(closed: impl Fn(i32, i32) -> bool) -> crate::terrain::Heights {
         use opensacred_data::world::{Cell, SIDE, Sector};
         let cell = |ground| Cell {
             tile: 0,
@@ -5019,7 +5095,8 @@ mod tests {
         let cells = (0..SIDE * SIDE)
             .map(|k| {
                 let x = i32::try_from(k % SIDE).unwrap_or(0);
-                cell(if Some(x) == wall { 0x41 } else { 0x40 })
+                let y = i32::try_from(k / SIDE).unwrap_or(0);
+                cell(if closed(x, y) { 0x41 } else { 0x40 })
             })
             .collect();
         let mut heights = crate::terrain::Heights::default();
@@ -5073,6 +5150,61 @@ mod tests {
         // Turned the whole way: along its line.
         let (heading, _) = homing(right, to, |angle| angle, 10.0);
         assert!(heading.dot(to.normalize()) > 0.999);
+    }
+
+    #[test]
+    fn a_hell_disk_heads_round_a_fence_by_its_way() {
+        // A fence along the column 5 from the row 0 to the row 8, open beyond.
+        let fence = |x: i32, y: i32| x == 5 && (0..=8).contains(&y);
+        let passes = |(x, y): crate::paths::Cell| !fence(x, y);
+        let at = |x: f32, y: f32, height: f32| {
+            Vec3::new(
+                (x + 0.5) * crate::iso::CELL,
+                height,
+                (y + 0.5) * crate::iso::CELL,
+            )
+        };
+        // A clear line: the aim itself.
+        let (open, beyond) = (at(3.0, 10.0, 50.0), at(7.0, 10.0, 100.0));
+        assert_eq!(disk_way(open, beyond, passes), Some(beyond));
+        // Across the fence: the farthest cell of its way round by the opening that it reaches in
+        // a straight line, at the aim's height.
+        let (from, aim) = (at(3.0, 4.0, 50.0), at(7.0, 4.0, 100.0));
+        let point = disk_way(from, aim, passes).expect("a way round");
+        assert_eq!(point.y, 100.0);
+        let cell = crate::paths::cell_of(point.x, point.z);
+        assert!(cell.0 < 5 && cell.1 > 4, "{cell:?}");
+        assert!(crate::paths::clear(from.xz(), point.xz(), passes));
+        // Closed along the whole window: no way.
+        assert_eq!(disk_way(from, aim, |(x, _)| x != 5), None);
+        // Flown by its way, it comes round to its aim within three seconds, where the line
+        // straight at it beat against the fence.
+        let heights = ground_by(fence);
+        let fly = |by_way: bool| {
+            let mut transform = Transform::from_translation(from);
+            let mut heading = Vec3::Y;
+            for _ in 0..180 {
+                let toward = if by_way {
+                    disk_way(transform.translation, aim, |cell| {
+                        heights.passes(cell, None)
+                    })
+                    .unwrap_or(aim)
+                } else {
+                    aim
+                };
+                heading = hell_disk(
+                    &mut transform,
+                    heading,
+                    (toward, false),
+                    (spells::DISK_SPEED, 1.0 / 60.0),
+                    None,
+                    &heights,
+                );
+            }
+            (transform.translation.xz() - aim.xz()).length()
+        };
+        assert!(fly(true) < crate::iso::CELL, "{}", fly(true));
+        assert!(fly(false) > 2.0 * crate::iso::CELL, "{}", fly(false));
     }
 
     #[test]
