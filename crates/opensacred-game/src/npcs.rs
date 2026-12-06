@@ -346,6 +346,10 @@ struct Placement {
     /// A fill's black rider on its horse, which a sector's coming in seats again on the horse
     /// kept beside it (`0x493E2B`, #2288).
     rides: bool,
+    /// A fill's black rider, riding or thrown off its horse, whose weapon is made at its level
+    /// on bronze's scale (`FillSector`'s `0x5522D0` at `0x47EAFE`, #4322).
+    #[serde(default)]
+    bronze_arms: bool,
     /// The texture its item names (`+0x08`), relative to the asset directory.
     texture: Option<String>,
     /// The position's layer: a cell's third number, a `DefPos`'s fourth.
@@ -1255,6 +1259,7 @@ fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Placement {
         horse_class: 0,
         stock: None,
         rides: false,
+        bronze_arms: false,
         cell: (0, 0),
         drawn: None,
         home: None,
@@ -4718,6 +4723,7 @@ impl Makers {
             },
             stock: (record.kind == CREATE_NPC).then(|| stock_of(ops)).flatten(),
             rides: false,
+            bronze_arms: false,
             cell: (x, y),
             drawn: if record.kind == CREATE_OBJ {
                 drawn_at(ops)
@@ -7089,9 +7095,10 @@ pub fn place(
 /// Makes a fill's black horse's rider (`FillSector` at `0x47E863`–`0x47EFA5`, #2288): a 256 at
 /// the horse's cell `cell` and heading, a hostile boss of the undead's side at the run's level
 /// `shared` held as a boss's (`0x564D60(L, 1, 0)`), holding the magic short bow or the tribal
-/// axe by a coin, made at its level on bronze's scale (the item maker's `0x5D5080`, as [`spawn`]
-/// makes every held item, #2338), seated on the horse `horse` ([`seat_rider`]); no `MakeGroup`
-/// items, spells or group.
+/// axe by a coin, made at its level brought to bronze's scale on the run's difficulty
+/// (`0x5522D0` at `0x47EAFE`, the item maker's `0x5D5080`, as [`spawn`] makes every held item,
+/// #2338, #4322), seated on the horse `horse` ([`seat_rider`]); no `MakeGroup` items, spells or
+/// group.
 fn black_rider(
     commands: &mut Commands,
     (npcs, streamer): (&mut Npcs, &mut Streamer),
@@ -7134,6 +7141,7 @@ fn black_rider(
     rider.side = UNDEAD_SIDE;
     rider.rank = fight::Rank::Boss;
     rider.rides = true;
+    rider.bronze_arms = true;
     let big = rider.creature.1 & crowd::BIG != 0;
     let level = fight::Rank::Boss.held(shared, Some(values), BLACK_RIDER, big, &npcs.fight);
     let entity = spawn(
@@ -8834,11 +8842,13 @@ fn spawn(
             hardened: rules.hardened(minds::hostile_to_heroes(placement.side, creature)),
             ..placement.base.0
         });
-        // A black rider's weapon on bronze's scale whatever the difficulty (`0x54B130`, #2338).
-        let held_difficulty = if placement.rides {
-            opensacred_rules::drops::Difficulty::Bronze
+        // A fill's black rider's weapon at its level brought to bronze's scale, on the run's
+        // difficulty, which the item maker reads itself (`0x5522D0` at `0x47EAFE`, `0x182EE44`
+        // at `0x5D55A3`, #4322); a riding one of a save older than its mark by its ride.
+        let held_grade = if placement.bronze_arms || placement.rides {
+            rules.on_bronze(grade)
         } else {
-            rules.difficulty()
+            grade
         };
         let arms = Arms {
             base,
@@ -8848,7 +8858,8 @@ fn spawn(
                 .holding
                 .iter()
                 .map(|&held| {
-                    let values = templates.make(held.item, grade, (held_difficulty, 0), &mut dice);
+                    let values =
+                        templates.make(held.item, held_grade, (rules.difficulty(), 0), &mut dice);
                     (held, values)
                 })
                 .collect(),
