@@ -2,7 +2,7 @@
 
 ## Summary
 
-* **Platforms:** Windows 11 x64 is the main one; Linux and macOS on Apple silicon are second, with the same functionality (macOS since 2026-11-28, #3956); Android comes after version 1.0 and by a separate decision; the browser version was dropped on 2026-10-23.
+* **Platforms:** Windows 11 x64 is the main one; Linux and macOS on Apple silicon are second, with the same functionality (macOS since 2026-11-28, #3956); Android comes after version 1.0 (the maintainer's decision of 2026-12-06, #4331); the browser version was dropped on 2026-10-23.
   Everything builds from one codebase on Bevy and wgpu.
 * **Sound:** Kira through `bevy_kira_audio`; the sound and the music as Opus in Ogg, decoded through libopus (#701).
   Sound events are taken from the original's 175 profiles, converted to RON.
@@ -20,7 +20,7 @@
 | Windows 11 x64 | `x86_64-pc-windows-msvc`, Build Tools 2026 | the main one; Vulkan, DX12 as fallback; the assets in `assets/` of the working directory, or, for the packaged build, in `%LOCALAPPDATA%\OpenSacred\assets`, where its first start converts them (#1495, #1498) | M2–M6 |
 | Linux x86-64 | `x86_64-unknown-linux-gnu` | Vulkan; XDG directories; CI builds the workspace and runs its tests on Linux (docs/03 §5), and no release is made for it yet | M8, after version 1.0 |
 | macOS on Apple silicon | `aarch64-apple-darwin` | Metal; a player's build from source played natively on an Apple M1 Max on 2026-11-28 (#3937); the XDG directories under the home for now, the system's under `~/Library` to come (#3954), with the locator's places for a Mac's installation (#3953) and the first start's folder dialog (#3955); no CI job and no release yet; Intel Macs are not a target (PLAN.md §1.2) | M8, after version 1.0 |
-| Android | `aarch64-linux-android` through cargo-ndk and Gradle | touch controls, a smaller streaming radius, ASTC textures (#702), assets in app storage | M8, by decision |
+| Android | `aarch64-linux-android` through cargo-ndk and Gradle | touch controls, a smaller streaming radius, ASTC textures (#702), assets in app storage | M8, after version 1.0 |
 
 ## 2. Sound
 
@@ -55,7 +55,7 @@ Done with M5 (#1093); docs/re/sound.md, "The sources: what plays, and what `open
   `bevy_gilrs` is linked; the game reads no gamepad yet.
   It comes after version 1.0, in M8 (the maintainer's decision of 2026-11-09, #1097); its layout is the project's own, the original having none, and waits for the maintainer.
 * **Remapping:** the game's own module `controls` (#1553): every action and its keys in `controls.toml` beside `settings.toml`, the defaults the original's (docs/10 §9); `leafwing-input-manager` is not used, its action states adding nothing a list of keys per action lacks.
-* **Touch input:** only for Android, after the platform decision.
+* **Touch input:** only for Android, in M8.
 * Text (the hero's name, the saves' names, the console) is typed through Bevy's keyboard input, by winit; the game enables no IME.
 
 ## 4. Video
@@ -143,10 +143,9 @@ The saves came with M5 (#1095) and the options window with M6 (#1096, #2340).
 
 ## Open questions
 
-1. Whether Android is needed: a decision after version 1.0.
-2. How the release's macOS build reaches the players, Apple's notarization needing the paid Apple Developer Program: PLAN.md §13.
+1. How the release's macOS build reaches the players, Apple's notarization needing the paid Apple Developer Program: PLAN.md §13.
 
-Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2), the codecs of the WMV movies (docs/02, §10.3).
+Closed on 2026-10-16: the container and codecs of `sound.pak` (docs/02, §10.2), the codecs of the WMV movies (docs/02, §10.3); on 2026-12-06, whether Android is needed: it is, in M8 after version 1.0, by the maintainer's decision (#4331).
 
 ## Sources
 
