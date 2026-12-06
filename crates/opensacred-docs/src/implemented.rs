@@ -53,16 +53,16 @@ fn cited_notes(text: &str) -> BTreeSet<String> {
     notes
 }
 
-/// The line `Implemented in …` of each note that the code of `all`, the checkout's files at
-/// `root`, cites.
+/// The sources of `crates/` among `all`, the checkout's files at `root`, whose comments cite each
+/// note of `docs/re/`, this crate's left out.
 ///
 /// # Errors
 ///
 /// A source that cannot be read.
-pub fn lines(root: &Path, all: &[String]) -> io::Result<BTreeMap<String, String>> {
-    let mut citers: BTreeMap<String, Citers> = BTreeMap::new();
+pub fn citing(root: &Path, all: &[String]) -> io::Result<BTreeMap<String, BTreeSet<String>>> {
+    let mut found: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for path in all {
-        let Some((krate, rest)) = path
+        let Some((krate, _)) = path
             .strip_prefix("crates/")
             .and_then(|rest| rest.split_once('/'))
         else {
@@ -74,7 +74,29 @@ pub fn lines(root: &Path, all: &[String]) -> io::Result<BTreeMap<String, String>
         }
         let text = fs::read_to_string(root.join(path))?;
         for note in cited_notes(&prose(path, &text)) {
-            let entry = citers.entry(note).or_default();
+            found.entry(note).or_default().insert(path.clone());
+        }
+    }
+    Ok(found)
+}
+
+/// The line `Implemented in …` of each note that the code of `all`, the checkout's files at
+/// `root`, cites.
+///
+/// # Errors
+///
+/// A source that cannot be read.
+pub fn lines(root: &Path, all: &[String]) -> io::Result<BTreeMap<String, String>> {
+    let mut citers: BTreeMap<String, Citers> = BTreeMap::new();
+    for (note, paths) in citing(root, all)? {
+        let entry = citers.entry(note).or_default();
+        for path in paths {
+            let Some((krate, rest)) = path
+                .strip_prefix("crates/")
+                .and_then(|rest| rest.split_once('/'))
+            else {
+                continue;
+            };
             if let Some(inner) = rest.strip_prefix("src/") {
                 entry
                     .modules
@@ -82,7 +104,7 @@ pub fn lines(root: &Path, all: &[String]) -> io::Result<BTreeMap<String, String>
                     .or_default()
                     .insert(module(inner));
             } else {
-                entry.tests.insert(path.clone());
+                entry.tests.insert(path);
             }
         }
     }

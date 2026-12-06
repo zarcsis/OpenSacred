@@ -7,8 +7,10 @@
 //! ([`checks`]). The command prints what an audit targets ([`report`]) and the impact list of a
 //! diff ([`mod@impact`]), moves a note's observations into its evidence journal
 //! ([`mod@evidence`]), lists what a change to the notes lost ([`mod@preserved`]) and the gap
-//! markers of the issues a pull request closes ([`mod@gaps`]).
+//! markers of the issues a pull request closes ([`mod@gaps`]), and ranks and slices the
+//! subsystems for the recurring audit ([`mod@audit`]).
 
+pub mod audit;
 pub mod checks;
 pub mod evidence;
 pub mod gaps;

@@ -48,11 +48,13 @@ UPDATE_GAME_REFERENCE=1 cargo nextest run -p opensacred-game -E 'test(reference)
 UPDATE_SCREENSHOTS=1 cargo nextest run --workspace --run-ignored only -E 'test(scene)'
 UPDATE_SAVES_LAYOUT=1 cargo nextest run -p opensacred-game -E 'test(/saves::layouts/)'   # once saves::VERSION is raised
 cargo run -p opensacred-docs -- report                         # what an audit targets
+cargo run -p opensacred-docs -- audit                          # the subsystems by their churn since their last audit
 ```
 
 ## Work order
 
 - The queue is the open issues that the sessions' account or the daily update's app filed; another's are the maintainer's to triage. Take the earliest milestone first, M6 always before M7, and within a milestone by the label, from the highest: `deps`, `infra`, `docs`, `research`, `bug`, `feature`; an issue without a milestone counts in the earliest open one. A problem found along the way becomes an issue of its own.
+- When the earliest milestone's queue is empty, audit the top subsystem of `opensacred-docs audit` by the skill `audit`, which hands its passes to subagents; its pull requests' titles begin `Audit: <subsystem>`.
 - Hand every reading of the original (the Ghidra project, the running original, the data) and the writing of `docs/re/`, `docs/02-data-formats.md` and `docs/decisions/` to the subagent `researcher`, and an issue labeled `research` or `docs` whole; write the code from its notes, commit, and keep the issue and its pull request (docs/03 §3.3). One researcher holds the original at a time; related issues go to one researcher in one brief.
 - A question of design, a choice between approaches, a decision whose harm to the play cannot be ruled out at a glance, or a reading the researcher could not close goes to the subagent `architect`, started rarely. Start either with no model and no effort of your own.
 - The dependencies are updated daily by a workflow, without a session (docs/03 §3.3). When its update did not merge, fix the cause in a pull request of your own, or hold the package in `tools/deps/holds.toml` with the `deps` issue that tells why; the hold goes with that issue's fix. Leave `Cargo.lock` and `uv.lock` alone unless the task is about dependencies.

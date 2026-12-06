@@ -65,6 +65,7 @@ A file's line is changed by changing its header.
 
 ## `crates/opensacred-docs`
 
+- `crates/opensacred-docs/src/audit.rs`: The recurring audit's tools, which the skill `audit` runs
 - `crates/opensacred-docs/src/checks.rs`: The documents' debt, held by ratchets
 - `crates/opensacred-docs/src/evidence.rs`: The evidence journal's mover
 - `crates/opensacred-docs/src/gaps.rs`: The gaps of the issues that a pull request closes
