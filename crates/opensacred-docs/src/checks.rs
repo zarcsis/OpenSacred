@@ -142,7 +142,7 @@ fn worded(c: char) -> bool {
 
 /// The addresses of the original's image in `text`: its hexadecimal numbers of six or seven
 /// digits within [`IMAGE`], each as written and as its value.
-fn addresses(text: &str) -> Vec<(&str, u32)> {
+pub(crate) fn addresses(text: &str) -> Vec<(&str, u32)> {
     let mut found = Vec::new();
     let mut from = 0;
     while let Some(at) = text[from..].find("0x").map(|at| from + at) {
@@ -206,7 +206,7 @@ fn phrasings(line: &str) -> Vec<String> {
 
 /// The titles in quotes that `after`, the text after a document's name, cites: `, "A"`,
 /// `, "A" and "B"`.
-fn quoted(after: &str) -> Vec<&str> {
+pub(crate) fn quoted(after: &str) -> Vec<&str> {
     let mut titles = Vec::new();
     let mut rest = after.strip_prefix(')').unwrap_or(after);
     loop {
@@ -228,7 +228,7 @@ fn quoted(after: &str) -> Vec<&str> {
 
 /// The decisions' rows that `text` cites, each as its file's name and its title made
 /// [`plain`]: `docs/decisions/fight.md, "Bosses and champions levelled when made"`.
-fn cited_rows(text: &str) -> Vec<(String, String)> {
+pub(crate) fn cited_rows(text: &str) -> Vec<(String, String)> {
     const DECISIONS: &str = "docs/decisions/";
     let mut found = Vec::new();
     for (at, _) in text.match_indices(DECISIONS) {

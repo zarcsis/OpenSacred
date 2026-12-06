@@ -83,6 +83,7 @@ cargo run -p opensacred-docs -- report                         # what an audit t
 3. `cargo nextest run --workspace`; if the task touches the game files, with `--run-ignored all`.
 4. After changing dependencies, `cargo deny check`.
 5. After changing `opensacred-rules`, `opensacred-data` or `opensacred-formats`, the mutants of the branch's lines, as CI's Mutants check tests them: `git diff origin/main > <scratch>/branch.diff`, then `cargo mutants --in-diff <scratch>/branch.diff -p opensacred-rules -p opensacred-data -p opensacred-formats --test-package opensacred-rules,opensacred-data,opensacred-formats --output <scratch>`. Kill each missed mutant with a test, or exclude an equivalent one in `.cargo/mutants.toml` with its reason (docs/03 §3.4).
+6. `cargo run -p opensacred-docs -- impact`: read each passage it lists, bring those the change left stale in line, and name in the pull request's description what you read and what you changed.
 
 Hooks run steps 1–3 without the game files (`cargo fmt` after each edit of a `.rs` file; clippy and nextest of the changed crates when you stop) and return a failure as the reason you cannot stop yet: fix it.
 

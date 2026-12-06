@@ -36,12 +36,13 @@ After the checks of `CLAUDE.md`, "Before finishing a task":
 
 ```bash
 git diff --stat origin/main HEAD                  # only the task's files
+cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or follows the lines changed (CLAUDE.md's step 6)
 git push -u origin <branch>
 gh pr create --assignee @me --label <issue's label> --title "Scope: what (#N)" --body-file <scratch>/pr.md
 uv run python -I tools/usage/pr_usage.py <PR> --update
 ```
 
-The body follows `.github/pull_request_template.md`: `Closes #N` on its first line, then what and why, the checks run locally, the documents updated, the rules.
+The body follows `.github/pull_request_template.md`: `Closes #N` on its first line, then what and why, the checks run locally, the documents updated and what the impact list named (read, and brought in line where the change left it stale), the rules.
 Run `gh pr create` as a command of its own: the merge guard looks its number up before a chain runs.
 A pull request that still owes commits is a draft (`--draft`) until it can merge.
 
