@@ -5,7 +5,7 @@ The project's goal is to **play Sacred Gold 2.28 (GOG) comfortably on modern har
 The tools work on the user's own installation, the GOG release or, for the converter alone, the Steam one (#1484); the repository holds no game files (§12).
 This document is self-contained; details are in `docs/01…10`, analysis scripts in `tools/` ([description](tools/README.md)).
 
-Claim status is marked with the words **confirmed** (verified on GOG release files with a script or a disassembler), **community-reported** (not verified on a file), **estimate** (model calculation) and **hypothesis**.
+A claim's status is one of the words of `CLAUDE.md`, "Documentation".
 
 ## Summary
 

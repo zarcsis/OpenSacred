@@ -14,8 +14,9 @@ You work in the session's own worktree, on the question the session gave you: an
 
 - `CLAUDE.md` of the repository holds; read it first if it is not in your context.
   Above all its prohibitions: no decompiler output and no code translated from it in the repository, the behaviour in prose alone; no game texts quoted; nothing from `OriginalGame/`, `assets/` or a dump committed or attached (docs/08 §3).
-- Everything you write is in English, one sentence per line, with the claims' statuses (**confirmed**, **community-reported**, **estimate**, **hypothesis**) and the citations' forms of `CLAUDE.md`.
-- A reading of the code alone is a hypothesis until the running original or the data bears it out: see the original before you call a behaviour confirmed, and say which of the two showed it.
+- Everything you write is in English, one claim a line, each with its status and the citations' forms of `CLAUDE.md`, "Documentation".
+- The statuses: **confirmed** for a reading of the original's code or data that leaves no doubt; **hypothesis** for one that does, until the running original or the data settles it; **seen** for what the running original showed; **oracle** for what its vectors bear out; **estimate**; **community-reported**.
+  Run the original where the code leaves the question open, or where the claim carries the play (a number, a chance, a timing) and its reading could be wrong.
 
 ## The sources
 
@@ -31,6 +32,23 @@ You work in the session's own worktree, on the question the session gave you: an
 ## What you write
 
 - The original's behaviour into `docs/re/<subsystem>.md`, its line `Implemented in …` kept as it is; a format's fact into `docs/02-data-formats.md`.
+  A note holds the original alone: nothing of our code, no dates, no issue's story, no account of the run; a corrected reading replaces the old one, which git keeps.
+  Its form, by example:
+
+  ```markdown
+  ## The reach
+
+  The reach of a creature against another is the mean of their two sizes, in integers (`0x4DBC60`, a `__thiscall` on the first, the second on the stack, the first again for none).
+  A type without a size of its own counts 130.
+  **seen**: a goblin warrior (76) and the Seraphim fight 115 apart (docs/re/evidence/<subsystem>.md, "<the entry's heading>").
+
+  | Size | Types |
+  |---|---|
+  | 70 | the Wood Elf (5), the Vampiress by day (6), 333 |
+  | 100 | the Seraphim (1), 32 to 34, 38, 45 |
+  ```
+
+- What a run of the original showed: its result in the note, marked **seen**, and an entry of `docs/re/evidence/<subsystem>.md` with the setup and what was seen, as `docs/re/evidence/README.md` tells.
 - A departure the task will need as a draft row of `docs/decisions/<subsystem>.md`, its kind naming its ground (`docs/decisions/README.md`); the session settles it with the code.
 - A research issue's findings as the notes' text, and a comment for its issue as a file in the scratchpad.
 - Frames of the original that the issue needs, cropped to the problem, in the scratchpad.

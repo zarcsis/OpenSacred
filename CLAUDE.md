@@ -154,21 +154,45 @@ Hooks in `.claude/settings.json` automate steps 1–3 without the game files: `c
 
 ## Documentation
 
-- Claim statuses: **confirmed**, **community-reported**, **estimate**, **hypothesis** (PLAN.md).
-- A newly found fact about a format goes into `docs/02-data-formats.md`; a resolved open question is removed from the lists in PLAN.md §13 and in `docs/`.
-- Recovered logic of the original goes into `docs/re/<subsystem>.md`; the line `Implemented in …` at the note's head names the modules that follow it, and is kept as modules come and go.
-- Deliberate deviations from the original's behavior go into `docs/decisions/`, a row each in its subsystem's table (`docs/decisions/README.md`).
-- Claude Code usage goes into each pull request's description, not into a file ("Issues and pull requests"; docs/usage.md).
+The documents and the comments are written for the AI sessions that read them.
+Each kind of fact has one place, so that no copy of it can go stale:
+
+| Fact | Its one place | Elsewhere |
+|---|---|---|
+| What the original does: its behaviour, formulas, fields | `docs/re/<subsystem>.md`; a format's fact `docs/02-data-formats.md` | The code that follows it: the address, its own contract, a citation |
+| The original's addresses and offsets | The note, and the code item or line that follows them | Nowhere else |
+| A value of the original compiled into our code | The note states it; the code holds it as a named constant | The constant's doc names the address, not the value |
+| What our game does | The code: headers, item docs, tests | Not in the notes; a decision's row tells the departure alone |
+| Why the game departs from the original | A row of `docs/decisions/` (`docs/decisions/README.md`) | The code that departs cites the row |
+| What the game does not do yet | Its open issue, and one `Not followed (#N):` comment at the code site | Not in the notes or the rows |
+| How a fact of the original was found | The claim's status, and an entry of `docs/re/evidence/<subsystem>.md` or a test | The note: the status and the citation |
+| History: when, by which issue, what came before | git, the pull requests and the issues; `PLAN.md` §10 by milestone | Nowhere else |
+
+- A claim's status is one of: **confirmed** (read in the original's code or data, unambiguous), **seen** (seen in the running original), **oracle** (run through the oracle's vectors), **hypothesis** (a reading not settled), **estimate** (a number reckoned, not read), **community-reported** (another project's claim, not checked).
+  A note's head may name its default status; a claim of another status says it.
+- A note of `docs/re/` holds the original alone: no text about our code, no dates, no "since #N" or "read again", no account of how a fact was found; its open questions are its "Open" list.
+- What a run of the original showed goes into the note as its result, marked **seen** and citing its entry of `docs/re/evidence/<subsystem>.md`; the journal's form is `docs/re/evidence/README.md`.
+- New and rewritten text: one claim a line, at most about 400 characters; enumerations (types, values, states, flags) as tables or lists; formulas in code spans; a term named once, then used.
+  Older text is brought to these rules as it is rewritten, and subsystem by subsystem by the audit of #4335.
 - One sentence per line in the documents (`docs/`, `PLAN.md`, `tools/README.md`): two changes to one paragraph then touch different lines. A list item's later sentences are indented to stay in it.
+- A resolved open question leaves the lists in PLAN.md §13 and in `docs/`.
+- The line `Implemented in …` at a note's head names the modules that follow it, and is kept as modules come and go.
+- Claude Code usage goes into each pull request's description, not into a file ("Issues and pull requests"; docs/usage.md).
 - Every source file of `crates/` begins with a header, its `//!` doc comment (a shader's first `//` comment), that tells what the file holds (a `tests.rs` that holds a module's tests alone needs none); the header's first words are the file's line in `docs/11-code-map.md`. After adding, removing or renaming a file, or changing a header's first sentence, make the map again (`UPDATE_CODE_MAP=1 cargo nextest run -p opensacred-docs`) and commit it.
-- A change that does what a header, a comment, a note or a decision's row says the game does not do yet ("not followed", "not yet", "left out", "waits for #N") corrects that text in the same pull request: Grep `crates/` and `docs/` for the thing's number, name or address.
+- A change that does what a `Not followed (#N):` comment, a note or a decision's row says the game does not do yet removes or corrects that text in the same pull request: Grep `crates/` and `docs/` for `#N`, the thing's name and its address.
 
 ## Code conventions
 
 - Identifiers, CLI and error messages, doc comments, comments and configuration files (`*.toml`, CI) are in English, like everything else.
 - Every text file is UTF-8 without a BOM with LF line ends, on every platform: the sources, the documents, the configuration, what the converter writes (the masters and the game's assets), what the game writes (its settings, logs, saves) and the tools' outputs. Where a platform's default differs, the code says so: RON through a `PrettyConfig` whose `new_line` is `\n` (the default writes `\r\n` on Windows), Python's text files opened with `encoding="utf-8", newline=""`. The original's files are read as they are, and what the converter makes of them follows the rule. A protocol that prescribes CRLF (the HTTP of remote control) is the exception. `.gitattributes` stores the repository's files with LF, and `.editorconfig` tells the editors the same.
-- Original names and addresses (`cEngine::simThread`, `0x60f060`) are mentioned in comments next to the code that implements the same behavior.
-- A comment tells what the code beside it does now, not how it came to be so. A new item goes before the doc comment of the item it precedes, never between a doc comment and its item.
+- A file's header (`//!`): what the file holds, in its first sentence; its main items as intra-doc links; the notes it follows and the decisions' rows it departs by, as citations. It retells no note, and stays under about 1,200 bytes.
+- An item's doc (`///`): its contract in our terms and units, in a sentence or two; the original's address or addresses it follows; a citation of the note's section where the contract is not enough; the decision's row where it departs. Each field of a struct has a doc of its own.
+- An inline comment (`//`) tells why a line is so, where the code does not show it.
+- A comment tells what the code beside it does now. It never holds a constant's value written out (it links the constant), a note's passage retold, or how the code came to be ("since #N", "before #N", "now", a date).
+- The original's names and addresses (`cEngine::simThread`, `0x60f060`) stand at the item or line that follows them, and nowhere else in the code; another comment links that item.
+- A value of the original written in the code is a named constant whose doc names its address.
+- A gap is told once, at its code site, as `// Not followed (#N): <what the original does that this does not>`, with its issue open.
+- A new item goes before the doc comment of the item it precedes, never between a doc comment and its item.
 - Dependency versions live in `[workspace.dependencies]` of the root `Cargo.toml`; crates pull them in with `workspace = true`.
 - Clippy rules live in `[workspace.lints.clippy]`. Numbers are converted with `From`/`TryFrom`, not `as`; outside tests, no `unwrap`/`expect` — return an error with context (file, record). A rule is suppressed only with `#[expect(clippy::…, reason = "…")]` and only when the code is genuinely better that way; do not rewrite code to satisfy a rule at the expense of clarity.
 - Paths inside the installation use the case from the manifest (`PAK/`, `World/`).
