@@ -244,9 +244,10 @@ impl crate::doings::Saves for Striking {
 }
 
 /// The hero's chain `+0x210`, the factor of its shots' rate, which its shot that goes on raises by
-/// 0.1 up to 1.5 and keeps for its later shots, a new click's, a walk's, a cast's and a save's
-/// alike, and which a strike's decision sets back to 1.0 (`opensacred_rules::minds::
-/// held_shot_chain`, `0x4DFC8D`, `0x4E1443`; seen, #3568); 1.0 where the hero has none.
+/// 0.1 up to 1.5, and a Ctrl click on the ground up to 1.7, and keeps for its later shots, a new
+/// click's, a walk's, a cast's and a save's alike, and which a strike's decision sets back to 1.0
+/// (`opensacred_rules::minds:: held_shot_chain`, `0x4DFC8D`, `0x4E1443`; seen, #3568); 1.0 where
+/// the hero has none.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ShotChain(pub f32);
 
@@ -320,7 +321,9 @@ pub(crate) fn aim(
     });
     let at_once = keys.pressed(crate::controls::Action::StrikeAtOnce);
     for (hero, transform, attack, playing) in &mut heroes {
-        // Where the cursor's line of sight meets the hero's height: the air it strikes.
+        // Where the cursor's line of sight meets the hero's height: the air it strikes, Ctrl held
+        // and no creature under the cursor, whatever it attacked before (docs/decisions/fight.md,
+        // "Ctrl click on the ground strikes the air").
         let along = (transform.translation.y - ray.origin.y) / ray.direction.y;
         let point = ray.origin + ray.direction.as_vec3() * along;
         aim.0 = picked.is_some() || at_once;

@@ -362,6 +362,8 @@ fn draw(
         )]
         let half = ring_half_side(size.max(0.0) as u32, hero);
         let r = f32::from(u16::try_from(half).unwrap_or(u16::MAX));
+        // At its creature's place, a riding hero's its horse's (docs/decisions/fight.md, "The
+        // riding hero's ring at the horse's place").
         let place = at.translation() + Vec3::Y * LIFT;
         // In the models' units, as the ring lies in its creature's frame (seen: the Seraphim's
         // ring 140 pixels across at the original's 768 high).

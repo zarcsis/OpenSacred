@@ -343,6 +343,9 @@ fn vanish(
             ..lies.body
         };
         if let Some(end) = undead::at_once(&body) {
+            // The holds before the body's end, which the original tests after a raised dead's
+            // sparks (docs/decisions/fight.md, "A held raised dead's sparks made after the hold's
+            // test").
             if held_at_once(corpse, on_death, talks) {
                 continue;
             }

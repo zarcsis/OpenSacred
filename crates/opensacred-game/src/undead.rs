@@ -123,7 +123,8 @@ impl Default for Dice {
 
 /// Whether `mind`'s creature of `rank`, falling to a strike (`plain`: no art's nor shot's),
 /// rises again, by a roll of `R(0, 100)` on `dice`, and, a skeleton warrior, the type it changes
-/// into, by two draws of `rand() % 3`: a magic skeleton or an undead goblin not risen yet and
+/// into, by two draws (`opensacred_rules::undead::change_faces`: `rand() % 3` each, the
+/// headless 112's first at even odds): a magic skeleton or an undead goblin not risen yet and
 /// neither a boss nor a champion, which its first fight marks as a rise does (`0x532E5A`,
 /// `0x532E8D`), or a skeleton warrior of any rank that has a part to lose (`0x532E3C`'s cases,
 /// #1260, none of which tests the mark, #3386); never where its killer is `banished`,
@@ -132,7 +133,9 @@ impl Default for Dice {
 /// the parameters `exorcism` lays it to rest for good first (`undead::exorcised`, a roll of
 /// `R(0, 99)`, #1727's M20). Before the sets cut it, the chance is halved where the fire's part of
 /// the killing `blow`, its whole damage and its fire's part, wins its roll, drawn first
-/// (`undead::fire_halves`), and again where the dead is [`Marked`] (`undead::halved`, #3385).
+/// (`undead::fire_halves`), and again where the dead is [`Marked`] (`undead::halved`, #3385). The
+/// fire's and the exorcism's rolls are drawn for those types alone (docs/decisions/fight.md, "The
+/// undead's dice drawn only for a type that may rise").
 pub fn rolls(
     dice: &mut Rng,
     mind: &Mind,
@@ -367,6 +370,7 @@ fn itself(world: &World, old: Entity) -> Itself {
 /// and its death's functions, a half, a third or a quarter of its most health and the mark that
 /// its next death is its last; a ring rises about it (781's variant 3, `puffs`, #1261).
 fn stand(world: &mut World, corpse: Entity, hostile: bool) {
+    // Not followed (#4411): the rise fades from the lying pose into its stance over 0.2 s.
     let (Some(dead), Some(level)) = (
         world.get::<Corpse>(corpse).copied(),
         world.get::<Health>(corpse).map(|health| health.level),
@@ -405,11 +409,11 @@ fn stand(world: &mut World, corpse: Entity, hostile: bool) {
 
 /// Changes the skeleton warrior `fallen`, which falls and `rises`, into the type of the change
 /// (`0x532E3C`'s cases 0 and 2 to 5, #1260): a body of that type, which lacks an arm or the head,
-/// takes its place on its cell and plays its dying clip `choice` (a death at a creature's hands
-/// where `by_creature`), to lie and rise as [`rise`] raises it; a head it loses it throws off
-/// as an item of damages rolled by its level (`0x550580`, `undead::HEAD`,
-/// `crate::drops::fling_head`), from its place (**hypothesis** for its neck's point); an arm's
-/// bone the original never makes whole, an object of no model that nothing draws (#3082).
+/// takes its place on its cell and plays a dying clip, `npcs::die`'s roll over the coin `choice` (a
+/// death at a creature's hands where `by_creature`), to lie and rise as [`rise`] raises it; a head
+/// it loses it throws off as an item of damages rolled by its level (`0x550580`, `undead::HEAD`,
+/// `crate::drops::fling_head`), from its place (**hypothesis** for its neck's point); an arm's bone
+/// the original never makes whole, an object of no model that nothing draws (#3082).
 pub fn change(world: &mut World, fallen: Entity, rises: Rises, (choice, by_creature): (u32, bool)) {
     let Some(into) = rises.into else {
         return;

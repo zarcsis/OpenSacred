@@ -144,8 +144,8 @@ const STAMPED: u8 = 0x64;
 /// `RegionChange` list, the value −1 where the record has no such tag (`0x482F41`, #1102).
 const RISES: u8 = 0x6B;
 /// The tag of `CreateNPC` that makes its creature peaceful whatever comes before and plays its
-/// clip of [`EMERGING`] once (`0x4827EA`, `0x4833CE`: the standing action's sub-state `0x65`; the
-/// event `0x109` of the state 13, a glow, and `+0x200` bit `0x10` not followed; #2461).
+/// clip of [`EMERGING`] once (`0x4827EA`, `0x4833CE`: the standing action's sub-state `0x65`, and
+/// the event `0x109` of the state 13, its glow; #2461); its `+0x200` bit `0x10` is not followed.
 const EMERGES: u8 = 0x8D;
 /// The tag of `CreateNPC` and `SetNPCState` that marks its creature a vision, as the creature
 /// maker marks the types of `opensacred_rules::spells::VISIONS` (the object's `+0x14` bit
@@ -915,7 +915,7 @@ const BIG: u8 = 0x02;
 /// The weapon kinds of `Weapon.pak +0x1E` held in the left hand: bows and crossbows.
 const BOW: u8 = 7;
 const CROSSBOW: u8 = 12;
-/// The weapon kinds of the guns (`0x54A340`): 13, the Dwarf's cannons, and 14, the muskets.
+/// The weapon kinds of the guns (`0x54A340`): 13, the pistols, and 14, the muskets.
 const GUNS: [u8; 2] = [13, 14];
 /// The weapon kinds of the ranged weapons, with which a creature fights at range (`0x427ED0`;
 /// docs/re/fight.md, "Who fights"): the bows, the crossbows and the guns.
@@ -1378,7 +1378,8 @@ pub struct Npcs {
     /// which its sector's later comings make it at again (`CreateObj`'s, #1125).
     laid: HashMap<usize, u32>,
     /// The placements of the containers that the hero emptied, which their sectors place again
-    /// emptied ([`crate::containers::Container`], #1380).
+    /// emptied ([`crate::containers::Container`], #1380; docs/decisions/items.md, "Containers
+    /// emptied by their placements").
     pub(crate) emptied: HashSet<usize>,
     /// The dialogues' table by name, as the start's records fill it, its first entry twice
     /// (`0x476A05`), which the play's `SetGroupState`s look their dialogues up in (#1021), and
@@ -10320,11 +10321,10 @@ pub(crate) fn hit_layer(
 struct Emerged;
 
 /// Turns each big demon whose clip of [`EMERGING`] has ended hostile (the standing action's
-/// sub-state `0x66`, `0x544EAE`, #2461): its side 2 and its flags word's bit 0, by which the
-/// hero's look wakes it, levels it where it is a boss of a marker level and takes the hero
-/// for its foe; its kept placement with it, so that it comes back so with its sector or a save.
-/// Quest 74's Sakkara demon, which `HornTot74` makes peaceful with [`EMERGES`], fights so some
-/// 7 s after it is made. Another type stays as it was.
+/// sub-state `0x66`, `0x544EAE`, #2461): its side 2 and its flags word's bit 0, by which the hero's
+/// look wakes it and takes the hero for its foe; its kept placement with it, so that it comes back
+/// so with its sector or a save. Quest 74's Sakkara demon, which `HornTot74` makes peaceful with
+/// [`EMERGES`], fights so some 7 s after it is made. Another type stays as it was.
 fn turn_emerged(
     mut commands: Commands,
     mut npcs: ResMut<Npcs>,
@@ -11212,7 +11212,8 @@ impl Swing {
     /// A door's whose trigger is open as it is placed: open at once, its clip of opening at its
     /// end and no sound, as the original gives a door or a container whose trigger is open its
     /// opening's clip moved to its last tenth of a second (`0x450960` at `0x4509DD`,
-    /// `0x450B70`; docs/re/fight.md, "Doors in the way"; #3830).
+    /// `0x450B70`; docs/re/fight.md, "Doors in the way"; #3830), within a frame rather than over
+    /// that tenth (docs/decisions/fight.md, "A door placed open stands open at once").
     pub fn placed_open() -> Self {
         Self {
             open: true,
@@ -11398,6 +11399,8 @@ fn stand_open(
 /// Opens or closes the cells of `door`'s trigger as `swing` turns it (bit 0 of the trigger's
 /// state, docs/re/movement.md), and keeps a hero's mark on it (#372).
 fn turn_trigger(npcs: &mut Npcs, heights: &mut Heights, door: &Door, swing: &Swing) {
+    // Not followed (#4406): the events 1 and 2 from an id up to 16 set the door's mark `0x2000`
+    // too.
     let Some(name) = door.trigger.as_ref() else {
         return;
     };
@@ -14234,10 +14237,12 @@ fn put(
     }
 }
 
-/// An NPC that dies (the AI's state 9, `0x53E7C0`): it plays one of its dying clips, chosen by
-/// `choice`, once, and lies there; it no longer thinks, walks or stands in the way.
+/// An NPC that dies (the AI's state 9, `0x53E7C0`): it plays its dying clip once, and lies there;
+/// it no longer thinks, walks or stands in the way.
 #[derive(Component)]
 pub struct Dies {
+    /// Its dying clip's slot, which [`die`] rolls as it starts to die ([`dying_choice`]) over the
+    /// coin its maker drew.
     pub choice: u32,
     played: bool,
     /// Whether a creature killed it, not the hero: it drops nothing (`0x533BA8`, #630), unless
@@ -15285,9 +15290,9 @@ fn first_fight(
 /// it stands in (`opensacred_rules::fight::Rank::held`) and makes its values anew with its health
 /// refilled, its items as they are, even where the hold keeps its level, as the original's does
 /// at each such kill, and bursts it into its sparks (`0x57F504`, `level_sparks`, #2762). The
-/// hero's mount takes what the hero takes ([`mount_earns`], #3393); not followed for a creature's
-/// mount or a horse's rider (`+0x1EC`); a follower of the hero earns nothing, its kill going to
-/// the hero (`fight::resolve`, #3394); a blue potion's effect adds to the kill's experience
+/// hero's mount takes what the hero takes ([`mount_earns`], #3393); a follower of the hero earns
+/// nothing by a strike's kill, which goes to the hero (`fight::resolve`, #3394), and its own by a
+/// sudden death's (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience
 /// (#1353).
 #[expect(
     clippy::type_complexity,
@@ -15309,6 +15314,8 @@ pub(crate) fn earn(
         Option<&crate::effects::Effects>,
     )>,
 ) {
+    // Not followed (#4414): a creature's mount and a horse's rider (`+0x1EC`) take the same share
+    // of the creature's kill.
     let Some(npcs) = npcs else {
         return;
     };
@@ -15793,7 +15800,8 @@ pub(crate) fn refit(
 
 /// What an NPC fights with: its type's values and its model, by which its values and its clips
 /// are made anew when its weapons change ([`rearm`]), and the items in its hands with their
-/// values, made at its level (`0x5D5080`).
+/// values, made at its level (`0x5D5080`), which count in its stats from its making
+/// (docs/decisions/spawning.md, "Held items count from the making").
 #[derive(Component, Clone)]
 pub struct Arms {
     base: fight::Base,

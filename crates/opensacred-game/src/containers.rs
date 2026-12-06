@@ -593,7 +593,8 @@ fn opens_from(hero: Vec3, container: Vec3, walkable: impl Fn(crate::paths::Cell)
 }
 
 /// Gives each container's animation player its clips of opening and of closing, the opening's
-/// played to its end at once for one emptied before (its sector placed again).
+/// played to its end at once for one emptied before (its sector placed again;
+/// docs/decisions/items.md, "Containers emptied by their placements").
 fn clips(
     mut commands: Commands,
     mut containers: Query<&mut Container>,

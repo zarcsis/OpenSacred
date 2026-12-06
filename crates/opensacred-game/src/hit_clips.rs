@@ -138,6 +138,9 @@ fn ask(
     >,
     knock_held: Query<(), With<crate::knock_down::KnockHeld>>,
 ) {
+    // Not followed (#4415): in the original a second blow lays a second control over the first,
+    // the stop is at once, the casting counts from the action 4's start, and a later clip hides
+    // the hit clip by its own blend, not by [`HIDDEN_OVER`].
     for blow in blows.read() {
         let Ok((health, mind, casting, dies, body, walks)) = creatures.get(blow.target) else {
             continue;

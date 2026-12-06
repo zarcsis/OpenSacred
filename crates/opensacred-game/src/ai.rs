@@ -376,7 +376,7 @@ fn odd(home: Spot) -> bool {
 }
 
 /// The mark's bit of an attacker whose strike turns a creature that plays its own strike or
-/// shot (`0x535DD3`): no hero's.
+/// shot (`0x535AC6`–`0x535B36`): no hero's.
 const TURNS_STRIKERS: u16 = 0x80;
 
 /// Where in the world's tick the hit `hit` sends its target into its fight (docs/re/ai.md, "The
@@ -957,7 +957,8 @@ fn beside(door: Vec3, here: Vec3, level: Level, heights: &Heights) -> Vec3 {
 /// Sends the creature `entity` at `here` to the door in its way, `door` at `at` with its
 /// `points` (the event 7 with the door, the AI's state 1, `0x53A170`): it walks to the door's
 /// point on its side ([`door_point`]), stopping within 20, or stands where it is within 25 of
-/// it along each axis, and opens it standing ([`open`]).
+/// it along each axis, and opens it standing ([`open`]; docs/decisions/fight.md, "Doors' measured
+/// points and giving up").
 fn go_for_door(
     commands: &mut Commands,
     (entity, here, way, rides): (Entity, Vec3, &InTheWay, bool),
@@ -967,6 +968,8 @@ fn go_for_door(
 ) {
     // A rider goes for a gate alone; another door gets it off its horse, its mount its target
     // (`0x53A170`, #2293), and on foot it goes for the door at its next decision.
+    // Not followed (#4405): the original's rider gets off as a rider's click on its own horse does,
+    // its dismount clip played.
     if rides && !opensacred_rules::minds::rides_through(kind) {
         debug!("ai: {entity} rides to {door} in its way and gets off its horse");
         commands.entity(entity).insert(crate::npcs::GetsOff);
