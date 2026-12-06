@@ -65,7 +65,12 @@ A file's line is changed by changing its header.
 
 ## `crates/opensacred-docs`
 
+- `crates/opensacred-docs/src/checks.rs`: The documents' debt, held by ratchets
+- `crates/opensacred-docs/src/implemented.rs`: The notes' `Implemented in …` lines, made from the code's own citations
+- `crates/opensacred-docs/src/index.rs`: The index of the code's items
 - `crates/opensacred-docs/src/lib.rs`: `opensacred-docs`: development only
+- `crates/opensacred-docs/src/main.rs`: `opensacred-docs`' command
+- `crates/opensacred-docs/src/report.rs`: What an audit targets, as reports that never fail
 
 ## `crates/opensacred-formats`
 

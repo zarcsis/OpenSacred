@@ -130,7 +130,7 @@ Correction: the client's main module (WinMain, window procedure, initialization)
 | Floating point | pure x87: 58,467 FPU instructions in the client, comparisons `fcomp; fnstsw ax; test ah`, 0 `fcomi`, 1 `cmov`; conversion via the CRT `_ftol` | compiled for the default architecture (/GB or /G5); see §7 |
 | SIMD | all 7,853 SSE/MMX/3DNow! instructions are in the D3DX7 PSGP block; in the game code ≤ 9 per 64 KB block (noise) | the Processor Pack objects do not use intrinsics (hypothesis: inline asm or just flags) |
 | Calling conventions (client / server) | thiscall 53% / 46%; cdecl or no arguments 38% / 36%; stdcall 8% / 18% (the server has more Win32 callbacks); fastcall ≈ 0 | methods are `__thiscall`, free functions `__cdecl`, Win32/Granny/Miles callbacks `__stdcall` |
-| Symbols | no PDB and no debug directory; there are 417 RTTI class names, ≈215 `Class::method` in log strings, 2,611 `.tga` names, Granny/Miles exports with `@N` | the symbol map is built automatically (§6) |
+| Symbols | no PDB and no debug directory; there are 417 RTTI class names, ≈215 `<Class>::<method>` in log strings, 2,611 `.tga` names, Granny/Miles exports with `@N` | the symbol map is built automatically (§6) |
 
 ### 3.4 Consequences for the project
 
@@ -288,7 +288,7 @@ By bytes, ≈30% of the server's game simulation matches the client literally; t
 | Server only | **1** | `cGSclass` (the counterpart of the client's `cGCclass`, 14 virtual slots, base `ITinCatCallback`) | server |
 | Client only | **159** | UI: 98 `cUI_*` (incl. 36 `cUI_*::Command*` based on `ParamCommand`) + 9 `cCommand*`/`cMacroCommand`; fonts `cFont/cFontTTF/cFontTTF2/cFsFont/cUI_Ttf2`; `cDxDevice`, `dxDriver7`, `crTexture/iResource`, `cTextureMgr2`; IME `NA2dLib::*`, `cEventIME`; `cEngine`, `cKernelListener`, `cObserver/cSubject`, `cWorld/cWorldView/cWorldView0`, `cLogWindow`, `cResourceMgr`, `cScriptResource(Dlg)`; `cFile_async`, `cFile_cached`; **pathfinding `cPath/cPathAstar/cPathFloodfill`**; input/UI/console/network events; `StringInterface` (62 descendants); STLport streams and locales | client |
 
-The server's `Class::method` log strings (21 classes / 50 methods: `cObjectManager` 11, `cKernel` 5, `TypeManager` 4, `cCreature` 4, `cInventoryEntry` 4, `cParticleSystemManager` 4 …) are all present in the client as well.
+The server's `<Class>::<method>` log strings (21 classes / 50 methods: `cObjectManager` 11, `cKernel` 5, `TypeManager` 4, `cCreature` 4, `cInventoryEntry` 4, `cParticleSystemManager` 4 …) are all present in the client as well.
 
 ### 5.3 Hierarchy of the key classes (abridged)
 
@@ -336,7 +336,7 @@ Known object sizes from the debug logs of early builds (according to openheilig,
 
 ## 6. Map of subsystems from log strings
 
-Strings of the form `Class::method` in `.rdata/.data` are a free partial symbol map: each one ties a function in the client's `.text` (the GOG client) to a method name (`fn_context.py --str "cEngine::renderThread"`).
+Strings of the form `<Class>::<method>` in `.rdata/.data` are a free partial symbol map: each one ties a function in the client's `.text` (the GOG client) to a method name (`fn_context.py --str "cEngine::renderThread"`).
 Client: 74 classes / 215 methods (2 junk entries); `tools/analysis/pe/sacred_strings.py` writes the full list.
 A sample:
 
@@ -414,7 +414,7 @@ Scripts ([tools/README.md](../tools/README.md); run with `uv run python -I` on t
 * `tools/triage/pe_triage.py` — headers, sections with entropy, imports and exports, version (§1–2).
 * `tools/analysis/pe/pe_deep.py` — functions, calling conventions, import call sites, RTTI, vtables, EH, subsystem labels (§3–4).
 * `tools/analysis/pe/class_compare.py` — classes shared by the client and the server (§5.2–5.3).
-* `tools/analysis/pe/fn_context.py`, `detail_scan.py`, `sacred_strings.py` — function context, targeted code reports, log strings and the `Class::method` map (§4.5, §6).
+* `tools/analysis/pe/fn_context.py`, `detail_scan.py`, `sacred_strings.py` — function context, targeted code reports, log strings and the `<Class>::<method>` map (§4.5, §6).
 * `tools/analysis/pe/granny_args.py` — Granny call sites and arguments (§1, §4.5).
 * `tools/analysis/pe/rsrc_dump.py` — the resource section (§4.6).
 * `tools/analysis/pe/fpu_scan.py`, `srand_scan.py`, `control87_callers.py` — FPU control, `_ftol`, RNG, `VirtualProtect` (§7).
