@@ -353,6 +353,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/quest_book.rs`: The quest book
 - `crates/opensacred-game/src/rank_symbols.rs`: The champions' and the bosses' symbols on the ground
 - `crates/opensacred-game/src/reanimations.rs`: The ring about a creature that a caster raises
+- `crates/opensacred-game/src/reference.rs`: The reference of the game's command line
 - `crates/opensacred-game/src/regions.rs`: The regions' kills
 - `crates/opensacred-game/src/remarks.rs`: The hero's remarks outside the fight
 - `crates/opensacred-game/src/remote.rs`: Remote control
