@@ -39,6 +39,13 @@ struct Line {
     command: Command,
 }
 
+/// Every command, as clap knows them: their names, arguments and help, which `reference` writes
+/// into the generated reference.
+#[cfg(test)]
+pub fn registry() -> clap::Command {
+    Line::command()
+}
+
 #[derive(Subcommand, Debug)]
 enum Command {
     /// End the game, if any, and start a new one, with the command line's options of a game
@@ -47,44 +54,50 @@ enum Command {
     Menu,
     /// Save the game as NAME, as the saves' window does: over the slot's save of that name, else
     /// into the first free slot, its picture taken first (#1957, #4019)
+    ///
+    /// A script waits until the save is written; a remote client waits for the log's `saved in`.
     Save { name: String },
     /// Load the save NAME, a slot's by its name or a file's: a game of its hero starts, the hero
     /// where it was saved
+    ///
+    /// Its scripts and its world stand as they were saved: the creatures, the followers, the drops,
+    /// the town stash, the merchants' stock, the map and the weather.
     Load { name: String },
     /// The saves, the newest first: each its name, its hero, class, level and difficulty
     Saves,
     /// End the process
     Quit,
-    /// Put the hero at the centre of sector X,Y of the 100 x 100 grid, or on the ground nearest
-    /// it where it cannot stand and walk there
+    /// Put the hero at the centre of sector X,Y of the 100 x 100 grid, on the ground or in a room
+    /// of a building there, or on the ground nearest it where it cannot stand and walk there; the
+    /// sectors stream around it
     Sector {
-        #[arg(value_parser = parse_position)]
+        #[arg(value_parser = parse_position, value_name = "X,Y")]
         at: (u32, u32),
     },
     /// Put the hero on global cell X,Y, or +DX,+DY cells from its own, whatever the cell: on the
     /// ground, or on floor FLOOR of a building there, 0 the ground even within its walls
     Cell {
-        #[arg(value_parser = parse_at, allow_hyphen_values = true)]
+        #[arg(value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true)]
         at: At,
         floor: Option<u8>,
     },
     /// What a cell of the loaded sectors is, the hero's by default (X,Y or +DX,+DY): its
     /// ground, the floors over it, what stands in it, and whether it is a pocket
     CellInfo {
-        #[arg(value_parser = parse_at, allow_hyphen_values = true)]
+        #[arg(value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true)]
         at: Option<At>,
     },
     /// Where `sector` would land the hero for a cell, the hero's by default (X,Y or +DX,+DY):
     /// the cell itself, a room of a building's floor, or the nearest cell of the ground that it
     /// can walk on from
     Nearest {
-        #[arg(value_parser = parse_at, allow_hyphen_values = true)]
+        #[arg(value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true)]
         at: Option<At>,
     },
     /// Send the hero to cell X,Y, or by +DX,+DY cells along X,Y (screen right-down, left-down),
     /// as a click does
     Go {
-        #[arg(value_parser = parse_goal, allow_hyphen_values = true)]
+        #[arg(value_parser = parse_goal, value_name = "X,Y", allow_hyphen_values = true)]
         to: Goal,
     },
     /// Walk as though Shift were held, or run
@@ -93,24 +106,39 @@ enum Command {
     Zoom { zoom: f32 },
     /// Set the clock, as HH:MM
     Time {
-        #[arg(value_parser = daynight::parse_time)]
+        #[arg(value_parser = daynight::parse_time, value_name = "HH:MM")]
         time: Clock,
     },
     /// Start the rain of intensity N, 1 to 100, or stop it with 0, as the original's `setrain`
-    Setrain { value: u32 },
+    Setrain {
+        #[arg(value_name = "N")]
+        value: u32,
+    },
     /// Start the fog of intensity N, 1 to 100, or stop it with 0, as `setfog`
-    Setfog { value: u32 },
+    Setfog {
+        #[arg(value_name = "N")]
+        value: u32,
+    },
     /// Start the snow of intensity N, 1 to 100, or stop it with 0, as `setsnow`
-    Setsnow { value: u32 },
+    Setsnow {
+        #[arg(value_name = "N")]
+        value: u32,
+    },
     /// Shake the screen by a third of N pixels, 1 to 100, falling by 10 a second, as `setquake`
-    Setquake { value: u32 },
+    Setquake {
+        #[arg(value_name = "N")]
+        value: u32,
+    },
     /// The music and the ambient loops
     Music { on: Switch },
     /// Play the movie NAME (intro, extro, introuw, extrouw, act1 to act4, ascaron, oem) as the
-    /// original's player does: Escape, Space or either mouse button stops it; more NAMEs one
-    /// after another, as one request plays them (the start's logos: ascaron oem)
+    /// original's player does: Escape, Space or either mouse button stops it; more NAMEs one after
+    /// another, as one request plays them (the start's logos: ascaron oem)
+    ///
+    /// The movie plays over everything, the game standing, until it ends or is stopped; `state`
+    /// names it while it plays.
     Movie {
-        #[arg(required = true)]
+        #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
     },
     /// The movies that play by themselves (the start's logos, the scripts', GameEnd's) for this
@@ -120,9 +148,19 @@ enum Command {
     Pause { on: Switch },
     /// Save the next frame to FILE (PNG) and go on
     Screenshot { file: PathBuf },
-    /// Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times,
-    /// through FFmpeg), and go on, in a menu too
-    Record { dir: PathBuf, frames: u32 },
+    /// Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times, through
+    /// FFmpeg), and go on, in a menu too
+    ///
+    /// In a game the frames start once its scene is ready, in a menu with the next frame. FILE.mkv
+    /// holds each frame at its time to the microsecond, the times in a text track, the game's sound
+    /// in FLAC and the run's tags; the game's end finishes it with the frames it has, and a change
+    /// of the window's size ends it with the frames before.
+    Record {
+        #[arg(value_name = "DIR|FILE.mkv")]
+        dir: PathBuf,
+        #[arg(value_name = "N")]
+        frames: u32,
+    },
     /// Measure the frame rate for SECONDS, print it and go on
     Benchmark { seconds: f32 },
     /// Borderless full screen, or a window of WIDTH x HEIGHT; kept in the settings
@@ -131,23 +169,27 @@ enum Command {
         width: Option<u32>,
         height: Option<u32>,
     },
-    /// Show or hide the debug overlay (F7); kept in the settings
+    /// Show or hide the debug overlay (F7), toggled without a switch; kept in the settings
     Overlay { on: Option<Switch> },
-    /// Show or hide the log's panel (F12); kept in the settings
+    /// Show or hide the log's panel (F12), toggled without a switch; kept in the settings
     Log { on: Option<Switch> },
-    /// Open or close the console (the key under Esc)
+    /// Open or close the console (the key under Esc), toggled without a switch
     Console { on: Option<Switch> },
-    /// Show or hide the keys' help (H)
+    /// Show or hide the keys' help (H), toggled without a switch
     Keys { on: Option<Switch> },
-    /// The state of the process, the game, the hero, the clock and the frames
+    /// The state of the process, the game, the hero, the clock and the frames, the drops nearest
+    /// the hero and the compass's targets: the overlay's values
     State,
     /// The seed of the run's rolls, which --seed gives again, and the game's
     Seed,
     /// The creatures within RADIUS cells of the hero (20 by default), the nearest first, as the
-    /// original's driver lists them
+    /// original's driver lists them: each one's id, type, cell (and floor inside), health and
+    /// level, and whether it is hostile or peaceful, awake, fighting, a champion or a boss, dying,
+    /// or of a dialogue
     Creatures { radius: Option<u32> },
-    /// The named creatures within RADIUS cells of the hero (20 by default), the nearest first,
-    /// each with what it is doing as a save keeps it (#3756)
+    /// The named creatures within RADIUS cells of the hero (20 by default), the nearest first, each
+    /// with its id, the name a save refers to it by, its distance in cells and what it is doing as
+    /// a save keeps it (#3756)
     Doings { radius: Option<u32> },
     /// The named creatures within RADIUS cells of the hero (20 by default), the nearest first,
     /// each with the components of the game that neither a save keeps nor a load makes again
@@ -155,18 +197,26 @@ enum Command {
     Unsaved { radius: Option<u32> },
     /// The hidden stashes and the scripts' mouse events within RADIUS cells of the hero (20 by
     /// default), the nearest first: each its cell, its function, its text's name, its uses and its
-    /// look
+    /// look, and their count in all
     Stashes { radius: Option<u32> },
-    /// A creature's fight values, the hero's by default; ID as `creatures` prints it
+    /// A creature's fight values, the hero's by default; ID as `creatures` prints it, or its index
+    ///
+    /// Its type, level and health, the hero's base attributes, its attack and defence values, each
+    /// kind's least and most damage, its resistances and its attack speed, each already multiplied
+    /// where the original's driver prints them raw with their multipliers.
     Stats { id: Option<String> },
     /// Make COUNT creatures of type TYPE (as `creatures` prints it) on a cell and the rings about
     /// it, whatever the cells are but the hero's, as the original's driver makes them, the hero's
-    /// cell by default, at their sector's level for the hero's or at LEVEL; hostile or peaceful
-    /// by their class unless told
+    /// cell by default, at their sector's level for the hero's or at LEVEL; hostile or peaceful by
+    /// their class unless told
+    ///
+    /// They stand on the hero's floor, row by row, made as `CreateNPC` makes them, awake when
+    /// hostile; their sectors keep them as a fill's creatures.
     Spawn {
+        #[arg(value_name = "TYPE")]
         creature: u32,
         /// The cell, X,Y or +DX,+DY from the hero's
-        #[arg(long, value_parser = parse_at, allow_hyphen_values = true)]
+        #[arg(long, value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true)]
         at: Option<At>,
         #[arg(long, default_value_t = 1)]
         count: usize,
@@ -185,12 +235,16 @@ enum Command {
     /// Fell the hostile creatures within RADIUS cells of the hero (5 by default), as if it
     /// killed them: they drop and give it their experience
     Kill { radius: Option<u32> },
-    /// Throw an item of type ITEM (an `items.pak` slot) about a cell, the hero's by default, as
-    /// a death's drop is thrown
+    /// Throw an item of type ITEM (an `items.pak` slot) about a cell, the hero's by default, as a
+    /// death's drop is thrown
+    ///
+    /// Gold comes as a pile, a potion as it is, a weapon, an armour or a jewel from the item maker;
+    /// a type of no drop's kind (a book, a quest's item, an upgrade) as it is; a type that the
+    /// items' table does not hold is refused.
     Item {
         item: u32,
         /// The cell, X,Y or +DX,+DY from the hero's
-        #[arg(long, value_parser = parse_at, allow_hyphen_values = true)]
+        #[arg(long, value_parser = parse_at, value_name = "X,Y", allow_hyphen_values = true)]
         at: Option<At>,
         /// The level the item maker makes it at, the hero's by default
         #[arg(long)]
@@ -208,21 +262,29 @@ enum Command {
         plain: bool,
     },
     /// What the hero holds and wears by the original's slots 0 to 18, as the original's driver's
-    /// `wear` prints them; with ITEM, an item of that type as `item --plain` makes it put on in
-    /// its slot, or in SLOT, as a click in the inventory puts it on, what the slot held put into
-    /// the backpack; with --off SLOT, the item of SLOT put into the backpack; after either, the
-    /// hero's `stats` (#4110)
+    /// `wear` prints them; with ITEM, an item of that type as `item --plain` makes it put on in its
+    /// slot, or in SLOT, as a click in the inventory puts it on, what the slot held put into the
+    /// backpack; with --off SLOT, the item of SLOT put into the backpack; after either, the hero's
+    /// `stats` (#4110)
+    ///
+    /// A slot prints as `slot N: KEY type T`, the key the pack's, and the hands, 12 the left and 13
+    /// the right, as the selected weapon set's `held type T`. A slot the class has not, or one that
+    /// takes no such item, is refused, as the class's and the level's refusals are; the hero's
+    /// fight is made anew.
     Wear {
         item: Option<u32>,
         /// The slot, 0 to 18, that the item goes into
         #[arg(long, requires = "item")]
         slot: Option<u8>,
         /// The slot, 0 to 18, whose item goes into the backpack
-        #[arg(long, conflicts_with = "item")]
+        #[arg(long, value_name = "SLOT", conflicts_with = "item")]
         off: Option<u8>,
     },
-    /// The hero's level, its experience at the level's start: its health, values and points
-    /// follow as at a level-up
+    /// The hero's level, its experience at the level's start: its health, values and points follow
+    /// as at a level-up
+    ///
+    /// A rise adds the points of the difference, so that those spent stay spent; a fall starts them
+    /// again from none. Its health is refilled.
     Level { level: u32 },
     /// A win of the game's difficulty for the hero, as the original's console's `win` and the
     /// scripts' `InfoPlayer` 27 count one (#2464)
@@ -237,37 +299,49 @@ enum Command {
         #[command(subcommand)]
         action: Option<ExportsAction>,
     },
-    /// Set the hero's experience to N, or add N to it with +N: its level follows as its kills
-    /// raise it
-    Experience { points: String },
+    /// Set the hero's experience to N, or add N to it with +N: its level follows as its kills raise
+    /// it, and its points, health and values as `level` makes them
+    Experience {
+        #[arg(value_name = "N|+N")]
+        points: String,
+    },
     /// The hero attacks the hostile creature ID, or the nearest, as a left click on it does: it
     /// comes into its band and strikes once, or shoots with a bow or a crossbow; ID as
     /// `creatures` prints it
     Attack { id: Option<String> },
-    /// The hero goes to take the item lying nearest it, as a left click on it does, and takes
-    /// it once it stands within its reach
+    /// The hero goes to take the item lying nearest it, as a left click on it does, and takes it
+    /// once it stands within its reach
+    ///
+    /// It plays its pick-up and takes the item at the clip's half: gold into its purse, which
+    /// `state` shows, the rest into its pack.
     Take,
     /// The hero goes to mount the horse ID, or the nearest, as a left click on it does, and gets
     /// off where it rides; ID as `creatures` prints it
     Ride { id: Option<String> },
     /// The hero collects the items lying about it, as the bar's Collect button sends it: it walks
-    /// to each that it may carry within 19 cells and picks up those about it, until none is left
+    /// to each that it may carry within 19 cells and picks up those on the 3 x 3 cells about it,
+    /// until none is left
     Collect,
     /// The hero goes to speak to the creature ID, or to the nearest of a dialogue or a combat
-    /// master, as a left click
-    /// on it does; ID as `creatures` prints it
+    /// master, as a left click on it does; ID as `creatures` prints it
+    ///
+    /// Within its reach the creature's dialogue runs and its window shows, or a combat master
+    /// without one shows its window beside the inventory.
     Talk { id: Option<String> },
-    /// The dialogue's window shown: its button N (from 1) chosen, as a click on it does, or its
-    /// lines without N
-    Answer { button: Option<usize> },
-    /// Hire the creature ID as the hero's follower, as a script's `0x4B` hires it
-    /// (`sdk_HIRE`); ID as `creatures` prints it
+    /// The dialogue's window shown: its button N (from 1) chosen, as a click on it does, which
+    /// closes it and runs the button's function; without N, its name, texts and buttons
+    Answer {
+        #[arg(value_name = "N")]
+        button: Option<usize>,
+    },
+    /// Hire the creature ID as the hero's follower, its entry in the portraits' column, as a
+    /// script's `0x4B` hires it (`sdk_HIRE`); ID as `creatures` prints it
     Hire { id: String },
     /// A creature's health to its most, or to N (1 to its most), the hero's by default; ID as
     /// `creatures` prints it
     Heal {
         id: Option<String>,
-        #[arg(long)]
+        #[arg(long, value_name = "N")]
         to: Option<u32>,
     },
     /// Give a creature, the hero by default, the effect EFFECT of the value VALUE for SECONDS
@@ -292,9 +366,12 @@ enum Command {
         id: Option<String>,
     },
     /// Hold the creature ID still as a knock-back holds it, for SECONDS (150, the most a hold
-    /// lasts), or let it go at its next frame: out of its fight, no step and no strike of its
-    /// own until its timer fires, as the original's driver's `hold` holds one (#4116); ID as
+    /// lasts), or let it go at its next frame: out of its fight, no step and no strike of its own
+    /// until its timer fires, as the original's driver's `hold` holds one (#4116); ID as
     /// `creatures` prints it
+    ///
+    /// A hold takes off its walk and its strikes and plays no hit clip; `off` puts its timer's
+    /// count to its period.
     Hold {
         id: String,
         on: Option<Switch>,
@@ -302,23 +379,34 @@ enum Command {
         seconds: f32,
     },
     /// The hero takes no damage, or takes it again; without a switch, toggles
+    ///
+    /// A hit still lands and shows; the health stays.
     God { on: Option<Switch> },
     /// The hero goes straight where it is sent, through walls and over water, on the ground's
-    /// level, or walks again; without a switch, toggles
+    /// level, through no door and up no stair, or walks again; without a switch, toggles
     Fly { on: Option<Switch> },
-    /// Make the hostile creature nearest the hero drop, as if the hero killed it, TIMES times
+    /// Make the hostile creature nearest the hero drop, as if the hero killed it, TIMES times, and
+    /// list what fell
     Drop { times: Option<u32> },
     /// Run the function FUNCTION of the hero's tree as the scripts run one, a function of a quest
-    /// only while the quest is set up, the hero put where it teleports it; then list the
-    /// scripts' timers
+    /// only while the quest is set up, the hero put where it teleports it; then list the scripts'
+    /// timers
+    ///
+    /// Each timer prints its id, its function and its minutes still to run; a function that waits
+    /// for its quest says so.
     Script { function: String },
     /// Set the quest QUEST up, trigger it, entering it where its trigger runs through, or exit or
-    /// lose it, as the scripts' records do, its sections run in turn; then list the scripts'
-    /// timers
+    /// lose a quest entered and not finished, as the scripts' `SetUpQuest`, `TriggerQuest`,
+    /// `ExitQuest` and `LoseQuest` do, its sections run in turn and the hero put where they
+    /// teleport it; then list the quest's flags and the scripts' timers
     Quest { action: QuestAction, quest: u32 },
-    /// The hero's combat arts, as the original's driver lists them: each one's table, id, level
-    /// and bonus, whether a rune taught it, its time, its factor and what is still to run, which
-    /// runs down as they regenerate
+    /// The hero's combat arts, as the original's driver lists them: each one's table, id, level and
+    /// bonus, whether a rune taught it, its time, its factor and what is still to run, which runs
+    /// down as they regenerate
+    ///
+    /// Each prints its table, `spell` or `art`, `learnt` where a rune taught it, and its shortcut's
+    /// slot; what is still to run runs down in steps of the world's tick, about 0.1 s, as the
+    /// original's.
     Arts {
         #[command(subcommand)]
         action: Option<ArtsAction>,
@@ -329,8 +417,9 @@ enum Command {
         #[command(subcommand)]
         action: Option<SkillsAction>,
     },
-    /// The hero's four combos: each one's steps, its time, its speed and what of it has
-    /// regenerated, and the time its tooltip gives
+    /// The hero's four combos: the combo that runs, its step and the mark of its uses, then each
+    /// one's steps, its time, its speed, what of it has regenerated, and the time its tooltip
+    /// gives, its time over its speed
     Combos {
         #[command(subcommand)]
         action: Option<CombosAction>,
@@ -361,8 +450,9 @@ enum ArtsAction {
     Use { art: u16 },
     /// The art that the right button makes
     Select { art: u16 },
-    /// The hero makes ART, the selected by default, on the hostile creature nearest it, as a
-    /// right click on it does
+    /// The hero makes ART, the selected by default, on the hostile creature nearest it, as a right
+    /// click on it does: it comes on, plays the art's clip and strikes; an art not ready is
+    /// refused, where a right click walks the hero to the creature
     Make { art: Option<u16> },
 }
 
@@ -370,7 +460,8 @@ enum ArtsAction {
 #[derive(Subcommand, Debug, Clone, Copy, PartialEq, Eq)]
 enum SkillsAction {
     /// The hero learns SKILL into the first empty slot unless it holds it, and its base rises to
-    /// BASE (1), whatever its points and level, as the original's driver gives it
+    /// BASE (1), whatever its points and level, as the original's driver gives it; its values are
+    /// made anew
     Learn {
         #[arg(value_parser = clap::value_parser!(u8).range(1..=33))]
         skill: u8,

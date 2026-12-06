@@ -7,7 +7,7 @@ An open-source engine for Sacred Gold 2.28 (GOG), written in Rust: an offline co
 - Where a thing lives in the code: search `docs/11-code-map.md`, a line per source file of `crates/` made from the file's own header, then read that header, which tells what the file holds and cites the notes it follows.
 - What the original does: `docs/re/<subsystem>.md`; the line `Implemented in …` at a note's head names the modules that follow it. Where the game departs on purpose: `docs/decisions/<subsystem>.md`.
 - The original's files and what the converter makes of them: `docs/02-data-formats.md`.
-- The game's commands, flags, keys and remote control: `docs/10-game-tools.md`; the skills `game` and `original` run and drive the two games.
+- The game's commands, flags and keys: `docs/12-game-reference.md`, generated from the code; how they fit and remote control: `docs/10-game-tools.md`; the skills `game` and `original` run and drive the two games.
 - The process and its tools: `docs/03-toolchain.md`. The plan, the decisions and what each milestone delivered: `PLAN.md` (§3, §10). The legal policy: `docs/08-risks-legal.md`.
 - A citation names a document's part as `docs/03 §3.4` (a numbered section), as `docs/re/fight.md, "Health"` (a heading, or the bold words that begin a paragraph) or as `docs/decisions/fight.md, "Bosses and champions levelled when made"` (a table's row); `opensacred-docs`' test fails when one leads nowhere ("Tests").
 

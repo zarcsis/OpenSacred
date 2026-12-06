@@ -145,6 +145,7 @@ Tests that need the game files are marked `#[ignore]`: CI does not have them. Cr
 | [docs/08-risks-legal.md](docs/08-risks-legal.md) | the legal policy: what the project publishes and what it never does |
 | [docs/10-game-tools.md](docs/10-game-tools.md) | the game's commands, scripts and remote control |
 | [docs/11-code-map.md](docs/11-code-map.md) | the map of the code: a line per source file of `crates/`, generated from the file's own header |
+| [docs/12-game-reference.md](docs/12-game-reference.md) | the game's command line, commands and keys, generated from the code |
 | [docs/usage.md](docs/usage.md) | how the Claude Code usage of each pull request is counted |
 | [tools/README.md](tools/README.md) | the research scripts and how to run them |
 | [CLAUDE.md](CLAUDE.md) | conventions for development with Claude Code |

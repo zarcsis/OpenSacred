@@ -138,65 +138,8 @@ Each command gives lines of output or an error.
 They are parsed by clap, as a REPL (`multicall`), so that a command takes the same options as the command line and has `help`, and they run between frames with exclusive access to the world.
 The line is split at blanks, single or double quotes keeping blanks within a word; a backslash is a plain character, so a Windows path may be written with either separator (#368).
 
-| Command | What it does | Command line |
-|---|---|---|
-| `new-game [--class C] [--sector X,Y] [--leave-open] […]` | ends the game, if any, and starts a new one; its first window and the first tip closed by OK and No more Tips, as the original's driver closes them, unless `--leave-open` (#1343) | the same options |
-| `menu`, `quit` | back to the main menu; end the process | |
-| `save NAME`, `load NAME`, `saves` | saves the game as NAME as the saves' window does, its picture taken first: over the slot's save of that name, else into the first free slot of `saves/` beside the settings' file, a script waiting until it is written, a client with `wait-log "saved in"` (#4019); loads the slot's save of that name, else the save of the file NAME, a game of its hero starting where it was saved, its scripts as they stood (#1958), its world as it stood: the creatures, the followers, the drops, the town stash, the merchants' stock, the map and the weather (#1959); lists them, the newest first (#1957, docs/re/saves.md) | |
-| `pause on\|off` | pauses the game without the pause menu, for a still frame | |
-| `sector X,Y` | puts the hero at a sector's centre, on the ground or in a room of a building, else on the ground nearest it (#458); the sectors stream around it | `--sector` |
-| `cell X,Y [FLOOR]`, `cell +DX,+DY [FLOOR]` | puts the hero on the cell itself, whatever it is (#522): on the ground, or on a building's floor `FLOOR` there, 0 the ground even within its walls | |
-| `cell-info [X,Y]` | what a cell of the loaded sectors is, the hero's by default: its ground, the inside layers over it, whether it is a pocket, what stands in it (#522) | |
-| `nearest [X,Y]` | where `sector` would land the hero for a cell: the cell itself, a room, or the nearest cell of the ground it walks on from (#522) | |
-| `go X,Y`, `go +DX,+DY` | sends the hero to a cell, or by an offset in cells, as a click does | `--target` |
-| `gait walk\|run` | walk as though Shift were held, or run | `--walking` |
-| `zoom Z` | the camera's zoom, 0.5 to 2 as in the original, 2 the widest view | `--zoom` |
-| `time HH:MM` | sets the clock | `--time` |
-| `setrain N`, `setfog N`, `setsnow N` | starts the rain, the fog or the snow of the intensity N (1 to 100), or stops it with 0, as the original's console (docs/re/weather.md) | |
-| `setquake N` | shakes the screen by a third of N pixels (1 to 100), falling by 10 a second, as the original's console | |
-| `music on\|off` | the music and the ambient loops | |
-| `movies on\|off` | the movies that play by themselves (the start's logos, the scripts', `GameEnd`'s) for this run; a driven run starts with them off (§3, #1946) | |
-| `movie NAME…` | plays the movie NAME (`intro`, `extro`, `introuw`, `extrouw`, `act1` to `act4`, `ascaron`, `oem`) as the original's player does: over everything, the game standing, until it ends or Escape, Space or either mouse button stops it; `state` names it while it plays (#1945); several NAMEs one after another as one request, as the start's logos play (`movie ascaron oem`, #2416) | |
-| `screenshot FILE` | saves the next frame and goes on (a script waits before it with `wait frames N`) | `--screenshot`, `--frames` |
-| `record DIR\|FILE.mkv N` | saves N frames: in a game from the moment its scene is ready, in a menu from the next frame (#2491); into `DIR/frame-NNNN.png`, or into one Matroska file losslessly, each frame at its time to the microsecond, its times in a text track, the game's sound in FLAC and the run's tags, when the path ends in `.mkv`, through FFmpeg, the game's end finishing it with the frames it has, a change of the window's size ending it with the frames before (docs/05, "Looking at frames"; #1226, #1227, #1230, #2667, #2672) | `--record`, `--record-frames` |
-| `benchmark SECONDS` | measures and prints | `--benchmark` |
-| `window borderless\|windowed [W H]` | the display mode and the window's size, kept | F11 and the settings |
-| `overlay [on\|off]`, `log [on\|off]`, `keys [on\|off]`, `console [on\|off]` | as F7, F12, H and the key under Esc; without a switch, toggles | |
-| `state` | the app's state, the hero, the clock, the frames, the drops nearest the hero, the compass's targets (the overlay's values) | |
-| `seed` | the run's seed of its rolls and the game's (#1644) | `--seed` |
-| `creatures [RADIUS]` | the creatures within RADIUS cells of the hero (20), the nearest first: an id, the type, the cell (and the floor inside), the health, the level, hostile or peaceful, awake, fighting, a champion or a boss, dying, a dialogue; as the original's driver lists them (#523) | |
-| `doings [RADIUS]` | the named creatures within RADIUS cells of the hero (20), the nearest first: the id, the name a save refers to it by (`names`), the distance in cells and what it is doing as a save keeps it (`doings::Doing`, #3756) | |
-| `unsaved [RADIUS]` | the named creatures within RADIUS cells of the hero (20), the nearest first, each with the components of the game it bears that neither a save keeps nor a load makes again (`doings::SAVED`, `doings::DERIVED`, #3756): what a save still loses of it | |
-| `stashes [RADIUS]` | the hidden stashes and the scripts' mouse events within RADIUS cells of the hero (20), the nearest first: each its cell, its function, its text's name, its uses and its look, and their count in all (#1518, #1584) | |
-| `stats [ID]` | a creature's fight values, the hero's by default (`ID` as `creatures` prints it, or its index): the type, the level, the health, the hero's base attributes, A and D, each kind's least and most damage, the resistances, the attack speed, already multiplied where the original's driver prints them raw with their multipliers (#523) | |
-| `spawn TYPE [--at X,Y\|+DX,+DY] [--count N] [--level L] [--rank champion\|boss] [--hostile\|--peaceful] [--immortal]` | makes N creatures of type TYPE on a cell and the rings about it, the hero's by default (on its floor), each row by row and whatever the cells are, a liquid's or a wall's too, but never the hero's own, on the cells that the original's driver takes for the same command (#984), as `CreateNPC` makes them: awake when hostile, at the level `CreateNPC` gives them by their sector's values about the hero's (docs/re/spawning.md, "`CreateNPC`'s level"), or L; hostile by default where their class's side is hostile to the heroes and peaceful otherwise, as the creature maker makes them for neither (`0x480D40`, docs/re/fight.md, "Sides"); `--immortal` takes no damage, a target for the hero's hits; kept by their sectors as a fill's creatures (#524) | |
-| `kill [RADIUS]` | fells the hostile creatures within RADIUS cells of the hero (5): they die, drop and give the hero their experience, as its kills do (#524) | |
-| `item ITEM [--at X,Y\|+DX,+DY] [--level L] [--key K] [--amount N] [--plain]` | throws an item of type ITEM (an `items.pak` slot) about a cell, the hero's by default, as a death's drop is thrown: gold of N pieces (a pile's by the level by default), a potion as it is, a weapon, armour or a jewel made by the item maker at level L (the hero's) with the pass's quality key K (16 plain, 2 to 15 the maker's key 16 − K, 0 its 14); a type of no drop's kind (a book, a quest's item, an upgrade) as it is (#1358), a type that the items' table does not hold refused (#525); `--plain` any type as its record holds it, made by no item maker, as a script's item or the original's driver's `wear` makes one (#2743) | |
-| `wear [ITEM] [--slot S] [--off S]` | what the hero holds and wears by the original's slots 0 to 18, as the original's driver's `wear` prints them (`slot N: KEY type T`, the key the pack's; the hands, 12 the left and 13 the right, the selected weapon set's, `held type T`); with ITEM, an item of that type made as `item --plain` makes it put on in its slot, or in S, as a click in the inventory puts it on: a slot the class has not, or that takes no such item, refused, and the class's and the level's refusals kept; what the slot held goes into the backpack; with `--off S`, the item of S goes into the backpack; after either, the hero's fight made anew and its `stats` (#4110) | |
-| `ride [ID]` | sends the hero to mount the horse ID, or the nearest, as a left click on it does; a hero that rides gets off (#2299) | |
-| `win` | counts the hero a win of the game's difficulty, as the original's console's `win` and the scripts' `InfoPlayer` 27 count one (#2464) | |
-| `export SLOT`, `exports [restore]` | exports the hero to the slot SLOT (0 to 7) of the choice's pedestals, over what it held; lists the heroes of the heroes' folder, each slot's name, class, level, experience and wins of each difficulty (#2551), `restore` first writing the installation's two into their slots 6 and 7 where those are free (#4193) | |
-| `level L`, `experience N\|+N` | the hero's level, its experience at the level's start; or its experience set or added to: its level, its attribute and skill points follow as its kills would give them (a rise adds the difference, so that the points spent stay spent; a fall starts again from none, #1522), and its health (refilled), values and regeneration as at a level-up (#526) | |
-| `heal [ID] [--to N]` | a creature's health, the hero's by default, to its most or to N (#526, #618) | |
-| `hire ID` | the creature hired as the hero's follower, its entry in the portraits' column, as a script's `0x4B` hires it; the original's driver's `hire ID` calls `sdk_HIRE` as `SetNPCState` does (#1771) | |
-| `hold ID [on\|off] [--seconds S]` | holds the creature ID still for S seconds (150, the most a hold lasts), as a knock-back holds it: its walk and its strikes taken off, out of its fight, no step of its own and no hit clip until its timer fires; `off` lets it go at its next frame, its timer's count put to its period; as the original's driver's `hold` holds one by its fields (#4116; docs/re/ai.md, "A hold set from outside") | |
-| `effect EFFECT VALUE [--whole N] [--seconds S] [--art A] [--level L] [--id ID]` | gives a creature, the hero by default, the effect EFFECT of the value VALUE for S seconds (60), as the combat arts and the spells give one (`0x582D50`); `stats` shows its values from the next frame | |
-| `attack [ID]` | the hero attacks the hostile creature ID, or the nearest, as a left click on it does: it comes into its band and strikes once, or shoots with a bow or a crossbow | |
-| `god [on\|off]` | the hero takes no damage (`fight::Immortal`): a hit lands and shows, the health stays (#526) | |
-| `fly [on\|off]` | the hero goes straight where it is sent, through walls and buildings and over water, on the ground's level, through no door and up no stair (`hero::Flies`, #526) | |
-| `take` | sends the hero to take the item lying nearest it, as a left click on it does: it walks to the item and, standing within its reach, plays its pick-up and takes it at the clip's half (#1219), gold into its purse, which `state` shows, and the rest into its pack (#911) | |
-| `collect` | sends the hero collecting the items about it, as the bar's Collect button does: each that it may carry within 19 cells in turn, the pick-up taking those on the 3 × 3 cells about it, until none is left (#1408) | |
-| `talk [ID]` | sends the hero to speak to the creature ID, or to the creature of a dialogue or the combat master nearest it, as a left click on it does: within its reach the creature's dialogue runs and its window shows (#1028), or a combat master without one shows its window beside the inventory (#1540) | |
-| `answer [N]` | the dialogue's window shown: its button N (from 1) chosen, as a click on it does, which closes it and runs the button's function; without N, the window's name, texts and buttons | |
-| `drop [TIMES]` | makes the hostile creature nearest the hero drop as if the hero killed it, TIMES deaths' worth, and lists what fell (#415) | |
-| `script FUNCTION` | runs the function FUNCTION of the hero's tree (`QIS_OnEnter1202`, `OMO-1tprein2.3`) as the scripts run one, a function of a quest only while the quest is set up, the hero put where it teleports it; then lists the scripts' timers, each one's id, function and minutes still to run (#933); it says where the function waits for its quest | |
-| `quest set-up\|trigger\|exit\|lose QUEST` | sets the quest up, triggers it and enters it where its trigger runs through, or exits or loses a quest entered and not finished, as the scripts' `SetUpQuest`, `TriggerQuest`, `ExitQuest` and `LoseQuest` do, its sections run in turn and the hero put where they teleport it; then the quest's flags and the timers (#952, #1242) | |
-| `arts`, `arts learn ART [LEVELS]`, `arts ready`, `arts use ART`, `arts select ART`, `arts make [ART]` | the hero's combat arts as the original's driver lists them: each one's table (`spell` or `art`), id, level and bonus, `learnt` where a rune taught it, the shortcut's slot, the time, the factor and the regeneration still to run, which runs down in steps of the world's tick of about 0.1 s, as the original's (#507, #627); `learn` teaches ART (below 1000 a spell) or raises it by LEVELS as that many runes do, whatever the class; `ready` makes every art ready; `use` starts the regeneration as a use of ART does, every art of its kind taking its time to run (#506); `select` sets the art the right button makes, `make` makes ART, the selected by default, on the hostile creature nearest the hero, as a right click on it does: the hero comes on, plays the art's clip and strikes (#509); an art not ready is refused here, where a right click walks the hero to the creature (#654) | |
-| `combos`, `combos set COMBO [ART:LEVEL…]`, `combos ready`, `combos select COMBO`, `combos make [COMBO]` | the hero's four combos (#1530): the combo that runs, its step and the mark of its uses (#1531, as the original's driver prints them), each one's steps, its time, its speed, what of it has regenerated and the time its tooltip gives (its time over its speed); `set` makes the combo COMBO (1 to 4) of up to four steps, none emptying it, as the combat master makes it but for its gold, its regeneration from 0; `ready` makes every combo ready; `select` puts it on the right button; `make` runs it, the selected by default, on the hostile creature nearest the hero, as a right click on it does | |
-| `skills`, `skills learn SKILL [BASE]` | the hero's skills as the original's driver lists them (#1925): each slot that holds one, its skill, its base and the items' bonus, then the skill points and the skills to learn; `learn` gives the hero the skill (1 to 33) into the first empty slot unless it holds it, and raises its base to BASE (1), whatever its points and level, its values made anew | |
-| `wait ready\|arrived`, `wait frames N`, `wait seconds S` | in a script, the next command waits for that | |
-| `exec FILE` | runs a script: a command a line, `#` comments | |
-| `help [COMMAND]` | | |
+Every command, its arguments and what it does: `docs/12-game-reference.md` §2, made from the commands' help, which `help [COMMAND]` prints in the game.
+The command line's options, the commands' among them: §1 there.
 
 * `--exec "CMD; CMD"` and `--script FILE` run commands from the start, for example `--class mage --exec "wait ready; go +10,+4; wait arrived; screenshot a.png; quit"`.
   `--screenshot`, `--record`, `--benchmark` and `--target` stay as shortcuts.
@@ -269,47 +212,22 @@ The line is split at blanks, single or double quotes keeping blanks within a wor
 
 ## 9. Keys
 
-| Key | Where | What it does |
+The keys of `controls.toml` and their defaults: `docs/12-game-reference.md` §3, made from the module `controls`.
+The mouse is not in that file:
+
+| Button | Where | What it does |
 |---|---|---|
-| Left mouse button | the game | the hero runs to the cursor |
-| Shift | the game | the hero walks rather than runs while it is held (#1536) |
-| Left mouse button on a foe | the game | attack it; held, strike on |
-| Right mouse button on a foe | the game | make the selected combat art |
-| Ctrl + left mouse button | the game | strike at once |
-| Alt | the game | the items' names, while held (#1409) |
-| H | the game | the keys' help (#196), as the original's H its help screen (#4001), and over the inventory, a trader's window or the world map the original's boxes of that window (#4003); Esc hides it too |
-| I | the game | the inventory's windows (#1267) |
-| L | the game | the quest book (#1560); its close button and Esc close it |
-| Tab, middle mouse button | the game | held, the overview map (#1562) |
-| M | the game | the world map, which pauses the game (#1561); its close button and Esc close it, the screen's edges and the right button held scroll it, the left button held shows the lens over the land explored (#1568) |
-| F, C | the game | the inventory's windows on the combat arts' page and on the combos' page, the original's Quickstart's windows, or closed from that page (#1596) |
-| keypad + and −, keypad * | the game | held without Shift, the world closer and farther by 1.5 a second of the game's time; the zoom back to 1 (`0x60DD20`, `0x618090`; the original's settling on 0.5, 1 or 2 left out as the wheel's, #1596) |
-| Space, Shift + Space | the game | drink a healing potion of the belt, the yellow one (#1311, #1313) |
-| Q, W, E, R | the game | drink a purple, blue, green or yellow potion of the belt, again while held (#1536) |
-| B | the game | a healing potion of the belt for the weakest follower (#1536) |
-| A | the game | collect the items about the hero, as the bar's Collect button (#1408, #1591) |
-| P | the game | pause the game under the original's pause window, and again go on, as its OK does (#1687) |
-| F9, Ctrl + Z | the game | save the game as `QUICKSAVE`, where no merchant's, smith's, combat master's or town stash's window shows (#1988) |
-| F8, Ctrl + X | the game | load the quick save (#1988) |
-| S | the game | the saves' window, where no merchant's, smith's, combat master's or town stash's window shows (#1990) |
-| O | the game | the options window, which pauses the game, and again close it, writing nothing (#2340) |
-| 1 to 5 | the game | choose a weapon set (#1348) |
-| 6 to 0 | the game | choose an art slot (#1529) |
-| F1 to F6 | the game | the art bound to the key into the selected slot; over an art of the spells page, bind the key to it or take it off (#1536, #1750) |
+| Left | the game | the hero runs to the cursor; on a foe, attack it, and held, strike on; with Ctrl, strike at once |
+| Right, on a foe | the game | make the selected combat art |
+| Middle | the game | held, the overview map |
 | Wheel | the game | zoom |
-| Esc | the menus, the game, the console | back a screen; in the game, closes the world map, else the quest book, else the inventory's windows (#1592), else the pause menu and back; closes the console |
-| Enter, keypad Enter | the menus, a dialogue | do the menu's choice; end a dialogue's line |
-| Arrows | the menus | the menu's next item (down, right) or the one before (up, left) |
-| Shift + click on an item | the windows | the stash's item to the backpack, a potion to a follower |
-| `~` (the key under Esc) | everywhere | the console |
-| F7 | everywhere | the overlay |
-| F11 | everywhere | borderless or windowed |
-| F12 | everywhere | the log |
-| Esc, Space, either mouse button | a movie | held, stop it, as the original's player (#1945) |
+| Either | a movie | held, stop it, as the original's player |
+
+Esc in the game closes the world map, else the quest book, else the inventory's windows, else opens the pause menu, and in the menus goes back a screen.
 
 The game's keys are the original's (#1536): its F1 to F6 bind the combat arts, F8 and F9 load and save the quick save, and Shift held walks, so the game's own tools take the keys it leaves free, F7, F11 and F12, and the key under Esc, which opens the original's console too.
 The keys' help takes the original's H for its help screen (#4001), in a game alone: a letter of the hero's or a save's name, or of the console's line, is typed, not taken.
-Every key is in a file of its own, `controls.toml` beside `settings.toml` (#1553, the module `controls`), and the table gives the defaults:
+Every key is in a file of its own, `controls.toml` beside `settings.toml` (#1553, the module `controls`), and `docs/12-game-reference.md` §3 gives the defaults:
 
 * An action of the game to the list of its keys, in a section for each place they work: `[world]`, `[interface]`, `[tools]` and `[movie]`.
   A key by its place on the keyboard, named as on a US layout, so that `I` is `I` on any layout, whatever letter another layout shows on it (docs/decisions/interface.md, "Keys by their place on any layout"): a letter, a digit, `F1` to `F24`, `Space`, `Escape`, `Enter`, `Backquote`, the arrows, the keypad's (`NumpadEnter`, `NumpadAdd`, …), `Shift`, `Control`, `Alt`, and the modifiers held with a key before it (`Shift+Space`).
