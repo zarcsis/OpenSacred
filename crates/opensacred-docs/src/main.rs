@@ -1,24 +1,135 @@
 //! `opensacred-docs`' command: `report` prints what an audit of the documents and the code
-//! targets ([`opensacred_docs::report`]).
+//! targets ([`opensacred_docs::report`]), `seen` moves a note's passages into its evidence journal
+//! ([`opensacred_docs::evidence`]), and `preserved` prints what the work tree's change to the
+//! documents lost and added against a base ([`opensacred_docs::preserved`]).
 
-use std::process::ExitCode;
+use std::collections::BTreeSet;
+use std::fs;
+use std::io;
+use std::process::{Command, ExitCode};
+
+use opensacred_docs::evidence::{Passage, journal_path, move_passages};
+use opensacred_docs::preserved::{KEPT, Side, group, members, preserved};
+
+/// The usage, printed on a wrong command.
+const USAGE: &str = "usage: cargo run -p opensacred-docs -- report
+       cargo run -p opensacred-docs -- seen NOTE LINE[-LINE][=HEADING]...   (NOTE: docs/re/<subsystem>.md)
+       cargo run -p opensacred-docs -- preserved [BASE]                     (BASE: origin/main)";
+
+/// The output of `git` with `args` in the checkout, or what failed.
+fn git(args: &[&str]) -> Result<String, String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(opensacred_docs::root())
+        .args(args)
+        .output()
+        .map_err(|error| format!("git: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "git {}: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    String::from_utf8(output.stdout).map_err(|error| format!("git {}: {error}", args.join(" ")))
+}
+
+/// The text of the file at `path` of the checkout, empty where there is none.
+fn read(path: &str) -> Result<String, String> {
+    match fs::read_to_string(opensacred_docs::root().join(path)) {
+        Ok(text) => Ok(text),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+        Err(error) => Err(format!("{path}: {error}")),
+    }
+}
+
+/// `seen`: the passages that `arguments` name moved from their note into its journal, the
+/// entries' headings printed.
+fn seen(arguments: &[String]) -> Result<String, String> {
+    let [note, passages @ ..] = arguments else {
+        return Err(USAGE.to_owned());
+    };
+    if passages.is_empty() {
+        return Err(USAGE.to_owned());
+    }
+    let passages = passages
+        .iter()
+        .map(|argument| Passage::parse(argument))
+        .collect::<Result<Vec<_>, _>>()?;
+    let journal = journal_path(note).ok_or_else(|| format!("{note} is not a note of docs/re/"))?;
+    let root = opensacred_docs::root();
+    let text = fs::read_to_string(root.join(note)).map_err(|error| format!("{note}: {error}"))?;
+    let existing = read(&journal)?;
+    let moved = move_passages(
+        note,
+        &text,
+        (!existing.is_empty()).then_some(existing.as_str()),
+        &passages,
+    )?;
+    fs::write(root.join(&journal), &moved.journal)
+        .map_err(|error| format!("{journal}: {error}"))?;
+    fs::write(root.join(note), &moved.note).map_err(|error| format!("{note}: {error}"))?;
+    Ok(moved
+        .headings
+        .iter()
+        .map(|heading| format!("{journal}, \"{heading}\"\n"))
+        .collect())
+}
+
+/// `preserved`: the check of the documents of [`KEPT`] that the work tree changes against the
+/// merge base of `HEAD` and the base that `arguments` name.
+fn check(arguments: &[String]) -> Result<String, String> {
+    let base = arguments.first().map_or("origin/main", String::as_str);
+    let merge_base = git(&["merge-base", base, "HEAD"])?;
+    let merge_base = merge_base.trim();
+    let changed = git(&[
+        "diff",
+        "--name-only",
+        "--no-renames",
+        merge_base,
+        "--",
+        "docs/",
+    ])?;
+    let untracked = git(&["ls-files", "--others", "--exclude-standard", "--", "docs/"])?;
+    let paths: BTreeSet<String> = changed
+        .lines()
+        .chain(untracked.lines())
+        .filter(|path| path.ends_with(".md") && KEPT.iter().any(|kept| path.starts_with(kept)))
+        .flat_map(|path| members(&group(path)))
+        .collect();
+    let mut sides = Vec::new();
+    for path in paths {
+        let before = git(&["show", &format!("{merge_base}:{path}")]).unwrap_or_default();
+        let after = read(&path)?;
+        sides.push(Side {
+            path,
+            before,
+            after,
+        });
+    }
+    Ok(preserved(&sides))
+}
 
 fn main() -> ExitCode {
-    let command = std::env::args().nth(1);
-    match command.as_deref() {
-        Some("report") => match opensacred_docs::report::report(&opensacred_docs::root()) {
-            Ok(text) => {
-                print!("{text}");
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                eprintln!("report: {error}");
-                ExitCode::FAILURE
-            }
-        },
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let printed = match arguments.first().map(String::as_str) {
+        Some("report") => opensacred_docs::report::report(&opensacred_docs::root())
+            .map_err(|error| error.to_string()),
+        Some("seen") => seen(&arguments[1..]),
+        Some("preserved") => check(&arguments[1..]),
         _ => {
-            eprintln!("usage: cargo run -p opensacred-docs -- report");
-            ExitCode::from(2)
+            eprintln!("{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    match printed {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::FAILURE
         }
     }
 }

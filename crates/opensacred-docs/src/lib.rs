@@ -6,12 +6,15 @@
 //! paths they name are looked up in an index of the code's items ([`index`]); and what the rules
 //! of the documents forbid is counted and held by ratchets ([`checks`]). The crate's tests fail
 //! when a generated text is stale, a citation leads nowhere or the debt grows, so that CI refuses
-//! a change that leaves any of them behind; `cargo run -p opensacred-docs -- report` prints what
-//! an audit targets.
+//! a change that leaves any of them behind. The command prints what an audit targets
+//! ([`report`]), moves a note's observations into its evidence journal ([`mod@evidence`]) and
+//! lists what a change to the notes lost ([`mod@preserved`]).
 
 pub mod checks;
+pub mod evidence;
 pub mod implemented;
 pub mod index;
+pub mod preserved;
 pub mod report;
 
 use std::collections::{BTreeMap, BTreeSet};
