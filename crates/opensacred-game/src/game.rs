@@ -203,7 +203,7 @@ pub struct NewGame {
     pub class: Option<Class>,
     /// The sector to start in, as X,Y on the 100 x 100 grid, at its centre; by default the
     /// hero's start in its start script
-    #[arg(long, value_parser = parse_position)]
+    #[arg(long, value_parser = parse_position, value_name = "X,Y")]
     pub sector: Option<(u32, u32)>,
     /// The camera's zoom at the start, 0.5 to 2 as in the original: 2 shows twice the world (1
     /// by default, a loaded save's own; the mouse wheel changes it)
@@ -240,10 +240,10 @@ pub struct NewGame {
     #[arg(long)]
     pub leave_open: bool,
     /// Send the hero this many cells along X,Y (screen right-down, left-down) at the start
-    #[arg(long, value_parser = parse_offset, allow_hyphen_values = true)]
+    #[arg(long, value_parser = parse_offset, value_name = "X,Y", allow_hyphen_values = true)]
     pub target: Option<(f32, f32)>,
     /// The time of day at the start, as HH:MM (08:00, as in the original)
-    #[arg(long, value_parser = daynight::parse_time)]
+    #[arg(long, value_parser = daynight::parse_time, value_name = "HH:MM")]
     pub time: Option<daynight::Clock>,
     /// The hero's name (by default the class's own, as the choice of the hero gives it)
     #[arg(long)]

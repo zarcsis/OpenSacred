@@ -226,6 +226,8 @@ mod purgatories;
 mod quest_book;
 mod rank_symbols;
 mod reanimations;
+#[cfg(test)]
+mod reference;
 mod regions;
 mod remarks;
 mod remote;

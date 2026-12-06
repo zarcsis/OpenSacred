@@ -43,7 +43,8 @@ pub enum Section {
 impl Section {
     const ALL: [Self; 4] = [Self::World, Self::Interface, Self::Tools, Self::Movie];
 
-    fn name(self) -> &'static str {
+    /// Its name in the file.
+    pub fn name(self) -> &'static str {
         match self {
             Self::World => "world",
             Self::Interface => "interface",
@@ -531,6 +532,12 @@ impl Action {
     /// What it does.
     pub fn does(self) -> &'static str {
         self.row().3
+    }
+
+    /// Its default keys, as the file names them.
+    #[cfg(test)]
+    pub fn default_keys(self) -> &'static [&'static str] {
+        self.row().2
     }
 
     fn defaults(self) -> Vec<Binding> {
