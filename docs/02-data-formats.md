@@ -4,7 +4,7 @@ Plan document 02.
 Describes all containers and data files of Sacred Gold 2.28 (GOG, English), how far each has been parsed as of 2026-11-17, and what each is converted into.
 The game does not read the original formats: the `opensacred-convert` converter translates them once into open formats, and the new engine works only with those (PLAN.md, §4 and §7).
 
-The level of confidence is marked with these words: **confirmed on file** (parsed by a script on a local copy), **confirmed by static analysis** (client code in Ghidra or via the `tools/analysis` scripts), **community-reported** (not checked on the file), **hypothesis**.
+A claim's status is one of the words of `CLAUDE.md`, "Documentation"; **confirmed on file** is a format parsed by a script on a local copy, **confirmed by static analysis** one read in the client's code.
 
 ## Summary
 
