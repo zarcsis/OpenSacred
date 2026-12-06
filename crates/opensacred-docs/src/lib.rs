@@ -7,11 +7,13 @@
 //! of the documents forbid is counted and held by ratchets ([`checks`]). The crate's tests fail
 //! when a generated text is stale, a citation leads nowhere or the debt grows, so that CI refuses
 //! a change that leaves any of them behind. The command prints what an audit targets
-//! ([`report`]), moves a note's observations into its evidence journal ([`mod@evidence`]) and
-//! lists what a change to the notes lost ([`mod@preserved`]).
+//! ([`report`]), moves a note's observations into its evidence journal ([`mod@evidence`]),
+//! lists what a change to the notes lost ([`mod@preserved`]) and the gap markers of the issues a
+//! pull request closes ([`mod@gaps`]).
 
 pub mod checks;
 pub mod evidence;
+pub mod gaps;
 pub mod implemented;
 pub mod index;
 pub mod preserved;
