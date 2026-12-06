@@ -280,7 +280,7 @@ pub(crate) struct Bubble {
     pub(crate) seconds: f32,
 }
 
-/// The bursting of a [`Bubble`] by an arrow (`arrows`, `0x5BBCD0`).
+/// The bursting of a [`Bubble`] by an arrow (`arrows`, `0x5BD149`–`0x5BD180`).
 #[derive(Message, Debug, Clone, Copy)]
 pub(crate) struct Pops(pub(crate) Entity);
 

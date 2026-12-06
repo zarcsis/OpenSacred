@@ -771,7 +771,7 @@ fn fly(
                 &mut trail_dice.0,
             );
         }
-        // A bubble on its way bursts, the arrow flying on (`0x5BBCD0`, #2128).
+        // A bubble on its way bursts, the arrow flying on (`0x5BD149`–`0x5BD180`, #2128).
         let on_way = bubbles.iter().map(|(bubble, at)| {
             let reach = opensacred_rules::spells::BUBBLE_COURSE.2;
             (
@@ -787,7 +787,8 @@ fn fly(
             );
             pops.write(crate::bolts::Pops(bubble));
         }
-        // The creatures on its level, and the hero, but its shooter.
+        // The creatures on its level, and the hero first, but its shooter (docs/decisions/fight.md,
+        // "An arrow's way finds creatures, the hero first").
         let near = hero
             .iter()
             .filter(|&&(e, _, body, ..)| body.level() == level && e != arrow.shooter)

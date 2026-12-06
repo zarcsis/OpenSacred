@@ -10416,9 +10416,9 @@ impl Npcs {
         self.triggers.get(name)?.first().copied()
     }
 
-    /// Whether a hero has turned `door` (#372): its trigger keeps the hero's mark, the flags'
-    /// bit `0x2000` of the original's door (`0x44BCD0`), which the creatures in its way look for
-    /// (`0x4D4800`).
+    /// Whether a hero has turned `door` (#372): its trigger keeps the hero's mark, the bit `0x2000`
+    /// of the original's trigger's word `+0x04` (`0x44BCD0`), which the creatures in its way look
+    /// for (`0x4D4800`).
     pub fn marked(&self, door: &Door) -> bool {
         door.trigger
             .as_ref()

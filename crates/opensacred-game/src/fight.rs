@@ -424,12 +424,12 @@ fn marked_after(
 /// ([`weighed`]), a hit at range with its attack times the range's factor of the distance between
 /// the attacker and the target ([`range_factor`], `0x56B449`), and a creature's at the hero, but a
 /// boss's or a champion's, with its damage times the factor of its level ([`weapons_factor`],
-/// `0x56A890`): a target without a health, or dying, ignores it; else the strike may miss, and
-/// its damage takes the target's health down, but for one that the scripts' mark spares
-/// ([`marked_after`]), shows over it, and at 0 the target dies (the AI's
-/// state 9, `0x53E7C0`), its dying clip `npcs::die`'s roll, and a hero that killed it earns
-/// its experience (the event 9, `0x57D860`), the hero's follower's kill too, a creature that
-/// killed it through a [`Kill`].
+/// `0x56A890`): a target without a health, or dying, ignores it; else the strike may miss, and its
+/// damage takes the target's health down, but for one that the scripts' mark spares
+/// ([`marked_after`]), shows over it, and at 0 the target dies (the AI's state 9, `0x53E7C0`), its
+/// dying clip `npcs::die`'s roll, and a hero that killed it earns its experience
+/// (`0x534763`–`0x534D71`, `0x57D860`), the hero's follower's kill too, a creature that killed it
+/// through a [`Kill`].
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -1969,16 +1969,15 @@ fn whole_damage(damage: u32, factor: f32) -> u32 {
 /// its sets' share ([`fell`]).
 type KillWorth = (Worth, Option<Ranked>, (f32, f32));
 
-/// Fells `target`, at `health`: it dies, its dying clip `npcs::die`'s roll, and where the
-/// hero killed it, of `worth`, its rank and the hero's bonuses (`potions::mentored`, its sets'),
-/// the hero earns its experience (the event 9, `0x57D860`), twice for a boss and 1.5 times for a
-/// champion; the experience earned. A creature
-/// killed by another (`by_creature`, #630) drops nothing unless its killer is the hero's
-/// follower (`by_follower`, #2804), and its killer earns its experience through the [`Kill`]
-/// that [`resolve`] sends (`npcs::earn`, #690). An undead that `rises` gives nothing (`undead`,
-/// #1199), and a skeleton warrior that rises falls as the body of the type it changes into
-/// (`undead::change`, #1260). A kill of the horse that the hero rides (its trample's) is worked
-/// out at the horse's level, `mount` (#3586).
+/// Fells `target`, at `health`: it dies, its dying clip `npcs::die`'s roll, and where the hero
+/// killed it, of `worth`, its rank and the hero's bonuses (`potions::mentored`, its sets'), the
+/// hero earns its experience (`0x534763`–`0x534D71`, `0x57D860`), twice for a boss and 1.5 times
+/// for a champion; the experience earned. A creature killed by another (`by_creature`, #630) drops
+/// nothing unless its killer is the hero's follower (`by_follower`, #2804), and its killer earns
+/// its experience through the [`Kill`] that [`resolve`] sends (`npcs::earn`, #690). An undead that
+/// `rises` gives nothing (`undead`, #1199), and a skeleton warrior that rises falls as the body of
+/// the type it changes into (`undead::change`, #1260). A kill of the horse that the hero rides (its
+/// trample's) is worked out at the horse's level, `mount` (#3586).
 fn fell(
     commands: &mut Commands,
     (dice, experience, rules): (&mut Dice, &mut Experience, &Rules),

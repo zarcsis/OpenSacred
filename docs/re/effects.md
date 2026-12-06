@@ -1440,7 +1440,7 @@ Read 2026-11-04 for #1092 in Ghidra (**confirmed** by code unless marked otherwi
 | A segment of the chain lightning 33 | 799 | `cParticleSystem_freeze` | `0x77D770`, `0x77DB20`, `0x77DAC0`, `0x77DE80` |
 | The impact at its end | 872 | `cParticleSystem_freeze_impact` (`0x897E00`) | `0x77E1C0`, `0x77E3A0`, `0x77E2A0`, `0x77E630` |
 
-- The executor (`0x526CAA`) takes the line from the caster's `Bip01 L Hand` (`0x44CBB0` of the bone 1) to the target's (`0x44CA30` by the name `0x401000(1)`), its length `T` and its unit vector, and lays segments along it from the hand: at most 19, each 30 long, the last its rest rounded down, while any of it is left.
+- The executor (`0x526CAA`) takes the line from the caster's `Bip01 L Hand` (`0x44CA30` with the bone's name `0x401000(1)`, at `0x526D26`) to the target's neck, else its root (`0x44CBB0` with 1, no jitter, at `0x526D0A`), its length `T` and its unit vector, and lays segments along it from the hand: at most 19, each 30 long, the last its rest rounded down, while any of it is left.
   Each segment's cell must be walked on (`0x636A60`), else the spell ends there, with no strike.
   The leap (`0x5B46CA`) lays its bolt from the last target's hand to the next one's alike, and tests each segment's start before it makes it (`0x5B4B60`): at the first that fails it lays none more and sets a mark (`[esp+0xE2D]`), by which it makes no impact 872 (`0x5B4DC5`), so that the next target is not struck and the chain leaps no further, the segments laid before it staying (read 2026-11-21 for #3158, **confirmed** by code).
   It makes the impact only where its segments reached the target's hand, none of the line left over (`0x5B4DD2`).

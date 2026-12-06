@@ -314,12 +314,12 @@ Read 2026-10-30 (#1413, #1526, **confirmed** by code): the test of a straight wa
 
 | Who asks | The id | The flag |
 |---|---|---|
-| The idle handler's choice of its fight (`0x542B20`, at `0x544138`; docs/re/fight.md, "Who fights: the test of the levels") | the target's, or its owner's `+0x1EC` for a target out of the world's cells (`+0x14` bit 2) | 1 |
+| The idle handler's choice of its fight (`0x542B20`, at `0x544138`; docs/re/fight.md, "Who fights: the test of the levels") | the creature weighed's, or its mount's (`+0x1EC`) where that creature rides (`+0x14` bit 2), so the horse's for a ridden horse or a riding target (`0x5440E7`–`0x5440F5`) | 1 |
 | The look that wakes (`sdk_WAKE`, at `0x59F6B2`; docs/re/ai.md, "Dormant and awake") | the local player's | 1 |
 | The fight at range in its band (`0x4DBFC0`, at `0x4DC89C`) | its own | 1 |
 | The melee state standing beyond its band (`0x4E0300`, at `0x4E4887`) | the target's | 0 |
 | A strike's chain, to its target and else to those of the target's group `+0x249` (`0x4DB8A0`, at `0x4DB946` and `0x4DBA7C`) | its own | 0 |
-| The parry (`0x4E4CF0`, at `0x4E4EC2`) | the target's, or its owner's as above | 0 |
+| The parry (`0x4E4CF0`, at `0x4E4EC2`) | the target's, or its mount's where it rides, as above (`0x4E4E70`–`0x4E4E7E`) | 0 |
 | The fight's specials (`0x4D4E50`, 20 calls) | its own at 16 of them; the target's for the big demon's standing cast (`0x4D5E0B`), the dryad's way back from its point (`0x4D87E8`) and the larva's hiding point (`0x4D9995`); the local player's for the black magician's blink (`0x4D72C3`) | 0, and 1 for the brain-footer's stare alone (`0x4D9D7C`, its own id) |
 | The shot's handler, from a place of the shot to a creature (`0x4DCB80`, at `0x4DD2FD` and `0x4DF545`; not read further) | that creature's | 1 |
 | A follower's step aside (`0x4EF150`, at `0x4EF613`), the idle action's stroll about its home (`0x54EA30`, at `0x54F261`) and the art's runner's next step (`0x4FE870`, at `0x4FED94`) | its own | 0 |
