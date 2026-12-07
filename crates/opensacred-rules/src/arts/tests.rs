@@ -2252,13 +2252,19 @@ fn the_dwarfs_guns_burn_shell_and_shoot() {
     );
     assert_eq!(
         [Style::Flamer, Style::Mortar, Style::Cannon]
-            .map(|s| action(8, s, 1).map(|a| (a.clip, a.rate))),
+            .map(|s| action(8, s, 1).map(|a| (a.clip, a.rate, a.fixed, a.cast))),
         [
-            Some((ArtClip::Slot(147), GUN_RATE)),
-            Some((ArtClip::Slot(145), GUN_RATE)),
-            Some((ArtClip::Slot(146), GUN_RATE))
+            Some((ArtClip::Slot(147), 1.0, true, true)),
+            Some((ArtClip::Slot(145), 1.0, true, true)),
+            Some((ArtClip::Slot(146), 1.0, true, true))
         ]
     );
+    // At the casts' rate, the stats' `+0x3E` times 0.01: 1.2 at the start, 1.5 at 150.
+    assert!((cast_rate(120.0) - 1.2).abs() < 1e-6 && (cast_rate(150.0) - 1.5).abs() < 1e-6);
+    // The spells at it too; his other arts and the kicks not.
+    assert!(action(3, Style::Cast(155), 4).is_some_and(|a| a.cast));
+    assert!(action(8, Style::Sweep, 2).is_some_and(|a| a.fixed && !a.cast));
+    assert!(action(2, Style::Kick, 1).is_some_and(|a| !a.cast));
     // `⌊⌊24·1.3⌋·1.2⌋`: 31 then 37.
     assert_eq!(gun_damage([12.0, 12.0], 1, 1.3, 1.2), 37.0);
     let flamer = WeaponArt {
