@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn a_chain_goes_on_into_a_strike_at_once_and_ends_at_any_other_order() {
+    // docs/re/fight.md, "The strike's end and its chain": the chained strike is the attack
+    // action's next at once; a come-on, a flight, a give-up or the leash ends it.
+    assert!(chain_goes_on(Some(&Pursues::Strikes(Some(2)))));
+    assert!(chain_goes_on(Some(&Pursues::Pushes {
+        to: Spot::default(),
+        choice: Some(0),
+    })));
+    for ended in [
+        None,
+        Some(Pursues::Strikes(None)),
+        Some(Pursues::Pushes {
+            to: Spot::default(),
+            choice: None,
+        }),
+        Some(Pursues::ComesOn {
+            runs: true,
+            within: 100.0,
+        }),
+        Some(Pursues::Flees(Spot::default())),
+        Some(Pursues::GivesUp),
+        Some(Pursues::GoesBack),
+    ] {
+        assert!(!chain_goes_on(ended.as_ref()), "{ended:?}");
+    }
+}
+
+#[test]
 fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
     // docs/re/fight.md, "The shots' chain": the event `0x100` carries the raiser's target, a
     // creature that any idle member joins, or the hero that a hostile one comes at.

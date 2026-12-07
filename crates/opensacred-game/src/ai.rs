@@ -113,7 +113,8 @@ pub struct Mind {
     /// Its script's spell (`+0x2B6`, its `CreateNPC`'s `0x67`), which a magician's chooser takes
     /// first (`0x4D31C0`, #1869); 0 for none.
     pub spell: u8,
-    /// Whether its next strike in melee chains on the one that ended (`Mind::ends_strike`, #466).
+    /// Whether its next strike in melee chains on the one that ended (`Mind::ends_strike`, #466),
+    /// which an order other than that strike ends ([`chain_goes_on`]).
     chains: bool,
 }
 
@@ -2054,6 +2055,9 @@ fn pursue(
             cast.flatten()
                 .or_else(|| mind.pursue(&sight, sighted, &mut minds.rng))
         };
+        if !chain_goes_on(pursued.as_ref()) {
+            mind.chains = false;
+        }
         // A boss's or a champion's decision at range, by which one still unfought takes the
         // hero's level (`npcs::first_fight`).
         if mind.decided_at_range()
@@ -2774,6 +2778,24 @@ fn pursue(
             }
         }
     }
+}
+
+/// Whether a strike that chained goes on into the pursuit's order `pursued`: a strike ordered at
+/// once, the attack action's sub-state 1 anew as its sub-state 2 ends (`0x4E4CF0`; docs/re/fight.md,
+/// "The strike's end and its chain"). Any other order, a come-on, a flight, a give-up or the
+/// leash, or none, ends the chain, so that the next bout's first strike opens anew: it may parry
+/// and it speaks.
+fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
+    matches!(
+        pursued,
+        Some(
+            Pursues::Strikes(Some(_))
+                | Pursues::Pushes {
+                    choice: Some(_),
+                    ..
+                }
+        )
+    )
 }
 
 /// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none
