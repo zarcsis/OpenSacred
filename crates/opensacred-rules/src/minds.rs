@@ -1395,15 +1395,18 @@ impl Mind {
     /// docs/re/ai.md, "A held creature", #3622), neither `busy` (a script's order queued, a cast,
     /// its weapon arts' action, a door's way) nor playing its own strike or shot (`striking`,
     /// which only an attacker of a mark of the bit `0x80` breaks), it takes the AI's state 4, or 8
-    /// with a ranged weapon, deciding, its attacker its target, as it does in that state already;
-    /// the hit leaves its hold as it is. Whether it takes its attacker.
+    /// with a ranged weapon, deciding, its attacker its target; one in that state already takes
+    /// its attacker for its target alone, its decision's sub-state and its counts as they were
+    /// (`0x535C89`–`0x535CD7`). The hit leaves its hold as it is. Whether it takes its attacker.
     pub fn turns_on(&mut self, busy: bool, striking: bool, flying: bool) -> bool {
         self.flags |= 0x1;
         if self.held || flying || busy || striking {
             return false;
         }
-        self.fighting = true;
-        self.deciding = true;
+        if !self.fighting {
+            self.fighting = true;
+            self.deciding = true;
+        }
         self.active = false;
         true
     }

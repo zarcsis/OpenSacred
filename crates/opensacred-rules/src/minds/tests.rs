@@ -643,6 +643,15 @@ fn a_struck_creature_turns_on_its_attacker_unless_busy_or_striking() {
     assert!(!stunned.turns_on(false, false, false));
     assert!(!stunned.fighting && stunned.held() && stunned.flags & 0x1 == 0x1);
     assert_eq!(stunned.clock, clock);
+    // At range already, past its decision and backing off: it takes its attacker alone, its
+    // sub-state and its back-offs kept (`0x535C89`–`0x535CD7`).
+    let mut archer = Mind::new(at(0.0, 0.0), 0x4001, (false, false), None, SPEEDS, (76, 2));
+    archer.ranged = true;
+    assert!(archer.turns_on(false, false, false));
+    archer.deciding = false;
+    archer.backs = 4;
+    assert!(archer.turns_on(false, false, false));
+    assert!(archer.fighting && !archer.deciding && archer.backs == 4);
 }
 
 #[test]
