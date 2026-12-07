@@ -830,15 +830,24 @@ fn make_art(world: &mut World, art: u16) -> Result<String, String> {
             return Err(format!("{art} is refused at {target}, of a level too high"));
         }
     }
-    // A target on another level than the hero's is refused, as the right button's (`0x51D840`,
-    // #3857): the creature's place is the point of one at a point.
+    // A target on another level than the hero's is refused, as the right button's
+    // (`opensacred_rules::arts::launch_refused`, #3857): the creature's place is the point of one
+    // at a point, a corpse's level where it lies.
     let hero_level = world
         .get::<crate::hero::Body>(hero)
         .and_then(crate::hero::Body::level);
-    let target_level = world
-        .get::<crate::crowd::InTheWay>(target)
-        .and_then(|way| way.level);
-    if matches!(launch, Some(1..=4)) && target_level != hero_level {
+    let target_level = (target != hero)
+        .then(|| {
+            crate::npcs::level_of(
+                world.get::<crate::crowd::InTheWay>(target),
+                world.get::<crate::riding::Ridden>(target),
+                world.get::<crate::npcs::Corpse>(target),
+            )
+        })
+        .flatten();
+    if launch.is_some_and(|launch| {
+        opensacred_rules::arts::launch_refused(launch, hero_level, target_level)
+    }) {
         return Err(format!("{art} is refused at {target}, on another level"));
     }
     // An art aimed at a point takes the creature's place (the launch type 3, and the dash).

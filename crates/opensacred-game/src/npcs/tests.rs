@@ -4920,3 +4920,21 @@ fn a_save_keeps_the_doings_of_the_creatures_that_the_loads_sectors_bring_back() 
         [Id::Hero, Id::Placed(3), Id::Born(4)]
     );
 }
+
+#[test]
+fn an_art_on_the_dead_is_refused_at_a_corpse_on_another_level() {
+    let floor: Level = Some((1, 2, 3));
+    let corpse = Corpse {
+        creature: 1,
+        class: 0,
+        dialogue: false,
+        level: floor,
+        hostile: true,
+        flags: 0,
+    };
+    // Its place in the way gone at its death, a corpse lies on the level it fell on.
+    let lies_on = level_of(None, None, Some(&corpse));
+    assert_eq!(lies_on, Some(floor));
+    assert!(opensacred_rules::arts::launch_refused(4, None, lies_on));
+    assert!(!opensacred_rules::arts::launch_refused(4, floor, lies_on));
+}

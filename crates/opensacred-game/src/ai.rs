@@ -1017,12 +1017,14 @@ pub(crate) fn way_onto(
     .is_some()
 }
 
-/// Whether the launch test of a spell of the launch type `launch` wants its target on its caster's
-/// level (`0x51D840` at `0x449930`): one on an enemy (1), at a point of the ground (3), whose
-/// building's floor there is the caster's, or on the dead (4); one on a friend (2) is tested once
-/// the cast chooses its friend (#3857), and one on itself (5) or of none (0) never (#3852).
-fn levels_tested(launch: u16) -> bool {
-    matches!(launch, 1 | 3 | 4)
+/// Whether the launch test refuses a creature's spell or art of the launch type `launch` made from
+/// the level `maker` at its decision's target on the level `target`
+/// (`opensacred_rules::arts::launch_refused`): one on a friend (2) is tested once the cast chooses
+/// its friend (#3857), not at the decision, whose target is its foe.
+fn decision_refused<L: PartialEq>(launch: u16, maker: L, target: L) -> bool {
+    launch != 2
+        && u8::try_from(launch)
+            .is_ok_and(|launch| opensacred_rules::arts::launch_refused(launch, maker, Some(target)))
 }
 
 /// Whether a straight line of a creature on the floor number `floor` passes `cell` by `test`, the
@@ -2386,14 +2388,15 @@ fn pursue(
             // (`0x51D840` at `0x449930`, docs/re/fight.md, "Across a building's levels", #3852).
             Pursues::Casts { spell, .. }
                 if !crate::creature_casts::follows(spell)
-                    || (target_level != way.level
-                        && arts.as_deref().is_some_and(|arts| {
-                            arts.tables
-                                .spells
-                                .iter()
-                                .find(|known| known.id == spell)
-                                .is_some_and(|known| levels_tested(known.launch))
-                        }))
+                    || arts.as_deref().is_some_and(|arts| {
+                        arts.tables
+                            .spells
+                            .iter()
+                            .find(|known| known.id == spell)
+                            .is_some_and(|known| {
+                                decision_refused(known.launch, way.level, target_level)
+                            })
+                    })
                     || ((spell == opensacred_rules::casts::SPRINTERS_AURA
                         || opensacred_rules::casts::on_itself(spell))
                         && opensacred_rules::casts::refused_while_keyed(spell)
@@ -2463,7 +2466,13 @@ fn pursue(
                 if (hero - here).xz().length() > f32::EPSILON {
                     transform.rotation = crate::hero::facing(hero - here);
                 }
-                if opensacred_rules::casts::on_a_friend(spell) && friend_level != way.level {
+                if opensacred_rules::casts::on_a_friend(spell)
+                    && opensacred_rules::arts::launch_refused(
+                        2,
+                        way.level,
+                        (aimed != entity).then_some(friend_level),
+                    )
+                {
                     debug!("ai: {entity} would cast {spell} at {aimed} on another level, refused");
                 } else {
                     let d = (hero - here).xz().length();
@@ -2654,14 +2663,15 @@ fn pursue(
             // target on another level the launch test refuses, its creature standing; one on itself
             // is made (`0x51D840`, #3857).
             Pursues::MakesArt { art }
-                if target_level != way.level
-                    && arts.as_deref().is_some_and(|arts| {
-                        arts.tables
-                            .weapon_arts
-                            .iter()
-                            .find(|known| known.id == art)
-                            .is_some_and(|known| levels_tested(u16::from(known.launch)))
-                    }) =>
+                if arts.as_deref().is_some_and(|arts| {
+                    arts.tables
+                        .weapon_arts
+                        .iter()
+                        .find(|known| known.id == art)
+                        .is_some_and(|known| {
+                            decision_refused(u16::from(known.launch), way.level, target_level)
+                        })
+                }) =>
             {
                 debug!(
                     "ai: {entity} would make the art {art} at {aimed} on another level, refused"

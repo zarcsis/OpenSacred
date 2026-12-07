@@ -7565,7 +7565,7 @@ fn keep(
 
 /// The level a creature stands or lies on: its place's in the others' `way`, a ridden horse's kept
 /// aside under its rider (#2288), or where its `corpse` fell, its place in the way gone.
-fn level_of(
+pub(crate) fn level_of(
     way: Option<&crowd::InTheWay>,
     ridden: Option<&crate::riding::Ridden>,
     corpse: Option<&Corpse>,

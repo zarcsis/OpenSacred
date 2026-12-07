@@ -1,18 +1,6 @@
 use super::*;
 
 #[test]
-fn a_point_on_another_floor_is_refused_where_either_stands_above_the_ground() {
-    let floor = Some((0, 0, 1));
-    // Both on the ground, or both on one floor: made.
-    assert!(!point_refused(None, None));
-    assert!(!point_refused(floor, floor));
-    // From a floor at the ground outside, or from the ground at a floor: refused (#3857).
-    assert!(point_refused(floor, None));
-    assert!(point_refused(None, floor));
-    assert!(point_refused(floor, Some((0, 0, 2))));
-}
-
-#[test]
 fn an_art_acts_only_once_its_first_clip_has_blended_in() {
     let mut world = World::new();
     let target = world.spawn_empty().id();

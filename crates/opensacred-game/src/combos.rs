@@ -449,7 +449,8 @@ fn target_of(
 /// Gives the running combo's steps (`0x542B5B`, `0x4FE870`): the first at once, each next once
 /// less than 0.3 of its step's clip is left to play, or once its action ended; a step without an
 /// art passes, and the combo ends as its last step with an art is given. Each step is an order of
-/// its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not asked.
+/// its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not asked;
+/// one the launch test refuses on another level passes at the next update (`0x51D6C9`).
 /// The combo stops where the hero's order ends before its art played: its AI state no longer
 /// coming on or making an art (6 or 11, `0x542C6A`).
 #[expect(
@@ -477,7 +478,7 @@ fn steps(
         Without<Dies>,
     >,
     creatures: Query<(Entity, &GlobalTransform, &Mind, &Health), (Without<Dies>, Without<Body>)>,
-    (nearest, bodies, heights, experience): (
+    (nearest, bodies, heights, experience, levels): (
         Res<crate::crowd::Nearest>,
         Query<
             (Entity, &GlobalTransform),
@@ -485,6 +486,11 @@ fn steps(
         >,
         Option<Res<crate::terrain::Heights>>,
         Option<Res<Experience>>,
+        Query<(
+            Option<&crate::crowd::InTheWay>,
+            Option<&crate::riding::Ridden>,
+            Option<&crate::npcs::Corpse>,
+        )>,
     ),
 ) {
     let Some(mut current) = run.running else {
@@ -567,8 +573,9 @@ fn steps(
         let art = opensacred_rules::arts::right_button(art, arts.kind, |key| {
             effects.is_some_and(|effects| effects.holds_any(&[key]))
         });
+        let launch = crate::making::launch(&arts, art);
         let Some((target, point)) = target_of(
-            (art, crate::making::launch(&arts, art)),
+            (art, launch),
             (hero, here, hero_level),
             &current,
             (&listed, &dead),
@@ -582,26 +589,46 @@ fn steps(
         if target != hero {
             current.target = Some(target);
         }
-        info!(
-            "combos: the step {} makes {art} at level {level} on {target}",
-            step + 1
-        );
-        commands
-            .entity(hero)
-            .remove::<(
-                Making,
-                Playing,
-                crate::attack::Attack,
-                crate::attack::Striking,
-            )>()
-            .insert(Making {
+        // The launch test's levels (`opensacred_rules::arts::launch_refused`): a step at a
+        // creature or a corpse on another level is refused, the hero standing; the point of one
+        // at a point is the order's ground at his height, on his floor.
+        let target_level = (target != hero)
+            .then(|| {
+                let (way, ridden, corpse) = levels.get(target).ok()?;
+                crate::npcs::level_of(way, ridden, corpse)
+            })
+            .flatten();
+        let refused = launch.is_some_and(|launch| {
+            opensacred_rules::arts::launch_refused(launch, floor, target_level)
+        });
+        let mut ordered = commands.entity(hero);
+        ordered.remove::<(
+            Making,
+            Playing,
+            crate::attack::Attack,
+            crate::attack::Striking,
+        )>();
+        if refused {
+            info!(
+                "combos: the step {} refuses {art} at {target}, on another level",
+                step + 1
+            );
+        } else {
+            info!(
+                "combos: the step {} makes {art} at level {level} on {target}",
+                step + 1
+            );
+            ordered.insert(Making {
                 art,
                 target,
                 point,
                 level: Some(u32::from(level)),
             });
+        }
         current.given = true;
-        current.seen = false;
+        // A refused step plays nothing: the next is given at the next update, as the refused
+        // spell's sub-state 5 takes it (`0x51D6C9`).
+        current.seen = refused;
         // The runner finds no art in the steps left: the combo ends as it is given.
         run.running = combo.steps[current.step..]
             .iter()

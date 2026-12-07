@@ -2989,3 +2989,22 @@ fn few_arts_end_at_their_act_the_rest_play_on_to_their_stance() {
     assert_eq!(hardhit_cut(1058), None);
     assert_eq!(hardhit_cut(DWARF_HARDHIT + 1), None);
 }
+
+#[test]
+fn the_launch_test_refuses_a_target_or_a_point_on_another_level_by_the_launch_type() {
+    // On an enemy, a friend, a point and the dead: a target on another level is refused.
+    for launch in 1..=4 {
+        assert!(launch_refused(launch, Some(2), Some(None)), "{launch}");
+        assert!(
+            launch_refused(launch, None::<u8>, Some(Some(1))),
+            "{launch}"
+        );
+        assert!(!launch_refused(launch, Some(2), Some(Some(2))), "{launch}");
+        // The maker itself, or no target, passes.
+        assert!(!launch_refused(launch, Some(2), None), "{launch}");
+    }
+    // On the maker and of no target: no level weighed.
+    for launch in [0, 5] {
+        assert!(!launch_refused(launch, Some(2), Some(None)), "{launch}");
+    }
+}
