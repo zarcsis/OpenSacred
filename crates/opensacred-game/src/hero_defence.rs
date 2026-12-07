@@ -5,7 +5,7 @@
 //! and again while that holds, each clip ending 0.2 s before its end (`0x544890` at
 //! `0x5460EB`–`0x546467`, `0x544B6A`–`0x5450B4`). While the clip plays past its blend, a strike
 //! meets the hero's `D` eight times and its four resistances twice (`fight::resolve`,
-//! `opensacred_rules::fight::HERO_DEFENCE`). A class whose model lacks the slot does not defend:
+//! `opensacred_rules::fight::Combat::defending`). A class whose model lacks the slot does not defend:
 //! the Dwarf and the Daemon, the Wood Elf with her bow.
 
 use std::time::Duration;

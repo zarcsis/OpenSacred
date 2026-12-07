@@ -4687,3 +4687,33 @@ fn a_guns_shot_plays_at_its_types_factor_and_no_chain() {
     assert!(near(shot_rate(1.43, 1.3, Some(0)), 1.43));
     assert!(near(shot_rate(1.43, 1.3, None), 1.43 * 1.3));
 }
+
+#[test]
+fn a_defender_in_its_defending_clip_doubles_its_defence_and_a_hero_more() {
+    let combat = Combat {
+        attack: 80.0,
+        defence: 50.0,
+        damage: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [3.0, 30.0, 0.0, 10.0],
+        damping: [0; KINDS],
+        speed: 100.0,
+        pace: 100.0,
+        multipliers: [1.0; KINDS],
+        resistance_factors: [1.0; KINDS],
+        spells: [1.0; KINDS],
+        cast: CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    };
+    // A creature's: D twice, its resistances as they are.
+    let creature = combat.defending(false);
+    assert_eq!(creature.defence, 100.0);
+    assert_eq!(creature.resistance, combat.resistance);
+    assert_eq!(creature.attack, combat.attack);
+    // A hero's: D eight times, each resistance twice.
+    let hero = combat.defending(true);
+    assert_eq!(hero.defence, 400.0);
+    assert_eq!(hero.resistance, [6.0, 60.0, 0.0, 20.0]);
+    assert_eq!(hero.damage, combat.damage);
+}

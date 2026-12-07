@@ -799,21 +799,14 @@ pub(crate) fn resolve(
                 );
             defending = defending.struck_with(&add);
         }
-        // After the two records (`0x56B6CC`, `0x56B965`), a defender in its defending clip, a
-        // parry's or a script's (the slots 53 to 65), doubles its defence (`0x56B96A`–`0x56B9A5`,
-        // #2487); the hero in its own under Shift past its blend, eight times, with its four
-        // resistances twice (`0x56C6B4`–`0x56C70F`, #3392).
-        if clip.is_some_and(crate::npcs::ScriptClip::defends) {
-            defending.defence *= opensacred_rules::fight::PARRY_DEFENCE;
+        // After the two records (`0x56B6CC`, `0x56B965`), a defender in its defending clip: a
+        // parry's or a script's (the slots 53 to 65), or the hero's own under Shift past its
+        // blend (`hero_defence`).
+        if clip.is_some_and(crate::npcs::ScriptClip::defends)
+            || hero_defends.is_some_and(|defends| defends.on)
+        {
+            defending = defending.defending(hero_hit);
             debug!("fight: {} defends against {}", hit.target, hit.attacker);
-        }
-        if hero_defends.is_some_and(|defends| defends.on) {
-            defending.defence *=
-                opensacred_rules::fight::PARRY_DEFENCE * opensacred_rules::fight::HERO_DEFENCE;
-            for resistance in &mut defending.resistance {
-                *resistance *= opensacred_rules::fight::HERO_RESISTANCE;
-            }
-            debug!("fight: the hero defends against {}", hit.attacker);
         }
         // Then a boss's or a champion's attack and defence times its rank's factors (`Rank::fight`),
         // which its own values leave to the strike.
