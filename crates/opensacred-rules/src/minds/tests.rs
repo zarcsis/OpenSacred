@@ -6497,3 +6497,13 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
     let thought = blind.think(&senses, |_| false, || false, &mut rng);
     assert!(!thought.attacks && !blind.fighting());
 }
+
+#[test]
+fn a_hostile_leaves_its_fight_as_the_hero_falls_knocked_down() {
+    // docs/re/fight.md, "A knock-down" (#4386): each of the hero's near hostiles stops.
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    assert!(mind.sent_at());
+    assert!(mind.fighting());
+    mind.hero_falls();
+    assert!(!mind.fighting());
+}
