@@ -1132,14 +1132,18 @@ fn an_item_asks_a_level_by_its_values_and_its_templates_scale() {
     };
     assert_eq!(item_level(&huge, &rules), 255);
     // Its family 21 asks the skill 3 of the class 5's holder.
-    assert_eq!(weapon_skill(5, Some(21), &[(21, 0)]), 3);
-    assert_eq!(weapon_skill(8, None, &[(1, 0), (1, 0)]), 6);
-    assert_eq!(weapon_skill(0, None, &[]), 24);
-    assert_eq!(weapon_skill(2, Some(10), &[(10, 0)]), 13);
-    assert_eq!(weapon_skill(2, Some(2), &[(2, 0)]), 4);
-    assert_eq!(weapon_skill(3, Some(6), &[(6, 0)]), 5);
-    assert_eq!(weapon_skill(7, None, &[(15, 7)]), 7);
-    assert_eq!(weapon_skill(4, Some(30), &[(30, 0)]), 0);
+    let wielded = |right: Option<u8>, weapons: &[(u8, u8)]| Wielded {
+        right,
+        weapons: weapons.to_vec(),
+    };
+    assert_eq!(weapon_skill(5, &wielded(Some(21), &[(21, 0)])), 3);
+    assert_eq!(weapon_skill(8, &wielded(None, &[(1, 0), (1, 0)])), 6);
+    assert_eq!(weapon_skill(0, &wielded(None, &[])), 24);
+    assert_eq!(weapon_skill(2, &wielded(Some(10), &[(10, 0)])), 13);
+    assert_eq!(weapon_skill(2, &wielded(Some(2), &[(2, 0)])), 4);
+    assert_eq!(weapon_skill(3, &wielded(Some(6), &[(6, 0)])), 5);
+    assert_eq!(weapon_skill(7, &wielded(None, &[(15, 7)])), 7);
+    assert_eq!(weapon_skill(4, &wielded(Some(30), &[(30, 0)])), 0);
 }
 
 #[test]
@@ -1151,10 +1155,15 @@ fn an_item_above_its_holders_level_lowers_its_speeds() {
         scale: 113,
         ..ItemValues::default()
     };
+    // A staff of the family 21, which asks the skill 3.
     let holding = |items: Vec<ItemValues>| Holds {
         weapon: true,
         items,
-        skill: 3,
+        class: 5,
+        wielded: Wielded {
+            right: Some(21),
+            weapons: vec![(21, 0)],
+        },
         ..Holds::default()
     };
     // At level 1 without the skill 3: 140 · (10/17)² = 48, held at 100 (seen).
@@ -1165,11 +1174,12 @@ fn an_item_above_its_holders_level_lowers_its_speeds() {
     };
     let low = combat(&seraphim, 1, holding(vec![staff]), &[], &rules);
     assert_eq!(low.speed, 100.0);
-    // At level 8 it asks nothing; at level 5 with the skill 3 at 2, 140 · (16/17)², 124.
+    // At level 8 it asks nothing; at level 5 with the skill 3 at 2, which adds its 9 first,
+    // 149 · (16/17)², 131.
     let high = combat(&seraphim, 8, holding(vec![staff]), &[], &rules);
     assert_eq!(high.speed, 140.0);
     let trained = combat(&seraphim, 5, holding(vec![staff]), &[(3, 2)], &rules);
-    assert_eq!(trained.speed, 124.0);
+    assert_eq!(trained.speed, 131.0);
     // An armour of resistance 25 by the scale 50, of level 10, at level 1: its factor
     // 1 − (1 − (10/19)²)·50/100, 0.6385, the pace 130 to 83.
     let armour = ItemValues {
@@ -1459,13 +1469,115 @@ fn the_fist_fight_raises_an_unarmed_creatures_attack_and_attack_speed() {
         assert!(near(unarmed.attack, attack), "{level}: {}", unarmed.attack);
         assert!(near(unarmed.speed, speed), "{level}: {}", unarmed.speed);
     }
-    // Armed, the skill does nothing.
+    // Armed, of a class not 0, the skill does nothing.
     let armed = Holds {
         weapon: true,
+        class: 1,
         ..Holds::default()
     };
     let with = combat(&skeleton, 10, armed, &[(24, 3)], &rules);
     assert!(near(with.attack, 37.5) && near(with.speed, 140.0));
+}
+
+#[test]
+fn each_weapon_skill_takes_its_own_test_of_what_is_held() {
+    // docs/re/fight.md, "The weapon skills" (#4356).
+    let holds = |class: u8, right: Option<u8>, weapons: &[(u8, u8)]| Holds {
+        weapon: true,
+        class,
+        wielded: Wielded {
+            right,
+            weapons: weapons.to_vec(),
+        },
+        ..Holds::default()
+    };
+    let trained = |holds: &Holds| {
+        WEAPON_SKILLS
+            .into_iter()
+            .filter(|&skill| holds.trains(skill))
+            .collect::<Vec<_>>()
+    };
+    // A sword, a shield beside it or not: 4. Two swords: 6, not 4.
+    assert_eq!(trained(&holds(1, Some(0), &[(0, 1)])), [4]);
+    assert_eq!(trained(&holds(8, Some(0), &[(0, 1), (0, 1)])), [6]);
+    // The families of 3 and 5, alone.
+    assert_eq!(trained(&holds(5, Some(23), &[(23, 5)])), [3]);
+    assert_eq!(trained(&holds(3, Some(22), &[(22, 3)])), [5]);
+    // A bow: 7, and 6 too with a weapon in the other hand.
+    assert_eq!(trained(&holds(7, None, &[(15, 7)])), [7]);
+    assert_eq!(trained(&holds(8, Some(0), &[(15, 7), (0, 1)])), [6, 7]);
+    // A staff of the family 10: 4 and 13; two weapons, the right of the family 10: 6 and 13.
+    assert_eq!(trained(&holds(10, Some(10), &[(10, 10)])), [4, 13]);
+    assert_eq!(trained(&holds(8, Some(10), &[(0, 1), (10, 1)])), [6, 13]);
+    // The class 0: 24, and 6 too with an item in the right hand, here of no family of 3 to 5.
+    assert_eq!(trained(&holds(0, None, &[])), [24]);
+    assert_eq!(trained(&holds(0, Some(30), &[(30, 0)])), [6, 24]);
+    // The family 5 is the skill 5's, not 4's.
+    assert_eq!(trained(&holds(3, Some(5), &[(5, 3)])), [5]);
+    // The single choice of the shortfall: the family 5's 5; the class 10's 13 whatever it holds.
+    assert_eq!(holds(3, Some(5), &[(5, 3)]).skill(), 5);
+    assert_eq!(holds(STAFF_CLASS, Some(2), &[(2, 10)]).skill(), 13);
+    assert_eq!(holds(1, Some(2), &[(2, 1)]).skill(), 4);
+}
+
+#[test]
+fn set_48_takes_the_ranged_combat_curves_at_a_third_of_the_level() {
+    // Set 48's bonus: the skill 7's curves at a third of the level, at least 1 (#4356).
+    let rules = Rules::default();
+    let [attack, speed] = rules.curves.weapons[4];
+    let (share, pace) = ranged_curves(&rules, 9);
+    assert_eq!(share, curve(attack, 3) / 100.0);
+    assert_eq!(pace, curve(speed, 3).trunc());
+    assert!(share > 0.0 && share < 1.0);
+    assert_ne!(
+        ranged_curves(&rules, 9),
+        ranged_curves(&rules, 2),
+        "a level of 2 takes the curves at level 1"
+    );
+    assert_eq!(ranged_curves(&rules, 2), ranged_curves(&rules, 3));
+    assert_ne!(ranged_curves(&rules, 9).1, curve(speed, 27).trunc());
+}
+
+#[test]
+fn the_weapon_skills_raise_the_attack_and_the_attack_speed_as_the_gladiators_did() {
+    // Seen: the Gladiator of level 1 (docs/re/evidence/fight.md, "The weapon skills: the
+    // Gladiator's sword, two swords, a staff and a bow", #4356).
+    let rules = Rules::default();
+    let gladiator = Base {
+        id: 3,
+        ..Base::default()
+    };
+    let wielding = |class: u8, right: Option<u8>, weapons: &[(u8, u8)]| Holds {
+        weapon: true,
+        class,
+        wielded: Wielded {
+            right,
+            weapons: weapons.to_vec(),
+        },
+        ..Holds::default()
+    };
+    let seen = |holds: &Holds, skills: &[(u8, u32)]| {
+        let combat = combat(&gladiator, 1, holds.clone(), skills, &rules);
+        (combat.attack_factor, combat.speed)
+    };
+    let sword = wielding(1, Some(0), &[(0, 1)]);
+    assert_eq!(seen(&sword, &[]), (1.0, 140.0));
+    assert_eq!(seen(&sword, &[(4, 1)]), (1.09, 146.0));
+    assert_eq!(seen(&sword, &[(4, 10)]), (1.520_169_5, 174.0));
+    // Two swords: the skill 4 adds nothing, the skill 6 its parts, the speed held at 220.
+    let two = wielding(8, Some(0), &[(0, 1), (0, 1)]);
+    assert_eq!(seen(&two, &[(4, 10)]), (1.0, 140.0));
+    assert_eq!(seen(&two, &[(4, 10), (6, 1)]), (1.12, 146.0));
+    assert_eq!(seen(&two, &[(6, 10)]).1, 174.0);
+    assert_eq!(seen(&two, &[(6, 60)]).1, 220.0);
+    // A staff of the family 10 and a shield: 4 and 13 both.
+    let staff = wielding(10, Some(10), &[(10, 10)]);
+    for (level, times) in [(1, 1.610_169_5), (5, 1.819_058_4), (20, 2.386_691_3)] {
+        assert_eq!(seen(&staff, &[(4, 10), (13, level)]).0, times, "{level}");
+    }
+    // A bow and a shield: 7, whatever the other hand holds.
+    let bow = wielding(7, None, &[(15, 7)]);
+    assert_eq!(seen(&bow, &[(7, 1)]), (1.09, 146.0));
 }
 
 #[test]
@@ -2954,7 +3066,6 @@ fn a_creatures_pace_is_130_raised_by_its_items_and_its_skill_11() {
         ranged: false,
         gun: false,
         items,
-        skill: 0,
         ..Holds::default()
     };
     let nothing = Holds::default;
@@ -3009,7 +3120,6 @@ fn the_items_bonus_slots_count_in_the_values() {
         ranged: false,
         gun: false,
         items,
-        skill: 0,
         ..Holds::default()
     };
     let plain = ItemValues {
@@ -3398,7 +3508,6 @@ fn an_armed_creature_takes_its_weapons_damage_for_its_bonuses() {
         ranged: false,
         gun: false,
         items: vec![dagger],
-        skill: 0,
         ..Holds::default()
     };
     let goblin = combat(&a_goblin(), 1, held.clone(), &[], &rules);
