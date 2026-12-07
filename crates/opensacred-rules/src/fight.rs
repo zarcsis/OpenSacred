@@ -4212,9 +4212,9 @@ fn quickened(whole: f32, by: f64) -> f32 {
 ///   `F = (156 − BalStatOff)·L/156 + BalStatOff + 9`;
 /// - `A = (a0 + a2)/2`, `D = 0.2·a0 + 0.8·a2`;
 /// - unarmed, the bonuses of the kinds 1 to 7 (`x` per cent of an attribute or of the level) to a
-///   kind's most (`x`) and least (`x/2 + 1`); armed or not, the bonuses to a kind's resistance;
-///   a physical most of 0 takes the most `0.15(2a0 + a2) + L/2` and the least
-///   `0.175(a0 + a2) + L/2`;
+///   kind's most (`x`) and least (`x/2 + 1`), and where its physical most is still 0, the most
+///   `0.15(2a0 + a2) + L/2` and the least `0.175(a0 + a2) + L/2`; armed or not, the bonuses to a
+///   kind's resistance;
 /// - each kind's damage times `1 +` its part of the base attributes times `F` over `BalChar*D`;
 /// - the resistances of the attributes over `BalanceRes*`, times `1 + F·b1/10` over `BalChar*R`.
 ///
@@ -4231,8 +4231,8 @@ fn quickened(whole: f32, by: f64) -> f32 {
 ///
 /// The items of `holds` add their own damage, resistances, `A` and `D` and their bonus slots
 /// (#490), and its sets their bonuses (#1727); no combat arts, and no bonuses of other kinds. An
-/// armed creature whose items give no physical damage takes the default one above. Without
-/// effects ([`combat_with`]).
+/// armed creature whose items give no physical damage keeps none, and its strike rolls the flat
+/// physical of [`roll_damage`] where every kind is below 1. Without effects ([`combat_with`]).
 pub fn combat(
     base: &Base,
     level: u32,
@@ -4441,10 +4441,8 @@ pub fn combat_with(
     ]) {
         *value += of;
     }
-    // No physical damage, and unarmed or with no item, held or worn, of a physical most: the
-    // default (#486).
-    let made = holds.items.iter().any(|item| item.damage[0][1] > 0.0);
-    if damage[0][1] == 0.0 && (!armed || !made) {
+    // Unarmed and no physical damage: the default.
+    if !armed && damage[0][1] == 0.0 {
         damage[0][1] += 0.15 * (2.0 * a[0] + a[2]) + l / 2.0;
         damage[0][0] += 0.175 * (a[0] + a[2]) + l / 2.0;
     }

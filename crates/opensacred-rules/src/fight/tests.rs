@@ -757,8 +757,8 @@ fn an_npcs_attack_defence_damage_and_resistance_follow_the_originals_examples() 
     assert!(near(goblin.attack, 18.5) && near(goblin.defence, 20.6));
     assert!(near(goblin.damage[0][0], 12.04) && near(goblin.damage[0][1], 21.67));
     assert!(near(goblin.resistance[0], 6.62));
-    // Armed, the damage bonus does not hold: the default's, the most `0.15(2a0 + a2) + L/2`
-    // and the least `0.175(a0 + a2) + L/2`, times the same multiplier.
+    // Armed with no item of a physical most, neither the damage bonus nor the default holds: no
+    // physical damage, so the flat 15 at the attack record.
     let armed = combat(
         &a_goblin(),
         1,
@@ -769,10 +769,33 @@ fn an_npcs_attack_defence_damage_and_resistance_follow_the_originals_examples() 
         &[],
         &rules,
     );
-    let factor = goblin.damage[0][1] / 18.0;
-    assert!(near(armed.damage[0][1], (0.15 * 52.0 + 0.5) * factor));
-    assert!(near(armed.damage[0][0], (0.175 * 37.0 + 0.5) * factor));
+    assert_eq!(armed.damage, [[0.0; 2]; KINDS]);
     assert!(near(armed.resistance[0], goblin.resistance[0]));
+    let mut rng = Rng::of(50, 39, 0);
+    assert_eq!(roll_damage(&armed.damage, 1.0, &mut rng)[0], 15.0);
+    // Unarmed, a worn item's physical damage leaves the default out; with none it holds.
+    let worn = |damage| ItemValues {
+        damage: [damage, [0.0; 2], [0.0; 2], [0.0; 2]],
+        ..ItemValues::default()
+    };
+    let wearing = |damage| {
+        combat(
+            &a_goblin(),
+            1,
+            Holds {
+                items: vec![worn(damage)],
+                ..Holds::default()
+            },
+            &[],
+            &rules,
+        )
+    };
+    let factor = goblin.damage[0][1] / 18.0;
+    assert!(near(
+        wearing([1.0, 2.0]).damage[0][1],
+        (18.0 + 2.0) * factor
+    ));
+    assert!(near(wearing([0.0; 2]).damage[0][1], goblin.damage[0][1]));
     // The level raises the attributes by a tenth each: a level-10 wolf's are 15, 19, 34, 24.
     let older = combat(&a_wolf(), 10, Holds::default(), &[], &rules);
     assert!(near(older.attack, 24.5) && near(older.defence, 30.2));
