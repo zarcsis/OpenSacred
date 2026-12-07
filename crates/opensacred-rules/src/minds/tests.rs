@@ -167,6 +167,8 @@ fn the_heros_look_wakes_for_its_sight_the_hostile_of_bit_0_near_and_the_peaceful
 }
 
 const SPEEDS: [f32; 2] = [70.0, 140.0];
+/// The goblin warrior's type, of the default size.
+const GOBLIN: u32 = 76;
 
 #[test]
 fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
@@ -643,6 +645,15 @@ fn a_struck_creature_turns_on_its_attacker_unless_busy_or_striking() {
     assert!(!stunned.turns_on(false, false, false));
     assert!(!stunned.fighting && stunned.held() && stunned.flags & 0x1 == 0x1);
     assert_eq!(stunned.clock, clock);
+    // At range already, past its decision and backing off: it takes its attacker alone, its
+    // sub-state and its back-offs kept (`0x535C89`–`0x535CD7`).
+    let mut archer = Mind::new(at(0.0, 0.0), 0x4001, (false, false), None, SPEEDS, (76, 2));
+    archer.ranged = true;
+    assert!(archer.turns_on(false, false, false));
+    archer.deciding = false;
+    archer.backs = 4;
+    assert!(archer.turns_on(false, false, false));
+    assert!(archer.fighting && !archer.deciding && archer.backs == 4);
 }
 
 #[test]
@@ -4454,14 +4465,14 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
     };
     // Idle by the hero without a straight line, it goes for the door in its way.
     let mut opener = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    let thought = opener.think(&senses(false), |_| false, || true, &mut rng);
+    let thought = opener.think(&senses(false), |_| false, || true, |_| true, &mut rng);
     assert!(thought.door && opener.to_door());
     // Going for its door it thinks nothing and hears no alarm, and at the door it looks for
     // the hero again at once.
     opener.group = Some(9);
     opener.hears_alarm(9);
     assert!(!opener.fighting);
-    let thought = opener.think(&senses(true), |_| true, || true, &mut rng);
+    let thought = opener.think(&senses(true), |_| true, || true, |_| true, &mut rng);
     assert_eq!(thought, Thought::default());
     opener.left_door();
     assert!(!opener.to_door() && opener.awake);
@@ -4487,12 +4498,16 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         ranked: false,
     };
     let mut rider = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    assert!(rider.think(&senses, |_| false, || true, &mut rng).door);
+    assert!(
+        rider
+            .think(&senses, |_| false, || true, |_| true, &mut rng)
+            .door
+    );
     rider.gets_off_for_door();
     assert!(!rider.to_door() && !rider.awake);
     // Woken for its next decision, it thinks again, and the door in its way takes it on foot.
     rider.awake = true;
-    let thought = rider.think(&senses, |_| false, || true, &mut rng);
+    let thought = rider.think(&senses, |_| false, || true, |_| true, &mut rng);
     assert!(thought.door && rider.to_door());
 }
 
@@ -4633,7 +4648,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         goblin.ranged = ranged;
         // Not yet taken up, it does not stand.
         assert_eq!(goblin.takes_up(), TakeUp::Acts);
-        let thought = goblin.think(&senses, |_| true, || false, &mut rng);
+        let thought = goblin.think(&senses, |_| true, || false, |_| true, &mut rng);
         assert!(thought.attacks && goblin.fighting);
         for tick in 1..=ticks {
             let decides = tick == ticks && !ranged;
@@ -4646,7 +4661,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         }
         assert_eq!(goblin.takes_up(), TakeUp::Acts);
         // Fighting, it takes nothing up again at its next thought.
-        goblin.think(&senses, |_| true, || false, &mut rng);
+        goblin.think(&senses, |_| true, || false, |_| true, &mut rng);
         assert_eq!(goblin.takes_up(), TakeUp::Acts);
     }
 }
@@ -4717,80 +4732,80 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
     };
     // A creature of a script, woken as it is made, with the period 2.5 s.
     let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    let thought = goblin.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    let thought = goblin.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     assert!(thought.attacks && goblin.fighting);
     goblin.knocked(0.0);
     assert!(goblin.held() && !goblin.fighting);
     // Held, it thinks nothing for 3 s, the hero beside it.
     for _ in 0..29 {
-        let thought = goblin.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        let thought = goblin.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
         assert_eq!(thought, Thought::default());
     }
     assert!(goblin.held());
     // Its timer fires: it goes, and takes the hero on again.
-    let thought = goblin.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    let thought = goblin.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!goblin.held() && thought.attacks);
     // A firing while it slides holds it on.
     goblin.knocked(0.0);
     for _ in 0..31 {
-        goblin.think(&senses(0.1, true), |_| true, || false, &mut rng);
+        goblin.think(&senses(0.1, true), |_| true, || false, |_| true, &mut rng);
     }
     assert!(goblin.held());
     // The roar's hold of 3.35 s outlasts the event's 3.
     let mut roared = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     roared.knocked(3.35);
     for _ in 0..33 {
-        roared.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        roared.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     }
     assert!(roared.held());
-    roared.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    roared.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     assert!(!roared.held());
     // A stunned creature is held without a slide, at least 2 s.
     let mut stunned = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     stunned.stunned(0.5);
     for _ in 0..19 {
-        stunned.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        stunned.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     }
     assert!(stunned.held());
-    stunned.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    stunned.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!stunned.held());
     // The cannon's knock leaves the fight and holds nothing (#3430).
     let mut shot = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    shot.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    shot.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     assert!(shot.fighting);
     shot.to_door = true;
     shot.knocked_unheld();
     assert!(!shot.held() && !shot.fighting && !shot.to_door);
     // The bare-handed Attacke holds it 3 s at least, its fight kept (#3429).
     let mut gripped = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    gripped.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    gripped.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     assert!(gripped.fighting);
     gripped.held_at_least(3.0);
     assert!(gripped.held() && gripped.fighting);
     for _ in 0..29 {
-        gripped.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        gripped.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     }
     assert!(gripped.held());
-    gripped.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    gripped.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!gripped.held());
     // A timer due later than 3 s keeps its own.
     let mut later = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     later.knocked(5.0);
     later.held_at_least(3.0);
     for _ in 0..45 {
-        later.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        later.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     }
     assert!(later.held());
     // The backbreaker's let-go brings a stun's 5 s back to 0.5 s (#3621).
     let mut thrown = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     thrown.stunned(5.0);
-    thrown.think(&senses(0.1, false), |_| true, || false, &mut rng);
+    thrown.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     thrown.let_go(0.5);
     for _ in 0..4 {
-        thrown.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        thrown.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     }
     assert!(thrown.held());
-    thrown.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    thrown.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!thrown.held());
     // Its timer runs without its thought, as while a script's clip plays (#3628): a stun of
     // 5 s run 4.9 s so and thought once at 5.0 s lets it go, and it attacks in that tick.
@@ -4800,18 +4815,18 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         clipped.run_timer(0.1, (false, false), &mut rng);
     }
     assert!(clipped.held());
-    let thought = clipped.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    let thought = clipped.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!clipped.held() && thought.attacks);
     // A hold due sooner than 0.5 s keeps its own.
     let mut sooner = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     sooner.stunned(2.0);
     for _ in 0..18 {
-        sooner.think(&senses(0.1, false), |_| true, || false, &mut rng);
+        sooner.think(&senses(0.1, false), |_| true, || false, |_| true, &mut rng);
     }
     sooner.let_go(0.5);
-    sooner.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    sooner.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(sooner.held());
-    sooner.think(&senses(0.11, false), |_| true, || false, &mut rng);
+    sooner.think(&senses(0.11, false), |_| true, || false, |_| true, &mut rng);
     assert!(!sooner.held());
 }
 
@@ -4838,18 +4853,148 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
     // attacks; without, it goes for a door that is found, and is busy with it.
     let made = || Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     let mut sees = made();
-    let thought = sees.think(&senses, |_| true, || panic!("no door asked"), &mut rng);
+    let thought = sees.think(
+        &senses,
+        |_| true,
+        || panic!("no door asked"),
+        |_| true,
+        &mut rng,
+    );
     assert!(thought.attacks && !thought.door);
     let mut blind = made();
-    let thought = blind.think(&senses, |_| false, || true, &mut rng);
+    let thought = blind.think(&senses, |_| false, || true, |_| true, &mut rng);
     assert!(thought.door && !thought.attacks && blind.to_door() && !blind.fighting);
     // Without a door it stays as it was; a beast seeks none.
     let mut doorless = made();
-    let thought = doorless.think(&senses, |_| false, || false, &mut rng);
+    let thought = doorless.think(&senses, |_| false, || false, |_| true, &mut rng);
     assert!(!thought.door && !thought.attacks && !doorless.to_door());
     let mut beast = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (75, 2));
-    let thought = beast.think(&senses, |_| false, || panic!("no door asked"), &mut rng);
+    let thought = beast.think(
+        &senses,
+        |_| false,
+        || panic!("no door asked"),
+        |_| true,
+        &mut rng,
+    );
     assert!(!thought.door && !beast.to_door());
+}
+
+#[test]
+fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_always_where_no_way_leads()
+ {
+    // Every roll by `roll` of its range: the one in three, and the rest.
+    struct Rolls(fn(u32) -> u32);
+    impl crate::spawning::Dice for Rolls {
+        fn below(&mut self, n: u32) -> u32 {
+            (self.0)(n)
+        }
+    }
+    fn senses(hero: f32, takes_on: bool, foes: &[Foe]) -> Senses<'_> {
+        Senses {
+            hero_size: SIZE,
+            dt: 0.01,
+            seen: false,
+            here: Spot::default(),
+            hero: at(hero, 0.0),
+            hero_moves: false,
+            takes_on,
+            walking: false,
+            sliding: false,
+            flight: false,
+            foes,
+            listed: &[],
+            own: 0.0,
+            ranked: false,
+        }
+    }
+    // Awake as it is made; the idle action, where it comes, is a fidget at the roll 0.
+    let think = |senses: &Senses, (clear, door, way): (bool, bool, bool), roll: fn(u32) -> u32| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            0x1,
+            (false, true),
+            None,
+            SPEEDS,
+            (GOBLIN, 8),
+        );
+        mind.think(senses, |_| clear, || door, |_| way, &mut Rolls(roll))
+    };
+    let zero: fn(u32) -> u32 = |_| 0;
+    let no_third: fn(u32) -> u32 = |n| u32::from(n == 3);
+    let idles = |thought: Thought| thought.fidget.is_some() || thought.step.is_some();
+    // Its test of the levels failed, beyond its reach: the idle action in one case of three.
+    let spares = senses(500.0, false, &[]);
+    assert!(idles(think(&spares, (true, false, true), zero)));
+    assert!(!idles(think(&spares, (true, false, true), no_third)));
+    // Taking the hero on, with no straight line and no door, or 800 off and farther: dormant,
+    // whatever the roll.
+    for roll in [zero, no_third] {
+        let thought = think(&senses(500.0, true, &[]), (false, false, true), roll);
+        assert!(!idles(thought) && !thought.attacks && !thought.door);
+        let thought = think(&senses(900.0, true, &[]), (true, false, true), roll);
+        assert!(!idles(thought) && !thought.attacks);
+    }
+    // A straight line and no way: the idle action at every roll, and no fight.
+    let walled = think(&senses(500.0, true, &[]), (true, false, false), no_third);
+    assert!(idles(walled) && !walled.attacks);
+    // With a way, or a ranged weapon in a hand, it comes at the hero; in a group it raises the
+    // alarm on the roll 0 of two.
+    let comes = think(&senses(500.0, true, &[]), (true, false, true), zero);
+    assert!(comes.attacks && !comes.alarm);
+    let grouped = |roll| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            0x1,
+            (false, true),
+            None,
+            SPEEDS,
+            (GOBLIN, 8),
+        );
+        mind.group = Some(9);
+        mind.think(
+            &senses(500.0, true, &[]),
+            |_| true,
+            || false,
+            |_| true,
+            &mut Rolls(roll),
+        )
+    };
+    assert!(grouped(zero).attacks && grouped(zero).alarm);
+    let second: fn(u32) -> u32 = |n| u32::from(n == 2);
+    assert!(grouped(second).attacks && !grouped(second).alarm);
+    let mut archer = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, true),
+        None,
+        SPEEDS,
+        (GOBLIN, 8),
+    );
+    archer.ranged = true;
+    let thought = archer.think(
+        &senses(500.0, true, &[]),
+        |_| true,
+        || false,
+        |_| panic!("no way asked"),
+        &mut Rolls(no_third),
+    );
+    assert!(thought.attacks);
+    // A foe of the types 203, 351 and 352 it comes at with no way; another not. It looks for a
+    // foe at the roll 2 of three.
+    let looks: fn(u32) -> u32 = |n| if n == 3 { 2 } else { 0 };
+    for (creature, attacks) in [(203, true), (351, true), (352, true), (GOBLIN, false)] {
+        let foe = [Foe {
+            at: at(200.0, 0.0),
+            takes_on: true,
+            size: SIZE,
+            creature,
+        }];
+        let thought = think(&senses(500.0, true, &foe), (true, false, false), looks);
+        assert_eq!(
+            (thought.foe, thought.attacks),
+            (attacks.then_some(0), attacks)
+        );
+    }
 }
 
 #[test]
@@ -4886,7 +5031,13 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
             (76, 8),
         );
         mind.group = group;
-        let thought = mind.think(senses, |_| clear, || false, &mut Rng::of(50, 40, 8));
+        let thought = mind.think(
+            senses,
+            |_| clear,
+            || false,
+            |_| true,
+            &mut Rng::of(50, 40, 8),
+        );
         assert_eq!(thought.attacks, mind.fighting);
         thought.attacks
     };
@@ -5948,6 +6099,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         at: at(x, 0.0),
         takes_on: false,
         size: SIZE,
+        creature: GOBLIN,
     };
     // The nearest of those nearer than 1,000, whatever their order; none beyond.
     let listed = [
@@ -5981,7 +6133,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         own: 0.0,
         ranked: false,
     };
-    let thought = goblin.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+    let thought = goblin.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks && goblin.fighting);
     assert_eq!(thought.foe, Some(1 + 1));
     // From its idle state's thought, three ticks to its first walk or strike (#4300).
@@ -5998,10 +6150,10 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         listed: &listed[2..],
         ..senses
     };
-    let thought = alone.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
+    let thought = alone.think(&far, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(!thought.attacks && !alone.fighting);
     // So it waits for one, and goes at the one it finds a tick sooner.
-    let thought = alone.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+    let thought = alone.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks && alone.fighting);
     assert_eq!(
         up(&mut alone),
@@ -6010,12 +6162,12 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
     // Its sides turned back meanwhile, it waits for none.
     let mut back = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 2));
     back.turned = true;
-    back.think(&far, |_| true, || true, &mut Rng::of(1, 2, 3));
+    back.think(&far, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     back.turned = false;
     let unseen = Senses { seen: false, ..far };
-    back.think(&unseen, |_| true, || true, &mut Rng::of(1, 2, 3));
+    back.think(&unseen, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     back.turned = true;
-    let thought = back.think(&senses, |_| true, || true, &mut Rng::of(1, 2, 3));
+    let thought = back.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks);
     assert_eq!(
         up(&mut back),
@@ -6049,7 +6201,10 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
     };
     let mut rng = Rng::of(30, 73, 1);
     let attacks = |mind: &mut Mind, rng: &mut Rng| {
-        (0..400).any(|_| mind.think(&senses, |_| true, || true, rng).attacks)
+        (0..400).any(|_| {
+            mind.think(&senses, |_| true, || true, |_| true, rng)
+                .attacks
+        })
     };
     assert!(!attacks(&mut chicken, &mut rng) && !chicken.fighting);
     let mut goblin = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -6079,7 +6234,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
     let mut plain = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (32, 2));
     let stepped = (0..400).any(|_| {
         plain
-            .think(&senses, |_| true, || true, &mut rng)
+            .think(&senses, |_| true, || true, |_| true, &mut rng)
             .step
             .is_some()
     });
@@ -6092,7 +6247,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
     for _ in 0..400 {
         steps += usize::from(
             guard
-                .think(&senses, |_| true, || true, &mut rng)
+                .think(&senses, |_| true, || true, |_| true, &mut rng)
                 .step
                 .is_some(),
         );
@@ -6105,7 +6260,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         hero: at(100.0, 0.0),
         ..senses
     };
-    let thought = guard.think(&near, |_| true, || true, &mut rng);
+    let thought = guard.think(&near, |_| true, || true, |_| true, &mut rng);
     assert!(!thought.attacks && thought.step.is_none() && !guard.fighting());
     // A foe within 500 takes it into its fight.
     assert!(guard.guards(Spot::default(), at(400.0, 0.0)) && !guard.on_guard());
@@ -6161,11 +6316,11 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         ranked: false,
     };
     // The hero's look gives it the idle action alone, without bit 0.
-    let thought = bear.think(&senses, |_| true, || true, &mut rng);
+    let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
     assert!(!thought.attacks && !bear.active && !bear.fighting());
     // Its group's alarm wakes it, and it takes its guard's behaviour, not the hero's pursuit.
     assert!(!bear.wakes(8) && bear.wakes(7));
-    let thought = bear.think(&senses, |_| true, || true, &mut rng);
+    let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
     assert!(!thought.attacks && bear.active && !bear.fighting());
     assert!(bear.guards(Spot::default(), at(300.0, 0.0)) && bear.fighting());
     // Busy, it neither wakes nor joins; one idle joins its fellow's fight.
@@ -6183,7 +6338,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
     // With bit 0 it comes at the hero as before.
     let mut marked = Mind::new(at(0.0, 0.0), 0x4001, (false, false), None, SPEEDS, (537, 6));
     marked.side = 14;
-    let thought = marked.think(&senses, |_| true, || true, &mut rng);
+    let thought = marked.think(&senses, |_| true, || true, |_| true, &mut rng);
     assert!(thought.attacks && !marked.active);
 }
 
@@ -6301,11 +6456,12 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         at: at(0.0, 200.0),
         takes_on: true,
         size: SIZE,
+        creature: GOBLIN,
     }];
     let (mut at_boss, mut at_hero) = (0, 0);
     for _ in 0..600 {
         let mut mind = bear();
-        let thought = mind.think(&senses(&boss), |_| true, || true, &mut rng);
+        let thought = mind.think(&senses(&boss), |_| true, || true, |_| true, &mut rng);
         assert!(thought.attacks && mind.fighting(), "{thought:?}");
         match thought.foe {
             Some(0) => at_boss += 1,
@@ -6321,23 +6477,25 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
             at: at(0.0, 700.0),
             takes_on: true,
             size: SIZE,
+            creature: GOBLIN,
         },
         Foe {
             at: at(-810.0, 0.0),
             takes_on: true,
             size: SIZE,
+            creature: GOBLIN,
         },
     ];
     let mut blocked = 0;
     for _ in 0..200 {
         let mut mind = bear();
-        let thought = mind.think(&senses(&far), |_| true, || true, &mut rng);
+        let thought = mind.think(&senses(&far), |_| true, || true, |_| true, &mut rng);
         assert_eq!(thought.foe, None);
         // With a straight line to the hero alone, it attacks the hero or, its foe taken,
         // nothing.
         let mut mind = bear();
         let to_hero = |to: Spot| to == at(600.0, 0.0);
-        let thought = mind.think(&senses(&boss), to_hero, || false, &mut rng);
+        let thought = mind.think(&senses(&boss), to_hero, || false, |_| true, &mut rng);
         assert_eq!(thought.foe, None);
         blocked += usize::from(!thought.attacks);
     }
@@ -6347,7 +6505,7 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
     for _ in 0..600 {
         let mut archer = bear();
         archer.ranged = true;
-        let thought = archer.think(&senses(&boss), |_| true, || true, &mut rng);
+        let thought = archer.think(&senses(&boss), |_| true, || true, |_| true, &mut rng);
         taken += usize::from(thought.foe == Some(0));
     }
     assert!((100..170).contains(&taken), "{taken}");
@@ -6424,6 +6582,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         at: at(0.0, 200.0),
         takes_on: true,
         size: SIZE,
+        creature: GOBLIN,
     };
     let listed = [(
         hunted,
@@ -6452,7 +6611,13 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
     };
     let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
     hunter.side = 2;
-    let thought = hunter.think(&senses, |to| to == at(0.0, 200.0), || true, &mut rng);
+    let thought = hunter.think(
+        &senses,
+        |to| to == at(0.0, 200.0),
+        || true,
+        |_| true,
+        &mut rng,
+    );
     assert!(thought.attacks && thought.foe == Some(0), "{thought:?}");
     // Its index comes after the fighters': a fighter far beyond its look, and the nearer of
     // two hunted, the second of the list.
@@ -6460,6 +6625,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         at: at(-900.0, 0.0),
         takes_on: true,
         size: SIZE,
+        creature: GOBLIN,
     }];
     let far = (
         Foe {
@@ -6479,7 +6645,13 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
     };
     let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
     hunter.side = 2;
-    let thought = hunter.think(&senses, |to| to == at(0.0, 200.0), || true, &mut rng);
+    let thought = hunter.think(
+        &senses,
+        |to| to == at(0.0, 200.0),
+        || true,
+        |_| true,
+        &mut rng,
+    );
     assert!(thought.attacks && thought.foe == Some(2), "{thought:?}");
 }
 
@@ -6516,18 +6688,18 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
     let mut art = fighting();
     art.art_refused();
     assert!(!art.fighting());
-    let thought = art.think(&senses, |_| true, || false, &mut rng);
+    let thought = art.think(&senses, |_| true, || false, |_| true, &mut rng);
     assert!(!thought.attacks && !art.fighting());
     // A cast refused: awake, its next thought takes the hero up again.
     let mut cast = fighting();
     cast.cast_refused();
     assert!(!cast.fighting());
-    let thought = cast.think(&senses, |_| true, || false, &mut rng);
+    let thought = cast.think(&senses, |_| true, || false, |_| true, &mut rng);
     assert!(thought.attacks && cast.fighting());
     // By its own tests: without a line and a door it stays out of the fight.
     let mut blind = fighting();
     blind.cast_refused();
-    let thought = blind.think(&senses, |_| false, || false, &mut rng);
+    let thought = blind.think(&senses, |_| false, || false, |_| true, &mut rng);
     assert!(!thought.attacks && !blind.fighting());
 }
 

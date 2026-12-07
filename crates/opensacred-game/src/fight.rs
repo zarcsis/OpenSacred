@@ -2086,7 +2086,7 @@ fn death(
             crate::undead::drain(
                 commands,
                 (hit.attacker, hit.target),
-                (victim.creature, health.level),
+                (victim.creature, rules.on_bronze(health.level)),
                 striker.level,
             );
         })

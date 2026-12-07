@@ -364,7 +364,7 @@ header crates/opensacred-rules/src/music.rs 1
 header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
-line docs/re/ai.md 263
+line docs/re/ai.md 262
 line docs/re/arts.md 637
 line docs/re/blacksmith.md 19
 line docs/re/character.md 31

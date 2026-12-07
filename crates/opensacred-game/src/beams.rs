@@ -131,12 +131,22 @@ pub(crate) const THROUGH: u8 = 0x80;
 
 /// Lays a beam of `flags` from `from` to `to` (`0x604030`), at the next run of its system: its
 /// variant in their low seven bits, and [`THROUGH`].
-pub(crate) fn lay(commands: &mut Commands, (from, to): (End, End), flags: u8) {
-    commands.spawn((
+pub(crate) fn lay(commands: &mut Commands, ends: (End, End), flags: u8) {
+    commands.spawn(unlaid(ends, flags));
+}
+
+/// [`lay`] into `world` itself, for a command that reads the world first.
+pub(crate) fn lay_in(world: &mut World, ends: (End, End), flags: u8) {
+    world.spawn(unlaid(ends, flags));
+}
+
+/// A beam of `flags` from the first of `ends` to the second, to be laid.
+fn unlaid((from, to): (End, End), flags: u8) -> impl Bundle {
+    (
         Unlaid { from, to, flags },
         Transform::default(),
         DespawnOnExit(AppState::InGame),
-    ));
+    )
 }
 
 /// A segment that lives: its system, its length and axes in the models' frame, and its meshes,
