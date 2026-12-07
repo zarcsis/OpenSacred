@@ -1205,7 +1205,7 @@ const SECTOR_LOADED = 0x10000;
 // that holds a floor's grid, and a floor's height.
 const STATIC = { sector: 0x0c, layer: 0x2d, height: 0x33 };
 const FLOOR_STEP = 28;               // a floor's height (+0x33) in units of the models' height
-const TRIGGERS = { begin: 0x268, end: 0x26c, size: 16, state: 0x0a };   // the world's triggers' records
+const TRIGGERS = { begin: 0x268, end: 0x26c, size: 16, mark: 0x04, state: 0x0a };   // the world's triggers' records
 const isHostile = new NativeFunction(WORLD.hostile, 'uint8', ['pointer', 'uint32'], 'thiscall');
 const dropOf = new NativeFunction(WORLD.drop, 'uint32', ['pointer', 'uint32', 'uint32', 'uint32', 'uint32'], 'thiscall');
 const sectorExists = new NativeFunction(WORLD.sectorExists, 'uint32', ['pointer', 'uint32'], 'thiscall');
@@ -2159,6 +2159,19 @@ function describeLevel(theWorld, h, heroId, cx, cy, { floor, layer, heroOnly }) 
   return out;
 }
 
+// The words of the trigger `index` of the world's table (0x634150): +4, of the mark's bit 0x2000, and the state +0x0A,
+// bit 0 open; null for an index beyond the table, none's.
+function triggerWords(index) {
+  const theWorld = WORLD.objects.readPointer().readPointer();
+  const begin = theWorld.add(TRIGGERS.begin).readPointer();
+  const count = theWorld.add(TRIGGERS.end).readPointer().sub(begin).toInt32() / TRIGGERS.size;
+  if (index >= count) {
+    return null;
+  }
+  const record = begin.add(index * TRIGGERS.size);
+  return { mark: record.add(TRIGGERS.mark).readU16(), state: record.add(TRIGGERS.state).readU16() };
+}
+
 // The trigger of a door's cell: the scripts' tree of trigger cells, keyed by `((x << 14 | y) << 4) | floor` (the
 // floor 0 below 2), each node's key at +4, its trigger's index at +8 and the lower and higher nodes at +0x0C and
 // +0x10; the trigger's state is the word +0x0A of its record in the world's table, bit 0 open (0x636C10).
@@ -2823,7 +2836,8 @@ const PRESETS = {
   look: { address: '0x547070', abi: 'thiscall', args: ['object', 'hex'], ret: 'hex' },
   idle: { address: '0x54ea30', abi: 'fastcall', args: ['object'] },
   // A creature's search for a door in its way (docs/re/fight.md, "Doors in the way"), and a door's turn by an event:
-  // the event's type (+4) and the door's trigger's state (+0x34, its word +0x0A) before and after.
+  // the event's type (+4) and its sender's id (+8), and the door's trigger, its index (+0x34) into the world's table
+  // of triggers as 0x634150 finds it, its words +4 (the mark's bit 0x2000) and +0x0A (the state) before and after.
   'door-search': { address: '0x4d4800', abi: 'fastcall', args: ['object'], ret: 'int' },
   door: { address: '0x44bcd0', make: (trace) => ({
     onEnter(args) {
@@ -2835,17 +2849,18 @@ const PRESETS = {
       }
       this.door = ptr(this.context.ecx.toString());
       this.event = args[0].add(4).readU32();
-      const trigger = this.door.add(0x34).readPointer();
-      this.trigger = trigger;
-      this.before = trigger.isNull() ? null : trigger.add(0x0a).readU16();
+      this.sender = args[0].add(8).readU32();
+      this.trigger = this.door.add(0x34).readU32();
+      this.before = triggerWords(this.trigger);
     },
     onLeave() {
       if (this.skip) {
         return;
       }
-      const after = this.trigger.isNull() ? null : this.trigger.add(0x0a).readU16();
-      record(trace, `door ${describeObject(this.door)} event 0x${this.event.toString(16)}: state ` +
-        `${this.before === null ? 'none' : `0x${this.before.toString(16)}`} -> ${after === null ? 'none' : `0x${after.toString(16)}`}`);
+      const after = triggerWords(this.trigger);
+      const words = (w) => (w === null ? 'none' : `mark 0x${w.mark.toString(16)} state 0x${w.state.toString(16)}`);
+      record(trace, `door ${describeObject(this.door)} event 0x${this.event.toString(16)} from ${this.sender}: ` +
+        `trigger ${this.trigger} ${words(this.before)} -> ${words(after)}`);
     },
   }) },
   // A trigger's state set or reset (cTrigger's 0x415F00 and 0x416280, thiscall: the bits, whether to send it on),
