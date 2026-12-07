@@ -5243,6 +5243,54 @@ fn a_shooter_shoots_again_a_tick_after_its_wake_with_a_bow_two_without() {
 }
 
 #[test]
+fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
+    let wakes = |woken, held, rides, roused| ShotWakes {
+        woken,
+        held,
+        rides,
+        roused,
+    };
+    let none = wakes(false, false, false, false);
+    // Unwoken it stands dormant.
+    assert_eq!(after_shot(None, none, true), AfterShot::default());
+    // The look's wake takes it up: a bow shoots again a tick later.
+    let look = wakes(true, false, false, false);
+    let first = after_shot(None, look, true);
+    assert_eq!(
+        first,
+        AfterShot {
+            woken: Some(0),
+            searches: false,
+            decides: false,
+        }
+    );
+    assert!(after_shot(first.woken, none, true).decides);
+    // Without a bow it searches a way in the wake's tick and decides two ticks later.
+    let bare = after_shot(None, look, false);
+    assert!(bare.searches && !bare.decides);
+    let next = after_shot(bare.woken, none, false);
+    assert_eq!(next.woken, Some(1));
+    assert!(!next.searches && !next.decides);
+    assert!(after_shot(next.woken, none, false).decides);
+    // A wake that finds the hero held ends the take-up; a horse or its group's alarm wakes it
+    // whatever the look.
+    assert_eq!(
+        after_shot(None, wakes(true, true, false, false), true).woken,
+        None
+    );
+    assert_eq!(
+        after_shot(None, wakes(false, true, true, false), true).woken,
+        Some(0)
+    );
+    assert_eq!(
+        after_shot(None, wakes(false, true, false, true), true).woken,
+        Some(0)
+    );
+    // The count stops at its top.
+    assert_eq!(after_shot(Some(u8::MAX), none, true).woken, Some(u8::MAX));
+}
+
+#[test]
 fn a_shooter_without_a_bow_searches_a_way_in_its_wakes_tick() {
     assert!(searches_after_shot(0, false));
     assert!(!searches_after_shot(1, false) && !searches_after_shot(2, false));

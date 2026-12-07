@@ -5705,6 +5705,54 @@ pub fn searches_after_shot(woken: u8, ranged: bool) -> bool {
     !ranged && woken == 0
 }
 
+/// The wakes that reach a creature dormant after its shot at a tick of its decisions.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ShotWakes {
+    /// Whether its own timer or the hero's look through its gate woke it at this tick's thought
+    /// ([`Mind::woken_after_shot`]).
+    pub woken: bool,
+    /// Whether its target is the hero, held by a knock-down or downed, with no foe of its own: a
+    /// wake that finds it so ends its take-up, the creature dormant still (`0x543E93`).
+    pub held: bool,
+    /// Whether it rides: its horse wakes it in its shot's end's tick, and it takes its target up
+    /// at the next, the first that finds the shot ended, whatever the look (`0x54443E`–
+    /// `0x5444AC`; docs/re/fight.md, "A rider at range").
+    pub rides: bool,
+    /// Whether its group's alarm that carries no target roused it, which wakes it as the look
+    /// does.
+    pub roused: bool,
+}
+
+/// A creature's step after its shot at a tick of its decisions ([`after_shot`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AfterShot {
+    /// The ticks since its wake, none while it stands dormant.
+    pub woken: Option<u8>,
+    /// Whether it searches a way to its target at this tick ([`searches_after_shot`]).
+    pub searches: bool,
+    /// Whether its wait is over and it decides again at this tick ([`shot_wake`]).
+    pub decides: bool,
+}
+
+/// The step of a creature dormant after its shot, `woken` ticks since its wake or none before
+/// it, at a tick of its decisions with the wakes `wakes` and a `ranged` weapon in hand or not.
+/// A wake that takes its target up, its horse or its group's alarm starts the count at 0, which
+/// then goes on a tick at each step; it searches a way and decides again as its count reaches
+/// [`searches_after_shot`] and [`shot_wake`] (docs/re/fight.md, "At range: the AI's state 8").
+pub fn after_shot(woken: Option<u8>, wakes: ShotWakes, ranged: bool) -> AfterShot {
+    let taken_up = wakes.woken && !wakes.held;
+    let woken = match woken {
+        None if taken_up || wakes.rides || wakes.roused => 0,
+        None => return AfterShot::default(),
+        Some(ticks) => ticks.saturating_add(1),
+    };
+    AfterShot {
+        woken: Some(woken),
+        searches: searches_after_shot(woken, ranged),
+        decides: woken >= shot_wake(ranged),
+    }
+}
+
 /// Whether a search of a way `elapsed` seconds after a shot's end started the standing clip anew
 /// finds that clip in play, its blend over, and sets it to the pace's rate; before, the clip
 /// blending out takes the rate, and the standing clip plays on at 1.0 (`0x4F75F0` leaves a clip

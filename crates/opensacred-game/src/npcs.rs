@@ -14341,6 +14341,19 @@ impl Default for Dies {
 }
 
 impl Dies {
+    /// Who killed it, as the kill's gains tell it apart: the hero, its follower or another
+    /// creature ([`Self::by_creature`], [`Self::by_follower`]).
+    pub fn killer(&self) -> opensacred_rules::kills::Killer {
+        use opensacred_rules::kills::Killer;
+        if !self.by_creature {
+            Killer::Hero
+        } else if self.by_follower {
+            Killer::Follower
+        } else {
+            Killer::Creature
+        }
+    }
+
     /// A body that lies as it comes ([`Self::fallen`]).
     pub fn fallen() -> Self {
         Self {
