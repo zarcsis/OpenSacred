@@ -1,9 +1,9 @@
 //! The fight's rules as far as the game follows them (docs/re/fight.md): the creatures' levels
 //! and the bosses' and champions' ranks, their health, their attack, defence, damage and
 //! resistances by their skills, their items, their sets and their effects, a strike's hit, its
-//! damage, its poison and its rare effects, the terror, the items' values and their maker, the
-//! regeneration, the hero's experience and levels, the skills' effects as the statistics window
-//! lists them, and the health rings. `opensacred-game` (`fight`) keeps the components, the
+//! damage, its poison and its rare effects ([`rare`]), the terror, the items' values and their
+//! maker, the regeneration, the hero's experience and levels, the skills' effects as the
+//! statistics window lists them, and the health rings. `opensacred-game` (`fight`) keeps the components, the
 //! resources and the systems that call them; this module is the rules alone.
 
 use std::collections::HashMap;
@@ -4082,6 +4082,7 @@ pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
 }
 
 pub(crate) mod magic;
+pub mod rare;
 
 /// The effects' ids that the recomputation follows (`0x5796A0`, its loop over the list after the
 /// items and the record's bonuses, before the skills).
