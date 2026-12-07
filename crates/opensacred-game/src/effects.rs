@@ -512,9 +512,12 @@ fn bleed(
 
 /// Each creature's poisons at each tick of the world (`0x560340` at `0x5605D3`, the hero's too;
 /// #1354): each strike sends its bearer the strike of its poison's damage from the creature that
-/// poisoned it, or from itself where none is (`0x560766`), the event 5 of the kind 0 whose second
-/// word is 17, of fixed damage, which rolls no hit and poisons no more (`0x5607C3`), so that a
-/// death of the poison is its poisoner's kill; a dead or dying bearer's poisons end at once
+/// poisoned it as it stands, dying or gone too, or from itself where none is (`0x56070D`–
+/// `0x560776`), the event 5 of the kind 0 whose second word is 17, of fixed damage, which rolls no
+/// hit and poisons no more (`0x5607C3`), so that a death of the poison is its poisoner's kill,
+/// a dead one's too while its body lies within reach; a poisoner gone strikes nothing, its
+/// strike's entry finding no attacker (`fight::resolve`, `0x5370B0` at `0x531E1C`; docs/re/
+/// fight.md, "The poison"). A dead or dying bearer's poisons end at once
 /// ([`Effects::poison_step`]), so that one raised or risen again bears none. Each strike makes the generic
 /// system's variant 6 at its bearer, green glows rising about its figure, and at the horse of a
 /// riding one (`0x560872`, `0x560968`; `group_looks::poison_glow`, #3081).
@@ -528,7 +531,6 @@ fn poison(
         Option<&fight::Health>,
         Has<npcs::Dies>,
     )>,
-    strikers: Query<(), (With<fight::Combat>, Without<npcs::Dies>)>,
 ) {
     let Some(seconds) = tick.seconds else {
         return;
@@ -542,11 +544,7 @@ fn poison(
             .bypass_change_detection()
             .poison_step(seconds.min(STEP_AT_MOST), dead);
         for (strike, source) in strikes {
-            // Not followed (#4543): the tick strikes from its poisoner dying or gone, not from
-            // the bearer (`0x56070D`–`0x560776`).
-            let attacker = source
-                .filter(|&source| strikers.contains(source))
-                .unwrap_or(entity);
+            let attacker = source.unwrap_or(entity);
             debug!("effects: the poison of {attacker} strikes {entity} for {strike}");
             let mount = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
             commands.queue(move |world: &mut World| {
@@ -731,6 +729,65 @@ mod tests {
         assert!(slowed(living));
         assert!(!slowed(dead));
         assert!(!slowed(dying));
+    }
+
+    #[test]
+    fn a_poisons_tick_strikes_from_its_poisoner_dying_or_gone_and_from_its_bearer_of_none() {
+        #[derive(Resource, Default)]
+        struct Struck(Vec<(Entity, Entity)>);
+        fn collect(mut hits: MessageReader<fight::Hit>, mut struck: ResMut<Struck>) {
+            struck
+                .0
+                .extend(hits.read().map(|hit| (hit.attacker, hit.target)));
+        }
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(1.0);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .init_resource::<Struck>()
+            .add_message::<fight::Hit>()
+            .add_systems(Update, (poison, collect).chain());
+        let world = app.world_mut();
+        let dying = world.spawn(npcs::Dies::default()).id();
+        let gone = world.spawn_empty().id();
+        world.despawn(gone);
+        let poisoned = |source| {
+            let mut effects = Effects::default();
+            assert!(effects.poison(
+                opensacred_rules::fight::Poison {
+                    whole: 10,
+                    value: 20.0,
+                    seconds: 30.0,
+                    gathered: 0,
+                },
+                source,
+            ));
+            effects
+        };
+        let health = fight::Health {
+            current: 50,
+            most: 100,
+            level: 1,
+        };
+        let by_dying = world.spawn((poisoned(dying), health)).id();
+        let by_gone = world.spawn((poisoned(gone), health)).id();
+        let mut sourceless = poisoned(dying);
+        sourceless.0[0].source = None;
+        let by_none = world.spawn((sourceless, health)).id();
+        for _ in 0..10 {
+            app.update();
+        }
+        let struck = &app.world().resource::<Struck>().0;
+        let from = |target| {
+            struck
+                .iter()
+                .find(|&&(_, struck)| struck == target)
+                .map(|&(attacker, _)| attacker)
+        };
+        assert_eq!(from(by_dying), Some(dying));
+        assert_eq!(from(by_gone), Some(gone));
+        assert_eq!(from(by_none), Some(by_none));
     }
 
     #[test]
