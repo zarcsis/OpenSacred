@@ -434,6 +434,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -596,6 +597,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach_and_then_stands() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -712,6 +714,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -799,6 +802,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     };
     let cast = |ranged_target| CastSight {
         ranged_target,
@@ -887,6 +891,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -973,6 +978,7 @@ fn hornets_sight(distance: f32, targeted: bool) -> Pursuit {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     }
 }
 
@@ -2012,6 +2018,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
     };
     let cast = CastSight {
         ranged_target: false,
@@ -2292,21 +2299,23 @@ fn a_follower_takes_the_second_hostile_near_its_master_else_the_masters_target()
 fn a_creature_wounded_to_a_third_flees_once_near_a_hero_that_makes_no_art() {
     let goblin = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 2));
     let health = |current| (current, 72);
-    assert!(flees(health(24), 150.0, &goblin, false, 0));
+    assert!(flees(health(24), 150.0, &goblin, (false, false), 0));
+    // A boss never flees (#4365).
+    assert!(!flees(health(24), 150.0, &goblin, (false, true), 0));
     // More than a third left, too far, the hero making an art or a spell (a plain strike
     // refuses none, #2497), or not this tick: it stays.
-    assert!(!flees(health(25), 150.0, &goblin, false, 0));
-    assert!(!flees(health(24), 200.0, &goblin, false, 0));
-    assert!(!flees(health(24), 150.0, &goblin, true, 0));
-    assert!(!flees(health(24), 150.0, &goblin, false, 3));
+    assert!(!flees(health(25), 150.0, &goblin, (false, false), 0));
+    assert!(!flees(health(24), 200.0, &goblin, (false, false), 0));
+    assert!(!flees(health(24), 150.0, &goblin, (true, false), 0));
+    assert!(!flees(health(24), 150.0, &goblin, (false, false), 3));
     // Once a fight, and never a creature of the classes 1 and 5.
     let fled = Mind {
         fled: true,
         ..goblin.clone()
     };
-    assert!(!flees(health(10), 150.0, &fled, false, 0));
+    assert!(!flees(health(10), 150.0, &fled, (false, false), 0));
     let hero_like = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (7, 1));
-    assert!(!flees(health(10), 150.0, &hero_like, false, 0));
+    assert!(!flees(health(10), 150.0, &hero_like, (false, false), 0));
 }
 
 #[test]
@@ -2371,6 +2380,7 @@ fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
         here: at(0.0, 0.0),
         hero: at(300.0, 0.0),
         walk: Some(Walking {
@@ -2430,6 +2440,7 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
         here: at(0.0, 0.0),
         hero: at(150.0, 0.0),
         walk: None,
@@ -2460,6 +2471,54 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
     assert!(!struck_down(10, Difficulty::Bronze, 13));
     assert!(struck_down(10, Difficulty::Niobium, 20));
     assert!(!struck_down(10, Difficulty::Niobium, 21));
+}
+
+#[test]
+fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
+    // docs/re/fight.md, "Melee: the AI's state 4" and "Bosses and champions" (#4365): at a third
+    // of its health, within 199 of a hero that makes no art.
+    let sight = |boss| Pursuit {
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss,
+        here: at(0.0, 0.0),
+        hero: at(150.0, 0.0),
+        walk: None,
+        striking: false,
+        health: Some((24, 72)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+    };
+    let goblin = || {
+        let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (76, 6));
+        mind.fighting = true;
+        mind
+    };
+    let flees = |mind: &mut Mind, boss: bool| {
+        let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+        matches!(
+            mind.pursue(&sight(boss), || true, &mut rolls),
+            Some(Pursues::Flees(_))
+        )
+    };
+    // A common goblin flees at the roll 0 of eight.
+    assert!(flees(&mut goblin(), false));
+    // A boss never.
+    assert!(!flees(&mut goblin(), true));
+    // A champion levelled at its first fight has fled, so flees no more in it; after the fight
+    // it may again.
+    let mut champion = goblin();
+    champion.levelled();
+    assert!(!flees(&mut champion, false));
+    champion.rises();
+    champion.fighting = true;
+    assert!(flees(&mut champion, false));
 }
 
 #[test]
@@ -2494,6 +2553,7 @@ fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
         here: at(0.0, 0.0),
         hero: at(150.0, 0.0),
         walk: None,
@@ -2537,6 +2597,7 @@ fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
         way: false,
         held: None,
         hired: false,
+        boss: false,
         here: at(0.0, 0.0),
         hero: at(150.0, 0.0),
         walk: Some(Walking {
@@ -2575,6 +2636,7 @@ fn at_range(d: f32, walk: Option<Walking>) -> Pursuit {
         way: false,
         held: None,
         hired: false,
+        boss: false,
         here: Spot::default(),
         hero: at(d, 0.0),
         walk,
@@ -2816,6 +2878,7 @@ fn an_archer_gives_up_after_its_shot_a_hero_gone_beyond_800_or_out_of_its_line()
     // A player's follower keeps its foe.
     let hired = |d| Pursuit {
         hired: true,
+        boss: false,
         ..at_range(d, None)
     };
     let mut follower = archer();
@@ -2834,6 +2897,7 @@ fn a_players_follower_goes_to_no_melee_from_its_bow() {
     // off: it backs off at the next tick, its band kept (#4309).
     let struck = Pursuit {
         hired: true,
+        boss: false,
         ..attacked(190.0)
     };
     for _ in 0..100 {
@@ -3581,6 +3645,7 @@ fn a_held_heros_foe_stands_off_the_type_56_always_another_by_its_roll_till_the_h
     let held = |x: f32| Pursuit {
         held: Some(20),
         hired: false,
+        boss: false,
         ..free(x)
     };
     let none = &mut Rolls(Vec::new());
@@ -3638,6 +3703,7 @@ fn listed(here: Spot, index: usize, first: Spot) -> Pursuit {
         way: false,
         held: None,
         hired: false,
+        boss: false,
         here,
         hero: Spot::default(),
         walk: None,
@@ -3718,6 +3784,7 @@ fn a_creature_strikes_its_target_on_its_own_level_alone() {
             way: false,
             held: None,
             hired: false,
+            boss: false,
             ..listed(at(x, 0.0), 0, at(x, 0.0))
         };
         assert!(matches!(
