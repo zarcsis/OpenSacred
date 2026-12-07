@@ -23,8 +23,7 @@
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::prelude::*;
 use opensacred_rules::fight::{
-    RING_FIGHTS, RING_NEAR, RING_NEAR_RANGED, RING_NEAR_WITHIN, RING_STRUCK, ring_alpha,
-    ring_colour, ring_half_side, ring_pie,
+    RING_FIGHTS, RING_NEAR, RING_STRUCK, ring_alpha, ring_colour, ring_half_side, ring_pie,
 };
 
 use crate::blended::Layer;
@@ -122,8 +121,8 @@ fn tick(world: Res<WorldTick>, mut rings: Query<&mut Ring>) {
 }
 
 /// Sets the hero's ring at each tick: 4 s while it fights, an attack's target, a strike or an art
-/// under way; else 1 s while a hostile creature is within 350, or 1,000 with a ranged weapon
-/// (`0x547070`), or while the stance's bit of a shoo holds (`0x599A86`, `ai::Shoos`, #3150),
+/// under way; else 1 s while it stands in the fight by its look (`hero::in_fight`, the client's
+/// bit `0x8000`), or while the stance's bit of a shoo holds (`0x599A86`, `ai::Shoos`, #3150),
 /// though it held more.
 #[expect(
     clippy::type_complexity,
@@ -132,10 +131,10 @@ fn tick(world: Res<WorldTick>, mut rings: Query<&mut Ring>) {
 fn hero(
     mut commands: Commands,
     world: Res<WorldTick>,
+    nearest: Res<crate::crowd::Nearest>,
     mut heroes: Query<
         (
             Entity,
-            &Transform,
             Option<&mut Ring>,
             Option<&crate::attack::Attack>,
             (
@@ -147,26 +146,15 @@ fn hero(
         ),
         (With<Body>, Without<Dies>),
     >,
-    creatures: Query<(&Transform, &crate::ai::Mind), (Without<Body>, Without<Dies>)>,
 ) {
     if world.seconds.is_none() {
         return;
     }
-    for (entity, at, ring, attack, (striking, making, shoos), holding) in &mut heroes {
+    for (entity, ring, attack, (striking, making, shoos), holding) in &mut heroes {
         let fights = striking || making || attack.is_some_and(|attack| attack.target().is_some());
-        let within = if holding.is_some_and(|holding| holding.0.ranged) {
-            RING_NEAR_RANGED
-        } else {
-            RING_NEAR_WITHIN
-        };
-        let near = || {
-            creatures.iter().any(|(place, mind)| {
-                mind.hostile() && (place.translation - at.translation).xz().length() <= within
-            })
-        };
         let timer = if fights {
             Some(RING_FIGHTS)
-        } else if shoos || near() {
+        } else if shoos || crate::hero::in_fight(&nearest, holding) {
             Some(RING_NEAR)
         } else {
             None

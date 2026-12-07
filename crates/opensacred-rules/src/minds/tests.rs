@@ -203,6 +203,16 @@ fn a_creature_comes_on_at_a_run_in_29_cases_of_33_one_of_class_5_in_7_of_11() {
     assert!(thief.keeps_band_runs(200.0, &mut rng));
     assert!(!undead.keeps_band_runs(200.0, &mut rng));
     assert!(!undead.steps_back_runs(&mut rng));
+    // From the band's near edge on, as it comes on: here at a walk, its rolls 10 and 0.
+    assert!(!thief.keeps_band_runs(casts::BAND_NEAR, &mut Rolls(vec![10, 0])));
+}
+
+#[test]
+fn a_creature_of_either_standing_flag_stands_by_its_flags() {
+    let of = |flags| Mind::new(at(0.0, 0.0), flags, (true, true), None, SPEEDS, (313, 14));
+    assert!(of(0x800).stands_by_flags());
+    assert!(of(0x1000).stands_by_flags());
+    assert!(!of(0x400).stands_by_flags());
 }
 
 #[test]

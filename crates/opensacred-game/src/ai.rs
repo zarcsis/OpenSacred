@@ -39,10 +39,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 pub use opensacred_rules::minds::of_type;
 use opensacred_rules::minds::{
-    self, AT_THE_DOOR, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen, Entry, Evening, Foe,
-    Pursues, Pursuit, Senses, Spot, TakeUp, Walking, Why, activity, child, daemon_fear,
-    daemon_near, door_in_the_way, evening_way, follow, opens, runs_from, steps_off, townsperson,
-    trader_for,
+    self, AT_THE_DOOR, AT_THE_DOOR_POINT, BEHAVES_WITHIN, Blocked, Child, Decision, DoorSeen,
+    Entry, Evening, Foe, Pursues, Pursuit, Senses, Spot, TakeUp, Walking, Why, activity, child,
+    daemon_fear, daemon_near, door_in_the_way, evening_way, follow, opens, runs_from, steps_off,
+    townsperson, trader_for,
 };
 use opensacred_rules::ways::DoorPoints;
 
@@ -63,9 +63,6 @@ use crate::terrain::{Heights, Level};
 /// `hit_sparks` bursts the Gladiator's awe's (the trample's); not 1002, whose strikes `hit_sparks`
 /// bursts as the Wood Elf's.
 const PASS_SPARKS: u16 = crate::trample::TRAMPLE_SPARKS;
-/// How near a door's point, along each axis, a creature going for the door stands where it is
-/// (`0x53A170`).
-const AT_THE_DOOR_POINT: f32 = 25.0;
 /// How near a trader a townsperson that visits it stops (`0x4EE660`, `+0x176`).
 const AT_THE_TRADER: f32 = 150.0;
 /// How near a child at play the other idle children follow it (`0x4F2AD7`, `0x4EE820`).
@@ -3122,7 +3119,7 @@ fn behave(
                 .collect()
         };
         [
-            of(|mind| mind.class == 6 && mind.is_animal()),
+            of(|mind| mind.class == minds::ANIMAL_CLASS && mind.is_animal()),
             of(|mind| mind.class == 3),
             of(|mind| mind.trader),
         ]

@@ -26,7 +26,7 @@
 //! read the world and carry the decisions out, and the world's points; this module is the rules
 //! alone, over points of the ground ([`Spot`]).
 
-use std::ops::{Add, Mul, RangeInclusive, Sub};
+use std::ops::{Add, Mul, Sub};
 
 use crate::casts;
 use crate::drops::Difficulty;
@@ -186,6 +186,9 @@ pub const HUNTERS_LOOK: f32 = 500.0;
 pub const DRYADS_CLASS: u8 = 15;
 pub const GUARDS_CLASS: u8 = 9;
 pub const DRYADS_LOOK: f32 = 700.0;
+
+/// The animals' `Creature.pak` class (`0x426A30`), farm or wild.
+pub const ANIMAL_CLASS: u8 = 6;
 
 /// Whether a creature of side `side` and type `creature` is hostile to one of side `other_side`
 /// and type `other` (`0x423580`, through `0x548F60` and `0x549000`): its side's row of
@@ -573,8 +576,6 @@ const LEASH: f32 = 2_500.0;
 const LEASH_FAR: f32 = 5_000.0;
 const LEASH_LEVELS: u32 = 3;
 const LEASH_BEYOND: f32 = 533.0;
-/// How near its target a caster walking to its band runs whatever its roll (`0x4E1C80`).
-const BAND_RUNS_WITHIN: f32 = 240.0;
 /// The places about the hero of the second, third and fourth of its list of hostiles
 /// (`0x4E224E`): the directions from the hero along the world's `+x`, `−y` and `+y`, at `R − 15`
 /// from it, and how near its place a creature's walk there stops (`+0x176` 40).
@@ -586,9 +587,13 @@ const PLACES: [Spot; 3] = [
 const PLACE_WITHIN: f32 = 40.0;
 /// How far along each axis the move's second search moves its point (`0x4F5652`).
 const SEARCHES_ASTRAY: i32 = 50;
-/// How near a door a creature that went for it opens it, standing (`0x53A170`), and how near the
-/// door's point its walk there stops (`+0x176` 20).
-const OPENS_WITHIN: f32 = 300.0;
+/// How near a door or a container one that went for it turns it, standing, a hero or a creature:
+/// the rounded root of their squared distance on the ground compared at `0x53BE8C`.
+pub const OPENS_WITHIN: f32 = 300.0;
+/// How near the door's point, along each axis, one that goes for the door stands at the order
+/// rather than walks (`0x53A3C7`–`0x53A41D`), and how near the point its walk there stops
+/// (`+0x176` 20, `0x53A4CE`–`0x53A562`).
+pub const AT_THE_DOOR_POINT: f32 = 25.0;
 pub const AT_THE_DOOR: f32 = 20.0;
 /// How an archer of the class `class` backs off by its roll `roll` of 0 or 1 (`0x4DBFC0`): at a
 /// run on 0, at a walk for class 5; at a walk backwards on 1 (`+0x200` bit `0x800`, #3948).
@@ -878,10 +883,10 @@ pub const SWITCHED: [u32; 6] = [
 ];
 /// The black rider, the creature of class 5 that takes the bow-taking's bit back, and the goblin
 /// warrior, which takes it back only in one case of three (`0x4D4B70`).
-const BLACK_RIDER: u32 = 256;
+pub const BLACK_RIDER: u32 = 256;
 const GOBLIN_WARRIOR: u32 = 76;
 /// The black horse, which takes no idle action, as no creature riding takes one (`0x54EA61`).
-const BLACK_HORSE: u32 = 261;
+pub const BLACK_HORSE: u32 = 261;
 /// How far from the hero a creature of a behaviour goes dormant again (`0x5370B0`, the distance).
 pub const BEHAVES_WITHIN: f32 = 1_500.0;
 /// One that an animal may fear ([`Mind::fears`]): where it stands, whether it is an animal (the
@@ -965,59 +970,12 @@ const ASIDE_TRIES: usize = 10;
 /// the one after (the sub-states 0 and 6, `0x4E09D7`; docs/re/fight.md, "The decision's tick",
 /// #466, #4308).
 const DECIDES_IN: u8 = 2;
-/// The types whose mark (`+0x25F`, which the creature's maker gives by the type, `0x43C540`) lets
-/// their next strike chain in one case of four only (`0x4E4CF0`, #466): the goblins (76 and 118)
-/// among them.
-const MARKED: &[RangeInclusive<u32>] = &[
-    34..=35,
-    41..=48,
-    52..=53,
-    55..=68,
-    70..=76,
-    80..=81,
-    88..=88,
-    94..=94,
-    96..=98,
-    100..=103,
-    105..=105,
-    118..=118,
-    125..=127,
-    130..=130,
-    133..=133,
-    140..=141,
-    143..=146,
-    182..=187,
-    190..=192,
-    195..=195,
-    202..=208,
-    212..=212,
-    216..=216,
-    218..=219,
-    247..=256,
-    258..=258,
-    262..=271,
-    304..=306,
-    311..=312,
-    319..=321,
-    326..=326,
-    329..=333,
-    335..=336,
-    342..=344,
-    348..=348,
-    350..=354,
-    363..=363,
-    512..=512,
-    567..=571,
-    573..=583,
-    693..=693,
-    697..=697,
-    700..=701,
-];
 
-/// Whether a creature of type `creature` is marked ([`MARKED`]): its next strike chains in one
-/// case of four only.
+/// Whether a creature of type `creature` is marked, of any mark that the creature's maker gives
+/// ([`crate::casts::mark`], kept at `+0x25F`): its next strike chains in one case of four only
+/// (`0x4E4CF0`, #466), the goblins (76 and 118) among them.
 pub fn marked(creature: u32) -> bool {
-    MARKED.iter().any(|types| types.contains(&creature))
+    crate::casts::mark(creature) != 0
 }
 
 /// A creature's mind while no foe is near, and in its fight, with the hero or a creature, which
@@ -1500,7 +1458,7 @@ impl Mind {
     /// strike's end coming before this tick's. Whether it chains.
     pub fn ends_strike(&mut self, roll: u32) -> bool {
         self.shots.reset();
-        let chains = self.class != 1 && (!marked(self.creature) || roll == 0);
+        let chains = self.class != HEROES && (!marked(self.creature) || roll == 0);
         if !chains && self.fighting {
             self.taking_up = DECIDES_IN;
         }
@@ -1558,7 +1516,7 @@ impl Mind {
         self.creature != 71
             && !(512..=600).contains(&self.creature)
             && !(163..=166).contains(&self.creature)
-            && self.class != 6
+            && self.class != ANIMAL_CLASS
     }
 
     /// What a guard does with its left hand at a tick of its behaviour, awake within 1,500 of the
@@ -1983,12 +1941,11 @@ impl Mind {
     /// than a twelfth of its most health, before any mark's special (`0x4D4EF6`–`0x4D51AC`,
     /// #2563): none where it does not keep back; the melee's decision (`Some(None)`) where it is
     /// the first of the hero's list, the list holds fewer than two or the hero attacks it, and
-    /// else as it comes on, from beyond [`casts::KEEP_FAR`] or from within [`casts::KEEP_NEAR`]
-    /// once ordered, for [`casts::KEEP_MOVES`] moves; else standing, in one case of three it walks
-    /// to [`casts::KEEP_BACK`] from the hero at a random angle and stands; else in one case of six
-    /// the melee decides; else it turns to the hero where the list holds more than three, and
-    /// otherwise by a roll of 2 of 6, the melee deciding at the others. Each keep-back stands
-    /// [`casts::KEEP_PAUSE`] decisions after.
+    /// else as it comes on, by the band's entry ([`casts::leaves_band`]); else standing, in one
+    /// case of three it walks to [`casts::KEEP_BACK`] from the hero at a random angle and stands;
+    /// else in one case of six the melee decides; else it turns to the hero where the list holds
+    /// more than three, and otherwise by a roll of 2 of 6, the melee deciding at the others. Each
+    /// keep-back stands [`casts::KEEP_PAUSE`] decisions after.
     fn keeps_back(
         &mut self,
         sight: &Pursuit,
@@ -2008,8 +1965,7 @@ impl Mind {
         self.stands = casts::KEEP_PAUSE;
         self.band_moves = self.band_moves.saturating_add(1);
         let d = (sight.hero - sight.here).length();
-        let comes_on = (d < casts::KEEP_NEAR && self.cast_ordered) || d > casts::KEEP_FAR;
-        if comes_on && self.band_moves < casts::KEEP_MOVES {
+        if casts::leaves_band(d, self.cast_ordered, self.band_moves) {
             return Some(None);
         }
         if sight.walk.is_none() && rng.below(3) == 2 {
@@ -3159,10 +3115,10 @@ impl Mind {
     }
 
     /// Whether a caster walks to its band at a run, its target `d` from it (`0x4E1C80`–`0x4E1CB3`,
-    /// #2489): nearer than 240 a type not of class 5 always, farther as it comes on
-    /// ([`Self::comes_on_runs`]).
+    /// #2489): nearer than [`casts::BAND_NEAR`] a type not of class 5 always, whatever its roll,
+    /// farther as it comes on ([`Self::comes_on_runs`]).
     pub fn keeps_band_runs(&self, d: f32, rng: &mut impl Dice) -> bool {
-        if d < BAND_RUNS_WITHIN {
+        if d < casts::BAND_NEAR {
             self.class != 5
         } else {
             self.comes_on_runs(rng)
@@ -3192,7 +3148,7 @@ impl Mind {
         let goes = self.fighting
             && health.is_some_and(|(current, most)| current >= most)
             && self.flags & FOLLOWS == 0
-            && self.class != 1
+            && self.class != HEROES
             && d > LEASH_BEYOND
             && home_elsewhere
             && ((self.level > hero_level + LEASH_LEVELS && from_home > LEASH)
@@ -4562,8 +4518,6 @@ const ACTIVITY_ICONS: [u8; 38] = [
 const SHOWS_DOINGS: u32 = 0x1006_DCF8;
 /// The flags of the creatures that stand (`CreateNPC`'s tags `0x43` and `0x44`).
 const STANDING: u32 = 0x800 | 0x1000;
-/// The animals' `Creature.pak` class, which shows none (`0x426A30`).
-const ANIMAL_CLASS: u8 = 6;
 /// The icon over a creature of `mind` while Alt is held (`cCreature_render`, `0x599F4D`): its
 /// doing's of [`ACTIVITY_ICONS`], where its flags are of [`SHOWS_DOINGS`], it is no animal and
 /// the icon lies from 1 to `0x5A`; none else, and none where it shows a dialogue's or a trade's.
@@ -5238,10 +5192,6 @@ fn behaviour(
 /// `R` the reach of the hero and its target ([`reach`]).
 const HERO_BAND: f32 = 45.0;
 const HITS_WITHIN: f32 = 1.5;
-/// How much a call to fight in mid-shot raises the speed of the shots, and below what
-/// (`0x4DC51A`, the floats `0x890ED8` and `0x8907DC`).
-const CHAIN_STEP: f32 = 0.1;
-const CHAIN_MOST: f32 = 1.7;
 
 /// Whether the hero, its attack aimed at a point `distance` away on the ground, comes on toward
 /// it (`0x6172C0`, the AI's state 4 for a hero): farther than its band about the reach `reach`,
@@ -5339,9 +5289,10 @@ pub fn held_shot_chain(chain: f32) -> f32 {
     }
 }
 
-/// The most to which a Ctrl click on the ground in mid-shot raises the hero's chain: the state
-/// 8's decision, finding the shot playing, raises it by 0.1 while it is below this (`0x4DC51A`;
-/// docs/re/fight.md, "The shots' chain"; seen, #3568, #3577).
+/// The most to which a call to fight in mid-shot, a Ctrl click on the ground among them, raises the
+/// hero's chain: the state 8's decision, finding the shot playing, raises it by 0.1 while it is
+/// below this (`0x4DC51A`, the floats `0x890ED8` and `0x8907DC`; docs/re/fight.md, "The shots'
+/// chain"; seen, #3568, #3577).
 pub const GROUND_SHOT_CHAIN: f32 = 1.7;
 
 /// The chain after a Ctrl click on the ground in mid-shot raises `chain`: 0.1 more while it is
@@ -5600,11 +5551,10 @@ impl Default for Chain {
 }
 
 impl Chain {
-    /// A call to fight in mid-shot (`0x4DC51A`–`0x4DC577`): 0.1 more while below 1.7.
+    /// A call to fight in mid-shot (`0x4DC51A`–`0x4DC577`), as a Ctrl click on the ground raises
+    /// it ([`ground_shot_chain`]).
     fn raise(&mut self) {
-        if self.factor < CHAIN_MOST {
-            self.factor += CHAIN_STEP;
-        }
+        self.factor = ground_shot_chain(self.factor);
     }
 
     /// Its melee: back to 1 (`0x4E1443`, `0x4E14EF`, `0x4E0E45`, `0x4E12B3`, `0x4E728D`,

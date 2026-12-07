@@ -810,11 +810,9 @@ const RIDE: u16 = 166;
 const RIDE_IDLE: u16 = 169;
 const RIDING_DEATH: u16 = 168;
 
-/// A fill's black rider's horse and the rider that it brings, the undead's side that both take
-/// and the rider's weapons by a coin, the magic short bow and the tribal axe (`FillSector` at
-/// `0x47E863`–`0x47EFA5`, #2288).
-const BLACK_HORSE: u32 = 261;
-const BLACK_RIDER: u32 = 256;
+/// A fill's black rider's horse and the rider that it brings (`minds::BLACK_HORSE`,
+/// `minds::BLACK_RIDER`), the undead's side that both take and the rider's weapons by a coin, the
+/// magic short bow and the tribal axe (`FillSector` at `0x47E863`–`0x47EFA5`, #2288).
 const UNDEAD_SIDE: u8 = 5;
 const BLACK_RIDER_WEAPONS: [u32; 2] = [1811, 1778];
 
@@ -6903,7 +6901,7 @@ pub fn place(
         let horses: Vec<(u32, u32)> = entered
             .back
             .iter()
-            .filter(|(placement, _)| placement.creature.0 == BLACK_HORSE)
+            .filter(|(placement, _)| placement.creature.0 == minds::BLACK_HORSE)
             .map(|(_, stood)| stood.cell)
             .collect();
         let mut horses_back = Vec::new();
@@ -6913,7 +6911,7 @@ pub fn place(
                 on_foot(&mut placement, &npcs.slots);
             }
             let cell = stood.cell;
-            let (horse, rider) = (placement.creature.0 == BLACK_HORSE, placement.rides);
+            let (horse, rider) = (placement.creature.0 == minds::BLACK_HORSE, placement.rides);
             let entity = respawn(
                 &mut commands,
                 &placement,
@@ -7059,7 +7057,7 @@ pub fn place(
                 };
                 // A black rider's horse, of the undead's side, brings its rider (`0x47E863`,
                 // #2288).
-                let black = made.creature == BLACK_HORSE;
+                let black = made.creature == minds::BLACK_HORSE;
                 if black {
                     placement.side = UNDEAD_SIDE;
                 }
@@ -7126,7 +7124,7 @@ fn black_rider(
     (shared, values, rng): (u32, &spawning::SpawnValues, &mut spawning::Rng),
     (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
 ) {
-    let Some(mut rider) = npcs.templates.get(&BLACK_RIDER).cloned() else {
+    let Some(mut rider) = npcs.templates.get(&minds::BLACK_RIDER).cloned() else {
         return;
     };
     rider.cell = cell;
@@ -7157,13 +7155,13 @@ fn black_rider(
         rider.clips = ClipNames::riding(slots, rider.held);
     }
     // Hostile and a boss, its flags word `0x80001` alone, of the undead's side.
-    rider.creature.2 = crowd::constructed(BLACK_RIDER, rider.creature.1) | crowd::HOSTILE;
+    rider.creature.2 = crowd::constructed(minds::BLACK_RIDER, rider.creature.1) | crowd::HOSTILE;
     rider.side = UNDEAD_SIDE;
     rider.rank = fight::Rank::Boss;
     rider.rides = true;
     rider.bronze_arms = true;
     let big = rider.creature.1 & crowd::BIG != 0;
-    let level = fight::Rank::Boss.held(shared, Some(values), BLACK_RIDER, big, &npcs.fight);
+    let level = fight::Rank::Boss.held(shared, Some(values), minds::BLACK_RIDER, big, &npcs.fight);
     let entity = spawn(
         commands,
         &rider,
@@ -15039,7 +15037,9 @@ fn strike(
             let attack = combat.map_or(1.0, |combat| combat.clip_speed());
             // A riding black rider's shot at twice the rate (`0x4DCDCC`, #2288).
             let doubled = strikes.shot.is_some()
-                && mind.is_some_and(|mind| mind.rides.is_some() && mind.creature == BLACK_RIDER);
+                && mind.is_some_and(|mind| {
+                    mind.rides.is_some() && mind.creature == minds::BLACK_RIDER
+                });
             let chain = strikes.shot.unwrap_or(1.0) * if doubled { 2.0 } else { 1.0 };
             // A shot of bolts at its bolt's own rate by its attack speed, its chain started anew
             // as the creatures' decision sends it to each (`0x4DCB80`, `0x53A159`; seen: the ice
