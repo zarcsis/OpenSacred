@@ -4613,7 +4613,7 @@ pub const SLOW_GUN_TYPE: u32 = 1856;
 pub const SLOW_GUN: f32 = 0.9;
 
 /// The rate of a shot's clip by its shooter's attack speed over 100 `speed` (`0x4DCB80`, its
-/// start `0x4DCCF7`–`0x4DCD64`; docs/re/fight.md, "At range: the AI's state 8"): times its shots'
+/// start `0x4DCCF7`–`0x4DCD64`; docs/re/fight.md, "The archers"): times its shots'
 /// chain `chain`, or for a gun of the weapon type `gun` no chain and the type's own factor,
 /// [`SLOWER_GUN`] or [`SLOW_GUN`], else 1.
 pub fn shot_rate(speed: f32, chain: f32, gun: Option<u32>) -> f32 {

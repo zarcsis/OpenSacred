@@ -4425,7 +4425,7 @@ fn a_carried_hero_counts_its_learnt_skills_in_its_next_levels_points() {
 #[test]
 fn a_guns_shot_plays_at_its_types_factor_and_no_chain() {
     // Seen: the Dwarf at the attack speed 143 shot the musket 1849 at 1.144, 1.43 · 0.8, and the
-    // pistol 1855 at 1.43 (docs/re/fight.md, "At range: the AI's state 8", #4357).
+    // pistol 1855 at 1.43 (docs/re/fight.md, "The archers", #4357).
     let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
     assert!(near(shot_rate(1.43, 1.3, Some(1849)), 1.144));
     assert!(near(shot_rate(1.43, 1.3, Some(1855)), 1.43));
