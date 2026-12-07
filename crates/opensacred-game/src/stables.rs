@@ -873,8 +873,9 @@ fn steal(world: &mut World, opened: &Opened) {
 /// 19, and mends it as the effect ends (`0x584616`, `0x586D80`): each soldier's mind provoked,
 /// those that come into the world meanwhile too ([`opensacred_rules::minds::Mind::provoked`]).
 ///
-/// And makes each animal (the class 6) a foe of the hero while its items carry the bonus 864, but
-/// the hero's followers (`opensacred_rules::fight::foes_of_animals`, `0x42370C`, #3395).
+/// And makes each animal a foe of the hero while its items carry the bonus 864, but the hero's
+/// followers (`opensacred_rules::fight::foes_of_animals`, `opensacred_rules::minds::animals_foe`,
+/// #3395).
 fn provoke(
     heroes: Query<(&crate::effects::Effects, Option<&crate::fight::Holding>), With<Body>>,
     mut minds: Query<(&mut Mind, Has<crate::followers::Follower>)>,
@@ -890,15 +891,12 @@ fn provoke(
         if mind.provoked != provoked {
             mind.provoked = provoked;
         }
-        let foe = animals && mind.class == ANIMALS && !follows;
+        let foe = opensacred_rules::minds::animals_foe(animals, mind.class, follows);
         if mind.foe_of_bearer != foe {
             mind.foe_of_bearer = foe;
         }
     }
 }
-
-/// The animals' class of `Creature.pak`.
-const ANIMALS: u8 = 6;
 
 /// The sale: the hero's horse let go and the trader's stable's again, its sector's once more, for
 /// 0.66 of its asking price (`horses::paid_for`); a dead one lost for nothing.

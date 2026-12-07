@@ -190,6 +190,14 @@ pub const DRYADS_LOOK: f32 = 700.0;
 /// The animals' `Creature.pak` class (`0x426A30`), farm or wild.
 pub const ANIMAL_CLASS: u8 = 6;
 
+/// Whether a creature of the `Creature.pak` class `class` is a foe of a hero whose items carry
+/// the bonus 864 (`bears`, [`crate::fight::foes_of_animals`]), and he its (`0x423580` at
+/// `0x42370C` and `0x423794`; docs/re/fight.md, "The animals' foe"): an animal of no master
+/// (`followed`), so none of the hero's followers nor one of another's.
+pub fn animals_foe(bears: bool, class: u8, followed: bool) -> bool {
+    bears && class == ANIMAL_CLASS && !followed
+}
+
 /// Whether a creature of side `side` and type `creature` is hostile to one of side `other_side`
 /// and type `other` (`0x423580`, through `0x548F60` and `0x549000`): its side's row of
 /// [`FRIENDS`] without the other's side's bit, either of them of the type [`AGAINST_ALL`] and
@@ -1045,9 +1053,8 @@ pub struct Mind {
     /// relation of the sides 7 and 1 to 0, keeping the one before, which its end `0x586D80`
     /// puts back; #2320).
     pub provoked: bool,
-    /// Whether it is an animal (the class 6) that the hero's items' bonus 864 makes its foe
-    /// (`+0x200` bit `0x10000000`, `0x423580` at `0x42370C` and `0x423794`; docs/re/fight.md,
-    /// "The animals' foe", #3395): none of the hero's followers nor one of a master.
+    /// Whether it is an animal that the hero's items' bonus 864 makes its foe (`+0x200` bit
+    /// `0x10000000`, [`animals_foe`], #3395).
     pub foe_of_bearer: bool,
     /// What a townsperson does (`+0x261`, [`activity`]), whose icon its draw shows while Alt is
     /// held ([`activity_icon`]); written as it takes up a doing, kept until the next.

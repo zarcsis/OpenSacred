@@ -4674,6 +4674,12 @@ fn a_creature_is_hostile_to_the_hero_by_its_side() {
     }
     // The spiders of type 75, whatever their side.
     assert!(hostile_to_heroes(6, 75));
+    // An animal of no master is the foe of a hero that bears the bonus 864, no other class nor
+    // a follower (#3395).
+    assert!(animals_foe(true, ANIMAL_CLASS, false));
+    assert!(!animals_foe(false, ANIMAL_CLASS, false));
+    assert!(!animals_foe(true, ANIMAL_CLASS, true));
+    assert!(!animals_foe(true, 7, false));
     // A rabbit of its own side, a friend, a foe of the hero while the hero bears the bonus
     // 864, and a friend again as it goes (#3395); turned over, the other way about.
     let mut rabbit = Mind::new(Spot::default(), 0, (false, true), None, SPEEDS, (516, 6));
