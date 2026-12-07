@@ -1160,6 +1160,10 @@ pub struct Mind {
     /// it (`0x544303`, `0x4EFE3F`), which a save keeps not.
     #[serde(skip)]
     waits_turned: bool,
+    /// Whether its last pursuit decided at range ([`Self::decided_at_range`]), which a save keeps
+    /// not.
+    #[serde(skip)]
+    decided: bool,
 }
 
 impl Mind {
@@ -1266,6 +1270,7 @@ impl Mind {
             held: false,
             taking_up: 0,
             waits_turned: false,
+            decided: false,
         }
     }
 
@@ -3357,6 +3362,7 @@ impl Mind {
                 self.leaves_fight();
                 return Some(Pursues::GivesUp);
             }
+            self.decided = true;
             if (SHOOTS.0..=SHOOTS.1).contains(&d) {
                 return Some(self.shoot(rng));
             }
@@ -3416,6 +3422,14 @@ impl Mind {
             });
         }
         Some(self.shoot(rng))
+    }
+
+    /// Whether its last pursuit made a decision at range, the state 8's sub-state 0
+    /// (`0x4DBFC0`), before it read its band: the decision at which the original levels a boss or
+    /// a champion still unfought by the local hero, whatever its target (`0x4DC48F`, `0x4DC4AC`;
+    /// docs/re/fight.md, "Bosses and champions"). Taken, so that it tells each decision once.
+    pub fn decided_at_range(&mut self) -> bool {
+        std::mem::take(&mut self.decided)
     }
 
     /// A shot (the action 5, `0x4DCB80`): the choice of its attack's clip and the factor of its
