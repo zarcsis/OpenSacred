@@ -4799,6 +4799,18 @@ const KEPT_BY_HIRE: u32 = 0xEFF6_2000;
 pub fn hired_flags(flags: u32) -> u32 {
     (flags & KEPT_BY_HIRE) | FOLLOWS
 }
+
+/// The behaviour of an escort (`+0x1F4` bit 4, `0x4EF150` with the flag 4; docs/re/ai.md,
+/// "Followers"), which the scripts' hires of the tags `0x37` and `0x71` give in place of
+/// [`FOLLOWS`].
+pub const ESCORTED: u32 = 4;
+
+/// An escort's flags word: a hired creature's bits that the hire keeps, and [`ESCORTED`] in place
+/// of [`FOLLOWS`] (`0x462A99`–`0x462AAC`, as a load's party clears `FOLLOWS` for one of the flag 4,
+/// `0x60BB41`; docs/re/fight.md, "The health's transfers").
+pub fn escorted_flags(flags: u32) -> u32 {
+    (flags & KEPT_BY_HIRE) | ESCORTED
+}
 /// How far from its master a follower standing is put near it (`0x5370B0`), walks to it and
 /// stands, how near it a follower's walk to it stops (`+0x176`), and how far a follower steps off
 /// to.
