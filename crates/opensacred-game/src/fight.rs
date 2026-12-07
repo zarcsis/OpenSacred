@@ -811,7 +811,7 @@ pub(crate) fn resolve(
             }
             debug!("fight: the hero defends against {}", hit.attacker);
         }
-        // Then a boss's or a champion's attack and defence times its rank's factors (`0x56B9AC`),
+        // Then a boss's or a champion's attack and defence times its rank's factors (`Rank::fight`),
         // which its own values leave to the strike.
         let rank_of = |rank: Option<&Ranked>| rank.map_or(Rank::Common, |rank| rank.0);
         striking.attack *= rank_of(ranked).fight(&rules)[0];
@@ -1608,7 +1608,7 @@ pub(crate) fn resolve(
                     victim.map_or(0, |mind| mind.creature),
                     &health,
                     &struck_values,
-                    rules.getters(rank_of(rank)),
+                    rules.getters(rank_of),
                 );
                 if let Some(last_foe) = last_foe.as_deref_mut() {
                     last_foe.0 = Some(foe);

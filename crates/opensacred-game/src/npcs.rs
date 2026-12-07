@@ -16516,7 +16516,6 @@ fn rearm(
         &mut Npc,
         &mut ai::Mind,
         &mut fight::Combat,
-        &fight::Ranked,
         (Option<&mut Equipment>, Option<&WorldInstance>),
         &Transform,
     )>,
@@ -16530,7 +16529,6 @@ fn rearm(
         mut npc,
         mut mind,
         mut combat,
-        rank,
         (equipment, instance),
         transform,
     ) in &mut armed

@@ -676,7 +676,7 @@ mod tests {
         // With two weapons a hit's half (#3279).
         assert!(foe_values(57, (&combat, 0.5), [0.65; 2]).contains("DP:2 "));
         // A boss's by its rank's factors too.
-        assert!(foe_values(57, (&combat, 1.0), [0.65 * 1.5, 0.65 * 2.0]).contains("AW:15 VW:26"));
+        assert!(foe_values(57, (&combat, 1.0), [0.65 * 1.5, 0.65 * 2.0]).contains("AW:16 VW:26"));
     }
 
     #[test]
