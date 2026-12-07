@@ -566,6 +566,31 @@ impl Placement {
     fn changes(&self) -> bool {
         !self.object && self.trades == 0 && !self.rises
     }
+
+    /// Whether its levelling waits for its first strike or hit (`fight::Unfought`, `0x550E50`):
+    /// a boss, a champion or a creature of a champion's levelling not hostile to the hero, which
+    /// the original's look leaves alone (`0x547377`).
+    fn unfought(&self) -> bool {
+        self.rank != fight::Rank::Common && !minds::hostile_to_heroes(self.side, self.creature.0)
+    }
+
+    /// The level it is made at, `level` where it is common: a boss's or a champion's by the
+    /// hero's level and its survival counter, `hero` (`fight::Rank::level`), where it is hostile
+    /// to the hero (docs/decisions/fight.md, "Bosses and champions levelled when made"); the
+    /// marker level 1 where its levelling waits ([`Self::unfought`]).
+    fn made_level(
+        &self,
+        level: u32,
+        hero: (u32, fight::Played),
+        values: &spawning::SpawnValues,
+        rules: &fight::Rules,
+    ) -> u32 {
+        if self.unfought() {
+            return 1;
+        }
+        let big = self.creature.1 & crowd::BIG != 0;
+        self.rank.level(level, hero, values, big, rules)
+    }
 }
 
 /// The clips an NPC plays, by name (`motions`): standing, walking where a script sends it,
@@ -1132,10 +1157,10 @@ fn taken_out(item: u32, category: u8, kind: Option<u8>) -> bool {
             || (4067..=4072).contains(&item))
 }
 
-/// The skill whose level lessens the shortfall of a creature's weapon's level, by the class of
-/// what it holds `class` and its items in their hands with their values, left hand first
-/// (`opensacred_rules::fight::weapon_skill`, `0x578ED0`; #844).
-fn skill_of(class: u8, holding: &[(InHand, Option<fight::ItemValues>)]) -> u8 {
+/// The weapons of a creature's items in their hands `holding` with their values, as its weapon
+/// skills test them (`opensacred_rules::fight::Wielded`, `0x566070`, `0x578ED0`; #844): its right
+/// hand's family, and its weapons' families and kinds, left hand first.
+fn wielded_of(holding: &[(InHand, Option<fight::ItemValues>)]) -> opensacred_rules::fight::Wielded {
     let family = |held: &(InHand, Option<fight::ItemValues>)| held.1.map_or(0, |v| v.family);
     let right = holding
         .iter()
@@ -1146,11 +1171,11 @@ fn skill_of(class: u8, holding: &[(InHand, Option<fight::ItemValues>)]) -> u8 {
         .filter(|held| held.0.category == WEAPON)
         .collect();
     weapons.sort_by_key(|held| held.0.hand != Hand::Left);
-    let weapons: Vec<(u8, u8)> = weapons
+    let weapons = weapons
         .into_iter()
         .map(|held| (family(held), held.0.kind.unwrap_or(0)))
         .collect();
-    opensacred_rules::fight::weapon_skill(class, right, &weapons)
+    opensacred_rules::fight::Wielded { right, weapons }
 }
 
 /// Whether an NPC holds a ranged weapon, its items in their hands ([`ranged`]).
@@ -5793,7 +5818,7 @@ impl Npcs {
                 .filter(|(_, worn)| self.gear.get(&worn.item).is_none_or(|gear| gear.counts))
                 .map(|(index, worn)| values(index, worn))
                 .collect(),
-            skill: skill_of(class, &in_hands),
+            wielded: wielded_of(&in_hands),
             sets: Default::default(),
             // On foot as it starts; `equipment::refit` seats it.
             mounted: false,
@@ -6308,10 +6333,7 @@ pub fn spawn_creatures(
         let level = request.level.unwrap_or_else(|| {
             let time = played.time(holding.iter().next());
             let level = npcs.scripted_level(&placement, hero, time);
-            let big = placement.creature.1 & crowd::BIG != 0;
-            placement
-                .rank
-                .level(level, (hero, time), &values, big, &npcs.fight)
+            placement.made_level(level, (hero, time), &values, &npcs.fight)
         });
         let entity = spawn(
             &mut commands,
@@ -6567,13 +6589,11 @@ fn place_index(
     let entity = match again {
         Again::Not => return,
         Again::Anew => {
-            // A script's boss then at the hero's level now and more, as a fill's (`0x550E50`).
+            // A script's boss then at the hero's level now and more where it is hostile to the
+            // hero, as a fill's (`0x550E50`).
             let level = made_at.unwrap_or_default();
             let values = npcs.values.get(&at).copied().unwrap_or_default();
-            let big = placement.creature.1 & crowd::BIG != 0;
-            let level = placement
-                .rank
-                .level(level, (hero, time), &values, big, &npcs.fight);
+            let level = placement.made_level(level, (hero, time), &values, &npcs.fight);
             spawn(
                 commands,
                 placement,
@@ -7023,10 +7043,10 @@ pub fn place(
                     let run = u32::try_from(index * 100 + leader).ok()? % 1000;
                     Some((at.0 % 100 * 100 + at.1 % 100) * 1000 + run)
                 });
-                // A boss or a champion, at the hero's level and more (`0x47E6B7`, `0x550E50`);
-                // any other at the run's level, one or two more on a dungeon's sector (#570),
-                // held at its sector's highest as the creature maker sets it (#562), a horse's
-                // not.
+                // A boss or a champion, at the hero's level and more where it is hostile to the
+                // hero (`0x47E6B7`, `0x550E50`); any other at the run's level, one or two more on
+                // a dungeon's sector (#570), held at its sector's highest as the creature maker
+                // sets it (#562), a horse's not.
                 placement.rank =
                     fight::Rank::of_fill(made.creature, made.hostile, &mut rng, &npcs.fight);
                 let level = if placement.rank == fight::Rank::Common {
@@ -7035,10 +7055,7 @@ pub fn place(
                     let creature = (made.creature, horse);
                     fight::filled_level(shared, dungeon, &values, creature, &npcs.fight, &mut rng)
                 } else {
-                    let big = placement.creature.1 & crowd::BIG != 0;
-                    placement
-                        .rank
-                        .level(1, (hero, time), &values, big, &npcs.fight)
+                    placement.made_level(1, (hero, time), &values, &npcs.fight)
                 };
                 // A black rider's horse, of the undead's side, brings its rider (`0x47E863`,
                 // #2288).
@@ -8925,14 +8942,12 @@ fn spawn(
         // hostile to it, levelled as it is made where the original's look levels it, takes the
         // levelling's mark (`0x550E50`; docs/decisions/fight.md, "Bosses and champions levelled
         // when made").
-        if placement.rank != fight::Rank::Common {
-            if minds::hostile_to_heroes(placement.side, creature) {
-                mind.levelled();
-            } else {
-                entity.insert(fight::Unfought {
-                    big: record_flags & crowd::BIG != 0,
-                });
-            }
+        if placement.unfought() {
+            entity.insert(fight::Unfought {
+                big: record_flags & crowd::BIG != 0,
+            });
+        } else if placement.rank != fight::Rank::Common {
+            mind.levelled();
         }
         entity.insert((
             Npc {
@@ -15997,7 +16012,7 @@ impl Arms {
                 )
                 .map(|(class, values)| fight::ItemValues { class, ..values })
                 .collect(),
-            skill: skill_of(class, &self.holding),
+            wielded: wielded_of(&self.holding),
             // A creature not a player's takes no set's bonus (`0x57AE56`).
             sets: Default::default(),
             mounted: self.mounted,

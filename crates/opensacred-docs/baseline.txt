@@ -374,7 +374,7 @@ line docs/re/daynight.md 8
 line docs/re/drawing.md 129
 line docs/re/effects.md 671
 line docs/re/equipment.md 14
-line docs/re/fight.md 219
+line docs/re/fight.md 217
 line docs/re/horses.md 48
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
