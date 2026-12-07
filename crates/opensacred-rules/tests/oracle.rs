@@ -17,7 +17,7 @@ use opensacred_data::tables::{Balance, BalanceValue, BalanceVariable};
 use opensacred_formats::bin_tables::{self, BALANCE_KEYS, Kind};
 use opensacred_rules::drops::between;
 use opensacred_rules::fight::{
-    Rules, creature_earns, dealt, exponent, hero_health, hit_chance, level_end, level_of,
+    Base, Rules, creature_earns, dealt, exponent, hero_health, hit_chance, level_end, level_of,
     most_health, weighing,
 };
 use opensacred_rules::spawning::Script;
@@ -223,7 +223,11 @@ fn the_most_health_is_the_originals() {
         let most = if v.hero {
             hero_health(v.base, v.level, &[], &rules)
         } else {
-            most_health(v.base, v.level, &[], 1.0, &rules)
+            let base = Base {
+                attributes: v.base,
+                ..Base::default()
+            };
+            most_health(&base, v.level, &[], 1.0, &rules)
         };
         assert_eq!(
             most, v.most,
