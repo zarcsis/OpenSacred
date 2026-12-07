@@ -1,12 +1,12 @@
 //! The hero's defence under Shift (#3392; docs/re/fight.md, "The hero's defence"): standing with
-//! no order, in its fight stance, Shift held (the walk's key) and no mouse button held, the hero
-//! plays its defending clip of what it holds (`motions::Slots::defend_slot`, the slots 53 to 65
-//! that its model has), blended in over 0.25 s at its attack speed, at the world's ticks, again
-//! and again while that holds, each clip ending 0.2 s before its end (`0x544890` at
-//! `0x5460EB`–`0x546467`, `0x544B6A`–`0x5450B4`). While the clip plays past its blend, a strike
-//! meets the hero's `D` eight times and its four resistances twice (`fight::resolve`,
-//! `opensacred_rules::fight::Combat::defending`). A class whose model lacks the slot does not defend:
-//! the Dwarf and the Daemon, the Wood Elf with her bow.
+//! no order, in its fight stance (its look's or a shoo's, `hero::in_stance`), Shift held (the
+//! walk's key) and no mouse button held, the hero is ordered to defend at a world's tick and
+//! plays its defending clip of what it holds (`motions::Slots::defend_slot`) from the next tick,
+//! blended in over its rate, again and again while that holds, each clip ending at a tick 0.2 s
+//! before its end ([`Defending`]). While its defending slot is the one in play, from the clip's
+//! blend's end until the standing clip after it has blended in, a strike meets the hero's `D`
+//! eight times and its four resistances twice (`fight::resolve`). A class whose model lacks the
+//! slot does not defend: the Dwarf and the Daemon, the Wood Elf with her bow.
 
 use std::time::Duration;
 
@@ -15,19 +15,145 @@ use bevy::prelude::*;
 use crate::frame::{Step, Unpaused, WorldTick};
 use crate::hero::{self, Body, Clips, GameSpeed};
 
-/// The defending clip's blend in (`0x593320`'s 0.25), and how much of it is left as it ends
-/// (`0x545204`).
+/// The defending clip's blend in, over its rate (`0x593320` at `0x544C34`).
 const BLEND: f32 = 0.25;
+/// How much of the defending clip is left as it ends (`0x545204`).
 const ENDS_LEFT: f32 = 0.2;
+/// The standing clip's blend that the defending clip's end starts (`0x545234`–`0x545258`),
+/// for which the defending slot stays in play.
+const STANDS_BLEND: f32 = 0.15;
+/// The standing clip's blend where the defending clip's end had passed as it ended
+/// (`0x544F06`–`0x544F37`).
+const PASSED_BLEND: f32 = 0.05;
 
-/// The hero playing its defending clip: whether its blend in is over, from which a strike meets
-/// its defence.
-#[derive(Component, Debug, Default)]
+/// The hero's defence under way, the standing action's sub-states `0x65` and `0x66`
+/// (`0x544890`): ordered, its clip playing, or its clip ended with its slot still in play.
+#[derive(Component, Debug)]
 pub struct Defending {
+    /// Whether a strike meets its defence: its defending slot is the one in play (`+0x64`).
     pub on: bool,
+    /// Where it stands.
+    stage: Stage,
+    /// The seconds for which its defending slot stays in play after its clip's end, the
+    /// standing clip blending in.
+    held: f32,
 }
 
-/// Starts, holds and ends the hero's defending clip.
+/// Where the hero's defence stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Stage {
+    /// Ordered at a tick (`0x546452`), its clip to start at the next (`0x544C34`).
+    Ordered,
+    /// Its clip playing, blending in over `blend` seconds, until whose end the slot in play is
+    /// the standing one (`0x544C62`–`0x544C88`).
+    Plays { blend: f32 },
+    /// Its clip ended at a tick (`0x545204`–`0x545230`): `stance` whether the standing clip
+    /// that the end started is the stance's, and `left` the seconds of the defending clip left.
+    Ended { stance: bool, left: f32 },
+}
+
+/// What [`defend`] does next with the hero's defence.
+#[derive(Debug, PartialEq)]
+enum Next {
+    /// It goes on as it stands.
+    Holds,
+    /// Its clip starts.
+    Starts,
+    /// It is over.
+    Ends,
+}
+
+impl Defending {
+    /// Ordered at this tick, its slot not in play.
+    fn ordered() -> Self {
+        Self {
+            on: false,
+            stage: Stage::Ordered,
+            held: 0.0,
+        }
+    }
+
+    /// Its clip playing, a strike meeting its defence where `on`, for the tests.
+    #[cfg(test)]
+    pub(crate) fn playing(on: bool) -> Self {
+        Self {
+            on,
+            stage: Stage::Plays { blend: 0.0 },
+            held: 0.0,
+        }
+    }
+
+    /// Whether its clip plays, which the hero's standing clip and its hit clips leave alone.
+    pub fn plays(&self) -> bool {
+        matches!(self.stage, Stage::Plays { .. })
+    }
+
+    /// Its clip started, blending in over `blend` seconds.
+    fn start(&mut self, blend: f32) {
+        self.stage = Stage::Plays { blend };
+        self.held = 0.0;
+        self.on = false;
+    }
+
+    /// A frame of `dt` seconds, a world's tick in it where `ticked`: `played` the seconds of its
+    /// clip left at its rate and the seconds it has played, none where another clip has taken
+    /// its place; `stance` whether the hero stands in its stance and `ordered` whether the
+    /// standing action's test orders the defence now (docs/re/fight.md, "The slot in play").
+    /// Ordered, its clip starts at the next tick; playing, it ends at the first tick with less
+    /// than [`ENDS_LEFT`] of it left, its slot in play for the standing clip's blend after it; at
+    /// the tick after, the test orders it again, or the standing clip is cut in at once where the
+    /// defending clip's end lies behind or the stance has changed (`0x546610`–`0x54665C`).
+    fn step(
+        &mut self,
+        (dt, ticked): (f32, bool),
+        played: Option<(f32, f32)>,
+        (stance, ordered): (bool, bool),
+    ) -> Next {
+        self.held = (self.held - dt).max(0.0);
+        match self.stage {
+            Stage::Ordered => {
+                self.on = self.held > 0.0;
+                if ticked { Next::Starts } else { Next::Holds }
+            }
+            Stage::Plays { blend } => {
+                let Some((left, elapsed)) = played else {
+                    return Next::Ends;
+                };
+                self.on = elapsed >= blend;
+                if ticked && left < ENDS_LEFT {
+                    self.held = match (self.on, left > 0.0) {
+                        (false, _) => 0.0,
+                        (true, true) => STANDS_BLEND,
+                        (true, false) => PASSED_BLEND,
+                    };
+                    self.stage = Stage::Ended { stance, left };
+                }
+                Next::Holds
+            }
+            Stage::Ended {
+                stance: started,
+                left,
+            } => {
+                let left = left - dt;
+                if ticked && (left <= 0.0 || stance != started) {
+                    self.held = 0.0;
+                }
+                self.on = self.held > 0.0;
+                if ticked && ordered {
+                    self.stage = Stage::Ordered;
+                    return Next::Holds;
+                }
+                self.stage = Stage::Ended {
+                    stance: started,
+                    left,
+                };
+                if self.on { Next::Holds } else { Next::Ends }
+            }
+        }
+    }
+}
+
+/// Orders, starts and ends the hero's defence.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -35,7 +161,7 @@ pub struct Defending {
 )]
 fn defend(
     mut commands: Commands,
-    tick: Res<WorldTick>,
+    (time, tick): (Res<Time>, Res<WorldTick>),
     keys: crate::controls::Keys,
     buttons: Res<ButtonInput<MouseButton>>,
     nearest: Res<crate::crowd::Nearest>,
@@ -60,6 +186,7 @@ fn defend(
                 Has<crate::npcs::Dies>,
                 Has<crate::fight::Downed>,
             ),
+            Has<crate::ai::Shoos>,
         ),
         With<Body>,
     >,
@@ -79,57 +206,57 @@ fn defend(
         .get(&clip)
         .map_or(0.0, AnimationClip::duration)
         .max(0.01);
-    for (hero, body, defending, (holding, combat), (attack, striking, making, dies, downed)) in
-        &mut heroes
+    let ticked = tick.seconds.is_some();
+    let button = buttons.any_pressed([MouseButton::Left, MouseButton::Right, MouseButton::Middle]);
+    for (
+        hero,
+        body,
+        defending,
+        (holding, combat),
+        (attack, striking, making, dies, downed),
+        shooed,
+    ) in &mut heroes
     {
+        // An order, a walk or a fall ends it at once.
         let busy = attack || striking || making || dies || downed || body.moving().is_some();
-        if let Some(mut defending) = defending {
-            let played = player
-                .animation(node)
-                .filter(|_| transitions.get_main_animation() == Some(node))
-                .map(|active| {
-                    (
-                        (length - active.seek_time()).max(0.0) / active.speed().max(0.001),
-                        active.elapsed(),
-                    )
-                });
-            match holds(busy, played) {
-                Some(on) => defending.on = on,
-                None => {
-                    commands.entity(hero).remove::<Defending>();
-                }
+        let stance = hero::in_stance(&nearest, holding, shooed);
+        let ordered =
+            !busy && stance && !button && keys.pressed(crate::controls::Action::Walk) && ticked;
+        let Some(mut defending) = defending else {
+            if ordered {
+                commands.entity(hero).insert(Defending::ordered());
+                debug!("hero defence: {hero} defends");
             }
             continue;
-        }
-        let button =
-            buttons.any_pressed([MouseButton::Left, MouseButton::Right, MouseButton::Middle]);
-        if busy
-            || tick.seconds.is_none()
-            || !hero::in_fight(&nearest, holding)
-            || button
-            || !keys.pressed(crate::controls::Action::Walk)
-        {
+        };
+        if busy {
+            commands.entity(hero).remove::<Defending>();
             continue;
         }
-        // At its attack speed over 100 (`0x584FE0`, held at 220).
-        let rate = combat.map_or(100.0, |combat| combat.speed.min(220.0)) / 100.0;
-        transitions
-            .play(&mut player, node, Duration::from_secs_f32(BLEND))
-            .set_speed(speed.0 * rate);
-        commands.entity(hero).insert(Defending::default());
-        debug!("hero defence: {hero} defends");
-    }
-}
-
-/// Whether the hero's defending clip goes on, and then whether a strike meets its defence, its
-/// blend in over; none where it ends: `played` the seconds of its clip left at its rate and the
-/// seconds it has played, none where another clip has taken its place. It plays out to
-/// [`ENDS_LEFT`] before its end, then the hero stands and the next tick's test starts it again;
-/// an order, a walk or a fall, which make the hero `busy`, end it at once.
-fn holds(busy: bool, played: Option<(f32, f32)>) -> Option<bool> {
-    match played {
-        Some((left, elapsed)) if !busy && left >= ENDS_LEFT => Some(elapsed >= BLEND),
-        _ => None,
+        let played = player
+            .animation(node)
+            .filter(|_| transitions.get_main_animation() == Some(node))
+            .map(|active| {
+                (
+                    (length - active.seek_time()).max(0.0) / active.speed().max(0.001),
+                    active.elapsed(),
+                )
+            });
+        match defending.step((time.delta_secs(), ticked), played, (stance, ordered)) {
+            Next::Holds => {}
+            Next::Starts => {
+                // At its attack speed over 100 (`0x584FE0`, held at 220).
+                let rate = combat.map_or(100.0, |combat| combat.speed.min(220.0)) / 100.0;
+                let blend = opensacred_rules::arts::clip_blend(BLEND, rate);
+                transitions
+                    .play(&mut player, node, Duration::from_secs_f32(blend))
+                    .set_speed(speed.0 * rate);
+                defending.start(blend);
+            }
+            Next::Ends => {
+                commands.entity(hero).remove::<Defending>();
+            }
+        }
     }
 }
 
@@ -150,6 +277,8 @@ impl Plugin for HeroDefencePlugin {
 
 #[cfg(test)]
 mod tests {
+    use bevy::time::TimeUpdateStrategy;
+
     use super::*;
 
     /// The seconds of the defending clip in the tests.
@@ -157,10 +286,13 @@ mod tests {
 
     /// A hero of the attack speed `speed` that stands in its stance, its nearest hostile 200
     /// away, Shift held and no button, its model's defending clip of [`LENGTH`] at the node 5,
-    /// and its model's player: the app, the hero and the player.
+    /// and its model's player, each frame a tenth of a second: the app, the hero and the player.
     fn standing(speed: f32) -> (App, Entity, Entity) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
             .init_resource::<WorldTick>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ButtonInput<MouseButton>>()
@@ -214,11 +346,12 @@ mod tests {
         app.update();
     }
 
-    /// The rate of the defending clip that the hero plays after a frame at a tick, the hero of
-    /// [`standing`] changed by `change`; none where it does not defend.
+    /// The rate of the defending clip that the hero plays after two frames at a tick, the hero
+    /// of [`standing`] changed by `change`; none where it does not defend.
     fn defends_at(speed: f32, change: impl FnOnce(&mut World, Entity)) -> Option<f32> {
         let (mut app, hero, player) = standing(speed);
         change(app.world_mut(), hero);
+        frame(&mut app, true);
         frame(&mut app, true);
         let world = app.world();
         world.get::<Defending>(hero)?;
@@ -230,13 +363,46 @@ mod tests {
 
     #[test]
     fn the_hero_defends_standing_in_its_stance_with_shift_held_and_no_button_at_a_tick() {
-        // docs/re/fight.md, "The hero's defence", "When" and "The clip": at the rate of its
-        // attack speed over 100, held at 220, times the game's speed.
-        let rate = defends_at(154.0, |_, _| {}).expect("it defends");
+        // docs/re/fight.md, "The hero's defence", "When" and "The clip": ordered at a tick, its
+        // clip starts at the next, at the rate of its attack speed over 100, held at 220, times
+        // the game's speed, blended in over 0.25 s over that rate, at most 0.2 s.
+        let node = AnimationNodeIndex::new(5);
+        let (mut app, hero, player) = standing(154.0);
+        frame(&mut app, true);
+        assert!(app.world().get::<Defending>(hero).is_some());
+        assert!(
+            app.world()
+                .get::<AnimationPlayer>(player)
+                .unwrap()
+                .animation(node)
+                .is_none()
+        );
+        frame(&mut app, false);
+        assert!(
+            app.world()
+                .get::<AnimationPlayer>(player)
+                .unwrap()
+                .animation(node)
+                .is_none()
+        );
+        frame(&mut app, true);
+        let defending = app.world().get::<Defending>(hero).unwrap();
+        let Stage::Plays { blend } = defending.stage else {
+            panic!("{:?}", defending.stage);
+        };
+        assert!((blend - 0.25 / 1.54).abs() < 1e-5, "{blend}");
+        assert!(!defending.on);
+        let rate = app.world().get::<AnimationPlayer>(player).unwrap();
+        let rate = rate.animation(node).unwrap().speed();
         assert!((rate - 1.25 * 1.54).abs() < 1e-5, "{rate}");
         let held = defends_at(300.0, |_, _| {}).expect("it defends");
         assert!((held - 1.25 * 2.2).abs() < 1e-5, "{held}");
-        // Between the world's ticks, nothing starts.
+        let (mut app, hero, _) = standing(100.0);
+        frame(&mut app, true);
+        frame(&mut app, true);
+        let defending = app.world().get::<Defending>(hero).unwrap();
+        assert_eq!(defending.stage, Stage::Plays { blend: 0.2 });
+        // Between the world's ticks, nothing is ordered.
         let (mut app, hero, _) = standing(154.0);
         frame(&mut app, false);
         assert!(app.world().get::<Defending>(hero).is_none());
@@ -304,11 +470,59 @@ mod tests {
     }
 
     #[test]
-    fn the_defending_clip_ends_0_2_s_before_its_end_and_at_an_order_and_starts_again() {
-        // docs/re/fight.md, "The hero's defence", "The clip": it ends once less than 0.2 s of it
-        // is left, and the same test, Shift still held, starts it again.
+    fn a_shoo_puts_the_hero_in_its_stance_with_no_foe_near_and_its_clip_plays_out() {
+        // docs/re/fight.md, "The hero's defence", "With no foe near": the shoo's bit, set until
+        // the hero's next look, takes the defence with Shift held.
+        let shoo = crate::ai::Shoos {
+            toward: Vec3::X,
+            left: 0.3,
+        };
+        let shooed = |shoos: bool| {
+            defends_at(154.0, |world, hero| {
+                world.resource_mut::<crate::crowd::Nearest>().found = false;
+                if shoos {
+                    world.entity_mut(hero).insert(shoo);
+                }
+            })
+            .is_some()
+        };
+        assert!(shooed(true));
+        assert!(!shooed(false));
+        // The look clears the bit: the clip plays out, and no tick orders it again.
         let node = AnimationNodeIndex::new(5);
         let (mut app, hero, player) = standing(154.0);
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .found = false;
+        app.world_mut().entity_mut(hero).insert(shoo);
+        frame(&mut app, true);
+        frame(&mut app, true);
+        assert!(app.world().get::<Defending>(hero).unwrap().plays());
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<crate::ai::Shoos>();
+        frame(&mut app, true);
+        assert!(app.world().get::<Defending>(hero).unwrap().plays());
+        app.world_mut()
+            .get_mut::<AnimationPlayer>(player)
+            .unwrap()
+            .animation_mut(node)
+            .unwrap()
+            .seek_to(LENGTH - 0.15 * 1.25 * 1.54);
+        for _ in 0..3 {
+            frame(&mut app, true);
+        }
+        assert!(app.world().get::<Defending>(hero).is_none());
+    }
+
+    #[test]
+    fn the_defending_clip_ends_at_a_tick_0_2_s_before_its_end_and_at_an_order_and_starts_again() {
+        // docs/re/fight.md, "The hero's defence", "The clip": it ends at the first tick that
+        // finds less than 0.2 s of it left, the test orders it again at the next tick, Shift still
+        // held, and it starts at the one after.
+        let node = AnimationNodeIndex::new(5);
+        let (mut app, hero, player) = standing(154.0);
+        frame(&mut app, true);
         frame(&mut app, true);
         let rate = 1.25 * 1.54;
         let seek = |app: &mut App, left: f32| {
@@ -318,18 +532,20 @@ mod tests {
                 .unwrap()
                 .seek_to(LENGTH - left * rate);
         };
-        // Its blend in not over, a strike meets the plain defence.
-        assert!(!app.world().get::<Defending>(hero).unwrap().on);
-        // 0.3 s of its clip left at its rate: it holds, between the ticks too.
-        seek(&mut app, 0.3);
-        frame(&mut app, false);
-        assert!(app.world().get::<Defending>(hero).is_some());
-        // Less than 0.2 s: it ends, and the next tick's test starts it again, Shift still held.
+        let stage = |app: &App| app.world().get::<Defending>(hero).map(|d| d.stage);
+        // 0.15 s of its clip left between the ticks: it plays on until the tick.
         seek(&mut app, 0.15);
         frame(&mut app, false);
-        assert!(app.world().get::<Defending>(hero).is_none());
+        assert!(app.world().get::<Defending>(hero).unwrap().plays());
         frame(&mut app, true);
-        assert!(app.world().get::<Defending>(hero).is_some());
+        assert!(matches!(
+            stage(&app),
+            Some(Stage::Ended { stance: true, .. })
+        ));
+        frame(&mut app, true);
+        assert_eq!(stage(&app), Some(Stage::Ordered));
+        frame(&mut app, true);
+        assert!(app.world().get::<Defending>(hero).unwrap().plays());
         let played = app.world().get::<AnimationPlayer>(player).unwrap();
         assert!(played.animation(node).unwrap().seek_time() < 0.01);
         // An order ends it at once.
@@ -341,17 +557,105 @@ mod tests {
         assert!(app.world().get::<Defending>(hero).is_none());
     }
 
+    /// A frame of [`Defending::step`]: its seconds, whether a tick falls in it, the seconds of
+    /// the clip left and played, and the stance and the order.
+    type Frame = (f32, bool, Option<(f32, f32)>, (bool, bool));
+
+    /// The hero's defence after the frames `frames`, its clip starting with a blend of 0.16 s:
+    /// whether it is `on` at each, and what comes next.
+    fn stepped(defending: &mut Defending, frames: &[Frame]) -> Vec<(bool, Next)> {
+        frames
+            .iter()
+            .map(|&(dt, ticked, played, test)| {
+                let next = defending.step((dt, ticked), played, test);
+                if next == Next::Starts {
+                    defending.start(0.16);
+                }
+                (defending.on, next)
+            })
+            .collect()
+    }
+
     #[test]
-    fn a_strike_meets_the_defence_once_its_blend_is_over_until_0_2_s_before_its_end() {
-        // docs/re/fight.md, "The hero's defence", "What it gives" and "Seen".
-        assert_eq!(holds(false, Some((1.0, 0.0))), Some(false));
-        assert_eq!(holds(false, Some((1.0, BLEND - 0.01))), Some(false));
-        assert_eq!(holds(false, Some((1.0, BLEND))), Some(true));
-        assert_eq!(holds(false, Some((0.2, 1.0))), Some(true));
-        // Less than 0.2 s of its clip left, another clip in its place, or an order, a walk or a
-        // fall: it ends.
-        assert_eq!(holds(false, Some((0.19, 1.0))), None);
-        assert_eq!(holds(false, None), None);
-        assert_eq!(holds(true, Some((1.0, 1.0))), None);
+    fn the_defending_slot_is_in_play_from_its_blends_end_until_the_standing_clips_after_it() {
+        // docs/re/fight.md, "The hero's defence", "The slot in play" and "Seen": ticks 0.1 s
+        // apart, the end at `E`, the order at `E + t`, the start at `E + 2t`, the blend 0.16 s.
+        let mut defending = Defending::playing(false);
+        defending.stage = Stage::Plays { blend: 0.16 };
+        let test = (true, true);
+        let at = stepped(
+            &mut defending,
+            &[
+                // Playing past its blend, then ending at the tick with 0.15 s left.
+                (0.1, true, Some((0.3, 0.9)), test),
+                (0.1, true, Some((0.15, 1.0)), test),
+                // Its slot in play 0.15 s more: the order's tick meets the defence.
+                (0.05, false, None, test),
+                (0.05, true, None, test),
+                // The stance's blend over: plain through the start and its own blend.
+                (0.06, false, None, test),
+                (0.04, true, None, test),
+                (0.1, true, Some((1.5, 0.1)), test),
+                (0.06, false, Some((1.4, 0.16)), test),
+            ],
+        );
+        assert_eq!(
+            at,
+            [
+                (true, Next::Holds),
+                (true, Next::Holds),
+                (true, Next::Holds),
+                (true, Next::Holds),
+                (false, Next::Holds),
+                (false, Next::Starts),
+                (false, Next::Holds),
+                (true, Next::Holds),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_standing_clip_is_cut_in_where_the_clips_end_lies_behind_or_the_stance_changed() {
+        // docs/re/fight.md, "The hero's defence", "The slot in play" and "Where the test fails".
+        let ended = |left: f32| {
+            let mut defending = Defending::playing(true);
+            defending.stage = Stage::Plays { blend: 0.16 };
+            defending.step((0.1, true), Some((left, 1.0)), (true, true));
+            defending
+        };
+        // 0.05 s of the clip left at its end: its end lies behind at the next tick.
+        let mut defending = ended(0.05);
+        assert_eq!(defending.step((0.1, true), None, (true, true)), Next::Holds);
+        assert!(!defending.on && defending.stage == Stage::Ordered);
+        // The look has cleared the bit: the idle cut in, nothing ordered.
+        let mut defending = ended(0.15);
+        assert_eq!(
+            defending.step((0.1, true), None, (false, false)),
+            Next::Ends
+        );
+        // Shift let go, the bit still set: the slot in play until the stance's blend ends.
+        let mut defending = ended(0.15);
+        assert_eq!(
+            defending.step((0.1, true), None, (true, false)),
+            Next::Holds
+        );
+        assert!(defending.on);
+        assert_eq!(defending.step((0.1, true), None, (true, false)), Next::Ends);
+        assert!(!defending.on);
+        // Its end already passed as it ended: the slot in play for the blend 0.05 alone.
+        let mut defending = ended(0.0);
+        assert!(defending.on);
+        assert_eq!(
+            defending.step((0.06, false), None, (true, false)),
+            Next::Ends
+        );
+        // Ended before its blend was over: never in play.
+        let mut defending = Defending::playing(false);
+        defending.stage = Stage::Plays { blend: 0.16 };
+        defending.step((0.1, true), Some((0.15, 0.1)), (true, true));
+        assert!(!defending.on);
+        // Another clip in its place ends it.
+        let mut defending = Defending::playing(true);
+        assert_eq!(defending.step((0.1, false), None, (true, true)), Next::Ends);
     }
 }

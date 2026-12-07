@@ -687,7 +687,7 @@ struct StruckOne<'a> {
     knock_marks: KnockMarks,
     /// Its script's clip.
     clip: Option<&'a crate::npcs::ScriptClip>,
-    /// Whether the hero defends under Shift past its blend (`hero_defence`).
+    /// Whether the hero's defending slot under Shift is the one in play (`hero_defence`).
     defends: bool,
     /// Whether it is held, which a knock-down spares.
     knock_held: bool,
@@ -1034,7 +1034,7 @@ fn mark_to_rise(commands: &mut Commands, strike: &Strike) -> bool {
 /// one is none; the purple potions that either bears raising their bearer against an undead and
 /// lowering an undead against their bearer in both (`0x569A29`–`0x569D72`, #3483). After them
 /// (`0x56B6CC`, `0x56B965`), a defender in its defending clip, a parry's or a script's (the
-/// slots 53 to 65) or the hero's own under Shift past its blend (`hero_defence`); then a boss's
+/// slots 53 to 65) or the hero's own under Shift in play (`hero_defence`); then a boss's
 /// or a champion's attack and defence times its rank's factors (`Rank::fight`), which its own
 /// values leave to the strike.
 fn records(

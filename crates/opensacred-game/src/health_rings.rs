@@ -154,7 +154,7 @@ fn hero(
         let fights = striking || making || attack.is_some_and(|attack| attack.target().is_some());
         let timer = if fights {
             Some(RING_FIGHTS)
-        } else if shoos || crate::hero::in_fight(&nearest, holding) {
+        } else if crate::hero::in_stance(&nearest, holding, shoos) {
             Some(RING_NEAR)
         } else {
             None

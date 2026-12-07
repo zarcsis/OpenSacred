@@ -735,6 +735,16 @@ pub(crate) fn in_fight(
     nearest.found && nearest.distance < opensacred_rules::fight::in_fight_within(ranged)
 }
 
+/// Whether the hero's stance's bit is set: by its look ([`in_fight`]), or by a shoo until its next
+/// look, `shooed` (`0x4F2C8C`, `ai::Shoos`; docs/re/ai.md, "Children and jugglers").
+pub(crate) fn in_stance(
+    nearest: &crate::crowd::Nearest,
+    holding: Option<&crate::fight::Holding>,
+    shooed: bool,
+) -> bool {
+    shooed || in_fight(nearest, holding)
+}
+
 pub fn load(mut hero: ResMut<Hero>, assets: Res<AssetServer>) {
     hero.gltf = Some(assets.load(hero.model.clone()));
     hero.equipment = hero.equip(&assets);
@@ -1350,7 +1360,8 @@ pub fn run(
         &mut Body,
         (
             Has<crate::attack::Striking>,
-            Has<crate::hero_defence::Defending>,
+            Option<&crate::hero_defence::Defending>,
+            Has<crate::ai::Shoos>,
         ),
         (
             Has<crate::making::Playing>,
@@ -1384,7 +1395,7 @@ pub fn run(
         me,
         mut transform,
         mut body,
-        (striking, defending),
+        (striking, defending, shooed),
         (making, picking, collects, (held, seat, (downed, pushed, knock_held))),
         dying,
         flies,
@@ -1732,6 +1743,7 @@ pub fn run(
         };
         // Its gait's clip gone, so that the standing clip an art leaves playing plays on after it
         // (`making`, #4203).
+        let defending = defending.is_some_and(crate::hero_defence::Defending::plays);
         if striking || making || picking || dying || (defending && moving.is_none()) {
             body.moving = None;
             body.stopping = None;
@@ -1744,7 +1756,7 @@ pub fn run(
         }
         let node = clips.node(
             moving,
-            in_fight(&nearest, holding),
+            in_stance(&nearest, holding, shooed),
             (riding, soaring(effects)),
         );
         let Some((mut player, mut transitions)) =
@@ -2295,6 +2307,21 @@ mod tests {
         assert_eq!(clips(None).node(None, true, (false, false)), node(1));
         // Soaring without the form's clips, its own.
         assert_eq!(with.node(None, true, (false, true)), node(4));
+    }
+
+    #[test]
+    fn the_hero_takes_its_stance_by_its_look_or_by_a_shoo_until_its_next_look() {
+        // docs/re/ai.md, "Children and jugglers": a shoo sets the stance's bit with no hostile
+        // near, which the look sets within 350 of the nearest.
+        let mut nearest = crate::crowd::Nearest::default();
+        assert!(in_stance(&nearest, None, true));
+        assert!(!in_stance(&nearest, None, false));
+        nearest.found = true;
+        nearest.distance = 200.0;
+        assert!(in_stance(&nearest, None, false));
+        nearest.distance = 350.0;
+        assert!(!in_stance(&nearest, None, false));
+        assert!(in_stance(&nearest, None, true));
     }
 
     #[test]
