@@ -2781,11 +2781,11 @@ impl<'a> Slayer<'a> {
 /// the hero's looks (`crowd::Nearest`, `0x547070`, every 0.3 s of the world's ticks), each
 /// hostile creature that it lists and that its look terrifies
 /// (`opensacred_rules::fight::terrifies`: none while the hero lies `Downed`, within 800, 400
-/// while the hero walks, its level on
-/// bronze's scale at most the threshold that the effect's value and the hero's level make, of no
-/// big type, no boss nor champion, and no script holds it) falls at once as the hero's kill
-/// (#1125), its weapon thrown down where `R(0, 100)` falls below the levels' difference
-/// (`opensacred_rules::fight::terror_disarms`, `npcs::disarm`, #2298).
+/// while the hero walks, its level on bronze's scale at most the threshold that the effect's
+/// value and the hero's level make, of no big type, no boss nor champion by the mark, and no
+/// script holds it) falls at once as the hero's kill (#1125), its weapon thrown down where
+/// `R(0, 100)` falls below the levels' difference (`opensacred_rules::fight::terror_disarms`,
+/// `npcs::disarm`, #2298).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -2855,13 +2855,12 @@ pub fn terrify(
             continue;
         };
         let distance = (transform.translation - at.translation).xz().length();
-        let ranked = rank.is_some_and(|rank| rank.0 != Rank::Common);
         if mind.flags & opensacred_rules::ways::HOSTILE == 0
             || !opensacred_rules::fight::terrifies(
                 threshold,
                 rules.on_bronze(health.level),
                 (distance, walks, downed),
-                (mind.big, ranked, queued),
+                (mind.big, rank.map_or(Rank::Common, |rank| rank.0), queued),
             )
         {
             continue;

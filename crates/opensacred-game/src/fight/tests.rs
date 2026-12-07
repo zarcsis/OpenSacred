@@ -1279,3 +1279,276 @@ fn each_kind_of_record_asks_its_own_roll_and_its_own_mark() {
     };
     assert!(!struck_down.ticks());
 }
+
+/// The values of a fighter of the attack `attack`, the defence `defence` and the physical damage
+/// `damage` to `damage`.
+fn fighter(attack: f32, defence: f32, damage: f32) -> Combat {
+    Combat(opensacred_rules::fight::Combat {
+        attack,
+        defence,
+        damage: [[damage, damage], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    })
+}
+
+/// The app of [`resolve`] with the messages and the resources it reads.
+fn resolving() -> App {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Hit>()
+        .add_message::<Kill>()
+        .add_message::<Struck>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::drops::PileFromHit>()
+        .add_message::<crate::sfx::Play>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<Rules>()
+        .add_systems(Update, resolve);
+    app
+}
+
+/// An item of the bonus `effect` of the value `value` and the condition `condition`.
+fn item_of((condition, effect, value): (u16, u32, i16)) -> ItemValues {
+    let mut item = ItemValues::default();
+    item.bonuses[0] = opensacred_rules::fight::Bonus {
+        condition,
+        effect,
+        value,
+    };
+    item
+}
+
+/// Spawns `count` creatures of the side `side`, each of 1,000 health, in `world`.
+fn creatures_of(world: &mut World, side: u8, count: usize) -> Vec<Entity> {
+    (0..count)
+        .map(|_| {
+            let mut mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, side),
+            );
+            mind.side = side;
+            world
+                .spawn((
+                    fighter(200.0, 10.0, 20.0),
+                    Health {
+                        current: 1_000,
+                        most: 1_000,
+                        level: 1,
+                    },
+                    mind,
+                    GlobalTransform::default(),
+                ))
+                .id()
+        })
+        .collect()
+}
+
+/// A hit of `attacker` at `target`, of the fixed damages `fixed` where some.
+fn hit_of(attacker: Entity, target: Entity, fixed: Option<[f32; 4]>) -> Hit {
+    Hit {
+        attacker,
+        target,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed,
+        kind: Kind::Plain,
+        word: Word::None,
+        ward: false,
+        object: false,
+        mount: false,
+    }
+}
+
+/// How many of 40 creatures the hero's strike stunned, each struck once by the hero holding an
+/// item of the stun 862 of 10,000, a weapon in its hand where `weapon`, the strike a spell's
+/// object's of the fixed damages `fixed` where some: those that left their fight and stand held.
+fn stunned_by(weapon: bool, fixed: Option<[f32; 4]>) -> usize {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let holding = Holding(Holds {
+        weapon,
+        items: vec![item_of((0, opensacred_rules::fight::STUN, 10_000))],
+        ..Holds::default()
+    });
+    let hero = world
+        .spawn((
+            fighter(200.0, 10.0, 20.0),
+            holding,
+            Body::standing(),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let struck = creatures_of(world, 8, 40);
+    for &target in &struck {
+        world.write_message(Hit {
+            object: fixed.is_some(),
+            ..hit_of(hero, target, fixed)
+        });
+    }
+    app.update();
+    struck
+        .iter()
+        .filter(|&&creature| {
+            app.world()
+                .get::<crate::ai::Mind>(creature)
+                .is_some_and(|mind| mind.held())
+        })
+        .count()
+}
+
+#[test]
+fn the_heros_strike_with_a_weapon_stuns_a_creature_by_its_862() {
+    // docs/re/fight.md, "The rare effects", 862: weighed for a strike whose record carries a
+    // weapon, a roll below its chance; holding, the creature stops what it does and is held.
+    let stunned = stunned_by(true, None);
+    assert!((10..40).contains(&stunned), "{stunned}");
+    // Bare hands carry no weapon; a spell's object's strike names the object.
+    assert_eq!(stunned_by(false, None), 0);
+    assert_eq!(stunned_by(true, Some([20.0, 0.0, 0.0, 0.0])), 0);
+}
+
+/// What each of 20 creatures of the side `side` lost to the hero's sure hit of 100, the hero at
+/// 50 of its 1,000 health and holding an item of `bonus` (its condition, its effect and its
+/// value), and the creatures whose gold piles the hits made fall, with each pile's most.
+fn struck_rarely(bonus: (u16, u32, i16), side: u8) -> (Vec<u32>, Vec<(Entity, u32)>) {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let holding = Holding(Holds {
+        weapon: true,
+        items: vec![item_of(bonus)],
+        ..Holds::default()
+    });
+    let hero = world
+        .spawn((
+            fighter(200.0, 10.0, 20.0),
+            Health {
+                current: 50,
+                most: 1_000,
+                level: 1,
+            },
+            holding,
+            Body::standing(),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let struck = creatures_of(world, side, 20);
+    for &target in &struck {
+        world.write_message(hit_of(hero, target, Some([100.0, 0.0, 0.0, 0.0])));
+    }
+    app.update();
+    let lost = struck
+        .iter()
+        .map(|&creature| 1_000 - app.world().get::<Health>(creature).unwrap().current)
+        .collect();
+    let piles = app
+        .world_mut()
+        .resource_mut::<Messages<crate::drops::PileFromHit>>()
+        .drain()
+        .map(|pile| (pile.creature, pile.most))
+        .collect();
+    (lost, piles)
+}
+
+#[test]
+fn the_heros_critical_hits_reach_the_creatures_of_its_slots_class() {
+    // docs/re/fight.md, "The rare effects", 859: against the defender, a slot of a class of
+    // opponents counted only against one of that side; holding, the whole damage times 1.5 to
+    // 2.5.
+    let (plain, _) = struck_rarely((0, opensacred_rules::fight::CRITICAL, 0), 8);
+    assert!(plain.iter().all(|&lost| lost == 100), "{plain:?}");
+    let critical = |lost: &u32| (150..=250).contains(lost);
+    let (any, _) = struck_rarely((0, opensacred_rules::fight::CRITICAL, 10_000), 8);
+    assert!(
+        any.iter().all(|lost| *lost == 100 || critical(lost)),
+        "{any:?}"
+    );
+    assert!(
+        any.iter().filter(|lost| critical(lost)).count() > 15,
+        "{any:?}"
+    );
+    // The class 9's slot, as the item 1779's: none at the side 8, a goblin's.
+    let (other, _) = struck_rarely((9, opensacred_rules::fight::CRITICAL, 10_000), 8);
+    assert!(other.iter().all(|&lost| lost == 100), "{other:?}");
+    let (its, _) = struck_rarely((9, opensacred_rules::fight::CRITICAL, 10_000), 9);
+    assert!(
+        its.iter().filter(|lost| critical(lost)).count() > 15,
+        "{its:?}"
+    );
+}
+
+#[test]
+fn the_heros_wounds_and_gold_piles_reach_the_struck_creature() {
+    // docs/re/fight.md, "The rare effects", 867: no roll, the damage raised by the share of its
+    // own health lost; 856: a roll below its chance makes the struck one drop a gold pile, held
+    // at most at the damage and its health before the hit.
+    let (wounded, piles) = struck_rarely((0, opensacred_rules::fight::WOUNDS, 100), 8);
+    let raised = opensacred_rules::fight::wounded(100, 100.0, (50, 1_000), &Rules::default().0);
+    assert!(raised > 100, "{raised}");
+    assert!(wounded.iter().all(|&lost| lost == raised), "{wounded:?}");
+    assert!(piles.is_empty());
+    let (lost, piles) = struck_rarely((0, opensacred_rules::fight::GOLD_PILE, 10_000), 8);
+    assert!(lost.iter().all(|&lost| lost == 100), "{lost:?}");
+    assert!(piles.len() > 10, "{piles:?}");
+    assert!(piles.iter().all(|&(_, most)| most == 100), "{piles:?}");
+}
+
+/// How many of 200 strikes of a creature of `A` 100 landed on the hero of `D` 100, its defending
+/// clip played past its blend where `defends`.
+fn landed_on_the_hero(defends: bool) -> usize {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            fighter(100.0, 100.0, 5.0),
+            Health {
+                current: 1_000_000,
+                most: 1_000_000,
+                level: 1,
+            },
+            Body::standing(),
+            GlobalTransform::default(),
+            crate::hero_defence::Defending { on: defends },
+        ))
+        .id();
+    let creature = creatures_of(world, 8, 1)[0];
+    world
+        .entity_mut(creature)
+        .insert(fighter(100.0, 100.0, 5.0));
+    for _ in 0..200 {
+        world.write_message(hit_of(creature, hero, None));
+    }
+    app.update();
+    app.world_mut()
+        .resource_mut::<Messages<Struck>>()
+        .drain()
+        .filter(|struck| struck.target == hero && struck.damage > 0)
+        .count()
+}
+
+#[test]
+fn a_strike_at_the_hero_defending_past_its_blend_meets_its_defence_eight_times() {
+    // docs/re/fight.md, "The hero's defence", "What it gives": an attacker of `A` equal to the
+    // hero's `D` hits it in one case of nine where it hit in one of two.
+    let plain = landed_on_the_hero(false);
+    let defended = landed_on_the_hero(true);
+    assert!((70..=130).contains(&plain), "{plain}");
+    assert!((5..=45).contains(&defended), "{defended}");
+}
