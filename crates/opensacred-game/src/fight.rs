@@ -17,7 +17,7 @@ use opensacred_rules::fight::{
     HurledAt, Side, against_class, armour_comment, art_landed, poisons, range_factor,
     strike_landed, sure_landed, weapon_comment, weapons_factor, weighed,
 };
-use opensacred_rules::kills::{Bonus, Earner, Gains, Killer};
+use opensacred_rules::kills::{self, Bonus, Earner, Gains, Killer};
 use opensacred_rules::potions;
 
 use crate::game::{AppState, FONT};
@@ -1597,7 +1597,7 @@ pub(crate) fn resolve(
                 } else {
                     Killer::Creature
                 };
-                opensacred_rules::kills::gains(killed_by, raised, rises.is_some())
+                kills::gains(killed_by, raised, rises.is_some())
             };
             if gains.earner == Some(Earner::Killer)
                 && let Some(&worth) = worth
@@ -2257,9 +2257,10 @@ impl<'a> Slayer<'a> {
         }
     }
 
-    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`), its
-    /// experience earned but a raised one's (#1856), counted among the hero's kills (#1611) and in
-    /// its statistics; the experience earned.
+    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`), and
+    /// the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
+    /// one's (#1856), counted among the hero's kills (#1611) and in its statistics, none of them
+    /// where it rises again; the experience earned.
     fn slay(
         &self,
         commands: &mut Commands,
@@ -2286,9 +2287,13 @@ impl<'a> Slayer<'a> {
                 ),
             ),
         );
-        // A creature that a raising stood up gives no experience (#1856).
+        let gains = kills::gains(
+            Killer::Hero { mount: false },
+            mind.flags & opensacred_rules::casts::RAISED != 0,
+            rises.is_some(),
+        );
         let worth = worth
-            .filter(|_| mind.flags & opensacred_rules::casts::RAISED == 0)
+            .filter(|_| gains.earner == Some(Earner::Hero) && gains.worth)
             .map(|worth| (*worth, rank.copied(), self.bonus));
         let earned = fell(
             commands,
@@ -2297,6 +2302,9 @@ impl<'a> Slayer<'a> {
             health,
             (worth, None),
         );
+        if !gains.records {
+            return earned;
+        }
         if let Some(tally) = tally {
             tally.killed();
         }

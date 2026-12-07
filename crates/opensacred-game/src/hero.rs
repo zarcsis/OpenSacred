@@ -701,7 +701,10 @@ pub fn soaring(effects: Option<&crate::effects::Effects>) -> bool {
 
 /// Whether the hero stands in its stance: the last look found a hostile within 350 units, 1,000
 /// with a ranged weapon in hand (the client's bit `0x8000`, `0x547070`, #2914).
-fn in_fight(nearest: &crate::crowd::Nearest, holding: Option<&crate::fight::Holding>) -> bool {
+pub(crate) fn in_fight(
+    nearest: &crate::crowd::Nearest,
+    holding: Option<&crate::fight::Holding>,
+) -> bool {
     let ranged = holding.is_some_and(|holding| holding.0.ranged);
     nearest.found && nearest.distance < opensacred_rules::fight::in_fight_within(ranged)
 }

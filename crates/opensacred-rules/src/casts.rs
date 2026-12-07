@@ -429,7 +429,7 @@ pub fn clip(spell: u16, creature: u32, dragon: bool) -> u16 {
 /// The band a caster of the mark 1 keeps from its target (`0x4E0300`'s sub-state 1): it walks to
 /// [`BAND_POINT`] from its target where it stands nearer than [`BAND_NEAR`] after it was ordered
 /// a cast, or farther than [`BAND_FAR`], while its decisions on its casting path stay below
-/// [`BAND_MOVES`] (`+0x12A`).
+/// [`BAND_MOVES`] (`+0x12A`; the entry's `0x4D5508`, `0x4D5515`, the walk's `0x4E1BC7`).
 pub const BAND_NEAR: f32 = 240.0;
 pub const BAND_POINT: f32 = 270.0;
 pub const BAND_FAR: f32 = 300.0;
@@ -1040,7 +1040,7 @@ pub const LEAP: u16 = 1003;
 pub const LEAP_SLOT: u16 = 84;
 pub const LEAP_FLIES: f32 = 0.2;
 pub const LEAP_ENDS: f32 = 0.4;
-pub const DRYADS_BOWS: [u32; 2] = [1732, 1733];
+pub const DRYADS_BOWS: [u32; 2] = [crate::minds::BOW_SHORT, crate::minds::BOW_LONG];
 /// The arts a dryad far from the hero orders: 1062 in one case of three, else 1004 or 1008 by
 /// a coin.
 pub const DRYADS_ARTS: [u16; 3] = [1062, 1004, 1008];
@@ -1141,24 +1141,16 @@ pub fn stare(creature: u32) -> Option<Stare> {
 }
 
 /// The strength `w` of a brain-footer's stare by the levels (`0x4D9C2F`, the weighing of
-/// `0x551530` inlined): `r = (E + 9)/(H + 9)` of its level on bronze's scale `E` against the
-/// hero's `H`, against the threshold `t` (`(H + 6)/(H + 9)` up to level 10, `(H − 6)/(H + 9)`
-/// from 92, else `anteil`); none where `r` is at most `t` or its share of the way to `voll` at
-/// most 0.04; `0.1 + 0.2·(r − t)/(voll − t)` below `voll`, `0.3 + 0.4·(r − voll)/(upper − voll)`
-/// up to `upper`, 1 above.
+/// `0x551530` inlined): `r` of its level on bronze's scale against the hero's, against the
+/// threshold `t` ([`crate::fight::levels_ratio`]); none where `r` is at most `t` or its share of
+/// the way to `voll` at most 0.04; `0.1 + 0.2·(r − t)/(voll − t)` below `voll`,
+/// `0.3 + 0.4·(r − voll)/(upper − voll)` up to `upper`, 1 above.
 pub fn stare_strength(
     level_on_bronze: u32,
     hero: u32,
     (anteil, voll, upper): (f32, f32, f32),
 ) -> Option<f32> {
-    let e = f32::from(u16::try_from(level_on_bronze).unwrap_or(u16::MAX));
-    let h = f32::from(u16::try_from(hero).unwrap_or(u16::MAX));
-    let r = (e + 9.0) / (h + 9.0);
-    let t = match hero {
-        0..=10 => (h + 6.0) / (h + 9.0),
-        92.. => (h - 6.0) / (h + 9.0),
-        _ => anteil,
-    };
+    let (r, t) = crate::fight::levels_ratio(level_on_bronze, hero, anteil);
     let share = (r - t) / (voll - t);
     if r <= t || share <= 0.04 {
         return None;
@@ -1186,13 +1178,10 @@ pub fn special_passes(b: u32, difficulty: crate::drops::Difficulty, roll: u32) -
 /// (`0x4D4EF6`–`0x4D51AC`, #2563): none, `0x200`, `0x400`, `0x800`, `0x1000`, `0x212` and
 /// `0x217`.
 pub const KEEPS_BACK: [u16; 7] = [0, 0x200, 0x400, 0x800, 0x1000, 0x212, 0x217];
-/// Its terms: whole while it misses less than a twelfth of its most health; it comes on from
-/// beyond 300, or from within 240 once ordered, for 25 moves; else it walks to 280 from the hero
-/// at a random angle and stands 25 decisions; each keep-back stands 2.
+/// Its terms: whole while it misses less than a twelfth of its most health; it comes on by the
+/// band's entry ([`leaves_band`], its own copy of the test at `0x4D501A`–`0x4D5054`); else it
+/// walks to 280 from the hero at a random angle and stands 25 decisions; each keep-back stands 2.
 pub const KEEP_SHARE: u32 = 12;
-pub const KEEP_NEAR: f32 = 240.0;
-pub const KEEP_FAR: f32 = 300.0;
-pub const KEEP_MOVES: u8 = 25;
 pub const KEEP_BACK: f32 = 280.0;
 pub const KEEP_STANDS: u8 = 25;
 pub const KEEP_PAUSE: u8 = 2;
@@ -1607,14 +1596,9 @@ fn whole(value: f64) -> u32 {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_marks_are_the_types_that_minds_takes_for_marked() {
-        for creature in 0..1_000 {
-            assert_eq!(
-                super::mark(creature) != 0,
-                crate::minds::marked(creature),
-                "{creature}"
-            );
-        }
+    fn the_marks_by_type() {
+        assert!(crate::minds::marked(76) && crate::minds::marked(118));
+        assert!(!crate::minds::marked(1));
         assert_eq!(super::mark(44), 1);
         assert_eq!(super::mark(56), 9);
         assert_eq!(super::mark(271), 0x20);

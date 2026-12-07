@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use opensacred_data::tables::{Balance, Creature, Weapon, WeaponModifier};
 
 use crate::arts;
-use crate::drops::Difficulty;
+use crate::drops::{self, Difficulty};
 use crate::set_bonuses::Special;
 use crate::spawning::{Dice, SpawnValues};
 
@@ -506,12 +506,27 @@ impl Rules {
     }
 }
 
-/// The factor of the levels (`0x551530`, docs/re/fight.md, "The hero's levels"), which the kill's
-/// experience and the drops take, of a creature of level `level` on bronze's scale against a hero
-/// of level `hero`: with `r = (E + 9)/(H + 9)` against the threshold `t` (`(H + 6)/(H + 9)` up to
-/// level 10, `(H − 6)/(H + 9)` from 92, else `anteil`), 0.04 up to `t`, then
-/// `(r − t)/(voll − t)`, 1 from `voll` to `upper`, `upper/r` above; at least 0.04.
-pub fn weighing(level: u32, hero: u32, (anteil, voll, upper): (f32, f32, f32)) -> f32 {
+/// The level `E` of a creature of level `level` on bronze's scale, the inverse of the
+/// difficulty's scaling of the levels (`0x5522D0`, docs/re/fight.md, "Who fights"), of its
+/// `BaseOffLevel` and `OffLevelProz` `[offset, per_cent]`: 1 up to `offset`, else
+/// `(L − offset)/(1 + per_cent/100)`, rounded, at least 1.
+pub fn level_on_bronze(level: u32, [offset, per_cent]: [f64; 2]) -> u32 {
+    let level = f64::from(level);
+    if level <= offset {
+        return 1;
+    }
+    whole_f64(
+        ((level - offset) / (per_cent / 100.0 + 1.0) + 0.5)
+            .trunc()
+            .max(1.0),
+    )
+}
+
+/// The ratio `r = (E + 9)/(H + 9)` of a creature of level `level` on bronze's scale, `E`, to a
+/// hero of level `hero`, `H`, and the threshold `t` that the factor of the levels weighs it
+/// against (`0x551530`, docs/re/fight.md, "The hero's levels"): `(H + 6)/(H + 9)` up to level 10,
+/// `(H − 6)/(H + 9)` from 92, else `anteil` (`UnterExpAnteil`).
+pub fn levels_ratio(level: u32, hero: u32, anteil: f32) -> (f32, f32) {
     let (e, h) = (to_f32(level), to_f32(hero));
     let r = (e + 9.0) / (h + 9.0);
     let t = match hero {
@@ -519,6 +534,15 @@ pub fn weighing(level: u32, hero: u32, (anteil, voll, upper): (f32, f32, f32)) -
         92.. => (h - 6.0) / (h + 9.0),
         _ => anteil,
     };
+    (r, t)
+}
+
+/// The factor of the levels (`0x551530`, docs/re/fight.md, "The hero's levels"), which the kill's
+/// experience and the drops take, of a creature of level `level` on bronze's scale against a hero
+/// of level `hero`: with `r` and `t` of [`levels_ratio`], 0.04 up to `t`, then
+/// `(r − t)/(voll − t)`, 1 from `voll` to `upper`, `upper/r` above; at least 0.04.
+pub fn weighing(level: u32, hero: u32, (anteil, voll, upper): (f32, f32, f32)) -> f32 {
+    let (r, t) = levels_ratio(level, hero, anteil);
     let factor = if r <= t {
         0.04
     } else if r > upper {
@@ -533,17 +557,13 @@ pub fn weighing(level: u32, hero: u32, (anteil, voll, upper): (f32, f32, f32)) -
 
 /// How long a health ring shows, in seconds of the world's ticks (the creature's `+0x20C`, run
 /// down at each tick and held at 0, `0x537ECD`–`0x537F01`; #2486): the hero's while it fights, 4
-/// (an attack's target, a strike, an art); while a hostile creature is near, 1, though it held more;
-/// a creature's that the hero strikes, hit or missed, 7 (`0x56B610`); a creature's under the
-/// cursor or, with Alt held, any hostile one's in view, at least 1 (`0x61258A`, `0x599ACC`).
+/// (an attack's target, a strike, an art); while it stands in the fight ([`in_fight_within`]), 1,
+/// though it held more; a creature's that the hero strikes, hit or missed, 7 (`0x56B610`); a
+/// creature's under the cursor or, with Alt held, any hostile one's in view, at least 1
+/// (`0x61258A`, `0x599ACC`).
 pub const RING_FIGHTS: f32 = 4.0;
 pub const RING_NEAR: f32 = 1.0;
 pub const RING_STRUCK: f32 = 7.0;
-/// How near a hostile creature shows the hero's ring (`0x547070`, its look every 0.3 s): 350, or
-/// 1,000 with a bow, a crossbow or a gun in a hand.
-pub const RING_NEAR_WITHIN: f32 = 350.0;
-pub const RING_NEAR_RANGED: f32 = 1000.0;
-
 /// A health ring's alpha of 255 at `timer` seconds left (`0x599D42`): whole from half a second,
 /// `⌊512·t⌋` below it.
 pub fn ring_alpha(timer: f32) -> u8 {
@@ -569,20 +589,14 @@ pub fn ring_half_side(size: u32, hero: bool) -> u32 {
 }
 
 /// The colour of a hostile creature's health ring, of its level `level` on bronze's scale against
-/// the hero's `hero` (`0x599B71`–`0x599E3C`): with `r = (E + 9)/(H + 9)`, the threshold `t` of the
-/// factor of the levels ([`weighing`]) and `q = (r − t)/(UnterExpVoll − t)`: grey where `r` is not
+/// the hero's `hero` (`0x599B71`–`0x599E3C`): with `r` and `t` of [`levels_ratio`] and
+/// `q = (r − t)/(UnterExpVoll − t)`: grey where `r` is not
 /// above `t` or `q` not above 0.04, as the creatures that fight none (`takes_on`); from green to
 /// yellow below `UnterExpVoll`; from yellow to red up to `ObereEXPVoll`, `s` the share of the way;
 /// red above it; each part truncated.
 pub fn ring_colour(level: u32, hero: u32, rules: &Rules) -> [u8; 3] {
     let [_, anteil, voll, upper] = rules.experience;
-    let (e, h) = (to_f32(level), to_f32(hero));
-    let r = (e + 9.0) / (h + 9.0);
-    let t = match hero {
-        0..=10 => (h + 6.0) / (h + 9.0),
-        92.. => (h - 6.0) / (h + 9.0),
-        _ => anteil,
-    };
+    let (r, t) = levels_ratio(level, hero, anteil);
     let byte = |value: f32| u8::try_from(whole_part(value).min(255)).unwrap_or(255);
     let q = (r - t) / (voll - t);
     if r <= t || q <= 0.04 {
@@ -1175,21 +1189,10 @@ impl Rules {
         (6.0 * (e + 9.0)).powf(1.5) * f64::from(CAP_FACTOR) * f64::from(self.cap)
     }
 
-    /// The level `E` of a creature of level `level` on bronze's scale, the inverse of the
-    /// difficulty's scaling of the levels (`0x5522D0`, docs/re/fight.md, "Who fights"): 1 up to
-    /// the difficulty's `BaseOffLevel`, else `(L − BaseOffLevel)/(1 + OffLevelProz/100)`, rounded,
-    /// at least 1; `L` itself on bronze.
+    /// The level `E` of a creature of level `level` on bronze's scale ([`level_on_bronze`]) by
+    /// the difficulty's `BaseOffLevel` and `OffLevelProz`; `L` itself on bronze.
     pub fn on_bronze(&self, level: u32) -> u32 {
-        let [offset, per_cent] = self.scale.map(f64::from);
-        let level = f64::from(level);
-        if level <= offset {
-            return 1;
-        }
-        whole_f64(
-            ((level - offset) / (per_cent / 100.0 + 1.0) + 0.5)
-                .trunc()
-                .max(1.0),
-        )
+        level_on_bronze(level, self.scale.map(f64::from))
     }
 
     /// The rules of the balance `balance` on `difficulty`: the values of its rows of six by the
@@ -1423,8 +1426,7 @@ impl Rules {
             .unwrap_or(0)
     }
 
-    /// The parameters `(a, b, c)` of the rare effect `effect` (`0x5F23A0`): the balance's, else
-    /// `(100, 100, 90)`, which the client appends for an effect its table lacks.
+    /// The parameters `[a, b, most]` of the rare effect `effect`: the balance's, else [`RARE`].
     pub fn rare(&self, effect: u32) -> [f32; 3] {
         self.rare
             .iter()
@@ -1638,18 +1640,11 @@ impl Rules {
 }
 
 /// Whether a creature of level `level` takes on a hero of level `hero` (`0x542B20`, docs/re/fight.md,
-/// "Who fights"): its level on bronze's scale, `E` ([`Rules::on_bronze`]), against the hero's,
-/// `r = (E + 9)/(H + 9)` above the threshold `t` (`(H + 6)/(H + 9)` up to level 10, `(H − 6)/(H + 9)`
-/// from 92, else `anteil`), by more than 0.04 of `voll − t`: when the hero would earn more than the
-/// least experience from it.
+/// "Who fights"): its level on bronze's scale ([`Rules::on_bronze`]) against the hero's, `r` above
+/// the threshold `t` ([`levels_ratio`]) by more than 0.04 of `voll − t`: when the hero would earn
+/// more than the least experience from it.
 pub fn takes_on(level: u32, hero: u32, (anteil, voll): (f32, f32)) -> bool {
-    let (e, h) = (to_f32(level), to_f32(hero));
-    let r = (e + 9.0) / (h + 9.0);
-    let t = match hero {
-        0..=10 => (h + 6.0) / (h + 9.0),
-        92.. => (h - 6.0) / (h + 9.0),
-        _ => anteil,
-    };
+    let (r, t) = levels_ratio(level, hero, anteil);
     r > t && (r - t) / (voll - t) > 0.04
 }
 
@@ -1751,7 +1746,7 @@ impl Base {
             skills: {
                 let mut skills = [0; 8];
                 skills[..2].copy_from_slice(&creature.skills);
-                if creature.class != 1 {
+                if creature.class != crate::minds::HEROES {
                     skills[2..].copy_from_slice(&creature.skills_extra[..6]);
                 }
                 skills
@@ -2118,8 +2113,9 @@ pub fn items_experience(items: &[ItemValues], attributes: [f32; 6]) -> f32 {
 pub const CRITICAL: u32 = 859;
 pub const WOUNDS: u32 = 867;
 
-/// The parameters of a rare effect that the balance's table lacks (`0x5F23A0`).
-const RARE: [f32; 3] = [100.0, 100.0, 90.0];
+/// The parameters `[a, b, most]` of a rare effect that the balance's table lacks, which the client
+/// appends for it (`0x5F23A0`).
+pub const RARE: [f32; 3] = [100.0, 100.0, 90.0];
 
 /// The value of the effect `effect` of the items `items` of a holder of the stored attributes
 /// `attributes` (`0x570ED0`; docs/re/items.md, "The bonus effects that the code reads", #3484):
@@ -2750,14 +2746,9 @@ fn signed(word: u32) -> i64 {
     i64::from(i32::from_ne_bytes(word.to_ne_bytes()))
 }
 
-/// The game's roll of a whole number between `least` and `most` (`0x443B20`): a negative least
-/// counts as 0, a negative most as 1, the two swapped when reversed.
+/// The game's roll of a whole number between `least` and `most` ([`drops::between`]), as a float.
 fn roll_between(least: i64, most: i64, rng: &mut impl Dice) -> f64 {
-    let (a, b) = (least.max(0), if most < 0 { 1 } else { most });
-    let (low, high) = (a.min(b), a.max(b));
-    let span = u32::try_from(high - low + 1).unwrap_or(1);
-    let rolled = low + i64::from(rng.below(span));
-    f64::from(u32::try_from(rolled).unwrap_or(0))
+    f64::from(u32::try_from(drops::between(least, most, rng)).unwrap_or(0))
 }
 
 impl Templates {
@@ -5082,16 +5073,7 @@ fn roll_damage(damage: &[[f32; 2]; KINDS], factor: f32, rng: &mut impl Dice) -> 
             let r = f64::from(rng.below(101));
             return stored((most - least) * r * HUNDREDTH + least);
         };
-        let low = truncated(least * step).max(0);
-        let high = truncated(most * step);
-        let high = if high < 0 { 1 } else { high };
-        let (low, high) = (low.min(high), low.max(high));
-        let n = if low == high {
-            low
-        } else {
-            let span = u32::try_from(high - low + 1).unwrap_or(u32::MAX);
-            low + i64::from(rng.below(span))
-        };
+        let n = drops::between(truncated(least * step), truncated(most * step), rng);
         stored(f64::from(i32::try_from(n).unwrap_or(i32::MAX)) * unit)
     });
     if rolled.iter().all(|&d| d < 1.0) {

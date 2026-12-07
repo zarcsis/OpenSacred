@@ -44,8 +44,6 @@ const RESISTANCE_KEYS: [&str; 4] = [
     "INVENTAR_RES_MAGIC",
     "INVENTAR_RES_POISON",
 ];
-/// A rare effect's chance's parameters where the balance's table lacks it (`0x5F23A0`).
-const CHANCE: (f32, f32, f32) = (100.0, 100.0, 90.0);
 
 /// The game's texts by name, and the combat arts' names by their ids.
 pub(crate) struct Words<'a> {
@@ -138,16 +136,15 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
     let params = chances
         .iter()
         .find(|chance| chance.effect == e)
-        .map_or(CHANCE, |chance| (chance.a, chance.b, chance.most));
+        .map_or(fight::RARE, |chance| [chance.a, chance.b, chance.most]);
     // The share of the effect's rolls of `faces` faces that hold, to a tenth.
     let odds = |name: String, faces: u32| {
-        let (a, b, most) = params;
-        let odds = fight::rare_odds(listed.value, [a, b, most], faces);
+        let odds = fight::rare_odds(listed.value, params, faces);
         format!("{name}: {v:+} ({})", per_cent(odds))
     };
     // The original's share, of an effect whose roll is not read (`0x55E5E0`).
     let share = |name: String| {
-        let (a, b, most) = params;
+        let [a, b, most] = params;
         let value = f64::from(stored(v));
         let share = if value <= f64::from(f32::EPSILON) {
             0.0
