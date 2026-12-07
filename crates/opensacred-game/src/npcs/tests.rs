@@ -626,6 +626,47 @@ fn a_set_npc_state_gives_the_creature_it_names_its_level_or_makes_it_a_boss() {
 }
 
 #[test]
+fn a_boss_or_a_champion_not_hostile_to_the_hero_is_made_at_the_marker_level() {
+    // docs/re/fight.md, "Bosses and champions" (#4366): one not hostile to the hero waits at the
+    // marker level 1 for its first fight, whose opponent's level it then takes; one hostile to
+    // it is made at the hero's level and more.
+    let rules = fight::Rules::default();
+    let values = spawning::SpawnValues {
+        density: 0,
+        lowest: 1,
+        highest: 30,
+    };
+    let hero = (30, fight::Played::default());
+    let peaceful = Placement {
+        rank: fight::Rank::Champion,
+        side: 7,
+        creature: (203, 0, 0),
+        ..Placement::default()
+    };
+    assert!(peaceful.unfought());
+    assert_eq!(peaceful.made_level(1, hero, &values, &rules), 1);
+    // Struck by a bear of level 11, it takes 13 (`npcs::first_fight`).
+    let bear = (11, fight::Played::default());
+    assert_eq!(
+        fight::Rank::Champion.level(1, bear, &values, false, &rules),
+        13
+    );
+    let hostile = Placement {
+        side: 2,
+        ..peaceful.clone()
+    };
+    assert!(!hostile.unfought());
+    assert_eq!(hostile.made_level(1, hero, &values, &rules), 32);
+    // A common creature keeps the level asked for, whatever its side.
+    let common = Placement {
+        rank: fight::Rank::Common,
+        ..peaceful
+    };
+    assert!(!common.unfought());
+    assert_eq!(common.made_level(9, hero, &values, &rules), 9);
+}
+
+#[test]
 fn a_goto_or_a_teleport_sends_its_creature_to_a_cell_a_place_or_a_creature() {
     let op = |tag, value| Operand { tag, value };
     let named = HashMap::from([(
