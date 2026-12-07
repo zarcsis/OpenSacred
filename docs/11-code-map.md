@@ -490,6 +490,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/explored.rs`: The land explored
 - `crates/opensacred-rules/src/fight.rs`: The fight's rules as far as the game follows them
 - `crates/opensacred-rules/src/fight/magic.rs`: The item maker's magic bonus
+- `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/lib.rs`: `opensacred-rules`: the game's rules with no engine
