@@ -541,7 +541,7 @@ fn begin(
         sights.write(crate::cast_sights::CreatureCast {
             caster: entity,
             spell: cast.spell,
-            rate: combat.map_or(1.2, |combat| combat.cast / 100.0),
+            rate: combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast) / 100.0,
         });
         // The spider and the fire ghoul shoot and the dragon breathes as its clip starts
         // (`0x4E3464`); the giant spider and the crab queen spit at its share (`0x4E4CF0`'s

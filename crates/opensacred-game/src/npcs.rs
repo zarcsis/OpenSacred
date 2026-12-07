@@ -638,6 +638,10 @@ struct ClipNames {
     fixed: Option<Vec<(u16, String, bool)>>,
 }
 
+/// The factor of a riding black rider's shot's rate (`0x4DCDCC`; docs/re/fight.md, "A rider at
+/// range").
+const RIDDEN_SHOT: f32 = 2.0;
+
 /// The small spider, whose every action plays its walk, the slot 27 (`0x5467A0`, #2913).
 const SMALL_SPIDER: u32 = 71;
 const SCUTTLE: u16 = 27;
@@ -15029,7 +15033,7 @@ fn strike(
                 && mind.is_some_and(|mind| {
                     mind.rides.is_some() && mind.creature == minds::BLACK_RIDER
                 });
-            let chain = strikes.shot.unwrap_or(1.0) * if doubled { 2.0 } else { 1.0 };
+            let chain = strikes.shot.unwrap_or(1.0) * if doubled { RIDDEN_SHOT } else { 1.0 };
             // A shot of bolts at its bolt's own rate by its attack speed, its chain started anew
             // as the creatures' decision sends it to each (`0x4DCB80`, `0x53A159`; seen: the ice
             // druid's BFG's at 2.1, its attack speed 140, shot after shot).
