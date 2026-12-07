@@ -4924,3 +4924,306 @@ fn an_art_on_the_dead_is_refused_at_a_corpse_on_another_level() {
     assert!(opensacred_rules::arts::launch_refused(4, None, lies_on));
     assert!(!opensacred_rules::arts::launch_refused(4, floor, lies_on));
 }
+
+/// The creatures' tables of no placement, no record and no item, the sector (0, 0)'s levels 1 to
+/// 30 and the fight's rules the original's defaults, for the systems that read them.
+fn bare_npcs() -> Npcs {
+    Npcs {
+        placements: Vec::new(),
+        by_sector: HashMap::new(),
+        closed: HashMap::new(),
+        triggers: HashMap::new(),
+        opened: HashSet::new(),
+        marked: HashSet::new(),
+        locked: HashSet::new(),
+        named: HashMap::new(),
+        makers: Makers {
+            assets: std::path::PathBuf::new(),
+            switches: Vec::new(),
+            items: HashMap::new(),
+            kinds: HashMap::new(),
+            parents: HashMap::new(),
+            models: HashMap::new(),
+            textures: HashMap::new(),
+            speeds: HashMap::new(),
+            classes: HashMap::new(),
+            bases: HashMap::new(),
+            record_flags: HashMap::new(),
+            shadowless: HashSet::new(),
+        },
+        horses: Vec::new(),
+        places: HashMap::new(),
+        pending: Vec::new(),
+        played: HashSet::new(),
+        records: Vec::new(),
+        taken: HashSet::new(),
+        removed: HashSet::new(),
+        laid: HashMap::new(),
+        emptied: HashSet::new(),
+        dialogues: Vec::new(),
+        icons: Vec::new(),
+        region_talks: HashMap::new(),
+        values: HashMap::from([(
+            (0, 0),
+            spawning::SpawnValues {
+                density: 0,
+                lowest: 1,
+                highest: 30,
+            },
+        )]),
+        fills: HashMap::new(),
+        templates: HashMap::new(),
+        types: HashMap::new(),
+        classes: HashMap::new(),
+        factors: factors(None),
+        respawns: respawns(None),
+        fight: fight::Rules::default(),
+        items: fight::Templates::default(),
+        pools: HashMap::new(),
+        rules: HashMap::new(),
+        gear: HashMap::new(),
+        slots: HashMap::new(),
+        instruments: Vec::new(),
+        arrows: HashMap::new(),
+        hits: HashMap::new(),
+        points: HashMap::new(),
+        spawned: HashSet::new(),
+        last_enter: None,
+        kept: Kept::default(),
+        queues: HashMap::new(),
+        entered: HashMap::new(),
+        waters: Vec::new(),
+        drawn: HashSet::new(),
+        riding: 0,
+        game: crate::seed::Game::default(),
+    }
+}
+
+/// The app of [`first_fight`], the hero of the level `level` at the survival counter's
+/// `survived` seconds where some.
+fn first_fights(level: u32, survived: Option<f32>) -> App {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .add_message::<fight::Hit>()
+        .insert_resource(bare_npcs())
+        .init_resource::<fight::Experience>()
+        .add_systems(Update, first_fight);
+    app.world_mut().resource_mut::<fight::Experience>().level = level;
+    if let Some(seconds) = survived {
+        app.insert_resource(drops::Survival::of(seconds));
+    }
+    app
+}
+
+/// A creature of the type 76 of the rank `rank` in the sector (0, 0), at the marker level 1, its
+/// health 3 of 10, its levelling waiting for its first fight where `unfought` (of a big type
+/// where `big`).
+fn ranked(world: &mut bevy::prelude::World, rank: fight::Rank, unfought: Option<bool>) -> Entity {
+    let mind = ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+    let mut creature = world.spawn((
+        fight::Ranked(rank),
+        Transform::from_translation(crate::iso::ground(10.5, 10.5)),
+        mind,
+        fight::Health {
+            current: 3,
+            most: 10,
+            level: 1,
+        },
+        fight::Combat(opensacred_rules::fight::Combat {
+            attack: 10.0,
+            defence: 10.0,
+            damage: [[1.0, 2.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+            resistance: [0.0; 4],
+            damping: [0; 4],
+            speed: 100.0,
+            pace: 100.0,
+            multipliers: [1.0; 4],
+            resistance_factors: [1.0; 4],
+            spells: [1.0; 4],
+            cast: opensacred_rules::fight::CAST_SPEED,
+            attributes: [0.0; 6],
+            attack_factor: 1.0,
+            defence_factor: 1.0,
+        }),
+        Arms {
+            base: fight::Base::default(),
+            plain: false,
+            model: String::new(),
+            holding: Vec::new(),
+            worn: Vec::new(),
+            mounted: false,
+        },
+        Npc {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: None,
+            player: None,
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            stilled: None,
+        },
+        fight::Points(5),
+    ));
+    if let Some(big) = unfought {
+        creature.insert(fight::Unfought { big });
+    }
+    creature.id()
+}
+
+/// A hit of `attacker` at `target`.
+fn hit(attacker: Entity, target: Entity) -> fight::Hit {
+    fight::Hit {
+        attacker,
+        target,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: fight::Kind::Plain,
+        word: fight::Word::None,
+        ward: false,
+        object: false,
+        mount: false,
+    }
+}
+
+/// The level and the health of `creature` in `app`.
+fn level_and_health(app: &App, creature: Entity) -> (u32, (u32, u32)) {
+    let health = app.world().get::<fight::Health>(creature).unwrap();
+    (health.level, (health.current, health.most))
+}
+
+#[test]
+fn a_champion_unfought_takes_its_first_opponents_level_and_its_whole_health_at_its_first_hit() {
+    // docs/re/fight.md, "Bosses and champions": at its first strike or hit, its opponent's level
+    // plus `LevelUpChamp` (2), held within its sector's levels plus the same unless big, its
+    // health refilled.
+    let mut app = first_fights(11, None);
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            hero::Body::standing(),
+            fight::Holding(fight::Holds::default()),
+        ))
+        .id();
+    let champion = ranked(world, fight::Rank::Champion, Some(false));
+    world.write_message(hit(hero, champion));
+    app.update();
+    let (level, (current, most)) = level_and_health(&app, champion);
+    assert_eq!(level, 13);
+    assert!(most > 0 && current == most, "{current} of {most}");
+    let world = app.world();
+    assert_eq!(world.get::<ai::Mind>(champion).unwrap().level, 13);
+    assert!(world.get::<fight::Unfought>(champion).is_none());
+    assert!(world.get::<fight::Points>(champion).is_none());
+    assert!(world.get::<fight::Regenerates>(champion).is_some());
+    // Levelled once: a later hit by a stronger opponent leaves it.
+    let bear = app
+        .world_mut()
+        .spawn(fight::Health {
+            current: 50,
+            most: 50,
+            level: 25,
+        })
+        .id();
+    app.world_mut().write_message(hit(bear, champion));
+    app.update();
+    assert_eq!(level_and_health(&app, champion).0, 13);
+}
+
+#[test]
+fn an_unfought_one_is_levelled_by_the_creature_it_strikes_and_by_the_first_of_two_hits() {
+    let mut app = first_fights(30, None);
+    let world = app.world_mut();
+    let bear = world
+        .spawn(fight::Health {
+            current: 50,
+            most: 50,
+            level: 11,
+        })
+        .id();
+    let wolf = world
+        .spawn(fight::Health {
+            current: 50,
+            most: 50,
+            level: 20,
+        })
+        .id();
+    // Its first strike levels it as its first hit does, by its opponent's level.
+    let striking = ranked(world, fight::Rank::Champion, Some(false));
+    world.write_message(hit(striking, bear));
+    // Two hits in one frame: the first's opponent.
+    let struck = ranked(world, fight::Rank::Levelled, Some(false));
+    world.write_message(hit(bear, struck));
+    world.write_message(hit(wolf, struck));
+    // A common creature, or one levelled before: as they are.
+    let common = ranked(world, fight::Rank::Common, None);
+    let fought = ranked(world, fight::Rank::Champion, None);
+    world.write_message(hit(wolf, common));
+    world.write_message(hit(wolf, fought));
+    app.update();
+    assert_eq!(level_and_health(&app, striking).0, 13);
+    assert_eq!(level_and_health(&app, struck).0, 13);
+    for creature in [common, fought] {
+        assert_eq!(level_and_health(&app, creature), (1, (3, 10)));
+    }
+}
+
+#[test]
+fn a_boss_is_held_within_its_sectors_highest_level_unless_big() {
+    // docs/re/fight.md, "Bosses and champions": at most `LevelKap` (0) plus the sector's highest
+    // (30) plus `LevelUpBoss` (2), unless its type is big.
+    let mut app = first_fights(40, None);
+    let world = app.world_mut();
+    let hero = world.spawn(hero::Body::standing()).id();
+    let held = ranked(world, fight::Rank::Boss, Some(false));
+    let big = ranked(world, fight::Rank::Boss, Some(true));
+    world.write_message(hit(hero, held));
+    world.write_message(hit(big, hero));
+    app.update();
+    assert_eq!(level_and_health(&app, held).0, 32);
+    assert_eq!(level_and_health(&app, big).0, 42);
+}
+
+#[test]
+fn the_survival_counter_raises_the_level_of_a_first_fight_against_the_hero_alone() {
+    // docs/re/fight.md, "Bosses and champions": the difficulty's scaling of the levels with the
+    // survival counter where the opponent is a player, else none.
+    let survived = 3.0 * 3_600.0;
+    let mut app = first_fights(11, Some(survived));
+    let world = app.world_mut();
+    let hero = world.spawn(hero::Body::standing()).id();
+    let bear = world
+        .spawn(fight::Health {
+            current: 50,
+            most: 50,
+            level: 11,
+        })
+        .id();
+    let by_hero = ranked(world, fight::Rank::Champion, Some(false));
+    let by_bear = ranked(world, fight::Rank::Champion, Some(false));
+    world.write_message(hit(hero, by_hero));
+    world.write_message(hit(bear, by_bear));
+    app.update();
+    let values = spawning::SpawnValues {
+        density: 0,
+        lowest: 1,
+        highest: 30,
+    };
+    let raised = fight::Rank::Champion.level(
+        1,
+        (11, drops::Survival::of(survived).time(None)),
+        &values,
+        false,
+        &fight::Rules::default(),
+    );
+    assert!(raised > 13, "{raised}");
+    assert_eq!(level_and_health(&app, by_hero).0, raised);
+    assert_eq!(level_and_health(&app, by_bear).0, 13);
+}

@@ -1155,3 +1155,6 @@ impl Plugin for AttackPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests;
