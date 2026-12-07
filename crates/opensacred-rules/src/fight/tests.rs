@@ -215,6 +215,16 @@ fn a_held_heros_foe_stands_off_by_the_balances_chance() {
 }
 
 #[test]
+fn a_type_of_the_heroes_class_takes_its_two_skills_alone() {
+    let mut creature = recordless(1);
+    creature.skills = [3, 4];
+    creature.skills_extra[..6].copy_from_slice(&[5; 6]);
+    assert_eq!(Base::of(&creature).skills, [3, 4, 5, 5, 5, 5, 5, 5]);
+    creature.class = crate::minds::HEROES;
+    assert_eq!(Base::of(&creature).skills, [3, 4, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
 fn a_type_without_a_record_is_made_as_the_originals_crab() {
     let crab = recordless(163);
     assert_eq!((crab.class, crab.flags, crab.speed), (0, 0, [100, 200]));
