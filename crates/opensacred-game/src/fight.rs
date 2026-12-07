@@ -1349,6 +1349,14 @@ fn weigh(
     let ranked = striker.ranked.map_or(Rank::Common, |ranked| ranked.0);
     let factor = weapons_factor(side, striker.level, ranked, rules);
     blow.share = share;
+    // The multi-shot lowers every strike of its bearer with a ranged weapon in a hand, its
+    // arrows' and its spells' (`0x56D11E`).
+    let ranged = striker.holding.is_some_and(|holding| holding.0.ranged)
+        || striker.mind.is_some_and(|mind| mind.ranged);
+    if ranged && let Some(multi) = around.listed(hit.attacker, opensacred_rules::arrows::MULTI_SHOT)
+    {
+        blow.share = rules.multi_shot_share(share, multi.whole);
+    }
     blow.weapons = factor;
     // The six sets' last bonuses: the strike's whole damage times the difficulty's factor
     // (`0x56D0C9`, `set_bonuses::WHOLE_DAMAGE`; #1727).
