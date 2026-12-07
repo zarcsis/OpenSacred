@@ -1880,6 +1880,7 @@ fn pursue(
             // The hero held by a knock-back (`+0x200` bit `0x40000`, #4147).
             held: (foe.is_none() && knock_held).then_some(stands_off),
             hired: follower.is_some(),
+            boss: rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Boss),
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;

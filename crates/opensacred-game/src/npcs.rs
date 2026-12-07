@@ -8938,11 +8938,16 @@ fn spawn(
             fight::Worth(placement.base.experience),
             fight::Regenerates::new(fight::regeneration(&base, grade, &skills, rules)),
         ));
-        // A boss or a champion not hostile to the hero takes its level at its first fight.
+        // A boss or a champion not hostile to the hero takes its level at its first fight; one
+        // hostile to it, levelled as it is made where the original's look levels it, takes the
+        // levelling's mark (`0x550E50`; docs/decisions/fight.md, "Bosses and champions levelled
+        // when made").
         if placement.unfought() {
             entity.insert(fight::Unfought {
                 big: record_flags & crowd::BIG != 0,
             });
+        } else if placement.rank != fight::Rank::Common {
+            mind.levelled();
         }
         entity.insert((
             Npc {
@@ -15277,7 +15282,9 @@ fn first_fight(
                     .map(crate::effects::Effects::list)
                     .unwrap_or_default(),
             );
-            // The level's setter starts its experience anew at its level (#690).
+            // The level's setter starts its experience anew at its level (#690); the levelling
+            // marks it as fled (`0x550E50`, #4365).
+            mind.levelled();
             commands
                 .entity(who)
                 .remove::<(fight::Unfought, fight::Points)>()
@@ -15684,6 +15691,7 @@ pub(crate) fn state_level(world: &mut bevy::prelude::World, entity: Entity, tag:
             let grade = if waits {
                 1
             } else {
+                mind.levelled();
                 rank.level(1, (hero, time), &values, mind.big, rules)
             };
             (rank, grade)
