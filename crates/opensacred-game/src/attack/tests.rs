@@ -21,6 +21,27 @@ fn the_heros_first_attack_clip_plays_four_times_in_five_by_the_clients_rolls() {
     assert!((7_800..8_200).contains(&firsts), "{firsts}");
 }
 
+#[test]
+fn a_ctrl_click_on_the_ground_alone_strikes_the_air_with_no_tick_of_a_decision() {
+    // docs/re/fight.md, "The hero's attack": the click's first tick takes the attack action.
+    let attack = |target: Option<Entity>, at_once| Attack {
+        target,
+        point: Vec3::ZERO,
+        at_once,
+        ends: false,
+        held: true,
+        asked: true,
+        spoke: false,
+        phase: Phase::Ordered,
+        special: None,
+        goes_on: false,
+    };
+    assert!(attack(None, true).in_the_air());
+    // A Ctrl click on a creature, and a click with no Ctrl, decide first.
+    assert!(!attack(Some(Entity::from_raw_u32(7).unwrap()), true).in_the_air());
+    assert!(!attack(None, false).in_the_air());
+}
+
 /// Sector (0, 0) walked on, but for the column of cells 3.
 fn walled() -> crate::terrain::Heights {
     let cell = |ground| Cell {

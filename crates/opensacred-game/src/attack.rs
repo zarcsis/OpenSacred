@@ -67,6 +67,16 @@ impl Attack {
         self.target
     }
 
+    /// Whether it strikes the air at once, a Ctrl click on the ground: the event 4's handler
+    /// gives the fight's state and the point alone (`0x52EEA1`–`0x52EF16`), and at the next
+    /// update the fight finds no creature for its target and takes the attack action at the
+    /// point, its strike starting in that update (`0x4E49DA`, `0x4E4B13`–`0x4E4C63`,
+    /// `0x4E4E20`), so that it strikes at the first tick after the click, with no tick of a
+    /// decision or of the band (docs/re/fight.md, "The hero's attack").
+    fn in_the_air(&self) -> bool {
+        self.at_once && self.target.is_none()
+    }
+
     /// Its target `from` handed to `to` (`spells`' changeling).
     pub(crate) fn hand_target(&mut self, from: Entity, to: Entity) {
         if self.target == Some(from) {
@@ -414,7 +424,8 @@ fn rand_share(dice: &mut opensacred_rules::spawning::Rng) -> f32 {
 }
 
 /// The hero's attack (the AI's state 4 for a hero, docs/re/fight.md), deciding at the world's
-/// ticks ([`Phase`], #617): the click's order taken at a tick, it decides at the next; farther
+/// ticks ([`Phase`], #617): the click's order taken at a tick, it decides at the next, but a
+/// strike in the air, which strikes at the first tick ([`Attack::in_the_air`]); farther
 /// than its band from its target it runs to it, after it as it moves, its move ending in the band
 /// at any frame; in the band, or at once, it stops and turns to the target, and at the next tick
 /// strikes: one of its attack clips, its first four times in five (`minds::hero_attack`), once,
@@ -918,7 +929,7 @@ fn engage(
             commands.entity(hero).remove::<Attack>();
             continue;
         }
-        if !now && attack.phase == Phase::Ordered {
+        if !now && attack.phase == Phase::Ordered && !attack.in_the_air() {
             // The click's order taken at this tick, it decides at the next. In melee, the hero of
             // set 60 first cages a ranged fighter or a mage beyond 200 by `R(0, 99)` below
             // `⌊30·D⌋`: ten cages of the plant cage at the level 2 (the AI's sub-state 0,
@@ -993,7 +1004,7 @@ fn engage(
                 transform.rotation = facing;
             }
         }
-        if !now && pushed.is_none() && attack.phase != Phase::InBand {
+        if !now && pushed.is_none() && attack.phase != Phase::InBand && !attack.in_the_air() {
             // In the band, turned to its target, it strikes at the next tick.
             attack.phase = Phase::InBand;
             continue;
