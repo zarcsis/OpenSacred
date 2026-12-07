@@ -3857,6 +3857,16 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
         apart.pursue(&other_level, || true, &mut rng),
         Some(Pursues::ComesOn { .. })
     ));
+    // At the band's far edge, 145 rounded, it strikes.
+    let mut far = goblin();
+    assert!(matches!(
+        far.pursue(&sight, || true, &mut rng),
+        Some(Pursues::StepsBack(_))
+    ));
+    assert!(matches!(
+        far.pursue(&stepping(145.4, 0.0), || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
     // Stopped short of the band, it strikes where it stands, the second of the hero's
     // hostiles too, deciding no place anew (the sub-state 2).
     let mut short = goblin();
