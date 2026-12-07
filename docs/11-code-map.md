@@ -493,6 +493,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
+- `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
 - `crates/opensacred-rules/src/lib.rs`: `opensacred-rules`: the game's rules with no engine
 - `crates/opensacred-rules/src/minds.rs`: The creatures' decisions
 - `crates/opensacred-rules/src/mouths.rs`: The ways across a dungeon's mouth that the compass's markers point at (#3419; docs/re/ interface.md, "The markers

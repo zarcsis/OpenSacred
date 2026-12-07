@@ -3,8 +3,8 @@
 //! `opensacred-game` call, so that a switch of the engine keeps them (#328).
 //!
 //! It holds the spawning's rolls ([`spawning`]), the fight's formulas with the hero's levels
-//! ([`fight`]), the ways with the cells in the way ([`ways`]), the creatures' decisions with
-//! the hero's attack ([`minds`]), the archers' arrows ([`arrows`]), what a killed creature
+//! ([`fight`]), who a kill's gains go to ([`kills`]), the ways with the cells in the way
+//! ([`ways`]), the creatures' decisions with the hero's attack ([`minds`]), the archers' arrows ([`arrows`]), what a killed creature
 //! drops ([`drops`]), what a container gives as it opens ([`containers`]), a creature's combat
 //! arts with the runes that teach them ([`arts`]), a hero's combos ([`combos`]), the combat
 //! master's exchange of runes ([`exchange`]), the spells' cast ([`spells`]), the creatures'
@@ -33,6 +33,7 @@ pub mod explored;
 pub mod fight;
 pub mod horses;
 pub mod inventory;
+pub mod kills;
 pub mod minds;
 pub mod mouths;
 pub mod music;
