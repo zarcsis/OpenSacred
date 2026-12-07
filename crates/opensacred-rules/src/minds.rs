@@ -593,8 +593,6 @@ const PLACES: [Spot; 3] = [
     Spot::new(0.0, 1.0),
 ];
 const PLACE_WITHIN: f32 = 40.0;
-/// How far along each axis the move's second search moves its point (`0x4F5652`).
-const SEARCHES_ASTRAY: i32 = 50;
 /// How near a door or a container one that went for it turns it, standing, a hero or a creature:
 /// the rounded root of their squared distance on the ground compared at `0x53BE8C`.
 pub const OPENS_WITHIN: f32 = 300.0;
@@ -3252,28 +3250,16 @@ impl Mind {
     }
 
     /// What a creature fighting in melee does that comes on at the hero at `hero` with no
-    /// straight line to it: as the band's sub-state finds no way to the hero (`0x4E4931`) and the
-    /// move finds none to its point twice, the second time to the point moved by up to 50 along
-    /// each axis (`0x4F4770` at `0x4F5652`), it comes on while a way leads to either (`reaches`);
-    /// else one that goes for doors ([`Self::seeks_doors`]) goes for the door in its way that
-    /// `door` finds (`0x4D4800`), leaving the fight; else it gives the fight up.
-    pub fn blocked(
-        &mut self,
-        hero: Spot,
-        mut reaches: impl FnMut(Spot) -> bool,
-        door: impl FnOnce() -> bool,
-        rng: &mut impl Dice,
-    ) -> Blocked {
-        if reaches(hero) || reaches(about(hero, SEARCHES_ASTRAY, rng)) {
+    /// straight line to it, standing in the band's sub-state: it asks one way to the hero's own
+    /// place (`reaches`, `0x4F7710` at `0x4E48F1`) and comes on along one (`0x4E4921`); else it
+    /// leaves the fight (`0x4E4940`), as the door search there finds no door or one that the
+    /// melee drops as no creature (`0x4E4931`; docs/re/fight.md, "Melee: the AI's state 4").
+    pub fn blocked(&mut self, hero: Spot, reaches: impl FnOnce(Spot) -> bool) -> Blocked {
+        if reaches(hero) {
             return Blocked::ComesOn;
         }
         self.leaves_fight();
-        if self.seeks_doors() && door() {
-            self.to_door = true;
-            Blocked::Door
-        } else {
-            Blocked::GivesUp
-        }
+        Blocked::GivesUp
     }
 
     /// What a creature with a ranged weapon that fights the hero does next, by what it sees and
@@ -4210,9 +4196,7 @@ pub enum Pursues {
 pub enum Blocked {
     /// A way leads to the hero: it comes on.
     ComesOn,
-    /// It leaves the fight for the door in its way.
-    Door,
-    /// No way, no door: it leaves the fight.
+    /// No way: it leaves the fight.
     GivesUp,
 }
 

@@ -1496,7 +1496,6 @@ fn pursue(
         Res<Crowd>,
     ),
     nearest: Res<Nearest>,
-    doors: Doors,
     hero: Query<
         (
             Entity,
@@ -1523,7 +1522,6 @@ fn pursue(
             Option<&Walk>,
             Has<Strikes>,
             Option<&crate::fight::Health>,
-            &Layered,
             Has<crate::npcs::StrikeEnded>,
             Option<&crate::effects::Effects>,
             (
@@ -1536,6 +1534,7 @@ fn pursue(
             ),
         ),
         (
+            With<Layered>,
             Without<Body>,
             Without<crate::making::Knocked>,
             Without<crate::backbreaker::Flung>,
@@ -1605,7 +1604,6 @@ fn pursue(
         .first()
         .and_then(|&first| creatures.get(first).ok())
         .map(|(_, transform, ..)| spot(transform.translation));
-    let seen = doors.seen(&heights);
     // Where each creature stands, whether it casts, the creature it fights, its size, whether it
     // fights and its level: the foes.
     let foes: std::collections::HashMap<Entity, (Vec3, bool, Option<Entity>, u32, bool, Level)> =
@@ -1657,7 +1655,7 @@ fn pursue(
     let hero_size = size.map_or(opensacred_rules::minds::SIZE, |size| size.0);
     // The living creatures that each caster's summons made (#1869).
     let mut summoned: std::collections::HashMap<Entity, u32> = std::collections::HashMap::new();
-    for (.., health, _, _, _, (_, _, by, ..)) in &creatures {
+    for (.., health, _, _, (_, _, by, ..)) in &creatures {
         if let Some(by) = by
             && health.is_some_and(|health| health.current > 0)
         {
@@ -1733,7 +1731,6 @@ fn pursue(
         walk,
         striking,
         health,
-        layered,
         ended,
         effects,
         (rank, casting, _, follower, shot_ended, hands),
@@ -2097,29 +2094,12 @@ fn pursue(
                 commands.entity(entity).insert(walk);
             }
             Pursues::ComesOn { runs, within } => {
-                // In melee without a straight line: a way to the hero, or the door in its way, or
-                // it gives up (`0x4E4931`, `0x4F5652`).
+                // In melee without a straight line: a way to the hero, or it gives up
+                // (`0x4E48F1`, `0x4E4940`).
                 if !mind.ranged && !walked() {
                     let reaches = |to: Spot| way_to(here, way.level, to, &heights);
-                    let mut found = None;
-                    let door = || {
-                        found = door_in_way(here, layered.layer, &seen);
-                        found.is_some()
-                    };
-                    match mind.blocked(spot(hero), reaches, door, &mut minds.rng) {
+                    match mind.blocked(spot(hero), reaches) {
                         Blocked::ComesOn => {}
-                        Blocked::Door => {
-                            if let Some(found) = found {
-                                go_for_door(
-                                    &mut commands,
-                                    (entity, here, way, doors.rides(entity)),
-                                    &mut mind,
-                                    found,
-                                    &heights,
-                                );
-                            }
-                            continue;
-                        }
                         Blocked::GivesUp => {
                             let (from, to) = (
                                 paths::cell_of(here.x, here.z),
