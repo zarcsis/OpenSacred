@@ -82,8 +82,8 @@ struct Homing {
     wait: f32,
 }
 
-/// A creature's size for the arrows' hits (`items.pak +0x14`, 50 for 0,
-/// `opensacred_rules::arrows::size`); one without, as the hero, is of 50, the heroes' own.
+/// A creature's size for the arrows' hits (`items.pak +0x14`, [`arrows::SIZE`] for 0,
+/// [`arrows::size`]); one without, as the hero, is of [`arrows::SIZE`], the heroes' own.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct Size(pub f32);
 
@@ -800,7 +800,13 @@ fn fly(
         let near = hero
             .iter()
             .filter(|&&(e, _, body, ..)| body.level() == level && e != arrow.shooter)
-            .map(|&(e, at, ..)| (e, Spot::new(at.translation.x, at.translation.z), 50.0))
+            .map(|&(e, at, ..)| {
+                (
+                    e,
+                    Spot::new(at.translation.x, at.translation.z),
+                    arrows::SIZE,
+                )
+            })
             .chain(
                 creatures
                     .iter()

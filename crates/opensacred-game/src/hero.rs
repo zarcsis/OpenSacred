@@ -1799,7 +1799,8 @@ fn step_out(
         .find(|&next| walkable(next) && !stair(next))
 }
 
-/// How long the hero lies dead before it rises again, in seconds.
+/// How long the hero lies dead before it rises again, in seconds: its body's vanishing time
+/// (`0x54101B`–`0x541082`; docs/re/fight.md, "The hero's death").
 const LIES: f32 = 5.0;
 
 /// How long the fallen hero has lain, whether it lays its blood puddle as its dying clip ends
