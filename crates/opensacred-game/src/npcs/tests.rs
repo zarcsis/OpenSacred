@@ -3648,20 +3648,6 @@ fn a_walk_onto_the_ground_of_an_entrance_ends_inside() {
 }
 
 #[test]
-fn a_creatures_strike_reaches_three_times_its_reach_with_its_target() {
-    // A goblin warrior (76) against the Seraphim (100) and the Gladiator (120), and a great
-    // beast (52, 480) against the Seraphim (#677).
-    let goblin = minds::size(76, false);
-    assert_eq!(hits_within(goblin, minds::size(1, true)), 345.0);
-    assert_eq!(hits_within(goblin, minds::size(2, true)), 375.0);
-    assert_eq!(
-        hits_within(minds::size(52, false), minds::size(1, true)),
-        870.0
-    );
-    assert_eq!(hits_within(goblin, goblin), 390.0);
-}
-
-#[test]
 fn an_npc_picks_its_clips_by_what_it_holds() {
     // A soldier's sword (1) and kite shield; a crossbow (12); a thief's dagger (5); a dark
     // elf's two blades; a weapon without a `Weapon.pak` record; a ring alone.

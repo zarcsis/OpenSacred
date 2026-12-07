@@ -5187,11 +5187,22 @@ fn behaviour(
     None
 }
 
-/// The hero's band, in which it strikes, `R + 45` (`0x4E0300` for a hero), and how far a hit
-/// lands, 1.5 times the reach for a player's (`0x4EA1F0`; **hypothesis** that the base is `R`),
-/// `R` the reach of the hero and its target ([`reach`]).
+/// The hero's band, in which it strikes, `R + 45` (`0x4E0300` for a hero), `R` the reach of the
+/// hero and its target ([`reach`]).
 const HERO_BAND: f32 = 45.0;
-const HITS_WITHIN: f32 = 1.5;
+
+/// How far a creature's hit lands, times the reach of the striker and its target ([`reach`])
+/// (`0x4EA1F0`; **hypothesis** that the base is the reach).
+pub const CREATURE_HITS_WITHIN: f32 = 3.0;
+
+/// How far a player's hit lands, times the reach of the hero and its target ([`reach`])
+/// (`0x4EA1F0`; **hypothesis** that the base is the reach).
+pub const HERO_HITS_WITHIN: f32 = 1.5;
+
+/// The slot above which a defending slot is played as a parry (`0x4E4ECF`–`0x4E4F85`;
+/// docs/re/fight.md, "Melee: the AI's state 4"): one at or below it is a standing slot that the
+/// slots' table fell back on, or the small spider's walk.
+pub const PARRY_SLOTS_ABOVE: u16 = 27;
 
 /// Whether the hero, its attack aimed at a point `distance` away on the ground, comes on toward
 /// it (`0x6172C0`, the AI's state 4 for a hero): farther than its band about the reach `reach`,
@@ -5515,10 +5526,34 @@ pub fn strike_ends(shot: bool, after: u8, finished: bool) -> bool {
     }
 }
 
-/// Whether the hero's hit lands on a target `distance` away on the ground: within 1.5 times the
-/// reach `reach`.
-pub fn hero_hits(distance: f32, reach: u32) -> bool {
-    distance <= HITS_WITHIN * units(reach)
+/// Whether a hit lands on a target `distance` away on the ground (`0x4EA1F0`): within
+/// [`HERO_HITS_WITHIN`] times the reach `reach` of a `hero`'s, else [`CREATURE_HITS_WITHIN`]
+/// times.
+pub fn hit_lands(distance: f32, reach: u32, hero: bool) -> bool {
+    let within = if hero {
+        HERO_HITS_WITHIN
+    } else {
+        CREATURE_HITS_WITHIN
+    };
+    distance <= within * units(reach)
+}
+
+/// The parry at the start of a creature's strike (`0x4E4ECF`–`0x4E4F85`; docs/re/fight.md,
+/// "Melee: the AI's state 4"): a strike that `chains` never parries; one at a target that
+/// `fights`, in a straight `line` to it, is a parry in one case of four (`roll`, `rand() & 3`,
+/// drawn only then), where its defending `slot` lies above [`PARRY_SLOTS_ABOVE`]: the slot it
+/// plays.
+pub fn parry(
+    chains: bool,
+    fights: bool,
+    line: impl FnOnce() -> bool,
+    roll: impl FnOnce() -> u32,
+    slot: Option<u16>,
+) -> Option<u16> {
+    (!chains && fights && line() && roll() == 1)
+        .then_some(slot)
+        .flatten()
+        .filter(|&slot| slot > PARRY_SLOTS_ABOVE)
 }
 
 /// Whether the hero's attack ends with the strike that ends: a strike at once or in the air is
