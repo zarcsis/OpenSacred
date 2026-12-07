@@ -486,6 +486,35 @@ Each of the thieves' strikes at her, some 30, came to `0x56B939` with the sum 0 
 
 The claims it bears: docs/re/fight.md, "A strike's resolution".
 
+## A fixed strike on silver and a caster's on bronze
+
+**Seen** 2026-12-06 for #4435 under the driver (docs/03 §3.8), three setups in one run.
+The probes in each:
+
+- `0x56B6D1`: the struck one's record, its four resistances at `[esp + 0x154]`…`[esp + 0x160]` and `D` at `[esp + 0x198]`;
+- `0x56B939`: the words' sum in `EBP`, the attacker in `ESI`;
+- `0x56BBB8`, and `0x56BC1E` with the same slots before `ProzRes`;
+- `0x56C156`: the event's four words at `EBX + 0x0C`…`+0x12`, its attacker's id at `EBX + 0x08`;
+- the presets `chance` (`0x43EEE0`'s `x`, `y`, `c` and `p`) and `strike`.
+
+What they showed:
+
+- Silver: a new Seraphim game, Silver chosen in the list of the choice of the hero (its right button, then the word Silver under the cursor) before Start Game, the driver's `state` telling silver.
+  At 3283,2533 under the god mode, the Seraphim of level 1, the place's goblins killed by `kill`, a goblin warrior 76 of level 10 made hostile and immortal two cells east by `spawn`; its `stats`: the resistances 10.327272, 10.011765, 0 and 1.8 times 1.269414, 1.269414, 1.2357372 and 1.2901381, `D` 38.4 times 1.2930769.
+  - Her lightning (13) of level 1 at it (`arts learn 13`, `arts ready`, `arts make 13`): the struck one's record held 13.1096, 12.7091, 0 and 2.3222 and `D` 49; the sum 60 came to `0x56C156` with the words 11, 0, 49 and 0, and not to `0x56BC1E`; `0x43EEE0` took (11, 13.1096), (0, 12.7091), (49, 0) and (0, 2.3222); the goblin lost 54.
+  - Her six plain strikes at it by clicks: each came to `0x56B939` with the sum 0 and reached `0x56BC1E` with the same four resistances and `D` 49; `0x43EEE0` took her `A` 28.5 against 49.
+    For the two that landed it took the physical damages 30.67 and 32.01 against 32.774, and the other kinds' 0 against 31.7727, 0 and 5.8056, each resistance times 2.5; the goblin lost 15 and 16.
+  - Its own strikes at her: eight, each reaching `0x56BBB8`, `0x43EEE0` taking its `A` 40 against her `D` 26.4.
+- Silver, nobody's strike: at the fire smoke 813 of 3554,2481 (`Sector55038Enter`'s), a goblin warrior 76 of level 10 made peaceful and immortal at 3555,2481, the hero 6 cells off.
+  Nine strikes, a second apart, came from no creature (`ESI` 0, the event's attacker 0) to `0x56B939` with the sum 20 and to `0x56C156` with the words 10, 10, 0 and 0 and the goblin's record's resistances 13.1096, 12.7091, 0 and 2.3222; none reached `0x56BBB8` or `0x56BC1E`; `0x43EEE0` took (10, 13.1096) and (10, 12.7091), and the goblin lost 9 at each.
+- Bronze, a caster's: the save `all-arts-seraphim` loaded, the driver's `state` telling bronze, the Seraphim of level 1 at 3283,2533 under the god mode, the place's goblins killed, an ice elf 140 of level 10 made hostile and immortal 7 cells east.
+  Its two lightnings at her (the game's log naming the spell's level 3) came to `0x56C156` with the words 19, 0, 74 and 0 and her record's resistances 2.2414, 1.7687, 1.5236 and 1.7543, and not to `0x56BBB8`; `0x43EEE0` took 19 and 74, the words whole.
+  The poison's own strikes that its blows left, 24 of the words 0, 0, 0 and 1 or 2, came to `0x56C156` too, `0x43EEE0` taking the 1 or 2 whole against a resistance of 0.
+  Its 21 plain strikes came to `0x56B939` with the sum 0 and reached `0x56BBB8`.
+- The difficulty at a load: the 14 writers of `0x182EE44` that Ghidra's references list traced, the save `r4435-silver` (made at the silver game's start) loaded from the bronze game reached `0x61BA4A` alone, and the game ran on silver; the bronze save above, loaded from the silver game, had run on bronze.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution", "The difficulty" and "What opens the levels"; docs/re/effects.md, "The fires and smokes: `cParticleSystem_smoke`".
+
 ## The poison's sight: the green halo at each strike
 
 **Seen** 2026-11-22 in the running original (the driver's `effect 30 8 --seconds 8` on the Seraphim and on a goblin warrior, a probe at `0x560855` of the bearer at `[ebp + 4]`): the probe was reached once a strike, eight times in the 8 s and about a second apart, and at each a vivid green halo rose about the bearer for half a second, by day and by night alike (docs/re/effects.md, "The generic system's flashes", "Seen"); with each strike the bearer bled as at a hit, and the strike's number showed.
