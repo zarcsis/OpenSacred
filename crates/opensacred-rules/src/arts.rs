@@ -1219,15 +1219,23 @@ pub enum ArtClip {
 
 /// What a creature's art plays: its clip, and the rate it plays at as a factor of its attack's
 /// clip speed (the attack speed over 100, `0x584FE0`), or, `fixed`, the rate itself (the kicks',
-/// the Dwarf's and the Daemon's), the slot it falls back to where the model lacks the clip's
+/// the Dwarf's and the Daemon's), or, `cast` too, a factor of its casts' rate ([`cast_rate`]; the
+/// spells' and the Dwarf's guns'), the slot it falls back to where the model lacks the clip's
 /// (the Dwarf's), and the blend its executor gives the player (`0x593320`), which
 /// [`clip_blend`] makes seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ArtAction {
+    /// The clip it plays.
     pub clip: ArtClip,
+    /// The factor of its clip's rate.
     pub rate: f32,
+    /// Whether that factor is not of the attack's clip speed.
     pub fixed: bool,
+    /// Whether that factor is of the casts' rate.
+    pub cast: bool,
+    /// The slot it plays where the model lacks the clip's.
     pub fallback: Option<u16>,
+    /// The blend its executor gives the clip.
     pub blend: f32,
 }
 
@@ -1250,6 +1258,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         // At the blend 0.2, on foot and from the saddle (`0x521BD2` to `0x521C0F`).
         return Some(ArtAction {
             fixed: true,
+            cast: true,
             blend: RIDER_BLEND,
             ..slot_of(slot)
         });
@@ -1453,18 +1462,18 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             ..plain(148)
         }),
         (8, Style::Boon) => Some(plain(154)),
-        // His guns the slots 147 (1085), 145 (1086) and 146 (1087) at the blend 0.5 and the rate
-        // [`GUN_RATE`] (`0x518CF6`, `0x518C65`, `0x518D87`).
+        // His guns the slots 147 (1085), 145 (1086) and 146 (1087) at the blend 0.5 and the
+        // casts' rate (`0x518CF6`, `0x518C65`, `0x518D87`).
         (8, Style::Flamer) => Some(ArtAction {
-            rate: GUN_RATE,
+            cast: true,
             ..plain(147)
         }),
         (8, Style::Mortar) => Some(ArtAction {
-            rate: GUN_RATE,
+            cast: true,
             ..plain(145)
         }),
         (8, Style::Cannon) => Some(ArtAction {
-            rate: GUN_RATE,
+            cast: true,
             ..plain(146)
         }),
         // His 1084 the slot 144 at the blend 0.5 and the rate 1.0 (`0x518BF5`), which the order
@@ -1573,6 +1582,7 @@ fn slot_of(slot: u16) -> ArtAction {
         clip: ArtClip::Slot(slot),
         rate: 1.0,
         fixed: false,
+        cast: false,
         fallback: None,
         blend: CLIP_BLEND,
     }
@@ -3278,10 +3288,12 @@ pub fn wall_spreads() -> Vec<f32> {
 /// a second, for 1.14 s, some 375 units.
 pub const EMPEROR_COURSE: (f32, f32, f32) = (500.0, 300.0, 1.14);
 
-/// The rate of the Dwarf's guns' clips: the stats' `+0x3E` over 100, 1.2 for the 120 a hero has
-/// at the start (**hypothesis**: nothing raises it yet; docs/re/fight.md, "An NPC's attack,
-/// defence and damage").
-pub const GUN_RATE: f32 = 1.2;
+/// The casts' rate of a maker of the casts' speed `cast` in per cent, the stats' `+0x3E`: the rate
+/// of its spells' clips (`0x51E110`) and of the Dwarf's guns' clips and their fires' sights
+/// (`0x518CF6`, `0x518C65`, `0x518D87`; docs/re/arts.md, "The Dwarf's").
+pub fn cast_rate(cast: f32) -> f32 {
+    cast / 100.0
+}
 
 /// The damage of a kind of the Dwarf's guns, its record's pair `[base, step]` at the level in play
 /// `level`, his multiplier of the kind `multiplier` and the gun's factor `gun` (`0x4D21C0`,

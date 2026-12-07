@@ -205,9 +205,11 @@ fn start(
                 // A loaded cry goes on as it went (#3777).
                 look: resumed.map_or_else(
                     || {
-                        WarCry::new(combat.map_or(opensacred_rules::arts::GUN_RATE, |combat| {
-                            combat.0.cast / 100.0
-                        }))
+                        WarCry::new(opensacred_rules::arts::cast_rate(
+                            combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| {
+                                combat.0.cast
+                            }),
+                        ))
                     },
                     |crate::fx::Resumes((look, _, _))| look.clone(),
                 ),

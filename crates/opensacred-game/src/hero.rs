@@ -70,6 +70,9 @@ pub struct ArtClipName {
     pub rate: f32,
     /// Whether it plays at its rate itself, not times the attack's clip speed (the kicks').
     pub fixed: bool,
+    /// Whether it plays at its rate times the casts' rate (`opensacred_rules::arts::cast_rate`;
+    /// the spells' and the Dwarf's guns').
+    pub cast: bool,
     /// Whether its strikes' factors are halved, the hero holding two weapons (`0x4EA3F0`).
     pub halved: bool,
     /// The blend its executor gives the player (`opensacred_rules::arts::ArtAction`).
@@ -85,6 +88,7 @@ pub struct ArtNode {
     pub points: Vec<f32>,
     pub rate: f32,
     pub fixed: bool,
+    pub cast: bool,
     pub halved: bool,
     pub blend: f32,
 }
@@ -928,6 +932,7 @@ pub fn spawn(
                 points: art.points.clone(),
                 rate: art.rate,
                 fixed: art.fixed,
+                cast: art.cast,
                 halved: art.halved,
                 blend: art.blend,
             })

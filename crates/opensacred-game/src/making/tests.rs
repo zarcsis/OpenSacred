@@ -315,6 +315,42 @@ fn a_wearers_bone_is_its_own_not_its_worn_items() {
 }
 
 #[test]
+fn the_dwarfs_guns_play_at_his_casts_rate() {
+    // docs/re/arts.md, "The Dwarf's": the slots 147, 145 and 146 at the stats' `+0x3E` times
+    // 0.01, so 1.5 at the casts' speed 150, whatever his attack speed.
+    let slots = Slots::of([(147, "FLAMER"), (145, "MORTAR"), (146, "CANNON")]);
+    let guns = super::clips(8, 13, Some(&slots), &HashMap::new());
+    let node = |name: &ArtClipName| hero::ArtNode {
+        style: name.style,
+        node: None,
+        clip: None,
+        points: Vec::new(),
+        rate: name.rate,
+        fixed: name.fixed,
+        cast: name.cast,
+        halved: name.halved,
+        blend: name.blend,
+    };
+    for style in [Style::Flamer, Style::Mortar, Style::Cannon] {
+        let gun = node(guns.iter().find(|clip| clip.style == style).unwrap());
+        let rate = art_rate(&gun, gun.rate, None, (1.4, arts::cast_rate(150.0)));
+        assert!((rate - 1.5).abs() < 1e-6, "{style:?}: {rate}");
+    }
+    // A kick at its rate itself, another art times the attack's clip speed, and from the saddle
+    // by its saddle's rate.
+    let mut art = node(guns.first().unwrap());
+    art.cast = false;
+    assert_eq!(art_rate(&art, 1.0, None, (1.4, 1.5)), 1.0);
+    art.fixed = false;
+    assert_eq!(art_rate(&art, 0.5, None, (1.4, 1.5)), 0.7);
+    assert_eq!(
+        art_rate(&art, 0.5, Some(SaddleRate::Attack), (1.4, 1.5)),
+        1.4
+    );
+    assert_eq!(art_rate(&art, 0.5, Some(SaddleRate::One), (1.4, 1.5)), 1.0);
+}
+
+#[test]
 fn the_heroes_arts_play_their_models_clips_with_their_hit_points() {
     let slots = Slots::of([
         (211, "SERA_SPECIAL_MULTI_1H"),
