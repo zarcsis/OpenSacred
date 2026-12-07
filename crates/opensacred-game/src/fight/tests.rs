@@ -263,6 +263,63 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
 }
 
 #[test]
+fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
+    // docs/re/fight.md, "A knock-down": a player held (`+0x200` bit `0x40000`), lying or
+    // knocked back, takes any blow's damage as 0, nobody's too.
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 0.0,
+        defence: 0.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let health = Health {
+        current: 1_000,
+        most: 1_000,
+        level: 1,
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Burn>()
+        .add_message::<Struck>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Rules>()
+        .add_systems(Update, burn);
+    let world = app.world_mut();
+    let hero = || (combat, health, GlobalTransform::default(), Body::standing());
+    let downed = Downed {
+        left: 5.0,
+        from: Vec3::ZERO,
+        thrown: 0.0,
+    };
+    let lying = world.spawn((hero(), downed)).id();
+    let held = world
+        .spawn((hero(), crate::knock_down::KnockHeld(3.0)))
+        .id();
+    let free = world.spawn(hero()).id();
+    for target in [lying, held, free] {
+        world.write_message(Burn {
+            target,
+            damages: [50.0, 0.0, 0.0, 0.0],
+        });
+    }
+    app.update();
+    let current = |entity| app.world().get::<Health>(entity).unwrap().current;
+    assert_eq!(current(lying), health.current);
+    assert_eq!(current(held), health.current);
+    assert!(current(free) < health.current, "{}", current(free));
+}
+
+#[test]
 fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
     let combat = Combat(opensacred_rules::fight::Combat {
         attack: 200.0,
