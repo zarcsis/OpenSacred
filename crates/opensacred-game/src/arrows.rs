@@ -430,11 +430,17 @@ fn facing(direction: Vec3) -> Quat {
 
 /// Whether an arrow of `shooter` hits what it comes on: the hero, alive when `hero` holds
 /// `Some(true)`, when the shooter is hostile to it; a creature, alive when `other` holds its mind,
-/// when the shooter is hostile to its side or type (`0x548F60`).
-fn lands(shooter: &minds::Mind, hero: Option<bool>, other: Option<&minds::Mind>) -> bool {
+/// when the shooter is hostile to its side or type (`0x548F60`) and it is no follower of the hero
+/// (`follows_hero`; `+0x251` 1 to 16, a player's follower, docs/re/fight.md, "The archers").
+fn lands(
+    shooter: &minds::Mind,
+    hero: Option<bool>,
+    other: Option<&minds::Mind>,
+    follows_hero: bool,
+) -> bool {
     match hero {
         Some(alive) => alive && shooter.hostile(),
-        None => other.is_some_and(|other| shooter.hostile_to(other)),
+        None => !follows_hero && other.is_some_and(|other| shooter.hostile_to(other)),
     }
 }
 
@@ -650,7 +656,8 @@ fn loose(
 /// Flies each arrow a frame on (`0x5BB010`): it ends where it may not fly on and is gone when its
 /// time is out; it comes on the hero, its target or the first creature near the part of its way it
 /// flew, and hits it when it is alive and hostile to the shooter, alive too (the hero to a shooter
-/// hostile to it, a creature to one of a hostile side or type), sending the fight's hit at range
+/// hostile to it, a creature to one of a hostile side or type), and is no follower of the hero,
+/// sending the fight's hit at range
 /// with the shooter's values (`fight::Hit`, the event 5 with the bow), and is gone, or sticks in a
 /// creature of a size above 20; else it flies on. A special arrow's hit is of its art at its
 /// level, and the club arrow's may first knock its creature back (the event 3). A homing blade
@@ -706,6 +713,7 @@ fn fly(
         MessageWriter<crate::arrow_sights::Sight>,
         ResMut<TrailDice>,
     ),
+    (followers, masters): (Query<&crate::followers::Follower>, Query<(), With<Body>>),
 ) {
     // Not followed (#4407): the effects' objects 776 and 778 of `+0x68` 0 stop the arrows 3069 to
     // 3071, and the spell 24's deflection makes an object 877 in one case of five.
@@ -809,7 +817,11 @@ fn fly(
         };
         // The hero, alive, to a shooter hostile to it; a creature, alive, to one of a hostile side
         // or type; the shooter alive. One the hero sent back hits a creature hostile to the hero.
+        // A follower of the hero is never hit.
         let hero_shot = hero.is_some_and(|(e, ..)| e == arrow.shooter);
+        let follows_hero = followers
+            .get(on)
+            .is_ok_and(|follower| masters.contains(follower.master));
         let hero_hit = hero.is_some_and(|(e, ..)| e == on);
         let other = shooters.get(on).ok().map(|(other, _)| &other.thinks);
         let shooter = shooters.get(arrow.shooter).ok().map(|(mind, _)| mind);
@@ -819,7 +831,7 @@ fn fly(
                 let the_hero = hero
                     .filter(|_| hero_hit)
                     .map(|(_, _, _, health, _)| health.current > 0);
-                lands(&shooter.thinks, the_hero, other)
+                lands(&shooter.thinks, the_hero, other, follows_hero)
             }
             (false, None) => false,
         };
@@ -1375,15 +1387,20 @@ mod tests {
         let bear = mind(537, 2);
         assert!(thief.hostile() && !boss.hostile() && boss.hostile_to(&bear));
         // The thief's arrow hits the hero alive, not dead; the boss's never hits the hero.
-        assert!(lands(&thief, Some(true), None));
-        assert!(!lands(&thief, Some(false), None));
-        assert!(!lands(&boss, Some(true), None));
+        assert!(lands(&thief, Some(true), None, false));
+        assert!(!lands(&thief, Some(false), None, false));
+        assert!(!lands(&boss, Some(true), None, false));
         // The boss's arrow hits the bear, alive, not a creature of its own side nor a dead bear;
         // the thief's flies on through the bear, of its side.
-        assert!(lands(&boss, None, Some(&bear)));
-        assert!(!lands(&boss, None, Some(&mind(689, 3))));
-        assert!(!lands(&boss, None, None));
-        assert!(!lands(&thief, None, Some(&bear)));
+        assert!(lands(&boss, None, Some(&bear), false));
+        assert!(!lands(&boss, None, Some(&mind(689, 3)), false));
+        assert!(!lands(&boss, None, None, false));
+        assert!(!lands(&thief, None, Some(&bear), false));
+        // The thief's arrow flies on through the hero's follower, of the hired side, whom it
+        // would hit as any creature of that side (#4383).
+        let hired = mind(537, crate::followers::HIRED_SIDE);
+        assert!(lands(&thief, None, Some(&hired), false));
+        assert!(!lands(&thief, None, Some(&hired), true));
     }
 
     #[test]
