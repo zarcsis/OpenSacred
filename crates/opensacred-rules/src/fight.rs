@@ -764,16 +764,19 @@ impl Regenerates {
     }
 }
 
-/// The regeneration value of a creature of `base` at level `level` (`0x5796A0`): `2·a3`, its
-/// attribute 3 raised by its level (`1.5·a3` and `a3` of a hostile creature on platinum and
-/// niobium, [`Hardened`]), times 1 plus its skill 10's per cent (`0x566070`), taken whole (`+0x138`
-/// is a whole number, which the skill's case stores with `_ftol`).
+/// The regeneration value of a creature of `base` at level `level` (`0x5796A0`), a whole number:
+/// `2·a3`, its attribute 3 raised by its level (`1.5·a3` and `a3` of a hostile creature on
+/// platinum and niobium, [`Hardened`]), raised by each slot of its skill 10 in turn (`0x566070`;
+/// [`regeneration_with`]).
 pub fn regeneration(base: &Base, level: u32, skills: &[(u8, u32)], rules: &Rules) -> f32 {
     regeneration_with(base, level, skills, &[], rules)
 }
 
-/// [`regeneration`] with the creature's effects `effects` (#651): before the skill, the effect 12
-/// takes the value times 1 plus its own, truncated (`0x5796A0`).
+/// [`regeneration`] with the creature's effects `effects`: before the skill, each effect 12 takes
+/// the value `r` times 1 plus its own, truncated (`0x5796A0`); then each slot of the skill 10
+/// takes it to `r·v·0.01 + r`, truncated, `v` the slot's per cent stored as a float, the product
+/// first and at 53 bits, the 0.01 [`HUNDREDTH`] (`0x567D62`; docs/re/fight.md, "The regeneration
+/// value").
 pub fn regeneration_with(
     base: &Base,
     level: u32,
@@ -789,12 +792,12 @@ pub fn regeneration_with(
     for effect in effects.iter().filter(|e| e.id == effects::REGENERATION) {
         value = quickened(value, f64::from(effect.value) + 1.0);
     }
-    let skill: f32 = skills
-        .iter()
-        .filter(|&&(skill, _)| skill == 10)
-        .map(|&(_, at)| curve(rules.curves.regeneration, at) / 100.0)
-        .sum();
-    to_f32(whole(value * (1.0 + skill)))
+    for &(_, at) in skills.iter().filter(|&&(skill, _)| skill == 10) {
+        let r = f64::from(value);
+        let per_cent = f64::from(curve(rules.curves.regeneration, at));
+        value = to_f32(whole_f64(r * per_cent * HUNDREDTH + r));
+    }
+    value
 }
 
 /// How near its nearest hostile puts the hero in the fight, in world units, but where it holds a
@@ -4487,6 +4490,8 @@ pub fn combat_with(
         turn_damage(&mut damage, turns);
     }
     // The skills' parts of the multipliers.
+    // Not followed (#4548): the original adds the skills 2, 11 and 14 each at its own step of four
+    // multipliers' arrays apart, each step stored as a float, not into one sum of single precision.
     let curves = &rules.curves;
     let mut damage_skill = 0.0;
     let mut magic_lore = 0.0;

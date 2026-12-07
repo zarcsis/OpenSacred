@@ -1111,15 +1111,18 @@ The recomputation `0x5796A0` (also from `CreateNPC` and some forty other places:
   The kinds 1 to 7 give `x = value · s/100` with `s` the attribute `a0`, `a1`, `a3`, `a4`, `a2`, `a5` or the level `L`; the targets 1–4 add `x` to that kind's most and `x/2 + 1` to its least (unarmed only), 5–8 add `x` to that kind's resistance.
   The kinds 8–14 and 16–22 raise the multipliers of the damages and the resistances, others do other things; the data uses only the kinds 1, 2 and 5.
 - Each kind's damage multiplier is 1 plus the bonuses' and the items' plus a part of the **base** attributes: physical `(F·b0/10 + e0 + g0)/BalCharPD` (with a ranged weapon `b2`, `e2`, `g2`), fire `(F·(b0 + b2)/10 + 2(e0 + e2) + g0 + g2)/BalCharFD`, magic `(F·b4/10 + e4 + g4)/BalCharMD`, poison `(F·(b1 + b5)/10 + 2(e1 + e5) + g1 + g5)/BalCharGD`.
-  `g_i` are the items' (and the sets') attribute bonuses, which count once beside the spent points (**seen**: the shipped Dwarf's four multipliers as these give them, to the float; docs/re/evidence/fight.md, "The damage's multipliers: the Dwarf's items and spent points").
-  The code that reads them is not found: the parts' code (`0x57B2BF`–`0x57B3E8`) reads the spent points and the base alone (**hypothesis**: the items' attribute slots add their part to `+0xA6` and `+0xD6` before it).
-  It is the sum of two of the stats' arrays: `+0x96`…, 1 plus the items' bonuses 805 to 808 of no condition's bit and the effects 3 to 6 and 33, and `+0xA6`…, the attributes' parts (`0x57B32A` on), the weapon lore's (skill 2, `WK…`) curve over 100 (`0x566070` at `0x5662D5`) and the items' bonuses of the condition's bit 14 (`0x57A6BD`).
-  The spells' objects take `+0x96` plus a third array instead, `+0xB6`… ("The spells' cast" in docs/re/arts.md): the items' bonuses of the condition's bit 13 (`0x57A6E0`), the magic part of the attributes for every kind (`0x57B3FE`), the magic lore's (skill 14, `MK…`, 12, 50 and 200) curve over 100 for every kind (`0x566479`), and the sets' 0.15 and 0.3 for every kind (`0x578D31`, `0x574B06`).
+  `g_i` are the items' attribute bonuses 815 to 820 (to `a0`, `a2`, `a1`, `a3`, `a4` and `a5` in that order), which count once beside the spent points (**seen**: the shipped Dwarf's four multipliers as these give them, to the float; docs/re/evidence/fight.md, "The damage's multipliers: the Dwarf's items and spent points").
+  Each item slot of 815 to 820 adds its value to its attribute's sum, the sum truncated toward 0 (`_ftol`; `0x57A91A` to `0x57A988`); each sum, held at `−a_i` at least, joins its attribute after the sets' (`0x57B09B`).
+  A set's attribute bonus raises the attribute itself (`0x571710`, from `0x57AE80`) and not `g_i`, so that it counts in no multiplier's part.
+  The parts' code reads the base and the spent points (`0x57B2BF`–`0x57B3E8`), then `g_i` (`0x57B434`–`0x57B4CD`; "The multipliers' arithmetic" below).
+  It is the sum of two of the stats' arrays of floats: `P_k` (`+0x96 + 4k`, `k` 0 to 3 the physical, the fire, the magic and the poison), 1 plus the items' bonuses 805 to 808 of no condition's bit and the effects 3 to 6 and 33, and `W_k` (`+0xA6 + 4k`), the attributes' parts, the items' bonuses of the condition's bit 14 and the weapon lore's (skill 2, `WK…`) curve over 100.
+  The spells' objects take `P_k` plus a third array instead, `S_k` (`+0xB6 + 4k`; "The spells' cast" in docs/re/arts.md).
+  `S_k` holds the items' bonuses of the condition's bit 13, the sets' 0.15 and 0.3 for every kind (`0x578D31`, `0x574B06`), the magic part of the base and the spent points for every kind, without the items' `g4`, and the magic lore's (skill 14, `MK…`, 12, 50 and 200) curve over 100 for every kind.
   **Seen**: the Mage of a new game had `+0xB6` 0.527, 0.927, 0.527 and 0.527, the magic part 0.407 and the magic lore's 0.12 for every kind, and his staff's 806 of 40 with the bit 13 on the fire (docs/re/evidence/fight.md, "The spells' multipliers: the Mage's stats").
-- The resistances: physical `(a3 + a1)/BalanceResPh`, fire `a2/BalanceResFe`, magic `a4/BalanceResMa`, poison `(a5 + a1)/BalanceResGi`, plus the items', the effects' and the bonuses'; each times `1 + (F·b1/10 + e1 + g1)/BalChar{PR,FR,MR,GR}` and the skills' (`g1` as above: the Dwarf's 2.5464864, 2.0639439, 2.217646 and 2.5924351, **seen**).
-- The items' bonuses 805 to 808 (`0x57A683` for 805 and by fours for the others): the value, grown by its attribute (`0x568C40`), times 0.01 (`0x890CB0`) goes by the first of the condition's bits that it holds, 15 to the kind's resistance factor (`+0xD6`, `0x57A69A`), 14 to `+0xA6` (`0x57A6BD`), 13 to `+0xB6`, else to `+0x96`; the bonuses 801 to 804 tell only the bit 15, a resistance, else a damage to both ends.
+- The resistances: physical `(a3 + a1)/BalanceResPh`, fire `a2/BalanceResFe`, magic `a4/BalanceResMa`, poison `(a5 + a1)/BalanceResGi`, plus the items', the effects' and the bonuses'; each times its factor `R_k` (`+0xD6 + 4k`), `1 + (F·b1/10 + e1 + g1)/BalChar{PR,FR,MR,GR}` with the items' and the skill 11's (`g1` as above: the Dwarf's 2.5464864, 2.0639439, 2.217646 and 2.5924351, **seen**).
+- The items' bonuses 805 to 808 (`0x57A683` for 805 and by fours for the others): the value, grown by its attribute (`0x568C40`), times 0.01 (`0x890CB0`) goes by the first of the condition's bits that it holds, 15 to the kind's resistance factor (`+0xD6`, `0x57A69A`), 14 to `+0xA6` (`0x57A6BD`), 13 to `+0xB6` (`0x57A6E0`), else to `+0x96`; the bonuses 801 to 804 tell only the bit 15, a resistance, else a damage to both ends.
   **Seen**: on the Seraphim of the level 14 the shield 3186's 805 of 40 with the bit 15 raised her `+0xD6` physical from 1.2796 to 1.6796, and the two-hander 2024's 805 of 15 with the bit 14 her `+0xA6` physical by 0.15 (docs/re/evidence/fight.md, "The bonuses 805: a shield and a two-hander on the Seraphim").
-  A creature with `+0x14` bit `0x200000` has the physical, fire and poison multipliers doubled, the magic one halved.
+  A creature whose `+0x14` has bit `0x200000`, a vision's mark (docs/re/drawing.md, "The visions"), has the physical, fire and poison resistances' factors doubled and the magic one halved, and its magic damage multiplier `P_2` raised by 0.5 (`0x57B68D`–`0x57B6DE`).
 - All are held at 0 and above.
 
 The attack record (`0x568D70`), after the slots against the opponent's class and the purple potion's part (docs/re/items.md, "The slots against a class of opponents (`0x568D70`)"), each value held at 0 and above, multiplies each kind's least and most by its multiplier, the resistances by theirs, and `A` and `D` by theirs, truncated when not 1.
@@ -1131,13 +1134,70 @@ If every kind's damage is below 1, the physical one becomes 15; `ProzDmg` comes 
 **Seen**: a goblin warrior's physical rolls 2163, 1930 and 1962 hundredths times the float 0.01, stored, then times bronze's `ProzDmg` 0.9 at 53 bits and stored, are the 19.466999, 17.369999 and 17.657999 that `0x43EEE0` took (docs/re/evidence/fight.md, "The factor of the attacker's level: a goblin's strikes at the Seraphim").
 Only the local player's hero then has a factor of its own.
 
-The skills (`0x566070`) give, for a slot of level `s`, `v(s) = off + 2·(w − off)·(1 − 1/(1 + (s − 1)/S))` per cent from a triple of balance keys: the skill 2 raises every damage multiplier (`WKoff`…), 8 `A`'s and `D`'s, 9 `D`'s, more with a shield, 10 the regeneration and the health, 11 each resistance's; the weapon skills `A`'s and the attack speed ("The weapon skills" below).
+The skills (`0x566070`) give, for a slot of level `s`, `v(s) = off + 2·(w − off)·(1 − 1/(1 + (s − 1)/S))` per cent from a triple of balance keys.
+The skill 2 raises the four second damage multipliers `W_k` (`WKoff`…), 8 `A`'s and `D`'s, 9 `D`'s, more with a shield, 10 the regeneration and the health, 11 the four resistances' factors `R_k` and the pace, 14 the spells' four `S_k` (`MKoff`…); the weapon skills `A`'s and the attack speed ("The weapon skills" below).
 A slot's level is its base (`+0x2C`) and the items' bonus (`+0x34`) added, held at no 255 (`0x5660C1`–`0x5660DD`), and a slot of level 0 is passed over (`0x566135`).
-Each `v(s)` is computed on the x87 unit and stored as a float; times the float 0.01 (`0x890CB0`, a little below 0.01) it is added to its multiplier, which is stored as a float again.
+Each `v(s)` is computed on the x87 unit and stored as a float; times the float 0.01 (`0x890CB0`, a little below 0.01) it is added to its multiplier, which is stored as a float again; the skill 10 raises a whole value instead ("The regeneration value" below).
+The skills 2, 10, 11 and 14 test nothing that the creature holds: each slot of them adds its part.
 The recomputation adds the items' bonuses to `+0xE6` and `+0xEA` first, each stored in turn, then the effects', then weighs `+0xE6` by the riding skill (docs/re/horses.md, "Fighting from horseback") and writes the arts' times (`0x571080`), then calls `0x566070` (`0x57C658`) for the skills in their slots' order.
 So the riding's factor weighs `A`'s multiplier as the items and the effects leave it, and not the parts that the skills add after it.
 The world's frame, where the recomputation and the strikes run, holds the x87 control word 0x027F, 53 bits (**seen** by the driver's `fpu`), so a multiplier is the float nearest a sum of doubles and the product of `A` and its multiplier is exact before its truncation.
 For example, the type 200 at level 31 (its skills 2, 11 and 8 at level 10) has `A` 100 times 1.43 (the float 1.4299999475), so 142, where single precision gives 1.4300001 and 143; the type 51 at level 78 has `D` 200 times 4.2599998, so 851 (**seen**: the original's values read exactly).
+
+**The multipliers' arithmetic** (**confirmed** by code).
+The recomputation builds the arrays `P_k`, `W_k`, `S_k` and `R_k` in the steps below, each step on the x87 unit at the world's 53 bits and its sum stored as a float, unless the step says otherwise.
+`v` is an item slot's value, grown by its attribute (`0x568C40`) and stored as a float; 0.01 is the float of `0x890CB0`, 0.1 the float of `0x890D9C`; a skill's `v(s)` is stored as a float before it is used.
+The level's factor `F` stays on the unit, never stored: `((156 − BalStatOff)·L)·c + BalStatOff + 9`, `c` the float 1/156 of `0x8912D4` (`0x57B26C`–`0x57B2A3`).
+
+`P_k`, the first damage multipliers (`+0x96 + 4k`):
+
+1. 0 (`0x57999A`).
+2. Each item slot of the effect `805 + k` with none of the condition's bits 15, 14 and 13: `P_k + v·0.01` (`0x57A6CE`–`0x57A6F7`); each slot of 860, `P_k + v·0.01` for every kind (`0x57AC29`).
+3. The sets', a player's creature's alone (`0x5711F0`, called at `0x57AE80` and `0x57AE9D`; docs/re/sets.md).
+4. `P_k + 1` (`0x57B4D1`–`0x57B513`).
+5. With the creature's `+0x14` bit `0x200000`, `P_2 + 0.5` (`0x57B696`).
+6. `Creature.pak`'s bonuses that raise or lower the multipliers (from `0x57B6E4`), none on file.
+7. Each effect 3 to 6 and 33 in the effects' loop: `P_k` plus its value (`0x57C3FD`–`0x57C446`).
+8. Held at 0 (`0x57CF03`).
+
+`W_k`, the second damage multipliers (`+0xA6 + 4k`):
+
+1. 0 (`0x5799D0`).
+2. Each item slot of `805 + k` with the condition's bit 14 and not 15: `W_k + v·0.01` (`0x57A6B3`–`0x57A6C3`).
+3. The sets' (from `0x57AE80`, such as `0x578846`–`0x578859`).
+4. The base and spent points' physical part: `W_0 + (b·F·0.1 + e)/BalCharPD`, `b` and `e` the base `b0` and the spent `e0`, or `b2` and `e2` with a ranged weapon (`0x57B2BF`–`0x57B330`).
+5. The fire's: `W_1 + ((b0 + b2)·F·0.1 + 2(e0 + e2))/BalCharFD`, stored, and the sum kept unstored on the unit for step 7 (`0x57B336`–`0x57B37D`).
+6. The magic's `W_2 + (b4·F·0.1 + e4)/BalCharMD` and the poison's `W_3 + ((b1 + b5)·F·0.1 + 2(e1 + e5))/BalCharGD`, each stored (`0x57B383`–`0x57B3F8`).
+7. The items' part: `W_0 + g0/BalCharPD` (`g2` with a ranged weapon), `W_2 + g4/BalCharMD` and `W_3 + (g1 + g5)/BalCharGD`, each to the stored float, and the fire's `(g0 + g2)/BalCharFD` to the unstored sum of step 5 (`0x57B434`–`0x57B4B6`).
+8. The Daemon's forms' rise, `DaemonDamageBonus·0.01·L`, to `W_3` for the forms 1098 and 1099 and to `W_2` for 1100 (`0x57B57F`–`0x57B684`; docs/re/arts.md, "The forms' rise").
+9. The skill 2: `W_k + v(s)·0.01` for every kind (`0x5662C9`–`0x566303`).
+10. Held at 0 (`0x57CFFD`).
+
+`S_k`, the spells' multipliers (`+0xB6 + 4k`):
+
+1. 0 (`0x5799E8`).
+2. Each item slot of `805 + k` with the condition's bit 13 and neither 15 nor 14: `S_k + v·0.01` (`0x57A6CE`–`0x57A6E6`).
+3. The sets' 0.15 and 0.3 for every kind (`0x574B06`, `0x578D31`).
+4. The magic part that `W_2`'s step 6 adds, `(b4·F·0.1 + e4)/BalCharMD`, unstored, to every kind, with no `g4` (`0x57B3FE`–`0x57B42E`).
+5. The skill 14: `S_k + v(s)·0.01` for every kind (`0x566479`–`0x5664B3`).
+6. Held at 0 (`0x57D061`).
+
+`R_k`, the resistances' factors (`+0xD6 + 4k`):
+
+1. 0 (`0x5799B2`).
+2. Each item slot of `805 + k` with the condition's bit 15: `R_k + v·0.01` (`0x57A690`–`0x57A6A0`); each slot of 847, `R_k + v·0.01` for every kind (`0x57AAF7`).
+3. The dominance's and the sets' (`0x5711F0`, `0x571710`).
+4. `(r/BalChar{PR,FR,MR,GR} + R_k) + 1`, both sums on the unit and stored once, `r = b1·F·0.1 + g1 + e1` unstored (`0x57B4BC`–`0x57B579`).
+5. With the creature's `+0x14` bit `0x200000`, `R_0`, `R_1` and `R_3` doubled and `R_2` halved (`0x57B6A8`–`0x57B6DE`).
+6. `Creature.pak`'s bonuses that raise or lower the factors (from `0x57B6E4`), none on file.
+7. The skill 11: `R_k + v_k(s)·0.01`, `v_k` the curves of `RoffPh`, `RoffFe`, `RoffMa` and `RoffGi` (`0xAD4650`…) in that order, each stored as a float (`0x568181`–`0x5681DB`).
+8. Held at 0 (`0x57CF67`).
+
+The skill 11 raises the pace (`+0x40`) to `⌊pace + v(s)⌋` by `RoffSP` (`0xAD4680`…), `v(s)` its stored float, truncated toward 0 (`_ftol`) and stored as 16 bits (`0x5681E1`–`0x5681EE`).
+The attack record (`0x568D70`) copies the four arrays, adds its slots against a class and the purple potion's (docs/re/items.md, "The slots against a class of opponents (`0x568D70`)"), and holds each copy at 0 again.
+It multiplies each end of a kind by `P_k + W_k`, the sum on the unit and never stored, where that sum is not exactly 1, the product stored as a float (`0x569E9C`–`0x569EC2`).
+It multiplies each resistance by `R_k` where `R_k`'s bits are not those of 1.0, the product stored as a float (`0x569ED3`–`0x569EE5`).
+`BalanceDmg` and `BalanceRes` come after it, in the strike's resolution ("A strike's resolution" above).
 
 **The weapon skills.**
 The skills 3 to 7, 13 and 24 (`0x566070`'s cases) raise `A`'s multiplier and the attack speed of a creature that holds their weapons (**confirmed** by code, **seen** where marked).
@@ -1170,7 +1230,16 @@ The skills 3 to 7, 13 and 24 (`0x566070`'s cases) raise `A`'s multiplier and the
   - with the bow 7902 and the shield, the speed was 147 without the skill 7 and 153 with it at 1, the multiplier 1.09, the casts' rate 120 throughout.
 - **Seen**: the skeleton warrior 32 at level 10, its skills 2 and 24 at 3, has `A` 47 for 37.5 and the speed 153, at level 40 180 and 182.
 
-The regeneration value (`+0x138`, the creature's `+0x4E0`, a whole number) is `2·a3`, without the items, times the skill 10's, which `0x566070`'s case 10 stores with `_ftol`; on the difficulties 3 and 4 a creature hostile to the player has `b3` and `a3` raised by half or doubled, and its speeds 170 and 160 or 200 and 190.
+**The regeneration value** (`+0x138`, the creature's `+0x4E0`, a whole number `r`) is made in three steps, in this order (**confirmed** by code):
+
+1. `2·a3`, `a3` without the items' attribute bonuses; for a creature hostile to the player on platinum and niobium, `⌊1.5·a3'⌋` and `a3'` of its hardened `a3'` (`0x579B27`–`0x579C42`; "What the difficulty changes" below).
+2. Each effect 12 in the effects' loop, in the list's order: `⌊(x + 1)·r⌋`, `x` the effect's value, a float, the sum and the product on the unit, truncated toward 0 (`_ftol`; `0x57C35D`–`0x57C372`).
+3. Each slot of the skill 10 (`0x566070`'s case 10): `⌊r·v·0.01 + r⌋`, `v` its per cent by `HRoffAW`, `HR__sAW` and `HR__wAW` (`0xAD4620`…) stored as a float, `r·v` first, then times the float 0.01, then plus `r`, on the unit at 53 bits, truncated toward 0 (`_ftol`; `0x567D62`–`0x567D7D`).
+
+For example, `r` 250 with the skill 10 at level 1 (`v` 6) gives `⌊1500 · 0.0099999998 + 250⌋ = 264`, where `⌊r·(1 + v/100)⌋` in floats gives 265.
+The case computes the health's curve too (`HPoffVW`…, `0xAD462C`) and reads it only for its tooltip; the most health's raise is `0x5658F0`'s, whose per cent is never stored ("Health" below).
+On the difficulties 3 and 4 a creature hostile to the player has `b3` and `a3` raised by half or doubled, and its speeds 170 and 160 or 200 and 190.
+
 The attack speed (`+0x3C`) is 140 for every creature but the type 5's 100, raised by items, the weapon skills and effects, and held at the recomputation's end ("The speeds' bounds" below).
 Its readers take it through the getter `0x584FE0`, which has two effects' cases of its own and holds it at 220 (docs/re/arts.md, "The effects"): a whole number of hundredths of a clip's own rate, as the attack action takes it times the float 0.01 of `0x890CB0` ("Melee: the AI's state 4" above), and the value that a strike's sound events carry, by which two weapons' swing in the air is played, at the speed over 300 (docs/re/sound.md, "The swing").
 **Seen**: the Gladiator of level 1 has 140 with his sword 7900, and with a second 7900 in his other hand 140, 146 with the skill 6 at 1, 174 at 10 and 220 at 60; with a second sword 1724 he has 100 (**hypothesis**: it asks more than his level, below; docs/re/evidence/fight.md, "The attack speed: the Gladiator's two swords and the skill 6").

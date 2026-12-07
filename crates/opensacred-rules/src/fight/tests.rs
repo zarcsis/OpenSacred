@@ -671,10 +671,9 @@ fn the_effects_raise_the_regeneration_and_the_arts_speeds() {
     // 44 times 1.5, then the skill 10's per cent on it.
     let effect = [Effect::new(effects::REGENERATION, 0.5)];
     assert_eq!(regeneration_with(&base, 1, &[], &effect, &rules), 66.0);
-    let skill = curve(rules.curves.regeneration, 1) / 100.0;
     assert_eq!(
         regeneration_with(&base, 1, &[(10, 1)], &effect, &rules),
-        to_f32(whole(66.0 * (1.0 + skill)))
+        69.0
     );
     // Both arts' speeds plus 0.2 before the attributes' factors.
     let plain = arts_speeds(&base, 1, &Holds::default());
@@ -1218,6 +1217,22 @@ fn the_skills_raise_a_level_ten_wolfs_damage_and_resistance_as_the_originals() {
         ..Base::default()
     };
     assert!((regeneration(&base, 1, &[(10, 1)], &rules) - 46.0).abs() < 1e-3);
+}
+
+#[test]
+fn the_skill_10_raises_the_regeneration_slot_by_slot_at_53_bits() {
+    let rules = Rules::default();
+    let base = Base {
+        attributes: [0, 0, 0, 125, 0, 0],
+        ..Base::default()
+    };
+    assert_eq!(curve(rules.curves.regeneration, 1), 6.0);
+    // 250 · 6 · 0.0099999998 + 250 is a little below 265: 264, where 250 · 1.06 in floats is 265.
+    assert_eq!(regeneration(&base, 1, &[(10, 1)], &rules), 264.0);
+    // A second slot raises the first's 264: 264 · 6 · 0.0099999998 + 264, 279.84 taken whole.
+    assert_eq!(regeneration(&base, 1, &[(10, 1), (10, 1)], &rules), 279.0);
+    // Another skill's slot raises nothing.
+    assert_eq!(regeneration(&base, 1, &[(9, 1)], &rules), 250.0);
 }
 
 #[test]
