@@ -413,6 +413,32 @@ fn world(point: Point) -> Vec3 {
     Vec3::new(point.ground.x, point.height, point.ground.y)
 }
 
+/// The arrow's `flight` in a frame of `dt` seconds from the level `level` over `heights`
+/// ([`arrows::Arrow::fly`]): its way, none once it ends, and the level it took at the cell it
+/// reached (the objects' move `0x5FCCB0` at `0x5BB76E`, [`Heights::flown_level`]), on which it
+/// strikes. Each point it flies to is tested on the level it would take there.
+fn flies(
+    flight: &mut arrows::Arrow,
+    level: Level,
+    dt: f32,
+    heights: &Heights,
+) -> Option<((Spot, Spot), Level)> {
+    let open = |p: Point| {
+        let at = world(p);
+        let cell = paths::cell_of(at.x, at.z);
+        let level = heights.flown_level(cell, level);
+        arrows::open(
+            heights.walkable_on(cell, level),
+            heights.flown_over(cell, level),
+            p.height,
+            heights.standing(at.x, at.z, level),
+        )
+    };
+    let way = flight.fly(dt, open)?;
+    let at = world(flight.at());
+    Some((way, heights.flown_level(paths::cell_of(at.x, at.z), level)))
+}
+
 /// The turn of the arrow's model, which points along its +Z, toward the velocity `velocity`.
 fn pointing(velocity: Point) -> Quat {
     facing(world(velocity))
@@ -741,26 +767,18 @@ fn fly(
             let walkable = |p: Point| {
                 let at = world(p);
                 let cell = paths::cell_of(at.x, at.z);
+                let level = heights.flown_level(cell, level);
                 heights.walkable_on(cell, level) || heights.flown_over(cell, level)
             };
             let ground = |p: Point| {
                 let at = world(p);
+                let level = heights.flown_level(paths::cell_of(at.x, at.z), level);
                 heights.standing(at.x, at.z, level)
             };
             arrow.flight.home(dt, toward, walkable, ground, frame());
             transform.rotation = pointing(arrow.flight.velocity());
         }
-        let open = |p: Point| {
-            let at = world(p);
-            let cell = paths::cell_of(at.x, at.z);
-            arrows::open(
-                heights.walkable_on(cell, level),
-                heights.flown_over(cell, level),
-                p.height,
-                heights.standing(at.x, at.z, level),
-            )
-        };
-        let Some(way) = arrow.flight.fly(dt, open) else {
+        let Some((way, level)) = flies(&mut arrow.flight, level, dt, &heights) else {
             let at = transform.translation;
             debug!(
                 "arrows: {entity} of {} ends at {:.0},{:.0},{:.0}",
@@ -769,6 +787,7 @@ fn fly(
             commands.entity(entity).despawn();
             continue;
         };
+        arrow.level = level;
         let before = transform.translation;
         transform.translation = world(arrow.flight.at());
         if let Some(trail) = arrow.trail.as_mut() {
@@ -1236,6 +1255,70 @@ impl Plugin for ArrowsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The levels at the cells that an arrow loosed at the height 40 from the centre of cell
+    /// `from` toward that of `to`, on `level`, reaches frame by frame over the tests' built
+    /// house, until its flight ends or it passes `to`'s row.
+    fn flown(from: (i32, i32), to: (i32, i32), level: Level) -> Vec<((i32, i32), Level)> {
+        let heights = Heights::built_house();
+        let centre = |(x, y): (i32, i32)| {
+            let cell = |n: i32| (f32::from(i16::try_from(n).unwrap()) + 0.5) * crate::iso::CELL;
+            Point::new(Spot::new(cell(x), cell(y)), 40.0)
+        };
+        let mut flight = arrows::Arrow::new(centre(from), centre(to), frame());
+        let mut level = level;
+        let mut reached = Vec::new();
+        while let Some((_, next)) = flies(&mut flight, level, 0.02, &heights) {
+            level = next;
+            let at = world(flight.at());
+            let cell = paths::cell_of(at.x, at.z);
+            if reached.last() != Some(&(cell, level)) {
+                reached.push((cell, level));
+            }
+            if (cell.1 - to.1).signum() != (from.1 - to.1).signum() {
+                break;
+            }
+        }
+        reached
+    }
+
+    #[test]
+    fn an_arrow_takes_the_floor_of_the_cells_it_crosses() {
+        let floor = Some((0, 0, 1));
+        // From the floor 1 inside out through the door: the floor over the door and its exit,
+        // the ground beyond, where it flies on.
+        let out = flown((5, 5), (5, 10), floor);
+        assert_eq!(
+            out[..4],
+            [
+                ((5, 5), floor),
+                ((5, 6), floor),
+                ((5, 7), floor),
+                ((5, 8), None)
+            ]
+        );
+        assert!(out.iter().any(|&(cell, _)| cell == (5, 10)));
+        // From the ground in through the door: the ground over the exit and the door, the floor
+        // 1 on the building's mass, where it flies on to the back wall.
+        let inward = flown((5, 10), (5, 3), None);
+        let at = |cell| {
+            inward
+                .iter()
+                .find(|&&(c, _)| c == cell)
+                .map(|&(_, level)| level)
+        };
+        assert_eq!(
+            (at((5, 7)), at((5, 6)), at((5, 5))),
+            (Some(None), Some(None), Some(floor))
+        );
+        // At the back wall from the ground, whose floor 1 may not be walked on there, it ends
+        // short of the wall.
+        let walled = flown((5, 1), (5, 6), None);
+        assert_eq!(
+            walled.last().map(|&(cell, level)| (cell, level)),
+            Some(((5, 3), None))
+        );
+    }
 
     #[test]
     fn a_save_keeps_the_arrows_in_flight_and_stuck_by_their_creatures_names() {

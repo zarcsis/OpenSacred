@@ -318,26 +318,40 @@ impl Heights {
     /// it, and a column (7) that is walkable on the ground too.
     #[cfg(test)]
     pub(crate) fn house() -> Self {
-        use opensacred_data::world::Layer;
+        Self::house_of(false)
+    }
 
-        let cell = |ground, flags| Cell {
+    /// [`Self::house`] as one building anchored at (4, 4), its cells pointing to it, the layer
+    /// `(0, 0, 1)` its floor 1.
+    #[cfg(test)]
+    pub(crate) fn built_house() -> Self {
+        Self::house_of(true)
+    }
+
+    /// The tests' house, its cells of one building where `built`, else each its own.
+    #[cfg(test)]
+    fn house_of(built: bool) -> Self {
+        use opensacred_data::world::{Building, Layer};
+
+        let cell = |ground, flags, (x, y): (i8, i8)| Cell {
             tile: 0,
             overlays: Vec::new(),
             heights: [0; 4],
             light: [255; 4],
             heights2: [0; 4],
-            offsets: [0; 2],
+            offsets: if built { [4 - x, 4 - y] } else { [0; 2] },
             flags,
             ground,
         };
-        let mut cells = vec![cell(0x40, 0); SIDE * SIDE];
-        for x in 4..=6 {
-            for y in 4..=6 {
-                cells[y * SIDE + x] = cell(0xD1, 0x1);
+        let mut cells = vec![cell(0x40, 0, (4, 4)); SIDE * SIDE];
+        for x in 4..=6_u8 {
+            for y in 4..=6_u8 {
+                cells[usize::from(y) * SIDE + usize::from(x)] =
+                    cell(0xD1, 0x1, (x.cast_signed(), y.cast_signed()));
             }
-            cells[7 * SIDE + x] = cell(0x4A, 0x1);
+            cells[7 * SIDE + usize::from(x)] = cell(0x4A, 0x1, (x.cast_signed(), 7));
         }
-        cells[6 * SIDE + 5] = cell(0xD9, 0x5);
+        cells[6 * SIDE + 5] = cell(0xD9, 0x5, (5, 6));
         let inside = |x: u32, y: u32| LayerCell {
             heights2: [0; 4],
             offsets: [0; 2],
@@ -365,7 +379,16 @@ impl Heights {
                     .flat_map(|y| (0..4).map(move |x| inside(x, y)))
                     .collect(),
             }],
-            buildings: Vec::new(),
+            buildings: if built {
+                vec![Building {
+                    cell: u16::try_from(4 * SIDE + 4).unwrap_or_default(),
+                    floors: vec![1],
+                    heights: vec![0],
+                    open: false,
+                }]
+            } else {
+                Vec::new()
+            },
         };
         let mut heights = Self::default();
         heights.add(&sector);
@@ -853,6 +876,37 @@ impl Heights {
                     .and_then(|layer| layer.spot(cell))
                     .is_some_and(|spot| spot.exit);
                 if exit { None } else { level }
+            }
+        }
+    }
+
+    /// The level that an arrow at `level` takes as it reaches `cell` (the objects' move `0x5FCCB0`
+    /// from the arrow's `0x5BB76E`; docs/re/fight.md, "Across a building's levels"): a
+    /// building's layer it keeps over that building's cells (`0x634EC0`) and leaves for the
+    /// ground off them; from the ground it goes onto the building's inside layer
+    /// ([`Self::level_of`]) at a cell of its mass, the low nibble 1 or 2 of the ground byte,
+    /// where that layer may be walked on, and else stays on the ground.
+    pub fn flown_level(&self, cell: (i32, i32), level: Level) -> Level {
+        let here = self.building_at(cell);
+        match level {
+            Some(_) => {
+                let own = self.floor(level).map(|(building, _)| building);
+                here.filter(|&here| own.is_none_or(|own| own == here))
+                    .and(level)
+            }
+            None => {
+                let mass = match (u32::try_from(cell.0), u32::try_from(cell.1)) {
+                    (Ok(cx), Ok(cy)) => self
+                        .cells
+                        .get(&(cx, cy))
+                        .is_some_and(|c| matches!(c.ground & 0xF, 1 | FLOWN_OVER)),
+                    _ => false,
+                };
+                if here.is_some() && mass {
+                    self.level_of(cell)
+                } else {
+                    None
+                }
             }
         }
     }

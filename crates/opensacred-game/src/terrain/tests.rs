@@ -1037,3 +1037,21 @@ fn a_tile_sheet_decodes_once_for_the_sectors_built_together() {
         .to_string();
     assert!(again.contains("tile sheet 8"), "{again}");
 }
+
+#[test]
+fn an_arrow_keeps_a_buildings_floor_over_its_cells_and_takes_it_from_the_ground_over_its_mass() {
+    let heights = Heights::built_house();
+    let floor = Some((0, 0, 1));
+    // On the floor 1: kept over the building's cells, the door and the exits among them; the
+    // ground off them.
+    for cell in [(5, 5), (5, 6), (5, 7)] {
+        assert_eq!(heights.flown_level(cell, floor), floor);
+    }
+    assert_eq!(heights.flown_level((5, 8), floor), None);
+    // On the ground: kept over the exits and the door; the floor 1 over the mass where it may
+    // be walked, but at the back wall, where it may not.
+    for cell in [(5, 8), (5, 7), (5, 6), (5, 4)] {
+        assert_eq!(heights.flown_level(cell, None), None);
+    }
+    assert_eq!(heights.flown_level((5, 5), None), floor);
+}
