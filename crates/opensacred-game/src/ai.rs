@@ -1192,10 +1192,11 @@ fn think(
     let (sx, sy) = sector(hero);
     let hero_moves = body.moving().is_some();
     // The steps taken this tick: a creature, its target, and its group's step to share; the
-    // groups whose alarm goes.
+    // groups whose alarm goes, each with its raiser and the raiser's target, a creature or the
+    // hero (none).
     let mut steps: Vec<(Entity, Vec3)> = Vec::new();
     let mut fidgets: Vec<(Entity, minds::Fidget)> = Vec::new();
-    let mut alarms: Vec<u32> = Vec::new();
+    let mut alarms: Vec<(Entity, u32, Option<Entity>)> = Vec::new();
     let mut grouped: Vec<(u32, Vec3)> = Vec::new();
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
@@ -1368,7 +1369,7 @@ fn think(
                 }
             }
             if let (true, Some(group)) = (thought.alarm, mind.group) {
-                alarms.push(group);
+                alarms.push((entity, group, mind.foe));
             }
         }
         // A step of a group's member of an `Enter` function moves the whole group, the stepper
@@ -1421,30 +1422,31 @@ fn think(
                 .insert(walk(target, mind.speed, way));
         }
     }
-    // The alarm sends a group's idle hostile members at the hero too; a member in mid-shot
-    // takes it in its shots' chain and aims its playing shot at the hero (docs/re/fight.md,
-    // "The shots' chain", #3313).
+    // The alarm sends a group's idle members at its raiser's target, the event `0x100` carrying
+    // it (`0x46AE70`, `0x4DC503`–`0x4DC577`): at a creature any idle member, at the hero the
+    // hostile ones; a member in mid-shot takes it in its shots' chain and aims its playing shot
+    // at that target (docs/re/fight.md, "The shots' chain", #3313).
     let the_hero = heroes.iter().next();
-    for group in alarms {
+    for (raiser, group, foe) in alarms {
         for (entity, _, _, mut mind, ..) in &mut creatures {
+            if entity == raiser {
+                continue;
+            }
             if let Ok(mut strikes) = shots.get_mut(entity)
                 && strikes.is_shot()
             {
-                if mind.called_mid_shot(group)
-                    && let Some(the_hero) = the_hero
+                if let Some(target) = foe.or(the_hero).filter(|&target| target != entity)
+                    && mind.called_mid_shot(group)
                 {
                     debug!(
-                        "ai: {entity} is called in mid-shot, its chain {}",
+                        "ai: {entity} is called in mid-shot at {target}, its chain {}",
                         mind.chain()
                     );
-                    strikes.retarget(the_hero);
+                    strikes.retarget(target);
                 }
             } else if !mind.fighting() {
                 // In the update of its raiser, before the tick's fight (#4300).
-                if mind.hears_alarm(group) {
-                    mind.enters(Entry::Sent, true);
-                }
-                mind.foe = None;
+                sent_by_alarm(&mut mind, entity, (group, foe), (Entry::Sent, true));
             }
         }
     }
@@ -3855,6 +3857,30 @@ fn face_shooed(
     }
 }
 
+/// The member `entity` of the group `group` that the group's alarm reaches, idle, sent at the
+/// raiser's target `foe`, a creature or the hero (none), which the event `0x100` carries
+/// (`0x46AE70`, `0x52FA63`): at a creature it joins whatever its side ([`minds::Mind::joins`]),
+/// never at itself; at the hero it comes if it hears the alarm, hostile
+/// ([`minds::Mind::hears_alarm`]), and any other, a follower among them, keeps its foe (#1638).
+/// Sent, it enters its fight by `entry` ([`minds::Mind::enters`]). Whether it goes.
+fn sent_by_alarm(
+    mind: &mut Mind,
+    entity: Entity,
+    (group, foe): (u32, Option<Entity>),
+    (entry, before): (Entry, bool),
+) -> bool {
+    let sent = match foe {
+        Some(foe) if foe == entity => false,
+        Some(_) => mind.joins(group),
+        None => mind.hears_alarm(group),
+    };
+    if sent {
+        mind.foe = foe;
+        mind.enters(entry, before);
+    }
+    sent
+}
+
 /// Raises the group's alarm of each creature in a group that a strike reaches, as the strike's
 /// event comes (`0x5337CE`, `0x46AE70`), whatever the strike resolves to: the group's other idle
 /// members (`minds::Mind::idle`) take its foe for theirs where it fights a creature, come at the
@@ -3930,25 +3956,7 @@ fn alarm(
                 continue;
             }
             let heard = match fights {
-                Some(Some(foe)) if foe != entity => {
-                    let joins = mind.joins(group);
-                    if joins {
-                        mind.foe = Some(foe);
-                        mind.enters(entry, false);
-                    }
-                    joins
-                }
-                Some(Some(_)) => false,
-                // Only a member that hears it comes at the hero; any other, a follower fighting a
-                // creature among them, keeps its foe (#1638).
-                Some(None) => {
-                    let hears = mind.hears_alarm(group);
-                    if hears {
-                        mind.foe = None;
-                        mind.enters(entry, false);
-                    }
-                    hears
-                }
+                Some(foe) => sent_by_alarm(&mut mind, entity, (group, foe), (entry, false)),
                 // Woken, its sight runs where it sees the hero (`0x46B336`, #3149).
                 None => {
                     let wakes = mind.wakes(group);
