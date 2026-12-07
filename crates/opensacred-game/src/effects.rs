@@ -536,6 +536,8 @@ fn poison(
             .bypass_change_detection()
             .poison_step(seconds.min(STEP_AT_MOST), health.current == 0);
         for (strike, source) in strikes {
+            // Not followed (#4543): the tick strikes from its poisoner dying or gone, not from
+            // the bearer (`0x56070D`–`0x560776`).
             let attacker = source
                 .filter(|&source| strikers.contains(source))
                 .unwrap_or(entity);
