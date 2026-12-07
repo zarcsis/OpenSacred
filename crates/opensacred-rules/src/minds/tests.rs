@@ -2944,6 +2944,17 @@ fn an_archer_dormant_after_its_shot_wakes_by_the_looks_gate_or_its_timer_else_st
     timed.clock = timed.period;
     think(&mut timed, &sensing(600.0, 0.1, (false, true, false)));
     assert!(timed.woken_after_shot());
+    // The look measures from where it stands, and reaches no farther than its range.
+    let mut away = bandit.clone();
+    let mut senses = sensing(1_600.0, 0.0, (true, false, false));
+    senses.here = at(1_000.0, 0.0);
+    think(&mut away, &senses);
+    assert!(away.woken_after_shot());
+    let mut beyond = bandit.clone();
+    for _ in 0..60 {
+        let thought = think(&mut beyond, &sensing(RANGE, 0.0, (true, false, false)));
+        assert!(thought.step.is_none() && thought.fidget.is_none());
+    }
     // A wake of one not after its shot is the take-up's, not its fight's.
     let mut fresh = archer();
     think(&mut fresh, &sensing(600.0, 0.0, (true, false, false)));
