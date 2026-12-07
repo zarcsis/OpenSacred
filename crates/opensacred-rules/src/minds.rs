@@ -569,7 +569,7 @@ const BAND: f32 = 15.0;
 const RUNS_IN: u32 = 7;
 /// How near the hero a wounded creature flees, how far, and in how many ticks of one it does
 /// (`0x4E0300`); the leash's distances from home, the nearer for a creature more than
-/// [`LEASH_LEVELS`] above the hero, and how far the hero stands for it to hold
+/// [`LEASH_LEVELS`] above its target, and how far its target stands for it to hold
 /// (`0x4E4023`–`0x4E419C`, [`Mind::leash`]).
 const FLEES_WITHIN: f32 = 199.0;
 const FLEES_FOR: f32 = 700.0;
@@ -3182,28 +3182,30 @@ impl Mind {
         self.class != 5 && rng.below(3) != 0
     }
 
-    /// The leash (`0x4E4023`–`0x4E419C`, read whole for #2489): fighting the hero `d` from it, of
-    /// the level `hero_level`, at its full health `health`, of no master and not of class 1, with
-    /// the hero farther than 533 and its home in another sector than its own (`home_elsewhere`),
-    /// it leaves the fight and walks home where it stands more than 3 levels above the hero and
-    /// farther than 2,500 from home, or farther than 5,000 from home; whether it does. So the
-    /// start's outlaws, of the hero's level, never go home in melee.
+    /// The leash (`0x4E4023`–`0x4E419C`, read whole for #2489): fighting in melee, not at range
+    /// (the AI's state 4 alone), the hero or the hero's follower `d` from it, of the level
+    /// `level`, at its full health `health`, of no master and not of class 1, with its target
+    /// farther than 533 and its home in another sector than its own (`home_elsewhere`), it leaves
+    /// the fight and walks home where it stands more than 3 levels above its target and farther
+    /// than 2,500 from home, or farther than 5,000 from home; whether it does. So the start's
+    /// outlaws, of the hero's level, never go home in melee. Which targets hold it is the
+    /// caller's to ask.
     pub fn leash(
         &mut self,
         here: Spot,
-        (d, hero_level): (f32, u32),
+        (d, level): (f32, u32),
         home_elsewhere: bool,
         health: Option<(u32, u32)>,
     ) -> bool {
         let from_home = (here - self.home).length();
         let goes = self.fighting
+            && !self.ranged
             && health.is_some_and(|(current, most)| current >= most)
             && self.flags & FOLLOWS == 0
             && self.class != HEROES
             && d > LEASH_BEYOND
             && home_elsewhere
-            && ((self.level > hero_level + LEASH_LEVELS && from_home > LEASH)
-                || from_home > LEASH_FAR);
+            && ((self.level > level + LEASH_LEVELS && from_home > LEASH) || from_home > LEASH_FAR);
         if goes {
             self.leaves_fight();
         }

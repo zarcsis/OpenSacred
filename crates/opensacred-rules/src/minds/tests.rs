@@ -238,6 +238,11 @@ fn a_creature_goes_home_only_far_from_it_and_from_the_hero_in_another_sector() {
     let mut gone = thief(1);
     assert!(gone.leash(at(6_000.0, 0.0), (600.0, 1), true, full));
     assert!(!gone.fighting());
+    // At range the leash holds none: it gives up beyond 2,000 of its target alone (#4377).
+    let mut archer = thief(5);
+    archer.ranged = true;
+    assert!(!archer.leash(at(6_000.0, 0.0), (600.0, 1), true, full));
+    assert!(archer.fighting());
 }
 
 #[test]

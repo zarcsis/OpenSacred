@@ -1618,12 +1618,18 @@ fn pursue(
         .first()
         .and_then(|&first| creatures.get(first).ok())
         .map(|(_, transform, ..)| spot(transform.translation));
-    // Where each creature stands, whether it casts, the creature it fights, its size, whether it
-    // fights and its level: the foes.
-    let foes: std::collections::HashMap<Entity, (Vec3, bool, Option<Entity>, u32, bool, Level)> =
-        creatures
-            .iter()
-            .map(|(entity, transform, way, mind, .., (_, casting, ..))| {
+    // Where each creature stands, whether it casts, the creature it fights, its size, its level
+    // where it is the hero's follower, whether it fights and the level it stands on: the foes.
+    let foes: std::collections::HashMap<
+        Entity,
+        (Vec3, bool, Option<Entity>, u32, Option<u32>, bool, Level),
+    > = creatures
+        .iter()
+        .map(
+            |(entity, transform, way, mind, .., (_, casting, _, follower, ..))| {
+                let led = follower
+                    .is_some_and(|follower| follower.master == the_hero)
+                    .then_some(mind.level);
                 (
                     entity,
                     (
@@ -1631,12 +1637,14 @@ fn pursue(
                         casting,
                         mind.foe(),
                         mind.size(),
+                        led,
                         mind.fighting(),
                         way.level,
                     ),
                 )
-            })
-            .collect();
+            },
+        )
+        .collect();
     // The hero's hostiles alive, which a magician aids (#1854): each with its place, whether it
     // is wounded and whether it fights.
     let friends: Vec<(Entity, Vec3, bool, bool)> = creatures
@@ -1814,7 +1822,7 @@ fn pursue(
         // under way, a creature's cast (#2497).
         let (target, aimed, target_makes, listed, targeted, target_size, target_level) = match foe {
             Some(foe) => match foes.get(&foe) {
-                Some(&(at, casts, its_foe, size, _, level)) => {
+                Some(&(at, casts, its_foe, size, _, _, level)) => {
                     (at, foe, casts, None, its_foe == Some(entity), size, level)
                 }
                 _ => {
@@ -2042,16 +2050,23 @@ fn pursue(
         if casting {
             continue;
         }
-        // Fighting the hero, far from home in another sector, it may go home (the leash, #2489).
+        // Fighting the hero or one the hero leads, a player's or one a player controls
+        // (`0x4E4023`), far from home in another sector, it may go home (the leash, #2489,
+        // #4377), weighing its target's level.
         let home_elsewhere = sector_of(point(mind.home, here.y)) != sector_of(here);
-        let leashed = foe.is_none()
-            && !striking
-            && mind.leash(
-                spot(here),
-                ((target - here).xz().length(), hero_level),
-                home_elsewhere,
-                sight.health,
-            );
+        let led = match foe {
+            Some(foe) => foes.get(&foe).and_then(|&(_, _, _, _, led, ..)| led),
+            None => Some(hero_level),
+        };
+        let leashed = !striking
+            && led.is_some_and(|level| {
+                mind.leash(
+                    spot(here),
+                    ((target - here).xz().length(), level),
+                    home_elsewhere,
+                    sight.health,
+                )
+            });
         let pursued = if leashed {
             Some(Pursues::GoesBack)
         } else {
