@@ -1563,7 +1563,11 @@ fn pursue(
         >,
         Query<&crate::npcs::Arms>,
     ),
-    (mut hits, mut passes): (MessageWriter<crate::fight::Hit>, MessageWriter<SwoopPassed>),
+    (mut hits, mut passes, mut decisions): (
+        MessageWriter<crate::fight::Hit>,
+        MessageWriter<SwoopPassed>,
+        MessageWriter<crate::fight::DecidesAtRange>,
+    ),
 ) {
     let Some((
         the_hero,
@@ -2045,6 +2049,21 @@ fn pursue(
         };
         if !chain_goes_on(pursued.as_ref()) {
             mind.chains = false;
+        }
+        // A boss's or a champion's decision at range, by which one still unfought takes the
+        // hero's level (`npcs::first_fight`).
+        if mind.decided_at_range()
+            && rank.is_some_and(|rank| {
+                matches!(
+                    rank.0,
+                    crate::fight::Rank::Boss | crate::fight::Rank::Champion
+                )
+            })
+        {
+            decisions.write(crate::fight::DecidesAtRange {
+                creature: entity,
+                hero: the_hero,
+            });
         }
         let Some(pursues) = pursued else {
             continue;
