@@ -2750,6 +2750,9 @@ pub struct Templates {
     /// The effects' records of the balance's image (`crate::drops::norms`), which hold a magic
     /// bonus's value; none without the balance.
     norms: Vec<[f32; 6]>,
+    /// The types' records' words from `+4` (`Weapon.pak +0x84`), which an item that the maker
+    /// leaves as it is keeps ([`Self::make_or_kept`]).
+    records: HashMap<u32, Vec<u16>>,
     /// The level's factor's ends (`SpawnWeaponMin`, `SpawnWeaponMax`), which an item's own level
     /// takes ([`own_level`]).
     spawn: [f32; 2],
@@ -2826,12 +2829,14 @@ impl Templates {
             .iter()
             .filter_map(|w| Some((w.id, u8::try_from(w.words_84.first()? >> 8).ok()?)))
             .collect();
+        let records = weapons.iter().map(|w| (w.id, w.words_84.clone())).collect();
         Self {
             by_type,
             entries,
             parents,
             families,
             norms: Vec::new(),
+            records,
             spawn: [25.0, 275.0],
         }
     }
@@ -3146,6 +3151,25 @@ impl Templates {
                     .unwrap_or_default();
         }
         Some(values)
+    }
+
+    /// The values of an item of type `item` made at `level` on `difficulty` ([`Self::make`]), or
+    /// its own record's where the maker leaves the record as it is, of no template or of its
+    /// word 38 of 29 (`0x5D5080`'s second step, [`ItemValues::of_record`]; docs/re/items.md,
+    /// "The item maker `0x5D5080`"), as a creature's items are made (docs/re/spawning.md,
+    /// "`MakeGroup`"); none for a type of no record.
+    pub fn make_or_kept<D: Dice>(
+        &self,
+        item: u32,
+        level: u32,
+        (difficulty, kept): (Difficulty, u32),
+        rng: &mut D,
+    ) -> Option<ItemValues> {
+        self.make(item, level, (difficulty, kept), rng).or_else(|| {
+            self.records
+                .get(&item)
+                .map(|words| ItemValues::of_record(words))
+        })
     }
 }
 

@@ -8901,8 +8901,12 @@ fn spawn(
                 .holding
                 .iter()
                 .map(|&held| {
-                    let values =
-                        templates.make(held.item, held_grade, (rules.difficulty(), 0), &mut dice);
+                    let values = templates.make_or_kept(
+                        held.item,
+                        held_grade,
+                        (rules.difficulty(), 0),
+                        &mut dice,
+                    );
                     (held, values)
                 })
                 .collect(),
@@ -8910,7 +8914,8 @@ fn spawn(
                 .worn
                 .iter()
                 .map(|&(item, category)| {
-                    let values = templates.make(item, grade, (rules.difficulty(), 0), &mut dice);
+                    let values =
+                        templates.make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice);
                     (item, category, values)
                 })
                 .collect(),
@@ -15340,12 +15345,12 @@ fn first_fight(
         for (held, values) in &mut arms.holding {
             *values = npcs
                 .items
-                .make(held.item, grade, (rules.difficulty(), 0), &mut dice);
+                .make_or_kept(held.item, grade, (rules.difficulty(), 0), &mut dice);
         }
         for (item, _, values) in &mut arms.worn {
             *values = npcs
                 .items
-                .make(*item, grade, (rules.difficulty(), 0), &mut dice);
+                .make_or_kept(*item, grade, (rules.difficulty(), 0), &mut dice);
         }
         let regenerates = relevel(
             grade,
@@ -16728,7 +16733,7 @@ fn rearm(
                     usize::try_from(item).unwrap_or(0),
                 );
                 npcs.items
-                    .make(item, grade, (rules.difficulty(), 0), &mut dice)
+                    .make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice)
             });
             let held = InHand {
                 item,
@@ -16759,7 +16764,7 @@ fn rearm(
                     usize::try_from(*item).unwrap_or(0),
                 );
                 npcs.items
-                    .make(*item, grade, (rules.difficulty(), 0), &mut dice)
+                    .make_or_kept(*item, grade, (rules.difficulty(), 0), &mut dice)
             });
             arms.worn.push((*item, *category, values));
             if let Some(held) = held {
