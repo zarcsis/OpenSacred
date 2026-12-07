@@ -1630,8 +1630,9 @@ impl Mind {
     /// axes; a hostile creature not fighting walks home in one case of six from farther than
     /// 200, else takes for its target the hero or, in one tick of three, a creature that fights
     /// near it ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and comes at it from
-    /// within 800 when it takes it on or has it within its reach and it has a line of sight to it
-    /// as a flyer would, over the water and the fences (`clear`, asked with the target's point),
+    /// within 800 when it takes it on, has it within its reach, is a boss or a champion of no
+    /// group (`Senses::ranked`) or has a sight pending ([`SIGHT`]), and it has a line of sight to
+    /// it as a flyer would, over the water and the fences (`clear`, asked with the target's point),
     /// raising its group's alarm in
     /// one case of two (`0x46AE70`); without that line one that goes for doors
     /// ([`Self::seeks_doors`]) goes for the door in its way that `door` finds (`0x5442E8`,
@@ -1662,6 +1663,7 @@ impl Mind {
             hero_size,
             listed,
             own,
+            ranked,
         } = *senses;
         let mut thought = Thought::default();
         self.run_timer(dt, (sliding, flight), rng);
@@ -1718,10 +1720,13 @@ impl Mind {
                         Some(foe) => (foe.at, foe.takes_on, foe.size),
                         None => (hero, takes_on, hero_size),
                     };
-                    // Its target worth experience to it, or within its reach, within 800, a line
-                    // of sight to it with the flyer's flag: it comes at it (`0x542B20`).
+                    // Its target worth experience to it, or within its reach, or itself a boss
+                    // or a champion of no group or of a sight pending, whatever the levels
+                    // (`0x543DD5`–`0x543E14`); within 800, a line of sight to it with the
+                    // flyer's flag: it comes at it (`0x542B20`).
                     let distance = (here - target).length();
-                    let takes_on = takes_on || distance <= reach_f32(self.size(), size);
+                    let spared = (ranked && self.group.is_none()) || self.flags & SIGHT != 0;
+                    let takes_on = takes_on || spared || distance <= reach_f32(self.size(), size);
                     if takes_on && distance < ATTACKS_WITHIN && clear(target) {
                         self.fighting = true;
                         self.deciding = true;
@@ -3819,6 +3824,10 @@ pub struct Senses<'a> {
     pub foes: &'a [Foe],
     pub listed: &'a [(Foe, Listed)],
     pub own: f32,
+    /// Whether it is a boss (`+0x1F4` bit `0x80000`) or a champion of the mark (`+0x2B8` bit
+    /// `0x40`, not of a champion's levelling alone), which a failed test of the levels spares
+    /// outside a group ([`Mind::think`]).
+    pub ranked: bool,
 }
 
 /// A creature that an idle hostile creature may take for its foe ([`Senses::foes`]): where it

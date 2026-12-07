@@ -1138,7 +1138,10 @@ fn think(
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
             ),
-            Option<&crate::effects::Effects>,
+            (
+                Option<&crate::effects::Effects>,
+                Option<&crate::fight::Ranked>,
+            ),
         ),
         (
             Without<Body>,
@@ -1203,7 +1206,7 @@ fn think(
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
     let on_bronze = |level| rules.as_ref().map_or(level, |rules| rules.on_bronze(level));
-    for (entity, transform, way, mut mind, walking, layered, (knocked, flung), effects) in
+    for (entity, transform, way, mut mind, walking, layered, (knocked, flung), (effects, ranked)) in
         &mut creatures
     {
         // Knocked, it slides; thrown by the Dwarf's 1083 or let go by the backbreaker, it is in a
@@ -1312,6 +1315,13 @@ fn think(
             foes: &foes,
             listed: &listed,
             own,
+            // A boss or a champion of the mark, not of a champion's levelling alone.
+            ranked: ranked.is_some_and(|ranked| {
+                matches!(
+                    ranked.0,
+                    crate::fight::Rank::Boss | crate::fight::Rank::Champion
+                )
+            }),
         };
         // A line of sight to its target, the straight way's test with the flyer's flag, over the
         // water and the fences (`0x4FCC80` from `0x544138`, #3358), on its floor of the building
