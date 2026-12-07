@@ -2,14 +2,15 @@
 """The daily dependency update (#1550; CLAUDE.md, "Work order"; docs/03 §3.3), which the Dependencies workflow
 (.github/workflows/deps.yml) runs with its GitHub App's token: `cargo update` and `uv lock --upgrade`, the holds of
 tools/deps/holds.toml put back, in a pull request `Dependencies: cargo update` that merges itself once its checks are
-green, and a `deps` issue for each newer incompatible release of a direct dependency, a Python package, Rust, Python
-or a source of the release's FFmpeg, unless one is open.
+green, and an issue of the type Deps for each newer incompatible release of a direct dependency, a Python package,
+Rust, Python or a source of the release's FFmpeg, unless one is open.
 
 An update's pull request still open at the next run, its checks failed or its merge held, is closed with its branch,
-and a `deps` issue tells what kept it: a session fixes the update in a pull request of its own, or holds the package
+and a Deps issue tells what kept it: a session fixes the update in a pull request of its own, or holds the package
 back in holds.toml. The text of the issues and pull requests is made from the names of Cargo.toml, pyproject.toml and
 tools/ffmpeg/versions.toml, the registries' version numbers and the checks' names alone, so that claim.py may take the
-app's issues as the sessions' own (#1421).
+app's issues as the sessions' own (#1421). The issues are filed unassigned and without a priority, which counts as
+Medium in the queue (tools/stack/issues.py); the pull request keeps the label `deps`, which the release notes sort by.
 
 Example
   uv run --no-project python -I tools/deps/daily.py --dry-run   # updates the lock files here, prints the rest
@@ -143,14 +144,14 @@ class GitHub:
         return run('gh', *args).stdout.strip()
 
     def open_issues(self):
-        """The open `deps` issues: {title: number}."""
-        return {issue['title']: issue['number'] for issue in self.read('issue', 'list', '--state', 'open', '--label',
-                                                                       'deps', '--limit', '1000', '--json',
+        """The open issues of the type Deps: {title: number}."""
+        return {issue['title']: issue['number'] for issue in self.read('issue', 'list', '--state', 'open', '--type',
+                                                                       'Deps', '--limit', '1000', '--json',
                                                                        'number,title')}
 
 
 def close_stuck(github, slug, run_url, today):
-    """Closes the app's update pull requests still open, with their branches, and tells why in a `deps` issue."""
+    """Closes the app's update pull requests still open, with their branches, and tells why in a Deps issue."""
     prs = github.read('pr', 'list', '--state', 'open', '--author', f'app/{slug}', '--json',
                       'number,headRefName,url,statusCheckRollup,mergeStateStatus')
     for pr in prs:
@@ -165,7 +166,7 @@ def close_stuck(github, slug, run_url, today):
         if stuck:
             github.write('issue', 'comment', str(stuck), '--body', text)
         else:
-            github.write('issue', 'create', '--title', STUCK, '--label', 'deps', '--body', text)
+            github.write('issue', 'create', '--title', STUCK, '--type', 'Deps', '--body', text)
         github.write('pr', 'close', str(pr['number']), '--delete-branch', '--comment',
                      f'Closed by the next daily update ({run_url}): {why}.')
 
@@ -283,7 +284,7 @@ def main():
         if any(open_title.startswith(prefix) for open_title in open_titles):
             print(f'an issue is open for {versions}')
             continue
-        github.write('issue', 'create', '--title', title, '--label', 'deps', '--body', issue_body(versions, run_url))
+        github.write('issue', 'create', '--title', title, '--type', 'Deps', '--body', issue_body(versions, run_url))
     return 0
 
 

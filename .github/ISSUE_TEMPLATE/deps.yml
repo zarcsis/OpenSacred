@@ -1,6 +1,7 @@
 name: Dependency upgrade
 description: A newer incompatible release of a direct dependency or of Rust.
-labels: [deps, triage]
+type: Deps
+labels: [triage]
 body:
   - type: input
     id: versions

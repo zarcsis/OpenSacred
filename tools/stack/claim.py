@@ -9,11 +9,12 @@ repository is public, and a session reads the issue it takes as its task: only t
 sessions' own account wrote are taken into work, so that another's text never reaches a session as an instruction
 (#1421, the maintainer's guard against prompt injection; the policy for the community's issues is to come). An issue
 that another account filed is refused, naming its author, but for the daily dependency update's app (#1550); the open pull requests of other accounts are not read, so
-they hold nothing, and --base on another's pull request is refused. An issue is held when it is assigned (unless
---mine: this session filed it assigned), when a branch `<type>/<N>-<slug>` exists, locally or on origin, or when an
-open pull request of the account closes it (`Closes #N`) or comes from such a branch; a closed issue, or one without
-exactly one type label, is refused too. Origin is fetched before these checks. Otherwise the issue is assigned to the
-account, the branch `<label>/<N>-<SLUG>` made from origin/main (or --base) in the worktree
+they hold nothing, and --base on another's pull request is refused. An issue is held when it is assigned (an issue is
+filed unassigned, and assigned here alone), when a branch `<type>/<N>-<slug>` exists, locally or on origin, or when an
+open pull request of the account closes it (`Closes #N`) or comes from such a branch; a closed issue, one that an open
+issue blocks (GitHub's "blocked by"), or one without an issue type of the forms', is refused too. Origin is fetched
+before these checks. Otherwise the issue is assigned to the account, the branch `<type>/<N>-<SLUG>` (its issue type in
+lower case) made from origin/main (or --base) in the worktree
 `.claude/worktrees/<N>-<SLUG>` of the main checkout, and pushed at once, so that a session that looks next sees it; a
 branch that another session pushed meanwhile for the same issue is reported. CI runs on pull requests and on `main`
 alone, so the pushed branch costs no run.
@@ -37,8 +38,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # (#1550, tools/deps/daily.py), whose issues are made of the manifests' names, the registries' version numbers and the
 # checks' names alone, never of another's words.
 TRUSTED = ('app/opensacred-deps',)
-# The labels of the issue forms' types, which name a branch's first part (CLAUDE.md, "Issues and pull requests").
-TYPES = ('bug', 'deps', 'feature', 'research', 'infra', 'docs')
+# The issue types, one for each issue form, whose names in lower case are a branch's first part and its pull
+# request's label (CLAUDE.md, "Issues and pull requests").
+TYPES = ('Bug', 'Deps', 'Feature', 'Research', 'Infra', 'Docs')
 SLUG = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 
 
@@ -60,7 +62,7 @@ class GitHub:
 
     def issue(self, number):
         return json.loads(self.run('issue', 'view', str(number), '--json',
-                                   'number,title,state,assignees,labels,author'))
+                                   'number,title,state,assignees,issueType,blockedBy,author'))
 
     def open_prs(self, author):
         """The open pull requests of the account `author`, their bodies with them; another's are not read
@@ -112,14 +114,14 @@ def foreign(issue, account):
             "policy for the community's issues is set (#1421)")
 
 
-def holders(issue, prs, named, mine=False):
+def holders(issue, prs, named):
     """What holds the issue: its state, its assignees, the branches named after it and the open pull requests that
     close it or come from such a branch (the account's own, `prs` read so)."""
     number, reasons = issue['number'], []
     if issue['state'] != 'OPEN':
         reasons.append(f"it is {issue['state'].lower()}")
     assignees = [a['login'] for a in issue.get('assignees') or []]
-    if assignees and not mine:
+    if assignees:
         reasons.append(f"it is assigned to {', '.join(assignees)}, and every session works under that account")
     reasons += [f'the branch {name}' for name in named]
     closing = re.compile(rf'(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#{number}\b')
@@ -129,16 +131,21 @@ def holders(issue, prs, named, mine=False):
     return reasons
 
 
+def blockers(issue):
+    """The open issues that block the issue (GitHub's "blocked by"), as `#N (title)`: it waits for them."""
+    nodes = (issue.get('blockedBy') or {}).get('nodes') or []
+    return [f"#{node['number']} ({node['title']})" for node in nodes if node.get('state') == 'OPEN']
+
+
 def kind(issue):
-    """The issue's type, from its one type label."""
-    labels = [label['name'] for label in issue.get('labels') or [] if label['name'] in TYPES]
-    if len(labels) != 1:
-        raise SystemExit(f"#{issue['number']} has {len(labels)} type labels ({', '.join(labels) or 'none'}), not one "
-                         f"of {', '.join(TYPES)}")
-    return labels[0]
+    """The issue's type in lower case, a branch's first part and its pull request's label."""
+    name = (issue.get('issueType') or {}).get('name')
+    if name not in TYPES:
+        raise SystemExit(f"#{issue['number']} has the type {name or 'none'}, not one of {', '.join(TYPES)}")
+    return name.lower()
 
 
-def take(number, slug, base, root=ROOT, github=None, dry_run=False, mine=False):
+def take(number, slug, base, root=ROOT, github=None, dry_run=False):
     """Take the issue `number` into work as `<type>/<number>-<slug>` from `base`: the worktree's path."""
     if not SLUG.fullmatch(slug):
         raise SystemExit(f'a slug is lower-case words joined by hyphens, not {slug!r}')
@@ -155,10 +162,14 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False, mine=False):
         raise SystemExit(f'the base {base} is the branch of a pull request by {base_author}, not by {account}: a '
                          'stack is built on the account\'s own pull requests alone (#1421)')
     prs = [pr for pr in github.open_prs(account) if login(pr) == account]
-    reasons = holders(issue, prs, branches(git, number), mine)
+    reasons = holders(issue, prs, branches(git, number))
     if reasons:
         raise SystemExit(f"#{number} ({issue['title']}) is held: {'; '.join(reasons)}. Leave it to its holder, or ask "
                          'the peer sessions (ListAgents, SendMessage)')
+    blocking = blockers(issue)
+    if blocking:
+        raise SystemExit(f"#{number} ({issue['title']}) is blocked by {', '.join(blocking)}: it waits until they are "
+                         'closed')
     branch = f'{kind(issue)}/{number}-{slug}'
     checkout = Path(git.out('rev-parse', '--path-format=absolute', '--git-common-dir')).parent
     tree = checkout / '.claude' / 'worktrees' / f'{number}-{slug}'
@@ -184,12 +195,9 @@ def main():
     parser.add_argument('number', type=int, help='the issue')
     parser.add_argument('slug', help="the branch's and the worktree's name after the number, as `claim`")
     parser.add_argument('--base', default=f'{REMOTE}/{MAIN}', help=f'the branch to start from ({REMOTE}/{MAIN})')
-    parser.add_argument('--mine', action='store_true',
-                        help='the issue is assigned by this session itself, which filed it so: its assignee holds it '
-                             'not; its branches and pull requests still do')
     parser.add_argument('--dry-run', action='store_true', help='only the checks')
     args = parser.parse_args()
-    take(args.number, args.slug, args.base, dry_run=args.dry_run, mine=args.mine)
+    take(args.number, args.slug, args.base, dry_run=args.dry_run)
 
 
 if __name__ == '__main__':

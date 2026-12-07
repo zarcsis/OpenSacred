@@ -1,6 +1,7 @@
 name: Infrastructure
 description: CI, the Claude Code hooks, the repository settings or the process.
-labels: [infra, triage]
+type: Infra
+labels: [triage]
 body:
   - type: textarea
     id: what

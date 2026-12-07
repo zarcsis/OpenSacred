@@ -1,6 +1,7 @@
 name: Documentation
 description: A document is wrong, out of date or missing something.
-labels: [docs, triage]
+type: Docs
+labels: [triage]
 body:
   - type: input
     id: where

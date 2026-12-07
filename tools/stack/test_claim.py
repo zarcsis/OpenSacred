@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/stack/claim.py on temporary repositories, with `gh` stood in for: an issue that no session holds is
-taken (assigned, its branch pushed, its worktree added), and one that a session holds is refused, naming what holds it.
+taken (assigned, its branch pushed, its worktree added), and one that a session holds or an open issue blocks is
+refused, naming what holds or blocks it.
 
 Example
   uv run python -I -m unittest discover -s tools/stack -p "test_*.py"
@@ -45,9 +46,11 @@ class FakeGitHub:
         self.assigned.append(number)
 
 
-def issue(number=7, state='OPEN', assignees=(), labels=('infra',), author=ACCOUNT):
+def issue(number=7, state='OPEN', assignees=(), kind='Infra', author=ACCOUNT, blocked=()):
+    """An issue as `gh issue view --json` gives it; `blocked` the (number, state) of the issues that block it."""
     return {'number': number, 'title': 'A task', 'state': state, 'assignees': [{'login': a} for a in assignees],
-            'labels': [{'name': name} for name in labels], 'author': {'login': author}}
+            'issueType': {'name': kind} if kind else None, 'author': {'login': author},
+            'blockedBy': {'nodes': [{'number': n, 'title': 'Another', 'state': s} for n, s in blocked]}}
 
 
 def pr(number, head, body='', author=ACCOUNT):
@@ -93,9 +96,14 @@ class Take(unittest.TestCase):
         reason = self.refused(FakeGitHub(issue()), slug='other')
         self.assertIn('the branch infra/7-claim', reason)
 
-    def test_an_assigned_issue_is_refused_unless_this_session_filed_it(self):
+    def test_an_assigned_issue_is_refused(self):
         self.assertIn('assigned to zarcsis', self.refused(FakeGitHub(issue(assignees=['zarcsis']))))
-        self.take(FakeGitHub(issue(assignees=['zarcsis'])), mine=True)
+
+    def test_an_issue_that_an_open_issue_blocks_is_refused(self):
+        reason = self.refused(FakeGitHub(issue(blocked=[(5, 'OPEN'), (6, 'CLOSED')])))
+        self.assertIn('blocked by #5 (Another)', reason)
+        self.assertNotIn('#6', reason)
+        self.take(FakeGitHub(issue(blocked=[(6, 'CLOSED')])))
 
     def test_an_open_pull_request_that_closes_it_holds_it(self):
         prs = [pr(9, 'feature/70-other', 'Closes #7\n\n## What and why')]
@@ -124,7 +132,12 @@ class Take(unittest.TestCase):
 
     def test_a_closed_issue_or_one_without_a_type_is_refused(self):
         self.assertIn('it is closed', self.refused(FakeGitHub(issue(state='CLOSED'))))
-        self.assertIn('0 type labels', self.refused(FakeGitHub(issue(labels=('needs-maintainer',)))))
+        self.assertIn('the type none', self.refused(FakeGitHub(issue(kind=None))))
+        self.assertIn('the type Task', self.refused(FakeGitHub(issue(kind='Task'))))
+
+    def test_the_branch_is_named_after_the_type(self):
+        tree = self.take(FakeGitHub(issue(kind='Bug')))
+        self.assertEqual(git(tree, 'branch', '--show-current').strip(), 'bug/7-claim')
 
     def test_a_dry_run_changes_nothing(self):
         github = FakeGitHub(issue())

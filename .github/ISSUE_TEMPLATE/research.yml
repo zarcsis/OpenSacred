@@ -1,6 +1,7 @@
 name: Research
 description: A question about a format or the original's behavior.
-labels: [research, triage]
+type: Research
+labels: [triage]
 body:
   - type: textarea
     id: question

@@ -17,7 +17,7 @@ cargo run -p opensacred-docs -- audit        # the subsystems by the lines chang
 
 Take the top row.
 A subsystem's churn counts its note, its decisions' table and the sources that cite the note, since the last commit of `main` whose subject begins `Audit: <subsystem>`.
-File its issue (`docs`, the earliest open milestone) and take it as the skill `pr` says.
+File its issue (the type `Docs`, the earliest open milestone) and take it as the skill `pr` says.
 
 ## Slice
 
@@ -61,7 +61,8 @@ A row whose harm to the play cannot be ruled out at a glance waits for the maint
 ## File
 
 - Each bug and gap an issue of its own in the earliest open milestone, a sub-issue of the audit's issue; a gap's body asks for its `// Not followed (#N):` marker, which the text pull request puts at the code site.
-- The questions one `research` issue, a sub-issue too, numbered as the triage numbers them.
+- The questions one issue of the type `Research`, a sub-issue too, numbered as the triage numbers them.
+- Each unassigned, with its priority (`CLAUDE.md`, "Issues and pull requests"), and blocked by the issue whose change it needs first (an architecture issue that reshapes its code).
 - Bodies as an earlier audit's (`gh issue list --search "Found by the audit"`): what happens, what the original does, the notes' citation, where, the test, the line "Found by the audit of <subsystem> (#N)", and the rules' section.
 - Write each body to a file and file them by a script in the scratchpad; never a closing keyword before a number.
 
