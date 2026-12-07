@@ -891,3 +891,118 @@ fn a_mind_keeps_its_home_on_the_ground() {
     assert_eq!(mind.home, Spot::new(1000.0, -300.0));
     assert_eq!(point(mind.home, home.y), home);
 }
+
+#[test]
+fn the_leash_holds_a_creature_fighting_the_heros_follower_and_no_archer() {
+    // docs/re/fight.md, "The leash": a target that a player controls holds it as a player does;
+    // the AI's state 8 asks no leash (#4377).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::voices::Speak>()
+        .add_message::<Push>()
+        .add_message::<crate::fight::Hit>()
+        .add_message::<SwoopPassed>()
+        .add_message::<crate::fight::DecidesAtRange>()
+        .init_resource::<Minds>()
+        .init_resource::<Crowd>()
+        .init_resource::<Nearest>()
+        .insert_resource(open_field())
+        .add_systems(Update, pursue);
+    let hero = app
+        .world_mut()
+        .spawn((Transform::default(), Body::standing()))
+        .id();
+    let layered = crate::buildings::Layered {
+        building: None,
+        layer: 0,
+        open: false,
+    };
+    let stranger = app.world_mut().spawn_empty().id();
+    // A follower 20 cells beyond the creature, the hero's or another's.
+    let follower = |app: &mut App, master: Entity| {
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (76, 2));
+        mind.flags = minds::FOLLOWS;
+        mind.side = crate::followers::HIRED_SIDE;
+        app.world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(at_cell(120.0, 5.0)),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::followers::Follower::of(master),
+            ))
+            .id()
+    };
+    // A goblin at its full health 95 cells, some 5,100, from its home in another sector,
+    // fighting it.
+    let fighter = |app: &mut App, foe: Entity, ranged: bool| {
+        let mut mind = Mind::new(
+            at_cell(5.0, 5.0),
+            0x1,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        mind.side = 2;
+        mind.ranged = ranged;
+        assert!(mind.send_at(foe));
+        app.world_mut()
+            .spawn((
+                mind,
+                Transform::from_translation(at_cell(100.0, 5.0)),
+                InTheWay::of(0, 0, None),
+                layered,
+                crate::fight::Health {
+                    current: 42,
+                    most: 42,
+                    level: 1,
+                },
+            ))
+            .id()
+    };
+    let led = follower(&mut app, hero);
+    let others = follower(&mut app, stranger);
+    let melee = fighter(&mut app, led, false);
+    let archer = fighter(&mut app, led, true);
+    let elsewhere = fighter(&mut app, others, false);
+    for _ in 0..4 {
+        app.update();
+    }
+    let fighting = |entity| app.world().get::<Mind>(entity).unwrap().fighting();
+    // Leashed, it walks home.
+    assert!(!fighting(melee));
+    let walk = app.world().get::<Walk>(melee).unwrap();
+    assert!(walk.target().distance(at_cell(5.0, 5.0)) < 1.0);
+    assert!(fighting(archer));
+    assert!(fighting(elsewhere));
+}
+
+/// The sectors (0, 0) and (1, 0), walkable all over.
+fn open_field() -> Heights {
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let mut heights = Heights::default();
+    for x in 0..2 {
+        heights.add(&Sector {
+            x,
+            y: 0,
+            id: x,
+            liquids: [0; 2],
+            cells: vec![cell.clone(); SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+    }
+    heights
+}
