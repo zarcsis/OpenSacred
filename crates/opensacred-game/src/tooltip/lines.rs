@@ -413,8 +413,13 @@ fn name_lines(item: &Item, words: &Words) -> Vec<Line> {
     }
     if item.category == WEAPON {
         let family = item.values.family;
-        let skill =
-            opensacred_rules::fight::weapon_skill(1, Some(family), &[(family, item.record.kind)]);
+        let skill = opensacred_rules::fight::weapon_skill(
+            1,
+            &opensacred_rules::fight::Wielded {
+                right: Some(family),
+                weapons: vec![(family, item.record.kind)],
+            },
+        );
         let lore = words.of(&(SKILL_NAMES + u32::from(skill)).to_string());
         if !lore.is_empty() {
             lines.push(Line::of(lore, WHITE));
@@ -533,8 +538,13 @@ fn slowing(item: &Item, hero: &Hero, words: &Words) -> Vec<Line> {
     };
     let factor = if item.category == WEAPON {
         let family = item.values.family;
-        let skill =
-            opensacred_rules::fight::weapon_skill(1, Some(family), &[(family, item.record.kind)]);
+        let skill = opensacred_rules::fight::weapon_skill(
+            1,
+            &opensacred_rules::fight::Wielded {
+                right: Some(family),
+                weapons: vec![(family, item.record.kind)],
+            },
+        );
         Some(("1169", shortfall(skill).unwrap_or(1.0)))
     } else if opensacred_rules::fight::slows(item.category) {
         // Only what lowers the pace, which a cannon does not, though the original's line shows

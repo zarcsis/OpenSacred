@@ -1079,18 +1079,51 @@ If every kind's damage is below 1, the physical one becomes 15; `ProzDmg` comes 
 **Seen**: a goblin warrior's physical rolls 2163, 1930 and 1962 hundredths times the float 0.01, stored, then times bronze's `ProzDmg` 0.9 at 53 bits and stored, are the 19.466999, 17.369999 and 17.657999 that `0x43EEE0` took (docs/re/evidence/fight.md, "The factor of the attacker's level: a goblin's strikes at the Seraphim").
 Only the local player's hero then has a factor of its own.
 
-The skills (`0x566070`) give, for a slot of level `s`, `v(s) = off + 2·(w − off)·(1 − 1/(1 + (s − 1)/S))` per cent from a triple of balance keys: the skill 2 raises every damage multiplier (`WKoff`…), 8 `A`'s and `D`'s, 9 `D`'s, more with a shield, 10 the regeneration and the health, 11 each resistance's; the weapon skills raise `A`'s and the attack speed while the creature holds the matching weapon.
-The skill 24, the fist fight (case `0x18`), adds to a creature that holds a thing of class 0 (`0x546F80`, unarmed) `v/100` to `A`'s multiplier by the curve `FKoffAW`, `FK_s_AW`, `FK_w_AW` (12, 50, 200) and `v` to the attack speed by `FKoffSP`, `FK_s_SP`, `FK_w_SP` (6, 50, 100), taken whole (**seen**: the skeleton warrior 32 at level 10, its skills 2 and 24 at 3, has `A` 47 for 37.5 and the speed 153, at level 40 180 and 182).
+The skills (`0x566070`) give, for a slot of level `s`, `v(s) = off + 2·(w − off)·(1 − 1/(1 + (s − 1)/S))` per cent from a triple of balance keys: the skill 2 raises every damage multiplier (`WKoff`…), 8 `A`'s and `D`'s, 9 `D`'s, more with a shield, 10 the regeneration and the health, 11 each resistance's; the weapon skills `A`'s and the attack speed ("The weapon skills" below).
+A slot's level is its base (`+0x2C`) and the items' bonus (`+0x34`) added, held at no 255 (`0x5660C1`–`0x5660DD`), and a slot of level 0 is passed over (`0x566135`).
 Each `v(s)` is computed on the x87 unit and stored as a float; times the float 0.01 (`0x890CB0`, a little below 0.01) it is added to its multiplier, which is stored as a float again.
-The recomputation adds the items' bonuses to `+0xE6` and `+0xEA` first, each stored in turn, then the effects', then calls `0x566070` for the skills in their slots' order.
+The recomputation adds the items' bonuses to `+0xE6` and `+0xEA` first, each stored in turn, then the effects', then weighs `+0xE6` by the riding skill (docs/re/horses.md, "Fighting from horseback") and writes the arts' times (`0x571080`), then calls `0x566070` (`0x57C658`) for the skills in their slots' order.
+So the riding's factor weighs `A`'s multiplier as the items and the effects leave it, and not the parts that the skills add after it.
 The world's frame, where the recomputation and the strikes run, holds the x87 control word 0x027F, 53 bits (**seen** by the driver's `fpu`), so a multiplier is the float nearest a sum of doubles and the product of `A` and its multiplier is exact before its truncation.
 For example, the type 200 at level 31 (its skills 2, 11 and 8 at level 10) has `A` 100 times 1.43 (the float 1.4299999475), so 142, where single precision gives 1.4300001 and 143; the type 51 at level 78 has `D` 200 times 4.2599998, so 851 (**seen**: the original's values read exactly).
+
+**The weapon skills.**
+The skills 3 to 7, 13 and 24 (`0x566070`'s cases) raise `A`'s multiplier and the attack speed of a creature that holds their weapons (**confirmed** by code, **seen** where marked).
+
+- Each computes two curves at its slot's level, `vA` by its keys of `A` (`…offAW`, `…_s_AW`, `…_w_AW`) and `vSP` by its keys of the speed (`…offSP`, `…_s_SP`, `…_w_SP`), and then tests what the creature holds.
+- Each has a test of its own, not `0x578ED0`'s single choice of the item-above-level rule (below), so that a creature takes every skill whose test holds, two at once, and a skill whose test fails adds nothing.
+- Where its test holds it adds `vA` times the float 0.01 to `A`'s multiplier `+0xE6`, stored as a float, and `vSP` to the attack speed `+0x3C` on the x87 unit, truncated toward 0 (`_ftol`, `0x84A1F4`) and stored as 16 bits, so that each adds `⌊vSP⌋`.
+  The skill 4's add is `0x56678B`–`0x5667B6`, the others' alike (`0x566ADE`, `0x566940`, `0x566C9C`, `0x566E2E`, `0x566FDB` and `0x567073`, `0x566604`).
+- The family tests read the left hand (`+0x1D4`) and then the right (`+0x1D8`): its item (`0x5FE000`), a weapon by its type (`0x427A40`), and the family `+0x85` of the type's `Weapon.pak` record (`0x434030`).
+- "Two weapons" is the class 8 of `0x546F80(0)` (`0x54A470`; docs/re/motions.md, "The class of what a creature holds").
+
+| Skill | Case | Keys: `A`'s and the speed's `off`, `S`, `w` | Its test |
+|---|---|---|---|
+| 3 | `0x566974` | `STK` (`0xAD4548`…): 9, 50, 150 and 6, 50, 100 | a weapon of the family 21, 23 or 24 in a hand (`0x54A570`), not two weapons (`0x566ABE`–`0x566AD8`) |
+| 4 | `0x566638` | `SK` (`0xAD4500`…): 9, 50, 150 and 6, 50, 100 | a weapon of a family below 5 or of 10 in a hand (`0x54A3B0`), not two weapons (`0x56676B`–`0x566785`) |
+| 5 | `0x5667BF` | `AK` (`0xAD4518`…): 9, 50, 150 and 6, 50, 100 | a weapon of the family 5, 6 or 22 in a hand (`0x54A480`), not two weapons (`0x566920`–`0x56693A`) |
+| 6 | `0x566B12` | `BK` (`0xAD4560`…): 12, 50, 200 and 6, 50, 100 | two weapons, or the class 0 with an item in the right hand (`0x566BC9`, `0x566C77`–`0x566C96`) |
+| 7 | `0x566CD0` | `FEK` (`0xAD4578`…): 9, 50, 150 and 6, 50, 100 | a weapon of the kind 7, 12, 13 or 14 in a hand (`0x54A2A0`), whatever the other hand holds (`0x566E1E`–`0x566E28`) |
+| 13 | `0x566E62` | `KK` (`0xAD4530`…): 9, 50, 150 and 6, 50, 100 | the class 10 (`0x566F19`, `0x566FD6`), else a weapon in the right hand whose own record (`0x5BEB30(−1)`) has the family 10 in the bits 8 to 15 of its `+0x04` (`0x56700F`–`0x56706D`), two weapons or not |
+| 24 | `0x5664BE` | `FK` (`0xAD44E8`…): 12, 50, 200 and 6, 50, 100 | the class 0 (`0x5665F6`–`0x5665FE`) |
+
+- So a sword (the family 0) takes the skill 4, a shield beside it or not; two swords take 6 and not 4; a bow takes 7, and 6 too with a weapon in the other hand, the left no shield.
+- A staff of the family 10 and the kind 10 takes 4 and 13; two weapons, the right of the family 10, take 6 and 13.
+- The class 0 with an item in the right hand, a weapon of the kind 0 or anything that the night form holds there, takes 6 and 24.
+- The skill 7 raises the attack speed, by which the shots play too ("The archers" above), and not the casts' rate `+0x3E`; the arts' skills raise that by the same `FEK` keys of the speed (docs/re/arts.md, "The regeneration").
+- **Seen** (the Gladiator of level 1, his skills learnt and raised by the driver; docs/re/evidence/fight.md, "The weapon skills: the Gladiator's sword, two swords, a staff and a bow"):
+  - with his sword 7900 alone, the skill 4 at 1 gave `A`'s multiplier 1.09 and the attack speed 146, and at 10 1.5201695 and 174;
+  - with a second 7900 in his left hand, the skill 4 at 10 added nothing, and the skill 6 at 1 gave 1.12 and 146;
+  - with the staff 1862 and a shield, the skill 4 at 10 and 13 at 1, 5 and 20 gave the multiplier 1.6101695, 1.8190584 and 2.3866913;
+  - with the bow 7902 and the shield, the speed was 147 without the skill 7 and 153 with it at 1, the multiplier 1.09, the casts' rate 120 throughout.
+- **Seen**: the skeleton warrior 32 at level 10, its skills 2 and 24 at 3, has `A` 47 for 37.5 and the speed 153, at level 40 180 and 182.
 
 The regeneration value (`+0x138`, the creature's `+0x4E0`, a whole number) is `2·a3`, without the items, times the skill 10's, which `0x566070`'s case 10 stores with `_ftol`; on the difficulties 3 and 4 a creature hostile to the player has `b3` and `a3` raised by half or doubled, and its speeds 170 and 160 or 200 and 190.
 The attack speed (`+0x3C`) is 140 for every creature but the type 5's 100, raised by items, the weapon skills and effects, and held at the recomputation's end ("The speeds' bounds" below).
 Its readers take it through the getter `0x584FE0`, which has two effects' cases of its own and holds it at 220 (docs/re/arts.md, "The effects"): a whole number of hundredths of a clip's own rate, as the attack action takes it times the float 0.01 of `0x890CB0` ("Melee: the AI's state 4" above), and the value that a strike's sound events carry, by which two weapons' swing in the air is played, at the speed over 300 (docs/re/sound.md, "The swing").
 **Seen**: the Gladiator of level 1 has 140 with his sword 7900, and with a second 7900 in his other hand 140, 146 with the skill 6 at 1, 174 at 10 and 220 at 60; with a second sword 1724 he has 100 (**hypothesis**: it asks more than his level, below; docs/re/evidence/fight.md, "The attack speed: the Gladiator's two swords and the skill 6").
 The recomputation adds each item's 811 to it as it reads the item's bonus slots (`0x57A8A8`; **seen** below), and takes 15 off for a creature whose `+0x14` has bit `0x2000`, the night form (`0x57CA2E`), before the bounds.
+The weapon skills add their parts after the items' 811 and the effects, and before the item-above-level rule (`0x57C6BB`, below), which lowers the speed with them in it, and the night form's 15.
 
 **The speeds' bounds.**
 At its end, after the night form's 15 and the effects, the recomputation holds the three speeds, the attack speed `+0x3C`, the casts' rate `+0x3E` and the pace `+0x40` (`0x57D148`–`0x57D2B6`).
