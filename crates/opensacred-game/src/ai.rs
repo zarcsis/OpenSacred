@@ -1511,6 +1511,7 @@ fn pursue(
             Option<&crate::fight::Health>,
             &Body,
             Has<crate::knock_down::KnockHeld>,
+            Has<crate::fight::Downed>,
         ),
         (Without<crate::npcs::Dies>,),
     >,
@@ -1582,12 +1583,13 @@ fn pursue(
         hero_health,
         body,
         knock_held,
+        downed,
     )) = hero.iter().next()
     else {
         return;
     };
     // The chance in 1,000 at a tick that a creature stands off from the hero held by a knock-back
-    // (#4147).
+    // or lying knocked down (#4147, #4373).
     let stands_off = rules.as_deref().map_or(
         opensacred_rules::fight::Rules::default().stands_off(),
         |rules| rules.0.stands_off(),
@@ -1879,8 +1881,9 @@ fn pursue(
                 }),
             levels_meet: target_level == way.level,
             way: false,
-            // The hero held by a knock-back (`+0x200` bit `0x40000`, #4147).
-            held: (foe.is_none() && knock_held).then_some(stands_off),
+            // The hero held, by a knock-back or lying knocked down (`+0x200` bit `0x40000`,
+            // #4147, #4373).
+            held: (foe.is_none() && (knock_held || downed)).then_some(stands_off),
             hired: follower.is_some(),
             boss: rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Boss),
         };
