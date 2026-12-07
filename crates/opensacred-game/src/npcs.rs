@@ -8508,7 +8508,12 @@ pub fn follow_again(world: &mut bevy::prelude::World, followers: Vec<Following>)
         crate::followers::rehire(world, entity, master, (escorted, listed));
         hired.push(entity);
         if let Some(mut mind) = world.get_mut::<ai::Mind>(entity) {
-            mind.flags = flags;
+            // The party's load clears the follower's flag for one of the flag 4 (`0x60BB41`).
+            mind.flags = if escorted {
+                (flags & !minds::FOLLOWS) | minds::ESCORTED
+            } else {
+                flags
+            };
             mind.side = side;
         }
         if let Some(mut way) = world.get_mut::<crowd::InTheWay>(entity) {

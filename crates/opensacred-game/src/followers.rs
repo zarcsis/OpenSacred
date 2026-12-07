@@ -421,7 +421,7 @@ fn hire(world: &mut World, entity: Entity, master: Entity, listed: bool) {
 }
 
 /// Hires a loaded save's follower `entity` by `master` again (#1959, `npcs::follow_again`), as
-/// [`hire`] does, of the flag 4 where it was `escorted`, listed where it was.
+/// [`hire`] does, of the flag 4 where it was `escorted` ([`escort`]), listed where it was.
 pub(crate) fn rehire(
     world: &mut World,
     entity: Entity,
@@ -429,13 +429,24 @@ pub(crate) fn rehire(
     (escorted, listed): (bool, bool),
 ) {
     hire(world, entity, master, listed);
+    if escorted {
+        escort(world, entity);
+    }
+}
+
+/// Makes the hired `entity` an escort, a follower of the flag 4 in place of the follower's flag
+/// (`minds::escorted_flags`, `0x462A99`–`0x462AAC`).
+fn escort(world: &mut World, entity: Entity) {
     if let Some(mut follower) = world.get_mut::<Follower>(entity) {
-        follower.escorted = escorted;
+        follower.escorted = true;
+    }
+    if let Some(mut mind) = world.get_mut::<Mind>(entity) {
+        mind.flags = minds::escorted_flags(mind.flags);
     }
 }
 
 /// Carries out the scripts' hires and lettings go (#657): a hire by the local hero
-/// (`sdk_HIRE`, [`hire`]), of the flag 4 for `0x37` and `0x71` (`0x462A99`), the follower's
+/// (`sdk_HIRE`, [`hire`]), of the flag 4 for `0x37` and `0x71` ([`escort`]), the follower's
 /// level set by the hero's for `0x4B` and for any of a `SetNPCState` ([`ByState`],
 /// `npcs::level_follower`, #2896); a letting go
 /// (`0x462BB9`, the event `0x10B` without a master): out of the hero's list, its master −1, the
@@ -461,7 +472,7 @@ fn take_hires(world: &mut World) {
                 if creature.take::<Follower>().is_some() {
                     creature.remove::<Walk>();
                     if let Some(mut mind) = creature.get_mut::<Mind>() {
-                        mind.flags &= !(minds::FOLLOWS | 4);
+                        mind.flags &= !(minds::FOLLOWS | minds::ESCORTED);
                     }
                     info!("followers: {entity} is let go");
                 }
@@ -473,10 +484,8 @@ fn take_hires(world: &mut World) {
                     streamer.disown(entity);
                 }
                 hire(world, entity, hero, true);
-                if hire_of == Hire::Escorts
-                    && let Some(mut follower) = world.get_mut::<Follower>(entity)
-                {
-                    follower.escorted = true;
+                if hire_of == Hire::Escorts {
+                    escort(world, entity);
                 }
                 if hire_of == Hire::Fights || by_state {
                     let level = world
@@ -1417,6 +1426,41 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_scripts_escort_takes_the_flag_4_in_place_of_the_followers_and_keeps_it_hired_again() {
+        let mut world = World::new();
+        let hero = world.spawn(Body::standing()).id();
+        let creature = |flags| {
+            Mind::new(
+                Vec3::ZERO,
+                flags,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 2),
+            )
+        };
+        let escort = world.spawn((creature(0x2001), Hired(Hire::Escorts))).id();
+        take_hires(&mut world);
+        let mind = world.get::<Mind>(escort).unwrap();
+        assert!(!mind.follows());
+        assert_eq!(mind.flags, 0x2000 | minds::ESCORTED);
+        assert!(world.get::<Follower>(escort).unwrap().escorted());
+        // A load's party hires its escort again so, and its other followers as followers.
+        let again = world.spawn(creature(0x2001)).id();
+        rehire(&mut world, again, hero, (true, true));
+        assert_eq!(
+            world.get::<Mind>(again).unwrap().flags,
+            0x2000 | minds::ESCORTED
+        );
+        let hired = world.spawn(creature(0x2001)).id();
+        rehire(&mut world, hired, hero, (false, true));
+        assert_eq!(
+            world.get::<Mind>(hired).unwrap().flags,
+            0x2000 | minds::FOLLOWS
+        );
+    }
 
     #[test]
     fn the_list_appends_a_hire_and_gives_a_leavers_place_to_its_last() {
