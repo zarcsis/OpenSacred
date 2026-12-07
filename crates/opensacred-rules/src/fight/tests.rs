@@ -703,6 +703,7 @@ fn the_night_form_takes_fifteen_off_the_speeds() {
         [day, night].map(|base| combat(&base, 1, Holds::default(), &[], &rules));
     assert_eq!(by_night.speed, by_day.speed - NIGHT_SLOWS);
     assert_eq!(by_night.pace, by_day.pace - NIGHT_SLOWS);
+    assert_eq!(by_night.cast, by_day.cast - NIGHT_SLOWS);
     // Before the limits: 100 at least.
     let quick = combat_with(
         &night,
