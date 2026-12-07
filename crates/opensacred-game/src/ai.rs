@@ -970,6 +970,8 @@ fn go_for_door(
     // its dismount clip played.
     if rides && !opensacred_rules::minds::rides_through(kind) {
         debug!("ai: {entity} rides to {door} in its way and gets off its horse");
+        // A rider that is not made again on foot (a script's, of no fill) keeps its mind.
+        mind.gets_off_for_door();
         commands.entity(entity).insert(crate::npcs::GetsOff);
         return;
     }
