@@ -212,8 +212,9 @@ type Creatures<'w, 's> = Query<
 >;
 
 /// The values that a foe's label tells under its name while the hero's sets know the enemies
-/// (`0x627180`, its format `0x95FBA4`): its health; its attack and defence times the difficulty's
-/// `aw`, as the getters of a creature give them (`0x56AA10`, `0x56AA90`); each kind's mean
+/// (`0x627180`, its format `0x95FBA4`): its health; its attack and defence times their factors
+/// `getters`, the difficulty's and its rank's, as the getters of a creature give them
+/// (`0x56AA10`, `0x56AA90`, `opensacred_rules::fight::Rules::getters`); each kind's mean
 /// damage, `(l·F + m·F)/2` of its multiplier `F` (`0x563FD0` to `0x5641B0`), a hit's, times its
 /// `share` of a strike, a half with two weapons as its strike deals it (#3279), a right hand's
 /// item of the class 0 alone kept whole by choice (docs/decisions/interface.md, "Damage whole
@@ -222,7 +223,7 @@ type Creatures<'w, 's> = Query<
 fn foe_values(
     health: u32,
     (combat, share): (&opensacred_rules::fight::Combat, f32),
-    aw: f32,
+    [aw, vw]: [f32; 2],
 ) -> String {
     let damage: [i64; 4] = std::array::from_fn(|k| {
         let [least, most] = combat.damage[k];
@@ -234,7 +235,7 @@ fn foe_values(
     format!(
         "HP:{health} AW:{} VW:{}\nDP:{dp} DF:{df} DM:{dm} DG:{dg}\nRP:{rp} RF:{rf} RM:{rm} RG:{rg}",
         cut(combat.attack * aw),
-        cut(combat.defence * aw)
+        cut(combat.defence * vw)
     )
 }
 
@@ -312,6 +313,7 @@ fn label(
             &crate::fight::Health,
             &crate::fight::Combat,
             Option<&crate::npcs::Npc>,
+            Option<&crate::fight::Ranked>,
         )>,
         Res<crate::fight::Rules>,
         Query<(
@@ -438,14 +440,15 @@ fn label(
                 && !dies
                 && mind.hostile()
                 && knows_enemies
-                && let Ok((health, combat, npc)) = fighters.get(entity)
+                && let Ok((health, combat, npc, rank)) = fighters.get(entity)
             {
                 text.push('\n');
                 let share = npc.map_or(1.0, crate::npcs::Npc::share);
+                let rank = rank.map_or(crate::fight::Rank::Common, |rank| rank.0);
                 text.push_str(&foe_values(
                     health.current,
                     (&combat.0, share),
-                    rules.creatures_aw(),
+                    rules.getters(rank),
                 ));
             }
             wanted.push(Wanted {
@@ -667,11 +670,13 @@ mod tests {
             defence_factor: 1.0,
         };
         assert_eq!(
-            foe_values(57, (&combat, 1.0), 0.65),
+            foe_values(57, (&combat, 1.0), [0.65; 2]),
             "HP:57 AW:10 VW:13\nDP:5 DF:0 DM:0 DG:0\nRP:5 RF:1 RM:0 RG:0"
         );
         // With two weapons a hit's half (#3279).
-        assert!(foe_values(57, (&combat, 0.5), 0.65).contains("DP:2 "));
+        assert!(foe_values(57, (&combat, 0.5), [0.65; 2]).contains("DP:2 "));
+        // A boss's by its rank's factors too.
+        assert!(foe_values(57, (&combat, 1.0), [0.65 * 1.5, 0.65 * 2.0]).contains("AW:16 VW:26"));
     }
 
     #[test]

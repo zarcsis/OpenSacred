@@ -3,7 +3,7 @@
 Read 2026-10-30 (#1560) in the GOG `Sacred.exe` 2.28 and measured on frames of the running original at 1024 × 768 (a Seraphim at the start; the frames stay in the scratchpad).
 Status: **confirmed** by code unless marked otherwise; "measured" means the game's pieces at the places below were compared with a frame.
 All places are pixels of the 1024 × 768 screen; "image N" is the entry N of the interface's images' table at `0x9ECEB0` (docs/02 §11, docs/re/interface.md).
-Implemented in `opensacred-game` (`drops`, `minimap`, `quest_book`) and `opensacred-rules` (`drops`, `explored`, `quests`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`drops`, `minimap`, `quest_book`) and `opensacred-rules` (`drops`, `explored`, `fight`, `quests`) (generated from the code's citations of this note).
 
 ## The window
 
@@ -281,7 +281,7 @@ Since #1612 it writes its latest and most frequent foes (`quest_book::foes_panel
 **Seen** beside the original's frame after the same kills and level-up: the same rows, levels, health, damage, resistances and the hero's chances; the foes' own chances 2 apart where the creatures' attacks differ (the original's level-3 goblin `A 22 times 1.07`, the game's 23.0).
 Since #1613 it draws the game's history (`quest_book::history_panel`, `statistics::History`): a record of the hero's gold, damages' means and resistances for each level it passes as it rises, and the graph of them and the values now as above, its axes and lines drawn into an image at the window's scale, its labels and legend in AntiquaSSK at 12 pixels.
 **Seen** beside the original's frame at the level 3: the same axes, the red flat at 370, the blue at 413 rising to 350 in the last step, no gold line at 0 gold, the labels 7, 31, 0 and 2, and the legend in its colours.
-The record's `A` and `D` take the creature's values as they stand, its effects' and its rank's factors in them (`opensacred_rules::fight::Rank::fight`, `statistics::Foe::of`), as the getters give the original's.
+The record's `A` and `D` take the creature's own values, its effects in them, times `ProzAW` and its rank's factors (`opensacred_rules::fight::Rules::getters`, `statistics::Foe::of`), as the getters give the original's.
 Since #3423 the graph's maxima and its count of levels are written in the system font (`0x182EE2C`, above; `quest_book`), its texture kept by the converter.
 Since #3109 a latest foe's portrait shows its name's tooltip as above (`quest_book::foe_tip`).
 Not followed: the halving of a hero's damage without a weapon in the history's records (#2935), the bar's button's pressed look (#2924); a compass's place is taken where its creature stands as the book is built (#3110).

@@ -8919,7 +8919,7 @@ fn spawn(
         if current == 0 {
             entity.insert(Dies::unkilled());
         }
-        let (values, hits) = arms.fight(grade, placement.rank, rules);
+        let (values, hits) = arms.fight(grade, rules);
         // Its walk and run by its pace (`0x4F75F0`, #599).
         let pace = values.0.pace_factor();
         mind.speed = placement.speed[0] * pace;
@@ -15767,14 +15767,7 @@ fn relevel(
         level: grade,
     };
     mind.level = grade;
-    fight::Regenerates::new(refit(
-        arms,
-        grade,
-        rank,
-        rules,
-        effects,
-        (mind, combat, npc),
-    ))
+    fight::Regenerates::new(refit(arms, grade, rules, effects, (mind, combat, npc)))
 }
 
 /// Gives an NPC the pace `pace`, its walk, run and flight speeds by it, as the gait's speed follows
@@ -15797,19 +15790,18 @@ pub(crate) fn repace(mind: &mut ai::Mind, npc: &mut Npc, pace: f32) {
     npc.pace = pace;
 }
 
-/// Makes an NPC's attack, defence, damage, resistances and pace anew at its level `grade` and of
-/// its rank `rank` with its effects `effects` (#763), its walk and run by its new pace, as
+/// Makes an NPC's attack, defence, damage, resistances and pace anew at its level `grade` with
+/// its effects `effects` (#763), its walk and run by its new pace, as
 /// [`rearm`] makes them with its weapons, and its hits' share; returns its regeneration's value
 /// with them.
 pub(crate) fn refit(
     arms: &Arms,
     grade: u32,
-    rank: fight::Rank,
     rules: &fight::Rules,
     effects: &[Effect],
     (mind, combat, npc): (&mut ai::Mind, &mut fight::Combat, &mut Npc),
 ) -> f32 {
-    let (values, hits) = arms.fight_with(grade, rank, rules, effects);
+    let (values, hits) = arms.fight_with(grade, rules, effects);
     // Its pace times its time's factor, the effect 15's (`0x537160`).
     let pace = values.0.pace_factor() * opensacred_rules::fight::time_factor(effects);
     repace(mind, npc, pace);
@@ -15874,13 +15866,14 @@ impl Arms {
             .map(|(held, _)| held.item)
     }
 
-    /// Its attack, defence, damage and resistances at level `grade` and of rank `rank`
-    /// (`0x5796A0`), with its skills and its items' values: unarmed when what it holds is of
+    /// Its attack, defence, damage and resistances at level `grade` (`0x5796A0`), without its
+    /// rank's factors, which the strike takes (`fight::resolve`), with its skills and its items'
+    /// values: unarmed when what it holds is of
     /// class 0 and its right hand empty (`0x546F80`); and its hits' share of a strike, halved with
     /// two weapons, the class 8 or one in each hand, the left no shield (`0x4EA3F0`), with the
     /// class by which its strikes hit ([`Hits`]).
-    fn fight(&self, grade: u32, rank: fight::Rank, rules: &fight::Rules) -> (fight::Combat, Hits) {
-        self.fight_with(grade, rank, rules, &[])
+    fn fight(&self, grade: u32, rules: &fight::Rules) -> (fight::Combat, Hits) {
+        self.fight_with(grade, rules, &[])
     }
 
     /// The values of the items in its hands, of those that have some.
@@ -15947,7 +15940,6 @@ impl Arms {
     fn fight_with(
         &self,
         grade: u32,
-        rank: fight::Rank,
         rules: &fight::Rules,
         effects: &[Effect],
     ) -> (fight::Combat, Hits) {
@@ -15957,11 +15949,8 @@ impl Arms {
             share: held.share(),
         };
         let skills = opensacred_rules::fight::skills_held(&self.base, grade, self.plain, &held);
-        let mut values =
+        let values =
             opensacred_rules::fight::combat_with(&self.base, grade, held, &skills, effects, rules);
-        let [attack, defence] = rank.fight(rules);
-        values.attack *= attack;
-        values.defence *= defence;
         (fight::Combat(values), hits)
     }
 
@@ -16542,7 +16531,6 @@ fn rearm(
         &mut Npc,
         &mut ai::Mind,
         &mut fight::Combat,
-        &fight::Ranked,
         (Option<&mut Equipment>, Option<&WorldInstance>),
         &Transform,
     )>,
@@ -16556,7 +16544,6 @@ fn rearm(
         mut npc,
         mut mind,
         mut combat,
-        rank,
         (equipment, instance),
         transform,
     ) in &mut armed
@@ -16648,7 +16635,7 @@ fn rearm(
             }
             None => {}
         }
-        let (values, hits) = arms.fight(grade, rank.0, &npcs.fight);
+        let (values, hits) = arms.fight(grade, &npcs.fight);
         // Its pace by what it holds now, and its walk and run by it.
         repace(&mut mind, &mut npc, values.0.pace_factor());
         *combat = values;

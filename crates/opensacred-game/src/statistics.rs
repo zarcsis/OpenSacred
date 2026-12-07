@@ -413,14 +413,16 @@ pub(crate) struct Foe {
 }
 
 impl Foe {
-    /// The record of a foe of the type `creature`, of `health` and `combat`, as the hero kills it:
-    /// its most health (**seen**), and its attack and defence as the getters give them, times
-    /// the difficulty's `aw` (`ProzAW`) and cut to whole numbers (`0x5348D7`, the record's words).
+    /// The record of a foe of the type `creature`, of `health` and its own values `combat`, as the
+    /// hero kills it: its most health (**seen**), and its attack and defence as the getters give
+    /// them, times their factors `getters` (`ProzAW` and its rank's,
+    /// `opensacred_rules::fight::Rules::getters`) and cut to whole numbers (`0x5348D7`, the
+    /// record's words).
     pub(crate) fn of(
         creature: u32,
         health: &Health,
         combat: &opensacred_rules::fight::Combat,
-        aw: f32,
+        [aw, vw]: [f32; 2],
     ) -> Self {
         let damages = combat
             .damage
@@ -430,7 +432,7 @@ impl Foe {
             level: health.level,
             health: health.most,
             attack: (combat.attack * aw).trunc(),
-            defence: (combat.defence * aw).trunc(),
+            defence: (combat.defence * vw).trunc(),
             damage: damages.iter().sum(),
             resistance: combat.resistance.iter().sum(),
             damage_shares: of_total(damages),

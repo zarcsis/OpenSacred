@@ -13,7 +13,7 @@ use bevy::ecs::entity::MapEntities;
 use bevy::prelude::*;
 use opensacred_rules::fight::{Effect, combat_with, regeneration_with};
 
-use crate::fight::{self, Base, Combat, Experience, Holding, Ranked, Regenerates, Rules};
+use crate::fight::{self, Base, Combat, Experience, Holding, Regenerates, Rules};
 use crate::frame::{Step, WorldTick};
 use crate::hero::Body;
 use crate::npcs::{self, Arms, Npc};
@@ -606,8 +606,8 @@ fn refit_hero(
     }
 }
 
-/// Makes an NPC's fight values anew with its effects whenever they change, at its level and of
-/// its rank (`npcs::refit`).
+/// Makes an NPC's fight values anew with its effects whenever they change, at its level
+/// (`npcs::refit`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -619,7 +619,6 @@ fn refit_npcs(
             &Effects,
             &Arms,
             &fight::Health,
-            Option<&Ranked>,
             &mut crate::ai::Mind,
             &mut Combat,
             &mut Npc,
@@ -628,9 +627,7 @@ fn refit_npcs(
         (Without<Body>, Changed<Effects>),
     >,
 ) {
-    for (effects, arms, health, rank, mut mind, mut combat, mut npc, mut regenerates) in
-        &mut creatures
-    {
+    for (effects, arms, health, mut mind, mut combat, mut npc, mut regenerates) in &mut creatures {
         // The effect 14 turns its sides over while it holds (its adder sets `+0x1F4` bit
         // `0x40000`, its taker clears it).
         let turned = effects.holds(opensacred_rules::spells::CONVERTED);
@@ -641,11 +638,9 @@ fn refit_npcs(
                 mind.loses_foe();
             }
         }
-        let rank = rank.map_or_else(fight::Rank::default, |rank| rank.0);
         regenerates.value = npcs::refit(
             arms,
             health.level,
-            rank,
             &rules,
             &effects.list(),
             (&mut mind, &mut combat, &mut npc),

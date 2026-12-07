@@ -319,6 +319,21 @@ fn a_bosss_factor_comes_before_the_levels_each_taken_whole() {
 }
 
 #[test]
+fn the_getters_take_the_difficulty_s_and_the_rank_s_factors() {
+    // docs/re/questbook.md, the record of a kill: `ProzAW` and the boss's or champion's factors
+    // (#4389).
+    let rules = Rules::default();
+    let aw = rules.creatures_aw();
+    assert_eq!(rules.getters(Rank::Common), [aw, aw]);
+    assert_eq!(rules.getters(Rank::Levelled), [aw, aw]);
+    let [attack, defence] = Rank::Boss.fight(&rules);
+    assert_eq!(rules.getters(Rank::Boss), [aw * attack, aw * defence]);
+    assert_ne!(attack, defence);
+    let [attack, defence] = Rank::Champion.fight(&rules);
+    assert_eq!(rules.getters(Rank::Champion), [aw * attack, aw * defence]);
+}
+
+#[test]
 fn an_attack_at_range_weakens_with_the_distance() {
     let rules = Rules::default();
     assert_eq!(range_factor(0.0, &rules), 1.0);
