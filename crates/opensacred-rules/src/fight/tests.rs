@@ -1497,6 +1497,30 @@ fn each_weapon_skill_takes_its_own_test_of_what_is_held() {
     // The class 0: 24, and 6 too with an item in the right hand, here of no family of 3 to 5.
     assert_eq!(trained(&holds(0, None, &[])), [24]);
     assert_eq!(trained(&holds(0, Some(30), &[(30, 0)])), [6, 24]);
+    // The family 5 is the skill 5's, not 4's.
+    assert_eq!(trained(&holds(3, Some(5), &[(5, 3)])), [5]);
+    // The single choice of the shortfall: the family 5's 5; the class 10's 13 whatever it holds.
+    assert_eq!(holds(3, Some(5), &[(5, 3)]).skill(), 5);
+    assert_eq!(holds(STAFF_CLASS, Some(2), &[(2, 10)]).skill(), 13);
+    assert_eq!(holds(1, Some(2), &[(2, 1)]).skill(), 4);
+}
+
+#[test]
+fn set_48_takes_the_ranged_combat_curves_at_a_third_of_the_level() {
+    // Set 48's bonus: the skill 7's curves at a third of the level, at least 1 (#4356).
+    let rules = Rules::default();
+    let [attack, speed] = rules.curves.weapons[4];
+    let (share, pace) = ranged_curves(&rules, 9);
+    assert_eq!(share, curve(attack, 3) / 100.0);
+    assert_eq!(pace, curve(speed, 3).trunc());
+    assert!(share > 0.0 && share < 1.0);
+    assert_ne!(
+        ranged_curves(&rules, 9),
+        ranged_curves(&rules, 2),
+        "a level of 2 takes the curves at level 1"
+    );
+    assert_eq!(ranged_curves(&rules, 2), ranged_curves(&rules, 3));
+    assert_ne!(ranged_curves(&rules, 9).1, curve(speed, 27).trunc());
 }
 
 #[test]
