@@ -735,7 +735,11 @@ fn fly(
         MessageWriter<crate::arrow_sights::Sight>,
         ResMut<TrailDice>,
     ),
-    (followers, masters): (Query<&crate::followers::Follower>, Query<(), With<Body>>),
+    (followers, masters, ranks): (
+        Query<&crate::followers::Follower>,
+        Query<(), With<Body>>,
+        Query<&fight::Ranked>,
+    ),
 ) {
     // Not followed (#4407): the effects' objects 776 and 778 of `+0x68` 0 stop the arrows 3069 to
     // 3071, and the spell 24's deflection makes an object 877 in one case of five.
@@ -984,7 +988,7 @@ fn fly(
         if let Some(special) = arrow.special.filter(|special| special.art == 1007)
             && let Some(mind) = other
             && arrows::club_knocks(mind.level, experience.level, special.level)
-            && crate::making::may_knock(special.level, mind)
+            && crate::making::may_knock(special.level, mind, crate::making::is_boss(&ranks, on))
             && let Some(record) = tables.as_ref().and_then(|tables| {
                 tables
                     .tables

@@ -157,7 +157,7 @@ fn spread(
         ),
         (Without<Body>, Without<Blasting>, Without<Dies>),
     >,
-    mut hits: MessageWriter<fight::Hit>,
+    (ranks, mut hits): (Query<&fight::Ranked>, MessageWriter<fight::Hit>),
 ) {
     for (entity, mut blasting) in &mut blasts {
         blasting.time += time.delta_secs();
@@ -206,7 +206,12 @@ fn spread(
                     object: true,
                 });
             }
-            if crate::making::knocks_back(&mut dice.0, blasting.art_level, mind) {
+            if crate::making::knocks_back(
+                &mut dice.0,
+                blasting.art_level,
+                mind,
+                crate::making::is_boss(&ranks, target),
+            ) {
                 // Its hit clip `0xAF` at three times the rate (#3141).
                 crate::making::hit_clip(&mut commands, target, blasting.blast.strength);
                 commands

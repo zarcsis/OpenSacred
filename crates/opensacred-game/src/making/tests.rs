@@ -439,3 +439,30 @@ fn a_point_wants_a_straight_way_a_place_to_stand_and_the_makers_floor() {
     assert!(!point_reached((here, None), (point, floor), (open, open)));
     assert!(point_reached((here, floor), (point, floor), (open, open)));
 }
+
+#[test]
+fn a_boss_by_its_rank_is_knocked_back_at_a_lower_chance() {
+    use bevy::ecs::system::RunSystemOnce;
+    let mut world = World::new();
+    let boss = world.spawn(fight::Ranked(fight::Rank::Boss)).id();
+    let champion = world.spawn(fight::Ranked(fight::Rank::Champion)).id();
+    let common = world.spawn_empty().id();
+    let bosses = world
+        .run_system_once(move |ranks: Query<&fight::Ranked>| {
+            [boss, champion, common].map(|entity| is_boss(&ranks, entity))
+        })
+        .unwrap();
+    assert_eq!(bosses, [true, false, false]);
+    // A kick of the level 1 at a goblin of level 10: 50 % at a common creature, 50/1.3 at a boss.
+    let mut mind = Mind::new(Vec3::ZERO, 0, (true, false), None, [70.0, 180.0], (76, 8));
+    mind.thinks.level = 10;
+    let knocks = |boss| {
+        let mut dice = Rng::of(50, 39, 10);
+        (0..10_000)
+            .filter(|_| knocks_back(&mut dice, 1, &mind, boss))
+            .count()
+    };
+    assert!((4_700..5_300).contains(&knocks(false)));
+    assert!((3_600..4_200).contains(&knocks(true)));
+    assert!(may_knock(1, &mind, true));
+}
