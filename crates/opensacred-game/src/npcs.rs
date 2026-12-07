@@ -1132,10 +1132,10 @@ fn taken_out(item: u32, category: u8, kind: Option<u8>) -> bool {
             || (4067..=4072).contains(&item))
 }
 
-/// The skill whose level lessens the shortfall of a creature's weapon's level, by the class of
-/// what it holds `class` and its items in their hands with their values, left hand first
-/// (`opensacred_rules::fight::weapon_skill`, `0x578ED0`; #844).
-fn skill_of(class: u8, holding: &[(InHand, Option<fight::ItemValues>)]) -> u8 {
+/// The weapons of a creature's items in their hands `holding` with their values, as its weapon
+/// skills test them (`opensacred_rules::fight::Wielded`, `0x566070`, `0x578ED0`; #844): its right
+/// hand's family, and its weapons' families and kinds, left hand first.
+fn wielded_of(holding: &[(InHand, Option<fight::ItemValues>)]) -> opensacred_rules::fight::Wielded {
     let family = |held: &(InHand, Option<fight::ItemValues>)| held.1.map_or(0, |v| v.family);
     let right = holding
         .iter()
@@ -1146,11 +1146,11 @@ fn skill_of(class: u8, holding: &[(InHand, Option<fight::ItemValues>)]) -> u8 {
         .filter(|held| held.0.category == WEAPON)
         .collect();
     weapons.sort_by_key(|held| held.0.hand != Hand::Left);
-    let weapons: Vec<(u8, u8)> = weapons
+    let weapons = weapons
         .into_iter()
         .map(|held| (family(held), held.0.kind.unwrap_or(0)))
         .collect();
-    opensacred_rules::fight::weapon_skill(class, right, &weapons)
+    opensacred_rules::fight::Wielded { right, weapons }
 }
 
 /// Whether an NPC holds a ranged weapon, its items in their hands ([`ranged`]).
@@ -5793,7 +5793,7 @@ impl Npcs {
                 .filter(|(_, worn)| self.gear.get(&worn.item).is_none_or(|gear| gear.counts))
                 .map(|(index, worn)| values(index, worn))
                 .collect(),
-            skill: skill_of(class, &in_hands),
+            wielded: wielded_of(&in_hands),
             sets: Default::default(),
             // On foot as it starts; `equipment::refit` seats it.
             mounted: false,
@@ -15991,7 +15991,7 @@ impl Arms {
                 )
                 .map(|(class, values)| fight::ItemValues { class, ..values })
                 .collect(),
-            skill: skill_of(class, &self.holding),
+            wielded: wielded_of(&self.holding),
             // A creature not a player's takes no set's bonus (`0x57AE56`).
             sets: Default::default(),
             mounted: self.mounted,
