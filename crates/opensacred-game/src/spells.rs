@@ -553,13 +553,11 @@ fn balls(
                         ranged: false,
                         art: None,
                         fixed: Some(damages),
-                        sure: true,
-                        poison: false,
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
                         ward: true,
-                        hurled: false,
                         object: true,
                         mount: false,
-                        marks: false,
                     });
                 }
                 // The bomb trap's blast (`explosions`).
@@ -756,13 +754,11 @@ fn pentagrams(
                 ranged: false,
                 art: None,
                 fixed: Some(pentagram.damages),
-                sure: true,
-                poison: false,
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
         }
         commands.entity(entity).despawn();
@@ -3028,13 +3024,11 @@ fn act(
                     ranged: false,
                     art: None,
                     fixed: Some(damages),
-                    sure: true,
-                    poison: false,
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
                     ward: true,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
                 crate::lightning_strikes::strike(
                     &mut commands,
@@ -3258,13 +3252,11 @@ fn strike(
                     ranged: false,
                     art: None,
                     fixed: Some(damages),
-                    sure: true,
-                    poison: false,
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
                     ward: opensacred_rules::spells::warded(aura.key),
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
             }
             aura.cooldown = BEAT;
@@ -3292,13 +3284,11 @@ fn strike(
                         ranged: false,
                         art: None,
                         fixed: Some(damages),
-                        sure: true,
-                        poison: false,
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
                         ward: opensacred_rules::spells::warded(aura.key),
-                        hurled: false,
                         object: true,
                         mount: false,
-                        marks: false,
                     });
                 }
                 aura.cooldown = BEAT;
@@ -3354,13 +3344,11 @@ fn strike(
                     ranged: false,
                     art: None,
                     fixed: Some(damages),
-                    sure: true,
-                    poison: false,
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
                     ward: opensacred_rules::spells::warded(aura.key),
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
             }
             if !aura.gives.is_empty() && !given.contains(&(target, aura.key)) {
@@ -3502,13 +3490,11 @@ fn mine(
                 ranged: false,
                 art: None,
                 fixed: Some(mine.damages),
-                sure: true,
-                poison: false,
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
                 ward: true,
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
         }
         crate::explosions::blast(&mut commands, at.translation, false);
@@ -3833,13 +3819,11 @@ fn disk(
                         ranged: false,
                         art: None,
                         fixed: Some(disk.damages),
-                        sure: true,
-                        poison: false,
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
                         ward: true,
-                        hurled: false,
                         object: true,
                         mount: false,
-                        marks: false,
                     });
                     disk.cooldown = BEAT;
                 }
@@ -3995,13 +3979,11 @@ fn disk(
                 ranged: false,
                 art: None,
                 fixed: Some(disk.damages),
-                sure: true,
-                poison: false,
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
                 ward: true,
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
         }
         disk.cooldown = BEAT;
@@ -4135,13 +4117,11 @@ fn meteor(
                 ranged: false,
                 art: None,
                 fixed: Some(meteor.damages),
-                sure: true,
-                poison: false,
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
                 ward: true,
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
         }
         commands.entity(entity).despawn();
@@ -4277,13 +4257,11 @@ fn chain(
             ranged: false,
             art: None,
             fixed: Some(chain.damages),
-            sure: true,
-            poison: false,
+            kind: fight::Kind::Plain,
+            word: fight::Word::None,
             ward: true,
-            hurled: false,
             object: true,
             mount: false,
-            marks: false,
         });
         chain.last = target;
         chain.left -= 1;
@@ -4351,13 +4329,11 @@ fn spiral(
                     ranged: false,
                     art: None,
                     fixed: Some(flame.damages),
-                    sure: true,
-                    poison: false,
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
                     ward: true,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
                 struck = true;
             }
@@ -4667,13 +4643,11 @@ pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4],
             ranged: false,
             art: None,
             fixed: Some(share),
-            sure: true,
-            poison: false,
+            kind: fight::Kind::Plain,
+            word: fight::Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount: false,
-            marks: false,
         });
     }
 }

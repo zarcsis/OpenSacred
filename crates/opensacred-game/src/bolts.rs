@@ -819,13 +819,11 @@ fn fly(
                         ranged: false,
                         art: None,
                         fixed: Some(bolt.damages.map(|d| (d * factor).trunc())),
-                        sure: true,
-                        poison: false,
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
                         ward: true,
-                        hurled: false,
                         object: true,
                         mount: false,
-                        marks: false,
                     });
                 }
             }
@@ -962,13 +960,11 @@ fn fly(
                 ranged: false,
                 art: None,
                 fixed: Some(bolt.damages),
-                sure: true,
-                poison: false,
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
                 ward: warded(course.look),
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
         }
         match course.strikes {

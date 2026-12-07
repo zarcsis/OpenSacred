@@ -2012,13 +2012,11 @@ fn scorch(
                 ranged: false,
                 art: None,
                 fixed: Some(damages),
-                sure: true,
-                poison: false,
+                kind: crate::fight::Kind::Plain,
+                word: crate::fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
             struck = true;
         }

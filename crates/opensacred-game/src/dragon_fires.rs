@@ -526,13 +526,11 @@ fn strike(
                 ranged: false,
                 art: None,
                 fixed: Some(fire.damages),
-                sure: true,
-                poison: false,
+                kind: crate::fight::Kind::Plain,
+                word: crate::fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: false,
-                marks: false,
             });
         }
     }

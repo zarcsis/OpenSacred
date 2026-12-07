@@ -15133,13 +15133,11 @@ fn strike(
                 });
                 hits.write(fight::Hit {
                     fixed: None,
-                    sure: false,
-                    poison: false,
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
                     ward: false,
-                    hurled: false,
                     object: false,
                     mount: false,
-                    marks: false,
                     attacker: entity,
                     target: strikes.target,
                     share: npc.hits.share,

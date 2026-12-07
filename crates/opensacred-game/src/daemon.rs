@@ -179,13 +179,11 @@ fn drown(
                     0.0,
                     0.0,
                 ]),
-                sure: true,
-                poison: false,
+                kind: crate::fight::Kind::Plain,
+                word: crate::fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: false,
-                marks: false,
             });
         }
     }

@@ -2045,13 +2045,11 @@ fn make(
         let due = |point: f32, done: f32| at_tick && blended && arts::due(point, done);
         let hit = |target: Entity, playing: &Playing| fight::Hit {
             fixed: None,
-            sure: false,
-            poison: false,
+            kind: fight::Kind::Art,
+            word: fight::Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount: false,
-            marks: true,
             attacker: hero,
             target,
             share: playing.factor,
@@ -2444,8 +2442,7 @@ fn make(
                     hits.write(fight::Hit {
                         share: 1.0,
                         fixed: Some([to_f32(drain), 0.0, 0.0, 0.0]),
-                        sure: true,
-                        marks: false,
+                        kind: fight::Kind::Plain,
                         ..hit(playing.target, &playing)
                     });
                     // Her health by her own event 6 of the sub-kind 3, the heal's, which cures
@@ -3117,13 +3114,11 @@ fn make(
                                 ranged: false,
                                 art: None,
                                 fixed: Some(damages),
-                                sure: true,
-                                poison: false,
+                                kind: fight::Kind::Plain,
+                                word: fight::Word::None,
                                 ward: false,
-                                hurled: false,
                                 object: false,
                                 mount: false,
-                                marks: false,
                             });
                             if !mind.big && knocks_back(&mut dice.0, playing.level, mind) {
                                 hit_clip(&mut commands, entity, arts::CANNON_KNOCK);
@@ -3412,8 +3407,7 @@ fn make(
                                 }
                                 hits.write(fight::Hit {
                                     fixed: None,
-                                    sure: false,
-                                    poison: false,
+                                    word: fight::Word::None,
                                     ward: false,
                                     share: factor,
                                     ..hit(entity, &playing)
@@ -3461,8 +3455,7 @@ fn make(
                                 hits.write(fight::Hit {
                                     share: 1.0,
                                     fixed: Some([damage, 0.0, 0.0, 0.0]),
-                                    sure: true,
-                                    marks: false,
+                                    kind: fight::Kind::Plain,
                                     ..hit(entity, &playing)
                                 });
                             }
@@ -4282,13 +4275,11 @@ fn blades(
         {
             hits.write(fight::Hit {
                 fixed: None,
-                sure: false,
-                poison: false,
+                kind: fight::Kind::Art,
+                word: fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: false,
-                marks: true,
                 attacker: hero,
                 target: entity,
                 share: playing.factor,
@@ -4530,13 +4521,11 @@ fn knock(
                     ranged: false,
                     art: None,
                     fixed: None,
-                    sure: true,
-                    poison: false,
+                    kind: fight::Kind::Flung,
+                    word: fight::Word::None,
                     ward: false,
-                    hurled: false,
                     object: false,
                     mount: false,
-                    marks: true,
                 });
                 // Its dying clip at the rate 1.0 (`0x44DFE0`'s blows, #3141).
                 commands

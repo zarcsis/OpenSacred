@@ -358,18 +358,16 @@ fn fly(
                 target,
                 share: flight.art.1,
                 ranged: false,
-                art: Some(flight.art.0),
-                fixed: Some(fixed),
                 // The arts' roll by the thrower's `A` of what he holds now, the weapon out of his
                 // hand, while his action is the art's; none after (the kind 3 never takes the
                 // plain one).
-                sure: !in_art,
-                poison: false,
+                art: in_art.then_some(flight.art.0),
+                fixed: None,
+                kind: fight::Kind::Hurled(fixed),
+                word: fight::Word::None,
                 ward: false,
-                hurled: true,
                 object: false,
                 mount: false,
-                marks: true,
             });
             // The object 864 at it (`0x44E570`).
             sparks.write(crate::hit_sparks::Spark {
