@@ -4652,13 +4652,17 @@ pub fn combat_with(
     }
     // The night form's speeds, after the skills (`0x57CA23`).
     let slows = if base.night { NIGHT_SLOWS } else { 0.0 };
-    // The Dwarf burrowed stands: his pace 0 at every update (`0x56377E`).
-    if effects
+    // The three speeds held within their bounds; the Dwarf burrowed stands, his pace 0 at every
+    // update after them (`0x56377E`).
+    let faster = holds.sets.faster();
+    let pace = if effects
         .iter()
         .any(|effect| effect.id == crate::spells::BURROWED)
     {
-        pace = slows;
-    }
+        0.0
+    } else {
+        bounded(pace - slows, base.id, (faster, true))
+    };
     Combat {
         attack: multiplied(attack, attack_times),
         defence: multiplied(defence, defence_times),
@@ -4668,16 +4672,48 @@ pub fn combat_with(
         damping: base
             .damping
             .map(|by_difficulty| by_difficulty[rules.of.index()]),
-        speed: (speed - slows).clamp(100.0, 220.0),
-        pace: pace - slows,
+        // As its getter reads it, held at the plain most whatever the flag (`0x58505F`).
+        speed: bounded(speed - slows, base.id, (faster, false)).min(SPEED_MOST),
+        pace,
         multipliers,
         resistance_factors,
         spells,
-        cast: cast - slows,
+        cast: bounded(cast - slows, base.id, (faster, false)),
         attributes: a,
         attack_factor: attack_times,
         defence_factor: defence_times,
     }
+}
+
+/// The most of a creature's stored speeds, the attack speed, the casts' rate and the pace, and
+/// the most with the set's flag [`crate::set_bonuses::FASTER`] (`0x57D14E`–`0x57D1AD`).
+pub const SPEED_MOST: f32 = 220.0;
+pub const SPEED_MOST_FASTER: f32 = 260.0;
+/// The least of a creature's three speeds, and the Wood Elf's, the type 5's (`0x57D1B1`–`0x57D1DF`,
+/// `0x57D299`–`0x57D2B6`).
+pub const SPEED_LEAST: f32 = 100.0;
+pub const SPEED_LEAST_WOOD_ELF: f32 = 80.0;
+
+/// A creature of type `id`'s stored speed `value` held within its bounds at the end of the
+/// recomputation (`0x57D148`–`0x57D2B6`; docs/re/fight.md, "The speeds' bounds"): above
+/// [`SPEED_MOST`] it becomes that, or with the set's flag (`faster`) above [`SPEED_MOST_FASTER`]
+/// that, a `pace` above [`SPEED_MOST`] becoming [`SPEED_MOST_FASTER`] with the flag; then at
+/// least [`SPEED_LEAST_WOOD_ELF`] for the type 5 and [`SPEED_LEAST`] for any other. A horse's
+/// pace, held at 380 or 420 by the original, comes from its row (`crate::horses::Row::pace`).
+pub fn bounded(value: f32, id: u32, (faster, pace): (bool, bool)) -> f32 {
+    let capped = if !faster {
+        value.min(SPEED_MOST)
+    } else if pace && value > SPEED_MOST {
+        SPEED_MOST_FASTER
+    } else {
+        value.min(SPEED_MOST_FASTER)
+    };
+    let least = if id == 5 {
+        SPEED_LEAST_WOOD_ELF
+    } else {
+        SPEED_LEAST
+    };
+    capped.max(least)
 }
 
 /// The double 0.01 by which the pace's factor takes an armour's template's scale (`0x890F58`).

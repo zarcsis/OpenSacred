@@ -263,7 +263,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 51 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 51 | 3 | A multiplier (+0xE6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15% {T1074} ; +35% {T1074} |  |
 | 51 | 4 | pace (+0x40) | = ⌊pace × 1.15·D⌋ | +15 {T1100} ; +35 {T1100} | pace = ⌊pace × 1.15·D⌋ (0x55E0F0(1.15) times the pace); the text announces +⌊15·D⌋ attack speed (T1100). |
-| 51 | 6 | flags +0x148 bit(s) | or 0x10000 | 40 {T1098} ; 40 {T1098} | Bit 0x10000 (reader 0x57D153 in the recomputation, not read). |
+| 51 | 6 | flags +0x148 bit(s) | or 0x10000 | 40 {T1098} ; 40 {T1098} | Bit 0x10000: the stored speeds capped at 260 in place of 220 (reader 0x57D153 in the recomputation; docs/re/fight.md, "The speeds' bounds"). |
 | 52 | 2 | skill 31's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9430}: +5 ; {T9430}: +11 |  |
 | 52 | 3 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
 | 52 | 4 | — (text only in 0x571710) | — | {T1130}: +100 ; {T1130}: +233 | Text only here; the map's radius +100·D (M13). |
@@ -394,7 +394,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x2000` | 40 ≥ 4 | `TIERSCHRECK` | `0x543E4D`, the idle take-up, on the creature that weighs a Wood Elf, not on her (docs/re/fight.md, "Who fights: the test of the levels") |
 | `0x4000` | 58 ≥ 6 | `UI_SET_FLUCHT` | `0x4E1052` (the melee's flight, docs/re/fight.md) |
 | `0x8000` | 59 ≥ 6 | `UI_SET_FLIEGEN` | `0x519A5E` (the Daemon's 1094: its time `min(29 + L, 180)` times `1 + 0.4·D`, docs/re/arts.md, "The Daemon's"; its tooltip leaves the factor out), the one test of the bit that a scan of the loads and tests of `+0x4F0` and `+0x148` finds (read 2026-11-23 for #3136) |
-| `0x10000` | 51 ≥ 6 | T1098 | `0x57D153` (the recomputation) |
+| `0x10000` | 51 ≥ 6 | T1098 | `0x57D153` (the recomputation's caps of the three speeds, docs/re/fight.md, "The speeds' bounds") |
 | `0x20000` | 43 ≥ 6 | T8220 | `0x57B025` (the Gladiator's effect 40 with 1015), `0x57C48F`, `0x586EC5` |
 | `0x80000` | 40 ≥ 6 | T1073 | `0x565B51` (the most health ×104/100) |
 | `0x100000` | 41 ≥ 5, 44 ≥ 3, 59 ≥ 3, 65 ≥ 3 | `MAGIEABWEHR` | `0x5618A1` (M17) |
