@@ -1679,4 +1679,64 @@ mod tests {
         assert!(world.get::<Dies>(plain).is_some());
         assert!(world.get::<Dies>(theirs).is_some());
     }
+
+    #[test]
+    fn a_raised_deads_kill_raises_its_victim_in_one_case_of_two_a_level_below_it() {
+        let mind = |flags, level| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                flags,
+                (false, true),
+                None,
+                [70.0, 180.0],
+                (76, 3),
+            );
+            mind.level = level;
+            mind
+        };
+        let follower = |master| Follower {
+            master,
+            stepping_off: false,
+            escorted: false,
+            listed: false,
+        };
+        let mut rose = [false; 2];
+        for seed in 0..32 {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .add_message::<crate::fight::Kill>()
+                .insert_resource(Dice(Rng::of(seed, 0, 0)))
+                .add_systems(Update, chain);
+            let world = app.world_mut();
+            let hero = world.spawn_empty().id();
+            let raised = world
+                .spawn((follower(hero), mind(minds::FOLLOWS | RAISED, 10)))
+                .id();
+            let hired = world.spawn((follower(hero), mind(minds::FOLLOWS, 10))).id();
+            let [first, second] = [(); 2].map(|()| world.spawn_empty().id());
+            // A strike's kill by the hero's follower, which earns it nothing, raises as well.
+            for (killer, victim) in [(raised, first), (hired, second)] {
+                world.write_message(crate::fight::Kill {
+                    killer,
+                    victim,
+                    worth: crate::fight::Worth([10, 0]),
+                    level: 3,
+                    rank: crate::fight::Rank::Common,
+                    earns: false,
+                });
+            }
+            let rises = Rng::of(seed, 0, 0).below(2) == 0;
+            app.update();
+            let world = app.world();
+            let rising = world.get::<Rising>(first);
+            assert_eq!(rising.is_some(), rises, "{seed}");
+            if let Some(rising) = rising {
+                assert_eq!((rising.master, rising.level), (hero, 9));
+            }
+            // A hired follower's kill raises none.
+            assert!(world.get::<Rising>(second).is_none());
+            rose[usize::from(rises)] = true;
+        }
+        assert_eq!(rose, [true, true]);
+    }
 }
