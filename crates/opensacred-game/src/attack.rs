@@ -128,8 +128,9 @@ pub struct Striking {
     /// original's load plays the slot in play anew (docs/re/saves.md, "What a load gives back of
     /// the doings").
     resume: bool,
-    /// The world's ticks since its shot's arrow left, the frame that loosed it aside, by which
-    /// an unheld shot's action ends (`minds::strike_ends`); none before.
+    /// The world's ticks since the first tick at or after the frame its shot's arrow left, at
+    /// which the original's leaves (`0x4DD90E`), by which an unheld shot's action ends
+    /// (`minds::strike_ends`); none before that tick.
     after: Option<u8>,
     /// Whether its shot's action is over, its clip playing out (`0x4DCB80`'s sub-state 2) as
     /// the attack decides anew.
@@ -245,7 +246,7 @@ impl crate::doings::Saves for Striking {
             bolt: saved.bolt,
             rate: saved.rate,
             resume: true,
-            after: saved.loosed.then_some(0),
+            after: None,
             over: false,
         })
     }
@@ -660,8 +661,8 @@ fn engage(
             let due = ticked
                 && !arrow
                 && minds::hit_due(striking.fractions, striking.struck, done, class, true);
-            if ticked && let Some(after) = striking.after.as_mut() {
-                *after = after.saturating_add(1);
+            if ticked && striking.loosed {
+                striking.after = Some(striking.after.map_or(0, |after| after.saturating_add(1)));
             }
             // Its shot's arrow leaves the bow at the frame its clip reaches its share for it, its
             // first fraction as a creature's (`minds::loose_at`, `0x4DD90E`), or its repaired
@@ -684,7 +685,7 @@ fn engage(
                 );
                 striking.loosed = true;
                 striking.struck = 1;
-                striking.after = Some(0);
+                striking.after = ticked.then_some(0);
                 blows.write(crate::sfx::Blow::Shot { shooter: hero });
                 shots.write(crate::arrows::Loose {
                     shooter: hero,
@@ -776,12 +777,11 @@ fn engage(
             }
             // Its shot, the button held and its target alive and hostile, or its flag set whatever
             // both, no art's arrow and its bolts' effect still on it, goes on: at the first tick
-            // with less
-            // than 0.1 s of its clip left, the clip plays again an eighth in at its attack speed
-            // times its chain as it was, the chain raised by 0.1 up to 1.5, the flag cleared, and
-            // looses anew; a shot of the effect 17 or of a gun from its start at the speed it had
-            // (`0x4DFC8D`, `0x4DF306`, `0x4DF109`; seen, #3563, #3568). A plain click while it
-            // plays goes on with nothing: its own shot follows the shot's end.
+            // with less than 0.1 s of its clip left, the clip plays again an eighth in at its
+            // attack speed times its chain as it was, the chain raised by 0.1 up to 1.5, the flag
+            // cleared, and looses anew; a shot of the effect 17 or of a gun from its start at the
+            // speed it had (`0x4DFC8D`, `0x4DF306`, `0x4DF109`; seen, #3563, #3568). A plain click
+            // while it plays goes on with nothing: its own shot follows the shot's end.
             if ranged
                 && ticked
                 && striking.struck > 0
