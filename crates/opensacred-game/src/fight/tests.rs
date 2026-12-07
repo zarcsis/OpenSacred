@@ -1914,6 +1914,26 @@ fn a_poisons_tick_from_a_poisoner_beyond_1500_or_hired_takes_nothing() {
 }
 
 #[test]
+fn a_poisons_tick_takes_from_its_dying_poisoner_and_nothing_from_a_gone_one() {
+    // docs/re/fight.md, "The poison": the tick is sent from the poisoner as it stands; its entry
+    // drops it where the poisoner names no object.
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = hero_in(world);
+    let poisoner = creatures_of(world, 5, 1)[0];
+    let tick = Hit {
+        word: Word::Tick,
+        ..hit_of(poisoner, hero, Some([0.0, 0.0, 0.0, 8.0]))
+    };
+    app.world_mut()
+        .entity_mut(poisoner)
+        .insert(crate::npcs::Dies::default());
+    assert!(takes(&mut app, tick));
+    app.world_mut().despawn(poisoner);
+    assert!(!takes(&mut app, tick));
+}
+
+#[test]
 fn a_creatures_hit_takes_by_the_sides_turned_over_and_a_ridden_horse_stands_by_its_rider() {
     let mut app = resolving();
     let world = app.world_mut();
