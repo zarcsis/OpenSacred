@@ -548,6 +548,32 @@ pub struct Clips {
 }
 
 impl Clips {
+    /// Clips of no graph and no clip, their idle, walk and run at the nodes 0 to 2, played by
+    /// `player`, for the tests, which give them the clips they play.
+    #[cfg(test)]
+    pub(crate) fn played_by(player: Entity) -> Self {
+        let node = AnimationNodeIndex::new;
+        Self {
+            graph: Handle::default(),
+            idle: node(0),
+            stance: None,
+            moving: [(Handle::default(), node(1)), (Handle::default(), node(2))],
+            attacks: Vec::new(),
+            bolts: [None, None],
+            arts: Vec::new(),
+            dying: Vec::new(),
+            pickup: None,
+            riding: [None, None, None],
+            riding_attack: None,
+            knocked: None,
+            defend: None,
+            hit: None,
+            soaring: None,
+            carried: None,
+            player: Some(player),
+        }
+    }
+
     /// The idle clip's node.
     pub fn idle(&self) -> AnimationNodeIndex {
         self.idle

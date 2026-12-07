@@ -375,9 +375,10 @@ fn shooter(hit: &Hit) -> Option<Entity> {
     (hit.ranged && hit.fixed_damages().is_none()).then_some(hit.attacker)
 }
 
-/// A creature killed by another that is no hero (#690): the killer, which earns the victim's
-/// experience (the event `0x10D`, `0x5311F5`), and what the victim was worth, its level and its
-/// rank.
+/// A creature killed by another that is no hero (#690), the hero's follower too, whose kill a
+/// raised dead's raising chains (`followers`, #4354): the killer, the victim, what the victim was
+/// worth, its level and its rank, and whether the killer earns its experience (the event
+/// `0x10D`, `0x5311F5`).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kill {
     pub killer: Entity,
@@ -385,6 +386,10 @@ pub struct Kill {
     pub worth: Worth,
     pub level: u32,
     pub rank: Rank,
+    /// Whether the killer earns the victim's experience: not the hero's follower by a strike,
+    /// whose kill's experience goes to the hero (docs/re/fight.md, "Who is sent the
+    /// experience"), nor one of a victim of no worth.
+    pub earns: bool,
 }
 
 /// A player's hero knocked down by a heavy blow (`0x56E366`–`0x56E8CC`, #2311): the seconds it
@@ -2045,15 +2050,20 @@ fn death(
         };
         kills::gains(killed_by, raised, rises.is_some())
     };
-    if gains.earner == Some(Earner::Killer)
-        && let Some(&worth) = struck.worth
-    {
+    // A creature's kill, the hero's follower's too, whose raising may chain on it
+    // (`0x534D71`–`0x534E9B`); none where the victim rises again.
+    if !striker.hero && gains.earner.is_some() {
         kills.write(Kill {
             killer: hit.attacker,
             victim: hit.target,
-            worth: if gains.worth { worth } else { Worth([0, 0]) },
+            worth: struck
+                .worth
+                .copied()
+                .filter(|_| gains.worth)
+                .unwrap_or(Worth([0, 0])),
             level: health.level,
             rank: rank_of,
+            earns: gains.earner == Some(Earner::Killer) && struck.worth.is_some(),
         });
     }
     // The foe the hero or its follower kills, which the statistics window's last foe and
@@ -2301,15 +2311,14 @@ fn suddenly_killed(
         }
     } else {
         dies.by_creature = true;
-        if let Some(&worth) = worth {
-            kills.write(Kill {
-                killer,
-                victim: target,
-                worth,
-                level: health.level,
-                rank: rank.map_or(Rank::Common, |rank| rank.0),
-            });
-        }
+        kills.write(Kill {
+            killer,
+            victim: target,
+            worth: worth.copied().unwrap_or(Worth([0, 0])),
+            level: health.level,
+            rank: rank.map_or(Rank::Common, |rank| rank.0),
+            earns: worth.is_some(),
+        });
     }
 }
 

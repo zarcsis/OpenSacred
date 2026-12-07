@@ -15343,7 +15343,7 @@ pub(crate) fn earn(
         return;
     };
     let rules = &npcs.fight;
-    for kill in kills.read() {
+    for kill in kills.read().filter(|kill| kill.earns) {
         let Ok((
             points,
             ranked,
