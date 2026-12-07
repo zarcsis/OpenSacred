@@ -3930,6 +3930,22 @@ impl Combat {
         self
     }
 
+    /// These values as a strike meets them where their creature plays its defending clip, the
+    /// slots 53 to 65, a parry's, a script's or the hero's own (`0x56B96A`–`0x56B9A5`, #2487),
+    /// after the two's records: `D` times [`PARRY_DEFENCE`], a hero's also times
+    /// [`HERO_DEFENCE`], with each of its four resistances times [`HERO_RESISTANCE`]
+    /// (`0x56C6B4`–`0x56C70F`, #3392).
+    pub fn defending(mut self, hero: bool) -> Self {
+        self.defence *= PARRY_DEFENCE;
+        if hero {
+            self.defence *= HERO_DEFENCE;
+            for resistance in &mut self.resistance {
+                *resistance *= HERO_RESISTANCE;
+            }
+        }
+        self
+    }
+
     /// The speed of its attack's clip (`0x4E4CF0`): its attack speed over 100, which the caller
     /// takes times the chain of an archer's shots (`+0x210`, 1 for any other strike).
     pub fn clip_speed(&self) -> f32 {
@@ -4843,11 +4859,12 @@ impl Default for Blow {
 /// or a script's (`0x56B96A`–`0x56B9A5`, #2487): its `D` doubles against a strike.
 pub const PARRY_DEFENCE: f32 = 2.0;
 
-/// The further factor of a hero's defence in its defending clip, its own under Shift
-/// (`0x56B96A`–`0x56B9A5`, the float 4.0 at `0x89098C`; #3392): its `D` times [`PARRY_DEFENCE`]
-/// times this, eight times; and the factor of each of its four resistances (`0x56C6B4`–
-/// `0x56C70F`), twice.
+/// The further factor of a hero's defence in its defending clip (`0x56B96A`–`0x56B9A5`, the
+/// float at `0x89098C`; #3392): its `D` times [`PARRY_DEFENCE`] times this ([`Combat::defending`]).
 pub const HERO_DEFENCE: f32 = 4.0;
+
+/// The factor of each of a hero's four resistances in its defending clip (`0x56C6B4`–`0x56C70F`,
+/// #3392; [`Combat::defending`]).
 pub const HERO_RESISTANCE: f32 = 2.0;
 
 /// The factor by which a strike weighs its defender's defence and resistances by the levels
