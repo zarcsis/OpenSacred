@@ -2270,6 +2270,16 @@ pub fn bleed_value(record: &WeaponArt, level: u32) -> f32 {
     narrow(10.0 * f64::from(level).mul_add(step, base))
 }
 
+/// The Vampiress's death's kiss, whose bleeding alone strikes as a plain strike.
+pub const KISS: u32 = 1033;
+
+/// Whether a bleeding keyed by the art `art` strikes as an effect's tick, of the second word 17,
+/// which meets no resistance and leeches nothing: every one but the kiss's [`KISS`]
+/// (`0x560528`–`0x560538`; docs/re/fight.md, "The rare effects").
+pub fn bleed_ticks(art: u32) -> bool {
+    art != KISS
+}
+
 /// A step of `dt` seconds of the bleeding of the value `value` whose gathered whole is `whole`
 /// (`0x560340`): `whole` grows by `⌊100·v·dt⌋`, and once it is 100 or more and above `99·v` it
 /// strikes for `⌊whole/100⌋` physical and keeps the rest of 100; the new whole and the strike.

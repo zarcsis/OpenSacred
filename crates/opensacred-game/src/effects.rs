@@ -48,6 +48,16 @@ impl Effects {
         }
     }
 
+    /// Adds `effect` from `source` for `seconds` at the list's end, as `0x582D50` adds an effect
+    /// of an adder's creature.
+    pub fn add_from(&mut self, effect: Effect, seconds: f32, source: Entity) {
+        self.0.push(Timed {
+            effect,
+            left: seconds,
+            source: Some(source),
+        });
+    }
+
     /// Adds `effect` for `seconds` at the list's end; the Daemon's form 50 alone, a second
     /// renewing the first's seconds (`0x582D50` at `0x584B16`, docs/re/arts.md, "The effects", 50;
     /// #3897), so that 1094's two leave one, whose countdown comes in the form's last seconds.
@@ -314,25 +324,22 @@ impl Effects {
         self.0.iter().map(|timed| timed.effect).collect()
     }
 
-    /// A step of `seconds` of each bleeding (the effect 23, `opensacred_rules::arts::bleed`): the
-    /// physical damage its strikes take in all, of the strikes' and the kiss's, and of the
-    /// scripts', keyed by no art and of no source, which its bearer strikes itself with
-    /// (`0x5604FB`).
-    fn bleed(&mut self, seconds: f32) -> (u32, u32) {
-        let (mut struck, mut own) = (0, 0);
+    /// A step of `seconds` of each bleeding (the effect 23, `opensacred_rules::arts::bleed`): each
+    /// strike's physical damage, the creature that gave its bleeding, none for the scripts'
+    /// (`0x5604F5`–`0x560501`), and whether it strikes as an effect's tick, every one but the
+    /// kiss's (`opensacred_rules::arts::bleed_ticks`).
+    fn bleed(&mut self, seconds: f32) -> Vec<(u32, Option<Entity>, bool)> {
+        let mut strikes = Vec::new();
         for timed in &mut self.0 {
             if timed.effect.id == opensacred_rules::arts::BLEEDS {
                 let (whole, strike) =
                     opensacred_rules::arts::bleed(timed.effect.whole, timed.effect.value, seconds);
                 timed.effect.whole = whole;
-                if timed.source.is_none() && timed.effect.art == 0 {
-                    own += strike.unwrap_or(0);
-                } else {
-                    struck += strike.unwrap_or(0);
-                }
+                let ticks = opensacred_rules::arts::bleed_ticks(timed.effect.art);
+                strikes.extend(strike.map(|strike| (strike, timed.source, ticks)));
             }
         }
-        (struck, own)
+        strikes
     }
 
     /// A step of `seconds` of each poison (the effect 30, `opensacred_rules::fight::poison_tick`):
@@ -457,8 +464,8 @@ fn script_bleedings(
 }
 
 /// The strike of a bleeding's `damage`, fixed and physical, which rolls no hit (the event 5), from
-/// `attacker`, of the poison's own kind 17 where `own` (`0x56052C`).
-fn bled(attacker: Entity, target: Entity, damage: u32, own: bool) -> fight::Hit {
+/// `attacker`, an effect's tick of the second word 17 where `ticks` (`0x56052C`).
+fn bled(attacker: Entity, target: Entity, damage: u32, ticks: bool) -> fight::Hit {
     fight::Hit {
         attacker,
         target,
@@ -472,7 +479,7 @@ fn bled(attacker: Entity, target: Entity, damage: u32, own: bool) -> fight::Hit 
             0.0,
         ]),
         kind: fight::Kind::Plain,
-        word: if own {
+        word: if ticks {
             fight::Word::Tick
         } else {
             fight::Word::None
@@ -483,29 +490,27 @@ fn bled(attacker: Entity, target: Entity, damage: u32, own: bool) -> fight::Hit 
 }
 
 /// Each creature's bleeding at each tick of the world (the creature's update `0x5375C0` at
-/// `0x537F07`, `0x560340`): an NPC's strikes' and kiss's bleeding sends it the strike of its
-/// physical damage from the hero, the death's kiss's giver; a script's, the hero's too, from the
-/// bearer itself, of the kind 17 (`0x5604FB`, `0x56052C`; #3444). Each rolls no hit.
+/// `0x537F07`, `0x560340`): each bleeding's strike of its physical damage goes from the creature
+/// that gave it, an open wound's striker or the death's kiss's giver, else from the bearer itself,
+/// as a script's (`0x5604F5`–`0x560501`, #3444); an effect's tick of the second word 17, which
+/// meets no resistance and leeches nothing, but the kiss's (`0x560528`–`0x560538`; docs/re/
+/// fight.md, "The rare effects"). Each rolls no hit.
 fn bleed(
     tick: Res<WorldTick>,
     mut hits: MessageWriter<fight::Hit>,
-    heroes: Query<Entity, With<Body>>,
-    mut creatures: Query<(Entity, &mut Effects, Has<Body>), Without<npcs::Dies>>,
+    mut creatures: Query<(Entity, &mut Effects), Without<npcs::Dies>>,
 ) {
-    let (Some(seconds), Some(hero)) = (tick.seconds, heroes.iter().next()) else {
+    let Some(seconds) = tick.seconds else {
         return;
     };
-    for (entity, mut effects, is_hero) in &mut creatures {
-        let (struck, own) = effects
+    for (entity, mut effects) in &mut creatures {
+        let strikes = effects
             .bypass_change_detection()
             .bleed(seconds.min(STEP_AT_MOST));
-        if struck > 0 && !is_hero {
-            debug!("effects: {entity} bleeds {struck}");
-            hits.write(bled(hero, entity, struck, false));
-        }
-        if own > 0 {
-            debug!("effects: {entity} bleeds {own} by itself");
-            hits.write(bled(entity, entity, own, true));
+        for (strike, source, ticks) in strikes {
+            let attacker = source.unwrap_or(entity);
+            debug!("effects: {entity} bleeds {strike} from {attacker}");
+            hits.write(bled(attacker, entity, strike, ticks));
         }
     }
 }
@@ -815,19 +820,20 @@ mod tests {
         let mut effects = Effects::default();
         effects.bleed_by_script(10.0, 600.0);
         // From the whole 1, 300 gathered each 0.3 s: the fourth step passes 990 and strikes 12,
-        // all of its own, none of another's.
-        let steps: Vec<(u32, u32)> = (0..4).map(|_| effects.bleed(0.3)).collect();
-        assert_eq!(steps, [(0, 0), (0, 0), (0, 0), (0, 12)]);
-        // A strike's wound beside it strikes from its giver.
+        // of no source, a tick.
+        let steps: Vec<_> = (0..4).map(|_| effects.bleed(0.3)).collect();
+        assert_eq!(steps, [vec![], vec![], vec![], vec![(12, None, true)]]);
+        // A strike's wound strikes from its giver, a tick too; the kiss's from its giver, no tick.
         let giver = Entity::from_raw_u32(7).expect("an entity");
         let mut wounded = Effects::default();
         assert!(wounded.wound(10.0, 5.0, giver));
-        let mut strikes = (0, 0);
-        for _ in 0..4 {
-            let (struck, own) = wounded.bleed(0.3);
-            strikes = (strikes.0 + struck, strikes.1 + own);
-        }
-        assert_eq!(strikes, (12, 0));
+        let kiss = Effect {
+            art: opensacred_rules::arts::KISS,
+            ..Effect::new(opensacred_rules::arts::BLEEDS, 10.0)
+        };
+        wounded.add_from(kiss, 5.0, giver);
+        let strikes: Vec<_> = (0..4).flat_map(|_| wounded.bleed(0.3)).collect();
+        assert_eq!(strikes, [(12, Some(giver), true), (12, Some(giver), false)]);
         // `(0, 0)` ends every bleeding, the wound's too.
         effects.stop_bleeding();
         wounded.stop_bleeding();
