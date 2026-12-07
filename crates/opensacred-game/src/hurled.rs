@@ -186,6 +186,15 @@ fn struck_at(
     }
 }
 
+/// Whether the hurled item of the values `item` marks the creature it strikes, `struck`, before
+/// its hit (`+0x2B7` bit `0x80`; `0x56ACD0` at `0x56AE38`, #3385; docs/re/fight.md, "The undead
+/// that rise again"): one of the undead's side whose slot against them admits the thrower's type
+/// (`opensacred_rules::fight::marks_undead`).
+fn marks_undead(struck: opensacred_rules::fight::HurledAt, item: &fight::ItemValues) -> bool {
+    struck.side == opensacred_rules::undead::CLASS
+        && opensacred_rules::fight::marks_undead(std::slice::from_ref(item), struck.thrower)
+}
+
 /// The mark of the type's magicians (`+0x25F`'s low 12 bits), whom the slots against the ranged
 /// count against with those that hold a ranged weapon (`0x80`, docs/re/arts.md, "The art lines
 /// by id").
@@ -346,11 +355,7 @@ fn fly(
                 fixed.map(|d| d.round()),
                 if in_art { "the arts' roll" } else { "no roll" }
             );
-            // Its slot against the undead marks an undead that it strikes (`0x56ACD0` at
-            // `0x56AE38`, #3385).
-            if struck_at.side == opensacred_rules::undead::CLASS
-                && opensacred_rules::fight::marks_undead(std::slice::from_ref(&item), thrower_type)
-            {
+            if marks_undead(struck_at, &item) {
                 commands.entity(target).insert(crate::undead::Marked);
             }
             hits.write(fight::Hit {
@@ -421,5 +426,45 @@ mod tests {
         // Another action, or the thrower's death, ends it at once.
         assert!(!in_the_art(0.1, 0.3, true, true));
         assert!(!in_the_art(0.1, 0.3, false, false));
+    }
+
+    #[test]
+    fn a_hurled_item_of_a_slot_against_the_undead_marks_an_undead_that_it_strikes() {
+        // docs/re/fight.md, "The undead that rise again", "The mark": a slot whose condition's
+        // low byte is the undead's class, 5, whose bits 8 to 11 admit the thrower's type (0 any),
+        // against an opponent of that side, whatever the slot's effect.
+        let item = |condition: u16| {
+            let mut item = fight::ItemValues::default();
+            item.bonuses[3] = opensacred_rules::fight::Bonus {
+                condition,
+                effect: opensacred_rules::fight::CRITICAL,
+                value: 1,
+            };
+            item
+        };
+        let mind = |side: u8| {
+            let mut mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (48, opensacred_rules::undead::CLASS),
+            );
+            mind.side = side;
+            mind
+        };
+        // The Gladiator, the type 1, throws.
+        let at = |side: u8| struck_at(1, Some(&mind(side)), None, false);
+        assert!(marks_undead(at(5), &item(5)));
+        assert!(marks_undead(at(5), &item(0x0105)));
+        // Of the side 5 alone, whatever its class; a slot of another class or of another
+        // holder's type marks nothing.
+        assert!(!marks_undead(at(8), &item(5)));
+        assert!(!marks_undead(at(5), &item(8)));
+        assert!(!marks_undead(at(5), &item(0x0205)));
+        assert!(!marks_undead(at(5), &fight::ItemValues::default()));
+        // A creature of no mind is of the side 0.
+        assert!(!marks_undead(struck_at(1, None, None, false), &item(5)));
     }
 }
