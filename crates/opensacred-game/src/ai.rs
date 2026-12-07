@@ -1267,6 +1267,7 @@ fn think(
                     balance.experience,
                 ),
                 size: other.size,
+                creature: other.creature,
             })
             .collect();
         // The hero's hostiles but itself, as foes and as the Underworld's pairs see them, and its
@@ -1291,6 +1292,7 @@ fn think(
                             balance.experience,
                         ),
                         size: other.size,
+                        creature: other.creature,
                     },
                     minds::Listed {
                         creature: other.creature,
@@ -1353,7 +1355,10 @@ fn think(
             found = door_in_way(here, layered.layer, &seen);
             found.is_some()
         };
-        let thought = mind.think(&senses, clear, door, &mut minds.rng);
+        // A way to its target, round the cells that may not be walked on and through the doors
+        // (`0x4F7710` at `0x544217`).
+        let reached = |to: Spot| way_to(here, way.level, to, &heights);
+        let thought = mind.think(&senses, clear, door, reached, &mut minds.rng);
         if let (true, Some(found)) = (thought.door, found) {
             go_for_door(
                 &mut commands,
