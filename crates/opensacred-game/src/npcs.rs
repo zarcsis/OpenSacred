@@ -7318,6 +7318,19 @@ fn carry_riders(
     }
 }
 
+/// The rate at which an NPC plays its strike's or shot's clip: its attack speed `attack` times its
+/// shot's `chain` and its clip's `share`, or a shot of bolts at its `bolt`'s own rate by its
+/// chained attack speed (`0x4DCCF7`–`0x4DCDCA`), its chain kept from shot to shot as any
+/// archer's (docs/re/fight.md, "At range: the AI's state 8").
+fn clip_rate(
+    attack: f32,
+    chain: f32,
+    share: f32,
+    bolt: Option<opensacred_rules::arts::Bolt>,
+) -> f32 {
+    bolt.map_or(attack * chain * share, |bolt| bolt.rate(attack * chain))
+}
+
 /// How far beside its horse a thrown rider stands, in world units (**estimate**: the original
 /// takes `0x59A3E0`'s point by the horse).
 const THROWN_BESIDE: f32 = 60.0;
@@ -15054,17 +15067,12 @@ fn strike(
             let doubled = strikes.shot.is_some()
                 && mind.is_some_and(|mind| mind.rides && mind.creature == minds::BLACK_RIDER);
             let chain = strikes.shot.unwrap_or(1.0) * if doubled { RIDDEN_SHOT } else { 1.0 };
-            // A shot of bolts at its bolt's own rate by its attack speed, its chain started anew
-            // as the creatures' decision sends it to each (`0x4DCB80`, `0x53A159`; seen: the ice
-            // druid's BFG's at 2.1, its attack speed 140, shot after shot).
             // The Dwarf's sword strike that begins its attack at its share (`0x4E5229`, #3353).
             let share = mind.map_or(1.0, |mind| {
                 let class = arms.map_or(0, |arms| arms.armed(Some(&*data)).class);
                 opensacred_rules::minds::strike_clip_share(mind.creature, class, strikes.opens)
             });
-            let rate = strikes
-                .bolt
-                .map_or(attack * chain * share, |bolt| bolt.rate(attack));
+            let rate = clip_rate(attack, chain, share, strikes.bolt);
             // Times its motion's own factor, the bows' and the crossbows' of some types
             // (`0x413610`, #3567).
             let factor = factors.of(&clip);

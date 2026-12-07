@@ -5393,3 +5393,15 @@ fn a_riders_kill_goes_to_its_mount_the_same() {
     // No hero rides: the hero takes nothing.
     assert_eq!(world.resource::<fight::Experience>().points, 0);
 }
+
+#[test]
+fn a_shot_of_bolts_plays_at_its_bolts_rate_by_its_chained_attack_speed() {
+    use opensacred_rules::arts::Bolt;
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    // The BFG's 1.5 times the attack speed 1.4 times the chain: 2.73 at 1.3, 2.1 at 1.0.
+    assert!(near(clip_rate(1.4, 1.3, 1.0, Some(Bolt::Bfg)), 2.73));
+    assert!(near(clip_rate(1.4, 1.0, 1.0, Some(Bolt::Bfg)), 2.1));
+    // The railgun's at 1.0 whatever its chain; an arrow's at the attack speed, chain and share.
+    assert!(near(clip_rate(1.4, 1.3, 1.0, Some(Bolt::Railgun)), 1.0));
+    assert!(near(clip_rate(1.4, 1.3, 0.5, None), 0.91));
+}
