@@ -806,3 +806,16 @@ The claims it bears: docs/re/fight.md, "The health rings".
 **Seen** 2026-11-22 beside the original's frame (the Seraphim on a horse 551, a goblin striking her, in both): her orange ring flat on the grass under the horse's belly, its centre between the horse's legs, some 140 pixels across on the original's 768 lines and some 200 on the game's 1,080, alike in its place, its size and its band.
 
 The claims it bears: docs/re/fight.md, "The health rings".
+
+## The weapon skills: the Gladiator's sword, two swords, a staff and a bow
+
+**Seen** 2026-12-06 for #4356 under the driver: the Gladiator's new game of level 1 on bronze, the clock stopped, the items put into his hands by `wear` (the slot 12 the left hand, 13 the right), the skills learnt and raised by `skills learn`, each reading by `stats` after a skill's call had recomputed his stats.
+
+- He started with the sword 7900 in his right hand and the skills 2 and 25 at 1: `A`'s multiplier 1 and the attack speed 140, the casts' rate 120.
+- The skill 4 at 1: 1.09 and 146; at 10: 1.5201695 and 174.
+- A second 7900 in his left hand, then the skill 6 at 1: 1.12 and 146, the skill 4 at 10 adding nothing (the stats that `wear` printed at once were those before the recomputation).
+- The shield 1207 in his left hand and the staff 1862 (the family 10, the kind 10) in his right, the skill 6 still at 1: the multiplier 1.5201695, the skill 4's alone, and the speed 100, the staff asking more than his level.
+- The skill 13 at 1, 5 and 20: the multiplier 1.6101695, 1.8190584 and 2.3866913, the speed 100, 100 and 220, the item-above-level rule lifted at 20 and the cap of 220 holding the rest.
+- The bow 7902 in his right hand, the shield in his left: 1 and 147 with the skill 7 unlearnt, then 1.09 and 153 with it at 1; the casts' rate 120 throughout.
+
+The claims it bears: docs/re/fight.md, "The weapon skills".

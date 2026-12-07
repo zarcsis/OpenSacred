@@ -1846,8 +1846,8 @@ impl Base {
 /// What a creature holds, as its values take it: a weapon (`0x546F80`), a shield (`0x54A660`),
 /// a ranged weapon (the kinds 7, 12, 13 and 14, `0x54A2A0`) and among them a gun (the kinds 13
 /// and 14, `0x54A340`, by which the cursor shows a pistol over a foe), the values of the items it
-/// holds and wears that have them (an NPC's in its hands, a hero's of its template too), and the
-/// skill of what it holds ([`weapon_skill`]), and what the sets of its pieces give it
+/// holds and wears that have them (an NPC's in its hands, a hero's of its template too), the
+/// weapons in its hands ([`Wielded`]), and what the sets of its pieces give it
 /// ([`crate::set_bonuses::stats`], a hero's alone, #1727); the class of what it holds and whether
 /// it strikes with two weapons, by which its strikes hit ([`Holds::share`]).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1857,7 +1857,8 @@ pub struct Holds {
     pub ranged: bool,
     pub gun: bool,
     pub items: Vec<ItemValues>,
-    pub skill: u8,
+    /// What its hands hold as its weapon skills test it ([`Holds::skill`], [`Holds::trains`]).
+    pub wielded: Wielded,
     pub sets: crate::set_bonuses::Stats,
     /// Whether it sits on a mount (`0x552660`), which its riding skill's curve weighs its `A`
     /// multiplier by ([`combat_with`]).
@@ -1879,11 +1880,64 @@ pub struct Holds {
 /// (`0x546F80`).
 pub const TWO_WEAPONS_CLASS: u8 = 8;
 
+/// The class of what a creature holds that the skill 13 takes whatever its right hand's family
+/// (`0x546F80`; `0x566F19`).
+pub const STAFF_CLASS: u8 = 10;
+
+/// The kinds of a ranged weapon (`0x54A2A0`), which the skill 7 takes.
+pub const RANGED_KINDS: [u8; 4] = [7, 12, 13, 14];
+
+/// The weapons in a creature's hands as its weapon skills test them (`0x566070`'s cases;
+/// docs/re/fight.md, "The weapon skills").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wielded {
+    /// The family of what its right hand holds (`Weapon.pak +0x85`), if it holds anything.
+    pub right: Option<u8>,
+    /// Its weapons' families and kinds (`Weapon.pak +0x85`, `+0x1E`), the left hand's first.
+    pub weapons: Vec<(u8, u8)>,
+}
+
+impl Wielded {
+    /// Whether one of its weapons is of a family that `test` passes.
+    fn family(&self, test: fn(u8) -> bool) -> bool {
+        self.weapons.iter().any(|&(family, _)| test(family))
+    }
+}
+
 impl Holds {
     /// Its hits' share of a strike (the event 5's factor `+0x1C`, `0x4EA3F0`): a half with two
     /// weapons, so that the two hits of a strike deal the damage of both once, else whole.
     pub fn share(&self) -> f32 {
         if self.two { 0.5 } else { 1.0 }
+    }
+
+    /// The skill whose level lessens the shortfall of its weapon's level ([`weapon_skill`]).
+    pub fn skill(&self) -> u8 {
+        weapon_skill(self.class, &self.wielded)
+    }
+
+    /// Whether the weapon skill `skill` adds its parts to its `A`'s multiplier and its attack
+    /// speed (`0x566070`'s cases; docs/re/fight.md, "The weapon skills"): each skill by a test
+    /// of its own, so that two may hold at once: 3, 4 and 5 for a weapon of their families
+    /// without two weapons, 6 for two weapons or the class 0 with an item in the right hand, 7
+    /// for a ranged weapon whatever the other hand holds, 13 for the class [`STAFF_CLASS`] or a
+    /// right hand's family 10, 24 for the class 0.
+    pub fn trains(&self, skill: u8) -> bool {
+        let two = self.class == TWO_WEAPONS_CLASS;
+        let wielded = &self.wielded;
+        match skill {
+            3 => !two && wielded.family(|f| matches!(f, 21 | 23 | 24)),
+            4 => !two && wielded.family(|f| f < 5 || f == 10),
+            5 => !two && wielded.family(|f| matches!(f, 5 | 6 | 22)),
+            6 => two || (self.class == 0 && wielded.right.is_some()),
+            7 => wielded
+                .weapons
+                .iter()
+                .any(|(_, kind)| RANGED_KINDS.contains(kind)),
+            13 => self.class == STAFF_CLASS || wielded.right == Some(10),
+            24 => self.class == 0,
+            _ => false,
+        }
     }
 }
 
@@ -3312,10 +3366,8 @@ pub fn resistance_curves(rules: &Rules, level: u32) -> ([f32; KINDS], f32) {
 /// speed's, truncated, to the attack speed.
 pub fn ranged_curves(rules: &Rules, level: u32) -> (f32, f32) {
     let at = (level / 3).max(1);
-    (
-        curve(rules.curves.ranged, at) / 100.0,
-        curve(rules.curves.ranged_speed, at).trunc(),
-    )
+    let [attack, speed] = rules.curves.weapon(RANGED_COMBAT).unwrap_or_default();
+    (curve(attack, at) / 100.0, curve(speed, at).trunc())
 }
 
 /// A skill's per cent at level `level` as the world's x87 unit computes it at 53 bits, before
@@ -3343,8 +3395,8 @@ pub fn magic_lore(skills: &[(u8, u32)], rules: &Rules) -> f32 {
 /// attack's and the defence's (8, `W…AW`, `W…VW`), the regeneration's and the most health's (10,
 /// `HR…AW`, `HP…VW`), the
 /// defence's again (9, `P…`, with a shield `P…S`), each resistance's and the pace's (11, `R…Ph`,
-/// `R…Fe`, `R…Ma`, `R…Gi`, `R…SP`), the fist fight's attack and attack speed (24, `FK…AW`,
-/// `FK…SP`), and the magic lore's (14, `MK…`).
+/// `R…Fe`, `R…Ma`, `R…Gi`, `R…SP`), the weapon skills' attack and attack speed ([`WEAPON_SKILLS`]
+/// by [`WEAPON_KEYS`]), and the magic lore's (14, `MK…`).
 #[derive(Clone, Debug, PartialEq)]
 struct Curves {
     damage: [f32; 3],
@@ -3357,11 +3409,9 @@ struct Curves {
     parry_shield: [f32; 3],
     resistances: [[f32; 3]; KINDS],
     pace: [f32; 3],
-    fist: [f32; 3],
-    fist_speed: [f32; 3],
-    /// The ranged combat's (7, `FEK…AW`, `FEK…SP`), which set 48 takes (#1727).
-    ranged: [f32; 3],
-    ranged_speed: [f32; 3],
+    /// Each weapon skill's of `A`'s multiplier and of the attack speed (`…AW`, `…SP`),
+    /// [`WEAPON_SKILLS`] in turn; the ranged combat's (7) set 48 takes too (#1727).
+    weapons: [[[f32; 3]; 2]; 7],
     /// The skill 26's (`BA…`, at `0xAD45D8` to `0xAD45E0`), which the Dark Elf's traps take
     /// (#3135; **hypothesis**: the traps' lore).
     traps: [f32; 3],
@@ -3386,16 +3436,37 @@ impl Default for Curves {
                 [12.0, 50.0, 200.0],
             ],
             pace: [1.0, 50.0, 10.0],
-            fist: [12.0, 50.0, 200.0],
-            fist_speed: [6.0, 50.0, 100.0],
-            ranged: [9.0, 50.0, 150.0],
-            ranged_speed: [6.0, 50.0, 100.0],
+            weapons: WEAPON_SKILLS.map(|skill| {
+                let attack = if matches!(skill, 6 | 24) {
+                    [12.0, 50.0, 200.0]
+                } else {
+                    [9.0, 50.0, 150.0]
+                };
+                [attack, [6.0, 50.0, 100.0]]
+            }),
             traps: [6.0, 50.0, 100.0],
         }
     }
 }
 
+/// The weapon skills (`0x566070`'s cases 3 to 7, 13 and 24; docs/re/fight.md, "The weapon
+/// skills"), in the order of their curves.
+pub const WEAPON_SKILLS: [u8; 7] = [3, 4, 5, 6, 7, 13, 24];
+
+/// The first letters of [`WEAPON_SKILLS`]' balance keys, in turn (`STKoffAW` and so on).
+const WEAPON_KEYS: [&str; 7] = ["STK", "SK", "AK", "BK", "FEK", "KK", "FK"];
+
+/// The skill of ranged combat, whose curves set 48 takes ([`ranged_curves`]).
+const RANGED_COMBAT: u8 = 7;
+
 impl Curves {
+    /// The weapon skill `skill`'s curves of `A`'s multiplier and of the attack speed, if it is
+    /// one of [`WEAPON_SKILLS`].
+    fn weapon(&self, skill: u8) -> Option<[[f32; 3]; 2]> {
+        let at = WEAPON_SKILLS.iter().position(|&of| of == skill)?;
+        self.weapons.get(at).copied()
+    }
+
     /// The triples of `balance`, the original's where it lacks them.
     fn of(balance: &Balance) -> Self {
         let default = Self::default();
@@ -3432,10 +3503,19 @@ impl Curves {
                 resistance(3, "Gi"),
             ],
             pace: triple(["RoffSP", "R_s_SP", "R_w_SP"], default.pace),
-            fist: triple(["FKoffAW", "FK_s_AW", "FK_w_AW"], default.fist),
-            fist_speed: triple(["FKoffSP", "FK_s_SP", "FK_w_SP"], default.fist_speed),
-            ranged: triple(["FEKoffAW", "FEK_s_AW", "FEK_w_AW"], default.ranged),
-            ranged_speed: triple(["FEKoffSP", "FEK_s_SP", "FEK_w_SP"], default.ranged_speed),
+            weapons: std::array::from_fn(|i| {
+                let key = WEAPON_KEYS[i];
+                [("AW", 0), ("SP", 1)].map(|(of, at)| {
+                    triple(
+                        [
+                            &format!("{key}off{of}"),
+                            &format!("{key}_s_{of}"),
+                            &format!("{key}_w_{of}"),
+                        ],
+                        default.weapons[i][at],
+                    )
+                })
+            }),
             traps: triple(["BAoff", "BA__s", "BA__w"], default.traps),
         }
     }
@@ -4037,9 +4117,9 @@ fn quickened(whole: f32, by: f64) -> f32 {
 ///
 /// - the skills `skills` (`0x566070`): 2 raises every damage multiplier, 8 the attack's and the
 ///   defence's, 9 the defence's (more with a shield), 11 each resistance's, by its curve's per
-///   cent, and 24, the fist fight, unarmed, the attack's by its curve's per cent and the attack
-///   speed by its other curve, taken whole (#588); an attack or a defence whose multiplier is not
-///   1 is truncated.
+///   cent, and each weapon skill whose test what it holds passes ([`Holds::trains`]) the
+///   attack's by its curve's per cent and the attack speed by its other curve, taken whole
+///   (#588, #4356); an attack or a defence whose multiplier is not 1 is truncated.
 /// - `A` and `D`, their multipliers and their products as the world's x87 unit computes them, at
 ///   53 bits (#589, #593): each part of `A` and `D` times the float 0.01, the items' first, and
 ///   each per cent of a multiplier (the items' bonuses, then the skills in their slots' order)
@@ -4352,7 +4432,7 @@ pub fn combat_with(
     let mut damage_skill = 0.0;
     let mut magic_lore = 0.0;
     let mut resistance_skill = [0.0; KINDS];
-    let mut fist_speed = 0.0;
+    let mut weapon_speed = 0.0;
     for &(skill, at) in skills {
         match skill {
             2 => damage_skill += curve(curves.damage, at) / 100.0,
@@ -4377,10 +4457,14 @@ pub fn combat_with(
                 // And the pace by a fifth curve, truncated (`0x5681E1`).
                 pace = (pace + curve(curves.pace, at)).trunc();
             }
-            // Holding nothing (`0x546F80` of class 0).
-            24 if !armed => {
-                attack_times = raised(attack_times, curve(curves.fist, at));
-                fist_speed += curve(curves.fist_speed, at);
+            // A weapon skill whose test what it holds passes: `A`'s multiplier by its first curve,
+            // the attack speed by its second, each truncated (`0x566070`'s cases, #4356).
+            skill
+                if let Some([attack, speed]) =
+                    curves.weapon(skill).filter(|_| holds.trains(skill)) =>
+            {
+                attack_times = raised(attack_times, curve(attack, at));
+                weapon_speed += curve(speed, at).trunc();
             }
             _ => {}
         }
@@ -4461,7 +4545,7 @@ pub fn combat_with(
             .map_or(0, |&(_, at)| at)
     };
     let v = level;
-    let mut speed = (speed + fist_speed).trunc();
+    let mut speed = (speed + weapon_speed).trunc();
     let weapons = holds
         .items
         .iter()
@@ -4470,7 +4554,7 @@ pub fn combat_with(
         .map(|(index, item)| level_of(index, item))
         .max()
         .unwrap_or(0);
-    if let Some(factor) = shortfall(weapons, v, skill_level(holds.skill)) {
+    if let Some(factor) = shortfall(weapons, v, skill_level(holds.skill())) {
         speed = to_f32(whole_f64(f64::from(speed) * factor));
     }
     let armour = holds
@@ -4576,25 +4660,24 @@ pub fn own_level(values: &ItemValues, spawn: [f32; 2]) -> u32 {
 }
 
 /// The skill whose level lessens the shortfall of a creature's weapon's level (`0x578ED0(0)`;
-/// #844), by the class of what it holds `class` (`0x546F80`), its right hand's family `right`
-/// and its weapons' families and kinds `weapons`, left hand first (`Weapon.pak +0x85`, `+0x1E`):
-/// 6 for two weapons (the class 8), 13 for the class 10 or a right hand's family 10, 24
-/// unarmed (the class 0), 4 for a weapon of a family below 5 or 10, 5 for one of the families 5,
-/// 6 and 22, 3 for one of 21, 23 and 24, 7 for a ranged one (the kinds 7, 12, 13 and 14), else
-/// none (0).
-pub fn weapon_skill(class: u8, right: Option<u8>, weapons: &[(u8, u8)]) -> u8 {
-    let family = |test: fn(u8) -> bool| weapons.iter().any(|&(family, _)| test(family));
+/// #844), by the class of what it holds `class` (`0x546F80`) and its weapons `wielded`: 6 for
+/// two weapons (the class 8), 13 for the class 10 or a right hand's family 10, 24 unarmed (the
+/// class 0), 4 for a weapon of a family below 5 or 10, 5 for one of the families 5, 6 and 22, 3
+/// for one of 21, 23 and 24, 7 for a ranged one ([`RANGED_KINDS`]), else none (0). A single
+/// choice, where the skills' parts each take their own test ([`Holds::trains`]).
+pub fn weapon_skill(class: u8, wielded: &Wielded) -> u8 {
     match class {
-        8 => 6,
-        10 => 13,
-        _ if right == Some(10) => 13,
+        TWO_WEAPONS_CLASS => 6,
+        STAFF_CLASS => 13,
+        _ if wielded.right == Some(10) => 13,
         0 => 24,
-        _ if family(|f| f < 5 || f == 10) => 4,
-        _ if family(|f| matches!(f, 5 | 6 | 22)) => 5,
-        _ if family(|f| matches!(f, 21 | 23 | 24)) => 3,
-        _ if weapons
+        _ if wielded.family(|f| f < 5 || f == 10) => 4,
+        _ if wielded.family(|f| matches!(f, 5 | 6 | 22)) => 5,
+        _ if wielded.family(|f| matches!(f, 21 | 23 | 24)) => 3,
+        _ if wielded
+            .weapons
             .iter()
-            .any(|&(_, kind)| matches!(kind, 7 | 12 | 13 | 14)) =>
+            .any(|(_, kind)| RANGED_KINDS.contains(kind)) =>
         {
             7
         }
