@@ -908,6 +908,97 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
 }
 
 #[test]
+fn a_creature_that_kills_a_raised_one_earns_nothing_and_tells_its_kill() {
+    // docs/re/fight.md, "Who is sent the experience": a raised victim is worth 0 to any killer,
+    // its event still sent.
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 200.0,
+        defence: 10.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let kill = |raised: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Hit>()
+            .add_message::<Kill>()
+            .add_message::<Struck>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::PileFromHit>()
+            .add_message::<crate::sfx::Play>()
+            .insert_resource(Dice(Rng::of(0, 0, 0)))
+            .init_resource::<Experience>()
+            .init_resource::<crate::statistics::Tally>()
+            .init_resource::<Rules>()
+            .add_systems(Update, resolve);
+        let world = app.world_mut();
+        let health = |current| Health {
+            current,
+            most: 1_000,
+            level: 1,
+        };
+        let killer = world
+            .spawn((combat, health(500), GlobalTransform::default()))
+            .id();
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        if raised {
+            mind.flags |= opensacred_rules::casts::RAISED;
+        }
+        let victim = world
+            .spawn((
+                combat,
+                health(10),
+                Worth([100, 10]),
+                mind,
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.write_message(Hit {
+            attacker: killer,
+            target: victim,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([100.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+        });
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.get::<Health>(victim).unwrap().current, 0);
+        let kills: Vec<Kill> = world.resource_mut::<Messages<Kill>>().drain().collect();
+        assert_eq!(kills.len(), 1);
+        assert!(kills[0].killer == killer && kills[0].victim == victim);
+        kills[0]
+    };
+    let raised = kill(true);
+    assert!(!raised.earns && raised.worth == Worth([0, 0]));
+    let common = kill(false);
+    assert!(common.earns && common.worth == Worth([100, 10]));
+}
+
+#[test]
 fn a_trample_kill_is_the_horses_whose_creatures_kill_drops_and_records_nothing() {
     let combat = Combat(opensacred_rules::fight::Combat {
         attack: 200.0,
