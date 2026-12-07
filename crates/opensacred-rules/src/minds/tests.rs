@@ -94,6 +94,34 @@ fn the_dwarfs_sword_strike_opens_at_its_share_of_the_rate() {
     assert!((strike_clip_share(8, 1, true) - 1.0).abs() < f32::EPSILON);
     assert!((strike_clip_share(2, 2, true) - 1.0).abs() < f32::EPSILON);
 }
+
+#[test]
+fn a_strikes_and_a_shots_clips_blend_over_their_blend_over_the_rate() {
+    // docs/re/fight.md, "The strikes' blends" and "At range: the AI's state 8".
+    use crate::arts::{Bolt, clip_blend};
+    let near = |seconds: f32, expected: f32| (seconds - expected).abs() < 1e-3;
+    // A goblin's strike at 1.0 over 0.2 s, the skeleton warrior's at 1.4 over 0.179 s and its
+    // chained ones over 0.143 s, the Seraphim's first at 1.54 over 0.162 s, the Dwarf's
+    // two-handed at 0.65 over 0.2 s.
+    assert!(near(clip_blend(strike_blend(true), 1.0), 0.2));
+    assert!(near(clip_blend(strike_blend(true), 1.4), 0.179));
+    assert!(near(clip_blend(strike_blend(false), 1.4), 0.143));
+    assert!(near(clip_blend(strike_blend(true), 1.54), 0.162));
+    assert!(near(clip_blend(strike_blend(true), 0.65), 0.2));
+    // A shot at 2.8 over 0.089 s, at 1.4 over 0.179 s; the railgun's at 1.0 over 0.1 s, the
+    // BFG's as a plain shot's.
+    assert!(near(clip_blend(shot_blend(None, false, false), 2.8), 0.089));
+    assert!(near(clip_blend(shot_blend(None, false, false), 1.4), 0.179));
+    assert!(near(
+        clip_blend(shot_blend(Some(Bolt::Railgun), false, false), 1.0),
+        0.1
+    ));
+    assert!(near(shot_blend(Some(Bolt::Bfg), false, false), 0.25));
+    // A gun's in its shooter's stance as a plain shot's, out of it none; a bolt's whatever.
+    assert!(near(shot_blend(None, true, true), 0.25));
+    assert!(shot_blend(None, true, false).abs() < f32::EPSILON);
+    assert!(near(shot_blend(Some(Bolt::Railgun), true, false), 0.1));
+}
 use crate::spawning::Rng;
 use crate::ways::{CRITTER, HOSTILE, constructed};
 
