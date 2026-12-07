@@ -171,6 +171,9 @@ Read again 2026-10-23 (#507):
   An entry with time still to run loses `factor · speed · seconds`, `seconds` the tick's, held within 0 and its time; it runs for the creature whose `+0x39` is the local player's number alone.
 - `0x5796A0` sets both speeds to 1.0, adds a hundredth of each item's bonus 813 (`0x32D`) to the spells' and 814 (`0x32E`) to the weapon arts', adds the value of the effect `0xB` to both, multiplies them by `1 + MagicRegen/100` and `1 + PhysicalRegen/100` after the skills, holds them at 0 and above, and gives the Dwarf (type 8) the weapon arts' speed for his spells.
 - `0x5796A0` writes the times in `0x571080` and then calls the skills' function `0x566070` (`0x57C658`), whose `0x565DC0` shortens the times of a list of arts by a skill: each art of the list that the creature holds has its time divided by `1 + v/100`, `v` the skill's curve at its level from a triple of balance keys (`off + 2(w − off)(1 − 1/(1 + (level − 1)/S))`), held at 1 s at least, its regeneration still to run held to it.
+  For the skills 1, 15 to 19, 26, 28 and 29 `0x566070` passes it the flag 1, and it also computes the curve of `FEKoffSP`, `FEK_s_SP` and `FEK_w_SP` (6, 50, 100; `0xAD4584`–`0xAD458C`) at the skill's level (`0x565E48`–`0x565E70`).
+  It adds that curve, truncated as the weapon skills' speed (docs/re/fight.md, "The weapon skills"), to the casts' rate `+0x3E` for each art of the list that the creature holds and that is the art of its bar's right selected slot (`0x565FEE`–`0x566035`).
+  The bar is the creature's inventory entry by its id (`0x5DEBC0`, `0x5DEC90`), its right selection `0x5D9BA0(1)` and that slot's art `0x5D9460` (docs/re/interface.md); **hypothesis**: so a hero's alone, an NPC's id having no entry.
 
 | Skill | Keys | `off`, `S`, `w` | Arts |
 |---|---|---|---|
