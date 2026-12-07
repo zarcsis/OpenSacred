@@ -1530,7 +1530,7 @@ fn the_heros_wounds_and_gold_piles_reach_the_struck_creature() {
 }
 
 /// How many of 200 strikes of a creature of `A` 100 landed on the hero of `D` 100, its defending
-/// clip played past its blend where `defends`.
+/// slot in play where `defends`.
 fn landed_on_the_hero(defends: bool) -> usize {
     let mut app = resolving();
     let world = app.world_mut();
@@ -1563,7 +1563,7 @@ fn landed_on_the_hero(defends: bool) -> usize {
 }
 
 #[test]
-fn a_strike_at_the_hero_defending_past_its_blend_meets_its_defence_eight_times() {
+fn a_strike_at_the_hero_whose_defending_slot_is_in_play_meets_its_defence_eight_times() {
     // docs/re/fight.md, "The hero's defence", "What it gives": an attacker of `A` equal to the
     // hero's `D` hits it in one case of nine where it hit in one of two.
     let plain = landed_on_the_hero(false);
