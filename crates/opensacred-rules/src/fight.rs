@@ -1631,8 +1631,8 @@ impl Rules {
         whole_f64(threshold.clamp(0.0, 100.0))
     }
 
-    /// The factor of each arrow's damage of a shot of `arrows` arrows, the multi-shot's
-    /// (`0x56D173`): `Multipfeil` to the power of the number, 1 for a single arrow.
+    /// The multi-shot's factor of a shot of `arrows` arrows (`0x56D173`): `Multipfeil` to the
+    /// power of the number, 1 for a single arrow.
     pub fn multi_shot(&self, arrows: u32) -> f32 {
         if arrows <= 1 {
             1.0
@@ -1640,6 +1640,19 @@ impl Rules {
             self.multi_shot
                 .powi(i32::try_from(arrows).unwrap_or(i32::MAX))
         }
+    }
+
+    /// The factor `share` of a strike (the event's `+0x1C`) of an attacker under the multi-shot
+    /// of the whole value `whole` with a ranged weapon in a hand, every strike of its, an arrow's
+    /// or a spell's (`0x56D11E`–`0x56D184`; docs/re/fight.md, "The archers"): `share`, 0 or 1
+    /// taken as 1, times [`Self::multi_shot`] of its arrows ([`crate::arrows::volley`]).
+    pub fn multi_shot_share(&self, share: f32, whole: i32) -> f32 {
+        let share = if share == 0.0 || share == 1.0 {
+            1.0
+        } else {
+            share
+        };
+        share * self.multi_shot(crate::arrows::volley(Some(whole)))
     }
 
     /// The factor of a creature's level `level` (`0x5658F0`): the first pair of points whose

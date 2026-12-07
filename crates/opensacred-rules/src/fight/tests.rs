@@ -4822,3 +4822,15 @@ fn a_defender_in_its_defending_clip_doubles_its_defence_and_a_hero_more() {
     assert_eq!(hero.resistance, [6.0, 60.0, 0.0, 20.0]);
     assert_eq!(hero.damage, combat.damage);
 }
+
+#[test]
+fn the_multi_shot_lowers_a_strikes_factor_by_multipfeil_to_its_whole_value() {
+    let rules = Rules::default();
+    let cubed = rules.multi_shot * rules.multi_shot * rules.multi_shot;
+    // A factor of 0 or 1 taken as 1; another lowered with it; 1 for a value of 1 or less.
+    assert!((rules.multi_shot_share(0.0, 3) - cubed).abs() < 1e-6);
+    assert!((rules.multi_shot_share(1.0, 3) - cubed).abs() < 1e-6);
+    assert!((rules.multi_shot_share(0.5, 3) - 0.5 * cubed).abs() < 1e-6);
+    assert_eq!(rules.multi_shot_share(0.5, 1), 0.5);
+    assert_eq!(rules.multi_shot_share(0.0, 0), 1.0);
+}
