@@ -391,6 +391,15 @@ impl Body {
         }
     }
 
+    /// A body standing on `level` with no order, for the tests.
+    #[cfg(test)]
+    pub(crate) fn standing_on(level: Level) -> Self {
+        Body {
+            level,
+            ..Self::standing()
+        }
+    }
+
     pub fn moving(&self) -> Option<Gait> {
         self.moving
     }

@@ -451,3 +451,41 @@ fn a_left_click_on_a_hostile_creature_sends_the_hero_at_it_while_the_button_is_h
     assert!(app.world().get::<Attack>(hero).is_none());
     assert!(!app.world().resource::<Aim>().0);
 }
+
+#[test]
+fn the_heros_melee_comes_on_at_a_foe_on_another_level_and_strikes_on_its_level() {
+    // docs/re/fight.md, "Across a building's levels": the melee strikes on its target's layer and
+    // floor alone, else it comes on, its walk onto the target's level, through the door (#4379).
+    let floor = Some((0, 0, 1));
+    let (mut app, hero, foe, _) = ordered_at(reach());
+    app.world_mut()
+        .entity_mut(foe)
+        .insert(crate::crowd::InTheWay::of(0, 0, floor));
+    let striking = |app: &App| app.world().get::<Striking>(hero).is_some();
+    // The hero on the ground, its foe on the floor 1 above within its band in the plane: at its
+    // decision it comes on onto the foe's floor, and strikes not.
+    for _ in 0..3 {
+        frame::<crate::voices::Speak>(&mut app, true);
+        assert!(!striking(&app));
+    }
+    assert!(app.world().get::<Body>(hero).unwrap().ordered());
+    assert_eq!(
+        app.world().get::<Attack>(hero).unwrap().phase,
+        Phase::ComesOn
+    );
+    // Between the ticks its way does not stop at the band.
+    frame::<crate::voices::Speak>(&mut app, false);
+    assert!(app.world().get::<Body>(hero).unwrap().ordered());
+    // Once it stands on that floor, it stands in its band at the next tick and strikes at the one
+    // after.
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(Body::standing_on(floor));
+    let ticks = (1..=3)
+        .find(|_| {
+            frame::<crate::voices::Speak>(&mut app, true);
+            striking(&app)
+        })
+        .unwrap();
+    assert_eq!(ticks, 2);
+}

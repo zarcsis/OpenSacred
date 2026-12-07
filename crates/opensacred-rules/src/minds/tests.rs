@@ -4065,8 +4065,13 @@ fn the_reach_is_the_mean_of_the_two_types_sizes() {
     mind.armed = true;
     assert_eq!(mind.size(), 110);
     // The hero's band and hits by its reach with its target.
-    assert!(!hero_comes_on(false, 160.0, 115));
-    assert!(hero_comes_on(false, 161.0, 115));
+    assert!(!hero_comes_on(false, 160.0, 115, true));
+    assert!(hero_comes_on(false, 161.0, 115, true));
+    // On another level within its band it comes on, its way through the door (#4379); striking
+    // at once, it strikes where it stands.
+    assert!(hero_comes_on(false, 100.0, 115, false));
+    assert!(!hero_comes_on(true, 100.0, 115, false));
+    assert!(!hero_comes_on(true, 161.0, 115, true));
     assert!(hit_lands(172.0, 115, true));
     assert!(!hit_lands(173.0, 115, true));
     // A creature's at three times the reach.

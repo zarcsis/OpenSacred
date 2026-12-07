@@ -5302,9 +5302,11 @@ pub const PARRY_SLOTS_ABOVE: u16 = 27;
 
 /// Whether the hero, its attack aimed at a point `distance` away on the ground, comes on toward
 /// it (`0x6172C0`, the AI's state 4 for a hero): farther than its band about the reach `reach`,
+/// or on another level than its target's (`levels_meet`, the layer and the floor, as the melee's
+/// decision weighs them, `0x4E1DE8`–`0x4E1E12`; docs/re/fight.md, "Across a building's levels"),
 /// unless it strikes at once, where it stands; else it stops, turns to it and strikes.
-pub fn hero_comes_on(at_once: bool, distance: f32, reach: u32) -> bool {
-    !at_once && distance > units(reach) + HERO_BAND
+pub fn hero_comes_on(at_once: bool, distance: f32, reach: u32, levels_meet: bool) -> bool {
+    !at_once && (distance > units(reach) + HERO_BAND || !levels_meet)
 }
 
 /// Where the hero at `here`, moving (`moving`) as a tick finds it in its melee, coming on to
