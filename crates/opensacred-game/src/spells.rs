@@ -1155,9 +1155,19 @@ fn skulls(
                 opensacred_rules::arts::CURSE_SECONDS,
             ),
         ];
+        let caster = skull.caster;
         for (target, size) in touched {
             debug!("spells: the skull {entity} curses {target}");
-            give(&mut commands, target, curse.to_vec());
+            // Its effects from her, by whom its bleeding strikes (`0x5604F5`).
+            commands
+                .entity(target)
+                .entry::<Effects>()
+                .or_default()
+                .and_modify(move |mut effects| {
+                    for (effect, seconds) in curse {
+                        effects.add_from(effect, seconds, caster);
+                    }
+                });
             // Its object 862 (`FX_VAMP_SM_HIT`) at the target, looping `VAMP_BLUTKUSS` while it
             // lives (`bite_sights`, #2028, #3062).
             crate::bite_sights::curse(&mut commands, target, size);

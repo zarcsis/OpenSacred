@@ -1319,6 +1319,13 @@ fn the_traps_are_thrown_of_their_spells_records() {
 }
 
 #[test]
+fn every_bleeding_strikes_as_an_effects_tick_but_the_kisss() {
+    // docs/re/fight.md, "The rare effects": the second word 17 unless the entry's key is 1033.
+    assert!(!bleed_ticks(KISS));
+    assert!(bleed_ticks(0) && bleed_ticks(1032));
+}
+
+#[test]
 fn the_kiss_sends_a_skull_whose_curse_bleeds_its_value_about_once_a_second() {
     let kiss = WeaponArt {
         factor: [1.0, 0.1],
