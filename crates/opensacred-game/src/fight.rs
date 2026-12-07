@@ -401,7 +401,8 @@ pub struct Kill {
 
 /// A player's hero knocked down by a heavy blow (`0x56E366`–`0x56E8CC`, #2311): the seconds it
 /// still lies, where its attacker struck from, and how far its fall has thrown it
-/// (`knock_down`).
+/// (`knock_down`). It lies held (`+0x200` bit `0x40000`) as [`crate::knock_down::KnockHeld`]
+/// holds it: every blow's damage is 0 and its foes stand off from it (#4373).
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Downed {
     pub left: f32,
@@ -2332,7 +2333,8 @@ fn vanish(mut commands: Commands, mut vanishing: Query<(Entity, &mut Vanishes, H
 /// `opensacred_rules::fight::nobodys_strike`): its damage, through the target's resistances, takes
 /// its health down, shows over it and makes it speak, its poison poisons it, and at 0 it dies at
 /// nobody's hands, no kill and no experience (`npcs::Dies::unkilled`); it makes no foe of anyone.
-/// An immortal target takes none.
+/// An immortal target takes none, and a player's hero held, by a knock-back or lying knocked down,
+/// takes 0 (`0x56E38D`, #4373).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -2350,13 +2352,15 @@ fn burn(
             Has<Body>,
             Has<Immortal>,
             Option<&crate::ai::Mind>,
+            (Has<Downed>, Has<crate::knock_down::KnockHeld>),
         ),
         Without<Dies>,
     >,
     mut struck: MessageWriter<Struck>,
 ) {
     for burn in burns.read() {
-        let Ok((mut health, defender, at, hero_hit, immortal, mind)) = targets.get_mut(burn.target)
+        let Ok((mut health, defender, at, hero_hit, immortal, mind, (downed, knock_held))) =
+            targets.get_mut(burn.target)
         else {
             continue;
         };
@@ -2365,13 +2369,16 @@ fn burn(
         }
         let landed =
             opensacred_rules::fight::nobodys_strike(defender.0, burn.damages, &rules, &mut dice.0);
-        // Shaddar's ward takes nobody's damage whole (`0x56DAD2`, #2919).
-        let damage =
-            if mind.is_some_and(|mind| opensacred_rules::shaddar::wards(mind.creature, false)) {
-                0
-            } else {
-                landed.damage
-            };
+        // Shaddar's ward takes nobody's damage whole (`0x56DAD2`, #2919), and the hold of a
+        // player's hero (`0x56E38D`), which leaves the strike's poison as it is.
+        let held = hero_hit && (downed || knock_held);
+        let damage = if held
+            || mind.is_some_and(|mind| opensacred_rules::shaddar::wards(mind.creature, false))
+        {
+            0
+        } else {
+            landed.damage
+        };
         if !immortal {
             health.current = health.current.saturating_sub(damage);
         }
