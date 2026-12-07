@@ -313,7 +313,8 @@ pub struct Ranked(pub Rank);
 /// levelling waits for its first strike or hit (`0x56B130`, `0x550E50`, #630): the hero's look
 /// levels the hostile ones by the hero's level (`0x547377`), which the game does as it makes them
 /// (docs/decisions/fight.md, "Bosses and champions levelled when made"), but not the others, which
-/// stay at the marker level 1 until they take their first opponent's; and whether its type is big
+/// stay at the marker level 1 until they take their first opponent's, or the hero's at a boss's or
+/// champion's decision at range ([`DecidesAtRange`]); and whether its type is big
 /// (`Creature.pak` flag `0x02`), which its sector's highest level does not hold
 /// (`npcs::first_fight`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -337,6 +338,17 @@ impl crate::doings::Saves for Unfought {
     fn again(saved: Self, _: &crate::doings::Moment) -> Option<Self> {
         Some(saved)
     }
+}
+
+/// A decision at range of a boss or a champion, its AI's state 8's sub-state 0 (`ai::pursue`,
+/// `opensacred_rules::minds::Mind::decided_at_range`), by which one still [`Unfought`] takes the
+/// local hero's level whatever its target (`0x4DC48F`, `0x4DC4AC`; `npcs::first_fight`).
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecidesAtRange {
+    /// The creature that decided.
+    pub creature: Entity,
+    /// The hero by whose level it is levelled.
+    pub hero: Entity,
 }
 
 /// What a creature is worth: `Creature.pak`'s experience `a + E·b` (`+0x08`, `+0x0A`).
@@ -3329,6 +3341,7 @@ pub struct FightPlugin;
 impl Plugin for FightPlugin {
     fn build(&self, app: &mut App) {
         app.add_message::<Hit>()
+            .add_message::<DecidesAtRange>()
             .add_message::<Gift>()
             .add_message::<Burn>()
             .add_message::<Slay>()

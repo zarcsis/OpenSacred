@@ -2766,6 +2766,41 @@ fn an_archer_shoots_from_250_to_650_as_it_decides_and_in_its_band_as_it_moves() 
 }
 
 #[test]
+fn an_archer_tells_each_decision_at_range_once_but_not_its_moves_nor_its_shot_playing() {
+    // docs/re/fight.md, "Bosses and champions": the state 8 levels at each of its decisions,
+    // its sub-state 0, before it reads its band; its sub-states 1 and 8 do not.
+    let mut rng = Rng::of(48, 38, 2);
+    let mut bandit = archer();
+    assert!(!bandit.decided_at_range());
+    // Deciding at 700, it orders nothing and moves from the next tick.
+    assert_eq!(
+        bandit.pursue(&at_range(700.0, None), || true, &mut rng),
+        None
+    );
+    assert!(bandit.decided_at_range());
+    assert!(!bandit.decided_at_range());
+    let shot = bandit.pursue(&at_range(700.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(!bandit.decided_at_range());
+    // Its shot playing, it decides nothing; then it decides and shoots in the same tick.
+    let playing = Pursuit {
+        striking: true,
+        ..at_range(400.0, None)
+    };
+    assert_eq!(bandit.pursue(&playing, || true, &mut rng), None);
+    assert!(!bandit.decided_at_range());
+    let shot = bandit.pursue(&at_range(400.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(bandit.decided_at_range());
+    // After its shot, the hero gone beyond 800, it leaves the fight before any decision.
+    assert_eq!(
+        bandit.pursue(&at_range(900.0, None), || true, &mut rng),
+        Some(Pursues::GivesUp)
+    );
+    assert!(!bandit.decided_at_range());
+}
+
+#[test]
 fn an_archer_backs_off_at_a_run_or_at_a_walk_backwards() {
     assert_eq!(backs_off_how(0, 3), (true, false));
     assert_eq!(backs_off_how(1, 3), (false, true));

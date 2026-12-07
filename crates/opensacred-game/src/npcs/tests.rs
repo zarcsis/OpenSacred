@@ -5008,6 +5008,7 @@ fn first_fights(level: u32, survived: Option<f32>) -> App {
     let mut app = App::new();
     app.add_plugins(bevy::prelude::MinimalPlugins)
         .add_message::<fight::Hit>()
+        .add_message::<fight::DecidesAtRange>()
         .insert_resource(bare_npcs())
         .init_resource::<fight::Experience>()
         .add_systems(Update, first_fight);
@@ -5175,6 +5176,78 @@ fn an_unfought_one_is_levelled_by_the_creature_it_strikes_and_by_the_first_of_tw
     for creature in [common, fought] {
         assert_eq!(level_and_health(&app, creature), (1, (3, 10)));
     }
+}
+
+#[test]
+fn a_first_fight_makes_the_worn_items_again_at_the_new_level() {
+    // docs/re/fight.md, "Bosses and champions": its worn items made again at the new level. A
+    // template of the scale 100 whose physical resistance is always its `p`, `⌊100·f/100 +
+    // 0.5⌋` of the level's `f = 25 + 2.5·L`: 28 at 1, 58 at 13.
+    const ARMOUR: u32 = 900;
+    let mut words = vec![0; 53];
+    words[0] = ARMOUR;
+    words[5] = 1;
+    words[6] = 100;
+    words[20] = 100;
+    let modifiers = [opensacred_data::tables::WeaponModifier {
+        words,
+        entries: Vec::new(),
+    }];
+    let mut app = first_fights(11, None);
+    app.world_mut().resource_mut::<Npcs>().items = fight::Templates::new(&modifiers, &[]);
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            hero::Body::standing(),
+            fight::Holding(fight::Holds::default()),
+        ))
+        .id();
+    let champion = ranked(world, fight::Rank::Champion, Some(false));
+    let made = fight::Templates::new(&modifiers, &[]).make(
+        ARMOUR,
+        1,
+        (fight::Rules::default().difficulty(), 0),
+        &mut spawning::Rng::of(0, 0, 0),
+    );
+    assert_eq!(made.map(|values| values.resistance[0]), Some(28.0));
+    world.get_mut::<Arms>(champion).unwrap().worn = vec![(ARMOUR, 0, made)];
+    world.write_message(hit(hero, champion));
+    app.update();
+    let world = app.world();
+    assert_eq!(level_and_health(&app, champion).0, 13);
+    let worn = &world.get::<Arms>(champion).unwrap().worn;
+    assert_eq!(worn[0].2.map(|values| values.resistance[0]), Some(58.0));
+}
+
+#[test]
+fn an_archers_decision_at_range_levels_it_by_the_hero_before_its_shot_at_a_creature() {
+    // docs/re/fight.md, "Bosses and champions": the state 8 levels a boss or a champion at its
+    // decision by the local hero whatever its target; its shot's hit levels it then no more.
+    let mut app = first_fights(11, None);
+    let world = app.world_mut();
+    let hero = world
+        .spawn((
+            hero::Body::standing(),
+            fight::Holding(fight::Holds::default()),
+        ))
+        .id();
+    let wolf = world
+        .spawn(fight::Health {
+            current: 50,
+            most: 50,
+            level: 25,
+        })
+        .id();
+    let archer = ranked(world, fight::Rank::Champion, Some(false));
+    world.write_message(fight::DecidesAtRange {
+        creature: archer,
+        hero,
+    });
+    app.update();
+    assert_eq!(level_and_health(&app, archer).0, 13);
+    app.world_mut().write_message(hit(archer, wolf));
+    app.update();
+    assert_eq!(level_and_health(&app, archer).0, 13);
 }
 
 #[test]
