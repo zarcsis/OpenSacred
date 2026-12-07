@@ -4868,6 +4868,17 @@ pub fn range_factor(distance: f32, rules: &Rules) -> f32 {
     }
 }
 
+/// A strike's damage share at range (`0x56B449`): times the range's factor `factor`
+/// ([`range_factor`]) for an attacker of the dragons' and flyers' class `class`
+/// ([`crate::set_bonuses::DRAGONS`]), as it is for any other.
+pub fn share_at_range(share: f32, factor: f32, class: u8) -> f32 {
+    if class == crate::set_bonuses::DRAGONS {
+        share * factor
+    } else {
+        share
+    }
+}
+
 /// The divisor of a shot's range factor from a horse ([`range_factor`]; `0x56B48E`–`0x56B562`,
 /// #2259): where the shooter has the bit 2 of its `+0x14` and a creature at its `+0x1EC` (a rider's
 /// horse), the factor is divided by 3, 2, 1.6 or 1 as `x = ⌊s₇/2⌋ + s₂₂` is below

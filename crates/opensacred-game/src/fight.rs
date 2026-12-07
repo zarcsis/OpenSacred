@@ -502,7 +502,8 @@ fn marked_after(
 
 /// Resolves each hit (`0x56B130`), weighed by the difficulty between the hero and a creature
 /// ([`weighed`]), a hit at range with its attack times the range's factor of the distance between
-/// the attacker and the target ([`range_factor`], `0x56B449`), and a creature's at the hero, but a
+/// the attacker and the target ([`range_factor`], `0x56B449`), a dragon's or a flyer's damage
+/// share too (`opensacred_rules::fight::share_at_range`), and a creature's at the hero, but a
 /// boss's or a champion's, with its damage times the factor of its level ([`weapons_factor`],
 /// `0x56A890`): a target without a health, or dying, ignores it; else the strike may miss, and its
 /// damage takes the target's health down, but for one that the scripts' mark spares
@@ -846,6 +847,7 @@ pub(crate) fn resolve(
         {
             defender.defence *= guarded.0.sets.ranged_defence();
         }
+        let mut share = hit.share;
         if hit.ranged {
             let distance = (from.translation() - at.translation()).xz().length();
             let mut factor = range_factor(distance, &rules);
@@ -869,8 +871,13 @@ pub(crate) fn resolve(
                 factor /= opensacred_rules::fight::mounted_range_divisor(skill(7), skill(22));
             }
             attacker.attack *= factor;
+            share = opensacred_rules::fight::share_at_range(
+                share,
+                factor,
+                mind.map_or(0, |mind| mind.class),
+            );
             debug!(
-                "fight: {} at range {distance:.0} of {}, its attack times {factor:.2}",
+                "fight: {} at range {distance:.0} of {}, its attack times {factor:.2}, its share                  {share:.3}",
                 hit.attacker, hit.target
             );
         }
@@ -902,7 +909,7 @@ pub(crate) fn resolve(
         }
         let ranked = ranked.map_or(Rank::Common, |ranked| ranked.0);
         let factor = weapons_factor(side, level, ranked, &rules);
-        blow.share = hit.share;
+        blow.share = share;
         blow.weapons = factor;
         // The six sets' last bonuses: the strike's whole damage times the difficulty's factor
         // (`0x56D0C9`, `set_bonuses::WHOLE_DAMAGE`; #1727).
