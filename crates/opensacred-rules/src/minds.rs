@@ -102,7 +102,8 @@ impl Mul<f32> for Spot {
 /// How often the hero looks about, in seconds (`0x547070`), and how far, in world units.
 const LOOK_EVERY: f32 = 0.3;
 pub const RANGE: f32 = 1_875.0;
-/// How near the hero wakes a hostile creature of bit 0, standing and while it moves.
+/// How near the hero's look wakes a hostile creature of bit 0: below this standing, at most
+/// this while the hero moves ([`passes_gate`]).
 const WAKES: f32 = 800.0;
 const WAKES_MOVING: f32 = 400.0;
 /// How far from the hero, along the grid's x and y, an awake creature goes dormant again
@@ -1168,6 +1169,11 @@ pub struct Mind {
     /// not.
     #[serde(skip)]
     decided: bool,
+    /// Whether its own timer or the hero's look woke it at its last thought as it stood dormant
+    /// after its shot ([`Self::after_shot`]), which its fight's update takes
+    /// ([`Self::woken_after_shot`]) and a save keeps not.
+    #[serde(skip)]
+    shot_woken: bool,
 }
 
 impl Mind {
@@ -1275,6 +1281,7 @@ impl Mind {
             taking_up: 0,
             waits_turned: false,
             decided: false,
+            shot_woken: false,
         }
     }
 
@@ -1401,15 +1408,18 @@ impl Mind {
     /// which only an attacker of a mark of the bit `0x80` breaks), it takes the AI's state 4, or 8
     /// with a ranged weapon, deciding, its attacker its target; one in that state already takes
     /// its attacker for its target alone, its decision's sub-state and its counts as they were
-    /// (`0x535C89`–`0x535CD7`). The hit leaves its hold as it is. Whether it takes its attacker.
+    /// (`0x535C89`–`0x535CD7`). One standing after its shot ([`Self::after_shot`]), in the AI's
+    /// state 0, takes the state afresh, deciding with no test of the take-up that follows a shot.
+    /// The hit leaves its hold as it is. Whether it takes its attacker.
     pub fn turns_on(&mut self, busy: bool, striking: bool, flying: bool) -> bool {
         self.flags |= 0x1;
         if self.held || flying || busy || striking {
             return false;
         }
-        if !self.fighting {
+        if !self.fighting || self.after_shot() {
             self.fighting = true;
             self.deciding = true;
+            self.shot = false;
         }
         self.active = false;
         true
@@ -1618,6 +1628,8 @@ impl Mind {
                 self.clock += dt;
             }
             if fires(&mut self.clock, self.period) {
+                // Not followed (#4560): the original jitters only a firing that finds the
+                // creature dormant, an awake one's next firing coming a period later.
                 let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
                 self.clock -= jitter - JITTER;
                 self.awake = true;
@@ -1631,11 +1643,13 @@ impl Mind {
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
     /// (`0x5375C0`, `0x542B20`): the timer of a hostile creature or a townsperson wakes it
     /// every 5 s (2.5 s for one that `CreateNPC` woke), jittered by ±1.5 s; the hero's look
-    /// wakes a creature not hostile within 1,875 and a hostile one of bit 0 within 800 (400
-    /// while the hero moves), and gives the idle action to the other hostile ones in range.
+    /// wakes a creature not hostile within 1,875 and a hostile one of bit 0 through its gate
+    /// ([`passes_gate`]), and gives the idle action to the other hostile ones in range.
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
-    /// axes; a hostile creature not fighting walks home in one case of six from farther than
-    /// 200, else takes for its target the hero or, in one tick of three, a creature that fights
+    /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
+    /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting walks home in one
+    /// case of six from farther than 200, else takes for its target the hero or, in one tick of
+    /// three, a creature that fights
     /// near it ([`Self::picks_foe`], `Senses::foes`, [`Thought::foe`]), and comes at it from
     /// within 800 when it takes it on, has it within its reach, is a boss or a champion of no
     /// group (`Senses::ranked`) or has a sight pending ([`SIGHT`]), and it has a line of sight to
@@ -1644,6 +1658,7 @@ impl Mind {
     /// (`0x542B20`; docs/re/fight.md, "Who fights: the test of the levels"):
     /// - its test of the levels failed, nothing sparing it: dormant, in one case of three taking its
     ///   idle action;
+    /// - its target the hero held (`Senses::hero_held`, `0x543E93`): dormant;
     /// - its target 800 or farther: dormant;
     /// - no straight line: one that goes for doors ([`Self::seeks_doors`]) goes for the door in its
     ///   way that `door` finds (`0x5442E8`, `0x4D4800`), else dormant;
@@ -1670,6 +1685,7 @@ impl Mind {
             here,
             hero,
             hero_moves,
+            hero_held,
             takes_on,
             walking,
             sliding,
@@ -1692,10 +1708,12 @@ impl Mind {
             return thought;
         }
         let distance = (here - hero).length();
-        let wakes = if hero_moves { WAKES_MOVING } else { WAKES };
         let mut idle = false;
         if seen && distance < RANGE {
-            if !self.hostile() || (self.flags & 0x1 != 0 && distance < wakes) {
+            if !self.hostile()
+                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
+            {
+                // Not followed (#4561): the original's wake sets its timer's count to its period.
                 self.awake = true;
             } else {
                 idle = true;
@@ -1706,6 +1724,11 @@ impl Mind {
             let away = (here - hero).abs();
             if away.x > FAR_X || away.y > FAR_Y {
                 self.clock = -JITTER;
+            } else if self.after_shot() {
+                // Dormant after its shot, the AI's state 0, it takes its target up in its fight's
+                // update, which has the shot's end (`0x542B20`; docs/re/fight.md, "At range: the
+                // AI's state 8").
+                self.shot_woken = true;
             } else if self.hostile()
                 && !self.fighting
                 && (self.flags & 0x1 != 0 || self.flags & BEHAVIOURS == 0)
@@ -1745,6 +1768,8 @@ impl Mind {
                     if !takes_on {
                         // Dormant again, in one case of three stepping about (`0x543E37`).
                         idle = rng.below(3) == 0;
+                    } else if hero_held && picked.is_none() {
+                        // Its target held: dormant again (`0x543E93`).
                     } else if distance >= ATTACKS_WITHIN {
                         // Dormant again (`0x543EB0`–`0x543F49`).
                     } else if !clear(target) {
@@ -1796,7 +1821,9 @@ impl Mind {
                 self.active = true;
             }
         }
-        if idle && !walking && !self.fighting && !self.to_door {
+        // One dormant after its shot steps and fidgets as any dormant one does (docs/re/fight.md,
+        // "At range: the AI's state 8").
+        if idle && !walking && (!self.fighting || self.after_shot()) && !self.to_door {
             match idle_action(self, here, hero, rng) {
                 // A hostile one of the guards' mode takes its behaviour instead, its home moved
                 // to the step (#3073).
@@ -1872,6 +1899,13 @@ impl Mind {
         } else {
             false
         }
+    }
+
+    /// Whether its own timer or the hero's look woke it at its last thought as it stood dormant
+    /// after its shot ([`Self::after_shot`], `0x542B20`): its fight's update takes the wake, which
+    /// a later update finds no more, so that a wake while its shot still plays is lost.
+    pub fn woken_after_shot(&mut self) -> bool {
+        std::mem::take(&mut self.shot_woken)
     }
 
     /// Whether it stands after its shot, its AI in the state 0 from that order until its next
@@ -3866,6 +3900,10 @@ pub struct Senses<'a> {
     pub here: Spot,
     pub hero: Spot,
     pub hero_moves: bool,
+    /// Whether the hero is held (`+0x200` bit `0x40000`, a knock-back's or a knock-down's hold):
+    /// its look wakes no hostile creature then ([`passes_gate`]), and a take-up of it ends
+    /// dormant (`0x543E93`).
+    pub hero_held: bool,
     pub takes_on: bool,
     pub walking: bool,
     /// Whether it slides from a knockback (`+0x200` bit `0x20000`), which holds it on
@@ -4786,15 +4824,33 @@ const SIGHT_ANGLE: f32 = 1.0;
 
 /// Whether the hero's look wakes a creature `distance` from it, whose sight it then tests
 /// (`0x547070` at `0x547B3F` and `0x547839`, #2475): a hostile one of the flags word `flags`'s
-/// bit 0 within 800 (400 while the hero moves) that does not fight, or one not hostile within the
-/// look's range.
-pub fn look_wakes(hostile: bool, flags: u32, fighting: bool, distance: f32, moves: bool) -> bool {
+/// bit 0 through the look's gate ([`passes_gate`]) that does not fight, or one not hostile within
+/// the look's range.
+pub fn look_wakes(
+    hostile: bool,
+    (flags, fighting): (u32, bool),
+    distance: f32,
+    (moves, held): (bool, bool),
+) -> bool {
     if hostile {
-        let wakes = if moves { WAKES_MOVING } else { WAKES };
-        flags & 0x1 != 0 && !fighting && distance < wakes
+        flags & 0x1 != 0 && !fighting && passes_gate(distance, moves, held)
     } else {
         distance < RANGE
     }
+}
+
+/// Whether the hero's look passes a hostile creature `distance` from it through its gate
+/// (`0x54749D`–`0x5474E4`; docs/re/ai.md, "Dormant and awake"): the hero not `held` (its
+/// `+0x200` bit `0x40000`, `0x5474AB`), and the distance, rounded to the nearest (`0x4B2710`),
+/// below [`WAKES`] with the hero standing, at most [`WAKES_MOVING`] while it `moves`.
+pub fn passes_gate(distance: f32, moves: bool, held: bool) -> bool {
+    let distance = distance.round();
+    !held
+        && if moves {
+            distance <= WAKES_MOVING
+        } else {
+            distance < WAKES
+        }
 }
 
 /// Whether a creature at `here` that heads along `heading` (a direction on the grid) sees the
