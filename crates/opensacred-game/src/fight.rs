@@ -7,6 +7,7 @@
 
 use bevy::prelude::*;
 use opensacred_data::tables::{Balance, Creature};
+use opensacred_rules::fight::rare::Rare;
 pub use opensacred_rules::fight::{
     BOSS_TAG, HERO_LEVEL, Holds, ItemValues, Played, Raise, Rank, Templates, combat,
     creature_earns, experience_with, fill_level, filled_level, hero_health_held, hero_skills,
@@ -1185,10 +1186,10 @@ pub(crate) fn resolve(
             debug!("fight: the strike makes the hero comment {comment:?}");
             remarks.write(comment);
         }
-        // The attacker's rare effects on the whole damage (#1779): its wounds' (867, its items',
-        // its sets' and its berserk's per cent, the effect 47's list word,
-        // `opensacred_rules::arts::berserk`; `0x56E15D`), then its critical hit's (859 against
-        // the struck one, the hero's sets' terms; `0x56E8CC`), with its red flash.
+        // The attacker's rare effects on the whole damage (#1779), their values of its items and
+        // the hero's sets (`Rare`), in turn: its wounds', with its berserk's per cent (the effect
+        // 47's list word, `opensacred_rules::arts::berserk`), the hero's knock-down, its critical
+        // hit's with its red flash, its gold pile, its effect 842 and its life leech.
         // Not followed (#4409): the bonus 846 splits the struck creature (`0x56F011`–`0x56F679`),
         // with two white sparks 856.
         // Not followed (#4416): the rare effect's kind 8, its drain (`0x56FB20`).
@@ -1200,15 +1201,15 @@ pub(crate) fn resolve(
                 .find(|effect| effect.id == opensacred_rules::arts::FRENZY)
                 .map_or(0.0, |effect| f32::from(effect.level))
         });
-        let wounds = opensacred_rules::fight::item_effect(
+        let rare = Rare::of(
             items,
-            opensacred_rules::fight::WOUNDS,
             striker_attributes,
-            None,
+            holding.map(|holding| &holding.0.sets),
+            berserk,
+            struck_one,
         );
-        let wounds = holding.map_or(wounds, |holding| holding.0.sets.wounds(wounds)) + berserk;
         let damage = match attacker_health {
-            Some(own) => opensacred_rules::fight::wounded(damage, wounds, own, &rules),
+            Some(own) => opensacred_rules::fight::wounded(damage, rare.wounds, own, &rules),
             None => damage,
         };
         // A heavy blow knocks a player's hero down (`0x56E366`–`0x56E8CC`, #2311), outside the
@@ -1253,21 +1254,12 @@ pub(crate) fn resolve(
         } else {
             damage
         };
-        let critical = opensacred_rules::fight::item_effect(
-            items,
-            opensacred_rules::fight::CRITICAL,
-            striker_attributes,
-            Some(struck_one),
-        );
-        let critical = match holding.filter(|_| hero) {
-            Some(holding) => holding.0.sets.critical(critical),
-            None => critical,
-        };
         // A defender both a boss and of a champion's mark takes the wider roll; the game's
         // ranks are one or the other (**hypothesis**: never both in the original either).
         let parameters = (rules.rare(opensacred_rules::fight::CRITICAL), false);
         let damage =
-            match opensacred_rules::fight::critical(damage, critical, parameters, &mut dice.0) {
+            match opensacred_rules::fight::critical(damage, rare.critical, parameters, &mut dice.0)
+            {
                 Some(critical) => {
                     debug!(
                         "fight: {} strikes {} critically: {damage} to {critical}",
@@ -1289,15 +1281,8 @@ pub(crate) fn resolve(
             };
         // A gold pile that the hit makes the struck one drop: the attacker's items' effect 856 and
         // its sets' part, held at the damage and at the health before the hit (`0x56F679`, #1779).
-        let pile = opensacred_rules::fight::item_effect(
-            items,
-            opensacred_rules::fight::GOLD_PILE,
-            striker_attributes,
-            None,
-        );
-        let pile = holding.map_or(pile, |holding| holding.0.sets.gold_pile(pile));
         if let Some((item, most)) =
-            opensacred_rules::fight::gold_pile(pile, damage, health.current, &mut dice.0)
+            opensacred_rules::fight::gold_pile(rare.gold_pile, damage, health.current, &mut dice.0)
         {
             piles.write(crate::drops::PileFromHit {
                 creature: hit.target,
@@ -1346,17 +1331,7 @@ pub(crate) fn resolve(
         // number shown take it, and it flashes red at the attacker where it pays (856,
         // `0x570803`, #3081). The hero's sets add their part to its items' value (M21,
         // `0x570721`).
-        let pain = opensacred_rules::fight::item_effect(
-            items,
-            opensacred_rules::fight::PAINKILLER,
-            striker_attributes,
-            None,
-        );
-        let pain = match holding.filter(|_| hero) {
-            Some(holding) => holding.0.sets.painkiller(pain),
-            None => pain,
-        };
-        let cost = opensacred_rules::fight::painkiller(damage, pain, &rules);
+        let cost = opensacred_rules::fight::painkiller(damage, rare.painkiller, &rules);
         if cost > 0 {
             let attacker = hit.attacker;
             commands.queue(move |world: &mut World| {
@@ -1377,15 +1352,7 @@ pub(crate) fn resolve(
         } else {
             opensacred_rules::fight::leech(
                 (damage, before),
-                (
-                    opensacred_rules::fight::item_effect(
-                        items,
-                        opensacred_rules::fight::LEECH,
-                        striker_attributes,
-                        None,
-                    ),
-                    difficulty.leech(),
-                ),
+                (rare.leech, difficulty.leech()),
                 (from.translation() - at.translation())
                     .xz()
                     .length()
