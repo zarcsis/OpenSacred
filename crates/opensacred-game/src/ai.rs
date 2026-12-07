@@ -2780,7 +2780,13 @@ fn pursue(
 fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
     matches!(
         pursued,
-        Some(Pursues::Strikes(Some(_)) | Pursues::Pushes { choice: Some(_), .. })
+        Some(
+            Pursues::Strikes(Some(_))
+                | Pursues::Pushes {
+                    choice: Some(_),
+                    ..
+                }
+        )
     )
 }
 
