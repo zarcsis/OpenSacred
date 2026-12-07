@@ -587,9 +587,21 @@ pub(crate) struct Around<'w, 's> {
     difficulty: Option<Res<'w, crate::game::Difficulty>>,
     /// The arts under way, some of which spare their maker.
     spared: Query<'w, 's, &'static crate::making::Making, With<crate::making::Playing>>,
+    /// The heroes that talk, and what each talks with.
+    talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
+    /// The horses that the hero rides, which stand on their rider's side.
+    ridden: Query<'w, 's, (), With<crate::riding::Ridden>>,
 }
 
 impl Around<'_, '_> {
+    /// Whether `entity` talks, the original's AI state 10: a hero from its talk's start, the
+    /// creature it talks with from the talk's opening ([`crate::talk::Talking::listener`]).
+    fn talks(&self, entity: Entity) -> bool {
+        self.talking
+            .iter()
+            .any(|(hero, talking)| hero == entity || talking.listener() == Some(entity))
+    }
+
     /// The game's difficulty, bronze where none is set.
     fn difficulty(&self) -> opensacred_rules::drops::Difficulty {
         self.difficulty
@@ -742,8 +754,8 @@ impl Strike<'_> {
     }
 }
 
-/// Resolves each hit (`0x56B130`) by its steps in order: whether it reaches its target
-/// ([`reaches`]), the scripts' mark ([`mark_to_rise`]), the two's records ([`records`]), the blow
+/// Resolves each hit (`0x56B130`) by its steps in order: whether its event takes it ([`enters`])
+/// and it reaches its target ([`reaches`]), the scripts' mark ([`mark_to_rise`]), the two's records ([`records`]), the blow
 /// weighed ([`weigh`]), the undead's marks ([`mark_undead`]), its landing ([`land`]), what it
 /// carries ([`carry`]), its damage ([`damage_of`]) and its rare effects ([`rare_effects`]), the
 /// health it takes ([`take_health`]), its signs ([`show`]) and the death ([`death`]). A target
@@ -839,7 +851,7 @@ pub(crate) fn resolve(
                 _ => None,
             },
         };
-        if !reaches(&mut commands, &strike, &around, &mut dice) {
+        if !enters(&strike, &around) || !reaches(&mut commands, &strike, &around, &mut dice) {
             continue;
         }
         let unharmed = mark_to_rise(&mut commands, &strike);
@@ -953,6 +965,68 @@ fn before_hit(
         .collect();
     guards.sort_unstable();
     (attacker_health, guards)
+}
+
+/// The farthest in the plane that a hit's attacker stands from its target for the hit to be taken
+/// (`0x531E1C`, the distance of `0x5370B0`).
+const SENT_WITHIN: f32 = 1_500.0;
+
+/// Whether the hit of `strike` passes the tests at its event's entry (`0x531DC8`; docs/re/fight.md,
+/// "A strike's resolution"): not where its target talks (the AI's state 10, `0x531DE0`–`0x531E10`;
+/// [`Around::talks`]), nor where its attacker stands farther off than [`SENT_WITHIN`], nor where
+/// its attacker, a creature other than the target, does not take the target for a foe
+/// (`0x548F60` at `0x531E62`, [`foe`]). Its health of 0 and its death the resolution tests apart.
+fn enters(strike: &Strike, around: &Around) -> bool {
+    let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
+    if around.talks(hit.target) {
+        debug!("fight: {} hits {}, which talks", hit.attacker, hit.target);
+        return false;
+    }
+    let distance = (struck.at - striker.from).xz().length();
+    if distance > SENT_WITHIN {
+        debug!(
+            "fight: {} hits {} from {distance:.0} off",
+            hit.attacker, hit.target
+        );
+        return false;
+    }
+    let striking = (
+        striker.hero || around.ridden.contains(hit.attacker),
+        striker.mind.map(std::ops::Deref::deref),
+    );
+    let struck_one = (
+        struck.hero || around.ridden.contains(hit.target),
+        struck.mind.map(std::ops::Deref::deref),
+    );
+    if hit.attacker != hit.target && !foe(striking, struck_one) {
+        debug!(
+            "fight: {} hits {}, which it takes for no foe",
+            hit.attacker, hit.target
+        );
+        return false;
+    }
+    true
+}
+
+/// Whether a creature takes another for a foe (`0x548F60`, `0x423580`; docs/re/fight.md,
+/// "Sides"), each given as whether it stands on the heroes' side, a hero or a horse that the hero
+/// rides, and its mind: one of the heroes' side and a creature by the creature's hostility to the
+/// heroes, two creatures by their sides and types, turned over where either's sides are; two of
+/// the heroes' side never; and always where either is no creature, of neither.
+fn foe(
+    striker: (bool, Option<&opensacred_rules::minds::Mind>),
+    struck: (bool, Option<&opensacred_rules::minds::Mind>),
+) -> bool {
+    match (striker, struck) {
+        ((true, _), (true, _)) => false,
+        ((true, _), (false, Some(creature))) | ((false, Some(creature)), (true, _)) => {
+            creature.hostile()
+        }
+        ((false, Some(one)), (false, Some(other))) => {
+            one.hostile_to(other) != (one.turned || other.turned)
+        }
+        _ => true,
+    }
 }
 
 /// Whether the hit of `strike` reaches its target: not where the target makes an art that spares
