@@ -29,6 +29,74 @@ fn a_chain_goes_on_into_a_strike_at_once_and_ends_at_any_other_order() {
 }
 
 #[test]
+fn an_alarm_sends_its_idle_members_at_the_raisers_target() {
+    // docs/re/fight.md, "The shots' chain": the event `0x100` carries the raiser's target, a
+    // creature that any idle member joins, or the hero that a hostile one comes at.
+    let member = |side| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, true),
+            Some(10),
+            [70.0, 180.0],
+            (567, 2),
+        );
+        mind.side = side;
+        mind
+    };
+    let mut world = World::new();
+    let (wolf, bear) = (world.spawn_empty().id(), world.spawn_empty().id());
+    let mut hostile = member(2);
+    assert!(sent_by_alarm(
+        &mut hostile,
+        wolf,
+        (10, Some(bear)),
+        (Entry::Sent, true)
+    ));
+    assert!(hostile.fighting());
+    assert_eq!(hostile.foe(), Some(bear));
+    // A peaceful one joins against a creature too, but not against the hero.
+    let mut peaceful = member(7);
+    assert!(!sent_by_alarm(
+        &mut peaceful,
+        wolf,
+        (10, None),
+        (Entry::Sent, true)
+    ));
+    assert!(!peaceful.fighting());
+    assert!(sent_by_alarm(
+        &mut peaceful,
+        wolf,
+        (10, Some(bear)),
+        (Entry::Sent, true)
+    ));
+    assert_eq!(peaceful.foe(), Some(bear));
+    // Never at itself, nor from another group.
+    let mut target = member(2);
+    assert!(!sent_by_alarm(
+        &mut target,
+        bear,
+        (10, Some(bear)),
+        (Entry::Sent, true)
+    ));
+    assert!(!sent_by_alarm(
+        &mut target,
+        wolf,
+        (11, Some(bear)),
+        (Entry::Sent, true)
+    ));
+    assert!(!target.fighting());
+    // At the hero, a hostile one comes with no foe.
+    assert!(sent_by_alarm(
+        &mut target,
+        wolf,
+        (10, None),
+        (Entry::Sent, true)
+    ));
+    assert!(target.fighting() && target.foe().is_none());
+}
+
+#[test]
 fn a_cast_at_an_enemy_the_ground_or_the_dead_wants_its_caster_s_level() {
     // On an enemy, at a point, on the dead: tested; on a friend, on itself, of none: not, at
     // the decision.
