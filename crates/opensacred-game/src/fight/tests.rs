@@ -1734,3 +1734,123 @@ fn a_strike_at_the_hero_whose_defending_slot_is_in_play_meets_its_defence_eight_
     assert!((70..=130).contains(&plain), "{plain}");
     assert!((5..=45).contains(&defended), "{defended}");
 }
+
+/// Whether `hit` took any of its target's health, which the target gets back.
+fn takes(app: &mut App, hit: Hit) -> bool {
+    app.world_mut().write_message(hit);
+    app.update();
+    let mut health = app.world_mut().get_mut::<Health>(hit.target).unwrap();
+    let took = health.current < health.most;
+    health.current = health.most;
+    took
+}
+
+/// The fixed physical damages of the hits of the entry's tests.
+const BLOW: Option<[f32; 4]> = Some([100.0, 0.0, 0.0, 0.0]);
+
+/// Spawns a hero of 1,000 health at the world's origin in `world`.
+fn hero_in(world: &mut World) -> Entity {
+    world
+        .spawn((
+            fighter(200.0, 10.0, 20.0),
+            Health {
+                current: 1_000,
+                most: 1_000,
+                level: 1,
+            },
+            Body::standing(),
+            GlobalTransform::default(),
+        ))
+        .id()
+}
+
+#[test]
+fn a_hit_at_a_hero_in_a_talk_or_at_the_one_it_talks_with_takes_nothing() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = hero_in(world);
+    let creatures = creatures_of(world, 5, 2);
+    let (monster, listener) = (creatures[0], creatures[1]);
+    // The hero talks from its talk's start (the AI's state 10), on its way to the one it talks
+    // with, which talks once the talk opens.
+    world
+        .entity_mut(hero)
+        .insert(crate::talk::Talking::with(listener, false));
+    assert!(!takes(&mut app, hit_of(monster, hero, BLOW)));
+    assert!(takes(&mut app, hit_of(hero, listener, BLOW)));
+    app.world_mut()
+        .entity_mut(hero)
+        .insert(crate::talk::Talking::with(listener, true));
+    assert!(!takes(&mut app, hit_of(monster, hero, BLOW)));
+    assert!(!takes(&mut app, hit_of(hero, listener, BLOW)));
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::talk::Talking>();
+    assert!(takes(&mut app, hit_of(monster, hero, BLOW)));
+    assert!(takes(&mut app, hit_of(hero, listener, BLOW)));
+}
+
+#[test]
+fn a_poisons_tick_from_a_poisoner_beyond_1500_or_hired_takes_nothing() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = hero_in(world);
+    let poisoner = creatures_of(world, 5, 1)[0];
+    let tick = Hit {
+        word: Word::Tick,
+        ..hit_of(poisoner, hero, Some([0.0, 0.0, 0.0, 8.0]))
+    };
+    let stand = |app: &mut App, at: Vec3| {
+        *app.world_mut()
+            .get_mut::<GlobalTransform>(poisoner)
+            .unwrap() = GlobalTransform::from_translation(at);
+    };
+    stand(&mut app, Vec3::new(1_600.0, 0.0, 0.0));
+    assert!(!takes(&mut app, tick));
+    // 1,500 off in the plane, whatever the height.
+    stand(&mut app, Vec3::new(0.0, 900.0, 1_500.0));
+    assert!(takes(&mut app, tick));
+    stand(&mut app, Vec3::new(-1_500.5, 0.0, 0.0));
+    assert!(!takes(&mut app, tick));
+    // Hired since: of a side that is the heroes' friend (`followers::hire`).
+    stand(&mut app, Vec3::ZERO);
+    assert!(takes(&mut app, tick));
+    app.world_mut()
+        .get_mut::<crate::ai::Mind>(poisoner)
+        .unwrap()
+        .side = 3;
+    assert!(!takes(&mut app, tick));
+}
+
+#[test]
+fn a_creatures_hit_takes_by_the_sides_turned_over_and_a_ridden_horse_stands_by_its_rider() {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = hero_in(world);
+    let monsters = creatures_of(world, 5, 2);
+    let guard = creatures_of(world, 7, 1)[0];
+    let horse = creatures_of(world, 4, 1)[0];
+    // The side 5 is a friend of its own and of the horses' 4, hostile to the soldiers' 7.
+    assert!(!takes(&mut app, hit_of(monsters[0], monsters[1], BLOW)));
+    assert!(takes(&mut app, hit_of(monsters[0], guard, BLOW)));
+    assert!(takes(&mut app, hit_of(guard, monsters[0], BLOW)));
+    assert!(!takes(&mut app, hit_of(monsters[0], horse, BLOW)));
+    // Either one's sides turned over turn the answer over.
+    app.world_mut()
+        .get_mut::<crate::ai::Mind>(monsters[1])
+        .unwrap()
+        .turned = true;
+    assert!(takes(&mut app, hit_of(monsters[0], monsters[1], BLOW)));
+    assert!(takes(&mut app, hit_of(monsters[1], monsters[0], BLOW)));
+    assert!(!takes(&mut app, hit_of(monsters[1], guard, BLOW)));
+    // A ridden horse is of its rider's side, struck or striking.
+    app.world_mut()
+        .entity_mut(horse)
+        .insert(crate::riding::Ridden::by(hero, None));
+    assert!(takes(&mut app, hit_of(monsters[0], horse, BLOW)));
+    assert!(takes(&mut app, hit_of(horse, monsters[0], BLOW)));
+    assert!(!takes(&mut app, hit_of(horse, guard, BLOW)));
+    assert!(!takes(&mut app, hit_of(hero, horse, BLOW)));
+    // One's own effect strikes it whatever its side.
+    assert!(takes(&mut app, hit_of(guard, guard, BLOW)));
+}

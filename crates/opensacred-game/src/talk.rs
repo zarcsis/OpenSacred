@@ -185,6 +185,27 @@ pub struct Talking {
     stops: u8,
 }
 
+impl Talking {
+    /// The creature the hero talks with, once the talk has opened: the original's creature in the
+    /// AI's state 10 toward the hero from the event `0x10C` that the hero's talk posts it
+    /// (`0x52E590`; docs/re/netscript.md, "Dialogues").
+    pub(crate) fn listener(&self) -> Option<Entity> {
+        self.open.then_some(self.creature)
+    }
+
+    /// A talk with `creature` at a merchant, open where `open`.
+    #[cfg(test)]
+    pub(crate) fn with(creature: Entity, open: bool) -> Self {
+        Self {
+            creature,
+            dialogue: Speech::Merchant,
+            open,
+            walks: None,
+            stops: 0,
+        }
+    }
+}
+
 /// The hero's walk to talk as a save keeps it (#3763): the creature by its name and what it is
 /// to say; a talk whose window is open is no save's, which the window refuses (`saves::allowed`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
