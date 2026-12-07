@@ -2192,6 +2192,10 @@ fn a_hire_keeps_the_kept_body_and_the_high_bits_and_drops_the_modes() {
     let kept = SIGHT | 0x200_0000 | 0x800_0000 | 0x8000_0000 | 0x2_0000 | 0x4_0000;
     assert_eq!(hired_flags(kept | 0xFFF), kept | FOLLOWS);
     assert_eq!(hired_flags(u32::MAX), 0xEFF6_2100);
+    // An escort's hire keeps the same and takes the flag 4 in place of the follower's (#4391).
+    assert_eq!(escorted_flags(0x2000), 0x2004);
+    assert_eq!(escorted_flags(kept | 0xFFF), kept | ESCORTED);
+    assert_eq!(escorted_flags(hired_flags(u32::MAX)), 0xEFF6_2004);
 }
 
 #[test]

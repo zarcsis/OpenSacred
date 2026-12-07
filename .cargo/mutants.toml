@@ -31,6 +31,9 @@ exclude_re = [
     # Equivalent: the hire's `(flags & KEPT_BY_HIRE) | FOLLOWS` as `^`, the mask holding no bit of
     # `FOLLOWS` (`0xEFF62000` against `0x100`), so that the two never meet (#4279).
     'replace \| with \^ in hired_flags$',
+    # Equivalent: an escort's `(flags & KEPT_BY_HIRE) | ESCORTED` as `^`, the mask holding no bit
+    # of `ESCORTED` (`0xEFF62000` against `4`), so that the two never meet (#4391).
+    'replace \| with \^ in escorted_flags$',
     # Equivalent: a bat's mark's kept bits `mark & 0xF000` and its art's bit `| bit` as `^ bit`,
     # the two apart (#4103); the function's one `|`.
     'replace \| with \^ in Mind::bat_marked$',
