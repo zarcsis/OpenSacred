@@ -554,6 +554,10 @@ const CHILD_LINES: [&str; 35] = [
 /// How near the hero a hostile creature comes at it from, and how far it follows it before it
 /// gives up (`0x542B20`, `0x4E1B5F`).
 const ATTACKS_WITHIN: f32 = 800.0;
+
+/// The types of a target that an idle creature comes at with a straight line to it and no way
+/// (`0x4FCC50`, read at `0x544270`; [`Mind::think`]).
+pub const FOUGHT_WITH_NO_WAY: [u32; 3] = [203, 351, 352];
 const GIVES_UP: f32 = 2_000.0;
 /// In how many ticks of one an idle hostile creature looks among the creatures of its sector for
 /// one that fights, and of how many cases it takes each it finds in all but one (`0x54338B`).
@@ -1636,17 +1640,25 @@ impl Mind {
     /// within 800 when it takes it on, has it within its reach, is a boss or a champion of no
     /// group (`Senses::ranked`) or has a sight pending ([`SIGHT`]), and it has a line of sight to
     /// it as a flyer would, over the water and the fences (`clear`, asked with the target's point),
-    /// raising its group's alarm in
-    /// one case of two (`0x46AE70`); without that line one that goes for doors
-    /// ([`Self::seeks_doors`]) goes for the door in its way that `door` finds (`0x5442E8`,
-    /// `0x4D4800`), and otherwise in one case of three it takes the idle action; a peaceful
-    /// creature of a behaviour takes it while it stands. While it goes for a door it thinks
-    /// nothing.
+    /// raising its group's alarm in one case of two (`0x46AE70`). Its take-up ends otherwise
+    /// (`0x542B20`; docs/re/fight.md, "Who fights: the test of the levels"):
+    /// - its test of the levels failed, nothing sparing it: dormant, in one case of three taking its
+    ///   idle action;
+    /// - its target 800 or farther: dormant;
+    /// - no straight line: one that goes for doors ([`Self::seeks_doors`]) goes for the door in its
+    ///   way that `door` finds (`0x5442E8`, `0x4D4800`), else dormant;
+    /// - a straight line but, with no ranged weapon in a hand, no way to its target that `way` finds
+    ///   (asked with the target's point, `0x4F7710`): dormant, always taking its idle action, but
+    ///   before a target of [`FOUGHT_WITH_NO_WAY`], which it comes at.
+    ///
+    /// A peaceful creature of a behaviour takes its behaviour while it stands. While it goes for a
+    /// door it thinks nothing.
     pub fn think(
         &mut self,
         senses: &Senses,
         clear: impl FnOnce(Spot) -> bool,
         door: impl FnOnce() -> bool,
+        way: impl FnOnce(Spot) -> bool,
         rng: &mut impl Dice,
     ) -> Thought {
         if self.to_door {
@@ -1719,18 +1731,36 @@ impl Mind {
                             listed.get(index).map(|(foe, _)| foe)
                         })
                     });
-                    let (target, takes_on, size) = match picked {
-                        Some(foe) => (foe.at, foe.takes_on, foe.size),
-                        None => (hero, takes_on, hero_size),
+                    let (target, takes_on, size, kind) = match picked {
+                        Some(foe) => (foe.at, foe.takes_on, foe.size, Some(foe.creature)),
+                        None => (hero, takes_on, hero_size, None),
                     };
                     // Its target worth experience to it, or within its reach, or itself a boss
                     // or a champion of no group or of a sight pending, whatever the levels
                     // (`0x543DD5`–`0x543E14`); within 800, a line of sight to it with the
-                    // flyer's flag: it comes at it (`0x542B20`).
+                    // flyer's flag, and a way to it: it comes at it (`0x542B20`).
                     let distance = (here - target).length();
                     let spared = (ranked && self.group.is_none()) || self.flags & SIGHT != 0;
                     let takes_on = takes_on || spared || distance <= reach_f32(self.size(), size);
-                    if takes_on && distance < ATTACKS_WITHIN && clear(target) {
+                    if !takes_on {
+                        // Dormant again, in one case of three stepping about (`0x543E37`).
+                        idle = rng.below(3) == 0;
+                    } else if distance >= ATTACKS_WITHIN {
+                        // Dormant again (`0x543EB0`–`0x543F49`).
+                    } else if !clear(target) {
+                        // No straight line: the door in its way (`0x5442E8`), else dormant again
+                        // (`0x5442F5`).
+                        if self.seeks_doors() && door() {
+                            self.to_door = true;
+                            thought.door = true;
+                        }
+                    } else if !self.ranged
+                        && !kind.is_some_and(|kind| FOUGHT_WITH_NO_WAY.contains(&kind))
+                        && !way(target)
+                    {
+                        // No way to it: dormant again, stepping about (`0x544265`–`0x544270`).
+                        idle = true;
+                    } else {
                         self.fighting = true;
                         self.deciding = true;
                         self.enters(Entry::Own, true);
@@ -1738,14 +1768,6 @@ impl Mind {
                         thought.foe = foe;
                         // In a group, in one case of two, it raises the alarm (`0x46AE70`).
                         thought.alarm = self.group.is_some() && rng.below(2) == 0;
-                    } else if takes_on && distance < ATTACKS_WITHIN && self.seeks_doors() && door()
-                    {
-                        // No straight line: the door in its way (`0x5442E8`).
-                        self.to_door = true;
-                        thought.door = true;
-                    } else if rng.below(3) == 0 {
-                        // Dormant again, by chance stepping about.
-                        idle = true;
                     }
                 }
             } else if self.turned && !self.fighting {
@@ -3871,6 +3893,8 @@ pub struct Foe {
     pub at: Spot,
     pub takes_on: bool,
     pub size: u32,
+    /// Its type (`+0x10`), of which [`FOUGHT_WITH_NO_WAY`] is asked.
+    pub creature: u32,
 }
 
 /// What a creature's thought makes it do this tick ([`Mind::think`]).
