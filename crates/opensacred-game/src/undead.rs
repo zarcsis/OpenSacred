@@ -174,35 +174,35 @@ pub fn rolls(
     })
 }
 
-/// A magic skeleton `skeleton` of `(kind, level)` that rises drains `killer` of the level `by`
-/// (`0x532E8D`, `opensacred_rules::undead::drained`), and draws its beam from it (`0x533029`,
-/// `beams`, #1263).
+/// A magic skeleton `skeleton` of the type `kind` and of the level `level` on bronze's scale
+/// (`0x5522D0`) that rises drains `killer` of the level `by` (`0x532E8D`,
+/// `opensacred_rules::undead::drained`) by its health as it stands after the strike, and where
+/// that drains any, draws its beam from it (`0x533029`, `beams`, #1263).
 pub fn drain(
     commands: &mut Commands,
     (killer, skeleton): (Entity, Entity),
     (kind, level): (u32, u32),
     by: u32,
 ) {
-    if undead::drained(kind, level, by, u32::MAX) > 0 {
-        crate::beams::lay(
-            commands,
+    commands.queue(move |world: &mut World| {
+        let Some(mut health) = world.get_mut::<Health>(killer) else {
+            return;
+        };
+        let drained = undead::drained(kind, level, by, health.current);
+        if drained == 0 {
+            return;
+        }
+        health.current -= drained;
+        info!("undead: the {kind} of level {level} drains {killer} of {drained}");
+        crate::beams::lay_in(
+            world,
             (
                 crate::beams::End::spine(killer),
                 crate::beams::End::spine(skeleton),
             ),
             opensacred_rules::particles::DRAIN_BEAM,
         );
-    }
-    commands
-        .entity(killer)
-        .entry::<Health>()
-        .and_modify(move |mut health| {
-            let drained = undead::drained(kind, level, by, health.current);
-            if drained > 0 {
-                health.current -= drained;
-                info!("undead: the {kind} of level {level} drains {killer} of {drained}");
-            }
-        });
+    });
 }
 
 /// Each undead that lies its time stands again ([`stand`]), once its dying clip has played: 4 s
@@ -750,6 +750,39 @@ impl Plugin for UndeadPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_skeletons_drain_takes_a_lower_killers_health_and_draws_its_beam_only_where_it_drains() {
+        // docs/re/fight.md, "The undead that rise again", the drain (#4396): the magic skeleton
+        // 48 of level 30 on bronze's scale, killers of level 10.
+        let mut world = World::new();
+        let skeleton = world.spawn_empty().id();
+        let killer = |world: &mut World, current| {
+            world
+                .spawn(Health {
+                    current,
+                    most: 1_000,
+                    level: 10,
+                })
+                .id()
+        };
+        let beams = |world: &mut World| world.query::<&Transform>().iter(world).count();
+        let drained = |world: &mut World, killer| {
+            let mut queue = bevy::ecs::world::CommandQueue::default();
+            let mut commands = Commands::new(&mut queue, world);
+            drain(&mut commands, (killer, skeleton), (48, 30), 10);
+            queue.apply(world);
+            world.get::<Health>(killer).unwrap().current
+        };
+        // Of 10 health it takes nothing, and no beam shows.
+        let weak = killer(&mut world, 10);
+        assert_eq!(drained(&mut world, weak), 10);
+        assert_eq!(beams(&mut world), 0);
+        // Of 100, `⌊100 · min(50/30 − 1, 0.5)⌋` = 50, and the beam shows.
+        let strong = killer(&mut world, 100);
+        assert_eq!(drained(&mut world, strong), 50);
+        assert_eq!(beams(&mut world), 1);
+    }
 
     /// The mind of a creature of the type `kind` and the class 5.
     fn undead(kind: u32) -> Mind {
