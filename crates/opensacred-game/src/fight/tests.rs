@@ -1854,3 +1854,57 @@ fn a_creatures_hit_takes_by_the_sides_turned_over_and_a_ridden_horse_stands_by_i
     // One's own effect strikes it whatever its side.
     assert!(takes(&mut app, hit_of(guard, guard, BLOW)));
 }
+
+/// What a creature lost to the hero's fixed hit of 500, the hero holding a bow where `bow`, else
+/// a sword, under the multi-shot of the whole value 3 where `multi`, the hit an arrow's where
+/// `arrow`, else a spell's object's.
+fn lost_under_multi_shot(multi: bool, bow: bool, arrow: bool) -> u32 {
+    let mut app = resolving();
+    let world = app.world_mut();
+    let holding = Holding(Holds {
+        weapon: true,
+        ranged: bow,
+        ..Holds::default()
+    });
+    let mut effects = crate::effects::Effects::default();
+    if multi {
+        let shot = opensacred_rules::fight::Effect {
+            whole: 3,
+            ..opensacred_rules::fight::Effect::new(opensacred_rules::arrows::MULTI_SHOT, 3.0)
+        };
+        effects.add(shot, 60.0);
+    }
+    let hero = world
+        .spawn((
+            fighter(200.0, 10.0, 20.0),
+            holding,
+            effects,
+            Body::standing(),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let struck = creatures_of(world, 8, 1)[0];
+    world.write_message(Hit {
+        object: !arrow,
+        ranged: arrow,
+        ..hit_of(hero, struck, Some([500.0, 0.0, 0.0, 0.0]))
+    });
+    app.update();
+    1_000 - app.world().get::<Health>(struck).unwrap().current
+}
+
+#[test]
+fn the_multi_shot_lowers_every_hit_of_its_bearer_with_a_bow_in_hand_once() {
+    // `Multipfeil` 0.83 cubed, 0.5717869, on a spell's hit and on an arrow's, each once.
+    let lowered =
+        |lost: u32, whole: u32| (f64::from(lost) - f64::from(whole) * 0.571_786_9).abs() <= 1.0;
+    let whole = lost_under_multi_shot(false, true, false);
+    assert!(whole > 100, "{whole}");
+    let spell = lost_under_multi_shot(true, true, false);
+    assert!(lowered(spell, whole), "{spell} of {whole}");
+    let whole_arrow = lost_under_multi_shot(false, true, true);
+    let arrow = lost_under_multi_shot(true, true, true);
+    assert!(lowered(arrow, whole_arrow), "{arrow} of {whole_arrow}");
+    // With a sword in hand it lowers nothing.
+    assert_eq!(lost_under_multi_shot(true, false, false), whole);
+}

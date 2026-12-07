@@ -480,7 +480,6 @@ fn loose(
     mut commands: Commands,
     mut shots: MessageReader<Loose>,
     npcs: Option<Res<Npcs>>,
-    rules: Option<Res<fight::Rules>>,
     effects: Query<&crate::effects::Effects>,
     assets: Res<AssetServer>,
     (children, bones, worn): (
@@ -543,8 +542,8 @@ fn loose(
             .iter()
             .max_by(|a, b| a.damage[0][1].total_cmp(&b.damage[0][1]))
             .and_then(|weapon| arrows::element(weapon.damage.map(|[_, most]| most)));
-        // A shooter with the multi-shot looses as many arrows as its whole value, fanned, each of
-        // `Multipfeil` to the power of their number (`0x4DD90E`, `0x56D173`).
+        // A shooter with the multi-shot looses as many arrows as its whole value, fanned
+        // (`0x4DD90E`), each lowered at its hit as any strike of its (`fight::resolve`).
         let whole = effects.get(shot.shooter).ok().and_then(|effects| {
             effects
                 .list()
@@ -588,12 +587,9 @@ fn loose(
                 debug!("arrows: the ray of {} reaches {length:.0}", shot.shooter);
                 length
             });
-        let share = rules
-            .as_ref()
-            .map_or(1.0, |rules| rules.0.multi_shot(volley));
         // A special arrow's strike carries its art's factor, which a factor of 0 leaves out.
-        let share = shot.special.map_or(share, |special| {
-            opensacred_rules::fight::scaled(share, special.factor)
+        let share = shot.special.map_or(1.0, |special| {
+            opensacred_rules::fight::scaled(1.0, special.factor)
         });
         // The blades home on their target for their time (`0x5BD2D0`).
         let (first, homing) = match (shot.special.and_then(|special| special.seconds), ray) {
