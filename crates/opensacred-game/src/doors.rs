@@ -25,13 +25,7 @@ use crate::hero::{self, Body};
 use crate::hud::Pointer;
 use crate::npcs::{Door, Npcs, Object, Swing};
 use crate::terrain::{Heights, Level};
-
-/// How near a door the hero turns it, standing, in world units (`0x53A170`).
-const TURNS_WITHIN: f32 = 300.0;
-
-/// How near the door's point the hero stands rather than walks, along each axis, in world units
-/// (`0x53A170`).
-const STANDS_WITHIN: f32 = 25.0;
+use opensacred_rules::minds::{AT_THE_DOOR_POINT, OPENS_WITHIN};
 
 /// The door that the hero was sent to by a click, which it turns as it stands near.
 #[derive(Component)]
@@ -120,10 +114,10 @@ pub(crate) fn pick(
 }
 
 /// Whether a hero at `hero` stands rather than walks to a door's point at `point`: within
-/// [`STANDS_WITHIN`] of it along each axis (`0x53A170`).
+/// [`AT_THE_DOOR_POINT`] of it along each axis.
 fn stands(hero: Vec3, point: Vec3) -> bool {
     let off = (point - hero).abs();
-    off.x <= STANDS_WITHIN && off.z <= STANDS_WITHIN
+    off.x <= AT_THE_DOOR_POINT && off.z <= AT_THE_DOOR_POINT
 }
 
 /// The cells of the doors that the hero opens on its way, at their levels: those of each door
@@ -181,10 +175,10 @@ fn turn(
     }
 }
 
-/// Whether a hero standing at `hero` turns the door at `door`: within [`TURNS_WITHIN`] of it on
+/// Whether a hero standing at `hero` turns the door at `door`: within [`OPENS_WITHIN`] of it on
 /// the ground.
 fn turns(hero: Vec3, door: Vec3) -> bool {
-    (door - hero).xz().length() <= TURNS_WITHIN
+    (door - hero).xz().length() <= OPENS_WITHIN
 }
 
 /// The doors that the hero opens and closes.

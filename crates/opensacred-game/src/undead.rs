@@ -34,10 +34,6 @@ use crate::sfx::{DIES_IN_FLAMES, Of, Play, Roll, SPLASH};
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
 
-/// How long after its last death an undead burns away, in seconds (seen: 0.23 to 0.33 s after
-/// the kill, the death action's first steps).
-const BURNS: f32 = 0.25;
-
 /// An undead that lies dead before it rises ([`rise`]): whether it was hostile to the hero, the
 /// seconds it still lies, and the type that a skeleton warrior changes into as it falls.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -515,7 +511,11 @@ fn last(
         commands.entity(entity).insert(destroyed);
         match undead::end(corpse.creature) {
             End::Burns => {
-                commands.entity(entity).insert(Burns(BURNS));
+                // At its first tick of lying, whose case burns it (seen: 0.23 to 0.33 s after the
+                // kill).
+                commands
+                    .entity(entity)
+                    .insert(Burns(undead::FIRST_LYING_TICK));
             }
             End::Bursts => {
                 let set = undead::gib_set(corpse.creature);

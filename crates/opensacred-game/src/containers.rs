@@ -27,6 +27,7 @@ use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use opensacred_data::netscript::{Body as RecordBody, Record, Value};
 use opensacred_rules::containers::{Content, Fill, Opening};
+use opensacred_rules::minds::OPENS_WITHIN;
 
 use crate::attack::{self, Aim};
 use crate::frame::{Control, Step, Unpaused};
@@ -37,8 +38,6 @@ use crate::npcs::{Npcs, Object};
 use crate::sfx;
 use crate::terrain::Heights;
 
-/// How near a container the hero opens it, standing, in world units (`0x53BE8C`).
-const OPENS_WITHIN: f32 = 300.0;
 /// The town stash, which opens its window rather than throwing what it holds (`0x428760`).
 const STASH: u32 = 5200;
 
@@ -584,7 +583,7 @@ fn whole(value: f32) -> i32 {
 }
 
 /// Whether a hero standing at `hero` opens the container at `container`: within
-/// [`OPENS_WITHIN`] of it on the ground (`0x53BE8C`), and with a straight way from it to the
+/// [`OPENS_WITHIN`] of it on the ground, and with a straight way from it to the
 /// container (`0x53BEDC`, `0x4FCC80`, `paths::straight`), which lets the container's own closed
 /// cell through as the line's last.
 fn opens_from(hero: Vec3, container: Vec3, walkable: impl Fn(crate::paths::Cell) -> bool) -> bool {

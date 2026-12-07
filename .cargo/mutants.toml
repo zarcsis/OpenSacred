@@ -34,4 +34,7 @@ exclude_re = [
     # Equivalent: a bat's mark's kept bits `mark & 0xF000` and its art's bit `| bit` as `^ bit`,
     # the two apart (#4103); the function's one `|`.
     'replace \| with \^ in Mind::bat_marked$',
+    # Equivalent: the standing creatures' flags `0x800 | 0x1000` as `^`, the two bits apart
+    # (#4458); a constant's mutant names no function.
+    'minds\.rs:\d+:\d+: replace \| with \^$',
 ]

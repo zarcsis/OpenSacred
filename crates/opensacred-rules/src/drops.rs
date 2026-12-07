@@ -677,17 +677,10 @@ impl Rules {
         to_f64(roll) < f64::from(self.runes.chance)
     }
 
-    /// The level `E` of a creature of level `level` on bronze's scale (`0x5522D0`, docs/re/fight.md,
-    /// "Who fights"): 1 up to the difficulty's `BaseOffLevel`, else
-    /// `(L − BaseOffLevel)/(1 + OffLevelProz/100)`, rounded, at least 1; `L` on bronze.
+    /// The level `E` of a creature of level `level` on bronze's scale on `difficulty`
+    /// ([`fight::level_on_bronze`]); `L` on bronze.
     pub fn bronze(&self, level: u32, difficulty: Difficulty) -> u32 {
-        let [offset, per_cent] = self.offsets[difficulty.column()];
-        let level = i64::from(level);
-        if level <= offset {
-            return 1;
-        }
-        let e = to_f64(level - offset) / (to_f64(per_cent) / 100.0 + 1.0);
-        u32::try_from(truncated(e + 0.5).max(1)).unwrap_or(1)
+        fight::level_on_bronze(level, self.offsets[difficulty.column()].map(to_f64))
     }
 
     /// The levels `lo` and `hi` that an item of a creature of level `level` is made between
@@ -2924,9 +2917,9 @@ fn at_least_one(least: i64, most: i64, dice: &mut impl Dice) -> i64 {
     }
 }
 
-/// `(E + 9)/(H + 9)`.
+/// `(E + 9)/(H + 9)` ([`fight::levels_ratio`]).
 fn ratio(e: u32, hero: u32) -> f32 {
-    (to_f32(e) + 9.0) / (to_f32(hero) + 9.0)
+    fight::levels_ratio(e, hero, 0.0).0
 }
 
 /// The game's roll of a whole number between `least` and `most` (`R`, `0x443B20`): a negative
