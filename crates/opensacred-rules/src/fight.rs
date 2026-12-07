@@ -344,6 +344,12 @@ impl Rank {
     pub fn earned(self, earned: u32) -> u32 {
         whole(to_f32(earned) * self.experience())
     }
+
+    /// Whether it bears a boss's bit or a champion's mark, which a champion's levelling alone
+    /// lacks.
+    pub fn marked(self) -> bool {
+        matches!(self, Self::Boss | Self::Champion)
+    }
 }
 
 /// The balance's values of the bosses and the champions: the chance in 1,001 of a champion
@@ -5520,19 +5526,20 @@ pub const TERRIFIES_WALKING: f32 = 400.0;
 /// `+0x200` holding the bit `0x40000` of a knock-down or a stun (`0x5474A7`–`0x5474E4`, #3079);
 /// `distance` from the hero below 800, and no farther than 400 while the hero `walks`; its level
 /// on bronze's scale `bronze` ([`Rules::on_bronze`]) at or below the hero's `threshold`
-/// ([`Rules::terror_threshold`]); and it is no big type, no boss nor champion, and no script
-/// holds it (`0x4A71F0`). The look otherwise wakes it.
+/// ([`Rules::terror_threshold`]); and it is no big type, of a `rank` of no boss nor champion by
+/// the mark ([`Rank::marked`]), and no script holds it (`0x4A71F0`). The look otherwise wakes
+/// it.
 pub fn terrifies(
     threshold: u32,
     bronze: u32,
     (distance, walks, downed): (f32, bool, bool),
-    (big, ranked, held): (bool, bool, bool),
+    (big, rank, held): (bool, Rank, bool),
 ) -> bool {
     !downed
         && distance < TERRIFIES_WITHIN
         && !(walks && distance > TERRIFIES_WALKING)
         && bronze <= threshold
-        && !(big || ranked || held)
+        && !(big || rank.marked() || held)
 }
 
 /// The effects of the gold for the health and of the gold pile from a hit (#1779).

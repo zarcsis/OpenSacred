@@ -99,57 +99,75 @@ fn the_terror_kills_by_a_share_of_the_heros_level_on_bronzes_scale() {
         7,
         7,
         (799.0, false, false),
-        (false, false, false)
+        (false, Rank::Common, false)
     ));
     assert!(!terrifies(
         7,
         8,
         (100.0, false, false),
-        (false, false, false)
+        (false, Rank::Common, false)
     ));
     assert!(!terrifies(
         7,
         1,
         (800.0, false, false),
-        (false, false, false)
+        (false, Rank::Common, false)
     ));
     assert!(!terrifies(
         7,
         1,
         (401.0, true, false),
-        (false, false, false)
+        (false, Rank::Common, false)
     ));
-    assert!(terrifies(7, 1, (400.0, true, false), (false, false, false)));
-    assert!(!terrifies(
+    assert!(terrifies(
         7,
         1,
-        (100.0, false, false),
-        (true, false, false)
-    ));
-    assert!(!terrifies(
-        7,
-        1,
-        (100.0, false, false),
-        (false, true, false)
+        (400.0, true, false),
+        (false, Rank::Common, false)
     ));
     assert!(!terrifies(
         7,
         1,
         (100.0, false, false),
-        (false, false, true)
+        (true, Rank::Common, false)
+    ));
+    assert!(!terrifies(
+        7,
+        1,
+        (100.0, false, false),
+        (false, Rank::Champion, false)
+    ));
+    assert!(!terrifies(
+        7,
+        1,
+        (100.0, false, false),
+        (false, Rank::Common, true)
     ));
     assert!(!terrifies(
         0,
         1,
         (100.0, false, false),
-        (false, false, false)
+        (false, Rank::Common, false)
+    ));
+    // A boss too; a champion's levelling alone is no champion's mark (#4508).
+    assert!(!terrifies(
+        7,
+        1,
+        (100.0, false, false),
+        (false, Rank::Boss, false)
+    ));
+    assert!(terrifies(
+        7,
+        1,
+        (100.0, false, false),
+        (false, Rank::Levelled, false)
     ));
     // None while the hero lies knocked down (#3079).
     assert!(!terrifies(
         7,
         1,
         (100.0, false, true),
-        (false, false, false)
+        (false, Rank::Common, false)
     ));
 }
 
