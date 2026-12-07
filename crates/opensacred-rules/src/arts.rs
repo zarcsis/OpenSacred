@@ -3825,6 +3825,16 @@ pub fn counterpart(art: u16, kind: u32) -> u16 {
     }
 }
 
+/// Whether the launch test refuses an art or a spell of the launch type `launch` made from the
+/// level `maker` at a target on the level `target` (`0x51D840`; docs/re/fight.md, "Across a
+/// building's levels"): on an enemy (1), on a friend (2) and on the dead (4) its target's layer
+/// must be the maker's (`0x51DD2A`, `0x51DDEE`–`0x51DE7F`, from `0x51DF69`), and at a point (3) the
+/// point's floor (`0x51DEF3`); a target that is the maker itself or none (`None`) passes, as the
+/// types 5 and 0 do.
+pub fn launch_refused<L: PartialEq>(launch: u8, maker: L, target: Option<L>) -> bool {
+    matches!(launch, 1..=4) && target.is_some_and(|target| target != maker)
+}
+
 /// The art that the right button makes for the selected `art` of a hero of type `kind`
 /// (`0x552370` with its flag clear, as the mouse's handler `0x6172C0` asks it): the Vampiress's of
 /// her form ([`counterpart`]); the Daemon's second art of a pair of `0x891154` while an effect

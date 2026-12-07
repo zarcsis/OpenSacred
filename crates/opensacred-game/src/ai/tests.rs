@@ -2,9 +2,20 @@ use super::*;
 
 #[test]
 fn a_cast_at_an_enemy_the_ground_or_the_dead_wants_its_caster_s_level() {
-    // On an enemy, at a point, on the dead: tested; on a friend, on itself, of none: not.
-    assert!([1, 3, 4].into_iter().all(levels_tested));
-    assert!(![0, 2, 5].into_iter().any(levels_tested));
+    // On an enemy, at a point, on the dead: tested; on a friend, on itself, of none: not, at
+    // the decision.
+    let (floor, ground) = (Some((0, 0, 1)), None);
+    assert!(
+        [1, 3, 4]
+            .into_iter()
+            .all(|launch| decision_refused(launch, floor, ground))
+    );
+    assert!(
+        ![0, 2, 5]
+            .into_iter()
+            .any(|launch| decision_refused(launch, floor, ground))
+    );
+    assert!(!decision_refused(1, floor, floor));
 }
 
 #[test]

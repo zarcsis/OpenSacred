@@ -36,7 +36,7 @@ use crate::hero::Body;
 use crate::hud::Pointer;
 use crate::lines::Texts;
 use crate::npcs::{Dies, Door, Npcs, Talk, TextName, Trades};
-use crate::terrain::Heights;
+use crate::terrain::{Heights, Level};
 use crate::{paths, pick};
 
 /// A picture of the cursor's.
@@ -297,20 +297,32 @@ struct Under {
     /// A follower of the hero alive, its friend (`0x5490B0`, #3124).
     friend: bool,
     dead: bool,
+    /// The level of the creature picked, or of the corpse where it lies.
+    level: Option<Level>,
 }
 
 /// Whether an art of the launch type `launch` (`making::launch`) admits what lies `under` the
 /// cursor (`0x51D840`), as the right button makes it there (`making::aim`): an art on an enemy a
 /// foe; on a friend (the type 2) the hero himself or his follower (#3124), and on the dead (the
 /// type 4) a dead creature (#2938); one on the ground, on its maker or of any target anything.
-fn admits(launch: Option<u8>, under: Under) -> bool {
-    match launch {
+/// The hero stands on the level `maker`, and `point` is the floor under the cursor; the launch
+/// test refuses a target or a point on another level (`opensacred_rules::arts::launch_refused`).
+fn admits(launch: Option<u8>, under: Under, (maker, point): (Level, Level)) -> bool {
+    let target = match launch {
+        Some(3) => Some(point),
+        _ if under.hero => None,
+        _ => under.level,
+    };
+    let admitted = match launch {
         Some(1) => under.foe,
         Some(2) => under.hero || under.friend,
         Some(4) => under.dead,
         Some(0 | 3 | 5) => true,
         _ => false,
-    }
+    };
+    admitted
+        && !launch
+            .is_some_and(|launch| opensacred_rules::arts::launch_refused(launch, maker, target))
 }
 
 /// What is under the hand, whose name shows beside the cursor: an item, and the name of the
@@ -453,7 +465,7 @@ fn choose(
         Query<(), With<Door>>,
         Query<&crate::containers::Container>,
         Query<&crate::stashes::Stash>,
-        Query<(), With<crate::npcs::Corpse>>,
+        Query<&crate::npcs::Corpse>,
     ),
     (heights, buildings, data, dungeons, ways): (
         Option<Res<Heights>>,
@@ -518,6 +530,9 @@ fn choose(
                         .is_ok_and(|follower| hero_ids.contains(follower.master))
                 }),
                 dead: picked.is_some_and(|entity| corpses.contains(entity)),
+                level: picked.and_then(|entity| {
+                    crate::npcs::level_of(ways.get(entity).ok(), None, corpses.get(entity).ok())
+                }),
             };
             let creature_look =
                 |(entity, mind, talk, trades): (Entity, &Mind, Option<&Talk>, Option<&Trades>)| {
@@ -668,13 +683,34 @@ fn choose(
                     )
                 })
             };
+            // The hero's level, and the floor under the cursor of a point of the launch type 3
+            // (`0x51D840`), as `making::aim` picks it.
+            let level = hero.and_then(|(_, _, body, ..)| body.level());
+            let point = if launch == Some(3) {
+                hero.zip(heights.as_deref().zip(buildings.as_deref()))
+                    .zip(ray)
+                    .map_or(
+                        level,
+                        |(((_, transform, body, ..), (heights, buildings)), ray)| {
+                            pick::pick(
+                                ray,
+                                heights,
+                                buildings,
+                                (transform.translation.y, body.level()),
+                            )
+                            .and_then(|picked| picked.level)
+                        },
+                    )
+            } else {
+                level
+            };
             let standing =
                 hero.zip(heights.as_deref())
                     .map(|((_, transform, body, ..), heights)| {
                         crate::making::standing(heights, transform.translation, body.level())
                     });
             crate::making::may_make(arts, art, (effects, pack.as_deref(), riding), standing).is_ok()
-                && admits(launch, under)
+                && admits(launch, under, (level, point))
                 && (!(mortar || launch == Some(3)) || reached())
                 && (launch != Some(1) || foe_reached())
         });
@@ -794,6 +830,7 @@ mod tests {
 
     #[test]
     fn the_cursor_glows_over_what_the_arts_launch_admits() {
+        const GROUND: (Level, Level) = (None, None);
         let foe = Under {
             foe: true,
             ..Under::default()
@@ -807,19 +844,63 @@ mod tests {
             ..Under::default()
         };
         let nothing = Under::default();
-        assert!(admits(Some(1), foe));
-        assert!(!admits(Some(1), nothing));
-        assert!(admits(Some(3), nothing) && admits(Some(5), nothing) && admits(Some(0), nothing));
+        assert!(admits(Some(1), foe, GROUND));
+        assert!(!admits(Some(1), nothing, GROUND));
+        assert!(
+            admits(Some(3), nothing, GROUND)
+                && admits(Some(5), nothing, GROUND)
+                && admits(Some(0), nothing, GROUND)
+        );
         // On a friend the hero himself, on the dead a corpse (#2938).
-        assert!(admits(Some(2), hero) && !admits(Some(2), foe) && !admits(Some(2), nothing));
+        assert!(
+            admits(Some(2), hero, GROUND)
+                && !admits(Some(2), foe, GROUND)
+                && !admits(Some(2), nothing, GROUND)
+        );
         // The hero's follower too, his friend (#3124).
         let friend = Under {
             friend: true,
             ..Under::default()
         };
-        assert!(admits(Some(2), friend) && !admits(Some(1), friend));
-        assert!(admits(Some(4), dead) && !admits(Some(4), foe));
-        assert!(!admits(None, foe));
+        assert!(admits(Some(2), friend, GROUND) && !admits(Some(1), friend, GROUND));
+        assert!(admits(Some(4), dead, GROUND) && !admits(Some(4), foe, GROUND));
+        assert!(!admits(None, foe, GROUND));
+    }
+
+    #[test]
+    fn the_cursor_does_not_glow_over_a_target_or_a_point_on_another_level() {
+        let floor: Level = Some((1, 2, 3));
+        let upstairs = |under: Under| Under {
+            level: Some(floor),
+            ..under
+        };
+        let foe = upstairs(Under {
+            foe: true,
+            ..Under::default()
+        });
+        let friend = upstairs(Under {
+            friend: true,
+            ..Under::default()
+        });
+        let dead = upstairs(Under {
+            dead: true,
+            ..Under::default()
+        });
+        assert!(!admits(Some(1), foe, (None, None)) && admits(Some(1), foe, (floor, None)));
+        assert!(!admits(Some(2), friend, (None, None)));
+        assert!(!admits(Some(4), dead, (None, None)) && admits(Some(4), dead, (floor, floor)));
+        // The hero himself is on his own level, whatever the picked level says.
+        let hero = upstairs(Under {
+            hero: true,
+            ..Under::default()
+        });
+        assert!(admits(Some(2), hero, (None, None)));
+        // A point on the floor under the cursor, not the hero's.
+        assert!(!admits(Some(3), Under::default(), (None, floor)));
+        assert!(!admits(Some(3), Under::default(), (floor, None)));
+        assert!(admits(Some(3), Under::default(), (floor, floor)));
+        // An art on its maker or of any target asks no level.
+        assert!(admits(Some(0), foe, (None, floor)) && admits(Some(5), foe, (None, floor)));
     }
 
     #[test]

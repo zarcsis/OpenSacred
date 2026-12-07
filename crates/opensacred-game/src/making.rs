@@ -602,13 +602,6 @@ pub(crate) fn point_reached(
         && stands(crate::paths::cell_of(point.x, point.z))
 }
 
-/// Whether the launch test refuses an art of the launch type 3 made from the level `level` at a
-/// point on the level `on` (`0x51D840` at `0x51DEF3`, #3857): where either stands above the
-/// ground, the point's floor not the maker's.
-fn point_refused(level: crate::terrain::Level, on: crate::terrain::Level) -> bool {
-    (level.is_some() || on.is_some()) && on != level
-}
-
 /// On a press of the right button on a hostile creature alive that the cursor picks
 /// (`under_cursor`), the hero makes the selected art on it (a launch on an enemy, the type 1), its
 /// attack ending; with the art not ready it walks to the creature's place instead, as the
@@ -638,7 +631,7 @@ pub(crate) fn aim(
     ),
     (creatures, corpses, ranks, experience, followers, ways): (
         Query<(Entity, &GlobalTransform, &Mind, &Health), Without<Dies>>,
-        Query<(Entity, &GlobalTransform), With<crate::npcs::Corpse>>,
+        Query<(Entity, &GlobalTransform, &crate::npcs::Corpse)>,
         Query<&fight::Ranked>,
         Option<Res<fight::Experience>>,
         Query<(&crate::followers::Follower, Option<&crate::crowd::InTheWay>)>,
@@ -690,7 +683,7 @@ pub(crate) fn aim(
     // The dead creature under the cursor, an art of the launch type 4's (`0x51D840`, case 4).
     let dead = under
         .and_then(|entity| corpses.get(entity).ok())
-        .map(|(entity, at)| (entity, at.translation()));
+        .map(|(entity, at, _)| (entity, at.translation()));
     let selected = art;
     for (hero, at, mut body, playing, effects, seat, holding) in &mut heroes {
         if playing {
@@ -792,10 +785,9 @@ pub(crate) fn aim(
             tramples.write(crate::trample::Start);
             continue;
         }
-        // The launch test's levels (`0x51D840`; docs/re/fight.md, "Across a building's levels",
-        // #3857): an art or a spell on an enemy, a friend or the dead wants its target on the
-        // hero's level, one at a point, where he or the point stands above the ground, the floor
-        // under the cursor his own; refused, he stands, nothing played, nothing told.
+        // The launch test's levels (`opensacred_rules::arts::launch_refused`, #3857): the
+        // target's level, a corpse's where it lies, or the floor under the cursor of a point;
+        // refused, he stands, nothing played, nothing told.
         let point_level = || {
             let (Some(heights), Some(buildings)) = (heights.as_deref(), buildings.as_deref())
             else {
@@ -804,14 +796,18 @@ pub(crate) fn aim(
             crate::pick::pick(ray, heights, buildings, (at.translation().y, body.level()))
                 .and_then(|picked| picked.level)
         };
-        let other_level = match launch {
-            Some(1 | 2 | 4) => {
-                target != hero && ways.get(target).is_ok_and(|way| way.level != body.level())
-            }
-            Some(3) => point_refused(body.level(), point_level()),
-            _ => false,
+        let target_level = match launch {
+            Some(3) => Some(point_level()),
+            _ if target == hero => None,
+            _ => crate::npcs::level_of(
+                ways.get(target).ok(),
+                None,
+                corpses.get(target).ok().map(|(.., corpse)| corpse),
+            ),
         };
-        if other_level {
+        if launch.is_some_and(|launch| {
+            opensacred_rules::arts::launch_refused(launch, body.level(), target_level)
+        }) {
             info!("making: {art} refused at {target}, on another level");
             continue;
         }
