@@ -633,6 +633,35 @@ fn a_sudden_death_kills_of_no_strike_and_takes_the_body_of_no_dialogue_away() {
 }
 
 #[test]
+fn an_undead_rises_at_90_from_a_strike_of_the_kind_0_and_at_45_from_any_other() {
+    // docs/re/fight.md, "The undead that rise again", "The roll": by the record's kind alone, so
+    // a plain arrow, a gun's shot and a spell's object at 90, a bow art's arrow, a thrown item,
+    // 1083's flier and set 58's kill at 45.
+    let hit = |ranged: bool, art: bool, kind: Kind, object: bool| Hit {
+        attacker: Entity::PLACEHOLDER,
+        target: Entity::PLACEHOLDER,
+        share: 1.0,
+        ranged,
+        art: art.then_some(1001),
+        fixed: None,
+        kind,
+        word: Word::None,
+        ward: false,
+        object,
+    };
+    let chance = |hit: Hit| opensacred_rules::undead::chance(!hit.marks(), false);
+    assert_eq!(chance(hit(false, false, Kind::Plain, false)), 90);
+    assert_eq!(chance(hit(true, false, Kind::Plain, false)), 90);
+    assert_eq!(chance(hit(true, false, Kind::Plain, true)), 90);
+    assert_eq!(chance(hit(true, true, Kind::Plain, false)), 90);
+    assert_eq!(chance(hit(true, true, Kind::Art, false)), 45);
+    assert_eq!(chance(hit(false, true, Kind::Art, false)), 45);
+    assert_eq!(chance(hit(false, false, Kind::Hurled([5.0; 4]), false)), 45);
+    assert_eq!(chance(hit(false, false, Kind::Flung, false)), 45);
+    assert_eq!(chance(hit(false, false, Kind::StruckDown, false)), 45);
+}
+
+#[test]
 fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
     let combat = Combat(opensacred_rules::fight::Combat {
         attack: 200.0,

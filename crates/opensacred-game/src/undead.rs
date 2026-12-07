@@ -117,7 +117,7 @@ impl Default for Dice {
     }
 }
 
-/// Whether `mind`'s creature of `rank`, falling to a strike (`plain`: no art's nor shot's),
+/// Whether `mind`'s creature of `rank`, falling to a strike (`plain`: of the record's kind 0),
 /// rises again, by a roll of `R(0, 100)` on `dice`, and, a skeleton warrior, the type it changes
 /// into, by two draws (`opensacred_rules::undead::change_faces`: `rand() % 3` each, the
 /// headless 112's first at even odds): a magic skeleton or an undead goblin not risen yet and

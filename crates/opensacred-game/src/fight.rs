@@ -1965,8 +1965,8 @@ fn death(
         .and_then(|follower| attackers.get(follower.master).ok())
         .filter(|&(_, master_hero, ..)| master_hero && !struck.hero);
     let rank_of = struck.rank.map_or(Rank::Common, |rank| rank.0);
-    // Not followed (#4363): the original's chance is cut by the record's kind not 0.
-    let plain = hit.art.is_none() && !hit.ranged && hit.hurled().is_none();
+    // The chance is cut where the record's kind is not 0, whatever the strike is (`0x532BD6`).
+    let plain = !hit.marks();
     // The killer's potions' effects: the purple's banishes the undead, the blue's adds
     // to the experience (#1353).
     let killer = around
