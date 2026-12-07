@@ -708,7 +708,7 @@ fn engage(
                         });
                     }
                 } else if let (Some(entity), Some(at)) = (attack.target, target)
-                    && minds::hero_hits((at - here).with_y(0.0).length(), reach)
+                    && minds::hit_lands((at - here).with_y(0.0).length(), reach, true)
                 {
                     // The swing at a hit within reach (`0x4EA6FD`, #712).
                     blows.write(crate::sfx::Blow::Swing {

@@ -14873,17 +14873,6 @@ pub struct ShotEnded {
     pub woken: Option<u8>,
 }
 
-/// How far a strike reaches when it hits, times the reach of the striker and its target, the mean
-/// of their sizes (`0x4EA1F0`, `0x4DBC60`, #677; **hypothesis** that the base is the reach of the
-/// fight's band).
-const HITS_WITHIN: f32 = 3.0;
-
-/// How far a strike of a creature of the size `size` reaches a target of the size `other` when
-/// it hits ([`HITS_WITHIN`] times their reach, `opensacred_rules::minds::reach`).
-fn hits_within(size: u32, other: u32) -> f32 {
-    HITS_WITHIN * f32::from(u16::try_from(minds::reach(size, other)).unwrap_or(u16::MAX))
-}
-
 /// Plays each striking NPC's attack once, and at the first tick of the world past the clip's
 /// first fraction (0.5 for one of 0), or at its end, sends a hit of its share when the target is
 /// then within reach; a creature of the heroes' class alone a second, where its clip's second
@@ -15146,10 +15135,14 @@ fn strike(
                         .map(|hero| hero.0)
                         .or_else(|| other.map(|mind| mind.size()))
                         .unwrap_or(minds::SIZE);
-                    (target.translation() - at.translation())
-                        .with_y(0.0)
-                        .length()
-                        <= hits_within(size, other)
+                    // Its reach the mean of their sizes (`0x4DBC60`, #677).
+                    minds::hit_lands(
+                        (target.translation() - at.translation())
+                            .with_y(0.0)
+                            .length(),
+                        minds::reach(size, other),
+                        false,
+                    )
                 });
             if reaches {
                 // The swing within reach (`0x4EA6FD`, #712).

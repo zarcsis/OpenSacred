@@ -3898,8 +3898,65 @@ fn the_reach_is_the_mean_of_the_two_types_sizes() {
     // The hero's band and hits by its reach with its target.
     assert!(!hero_comes_on(false, 160.0, 115));
     assert!(hero_comes_on(false, 161.0, 115));
-    assert!(hero_hits(172.0, 115));
-    assert!(!hero_hits(173.0, 115));
+    assert!(hit_lands(172.0, 115, true));
+    assert!(!hit_lands(173.0, 115, true));
+    // A creature's at three times the reach.
+    assert!(hit_lands(345.0, 115, false));
+    assert!(!hit_lands(346.0, 115, false));
+}
+
+#[test]
+fn a_creatures_strike_reaches_three_times_its_reach_with_its_target() {
+    // A goblin warrior (76) against the Seraphim (100) and the Gladiator (120), and a great
+    // beast (52, 480) against the Seraphim (#677).
+    let goblin = size(76, false);
+    let lands_within = |size, other, distance: f32| {
+        hit_lands(distance, reach(size, other), false)
+            && !hit_lands(distance + 0.5, reach(size, other), false)
+    };
+    assert!(lands_within(goblin, size(1, true), 345.0));
+    assert!(lands_within(goblin, size(2, true), 375.0));
+    assert!(lands_within(size(52, false), size(1, true), 870.0));
+    assert!(lands_within(goblin, goblin, 390.0));
+}
+
+#[test]
+fn a_strike_that_does_not_chain_at_a_target_fighting_in_a_line_parries_in_one_case_of_four() {
+    let parry = |chains, fights, line, roll, slot| parry(chains, fights, || line, || roll, slot);
+    assert_eq!(parry(false, true, true, 1, Some(53)), Some(53));
+    assert_eq!(parry(false, true, true, 0, Some(53)), None);
+    assert_eq!(parry(false, true, true, 2, Some(53)), None);
+    assert_eq!(parry(true, true, true, 1, Some(53)), None);
+    assert_eq!(parry(false, false, true, 1, Some(53)), None);
+    assert_eq!(parry(false, true, false, 1, Some(53)), None);
+    assert_eq!(parry(false, true, true, 1, None), None);
+    // The small spider's walk, the slot 27, is no parry's.
+    assert_eq!(parry(false, true, true, 1, Some(27)), None);
+    assert_eq!(parry(false, true, true, 1, Some(28)), Some(28));
+    // The roll is drawn only where the strike may parry.
+    let mut drawn = false;
+    let _ = super::parry(
+        true,
+        true,
+        || true,
+        || {
+            drawn = true;
+            1
+        },
+        Some(53),
+    );
+    assert!(!drawn);
+    let _ = super::parry(
+        false,
+        true,
+        || false,
+        || {
+            drawn = true;
+            1
+        },
+        Some(53),
+    );
+    assert!(!drawn);
 }
 
 #[test]

@@ -2272,19 +2272,21 @@ fn pursue(
                 transform.rotation = crate::hero::facing(hero - here);
                 if let Some(choice) = choice {
                     let chains = std::mem::take(&mut mind.chains);
-                    // A strike that does not chain, against a target that fights (the hero
-                    // attacking, a creature fighting), is a parry in one case of four where its
-                    // model has its defending clip: it plays the clip once in place of the strike,
-                    // neither striking nor speaking (`0x4E4ECF`–`0x4E4F85`, #2487).
+                    // A parry (`opensacred_rules::minds::parry`, #2487), at a target that fights
+                    // (the hero attacking, a creature fighting) along its walk's line: it plays
+                    // its defending clip once in place of the strike, neither striking nor
+                    // speaking.
                     let target_fights = match foe {
                         Some(foe) => foes.get(&foe).is_some_and(|&(.., fighting, _)| fighting),
                         None => attacking,
                     };
-                    if !chains
-                        && target_fights
-                        && minds.rng.below(4) == 1
-                        && let Some(slot) = clips.get(entity).ok().and_then(|npc| npc.defend_slot())
-                    {
+                    if let Some(slot) = opensacred_rules::minds::parry(
+                        chains,
+                        target_fights,
+                        walked,
+                        || minds.rng.below(4),
+                        clips.get(entity).ok().and_then(|npc| npc.defend_slot()),
+                    ) {
                         debug!("ai: {entity} parries {aimed} by its slot {slot}");
                         commands
                             .entity(entity)
