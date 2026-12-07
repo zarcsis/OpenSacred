@@ -848,3 +848,45 @@ The claims it bears: docs/re/fight.md, "The health rings".
 - The bow 7902 in his right hand, the shield in his left: 1 and 147 with the skill 7 unlearnt, then 1.09 and 153 with it at 1; the casts' rate 120 throughout.
 
 The claims it bears: docs/re/fight.md, "The weapon skills".
+
+## An archer's wakes between its shots: the hero standing, walking and far
+
+**Seen** 2026-12-07 for #4425 under the driver of #448.
+The Seraphim of level 2 on bronze under the god mode stood near the start script's camp about 3250,2660, where the thief 1385 (the type 308, level 2, of no group, its timer's period 2.5 s) shot at her with its bow.
+She stood where the driver's `go` put her, or walked to and fro by its clicks every 0.65 to 1.33 s along a line taken again from the thief's cell at each click, so that her distance stayed in a band.
+Traced on the thief:
+- the look's gate (`0x5474AB`: the rounded distance, the hero's action and `+0x200`, the thief's AI's state, sub-state, action and action's sub-state), the look's wake (`0x547839`) and its idle action (`0x547863`);
+- its timer's firing (`0x537FE5`) and its wake (`0x53949A`);
+- the take-up's distance test (`0x543F43`), its held-target test (`0x543E93`), the take-up (`0x54428E`) and the door search (`0x4D4800`);
+- the shot's order (`0x4DC9B6`) and end (`0x4DFD47`), and the idle action's calls (`0x54EA30`).
+
+What was seen:
+- The gate: of 3,593 looks at the thief once its wake was traced, every one that passed by the code's rule woke it or found it fighting (its shot, the action 5, or the AI's state 8), and every one that failed gave it the idle action.
+  Standing, the gate passed at 796 and 798 and failed at 801 and 804; walking, it passed at 400 and failed at 404.
+- The hero standing 577 off: 111 shots, each ordered 0.20 to 0.48 s after the last one's end (the median 0.42 s), the thief woken by a look each time.
+  The orders came 0.92 to 1.28 s apart (the median 1.17 s).
+  Its timer fired 112 times, each in the tick of a look's wake and in the sub-state 1, and never woke it.
+  So too at 476, 602, 642, 742 and 798 off.
+- The hero walking 400 to 800 off, three runs: every look gave the thief the idle action, and its own timer woke it.
+  In 67 gaps in which every look found her walking and 409 to 749 off, the next shot's order came 0.32 to 7.49 s after the last one's end (the median 1.85 s, the mean 2.39 s), the first wake 0.12 to 4.67 s after the end.
+  Of the last run's 41 timer wakes, 32 took the target up (19 of them in an idle step, the action 1), 4 found the thief in a fidget (its action's sub-state 100 or more) and left it dormant, 3 found no straight line and no door, and 2 ended before the held-target test.
+  Between the wakes the idle action stepped the thief about: a third of the looks found it walking.
+- The hero walking 330 to 400 off: 40 shots, 38 woken by a look, each ordered 0.20 to 2.42 s after the last one's end (the median 0.43 s).
+- The hero standing 831 to 987 off, the thief's idle steps changing the distance: every look gave it the idle action, and its timer woke it 7 times, 1.07 to 3.62 s apart, each wake ending at the take-up's distance test.
+  It shot nothing for 16.4 s; once a step brought it to 796, the next look woke it, it took the target up and shot, and it shot on every 1.1 to 1.3 s.
+- The timer's next firing came 0.97 to 4.05 s after each of 75 wakes, and 2.38 to 2.50 s after each of 31 firings that woke nothing, the thief awake already or walking an order.
+- Once the timer fired while the thief's shot played (the AI's state 0, its sub-state 0, the action 5) and woke it; no take-up followed, and the first look after the shot's end woke it again.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.md, "Dormant and awake".
+
+## The hero's looks through a hold: a thief beside the held Seraphim
+
+**Seen** 2026-12-07 for #4425 under the driver of #448, with the thief, the probes and the hero of "An archer's wakes between its shots: the hero standing, walking and far".
+The Seraphim stood 602 off and was held for 10 s by the driver's `hold` (docs/re/ai.md, "A held creature", "A hold set from outside").
+- She made no look while she was held.
+- The thief's timer woke it three times, 3.47 and 2.60 s apart, and each wake ended at the held-target test (`0x543E93`) with no take-up.
+- The first look at the hold's end still found the bit `0x40000` in her `+0x200` and gave the thief the idle action.
+- The next look, 0.22 s later, found the bit clear and woke the thief, and so did the two after it, the thief dormant again at each with no take-up (its action's sub-state not probed).
+- The fourth, 1.2 s after the hold's end, woke it to a take-up and a shot, and from then on a look woke it after each shot.
+
+The claims it bears: docs/re/ai.md, "Dormant and awake".

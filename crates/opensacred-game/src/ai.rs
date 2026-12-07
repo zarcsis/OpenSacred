@@ -407,6 +407,7 @@ pub(crate) fn hit_entry(hit: &crate::fight::Hit, gun: bool) -> Entry {
     reason = "a Bevy system's queries carry their components"
 )]
 fn turn_on_attackers(
+    mut commands: Commands,
     mut hits: MessageReader<crate::fight::Hit>,
     mut rolls: ResMut<Minds>,
     heroes: Query<Option<&crate::fight::Holding>, With<Body>>,
@@ -424,6 +425,7 @@ fn turn_on_attackers(
             (
                 Option<&crate::making::Knocked>,
                 Has<crate::backbreaker::Flung>,
+                Has<crate::npcs::ShotEnded>,
             ),
         ),
         (
@@ -450,8 +452,13 @@ fn turn_on_attackers(
                 Err(_) => continue,
             }
         };
-        let Ok((mut mind, (casting, ordered, makes, queue), striking, follower, (knocked, flung))) =
-            minds.get_mut(hit.target)
+        let Ok((
+            mut mind,
+            (casting, ordered, makes, queue),
+            striking,
+            follower,
+            (knocked, flung, shot_ended),
+        )) = minds.get_mut(hit.target)
         else {
             continue;
         };
@@ -471,7 +478,8 @@ fn turn_on_attackers(
             .as_ref()
             .is_some_and(|(_, mark)| mark & TURNS_STRIKERS != 0);
         let foe = (!by_hero).then_some(hit.attacker);
-        let calm = !mind.thinks.fighting();
+        // One standing after its shot is dormant, in the AI's state 0, as one not fighting.
+        let calm = !mind.thinks.fighting() || mind.thinks.after_shot();
         // In a throw's flight: the Dwarf's 1083's or the backbreaker's (`+0x14` bit `0x100000`).
         let flying = flung || knocked.is_some_and(|knock| knock.throw.is_some());
         if mind.turns_on(foe, busy, striking && !breaks, flying) {
@@ -481,6 +489,12 @@ fn turn_on_attackers(
             );
             if calm {
                 mind.enters(hit_entry(hit, gun), false);
+            }
+            // Its wait after its shot over, it decides at its next update.
+            if shot_ended {
+                commands
+                    .entity(hit.target)
+                    .remove::<crate::npcs::ShotEnded>();
             }
             if calm && mind.mark() == opensacred_rules::casts::FETZER_CHOOSES {
                 let roll = rolls.rng.below(3);
@@ -1139,6 +1153,7 @@ fn think(
             Option<&crate::attack::Attack>,
             Option<&crate::fight::Holding>,
         ),
+        (Has<crate::knock_down::KnockHeld>, Has<crate::fight::Downed>),
     )>,
     kind: Option<Res<crate::hero::Hero>>,
     mut creatures: Query<
@@ -1178,9 +1193,13 @@ fn think(
         Query<&crate::npcs::ShotEnded>,
     ),
 ) {
-    let Some((hero, body, size, unseen, (striking, attack, holding))) = hero.iter().next() else {
+    let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed))) =
+        hero.iter().next()
+    else {
         return;
     };
+    // The hero held, by a knock-back or lying knocked down (`+0x200` bit `0x40000`).
+    let hero_held = knock_held || downed;
     let attacking = striking || attack.and_then(crate::attack::Attack::target).is_some();
     let unseen = unseen_hero(
         kind.as_deref().map(|hero| hero.creature),
@@ -1237,6 +1256,9 @@ fn think(
         // fighting still where it fights (`0x542B20` at `0x542D9E`, #1220); its timer runs on all
         // the same, as the creatures' update runs it, so that a hold ends while a clip plays
         // (`0x53947B`, #3628).
+        // Not followed (#4562): the original loses a wake that finds the creature in a fidget
+        // (its action's sub-state 100 or more), where here it takes its target up after the clip,
+        // and one dormant after its shot shoots in its fidget.
         if queued.contains(entity) && !mind.fighting() {
             mind.run_timer(dt, (sliding, flight), &mut minds.rng);
             continue;
@@ -1320,6 +1342,7 @@ fn think(
             here: spot(here),
             hero: spot(hero),
             hero_moves,
+            hero_held,
             takes_on: crate::fight::takes_on(
                 on_bronze(mind.level),
                 experience.level,
@@ -1789,6 +1812,9 @@ fn pursue(
     ) in &mut creatures
     {
         mind.begins_update();
+        // Its own timer's or the hero's look's wake at its thought of this tick, as it stood
+        // dormant after its shot, which a wake while the shot still plays loses.
+        let woken = mind.woken_after_shot();
         if ended {
             let roll = minds.rng.below(4);
             if mind.ends_strike(roll) {
@@ -1796,18 +1822,21 @@ fn pursue(
             }
             commands.entity(entity).remove::<crate::npcs::StrikeEnded>();
         }
-        // After its shot it stands dormant until the hero's look of a later tick wakes it, its
-        // idle handler takes it up in the look's own tick, and its decisions shoot again a tick
-        // later, two for one with no ranged weapon in hand, which goes through the melee state
-        // first (`0x542B20`, `0x547070`, `0x4E0300`, `0x4DBFC0`; seen 0.20 to 0.45 s and 0.30 to
-        // 0.67 s from a shot's end to the next, #3312, and tick by tick, #3572).
+        // After its shot it stands dormant until its own timer or the hero's look through its
+        // gate wakes it at a later tick (`Mind::think`), its idle handler takes it up in the
+        // wake's own tick, and its decisions shoot again a tick later, two for one with no ranged
+        // weapon in hand, which goes through the melee state first (`0x542B20`, `0x547070`,
+        // `0x4E0300`, `0x4DBFC0`; docs/re/fight.md, "At range: the AI's state 8"; seen 0.20 to
+        // 0.45 s and 0.30 to 0.67 s from a shot's end to the next, #3312, and tick by tick, #3572).
         if let Some(mut wait) = shot_ended {
             // A rider's horse wakes it in its shot's end's tick, and it takes its target up at
             // the next, the first that finds the shot ended, whatever the look (`0x54443E`–
             // `0x5444AC`; docs/re/fight.md, "A rider at range", #4310). Its group's alarm that
-            // carries no target wakes it as the look does (`ai::alarm`, #4370).
+            // carries no target wakes it as the look does (`ai::alarm`, #4370). A wake that finds
+            // its target the hero held ends its take-up, dormant still (`0x543E93`).
+            let taken_up = woken && !(mind.foe().is_none() && (knock_held || downed));
             wait.woken = match wait.woken {
-                None if nearest.looked || mind.rides || wait.roused => Some(0),
+                None if taken_up || mind.rides || wait.roused => Some(0),
                 None => continue,
                 Some(ticks) => Some(ticks.saturating_add(1)),
             };
@@ -4040,8 +4069,8 @@ fn alarm(
                 }
                 continue;
             }
-            // One that the hero's look woke after its shot has taken its target up again, in the
-            // AI's state 8, which the alarm passes by (`0x46B17F`).
+            // One that its timer or the hero's look woke after its shot has taken its target up
+            // again, in the AI's state 8, which the alarm passes by (`0x46B17F`).
             let wait = waits.get_mut(entity).ok();
             if wait.as_ref().is_some_and(|wait| !wait.dormant()) {
                 continue;
@@ -4211,7 +4240,12 @@ impl crate::doings::Saves for Shoos {
 fn sight(
     mut commands: Commands,
     nearest: Res<Nearest>,
-    heroes: Query<(&Transform, &Body)>,
+    heroes: Query<(
+        &Transform,
+        &Body,
+        Has<crate::knock_down::KnockHeld>,
+        Has<crate::fight::Downed>,
+    )>,
     mut creatures: Query<
         (
             Entity,
@@ -4226,11 +4260,12 @@ fn sight(
     heights: Res<Heights>,
     mut npcs: ResMut<Npcs>,
 ) {
-    let Ok((hero, body)) = heroes.single() else {
+    let Ok((hero, body, knock_held, downed)) = heroes.single() else {
         return;
     };
     let at = spot(hero.translation);
     let moves = body.target().is_some();
+    let held = knock_held || downed;
     for (entity, transform, mut mind, way, (on_death, placed), woken) in &mut creatures {
         if woken {
             commands.entity(entity).remove::<Woken>();
@@ -4242,7 +4277,12 @@ fn sight(
         let (hostile, fighting) = (mind.hostile(), mind.fighting());
         // The look's wake, or another's of one that fights no one (`0x59F580`).
         let looks = nearest.looked
-            && minds::look_wakes(hostile, mind.flags, fighting, (here - at).length(), moves);
+            && minds::look_wakes(
+                hostile,
+                (mind.flags, fighting),
+                (here - at).length(),
+                (moves, held),
+            );
         if !looks && !(woken && !fighting) {
             continue;
         }

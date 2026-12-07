@@ -566,6 +566,44 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
     assert!(!app.world().get::<Mind>(horse).unwrap().fighting());
 }
 
+/// A hostile archer of the group `group` at the origin, its shot at the hero 400 off along x
+/// ordered, which stands after its shot.
+fn shot_archer(group: Option<u32>, rng: &mut Rng) -> Mind {
+    let mut archer = Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, true),
+        group,
+        [70.0, 180.0],
+        (567, 2),
+    );
+    archer.side = 2;
+    archer.ranged = true;
+    assert!(archer.send_at_hero());
+    let sight = Pursuit {
+        here: spot(Vec3::ZERO),
+        hero: spot(Vec3::new(400.0, 0.0, 0.0)),
+        walk: None,
+        striking: false,
+        health: Some((72, 72)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: 20,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let shot = archer.thinks.pursue(&sight, || true, rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(archer.after_shot());
+    archer
+}
+
 #[test]
 fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
     // docs/re/fight.md, "The shots' chain": the alarm reaches each member in the AI's state 0,
@@ -587,30 +625,8 @@ fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
         mind.side = 2;
         mind
     };
-    let sight = Pursuit {
-        here: spot(Vec3::ZERO),
-        hero: spot(Vec3::new(400.0, 0.0, 0.0)),
-        walk: None,
-        striking: false,
-        health: Some((72, 72)),
-        target_makes: false,
-        listed: None,
-        targeted: false,
-        hero_size: 20,
-        outdoors: true,
-        strikes_down: false,
-        levels_meet: true,
-        way: false,
-        held: None,
-        hired: false,
-        boss: false,
-    };
     let mut shooter = |woken| {
-        let mut archer = mind(Some(10));
-        archer.ranged = true;
-        assert!(archer.send_at_hero());
-        let shot = archer.thinks.pursue(&sight, || true, &mut rng);
-        assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+        let archer = shot_archer(Some(10), &mut rng);
         let wait = crate::npcs::ShotEnded {
             woken,
             roused: false,
@@ -655,6 +671,125 @@ fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
     let wait = app.world().get::<crate::npcs::ShotEnded>(roused).unwrap();
     assert!(wait.roused && wait.dormant());
     assert!(app.world().get::<Mind>(roused).unwrap().after_shot());
+}
+
+#[test]
+fn an_archer_struck_after_its_shot_decides_at_its_next_update() {
+    // docs/re/ai.md, "Foes among the creatures": the blow takes it from the AI's state 0 to its
+    // fight's decision, whatever the hero's look.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .init_resource::<Minds>()
+        .add_systems(Update, turn_on_attackers);
+    let mut rng = Rng::of(50, 39, 10);
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    let archer = shot_archer(None, &mut rng);
+    let archer = app
+        .world_mut()
+        .spawn((archer, crate::npcs::ShotEnded::default()))
+        .id();
+    app.world_mut().write_message(crate::fight::Hit {
+        attacker: hero,
+        target: archer,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+    });
+    app.update();
+    assert!(app.world().get::<crate::npcs::ShotEnded>(archer).is_none());
+    let mind = app.world().get::<Mind>(archer).unwrap();
+    assert!(mind.fighting() && !mind.after_shot() && mind.foe().is_none());
+}
+
+#[test]
+fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
+    // docs/re/fight.md, "At range: the AI's state 8": the hero's look wakes it only through its
+    // gate (`Mind::think`); a wake that finds the hero held ends its take-up, and one while its
+    // shot still plays is lost.
+    let run = |woken: bool, held: bool, waits: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .insert_resource(open_field())
+            .add_systems(Update, pursue);
+        app.world_mut().resource_mut::<Nearest>().looked = true;
+        let mut hero = app
+            .world_mut()
+            .spawn((Transform::default(), Body::standing()));
+        if held {
+            hero.insert(crate::fight::Downed {
+                left: 2.0,
+                from: Vec3::X,
+                thrown: 0.0,
+            });
+        }
+        let mut rng = Rng::of(50, 39, 10);
+        let mut archer = shot_archer(None, &mut rng);
+        if woken {
+            let senses = Senses {
+                dt: 0.0,
+                seen: true,
+                here: spot(Vec3::ZERO),
+                hero: spot(Vec3::new(400.0, 0.0, 0.0)),
+                hero_moves: false,
+                hero_held: false,
+                takes_on: true,
+                walking: false,
+                sliding: false,
+                flight: false,
+                hero_size: 20,
+                foes: &[],
+                listed: &[],
+                own: 0.0,
+                ranked: false,
+            };
+            archer
+                .thinks
+                .think(&senses, |_| true, || false, |_| true, &mut rng);
+        }
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let mut spawned = app.world_mut().spawn((
+            archer,
+            Transform::from_translation(Vec3::new(-400.0, 0.0, 0.0)),
+            InTheWay::of(0, 0, None),
+            layered,
+        ));
+        if waits {
+            spawned.insert(crate::npcs::ShotEnded::default());
+        }
+        let archer = spawned.id();
+        app.update();
+        let wait = app
+            .world()
+            .get::<crate::npcs::ShotEnded>(archer)
+            .map(|wait| wait.woken);
+        let mut mind = app.world_mut().get_mut::<Mind>(archer).unwrap();
+        (wait, mind.woken_after_shot())
+    };
+    // The look alone wakes it not; its wake does, the hero free.
+    assert_eq!(run(false, false, true), (Some(None), false));
+    assert_eq!(run(true, false, true), (Some(Some(0)), false));
+    // The hero held, its wake takes nothing up.
+    assert_eq!(run(true, true, true), (Some(None), false));
+    // A wake while its shot plays is taken and lost.
+    assert!(!run(true, false, false).1);
 }
 
 #[test]

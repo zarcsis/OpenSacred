@@ -154,16 +154,36 @@ fn a_creature_sees_the_hero_near_it_and_before_it_on_the_screen() {
 
 #[test]
 fn the_heros_look_wakes_for_its_sight_the_hostile_of_bit_0_near_and_the_peaceful() {
-    // A hostile creature of the bit 0 within 800, 400 while the hero moves, not fighting.
-    assert!(look_wakes(true, 0x1, false, 799.0, false));
-    assert!(!look_wakes(true, 0x1, false, 800.0, false));
-    assert!(look_wakes(true, 0x1, false, 399.0, true));
-    assert!(!look_wakes(true, 0x1, false, 400.0, true));
-    assert!(!look_wakes(true, 0x4000, false, 100.0, false));
-    assert!(!look_wakes(true, 0x1, true, 100.0, false));
-    // One not hostile within the look's range.
-    assert!(look_wakes(false, 0, false, RANGE - 1.0, true));
-    assert!(!look_wakes(false, 0, false, RANGE, false));
+    // A hostile creature of the bit 0 through the look's gate, not fighting.
+    assert!(look_wakes(true, (0x1, false), 799.0, (false, false)));
+    assert!(!look_wakes(true, (0x1, false), 800.0, (false, false)));
+    assert!(look_wakes(true, (0x1, false), 400.0, (true, false)));
+    assert!(!look_wakes(true, (0x1, false), 401.0, (true, false)));
+    assert!(!look_wakes(true, (0x4000, false), 100.0, (false, false)));
+    assert!(!look_wakes(true, (0x1, true), 100.0, (false, false)));
+    assert!(!look_wakes(true, (0x1, false), 100.0, (false, true)));
+    // One not hostile within the look's range, the hero held or not.
+    assert!(look_wakes(false, (0, false), RANGE - 1.0, (true, true)));
+    assert!(!look_wakes(false, (0, false), RANGE, (false, false)));
+}
+
+#[test]
+fn the_looks_gate_takes_the_rounded_distance_below_800_standing_and_up_to_400_walking() {
+    // docs/re/ai.md, "Dormant and awake": seen passing at 798 and failing at 801 with the hero
+    // standing, passing at 400 and failing at 404 with her walking.
+    assert!(passes_gate(798.0, false, false));
+    assert!(passes_gate(799.4, false, false));
+    assert!(!passes_gate(799.6, false, false));
+    assert!(!passes_gate(801.0, false, false));
+    assert!(passes_gate(400.0, true, false));
+    assert!(passes_gate(400.4, true, false));
+    assert!(!passes_gate(400.6, true, false));
+    assert!(!passes_gate(404.0, true, false));
+    // Walking, the hero passes none from 401 to 800 that it passes standing.
+    assert!(passes_gate(600.0, false, false) && !passes_gate(600.0, true, false));
+    // Held, none at all.
+    assert!(!passes_gate(100.0, false, true));
+    assert!(!passes_gate(100.0, true, true));
 }
 
 const SPEEDS: [f32; 2] = [70.0, 140.0];
@@ -2860,6 +2880,134 @@ fn an_archer_after_its_shot_answers_its_groups_alarm_with_no_test_of_the_take_up
     assert!(bandit.after_shot() && !bandit.joins(10) && !bandit.hears_alarm(10));
 }
 
+/// What a creature at the origin senses of the hero `d` off along x as it thinks: whether the
+/// hero looked, walks and is held, `dt` seconds of its timer.
+fn sensing<'a>(d: f32, dt: f32, (seen, moves, held): (bool, bool, bool)) -> Senses<'a> {
+    Senses {
+        dt,
+        seen,
+        here: Spot::default(),
+        hero: at(d, 0.0),
+        hero_moves: moves,
+        hero_held: held,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        hero_size: SIZE,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+    }
+}
+
+#[test]
+fn an_archer_dormant_after_its_shot_wakes_by_the_looks_gate_or_its_timer_else_steps_about() {
+    // docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.md, "Dormant and awake".
+    let mut rng = Rng::of(48, 38, 3);
+    let mut bandit = archer();
+    let shot = bandit.pursue(&at_range(600.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(bandit.after_shot());
+    let mut think = |mind: &mut Mind, senses: &Senses| {
+        mind.think(senses, |_| true, || false, |_| true, &mut rng)
+    };
+    // The hero standing 600 off: its look wakes it, a wake its fight takes once, and it takes
+    // nothing up in its thought.
+    let mut woken = bandit.clone();
+    let thought = think(&mut woken, &sensing(600.0, 0.0, (true, false, false)));
+    assert!(!thought.attacks && thought.step.is_none() && thought.fidget.is_none());
+    assert!(woken.after_shot() && woken.woken_after_shot() && !woken.woken_after_shot());
+    // No look, no wake.
+    let mut unseen = bandit.clone();
+    think(&mut unseen, &sensing(600.0, 0.0, (false, false, false)));
+    assert!(!unseen.woken_after_shot());
+    // The hero walking 600 off, standing 850 off or held 300 off: the look wakes it not and
+    // gives it the idle action, a step or a fidget now and then.
+    for senses in [
+        sensing(600.0, 0.0, (true, true, false)),
+        sensing(850.0, 0.0, (true, false, false)),
+        sensing(300.0, 0.0, (true, false, true)),
+    ] {
+        let mut idle = bandit.clone();
+        let mut acts = 0;
+        for _ in 0..60 {
+            let thought = think(&mut idle, &senses);
+            assert!(!idle.woken_after_shot() && !thought.attacks);
+            acts += usize::from(thought.step.is_some() || thought.fidget.is_some());
+        }
+        assert!(acts > 0 && idle.after_shot(), "{senses:?}");
+    }
+    // Its own timer wakes it whatever the look, the hero walking.
+    let mut timed = bandit.clone();
+    timed.clock = timed.period;
+    think(&mut timed, &sensing(600.0, 0.1, (false, true, false)));
+    assert!(timed.woken_after_shot());
+    // The look measures from where it stands, and reaches no farther than its range.
+    let mut away = bandit.clone();
+    let mut senses = sensing(1_600.0, 0.0, (true, false, false));
+    senses.here = at(1_000.0, 0.0);
+    think(&mut away, &senses);
+    assert!(away.woken_after_shot());
+    let mut beyond = bandit.clone();
+    for _ in 0..60 {
+        let thought = think(&mut beyond, &sensing(RANGE, 0.0, (true, false, false)));
+        assert!(thought.step.is_none() && thought.fidget.is_none());
+    }
+    // A wake of one not after its shot is the take-up's, not its fight's.
+    let mut fresh = archer();
+    think(&mut fresh, &sensing(600.0, 0.0, (true, false, false)));
+    assert!(!fresh.after_shot() && !fresh.woken_after_shot());
+}
+
+#[test]
+fn an_archer_struck_after_its_shot_decides_with_no_test_of_the_take_up() {
+    // docs/re/ai.md, "Foes among the creatures": the blow takes it from the AI's state 0.
+    let mut rng = Rng::of(48, 38, 2);
+    let mut bandit = archer();
+    let shot = bandit.pursue(&at_range(400.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(bandit.after_shot());
+    bandit.deciding = false;
+    assert!(bandit.turns_on(false, false, false));
+    assert!(!bandit.after_shot() && bandit.fighting() && bandit.deciding);
+    // No line to the hero, it shoots all the same.
+    let shot = bandit.pursue(&at_range(400.0, None), || false, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+}
+
+#[test]
+fn a_take_up_of_the_hero_held_ends_dormant_and_of_a_foe_goes_on() {
+    // docs/re/fight.md, "Who fights: the test of the levels": the creature weighed held.
+    let foes = [Foe {
+        at: at(200.0, 0.0),
+        takes_on: true,
+        size: SIZE,
+        creature: GOBLIN,
+    }];
+    let mut rng = Rng::of(48, 38, 4);
+    let (mut at_foe, mut at_hero) = (0, 0);
+    for held in [false, true] {
+        for _ in 0..30 {
+            // Woken as it is made.
+            let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 2));
+            let mut senses = sensing(300.0, 0.0, (false, false, held));
+            senses.foes = &foes;
+            let thought = goblin.think(&senses, |_| true, || false, |_| true, &mut rng);
+            if thought.foe.is_some() {
+                at_foe += 1;
+                assert!(thought.attacks && goblin.fighting());
+            } else {
+                at_hero += usize::from(held);
+                assert_eq!(thought.attacks, !held);
+                assert_eq!(goblin.fighting(), !held);
+            }
+        }
+    }
+    assert!(at_foe > 0 && at_hero > 0);
+}
+
 #[test]
 fn an_archer_backs_off_at_a_run_or_at_a_walk_backwards() {
     assert_eq!(backs_off_how(0, 3), (true, false));
@@ -4454,6 +4602,7 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
         here: Spot::default(),
         hero,
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -4488,6 +4637,7 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         here: Spot::default(),
         hero: at(500.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -4633,6 +4783,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         here: Spot::default(),
         hero: at(100.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -4721,6 +4872,7 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         here: Spot::default(),
         hero: at(100.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding,
@@ -4840,6 +4992,7 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         here: Spot::default(),
         hero: at(500.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -4897,6 +5050,7 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             here: Spot::default(),
             hero: at(hero, 0.0),
             hero_moves: false,
+            hero_held: false,
             takes_on,
             walking: false,
             sliding: false,
@@ -5008,6 +5162,7 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         here: at(1_000.0, 0.0),
         hero: at(1_500.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: false,
         walking: false,
         sliding: false,
@@ -6123,6 +6278,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         here: Spot::default(),
         hero: at(200.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -6189,6 +6345,7 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
         here: Spot::default(),
         hero: at(100.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -6219,6 +6376,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         here: Spot::default(),
         hero: at(1_000.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -6305,6 +6463,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         here: Spot::default(),
         hero: at(300.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -6437,6 +6596,7 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         here: Spot::default(),
         hero: at(600.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -6599,6 +6759,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         here: Spot::default(),
         hero: at(600.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
@@ -6667,6 +6828,7 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
         here: Spot::default(),
         hero: at(300.0, 0.0),
         hero_moves: false,
+        hero_held: false,
         takes_on: true,
         walking: false,
         sliding: false,
