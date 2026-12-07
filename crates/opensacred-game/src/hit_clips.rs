@@ -129,7 +129,7 @@ fn ask(
         (
             Has<crate::attack::Attack>,
             Has<crate::attack::Striking>,
-            Has<crate::hero_defence::Defending>,
+            Option<&crate::hero_defence::Defending>,
             Has<crate::making::Making>,
             Has<crate::fight::Downed>,
             Option<&crate::riding::Seat>,
@@ -166,6 +166,8 @@ fn ask(
             body.moving().is_none()
                 && heroes.get(blow.target).is_ok_and(
                     |(attack, striking, defending, making, downed, seat)| {
+                        let defending =
+                            defending.is_some_and(crate::hero_defence::Defending::plays);
                         !(attack || striking || defending || making || downed)
                             && seat.and_then(crate::riding::Seat::ridden).is_none()
                     },

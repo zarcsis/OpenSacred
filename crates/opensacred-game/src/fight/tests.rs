@@ -1544,7 +1544,7 @@ fn landed_on_the_hero(defends: bool) -> usize {
             },
             Body::standing(),
             GlobalTransform::default(),
-            crate::hero_defence::Defending { on: defends },
+            crate::hero_defence::Defending::playing(defends),
         ))
         .id();
     let creature = creatures_of(world, 8, 1)[0];
