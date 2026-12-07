@@ -15262,7 +15262,9 @@ fn first_fight(
                     .map(crate::effects::Effects::list)
                     .unwrap_or_default(),
             );
-            // The level's setter starts its experience anew at its level (#690).
+            // The level's setter starts its experience anew at its level (#690); the levelling
+            // marks it as fled (`0x550E50`, #4365).
+            mind.levelled();
             commands
                 .entity(who)
                 .remove::<(fight::Unfought, fight::Points)>()

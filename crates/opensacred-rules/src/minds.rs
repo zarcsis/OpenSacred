@@ -2201,6 +2201,12 @@ impl Mind {
         self.leaves_fight();
     }
 
+    /// Its first fight's levelling marks it as fled (`+0x1F4` bit `0x200`; docs/re/fight.md,
+    /// "Bosses and champions"), so that it flees not wounded in that fight ([`flees`]).
+    pub fn levelled(&mut self) {
+        self.fled = true;
+    }
+
     /// It leaves its fight, with the hero or a creature.
     fn leaves_fight(&mut self) {
         self.fighting = false;
@@ -2956,6 +2962,7 @@ impl Mind {
             levels_meet,
             way,
             held,
+            boss,
             ..
         } = *sight;
         let reach = reach_f32(self.size(), hero_size);
@@ -3059,7 +3066,7 @@ impl Mind {
         let roll = rng.below(FLEES_ONE_IN);
         if let Some(health) = health
             && !striking
-            && flees(health, d, self, target_makes, roll)
+            && flees(health, d, self, (target_makes, boss), roll)
         {
             // The hero of set 58 strikes it down instead, and it has not fled (`0x4E1052`).
             if strikes_down {
@@ -3937,6 +3944,8 @@ pub struct Pursuit {
     /// (`0x4D4BFC`–`0x4D4C06`), and its shot ends no fight (docs/re/fight.md, "A player's
     /// follower at range", #4309).
     pub hired: bool,
+    /// Whether it is a boss (`+0x1F4` bit `0x80000`), which never flees wounded ([`flees`]).
+    pub boss: bool,
 }
 
 /// The types whose models have the slot 179 (`*_FLY_LOOP`), of the flying types the crows alone
@@ -4376,13 +4385,22 @@ pub fn binds(distance: f32, bindable: bool, roll: u32, difficulty: Difficulty) -
 }
 
 /// Whether a creature fighting the hero flees (`0x4E0300`): at a third of its `health`'s most or
-/// less, within 199 of the hero, not of the classes 1 and 5, not fled yet in this fight, while
-/// its target makes no art nor spell (`makes`: its AI's state 11 or 6, or its action 4 or 8 to
-/// 15, `0x4E0FB0`–`0x4E1020`; a plain strike, the action 3, refuses none, #2497), in one case of
-/// eight a tick (`roll` of 0 to 7, `rand() & 7` at `0x4E0F67`).
-fn flees((current, most): (u32, u32), distance: f32, mind: &Mind, makes: bool, roll: u32) -> bool {
+/// less, within 199 of the hero, no `boss` (`+0x1F4` bit `0x80000`) nor of the classes 1 and 5,
+/// not fled yet in this fight, a levelled one counting as fled ([`Mind::levelled`]), while its
+/// target makes no art nor spell (`makes`: its AI's state 11 or 6, or its action 4 or 8 to 15,
+/// `0x4E0FB0`–`0x4E1020`; a plain strike, the action 3, refuses none, #2497), in one case of
+/// eight a tick (`roll` of 0 to 7, `rand() & 7` at `0x4E0F67`; docs/re/fight.md, "Melee: the
+/// AI's state 4").
+fn flees(
+    (current, most): (u32, u32),
+    distance: f32,
+    mind: &Mind,
+    (makes, boss): (bool, bool),
+    roll: u32,
+) -> bool {
     current * 3 <= most
         && distance <= FLEES_WITHIN
+        && !boss
         && !matches!(mind.class, 1 | 5)
         && !mind.fled
         && !makes
