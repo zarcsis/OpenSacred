@@ -1,4 +1,4 @@
-# Every issue starts from a form of its type, which sets its label (docs/03 §3.6).
+# Every issue starts from the form of its kind, which sets its issue type (docs/03 §3.6).
 blank_issues_enabled: false
 contact_links:
   - name: Questions, ideas and impressions

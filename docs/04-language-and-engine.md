@@ -263,7 +263,7 @@ Versions as of 2026-10-16.
 Considered then and not taken: leafwing-input-manager 0.22.0 for input with remapping (the game's own `controls`, #1553), matroska-demuxer and webm-iterable for the WebM container (Symphonia's Matroska demuxer, §6.1), and insta 1.49.0 for snapshot tests (no test is written with it).
 rav1d and proptest, planned then, are dependencies now (§6.1).
 
-Update policy: Rust stable at the latest version (currently 1.100.1), bumped together with the dependencies; dependencies daily, in a `Dependencies: cargo update` pull request, and a `deps` issue for each newer incompatible release of a direct dependency or of Rust (docs/03 §3.3); Bevy when a release comes out, after the ecosystem crates we use have been updated.
+Update policy: Rust stable at the latest version (currently 1.100.1), bumped together with the dependencies; dependencies daily, in a `Dependencies: cargo update` pull request, and a `Deps` issue for each newer incompatible release of a direct dependency or of Rust (docs/03 §3.3); Bevy when a release comes out, after the ecosystem crates we use have been updated.
 
 ## Open questions
 

@@ -1,6 +1,7 @@
 name: Feature
 description: New behavior, usually a milestone's next step (PLAN.md §9.2).
-labels: [feature, triage]
+type: Feature
+labels: [triage]
 body:
   - type: textarea
     id: what

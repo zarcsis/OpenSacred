@@ -1,6 +1,6 @@
 ---
 name: pr
-description: The commands of an issue's way from the queue to a merged pull request in OpenSacred - choose it, take it with claim.py into its worktree, open the pull request, its usage, the merge or needs-maintainer, the frames, the work after the merge, stacked and waiting pull requests, an issue from outside and a contributor's pull request. Use when taking an issue into work, opening or merging a pull request, or tidying up after a merge.
+description: The commands of an issue's way from the queue to a merged pull request in OpenSacred - file it, choose it, take it with claim.py into its worktree, open the pull request, its usage, the merge or needs-maintainer, the frames, the work after the merge, stacked and waiting pull requests, an issue from outside and a contributor's pull request. Use when taking an issue into work, opening or merging a pull request, or tidying up after a merge.
 ---
 
 # An issue's way to a merged pull request
@@ -8,25 +8,36 @@ description: The commands of an issue's way from the queue to a merged pull requ
 The rules are `CLAUDE.md`'s, "Work order" and "Issues and pull requests"; their mechanism and reasons are docs/03 §3.5 and §3.6.
 This skill gives the commands, in order.
 
+## File
+
+```bash
+gh issue create --type <Type> --milestone "<milestone>" --title "Scope: what" --body-file <scratch>/issue.md
+uv run python -I tools/stack/issues.py set <N> <priority>   # Urgent, High or Low; an issue without one counts as Medium
+gh issue edit <N> --add-blocked-by <M>                     # N cannot be done before M
+gh issue edit <N> --parent <P>                             # a sub-issue of the large feature P
+```
+
+The type is the form's: `Bug`, `Feature`, `Research`, `Infra`, `Docs` or `Deps`; the body follows its form's fields (`.github/ISSUE_TEMPLATE/`).
+An issue is filed unassigned: `claim.py` assigns it as it is taken.
+
 ## Choose
 
 ```bash
-gh issue list --author @me --state open --limit 200 --json number,title,labels,milestone,assignees
-gh issue list --author app/opensacred-deps --state open
+uv run python -I tools/stack/issues.py --limit 10   # the queue in CLAUDE.md's order, the first to take on top
+uv run python -I tools/stack/issues.py --all        # with the issues held or blocked, and what holds or blocks each
 ```
 
-Take the first by `CLAUDE.md`'s order: the earliest milestone, then the label.
-An issue with an assignee, a branch `*/<N>-*` or an open pull request that closes it is held; leave it.
+Take the first.
+`issues.py` reads only the issues of the sessions' account and of the daily update's app, and leaves out one that is assigned, has a branch `*/<N>-*` or an open pull request that closes it, or waits for an open issue that blocks it.
 
 ## Take
 
 ```bash
 uv run python -I tools/stack/claim.py <N> <slug>             # the issue assigned, its branch <type>/<N>-<slug> pushed, its worktree added
-uv run python -I tools/stack/claim.py <N> <slug> --mine      # an issue this session filed assigned to itself
 uv run python -I tools/stack/claim.py <N> <slug> --base <B>  # stacked on the pull request B, where it cannot be written from main
 ```
 
-`claim.py` names what holds an issue it refuses, and refuses an issue that another account filed.
+`claim.py` names what holds or blocks an issue it refuses, and refuses an issue that another account filed or that has no type of the forms'.
 Enter the worktree `.claude/worktrees/<N>-<slug>` with `EnterWorktree` and its path, so that the session's branch is recorded (docs/usage.md); while subagents write in worktrees of their own, work through `git -C` and absolute paths instead.
 A worktree's game takes the main checkout's assets: `--assets ../../../assets`.
 
@@ -39,7 +50,7 @@ git diff --stat origin/main HEAD                  # only the task's files
 cargo run -p opensacred-docs -- impact > <scratch>/impact.md   # what names or follows the lines changed (CLAUDE.md's step 6)
 cargo run -p opensacred-docs -- gaps <scratch>/pr.md        # no gap marker left of an issue the description closes (CI checks it too)
 git push -u origin <branch>
-gh pr create --assignee @me --label <issue's label> --title "Scope: what (#N)" --body-file <scratch>/pr.md
+gh pr create --assignee @me --label <issue's type in lower case> --title "Scope: what (#N)" --body-file <scratch>/pr.md
 uv run python -I tools/usage/pr_usage.py <PR> --update
 ```
 
@@ -53,7 +64,7 @@ A pull request that still owes commits is a draft (`--draft`) until it can merge
 gh pr merge <PR> --squash --auto                  # merges once the checks are green, the branch deleted
 gh pr checks <PR> --watch                         # a red check is fixed on the branch
 gh pr edit <PR> --add-label needs-maintainer      # instead, for what CLAUDE.md says waits
-gh pr edit <PR> --add-label decision              # beside its issue's label, for a decision taken
+gh pr edit <PR> --add-label decision              # beside its type's label, for a decision taken
 ```
 
 A commit pushed after `--auto` was set can miss the squash: after the merge, check that `main` holds it.

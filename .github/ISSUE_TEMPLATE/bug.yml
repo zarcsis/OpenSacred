@@ -1,6 +1,7 @@
 name: Bug
 description: The game, the converter or the tools do something wrong.
-labels: [bug, triage]
+type: Bug
+labels: [triage]
 body:
   - type: textarea
     id: what

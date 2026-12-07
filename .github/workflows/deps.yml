@@ -1,6 +1,6 @@
 # The daily dependency update (#1550; docs/03 §3.3): tools/deps/daily.py runs `cargo update`
 # and `uv lock --upgrade` with the holds of tools/deps/holds.toml put back, opens a pull request
-# `Dependencies: cargo update` that merges itself once its checks are green, files a `deps` issue for each newer
+# `Dependencies: cargo update` that merges itself once its checks are green, files a Deps issue for each newer
 # incompatible release, and closes the previous day's update if it is still open, with an issue of what kept it. It
 # works with a token of the maintainer's GitHub App `opensacred-deps`, since a pull request that GITHUB_TOKEN opens runs
 # no workflow and so would never get the checks that the ruleset on main requires.
