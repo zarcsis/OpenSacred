@@ -332,8 +332,8 @@ mod tests {
         let rises = creature(&mut app, 0);
         app.world_mut()
             .entity_mut(dead)
-            .insert(crate::npcs::Dies::new(0));
-        let mut rising = crate::npcs::Dies::new(0);
+            .insert(crate::npcs::Dies::default());
+        let mut rising = crate::npcs::Dies::default();
         rising.rises = true;
         app.world_mut().entity_mut(rises).insert(rising);
         for on in [dead, rises] {

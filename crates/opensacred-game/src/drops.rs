@@ -2383,16 +2383,16 @@ mod tests {
     #[test]
     fn a_followers_kill_drops_as_no_players_and_another_creatures_drops_nothing() {
         let heros: Killer = (7, (125.0, true), Some((5.0, [500.0, 502.0, 25.0])));
-        assert_eq!(killer(&Dies::new(0), heros), Some((true, heros)));
+        assert_eq!(killer(&Dies::default(), heros), Some((true, heros)));
         // The follower's kill: no player's, of no greed and no alchemy, set 22's potions still
         // the local hero's.
-        let mut by_follower = Dies::by_creature(1);
+        let mut by_follower = Dies::by_creature();
         by_follower.by_follower = true;
         assert_eq!(
             killer(&by_follower, heros),
             Some((false, (0, (LUCK, true), None)))
         );
-        assert_eq!(killer(&Dies::by_creature(1), heros), None);
+        assert_eq!(killer(&Dies::by_creature(), heros), None);
         assert_eq!(killer(&Dies::unkilled(), heros), None);
     }
 

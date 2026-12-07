@@ -54,7 +54,7 @@ fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
                     pace: 1.0,
                     stilled: None,
                 },
-                Dies::new(0),
+                Dies::default(),
                 ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2)),
                 crowd::InTheWay::of(0, 0, level),
             ))
@@ -2018,7 +2018,7 @@ fn a_save_keeps_a_follower_lying_to_rise_with_the_time_it_has_lain() {
         let mut dead = world.entity_mut(entity);
         dead.remove::<(ai::Mind, crowd::InTheWay)>();
         dead.insert((
-            Dies::new(0),
+            Dies::default(),
             Stashed {
                 mind: mind.clone(),
                 way,
@@ -2199,7 +2199,10 @@ fn a_save_keeps_a_body_as_it_lies_but_a_dialogues_held_one_and_a_followers() {
             },
             Transform::from_xyz(centre.x, 0.0, centre.y),
             corpse,
-            Dies::by_creature(2),
+            Dies {
+                choice: 2,
+                ..Dies::by_creature()
+            },
             health,
             Stashed {
                 mind: ai::Mind::new(Vec3::ZERO, 1, (true, false), None, [70.0, 180.0], (313, 2)),
@@ -2217,7 +2220,7 @@ fn a_save_keeps_a_body_as_it_lies_but_a_dialogues_held_one_and_a_followers() {
         },
         Transform::from_xyz(centre.x, 0.0, centre.y),
         corpse,
-        Dies::new(0),
+        Dies::default(),
         health,
         Talk("res:giver".into()),
     ));
@@ -3127,7 +3130,7 @@ fn a_dead_creatures_queued_clip_lifts_it_and_its_queue_runs_on() {
         .spawn((
             Transform::default(),
             ScriptQueue(steps.into()),
-            Dies::new(0),
+            Dies::default(),
             stashed,
         ))
         .id();
@@ -3151,7 +3154,7 @@ fn a_dead_creatures_queued_clip_lifts_it_and_its_queue_runs_on() {
         .spawn((
             Transform::default(),
             ScriptQueue([Queued::Clip { slot: 144 }, Queued::Sound(7)].into()),
-            Dies::new(0),
+            Dies::default(),
         ))
         .id();
     app.update();
@@ -3187,7 +3190,7 @@ fn a_set_hp_above_0_raises_a_dead_creature_of_its_name() {
                     most,
                     level: 40,
                 },
-                Dies::new(0),
+                Dies::default(),
                 Stashed {
                     mind: mind.clone(),
                     way: crowd::InTheWay::of(0, 0, None),
@@ -3376,7 +3379,7 @@ fn a_disarmed_creature_throws_down_its_right_hands_weapon_first() {
     let mut world = bevy::prelude::World::new();
     let living = world.spawn((arms(), GlobalTransform::default())).id();
     let dying = world
-        .spawn((arms(), GlobalTransform::default(), Dies::new(0)))
+        .spawn((arms(), GlobalTransform::default(), Dies::default()))
         .id();
     let follower = world.spawn((arms(), GlobalTransform::default())).id();
     crate::followers::rehire(&mut world, follower, living, (false, true));
@@ -3430,7 +3433,7 @@ fn a_skeleton_warrior_lets_its_lost_arms_item_go_and_keeps_the_others() {
                 mounted: false,
             },
             GlobalTransform::default(),
-            Dies::new(0),
+            Dies::default(),
         ))
         .id();
     // Its right arm lost: the right hand's item goes, the left's stays (the drops' tables

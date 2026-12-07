@@ -1747,8 +1747,7 @@ fn take_health(
         && let Some(horse) = struck.seat.and_then(crate::riding::Seat::ridden)
     {
         health.current = 1;
-        let choice = dice.below(2);
-        commands.queue(move |world: &mut World| crate::riding::fell(world, horse, choice));
+        commands.queue(move |world: &mut World| crate::riding::fell(world, horse));
     }
     // An attacker of the flags' bit `0x100` and the mark's bit `0x100` that has a master, the
     // Vampiress's blood bat, feeds its master half of its strike, at most what it lacks
@@ -2117,7 +2116,7 @@ fn death(
         .map(|worth| (*worth, struck.rank.copied(), (bonus, sets)));
     fell(
         commands,
-        (dice, experience, rules),
+        (experience, rules),
         (hit.target, (by_creature, heros_follower.is_some()), rises),
         health,
         (worth, mount_level),
@@ -2147,7 +2146,7 @@ fn opponent(
             || arms.is_some_and(crate::npcs::Arms::ranged)
             || mind.is_some_and(|mind| mind.mark() & 0xFFF == MAGICIANS_MARK),
         mounted: seat.and_then(crate::riding::Seat::ridden).is_some()
-            || mind.is_some_and(|mind| mind.rides.is_some()),
+            || mind.is_some_and(|mind| mind.rides),
     }
 }
 
@@ -2170,7 +2169,6 @@ fn items_of(holds: Option<&Holding>, arms: Option<&crate::npcs::Arms>) -> Vec<It
 fn slay(
     mut commands: Commands,
     mut slays: MessageReader<Slay>,
-    mut dice: ResMut<Dice>,
     mut targets: Query<(&mut Health, Has<Immortal>), Without<Dies>>,
 ) {
     for slay in slays.read() {
@@ -2182,9 +2180,7 @@ fn slay(
         }
         health.current = 0;
         info!("fight: {} is slain outright", slay.target);
-        let mut dies = Dies::unkilled();
-        dies.choice = dice.0.below(2);
-        commands.entity(slay.target).insert(dies);
+        commands.entity(slay.target).insert(Dies::unkilled());
     }
 }
 
@@ -2204,7 +2200,7 @@ fn slay(
 pub(crate) fn die_suddenly(
     mut commands: Commands,
     mut deaths: MessageReader<SuddenDeath>,
-    (mut dice, mut experience, rules): (ResMut<Dice>, ResMut<Experience>, Res<Rules>),
+    (mut experience, rules): (ResMut<Experience>, Res<Rules>),
     mut targets: Query<
         (
             &mut Health,
@@ -2236,7 +2232,7 @@ pub(crate) fn die_suddenly(
             continue;
         }
         health.current = 0;
-        let mut dies = Dies::new(dice.0.below(2));
+        let mut dies = Dies::default();
         dies.sudden = true;
         dies.vanishes = !talks;
         match death.killer {
@@ -2422,9 +2418,7 @@ fn burn(
         ));
         if health.current == 0 {
             info!("fight: a fire burns {} to death", burn.target);
-            let mut dies = Dies::unkilled();
-            dies.choice = dice.0.below(2);
-            commands.entity(burn.target).insert(dies);
+            commands.entity(burn.target).insert(Dies::unkilled());
         }
     }
 }
@@ -2511,7 +2505,7 @@ type KillWorth = (Worth, Option<Ranked>, (f32, f32));
 /// trample's) is worked out at the horse's level, `mount` (#3586).
 fn fell(
     commands: &mut Commands,
-    (dice, experience, rules): (&mut Dice, &mut Experience, &Rules),
+    (experience, rules): (&mut Experience, &Rules),
     (target, (by_creature, by_follower), rises): (
         Entity,
         (bool, bool),
@@ -2520,13 +2514,10 @@ fn fell(
     health: &Health,
     (worth, mount): (Option<KillWorth>, Option<u32>),
 ) -> u32 {
-    // A coin that `npcs::die`'s roll of the dying clip overrides, drawn still for the dice's
-    // stream.
-    let choice = dice.0.below(2);
     let mut dies = if by_creature {
-        Dies::by_creature(choice)
+        Dies::by_creature()
     } else {
-        Dies::new(choice)
+        Dies::default()
     };
     dies.by_follower = by_follower;
     dies.rises = rises.is_some();
@@ -2542,7 +2533,7 @@ fn fell(
     info!("fight: {target} falls and will rise");
     if rises.changes_into().is_some() {
         commands.queue(move |world: &mut World| {
-            crate::undead::change(world, target, rises, (choice, by_creature));
+            crate::undead::change(world, target, rises, by_creature);
         });
     } else {
         commands.entity(target).insert(rises);
@@ -2740,7 +2731,7 @@ impl<'a> Slayer<'a> {
             .map(|worth| (*worth, rank.copied(), self.bonus));
         let earned = fell(
             commands,
-            (dice, experience, rules),
+            (experience, rules),
             (entity, (false, false), rises),
             health,
             (worth, None),
