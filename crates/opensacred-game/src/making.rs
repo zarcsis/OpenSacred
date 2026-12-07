@@ -2045,7 +2045,6 @@ fn make(
             word: fight::Word::None,
             ward: false,
             object: false,
-            mount: false,
             attacker: hero,
             target,
             share: playing.factor,
@@ -3114,7 +3113,6 @@ fn make(
                                 word: fight::Word::None,
                                 ward: false,
                                 object: false,
-                                mount: false,
                             });
                             if !mind.big && knocks_back(&mut dice.0, playing.level, mind) {
                                 hit_clip(&mut commands, entity, arts::CANNON_KNOCK);
@@ -4275,7 +4273,6 @@ fn blades(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
-                mount: false,
                 attacker: hero,
                 target: entity,
                 share: playing.factor,
@@ -4521,7 +4518,6 @@ fn knock(
                     word: fight::Word::None,
                     ward: false,
                     object: false,
-                    mount: false,
                 });
                 // Its dying clip at the rate 1.0 (`0x44DFE0`'s blows, #3141).
                 commands

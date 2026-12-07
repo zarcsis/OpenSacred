@@ -5089,7 +5089,6 @@ fn hit(attacker: Entity, target: Entity) -> fight::Hit {
         word: fight::Word::None,
         ward: false,
         object: false,
-        mount: false,
     }
 }
 
@@ -5226,4 +5225,95 @@ fn the_survival_counter_raises_the_level_of_a_first_fight_against_the_hero_alone
     assert!(raised > 13, "{raised}");
     assert_eq!(level_and_health(&app, by_hero).0, raised);
     assert_eq!(level_and_health(&app, by_bear).0, 13);
+}
+
+/// The app of [`earn`], with the hero's experience.
+fn earning() -> App {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .add_message::<fight::Kill>()
+        .insert_resource(bare_npcs())
+        .init_resource::<fight::Experience>()
+        .add_systems(Update, earn);
+    app
+}
+
+/// A kill by `killer` of a victim of level 1 worth `[100, 10]`, which earns it.
+fn kill_by(killer: Entity) -> fight::Kill {
+    fight::Kill {
+        killer,
+        victim: Entity::PLACEHOLDER,
+        worth: fight::Worth([100, 10]),
+        level: 1,
+        rank: fight::Rank::Common,
+        earns: true,
+    }
+}
+
+/// A creature of `ranked`'s made a horse of the level 30 at its level's start.
+fn horse_of_30(world: &mut bevy::prelude::World) -> Entity {
+    let horse = ranked(world, fight::Rank::Common, None);
+    let mut entity = world.entity_mut(horse);
+    entity.insert((
+        crate::riding::Horse { class: 1 },
+        fight::Points(fight::level_start(30)),
+    ));
+    entity.get_mut::<fight::Health>().unwrap().level = 30;
+    horse
+}
+
+#[test]
+fn a_ridden_horses_kill_goes_to_the_horse_at_its_level_and_to_its_rider_the_same() {
+    let mut app = earning();
+    let world = app.world_mut();
+    let hero = world.spawn(hero::Body::standing()).id();
+    let horse = horse_of_30(world);
+    world
+        .entity_mut(horse)
+        .insert(crate::riding::Ridden::by(hero, None));
+    world.write_message(kill_by(horse));
+    app.update();
+    let earned = u64::from(fight::experience_with(
+        [100, 10],
+        1,
+        30,
+        &bare_npcs().fight,
+        (0.0, 0.0),
+    ));
+    let world = app.world();
+    assert_eq!(
+        world.get::<fight::Points>(horse).unwrap().0,
+        fight::level_start(30) + earned
+    );
+    assert_eq!(world.resource::<fight::Experience>().points, earned);
+}
+
+#[test]
+fn a_riders_kill_goes_to_its_mount_the_same() {
+    let mut app = earning();
+    let world = app.world_mut();
+    let horse = horse_of_30(world);
+    let rider = ranked(world, fight::Rank::Common, None);
+    world.entity_mut(rider).insert(crate::riding::Seat::Riding {
+        horse,
+        speeds: [1.0; 2],
+        offset: Vec3::ZERO,
+    });
+    world.write_message(kill_by(rider));
+    app.update();
+    let earned = u64::from(fight::experience_with(
+        [100, 10],
+        1,
+        1,
+        &bare_npcs().fight,
+        (0.0, 0.0),
+    ));
+    let world = app.world();
+    assert_eq!(world.get::<fight::Points>(rider).unwrap().0, 5 + earned);
+    assert_eq!(
+        world.get::<fight::Points>(horse).unwrap().0,
+        fight::level_start(30) + earned
+    );
+    // No hero rides: the hero takes nothing.
+    assert_eq!(world.resource::<fight::Experience>().points, 0);
 }

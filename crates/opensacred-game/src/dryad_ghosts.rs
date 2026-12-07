@@ -370,7 +370,6 @@ fn fly(
                 word: crate::fight::Word::None,
                 ward: false,
                 object: true,
-                mount: false,
             });
         }
         ghost.cooldown = DRYAD_GHOST_BEAT;

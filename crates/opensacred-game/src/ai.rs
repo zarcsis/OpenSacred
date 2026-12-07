@@ -2080,7 +2080,6 @@ fn pursue(
                     word: crate::fight::Word::StruckDown,
                     ward: false,
                     object: false,
-                    mount: false,
                 });
             }
             Pursues::Flees(to) => {
@@ -2161,7 +2160,6 @@ fn pursue(
                         word: crate::fight::Word::None,
                         ward: false,
                         object: false,
-                        mount: false,
                     });
                     world.write_message(crate::hit_sparks::Spark {
                         art: PASS_SPARKS,
@@ -2211,7 +2209,6 @@ fn pursue(
                         word: crate::fight::Word::None,
                         ward: false,
                         object: false,
-                        mount: false,
                     });
                 }
                 commands
@@ -2528,7 +2525,6 @@ fn pursue(
                     word: crate::fight::Word::None,
                     ward: false,
                     object: false,
-                    mount: false,
                 });
                 if aimed == the_hero {
                     commands.queue(move |world: &mut World| {
