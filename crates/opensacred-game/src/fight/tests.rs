@@ -567,7 +567,15 @@ fn a_followers_kill_gives_its_experience_to_the_hero_and_none_to_the_follower() 
     app.update();
     assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
     assert!(app.world().resource::<Experience>().points > before);
-    assert!(app.world().resource::<Messages<Kill>>().is_empty());
+    // Its kill is told, for a raised dead's raising to chain on it, but earns it nothing
+    // (#4354).
+    let kills: Vec<Kill> = app
+        .world_mut()
+        .resource_mut::<Messages<Kill>>()
+        .drain()
+        .collect();
+    assert_eq!(kills.len(), 1);
+    assert!(kills[0].killer == follower && kills[0].victim == victim && !kills[0].earns);
 }
 
 #[test]
