@@ -357,8 +357,7 @@ mod tests {
         use crate::{Handled, Host, Runtime};
         // The converter's masters of the Seraphim's tree (`opensacred-convert netscript`): its
         // records and its Luau, whose sectors' functions hold no condition.
-        let masters =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets-src/netscript");
+        let masters = opensacred_locate::checkout().join("assets-src/netscript");
         let tree = netscript::Tree::decode(
             &std::fs::read(masters.join("type_npc_seraphim.nsc")).expect("the tree is converted"),
         )

@@ -1476,7 +1476,9 @@ mod tests {
     #[test]
     fn no_module_reads_a_key_but_through_the_controls() {
         // The console's line editing and remote control's keys alone name keys of their own.
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let src = opensacred_locate::checkout()
+            .join("crates/opensacred-game")
+            .join("src");
         let mut found = Vec::new();
         for entry in fs::read_dir(&src).unwrap() {
             let path = entry.unwrap().path();

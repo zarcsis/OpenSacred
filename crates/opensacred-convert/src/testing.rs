@@ -1,16 +1,16 @@
 //! Test helpers.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde_json::Value;
 
 /// glTF `componentType` of `f32` accessors.
 const FLOAT: u64 = 5126;
 
-/// Repository root.
+/// Repository root, the checkout that the test runs from.
 pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    opensacred_locate::checkout()
 }
 
 /// Empty temporary directory, unique per test process.

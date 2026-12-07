@@ -141,7 +141,9 @@ mod tests {
     /// encoded at 24 kbit/s.
     #[test]
     fn an_ogg_opus_file_decodes_to_its_length() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sound/tone.opus");
+        let path = opensacred_locate::checkout()
+            .join("crates/opensacred-game")
+            .join("tests/sound/tone.opus");
         let sound = decode(std::fs::read(path).unwrap()).unwrap();
         assert_eq!(sound.sample_rate, 48_000);
         assert_eq!(sound.frames.len(), 24_000);

@@ -1122,7 +1122,9 @@ mod tests {
     /// converter's `build` does.
     #[test]
     fn a_movie_decodes_into_its_frames_and_its_sound() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/video/colours.webm");
+        let path = opensacred_locate::checkout()
+            .join("crates/opensacred-game")
+            .join("tests/video/colours.webm");
         let (opened, video) = demux(std::fs::read(path).unwrap()).unwrap();
         assert_eq!(opened.size, UVec2::new(64, 48));
         // The tone's 0.12 s, the encoder's delay dropped, and its last Opus frame's padding of
@@ -1158,7 +1160,9 @@ mod tests {
 
     #[test]
     fn a_movie_stopped_ends_its_decoding() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/video/colours.webm");
+        let path = opensacred_locate::checkout()
+            .join("crates/opensacred-game")
+            .join("tests/video/colours.webm");
         let (_, video) = demux(std::fs::read(path).unwrap()).unwrap();
         let (sender, receiver) = mpsc::sync_channel(0);
         drop(receiver);

@@ -86,7 +86,7 @@ fn env_dir(name: &str) -> Option<PathBuf> {
 /// The repository's root, which the vectors never go into: they are made of the original's code
 /// (docs/08 §3).
 fn repository() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+    opensacred_locate::checkout()
 }
 
 /// Makes the directory `dir` for the vectors, refusing one inside the repository.

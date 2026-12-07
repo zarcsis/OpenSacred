@@ -96,15 +96,10 @@ const ELSEWHERE: [(&str, &str); 11] = [
     ),
 ];
 
-/// The repository's root: two directories above this crate.
+/// The repository's root, the checkout that the run walks.
 #[must_use]
 pub fn root() -> PathBuf {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    manifest
-        .ancestors()
-        .nth(2)
-        .unwrap_or(manifest)
-        .to_path_buf()
+    opensacred_locate::checkout()
 }
 
 /// Every file of the checkout at `root` but those of the [`SKIPPED`] directories, as its path

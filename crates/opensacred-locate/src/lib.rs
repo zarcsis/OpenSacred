@@ -7,7 +7,8 @@
 //! `Sacred.exe` when no `--game-dir` is given and `OriginalGame/` is not there ([`resolve`]).
 //! The development tools and the tests on the game files take the developer's installation
 //! ([`original`], [`resolve_original`]): the repository's `OriginalGame/`, else the GOG one that
-//! the registry names, the GOG release alone (#1484).
+//! the registry names, the GOG release alone (#1484); they find the checkout they run from by
+//! [`checkout`].
 
 use std::path::{Path, PathBuf};
 
@@ -16,14 +17,30 @@ use serde::Serialize;
 /// The default `--game-dir`, the developer's installation in the repository.
 pub const DEFAULT_GAME_DIR: &str = "OriginalGame";
 
+/// The checkout that a development tool or a test runs from: two directories above the crate
+/// that Cargo or nextest names in the run's `CARGO_MANIFEST_DIR`, else above the crate that this
+/// one was compiled in. A target that another worktree built keeps that worktree's path in its
+/// binaries; the run's variable names the checkout being built (#4526).
+#[must_use]
+pub fn checkout() -> PathBuf {
+    checkout_of(std::env::var_os("CARGO_MANIFEST_DIR"))
+}
+
+/// [`checkout`] of the run's `CARGO_MANIFEST_DIR`, `run`.
+fn checkout_of(run: Option<std::ffi::OsString>) -> PathBuf {
+    let manifest = run.map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    manifest
+        .ancestors()
+        .nth(2)
+        .map_or_else(|| manifest.clone(), Path::to_path_buf)
+}
+
 /// The developer's installation, for the development tools and the tests on the game files: the
 /// repository's `OriginalGame/` where it holds a `Sacred.exe`, else the first GOG installation
 /// that the registry names and that holds one, else `OriginalGame/` still, which the tools then
 /// report missing.
 pub fn original() -> PathBuf {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(DEFAULT_GAME_DIR);
+    let repository = checkout().join(DEFAULT_GAME_DIR);
     if repository.join("Sacred.exe").is_file() {
         return repository;
     }
@@ -511,6 +528,23 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    /// The checkout is two directories above the run's crate where Cargo names one, whatever
+    /// the binary was compiled in, and above the compiled crate where it does not.
+    #[test]
+    fn the_checkout_is_the_runs_before_the_compiled_one() {
+        let elsewhere = Path::new("elsewhere")
+            .join("crates")
+            .join("opensacred-docs");
+        assert_eq!(
+            checkout_of(Some(elsewhere.into_os_string())),
+            Path::new("elsewhere")
+        );
+        let compiled = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert_eq!(checkout_of(None), compiled.ancestors().nth(2).unwrap());
+        assert!(checkout().join("Cargo.toml").is_file());
+        assert!(checkout().join("crates").join("opensacred-locate").is_dir());
+    }
+
     /// A `--game-dir` named on the command line is taken as it is, there or not.
     #[test]
     fn a_named_directory_is_taken_as_it_is() {
@@ -524,9 +558,7 @@ mod tests {
     /// that is not there takes the same GOG directory.
     #[test]
     fn the_developers_installation_is_the_link_else_the_registrys_gog_one() {
-        let repository = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join(DEFAULT_GAME_DIR);
+        let repository = checkout().join(DEFAULT_GAME_DIR);
         let gog = gog_dirs()
             .into_iter()
             .find(|dir| dir.join("Sacred.exe").is_file());

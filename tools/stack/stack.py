@@ -167,10 +167,8 @@ def after(args):
 def integration_target(environ):
     """The target directory of the integration's check: `integration/` in the checkout's own.
 
-    Not the checkout's own: the test binaries bake their tree's `CARGO_MANIFEST_DIR` into the paths
-    of the game files, and cargo would take those built for the temporary tree as fresh for the
-    checkout's sources when they are the same, their tests then looking for the deleted tree
-    (#1502)."""
+    Not the checkout's own: cargo keeps one artifact a crate whatever the tree's path, and would take
+    those built from the temporary tree's sources as fresh for the checkout's (#1502)."""
     return Path(environ.get('CARGO_TARGET_DIR', str(ROOT / 'target'))) / 'integration'
 
 

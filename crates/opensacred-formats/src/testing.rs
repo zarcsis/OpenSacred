@@ -330,9 +330,9 @@ pub fn fix_grn_crcs(data: &mut [u8]) {
     data[0x48..0x4C].copy_from_slice(&crc.to_le_bytes());
 }
 
-/// Repository root.
+/// Repository root, the checkout that the test runs from.
 pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    opensacred_locate::checkout()
 }
 
 /// File of the developer's GOG installation, `OriginalGame/` else the one the registry names
