@@ -273,7 +273,7 @@ pub const TABLE: &[Entry] = &[
     at(51, 2, Skill(2, 5.0)),
     at(51, 3, AttackTimes(0.15)),
     at(51, 4, PaceTimes(1.15)),
-    at(51, 6, Flag(0x1_0000)),
+    at(51, 6, Flag(FASTER)),
     at(52, 2, Skill(31, 5.0)),
     at(52, 3, Attribute(3, 10.0)),
     at(52, 6, Flag(UNCAGED)),
@@ -557,6 +557,10 @@ pub const CARRIED: [u32; 6] = [5101, 5102, 5103, 5104, 5105, 5106];
 /// The stats' flag `+0x148` bit `0x100000` (sets 41, 44, 59 and 65), by which the magic defence
 /// grows (M17, `0x5618A1`; [`Stats::magic_defence`]).
 pub const WARDS: u32 = 0x10_0000;
+/// The stats' flag `+0x148` bit `0x10000` (set 51 at 6), by which its wearer's stored speeds
+/// reach 260 in place of 220 (`0x57D14E`–`0x57D1AD`; [`Stats::faster`],
+/// `crate::fight::bounded`).
+pub const FASTER: u32 = 0x1_0000;
 /// The stats' flag `+0x148` bit `0x4000` (set 58 at 6, `UI_SET_FLUCHT`), by which a creature that
 /// would flee its wearer wounded is struck down instead where its level allows (`0x4E1052`;
 /// [`Stats::strikes_fleeing`], `crate::minds::struck_down`).
@@ -960,6 +964,11 @@ impl Stats {
     /// Whether the wearer's flag [`SNOWS`] holds, by which the weather snows.
     pub fn snows(&self) -> bool {
         self.flags & SNOWS != 0
+    }
+
+    /// Whether the wearer's flag [`FASTER`] holds, by which its stored speeds reach 260.
+    pub fn faster(&self) -> bool {
+        self.flags & FASTER != 0
     }
 
     /// Whether the wearer's flag [`BINDS`] holds, by which its attack may cage its target.

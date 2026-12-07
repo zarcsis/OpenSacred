@@ -609,7 +609,8 @@ fn the_effects_change_the_stats_after_the_items_and_before_the_skills() {
     );
     assert_eq!(plain.damage[1], [0.0, 0.0]);
     assert!(burning.damage[1][0] > 5.0 && burning.damage[1][0] == burning.damage[1][1]);
-    // The attack speed and the pace times a value, truncated, held at 220; less a whole value.
+    // The attack speed and the pace times a value, truncated, both held at 220; less a whole
+    // value.
     assert_eq!((plain.speed, plain.pace), (140.0, 130.0));
     let quick = with(&[Effect::new(effects::QUICKENS, 1.5)], &[]);
     assert_eq!((quick.speed, quick.pace), (210.0, 195.0));
@@ -620,7 +621,7 @@ fn the_effects_change_the_stats_after_the_items_and_before_the_skills() {
         ],
         &[],
     );
-    assert_eq!((quicker.speed, quicker.pace), (220.0, 292.0));
+    assert_eq!((quicker.speed, quicker.pace), (220.0, 220.0));
     let slow = with(
         &[Effect {
             whole: 20,
@@ -1340,7 +1341,7 @@ fn an_item_above_its_holders_level_lowers_its_speeds() {
     let trained = combat(&seraphim, 5, holding(vec![staff]), &[(3, 2)], &rules);
     assert_eq!(trained.speed, 131.0);
     // An armour of resistance 25 by the scale 50, of level 10, at level 1: its factor
-    // 1 − (1 − (10/19)²)·50/100, 0.6385, the pace 130 to 83.
+    // 1 − (1 − (10/19)²)·50/100, 0.6385, the pace 130 to 83, held at 100.
     let armour = ItemValues {
         resistance: [25.0, 0.0, 0.0, 0.0],
         class: 6,
@@ -1349,7 +1350,7 @@ fn an_item_above_its_holders_level_lowers_its_speeds() {
     };
     assert_eq!(item_level(&armour, &rules), 10);
     let worn = combat(&seraphim, 1, holding(vec![armour]), &[], &rules);
-    assert_eq!(worn.pace, 83.0);
+    assert_eq!(worn.pace, 100.0);
     // The skill 11 at 9 makes up the shortfall.
     let skilled = combat(&seraphim, 1, holding(vec![armour]), &[(11, 9)], &rules);
     assert!(skilled.pace > 129.0, "{}", skilled.pace);
@@ -1379,7 +1380,86 @@ fn an_item_above_its_holders_level_lowers_its_speeds() {
     );
     assert_eq!(
         combat(&seraphim, 1, known(vec![0, 0]), &[], &rules).pace,
-        83.0
+        100.0
+    );
+    // The Wood Elf with the staff at level 1: 100 · (10/17)², 34, held at 80 (seen 82 with an
+    // item asking the level 8); her pace and casts' rate as they start.
+    let elf = Base {
+        id: 5,
+        attributes: [15, 18, 15, 15, 21, 15],
+        ..Base::default()
+    };
+    let low = combat(&elf, 1, holding(vec![staff]), &[], &rules);
+    assert_eq!((low.speed, low.pace, low.cast), (80.0, 120.0, 100.0));
+}
+
+#[test]
+fn the_three_speeds_are_held_within_220_or_260_and_above_80_or_100() {
+    // docs/re/fight.md, "The speeds' bounds".
+    assert_eq!(bounded(34.0, 5, (false, false)), SPEED_LEAST_WOOD_ELF);
+    assert_eq!(bounded(34.0, 1, (false, false)), SPEED_LEAST);
+    assert_eq!(bounded(15.0, 1, (false, true)), SPEED_LEAST);
+    assert_eq!(bounded(90.0, 5, (false, true)), 90.0);
+    assert_eq!(bounded(150.0, 1, (true, true)), 150.0);
+    // The caps, a pace above 220 raised to 260 with the set's flag.
+    assert_eq!(bounded(230.0, 1, (false, true)), SPEED_MOST);
+    assert_eq!(bounded(230.0, 1, (true, true)), SPEED_MOST_FASTER);
+    assert_eq!(bounded(220.0, 1, (true, true)), SPEED_MOST);
+    assert_eq!(bounded(300.0, 1, (true, true)), SPEED_MOST_FASTER);
+    assert_eq!(bounded(240.0, 1, (true, false)), 240.0);
+    assert_eq!(bounded(300.0, 1, (true, false)), SPEED_MOST_FASTER);
+    assert_eq!(bounded(240.0, 1, (false, false)), SPEED_MOST);
+    let rules = Rules::default();
+    let seraphim = Base {
+        id: 1,
+        attributes: [18, 15, 21, 15, 10, 15],
+        ..Base::default()
+    };
+    // The set 51 at six pieces: the speeds doubled, the casts' rate 240 stays, the pace 260
+    // stays, the attack speed as its getter reads it 220; without the flag all 220.
+    let quick = [Effect {
+        id: effects::SPEEDS,
+        whole: 0,
+        value: 2.0,
+        art: 0,
+        level: 0,
+    }];
+    let worn = |flags| Holds {
+        sets: crate::set_bonuses::Stats {
+            flags,
+            ..crate::set_bonuses::Stats::default()
+        },
+        ..Holds::default()
+    };
+    let set = combat_with(
+        &seraphim,
+        1,
+        worn(crate::set_bonuses::FASTER),
+        &[],
+        &quick,
+        &rules,
+    );
+    let plain = combat_with(&seraphim, 1, worn(0), &[], &quick, &rules);
+    assert_eq!(
+        (set.speed, set.cast, set.pace),
+        (SPEED_MOST, 240.0, SPEED_MOST_FASTER)
+    );
+    assert_eq!(
+        (plain.speed, plain.cast, plain.pace),
+        (SPEED_MOST, SPEED_MOST, SPEED_MOST)
+    );
+    // The Dwarf burrowed: his pace 0.
+    let burrowed = [Effect {
+        id: crate::spells::BURROWED,
+        whole: 0,
+        value: 0.0,
+        art: 0,
+        level: 0,
+    }];
+    let dwarf = Base { id: 8, ..seraphim };
+    assert_eq!(
+        combat_with(&dwarf, 1, Holds::default(), &[], &burrowed, &rules).pace,
+        0.0
     );
 }
 
