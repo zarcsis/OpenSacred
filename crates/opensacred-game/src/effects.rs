@@ -514,27 +514,33 @@ fn bleed(
 /// #1354): each strike sends its bearer the strike of its poison's damage from the creature that
 /// poisoned it, or from itself where none is (`0x560766`), the event 5 of the kind 0 whose second
 /// word is 17, of fixed damage, which rolls no hit and poisons no more (`0x5607C3`), so that a
-/// death of the poison
-/// is its poisoner's kill; a dead bearer's poisons end. Each strike makes the generic system's
-/// variant 6 at its bearer, green glows rising about its figure, and at the horse of a riding one
-/// (`0x560872`, `0x560968`; `group_looks::poison_glow`, #3081).
+/// death of the poison is its poisoner's kill; a dead or dying bearer's poisons end at once
+/// ([`Effects::poison_step`]), so that one raised or risen again bears none. Each strike makes the generic
+/// system's variant 6 at its bearer, green glows rising about its figure, and at the horse of a
+/// riding one (`0x560872`, `0x560968`; `group_looks::poison_glow`, #3081).
 fn poison(
     mut commands: Commands,
     tick: Res<WorldTick>,
     (mut hits, seats): (MessageWriter<fight::Hit>, Query<&crate::riding::Seat>),
-    mut creatures: Query<(Entity, &mut Effects, &fight::Health), Without<npcs::Dies>>,
+    mut creatures: Query<(
+        Entity,
+        &mut Effects,
+        Option<&fight::Health>,
+        Has<npcs::Dies>,
+    )>,
     strikers: Query<(), (With<fight::Combat>, Without<npcs::Dies>)>,
 ) {
     let Some(seconds) = tick.seconds else {
         return;
     };
-    for (entity, mut effects, health) in &mut creatures {
+    for (entity, mut effects, health, dies) in &mut creatures {
         if !effects.holds(opensacred_rules::fight::effects::SLOWS) {
             continue;
         }
+        let dead = dies || health.is_none_or(|health| health.current == 0);
         let strikes = effects
             .bypass_change_detection()
-            .poison_step(seconds.min(STEP_AT_MOST), health.current == 0);
+            .poison_step(seconds.min(STEP_AT_MOST), dead);
         for (strike, source) in strikes {
             // Not followed (#4543): the tick strikes from its poisoner dying or gone, not from
             // the bearer (`0x56070D`–`0x560776`).
@@ -678,6 +684,54 @@ impl Plugin for EffectsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dead_or_dying_bearers_poison_ends_at_once_and_a_living_ones_goes_on() {
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(0.1);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .add_message::<fight::Hit>()
+            .add_systems(Update, (wear, poison).chain());
+        let world = app.world_mut();
+        let poisoner = world.spawn_empty().id();
+        let poisoned = || {
+            let mut effects = Effects::default();
+            assert!(effects.poison(
+                opensacred_rules::fight::Poison {
+                    whole: 10,
+                    value: 2.0,
+                    seconds: 30.0,
+                    gathered: 0,
+                },
+                poisoner,
+            ));
+            effects
+        };
+        let health = |current| fight::Health {
+            current,
+            most: 100,
+            level: 1,
+        };
+        let living = world.spawn((poisoned(), health(50))).id();
+        let dead = world.spawn((poisoned(), health(0))).id();
+        // Struck down and dying, whose body a raising may stand up again (`followers::stand_up`).
+        let dying = world
+            .spawn((poisoned(), health(0), npcs::Dies::unkilled()))
+            .id();
+        app.update();
+        app.update();
+        let slowed = |entity| {
+            app.world()
+                .get::<Effects>(entity)
+                .unwrap()
+                .holds(opensacred_rules::fight::effects::SLOWS)
+        };
+        assert!(slowed(living));
+        assert!(!slowed(dead));
+        assert!(!slowed(dying));
+    }
 
     #[test]
     fn the_daemons_form_holds_one_effect_50_whose_seconds_a_second_renews() {
