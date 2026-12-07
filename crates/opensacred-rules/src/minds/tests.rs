@@ -4895,8 +4895,31 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
     // A straight line and no way: the idle action at every roll, and no fight.
     let walled = think(&senses(500.0, true, &[]), (true, false, false), no_third);
     assert!(idles(walled) && !walled.attacks);
-    // With a way, or a ranged weapon in a hand, it comes at the hero.
-    assert!(think(&senses(500.0, true, &[]), (true, false, true), no_third).attacks);
+    // With a way, or a ranged weapon in a hand, it comes at the hero; in a group it raises the
+    // alarm on the roll 0 of two.
+    let comes = think(&senses(500.0, true, &[]), (true, false, true), zero);
+    assert!(comes.attacks && !comes.alarm);
+    let grouped = |roll| {
+        let mut mind = Mind::new(
+            Spot::default(),
+            0x1,
+            (false, true),
+            None,
+            SPEEDS,
+            (GOBLIN, 8),
+        );
+        mind.group = Some(9);
+        mind.think(
+            &senses(500.0, true, &[]),
+            |_| true,
+            || false,
+            |_| true,
+            &mut Rolls(roll),
+        )
+    };
+    assert!(grouped(zero).attacks && grouped(zero).alarm);
+    let second: fn(u32) -> u32 = |n| u32::from(n == 2);
+    assert!(grouped(second).attacks && !grouped(second).alarm);
     let mut archer = Mind::new(
         Spot::default(),
         0x1,
