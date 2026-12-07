@@ -270,7 +270,7 @@ fn start(
         let (sights, rate) = if matches!(arts::style(making.art), Some(Style::Cast(_))) {
             (
                 particles::cast_sights(making.art, false),
-                combat.map_or(1.2, |combat| combat.cast / 100.0),
+                combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast) / 100.0,
             )
         } else {
             (particles::art_sights(making.art), 1.0)
@@ -319,7 +319,8 @@ fn start(
         // The creature's `+0x3E6` over 100, its clips' rate.
         let rate = combats
             .get(sights.caster)
-            .map_or(1.2, |combat| combat.cast / 100.0);
+            .map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast)
+            / 100.0;
         for (bone, style) in particles::ritual_sights(sights.code) {
             make(
                 &mut commands,

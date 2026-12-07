@@ -24,6 +24,12 @@ pub const HERO_LEVEL: u32 = 1;
 const CAPS: [f32; 5] = [0.5, 0.625, 0.75, 0.875, 1.0];
 const CAP_FACTOR: f32 = 0.32258;
 
+/// The cap's level terms, `(CAP_LEVEL_TIMES·(E + CAP_LEVEL_PLUS))^CAP_POWER`
+/// ([`Rules::player_cap`], `0x56DA04`…`0x56DA9F`).
+const CAP_LEVEL_TIMES: f64 = 6.0;
+const CAP_LEVEL_PLUS: f64 = 9.0;
+const CAP_POWER: f64 = 1.5;
+
 /// The kinds of damage: physical, fire, magic and poison.
 pub const KINDS: usize = 4;
 
@@ -174,6 +180,16 @@ pub fn creature_earns(points: &mut u64, level: u32, earned: u64) -> Option<u32> 
 /// `0x8907B0`): 1.8 on bronze, 2.8 on silver, 4 from gold up ([`Rank::health`]).
 const FLYERS_HEALTH: [f32; 3] = [1.8, 2.8, 4.0];
 
+/// The types whose boss's or champion's most health is [`THRICE_HEALTH`] times its rank's factor
+/// (`0x5658F0`; docs/re/fight.md, "Bosses and champions").
+const THRICE_HEALTHY: [u32; 3] = [701, 137, 53];
+const THRICE_HEALTH: f32 = 3.0;
+
+/// A boss's and a champion's kill's factors of the experience (`0x57D860`; docs/re/fight.md,
+/// "Bosses and champions").
+const BOSS_EXPERIENCE: f32 = 2.0;
+const CHAMPION_EXPERIENCE: f32 = 1.5;
+
 /// A creature's rank (docs/re/fight.md, "Bosses and champions"): a boss (`+0x1F4` bit
 /// `0x80000`), a champion (`+0x2B8` bit `0x40`, with a champion's levelling, `+0xB0` bit
 /// `0x400`), a champion's levelling alone, or neither.
@@ -284,9 +300,9 @@ impl Rank {
         level.min(most_level(values, creature, rules) + up)
     }
 
-    /// The factor of its most health (`0x5658F0`): `HPFakBoss` or `HPFakChamp`, three times for
-    /// the types 701, 137 and 53, and for a creature of class 10 times its difficulty's factor
-    /// ([`FLYERS_HEALTH`]).
+    /// The factor of its most health (`0x5658F0`): `HPFakBoss` or `HPFakChamp`, times
+    /// [`THRICE_HEALTH`] for the types [`THRICE_HEALTHY`], and for a creature of class 10 times
+    /// its difficulty's factor ([`FLYERS_HEALTH`]).
     pub fn health(self, creature: u32, class: u8, rules: &Rules) -> f32 {
         let factor = match self {
             Self::Common | Self::Levelled => return 1.0,
@@ -294,7 +310,7 @@ impl Rank {
             Self::Champion => rules.ranks.health[1],
         };
         match (creature, class) {
-            (701 | 137 | 53, _) => 3.0 * factor,
+            _ if THRICE_HEALTHY.contains(&creature) => THRICE_HEALTH * factor,
             (_, 10) => FLYERS_HEALTH[rules.of.index().min(2)] * factor,
             _ => factor,
         }
@@ -311,14 +327,14 @@ impl Rank {
         }
     }
 
-    /// Its kill's factor of the experience (`0x57D860`): twice for a boss, 1.5 times for a
-    /// champion; a champion's levelling alone a common creature's (**hypothesis**: which bit
-    /// gives the factor is not read, #621).
+    /// Its kill's factor of the experience (`0x57D860`): [`BOSS_EXPERIENCE`] for a boss,
+    /// [`CHAMPION_EXPERIENCE`] for a champion; a champion's levelling alone a common creature's
+    /// (**hypothesis**: which bit gives the factor is not read, #621).
     pub fn experience(self) -> f32 {
         match self {
             Self::Common | Self::Levelled => 1.0,
-            Self::Boss => 2.0,
-            Self::Champion => 1.5,
+            Self::Boss => BOSS_EXPERIENCE,
+            Self::Champion => CHAMPION_EXPERIENCE,
         }
     }
 
@@ -1186,7 +1202,9 @@ impl Rules {
     /// ([`Rules::on_bronze`]) and `m` the difficulty's share ([`CAPS`]), on the x87 unit.
     pub fn player_cap(&self, level: u32) -> f64 {
         let e = f64::from(self.on_bronze(level));
-        (6.0 * (e + 9.0)).powf(1.5) * f64::from(CAP_FACTOR) * f64::from(self.cap)
+        (CAP_LEVEL_TIMES * (e + CAP_LEVEL_PLUS)).powf(CAP_POWER)
+            * f64::from(CAP_FACTOR)
+            * f64::from(self.cap)
     }
 
     /// The level `E` of a creature of level `level` on bronze's scale ([`level_on_bronze`]) by
@@ -2043,14 +2061,25 @@ pub fn marks(effect: u32) -> bool {
 /// "The animals' foe", #3395).
 pub const ANIMALS_FOE: u32 = 864;
 
+/// The low bytes of a bonus slot's condition that name no class of opponents, which the stats'
+/// recomputation counts as it counts 0 (`0x5796A0`; docs/re/items.md, "The slots against a class
+/// of opponents (`0x568D70`)").
+pub const NO_OPPONENTS: [u8; 2] = [0, 13];
+
+/// Whether a bonus slot of the condition `condition` names no class of opponents: its low byte
+/// one of [`NO_OPPONENTS`].
+pub fn of_no_opponents(condition: u16) -> bool {
+    NO_OPPONENTS.contains(&condition.to_le_bytes()[0])
+}
+
 /// Whether the items `items` make their bearer a foe of the animals: one of their bonus slots of
 /// no class of opponents carries [`ANIMALS_FOE`], whatever its value (the stats' recomputation,
 /// `0x57A9AD`).
 pub fn foes_of_animals(items: &[ItemValues]) -> bool {
-    items.iter().flat_map(|item| item.bonuses).any(|bonus| {
-        let [class, _] = bonus.condition.to_le_bytes();
-        bonus.effect & 0xFFFF == ANIMALS_FOE && (class == 0 || class == 13)
-    })
+    items
+        .iter()
+        .flat_map(|item| item.bonuses)
+        .any(|bonus| bonus.effect & 0xFFFF == ANIMALS_FOE && of_no_opponents(bonus.condition))
 }
 
 /// The items' effects that slow the clock (docs/re/daynight.md, "The clock", #3496): 850 its
@@ -2079,10 +2108,7 @@ pub fn clock_rates(items: &[ItemValues], attributes: [f32; 6]) -> [f32; 2] {
         items
             .iter()
             .flat_map(|item| item.bonuses)
-            .filter(|bonus| {
-                let [class, _] = bonus.condition.to_le_bytes();
-                bonus.effect & 0xFFFF == effect && (class == 0 || class == 13)
-            })
+            .filter(|bonus| bonus.effect & 0xFFFF == effect && of_no_opponents(bonus.condition))
             .fold(1.0, |rate, bonus| clock_rate(rate - 0.1 * bonus.value(a)))
     };
     [rate(DAY_SLOWER), rate(NIGHT_SLOWER)]
@@ -2138,7 +2164,7 @@ pub fn item_effect(
         .filter(|bonus| bonus.effect & 0xFFFF == effect)
         .filter(|bonus| {
             let [class, _] = bonus.condition.to_le_bytes();
-            class == 0 || class == 13 || against.is_none_or(|at| at.is_of(class))
+            of_no_opponents(bonus.condition) || against.is_none_or(|at| at.is_of(class))
         })
         .map(|bonus| bonus.value(a))
         .sum()
@@ -2414,8 +2440,7 @@ impl Bonus {
     /// condition's low byte 0 or 13, of no opponent's class, and its bits 8 to 11 0 or 7, or
     /// the holder's type (6 the Vampiress's both, 6 and 7; `0x568B30`).
     fn holds(self, holder: u32) -> bool {
-        let [class, _] = self.condition.to_le_bytes();
-        (class == 0 || class == 13) && self.admits(holder)
+        of_no_opponents(self.condition) && self.admits(holder)
     }
 
     /// Whether its condition's bits 8 to 11 admit a holder of the type `holder` (`0x568B30`): 0
@@ -2542,9 +2567,8 @@ impl AgainstClass {
 /// a class only in a strike's attack record, 801 to 810 but 805 to 808 of the spells' bit 13 alone
 /// ([`against_class`]), and in the rare effects' getter, 840 to 869 ([`item_effect`]).
 pub fn counts_against_class(condition: u16, effect: u32) -> bool {
-    let [class, _] = condition.to_le_bytes();
     match effect & 0xFFFF {
-        _ if class == 0 || class == 13 => true,
+        _ if of_no_opponents(condition) => true,
         801..=804 | 809 | 810 | 840..=869 => true,
         805..=808 => condition & 0x8000 != 0 || condition & 0x6000 != 0x2000,
         _ => false,
@@ -2559,8 +2583,7 @@ pub fn against_class(items: &[ItemValues], attributes: [f32; 6], at: HurledAt) -
     let a = attributes.map(whole);
     let mut add = AgainstClass::default();
     for bonus in items.iter().flat_map(|item| item.bonuses) {
-        let [class, _] = bonus.condition.to_le_bytes();
-        if class == 0 || class == 13 || !at.counts(bonus) {
+        if of_no_opponents(bonus.condition) || !at.counts(bonus) {
             continue;
         }
         let value = bonus.value(a);
@@ -5286,6 +5309,14 @@ fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice)
     }
 }
 
+/// The poison's terms of [`poisons`] (`0x56DFB3`, `0x56E082`): the margin above which it is sure,
+/// the roll's range, the whole value's factor and the share of the poison let through that is
+/// its value.
+const POISON_SURE_ABOVE: f32 = 99.0;
+const POISON_ROLL: u32 = 100;
+const POISON_WHOLE: f64 = 5.0;
+const POISON_VALUE_SHARE: f32 = 0.1;
+
 /// The poison that a strike which landed gives its defender, the effect 30 ([`effects::SLOWS`];
 /// `0x56B130`, its test at `0x56DFB3` and its effect added at `0x56E082`, #1354): where the
 /// poison's damage as rolled `p` passes the defender's poison resistance `q` by more than 99, or
@@ -5303,14 +5334,14 @@ pub fn poisons(landed: &Landed, rng: &mut impl Dice) -> Option<Poison> {
         return None;
     }
     let over = p - q;
-    if over <= 99.0 && over <= to_f32(rng.below(100) + 1) {
+    if over <= POISON_SURE_ABOVE && over <= to_f32(rng.below(POISON_ROLL) + 1) {
         return None;
     }
     let share = p / q;
     let key = whole_f64(f64::from(share));
     Some(Poison {
-        whole: i32::try_from(whole_f64(f64::from(share) * 5.0)).unwrap_or(i32::MAX),
-        value: stored(f64::from(through) * f64::from(0.1_f32)),
+        whole: i32::try_from(whole_f64(f64::from(share) * POISON_WHOLE)).unwrap_or(i32::MAX),
+        value: stored(f64::from(through) * f64::from(POISON_VALUE_SHARE)),
         seconds: share,
         gathered: if key < 0x1_0000 { key } else { 0xEFFF },
     })
@@ -5368,14 +5399,24 @@ pub fn poison_outweighs((value, seconds): (f32, f32), (added, more): (f32, f32))
     seconds * value < more * added
 }
 
+/// A poison's tick's terms of [`poison_tick`] (`0x5605D3`): what it gathers for a strike of 1,
+/// and the factor of its value that the gathered must pass.
+const POISON_GATHERS: u32 = 100;
+const POISON_TICK_ABOVE: f64 = 99.0;
+
 /// A step of `dt` seconds of a poison of the value `value` that has gathered `gathered`
 /// (`0x560340` at `0x5605D3`, `dt` held at 0.3 s by its caller): the gathered `⌊100·v·dt +
 /// gathered⌋`, and once that is 100 or more and above `99·v` a strike of the poison's damage of
 /// `⌊gathered/100⌋`, keeping the rest of 100; the new gathered and the strike.
 pub fn poison_tick(gathered: u32, value: f32, dt: f32) -> (u32, Option<u32>) {
-    let grown = whole_f64(f64::from(dt) * f64::from(value) * 100.0 + f64::from(gathered));
-    if grown >= 100 && 99.0 * f64::from(value) < f64::from(grown) {
-        (grown % 100, Some((grown / 100).max(1)))
+    let grown = whole_f64(
+        f64::from(dt) * f64::from(value) * f64::from(POISON_GATHERS) + f64::from(gathered),
+    );
+    if grown >= POISON_GATHERS && POISON_TICK_ABOVE * f64::from(value) < f64::from(grown) {
+        (
+            grown % POISON_GATHERS,
+            Some((grown / POISON_GATHERS).max(1)),
+        )
     } else {
         (grown, None)
     }
