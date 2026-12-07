@@ -1,10 +1,10 @@
 //! A player's hero knocked down by a heavy blow (#2311; docs/re/fight.md, "A knock-down"): the
 //! strike's resolution marks it ([`crate::fight::Downed`], `0x56E366`–`0x56E8CC`); here it falls
-//! by its slot 228 at the rate 1.0, its near hostiles' strikes stopping (`0x54E6D0` on each of
-//! `0xAD3CE0`), is thrown 150 back from its attacker where it may stand, and lies 5 s, doing
-//! nothing else meanwhile (`hero::run`, `attack`, `making`); its marks clear while it stands in a
-//! settlement at its whole health (`0x54808A`), and an undead's mark of a bonus against the undead
-//! too (#3385).
+//! by its slot 228 at the rate 1.0, its attack and its art ended and its near hostiles out of
+//! their fight ([`fall`]), is thrown 150 back from its attacker where it may stand, and lies 5 s,
+//! doing nothing else meanwhile (`hero::run`, `attack`, `making`); its marks clear while it
+//! stands in a settlement at its whole health (`0x54808A`), and an undead's mark of a bonus
+//! against the undead too (#3385).
 //!
 //! A player's hero knocked back by a creature's whirlwind (#2901, [`Pushed`]): it leaves what it
 //! does, stands in its idle clip and slides away from the whirlwind's caster until it has gone the knock's
@@ -53,19 +53,27 @@ impl Plugin for KnockDownPlugin {
     }
 }
 
-/// The hero knocked down falls by its fall's clip at the rate 1.0, stopping, turned to its
-/// attacker at once (`0x56E366`–`0x56E8CC`; **hypothesis** that it turns at once), and each of its
-/// near hostiles stops its strike (`0x54E6D0(1, 0)` on each of `0xAD3CE0`).
+/// The hero knocked down falls by its fall's clip at the rate 1.0, turned to its attacker at once
+/// (`0x56E366`–`0x56E8CC`; **hypothesis** that it turns at once), stopped: its walk, its attack
+/// and its art end (`0x54E6D0(1, 1)`); and each of its near hostiles leaves its fight and stands
+/// (`0x54E6D0(1, 0)` on each of `0xAD3CE0`, `opensacred_rules::minds::Mind::hero_falls`).
 fn fall(
     mut commands: Commands,
     clips: Option<Res<Clips>>,
     speed: Res<GameSpeed>,
     nearest: Res<crate::crowd::Nearest>,
-    mut heroes: Query<(&mut Body, &mut Transform, &Downed), Added<Downed>>,
+    mut heroes: Query<(Entity, &mut Body, &mut Transform, &Downed), Added<Downed>>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+    mut minds: Query<&mut crate::ai::Mind>,
 ) {
-    for (mut body, mut transform, downed) in &mut heroes {
+    for (hero, mut body, mut transform, downed) in &mut heroes {
         body.stop();
+        commands.entity(hero).try_remove::<(
+            crate::attack::Attack,
+            crate::attack::Striking,
+            crate::making::Making,
+            crate::making::Playing,
+        )>();
         let toward = (downed.from - transform.translation).with_y(0.0);
         if toward != Vec3::ZERO {
             transform.rotation = crate::hero::facing(toward);
@@ -81,7 +89,10 @@ fn fall(
         for &creature in &nearest.hostiles {
             commands
                 .entity(creature)
-                .try_remove::<crate::npcs::Strikes>();
+                .try_remove::<(crate::npcs::Walk, crate::npcs::Strikes)>();
+            if let Ok(mut mind) = minds.get_mut(creature) {
+                mind.hero_falls();
+            }
         }
     }
 }
@@ -333,6 +344,51 @@ mod tests {
             buildings: Vec::new(),
         });
         heights
+    }
+
+    #[test]
+    fn a_hero_knocked_down_ends_its_attack_and_its_near_hostiles_leave_their_fight() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(GameSpeed(1.0))
+            .init_resource::<crate::crowd::Nearest>()
+            .add_systems(Update, fall);
+        let world = app.world_mut();
+        let fighting = || {
+            let mut mind = crate::ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (76, 8),
+            );
+            assert!(mind.sent_at() && mind.fighting());
+            mind
+        };
+        let walk = || crate::npcs::Walk::to(Vec3::X, None, 100.0);
+        let near = world.spawn((fighting(), walk())).id();
+        let far = world.spawn((fighting(), walk())).id();
+        world.resource_mut::<crate::crowd::Nearest>().hostiles = vec![near];
+        let hero = world
+            .spawn((
+                Transform::default(),
+                Body::standing(),
+                crate::attack::Attack::ordered(near),
+                Downed {
+                    left: 5.0,
+                    from: Vec3::X,
+                    thrown: 0.0,
+                },
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        assert!(world.get::<crate::attack::Attack>(hero).is_none());
+        assert!(!world.get::<crate::ai::Mind>(near).unwrap().fighting());
+        assert!(world.get::<crate::npcs::Walk>(near).is_none());
+        assert!(world.get::<crate::ai::Mind>(far).unwrap().fighting());
+        assert!(world.get::<crate::npcs::Walk>(far).is_some());
     }
 
     #[test]
