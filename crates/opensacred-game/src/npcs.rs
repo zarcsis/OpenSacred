@@ -15156,7 +15156,6 @@ fn strike(
                     word: fight::Word::None,
                     ward: false,
                     object: false,
-                    mount: false,
                     attacker: entity,
                     target: strikes.target,
                     share: npc.hits.share,
@@ -15303,16 +15302,14 @@ fn first_fight(
 
 /// Gives each creature that killed another the victim's experience (the event `0x10D`,
 /// `0x5311F5`, #690) through `addExperience` (`0x57E160`): `0x57D860`'s experience of the victim
-/// at the killer's level, twice or 1.5 times for a boss or a champion, added to the killer's
-/// points, which start at its level's start (`fight::Points`). Once they pass its level's end,
-/// the level's setter (`0x564D60`, with `a` 1 and `b` 0) gives it their level held at the sector
-/// it stands in (`opensacred_rules::fight::Rank::held`) and makes its values anew with its health
-/// refilled, its items as they are, even where the hold keeps its level, as the original's does
-/// at each such kill, and bursts it into its sparks (`0x57F504`, `level_sparks`, #2762). The
-/// hero's mount takes what the hero takes ([`mount_earns`], #3393); a follower of the hero earns
-/// nothing by a strike's kill, which goes to the hero (`fight::resolve`, #3394), and its own by a
-/// sudden death's (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience
-/// (#1353).
+/// at the killer's level, twice or 1.5 times for a boss or a champion, which the killer takes
+/// ([`take_experience`]); then the same, whole, to the creature its slot 18 (`+0x1EC`) links it
+/// with, its mount where it rides, else a ridden horse's rider, the hero too (`0x5319B1`–`0x531A37`;
+/// docs/re/fight.md, "The mount's and the rider's share", #4414), so that the trample's kill goes
+/// to the horse and its rider alike (#4355). The hero's mount takes what the hero takes of its own
+/// kills ([`mount_earns`], #3393); a follower of the hero earns nothing by a strike's kill, which
+/// goes to the hero (`fight::resolve`, #3394), and its own by a sudden death's
+/// (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience (#1353).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -15320,41 +15317,21 @@ fn first_fight(
 pub(crate) fn earn(
     mut commands: Commands,
     mut kills: MessageReader<fight::Kill>,
-    npcs: Option<Res<Npcs>>,
-    mut killers: Query<(
-        Option<&mut fight::Points>,
-        Option<&fight::Ranked>,
-        &Transform,
-        &mut ai::Mind,
-        &mut fight::Health,
-        &mut fight::Combat,
-        &Arms,
-        &mut Npc,
-        Option<&crate::effects::Effects>,
-    )>,
+    (npcs, mut experience): (Option<Res<Npcs>>, Option<ResMut<fight::Experience>>),
+    (links, heroes): (
+        Query<(Option<&crate::riding::Seat>, Option<&crate::riding::Ridden>)>,
+        Query<(), With<hero::Body>>,
+    ),
+    mut takers: Query<Taker>,
 ) {
-    // Not followed (#4414): a creature's mount and a horse's rider (`+0x1EC`) take the same share
-    // of the creature's kill.
     let Some(npcs) = npcs else {
         return;
     };
     let rules = &npcs.fight;
     for kill in kills.read().filter(|kill| kill.earns) {
-        let Ok((
-            points,
-            ranked,
-            transform,
-            mut mind,
-            mut health,
-            mut combat,
-            arms,
-            mut npc,
-            effects,
-        )) = killers.get_mut(kill.killer)
-        else {
+        let Ok((.., health, _, _, _, effects, _)) = takers.get(kill.killer) else {
             continue;
         };
-        let from = health.level;
         // A blue potion's effect adds to it (#1353).
         let bonus = effects.map_or(0.0, |effects| {
             opensacred_rules::potions::mentored(&effects.list())
@@ -15362,53 +15339,123 @@ pub(crate) fn earn(
         let earned = kill.rank.earned(fight::experience_with(
             kill.worth.0,
             kill.level,
-            from,
+            health.level,
             rules,
             // A creature's count vector is the dummy: no set's share (`0x57DDE3`).
             (bonus, 0.0),
         ));
-        let mut sum = points
-            .as_deref()
-            .map_or_else(|| fight::level_start(from), |points| points.0);
-        let reached = fight::creature_earns(&mut sum, from, u64::from(earned));
-        match points {
-            Some(mut points) => points.0 = sum,
-            None => {
-                commands.entity(kill.killer).insert(fight::Points(sum));
-            }
-        }
-        bevy::log::info!(
-            "npcs: {}, a {} of level {from}, earns {earned} experience by its kill, {sum} in all",
-            kill.killer,
-            mind.creature
-        );
-        let Some(reached) = reached else {
+        take_experience(&mut commands, &mut takers, (kill.killer, earned), &npcs);
+        let Some(linked) = links.get(kill.killer).ok().and_then(|(seat, ridden)| {
+            seat.and_then(crate::riding::Seat::ridden)
+                .or_else(|| ridden.map(|ridden| ridden.rider))
+        }) else {
             continue;
         };
-        let rank = ranked.map_or(fight::Rank::Common, |ranked| ranked.0);
-        let values = npcs.values.get(&sector_of(transform.translation));
-        let grade = rank.held(reached, values, mind.creature, mind.big, rules);
-        let regenerates = relevel(
-            grade,
-            rank,
-            (&mut *mind, &mut *health, &mut *combat, &mut *npc),
-            arms,
-            rules,
-            &effects
-                .map(crate::effects::Effects::list)
-                .unwrap_or_default(),
-        );
-        commands
-            .entity(kill.killer)
-            .insert((regenerates, crate::level_sparks::Rises));
-        bevy::log::info!(
-            "npcs: {}, a {} of level {from}, reaches the level {reached} by its kills' \
-             experience, held at {grade}, health {}",
-            kill.killer,
-            mind.creature,
-            health.most
-        );
+        if heroes.contains(linked) {
+            if let Some(experience) = experience.as_deref_mut() {
+                let grew = experience.add(u64::from(earned), rules);
+                bevy::log::info!(
+                    "npcs: the hero takes {earned} experience of its horse {}'s kill, {} in all",
+                    kill.killer,
+                    experience.points
+                );
+                if grew {
+                    bevy::log::info!("npcs: the hero reaches level {}", experience.level);
+                }
+            }
+        } else {
+            take_experience(&mut commands, &mut takers, (linked, earned), &npcs);
+        }
     }
+}
+
+/// What a creature that takes experience is made of ([`take_experience`]).
+type Taker = (
+    Option<&'static mut fight::Points>,
+    Option<&'static fight::Ranked>,
+    &'static Transform,
+    &'static mut ai::Mind,
+    &'static mut fight::Health,
+    &'static mut fight::Combat,
+    &'static Arms,
+    &'static mut Npc,
+    Option<&'static crate::effects::Effects>,
+    Has<crate::riding::Horse>,
+);
+
+/// Gives the creature `entity` the experience `amount` (`addExperience`, `0x57E160`): added to its
+/// points, which start at its level's start (`fight::Points`). Once they pass its level's end, the
+/// level's setter (`0x564D60`, with `a` 1 and `b` 0) gives it their level held at the sector it
+/// stands in (`opensacred_rules::fight::Rank::held`), a horse's at 250 alone (`0x5654EB`,
+/// `opensacred_rules::fight::held_level`), and makes its values anew with its health refilled, its
+/// items as they are, even where the hold keeps its level, as the original's does at each such
+/// kill, and bursts it into its sparks (`0x57F504`, `level_sparks`, #2762).
+fn take_experience(
+    commands: &mut Commands,
+    takers: &mut Query<Taker>,
+    (entity, amount): (Entity, u32),
+    npcs: &Npcs,
+) {
+    let Ok((
+        points,
+        ranked,
+        transform,
+        mut mind,
+        mut health,
+        mut combat,
+        arms,
+        mut npc,
+        effects,
+        horse,
+    )) = takers.get_mut(entity)
+    else {
+        return;
+    };
+    let rules = &npcs.fight;
+    let from = health.level;
+    let mut sum = points
+        .as_deref()
+        .map_or_else(|| fight::level_start(from), |points| points.0);
+    let reached = fight::creature_earns(&mut sum, from, u64::from(amount));
+    match points {
+        Some(mut points) => points.0 = sum,
+        None => {
+            commands.entity(entity).insert(fight::Points(sum));
+        }
+    }
+    bevy::log::info!(
+        "npcs: {entity}, a {} of level {from}, earns {amount} experience, {sum} in all",
+        mind.creature
+    );
+    let Some(reached) = reached else {
+        return;
+    };
+    let rank = ranked.map_or(fight::Rank::Common, |ranked| ranked.0);
+    let grade = if horse {
+        opensacred_rules::fight::held_level(reached, None, mind.creature, true, rules)
+    } else {
+        let values = npcs.values.get(&sector_of(transform.translation));
+        rank.held(reached, values, mind.creature, mind.big, rules)
+    };
+    let regenerates = relevel(
+        grade,
+        rank,
+        (&mut *mind, &mut *health, &mut *combat, &mut *npc),
+        arms,
+        rules,
+        &effects
+            .map(crate::effects::Effects::list)
+            .unwrap_or_default(),
+    );
+    commands
+        .entity(entity)
+        .insert((regenerates, crate::level_sparks::Rises));
+    bevy::log::info!(
+        "npcs: {entity}, a {} of level {from}, reaches the level {reached} by its experience, \
+         held at {grade}, health {}",
+        mind.creature,
+        health.most
+    );
 }
 
 /// Gives the horse that the hero rides, where it rides one, the experience `amount` that the hero

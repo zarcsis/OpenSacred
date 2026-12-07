@@ -823,7 +823,6 @@ fn fly(
                         word: fight::Word::None,
                         ward: true,
                         object: true,
-                        mount: false,
                     });
                 }
             }
@@ -964,7 +963,6 @@ fn fly(
                 word: fight::Word::None,
                 ward: warded(course.look),
                 object: true,
-                mount: false,
             });
         }
         match course.strikes {

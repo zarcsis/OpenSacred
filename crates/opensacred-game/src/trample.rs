@@ -239,8 +239,8 @@ fn wear(
 /// `0x596E48`): each of the hero's near hostiles in turn (`crowd::Nearest`, `0xAD3CE0`) while the
 /// damage in all lasts, within two thirds of the reach of the horse and it
 /// ([`horses::tramples`]), is struck by the horse for the lesser of what is left and the most of
-/// a strike, a sure strike of that physical damage, its kill the rider's (**hypothesis**: the
-/// horse's owner's share of the kill); a big one against a light horse
+/// a strike, a sure strike of that physical damage (`0x597B3C`), its kill the horse's, which its
+/// rider takes the same of (`npcs::earn`); a big one against a light horse
 /// ([`horses::stops_trample`]) stops it and ends the pass, any other not knocked already is
 /// knocked back [`horses::TRAMPLE_KNOCK`] and falls by its slot [`horses::TRAMPLE_FALL`] once.
 /// The health a strike takes off the creature is taken off the damage in all as it is resolved
@@ -255,7 +255,7 @@ fn pass(
     mut commands: Commands,
     tick: Res<WorldTick>,
     nearest: Res<crate::crowd::Nearest>,
-    mut heroes: Query<(Entity, &Seat, &mut Body)>,
+    mut heroes: Query<(&Seat, &mut Body)>,
     mut horses: Query<(&Horse, &crate::ai::Mind, &Transform, &mut Trampling), Without<Dies>>,
     creatures: Query<
         (
@@ -274,7 +274,7 @@ fn pass(
     if tick.seconds.is_none() {
         return;
     }
-    for (hero, seat, mut body) in &mut heroes {
+    for (seat, mut body) in &mut heroes {
         let Some(horse) = seat.ridden() else {
             continue;
         };
@@ -322,7 +322,7 @@ fn pass(
             // `0x597B3C`).
             let stops = horses::stops_trample(foe.big, mind.level, kind.class);
             hits.write(fight::Hit {
-                attacker: hero,
+                attacker: horse,
                 target: creature,
                 share: 1.0,
                 ranged: false,
@@ -336,7 +336,6 @@ fn pass(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
-                mount: true,
             });
             let most = fight_f32(amount.min(health.current));
             left -= most;

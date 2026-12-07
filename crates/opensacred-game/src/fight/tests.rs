@@ -186,7 +186,6 @@ fn an_immortal_takes_the_hits_but_keeps_its_health() {
                 word: Word::None,
                 ward: false,
                 object: false,
-                mount: false,
             });
         }
     }
@@ -255,7 +254,6 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
             word: Word::None,
             ward: false,
             object: true,
-            mount: false,
         });
     }
     app.update();
@@ -318,7 +316,6 @@ fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
             word: Word::None,
             ward: false,
             object,
-            mount: false,
         });
         app.update();
         let world = app.world();
@@ -404,7 +401,6 @@ fn after_a_hit_with(effect: u32, value: i16, poison: bool) -> (u32, u32) {
         word: if poison { Word::Tick } else { Word::None },
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     let current = |entity| app.world().get::<Health>(entity).unwrap().current;
@@ -472,7 +468,6 @@ fn lost_two_hours_in(hurled: bool) -> u32 {
         word: Word::None,
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     1_000 - app.world().get::<Health>(target).unwrap().current
@@ -562,7 +557,6 @@ fn a_followers_kill_gives_its_experience_to_the_hero_and_none_to_the_follower() 
         word: Word::None,
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
@@ -708,7 +702,6 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
             word: Word::None,
             ward: false,
             object: false,
-            mount: false,
         });
     }
     app.update();
@@ -723,7 +716,7 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
 }
 
 #[test]
-fn a_trample_kill_is_worked_out_at_the_horses_level() {
+fn a_trample_kill_is_the_horses_whose_creatures_kill_drops_and_records_nothing() {
     let combat = Combat(opensacred_rules::fight::Combat {
         attack: 200.0,
         defence: 10.0,
@@ -740,76 +733,78 @@ fn a_trample_kill_is_worked_out_at_the_horses_level() {
         attack_factor: 1.0,
         defence_factor: 1.0,
     });
-    // The hero's earning of a kill by its strike of the horse's trample or its own.
-    let earned = |mount: bool| {
-        let mut app = App::new();
-        app.add_plugins(MinimalPlugins)
-            .add_message::<Hit>()
-            .add_message::<Kill>()
-            .add_message::<Struck>()
-            .add_message::<crate::voices::Speak>()
-            .add_message::<crate::sfx::Blow>()
-            .add_message::<crate::remarks::Remark>()
-            .add_message::<crate::drops::PileFromHit>()
-            .add_message::<crate::sfx::Play>()
-            .insert_resource(Dice(Rng::of(0, 0, 0)))
-            .init_resource::<Experience>()
-            .init_resource::<Rules>()
-            .add_systems(Update, resolve);
-        let world = app.world_mut();
-        let health = |current, level| Health {
-            current,
-            most: 1_000,
-            level,
-        };
-        let horse = world
-            .spawn((combat, health(500, 30), GlobalTransform::default()))
-            .id();
-        let hero = world
-            .spawn((
-                combat,
-                health(500, 1),
-                Body::standing(),
-                crate::riding::Seat::Riding {
-                    horse,
-                    speeds: [1.0; 2],
-                    offset: Vec3::ZERO,
-                },
-                GlobalTransform::default(),
-            ))
-            .id();
-        let victim = world
-            .spawn((
-                combat,
-                health(10, 1),
-                Worth([100, 10]),
-                GlobalTransform::default(),
-            ))
-            .id();
-        let before = world.resource::<Experience>().points;
-        world.write_message(Hit {
-            attacker: hero,
-            target: victim,
-            share: 1.0,
-            ranged: false,
-            art: None,
-            fixed: Some([100.0, 0.0, 0.0, 0.0]),
-            kind: Kind::Plain,
-            word: Word::None,
-            ward: false,
-            object: false,
-            mount,
-        });
-        app.update();
-        assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
-        app.world().resource::<Experience>().points - before
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Hit>()
+        .add_message::<Kill>()
+        .add_message::<Struck>()
+        .add_message::<crate::voices::Speak>()
+        .add_message::<crate::sfx::Blow>()
+        .add_message::<crate::remarks::Remark>()
+        .add_message::<crate::drops::PileFromHit>()
+        .add_message::<crate::sfx::Play>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Experience>()
+        .init_resource::<crate::statistics::Tally>()
+        .init_resource::<Rules>()
+        .add_systems(Update, resolve);
+    let world = app.world_mut();
+    let health = |current, level| Health {
+        current,
+        most: 1_000,
+        level,
     };
-    let rules = Rules::default();
-    let hero_level = Experience::default().level;
-    let at = |level| u64::from(experience_with([100, 10], 1, level, &rules, (0.0, 0.0)));
-    assert_eq!(earned(true), at(30));
-    assert_eq!(earned(false), at(hero_level));
-    assert_ne!(at(30), at(hero_level));
+    let hero = world
+        .spawn((
+            combat,
+            health(500, 1),
+            Body::standing(),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let horse = world
+        .spawn((
+            combat,
+            health(500, 30),
+            crate::riding::Ridden::by(hero, None),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let victim = world
+        .spawn((
+            combat,
+            health(10, 1),
+            Worth([100, 10]),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let before = world.resource::<Experience>().points;
+    // The trample's strike, the horse's (`0x597B3C`).
+    world.write_message(Hit {
+        attacker: horse,
+        target: victim,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some([100.0, 0.0, 0.0, 0.0]),
+        kind: Kind::Plain,
+        word: Word::None,
+        ward: false,
+        object: false,
+    });
+    app.update();
+    let world = app.world_mut();
+    assert_eq!(world.get::<Health>(victim).unwrap().current, 0);
+    // A creature's kill: the horse earns it through `npcs::earn`, the hero nothing here; it
+    // drops nothing and counts in no statistics.
+    assert_eq!(world.resource::<Experience>().points, before);
+    let dies = world.get::<Dies>(victim).unwrap();
+    assert!(dies.by_creature && !dies.by_follower);
+    assert_eq!(world.resource::<crate::statistics::Tally>().kills, 0);
+    let kills: Vec<Kill> = world.resource_mut::<Messages<Kill>>().drain().collect();
+    assert_eq!(kills.len(), 1);
+    assert!(kills[0].killer == horse && kills[0].victim == victim && kills[0].earns);
+    assert_eq!((kills[0].worth, kills[0].level), (Worth([100, 10]), 1));
 }
 
 /// What a creature of a poison's resistance of 50 lost to a strike of 8 poison, a poison's own
@@ -874,7 +869,6 @@ fn lost_to_eight_poison(poison: bool) -> u32 {
         word: if poison { Word::Tick } else { Word::None },
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     1_000 - app.world().get::<Health>(target).unwrap().current
@@ -969,7 +963,6 @@ fn lost_to_a_slot_against(side: u8) -> u32 {
         word: Word::None,
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     1_000 - app.world().get::<Health>(goblin).unwrap().current
@@ -1105,7 +1098,6 @@ fn after_ten_spells(ward: bool, value: i16) -> u32 {
             word: Word::None,
             ward,
             object: false,
-            mount: false,
         });
     }
     app.update();
@@ -1232,7 +1224,6 @@ fn each_kind_of_record_asks_its_own_roll_and_its_own_mark() {
         word: Word::None,
         ward: false,
         object: false,
-        mount: false,
     };
     // Fixed damages land without a roll, whatever the kind (`0x56B939`); four that come to 0
     // leave the attacker's own strike (`0x56B1B9`).
@@ -1373,7 +1364,6 @@ fn hit_of(attacker: Entity, target: Entity, fixed: Option<[f32; 4]>) -> Hit {
         word: Word::None,
         ward: false,
         object: false,
-        mount: false,
     }
 }
 

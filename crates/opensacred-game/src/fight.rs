@@ -59,11 +59,6 @@ pub struct Hit {
     /// category 12: it plays no sound at its target and calls no line of the struck one
     /// (`0x5320D2`, `0x532745`; docs/re/sound.md, "The weapons", #3471).
     pub object: bool,
-    /// Whether it is the strike of the horse that its attacker rides, its trample's (`0x597B3C`):
-    /// a kill of it is the horse's, its experience worked out at the horse's level, which the
-    /// horse and its rider each take (docs/re/fight.md, "The mount's and the rider's share",
-    /// #3586).
-    pub mount: bool,
 }
 
 /// The kind of a hit's record (`+0x14`; docs/re/fight.md, "The strikes' kinds"), which the
@@ -757,8 +752,7 @@ pub(crate) fn resolve(
     (attackers, mut targets): (Query<StrikerData>, Query<TargetData, Without<Dies>>),
 ) {
     for hit in hits.read() {
-        let (attacker_health, mount_level, guards) =
-            before_hit(hit, &attackers, &targets, &guarding);
+        let (attacker_health, guards) = before_hit(hit, &targets, &guarding);
         let (
             Ok((combat, hero, mind, from, (ranked, follower, holding, arms, saddle))),
             Ok((
@@ -910,7 +904,7 @@ pub(crate) fn resolve(
                 &mut commands,
                 &strike,
                 (&landed, damage, undead_marked),
-                (&health, &attacker, attributes.0, mount_level),
+                (&health, &attacker, attributes.0),
                 (&around, &attackers),
                 (&mut dice, &mut experience),
                 (&mut kills, &mut statistics),
@@ -920,32 +914,21 @@ pub(crate) fn resolve(
 }
 
 /// What a hit reads of its target's query before it takes the target's health: the attacker's
-/// own health, which its wounds' damage takes (`0x549460`); the level of the horse whose
-/// trample's strike it is, which its kill's experience is worked out at (`0x597B3C`,
-/// `0x57D860`; #3586); and the struck one's guarding bats and their healths, in her list's order
-/// (`0x54E350`, #4103; **hypothesis** for the order: the entities' order is the hires').
+/// own health, which its wounds' damage takes (`0x549460`); and the struck one's guarding bats
+/// and their healths, in her list's order (`0x54E350`, #4103; **hypothesis** for the order: the entities' order is the hires').
 #[expect(
     clippy::type_complexity,
     reason = "the guarding bats' query with its components"
 )]
 fn before_hit(
     hit: &Hit,
-    attackers: &Query<StrikerData>,
     targets: &Query<TargetData, Without<Dies>>,
     guarding: &Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
-) -> (Option<(u32, u32)>, Option<u32>, Vec<(Entity, u32)>) {
+) -> (Option<(u32, u32)>, Vec<(Entity, u32)>) {
     let attacker_health = targets
         .get(hit.attacker)
         .ok()
         .map(|(health, ..)| (health.current, health.most));
-    let mount_level = hit
-        .mount
-        .then(|| {
-            let (.., (_, _, _, _, seat)) = attackers.get(hit.attacker).ok()?;
-            let horse = seat.and_then(crate::riding::Seat::ridden)?;
-            targets.get(horse).ok().map(|(health, ..)| health.level)
-        })
-        .flatten();
     let mut guards: Vec<(Entity, u32)> = guarding
         .iter()
         .filter(|(_, follower, mind)| {
@@ -956,7 +939,7 @@ fn before_hit(
         .filter_map(|(bat, ..)| Some((bat, targets.get(bat).ok()?.0.current)))
         .collect();
     guards.sort_unstable();
-    (attacker_health, mount_level, guards)
+    (attacker_health, guards)
 }
 
 /// Whether the hit of `strike` reaches its target: not where the target makes an art that spares
@@ -1957,18 +1940,12 @@ fn show(
 /// "Who is sent the experience"): a hero that killed it earns its experience, the hero's
 /// follower's kill too, a creature that killed it through a [`Kill`], and the hero's or its
 /// follower's kill makes the player's statistics' record. `attacker` is the attacker's values as
-/// the strike weighed them, `striker_attributes` its stored attributes, `mount_level` the level of
-/// the horse whose trample's strike it is.
+/// the strike weighed them, `striker_attributes` its stored attributes.
 fn death(
     commands: &mut Commands,
     strike: &Strike,
     (landed, damage, undead_marked): (&opensacred_rules::fight::Landed, u32, bool),
-    (health, attacker, striker_attributes, mount_level): (
-        &Health,
-        &opensacred_rules::fight::Combat,
-        [f32; 6],
-        Option<u32>,
-    ),
+    (health, attacker, striker_attributes): (&Health, &opensacred_rules::fight::Combat, [f32; 6]),
     (around, attackers): (&Around, &Query<StrikerData>),
     (dice, experience): (&mut Dice, &mut Experience),
     (kills, statistics): (&mut MessageWriter<Kill>, &mut Statistics),
@@ -2040,9 +2017,7 @@ fn death(
         Gains::default()
     } else {
         let killed_by = if striker.hero {
-            Killer::Hero {
-                mount: mount_level.is_some(),
-            }
+            Killer::Hero
         } else if heros_follower.is_some() {
             Killer::Follower
         } else {
@@ -2130,7 +2105,7 @@ fn death(
         (dice, experience, rules),
         (hit.target, (by_creature, heros_follower.is_some()), rises),
         health,
-        (worth, mount_level),
+        worth,
     );
 }
 
@@ -2304,7 +2279,7 @@ fn suddenly_killed(
         let effects = effects.map(|effects| effects.list()).unwrap_or_default();
         let bonus = Slayer::of(&effects, holding, combat).bonus;
         let worth = worth.map(|worth| (*worth, rank.copied(), bonus));
-        let earned = earn(experience, rules, (target, None), health, worth);
+        let earned = earn(experience, rules, target, health, worth);
         // Its mount takes the same, whole, where it rides (the event `0x10D`, #3393).
         if earned > 0 {
             commands.queue(move |world: &mut World| crate::npcs::mount_earns(world, earned));
@@ -2516,8 +2491,7 @@ type KillWorth = (Worth, Option<Ranked>, (f32, f32));
 /// nothing unless its killer is the hero's follower (`by_follower`, #2804), and its killer earns
 /// its experience through the [`Kill`] that [`resolve`] sends (`npcs::earn`, #690). An undead that
 /// `rises` gives nothing (`undead`, #1199), and a skeleton warrior that rises falls as the body of
-/// the type it changes into (`undead::change`, #1260). A kill of the horse that the hero rides (its
-/// trample's) is worked out at the horse's level, `mount` (#3586).
+/// the type it changes into (`undead::change`, #1260).
 fn fell(
     commands: &mut Commands,
     (dice, experience, rules): (&mut Dice, &mut Experience, &Rules),
@@ -2527,7 +2501,7 @@ fn fell(
         Option<crate::undead::Rises>,
     ),
     health: &Health,
-    (worth, mount): (Option<KillWorth>, Option<u32>),
+    worth: Option<KillWorth>,
 ) -> u32 {
     // A coin that `npcs::die`'s roll of the dying clip overrides, drawn still for the dice's
     // stream.
@@ -2541,7 +2515,7 @@ fn fell(
     dies.rises = rises.is_some();
     commands.entity(target).insert(dies);
     let Some(rises) = rises else {
-        let earned = earn(experience, rules, (target, mount), health, worth);
+        let earned = earn(experience, rules, target, health, worth);
         // Its mount takes the same, whole, where it rides (`0x5319B1`–`0x531A37`, #3393).
         if earned > 0 {
             commands.queue(move |world: &mut World| crate::npcs::mount_earns(world, earned));
@@ -2560,20 +2534,18 @@ fn fell(
 }
 
 /// The experience the hero earns of `target`, at `health`, of `worth`, its rank and the hero's
-/// bonus ([`fell`]): of the victim's level and the hero's, or the level `mount` of the horse
-/// whose kill it is.
+/// bonus ([`fell`]): of the victim's level and the hero's.
 fn earn(
     experience: &mut Experience,
     rules: &Rules,
-    (target, mount): (Entity, Option<u32>),
+    target: Entity,
     health: &Health,
     worth: Option<KillWorth>,
 ) -> u32 {
     let Some((worth, rank, bonus)) = worth else {
         return 0;
     };
-    let killer = mount.unwrap_or(experience.level);
-    let earned = experience_with(worth.0, health.level, killer, rules, bonus);
+    let earned = experience_with(worth.0, health.level, experience.level, rules, bonus);
     let earned = rank.unwrap_or_default().0.earned(earned);
     let grew = experience.add(u64::from(earned), rules);
     info!(
@@ -2740,7 +2712,7 @@ impl<'a> Slayer<'a> {
             ),
         );
         let gains = kills::gains(
-            Killer::Hero { mount: false },
+            Killer::Hero,
             mind.flags & opensacred_rules::casts::RAISED != 0,
             rises.is_some(),
         );
@@ -2752,7 +2724,7 @@ impl<'a> Slayer<'a> {
             (dice, experience, rules),
             (entity, (false, false), rises),
             health,
-            (worth, None),
+            worth,
         );
         if !gains.records {
             return earned;

@@ -347,7 +347,6 @@ fn strike(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
-                mount: false,
             });
         }
     }
@@ -905,7 +904,6 @@ fn daggers(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
-                mount: false,
             });
         } else if share < 1.0 {
             continue;
