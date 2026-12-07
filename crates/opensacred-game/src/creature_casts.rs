@@ -1520,9 +1520,9 @@ fn summon(
     }
 }
 
-/// Makes `summoning`'s creature at `at`, hostile, of its caster's level and side; the goblin god's
-/// child of a ring a boss at that level with its wand in its right hand
-/// (`GoblinLanding::summoned_wand`, #3225).
+/// Makes `summoning`'s creature at `at`, hostile, of its caster's level and side, a common one;
+/// the goblin god's child of a ring with its wand in its right hand
+/// (`GoblinLanding::summoned_wand`).
 fn make_summoned(world: &mut World, summoning: Summoning, at: Vec3) {
     let floor = world
         .get_resource::<Heights>()
@@ -1532,24 +1532,7 @@ fn make_summoned(world: &mut World, summoning: Summoning, at: Vec3) {
     let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
         return;
     };
-    let wand = summoning
-        .hired
-        .then(|| GoblinLanding::summoned_wand(summoning.creature))
-        .flatten();
-    let request = crate::npcs::Spawn {
-        creature: summoning.creature,
-        cells: vec![(x, y)],
-        floor,
-        level: Some(summoning.level),
-        rank: if wand.is_some() {
-            crate::fight::Rank::Boss
-        } else {
-            crate::fight::Rank::Common
-        },
-        hostile: Some(true),
-        immortal: false,
-        roams: false,
-    };
+    let (request, wand) = summoned(&summoning, (x, y), floor);
     let made = match world.run_system_cached_with(crate::npcs::spawn_creatures, request) {
         Ok(Ok(made)) => made,
         Ok(Err(e)) => {
@@ -1580,6 +1563,32 @@ fn make_summoned(world: &mut World, summoning: Summoning, at: Vec3) {
             creature.insert(crate::npcs::Rearms::right(wand));
         }
     }
+}
+
+/// The request that makes `summoning`'s creature in the global cell `cell` on the floor `floor`,
+/// and the item it then takes into its right hand.
+fn summoned(
+    summoning: &Summoning,
+    cell: (u32, u32),
+    floor: i32,
+) -> (crate::npcs::Spawn, Option<u32>) {
+    let wand = summoning
+        .hired
+        .then(|| GoblinLanding::summoned_wand(summoning.creature))
+        .flatten();
+    let request = crate::npcs::Spawn {
+        creature: summoning.creature,
+        cells: vec![cell],
+        floor,
+        level: Some(summoning.level),
+        // The god's child's boss's bit its caster's hire clears at once (`sdk_HIRE` at
+        // `0x5B4680`).
+        rank: crate::fight::Rank::Common,
+        hostile: Some(true),
+        immortal: false,
+        roams: false,
+    };
+    (request, wand)
 }
 
 /// A flame of Anducar's demon's rings (`FX_ANDUCAR_DEMON`, 1163, of the spell 69) or of the demon
@@ -2217,6 +2226,29 @@ impl Plugin for CreatureCastsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rings_summoned_gods_child_is_common_with_its_wand() {
+        let summoning = |creature, hired| Summoning {
+            caster: Entity::PLACEHOLDER,
+            creature,
+            level: 20,
+            side: 2,
+            floor: None,
+            left: SUMMONS,
+            hired,
+        };
+        let (child, wand) = summoned(&summoning(145, true), (5, 7), 0);
+        assert_eq!(child.rank, crate::fight::Rank::Common);
+        assert_eq!(
+            (child.creature, child.level, child.cells),
+            (145, Some(20), vec![(5, 7)])
+        );
+        assert_eq!(wand, Some(1850));
+        // Not hired, no wand; another type, none either.
+        assert_eq!(summoned(&summoning(145, false), (5, 7), 0).1, None);
+        assert_eq!(summoned(&summoning(76, true), (5, 7), 0).1, None);
+    }
 
     #[test]
     fn a_flowers_leap_plays_its_clip_at_the_panthers_rate_by_its_reach() {
