@@ -1462,30 +1462,86 @@ fn the_hero_and_the_creatures_strike_each_other_by_bronzes_factors() {
     );
     // A creature striking the hero: its attack times 0.65, its rolled damage times 0.9, its
     // damage's ends as they are (#620).
-    let (a, d, blow) = weighed(wolf, goblin, Some(Side::Defender), (1, 1), &rules);
+    let (a, d, blow) = weighed(wolf, goblin, (Some(Side::Defender), false), (1, 1), &rules);
     assert!(near(a.attack, 13.0 * 0.65) && a.damage == wolf.damage);
     assert_eq!(d, goblin);
     assert!((blow.k - 1.0).abs() < 1e-6 && near(blow.rolled, 0.9));
     // Ten levels above the hero's: `p` 0.55, `k = −log₂ 0.45`.
-    let (.., blow) = weighed(wolf, goblin, Some(Side::Defender), (11, 1), &rules);
+    let (.., blow) = weighed(wolf, goblin, (Some(Side::Defender), false), (11, 1), &rules);
     assert!((blow.k - -(0.45_f32).log2()).abs() < 1e-5);
     // The hero striking a creature: its defence times 0.65.
-    let (a, d, blow) = weighed(goblin, wolf, Some(Side::Attacker), (1, 11), &rules);
+    let (a, d, blow) = weighed(goblin, wolf, (Some(Side::Attacker), false), (1, 11), &rules);
     assert_eq!(a, goblin);
     assert!(near(d.defence, 16.0 * 0.65) && near(d.resistance[0], 4.48));
     assert_eq!(blow, Blow::default());
     // Between creatures, the exponent of the attacker's levels above its defender's (#630):
     // `p` 0.54 for 8 above, none for one below; the defender of level 1 weighed by the levels
     // against the attacker of 9, 0.04 (#2495).
-    let (a, d, blow) = weighed(wolf, goblin, None, (9, 1), &rules);
+    let (a, d, blow) = weighed(wolf, goblin, (None, false), (9, 1), &rules);
     assert_eq!(a, wolf);
     assert!(near(d.defence, goblin.defence * 0.04));
     assert!(near(d.resistance[0], goblin.resistance[0] * 0.08));
     assert!((blow.k - -(0.46_f32).log2()).abs() < 1e-5 && near(blow.rolled, 1.0));
     assert_eq!(
-        weighed(wolf, goblin, None, (1, 2), &rules),
+        weighed(wolf, goblin, (None, false), (1, 2), &rules),
         (wolf, goblin, Blow::default())
     );
+}
+
+#[test]
+fn a_strike_of_fixed_damages_takes_none_of_the_difficultys_factors() {
+    // Seen on silver and on bronze (docs/re/fight.md, "A strike's resolution", #4435).
+    // Bronze's `ProzDmg` 0.9 is the default's; silver's `ProzRes` 2.5 is set.
+    let (bronze, silver) = (
+        Rules::at(None, Difficulty::Bronze),
+        Rules {
+            difficulty: [1.0, 1.0, 2.5],
+            ..Rules::at(None, Difficulty::Silver)
+        },
+    );
+    let mut rng = Rng::of(1, 2, 4435);
+    let base = combat(&a_goblin(), 1, Holds::default(), &[], &bronze);
+    let of = |damage: [f32; KINDS], resistance: [f32; KINDS]| Combat {
+        damage: damage.map(|damage| [damage; 2]),
+        resistance,
+        damping: [0; KINDS],
+        ..base
+    };
+    let through = |side, fixed, (attacker, defender), rules: &Rules, rng: &mut Rng| {
+        let (attacker, defender, blow) = weighed(attacker, defender, (side, fixed), (1, 1), rules);
+        sure_landed(&attacker, &defender, blow, rng).through
+    };
+    // The hero's fixed 50 magic at a creature of magic resistance 20 on silver: its plain
+    // resistance, `50²/70`, where a plain strike meets it times `ProzRes` 2.5, `50²/100`.
+    let magic = (
+        of([0.0, 0.0, 50.0, 0.0], [0.0; KINDS]),
+        of([0.0; KINDS], [0.0, 0.0, 20.0, 0.0]),
+    );
+    let hero = Some(Side::Attacker);
+    let fixed = through(hero, true, magic, &silver, &mut rng);
+    assert!((fixed[2] - 2500.0 / 70.0).abs() < 1e-3, "{fixed:?}");
+    let plain = through(hero, false, magic, &silver, &mut rng);
+    assert!((plain[2] - 25.0).abs() < 1e-3, "{plain:?}");
+    // A creature's fixed 10 fire at the hero's fire resistance 5 on bronze: `10²/15`, where its
+    // plain strike's rolled 10 is times `ProzDmg` 0.9, `9²/14`.
+    let fire = (
+        of([0.0, 10.0, 0.0, 0.0], [0.0; KINDS]),
+        of([0.0; KINDS], [0.0, 5.0, 0.0, 0.0]),
+    );
+    let struck = Some(Side::Defender);
+    let fixed = through(struck, true, fire, &bronze, &mut rng);
+    assert!((fixed[1] - 100.0 / 15.0).abs() < 1e-3, "{fixed:?}");
+    let plain = through(struck, false, fire, &bronze, &mut rng);
+    assert!((plain[1] - 81.0 / 14.0).abs() < 1e-3, "{plain:?}");
+    // The attack and the defence of a fixed strike keep their values too.
+    let (a, d, blow) = weighed(fire.0, fire.1, (struck, true), (1, 1), &bronze);
+    assert_eq!((a, d), fire);
+    assert!(near(blow.rolled, 1.0) && blow.cap.is_some());
+    let (a, d, _) = weighed(magic.0, magic.1, (hero, true), (1, 1), &silver);
+    assert_eq!((a, d), magic);
+    // Nobody's 50 magic at the same creature on silver: `50²/70` too.
+    let smoke = nobodys_strike(magic.1, [0.0, 0.0, 50.0, 0.0], &silver, &mut rng);
+    assert!((smoke.through[2] - 2500.0 / 70.0).abs() < 1e-3, "{smoke:?}");
 }
 
 #[test]
@@ -1507,11 +1563,24 @@ fn a_weaker_creature_struck_by_one_above_level_6_is_weighed_by_the_levels() {
     // `f`, its resistances times `2f` below 1.
     let goblin = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
     assert_eq!(
-        weighed(goblin, goblin, Some(Side::Defender), (20, 18), &rules).1,
+        weighed(
+            goblin,
+            goblin,
+            (Some(Side::Defender), false),
+            (20, 18),
+            &rules
+        )
+        .1,
         goblin
     );
     let f = levels_weighing((20, 18), &rules).expect("weighed");
-    let (_, d, _) = weighed(goblin, goblin, Some(Side::Attacker), (20, 18), &rules);
+    let (_, d, _) = weighed(
+        goblin,
+        goblin,
+        (Some(Side::Attacker), false),
+        (20, 18),
+        &rules,
+    );
     let [aw, _, res] = rules.difficulty;
     assert!((d.defence - goblin.defence * f * aw).abs() < 1e-3);
     assert!((d.resistance[0] - goblin.resistance[0] * 2.0 * f * res).abs() < 1e-3);
@@ -1874,9 +1943,21 @@ fn a_creatures_damage_to_the_hero_is_held_by_its_level_and_the_difficulty() {
     assert_eq!(plain(500.0, 1.0, 1.0, None), 500);
     // The hero struck by a creature carries the cap; a creature struck by the hero none.
     let combat = combat(&a_wolf(), 1, Holds::default(), &[], &bronze);
-    let (_, _, blow) = weighed(combat, combat, Some(Side::Defender), (1, 1), &bronze);
+    let (_, _, blow) = weighed(
+        combat,
+        combat,
+        (Some(Side::Defender), false),
+        (1, 1),
+        &bronze,
+    );
     assert_eq!(blow.cap, Some(cap));
-    let (_, _, blow) = weighed(combat, combat, Some(Side::Attacker), (1, 1), &bronze);
+    let (_, _, blow) = weighed(
+        combat,
+        combat,
+        (Some(Side::Attacker), false),
+        (1, 1),
+        &bronze,
+    );
     assert_eq!(blow.cap, None);
 }
 
@@ -3769,22 +3850,13 @@ fn a_fire_smoke_burns_any_creature_through_its_resistances() {
     let rules = Rules::default();
     let mut rng = Rng::of(1, 2, 2518);
     let smoke = scald(5).expect("813 strikes");
-    assert_eq!(
-        nobodys_strike(daemon, smoke, true, &rules, &mut rng).damage,
-        17
-    );
-    // A creature's resistances are weighed by the difficulty's `ProzRes`, 1 on bronze.
-    let landed = nobodys_strike(daemon, smoke, false, &rules, &mut rng);
+    assert_eq!(nobodys_strike(daemon, smoke, &rules, &mut rng).damage, 17);
+    // A creature's too: nobody's strike takes none of the difficulty's factors (#4435).
+    let landed = nobodys_strike(daemon, smoke, &rules, &mut rng);
     assert_eq!(landed.damage, 17);
     assert!(poisons(&landed, &mut rng).is_none());
     // A ghost's 200 of each kind poisons: its poison passes the resistance by more than 99.
-    let landed = nobodys_strike(
-        daemon,
-        crate::script_traps::GHOST_DAMAGES,
-        true,
-        &rules,
-        &mut rng,
-    );
+    let landed = nobodys_strike(daemon, crate::script_traps::GHOST_DAMAGES, &rules, &mut rng);
     assert!(landed.damage > 17);
     assert!(poisons(&landed, &mut rng).is_some());
 }
