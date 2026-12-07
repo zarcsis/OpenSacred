@@ -5534,16 +5534,11 @@ pub fn disarmed(combat: Combat) -> Combat {
     }
 }
 
-/// How near the hero its look's terror reaches, and while the hero walks (`0x5474BB`,
-/// `0x5474DE`).
-pub const TERRIFIES_WITHIN: f32 = 800.0;
-pub const TERRIFIES_WALKING: f32 = 400.0;
-
 /// Whether the look of a hero kills a hostile creature at once by its terror (`0x547070` at
-/// `0x5474A7`–`0x54763B`, read 2026-11-08 for #1125): none while the hero is `downed`, its
-/// `+0x200` holding the bit `0x40000` of a knock-down or a stun (`0x5474A7`–`0x5474E4`, #3079);
-/// `distance` from the hero below 800, and no farther than 400 while the hero `walks`; its level
-/// on bronze's scale `bronze` ([`Rules::on_bronze`]) at or below the hero's `threshold`
+/// `0x5474A7`–`0x54763B`, read 2026-11-08 for #1125): one that the look's gate passes
+/// ([`crate::minds::passes_gate`]) `distance` from the hero as the hero `walks` or stands, the
+/// hero not `downed` (its `+0x200` bit `0x40000` of a knock-down or a stun, #3079); its level on
+/// bronze's scale `bronze` ([`Rules::on_bronze`]) at or below the hero's `threshold`
 /// ([`Rules::terror_threshold`]); and it is no big type, of a `rank` of no boss nor champion by
 /// the mark ([`Rank::marked`]), and no script holds it (`0x4A71F0`). The look otherwise wakes
 /// it.
@@ -5553,9 +5548,7 @@ pub fn terrifies(
     (distance, walks, downed): (f32, bool, bool),
     (big, rank, held): (bool, Rank, bool),
 ) -> bool {
-    !downed
-        && distance < TERRIFIES_WITHIN
-        && !(walks && distance > TERRIFIES_WALKING)
+    crate::minds::passes_gate(distance, walks, downed)
         && bronze <= threshold
         && !(big || rank.marked() || held)
 }
