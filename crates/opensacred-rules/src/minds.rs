@@ -1964,6 +1964,12 @@ impl Mind {
         self.awake = true;
     }
 
+    /// A rider that a door in its way gets off its horse (`0x53A170`; [`rides_through`]) goes for
+    /// no door on its horse: on foot it goes for the door at its next decision.
+    pub fn gets_off_for_door(&mut self) {
+        self.to_door = false;
+    }
+
     /// Knocked back by a kick or the whirling blow (`0x531AF7`, the event of kind 3 in the
     /// creature's events' handler): it leaves its fight and stands (`0x54E6D0`: the AI's state 0,
     /// the action 0), and is held (`+0x200` bit `0x40000`), its timer set to fire in [`HELD`]

@@ -293,14 +293,14 @@ fn a_hostile_creatures_most_health_takes_its_hardened_toughness() {
         (30, [631, 788, 911]),
     ] {
         let got =
-            hardenings.map(|hardened| most_health(&goblin(hardened), level, &[], 1.0, &rules));
+            hardenings.map(|hardened| most_health(&goblin(hardened), (level, 0), &[], 1.0, &rules));
         assert_eq!(got, most, "at level {level}");
         // Held, without items, the same: the hardened `a3` over the hardened grown `b3` adds
         // nothing.
         let held = hardenings.map(|hardened| {
             most_health_held(
                 &goblin(hardened),
-                level,
+                (level, 0),
                 &Holds::default(),
                 &[],
                 1.0,
@@ -319,12 +319,12 @@ fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     let g = 1.5 + f64::from(HEALTH_EXPONENT) * 25.0;
     let expected = (35.0_f64.powf(g) * 10.0 / 31.0).floor();
     assert_eq!(
-        f64::from(most_health(&bytes(base), 1, &[], 1.0, &rules)),
+        f64::from(most_health(&bytes(base), (1, 0), &[], 1.0, &rules)),
         expected
     );
     assert!(
-        most_health(&bytes(base), 10, &[], 1.0, &rules)
-            > most_health(&bytes(base), 1, &[], 1.0, &rules)
+        most_health(&bytes(base), (10, 0), &[], 1.0, &rules)
+            > most_health(&bytes(base), (1, 0), &[], 1.0, &rules)
     );
     // The wolf's base, as a hero's type, at the levels 1, 10 and 100, as the original's
     // `0x5658F0` gives them (the oracle's vectors, #363, #408).
@@ -333,7 +333,7 @@ fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     assert_eq!(hero_health(wolf, 10, &[], &Rules::default()), 139);
     assert_eq!(hero_health(wolf, 100, &[], &Rules::default()), 2588);
     // A base that gives nothing gives 100.
-    assert_eq!(most_health(&bytes([0; 6]), 1, &[], 1.0, &rules), 100);
+    assert_eq!(most_health(&bytes([0; 6]), (1, 0), &[], 1.0, &rules), 100);
     // A most of 1 that a level's factor of 0.75 takes below 1 is 0, as the original's (#417).
     let weak = Rules {
         points: vec![(1.0, 0.75), (4.0, 0.8)],
@@ -350,14 +350,14 @@ fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     // level 3 at level 9 raises its most by 13.7 %.
     let horse = [30, 0, 20, 30, 0, 0];
     let (with, without) = (
-        most_health(&bytes(horse), 9, &[(10, 3)], 1.0, &rules),
-        most_health(&bytes(horse), 9, &[], 1.0, &rules),
+        most_health(&bytes(horse), (9, 0), &[(10, 3)], 1.0, &rules),
+        most_health(&bytes(horse), (9, 0), &[], 1.0, &rules),
     );
     let raise = 1.0 + f64::from(curve(rules.curves.health, 3)) / 100.0;
     assert!(near(curve(rules.curves.health, 3), 13.692));
     assert!(f64::from(with) > f64::from(without) * (raise - 0.01));
     assert!(f64::from(with) < f64::from(without) * (raise + 0.01));
-    assert_eq!(most_health(&bytes([1; 6]), 1, &[], 1.0, &weak), 0);
+    assert_eq!(most_health(&bytes([1; 6]), (1, 0), &[], 1.0, &weak), 0);
 }
 
 #[test]
@@ -390,10 +390,47 @@ fn a_bosss_factor_comes_before_the_levels_each_taken_whole() {
         ..Rules::default()
     };
     let boss = [19, 20, 20, 10, 0, 15];
-    assert_eq!(most_health(&bytes(boss), 3, &[], 1.0, &rules), 78);
-    assert_eq!(most_health(&bytes(boss), 3, &[], 2.5, &rules), 196);
+    assert_eq!(most_health(&bytes(boss), (3, 0), &[], 1.0, &rules), 78);
+    assert_eq!(most_health(&bytes(boss), (3, 0), &[], 2.5, &rules), 196);
     // A factor that takes the most to 0 gives 100 before the level's factor, as 0 does.
-    assert_eq!(most_health(&bytes([0; 6]), 3, &[], 2.5, &rules), 80);
+    assert_eq!(most_health(&bytes([0; 6]), (3, 0), &[], 2.5, &rules), 80);
+}
+
+#[test]
+fn an_npc_of_the_heroes_class_takes_neither_the_levels_factor_nor_the_difficultys() {
+    // A creature of a hero's type, of the class 1 (`0x426650`), at level 30 on silver: as a
+    // hero's, by its rank alone (#4394); another class's takes the level's 1.1 and `ProzHP`.
+    let rules = Rules {
+        points: vec![(1.0, 0.75), (20.0, 1.0), (30.0, 1.1), (35.0, 1.1)],
+        factor: 1.1,
+        ..Rules::default()
+    };
+    let base = [20, 15, 20, 25, 10, 10];
+    let hero = hero_health(base, 30, &[], &rules);
+    let class = crate::minds::HEROES_CLASS;
+    assert_eq!(
+        most_health(&bytes(base), (30, class), &[], 1.0, &rules),
+        hero
+    );
+    assert_eq!(
+        most_health_held(
+            &bytes(base),
+            (30, class),
+            &Holds::default(),
+            &[],
+            1.0,
+            &rules
+        ),
+        hero
+    );
+    assert_eq!(
+        most_health(&bytes(base), (30, class), &[], 2.5, &rules),
+        hero * 5 / 2
+    );
+    let factor = f64::from(rules.level_factor(30.0)) * f64::from(rules.factor);
+    assert!(factor > 1.2, "{factor}");
+    let other = most_health(&bytes(base), (30, 0), &[], 1.0, &rules);
+    assert_eq!(f64::from(other), (f64::from(hero) * factor).floor());
 }
 
 #[test]
@@ -634,10 +671,9 @@ fn the_effects_raise_the_regeneration_and_the_arts_speeds() {
     // 44 times 1.5, then the skill 10's per cent on it.
     let effect = [Effect::new(effects::REGENERATION, 0.5)];
     assert_eq!(regeneration_with(&base, 1, &[], &effect, &rules), 66.0);
-    let skill = curve(rules.curves.regeneration, 1) / 100.0;
     assert_eq!(
         regeneration_with(&base, 1, &[(10, 1)], &effect, &rules),
-        to_f32(whole(66.0 * (1.0 + skill)))
+        69.0
     );
     // Both arts' speeds plus 0.2 before the attributes' factors.
     let plain = arts_speeds(&base, 1, &Holds::default());
@@ -1181,6 +1217,22 @@ fn the_skills_raise_a_level_ten_wolfs_damage_and_resistance_as_the_originals() {
         ..Base::default()
     };
     assert!((regeneration(&base, 1, &[(10, 1)], &rules) - 46.0).abs() < 1e-3);
+}
+
+#[test]
+fn the_skill_10_raises_the_regeneration_slot_by_slot_at_53_bits() {
+    let rules = Rules::default();
+    let base = Base {
+        attributes: [0, 0, 0, 125, 0, 0],
+        ..Base::default()
+    };
+    assert_eq!(curve(rules.curves.regeneration, 1), 6.0);
+    // 250 · 6 · 0.0099999998 + 250 is a little below 265: 264, where 250 · 1.06 in floats is 265.
+    assert_eq!(regeneration(&base, 1, &[(10, 1)], &rules), 264.0);
+    // A second slot raises the first's 264: 264 · 6 · 0.0099999998 + 264, 279.84 taken whole.
+    assert_eq!(regeneration(&base, 1, &[(10, 1), (10, 1)], &rules), 279.0);
+    // Another skill's slot raises nothing.
+    assert_eq!(regeneration(&base, 1, &[(9, 1)], &rules), 250.0);
 }
 
 #[test]
@@ -2259,7 +2311,7 @@ fn the_heros_health_has_no_factor_of_a_creature() {
     };
     let base = [22, 19, 25, 22, 22, 17];
     assert_eq!(
-        most_health(&bytes(base), 1, &[], 1.0, &rules),
+        most_health(&bytes(base), (1, 0), &[], 1.0, &rules),
         2 * hero_health(base, 1, &[], &Rules::default())
     );
     assert_eq!(
@@ -2578,8 +2630,8 @@ fn the_items_bonuses_to_the_attributes_raise_the_most_health() {
     );
     // A creature's most health takes them as well.
     assert!(
-        most_health_held(&dwarf, 1, &held, &[], 1.0, &rules)
-            > most_health_held(&dwarf, 1, &Holds::default(), &[], 1.0, &rules)
+        most_health_held(&dwarf, (1, 0), &held, &[], 1.0, &rules)
+            > most_health_held(&dwarf, (1, 0), &Holds::default(), &[], 1.0, &rules)
     );
 }
 
