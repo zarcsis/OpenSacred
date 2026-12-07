@@ -270,7 +270,9 @@ fn start(
         let (sights, rate) = if matches!(arts::style(making.art), Some(Style::Cast(_))) {
             (
                 particles::cast_sights(making.art, false),
-                combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast) / 100.0,
+                arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+                ),
             )
         } else {
             (particles::art_sights(making.art), 1.0)

@@ -432,6 +432,7 @@ pub fn clips(
             points,
             rate: action.rate,
             fixed: action.fixed,
+            cast: action.cast,
             halved: class == 8,
             blend: action.blend,
         })
@@ -947,6 +948,25 @@ fn segment_distance(point: Vec2, from: Vec2, to: Vec2) -> f32 {
     (from + line * along - point).length()
 }
 
+/// The rate the hero's art of `action` plays its clip at, before its motion's own factor: from the
+/// saddle by its `saddle` rate, the attack's clip speed (`0x593320`'s rate; seen 1.54 at the speed
+/// 154, #2908) or 1.0; on foot its `rate` times the casts' rate (the Dwarf's guns', `0x518CF6`,
+/// #4374), itself where it is fixed, or times the attack's clip speed, by what `action` takes.
+fn art_rate(
+    action: &hero::ArtNode,
+    rate: f32,
+    saddle: Option<SaddleRate>,
+    (clip_speed, cast_rate): (f32, f32),
+) -> f32 {
+    match saddle {
+        Some(SaddleRate::Attack) => clip_speed,
+        Some(SaddleRate::One) => 1.0,
+        None if action.cast => cast_rate * rate,
+        None if action.fixed => rate,
+        None => clip_speed * rate,
+    }
+}
+
 /// A whole distance on the ground, as the original's integer square root gives it.
 #[expect(
     clippy::cast_possible_truncation,
@@ -1179,7 +1199,7 @@ fn make(
                 // Times its motion's own factor (`0x413610`, #3567), and blended in over its
                 // blend, 0.2, over the casts' speed, not that factor (`0x593320` from
                 // `0x521BD2`).
-                let rate = cast / 100.0;
+                let rate = arts::cast_rate(cast);
                 let played = speed.0 * rate * factors.of(clip);
                 let blend = Duration::from_secs_f32(arts::clip_blend(action.blend, rate));
                 transitions.play(&mut player, node, blend).set_speed(played);
@@ -1699,10 +1719,14 @@ fn make(
                 .get(&clip)
                 .map_or(1.0, AnimationClip::duration)
                 .max(0.01);
-            // At the attack speed, quickened by the Dwarf's frenzy (`0x584FE0`).
+            // At the attack speed, quickened by the Dwarf's frenzy (`0x584FE0`), or the casts'
+            // rate.
             let clip_speed = combat.map_or(1.0, |combat| {
                 arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0)) / 100.0
             });
+            let cast_rate = arts::cast_rate(
+                combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+            );
             // The target's place, the jump's point, else the order's point; the order's point,
             // whatever the target, for the arts that go to it: the traps' ball, the breath and
             // the summoning (docs/re/arts.md, "The right button"; seen for the traps, #4046).
@@ -1786,16 +1810,14 @@ fn make(
                     arts::jump_rate(whole_distance(here, point))
                 };
             }
-            // From the saddle at the attack speed (`0x593320`'s rate; seen 1.54 at the speed 154,
-            // #2908).
             // Times its motion's own factor, the Vampiress's clip of the slot 221 among them
             // (`0x413610`, #3567).
-            let rate = match saddle.as_ref().map(|saddle| saddle.3) {
-                Some(SaddleRate::Attack) => clip_speed,
-                Some(SaddleRate::One) => 1.0,
-                None if action.fixed => rate,
-                None => clip_speed * rate,
-            };
+            let rate = art_rate(
+                action,
+                rate,
+                saddle.as_ref().map(|saddle| saddle.3),
+                (clip_speed, cast_rate),
+            );
             let played = speed.0 * factors.of(&clip) * rate;
             // Blended in over its executor's blend over that rate, not its motion's factor, at
             // most 0.2 s (`0x593320`; docs/re/arts.md, "The blends of the arts' clips").
@@ -2891,6 +2913,10 @@ fn make(
                     continue;
                 };
                 let multipliers = combat.map_or([1.0; 4], |combat| combat.multipliers);
+                // His clips' rate `r`, the casts' (`0x518CF6`, #4374).
+                let rate = arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+                );
                 let gun = rules.glance_factor(
                     &arts.skills,
                     combat.map_or(0.0, |combat| combat.attributes[2]),
@@ -2931,6 +2957,7 @@ fn make(
                                 &mut commands,
                                 opensacred_rules::particles::DwarfFire::Flamer,
                                 hero,
+                                rate,
                             );
                         }
                         let left = 1.0 - done;
@@ -3023,6 +3050,7 @@ fn make(
                             &mut commands,
                             opensacred_rules::particles::DwarfFire::Grenade,
                             hero,
+                            rate,
                         );
                         commands.spawn(crate::guns::Shell::thrown(
                             hero,
@@ -3042,7 +3070,7 @@ fn make(
                         // stance (`0x5174E7`, `0x517AF4`, #4264).
                         // Its flash 1017 once what is left of its clip falls below
                         // `1 − h₀ + 0.05·r` (`0x5172F0`).
-                        if playing.struck == 0 && due(first - 0.05 * arts::GUN_RATE, done) {
+                        if playing.struck == 0 && due(first - 0.05 * rate, done) {
                             playing.struck = 1;
                             gun_sound(&mut points, CANNON_SOUND, here);
                             // Its flash at his cannon's muzzle (1017, `dwarf_fires`).
@@ -3050,6 +3078,7 @@ fn make(
                                 &mut commands,
                                 opensacred_rules::particles::DwarfFire::Shoot,
                                 hero,
+                                rate,
                             );
                         }
                         let aim = target.unwrap_or(playing.point);

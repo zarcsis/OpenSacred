@@ -75,12 +75,11 @@ pub(crate) fn again(world: &mut World, sights: Vec<SavedSight>) {
         }
         world.spawn((
             Unmade {
-                kind: saved.look.kind,
+                look: saved.look,
                 shooter: saved.shooter,
             },
             Transform::IDENTITY,
             Visibility::default(),
-            crate::fx::Resumes(saved.look),
             DespawnOnExit(AppState::InGame),
         ));
     }
@@ -100,11 +99,14 @@ impl Default for Dice {
     }
 }
 
-/// Starts the sight of `kind` at `shooter`'s muzzle at the clips' rate (the FX events `0x94` to
-/// `0x96`, `0x516C36`, `0x5172F0`, `0x516A4A`).
-pub(crate) fn fire(commands: &mut Commands, kind: DwarfFire, shooter: Entity) {
+/// Starts the sight of `kind` at `shooter`'s muzzle at the clips' rate `rate`, his casts' rate
+/// (the FX events `0x94` to `0x96`, `0x516C36`, `0x5172F0`, `0x516A4A`).
+pub(crate) fn fire(commands: &mut Commands, kind: DwarfFire, shooter: Entity, rate: f32) {
     commands.spawn((
-        Unmade { kind, shooter },
+        Unmade {
+            look: DwarfFireSight::new(kind, rate),
+            shooter,
+        },
         Transform::IDENTITY,
         Visibility::default(),
         DespawnOnExit(AppState::InGame),
@@ -114,7 +116,9 @@ pub(crate) fn fire(commands: &mut Commands, kind: DwarfFire, shooter: Entity) {
 /// A sight to make ([`make`]).
 #[derive(Component)]
 struct Unmade {
-    kind: DwarfFire,
+    /// Its look, new or as a save kept it.
+    look: DwarfFireSight,
+    /// Its shooter.
     shooter: Entity,
 }
 
@@ -122,11 +126,11 @@ struct Unmade {
 /// the night's pass.
 fn make(
     mut commands: Commands,
-    unmade: Query<(Entity, &Unmade, Option<&crate::fx::Resumes<DwarfFireSight>>)>,
+    unmade: Query<(Entity, &Unmade)>,
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
 ) {
-    for (entity, unmade, resumed) in &unmade {
+    for (entity, unmade) in &unmade {
         let mut material = |name: &'static str, over: bool| {
             looks
                 .0
@@ -147,7 +151,7 @@ fn make(
                 })
                 .clone()
         };
-        let texture = unmade.kind.texture();
+        let texture = unmade.look.kind.texture();
         let parts = [
             material(texture, true),
             material(texture, false),
@@ -155,17 +159,13 @@ fn make(
         ];
         let meshes_of: [Handle<Mesh>; 3] = std::array::from_fn(|_| meshes.add(empty()));
         let mut made = commands.entity(entity);
-        made.remove::<(Unmade, crate::fx::Resumes<DwarfFireSight>)>()
-            .insert(Firing {
-                shooter: unmade.shooter,
-                look: resumed.map_or_else(
-                    || DwarfFireSight::new(unmade.kind, opensacred_rules::arts::GUN_RATE),
-                    |crate::fx::Resumes(look)| look.clone(),
-                ),
-                muzzle: None,
-                meshes: meshes_of.clone(),
-                light: None,
-            });
+        made.remove::<Unmade>().insert(Firing {
+            shooter: unmade.shooter,
+            look: unmade.look.clone(),
+            muzzle: None,
+            meshes: meshes_of.clone(),
+            light: None,
+        });
         for (mesh, material) in meshes_of.into_iter().zip(parts) {
             if let Some(material) = material {
                 made.with_child((
@@ -177,7 +177,7 @@ fn make(
                 ));
             }
         }
-        debug!("dwarf fires: {:?} of {}", unmade.kind, unmade.shooter);
+        debug!("dwarf fires: {:?} of {}", unmade.look.kind, unmade.shooter);
     }
 }
 
