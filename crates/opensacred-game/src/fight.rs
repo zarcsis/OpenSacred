@@ -1597,20 +1597,18 @@ fn damage_of(
     damage
 }
 
-/// The values of the attacker's rare effects (#1779) of its items and the hero's sets
-/// ([`Rare::of`]), by its stored attributes `striker_attributes` and with its berserk's per cent
-/// (the effect 47's list word, `opensacred_rules::arts::berserk`), the struck one its opponent in
-/// them (`0x570ED0`, #3484).
+/// The values of the attacker's rare effects (#1779) of its items, the hero's worn or a
+/// creature's held and worn (#4375), and the hero's sets ([`Rare::of`]), by its stored attributes
+/// `striker_attributes` and with its berserk's per cent (the effect 47's list word,
+/// `opensacred_rules::arts::berserk`), the struck one its opponent in them (`0x570ED0`, #3484).
 fn rare_of(strike: &Strike, striker_attributes: [f32; 6], around: &Around) -> Rare {
     let (striker, struck) = (&strike.striker, &strike.struck);
-    let items = striker
-        .holding
-        .map_or(&[][..], |holding| &holding.0.items[..]);
+    let items = items_of(striker.holding, striker.arms);
     let berserk = around
         .listed(strike.hit.attacker, opensacred_rules::arts::FRENZY)
         .map_or(0.0, |effect| f32::from(effect.level));
     Rare::of(
-        items,
+        &items,
         striker_attributes,
         striker.holding.map(|holding| &holding.0.sets),
         berserk,
@@ -1995,7 +1993,7 @@ fn death(
         .filter(|_| striker.hero)
         .map(|holding| &holding.0.sets);
     let exorcism = (
-        exorcist(striker.holding, striker_attributes),
+        exorcist(striker.holding, striker.arms, striker_attributes),
         rules.rare(opensacred_rules::undead::EXORCISM),
     );
     // The killing blow's whole damage and its fire's part as it came through, which
@@ -2456,21 +2454,22 @@ fn wound(
         });
 }
 
-/// The exorcism of a killer that holds `holding`, of the stored attributes `attributes`
-/// (`0x532D39`): its items' effect 863 against an opponent of no class, grown by its sets
-/// (`set_bonuses::Stats::exorcist`, #1727's M20); 0 for a creature, which carries no items.
-fn exorcist(holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
-    holding.map_or(0.0, |holding| {
-        holding
-            .0
-            .sets
-            .exorcist(opensacred_rules::fight::item_effect(
-                &holding.0.items,
-                opensacred_rules::undead::EXORCISM,
-                attributes,
-                Some(HurledAt::default()),
-            ))
-    })
+/// The exorcism of a killer, the hero that holds `holding` or a creature of the `arms`, of the
+/// stored attributes `attributes` (`0x532D39`): its items' effect 863 against an opponent of no
+/// class (`0x570ED0`, any creature's, #4375), grown by the hero's sets
+/// (`set_bonuses::Stats::exorcist`, #1727's M20).
+fn exorcist(
+    holding: Option<&Holding>,
+    arms: Option<&crate::npcs::Arms>,
+    attributes: [f32; 6],
+) -> f32 {
+    let value = opensacred_rules::fight::item_effect(
+        &items_of(holding, arms),
+        opensacred_rules::undead::EXORCISM,
+        attributes,
+        Some(HurledAt::default()),
+    );
+    holding.map_or(value, |holding| holding.0.sets.exorcist(value))
 }
 
 /// A kind's damage as it came through, truncated (`__ftol`), none below 0.
@@ -2716,7 +2715,7 @@ impl<'a> Slayer<'a> {
             (
                 self.sets,
                 (
-                    exorcist(self.holding, attributes_of(self.combat)),
+                    exorcist(self.holding, None, attributes_of(self.combat)),
                     rules.rare(opensacred_rules::undead::EXORCISM),
                 ),
             ),

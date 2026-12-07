@@ -319,6 +319,112 @@ fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
     assert!(current(free) < health.current, "{}", current(free));
 }
 
+/// A creature's arms wearing one item of the effect `effect` of the value `value`, against any
+/// opponent.
+fn wearing_effect(effect: u32, value: i16) -> crate::npcs::Arms {
+    let mut bonuses = [opensacred_rules::fight::Bonus::default(); opensacred_rules::fight::BONUSES];
+    bonuses[0] = opensacred_rules::fight::Bonus {
+        condition: 0,
+        effect,
+        value,
+    };
+    crate::npcs::Arms::wearing_values(ItemValues {
+        bonuses,
+        ..ItemValues::default()
+    })
+}
+
+#[test]
+fn a_creatures_items_give_its_strikes_their_critical_hit() {
+    // docs/re/fight.md, "The rare effects": the getter sums any creature's items' slots, so that
+    // a creature's item of 859 makes its blows critical, ×1.5 to ×2.5, where the same creature
+    // without it strikes plain ones.
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 200.0,
+        defence: 10.0,
+        damage: [[20.0, 30.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let health = Health {
+        current: 1_000,
+        most: 1_000,
+        level: 1,
+    };
+    let lost = |arms: Option<crate::npcs::Arms>| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Hit>()
+            .add_message::<Kill>()
+            .add_message::<Struck>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::PileFromHit>()
+            .add_message::<crate::sfx::Play>()
+            .insert_resource(Dice(Rng::of(0, 0, 0)))
+            .init_resource::<Experience>()
+            .init_resource::<Rules>()
+            .add_systems(Update, resolve);
+        let world = app.world_mut();
+        let mut champion = world.spawn((combat, GlobalTransform::default()));
+        if let Some(arms) = arms {
+            champion.insert(arms);
+        }
+        let champion = champion.id();
+        let hero = world
+            .spawn((combat, health, GlobalTransform::default(), Body::standing()))
+            .id();
+        // Ten blows, the critical hit's chance 90 at each.
+        for _ in 0..10 {
+            app.world_mut().write_message(Hit {
+                attacker: champion,
+                target: hero,
+                share: 1.0,
+                ranged: false,
+                art: None,
+                fixed: Some([20.0, 0.0, 0.0, 0.0]),
+                kind: Kind::Plain,
+                word: Word::None,
+                ward: false,
+                object: false,
+            });
+            app.update();
+        }
+        health.current - app.world().get::<Health>(hero).unwrap().current
+    };
+    let plain = lost(None);
+    let critical = lost(Some(wearing_effect(
+        opensacred_rules::fight::CRITICAL,
+        1_000,
+    )));
+    assert!(plain > 0, "{plain}");
+    // Each critical hit takes at least half a blow more.
+    assert!(
+        critical >= plain + plain / 10 / 2,
+        "{critical} against {plain}"
+    );
+}
+
+#[test]
+fn a_creatures_items_lay_the_undead_it_kills_to_rest() {
+    // docs/re/fight.md, "The undead that rise again": the killer's effect 863, a creature's too.
+    let arms = wearing_effect(opensacred_rules::undead::EXORCISM, 50);
+    assert!((exorcist(None, Some(&arms), [0.0; 6]) - 50.0).abs() < 1e-3);
+    assert!(exorcist(None, None, [0.0; 6]).abs() < f32::EPSILON);
+    let unarmed = wearing_effect(opensacred_rules::fight::CRITICAL, 50);
+    assert!(exorcist(None, Some(&unarmed), [0.0; 6]).abs() < f32::EPSILON);
+}
+
 #[test]
 fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
     let combat = Combat(opensacred_rules::fight::Combat {

@@ -15995,6 +15995,20 @@ impl Arms {
             .collect()
     }
 
+    /// The arms of a creature that holds nothing and wears one item of the values `values`, for
+    /// the tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn wearing_values(values: fight::ItemValues) -> Self {
+        Self {
+            base: fight::Base::default(),
+            plain: false,
+            model: String::new(),
+            holding: Vec::new(),
+            worn: vec![(0, 0, Some(values))],
+            mounted: false,
+        }
+    }
+
     /// The item in the hand of the equipment's slot `slot` (12 the left, 13 the right,
     /// `0x556F50`) and its values.
     pub(crate) fn in_hand(&self, slot: u8) -> Option<(u32, Option<fight::ItemValues>)> {
