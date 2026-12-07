@@ -4477,6 +4477,35 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
 }
 
 #[test]
+fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
+    let mut rng = Rng::of(50, 40, 7);
+    let senses = Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen: false,
+        here: Spot::default(),
+        hero: at(500.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+    };
+    let mut rider = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    assert!(rider.think(&senses, |_| false, || true, &mut rng).door);
+    rider.gets_off_for_door();
+    assert!(!rider.to_door() && !rider.awake);
+    // Woken for its next decision, it thinks again, and the door in its way takes it on foot.
+    rider.awake = true;
+    let thought = rider.think(&senses, |_| false, || true, &mut rng);
+    assert!(thought.door && rider.to_door());
+}
+
+#[test]
 fn the_hero_with_a_bow_shoots_where_it_stands_within_its_band() {
     // As the original's Wood Elf shot at once from 107 and from 537.
     assert!(!hero_comes_on_to_shoot(false, 107.0, false));

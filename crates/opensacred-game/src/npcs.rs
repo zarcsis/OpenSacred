@@ -8911,7 +8911,7 @@ fn spawn(
         let rank = placement
             .rank
             .health(placement.creature.0, placement.class, rules);
-        let most = arms.most_health(grade, rank, rules);
+        let most = arms.most_health((grade, placement.class), rank, rules);
         // A `SetHP`'s share of it (`0x48E280`, #1001), truncated.
         let current = placement
             .health_share
@@ -9016,8 +9016,8 @@ fn spawn(
 }
 
 /// The most health of a creature of `placement` at the level `grade`, by its base, hardened where
-/// it is hostile to the hero, its level, its skill 10 and its rank (`0x5658F0`); a crab's or a
-/// fish's the stats' own.
+/// it is hostile to the hero, its level, its class, its skill 10 and its rank (`0x5658F0`); a
+/// crab's or a fish's the stats' own.
 fn most_health(placement: &Placement, grade: u32, rules: &fight::Rules) -> u32 {
     if placement.plain {
         return PLAIN_HEALTH;
@@ -9031,7 +9031,7 @@ fn most_health(placement: &Placement, grade: u32, rules: &fight::Rules) -> u32 {
         hardened: rules.hardened(hostile),
         ..placement.base.0
     };
-    fight::most_health(&base, grade, &skills, rank, rules)
+    fight::most_health(&base, (grade, placement.class), &skills, rank, rules)
 }
 
 /// The health `health` as the share of it that a creature of `placement` keeps, its most made
@@ -15858,7 +15858,7 @@ fn relevel(
     effects: &[Effect],
 ) -> fight::Regenerates {
     let factor = rank.health(mind.creature, mind.class, rules);
-    let most = arms.most_health(grade, factor, rules);
+    let most = arms.most_health((grade, mind.class), factor, rules);
     *health = fight::Health {
         current: most,
         most,
@@ -16066,16 +16066,16 @@ impl Arms {
         (fight::Combat(values), hits)
     }
 
-    /// Its most health at level `grade` and of the rank's factor `rank` (`0x5658F0`): by its
-    /// base, its level, its skill 10 and its items' bonuses to the attributes `a0` and `a3`
-    /// (#1365); a crab's or a fish's the stats' own.
-    fn most_health(&self, grade: u32, rank: f32, rules: &fight::Rules) -> u32 {
+    /// Its most health at level `grade`, of its `Creature.pak` class `class` and of the rank's
+    /// factor `rank` (`0x5658F0`): by its base, its level, its skill 10 and its items' bonuses
+    /// to the attributes `a0` and `a3` (#1365); a crab's or a fish's the stats' own.
+    fn most_health(&self, (grade, class): (u32, u8), rank: f32, rules: &fight::Rules) -> u32 {
         if self.plain {
             return PLAIN_HEALTH;
         }
         let held = self.holds();
         let skills = opensacred_rules::fight::skills_held(&self.base, grade, self.plain, &held);
-        fight::most_health_held(&self.base, grade, &held, &skills, rank, rules)
+        fight::most_health_held(&self.base, (grade, class), &held, &skills, rank, rules)
     }
 
     /// What it holds as its values take it: unarmed when what it holds is of class 0 and its

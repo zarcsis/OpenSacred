@@ -764,16 +764,19 @@ impl Regenerates {
     }
 }
 
-/// The regeneration value of a creature of `base` at level `level` (`0x5796A0`): `2·a3`, its
-/// attribute 3 raised by its level (`1.5·a3` and `a3` of a hostile creature on platinum and
-/// niobium, [`Hardened`]), times 1 plus its skill 10's per cent (`0x566070`), taken whole (`+0x138`
-/// is a whole number, which the skill's case stores with `_ftol`).
+/// The regeneration value of a creature of `base` at level `level` (`0x5796A0`), a whole number:
+/// `2·a3`, its attribute 3 raised by its level (`1.5·a3` and `a3` of a hostile creature on
+/// platinum and niobium, [`Hardened`]), raised by each slot of its skill 10 in turn (`0x566070`;
+/// [`regeneration_with`]).
 pub fn regeneration(base: &Base, level: u32, skills: &[(u8, u32)], rules: &Rules) -> f32 {
     regeneration_with(base, level, skills, &[], rules)
 }
 
-/// [`regeneration`] with the creature's effects `effects` (#651): before the skill, the effect 12
-/// takes the value times 1 plus its own, truncated (`0x5796A0`).
+/// [`regeneration`] with the creature's effects `effects`: before the skill, each effect 12 takes
+/// the value `r` times 1 plus its own, truncated (`0x5796A0`); then each slot of the skill 10
+/// takes it to `r·v·0.01 + r`, truncated, `v` the slot's per cent stored as a float, the product
+/// first and at 53 bits, the 0.01 [`HUNDREDTH`] (`0x567D62`; docs/re/fight.md, "The regeneration
+/// value").
 pub fn regeneration_with(
     base: &Base,
     level: u32,
@@ -789,12 +792,12 @@ pub fn regeneration_with(
     for effect in effects.iter().filter(|e| e.id == effects::REGENERATION) {
         value = quickened(value, f64::from(effect.value) + 1.0);
     }
-    let skill: f32 = skills
-        .iter()
-        .filter(|&&(skill, _)| skill == 10)
-        .map(|&(_, at)| curve(rules.curves.regeneration, at) / 100.0)
-        .sum();
-    to_f32(whole(value * (1.0 + skill)))
+    for &(_, at) in skills.iter().filter(|&&(skill, _)| skill == 10) {
+        let r = f64::from(value);
+        let per_cent = f64::from(curve(rules.curves.regeneration, at));
+        value = to_f32(whole_f64(r * per_cent * HUNDREDTH + r));
+    }
+    value
 }
 
 /// How near its nearest hostile puts the hero in the fight, in world units, but where it holds a
@@ -4487,6 +4490,8 @@ pub fn combat_with(
         turn_damage(&mut damage, turns);
     }
     // The skills' parts of the multipliers.
+    // Not followed (#4548): the original adds the skills 2, 11 and 14 each at its own step of four
+    // multipliers' arrays apart, each step stored as a float, not into one sum of single precision.
     let curves = &rules.curves;
     let mut damage_skill = 0.0;
     let mut magic_lore = 0.0;
@@ -6035,10 +6040,11 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
     whole_f64(scaled.max(1.0))
 }
 
-/// The most health of a creature of `Creature.pak`'s base bytes `base` and level `level`
-/// (`0x5658F0`): with `a` and `b` the bytes 0 and 3, `S = a + b + (L − 1)a/10 + (L − 1)b/10` truncated
-/// and `g = 1.5 + G · max(0, 60 − a − b)`, `⌊S^g · (a0 + a3)/S · 10/31⌋`, 100 for 0, times the
-/// level's factor of a creature not a hero and the difficulty's (`rules`); the attributes `a0`
+/// The most health of a creature of `Creature.pak`'s base bytes `base`, level `level` and class
+/// `class` (`0x5658F0`): with `a` and `b` the bytes 0 and 3, `S = a + b + (L − 1)a/10 + (L − 1)b/10`
+/// truncated and `g = 1.5 + G · max(0, 60 − a − b)`, `⌊S^g · (a0 + a3)/S · 10/31⌋`, 100 for 0,
+/// times the level's factor and the difficulty's of a creature not a hero ([`health_factor`]);
+/// the attributes `a0`
 /// and `a3` are `S`'s two terms, without extra points or items' bonuses, so that the most is
 /// `⌊S^g · 10/31⌋` (#408); the 100 for 0 comes before the factors, so a most that they take
 /// below 1 is 0 (#417), which no creature of `Creature.pak` reaches, the least of its attributes
@@ -6047,16 +6053,33 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
 /// after the skill and before the 100 for 0 and the level's factor, each taken whole (#579).
 /// A creature hostile to the hero on platinum and niobium takes its hardened `b3` for its `b`
 /// ([`Base::attribute`], #4446). Without items ([`most_health_held`], #1365).
-pub fn most_health(base: &Base, level: u32, skills: &[(u8, u32)], rank: f32, rules: &Rules) -> u32 {
-    let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
+pub fn most_health(
+    base: &Base,
+    (level, class): (u32, u8),
+    skills: &[(u8, u32)],
+    rank: f32,
+    rules: &Rules,
+) -> u32 {
     health_spent(
         (base.attribute(0), base.attribute(3)),
         0.0,
         level,
         health_raise(skills, rules),
         rank,
-        f64::from(rules.level_factor(level_f32)) * f64::from(rules.factor),
+        health_factor(level, class, rules),
     )
+}
+
+/// The factor of the most health of a creature of class `class` at level `level`, after its
+/// rank's: the level's factor times the difficulty's `ProzHP` (`rules`), but 1 for one of the
+/// heroes' class, an NPC of a hero's type among them, which the original tells by its type's
+/// class (`0x426650`, [`crate::minds::HEROES_CLASS`]; docs/re/fight.md, "Health").
+fn health_factor(level: u32, class: u8, rules: &Rules) -> f64 {
+    if class == crate::minds::HEROES_CLASS {
+        return 1.0;
+    }
+    let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
+    f64::from(rules.level_factor(level_f32)) * f64::from(rules.factor)
 }
 
 /// The most health of a hero of `Creature.pak`'s base bytes `base` and level `level`
@@ -6092,20 +6115,19 @@ pub fn hero_health_held(
 /// as [`most_health`]'s.
 pub fn most_health_held(
     base: &Base,
-    level: u32,
+    (level, class): (u32, u8),
     holds: &Holds,
     skills: &[(u8, u32)],
     rank: f32,
     rules: &Rules,
 ) -> u32 {
-    let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
     health_spent(
         (base.attribute(0), base.attribute(3)),
         health_points(base, level, holds),
         level,
         health_raise(skills, rules),
         rank,
-        f64::from(rules.level_factor(level_f32)) * f64::from(rules.factor),
+        health_factor(level, class, rules),
     )
 }
 
