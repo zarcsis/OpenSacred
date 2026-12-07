@@ -35,26 +35,26 @@ Python runs through uv on its own interpreter (docs/03 §2): `uv run python -I <
 ## Commands
 
 ```bash
-cargo nextest run --workspace                       # the tests without the game files, as CI
-cargo nextest run --workspace --run-ignored all     # plus those on the game files and the GPU (the oracle's vectors recorded first)
-cargo run --release -p opensacred-convert -- all    # every extraction into assets-src/, then build into assets/ (--force)
+cargo nextest run --workspace   # the tests without the game files, as CI
+cargo nextest run --workspace --run-ignored all   # plus those on the game files and the GPU (the oracle's vectors recorded first)
+cargo run --release -p opensacred-convert -- all   # every extraction into assets-src/, then build into assets/ (--force)
 cargo run --release -p opensacred-game -- --remote --hidden --mute --settings <scratch>/settings.toml --log-file <scratch>/game.log   # the skill game
 uv run python -I tools/game/remote.py exec "go +6,+2"   # drive it
 uv run python -I tools/original/host.py --holder <session> --log-file <scratch>/original.log   # the original under Frida, the skill original
 cargo run --release -p opensacred-oracle --features emulator   # the oracle's vectors (docs/03 §3.4)
-UPDATE_CODE_MAP=1 cargo nextest run -p opensacred-docs         # the code map and the notes' lines Implemented in
-UPDATE_DOCS_BASELINE=1 cargo nextest run -p opensacred-docs    # the documents' debt paid
+UPDATE_CODE_MAP=1 cargo nextest run -p opensacred-docs   # the code map and the notes' lines Implemented in
+UPDATE_DOCS_BASELINE=1 cargo nextest run -p opensacred-docs   # the documents' debt paid
 UPDATE_GAME_REFERENCE=1 cargo nextest run -p opensacred-game -E 'test(reference)'
 UPDATE_SCREENSHOTS=1 cargo nextest run --workspace --run-ignored only -E 'test(scene)'
 UPDATE_SAVES_LAYOUT=1 cargo nextest run -p opensacred-game -E 'test(/saves::layouts/)'   # once saves::VERSION is raised
-cargo run -p opensacred-docs -- report                         # what an audit targets
-cargo run -p opensacred-docs -- audit                          # the subsystems by their churn since their last audit
+cargo run -p opensacred-docs -- report   # what an audit targets
+cargo run -p opensacred-docs -- audit   # the subsystems by their churn since their last audit
 ```
 
 ## Work order
 
 - The queue is the open issues that the sessions' account or the daily update's app filed; another's are the maintainer's to triage. Take the first that `tools/stack/issues.py` lists: the earliest milestone first, M6 always before M7 (an issue without one counts in the earliest open one), then the priority, then the type: `Deps`, `Infra`, `Docs`, `Research`, `Bug`, `Feature`, then the number; held issues and those an open issue blocks are left out. A problem found along the way becomes an issue of its own.
-- When the earliest milestone's queue is empty, audit the top subsystem of `opensacred-docs audit` by the skill `audit`, which hands its passes to subagents; its pull requests' titles begin `Audit: <subsystem>`.
+- When the earliest milestone's queue is empty, audit the top subsystem of `opensacred-docs audit` by the skill `audit` (pull requests titled `Audit: <subsystem>`); once each has had one, the `architect` reviews the whole architecture, its findings in M6. Version 1.0 waits for both.
 - Hand every reading of the original (the Ghidra project, the running original, the data) and the writing of `docs/re/`, `docs/02-data-formats.md` and `docs/decisions/` to the subagent `researcher`, and an issue of the type `Research` or `Docs` whole; write the code from its notes, commit, and keep the issue and its pull request (docs/03 §3.3). One researcher holds the original at a time; related issues go to one researcher in one brief.
 - A question of design, a choice between approaches, a decision whose harm to the play cannot be ruled out at a glance, or a reading the researcher could not close goes to the subagent `architect`, started rarely. Start either with no model and no effort of your own.
 - The dependencies are updated daily by a workflow, without a session (docs/03 §3.3). When its update did not merge, fix the cause in a pull request of your own, or hold the package in `tools/deps/holds.toml` with the `Deps` issue that tells why; the hold goes with that issue's fix. Leave `Cargo.lock` and `uv.lock` alone unless the task is about dependencies.

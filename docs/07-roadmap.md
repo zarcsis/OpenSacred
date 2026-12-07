@@ -5,7 +5,8 @@
 * The work is done solo and almost entirely through Claude Code: the queue is the issues, a session takes a task, and the maintainer sets the tasks, reviews and plays.
 * The milestones M0 to M6 lead to version 1.0 for Windows 11; M7 to M9 come after it.
   By 2026-11-17 M0 to M5 were done and every issue then planned for M6 was closed.
-  M6 then took what the documents' audit and the sortings of the notes found (#2787, #2845, #2950), 85 issues open on 2026-11-22, and version 1.0 itself waits for the maintainer's own play-through after it (PLAN.md G5).
+  M6 then took what the documents' audit and the sortings of the notes found (#2787, #2845, #2950), and from 2026-12-06 what the subsystems' audits find (#4344).
+  Version 1.0 is not hurried: it waits for every subsystem's audit, a review of the architecture and then the maintainer's own play-through (PLAN.md G5, #4465).
 * No estimates of time or cost are kept.
   Those of 2026-10-16, in agent-hours, maintainer hours and dollars, were dropped on 2026-11-17 as out of date (#2846).
   What the work takes is recorded as it is done, in every pull request's usage and the README's badge (`docs/usage.md`).
@@ -69,6 +70,8 @@
 * **Status 2026-11-22:** every issue of the plan closed by 2026-11-17; open are what the notes list as not followed (#2845, and #2950's 110 issues of 2026-11-20) and what their work filed, 85 issues (1 `bug`, 56 `feature`, 28 `research`), which come before the play-through by the maintainer's decisions of 2026-11-18.
   Among the closed are the player's release with the Steam installation (#1494, #1484), the keys in `controls.toml` (#1553), the options window (#1096), 4K and HiDPI (#1098), the horses (#1822), the Underworld campaign (#1117) and the hero's export (#2358); both campaigns were played through to their ends in Claude Code's driven runs on 2026-11-10 (#1099).
   The exit criterion, the maintainer's own play-through, is what version 1.0 waits for (PLAN.md G5, #2479).
+* **Status 2026-12-06:** the fight's audit, the first subsystem's, filed about a hundred issues in M6 (#4344, #4418); the other subsystems follow by their churn (#4345).
+  Before the play-through every subsystem is audited and the architecture reviewed as a whole, until the quality stands high and the bugs are cleaned out as far as they can be (the maintainer's decision of 2026-12-06, #4465).
 
 ### M7. HD assets
 
