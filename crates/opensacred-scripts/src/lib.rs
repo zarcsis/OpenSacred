@@ -1026,8 +1026,7 @@ mod tests {
     #[ignore = "needs the game files in OriginalGame/"]
     fn the_seraphims_start_and_her_starting_sector_load_and_run() {
         // The converter's Luau of the Seraphim's tree (`opensacred-convert netscript`).
-        let tree = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets-src/netscript/type_npc_seraphim");
+        let tree = opensacred_locate::checkout().join("assets-src/netscript/type_npc_seraphim");
         let index: Index = ron::from_str(
             &std::fs::read_to_string(tree.join(opensacred_data::luau::INDEX))
                 .expect("the tree's index is converted"),

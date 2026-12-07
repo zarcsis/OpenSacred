@@ -4835,6 +4835,9 @@ dependencies = [
 [[package]]
 name = "opensacred-docs"
 version = "0.0.0"
+dependencies = [
+ "opensacred-locate",
+]
 
 [[package]]
 name = "opensacred-formats"
@@ -4861,6 +4864,7 @@ dependencies = [
  "jiff",
  "kira",
  "opensacred-data",
+ "opensacred-locate",
  "opensacred-rules",
  "opensacred-scripts",
  "png",
@@ -4924,6 +4928,7 @@ version = "0.0.0"
 dependencies = [
  "mlua",
  "opensacred-data",
+ "opensacred-locate",
  "ron",
  "thiserror 2.0.21",
 ]
