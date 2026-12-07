@@ -1,7 +1,7 @@
 //! The regions' kills (docs/re/maps.md, "The overview map"; #1574): the regions of
 //! `Balance.bin`'s seventh table (`0xAAAD28`), each its areas and its total, and the kills that
-//! remain in each, which every creature's death in its region counts down by one (`0x424250`),
-//! never below 0, but the type 71's; the first time a region's count falls below 1,000 it warns,
+//! remain in each, which each kill that the hero's statistics record in its region counts down
+//! by one (`0x424250`), never below 0, but the type 71's; the first time a region's count falls below 1,000 it warns,
 //! of the final battle while another region has not warned yet, else of Ancaria.
 
 use opensacred_data::tables::Region;

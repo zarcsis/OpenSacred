@@ -1,13 +1,14 @@
 //! The regions' kills (#1574; docs/re/maps.md, "The overview map"): the regions of the balance's
-//! seventh table, and each creature's death that someone caused counting its region down by one
-//! (`opensacred_rules::regions`, `0x424250`; **hypothesis**: every death counts, whoever the
-//! killer); the overview writes the hero's region's line (`overview`). As a region's count first
+//! seventh table, and each kill that the hero's statistics record counting its region down by
+//! one (`opensacred_rules::regions`, `opensacred_rules::kills::Gains::records`); the overview
+//! writes the hero's region's line (`overview`). As a region's count first
 //! falls below 1,000 its warning shows as an info line (`info_lines`), and its last battle is set
 //! up: the scripts' function `RegionCounterZero<n>` of its number runs, which sets up its side
 //! quest 5080 + `n` (the engine's events `0xB` and `0x1A`, `0x618090`; #3420).
 
 use bevy::prelude::*;
 use opensacred_data::tables::Region;
+use opensacred_rules::kills;
 use opensacred_rules::regions::{self, Kills};
 
 use crate::game::{AppState, Data};
@@ -76,9 +77,15 @@ fn last_battle(number: u8) -> String {
     format!("RegionCounterZero{number}")
 }
 
-/// Each death that someone caused counts its region down (`0x424250`); a region's first count
-/// below 1,000 shows its warning as an info line and runs the function of its last battle
-/// (#3420).
+/// Whether the death `dies` counts its region down: a kill that the hero's statistics record, the
+/// hero's or its follower's, and not an undead's that rises again ([`kills::gains`]); a sudden
+/// death records none (`0x52F3C3`, #4044).
+fn counts(dies: &Dies) -> bool {
+    dies.killed && !dies.sudden && kills::gains(dies.killer(), false, dies.rises).records
+}
+
+/// Each death that [`counts`] counts its region down (`0x424250`); a region's first count below
+/// 1,000 shows its warning as an info line and runs the function of its last battle (#3420).
 fn count(
     mut commands: Commands,
     mut region_kills: ResMut<RegionKills>,
@@ -93,8 +100,7 @@ fn count(
         return;
     };
     for (dies, mind, at) in &deaths {
-        // A sudden death makes no record of the kill (`0x52F3C3`, #4044).
-        if !dies.killed || dies.sudden {
+        if !counts(dies) {
             continue;
         }
         let at = at.translation();
@@ -151,5 +157,24 @@ mod tests {
         assert_eq!(warning_key(regions::Warning::Ancaria), "UI_REGION_ANCARIA");
         assert_eq!(last_battle(1), "RegionCounterZero1");
         assert_eq!(last_battle(9), "RegionCounterZero9");
+    }
+
+    #[test]
+    fn the_heros_kills_and_its_followers_count_a_region_down_a_creatures_none() {
+        assert!(counts(&Dies::default()));
+        let mut by_creature = Dies::default();
+        by_creature.by_creature = true;
+        assert!(!counts(&by_creature));
+        let mut by_follower = by_creature;
+        by_follower.by_follower = true;
+        assert!(counts(&by_follower));
+        // An undead that rises again counts at its last death alone.
+        let mut rises = Dies::default();
+        rises.rises = true;
+        assert!(!counts(&rises));
+        let mut sudden = Dies::default();
+        sudden.sudden = true;
+        assert!(!counts(&sudden));
+        assert!(!counts(&Dies::unkilled()));
     }
 }
