@@ -539,6 +539,97 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
 }
 
 #[test]
+fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
+    // docs/re/fight.md, "The shots' chain": the alarm reaches each member in the AI's state 0,
+    // whatever its action, an archer whose shot ended among them; one that the hero's look woke
+    // has taken its target up already, in the state 8.
+    let mut app = App::new();
+    app.add_message::<crate::fight::Hit>()
+        .add_systems(Update, alarm);
+    let mut rng = Rng::of(50, 39, 10);
+    let mind = |group| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, true),
+            group,
+            [70.0, 180.0],
+            (567, 2),
+        );
+        mind.side = 2;
+        mind
+    };
+    let sight = Pursuit {
+        here: spot(Vec3::ZERO),
+        hero: spot(Vec3::new(400.0, 0.0, 0.0)),
+        walk: None,
+        striking: false,
+        health: Some((72, 72)),
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: 20,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let mut shooter = |woken| {
+        let mut archer = mind(Some(10));
+        archer.ranged = true;
+        assert!(archer.send_at_hero());
+        let shot = archer.thinks.pursue(&sight, || true, &mut rng);
+        assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+        let wait = crate::npcs::ShotEnded {
+            woken,
+            roused: false,
+        };
+        (archer, wait)
+    };
+    let dormant = app.world_mut().spawn(shooter(None)).id();
+    let woken = app.world_mut().spawn(shooter(Some(0))).id();
+    let foe = app.world_mut().spawn_empty().id();
+    // A member that fights a creature, struck, and another that fights no one.
+    let mut fights = mind(Some(10));
+    assert!(fights.send_at(foe));
+    let fights = app.world_mut().spawn(fights).id();
+    let hit = |target| crate::fight::Hit {
+        attacker: foe,
+        target,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+    };
+    app.world_mut().write_message(hit(fights));
+    app.update();
+    // The dormant archer is sent at the foe, its wait over; the woken one keeps the hero.
+    let world = app.world();
+    let sent = world.get::<Mind>(dormant).unwrap();
+    assert_eq!(sent.foe(), Some(foe));
+    assert!(!sent.after_shot());
+    assert!(world.get::<crate::npcs::ShotEnded>(dormant).is_none());
+    assert!(world.get::<crate::npcs::ShotEnded>(woken).is_some());
+    let kept = world.get::<Mind>(woken).unwrap();
+    assert!(kept.foe().is_none() && kept.after_shot());
+    // The alarm of a member that fights no one wakes a dormant archer as the hero's look does.
+    let roused = app.world_mut().spawn(shooter(None)).id();
+    let idle = app.world_mut().spawn(mind(Some(10))).id();
+    app.world_mut().write_message(hit(idle));
+    app.update();
+    let wait = app.world().get::<crate::npcs::ShotEnded>(roused).unwrap();
+    assert!(wait.roused && wait.dormant());
+    assert!(app.world().get::<Mind>(roused).unwrap().after_shot());
+}
+
+#[test]
 fn a_townsperson_runs_700_from_a_hostile_within_800() {
     let mut rng = Rng::of(50, 39, 10);
     let here = Vec3::ZERO;

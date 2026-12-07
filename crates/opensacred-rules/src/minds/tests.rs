@@ -2801,6 +2801,43 @@ fn an_archer_tells_each_decision_at_range_once_but_not_its_moves_nor_its_shot_pl
 }
 
 #[test]
+fn an_archer_after_its_shot_answers_its_groups_alarm_with_no_test_of_the_take_up() {
+    // docs/re/fight.md, "The shots' chain": called between two shots, it decides at its next
+    // update and shoots without the wait for the hero's look, its factor as it was.
+    let mut rng = Rng::of(48, 38, 2);
+    let mut bandit = archer();
+    bandit.group = Some(10);
+    assert!(!bandit.after_shot());
+    let shot = bandit.pursue(&at_range(400.0, None), || true, &mut rng);
+    assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");
+    assert!(bandit.after_shot());
+    // Its shot playing or ended, its own take-up gives up where it finds no line to the hero.
+    let mut alone = bandit.clone();
+    assert_eq!(
+        alone.pursue(&at_range(400.0, None), || false, &mut rng),
+        Some(Pursues::GivesUp)
+    );
+    assert!(!alone.after_shot() && !alone.fighting());
+    // Its group's alarm, at a creature or at the hero, sends it to its decision, which shoots.
+    let chain = bandit.chain();
+    let mut called = bandit.clone();
+    assert!(!bandit.joins(11) && !bandit.hears_alarm(11));
+    assert!(bandit.joins(10));
+    assert!(bandit.hostile() && called.hears_alarm(10));
+    for mind in [&mut bandit, &mut called] {
+        assert!(!mind.after_shot() && mind.fighting());
+        let shot = mind.pursue(&at_range(400.0, None), || false, &mut rng);
+        assert!(
+            matches!(shot, Some(Pursues::Shoots { chain: c, .. }) if c == chain),
+            "{shot:?}"
+        );
+    }
+    // Deaf, it takes no call.
+    bandit.deaf = true;
+    assert!(bandit.after_shot() && !bandit.joins(10) && !bandit.hears_alarm(10));
+}
+
+#[test]
 fn an_archer_backs_off_at_a_run_or_at_a_walk_backwards() {
     assert_eq!(backs_off_how(0, 3), (true, false));
     assert_eq!(backs_off_how(1, 3), (false, true));
