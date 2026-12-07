@@ -234,6 +234,9 @@ fn a_creature_goes_home_only_far_from_it_and_from_the_hero_in_another_sector() {
     // More than 3 levels above the hero, 3,000 from home: it goes; 3 above, not.
     assert!(thief(5).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
     assert!(!thief(4).leash(at(3_000.0, 0.0), (600.0, 1), true, full));
+    // Farther than 2,500 and 5,000: at either, it stays.
+    assert!(!thief(5).leash(at(2_500.0, 0.0), (600.0, 1), true, full));
+    assert!(!thief(1).leash(at(5_000.0, 0.0), (600.0, 1), true, full));
     // Gone, it fights no more.
     let mut gone = thief(1);
     assert!(gone.leash(at(6_000.0, 0.0), (600.0, 1), true, full));
