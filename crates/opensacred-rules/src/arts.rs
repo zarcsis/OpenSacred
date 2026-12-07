@@ -98,6 +98,21 @@ const SHORTENING: [(u8, &str, &[u16]); 14] = [
     (31, "KO", &[1087, 1086, 1085, 55, 56, 57, 58, 59]),
     (32, "HOM", &[60, 61, 62, 63, 64, 65, 66, 67]),
 ];
+/// The skills of [`SHORTENING`] that `0x566070` passes the flag 1, by which they raise the casts'
+/// rate of their art in the bar's right selected slot ([`raises_casts`]).
+const RAISES_CASTS: [u8; 9] = [1, 15, 16, 17, 18, 19, 26, 28, 29];
+
+/// Whether the skill `skill` raises the casts' rate of the art `art` in its creature's bar's right
+/// selected slot by the ranged combat's speed curve: one of [`RAISES_CASTS`] whose list of
+/// [`SHORTENING`] holds the art (`0x565E48`–`0x565E70`, `0x565FEE`–`0x566035`; docs/re/arts.md,
+/// "The regeneration").
+pub fn raises_casts(skill: u8, art: u32) -> bool {
+    RAISES_CASTS.contains(&skill)
+        && SHORTENING.iter().any(|&(of, _, arts)| {
+            of == skill && arts.iter().any(|&listed| u32::from(listed) == art)
+        })
+}
+
 /// The original's curves of the skills that shorten the arts' times: `KO`'s, and every other's.
 const KO: [f32; 3] = [12.0, 50.0, 300.0];
 const SHORTENS: [f32; 3] = [6.0, 50.0, 100.0];

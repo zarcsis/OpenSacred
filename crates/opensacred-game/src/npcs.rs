@@ -5829,6 +5829,8 @@ impl Npcs {
             two: two_weapons_of(&holding, class),
             // Worked out of their values; `equipment::refit` gives the worn items' (#3080).
             levels: Vec::new(),
+            // The right button's, which `effects::refit_hero` sets.
+            art: None,
         }
     }
 
@@ -16137,6 +16139,8 @@ impl Arms {
             two: two_weapons_of(&in_hands, class),
             // Worked out of their values: a creature's items have no sockets filled.
             levels: Vec::new(),
+            // A creature has no bar.
+            art: None,
         }
     }
 }
