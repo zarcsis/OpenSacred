@@ -185,6 +185,8 @@ fn wear(
     // the seat on a mount, which it sets as the hero mounts and gets off.
     holds.sets = held.map(|held| held.0.sets.clone()).unwrap_or_default();
     holds.mounted = held.is_some_and(|held| held.0.mounted);
+    // And the art of the bar's right selected slot, which `effects::refit_hero` sets.
+    holds.art = held.and_then(|held| held.0.art);
     debug!("arsenal: the hero holds {:?}", arms.held);
     hero.held = arms.held;
     hero.armed = arms.armed;

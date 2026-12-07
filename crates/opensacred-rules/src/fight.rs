@@ -1931,6 +1931,10 @@ pub struct Holds {
     /// `0x5C0810`), by which they lower its speeds ([`combat_with`], #3080); an item past its
     /// end, or of 0, takes the level its values work out ([`item_level`]).
     pub levels: Vec<u32>,
+    /// The art of its bar's right selected slot, a hero's alone (`0x5D9BA0(1)`, `0x5D9460`;
+    /// **hypothesis**: an NPC's id has no bar), whose arts' skills raise its casts' rate
+    /// ([`arts::raises_casts`]).
+    pub art: Option<u32>,
 }
 
 /// The class of what a creature holds with a weapon in each hand, the left no shield
@@ -4533,6 +4537,14 @@ pub fn combat_with(
     let mut resistance_skill = [0.0; KINDS];
     let mut weapon_speed = 0.0;
     for &(skill, at) in skills {
+        // An arts' skill of the flag 1 whose list holds the art of the bar's right selected slot:
+        // the casts' rate by the ranged combat's speed curve at its level, truncated
+        // (`0x565DC0`).
+        if holds.art.is_some_and(|art| arts::raises_casts(skill, art))
+            && let Some([_, speed]) = curves.weapon(RANGED_COMBAT)
+        {
+            cast += curve(speed, at).trunc();
+        }
         match skill {
             2 => damage_skill += curve(curves.damage, at) / 100.0,
             // To every kind of the spells' multipliers (`0x566070` at `0x566479`).
