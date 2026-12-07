@@ -6035,10 +6035,11 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
     whole_f64(scaled.max(1.0))
 }
 
-/// The most health of a creature of `Creature.pak`'s base bytes `base` and level `level`
-/// (`0x5658F0`): with `a` and `b` the bytes 0 and 3, `S = a + b + (L − 1)a/10 + (L − 1)b/10` truncated
-/// and `g = 1.5 + G · max(0, 60 − a − b)`, `⌊S^g · (a0 + a3)/S · 10/31⌋`, 100 for 0, times the
-/// level's factor of a creature not a hero and the difficulty's (`rules`); the attributes `a0`
+/// The most health of a creature of `Creature.pak`'s base bytes `base`, level `level` and class
+/// `class` (`0x5658F0`): with `a` and `b` the bytes 0 and 3, `S = a + b + (L − 1)a/10 + (L − 1)b/10`
+/// truncated and `g = 1.5 + G · max(0, 60 − a − b)`, `⌊S^g · (a0 + a3)/S · 10/31⌋`, 100 for 0,
+/// times the level's factor and the difficulty's of a creature not a hero ([`health_factor`]);
+/// the attributes `a0`
 /// and `a3` are `S`'s two terms, without extra points or items' bonuses, so that the most is
 /// `⌊S^g · 10/31⌋` (#408); the 100 for 0 comes before the factors, so a most that they take
 /// below 1 is 0 (#417), which no creature of `Creature.pak` reaches, the least of its attributes
@@ -6047,16 +6048,33 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
 /// after the skill and before the 100 for 0 and the level's factor, each taken whole (#579).
 /// A creature hostile to the hero on platinum and niobium takes its hardened `b3` for its `b`
 /// ([`Base::attribute`], #4446). Without items ([`most_health_held`], #1365).
-pub fn most_health(base: &Base, level: u32, skills: &[(u8, u32)], rank: f32, rules: &Rules) -> u32 {
-    let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
+pub fn most_health(
+    base: &Base,
+    (level, class): (u32, u8),
+    skills: &[(u8, u32)],
+    rank: f32,
+    rules: &Rules,
+) -> u32 {
     health_spent(
         (base.attribute(0), base.attribute(3)),
         0.0,
         level,
         health_raise(skills, rules),
         rank,
-        f64::from(rules.level_factor(level_f32)) * f64::from(rules.factor),
+        health_factor(level, class, rules),
     )
+}
+
+/// The factor of the most health of a creature of class `class` at level `level`, after its
+/// rank's: the level's factor times the difficulty's `ProzHP` (`rules`), but 1 for one of the
+/// heroes' class, an NPC of a hero's type among them, which the original tells by its type's
+/// class (`0x426650`, [`crate::minds::HEROES_CLASS`]; docs/re/fight.md, "Health").
+fn health_factor(level: u32, class: u8, rules: &Rules) -> f64 {
+    if class == crate::minds::HEROES_CLASS {
+        return 1.0;
+    }
+    let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
+    f64::from(rules.level_factor(level_f32)) * f64::from(rules.factor)
 }
 
 /// The most health of a hero of `Creature.pak`'s base bytes `base` and level `level`
@@ -6092,20 +6110,19 @@ pub fn hero_health_held(
 /// as [`most_health`]'s.
 pub fn most_health_held(
     base: &Base,
-    level: u32,
+    (level, class): (u32, u8),
     holds: &Holds,
     skills: &[(u8, u32)],
     rank: f32,
     rules: &Rules,
 ) -> u32 {
-    let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
     health_spent(
         (base.attribute(0), base.attribute(3)),
         health_points(base, level, holds),
         level,
         health_raise(skills, rules),
         rank,
-        f64::from(rules.level_factor(level_f32)) * f64::from(rules.factor),
+        health_factor(level, class, rules),
     )
 }
 
