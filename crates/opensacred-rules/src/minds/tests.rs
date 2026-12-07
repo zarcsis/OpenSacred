@@ -63,6 +63,30 @@ fn a_minds_deadline_moves_with_the_real_clock_and_a_save_keeps_it() {
 }
 
 #[test]
+fn a_riders_mind_is_saved_as_the_older_saves_hold_it_and_read_from_them() {
+    let mut rider = Mind::new(
+        Spot::default(),
+        1,
+        (false, false),
+        None,
+        [70.0, 180.0],
+        (BLACK_RIDER, 5),
+    );
+    rider.rides = true;
+    let mut saved = serde_json::to_value(&rider).unwrap();
+    // The `Option<bool>` of the saves before it: some for a rider, its boolean read by nothing.
+    assert_eq!(saved["rides"], serde_json::json!(false));
+    assert_eq!(
+        serde_json::from_value::<Mind>(saved.clone()).unwrap(),
+        rider
+    );
+    saved["rides"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<Mind>(saved.clone()).unwrap().rides);
+    saved["rides"] = serde_json::Value::Null;
+    assert!(!serde_json::from_value::<Mind>(saved).unwrap().rides);
+}
+
+#[test]
 fn the_dwarfs_sword_strike_opens_at_its_share_of_the_rate() {
     assert!((strike_clip_share(8, 2, true) - 0.65).abs() < f32::EPSILON);
     // Chained, of another class or another type, at the whole rate.
@@ -126,7 +150,7 @@ fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
         SPEEDS,
         (BLACK_RIDER, 5),
     );
-    mind.rides = Some(true);
+    mind.rides = true;
     let mut dice = Rng::of(1, 2, 2288);
     let (hero, far, near) = (
         Spot::new(0.0, 0.0),
@@ -221,7 +245,7 @@ fn a_riding_archer_decides_as_any_and_shoots_nearer_than_800_whatever_its_walk_a
     let riding = || {
         let mut rider = archer();
         rider.creature = BLACK_RIDER;
-        rider.rides = Some(true);
+        rider.rides = true;
         rider
     };
     // Deciding from 250 to 650 it shoots at once; elsewhere it orders nothing in that tick.
@@ -1384,11 +1408,11 @@ fn the_hornet_hunter_charges_in_one_decision_of_three() {
     ));
     // A creature riding but no black rider neither.
     let mut riding = fighting(76);
-    riding.rides = Some(true);
+    riding.rides = true;
     assert!(not_charging(&mut riding, vec![10, 0, 0, 0, 0, 0]));
     // A riding one by its roll of 10 of 11, standing alone.
     let mut rider = fighting(BLACK_RIDER);
-    rider.rides = Some(true);
+    rider.rides = true;
     let at_rider = (at(500.0, 0.0), at(0.0, 0.0));
     let roll = |n| Script::new(vec![n]);
     assert!(
@@ -2341,7 +2365,7 @@ fn a_struck_guard_that_fights_a_living_foe_runs_off_and_the_others_stand() {
     assert!(!guard.runs_off_struck(true, false, true));
     assert!(!guard.runs_off_struck(false, true, true));
     let riding = Mind {
-        rides: Some(false),
+        rides: true,
         ..guard.clone()
     };
     assert!(!riding.runs_off_struck(false, false, true));
@@ -5570,7 +5594,7 @@ fn the_idle_action_steps_about_home_or_turns_about_the_hero() {
 fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
     let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));
     let mut rider = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_RIDER, 5));
-    rider.rides = Some(true);
+    rider.rides = true;
     let horse = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_HORSE, 0));
     let (mut rng, mut fresh) = (Rng::of(48, 22, 1), Rng::of(48, 22, 1));
     for _ in 0..500 {
@@ -5583,7 +5607,7 @@ fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
         [(); 8].map(|()| fresh.below(1000))
     );
     // On foot the rider fidgets and steps again, as any other creature.
-    rider.rides = None;
+    rider.rides = false;
     let acts = (0..500)
         .filter(|_| idle_action(&rider, here, hero, &mut rng).is_some())
         .count();

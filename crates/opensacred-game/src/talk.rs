@@ -1719,7 +1719,7 @@ mod tests {
         let corpse = |world: &mut World, talk: Option<&str>| {
             let mut entity = world.spawn((
                 Transform::from_xyz(100.0, 0.0, 0.0),
-                Dies::new(0),
+                Dies::default(),
                 Corpse {
                     creature: 83,
                     class: 0,

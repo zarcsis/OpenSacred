@@ -1544,7 +1544,7 @@ mod tests {
         let hired = world.spawn((follower(hero), mind(minds::FOLLOWS), at)).id();
         let theirs = world.spawn((follower(creature), mind(raised), at)).id();
         let dead = world
-            .spawn((follower(hero), mind(raised), at, Dies::new(0)))
+            .spawn((follower(hero), mind(raised), at, Dies::default()))
             .id();
         world.trigger(RaisedEnd(hero));
         world.flush();
@@ -1580,9 +1580,11 @@ mod tests {
         };
         // Quest 59's companion, kept to rise; one of no `0x6B`; one of a creature's; a body put
         // back lying.
-        let shareefa = world.spawn((follower(hero), RisesAgain, Dies::new(0))).id();
-        world.spawn((follower(hero), Dies::new(0)));
-        world.spawn((follower(creature), RisesAgain, Dies::new(0)));
+        let shareefa = world
+            .spawn((follower(hero), RisesAgain, Dies::default()))
+            .id();
+        world.spawn((follower(hero), Dies::default()));
+        world.spawn((follower(creature), RisesAgain, Dies::default()));
         world.spawn((follower(hero), RisesAgain, Dies::fallen()));
         world.run_system_cached(faint).unwrap();
         world.flush();
@@ -1639,7 +1641,7 @@ mod tests {
                     most: 539,
                     level: 11,
                 },
-                Dies::new(0),
+                Dies::default(),
                 Stashed {
                     mind: mind.clone(),
                     way,

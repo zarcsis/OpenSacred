@@ -1757,7 +1757,7 @@ fn pursue(
             // the next, the first that finds the shot ended, whatever the look (`0x54443E`–
             // `0x5444AC`; docs/re/fight.md, "A rider at range", #4310).
             wait.woken = match wait.woken {
-                None if nearest.looked || mind.rides.is_some() => Some(0),
+                None if nearest.looked || mind.rides => Some(0),
                 None => continue,
                 Some(ticks) => Some(ticks.saturating_add(1)),
             };

@@ -182,7 +182,7 @@ fn struck_at(
         side: mind.map_or(0, |mind| mind.side),
         ranged: arms.is_some_and(crate::npcs::Arms::ranged)
             || mind.is_some_and(|mind| mind.mark() & 0xFFF == MAGICIANS),
-        mounted: ridden || mind.is_some_and(|mind| mind.rides.is_some()),
+        mounted: ridden || mind.is_some_and(|mind| mind.rides),
     }
 }
 
