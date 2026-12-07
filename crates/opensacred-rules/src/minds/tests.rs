@@ -4259,60 +4259,33 @@ fn a_creature_goes_for_the_nearest_closed_door_that_a_hero_turned() {
 }
 
 #[test]
-fn a_creature_without_a_line_to_the_hero_goes_for_a_door_or_gives_up() {
+fn a_melee_creature_without_a_line_to_the_hero_comes_on_along_a_way_or_gives_up() {
+    let hero = at(500.0, 0.0);
+    // One search, of a way to the hero's own place: along one it comes on.
+    let mut coming = goblin();
+    let mut tries = Vec::new();
+    let blocked = coming.blocked(hero, |to| {
+        tries.push(to);
+        true
+    });
+    assert_eq!(blocked, Blocked::ComesOn);
+    assert!(coming.fighting && tries == [hero]);
+    // No way to its own place, a cell beside it reached or not: it leaves the fight, a goblin
+    // that goes for doors too, and seeks none.
+    let mut stuck = goblin();
+    assert!(stuck.seeks_doors());
+    assert_eq!(stuck.blocked(hero, |to| to != hero), Blocked::GivesUp);
+    assert!(!stuck.fighting && !stuck.to_door());
+}
+
+#[test]
+fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_door() {
     let mut rng = Rng::of(50, 40, 7);
     let hero = at(500.0, 0.0);
-    // A way to the hero, or to its point moved by up to 50: it comes on.
-    let mut coming = goblin();
-    let blocked = coming.blocked(hero, |_| true, || panic!("no door asked"), &mut rng);
-    assert_eq!(blocked, Blocked::ComesOn);
-    assert!(coming.fighting);
-    let mut tries = Vec::new();
-    assert_eq!(
-        coming.blocked(
-            hero,
-            |to| {
-                tries.push(to);
-                tries.len() == 2
-            },
-            || false,
-            &mut rng
-        ),
-        Blocked::ComesOn
-    );
-    let astray = tries[1] - hero;
-    assert!(tries[0] == hero && astray.x.abs() <= 50.0 && astray.y.abs() <= 50.0);
-    // No way: the door, leaving the fight, or else it gives up.
-    let mut opener = goblin();
-    assert_eq!(
-        opener.blocked(hero, |_| false, || true, &mut rng),
-        Blocked::Door
-    );
-    assert!(!opener.fighting && opener.to_door());
-    let mut stuck = goblin();
-    assert_eq!(
-        stuck.blocked(hero, |_| false, || false, &mut rng),
-        Blocked::GivesUp
-    );
-    assert!(!stuck.fighting && !stuck.to_door());
-    // The beasts, the undead of no mark and the animals seek no door.
-    for class in [2, 5, 6] {
-        let mut beast = goblin();
-        beast.class = class;
-        // A skeleton warrior's type, of no mark (#1369).
-        beast.creature = 32;
-        let blocked = beast.blocked(hero, |_| false, || panic!("no door asked"), &mut rng);
-        assert_eq!(blocked, Blocked::GivesUp);
-    }
-    // Going for its door it thinks nothing and hears no alarm, and at the door it looks for
-    // the hero again at once.
-    opener.group = Some(9);
-    opener.hears_alarm(9);
-    assert!(!opener.fighting);
-    let senses = Senses {
+    let senses = |seen| Senses {
         hero_size: SIZE,
         dt: 0.01,
-        seen: true,
+        seen,
         here: Spot::default(),
         hero,
         hero_moves: false,
@@ -4324,7 +4297,16 @@ fn a_creature_without_a_line_to_the_hero_goes_for_a_door_or_gives_up() {
         listed: &[],
         own: 0.0,
     };
-    let thought = opener.think(&senses, |_| true, || true, &mut rng);
+    // Idle by the hero without a straight line, it goes for the door in its way.
+    let mut opener = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    let thought = opener.think(&senses(false), |_| false, || true, &mut rng);
+    assert!(thought.door && opener.to_door());
+    // Going for its door it thinks nothing and hears no alarm, and at the door it looks for
+    // the hero again at once.
+    opener.group = Some(9);
+    opener.hears_alarm(9);
+    assert!(!opener.fighting);
+    let thought = opener.think(&senses(true), |_| true, || true, &mut rng);
     assert_eq!(thought, Thought::default());
     opener.left_door();
     assert!(!opener.to_door() && opener.awake);
