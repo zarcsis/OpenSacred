@@ -2201,8 +2201,9 @@ impl Mind {
         self.leaves_fight();
     }
 
-    /// Its first fight's levelling marks it as fled (`+0x1F4` bit `0x200`; docs/re/fight.md,
-    /// "Bosses and champions"), so that it flees not wounded in that fight ([`flees`]).
+    /// A boss's or a champion's levelling marks it as fled (`+0x1F4` bit `0x200`, `0x550E50`;
+    /// docs/re/fight.md, "Bosses and champions"), so that it neither flees wounded ([`flees`])
+    /// nor backs off at range until it leaves its fight.
     pub fn levelled(&mut self) {
         self.fled = true;
     }
