@@ -3084,14 +3084,21 @@ impl Mind {
                     within,
                 })
             }
-            // Stepping back, it is steered by the hero alone (the sub-state 2 of a creature that
-            // moves, `0x4E23A4`): in the band it strikes at once, beyond it it comes on.
-            Some(walk) if stepped && d > hi => Some(Pursues::ComesOn {
+            // Stepping back, it is steered by the hero alone at each tick (the sub-state 2 of a
+            // creature that moves, `0x4E4540`–`0x4E46BB`), its distance a whole number rounded to
+            // the nearest: the hero on its level, in the band it strikes at once, and nearer it is
+            // steered to its own place mirrored about the hero's; beyond the band, or the hero on
+            // another level, it comes on.
+            Some(walk) if stepped && (d.round() > hi || !levels_meet) => Some(Pursues::ComesOn {
                 runs: walk.runs,
                 within,
             }),
-            Some(_) if stepped && d >= lo => {
+            Some(_) if stepped && d.round() >= lo => {
                 Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
+            }
+            Some(_) if stepped => {
+                self.stepped = true;
+                Some(steps_back())
             }
             Some(_) => {
                 self.stepped = stepped;

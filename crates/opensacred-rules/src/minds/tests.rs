@@ -3816,19 +3816,46 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
         near.pursue(&sight, || true, &mut rng),
         Some(Pursues::StepsBack(at(170.0, 0.0)))
     );
-    // Stepping back, it strikes as it reaches the band, and comes on beyond it.
-    let stepping = |x| Pursuit {
+    // Stepping back, it is steered at each tick to its place mirrored about the hero's while
+    // nearer than the band, strikes as it reaches the band, its distance rounded to the
+    // nearest, and comes on beyond it or with the hero on another level.
+    let stepping = |x, y| Pursuit {
         walk: Some(Walking {
             target: at(170.0, 0.0),
             comes_on: false,
             runs: true,
         }),
-        ..listed(at(x, 0.0), 0, at(x, 0.0))
+        ..listed(at(x, y), 0, at(x, y))
     };
-    assert_eq!(near.pursue(&stepping(60.0), || true, &mut rng), None);
+    assert_eq!(
+        near.pursue(&stepping(60.0, 0.0), || true, &mut rng),
+        Some(Pursues::StepsBack(at(120.0, 0.0)))
+    );
+    // The hero moved aside: the mirror is about its new place.
+    assert_eq!(
+        near.pursue(&stepping(48.0, 36.0), || true, &mut rng),
+        Some(Pursues::StepsBack(at(96.0, 72.0)))
+    );
+    assert_eq!(
+        near.pursue(&stepping(114.4, 0.0), || true, &mut rng),
+        Some(Pursues::StepsBack(at(228.8, 0.0)))
+    );
     assert!(matches!(
-        near.pursue(&stepping(120.0), || true, &mut rng),
+        near.pursue(&stepping(114.6, 0.0), || true, &mut rng),
         Some(Pursues::Strikes(Some(_)))
+    ));
+    let mut apart = goblin();
+    assert!(matches!(
+        apart.pursue(&sight, || true, &mut rng),
+        Some(Pursues::StepsBack(_))
+    ));
+    let other_level = Pursuit {
+        levels_meet: false,
+        ..stepping(120.0, 0.0)
+    };
+    assert!(matches!(
+        apart.pursue(&other_level, || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
     ));
     // Stopped short of the band, it strikes where it stands, the second of the hero's
     // hostiles too, deciding no place anew (the sub-state 2).
