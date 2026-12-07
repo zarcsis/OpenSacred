@@ -1319,6 +1319,7 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(STRIKES_FLEEING) => Told::StrikesFleeing,
                 Bonus::Flag(LONGER_NIGHT) => Told::NightForm(night_times(d) - 1.0),
                 Bonus::Flag(LONGER_FLIGHT) => Told::Flight(flight_times(d) - 1.0),
+                // Not followed (#4567): the line of the flag `FASTER`, the cap's raise of the pace.
                 Bonus::Flag(_) | Bonus::CreatureFlag(_) => return None,
                 bonus => Told::Bonus(bonus),
             };
