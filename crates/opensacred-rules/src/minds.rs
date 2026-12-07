@@ -1828,20 +1828,36 @@ impl Mind {
     }
 
     /// The alarm of the group `group` (`0x46AE70`): it sends the group's hostile members at the
-    /// hero; whether it sends this one, which leaves any other as it is.
+    /// hero, one standing after its shot among them ([`Self::after_shot`]); whether it sends this
+    /// one, which leaves any other as it is.
     pub fn hears_alarm(&mut self, group: u32) -> bool {
         if self.group == Some(group)
             && self.hostile()
-            && !self.fighting
+            && (!self.fighting || self.after_shot())
             && !self.to_door
             && !self.deaf
         {
-            self.fighting = true;
-            self.deciding = true;
+            self.answers_alarm();
             true
         } else {
             false
         }
+    }
+
+    /// Whether it stands after its shot, its AI in the state 0 from that order until its next
+    /// decision at range (`0x4DC9CD`), which its group's alarm reaches as an idle member
+    /// (`0x46B17F`; docs/re/fight.md, "The shots' chain", #4370).
+    pub fn after_shot(&self) -> bool {
+        self.fighting && self.shot
+    }
+
+    /// Sent to its fight by its group's alarm (the event `0x100`, `0x52FA63`), to decide at range
+    /// or in melee by what it holds; after its shot ([`Self::after_shot`]) with no test of the idle
+    /// take-up that follows a shot, its shots' chain as it was.
+    fn answers_alarm(&mut self) {
+        self.fighting = true;
+        self.deciding = true;
+        self.shot = false;
     }
 
     /// Whether a hostile creature of the guards' mode `0x4000` (a fill's run that a `ReplaceSpawn`
@@ -1873,15 +1889,14 @@ impl Mind {
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights a creature
-    /// (`0x46AE70`, the event `0x100` with the member's target, `0x52FA63`): an idle member takes
-    /// that creature for its foe, whatever its side; whether it does. One with a ranged weapon
-    /// fights it at range (#670).
+    /// (`0x46AE70`, the event `0x100` with the member's target, `0x52FA63`): an idle member, or one
+    /// standing after its shot ([`Self::after_shot`]), takes that creature for its foe, whatever
+    /// its side; whether it does. One with a ranged weapon fights it at range (#670).
     pub fn joins(&mut self, group: u32) -> bool {
-        if self.group != Some(group) || !self.idle() || self.deaf {
+        if self.group != Some(group) || !(self.idle() || self.after_shot()) || self.deaf {
             return false;
         }
-        self.fighting = true;
-        self.deciding = true;
+        self.answers_alarm();
         true
     }
 
