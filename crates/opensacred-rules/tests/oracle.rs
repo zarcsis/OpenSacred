@@ -227,7 +227,7 @@ fn the_most_health_is_the_originals() {
                 attributes: v.base,
                 ..Base::default()
             };
-            most_health(&base, v.level, &[], 1.0, &rules)
+            most_health(&base, (v.level, 0), &[], 1.0, &rules)
         };
         assert_eq!(
             most, v.most,

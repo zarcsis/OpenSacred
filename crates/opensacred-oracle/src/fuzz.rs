@@ -230,7 +230,7 @@ pub fn most_health(
                     attributes: base,
                     ..fight::Base::default()
                 };
-                fight::most_health(&base, u32::from(level), &[], 1.0, rules)
+                fight::most_health(&base, (u32::from(level), 0), &[], 1.0, rules)
             };
             Ok((i64::from(ours) != i64::from(theirs))
                 .then(|| format!("ours {ours}, the original's {theirs}")))
