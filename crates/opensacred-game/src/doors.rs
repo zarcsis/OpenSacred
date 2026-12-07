@@ -8,7 +8,7 @@
 //! hero walks by a way to the door's point on its own side, as a creature does
 //! (`opensacred_rules::ways::DoorPoints`, `ai::door_point`, #3831), in place of the click's
 //! ground, which over a door's tall model lies in the room behind it, and turns the door once it
-//! stands within 300 of it.
+//! stands within 300 of it on a layer that meets the door's, stopping short on one that does not.
 //!
 //! The hero's way passes the cells of a closed door that no barred trigger holds ([`ClosedDoors`]),
 //! and as its next step would enter one the hero stands, opens the door as a hero and goes on
@@ -20,12 +20,13 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::attack::{self, Aim};
+use crate::buildings::Layered;
 use crate::frame::{Control, Step, Unpaused};
 use crate::hero::{self, Body};
 use crate::hud::Pointer;
 use crate::npcs::{Door, Npcs, Object, Swing};
 use crate::terrain::{Heights, Level};
-use opensacred_rules::minds::{AT_THE_DOOR_POINT, OPENS_WITHIN};
+use opensacred_rules::minds::{AT_THE_DOOR_POINT, OPENS_WITHIN, meets};
 
 /// The door that the hero was sent to by a click, which it turns as it stands near.
 #[derive(Component)]
@@ -152,33 +153,52 @@ fn list_closed(
     }
 }
 
-/// The hero that stands, once its way to a door it was sent to ends: within 300 of the door's
-/// logical position (`npcs::Object`) it turns it, as a hero, else it gives up (`0x53BE8C`).
+/// The hero sent to a door, at each tick of its way there and once it stands (the AI's state 1
+/// in its sub-state 2, `0x53A170`; docs/re/fight.md, "Doors in the way"): on a layer that does not
+/// meet the door's ([`meets`]) it stops and gives up (`0x53BDD4`–`0x53BDF4`); once its way
+/// ends, within 300 of the door's logical position (`npcs::Object`) it turns it, as a hero, else
+/// it gives up (`0x53BE8C`).
 fn turn(
     mut commands: Commands,
-    mut doors: Query<(&Object, &mut Door)>,
-    heroes: Query<(Entity, &Transform, &Body, &Opens)>,
+    mut doors: Query<(&Object, &Layered, &mut Door)>,
+    mut heroes: Query<(Entity, &Transform, &mut Body, &Opens)>,
+    heights: Option<Res<Heights>>,
 ) {
-    for (hero, transform, body, opens) in &heroes {
+    let Some(heights) = heights else {
+        return;
+    };
+    for (hero, transform, mut body, opens) in &mut heroes {
+        let Ok((at, door_layer, door)) = doors.get_mut(opens.0) else {
+            commands.entity(hero).remove::<Opens>();
+            continue;
+        };
+        let here = transform.translation;
+        let layer = Layered::at(&heights, here.x, here.z, body.level()).layer;
+        if !meets(layer, door_layer.layer) {
+            debug!(
+                "doors: the hero on the layer {layer} stops short of {}",
+                opens.0
+            );
+            body.stop();
+            commands.entity(hero).remove::<Opens>();
+            continue;
+        }
         // Its walk there, ordered for the world's next tick or begun (`hero::Body`).
         if body.target().is_some() || body.ordered() {
             continue;
         }
         commands.entity(hero).remove::<Opens>();
-        let Ok((at, door)) = doors.get_mut(opens.0) else {
-            continue;
-        };
-        if turns(transform.translation, at.at) {
+        if turns((here, layer), (at.at, door_layer.layer)) {
             debug!("doors: the hero turns {}", opens.0);
             commands.entity(opens.0).insert(Swing::by_hero(!door.open));
         }
     }
 }
 
-/// Whether a hero standing at `hero` turns the door at `door`: within [`OPENS_WITHIN`] of it on
-/// the ground.
-fn turns(hero: Vec3, door: Vec3) -> bool {
-    (door - hero).xz().length() <= OPENS_WITHIN
+/// Whether a hero standing at `hero` on its layer turns the door at `door` on its own: within
+/// [`OPENS_WITHIN`] of it on the ground, on a layer that meets the door's ([`meets`]).
+fn turns((hero, layer): (Vec3, i32), (door, door_layer): (Vec3, i32)) -> bool {
+    (door - hero).xz().length() <= OPENS_WITHIN && meets(layer, door_layer)
 }
 
 /// The doors that the hero opens and closes.
@@ -207,11 +227,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_hero_turns_a_door_it_stands_within_300_of() {
+    fn the_hero_turns_a_door_it_stands_within_300_of_on_a_layer_that_meets_its() {
         let door = Vec3::new(1000.0, 0.0, 1000.0);
-        assert!(turns(door + Vec3::new(200.0, 50.0, 200.0), door));
-        assert!(turns(door + Vec3::new(300.0, 0.0, 0.0), door));
-        assert!(!turns(door + Vec3::new(250.0, 0.0, 250.0), door));
+        let ground = |at: Vec3| (at, 0);
+        assert!(turns(
+            ground(door + Vec3::new(200.0, 50.0, 200.0)),
+            ground(door)
+        ));
+        assert!(turns(
+            ground(door + Vec3::new(300.0, 0.0, 0.0)),
+            ground(door)
+        ));
+        assert!(!turns(
+            ground(door + Vec3::new(250.0, 0.0, 250.0)),
+            ground(door)
+        ));
+        // From a building's first floor it turns a door on the ground, from its second not.
+        let near = door + Vec3::new(100.0, 0.0, 0.0);
+        assert!(turns((near, 1), ground(door)));
+        assert!(!turns((near, 2), ground(door)));
+        assert!(turns((near, 2), (door, 2)));
     }
 
     #[test]
