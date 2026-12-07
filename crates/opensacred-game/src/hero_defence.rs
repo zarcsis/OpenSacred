@@ -293,7 +293,7 @@ mod tests {
         });
         assert_eq!(downed, None);
         let dying = defends_at(154.0, |world, hero| {
-            world.entity_mut(hero).insert(crate::npcs::Dies::new(0));
+            world.entity_mut(hero).insert(crate::npcs::Dies::default());
         });
         assert_eq!(dying, None);
         // A model without the defending slot: the Dwarf, the Daemon, the Wood Elf with her bow.

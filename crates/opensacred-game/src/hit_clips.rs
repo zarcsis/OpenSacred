@@ -176,7 +176,7 @@ fn ask(
             casting,
             // The hero held by a knock-back as a creature held (`0x53588F`, #4147).
             held: mind.is_some_and(|mind| mind.held()) || knock_held.contains(blow.target),
-            rides: mind.is_some_and(|mind| mind.rides.is_some()),
+            rides: mind.is_some_and(|mind| mind.rides),
             hero,
             heroes_class: hero.is_some() || mind.is_some_and(|mind| mind.class == HEROES_CLASS),
         };

@@ -133,7 +133,7 @@ mod tests {
         assert!((after - before - 0.05).abs() < 1e-5, "{before} {after}");
         assert_eq!(speed, 2.0);
         // A dying NPC's clip keeps its speed.
-        app.world_mut().entity_mut(npc).insert(Dies::new(0));
+        app.world_mut().entity_mut(npc).insert(Dies::default());
         let (before, _) = seek(&app);
         app.update();
         let (after, _) = seek(&app);

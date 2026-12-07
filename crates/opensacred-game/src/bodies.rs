@@ -539,7 +539,7 @@ mod tests {
             .world_mut()
             .spawn((
                 corpse(0),
-                Dies::new(0),
+                Dies::default(),
                 RisesAgain,
                 GlobalTransform::default(),
                 PutBack(1.0),
@@ -582,11 +582,11 @@ mod tests {
             .add_systems(Update, (lie, vanish, seen).chain());
         let body = app
             .world_mut()
-            .spawn((corpse(0), Dies::new(0), GlobalTransform::default()))
+            .spawn((corpse(0), Dies::default(), GlobalTransform::default()))
             .id();
         let named = app
             .world_mut()
-            .spawn((corpse(LIES_ON), Dies::new(0), GlobalTransform::default()))
+            .spawn((corpse(LIES_ON), Dies::default(), GlobalTransform::default()))
             .id();
         // A quarter of a second an update (the virtual time's most), the first's perhaps none:
         // 18.75 or 19 s.
@@ -622,7 +622,7 @@ mod tests {
             .add_systems(Update, (lie, release, vanish, seen).chain());
         let held = app
             .world_mut()
-            .spawn((corpse(LIES_ON), Dies::new(0), GlobalTransform::default()))
+            .spawn((corpse(LIES_ON), Dies::default(), GlobalTransform::default()))
             .id();
         // Held past its 20 s, some 30 s on.
         for _ in 0..120 {
@@ -667,7 +667,7 @@ mod tests {
             .world_mut()
             .spawn((
                 corpse(0),
-                Dies::new(0),
+                Dies::default(),
                 GlobalTransform::default(),
                 PutBack(undead::soulcatcher_back(2)),
             ))
@@ -711,7 +711,7 @@ mod tests {
                     creature: undead::MEDIUM_SPIDER,
                     ..corpse(LIES_ON)
                 },
-                Dies::new(0),
+                Dies::default(),
                 GlobalTransform::default(),
             ))
             .id();
@@ -741,7 +741,7 @@ mod tests {
                 .add_systems(Update, (lie, vanish).chain());
             let goblin = app
                 .world_mut()
-                .spawn((corpse(0), Dies::new(0), GlobalTransform::default()))
+                .spawn((corpse(0), Dies::default(), GlobalTransform::default()))
                 .id();
             // A crow ends at once, its puddle laid first.
             let crow = app
@@ -751,7 +751,7 @@ mod tests {
                         creature: undead::CROW,
                         ..corpse(0)
                     },
-                    Dies::new(0),
+                    Dies::default(),
                     GlobalTransform::default(),
                 ))
                 .id();
@@ -762,7 +762,7 @@ mod tests {
                         creature: undead::BIG_DEMONS[0],
                         ..corpse(0)
                     },
-                    Dies::new(0),
+                    Dies::default(),
                     GlobalTransform::default(),
                 ))
                 .id();
@@ -770,7 +770,7 @@ mod tests {
                 .world_mut()
                 .spawn((
                     corpse(0),
-                    Dies::new(0),
+                    Dies::default(),
                     GlobalTransform::default(),
                     RisesAgain,
                 ))
@@ -810,7 +810,7 @@ mod tests {
                         creature,
                         ..corpse(flags)
                     },
-                    Dies::new(0),
+                    Dies::default(),
                     GlobalTransform::default(),
                 ))
                 .id()

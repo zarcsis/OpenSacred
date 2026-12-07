@@ -593,8 +593,6 @@ const PLACES: [Spot; 3] = [
     Spot::new(0.0, 1.0),
 ];
 const PLACE_WITHIN: f32 = 40.0;
-/// How far along each axis the move's second search moves its point (`0x4F5652`).
-const SEARCHES_ASTRAY: i32 = 50;
 /// How near a door or a container one that went for it turns it, standing, a hero or a creature:
 /// the rounded root of their squared distance on the ground compared at `0x53BE8C`.
 pub const OPENS_WITHIN: f32 = 300.0;
@@ -986,6 +984,24 @@ pub fn marked(creature: u32) -> bool {
     crate::casts::mark(creature) != 0
 }
 
+/// [`Mind::rides`] as a save holds it: the `Option<bool>` of the saves before it, whose boolean,
+/// the rider's id's parity that nothing reads, is written `false` and passed over as read.
+mod saved_rides {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's `with` hands the field by reference"
+    )]
+    pub fn serialize<S: Serializer>(rides: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+        rides.then_some(false).serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+        Ok(Option::<bool>::deserialize(deserializer)?.is_some())
+    }
+}
+
 /// A creature's mind while no foe is near, and in its fight, with the hero or a creature, which
 /// a save keeps whole (the original's creature's AI's state and order, `+0xFC` to `+0x14F`).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1097,12 +1113,13 @@ pub struct Mind {
     deciding: bool,
     shot: bool,
     backs: u8,
-    /// Riding a horse (out of the world with a mount, `+0x14` bit 2 and `+0x1EC`), and
-    /// whether its id is odd, by which the original's horse bends its rider's come-on about the
-    /// hero within 600 one way or the other (`0x4F4A85`), a bend that the game's rider, shooting
-    /// nearer than 800 from its horse's place, never reaches (docs/re/fight.md, "A rider at
-    /// range", #2288, #4310); none on foot.
-    pub rides: Option<bool>,
+    /// Riding a horse (out of the world with a mount, `+0x14` bit 2 and `+0x1EC`). The
+    /// original's horse bends its rider's come-on about the hero within 600 one way or the other
+    /// by its id's parity (`0x4F4A85`), a bend that the game's rider, shooting nearer than 800
+    /// from its horse's place, never reaches (docs/re/fight.md, "A rider at range", #2288,
+    /// #4310). Saved as the older saves hold it ([`saved_rides`]).
+    #[serde(with = "saved_rides")]
+    pub rides: bool,
     /// Its charge's step, a riding black rider's (#2288) or the hornet hunter's (#2562).
     charge: Charge,
     /// A swooping flyer's step in melee ([`Swoop`], #3589).
@@ -1233,7 +1250,7 @@ impl Mind {
             deciding: true,
             shot: false,
             backs: 0,
-            rides: None,
+            rides: false,
             charge: Charge::None,
             swoop: Swoop::Pass,
             dashing: false,
@@ -1349,7 +1366,7 @@ impl Mind {
     pub fn runs_off_struck(&self, follows_hero: bool, horse: bool, fights_living: bool) -> bool {
         !self.hostile()
             && !follows_hero
-            && self.rides.is_none()
+            && !self.rides
             && !horse
             && self.side != ANIMALS
             && self.fighting
@@ -2991,7 +3008,7 @@ impl Mind {
             return Some(self.takes_a_bow(rng));
         }
         // A riding black rider, or the hornet hunter by its special's roll (`0x4DB7B6`, #2562).
-        if (self.rides.is_some() && self.creature == BLACK_RIDER || self.creature == casts::HUNTER)
+        if (self.rides && self.creature == BLACK_RIDER || self.creature == casts::HUNTER)
             && !striking
         {
             let charging = self.charge != Charge::None;
@@ -3249,7 +3266,7 @@ impl Mind {
                     // The effect 24 the mark 10's alone, a riding black rider's (`0x4E33B5`).
                     return Some(Pursues::Charges {
                         to: hero,
-                        again: self.rides.is_some(),
+                        again: self.rides,
                     });
                 }
                 self.charge = Charge::None;
@@ -3259,28 +3276,16 @@ impl Mind {
     }
 
     /// What a creature fighting in melee does that comes on at the hero at `hero` with no
-    /// straight line to it: as the band's sub-state finds no way to the hero (`0x4E4931`) and the
-    /// move finds none to its point twice, the second time to the point moved by up to 50 along
-    /// each axis (`0x4F4770` at `0x4F5652`), it comes on while a way leads to either (`reaches`);
-    /// else one that goes for doors ([`Self::seeks_doors`]) goes for the door in its way that
-    /// `door` finds (`0x4D4800`), leaving the fight; else it gives the fight up.
-    pub fn blocked(
-        &mut self,
-        hero: Spot,
-        mut reaches: impl FnMut(Spot) -> bool,
-        door: impl FnOnce() -> bool,
-        rng: &mut impl Dice,
-    ) -> Blocked {
-        if reaches(hero) || reaches(about(hero, SEARCHES_ASTRAY, rng)) {
+    /// straight line to it, standing in the band's sub-state: it asks one way to the hero's own
+    /// place (`reaches`, `0x4F7710` at `0x4E48F1`) and comes on along one (`0x4E4921`); else it
+    /// leaves the fight (`0x4E4940`), as the door search there finds no door or one that the
+    /// melee drops as no creature (`0x4E4931`; docs/re/fight.md, "Melee: the AI's state 4").
+    pub fn blocked(&mut self, hero: Spot, reaches: impl FnOnce(Spot) -> bool) -> Blocked {
+        if reaches(hero) {
             return Blocked::ComesOn;
         }
         self.leaves_fight();
-        if self.seeks_doors() && door() {
-            self.to_door = true;
-            Blocked::Door
-        } else {
-            Blocked::GivesUp
-        }
+        Blocked::GivesUp
     }
 
     /// What a creature with a ranged weapon that fights the hero does next, by what it sees and
@@ -3369,7 +3374,7 @@ impl Mind {
         }
         // A rider shoots nearer than 800 at once, its shot cutting a walk, whatever its line: it
         // never backs off nor goes round (`0x4DC693`–`0x4DC698`, #4310).
-        if self.rides.is_some() && d < RIDER_SHOOTS {
+        if self.rides && d < RIDER_SHOOTS {
             return Some(self.shoot(rng));
         }
         if d < KEEPS.0 && !self.fled && self.backs < BACKS_OFF {
@@ -3393,7 +3398,7 @@ impl Mind {
                 Some(walk) if walk.comes_on && (walk.target - hero).length() <= BAND => None,
                 // A rider's horse runs (`0x4F4C4D`).
                 _ => Some(Pursues::ComesOn {
-                    runs: self.runs_at_range || self.rides.is_some(),
+                    runs: self.runs_at_range || self.rides,
                     within: COMES_WITHIN,
                 }),
             };
@@ -3839,7 +3844,7 @@ enum Idle {
 /// function or the start script; its place turned about the hero by −30° to +30°, for one of an
 /// `Enter` function; `None` otherwise.
 fn idle_action(mind: &Mind, here: Spot, hero: Spot, rng: &mut impl Dice) -> Option<Idle> {
-    if mind.rides.is_some() || mind.creature == BLACK_HORSE {
+    if mind.rides || mind.creature == BLACK_HORSE {
         return None;
     }
     if rng.below(10) == 0 {
@@ -4217,9 +4222,7 @@ pub enum Pursues {
 pub enum Blocked {
     /// A way leads to the hero: it comes on.
     ComesOn,
-    /// It leaves the fight for the door in its way.
-    Door,
-    /// No way, no door: it leaves the fight.
+    /// No way: it leaves the fight.
     GivesUp,
 }
 

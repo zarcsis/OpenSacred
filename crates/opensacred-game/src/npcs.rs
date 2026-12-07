@@ -7219,7 +7219,7 @@ pub(crate) fn seat_rider(world: &mut bevy::prelude::World, rider: Entity, horse:
     if let Some(mut mind) = entity.get_mut::<ai::Mind>() {
         mind.thinks.speed = speeds[0];
         mind.thinks.run = speeds[1];
-        mind.thinks.rides = Some(rider.index_u32() % 2 == 1);
+        mind.thinks.rides = true;
     }
     if let Some(mut transform) = entity.get_mut::<Transform>() {
         transform.translation = at.translation;
@@ -14269,8 +14269,8 @@ fn put(
 /// it no longer thinks, walks or stands in the way.
 #[derive(Component)]
 pub struct Dies {
-    /// Its dying clip's slot, which [`die`] rolls as it starts to die ([`dying_choice`]) over the
-    /// coin its maker drew.
+    /// Its dying clip, by its index among its model's dying clips, which [`die`] rolls as it
+    /// starts to die ([`dying_choice`]); a body put back keeps the one it fell by.
     pub choice: u32,
     played: bool,
     /// Whether a creature killed it, not the hero: it drops nothing (`0x533BA8`, #630), unless
@@ -14303,10 +14303,11 @@ pub struct Dies {
     lain: f32,
 }
 
-impl Dies {
-    pub fn new(choice: u32) -> Self {
+impl Default for Dies {
+    /// A death at someone's hands, by a strike or by the hero, which drops and counts.
+    fn default() -> Self {
         Self {
-            choice,
+            choice: 0,
             played: false,
             by_creature: false,
             by_follower: false,
@@ -14318,7 +14319,9 @@ impl Dies {
             lain: 0.0,
         }
     }
+}
 
+impl Dies {
     /// A body that lies as it comes ([`Self::fallen`]).
     pub fn fallen() -> Self {
         Self {
@@ -14342,15 +14345,15 @@ impl Dies {
         Self {
             by_creature: true,
             killed: false,
-            ..Self::new(0)
+            ..Self::default()
         }
     }
 
-    /// A death at a creature's hands, with its dying clip `choice`.
-    pub fn by_creature(choice: u32) -> Self {
+    /// A death at a creature's hands.
+    pub fn by_creature() -> Self {
         Self {
             by_creature: true,
-            ..Self::new(choice)
+            ..Self::default()
         }
     }
 }
@@ -14521,7 +14524,7 @@ pub(crate) fn die(
             && let Some(mind) = mind
         {
             let slots: Vec<u16> = graph.dying.iter().map(|&(slot, _)| slot).collect();
-            dies.choice = dying_choice(mind.creature, &slots, mind.rides.is_some(), &mut dice.0);
+            dies.choice = dying_choice(mind.creature, &slots, mind.rides, &mut dice.0);
         }
         if let Some(&(slot, node)) = graph
             .dying
@@ -15030,9 +15033,7 @@ fn strike(
             let attack = combat.map_or(1.0, |combat| combat.clip_speed());
             // A riding black rider's shot at twice the rate (`0x4DCDCC`, #2288).
             let doubled = strikes.shot.is_some()
-                && mind.is_some_and(|mind| {
-                    mind.rides.is_some() && mind.creature == minds::BLACK_RIDER
-                });
+                && mind.is_some_and(|mind| mind.rides && mind.creature == minds::BLACK_RIDER);
             let chain = strikes.shot.unwrap_or(1.0) * if doubled { RIDDEN_SHOT } else { 1.0 };
             // A shot of bolts at its bolt's own rate by its attack speed, its chain started anew
             // as the creatures' decision sends it to each (`0x4DCB80`, `0x53A159`; seen: the ice
@@ -16701,7 +16702,7 @@ fn rearm(
         // (`animate`).
         if let Some(slots) = npcs.slots.get(&arms.model) {
             let class = class_of(&in_hands);
-            npc.names = if mind.rides.is_some() {
+            npc.names = if mind.rides {
                 ClipNames::riding(slots, class)
             } else {
                 ClipNames::of(slots, class)

@@ -405,12 +405,12 @@ fn stand(world: &mut World, corpse: Entity, hostile: bool) {
 
 /// Changes the skeleton warrior `fallen`, which falls and `rises`, into the type of the change
 /// (`0x532E3C`'s cases 0 and 2 to 5, #1260): a body of that type, which lacks an arm or the head,
-/// takes its place on its cell and plays a dying clip, `npcs::die`'s roll over the coin `choice` (a
-/// death at a creature's hands where `by_creature`), to lie and rise as [`rise`] raises it; a head
+/// takes its place on its cell and plays the dying clip that `npcs::die` rolls (a death at a
+/// creature's hands where `by_creature`), to lie and rise as [`rise`] raises it; a head
 /// it loses it throws off as an item of damages rolled by its level (`0x550580`, `undead::HEAD`,
 /// `crate::drops::fling_head`), from its place (**hypothesis** for its neck's point); an arm's bone
 /// the original never makes whole, an object of no model that nothing draws (#3082).
-pub fn change(world: &mut World, fallen: Entity, rises: Rises, (choice, by_creature): (u32, bool)) {
+pub fn change(world: &mut World, fallen: Entity, rises: Rises, by_creature: bool) {
     let Some(into) = rises.into else {
         return;
     };
@@ -442,9 +442,9 @@ pub fn change(world: &mut World, fallen: Entity, rises: Rises, (choice, by_creat
             health.current = 0;
         }
         let mut dies = if by_creature {
-            Dies::by_creature(choice)
+            Dies::by_creature()
         } else {
-            Dies::new(choice)
+            Dies::default()
         };
         dies.rises = true;
         changed.insert((dies, rises));

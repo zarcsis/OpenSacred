@@ -751,7 +751,7 @@ fn a_creature_that_its_deaths_function_heals_rises() {
                     most: 300,
                     level: 10,
                 },
-                Dies::new(0),
+                Dies::default(),
             ))
             .id()
     };
