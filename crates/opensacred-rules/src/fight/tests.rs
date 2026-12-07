@@ -813,6 +813,28 @@ fn a_poison_passing_its_resistance_a_little_poisons_by_a_roll() {
 }
 
 #[test]
+fn a_poison_passing_its_resistance_by_50_poisons_where_its_roll_of_1_to_100_falls_below_50() {
+    /// A roll below 100 that always gives the value it holds.
+    struct Roll(u32);
+    impl Dice for Roll {
+        fn below(&mut self, n: u32) -> u32 {
+            assert_eq!(n, 100);
+            self.0
+        }
+    }
+    let landed = Landed {
+        damage: 1,
+        paid: 0,
+        poison: [60.0, 10.0, 51.0],
+        ..Landed::default()
+    };
+    // The roll of 1 to 100 is the dice's 0 to 99 and 1: 10 lets 50 through, 50 does not.
+    assert!(poisons(&landed, &mut Roll(9)).is_some());
+    assert_eq!(poisons(&landed, &mut Roll(49)), None);
+    assert_eq!(poisons(&landed, &mut Roll(99)), None);
+}
+
+#[test]
 fn a_second_poison_spreads_both_doses_over_the_longer_time() {
     // 2 for 3 s and 4 for 6 s: 6 + 24 over 6 s, 5.
     assert_eq!(poison_added((2.0, 3.0), (4.0, 6.0)), (5.0, 6.0));
@@ -835,6 +857,9 @@ fn a_poison_strikes_once_it_has_gathered_a_hundred() {
     assert_eq!(poison_tick(180, 2.0, 0.3), (40, Some(2)));
     // A value of 2 that has gathered 150 at once from its key: above 99·2? No, 198 is not.
     assert_eq!(poison_tick(150, 2.0, 0.0), (150, None));
+    // 198 gathered is 99·2, not above it: no strike yet.
+    assert_eq!(poison_tick(198, 2.0, 0.0), (198, None));
+    assert_eq!(poison_tick(199, 2.0, 0.0), (99, Some(1)));
 }
 
 #[test]
