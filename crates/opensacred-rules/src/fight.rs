@@ -4699,8 +4699,8 @@ pub struct Blow {
     pub share: f32,
     /// The exponent of its damage against the resistances ([`exponent`]).
     pub k: f32,
-    /// The factor of each kind's rolled damage: the difficulty's `ProzDmg` for a creature
-    /// striking the hero, else 1 ([`weighed`], #620).
+    /// The factor of each kind's rolled damage: the difficulty's `ProzDmg` for a creature's
+    /// strike of no fixed damages at the hero, else 1 ([`weighed`], #620).
     pub rolled: f32,
     /// The factor of the sum by the attacker's level ([`weapons_factor`]).
     pub weapons: f64,
@@ -4768,6 +4768,7 @@ pub fn levels_weighing((attacker, defender): (u32, u32), rules: &Rules) -> Optio
 /// `ProzRes`; between creatures (#630), as they are, with the exponent of the attacker's levels
 /// above its defender's, as the resolution takes it for any attacker that is no player's (an id
 /// above 16), and a creature's damage to the hero held at [`Rules::player_cap`] of its level.
+/// A strike of `fixed` damages takes none of the three factors (`0x56B93B`, #4435).
 /// `hero` tells which side is the hero's: the attacker's, the defender's or neither. The blow's
 /// share and factor of the levels are 1, which the strike sets. First a creature struck by an
 /// attacker above its level and above level 6 has its defence times the factor of the levels
@@ -4775,7 +4776,7 @@ pub fn levels_weighing((attacker, defender): (u32, u32), rules: &Rules) -> Optio
 pub fn weighed(
     mut attacker: Combat,
     mut defender: Combat,
-    hero: Option<Side>,
+    (hero, fixed): (Option<Side>, bool),
     levels: (u32, u32),
     rules: &Rules,
 ) -> (Combat, Combat, Blow) {
@@ -4788,7 +4789,7 @@ pub fn weighed(
             *value *= resistances;
         }
     }
-    let [aw, dmg, res] = rules.difficulty;
+    let [aw, dmg, res] = if fixed { [1.0; 3] } else { rules.difficulty };
     let mut blow = Blow::default();
     match hero {
         Some(Side::Defender) => {
@@ -5439,14 +5440,13 @@ pub fn scald(variant: u8) -> Option<[f32; KINDS]> {
 
 /// A strike from nobody, an attacker's id of 0 (`0x56B130`): a fire smoke's or a geyser's
 /// ([`scald`], #2518), a ghost's or a fence's of the scripts' traps (#2916), of the fixed damages
-/// `damages`, sure, against `defender`: a creature's defence and resistances weighed as against
-/// the hero's strike, the id 0 taken for a player's (`0x56BBA8`–`0x56BC1C`), the hero's (`hero`)
-/// not, of the exponent 1, no factor of the levels and no cap; its damage, and its poison's part,
-/// which may poison as any strike's ([`poisons`]).
+/// `damages`, sure, against `defender`: of fixed damages, which take the fixed branch before the
+/// attacker's tests (`0x56B941`), it meets the struck one's resistances as they are, none of the
+/// difficulty's factors (#4435), of the exponent 1, no factor of the levels and no cap; its
+/// damage, and its poison's part, which may poison as any strike's ([`poisons`]).
 pub fn nobodys_strike(
     defender: Combat,
     damages: [f32; KINDS],
-    hero: bool,
     rules: &Rules,
     rng: &mut impl Dice,
 ) -> Landed {
@@ -5454,8 +5454,7 @@ pub fn nobodys_strike(
         damage: damages.map(|damage| [damage; 2]),
         ..defender
     };
-    let side = (!hero).then_some(Side::Attacker);
-    let (attacker, defender, blow) = weighed(attacker, defender, side, (0, 0), rules);
+    let (attacker, defender, blow) = weighed(attacker, defender, (None, true), (0, 0), rules);
     sure_landed(&attacker, &defender, blow, rng)
 }
 

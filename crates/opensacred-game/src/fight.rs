@@ -812,8 +812,15 @@ pub(crate) fn resolve(
         // the struck one as the attacker's opponent in them (`0x570ED0`, #3484).
         let (striker_attributes, struck_attributes) = (striking.attributes, defending.attributes);
         let struck_one = opponent(hero_hit, victim, (guarded, arms, seat));
-        let (mut attacker, mut defender, mut blow) =
-            weighed(striking, defending, side, (level, health.level), &rules);
+        // A strike of fixed damages takes the fixed branch, which none of the difficulty's
+        // factors reach (`0x56B93B`, #4435).
+        let (mut attacker, mut defender, mut blow) = weighed(
+            striking,
+            defending,
+            (side, fixed.is_some()),
+            (level, health.level),
+            &rules,
+        );
         // A poison's own strike makes no record of the struck one against its attacker, which
         // gives the resistances, so that it meets none (`0x56B6AA`, `0x56B929`; docs/re/fight.md,
         // "The poison", #3482).
@@ -1902,13 +1909,8 @@ fn burn(
         if health.current == 0 {
             continue;
         }
-        let landed = opensacred_rules::fight::nobodys_strike(
-            defender.0,
-            burn.damages,
-            hero_hit,
-            &rules,
-            &mut dice.0,
-        );
+        let landed =
+            opensacred_rules::fight::nobodys_strike(defender.0, burn.damages, &rules, &mut dice.0);
         // Shaddar's ward takes nobody's damage whole (`0x56DAD2`, #2919).
         let damage =
             if mind.is_some_and(|mind| opensacred_rules::shaddar::wards(mind.creature, false)) {

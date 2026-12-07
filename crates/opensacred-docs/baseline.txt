@@ -223,7 +223,7 @@ phrasing docs/re/containers.md 64
 phrasing docs/re/cursor.md 38
 phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 240
-phrasing docs/re/effects.md 1055
+phrasing docs/re/effects.md 1053
 phrasing docs/re/equipment.md 20
 phrasing docs/re/horses.md 87
 phrasing docs/re/interface.md 175
@@ -374,7 +374,7 @@ line docs/re/daynight.md 8
 line docs/re/drawing.md 129
 line docs/re/effects.md 671
 line docs/re/equipment.md 14
-line docs/re/fight.md 221
+line docs/re/fight.md 219
 line docs/re/horses.md 48
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
