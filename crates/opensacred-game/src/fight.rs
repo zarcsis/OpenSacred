@@ -813,12 +813,11 @@ pub(crate) fn resolve(
         let (striker_attributes, struck_attributes) = (striking.attributes, defending.attributes);
         let struck_one = opponent(hero_hit, victim, (guarded, arms, seat));
         // A strike of fixed damages takes the fixed branch, which none of the difficulty's
-        // factors reach (`0x56B93B`, #4435); a hurled item's is the attack record's.
-        let fixed = hit.fixed.is_some() && !hit.hurled;
+        // factors reach (`0x56B93B`, #4435).
         let (mut attacker, mut defender, mut blow) = weighed(
             striking,
             defending,
-            (side, fixed),
+            (side, fixed.is_some()),
             (level, health.level),
             &rules,
         );
