@@ -113,7 +113,8 @@ pub struct Mind {
     /// Its script's spell (`+0x2B6`, its `CreateNPC`'s `0x67`), which a magician's chooser takes
     /// first (`0x4D31C0`, #1869); 0 for none.
     pub spell: u8,
-    /// Whether its next strike in melee chains on the one that ended (`Mind::ends_strike`, #466).
+    /// Whether its next strike in melee chains on the one that ended (`Mind::ends_strike`, #466),
+    /// which an order other than that strike ends ([`chain_goes_on`]).
     chains: bool,
 }
 
@@ -1145,7 +1146,7 @@ fn think(
             Without<crate::carried::Carried>,
         ),
     >,
-    (queued, npcs, mut shots, heroes): (
+    (queued, npcs, mut shots, heroes, waits): (
         Query<
             (),
             Or<(
@@ -1156,6 +1157,7 @@ fn think(
         Query<&crate::npcs::Npc>,
         Query<&mut Strikes>,
         Query<Entity, With<Body>>,
+        Query<&crate::npcs::ShotEnded>,
     ),
 ) {
     let Some((hero, body, size, unseen, (striking, attack, holding))) = hero.iter().next() else {
@@ -1425,7 +1427,8 @@ fn think(
     // The alarm sends a group's idle members at its raiser's target, the event `0x100` carrying
     // it (`0x46AE70`, `0x4DC503`–`0x4DC577`): at a creature any idle member, at the hero the
     // hostile ones; a member in mid-shot takes it in its shots' chain and aims its playing shot
-    // at that target (docs/re/fight.md, "The shots' chain", #3313).
+    // at that target (docs/re/fight.md, "The shots' chain", #3313); one dormant after its shot
+    // decides at once (#4370).
     let the_hero = heroes.iter().next();
     for (raiser, group, foe) in alarms {
         for (entity, _, _, mut mind, ..) in &mut creatures {
@@ -1444,9 +1447,12 @@ fn think(
                     );
                     strikes.retarget(target);
                 }
-            } else if !mind.fighting() {
+            } else if (!mind.fighting()
+                || waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant))
                 // In the update of its raiser, before the tick's fight (#4300).
-                sent_by_alarm(&mut mind, entity, (group, foe), (Entry::Sent, true));
+                && sent_by_alarm(&mut mind, entity, (group, foe), (Entry::Sent, true))
+            {
+                commands.entity(entity).remove::<crate::npcs::ShotEnded>();
             }
         }
     }
@@ -1760,9 +1766,10 @@ fn pursue(
         if let Some(mut wait) = shot_ended {
             // A rider's horse wakes it in its shot's end's tick, and it takes its target up at
             // the next, the first that finds the shot ended, whatever the look (`0x54443E`–
-            // `0x5444AC`; docs/re/fight.md, "A rider at range", #4310).
+            // `0x5444AC`; docs/re/fight.md, "A rider at range", #4310). Its group's alarm that
+            // carries no target wakes it as the look does (`ai::alarm`, #4370).
             wait.woken = match wait.woken {
-                None if nearest.looked || mind.rides => Some(0),
+                None if nearest.looked || mind.rides || wait.roused => Some(0),
                 None => continue,
                 Some(ticks) => Some(ticks.saturating_add(1)),
             };
@@ -2051,6 +2058,9 @@ fn pursue(
             cast.flatten()
                 .or_else(|| mind.pursue(&sight, sighted, &mut minds.rng))
         };
+        if !chain_goes_on(pursued.as_ref()) {
+            mind.chains = false;
+        }
         // A boss's or a champion's decision at range, by which one still unfought takes the
         // hero's level (`npcs::first_fight`).
         if mind.decided_at_range()
@@ -2771,6 +2781,24 @@ fn pursue(
             }
         }
     }
+}
+
+/// Whether a strike that chained goes on into the pursuit's order `pursued`: a strike ordered at
+/// once, the attack action's sub-state 1 anew as its sub-state 2 ends (`0x4E4CF0`; docs/re/fight.md,
+/// "The strike's end and its chain"). Any other order, a come-on, a flight, a give-up or the
+/// leash, or none, ends the chain, so that the next bout's first strike opens anew: it may parry
+/// and it speaks.
+fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
+    matches!(
+        pursued,
+        Some(
+            Pursues::Strikes(Some(_))
+                | Pursues::Pushes {
+                    choice: Some(_),
+                    ..
+                }
+        )
+    )
 }
 
 /// The point a dryad of `0x20E` near its target at `target` may leap to (`0x4D86BC`, #2566), none
@@ -3891,9 +3919,10 @@ fn sent_by_alarm(
 /// start's bears by the boss 689, hostile guards without the flags' bit 0 that the hero's look
 /// does not wake, wake as the boss strikes one of them and take their guards' behaviour. A
 /// member in mid-shot that the alarm of a member that fights reaches takes it in its shots' chain
-/// and aims its playing shot at that member's foe (docs/re/fight.md, "The shots' chain", #3313).
-/// A member sent at a foe stands the ticks of the hit's entry ([`hit_entry`],
-/// `minds::Mind::enters`, #4300).
+/// and aims its playing shot at that member's foe (docs/re/fight.md, "The shots' chain", #3313);
+/// one dormant after its shot ([`crate::npcs::ShotEnded`]) is sent as an idle one is, or woken
+/// as the hero's look wakes it (#4370). A member sent at a foe stands the ticks of the hit's
+/// entry ([`hit_entry`], `minds::Mind::enters`, #4300).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -3903,9 +3932,10 @@ fn alarm(
     mut hits: MessageReader<crate::fight::Hit>,
     mut creatures: Query<(Entity, &mut Mind)>,
     ridden: Query<&crate::riding::Ridden>,
-    (mut shots, heroes): (
+    (mut shots, heroes, mut waits): (
         Query<&mut Strikes>,
         Query<(Entity, Option<&crate::fight::Holding>), With<Body>>,
+        Query<&mut crate::npcs::ShotEnded>,
     ),
 ) {
     let the_hero = heroes.iter().next().map(|(hero, _)| hero);
@@ -3958,10 +3988,26 @@ fn alarm(
                 }
                 continue;
             }
-            let heard = match fights {
-                Some(foe) => sent_by_alarm(&mut mind, entity, (group, foe), (entry, false)),
+            // One that the hero's look woke after its shot has taken its target up again, in the
+            // AI's state 8, which the alarm passes by (`0x46B17F`).
+            let wait = waits.get_mut(entity).ok();
+            if wait.as_ref().is_some_and(|wait| !wait.dormant()) {
+                continue;
+            }
+            let heard = match (fights, wait) {
+                (Some(foe), wait) => {
+                    let sent = sent_by_alarm(&mut mind, entity, (group, foe), (entry, false));
+                    if sent && wait.is_some() {
+                        commands.entity(entity).remove::<crate::npcs::ShotEnded>();
+                    }
+                    sent
+                }
+                (None, Some(mut wait)) if mind.group == Some(group) => {
+                    wait.roused = true;
+                    true
+                }
                 // Woken, its sight runs where it sees the hero (`0x46B336`, #3149).
-                None => {
+                (None, _) => {
                     let wakes = mind.wakes(group);
                     if wakes {
                         commands.entity(entity).insert(Woken);

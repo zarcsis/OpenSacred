@@ -14874,11 +14874,24 @@ fn paced(
 pub struct StrikeEnded;
 
 /// An NPC whose shot has just ended, standing dormant until the hero's look wakes it, or a
-/// rider's horse, and its decisions take it up again (`ai::pursue`; the ticks since its wake,
-/// none before it).
+/// rider's horse, or its group's alarm, and its decisions take it up again (`ai::pursue`); its
+/// group's alarm that carries a target sends it to its decision at once (`ai::think`,
+/// `ai::alarm`, #4370).
 #[derive(Component, Default)]
 pub struct ShotEnded {
+    /// The world's ticks since its wake, none before it.
     pub woken: Option<u8>,
+    /// Whether its group's alarm woke it, to take it up at the next tick as the hero's look does
+    /// (`0x46B336`).
+    pub roused: bool,
+}
+
+impl ShotEnded {
+    /// Whether it stands dormant still, its AI in the state 0 that its group's alarm reaches
+    /// (`0x46B17F`); woken, its idle handler has taken its target up, the AI's state 8.
+    pub fn dormant(&self) -> bool {
+        self.woken.is_none()
+    }
 }
 
 /// Plays each striking NPC's attack once, and at the first tick of the world past the clip's
