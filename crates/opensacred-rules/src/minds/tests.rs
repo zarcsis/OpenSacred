@@ -6449,3 +6449,51 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
     let thought = hunter.think(&senses, |to| to == at(0.0, 200.0), || true, &mut rng);
     assert!(thought.attacks && thought.foe == Some(2), "{thought:?}");
 }
+
+#[test]
+fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
+    // docs/re/fight.md, "Across a building's levels"; docs/re/ai.md, "The creatures' spells"
+    // (#4381): either refusal stops the maker and leaves its fight; after a cast its idle state
+    // takes its target up again at its next update by its own tests.
+    let senses = Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen: false,
+        here: Spot::default(),
+        hero: at(300.0, 0.0),
+        hero_moves: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+    };
+    // A goblin made by a fill, not woken, sent at the hero.
+    let fighting = || {
+        let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+        assert!(mind.sent_at());
+        assert!(mind.fighting());
+        mind
+    };
+    let mut rng = Rng::of(50, 40, 8);
+    // An art refused: dormant, its thought takes nothing up.
+    let mut art = fighting();
+    art.art_refused();
+    assert!(!art.fighting());
+    let thought = art.think(&senses, |_| true, || false, &mut rng);
+    assert!(!thought.attacks && !art.fighting());
+    // A cast refused: awake, its next thought takes the hero up again.
+    let mut cast = fighting();
+    cast.cast_refused();
+    assert!(!cast.fighting());
+    let thought = cast.think(&senses, |_| true, || false, &mut rng);
+    assert!(thought.attacks && cast.fighting());
+    // By its own tests: without a line and a door it stays out of the fight.
+    let mut blind = fighting();
+    blind.cast_refused();
+    let thought = blind.think(&senses, |_| false, || false, &mut rng);
+    assert!(!thought.attacks && !blind.fighting());
+}

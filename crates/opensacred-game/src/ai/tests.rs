@@ -1006,3 +1006,26 @@ fn open_field() -> Heights {
     }
     heights
 }
+
+#[test]
+fn a_refused_cast_or_art_stops_its_maker_and_leaves_its_fight() {
+    // docs/re/fight.md, "Across a building's levels" (#4381): its walk taken off, out of its fight
+    // with its foe.
+    let mut world = World::new();
+    let foe = world.spawn_empty().id();
+    for cast in [true, false] {
+        let maker = world.spawn(Walk::to(Vec3::X * 100.0, None, 70.0)).id();
+        let mut mind = Mind::new(Vec3::ZERO, 0x1, (false, true), None, [70.0, 180.0], (76, 2));
+        assert!(mind.send_at(foe));
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        refused(
+            &mut Commands::new(&mut queue, &world),
+            maker,
+            &mut mind,
+            cast,
+        );
+        queue.apply(&mut world);
+        assert!(world.get::<Walk>(maker).is_none());
+        assert!(!mind.fighting() && mind.foe().is_none());
+    }
+}
