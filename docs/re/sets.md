@@ -242,7 +242,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 46 | 3 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
 | 46 | 4 | the four resistance factors (+0xD6…+0xE2) | +curve(R…Ph/Fe/Ma/Gi, L)/100 (0.12 each at L 1) | {T9410}: +1 ; {T9410}: +1 | The Resistance skill's (11) curves at L = max(1, ⌊level/4⌋): each resistance factor += curve(R…k)/100, pace = ⌊pace + curve(R…SP)⌋ (0x565D70 with RoffPh/R__sPh/R__wPh … RoffSP/R_s_SP/R_w_SP). Values shown at level 0 (L 1); at level 40 (L 10): +0.8461, +0.69356 ×3, pace +3. |
 | 46 | 4 | pace (+0x40) | = ⌊pace + curve(R…SP, L)⌋ (+1 at L 1) | 〃 |  |
-| 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1 (readers 0x52278F, 0x543E58, not read). |
+| 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1 (reader 0x52278F, not read). |
 | 47 | 2 | skill 26's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9425}: +5 ; {T9425}: +11 |  |
 | 47 | 3 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
 | 47 | 4 | every art the creature holds: bonus byte | +⌊3·D⌋ (3/4/5/6/7) | {T1137}: +3 ; {T1137}: +7 | Every art the creature holds. |
@@ -381,7 +381,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 | bit | sets ≥ pieces | key of the line | readers found (by scans of `test`/`and` on `+0x148`/`+0x4F0`) |
 |---|---|---|---|
-| `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F`, `0x543E58` (not read) |
+| `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F` (not read) |
 | `0x2` | 39 ≥ 6 | `SET_SNOWEVER`, `FROSTSCHADEN` | the 0x7C2 group: the strike's whole damage × D (`0x5321AD`, `0x56D0C9`); `0x532237`; the weather event on change (`0x57D21B`) |
 | `0x10` | 56 ≥ 7 | `NOPOISEN` | `0x582DA6` (in the effects' adder `0x582D50`; not read) |
 | `0x40` | 44 ≥ 5 | `BLUTSCHADEN` | 0x7C2 group; `0x4E1058` |
@@ -391,7 +391,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x400` | 41 ≥ 6 | `DUNKELSCHADEN` | 0x7C2 group |
 | `0x800` | 52 ≥ 6 | `NOROOT` | the creature's query `0x4F` (`0x55D260` at `0x55DADC`), which five of the creatures' orders of a hold ask of their target (`0x4D53F9`, `0x4D619C`, `0x4D7BD5`, `0x4DA6AF`, `0x4D3536`): four of them turn the stone 25 or the plant cage 40, in one cast of three, onto the caster itself or onto the first creature of the hero's list of hostiles (`0xAD3CE0`) by a coin, and the mark 8's chooser's turn is lost (below, "The holds turned by set 52") |
 | `0x1000` | 55 ≥ 8 | `NOSTUNN` | the creature's query `0x50` (`0x55D260` at `0x55DB27`), which the knockback's event 3 asks (`0x531AE8`): with the bit, two knockbacks of three are refused (`rand() % 3` not 0; docs/re/arts.md, "The kicks") |
-| `0x2000` | 40 ≥ 4 | `TIERSCHRECK` | not found |
+| `0x2000` | 40 ≥ 4 | `TIERSCHRECK` | `0x543E4D`, the idle take-up, on the creature that weighs a Wood Elf, not on her (docs/re/fight.md, "Who fights: the test of the levels") |
 | `0x4000` | 58 ≥ 6 | `UI_SET_FLUCHT` | `0x4E1052` (the melee's flight, docs/re/fight.md) |
 | `0x8000` | 59 ≥ 6 | `UI_SET_FLIEGEN` | `0x519A5E` (the Daemon's 1094: its time `min(29 + L, 180)` times `1 + 0.4·D`, docs/re/arts.md, "The Daemon's"; its tooltip leaves the factor out), the one test of the bit that a scan of the loads and tests of `+0x4F0` and `+0x148` finds (read 2026-11-23 for #3136) |
 | `0x10000` | 51 ≥ 6 | T1098 | `0x57D153` (the recomputation) |

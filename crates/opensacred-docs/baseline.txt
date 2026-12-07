@@ -127,7 +127,7 @@ address crates/opensacred-rules/src/fight/magic.rs 3
 address crates/opensacred-rules/src/horses.rs 7
 address crates/opensacred-rules/src/minds.rs 62
 address crates/opensacred-rules/src/music.rs 5
-address crates/opensacred-rules/src/particles.rs 66
+address crates/opensacred-rules/src/particles.rs 65
 address crates/opensacred-rules/src/particles/tests.rs 1
 address crates/opensacred-rules/src/pick.rs 5
 address crates/opensacred-rules/src/potions.rs 5
@@ -374,7 +374,7 @@ line docs/re/daynight.md 8
 line docs/re/drawing.md 129
 line docs/re/effects.md 671
 line docs/re/equipment.md 14
-line docs/re/fight.md 214
+line docs/re/fight.md 213
 line docs/re/horses.md 48
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
