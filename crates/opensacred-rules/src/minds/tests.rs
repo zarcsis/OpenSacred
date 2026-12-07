@@ -4489,12 +4489,16 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         ranked: false,
     };
     let mut rider = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
-    assert!(rider.think(&senses, |_| false, || true, &mut rng).door);
+    assert!(
+        rider
+            .think(&senses, |_| false, || true, |_| true, &mut rng)
+            .door
+    );
     rider.gets_off_for_door();
     assert!(!rider.to_door() && !rider.awake);
     // Woken for its next decision, it thinks again, and the door in its way takes it on foot.
     rider.awake = true;
-    let thought = rider.think(&senses, |_| false, || true, &mut rng);
+    let thought = rider.think(&senses, |_| false, || true, |_| true, &mut rng);
     assert!(thought.door && rider.to_door());
 }
 
