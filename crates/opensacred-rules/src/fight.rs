@@ -300,7 +300,9 @@ impl Rank {
         }
     }
 
-    /// Its attack's and its defence's factors (`0x56B9AC`): `AWFak…` and `VWFak…`.
+    /// Its attack's and its defence's factors (`0x56B9AC`): `AWFak…` and `VWFak…`, which the
+    /// strike's resolution takes after the two's records and the defending clip, and the getters
+    /// too ([`Rules::getters`]).
     pub fn fight(self, rules: &Rules) -> [f32; 2] {
         match self {
             Self::Common | Self::Levelled => [1.0, 1.0],
@@ -1156,6 +1158,13 @@ impl Rules {
     /// creature not a hero give them (`0x56AA10`, `0x56AA90`), 0.65 on bronze.
     pub fn creatures_aw(&self) -> f32 {
         self.difficulty[0]
+    }
+
+    /// The factors by which the getters of a creature's attack and defence (`0x56AA10`,
+    /// `0x56AA90`) give them, of the rank `rank`: [`Self::creatures_aw`] times its rank's
+    /// ([`Rank::fight`]), which the creature's own values leave to the strike's resolution.
+    pub fn getters(&self, rank: Rank) -> [f32; 2] {
+        rank.fight(self).map(|factor| self.creatures_aw() * factor)
     }
 
     /// The most damage that a creature of level `level` deals a player in a strike (`0x56B130`
