@@ -584,11 +584,21 @@ fn engage(
         let attack_speed = combat.map_or(100.0, |combat| {
             opensacred_rules::arts::quickened(combat.speed, frenzy.map_or(0.0, |frenzy| frenzy.0))
         }) / 100.0;
-        // A shot at its attack speed times its chain, which a gun's takes none of (`0x4DCB80`,
-        // `0x4DCD0F`; [`ShotChain`], #3568).
+        // A shot at its attack speed times its chain, a gun's at its type's factor in place of
+        // the chain (`0x4DCB80`, `0x4DCD0F`; [`ShotChain`], #3568), the gun in its right hand.
         let gun = holding.is_some_and(|holding| holding.0.gun);
         let kept = chain.as_ref().map_or(1.0, |chain| chain.0);
-        let chained = attack_speed * if ranged && !gun { kept } else { 1.0 };
+        let chained = if ranged {
+            let gun = gun.then(|| {
+                the_hero
+                    .as_ref()
+                    .and_then(|the_hero| the_hero.armed.kind)
+                    .unwrap_or_default()
+            });
+            opensacred_rules::fight::shot_rate(attack_speed, kept, gun)
+        } else {
+            attack_speed
+        };
         // A shot of bolts at its own rate by the attack speed (`0x4DCB80`).
         let rate = |bolt: Option<Bolt>| bolt.map_or(chained, |bolt| bolt.rate(chained));
         let ticked = tick.seconds.is_some();

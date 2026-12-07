@@ -4602,6 +4602,29 @@ pub fn weapon_skill(class: u8, right: Option<u8>, weapons: &[(u8, u8)]) -> u8 {
     }
 }
 
+/// The weapon types whose gun's shot plays at [`SLOWER_GUN`] of its rate (`0x4DCD0F`–`0x4DCD64`):
+/// the musket 1849 among them.
+pub const SLOWER_GUNS: [u32; 4] = [1849, 1853, 1854, 1857];
+/// The factor of [`SLOWER_GUNS`]' shots' rate (the float at `0x890820`).
+pub const SLOWER_GUN: f32 = 0.8;
+/// The weapon type whose gun's shot plays at [`SLOW_GUN`] of its rate (`0x4DCD0F`–`0x4DCD64`).
+pub const SLOW_GUN_TYPE: u32 = 1856;
+/// The factor of [`SLOW_GUN_TYPE`]'s shots' rate (the float at `0x890D98`).
+pub const SLOW_GUN: f32 = 0.9;
+
+/// The rate of a shot's clip by its shooter's attack speed over 100 `speed` (`0x4DCB80`, its
+/// start `0x4DCCF7`–`0x4DCD64`; docs/re/fight.md, "The archers"): times its shots'
+/// chain `chain`, or for a gun of the weapon type `gun` no chain and the type's own factor,
+/// [`SLOWER_GUN`] or [`SLOW_GUN`], else 1.
+pub fn shot_rate(speed: f32, chain: f32, gun: Option<u32>) -> f32 {
+    match gun {
+        Some(kind) if SLOWER_GUNS.contains(&kind) => speed * SLOWER_GUN,
+        Some(SLOW_GUN_TYPE) => speed * SLOW_GUN,
+        Some(_) => speed,
+        None => speed * chain,
+    }
+}
+
 /// The attribute that an item's bonus of `effect` (the low 16 bits of its effect) raises
 /// (`0x5796A0`): 815 to 820 the attributes `a0`, `a2`, `a1`, `a3`, `a4`, `a5` in turn.
 fn attribute_of(effect: u32) -> Option<usize> {
