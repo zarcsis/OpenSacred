@@ -2118,7 +2118,8 @@ fn death(
         kills::gains(killed_by, raised, rises.is_some())
     };
     // A creature's kill, the hero's follower's too, whose raising may chain on it
-    // (`0x534D71`–`0x534E9B`); none where the victim rises again.
+    // (`0x534D71`–`0x534E9B`); none where the victim rises again. A raised victim's is told and
+    // earns its killer nothing, its event's amount 0 (`0x534857`).
     if !striker.hero && gains.earner.is_some() {
         kills.write(Kill {
             killer: hit.attacker,
@@ -2130,7 +2131,7 @@ fn death(
                 .unwrap_or(Worth([0, 0])),
             level: health.level,
             rank: rank_of,
-            earns: gains.earner == Some(Earner::Killer) && struck.worth.is_some(),
+            earns: gains.earner == Some(Earner::Killer) && gains.worth && struck.worth.is_some(),
         });
     }
     // The foe the hero or its follower kills, which the statistics window's last foe and
