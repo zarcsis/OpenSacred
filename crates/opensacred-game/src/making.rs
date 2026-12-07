@@ -2661,7 +2661,7 @@ fn make(
                         if !near || !mind.hostile() || health.current == 0 {
                             continue;
                         }
-                        if knocks_back(&mut dice.0, playing.level, mind) {
+                        if knocks_back(&mut dice.0, playing.level, mind, is_boss(&ranks, entity)) {
                             stung.push(entity);
                             let effect = opensacred_rules::fight::Effect {
                                 id: 35,
@@ -2731,7 +2731,12 @@ fn make(
                             });
                             // Its hit clip, roared at, knocked or not (`0x593770`, #3141).
                             hit_clip(&mut commands, entity, left);
-                            if knocks_back(&mut dice.0, playing.level, mind) {
+                            if knocks_back(
+                                &mut dice.0,
+                                playing.level,
+                                mind,
+                                is_boss(&ranks, entity),
+                            ) {
                                 commands
                                     .entity(entity)
                                     .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
@@ -3143,7 +3148,14 @@ fn make(
                                 ward: false,
                                 object: false,
                             });
-                            if !mind.big && knocks_back(&mut dice.0, playing.level, mind) {
+                            if !mind.big
+                                && knocks_back(
+                                    &mut dice.0,
+                                    playing.level,
+                                    mind,
+                                    is_boss(&ranks, entity),
+                                )
+                            {
                                 hit_clip(&mut commands, entity, arts::CANNON_KNOCK);
                                 commands
                                     .entity(entity)
@@ -3435,7 +3447,12 @@ fn make(
                                     share: factor,
                                     ..hit(entity, &playing)
                                 });
-                                if knocks_back(&mut dice.0, playing.level, mind) {
+                                if knocks_back(
+                                    &mut dice.0,
+                                    playing.level,
+                                    mind,
+                                    is_boss(&ranks, entity),
+                                ) {
                                     let seconds = arts::jump_stun(mind.level);
                                     // Its burning light for its hold, where the original's shows
                                     // at the Gladiator for 0.5 s (`0x5009F6`; docs/decisions/
@@ -3466,7 +3483,12 @@ fn make(
                                 {
                                     continue;
                                 }
-                                if knocks_back(&mut dice.0, playing.level, mind) {
+                                if knocks_back(
+                                    &mut dice.0,
+                                    playing.level,
+                                    mind,
+                                    is_boss(&ranks, entity),
+                                ) {
                                     commands
                                         .entity(entity)
                                         .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
@@ -3906,7 +3928,12 @@ fn make(
                             by: hero,
                             on: playing.target,
                         });
-                        let knocks = knocks_back(&mut dice.0, playing.level, mind);
+                        let knocks = knocks_back(
+                            &mut dice.0,
+                            playing.level,
+                            mind,
+                            is_boss(&ranks, playing.target),
+                        );
                         let record = arts.tables.weapon_arts.iter().find(|a| a.id == making.art);
                         if knocks
                             && let Some(left) = record.and_then(|record| {
@@ -4112,7 +4139,12 @@ fn make(
                         };
                         if let Some(left) = knockback
                             && let Ok((_, _, mind, _)) = creatures.get(chosen)
-                            && knocks_back(&mut dice.0, playing.level, mind)
+                            && knocks_back(
+                                &mut dice.0,
+                                playing.level,
+                                mind,
+                                is_boss(&ranks, chosen),
+                            )
                         {
                             commands
                                 .entity(chosen)
@@ -4200,27 +4232,26 @@ fn rundum_points(
     std::iter::once((right, true)).chain(left.map(|left| (left, false)))
 }
 
-/// Whether an art of the level in play `level` may knock back the creature of `mind` at all
-/// (`0x4FC9D0` above 0, `arts::knockback_chance`), as the club arrow asks.
-pub(crate) fn may_knock(level: u32, mind: &minds::Mind) -> bool {
-    arts::knockback_chance(
-        level,
-        (mind.creature, mind.level),
-        mind.flags & BOSS != 0,
-        mind.big,
-    ) > 0.0
+/// Whether an art of the level in play `level` may knock back the creature of `mind`, a boss
+/// where `boss` (its rank, [`is_boss`]), at all (`0x4FC9D0` above 0, `arts::knockback_chance`),
+/// as the club arrow asks.
+pub(crate) fn may_knock(level: u32, mind: &minds::Mind, boss: bool) -> bool {
+    arts::knockback_chance(level, (mind.creature, mind.level), boss, mind.big) > 0.0
 }
 
 /// Whether a kick's roll of 0 to 99, an art's of the level in play `level`, knocks back the
-/// creature of `mind` (`0x4FC9D0`, `arts::knockback_chance`).
-pub(crate) fn knocks_back(dice: &mut Rng, level: u32, mind: &Mind) -> bool {
-    let chance = arts::knockback_chance(
-        level,
-        (mind.creature, mind.level),
-        mind.flags & BOSS != 0,
-        mind.big,
-    );
+/// creature of `mind`, a boss where `boss` (its rank, [`is_boss`]) (`0x4FC9D0`,
+/// `arts::knockback_chance`).
+pub(crate) fn knocks_back(dice: &mut Rng, level: u32, mind: &Mind, boss: bool) -> bool {
+    let chance = arts::knockback_chance(level, (mind.creature, mind.level), boss, mind.big);
     to_f32(dice.below(100)) < chance
+}
+
+/// Whether the creature `entity` is a boss (`+0x1F4` bit `0x80000`), by its rank.
+pub(crate) fn is_boss(ranks: &Query<&fight::Ranked>, entity: Entity) -> bool {
+    ranks
+        .get(entity)
+        .is_ok_and(|rank| rank.0 == fight::Rank::Boss)
 }
 
 /// The item in a hero's hand that its hurled blades strike with (`0x5038F0`): the one in its
@@ -4461,9 +4492,6 @@ impl crate::doings::Saves for Knocked {
         Some(saved)
     }
 }
-
-/// A creature's flags word's bit of a boss (`+0x1F4` bit `0x80000`).
-const BOSS: u32 = 0x80000;
 
 /// Plays the hit clip of the creature `entity` that a knock of `strength` reaches, its slot 175 at
 /// three times the rate over its clip in play from the weight 0.25 whatever the creature, where
