@@ -1829,30 +1829,24 @@ fn pursue(
         // `0x4E0300`, `0x4DBFC0`; docs/re/fight.md, "At range: the AI's state 8"; seen 0.20 to
         // 0.45 s and 0.30 to 0.67 s from a shot's end to the next, #3312, and tick by tick, #3572).
         if let Some(mut wait) = shot_ended {
-            // A rider's horse wakes it in its shot's end's tick, and it takes its target up at
-            // the next, the first that finds the shot ended, whatever the look (`0x54443E`–
-            // `0x5444AC`; docs/re/fight.md, "A rider at range", #4310). Its group's alarm that
-            // carries no target wakes it as the look does (`ai::alarm`, #4370). A wake that finds
-            // its target the hero held ends its take-up, dormant still (`0x543E93`).
-            let taken_up = woken && !(mind.foe().is_none() && (knock_held || downed));
-            wait.woken = match wait.woken {
-                None if taken_up || mind.rides || wait.roused => Some(0),
-                None => continue,
-                Some(ticks) => Some(ticks.saturating_add(1)),
-            };
             // By its hands, not by its fight at range, which the ice druid's bolts' effects give it
-            // (#3571): one with no ranged weapon in hand searches a way to its target as its idle
-            // handler takes it up in the look's tick, which sets its standing clip to its pace's
-            // rate where the shot's end's blend is over (#3562, #3572), and shoots again a tick
-            // later than one with a bow.
+            // (#3571); its group's alarm that carries no target wakes it as the look does
+            // (`ai::alarm`, #4370).
+            let wakes = minds::ShotWakes {
+                woken,
+                held: mind.foe().is_none() && (knock_held || downed),
+                rides: mind.rides,
+                roused: wait.roused,
+            };
             let holds_ranged = arms.get(entity).is_ok_and(crate::npcs::Arms::ranged);
-            if wait
-                .woken
-                .is_some_and(|woken| minds::searches_after_shot(woken, holds_ranged))
-            {
+            let step = minds::after_shot(wait.woken, wakes, holds_ranged);
+            if wait.woken != step.woken {
+                wait.woken = step.woken;
+            }
+            if step.searches {
                 commands.entity(entity).insert(crate::npcs::SearchesWay);
             }
-            if wait.woken < Some(minds::shot_wake(holds_ranged)) {
+            if !step.decides {
                 continue;
             }
             commands.entity(entity).remove::<crate::npcs::ShotEnded>();
