@@ -581,7 +581,9 @@ fn poison(
 
 /// Makes the hero's attack, defence, damage, resistances, attack speed and regeneration anew with
 /// its effects whenever they change, at its level and with what it holds and wears, as its
-/// level-up makes them (`fight::level_up`).
+/// level-up makes them (`fight::level_up`); and as the right button's art changes, which its
+/// holds take for the art of the bar's right selected slot, whose arts' skills raise its casts'
+/// rate (`opensacred_rules::fight::Holds::art`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -589,19 +591,30 @@ fn poison(
 fn refit_hero(
     experience: Res<Experience>,
     rules: Res<Rules>,
+    selected: Option<Res<crate::making::Selected>>,
     mut hero: Option<ResMut<crate::hero::Hero>>,
     mut heroes: Query<
         (
             &Base,
-            Option<&Holding>,
-            &Effects,
+            Option<&mut Holding>,
+            Ref<Effects>,
             &mut Combat,
             &mut Regenerates,
         ),
-        (With<Body>, Changed<Effects>),
+        With<Body>,
     >,
 ) {
-    for (base, holding, effects, mut combat, mut regenerates) in &mut heroes {
+    let art = selected.and_then(|selected| selected.0).map(u32::from);
+    for (base, mut holding, effects, mut combat, mut regenerates) in &mut heroes {
+        let reselected = holding
+            .as_deref()
+            .is_some_and(|holding| holding.0.art != art);
+        if !effects.is_changed() && !reselected {
+            continue;
+        }
+        if reselected && let Some(holding) = holding.as_mut() {
+            holding.0.art = art;
+        }
         let level = experience.level;
         let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
         let skills = fight::hero_skills(base, level, &holds);
@@ -687,6 +700,49 @@ impl Plugin for EffectsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_heros_holds_take_the_right_buttons_art_as_it_changes() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Experience>()
+            .init_resource::<Rules>()
+            .insert_resource(crate::making::Selected(Some(13)))
+            .add_systems(Update, refit_hero);
+        let base = opensacred_rules::fight::Base::default();
+        let holds = opensacred_rules::fight::Holds::default();
+        let rules = opensacred_rules::fight::Rules::default();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Holding(holds.clone()),
+                Effects::default(),
+                Combat(opensacred_rules::fight::combat(
+                    &base,
+                    1,
+                    holds,
+                    &[],
+                    &rules,
+                )),
+                Regenerates(opensacred_rules::fight::Regenerates::new(0.0)),
+            ))
+            .id();
+        let art = |app: &App| {
+            app.world()
+                .get::<Holding>(hero)
+                .map(|holding| holding.0.art)
+        };
+        app.update();
+        assert_eq!(art(&app), Some(Some(13)));
+        app.world_mut().resource_mut::<crate::making::Selected>().0 = Some(200);
+        app.update();
+        assert_eq!(art(&app), Some(Some(200)));
+        app.world_mut().resource_mut::<crate::making::Selected>().0 = None;
+        app.update();
+        assert_eq!(art(&app), Some(None));
+    }
 
     #[test]
     fn a_dead_or_dying_bearers_poison_ends_at_once_and_a_living_ones_goes_on() {

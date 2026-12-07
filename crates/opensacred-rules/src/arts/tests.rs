@@ -1326,6 +1326,15 @@ fn every_bleeding_strikes_as_an_effects_tick_but_the_kisss() {
 }
 
 #[test]
+fn the_arts_skills_of_the_flag_1_raise_their_own_arts_casts_rate() {
+    // docs/re/arts.md, "The regeneration": the skills 1, 15 to 19, 26, 28 and 29.
+    assert!(raises_casts(1, 13) && raises_casts(19, 42) && raises_casts(29, 55));
+    assert!(raises_casts(26, 1047) && raises_casts(28, 1033));
+    assert!(!raises_casts(20, 1023) && !raises_casts(27, 1047) && !raises_casts(31, 55));
+    assert!(!raises_casts(1, 1000) && !raises_casts(15, 13));
+}
+
+#[test]
 fn the_kiss_sends_a_skull_whose_curse_bleeds_its_value_about_once_a_second() {
     let kiss = WeaponArt {
         factor: [1.0, 0.1],

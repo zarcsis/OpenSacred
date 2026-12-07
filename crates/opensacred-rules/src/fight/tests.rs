@@ -1465,6 +1465,31 @@ fn the_three_speeds_are_held_within_220_or_260_and_above_80_or_100() {
 }
 
 #[test]
+fn an_arts_skill_raises_its_selected_arts_casts_rate_by_the_ranged_speed_curve() {
+    // docs/re/arts.md, "The regeneration": the skill 1 at 10 raises the casts' rate of an art of
+    // its list in the bar's right selected slot by the ranged combat's speed curve, 34.
+    let rules = Rules::default();
+    let seraphim = Base {
+        id: 1,
+        attributes: [18, 15, 21, 15, 10, 15],
+        ..Base::default()
+    };
+    let cast = |art, skills: &[(u8, u32)]| {
+        let holds = Holds {
+            art,
+            ..Holds::default()
+        };
+        combat_with(&seraphim, 1, holds, skills, &[], &rules).cast
+    };
+    let plain = cast(None, &[(1, 10)]);
+    assert_eq!(cast(Some(13), &[(1, 10)]), plain + 34.0);
+    assert_eq!(cast(Some(1000), &[(1, 10)]), plain);
+    // The skill 20, of no flag 1, raises nothing; nor does the skill at 0.
+    assert_eq!(cast(Some(1023), &[(20, 10)]), plain);
+    assert_eq!(cast(Some(13), &[(1, 0)]), plain);
+}
+
+#[test]
 fn the_mages_spells_take_his_magic_part_his_lore_and_his_staffs_fire() {
     // The Mage of a new game, as the original's driver read him (#672): `+0x96` 1 and
     // `+0xB6` 0.5273427, 0.92734265, 0.5273427 and 0.5273427, his attributes' magic part
