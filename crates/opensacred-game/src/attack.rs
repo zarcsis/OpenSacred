@@ -581,8 +581,11 @@ fn engage(
                 .and_then(|(_, _, mind, _)| mind)
                 .map_or(minds::SIZE, |mind| mind.size()),
         );
-        // The level it stands on, which the hero's way to it is tested on (`0x4F8560`).
+        // The level it stands on, which the hero's way to it is tested on (`0x4F8560`), and
+        // whether the hero stands on it, its layer and its floor, on which alone its melee
+        // strikes (`0x4E1DE8`–`0x4E1E12`; docs/re/fight.md, "Across a building's levels", #4379).
         let onto = target.and_then(|(.., way)| way).map(|way| way.level);
+        let levels_meet = onto.is_none_or(|onto| onto == body.level());
         // A ranged fighter or a mage, which set 60's cages take (`0x4E07D2`).
         let bindable = target
             .and_then(|(_, _, mind, _)| mind)
@@ -895,7 +898,7 @@ fn engage(
                 let comes_on = if ranged {
                     minds::hero_comes_on_to_shoot(false, distance, true)
                 } else {
-                    minds::hero_comes_on(false, distance, reach)
+                    minds::hero_comes_on(false, distance, reach, levels_meet)
                 };
                 if !comes_on {
                     body.stop();
@@ -948,7 +951,7 @@ fn engage(
         let comes_on = if ranged {
             minds::hero_comes_on_to_shoot(attack.at_once, distance, attack.phase == Phase::ComesOn)
         } else {
-            minds::hero_comes_on(attack.at_once, distance, reach)
+            minds::hero_comes_on(attack.at_once, distance, reach, levels_meet)
         };
         if comes_on {
             body.send_to(aimed, onto);
