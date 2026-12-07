@@ -4814,8 +4814,8 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         hero_size: SIZE,
         dt: 0.01,
         seen: false,
-        here: Spot::default(),
-        hero: at(500.0, 0.0),
+        here: at(1_000.0, 0.0),
+        hero: at(1_500.0, 0.0),
         hero_moves: false,
         takes_on: false,
         walking: false,
@@ -4831,7 +4831,14 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         ..senses
     };
     let attacks = |flags: u32, group: Option<u32>, senses: &Senses, clear: bool| {
-        let mut mind = Mind::new(Spot::default(), flags, (false, true), None, SPEEDS, (76, 8));
+        let mut mind = Mind::new(
+            at(1_000.0, 0.0),
+            flags,
+            (false, true),
+            None,
+            SPEEDS,
+            (76, 8),
+        );
         mind.group = group;
         let thought = mind.think(senses, |_| clear, || false, &mut Rng::of(50, 40, 8));
         assert_eq!(thought.attacks, mind.fighting);
@@ -4846,7 +4853,7 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
     assert!(attacks(0x1 | SIGHT, Some(4), &senses, true));
     // Spared, it goes on as one that passed: within 800 and on a line alone.
     let far = Senses {
-        hero: at(800.0, 0.0),
+        hero: at(1_800.0, 0.0),
         ..ranked
     };
     assert!(!attacks(0x1, None, &far, true));
