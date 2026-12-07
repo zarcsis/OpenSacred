@@ -384,7 +384,7 @@ const TURNS_STRIKERS: u16 = 0x80;
 /// item's or an effect's object's, which land in no creature's update; in its attacker's update
 /// for a strike's and for the hero's gun's shot (`gun`), which strikes as its clip begins.
 pub(crate) fn hit_entry(hit: &crate::fight::Hit, gun: bool) -> Entry {
-    if hit.object || hit.hurled || (hit.ranged && !gun) {
+    if hit.object || hit.hurled().is_some() || (hit.ranged && !gun) {
         Entry::Between
     } else {
         Entry::Sent
@@ -2079,13 +2079,11 @@ fn pursue(
                     ranged: false,
                     art: None,
                     fixed: Some(minds::STRUCK_DOWN),
-                    sure: true,
-                    poison: false,
+                    kind: crate::fight::Kind::StruckDown,
+                    word: crate::fight::Word::StruckDown,
                     ward: false,
-                    hurled: false,
                     object: false,
                     mount: false,
-                    marks: true,
                 });
             }
             Pursues::Flees(to) => {
@@ -2179,13 +2177,11 @@ fn pursue(
                         ranged: false,
                         art: None,
                         fixed: None,
-                        sure: false,
-                        poison: false,
+                        kind: crate::fight::Kind::Plain,
+                        word: crate::fight::Word::None,
                         ward: false,
-                        hurled: false,
                         object: false,
                         mount: false,
-                        marks: false,
                     });
                     world.write_message(crate::hit_sparks::Spark {
                         art: PASS_SPARKS,
@@ -2231,13 +2227,11 @@ fn pursue(
                         ranged: false,
                         art: None,
                         fixed: None,
-                        sure: false,
-                        poison: false,
+                        kind: crate::fight::Kind::Plain,
+                        word: crate::fight::Word::None,
                         ward: false,
-                        hurled: false,
                         object: false,
                         mount: false,
-                        marks: false,
                     });
                 }
                 commands
@@ -2541,13 +2535,11 @@ fn pursue(
                     ranged: false,
                     art: None,
                     fixed: None,
-                    sure: false,
-                    poison: false,
+                    kind: crate::fight::Kind::Plain,
+                    word: crate::fight::Word::None,
                     ward: false,
-                    hurled: false,
                     object: false,
                     mount: false,
-                    marks: false,
                 });
                 if aimed == the_hero {
                     commands.queue(move |world: &mut World| {

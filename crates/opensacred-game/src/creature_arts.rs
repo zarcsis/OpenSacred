@@ -343,13 +343,11 @@ fn strike(
                 ranged: false,
                 art: Some(makes.level),
                 fixed: None,
-                sure: false,
-                poison: false,
+                kind: fight::Kind::Art,
+                word: fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: false,
-                marks: true,
             });
         }
     }
@@ -899,17 +897,15 @@ fn daggers(
                 target: flight.target,
                 share: flight.art.1,
                 ranged: false,
-                art: Some(flight.art.0),
-                fixed: Some(fixed),
                 // The arts' roll by the thrower's `A` while it makes its volley, none after
                 // (`0x56BF8E`..`0x56BFCB`, #3416).
-                sure: !in_art,
-                poison: false,
+                art: in_art.then_some(flight.art.0),
+                fixed: None,
+                kind: fight::Kind::Hurled(fixed),
+                word: fight::Word::None,
                 ward: false,
-                hurled: true,
                 object: false,
                 mount: false,
-                marks: true,
             });
         } else if share < 1.0 {
             continue;
@@ -1102,8 +1098,8 @@ mod tests {
         assert_eq!((struck[0].attacker, struck[0].target), (thrower, hero));
         assert_eq!((struck[0].art, struck[0].share), (Some(3), 1.5));
         // Its thrower makes its volley still: the arts' roll.
-        assert!(!struck[0].sure);
-        let fixed = struck[0].fixed.unwrap();
+        assert_eq!(struck[0].landing(), crate::fight::Landing::Art(3));
+        let fixed = struck[0].hurled().unwrap();
         assert!((2.0..=4.0).contains(&fixed[0]), "{fixed:?}");
         assert!(app.world().get_entity(dagger).is_err());
         // A fresh dagger in its hand, and one more to throw after it.
@@ -1160,7 +1156,7 @@ mod tests {
         let struck = &app.world().resource::<Struck>().0;
         assert_eq!(struck.len(), 1, "{struck:?}");
         assert_eq!(struck[0].attacker, thrower);
-        assert!(struck[0].sure);
+        assert_eq!(struck[0].landing(), crate::fight::Landing::Sure);
     }
 
     #[test]

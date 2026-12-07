@@ -149,13 +149,11 @@ fn a_struck_guard_runs_off_from_the_living_foe_it_fights_and_the_others_stand() 
             ranged: false,
             art: None,
             fixed: None,
-            sure: false,
-            poison: false,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount: false,
-            marks: false,
         });
     }
     app.update();
@@ -205,13 +203,11 @@ fn the_heros_follower_struck_by_a_goblin_turns_on_it_and_not_on_the_hero() {
         ranged: false,
         art: None,
         fixed: None,
-        sure: true,
-        poison: false,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     };
     let struck = follower(&mut app, hero);
     let by_the_hero = follower(&mut app, hero);
@@ -256,13 +252,11 @@ fn a_dormant_goblin_struck_by_the_hero_turns_on_it() {
         ranged: false,
         art: None,
         fixed: None,
-        sure: true,
-        poison: false,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     let mind = app.world().get::<Mind>(goblin).unwrap();
@@ -403,13 +397,11 @@ fn a_groups_alarm_leaves_a_follower_its_foe() {
         ranged: false,
         art: None,
         fixed: None,
-        sure: false,
-        poison: false,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     // The fellow comes at the hero; the archer, of no group, keeps its foe.
@@ -458,13 +450,11 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
         ranged: false,
         art: None,
         fixed: None,
-        sure: false,
-        poison: false,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     // The event goes on to the rider, which fights the skeleton's foe; the horse fights not.

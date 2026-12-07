@@ -200,13 +200,11 @@ fn spread(
                     ranged: false,
                     art: Some(blasting.art_level),
                     fixed: None,
-                    sure: false,
-                    poison: false,
+                    kind: fight::Kind::Art,
+                    word: fight::Word::None,
                     ward: false,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: true,
                 });
             }
             if crate::making::knocks_back(&mut dice.0, blasting.art_level, mind) {

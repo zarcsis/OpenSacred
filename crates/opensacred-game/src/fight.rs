@@ -28,7 +28,9 @@ use crate::spawning::Rng;
 /// its attacker, its target and its share of the strike, 0.5 for each hit of two (docs/re/fight.md,
 /// "Melee: the AI's state 4", "A strike's resolution"), whether it is a hit at range, an
 /// arrow's (`arrows`), with the bow in its attacker's hand (`0x5BB010`), and for a strike of a
-/// combat art of the second table its level in play, its factor the share (`making`, #509).
+/// combat art of the second table its level in play, its factor the share (`making`, #509); its
+/// record's fixed damages, kind and second word, which the resolution asks ([`Hit::marks`],
+/// [`Hit::ticks`]; docs/re/fight.md, "The strikes' kinds").
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
     pub attacker: Entity,
@@ -36,25 +38,19 @@ pub struct Hit {
     pub share: f32,
     pub ranged: bool,
     pub art: Option<u32>,
-    /// Fixed damages of the four kinds in place of the attacker's (the event 5's, as the
-    /// Vampiress's claw jump and the Seraphim's bolts send them).
+    /// The record's fixed damages of the four kinds (`+0x0C` to `+0x12`) in place of the
+    /// attacker's (the event 5's, as the Vampiress's claw jump and the Seraphim's bolts send
+    /// them), which land without the hit chance's roll; four that come to 0 leave the attacker's
+    /// own strike ([`Hit::fixed_damages`]).
     pub fixed: Option<[f32; 4]>,
-    /// Whether it lands without the hit chance's roll (the event 5 of the Gladiator's 1016's
-    /// effect and of the Seraphim's bolts; seen, #854).
-    pub sure: bool,
-    /// Whether it is a poison's own strike, the event 5 of the kind 0 whose second word (`+0x18`)
-    /// is 17 (`0x5607C3`), which poisons no more (`0x56DFB3`; #1354).
-    pub poison: bool,
+    /// The record's kind (`+0x14`).
+    pub kind: Kind,
+    /// The record's second word (`+0x18`).
+    pub word: Word,
     /// Whether it is the strike of a spell's object that asks its target's magic defence first
     /// (`0x561860`, the sets' M17, #2277; `opensacred_rules::spells::warded`), which may turn it
     /// aside whole.
     pub ward: bool,
-    /// Whether it is the hit of a hurled item (`hurled`, the Gladiator's 1013): an event of no
-    /// fixed damages whose resolution puts the item's own damages, [`Self::fixed`], in the place
-    /// of the four that the attacker's attack record rolled (`0x56B130` at `0x56BC81`), so that
-    /// they take neither the record's raises (the survival's, `0x56A50F`) nor the fixed damages'
-    /// (`0x56C156`), the hit's roll that of the attacker's own strike.
-    pub hurled: bool,
     /// Whether it is the strike of an effect's object, a spell's or another FX object's
     /// (`0x5ABD80` at `0x5ABE3F`–`0x5ABE5D`), whose record names the object for its weapon, of the
     /// category 12: it plays no sound at its target and calls no line of the struck one
@@ -65,13 +61,97 @@ pub struct Hit {
     /// horse and its rider each take (docs/re/fight.md, "The mount's and the rider's share",
     /// #3586).
     pub mount: bool,
-    /// Whether its record's kind (`+0x14`) is not 0 (docs/re/fight.md, "The strikes' kinds"): a
-    /// combat art's strike of an executor's, a bow art's arrow at its hit, a thrown item's, a blow
-    /// of a creature that the Dwarf's 1083 throws, the Daemon's blast 1168, the horse's strike at a
-    /// big creature and set 58's kill, but the Vampiress's bite 1030 and her 1032 at its landing
-    /// and the Dwarf's cannon 1087; a death by it marks the struck one (`0x532AF5`,
+}
+
+/// The kind of a hit's record (`+0x14`; docs/re/fight.md, "The strikes' kinds"), which the
+/// resolution `0x56B130` asks for the hit's roll and the thrown item's damages.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Kind {
+    /// 0: the attack action's plain hit, a creature's melee, a plain arrow, a gun's shot, the
+    /// spells', the traps' and the effects' objects, the effects' ticks, the trample's knocks, the
+    /// Vampiress's bite 1030 and her 1032 at its landing and the Dwarf's cannon 1087; the plain
+    /// hit's roll (`0x56C0C7`).
+    #[default]
+    Plain,
+    /// 1: a combat art's strike of an executor's, a bow art's arrow at its hit, the Daemon's blast
+    /// 1168 and the horse's strike at a big creature; the arts' roll, or none with no art in play
+    /// (`0x56BF84`).
+    Art,
+    /// 2: the blow of a creature that the Dwarf's 1083 throws, at what it meets (`0x44F17A`).
+    Flung,
+    /// 3: a thrown item's (the Gladiator's 1013, a creature's dagger, `0x44E53F`), its own
+    /// damages taking the place of the four that the attacker's record rolled (`0x56BC81`), so
+    /// that they take neither the record's raises (the survival's, `0x56A50F`) nor the fixed
+    /// damages' (`0x56C156`).
+    Hurled([f32; 4]),
+    /// `0xFF`: set 58's kill of a creature that would flee its bearer (`0x4E10DA`).
+    StruckDown,
+}
+
+/// The second word of a hit's record (`+0x18`; docs/re/fight.md, "The strikes' kinds").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Word {
+    /// 0: a strike of no effect's tick.
+    #[default]
+    None,
+    /// 17: an effect's tick, the poison's own strike (`0x5607C3`; #1354), which meets no
+    /// resistance (`0x56B6AA`), leeches nothing (`0x5708DA`) and poisons no more (`0x56DFB3`).
+    Tick,
+    /// `0xFF`, beside the kind `0xFF` ([`Kind::StruckDown`], `0x4E10DA`).
+    StruckDown,
+}
+
+/// How a hit's roll is asked (`0x56B130`; docs/re/fight.md, "A strike's resolution").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Landing {
+    /// It lands without a roll.
+    Sure,
+    /// The plain hit's roll (`0x56C0C7`).
+    Plain,
+    /// The arts' roll of the art's level in play (`0x56BF84`).
+    Art(u32),
+}
+
+impl Hit {
+    /// Its fixed damages where their four come to more than 0 (`0x56B939`): a record of fixed
+    /// damages that come to 0 is its attacker's own strike, its damages rolled and its hit chance
+    /// asked (`0x56B130` at `0x56B1B9`; #1856), the big demons' laser and fire.
+    pub fn fixed_damages(&self) -> Option<[f32; 4]> {
+        self.fixed
+            .filter(|fixed| fixed.iter().any(|damage| damage.trunc() != 0.0))
+    }
+
+    /// The thrown item's own damages of a record of the kind 3 ([`Kind::Hurled`]).
+    pub fn hurled(&self) -> Option<[f32; 4]> {
+        match self.kind {
+            Kind::Hurled(damages) => Some(damages),
+            _ => None,
+        }
+    }
+
+    /// Whether a death by it marks the struck one: its record's kind is not 0 (`0x532AF5`,
     /// [`KnockMarks::SECOND`]).
-    pub marks: bool,
+    pub fn marks(&self) -> bool {
+        self.kind != Kind::Plain
+    }
+
+    /// Whether it is an effect's tick, of the second word 17 ([`Word::Tick`]).
+    pub fn ticks(&self) -> bool {
+        self.word == Word::Tick
+    }
+
+    /// How its roll is asked: none for fixed damages (`0x56B939`), the plain hit's for the kind 0
+    /// (`0x56C0C7`), the arts' for any other where an art is in play, else none (`0x56BF84`).
+    pub(crate) fn landing(&self) -> Landing {
+        if self.fixed_damages().is_some() {
+            return Landing::Sure;
+        }
+        match (self.kind, self.art) {
+            (Kind::Plain, _) => Landing::Plain,
+            (_, Some(level)) => Landing::Art(level),
+            (_, None) => Landing::Sure,
+        }
+    }
 }
 
 /// A strike from nobody, an attacker's id of 0: a fire smoke's or a bursting geyser's (`fx`,
@@ -288,7 +368,7 @@ pub struct Struck {
 /// The shooter of a hit where it is a shot of a ranged weapon ([`Struck::shooter`]): an arrow's or a
 /// gun's, of no fixed damages, where a spit's carries its own.
 fn shooter(hit: &Hit) -> Option<Entity> {
-    (hit.ranged && hit.fixed.is_none()).then_some(hit.attacker)
+    (hit.ranged && hit.fixed_damages().is_none()).then_some(hit.attacker)
 }
 
 /// A creature killed by another that is no hero (#690): the killer, which earns the victim's
@@ -519,17 +599,7 @@ pub(crate) fn resolve(
 ) {
     let difficulty = difficulty.map_or_else(Default::default, |difficulty| difficulty.0);
     for hit in hits.read() {
-        // An event of fixed damages whose whole four sum to 0 is its attacker's own strike, its
-        // damages rolled and its hit chance asked (`0x56B130` at `0x56B1B9`; #1856): the big
-        // demons' laser and fire. A hurled item's damages are its own, whatever they sum to.
-        let hit = &match hit.fixed {
-            Some(fixed) if !hit.hurled && fixed.iter().all(|damage| damage.trunc() == 0.0) => Hit {
-                fixed: None,
-                sure: false,
-                ..*hit
-            },
-            _ => *hit,
-        };
+        let fixed = hit.fixed_damages();
         // The attacker's own health, which its wounds' damage takes (`0x549460`).
         let attacker_health = targets
             .get(hit.attacker)
@@ -621,7 +691,7 @@ pub(crate) fn resolve(
                 // The ward flashes its object (`0x562254`, #3172); the spellproof's shares the
                 // spell among the creatures hostile to its bearer too.
                 if let Turned::Effect { art, value } = turned {
-                    let (bearer, damages) = (hit.target, hit.fixed);
+                    let (bearer, damages) = (hit.target, fixed);
                     commands.queue(move |world: &mut World| {
                         if art == opensacred_rules::spells::SPELLPROOF
                             && let Some(damages) = damages
@@ -698,7 +768,7 @@ pub(crate) fn resolve(
         };
         let (striker_undead, struck_undead) = (is_undead(mind), is_undead(victim));
         let mut striking = attacker.0;
-        if hit.fixed.is_none() || hit.hurled {
+        if fixed.is_none() {
             let against = HurledAt {
                 thrower: attacker_type,
                 ..opponent(hero_hit, victim, (guarded, arms, seat))
@@ -715,7 +785,7 @@ pub(crate) fn resolve(
                 striker_undead,
             );
             let raised = striking.striking_with(&add);
-            striking = if hit.hurled {
+            striking = if hit.hurled().is_some() {
                 opensacred_rules::fight::Combat {
                     attack: raised.attack,
                     ..striking
@@ -724,7 +794,7 @@ pub(crate) fn resolve(
                 raised
             };
         }
-        if !hit.poison {
+        if !hit.ticks() {
             let against = HurledAt {
                 thrower: target_type,
                 ..opponent(hero, mind, (holding, caster_arms, saddle))
@@ -747,7 +817,7 @@ pub(crate) fn resolve(
         // A poison's own strike makes no record of the struck one against its attacker, which
         // gives the resistances, so that it meets none (`0x56B6AA`, `0x56B929`; docs/re/fight.md,
         // "The poison", #3482).
-        if hit.poison {
+        if hit.ticks() {
             defender.resistance = [0.0; opensacred_rules::fight::KINDS];
         }
         // The Dwarf's steel pierces what he strikes: its physical resistance over the effect's
@@ -797,18 +867,18 @@ pub(crate) fn resolve(
                 hit.attacker, hit.target
             );
         }
-        if let Some(fixed) = hit.fixed {
+        if let Some(fixed) = fixed.or(hit.hurled()) {
             attacker.damage = fixed.map(|damage| [damage; 2]);
         }
         // A hurled item's damages are put in after the difficulty's factors, so that a
         // creature's hurl at the hero takes no `ProzDmg` (`0x56BBB8`, `0x56BC81`).
-        if hit.hurled {
+        if hit.hurled().is_some() {
             blow.rolled = 1.0;
         }
         // The survival bonus of its counter: the hero's four damages, or its strike's fixed
         // ones, raised by half its curve and set 28's part (`0x56A50F`, `0x56C156`; #1761); not a
         // hurled item's, which take the place of the record's raised ones (#3382).
-        if side == Some(Side::Attacker) && !hit.hurled {
+        if side == Some(Side::Attacker) && hit.hurled().is_none() {
             let set = holding.map_or(0.0, |holding| holding.0.sets.survival);
             let minutes = played.as_deref().map_or(0, crate::drops::Survival::minutes);
             let raise = opensacred_rules::fight::survival_raise(minutes, set);
@@ -872,8 +942,8 @@ pub(crate) fn resolve(
         // creatures, which wear no item of it (**hypothesis** for the blades, the shells and the
         // creatures' strikes, whose weapons the original tests by their category).
         if hero
-            && !hit.sure
-            && hit.fixed.is_none()
+            && hit.landing() != Landing::Sure
+            && hit.hurled().is_none()
             && !(hit.ranged && hit.art.is_some())
             && let Some(holding) = holding.filter(|holding| holding.0.weapon)
         {
@@ -907,22 +977,22 @@ pub(crate) fn resolve(
             mind.is_some_and(|mind| mind.class == opensacred_rules::undead::CLASS)
         };
         let undead_marked = undead_marked
-            || ((hit.fixed.is_none() || hit.hurled)
+            || (fixed.is_none()
                 && undead(victim)
                 && marks(holding, caster_arms, mind.map_or(0, |mind| mind.creature)));
         if undead_marked {
             commands.entity(hit.target).insert(crate::undead::Marked);
         }
-        if !hit.poison
+        if !hit.ticks()
             && undead(mind)
             && marks(guarded, arms, victim.map_or(0, |victim| victim.creature))
         {
             commands.entity(hit.attacker).insert(crate::undead::Marked);
         }
-        let landed = match (hit.sure, hit.art) {
-            (true, _) => Some(sure_landed(&attacker, &defender, blow, &mut dice.0)),
-            (false, Some(art)) => art_landed(&attacker, &defender, blow, art, &mut dice.0),
-            (false, None) => strike_landed(&attacker, &defender, blow, &mut dice.0),
+        let landed = match hit.landing() {
+            Landing::Sure => Some(sure_landed(&attacker, &defender, blow, &mut dice.0)),
+            Landing::Art(art) => art_landed(&attacker, &defender, blow, art, &mut dice.0),
+            Landing::Plain => strike_landed(&attacker, &defender, blow, &mut dice.0),
         };
         // At the target, the striker's weapon's hit or parry (`0x5320B2`, #712), none for an
         // object's strike (#3471).
@@ -987,7 +1057,7 @@ pub(crate) fn resolve(
         }
         // Its poison, where it passes the target's resistance (`0x56DFB3`, #1354); none of the
         // poison's own strikes, of the kind 17.
-        if !hit.poison
+        if !hit.ticks()
             && let Some(poison) = poisons(&landed, &mut dice.0)
         {
             let source = hit.attacker;
@@ -1005,7 +1075,7 @@ pub(crate) fn resolve(
         }
         // The mark that the breath's fires spare, of a wearer of sets 27 or 31, where its fire
         // passes the target's resistance (`0x56E0A4`, #3438); none of the poison's own strikes.
-        if !hit.poison
+        if !hit.ticks()
             && holding.is_some_and(|holding| holding.0.sets.marks_for_fire())
             && let Some(seconds) = opensacred_rules::fight::spared_by_fire(&landed)
         {
@@ -1285,7 +1355,7 @@ pub(crate) fn resolve(
         // health held before, by their distance, but from a poison's strike
         // (`0x5708D3`–`0x570A80`); its beam (the variant 2) goes from its spine to a bone of the
         // struck one's at random, with `SPELL_LASER` at the struck one.
-        let life = if hit.poison {
+        let life = if hit.ticks() {
             0.0
         } else {
             opensacred_rules::fight::leech(
@@ -1442,7 +1512,7 @@ pub(crate) fn resolve(
         if health.current == 0 {
             // A death by a strike whose record's kind is not 0 marks the struck one, a hero or
             // not, before its dying roll of the blood fountain (`0x532AEE`–`0x532AF5`).
-            if hit.marks {
+            if hit.marks() {
                 let marks = knock_marks.copied().unwrap_or_default().marked();
                 commands.entity(hit.target).insert(marks);
             }
@@ -1456,7 +1526,8 @@ pub(crate) fn resolve(
             // A magic skeleton or an undead goblin may rise again, a skeleton draining a lower
             // killer (`0x532BD6`, #1199): no kill.
             let rank_of = rank.map_or(Rank::Common, |rank| rank.0);
-            let plain = hit.art.is_none() && !hit.ranged;
+            // Not followed (#4363): the original's chance is cut by the record's kind not 0.
+            let plain = hit.art.is_none() && !hit.ranged && hit.hurled().is_none();
             // The killer's potions' effects: the purple's banishes the undead, the blue's adds
             // to the experience (#1353).
             let killer = effects
