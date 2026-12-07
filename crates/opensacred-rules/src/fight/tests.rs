@@ -239,6 +239,50 @@ fn a_type_without_a_record_is_made_as_the_originals_crab() {
     assert!(near(values.resistance[3], 0.8 * 1.172_337_3), "{values:?}");
 }
 
+/// A creature's base of the bytes `attributes`, unhardened.
+fn bytes(attributes: [u8; 6]) -> Base {
+    Base {
+        attributes,
+        ..Base::default()
+    }
+}
+
+#[test]
+fn a_hostile_creatures_most_health_takes_its_hardened_toughness() {
+    // The goblin warrior 76 (b0 15, b3 12), hostile, before the skill, the rank and the factors:
+    // `b3` 18 on platinum and 24 on niobium, which `S` and `g` take (`0x579B5B`, `0x579C04`,
+    // `0x5658F0`; #4446).
+    let rules = Rules::default();
+    let goblin = |hardened| Base {
+        attributes: [15, 0, 0, 12, 0, 0],
+        hardened,
+        ..Base::default()
+    };
+    let hardenings = [Hardened::No, Hardened::Platinum, Hardened::Niobium];
+    for (level, most) in [
+        (1, [69, 89, 106]),
+        (10, [191, 245, 288]),
+        (30, [631, 788, 911]),
+    ] {
+        let got =
+            hardenings.map(|hardened| most_health(&goblin(hardened), level, &[], 1.0, &rules));
+        assert_eq!(got, most, "at level {level}");
+        // Held, without items, the same: the hardened `a3` over the hardened grown `b3` adds
+        // nothing.
+        let held = hardenings.map(|hardened| {
+            most_health_held(
+                &goblin(hardened),
+                level,
+                &Holds::default(),
+                &[],
+                1.0,
+                &rules,
+            )
+        });
+        assert_eq!(held, most, "held at level {level}");
+    }
+}
+
 #[test]
 fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     let rules = Rules::default();
@@ -246,8 +290,14 @@ fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     let base = [20, 0, 10, 15, 0, 0];
     let g = 1.5 + f64::from(HEALTH_EXPONENT) * 25.0;
     let expected = (35.0_f64.powf(g) * 10.0 / 31.0).floor();
-    assert_eq!(f64::from(most_health(base, 1, &[], 1.0, &rules)), expected);
-    assert!(most_health(base, 10, &[], 1.0, &rules) > most_health(base, 1, &[], 1.0, &rules));
+    assert_eq!(
+        f64::from(most_health(&bytes(base), 1, &[], 1.0, &rules)),
+        expected
+    );
+    assert!(
+        most_health(&bytes(base), 10, &[], 1.0, &rules)
+            > most_health(&bytes(base), 1, &[], 1.0, &rules)
+    );
     // The wolf's base, as a hero's type, at the levels 1, 10 and 100, as the original's
     // `0x5658F0` gives them (the oracle's vectors, #363, #408).
     let wolf = [8, 10, 18, 13, 0, 1];
@@ -255,7 +305,7 @@ fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     assert_eq!(hero_health(wolf, 10, &[], &Rules::default()), 139);
     assert_eq!(hero_health(wolf, 100, &[], &Rules::default()), 2588);
     // A base that gives nothing gives 100.
-    assert_eq!(most_health([0; 6], 1, &[], 1.0, &rules), 100);
+    assert_eq!(most_health(&bytes([0; 6]), 1, &[], 1.0, &rules), 100);
     // A most of 1 that a level's factor of 0.75 takes below 1 is 0, as the original's (#417).
     let weak = Rules {
         points: vec![(1.0, 0.75), (4.0, 0.8)],
@@ -272,14 +322,14 @@ fn the_most_health_grows_with_the_level_by_the_originals_formula() {
     // level 3 at level 9 raises its most by 13.7 %.
     let horse = [30, 0, 20, 30, 0, 0];
     let (with, without) = (
-        most_health(horse, 9, &[(10, 3)], 1.0, &rules),
-        most_health(horse, 9, &[], 1.0, &rules),
+        most_health(&bytes(horse), 9, &[(10, 3)], 1.0, &rules),
+        most_health(&bytes(horse), 9, &[], 1.0, &rules),
     );
     let raise = 1.0 + f64::from(curve(rules.curves.health, 3)) / 100.0;
     assert!(near(curve(rules.curves.health, 3), 13.692));
     assert!(f64::from(with) > f64::from(without) * (raise - 0.01));
     assert!(f64::from(with) < f64::from(without) * (raise + 0.01));
-    assert_eq!(most_health([1; 6], 1, &[], 1.0, &weak), 0);
+    assert_eq!(most_health(&bytes([1; 6]), 1, &[], 1.0, &weak), 0);
 }
 
 #[test]
@@ -312,10 +362,25 @@ fn a_bosss_factor_comes_before_the_levels_each_taken_whole() {
         ..Rules::default()
     };
     let boss = [19, 20, 20, 10, 0, 15];
-    assert_eq!(most_health(boss, 3, &[], 1.0, &rules), 78);
-    assert_eq!(most_health(boss, 3, &[], 2.5, &rules), 196);
+    assert_eq!(most_health(&bytes(boss), 3, &[], 1.0, &rules), 78);
+    assert_eq!(most_health(&bytes(boss), 3, &[], 2.5, &rules), 196);
     // A factor that takes the most to 0 gives 100 before the level's factor, as 0 does.
-    assert_eq!(most_health([0; 6], 3, &[], 2.5, &rules), 80);
+    assert_eq!(most_health(&bytes([0; 6]), 3, &[], 2.5, &rules), 80);
+}
+
+#[test]
+fn the_getters_take_the_difficulty_s_and_the_rank_s_factors() {
+    // docs/re/questbook.md, the record of a kill: `ProzAW` and the boss's or champion's factors
+    // (#4389).
+    let rules = Rules::default();
+    let aw = rules.creatures_aw();
+    assert_eq!(rules.getters(Rank::Common), [aw, aw]);
+    assert_eq!(rules.getters(Rank::Levelled), [aw, aw]);
+    let [attack, defence] = Rank::Boss.fight(&rules);
+    assert_eq!(rules.getters(Rank::Boss), [aw * attack, aw * defence]);
+    assert_ne!(attack, defence);
+    let [attack, defence] = Rank::Champion.fight(&rules);
+    assert_eq!(rules.getters(Rank::Champion), [aw * attack, aw * defence]);
 }
 
 #[test]
@@ -328,6 +393,10 @@ fn an_attack_at_range_weakens_with_the_distance() {
     // From 1,000 a quarter, a jump from three quarters.
     assert_eq!(range_factor(1000.0, &rules), 0.25);
     assert_eq!(range_factor(1500.0, &rules), 0.25);
+    // A dragon's or a flyer's damage share takes the factor too, another's not (#4385).
+    let factor = range_factor(600.0, &rules);
+    assert_eq!(share_at_range(0.8, factor, 10), 0.8 * factor);
+    assert_eq!(share_at_range(0.8, factor, 2), 0.8);
     // From a horse it is divided by the skills 7 and 22: ⌊3/2⌋ + 0 = 1 by 3, 1 + 3 = 4 by 2,
     // 2 + 5 = 7 by 1.6, 0 + 8 by 1.
     assert_eq!(mounted_range_divisor(3, 0), 3.0);
@@ -2137,7 +2206,7 @@ fn the_heros_health_has_no_factor_of_a_creature() {
     };
     let base = [22, 19, 25, 22, 22, 17];
     assert_eq!(
-        most_health(base, 1, &[], 1.0, &rules),
+        most_health(&bytes(base), 1, &[], 1.0, &rules),
         2 * hero_health(base, 1, &[], &Rules::default())
     );
     assert_eq!(

@@ -504,7 +504,8 @@ fn marked_after(
 
 /// Resolves each hit (`0x56B130`), weighed by the difficulty between the hero and a creature
 /// ([`weighed`]), a hit at range with its attack times the range's factor of the distance between
-/// the attacker and the target ([`range_factor`], `0x56B449`), and a creature's at the hero, but a
+/// the attacker and the target ([`range_factor`], `0x56B449`), a dragon's or a flyer's damage
+/// share too (`opensacred_rules::fight::share_at_range`), and a creature's at the hero, but a
 /// boss's or a champion's, with its damage times the factor of its level ([`weapons_factor`],
 /// `0x56A890`): a target without a health, or dying, ignores it; else the strike may miss, and its
 /// damage takes the target's health down, but for one that the scripts' mark spares
@@ -725,22 +726,9 @@ pub(crate) fn resolve(
                     .remove::<crate::npcs::RisesAgain>();
             }
         }
-        // A defender in its defending clip, a parry's or a script's (the slots 53 to 65), doubles
-        // its defence (`0x56B96A`–`0x56B9A5`, #2487); the hero in its own under Shift past its
-        // blend, eight times, with its four resistances twice (`0x56C6B4`–`0x56C70F`, #3392).
+        // The struck one's own values, which the kill's record takes through the getters.
+        let struck_values = defender.0;
         let mut defending = defender.0;
-        if clip.is_some_and(crate::npcs::ScriptClip::defends) {
-            defending.defence *= opensacred_rules::fight::PARRY_DEFENCE;
-            debug!("fight: {} defends against {}", hit.target, hit.attacker);
-        }
-        if hero_defends.is_some_and(|defends| defends.on) {
-            defending.defence *=
-                opensacred_rules::fight::PARRY_DEFENCE * opensacred_rules::fight::HERO_DEFENCE;
-            for resistance in &mut defending.resistance {
-                *resistance *= opensacred_rules::fight::HERO_RESISTANCE;
-            }
-            debug!("fight: the hero defends against {}", hit.attacker);
-        }
         // The two's records against each other (`0x568D70`, #3417): the attacker's slots against
         // the struck one's class raise its ends and `A` for a blow of no fixed damages (a hurl's
         // `A` alone), the struck one's against the attacker's its resistances and `D`, but at a
@@ -810,6 +798,27 @@ pub(crate) fn resolve(
                 );
             defending = defending.struck_with(&add);
         }
+        // After the two records (`0x56B6CC`, `0x56B965`), a defender in its defending clip, a
+        // parry's or a script's (the slots 53 to 65), doubles its defence (`0x56B96A`–`0x56B9A5`,
+        // #2487); the hero in its own under Shift past its blend, eight times, with its four
+        // resistances twice (`0x56C6B4`–`0x56C70F`, #3392).
+        if clip.is_some_and(crate::npcs::ScriptClip::defends) {
+            defending.defence *= opensacred_rules::fight::PARRY_DEFENCE;
+            debug!("fight: {} defends against {}", hit.target, hit.attacker);
+        }
+        if hero_defends.is_some_and(|defends| defends.on) {
+            defending.defence *=
+                opensacred_rules::fight::PARRY_DEFENCE * opensacred_rules::fight::HERO_DEFENCE;
+            for resistance in &mut defending.resistance {
+                *resistance *= opensacred_rules::fight::HERO_RESISTANCE;
+            }
+            debug!("fight: the hero defends against {}", hit.attacker);
+        }
+        // Then a boss's or a champion's attack and defence times its rank's factors (`Rank::fight`),
+        // which its own values leave to the strike.
+        let rank_of = |rank: Option<&Ranked>| rank.map_or(Rank::Common, |rank| rank.0);
+        striking.attack *= rank_of(ranked).fight(&rules)[0];
+        defending.defence *= rank_of(rank).fight(&rules)[1];
         // The two's stored attributes, by which their items' rare effects grow (`0x568C40`), and
         // the struck one as the attacker's opponent in them (`0x570ED0`, #3484).
         let (striker_attributes, struck_attributes) = (striking.attributes, defending.attributes);
@@ -848,6 +857,7 @@ pub(crate) fn resolve(
         {
             defender.defence *= guarded.0.sets.ranged_defence();
         }
+        let mut share = hit.share;
         if hit.ranged {
             let distance = (from.translation() - at.translation()).xz().length();
             let mut factor = range_factor(distance, &rules);
@@ -871,8 +881,13 @@ pub(crate) fn resolve(
                 factor /= opensacred_rules::fight::mounted_range_divisor(skill(7), skill(22));
             }
             attacker.attack *= factor;
+            share = opensacred_rules::fight::share_at_range(
+                share,
+                factor,
+                mind.map_or(0, |mind| mind.class),
+            );
             debug!(
-                "fight: {} at range {distance:.0} of {}, its attack times {factor:.2}",
+                "fight: {} at range {distance:.0} of {}, its attack times {factor:.2}, its share                  {share:.3}",
                 hit.attacker, hit.target
             );
         }
@@ -904,7 +919,7 @@ pub(crate) fn resolve(
         }
         let ranked = ranked.map_or(Rank::Common, |ranked| ranked.0);
         let factor = weapons_factor(side, level, ranked, &rules);
-        blow.share = hit.share;
+        blow.share = share;
         blow.weapons = factor;
         // The six sets' last bonuses: the strike's whole damage times the difficulty's factor
         // (`0x56D0C9`, `set_bonuses::WHOLE_DAMAGE`; #1727).
@@ -1616,8 +1631,8 @@ pub(crate) fn resolve(
                 let foe = crate::statistics::Foe::of(
                     victim.map_or(0, |mind| mind.creature),
                     &health,
-                    &defender,
-                    rules.creatures_aw(),
+                    &struck_values,
+                    rules.getters(rank_of),
                 );
                 if let Some(last_foe) = last_foe.as_deref_mut() {
                     last_foe.0 = Some(foe);
@@ -2293,8 +2308,12 @@ impl<'a> Slayer<'a> {
             tally.killed();
         }
         if let (Some(records), Some(hero)) = (records, self.combat) {
-            let foe =
-                crate::statistics::Foe::of(mind.creature, health, combat, rules.creatures_aw());
+            let foe = crate::statistics::Foe::of(
+                mind.creature,
+                health,
+                combat,
+                rules.getters(rank.map_or(Rank::Common, |rank| rank.0)),
+            );
             let chances = (
                 crate::statistics::chance(hero.attack, foe.defence),
                 crate::statistics::chance(foe.attack, hero.defence),

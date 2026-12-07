@@ -226,7 +226,11 @@ pub fn most_health(
             let ours = if hero {
                 fight::hero_health(base, u32::from(level), &[], rules)
             } else {
-                fight::most_health(base, u32::from(level), &[], 1.0, rules)
+                let base = fight::Base {
+                    attributes: base,
+                    ..fight::Base::default()
+                };
+                fight::most_health(&base, u32::from(level), &[], 1.0, rules)
             };
             Ok((i64::from(ours) != i64::from(theirs))
                 .then(|| format!("ours {ours}, the original's {theirs}")))
