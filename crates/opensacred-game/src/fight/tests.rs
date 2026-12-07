@@ -1651,9 +1651,9 @@ fn hit_of(attacker: Entity, target: Entity, fixed: Option<[f32; 4]>) -> Hit {
 }
 
 /// How many of 40 creatures the hero's strike stunned, each struck once by the hero holding an
-/// item of the stun 862 of 10,000, a weapon in its hand where `weapon`, the strike a spell's
-/// object's of the fixed damages `fixed` where some: those that left their fight and stand held.
-fn stunned_by(weapon: bool, fixed: Option<[f32; 4]>) -> usize {
+/// item of the stun 862 of 10,000, a weapon in its hand where `weapon`, its hit a plain strike's
+/// made over by `shaped`: those that left their fight and stand held.
+fn stunned_by(weapon: bool, shaped: impl Fn(Hit) -> Hit) -> usize {
     let mut app = resolving();
     let world = app.world_mut();
     let holding = Holding(Holds {
@@ -1671,10 +1671,7 @@ fn stunned_by(weapon: bool, fixed: Option<[f32; 4]>) -> usize {
         .id();
     let struck = creatures_of(world, 8, 40);
     for &target in &struck {
-        world.write_message(Hit {
-            object: fixed.is_some(),
-            ..hit_of(hero, target, fixed)
-        });
+        world.write_message(shaped(hit_of(hero, target, None)));
     }
     app.update();
     struck
@@ -1691,11 +1688,74 @@ fn stunned_by(weapon: bool, fixed: Option<[f32; 4]>) -> usize {
 fn the_heros_strike_with_a_weapon_stuns_a_creature_by_its_862() {
     // docs/re/fight.md, "The rare effects", 862: weighed for a strike whose record carries a
     // weapon, a roll below its chance; holding, the creature stops what it does and is held.
-    let stunned = stunned_by(true, None);
+    let plain = |hit| hit;
+    let stunned = stunned_by(true, plain);
+    assert!((10..40).contains(&stunned), "{stunned}");
+    // A bow art's arrow carries the bow; a hurled weapon itself, the hand empty.
+    let arrow = |hit| Hit {
+        ranged: true,
+        art: Some(1),
+        kind: Kind::Art,
+        ..hit
+    };
+    let stunned = stunned_by(true, arrow);
+    assert!((10..40).contains(&stunned), "{stunned}");
+    let hurled = |hit| Hit {
+        kind: Kind::Hurled([20.0, 0.0, 0.0, 0.0]),
+        ..hit
+    };
+    let stunned = stunned_by(false, hurled);
     assert!((10..40).contains(&stunned), "{stunned}");
     // Bare hands carry no weapon; a spell's object's strike names the object.
-    assert_eq!(stunned_by(false, None), 0);
-    assert_eq!(stunned_by(true, Some([20.0, 0.0, 0.0, 0.0])), 0);
+    assert_eq!(stunned_by(false, plain), 0);
+    let object = |hit| Hit {
+        object: true,
+        fixed: Some([20.0, 0.0, 0.0, 0.0]),
+        ..hit
+    };
+    assert_eq!(stunned_by(true, object), 0);
+}
+
+#[test]
+fn a_hits_record_carries_a_weapon_but_a_flung_ones_an_objects_and_a_ticks() {
+    let hit = hit_of(Entity::PLACEHOLDER, Entity::PLACEHOLDER, None);
+    assert!(hit.carries_weapon(true) && !hit.carries_weapon(false));
+    let art = Hit {
+        kind: Kind::Art,
+        ..hit
+    };
+    assert!(art.carries_weapon(true));
+    let hurled = Hit {
+        kind: Kind::Hurled([1.0, 0.0, 0.0, 0.0]),
+        ..hit
+    };
+    assert!(hurled.carries_weapon(false));
+    let flung = Hit {
+        kind: Kind::Flung,
+        ..hit
+    };
+    assert!(!flung.carries_weapon(true));
+    let object = Hit {
+        object: true,
+        ..hit
+    };
+    assert!(!object.carries_weapon(true));
+    let tick = Hit {
+        word: Word::Tick,
+        ..hit
+    };
+    assert!(!tick.carries_weapon(true));
+    let fixed = Hit {
+        fixed: Some([5.0, 0.0, 0.0, 0.0]),
+        ..hit
+    };
+    assert!(!fixed.carries_weapon(true));
+    // Fixed damages that come to 0 leave the attacker's own strike.
+    let own = Hit {
+        fixed: Some([0.0; 4]),
+        ..hit
+    };
+    assert!(own.carries_weapon(true));
 }
 
 /// What each of 20 creatures of the side `side` lost to the hero's sure hit of 100, the hero at

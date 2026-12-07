@@ -138,6 +138,23 @@ impl Hit {
         self.word == Word::Tick
     }
 
+    /// Whether its record carries a weapon, an item of the category 5, by which the stun is
+    /// weighed (`0x56D47C`, `0x56D4D1`–`0x56D678`; docs/re/fight.md, "The rare effects"): a
+    /// thrown item's, the item itself; a plain strike's, a combat art's, an arrow's and a bow
+    /// art's arrow's, its attacker's weapon in hand (`wields`); not the blow of a creature
+    /// flung (the kind 2), nor an object's strike or an effect's tick, whose records name the
+    /// object or none, nor a strike of fixed damages (**hypothesis** for the shells and the
+    /// arts' strikes of fixed damages).
+    pub fn carries_weapon(&self, wields: bool) -> bool {
+        match self.kind {
+            Kind::Hurled(_) => true,
+            Kind::Flung => false,
+            Kind::Plain | Kind::Art | Kind::StruckDown => {
+                wields && !self.object && !self.ticks() && self.fixed_damages().is_none()
+            }
+        }
+    }
+
     /// How its roll is asked: none for fixed damages (`0x56B939`), the plain hit's for the kind 0
     /// (`0x56C0C7`), the arts' for any other where an art is in play, else none (`0x56BF84`).
     pub(crate) fn landing(&self) -> Landing {
@@ -1398,16 +1415,12 @@ fn weigh(
             blow.gold = Some((value, pack.gold));
         }
     }
-    // The stun's roll of a strike by the hero's weapon, not an art's shot (`0x56D47C`, #1727's
-    // M18): its items' effect 862 and its sets' term. The strikes of fixed damages (the
-    // spells' objects, the effects, the hurled blades, the shells) roll none, and nor do the
-    // creatures, which wear no item of it (**hypothesis** for the blades, the shells and the
-    // creatures' strikes, whose weapons the original tests by their category).
+    // The stun's roll of the hero's strike whose record carries a weapon ([`Hit::carries_weapon`],
+    // #1727's M18): its items' effect 862 and its sets' term. The creatures roll none, wearing
+    // no item of it (**hypothesis**; the original weighs their items' 862 too, #4375).
     if striker.hero
-        && hit.landing() != Landing::Sure
-        && hit.hurled().is_none()
-        && !(hit.ranged && hit.art.is_some())
-        && let Some(holding) = striker.holding.filter(|holding| holding.0.weapon)
+        && let Some(holding) = striker.holding
+        && hit.carries_weapon(holding.0.weapon)
     {
         let value = opensacred_rules::fight::item_effect(
             &holding.0.items,
