@@ -328,13 +328,15 @@ fn pass(
                 ranged: false,
                 art: None,
                 fixed: Some([fight_f32(amount), 0.0, 0.0, 0.0]),
-                sure: true,
-                poison: false,
+                kind: if stops {
+                    fight::Kind::Art
+                } else {
+                    fight::Kind::Plain
+                },
+                word: fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: true,
-                marks: stops,
             });
             let most = fight_f32(amount.min(health.current));
             left -= most;

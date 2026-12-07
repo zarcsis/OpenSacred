@@ -1496,13 +1496,11 @@ mod tests {
             ranged: false,
             art: None,
             fixed: None,
-            sure: true,
-            poison: false,
+            kind: crate::fight::Kind::Plain,
+            word: crate::fight::Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount: false,
-            marks: false,
         };
         world.write_message(hit(goblin, hero));
         world.write_message(hit(goblin, far_master));

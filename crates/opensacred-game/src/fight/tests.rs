@@ -182,13 +182,11 @@ fn an_immortal_takes_the_hits_but_keeps_its_health() {
                 ranged: false,
                 art: None,
                 fixed: None,
-                sure: false,
-                poison: false,
+                kind: Kind::Plain,
+                word: Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: false,
-                marks: false,
             });
         }
     }
@@ -253,13 +251,11 @@ fn a_whirlwinds_knock_holds_the_hero_before_its_bolts_strike_so_that_its_blow_is
             ranged: false,
             art: None,
             fixed: Some([8.0, 0.0, 0.0, 0.0]),
-            sure: true,
-            poison: false,
+            kind: Kind::Plain,
+            word: Word::None,
             ward: false,
-            hurled: false,
             object: true,
             mount: false,
-            marks: false,
         });
     }
     app.update();
@@ -318,13 +314,11 @@ fn an_objects_hit_plays_no_sound_at_its_target_and_calls_no_line() {
             ranged: true,
             art: None,
             fixed: Some([40.0, 0.0, 0.0, 0.0]),
-            sure: true,
-            poison: false,
+            kind: Kind::Plain,
+            word: Word::None,
             ward: false,
-            hurled: false,
             object,
             mount: false,
-            marks: false,
         });
         app.update();
         let world = app.world();
@@ -406,13 +400,11 @@ fn after_a_hit_with(effect: u32, value: i16, poison: bool) -> (u32, u32) {
         ranged: false,
         art: None,
         fixed: Some([100.0, 0.0, 0.0, 0.0]),
-        sure: true,
-        poison,
+        kind: Kind::Plain,
+        word: if poison { Word::Tick } else { Word::None },
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     let current = |entity| app.world().get::<Health>(entity).unwrap().current;
@@ -471,14 +463,16 @@ fn lost_two_hours_in(hurled: bool) -> u32 {
         share: 1.0,
         ranged: false,
         art: None,
-        fixed: Some([100.0, 0.0, 0.0, 0.0]),
-        sure: true,
-        poison: false,
+        fixed: (!hurled).then_some([100.0, 0.0, 0.0, 0.0]),
+        kind: if hurled {
+            Kind::Hurled([100.0, 0.0, 0.0, 0.0])
+        } else {
+            Kind::Plain
+        },
+        word: Word::None,
         ward: false,
-        hurled,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     1_000 - app.world().get::<Health>(target).unwrap().current
@@ -564,13 +558,11 @@ fn a_followers_kill_gives_its_experience_to_the_hero_and_none_to_the_follower() 
         ranged: false,
         art: None,
         fixed: Some([100.0, 0.0, 0.0, 0.0]),
-        sure: true,
-        poison: false,
+        kind: Kind::Plain,
+        word: Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
@@ -704,13 +696,11 @@ fn a_death_by_a_strike_of_a_kind_marks_the_struck_one() {
             ranged: false,
             art: None,
             fixed: Some([100.0, 0.0, 0.0, 0.0]),
-            sure: true,
-            poison: false,
+            kind: if marks { Kind::Art } else { Kind::Plain },
+            word: Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount: false,
-            marks,
         });
     }
     app.update();
@@ -796,13 +786,11 @@ fn a_trample_kill_is_worked_out_at_the_horses_level() {
             ranged: false,
             art: None,
             fixed: Some([100.0, 0.0, 0.0, 0.0]),
-            sure: true,
-            poison: false,
+            kind: Kind::Plain,
+            word: Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount,
-            marks: false,
         });
         app.update();
         assert_eq!(app.world().get::<Health>(victim).unwrap().current, 0);
@@ -874,13 +862,11 @@ fn lost_to_eight_poison(poison: bool) -> u32 {
         ranged: false,
         art: None,
         fixed: Some([0.0, 0.0, 0.0, 8.0]),
-        sure: true,
-        poison,
+        kind: Kind::Plain,
+        word: if poison { Word::Tick } else { Word::None },
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     1_000 - app.world().get::<Health>(target).unwrap().current
@@ -971,13 +957,11 @@ fn lost_to_a_slot_against(side: u8) -> u32 {
         ranged: false,
         art: None,
         fixed: None,
-        sure: true,
-        poison: false,
+        kind: Kind::Plain,
+        word: Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
     });
     app.update();
     1_000 - app.world().get::<Health>(goblin).unwrap().current
@@ -1109,13 +1093,11 @@ fn after_ten_spells(ward: bool, value: i16) -> u32 {
             ranged: false,
             art: None,
             fixed: Some([100.0, 0.0, 0.0, 0.0]),
-            sure: true,
-            poison: false,
+            kind: Kind::Plain,
+            word: Word::None,
             ward,
-            hurled: false,
             object: false,
             mount: false,
-            marks: false,
         });
     }
     app.update();
@@ -1227,4 +1209,65 @@ fn two_numbers_at_one_place_stand_one_over_the_other() {
     let laid = crate::labels::lay_out_in(&[0, 1], &[corner; 2], &[size; 2]);
     assert_eq!(laid[0].map(|rect| rect.min), Some(corner));
     assert_eq!(laid[1].map(|rect| rect.min), Some(corner - Vec2::Y * 14.0));
+}
+
+#[test]
+fn each_kind_of_record_asks_its_own_roll_and_its_own_mark() {
+    let hit = |fixed, kind, art| Hit {
+        attacker: Entity::PLACEHOLDER,
+        target: Entity::PLACEHOLDER,
+        share: 1.0,
+        ranged: false,
+        art,
+        fixed,
+        kind,
+        word: Word::None,
+        ward: false,
+        object: false,
+        mount: false,
+    };
+    // Fixed damages land without a roll, whatever the kind (`0x56B939`); four that come to 0
+    // leave the attacker's own strike (`0x56B1B9`).
+    let fixed = hit(Some([10.0, 0.0, 0.0, 0.0]), Kind::Art, Some(3));
+    assert_eq!(fixed.landing(), Landing::Sure);
+    let none = hit(Some([0.4, 0.0, 0.0, 0.0]), Kind::Plain, None);
+    assert_eq!(
+        (none.fixed_damages(), none.landing()),
+        (None, Landing::Plain)
+    );
+    // The kind 0 takes the plain roll, an art in play or not (`0x56C0C7`), and marks nothing.
+    let plain = hit(None, Kind::Plain, Some(3));
+    assert_eq!(plain.landing(), Landing::Plain);
+    assert!(!plain.marks() && plain.hurled().is_none());
+    // Any other the arts' roll where an art is in play, else none (`0x56BF84`), and its death
+    // marks the struck one (`0x532AF5`).
+    for kind in [
+        Kind::Art,
+        Kind::Flung,
+        Kind::Hurled([5.0, 0.0, 0.0, 0.0]),
+        Kind::StruckDown,
+    ] {
+        assert_eq!(
+            hit(None, kind, Some(3)).landing(),
+            Landing::Art(3),
+            "{kind:?}"
+        );
+        assert_eq!(hit(None, kind, None).landing(), Landing::Sure, "{kind:?}");
+        assert!(hit(None, kind, None).marks(), "{kind:?}");
+    }
+    // The kind 3 alone carries its item's damages in place of the rolled ones (`0x56BC81`).
+    let hurled = hit(None, Kind::Hurled([5.0, 0.0, 0.0, 0.0]), None);
+    assert_eq!(hurled.hurled(), Some([5.0, 0.0, 0.0, 0.0]));
+    assert_eq!(hit(None, Kind::Art, None).hurled(), None);
+    // The second word 17 alone is an effect's tick.
+    let tick = Hit {
+        word: Word::Tick,
+        ..plain
+    };
+    assert!(tick.ticks() && !plain.ticks());
+    let struck_down = Hit {
+        word: Word::StruckDown,
+        ..plain
+    };
+    assert!(!struck_down.ticks());
 }

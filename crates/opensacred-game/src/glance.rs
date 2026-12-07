@@ -120,13 +120,11 @@ fn strike(
                 ranged: false,
                 art: None,
                 fixed: Some(damages),
-                sure: true,
-                poison: false,
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: false,
                 mount: false,
-                marks: false,
             });
         }
     }

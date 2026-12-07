@@ -390,13 +390,11 @@ fn gun_strike(
     let heights = heights.as_deref()?;
     crate::making::in_sight(here, at, level, heights).then_some(fight::Hit {
         fixed: None,
-        sure: false,
-        poison: false,
+        kind: fight::Kind::Plain,
+        word: fight::Word::None,
         ward: false,
-        hurled: false,
         object: false,
         mount: false,
-        marks: false,
         attacker: hero,
         target,
         share,
@@ -675,13 +673,11 @@ fn engage(
                     });
                     hits.write(fight::Hit {
                         fixed: None,
-                        sure: false,
-                        poison: false,
+                        kind: fight::Kind::Plain,
+                        word: fight::Word::None,
                         ward: false,
-                        hurled: false,
                         object: false,
                         mount: false,
-                        marks: false,
                         attacker: hero,
                         target: entity,
                         share,

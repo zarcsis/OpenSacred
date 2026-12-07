@@ -980,13 +980,15 @@ fn fly(
         }
         hits.write(fight::Hit {
             fixed: None,
-            sure: false,
-            poison: false,
+            kind: if arrow.special.is_some() {
+                fight::Kind::Art
+            } else {
+                fight::Kind::Plain
+            },
+            word: fight::Word::None,
             ward: false,
-            hurled: false,
             object: false,
             mount: false,
-            marks: arrow.special.is_some(),
             attacker: arrow.shooter,
             target: on,
             share: arrow.share,

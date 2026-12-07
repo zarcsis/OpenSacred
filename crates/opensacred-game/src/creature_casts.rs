@@ -835,13 +835,11 @@ fn act(
                     ranged: false,
                     art: None,
                     fixed: Some(damages),
-                    sure: true,
-                    poison: false,
+                    kind: crate::fight::Kind::Plain,
+                    word: crate::fight::Word::None,
                     ward: true,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
                 crate::lightning_strikes::strike(&mut commands, cast.target, place, false);
             }
@@ -1286,13 +1284,11 @@ fn act(
                         ranged: false,
                         art: None,
                         fixed: Some(damages),
-                        sure: true,
-                        poison: false,
+                        kind: crate::fight::Kind::Plain,
+                        word: crate::fight::Word::None,
                         ward: true,
-                        hurled: false,
                         object: false,
                         mount: false,
-                        marks: false,
                     });
                     // Its impact at the target, the object 909 (`0x7A68A0`, #3152).
                     let on = cast.target;
@@ -1669,13 +1665,11 @@ fn burn(
                     ranged: false,
                     art: None,
                     fixed: Some(flame.damages),
-                    sure: true,
-                    poison: false,
+                    kind: crate::fight::Kind::Plain,
+                    word: crate::fight::Word::None,
                     ward: false,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
                 flame.cooldown = 1.0;
             }
@@ -1851,13 +1845,11 @@ fn throw(
                     ranged: false,
                     art: None,
                     fixed: Some(ball.damages),
-                    sure: true,
-                    poison: false,
+                    kind: crate::fight::Kind::Plain,
+                    word: crate::fight::Word::None,
                     ward: true,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
             }
         }
@@ -1892,13 +1884,11 @@ fn throw(
                     ranged: false,
                     art: None,
                     fixed: Some(ball.damages),
-                    sure: true,
-                    poison: false,
+                    kind: crate::fight::Kind::Plain,
+                    word: crate::fight::Word::None,
                     ward: true,
-                    hurled: false,
                     object: true,
                     mount: false,
-                    marks: false,
                 });
                 continue;
             }
@@ -2063,13 +2053,11 @@ fn home(
                 ranged: false,
                 art: None,
                 fixed: Some(fire.damages),
-                sure: true,
-                poison: false,
+                kind: crate::fight::Kind::Plain,
+                word: crate::fight::Word::None,
                 ward: false,
-                hurled: false,
                 object: true,
                 mount: false,
-                marks: false,
             });
         }
         bursts.write(crate::homing_fires::Bursts {

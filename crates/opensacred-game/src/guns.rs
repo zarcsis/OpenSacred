@@ -127,13 +127,11 @@ fn explode(
                     ranged: false,
                     art: None,
                     fixed: Some(shell.damages),
-                    sure: true,
-                    poison: false,
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
                     ward: true,
-                    hurled: false,
                     object: false,
                     mount: false,
-                    marks: false,
                 });
             }
         }
