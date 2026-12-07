@@ -4076,15 +4076,19 @@ pub fn size(creature: u32, armed: bool) -> u32 {
     }
 }
 
+/// The share of its rate at which the Dwarf's strike that opens his attack with a weapon of the
+/// class 2 plays its clip (the float `0x890F50`; [`strike_clip_share`]).
+const DWARF_OPENING_SHARE: f32 = 0.65;
+
 /// The share of its rate at which a strike's clip plays, of a creature of the type `creature`
 /// holding what is of the class `class`, where `opens` the strike begins its attack (the attack
 /// action's sub-state 0) rather than chaining onto one: the Dwarf's opening strike with a weapon
-/// of the class 2 at 0.65, every other opening strike at its whole rate (`0x4E5229`–`0x4E5252`,
-/// the float `0x890F50`; docs/re/fight.md, "Melee: the AI's state 4", #3353); a chained strike
+/// of the class 2 at [`DWARF_OPENING_SHARE`], every other opening strike at its whole rate
+/// (`0x4E5229`–`0x4E5252`; docs/re/fight.md, "Melee: the AI's state 4", #3353); a chained strike
 /// plays at its whole rate too, the original's for it not read.
 pub fn strike_clip_share(creature: u32, class: u8, opens: bool) -> f32 {
     if opens && creature == crate::horses::DWARF && class == 2 {
-        0.65
+        DWARF_OPENING_SHARE
     } else {
         1.0
     }

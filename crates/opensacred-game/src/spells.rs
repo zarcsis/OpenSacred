@@ -557,7 +557,6 @@ fn balls(
                         word: fight::Word::None,
                         ward: true,
                         object: true,
-                        mount: false,
                     });
                 }
                 // The bomb trap's blast (`explosions`).
@@ -758,7 +757,6 @@ fn pentagrams(
                 word: fight::Word::None,
                 ward: false,
                 object: true,
-                mount: false,
             });
         }
         commands.entity(entity).despawn();
@@ -3028,7 +3026,6 @@ fn act(
                     word: fight::Word::None,
                     ward: true,
                     object: true,
-                    mount: false,
                 });
                 crate::lightning_strikes::strike(
                     &mut commands,
@@ -3256,7 +3253,6 @@ fn strike(
                     word: fight::Word::None,
                     ward: opensacred_rules::spells::warded(aura.key),
                     object: true,
-                    mount: false,
                 });
             }
             aura.cooldown = BEAT;
@@ -3288,7 +3284,6 @@ fn strike(
                         word: fight::Word::None,
                         ward: opensacred_rules::spells::warded(aura.key),
                         object: true,
-                        mount: false,
                     });
                 }
                 aura.cooldown = BEAT;
@@ -3348,7 +3343,6 @@ fn strike(
                     word: fight::Word::None,
                     ward: opensacred_rules::spells::warded(aura.key),
                     object: true,
-                    mount: false,
                 });
             }
             if !aura.gives.is_empty() && !given.contains(&(target, aura.key)) {
@@ -3494,7 +3488,6 @@ fn mine(
                 word: fight::Word::None,
                 ward: true,
                 object: true,
-                mount: false,
             });
         }
         crate::explosions::blast(&mut commands, at.translation, false);
@@ -3823,7 +3816,6 @@ fn disk(
                         word: fight::Word::None,
                         ward: true,
                         object: true,
-                        mount: false,
                     });
                     disk.cooldown = BEAT;
                 }
@@ -3983,7 +3975,6 @@ fn disk(
                 word: fight::Word::None,
                 ward: true,
                 object: true,
-                mount: false,
             });
         }
         disk.cooldown = BEAT;
@@ -4121,7 +4112,6 @@ fn meteor(
                 word: fight::Word::None,
                 ward: true,
                 object: true,
-                mount: false,
             });
         }
         commands.entity(entity).despawn();
@@ -4261,7 +4251,6 @@ fn chain(
             word: fight::Word::None,
             ward: true,
             object: true,
-            mount: false,
         });
         chain.last = target;
         chain.left -= 1;
@@ -4333,7 +4322,6 @@ fn spiral(
                     word: fight::Word::None,
                     ward: true,
                     object: true,
-                    mount: false,
                 });
                 struck = true;
             }
@@ -4647,7 +4635,6 @@ pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4],
             word: fight::Word::None,
             ward: false,
             object: false,
-            mount: false,
         });
     }
 }

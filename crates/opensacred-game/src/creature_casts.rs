@@ -541,7 +541,7 @@ fn begin(
         sights.write(crate::cast_sights::CreatureCast {
             caster: entity,
             spell: cast.spell,
-            rate: combat.map_or(1.2, |combat| combat.cast / 100.0),
+            rate: combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast) / 100.0,
         });
         // The spider and the fire ghoul shoot and the dragon breathes as its clip starts
         // (`0x4E3464`); the giant spider and the crab queen spit at its share (`0x4E4CF0`'s
@@ -839,7 +839,6 @@ fn act(
                     word: crate::fight::Word::None,
                     ward: true,
                     object: true,
-                    mount: false,
                 });
                 crate::lightning_strikes::strike(&mut commands, cast.target, place, false);
             }
@@ -1288,7 +1287,6 @@ fn act(
                         word: crate::fight::Word::None,
                         ward: true,
                         object: false,
-                        mount: false,
                     });
                     // Its impact at the target, the object 909 (`0x7A68A0`, #3152).
                     let on = cast.target;
@@ -1669,7 +1667,6 @@ fn burn(
                     word: crate::fight::Word::None,
                     ward: false,
                     object: true,
-                    mount: false,
                 });
                 flame.cooldown = 1.0;
             }
@@ -1849,7 +1846,6 @@ fn throw(
                     word: crate::fight::Word::None,
                     ward: true,
                     object: true,
-                    mount: false,
                 });
             }
         }
@@ -1888,7 +1884,6 @@ fn throw(
                     word: crate::fight::Word::None,
                     ward: true,
                     object: true,
-                    mount: false,
                 });
                 continue;
             }
@@ -2057,7 +2052,6 @@ fn home(
                 word: crate::fight::Word::None,
                 ward: false,
                 object: true,
-                mount: false,
             });
         }
         bursts.write(crate::homing_fires::Bursts {

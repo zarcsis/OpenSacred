@@ -372,7 +372,6 @@ fn fly(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
-                mount: false,
             });
             // The object 864 at it (`0x44E570`).
             sparks.write(crate::hit_sparks::Spark {

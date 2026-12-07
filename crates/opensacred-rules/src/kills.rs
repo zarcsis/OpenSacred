@@ -6,12 +6,7 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Killer {
     /// The local hero.
-    Hero {
-        /// Whether the strike was its horse's trample, which the game makes the hero's
-        /// (docs/re/fight.md, "The mount's and the rider's share").
-        // Not followed (#4355): the original's trample's strike and kill are the horse's.
-        mount: bool,
-    },
+    Hero,
     /// A follower of the local hero, hired, summoned or raised: of the hero's list `+0x39C`
     /// (`0x4FC900`).
     Follower,
@@ -33,8 +28,7 @@ pub enum Earner {
 /// Whose bonuses add to the hero's experience of a kill (`0x5347DB`–`0x534828`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Bonus {
-    /// None: a kill that the hero does not earn, or its horse's trample's, which the horse and its
-    /// rider each take whole.
+    /// None: a kill that the hero does not earn.
     #[default]
     None,
     /// The hero's: its items' effect 843 by its attributes, its potions' and its sets' shares.
@@ -67,8 +61,7 @@ pub fn gains(killer: Killer, raised: bool, rises: bool) -> Gains {
         return Gains::default();
     }
     let (earner, bonus) = match killer {
-        Killer::Hero { mount: false } => (Earner::Hero, Bonus::Hero),
-        Killer::Hero { mount: true } => (Earner::Hero, Bonus::None),
+        Killer::Hero => (Earner::Hero, Bonus::Hero),
         Killer::Follower => (Earner::Hero, Bonus::Master),
         Killer::Creature => (Earner::Killer, Bonus::None),
     };
@@ -86,7 +79,7 @@ mod tests {
 
     #[test]
     fn the_hero_earns_its_own_kill_with_its_bonuses_and_records_it() {
-        let gains = gains(Killer::Hero { mount: false }, false, false);
+        let gains = gains(Killer::Hero, false, false);
         assert_eq!(
             gains,
             Gains {
@@ -96,14 +89,6 @@ mod tests {
                 records: true,
             }
         );
-    }
-
-    #[test]
-    fn the_horses_trample_gives_the_hero_its_kill_of_no_bonus() {
-        let gains = gains(Killer::Hero { mount: true }, false, false);
-        assert_eq!(gains.earner, Some(Earner::Hero));
-        assert_eq!(gains.bonus, Bonus::None);
-        assert!(gains.records);
     }
 
     #[test]
@@ -125,26 +110,17 @@ mod tests {
 
     #[test]
     fn a_raised_victim_is_worth_nothing_and_still_sent() {
-        for killer in [
-            Killer::Hero { mount: false },
-            Killer::Follower,
-            Killer::Creature,
-        ] {
+        for killer in [Killer::Hero, Killer::Follower, Killer::Creature] {
             let gains = gains(killer, true, false);
             assert!(gains.earner.is_some(), "{killer:?}");
             assert!(!gains.worth, "{killer:?}");
         }
-        assert!(gains(Killer::Hero { mount: false }, true, false).records);
+        assert!(gains(Killer::Hero, true, false).records);
     }
 
     #[test]
     fn an_undead_that_rises_gives_nothing_at_this_death() {
-        for killer in [
-            Killer::Hero { mount: false },
-            Killer::Hero { mount: true },
-            Killer::Follower,
-            Killer::Creature,
-        ] {
+        for killer in [Killer::Hero, Killer::Follower, Killer::Creature] {
             assert_eq!(gains(killer, false, true), Gains::default(), "{killer:?}");
         }
     }
