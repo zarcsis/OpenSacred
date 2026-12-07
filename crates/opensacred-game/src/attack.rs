@@ -20,9 +20,6 @@ use crate::hero::{self, Body, Clips, GameSpeed};
 use crate::npcs::Dies;
 use crate::spawning::Rng;
 
-/// The blend into a strike's clip.
-const BLEND: Duration = Duration::from_millis(100);
-
 /// Whether the left button's press went to an attack: then it does not steer the hero while it
 /// is held (`hero::steer`).
 #[derive(Resource, Default)]
@@ -465,6 +462,7 @@ fn engage(
             Option<&crate::making::Playing>,
             Option<&crate::riding::Seat>,
             Option<&mut ShotChain>,
+            Has<crate::ai::Shoos>,
         ),
         (
             Without<Dies>,
@@ -493,11 +491,12 @@ fn engage(
         MessageWriter<crate::sfx::Blow>,
         MessageWriter<crate::sfx::Gunfire>,
     ),
-    (difficulty, arts, the_hero, under): (
+    (difficulty, arts, the_hero, under, nearest): (
         Option<Res<crate::game::Difficulty>>,
         Option<Res<crate::arts::HeroArts>>,
         Option<Res<crate::hero::Hero>>,
         Res<crate::under_cursor::UnderCursor>,
+        Res<crate::crowd::Nearest>,
     ),
     sight: GunSight,
 ) {
@@ -529,6 +528,7 @@ fn engage(
         playing,
         seat,
         mut chain,
+        shooed,
     ) in &mut heroes
     {
         // Ordered while an art plays, it waits until the second tick after the art's last act,
@@ -617,7 +617,8 @@ fn engage(
         // A shot of bolts at its own rate by the attack speed (`0x4DCB80`).
         let rate = |bolt: Option<Bolt>| bolt.map_or(chained, |bolt| bolt.rate(chained));
         let ticked = tick.seconds.is_some();
-        let mut blend = BLEND;
+        // The held button's next strike's blend, over what is left of the one before.
+        let mut blend = None;
         // Whether a strike starts at this frame whatever the AI's step: the next of a held button
         // or of a click.
         let mut now = false;
@@ -842,7 +843,7 @@ fn engage(
                 && minds::strike_gives_way(striking.fractions, striking.struck, (left, rate), class)
             {
                 commands.entity(hero).remove::<Striking>();
-                blend = Duration::from_secs_f32(left.max(0.001));
+                blend = Some(Duration::from_secs_f32(left.max(0.001)));
                 now = true;
             } else if arrow
                 && !attack.held
@@ -1045,7 +1046,19 @@ fn engage(
         // Times its motion's own factor, the bows' and the crossbows' of some classes
         // (`0x413610`, #3567).
         let factor = factors.of(clip);
-        let played = speed.0 * rate(bolt) * factor * if bolt.is_some() { 1.0 } else { share };
+        let asked = rate(bolt) * if bolt.is_some() { 1.0 } else { share };
+        let played = speed.0 * asked * factor;
+        // Blended in over its blend over the rate it asks, its motion's own factor not in it, at
+        // most 0.2 s (`0x593320`): a strike's, or a shot's, a gun's none out of its stance.
+        let blend = blend.unwrap_or_else(|| {
+            let wanted = if ranged {
+                let stance = hero::in_stance(&nearest, holding, shooed);
+                minds::shot_blend(bolt, gun, stance)
+            } else {
+                minds::strike_blend(true)
+            };
+            Duration::from_secs_f32(opensacred_rules::arts::clip_blend(wanted, asked))
+        });
         transitions
             .play(&mut player, *node, blend)
             .set_speed(played);

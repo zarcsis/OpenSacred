@@ -186,6 +186,7 @@ fn ordered_at(distance: f32) -> (App, Entity, Entity, Entity) {
         .init_resource::<crate::motions::Factors>()
         .init_resource::<crate::motions::Releases>()
         .init_resource::<crate::under_cursor::UnderCursor>()
+        .init_resource::<crate::crowd::Nearest>()
         .add_message::<fight::Hit>()
         .add_message::<crate::arrows::Loose>()
         .add_message::<crate::bolts::Fire>()

@@ -15052,8 +15052,18 @@ fn strike(
             if factor != 1.0 {
                 bevy::log::debug!("npcs: {entity}'s strike takes its motion's own factor {factor}");
             }
+            // Blended in over its blend over its rate, its motion's own factor not in it, at most
+            // 0.2 s (`0x593320`): a shot's, a gun's none as no creature takes the stance's bit;
+            // a strike's, the first of its attack's or a chained one's.
+            let wanted = if strikes.shot.is_some() {
+                let gun = arms.is_some_and(|arms| arms.armed(Some(&*data)).gun);
+                opensacred_rules::minds::shot_blend(strikes.bolt, gun, false)
+            } else {
+                opensacred_rules::minds::strike_blend(strikes.opens)
+            };
+            let blend = opensacred_rules::arts::clip_blend(wanted, rate);
             transitions
-                .play(&mut player, node, BLEND)
+                .play(&mut player, node, Duration::from_secs_f32(blend))
                 .set_speed(speed.0 * rate * factor);
             strikes.playing = Some((node, length.max(0.01), fractions));
             strikes.release = releases

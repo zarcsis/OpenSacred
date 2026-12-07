@@ -4087,6 +4087,41 @@ pub fn strike_clip_share(creature: u32, class: u8, opens: bool) -> f32 {
     }
 }
 
+/// The blend asked for the clip of a strike that begins its attack, the attack action's
+/// sub-state 0 (`0x4E526C`; also `0x4E7D90` and `0x4E83ED`).
+const STRIKE_BLEND: f32 = 0.25;
+/// The blend asked for the clip of an NPC's strike that chains onto the one before (`0x4E775A`).
+const CHAINED_STRIKE_BLEND: f32 = 0.2;
+/// The blend asked for a shot's clip, the BFG's too (`0x4DCB80`'s sub-state 0, `0x4DCCF7`).
+const SHOT_BLEND: f32 = 0.25;
+/// The blend asked for the clip of the railgun's shot (`0x4DCDA7`–`0x4DCDCA`).
+const RAILGUN_SHOT_BLEND: f32 = 0.1;
+
+/// The blend asked of the player for a strike's clip, which it turns into seconds over the rate
+/// (`crate::arts::clip_blend`; docs/re/fight.md, "The strikes' blends"): [`STRIKE_BLEND`] for
+/// one that `opens` its attack, the hero's every strike among them, and
+/// [`CHAINED_STRIKE_BLEND`] for an NPC's that chains onto the one before.
+pub fn strike_blend(opens: bool) -> f32 {
+    if opens {
+        STRIKE_BLEND
+    } else {
+        CHAINED_STRIKE_BLEND
+    }
+}
+
+/// The blend asked of the player for a shot's clip (`0x4DCB80`'s sub-state 0; docs/re/fight.md,
+/// "At range: the AI's state 8"): [`SHOT_BLEND`], the railgun's [`RAILGUN_SHOT_BLEND`] for a
+/// shot of its `bolt`, and none for a `gun`'s shot where its shooter stands outside its
+/// `stance` (`+0x200` bit `0x8000`, which no creature but the hero takes).
+pub fn shot_blend(bolt: Option<crate::arts::Bolt>, gun: bool, stance: bool) -> f32 {
+    match bolt {
+        Some(crate::arts::Bolt::Railgun) => RAILGUN_SHOT_BLEND,
+        Some(crate::arts::Bolt::Bfg) => SHOT_BLEND,
+        None if gun && !stance => 0.0,
+        None => SHOT_BLEND,
+    }
+}
+
 /// The reach of two creatures of the sizes `size` and `other` ([`size`]): their mean, in whole
 /// units (`0x4DBC60`).
 pub fn reach(size: u32, other: u32) -> u32 {
