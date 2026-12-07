@@ -378,6 +378,10 @@ fn an_attack_at_range_weakens_with_the_distance() {
     // From 1,000 a quarter, a jump from three quarters.
     assert_eq!(range_factor(1000.0, &rules), 0.25);
     assert_eq!(range_factor(1500.0, &rules), 0.25);
+    // A dragon's or a flyer's damage share takes the factor too, another's not (#4385).
+    let factor = range_factor(600.0, &rules);
+    assert_eq!(share_at_range(0.8, factor, 10), 0.8 * factor);
+    assert_eq!(share_at_range(0.8, factor, 2), 0.8);
     // From a horse it is divided by the skills 7 and 22: ⌊3/2⌋ + 0 = 1 by 3, 1 + 3 = 4 by 2,
     // 2 + 5 = 7 by 1.6, 0 + 8 by 1.
     assert_eq!(mounted_range_divisor(3, 0), 3.0);
