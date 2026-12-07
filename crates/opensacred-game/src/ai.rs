@@ -1018,6 +1018,19 @@ pub(crate) fn way_onto(
     .is_some()
 }
 
+/// A creature whose cast (`cast`) or weapon art the launch test refused: it stops and leaves its
+/// fight, awake after a cast, dormant after an art (`minds::Mind::cast_refused`,
+/// `minds::Mind::art_refused`, #4381).
+fn refused(commands: &mut Commands, entity: Entity, mind: &mut Mind, cast: bool) {
+    if cast {
+        mind.cast_refused();
+    } else {
+        mind.art_refused();
+    }
+    mind.foe = None;
+    commands.entity(entity).remove::<Walk>();
+}
+
 /// Whether the launch test refuses a creature's spell or art of the launch type `launch` made from
 /// the level `maker` at its decision's target on the level `target`
 /// (`opensacred_rules::arts::launch_refused`): one on a friend (2) is tested once the cast chooses
@@ -2420,26 +2433,29 @@ fn pursue(
                     .remove::<Walk>()
                     .insert(Rearms::to_melee(weapon));
             }
+            // A spell the game does not follow yet: it stands facing its target.
+            Pursues::Casts { spell, .. } if !crate::creature_casts::follows(spell) => {
+                debug!("ai: {entity} would cast {spell}, not followed");
+                transform.rotation = crate::hero::facing(hero - here);
+            }
             // The terror sprinter mage's aura while its key holds it, refused (`0x51D840`).
             // On itself, a spell refused while its key holds the caster (`0x51D840`); the stone
             // and the cage at a hero above their bound of levels (`0x51D90D`, #3239); one on an
             // enemy, on the ground or on the dead at a target on another level than its own
             // (`0x51D840` at `0x449930`, docs/re/fight.md, "Across a building's levels", #3852).
             Pursues::Casts { spell, .. }
-                if !crate::creature_casts::follows(spell)
-                    || arts.as_deref().is_some_and(|arts| {
-                        arts.tables
-                            .spells
-                            .iter()
-                            .find(|known| known.id == spell)
-                            .is_some_and(|known| {
-                                decision_refused(known.launch, way.level, target_level)
-                            })
-                    })
-                    || ((spell == opensacred_rules::casts::SPRINTERS_AURA
-                        || opensacred_rules::casts::on_itself(spell))
-                        && opensacred_rules::casts::refused_while_keyed(spell)
-                        && effects.is_some_and(|effects| effects.holds_any(&[spell])))
+                if arts.as_deref().is_some_and(|arts| {
+                    arts.tables
+                        .spells
+                        .iter()
+                        .find(|known| known.id == spell)
+                        .is_some_and(|known| {
+                            decision_refused(known.launch, way.level, target_level)
+                        })
+                }) || ((spell == opensacred_rules::casts::SPRINTERS_AURA
+                    || opensacred_rules::casts::on_itself(spell))
+                    && opensacred_rules::casts::refused_while_keyed(spell)
+                    && effects.is_some_and(|effects| effects.holds_any(&[spell])))
                     || rules.as_deref().is_some_and(|rules| {
                         let rank = rank.map_or(crate::fight::Rank::Common, |rank| rank.0);
                         let level = rules.creature_spell_level(mind.level, rank);
@@ -2450,10 +2466,11 @@ fn pursue(
                         )
                     }) =>
             {
-                // A spell refused, or one the game does not follow yet: it stands facing its
-                // target.
-                debug!("ai: {entity} would cast {spell}, refused or not followed");
+                // Refused, it stops facing its target and leaves its fight awake, its next thought
+                // taking its target up again (#4381).
+                debug!("ai: {entity} would cast {spell}, refused");
                 transform.rotation = crate::hero::facing(hero - here);
+                refused(&mut commands, entity, &mut mind, true);
             }
             Pursues::Casts { spell, variant } => {
                 // A heal or a shield on its friend (#1854), else at its target; Sharifa's heal on
@@ -2492,7 +2509,8 @@ fn pursue(
                 };
                 // A friend on another level the launch test refuses, the caster itself passing
                 // (`0x51D840`; docs/re/fight.md, "A friend on another level", #3857): it casts
-                // nothing this time, and may choose the friend again at its next decision.
+                // nothing, stops and leaves its fight awake, its next thought taking its target up
+                // again (#4381).
                 let friend_level = if aimed == entity {
                     way.level
                 } else if aimed == the_hero {
@@ -2513,6 +2531,7 @@ fn pursue(
                     )
                 {
                     debug!("ai: {entity} would cast {spell} at {aimed} on another level, refused");
+                    refused(&mut commands, entity, &mut mind, true);
                 } else {
                     let d = (hero - here).xz().length();
                     debug!("ai: {entity} casts {spell} at {aimed} from {d:.0}");
@@ -2698,8 +2717,8 @@ fn pursue(
                 });
             }
             // A weapon art on an enemy, a point or the dead (the launch types 1, 3 and 4) at a
-            // target on another level the launch test refuses, its creature standing; one on itself
-            // is made (`0x51D840`, #3857).
+            // target on another level the launch test refuses, its creature stopping and leaving
+            // its fight, dormant; one on itself is made (`0x51D840`, #3857, #4381).
             Pursues::MakesArt { art }
                 if arts.as_deref().is_some_and(|arts| {
                     arts.tables
@@ -2714,6 +2733,7 @@ fn pursue(
                 debug!(
                     "ai: {entity} would make the art {art} at {aimed} on another level, refused"
                 );
+                refused(&mut commands, entity, &mut mind, false);
             }
             Pursues::MakesArt { art } => {
                 debug!("ai: {entity} is ordered the art {art} at {aimed}");

@@ -2236,6 +2236,22 @@ impl Mind {
         self.banding = false;
     }
 
+    /// Its weapon art refused by the launch test (`0x4FE81A`, `0x54E6D0(1, 0)`; docs/re/fight.md,
+    /// "Across a building's levels"): it stops and leaves its fight, dormant, until a look or its
+    /// timer wakes it and its idle handler takes its target up again by that handler's tests.
+    pub fn art_refused(&mut self) {
+        self.leaves_fight();
+    }
+
+    /// Its cast refused at its start (`0x51D23E`, the action 4's sub-state 5 at `0x51D6C9`, the
+    /// action 0 and the AI's state 0 at `0x51D705`–`0x51D713`; docs/re/ai.md, "The creatures'
+    /// spells"): it stops and leaves its fight awake, so that its next thought takes its target
+    /// up again by the idle handler's tests ([`Self::think`]).
+    pub fn cast_refused(&mut self) {
+        self.leaves_fight();
+        self.awake = true;
+    }
+
     /// What a caster of the mark 1 does at a decision of its melee (`0x4D51ED`; #1852,
     /// [`crate::casts`]), before it fights hand to hand ([`Self::pursue`]): none for a type of no
     /// cast, out of the fight, at range, striking or coming on to its target (the melee's
