@@ -3061,6 +3061,37 @@ fn dagger_template() -> WeaponModifier {
 }
 
 #[test]
+fn an_item_of_no_template_keeps_its_records_values_and_one_of_a_template_is_made() {
+    // docs/re/items.md, "The item maker `0x5D5080`": the maker leaves the record of an item of
+    // no template as it is, as an NPC's 1833.
+    let record = |id| opensacred_data::tables::Weapon {
+        id,
+        parent: 0,
+        name: String::new(),
+        floats_00: [0.0; 5],
+        bytes_14: [0; 4],
+        float_18: 0.0,
+        bytes_1c: [0; 8],
+        words_84: blade(),
+    };
+    let templates = Templates::new(&[dagger_template()], &[record(1833), record(1712)]);
+    let mut rng = Rng::of(51, 39, 0);
+    let kept = templates.make_or_kept(1833, 38, (Difficulty::Bronze, 0), &mut rng);
+    assert_eq!(kept, Some(ItemValues::of_record(&blade())));
+    assert_eq!(
+        templates.make(1833, 38, (Difficulty::Bronze, 0), &mut rng),
+        None
+    );
+    // One of a template is made by it, not kept; one of no record has none.
+    let made = templates.make_or_kept(1712, 1, (Difficulty::Bronze, 0), &mut rng);
+    assert!(made.is_some_and(|made| made.scale != 0 && made != ItemValues::of_record(&blade())));
+    assert_eq!(
+        templates.make_or_kept(4321, 1, (Difficulty::Bronze, 0), &mut rng),
+        None
+    );
+}
+
+#[test]
 fn a_goblins_dagger_of_level_1_does_12_to_15_by_its_template() {
     let templates = Templates::new(&[dagger_template()], &[]);
     let mut rng = Rng::of(51, 39, 0);
