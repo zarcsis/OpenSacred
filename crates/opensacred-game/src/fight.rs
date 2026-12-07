@@ -17,6 +17,7 @@ use opensacred_rules::fight::{
     HurledAt, Side, against_class, armour_comment, art_landed, poisons, range_factor,
     strike_landed, sure_landed, weapon_comment, weapons_factor, weighed,
 };
+use opensacred_rules::kills::{Bonus, Earner, Gains, Killer};
 use opensacred_rules::potions;
 
 use crate::game::{AppState, FONT};
@@ -1574,25 +1575,40 @@ pub(crate) fn resolve(
             // A creature that a raising stood up gives no experience (`0x534857`, #1856).
             let raised =
                 victim.is_some_and(|victim| victim.flags & opensacred_rules::casts::RAISED != 0);
-            // A creature's kill is its own, but a follower's of the hero, which goes whole to its
-            // master (`0x534C2E`, #3394, below).
-            if let Some(&worth) =
-                worth.filter(|_| by_creature && heros_follower.is_none() && rises.is_none())
+            // Who the kill's gains go to (docs/re/fight.md, "Who is sent the experience"): none
+            // of the hero's own death.
+            let gains = if hero_hit {
+                Gains::default()
+            } else {
+                let killed_by = if hero {
+                    Killer::Hero {
+                        mount: mount_level.is_some(),
+                    }
+                } else if heros_follower.is_some() {
+                    Killer::Follower
+                } else {
+                    Killer::Creature
+                };
+                opensacred_rules::kills::gains(killed_by, raised, rises.is_some())
+            };
+            if gains.earner == Some(Earner::Killer)
+                && let Some(&worth) = worth
             {
                 kills.write(Kill {
                     killer: hit.attacker,
                     victim: hit.target,
-                    worth: if raised { Worth([0, 0]) } else { worth },
+                    worth: if gains.worth { worth } else { Worth([0, 0]) },
                     level: health.level,
                     rank: rank.map_or(Rank::Common, |rank| rank.0),
                 });
             }
             // The foe the hero or its follower kills, which the statistics window's last foe and
-            // hit chance and the statistics tab show (the player's statistics' record,
-            // `0x424250`, made where the killer is the player's hero or its master is,
-            // `0x5348BA`; **seen**: kept at the kill, with its most health, #1525).
-            let recorder = if hero {
-                (!hero_hit).then_some(attacker)
+            // hit chance and the statistics tab show (the player's statistics' record;
+            // **seen**: kept at the kill, with its most health, #1525).
+            let recorder = if !gains.records {
+                None
+            } else if hero {
+                Some(attacker)
             } else {
                 heros_follower.map(|(combat, ..)| combat.0)
             };
@@ -1619,38 +1635,28 @@ pub(crate) fn resolve(
                     tally.killed();
                 }
             }
-            // The items' and the blue potions' shares, and the hero's sets' (#1727, #2805). A
-            // follower's kill gives its master the experience of the victim at the master's level,
-            // with the master's items' effect 843 and the follower's own potions, of no sets
-            // (`0x5347DB`–`0x53484C`), and the follower none (`0x534C2E`, #3394; docs/re/fight.md,
-            // "Who is sent the experience").
-            let master_holding =
-                heros_follower.and_then(|(_, _, _, _, (_, _, holding, ..))| holding);
-            let (holding_of, sets) = if hero {
-                (
+            // The items' effect 843 by the attributes of their bearer, the blue potions' share of
+            // the killer's, and the hero's sets' (#1727, #2805, #3394, #3586).
+            let (holding_of, attributes_of, sets) = match gains.bonus {
+                Bonus::Hero => (
                     holding,
+                    striker_attributes,
                     holding.map_or(0.0, |holding| holding.0.sets.experience()),
-                )
-            } else {
-                (master_holding, 0.0)
+                ),
+                Bonus::Master => (
+                    heros_follower.and_then(|(_, _, _, _, (_, _, holding, ..))| holding),
+                    heros_follower.map_or([0.0; 6], |(combat, ..)| combat.0.attributes),
+                    0.0,
+                ),
+                Bonus::None => (None, [0.0; 6], 0.0),
             };
-            // By the attributes of the hero, the killer or its follower's master.
-            let attributes_of = if hero {
-                striker_attributes
+            let bonus = if gains.bonus == Bonus::None {
+                0.0
             } else {
-                heros_follower.map_or([0.0; 6], |(combat, ..)| combat.0.attributes)
-            };
-            let bonus = items_experience(holding_of, attributes_of) + potions::mentored(&killer);
-            // A kill of the horse's trample is the horse's: of the horse's level and of no
-            // bonus of the hero's, the horse and its rider each taking it (docs/re/fight.md,
-            // "The mount's and the rider's share", #3586).
-            let (bonus, sets) = if mount_level.is_some() {
-                (0.0, 0.0)
-            } else {
-                (bonus, sets)
+                items_experience(holding_of, attributes_of) + potions::mentored(&killer)
             };
             let worth = worth
-                .filter(|_| (hero || heros_follower.is_some()) && !raised)
+                .filter(|_| gains.earner == Some(Earner::Hero) && gains.worth)
                 .map(|worth| (*worth, rank.copied(), (bonus, sets)));
             fell(
                 &mut commands,
