@@ -164,7 +164,6 @@ fn a_struck_guard_runs_off_from_the_living_foe_it_fights_and_the_others_stand() 
             word: crate::fight::Word::None,
             ward: false,
             object: false,
-            mount: false,
         });
     }
     app.update();
@@ -218,7 +217,6 @@ fn the_heros_follower_struck_by_a_goblin_turns_on_it_and_not_on_the_hero() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
-        mount: false,
     };
     let struck = follower(&mut app, hero);
     let by_the_hero = follower(&mut app, hero);
@@ -267,7 +265,6 @@ fn a_dormant_goblin_struck_by_the_hero_turns_on_it() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     let mind = app.world().get::<Mind>(goblin).unwrap();
@@ -412,7 +409,6 @@ fn a_groups_alarm_leaves_a_follower_its_foe() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     // The fellow comes at the hero; the archer, of no group, keeps its foe.
@@ -465,7 +461,6 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
         word: crate::fight::Word::None,
         ward: false,
         object: false,
-        mount: false,
     });
     app.update();
     // The event goes on to the rider, which fights the skeleton's foe; the horse fights not.

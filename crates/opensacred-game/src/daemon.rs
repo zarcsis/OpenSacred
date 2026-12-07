@@ -183,7 +183,6 @@ fn drown(
                 word: crate::fight::Word::None,
                 ward: false,
                 object: false,
-                mount: false,
             });
         }
     }

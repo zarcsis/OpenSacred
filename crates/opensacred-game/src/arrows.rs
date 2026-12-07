@@ -1006,7 +1006,6 @@ fn fly(
             word: fight::Word::None,
             ward: false,
             object: false,
-            mount: false,
             attacker: arrow.shooter,
             target: on,
             share: arrow.share,

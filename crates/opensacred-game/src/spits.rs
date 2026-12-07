@@ -531,7 +531,6 @@ fn fly(
                         word: fight::Word::None,
                         ward: false,
                         object: false,
-                        mount: false,
                     });
                 }
             }

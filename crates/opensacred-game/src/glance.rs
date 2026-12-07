@@ -124,7 +124,6 @@ fn strike(
                 word: fight::Word::None,
                 ward: false,
                 object: false,
-                mount: false,
             });
         }
     }

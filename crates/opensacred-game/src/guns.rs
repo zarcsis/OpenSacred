@@ -131,7 +131,6 @@ fn explode(
                     word: fight::Word::None,
                     ward: true,
                     object: false,
-                    mount: false,
                 });
             }
         }

@@ -225,7 +225,7 @@ phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 240
 phrasing docs/re/effects.md 1053
 phrasing docs/re/equipment.md 20
-phrasing docs/re/horses.md 87
+phrasing docs/re/horses.md 86
 phrasing docs/re/interface.md 175
 phrasing docs/re/inventory.md 145
 phrasing docs/re/items.md 152
