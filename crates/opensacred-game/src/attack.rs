@@ -128,6 +128,13 @@ pub struct Striking {
     /// original's load plays the slot in play anew (docs/re/saves.md, "What a load gives back of
     /// the doings").
     resume: bool,
+    /// The world's ticks since the first tick at or after the frame its shot's arrow left, at
+    /// which the original's leaves (`0x4DD90E`), by which an unheld shot's action ends
+    /// (`minds::strike_ends`); none before that tick.
+    after: Option<u8>,
+    /// Whether its shot's action is over, its clip playing out (`0x4DCB80`'s sub-state 2) as
+    /// the attack decides anew.
+    over: bool,
 }
 
 /// The hero's attack as a save keeps it (#3759): its target by its name, and where it stands;
@@ -239,6 +246,8 @@ impl crate::doings::Saves for Striking {
             bolt: saved.bolt,
             rate: saved.rate,
             resume: true,
+            after: None,
+            over: false,
         })
     }
 }
@@ -415,16 +424,17 @@ fn rand_share(dice: &mut opensacred_rules::spawning::Rng) -> f32 {
 /// strikes: one of its attack clips, its first four times in five (`minds::hero_attack`), once,
 /// at the game's speed, which hits at the first tick past the clip's fractions (0.5 for a first of 0; a second where there is one) when the
 /// target is then within 1.5 times the reach, its strikes at an even pace; a shot's arrow leaves
-/// the bow at the frame its clip reaches its first fraction, or its motion's repaired release,
-/// rather than at its hit's tick (docs/decisions/fight.md, "Arrows leave the bow before it swings
-/// aside"). It strikes again while the button that sent it is held or a click asks for another
-/// (the original's attack action keeps its first half while the button is held, #705), until the
-/// target dies; a strike at once or in
+/// the bow at the frame its clip reaches its share for it (`minds::loose_at`), or its motion's
+/// repaired release, rather than at its hit's tick (docs/decisions/fight.md, "Arrows leave the bow
+/// before it swings aside"). It strikes again while the button that sent it is held or a click
+/// asks for another (the original's attack action keeps its first half while the button is held,
+/// #705), until the target dies or turns from hostile; a strike at once or in
 /// the air is one. With the button held, the next strike starts as soon as this one's hits are
 /// struck and its clip has the turn to the next left (`minds::strike_gives_way`, #707), at any
 /// frame as the clip queued at the hit starts; a click waits for the clip's end, which a tick
 /// sees, and strikes then; a strike that does not chain ends there and its AI decides again at
-/// the next tick.
+/// the next tick. An unheld shot's action ends at the second tick after its arrow, its clip
+/// playing out, and a click kept meanwhile is taken as a new click's order then.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -531,6 +541,12 @@ fn engage(
             .target
             .and_then(|target| targets.get(target).ok())
             .filter(|(_, health, ..)| health.current > 0);
+        // Its target alive and hostile to it, which a held strike's chain and a held shot's going
+        // on ask, and the attack's going on after a strike (`0x549080`, `0x548F60` at `0x4E67E4`
+        // and `0x4E67F4`; docs/re/fight.md, "The hero's attack").
+        let foe = target
+            .and_then(|(_, _, mind, _)| mind)
+            .is_some_and(|mind| mind.hostile());
         // With the Seraphim's effect 17, or 16 beyond 200, it shoots bolts (`0x53A170` at
         // `0x53AACE`).
         let bolt = effects.and_then(|effects| {
@@ -606,6 +622,20 @@ fn engage(
         // Whether a strike starts at this frame whatever the AI's step: the next of a held button
         // or of a click.
         let mut now = false;
+        // A shot whose action is over plays its clip out (`0x4DCB80`'s sub-state 2) as the attack
+        // decides anew, and goes as the clip ends ([`play_out`] where the attack has ended).
+        let striking = match striking {
+            Some(striking) if striking.over => {
+                if player
+                    .animation(striking.node)
+                    .is_none_or(bevy::animation::ActiveAnimation::is_finished)
+                {
+                    commands.entity(hero).remove::<Striking>();
+                }
+                None
+            }
+            striking => striking,
+        };
         if let Some(mut striking) = striking {
             // The strike stays what it began as, a shot or a swing, whatever its target does as
             // it plays: the decision chooses the action, which holds to its end (`0x53A170` at
@@ -623,33 +653,39 @@ fn engage(
                 continue;
             };
             let done = active.seek_time() / striking.length;
+            // A shot of arrows: its arrow its one hit.
+            let arrow = ranged && !gun && striking.bolt.is_none();
             // The action tests its hits at its steps, the world's ticks, alone (`0x4EA1F0`); with
             // two weapons it hits twice whatever its clip, each hit of half the share (`0x4EA3F0`,
             // #2748), the hero being of the heroes' class, which takes its second hit (#3686).
-            let due =
-                ticked && minds::hit_due(striking.fractions, striking.struck, done, class, true);
-            // Its shot's arrow leaves the bow at the frame its clip reaches its first fraction or
-            // its repaired release, not at its hit's tick (docs/decisions/fight.md, "Arrows leave
-            // the bow before it swings aside"), from its left hand toward its target (`0x4DD90E`,
-            // `0x4EB700`), which the arrows fly and hit, with its bow's sound as a creature's
-            // (`0x4DCB80`, #1475); one of a Ctrl click on the ground toward the click's point,
-            // which names no creature (seen, #3577). A gun's looses nothing, its strike struck as
-            // its clip began (`0x4DE6BB`, #3960).
-            let looses = ranged
-                && !gun
-                && striking.bolt.is_none()
+            let due = ticked
+                && !arrow
+                && minds::hit_due(striking.fractions, striking.struck, done, class, true);
+            if ticked && striking.loosed {
+                striking.after = Some(striking.after.map_or(0, |after| after.saturating_add(1)));
+            }
+            // Its shot's arrow leaves the bow at the frame its clip reaches its share for it, its
+            // first fraction as a creature's (`minds::loose_at`, `0x4DD90E`), or its repaired
+            // release, not at the tick after (docs/decisions/fight.md, "Arrows leave the bow before
+            // it swings aside"), from its left hand toward its target (`0x4EB700`), which the
+            // arrows fly and hit, with its bow's sound as a creature's (`0x4DCB80`, #1475); one of
+            // a Ctrl click on the ground toward the click's point, which names no creature (seen,
+            // #3577). A gun's looses nothing, its strike struck as its clip began (`0x4DE6BB`,
+            // #3960).
+            let looses = arrow
                 && !striking.loosed
-                && ((due && striking.struck == 0)
-                    || done
-                        >= striking
-                            .release
-                            .unwrap_or_else(|| minds::first_hit_at(striking.fractions[0])));
+                && done
+                    >= striking
+                        .release
+                        .unwrap_or_else(|| minds::loose_at(striking.fractions[0]));
             if looses {
                 debug!(
                     "attack: the hero's arrow leaves at {done:.3} of its clip, its release {:?}",
                     striking.release
                 );
                 striking.loosed = true;
+                striking.struck = 1;
+                striking.after = ticked.then_some(0);
                 blows.write(crate::sfx::Blow::Shot { shooter: hero });
                 shots.write(crate::arrows::Loose {
                     shooter: hero,
@@ -671,8 +707,6 @@ fn engage(
                             only: None,
                         });
                     }
-                } else if ranged {
-                    // Its arrow left above.
                 } else if let (Some(entity), Some(at)) = (attack.target, target)
                     && minds::hero_hits((at - here).with_y(0.0).length(), reach)
                 {
@@ -741,18 +775,18 @@ fn engage(
                 attack.target = Some(foe);
                 target = Some(at);
             }
-            // Its shot, the button held and its target alive, or its flag set whatever both, no
-            // art's arrow and its bolts' effect still on it, goes on: at the first tick with less
-            // than 0.1 s of its clip left, the clip plays again an eighth in at its attack speed
-            // times its chain as it was, the chain raised by 0.1 up to 1.5, the flag cleared, and
-            // looses anew; a shot of the effect 17 or of a gun from its start at the speed it had
-            // (`0x4DFC8D`, `0x4DF306`, `0x4DF109`; seen, #3563, #3568). A plain click while it
-            // plays goes on with nothing: its own shot follows the shot's end.
+            // Its shot, the button held and its target alive and hostile, or its flag set whatever
+            // both, no art's arrow and its bolts' effect still on it, goes on: at the first tick
+            // with less than 0.1 s of its clip left, the clip plays again an eighth in at its
+            // attack speed times its chain as it was, the chain raised by 0.1 up to 1.5, the flag
+            // cleared, and looses anew; a shot of the effect 17 or of a gun from its start at the
+            // speed it had (`0x4DFC8D`, `0x4DF306`, `0x4DF109`; seen, #3563, #3568). A plain click
+            // while it plays goes on with nothing: its own shot follows the shot's end.
             if ranged
                 && ticked
                 && striking.struck > 0
                 && attack.special.is_none()
-                && (attack.goes_on || (attack.held && target.is_some()))
+                && (attack.goes_on || (attack.held && foe))
                 && !attack.ends
                 && (striking.bolt.is_none() || bolt.is_some())
                 && minds::held_shot_goes_on(left)
@@ -780,6 +814,7 @@ fn engage(
                 attack.goes_on = false;
                 striking.struck = 0;
                 striking.loosed = false;
+                striking.after = None;
                 if striking.bolt.is_none() {
                     fires.write(crate::sfx::Gunfire { shooter: hero });
                     if gun
@@ -805,12 +840,31 @@ fn engage(
                 && !ranged
                 && !attack.at_once
                 && !attack.ends
-                && target.is_some()
+                && foe
                 && minds::strike_gives_way(striking.fractions, striking.struck, (left, rate), class)
             {
                 commands.entity(hero).remove::<Striking>();
                 blend = Duration::from_secs_f32(left.max(0.001));
                 now = true;
+            } else if arrow
+                && !attack.held
+                && !attack.goes_on
+                && striking
+                    .after
+                    .is_some_and(|after| minds::strike_ends(true, after, false))
+            {
+                // An unheld shot's action ends at the second tick after its arrow, its clip
+                // playing out (`0x4DFD47`); a click kept meanwhile takes the state 8 at the next
+                // tick and shoots after, as a new click (the state 1 waits for the shot's end,
+                // `0x53AB68`; seen, 0.33 s after the end).
+                striking.over = true;
+                debug!("attack: the hero's shot ends at {done:.3} of its clip");
+                if minds::attack_ends(attack.at_once, attack.ends, foe, attack.asked) {
+                    commands.entity(hero).remove::<Attack>();
+                } else {
+                    attack.phase = Phase::Ordered;
+                }
+                continue;
             } else if !(ticked && active.is_finished()) {
                 continue;
             } else {
@@ -818,7 +872,7 @@ fn engage(
                 if minds::attack_ends(
                     attack.at_once,
                     attack.ends,
-                    target.is_some(),
+                    foe,
                     attack.held || attack.asked,
                 ) {
                     commands.entity(hero).remove::<Attack>();
@@ -1048,7 +1102,31 @@ fn engage(
             bolt,
             rate: played,
             resume: false,
+            after: None,
+            over: false,
         });
+    }
+}
+
+/// Takes away the hero's shot whose action is over and whose attack has ended as its clip ends
+/// (`0x4DCB80`'s sub-state 2); one whose attack goes on [`engage`] takes away.
+fn play_out(
+    mut commands: Commands,
+    clips: Option<Res<Clips>>,
+    players: Query<&AnimationPlayer>,
+    over: Query<(Entity, &Striking), Without<Attack>>,
+) {
+    let player = clips
+        .and_then(|clips| clips.player)
+        .and_then(|player| players.get(player).ok());
+    for (hero, striking) in &over {
+        if striking.over
+            && player
+                .and_then(|player| player.animation(striking.node))
+                .is_none_or(bevy::animation::ActiveAnimation::is_finished)
+        {
+            commands.entity(hero).remove::<Striking>();
+        }
     }
 }
 
@@ -1070,6 +1148,7 @@ impl Plugin for AttackPlugin {
                         .after(hero::steer)
                         .after(crate::making::Made)
                         .before(hero::take_orders),
+                    play_out.after(engage),
                 )
                     .in_set(Unpaused)
                     .in_set(Step::HeroMove),
