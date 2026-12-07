@@ -3909,6 +3909,16 @@ fn a_boss_or_champion_takes_the_heros_level_plus_two_within_its_sectors() {
         Rank::Boss.level(5, (20, Played::default()), &values, true, &rules),
         22
     );
+    // In a sector without its record of levels, no top holds it.
+    let unbounded = SpawnValues::default();
+    assert_eq!(
+        Rank::Boss.level(5, (20, Played::default()), &unbounded, false, &rules),
+        22
+    );
+    assert_eq!(
+        Rank::Champion.level(5, (20, Played::default()), &unbounded, false, &rules),
+        22
+    );
     // Then by the survival counter (`0x5510C5`): 121 minutes give 5 %, six pieces of set 28 on
     // niobium 2 more; 42 to 44 and 45.
     let played = |minutes, sets| Played { minutes, sets };

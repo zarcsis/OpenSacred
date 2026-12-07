@@ -263,7 +263,12 @@ impl Rank {
             Self::Champion | Self::Levelled => rules.ranks.level_up[1],
         };
         let mut target = hero + up;
-        let top = rules.ranks.cap + values.highest + up;
+        // A sector without its record has no highest (`SpawnValues::default`): no top.
+        let top = rules
+            .ranks
+            .cap
+            .saturating_add(values.highest)
+            .saturating_add(up);
         if !big && target > top {
             target = top;
         }
