@@ -9007,8 +9007,9 @@ fn spawn(
     entity.id()
 }
 
-/// The most health of a creature of `placement` at the level `grade`, by its base, its level, its
-/// skill 10 and its rank (`0x5658F0`); a crab's or a fish's the stats' own.
+/// The most health of a creature of `placement` at the level `grade`, by its base, hardened where
+/// it is hostile to the hero, its level, its skill 10 and its rank (`0x5658F0`); a crab's or a
+/// fish's the stats' own.
 fn most_health(placement: &Placement, grade: u32, rules: &fight::Rules) -> u32 {
     if placement.plain {
         return PLAIN_HEALTH;
@@ -9017,7 +9018,12 @@ fn most_health(placement: &Placement, grade: u32, rules: &fight::Rules) -> u32 {
     let rank = placement
         .rank
         .health(placement.creature.0, placement.class, rules);
-    fight::most_health(placement.base.attributes, grade, &skills, rank, rules)
+    let hostile = minds::hostile_to_heroes(placement.side, placement.creature.0);
+    let base = opensacred_rules::fight::Base {
+        hardened: rules.hardened(hostile),
+        ..placement.base.0
+    };
+    fight::most_health(&base, grade, &skills, rank, rules)
 }
 
 /// The health `health` as the share of it that a creature of `placement` keeps, its most made

@@ -745,7 +745,7 @@ pub fn regeneration_with(
     effects: &[Effect],
     rules: &Rules,
 ) -> f32 {
-    let b3 = base.hardened.attribute(u32::from(base.attributes[3]));
+    let b3 = base.attribute(3);
     let mut value = to_f32(
         base.hardened
             .regeneration(grown_by(b3, level) + u32::from(base.extras[3])),
@@ -1761,6 +1761,19 @@ impl Base {
             learnable: creature.skills_extra,
             night: false,
             hardened: Hardened::No,
+        }
+    }
+
+    /// Its base byte `i` as the recomputation takes it (`0x5796A0`): `b3` hardened on platinum
+    /// and niobium for a creature hostile to the hero ([`Hardened::attribute`], `0x579B5B`,
+    /// `0x579C04`), which its `a3`, its most health and its regeneration take; the others as they
+    /// are.
+    fn attribute(&self, i: usize) -> u32 {
+        let b = u32::from(self.attributes[i]);
+        if i == 3 {
+            self.hardened.attribute(b)
+        } else {
+            b
         }
     }
 
@@ -4761,9 +4774,8 @@ pub fn regenerations(base: &Base, level: u32, holds: &Holds) -> (f32, f32) {
 /// The items' bonuses 813 and 814, each a hundredth of its value, and the six attributes grown
 /// by the level and raised by the items', held at 0 and above.
 fn regeneration_values(base: &Base, level: u32, holds: &Holds) -> ([f32; 2], [f32; 6]) {
-    let grown: [u32; 6] = std::array::from_fn(|i| {
-        grown_by(u32::from(base.attributes[i]), level) + u32::from(base.extras[i])
-    });
+    let grown: [u32; 6] =
+        std::array::from_fn(|i| grown_by(base.attribute(i), level) + u32::from(base.extras[i]));
     // The sets' spells' regeneration speed, added with the items' 813 (`0x571710`).
     let mut bonuses = [holds.sets.arts_speed, 0.0_f32];
     let mut attribute_bonuses = holds.sets.attributes;
@@ -5985,17 +5997,13 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
 /// 0 and 3 together being 7 (type 135); raised by its skill 10 before the factors (`skills`,
 /// [`hero_health`], #498); a boss's or a champion's by its rank's factor `rank` ([`Rank::health`])
 /// after the skill and before the 100 for 0 and the level's factor, each taken whole (#579).
-/// Without items ([`most_health_held`], #1365).
-pub fn most_health(
-    base: [u8; 6],
-    level: u32,
-    skills: &[(u8, u32)],
-    rank: f32,
-    rules: &Rules,
-) -> u32 {
+/// A creature hostile to the hero on platinum and niobium takes its hardened `b3` for its `b`
+/// ([`Base::attribute`], #4446). Without items ([`most_health_held`], #1365).
+pub fn most_health(base: &Base, level: u32, skills: &[(u8, u32)], rank: f32, rules: &Rules) -> u32 {
     let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
-    health_of(
-        base,
+    health_spent(
+        (base.attribute(0), base.attribute(3)),
+        0.0,
         level,
         health_raise(skills, rules),
         rank,
@@ -6022,7 +6030,7 @@ pub fn hero_health_held(
 ) -> u32 {
     let points = health_points(base, level, holds);
     health_spent(
-        base.attributes,
+        (base.attribute(0), base.attribute(3)),
         points,
         level,
         health_raise(skills, rules),
@@ -6032,7 +6040,8 @@ pub fn hero_health_held(
 }
 
 /// [`most_health`] of a creature of `base` holding `holds`: its `a0` and `a3` raised by its
-/// items' bonuses to them ([`health_points`], #1365), the base's sum `S` not.
+/// items' bonuses to them ([`health_points`], #1365), the base's sum `S` not; its `b3` hardened
+/// as [`most_health`]'s.
 pub fn most_health_held(
     base: &Base,
     level: u32,
@@ -6043,7 +6052,7 @@ pub fn most_health_held(
 ) -> u32 {
     let level_f32 = f32::from(u16::try_from(level).unwrap_or(u16::MAX));
     health_spent(
-        base.attributes,
+        (base.attribute(0), base.attribute(3)),
         health_points(base, level, holds),
         level,
         health_raise(skills, rules),
@@ -6059,7 +6068,7 @@ pub fn most_health_held(
 /// attributes before it computes the most health, each held at 0 and above (#1365).
 fn health_points(base: &Base, level: u32, holds: &Holds) -> f64 {
     let (_, a) = regeneration_values(base, level, holds);
-    let grown = |i: usize| grown_by(u32::from(base.attributes[i]), level);
+    let grown = |i: usize| grown_by(base.attribute(i), level);
     f64::from(a[0]) + f64::from(a[3]) - f64::from(grown(0) + grown(3))
 }
 
@@ -6079,19 +6088,20 @@ const HEALTH_EXPONENT: f32 = 0.003_996_323_3;
 /// The most health of `base` at `level`, times `rank` and then `factor` (`0x5658F0`), in double
 /// precision as the client's FPU computes it: the exponent's factor a float, the rest doubles.
 fn health_of(base: [u8; 6], level: u32, raise: Option<f64>, rank: f32, factor: f64) -> u32 {
-    health_spent(base, 0.0, level, raise, rank, factor)
+    let bases = (u32::from(base[0]), u32::from(base[3]));
+    health_spent(bases, 0.0, level, raise, rank, factor)
 }
 
-/// [`health_of`] with `spent` points added to `a0 + a3`.
+/// [`health_of`] of the base bytes 0 and 3 `bases`, with `spent` points added to `a0 + a3`.
 fn health_spent(
-    base: [u8; 6],
+    (b0, b3): (u32, u32),
     spent: f64,
     level: u32,
     raise: Option<f64>,
     rank: f32,
     factor: f64,
 ) -> u32 {
-    let (a, b) = (f64::from(base[0]), f64::from(base[3]));
+    let (a, b) = (f64::from(b0), f64::from(b3));
     // `(L − 1)·a/10` as the original's integers divide it, truncated toward 0 (#2870).
     let l = f64::from(level) - 1.0;
     let (a0, a3) = (a + (l * a / 10.0).trunc(), b + (l * b / 10.0).trunc());
