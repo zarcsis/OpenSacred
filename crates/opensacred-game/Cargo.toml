@@ -52,6 +52,7 @@ rfd.workspace = true
 winreg.workspace = true
 
 [dev-dependencies]
+opensacred-locate.workspace = true
 serde-reflection.workspace = true
 
 [lints]

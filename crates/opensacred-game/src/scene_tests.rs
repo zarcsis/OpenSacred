@@ -530,7 +530,9 @@ fn different_blocks(a: &[u8], b: &[u8]) -> f32 {
 }
 
 fn reference() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/screenshots/scene.png")
+    opensacred_locate::checkout()
+        .join("crates/opensacred-game")
+        .join("tests/screenshots/scene.png")
 }
 
 #[test]

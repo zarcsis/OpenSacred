@@ -4,7 +4,6 @@
 //! writes it again (docs/10 §6, §9).
 
 use std::fmt::Write as _;
-use std::path::Path;
 
 use clap::{Arg, Command, CommandFactory};
 
@@ -278,9 +277,7 @@ fn row(out: &mut String, cells: &[&str]) {
 /// The reference is what the registries give; with [`UPDATE`] set, it is written again.
 #[test]
 fn the_reference_is_current() -> anyhow::Result<()> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(FILE);
+    let path = opensacred_locate::checkout().join(FILE);
     let wanted = reference();
     if std::env::var_os(UPDATE).is_some() {
         std::fs::write(&path, &wanted)?;

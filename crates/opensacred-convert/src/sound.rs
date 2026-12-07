@@ -530,8 +530,7 @@ mod tests {
             .collect();
         assert_eq!(half, [16_384, -16_384, 2, -2]);
         // The game's tone: an eighth of full scale, made stereo 3 dB lower.
-        let tone =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../opensacred-game/tests/sound/tone.opus");
+        let tone = crate::testing::repo_root().join("crates/opensacred-game/tests/sound/tone.opus");
         let peak = opus_peak(&fs::read(tone).unwrap()).unwrap();
         assert!((0.08..0.1).contains(&peak), "{peak}");
         assert!(opus_peak(b"OggS but not").is_err());

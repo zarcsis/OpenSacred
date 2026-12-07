@@ -15,7 +15,8 @@ mlua.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-# The tests on the game files read a tree's Luau index.
+# The tests on the game files read a tree's Luau index in the checkout's `assets-src/`.
+opensacred-locate.workspace = true
 ron.workspace = true
 
 [lints]

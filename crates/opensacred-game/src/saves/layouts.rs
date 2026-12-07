@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::de::DeserializeOwned;
 use serde_reflection::{ContainerFormat, Format, Named, Registry, VariantFormat};
@@ -78,7 +78,9 @@ fn read<T: DeserializeOwned>(text: &str) -> Result<(), String> {
 
 /// The directory of the recorded layouts, a file each named by its version.
 fn directory() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("saves-layouts")
+    opensacred_locate::checkout()
+        .join("crates/opensacred-game")
+        .join("saves-layouts")
 }
 
 /// The layout of every structure that a save holds, traced from their types: each container's
