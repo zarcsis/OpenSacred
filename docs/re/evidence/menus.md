@@ -34,3 +34,42 @@ The claims it bears: docs/re/menus.md, "The choice of the hero".
 - In another start, a new Seraphim chosen and the list open, the cursor moved to 100,100 and left there 0.5 s, the box reading no row (−1); a click there closed the list with bronze still chosen.
 
 The claims it bears: docs/re/menus.md, "The choice of the hero".
+
+## The choice's own controls listed and pressed
+
+**Seen** 2026-12-08 for #4613 under the driver (docs/03 §3.8), its agent reading each control's name, class, flags and rectangle (`ui`) from the choice of the hero's fields and vector `+0x90` and its pedestals `+0x1B4 + 4 · slot`, the menu over a game's vector `+0x158`, and the busy dialog's buttons `+0x238` and `+0x17C`; the driver's clicks in the controls' middles.
+
+- The Ancaria campaign's choice opened in the mode 0, the figure −1; a click in the middle of the pedestal 1 chose the figure 1, the Seraphim, and in another start of the pedestal 3 the figure 3, the Dwarf, the mode 1 each time.
+- Import (`+0x3A0`), pressed at (512, 664), turned the mode to 7, the pedestals holding `save/`'s heroes: the slot 0 an exported hero where one was written, the slots 6 and 7 the installation's Dwarf and Daemon of level 29, the others of the level 0.
+  A click in the middle of the pedestal 6 chose the figure 6, its box offering bronze and silver; Back (`+0x39C`) from there went to the mode 0, the figure still 6 and the box still shown with bronze and silver, bronze chosen; Back again went to the main menu.
+  In another start a click in the middle of the pedestal 0, which held an exported hero, chose the figure 0.
+- The menu over a game listed its five items from `+0x158`, each 264 × 32 from (380, 292), 36 rows apart; a press in the middle of `UI_ESC_EXPORT` showed the game's choice (the manager's `+0xD0`) in the mode 5, the figure −1 and Export (`+0x398`) without its flag 4.
+- A click at (95, 480), the middle of the pedestal 0, which held a hero, chose it and set Export's flag 4; Export turned the mode to 6 and showed the busy dialog with its two buttons, both named `DEFAULT_BUTTON`, the first (`+0x238`) at (384, 424) and the second (`+0x17C`) at (564, 424), 76 × 37 each.
+  Under the question the flags 1 of Import (`+0x3A0`) and of the name fields (`+0x3B8`, `+0x3BC`) were set while the frame showed none of them.
+  A press in the first button's middle wrote `save/Hero00.pax` anew and turned the mode back to 5.
+- The menu's Quit, then the first button of its question, left the game for the main menu.
+- The rectangles listed are those of docs/re/menus.md's tables of the panel's controls and of the pedestals.
+
+The claims it bears: docs/re/menus.md, "The choice's controls", "The menu over a game (Esc)" and "The busy dialog (`DEFAULT_BUSYDLG`)".
+
+## An exported hero's wins and its import on niobium and on gold
+
+**Seen** 2026-12-08 for #4614 under the driver (docs/03 §3.8): in a new game of the Ancaria campaign on bronze the driver added wins to the player's statistics record through the original's own `0x424CF0` (`0xAA5598`, its bytes `+0x5704 + d`), exported the hero through the menu over the game into the slot 0, went back to the main menu through the menu's Quit, and started a new game of the Ancaria campaign with Import and the slot 0's pedestal.
+
+- A level-1 Seraphim, the record's platinum count 1: the export wrote `save/Hero00.pax`, whose summary's six bytes from `0xED` read 0, 0, 0, 1, 0, 0, and the pedestal 0 showed the same wins.
+  Import's choice of it offered five levels, bronze to niobium; niobium chosen, the game began on niobium (the difficulty `0x182EE44` read 4), the hero of level 1 on the cell (3236, 2511), where a new Seraphim's game begins, under the first window of a new game with its OK and Skip Tutorial.
+- In another start, a level-1 Dwarf, each of the five counts 1, exported over the slot 0 through the question's OK: the summary's bytes 1, 1, 1, 1, 1, 0.
+  Import offered the same five levels; gold chosen, the game began on gold, and its first window's OK and the tutorial's first tip's No more Tips closed as a new game's do.
+
+The claims it bears: docs/re/fight.md, "What opens the levels"; docs/re/underworld.md, "Import and Delete".
+
+## The export's choice: the clock, Back and Esc
+
+**Seen** 2026-12-08 for #4614 under the driver (docs/03 §3.8): a new Seraphim's game on bronze, the day's rate 30 (`day-speed 30`), the clock read by `state` and the game's timer's pause by the driver's screen (`paused` while it is set).
+
+- Under the menu over the game the clock stood at 08:06 for 20 s, the timer paused.
+- The menu's Export: the menu hidden, the choice in the mode 5, the timer not paused, the clock from 08:32 to 12:37 in about 20 s.
+- Back (`+0x39C`), no pedestal chosen: the choice hidden, no window over the game, the timer not paused; Back after an export's write had done the same in an earlier start.
+- Export again, then Esc: the menu over the game shown again, the timer paused.
+
+The claims it bears: docs/re/underworld.md, "When the original writes one"; docs/re/menus.md, "The menu over a game (Esc)".
