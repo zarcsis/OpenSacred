@@ -498,7 +498,6 @@ Since its third part each creature's box is its type's size above, and since #28
 Since its fourth part the dead lying (whose minds the game takes away as they die, `npcs::Corpse`, so that they had no label before), the containers and the specials (the signposts, `npcs::Special`) take their models' boxes (`labels::model_box`, `vertices::ModelPoints::bounds_points`), the eight corners' screen box; a container whose model is not drawn yet takes the chest's estimate.
 **Seen** 2026-11-07 at the Seraphim's start, Alt held: a killed goblin's grey label at the top left of its body lying, which had none before, and the chest's at its model's top left.
 Since #2927 a ridden horse's label is its rider's, about the horse's halved box, the rider's own not drawn, and a horse standing alone takes none (`labels`; **seen** beside the original's frames: the Seraphim riding showed one label, hers, on the horse's back, and a horse standing by her none).
-The game draws no label for the stargate 1180, the original's empty one left out as a defect (docs/decisions/interface.md, "Underworld stargate without a label").
 Since #2234 the townsfolk show their doings' icons while Alt is held (`icons`, `opensacred_rules::minds::{activity, activity_icon}`): the game's townsfolk write their doings where the original's do (`ai`), the slap's at a meeting among them since #2251, the animals' doings (22 to 25, `Mind::behaves`) and the walk off a door's point (27, `ai`, `minds::walks_off`) since #3424, but the end of a stay by an animal (19), which shows for a tick at most, the fields' (28, 29), which the original's townsfolk never take up, and the doors' retries (20, 21), which the game's townsfolk do not make (docs/decisions/ai.md, "Townsfolk's traders, doors and danger").
 **Seen** 2026-11-07 at the Seraphim's start, Alt held: a novice's doing's icon over her head above her label.
 
@@ -525,7 +524,6 @@ Read 2026-11-10 for #2499 by a subagent (**confirmed** by code unless marked oth
 `opensacred-game` lays them out so since #2499 (`info_lines`, from `talk::notices`): each text's lines written in the font 3 at 24 pixels (`place_names::line`), centred 170 pixels down, each under those before; their age and alpha by the real clock, their glow a material of their own that adds the 64 copies' coverage in the crimson of `sin(3p)` (`info_glow.wesl`), their plain text in `ARGBInfoText`'s colour of `balance.ron` from π/6 s, holding 8 s and fading over a second; hidden while the world map shows.
 **Seen** 2026-11-10 beside the original: the act's title in a crimson band, then a white one edged with crimson, then the orange text.
 The lines step by the font 3's line of 25 since #3422 (`place_names::LINE`), its glyphs at 24 pixels an em, some 23 in the original's frames.
-Not followed: `CHAT_DELAY` of the settings, 8 s always (docs/decisions/interface.md, "Info lines held for 8 seconds").
 The lines are not hidden under the saves' and the options' windows, whose backgrounds of the whole screen cover them (`saves_window`, `options`), nor under the window `+0xD0`, which is not read.
 
 ## The fonts' pen and the kerning (`cFontTTF2`)
@@ -548,7 +546,7 @@ Read 2026-11-26 for #3837 (**confirmed** by code, and **seen** where marked).
 
 `opensacred-game` lays its texts out with Bevy's text (parley, which shapes by harfrust), whose `kern` feature takes a face's legacy `kern` table by default; until #3837 its letters stood by their advances and AntiquaSSK's 819 pairs, so that an h before an apostrophe drew the next letter over the h.
 Since #3837 every `TextFont` takes the feature off as it is inserted (`kerning`), and its letters stand by their own advances, as the original's.
-**Seen** 2026-11-26 for #3840 at 1024 × 768 beside the original's frame of quest 154's book: the face's fractional advances at the game's size come near the original's steps (its cells less one), its lines as wide to a pixel (the left page's entry 187 pixels in both, two lines of the right page that are not justified 281 and 133 in the original, 280 and 133 in the game), so that the pen's steps need no letter spacing of their own; a word's last glyph, a pixel wider in the original, is not followed ("The wrapped texts' lines (`cFontTTF2`)" below).
+**Seen** 2026-11-26 for #3840 at 1024 × 768 beside the original's frame of quest 154's book: the face's fractional advances at the game's size come near the original's steps (its cells less one), its lines as wide to a pixel (the left page's entry 187 pixels in both, two lines of the right page that are not justified 281 and 133 in the original, 280 and 133 in the game), so that the pen's steps need no letter spacing of their own.
 Where the right page's lines break differs (#3859): in two paragraphs the original moves a line's last word to the next line where the game keeps it, at the same width of the page ("The wrapped texts' lines (`cFontTTF2`)" below).
 
 ## The wrapped texts' lines (`cFontTTF2`)

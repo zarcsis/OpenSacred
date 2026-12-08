@@ -1976,7 +1976,8 @@ fn make(
         }
         // The clip the hero stands in after the art, of what it holds now.
         let standing = clips.standing(&nearest, holding, (riding, effects));
-        // A loaded save's art plays its clip again from its start (#3764).
+        // A loaded save's art plays its clip again from its start at its own rate
+        // (docs/decisions/fight.md, "Clips at their own rate after a load").
         if std::mem::take(&mut playing.resume) {
             transitions
                 .play(&mut player, playing.node, Duration::ZERO)

@@ -661,7 +661,9 @@ fn run_off(
 /// `⌊100·d/(h + d)⌋` of the blow's damage `d` and its health left `h` (the event 5's handler's
 /// tail, `0x535C89`–`0x535D89`; docs/re/ai.md, "Foes among the creatures", #3589): it is held 3
 /// s as a knock-back holds, stops and plays its slot 173 once, its swoop starting again from its
-/// pass, its flyer's bit kept; its hop from where it is, some 4 units high, is not followed.
+/// pass, its flyer's bit kept.
+// Not followed (#4757): the original's felled flyer also hops from where it is, some 4 units
+// high (`0x44DED0(1, 1, 50)`).
 fn swoop_falls(
     mut commands: Commands,
     mut blows: MessageReader<crate::fight::Struck>,

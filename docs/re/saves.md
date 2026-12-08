@@ -1,7 +1,6 @@
 # Saves
 
 What the original's save holds, and when it saves and loads (read 2026-11-03 for #1956, a part of #1095; **confirmed** by code unless marked otherwise).
-The game does not load the original's saves (PLAN.md §1.1, ADR-08): this is what its own saves must give back.
 The saves' window is in docs/re/menus.md, "The saves' window"; the driver's view of it and the keys are in docs/re/window.md ("The menus that the driver clicks", the keys of `cEngine_receiveEvent`); the exported heroes `save/hero*.pax` are not saves (docs/02 §9, docs/re/menus.md).
 Implemented in `opensacred-game` (`ai`, `arrows`, `attack`, `bolts`, `doings`, `names`, `npcs`, `pickup`, `puffs`, `riding`, `save_picture`, `saves`, `scripts`, `shaddar_slaves`, `shipped_heroes`, `spells`) and `opensacred-rules` (`minds`, `quests`) (generated from the code's citations of this note).
 
@@ -11,7 +10,7 @@ Implemented in `opensacred-game` (`ai`, `arrows`, `attack`, `bolts`, `doings`, `
 It builds the whole file in memory (a `cFile_ram` of 8 MiB) and writes it at once; a save that cannot have the memory logs `---SAVING FAILED` and writes nothing.
 While it saves, the game's timer stands (`0x6413E0`), and a loading screen shows `PAK\SAVEGAME.BMP` with a line for each part as it is written.
 
-Before it saves, it compares a few of the hero's values (three numbers at its `+0x3B4`, `+0x3EE` and `+0x3FE`, its attributes' bases and bonuses, its skills' levels) with a copy kept in a write-protected page, and where they differ it marks the hero a cheater and takes those values away (`Cheater detected`); the game has no such check (its console and its commands change the hero openly).
+Before it saves, it compares a few of the hero's values (three numbers at its `+0x3B4`, `+0x3EE` and `+0x3FE`, its attributes' bases and bonuses, its skills' levels) with a copy kept in a write-protected page, and where they differ it marks the hero a cheater and takes those values away (`Cheater detected`).
 
 The file begins with a header of 256 bytes, then a table of its parts, 64 entries of 12 bytes (the part's id, its offset and its size; the header's `+4` holds 64), then the parts (corrected 2026-11-04 for #1990 and #1991, **confirmed** by code and seen in the original's files):
 
@@ -250,7 +249,7 @@ Read 2026-11-04 for #1991 (**confirmed** by code; the pictures of three saves de
 
 ## For `opensacred-game`
 
-The game saves its own format (ADR-08), and keeps what the original's save keeps, by its own means: the hero (its values, items, arts, combos, skills, effects, place), the world (the creatures alive and dead by their sectors, the items on the ground, the doors, the containers and the hidden stashes, the followers, the town stash, the explored map), the scripts' state, the calendar and the weather, the difficulty and the campaign; what it does not keep yet is listed below ("What the original keeps that the game does not").
+The game saves its own format (ADR-08), and keeps what the original's save keeps, by its own means: the hero (its values, items, arts, combos, skills, effects, place), the world (the creatures alive and dead by their sectors, the items on the ground, the doors, the containers and the hidden stashes, the followers, the town stash, the explored map), the scripts' state, the calendar and the weather, the difficulty and the campaign.
 #1095, closed, was split into its pull requests on its issue.
 
 Since #1957 the game saves the hero (`saves`): a save is a file of `saves/` beside the settings' file, its header first (the version, the save's name, the hero's class, name, difficulty and level, the calendar, the computer's time), which the list reads alone; it was postcard, of which a save of another version was refused, as the original's load refuses one, and is a ZIP of RON parts since #4095 (below).
@@ -350,20 +349,3 @@ A load takes the class and the name of its character; the header keeps them for 
 A postcard save of before, of the version 91 or older, stands in the saves' window as a row that does not load, as a save of another version did (#3171), and so does a ZIP whose header does not read, named by its file.
 An exported hero is a character alone (`exports`, #4192): `heroes/heroNN.ron`, written as a save's `character.ron` is, so that a save's `character.ron` copied there under a slot's name is a hero of that slot; from #4095 to #4192 it was a ZIP of `summary.ron` and `hero.ron`, which the folder's read writes again as its `.ron` (docs/re/underworld.md, "When the original writes one").
 Measured on eight saves of the eight classes with every art: 229 to 341 KB a file, a quarter to a third smaller than their postcard, of which the picture's PNG is 160 to 254 KB and stored, and 1.2 to 2.3 MB of RON before the deflate; a save is written in 12 to 18 ms and read in 8 to 14 ms, its header and picture alone in 0.2 ms.
-
-## What the original keeps that the game does not
-
-Compared 2026-11-25 for #3739 with `opensacred-game`'s save of the version 46 (`saves`: its `Header`, `Hero`, `Scripts` and `World`), by the game's code; each item tells where the original keeps it, how sure that is, and what the game does; those that the game has kept since (#3740 to #3744, and the doings and the effects of #3753) are among what both keep, below.
-
-- **The clips' phase.**
-  The original: each model's clip's start, speed and loops (`0x44FC50`), which the load sets on no control before it plays the slot in play anew from its start, `GameSpeed` times the slot's own factor faster than it played, a corpse's dying clip among them (**confirmed** by code and **seen**, "What a load gives back of the doings").
-  The game: every clip begins anew as its creature comes back, a strike's clip with its doing's counters kept (#3759), and a body lies in its last pose (docs/decisions/fight.md, "Bodies lie at a load as they lay").
-- **The models' tints.**
-  The original: the renderer's 32 slots of vertex colours and their mask (`0x94`; **confirmed** by code, **hypothesis** that they are the tints of the creatures' effects).
-  The game: none of the renderer's slots; a model's looks come of its effects and forms, which a save keeps (`effects::Effects`).
-
-Kept by both, each by its own means: the quest book and the inventory shown (`0x9C`; `saves::Windows`, #3741), the ride (the two creatures' records, their link and the engine's controlled object; `saves::World`'s `horse` and `ridden`, #3743), the hero's walk under way (its action with its target's point and floor in `0x8E`; `saves::Hero`'s `walk`, #3742, its way found anew, docs/decisions/movement.md, "Way found anew at a load"), the camera's zoom (`0x82`; `saves::Hero`'s `zoom`, #3740), the hero's and the creatures' facing (the direction `+0x70` of each creature's record in `0x8E`; `saves::Hero`'s `heading` and `npcs::Kept`'s, #3744), the right button's art (the engine's `+0x58`, `+0x5A`; `making::Selected`), the item on the cursor (`0x98`; #2822), the areas pacified and the regions run (`0x99`; `quests::Scripts`), the statistics, the wins, the class's runes given and the quest bits (`0x9B`; `saves::Character`'s `tally`, `kills`, `history`, `wins`, `runes_given` and `quest_bits`), the sides' relation that the horse theft changes (`0x9A`; the effect 19 on the hero, which the save keeps, `stables`), the explored land (`0x81`; `saves::World`'s `land`), the calendar, the weather, the scripts and the world's creatures and items.
-Kept by both since #3753, each by its own means: the hero's orders and actions under way (#3763, #3764), the creatures' doings, their minds, ways, strikes, casts, arts, spells and followers (`doings::Doing`, #3756 to #3768), and the things thrown and shot (`saves::Things`, #3769).
-Kept by the game alone: the effects in flight, the spells' and the arts' objects and the passing sights with every particle (`saves::Things`, `saves::Looks`, #3770 to #3779, #3809, #3812, #3814), which the original's save writes and its load drops, by a defect, wherever they check a creature's stamp ("The effects of a fight"; docs/decisions/drawing.md, "Effects in flight kept through a load"); the sectors' fixed systems come back burning instead (#3805; docs/decisions/drawing.md, "The sectors' fixed systems come back burning, not particle for particle").
-Not kept by the original and so by neither: the view's offset, which its load sets to (0, 0) ("What a load puts back"), the regions' kills, and the engine's flags word, which its load leaves as it runs.
-The survival counter is kept by both: the original's statistics' `+0x570C` counts the time that the hero stands in its fight stance since its last death, and its save's header keeps its whole seconds (docs/re/questbook.md, "The statistics' book", read and **seen** 2026-11-25 for #3749); since #3785 the game's `drops::Survival` counts the same, a save keeping it as `saves::Hero`'s `survival` (docs/decisions/fight.md, "Survival counter by the world's time").

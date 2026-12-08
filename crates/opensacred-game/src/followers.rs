@@ -21,8 +21,8 @@
 //! The scripts hire too (#657, docs/re/ai.md, "The scripts' hired followers"): a `CreateNPC` or
 //! a `SetNPCState` of the tag `0x4B` a follower as above, of `0x37` or `0x71` one of the flag 4,
 //! which never fights, runs from a creature that comes at its master and stands while the hero is
-//! in danger far from it (#1061), and `0x39` and `0x65` let it go. The hire's levels, `0x71`'s
-//! mark in its quest and the quests' hook of the letting go are not followed.
+//! in danger far from it (#1061), and `0x39` and `0x65` let it go; `0x71`'s mark in its quest
+//! and the quests' hook of the letting go serve the dynamic quests alone, which never run.
 //!
 //! A follower that its `CreateNPC`'s `0x67` marks as a healer (`ECS_HEALING`, the spell 7), as the
 //! Vampiress's novice of her first main quests, casts the heal at its master standing nearer than
@@ -1344,6 +1344,8 @@ pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
 /// (`opensacred_rules::minds::answers_strike`). It sends none of the flag 4, not being of the flag
 /// `0x100`, nor the Vampiress's guarding bat, which takes her strikes on itself instead (`+0x260`
 /// bit 2, #4103).
+// Not followed (#4756): the original stops and wakes each follower of the flag 4 with a behaviour
+// of 1 to 72 within 350 of its struck hero (`0x535FAD`).
 fn answer_strikes(
     mut commands: Commands,
     mut hits: MessageReader<crate::fight::Hit>,

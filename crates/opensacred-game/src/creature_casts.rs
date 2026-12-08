@@ -83,6 +83,8 @@ const FIRE_BOLT: u16 = 52;
 const BALL: u16 = 53;
 
 /// Whether the game follows a creature's cast of the spell `spell`.
+// Not followed (#4760): the original casts every spell of its creatures; one outside `FOLLOWED`
+// leaves its caster standing facing its target.
 pub fn follows(spell: u16) -> bool {
     FOLLOWED.contains(&spell)
 }
@@ -1358,7 +1360,7 @@ fn act(
 }
 
 /// Raises the first dead creature of the caster's sector that it may raise (`0x523220`; #1856):
-/// the nearest of them (**hypothesis**: the sector's list's order is not followed) stands up on
+/// the nearest of them (docs/decisions/ai.md, "The raising's nearest dead") stands up on
 /// its cell of its type and level, whole, hostile as it was, its flags' [`casts::RAISED`], with a
 /// ring about it (`FX_REANIMATE`, 924, `reanimations`).
 fn raise(world: &mut World, caster: Entity, kind: u32, here: Vec3) {
