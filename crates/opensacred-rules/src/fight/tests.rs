@@ -4814,18 +4814,21 @@ fn the_balance_scales_the_damage_let_through() {
     let mut defender = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
     defender.resistance = [10.0, 0.0, 0.0, 0.0];
     defender.damping = [0; KINDS];
-    let through = |balance| {
+    let through = |balance, sets| {
         let blow = Blow {
             balance,
+            kinds: [sets; KINDS],
             ..Blow::default()
         };
         sure_landed(&attacker, &defender, blow, &mut Rng::of(50, 39, 0)).through[0]
     };
     // 10 against 10 lets `10²/20`, 5, through, times each factor: scaled before, the 20 against
     // 40 of `BalanceDmg` 2 and `BalanceRes` 4 would let `20²/60` through.
-    assert_eq!(through([1.0, 1.0]), 5.0);
-    assert_eq!(through([2.0, 4.0]), 40.0);
-    assert_eq!(through([2.0, 1.0]), 10.0);
+    assert_eq!(through([1.0, 1.0], 1.0), 5.0);
+    assert_eq!(through([2.0, 4.0], 1.0), 40.0);
+    assert_eq!(through([2.0, 1.0], 1.0), 10.0);
+    // The sets' factor multiplies with them.
+    assert_eq!(through([2.0, 4.0], 2.0), 80.0);
 }
 
 #[test]
