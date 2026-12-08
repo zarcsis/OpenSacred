@@ -80,8 +80,8 @@ impl Effects {
     /// the longer time and the source the larger dose's, its whole value as it was
     /// (`opensacred_rules::fight::poison_added`); else at the list's end, slowing by its whole
     /// value and gathering from its key (`Effect::art`, `+0x1C`). Whether it changed the list.
-    /// A bearer immune to poison (the stats' `+0x148` bit `0x10`, which set 56 sets at seven
-    /// pieces, `opensacred_rules::set_bonuses`) is not followed: nothing reads the flag.
+    /// Not followed (#4765): a bearer immune to poison (the stats' `+0x148` bit `0x10`, which set
+    /// 56 sets at seven pieces, `opensacred_rules::set_bonuses`), whose flag nothing reads.
     pub fn poison(&mut self, poison: opensacred_rules::fight::Poison, source: Entity) -> bool {
         let held = self
             .0

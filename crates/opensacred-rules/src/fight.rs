@@ -491,9 +491,9 @@ pub fn experience_of(worth: [u16; 2], level: u32, hero: u32, rules: &Rules) -> u
 /// which the experience grows after the levels' weighing (`0x57DDE3`,
 /// `set_bonuses::Stats::experience`, #1727). The killer's bonuses take the share of its sets'
 /// flag `set_bonuses::EXPERIENCED` (`set_bonuses::Stats::kill_share`) between the items' and the
-/// potions'; a network game's team's is not followed. The creature's `rank` then multiplies it
-/// ([`Rank::experience`]), before the weighing, the decay and the fade, and the whole is taken of
-/// the product (`0x57D860`; docs/re/fight.md, "Bosses and champions").
+/// potions'; a network game's team's waits for the multiplayer (ADR-09). The creature's `rank`
+/// then multiplies it ([`Rank::experience`]), before the weighing, the decay and the fade, and
+/// the whole is taken of the product (`0x57D860`; docs/re/fight.md, "Bosses and champions").
 pub fn experience_with(
     [a, b]: [u16; 2],
     level: u32,

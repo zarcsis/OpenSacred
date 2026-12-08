@@ -288,7 +288,7 @@ impl Partikel {
     /// the cell, the colour and the variant, −1, −1, −1 and 0 where they are missing. Of fewer
     /// than three numbers only two and no name do anything, the statues' power-up (`statue_ok`,
     /// `0x4A9502`): the gold sparks of the variant 2 on the hero with its effect 33 (#1846);
-    /// the removal by a label is not followed.
+    /// a second name's label and its removal, which no record takes, do nothing.
     pub fn of(names: &[&str], numbers: &[i32]) -> Option<Self> {
         if let &[whole, seconds] = numbers
             && names.iter().all(|name| name.is_empty())
@@ -2280,7 +2280,7 @@ impl Host for Recorder<'_> {
             }
             // A creature's talk with the hero, the creature taking the dialogue (`0x49DCF0`,
             // #1037): its first name the creature's, its second `HERO`; a record without both
-            // names does nothing, and a talk between two creatures is not followed.
+            // names does nothing, nor a talk between two creatures, which no record asks.
             "npc_talk_to" => {
                 if let ([creature, partner, ..], Some(dialogue)) =
                     (tags.texts("_01").as_slice(), tags.texts("_09").first())
