@@ -369,18 +369,23 @@ fn the_heroes_arts_play_their_models_clips_with_their_hit_points() {
     // Her `Hardhit` plays one of the attack's clips.
     let hardhit = clips.iter().find(|c| c.style == Style::Hardhit).unwrap();
     assert_eq!(hardhit.clip, None);
-    // The Mage, whose weapon arts' executor is not read, has none of those; his spells play
-    // the clip of their slot whatever he holds, at their own rate (#872).
-    assert!(super::clips(3, 1, Some(&slots), &points).is_empty());
+    // The Mage's executor has the generic `Attacke` and `Hardhit` alone of those (#4601); his
+    // spells play the clip of their slot whatever he holds, at their own rate (#872).
+    let generic: Vec<_> = super::clips(3, 1, Some(&slots), &points)
+        .iter()
+        .map(|clip| (clip.style, clip.fixed))
+        .collect();
+    assert_eq!(generic, [(Style::Attacke, true), (Style::Hardhit, true)]);
     let mage = Slots::of([(155, "MAGE_CAST_MAGIC02"), (161, "MAGE_CAST_MAGIC08")]);
     let casts = super::clips(3, 4, Some(&mage), &points);
     let fireball = arts::style(spells::FIREBALL).unwrap();
     let cast = casts.iter().find(|c| c.style == fireball).unwrap();
     assert_eq!(cast.clip.as_deref(), Some("MAGE_CAST_MAGIC02"));
     assert!(cast.fixed && cast.rate == 1.0);
+    // With his model's slots, his casts and the `Hardhit`'s attack's clip.
     assert_eq!(
         casts.iter().map(|c| c.style).collect::<Vec<_>>(),
-        [Style::Cast(155), Style::Cast(161)]
+        [Style::Hardhit, Style::Cast(155), Style::Cast(161)]
     );
 }
 
