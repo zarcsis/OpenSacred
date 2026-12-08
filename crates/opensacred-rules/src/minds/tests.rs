@@ -4208,6 +4208,202 @@ fn a_creature_too_near_steps_off_its_reach_and_strikes_where_it_stops() {
     ));
 }
 
+/// What a goblin at `here` sees of the hero at the origin as it walks, coming on or not, at a
+/// run.
+fn walking(here: Spot, comes_on: bool) -> Pursuit {
+    Pursuit {
+        walk: Some(Walking {
+            target: Spot::default(),
+            comes_on,
+            runs: true,
+        }),
+        ..listed(here, 0, here)
+    }
+}
+
+#[test]
+fn the_steps_counters_steer_a_creature_to_its_bands_middle_then_strike_at_once() {
+    // docs/re/fight.md, "Stepping off its target": a goblin's band 115 to 145 about its reach
+    // of 130 from a hero of the size 130 at the origin.
+    let mut rng = Rng::of(7, 0, 1);
+    let mut goblin = goblin();
+    // It steps off, is steered once by the mirror and comes on beyond the band: both counters 1.
+    let near = listed(at(40.0, 0.0), 0, at(40.0, 0.0));
+    assert!(matches!(
+        goblin.pursue(&near, || true, &mut rng),
+        Some(Pursues::StepsBack(_))
+    ));
+    assert_eq!(
+        goblin.pursue(&walking(at(60.0, 0.0), false), || true, &mut rng),
+        Some(Pursues::StepsBack(at(120.0, 0.0)))
+    );
+    assert!(matches!(
+        goblin.pursue(&walking(at(160.0, 0.0), false), || true, &mut rng),
+        Some(Pursues::ComesOn { .. })
+    ));
+    assert_eq!((goblin.comes, goblin.mirrors), (1, 1));
+    // Coming on, it is steered to the point 130 from the hero on the line through it, at its
+    // gait, backwards within the band's far edge, for three ticks.
+    let steers = |to, backwards| {
+        Some(Pursues::Steers {
+            to,
+            runs: true,
+            backwards,
+        })
+    };
+    assert_eq!(
+        goblin.pursue(&walking(at(90.0, 120.0), true), || true, &mut rng),
+        steers(at(78.0, 104.0), false)
+    );
+    assert_eq!(
+        goblin.pursue(&walking(at(87.0, 116.0), false), || true, &mut rng),
+        steers(at(78.0, 104.0), true)
+    );
+    assert_eq!(
+        goblin.pursue(&walking(at(-30.0, 40.0), false), || true, &mut rng),
+        steers(at(-78.0, 104.0), true)
+    );
+    assert_eq!((goblin.comes, goblin.mirrors), (4, 4));
+    // Then it strikes at once wherever the hero stands, 50 off too, both counters 0.
+    assert!(matches!(
+        goblin.pursue(&walking(at(-30.0, 40.0), false), || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    assert_eq!((goblin.comes, goblin.mirrors), (0, 0));
+}
+
+#[test]
+fn the_steps_counters_steer_only_a_creature_that_moves_with_both_above_0() {
+    let mut rng = Rng::of(7, 0, 1);
+    let steered = |mind: &mut Mind, sight: &Pursuit, rng: &mut Rng| {
+        matches!(
+            mind.pursue(sight, || true, rng),
+            Some(Pursues::Steers { .. })
+        )
+    };
+    // Its come-ons alone counted, it strikes in the band as it comes on; the mirror's alone,
+    // it is steered by the mirror.
+    let mut comes = Mind {
+        comes: 9,
+        ..goblin()
+    };
+    assert!(matches!(
+        comes.pursue(&walking(at(130.0, 0.0), true), || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+    let mut mirrors = Mind {
+        mirrors: 9,
+        stepped: true,
+        ..goblin()
+    };
+    assert_eq!(
+        mirrors.pursue(&walking(at(60.0, 0.0), false), || true, &mut rng),
+        Some(Pursues::StepsBack(at(120.0, 0.0)))
+    );
+    // One above 3 and the other not, it is steered still, coming on, stepping back or to its
+    // place.
+    for (comes, mirrors, stepped, placing, comes_on) in [
+        (4, 2, false, None, true),
+        (2, 4, true, None, false),
+        (2, 2, false, Some(true), false),
+    ] {
+        let mut mind = Mind {
+            comes,
+            mirrors,
+            stepped,
+            placing,
+            ..goblin()
+        };
+        assert!(steered(
+            &mut mind,
+            &walking(at(130.0, 0.0), comes_on),
+            &mut rng
+        ));
+        assert_eq!((mind.comes, mind.mirrors), (comes + 1, mirrors + 1));
+        assert!(mind.placing.is_none());
+    }
+    // Neither coming on, nor stepping back, nor to its place, its walk goes on.
+    let mut other = Mind {
+        comes: 2,
+        mirrors: 2,
+        ..goblin()
+    };
+    assert_eq!(
+        other.pursue(&walking(at(130.0, 0.0), false), || true, &mut rng),
+        None
+    );
+    // Standing after its step back, it strikes where it stands, both counters kept.
+    let mut standing = Mind {
+        comes: 2,
+        mirrors: 2,
+        stepped: true,
+        ..goblin()
+    };
+    let stands = listed(at(130.0, 0.0), 0, at(130.0, 0.0));
+    assert!(matches!(
+        standing.pursue(&stands, || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+    assert_eq!((standing.comes, standing.mirrors), (2, 2));
+}
+
+#[test]
+fn a_creature_counts_its_come_ons_beyond_the_band_or_off_its_targets_level() {
+    let mut rng = Rng::of(7, 0, 1);
+    let mut goblin = goblin();
+    // 146 off, beyond the band, it walks on and counts; 145 off, in it, it strikes and does not.
+    assert_eq!(
+        goblin.pursue(&walking(at(146.0, 0.0), true), || true, &mut rng),
+        None
+    );
+    assert!(matches!(
+        goblin.pursue(&walking(at(145.0, 0.0), true), || true, &mut rng),
+        Some(Pursues::Strikes(_))
+    ));
+    assert_eq!(goblin.comes, 1);
+    let elsewhere = Pursuit {
+        levels_meet: false,
+        ..walking(at(130.0, 0.0), true)
+    };
+    goblin.pursue(&elsewhere, || true, &mut rng);
+    assert_eq!(goblin.comes, 2);
+    // A byte, 255 raised is 0.
+    goblin.comes = 255;
+    goblin.pursue(&walking(at(146.0, 0.0), true), || true, &mut rng);
+    assert_eq!(goblin.comes, 0);
+    // The sub-state 0 sets both to 0, after a cast or as it leaves its fight, and so does a
+    // switch from its bow.
+    let counted = Mind {
+        comes: 3,
+        mirrors: 3,
+        ..goblin.clone()
+    };
+    let mut cast = counted.clone();
+    cast.cast_ends();
+    assert_eq!((cast.comes, cast.mirrors), (0, 0));
+    let mut melee = counted;
+    melee.goes_to_melee(None);
+    assert_eq!((melee.comes, melee.mirrors), (0, 0));
+}
+
+#[test]
+fn the_steps_counters_point_lies_the_reach_from_the_target_on_the_line_through_the_creature() {
+    // 98 off, 90 and 40 along the axes, as the integer division cuts each share.
+    assert_eq!(
+        steered_to(at(100.0, 60.0), at(10.0, 20.0), 130.0),
+        at(129.0, 73.0)
+    );
+    // On its target's place the point is the target's; within a unit the distance is 1.
+    assert_eq!(
+        steered_to(at(10.0, 20.0), at(10.0, 20.0), 130.0),
+        at(10.0, 20.0)
+    );
+    assert_eq!(
+        steered_to(at(1.0, 1.0), Spot::default(), 130.0),
+        at(130.0, 130.0)
+    );
+}
+
 #[test]
 fn the_reach_is_the_mean_of_the_two_types_sizes() {
     // The Seraphim, the Gladiator and the Mage beside a goblin warrior, of the default size.

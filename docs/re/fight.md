@@ -157,8 +157,35 @@ Any creature in the melee's state 4 steps back so, whatever its target (the hero
 - The point goes into the action's block with its layer, the stop mode 0 and no stop distance, the target's id into `+0x259`, `+0x200` bit `0x800` set (walking backwards, docs/re/movement.md, "The walk backwards") and the action 1, its sub-state 0 unless it moves already (`0x4E1F09`–`0x4E1F50`); then the sub-state 2 and the gait's upgrade (`0x4E2102`, a run in two cases of three for a type not of class 5), and the move begins in the same update.
 - Moving in the sub-state 2 (`0x4E4540`–`0x4E46BB`), at each tick, its target on its layer and within `R + 15`: at `R − 15` or farther it strikes at once (the action 3, `0x4E46C0`); nearer, a creature not of the heroes' class is steered to its place mirrored about its target's, twice its place less the target's, the stop mode 0, the bit `0x800` set and the counter `+0x12B` raised (`0x4E4677`–`0x4E46BB`).
   The mirrored point lies on the line from the target through the creature, as far beyond it as it stands from the target, so that the creature goes on along the line its step began, and its walk ends as it reaches `R − 15` from its target, before its point.
-- Where both of the counters `+0x12A` and `+0x12B` are above 0 as it moves (`0x4E4404`–`0x4E4414`), it is steered instead to the point `D` from its target along the same line, the stop distance 20 and the mode 1, the bit `0x800` set within `R + 15` and cleared beyond (`0x4E4474`–`0x4E4531`), both counters raised; both above 3, it strikes at once and both are set to 0 (`0x4E441A`–`0x4E446C`).
-  The caster's walk to 270 sets `+0x12B` to 1 (`0x4E1D6E`) and raises `+0x12A`, and the mirror raises `+0x12B`; what else raises `+0x12A` is not read (**seen**: goblins took this branch three times as they first came on).
+- Beyond `R + 15`, or its target on another floor or layer, a creature moving in the sub-state 2 is steered to its target's place, the stop mode 15, the target's id in `+0x17E` and the bit `0x800` cleared, and its counter `+0x12A` is raised (`0x4E4709`–`0x4E4791`).
+  Its target on another floor or layer nearer than `R − 15`, the point is its own place mirrored about the target's and the bit set (`0x4E476A`–`0x4E478B`); the mark 9, the type 56, asks its special first (`0x4E4709`–`0x4E4720`).
+  So `+0x12A` counts the ticks of its come-ons outside the band, and `+0x12B` the mirror's ticks; neither raise tests the class.
+- Moving in the sub-state 2, a creature whose byte `+0x128` is not 1 (`0x4E41A5`; 1 takes the casters' band, docs/re/ai.md, "The creatures' spells") tests in a fixed order (`0x4E4390`–`0x4E4791`).
+  It gives up beyond 2,000 (`0x4E43BF`), tests the bow (`0x4E43C5`), then the counters (`0x4E4404`–`0x4E4414`), and only where either counter is 0 the band's strike, the push or the mirror (`0x4E4536`–`0x4E46BB`), else the walk to its target (`0x4E4709`).
+  The counters' test asks no class, floor, layer or distance.
+- Where both counters are above 0 and either is 3 or less, it is steered to the point `P` and both are raised by 1 (`0x4E4474`–`0x4E4531`).
+- Where both are above 3, it strikes at once wherever its target stands, the action 3 at its target as the band's strike orders it and the AI's state 0, and both counters are set to 0 (`0x4E441A`–`0x4E446C`).
+- `P` lies on the line from the target through the creature: `P = target + ⌊(lo + hi)·dx/2⌋/d` along each axis, `lo` and `hi` the band's bounds, `(dx, dy)` the creature's place less the target's, `d` their distance rounded to the nearest (`0x4B2710`) and 1 where it is 0, each division cut toward 0 (`0x4E4474`–`0x4E4502`).
+  `lo + hi` is `2R`, so that `P` lies `R` from the target, the band's middle; `R + 15` for a creature of an id up to 16, whose `hi` is `R + 45`.
+- `P` goes into the moving action's block with the target's layer, `+0x164` 0, the stop mode 1 and the stop distance 20 (`+0x174`, `+0x176`), the action, its sub-state and `+0x259` left as they are; the bit `0x800`, walking backwards, is set where the tick's distance to the target (`0x4B2350`) is at most `R + 15`, and cleared beyond (`0x4E4509`–`0x4E451E`).
+- In the AI's state 4 the mode 1 ends the walk once the creature is nearer than 20 to `P` on its layer (`0x4F5B05`–`0x4F5B94`; docs/re/movement.md, "Searching again"), or stands on it; it then stands in the sub-state 2 and strikes where it stands (`0x4E4953`), its counters kept.
+- The attack action's start refuses a strike whose target is nearer than `R − 15`, for a creature not of the heroes' class, unless its block's `+0x164` is `0x6F` (`0x4E51FD`–`0x4E5220`): it puts the action 0 and the melee's sub-state 0 (`0x4E6303`–`0x4E6324`), so that the creature decides again at its next update.
+- So the branch steers a creature `4 − m` ticks, `m` the lesser counter as it begins, three after a single tick of the mirror, and the next tick that finds it moving in the sub-state 2 strikes at once; where its walk to `P` ends first, it strikes standing between, and the ticks left come at its next come-on.
+- The counters are bytes of the creature kept through its fight: the strike's end writes the sub-state 6 (`0x4E81EB`–`0x4E81FA`, `0x4E831E`–`0x4E8327`), whose decision enters at `0x4E09D7`, past the clear; neither the hit, the step back, the walk's end nor any event's handler writes them.
+- They are set to 0 only by the melee's sub-state 0 (`0x4E070F`–`0x4E0726`), the branch's strike (`0x4E4469`, `0x4E446C`), the ranged state 8's decision (`0x4DC4B5`–`0x4DC4C3`) and the creature's making (`0x52DF57`–`0x52DF62`, `+0xFC` to `+0x14F`).
+  The sub-state 0 comes with each target taken by the event `0x100` (the AI's state 4 or 8 and the sub-state 0, `0x52FB12`–`0x52FB19`), after a refused strike (above) and after a way found from the sub-state 2 (`0x4E4921`).
+- So a creature once steered by the mirror takes the branch at the second tick of its later come-ons, the first raising `+0x12A` from 0, until the branch's strike or a sub-state 0 clears them.
+- Each raise adds 1 to a byte, so that 255 raised is 0 (`0x4E4527`–`0x4E452E`, `0x4E46A9`, `0x4E478E`).
+- The heroes' class never takes the branch: for a creature without the special mode only the mirror raises `+0x12B` from 0 in the melee, and that class pushes instead (below).
+- The other writers of `+0x128` to `+0x12B`, by a scan of `.text` for stores at `+0x28` to `+0x2B` of the block `+0x100` and at `+0x128` to `+0x12B` of the creature:
+  - the casters' band in the sub-states 1 and 2 (`0x4E1CAC`, `0x4E1CBE`, `0x4E1D6E`, `0x4E1DC2`, `0x4E4289`, `0x4E436A`): `+0x12B` 1 at each walk ordered and `+0x12A` raised (docs/re/ai.md, "The creatures' spells");
+  - the big demons' cast as they approach (`0x4E1FD2`, `0x4E203C`, `0x4E2040`): `+0x12A` 0, `+0x12B` 2 and `+0x128` 0;
+  - the decision under the special mode (`0x4E0AC6`, `0x4E0BA8`, `0x4E0BB9`): the count `+0x129` of decisions to stand;
+  - the black rider's charge, its sub-states 11 and 12 (`0x4E2EF9`, `0x4E2F01`, `0x4E3337`, `0x4E3349`, `0x4E337E`): a count of its own in `+0x12B`, 0 as each ends;
+  - the fight's specials (`0x4D4E50`, its stores from `0x4D4FE6` to `0x4DB743`): the special mode, the decisions to stand, the moves and an order's 2 (docs/re/ai.md, "The creatures' spells");
+  - the ranged state 8's back-offs (`0x4DC772`, `0x4DC7BA`) and orders (`0x4DC9D4`, `0x4DCADD`): `+0x12B` raised, then 0;
+  - outside the fight (`0x4F24BF`, `0x4F3629`): a count of its own in `+0x128`, `rand() % 3` counted down.
+- A creature whose specials leave both counters above 0, a caster after its band's walks or a boss or a champion after its keep-back, and then clear the special mode alone (`0x4D5F33`, `0x4D4FE6`, `0x4D506E`) takes the branch at its next tick moving in the sub-state 2.
 - The heroes' class never steps back: nearer than `R − 15` as it comes on, it passes to the sub-state 2 where it stands (`0x4E1E33`) and strikes there.
   Moving in the sub-state 2 that near, it strikes at once and sends its target the event 4, a walk, to the point `R − 15` from himself along the line from him through it (`0x4E4589`–`0x4E4672`), so that the creature he walks into is put back to the band's lower bound; standing on its target's own place, that point is his own, the vector being 0 (not seen).
   The point (**seen**, below) is his place plus `(R − 15)·dx/d` and `(R − 15)·dy/d`, `(dx, dy)` the target's place less his and `d` their distance as the band's test takes it, each part cut toward 0; the event (`0x4EB670`) has him for its sender, the mode 1, the walk's mode `0x11` and the floor 0; `R` is his band's, so that a player's own hero, whose band reaches `R + 45`, pushes out to `R − 15` too.
@@ -173,6 +200,14 @@ Any creature in the melee's state 4 steps back so, whatever its target (the hero
 **Seen**: goblin warriors that the Vampiress's dash 1028 put on her place took the sub-states 6, 1 and 2 a tick apart, stepped off at a rolled angle to the point 100 from their place, were steered by the mirror at each of the next two ticks and struck at the third, 109 and 101 from her; a goblin coming on at 75 stepped back to the point 100 from its place away from her; the Vampiress, of the heroes' class, went 4.0, 4.1 and 4.2 a tick apart without a move (docs/re/evidence/fight.md, "Stepping off its target: goblins under the Vampiress's dash").
 
 **Seen**: the Vampiress coming on at a goblin warrior pushed it from 44 off to the point 85 from her along the line, and it walked there backwards; a creature of the type 1 coming on at her pushed her four times from 44 to 63 off, and she, standing or striking, only turned, no push finding her moving (docs/re/evidence/fight.md, "The heroes' class's push: the Vampiress and a creature of the type 1").
+
+**Seen** (docs/re/evidence/fight.md, "The step's counters: goblins at the Mage"):
+- goblin warriors coming on at the Mage raised `+0x12A` at each tick beyond her band and kept it through their strikes;
+- a mirror's tick, at 61 to 111 off, set `+0x12B` to 1, and with `+0x12A` above 0 the next moving tick took the branch, its point 130 (`R`) from her on the line through the goblin;
+- in each of nine episodes the branch steered three ticks in all, and the next moving tick struck at once, from 94 to 166 off;
+- the four of those strikes nearer than 115 (`R − 15`) were refused, the goblin deciding again from the sub-state 0 at its next update;
+- walks to the point ended on it and 2 from it, the goblin striking where it stood;
+- four goblins that the branch's first tick, right after a mirror's, found 2 to 14 from their new point went a tick's step past it first.
 
 **Where a creature that comes on stops** (**seen** where marked).
 - Coming on (`0x4E2066`–`0x4E20D8`), the creature's move takes its target's place for its point, the mode 15 in `+0x174` and `R` in `+0x176`, and the AI passes at once to the sub-state 2.
@@ -1612,6 +1647,7 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - What the load makes of a creature saved in its `0x8D` clip ("Sides").
 - Whether a block copy into `0x182EE3C` through another base, a network message's settings, sets its bit `0x20`, which no instruction of the image sets ("Melee: the AI's state 4").
 - Whether the melee's decision reaches the dodge for the specials' marks before an earlier branch takes them (the bow's test at `0x4E0C63` comes first), and the dodge in play, not seen ("Melee: the AI's state 4").
+- Why a walk that the step's counters point anew within 20 of the creature, a tick after the mirror's, goes on a tick's step past its point before it ends, where the mode 1's test (`0x4F5B05`) would end it ("Stepping off its target").
 - What the move in the state 4 does after its two failed searches when no door is found (`0x4F565F` on; "Doors in the way").
 - The times between the shots of a fill's archer, of the period 5 s, at a hero walking from 400 to 800 off, not seen ("At range: the AI's state 8").
 - Whether any boss of the type 137 is made in play, whose specials give it the mark `0x1FE` ("At range: the AI's state 8").

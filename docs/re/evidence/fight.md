@@ -40,6 +40,19 @@ The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
 
 The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
 
+## The step's counters: goblins at the Mage
+
+**Seen** 2026-12-07 for #4401 in the running original (the driver of #448; the save `all-arts-mage`, `god on`, `cell 4133,2657`, `time 12:00`; three goblin warriors 76 of level 1 spawned hostile at +5,+0, −4,+4 and +0,−6, which fought the Mage, and the Mage walked 4 cells off and back five times by `go`; probes at `0x4E4404`, `0x4E4423`, `0x4E451B`, `0x4E4677`, `0x4E46C0`, `0x4E478E` and `0x4E070F`, then `0x4E4953`, `0x4F5B85`, `0x4E81EB`, `0x4E831E` and `0x4E13C4` too, reading the creature's id, its four bytes from `+0x128`, the tick's distance to its target and the band's bounds, and places in world units; the Mage's band 115 to 145 against a goblin):
+- each tick of a come-on beyond 145 raised `+0x12A` by 1 (`0x4E478E`), as a goblin from 230, 190 and 156 off to 3, striking in the band at 116; the Mage's own rose so as she came on at a goblin;
+- the counters lived through the strikes: a goblin's `+0x12A` of 4 after its band strike went on from 4 at its next come-on 13 s later, and a `+0x12B` of 1 that a mirror had left stayed through some 80 s of strikes, its next come-on taking the branch at its second tick;
+- the mirror (`0x4E4677`) came at 61 to 111 off, a tick's step of 34 to 40 units carrying a goblin through the band or the Mage walking into it; a goblin whose `+0x12A` the sub-state 0 had just cleared was mirrored twice running, its `+0x12B` 1 then 2, and struck in the band at 133;
+- the branch's point lay 130 from the Mage on the line through the goblin: (221933, 142545) for a goblin at (221921, 142537) and the Mage at (222041, 142616), 144 apart, as `target + ⌊260·dx/2⌋/d` gives it; the bit `0x800`, read at the next tick, had been set at 92 to 144 off and cleared at 151 to 269;
+- nine episodes began from a lesser counter of 1, after a mirror or with a counter left from one; in each the branch steered three ticks in all, some split by a walk that ended and a strike where the goblin stood (`0x4E4953`), and the next moving tick struck at once (`0x4E4423`), the counters then 0;
+- those strikes came at 94, 102, 110, 112, 131, 153, 157, 161 and 166 off; the four nearer than 115 were followed at the next update by the melee's sub-state 0 (`0x4E070F`) and no strike's end, the goblin striking again two to four ticks later; the five others took no sub-state 0, and the three whose ends were probed ended as strikes 74 to 76 frames later (`0x4E81EB`);
+- walks to the point ended on it (a goblin standing at the point, 130 off, then striking there) and 2 from it (`0x4F5B85`, the stop distance 20), at the branch's first tick on a walk that a decision had ordered; four goblins that the branch first steered a tick after the mirror, 2, 4, 10 and 14 from their new point, went on a step of 34 to 42 units past it before the next tick's branch turned them forward again.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
 ## Where a creature that comes on stops: goblins at the Mage
 
 **Seen** 2026-12-04 in the running original (the driver of #448; the save `all-arts-mage`, the Mage at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2 six times; probes of the come-on `0x4E20C5`, of the moving test `0x4E4552` and of the strike `0x4E46C0`): every goblin came on from (−107, +107) of her, 151 off, and one tick later, 6 or 7 frames, stood in the band and struck at once: the five that ran had stepped 19 units along each axis, to (−88, +88), 124 off (124.5), and the one that walked 11, to (−96, +96), 136 off (135.8); its `R + 15` was 145, `R` 130.
