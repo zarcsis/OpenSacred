@@ -1407,8 +1407,8 @@ fn the_queen_circles_the_hero_while_another_hornet_lives() {
         queen.cast(&sight, &odd, || true, &mut rolls),
         Some(Pursues::Strolls(at(300.0, 0.0) + away.turned(turn), true))
     );
-    assert_eq!(queen.stands, casts::QUEEN_STANDS);
-    queen.stands = 0;
+    // It stands none after its run, deciding again at its next tick (#4661).
+    assert_eq!(queen.stands, 0);
     let even = hornets_cast(4, (0, false), true);
     assert_eq!(
         queen.cast(&sight, &even, || true, &mut rolls),
@@ -1425,12 +1425,11 @@ fn the_queen_circles_the_hero_while_another_hornet_lives() {
         ..sight
     };
     let none = hornets_cast(1, (0, false), false);
-    queen.stands = 0;
     assert_eq!(
         queen.cast(&walking(at(50.0, 200.0)), &none, || true, &mut rolls),
         Some(Pursues::Faces)
     );
-    queen.stands = 0;
+    assert_eq!(queen.stands, 0);
     assert_eq!(
         queen.cast(&walking(at(50.0, 100.0)), &none, || true, &mut rolls),
         None
@@ -1443,35 +1442,33 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
     let mut larva = fighting(191);
     let cast = hornets_cast(0, (0, false), false);
     let near = hornets_sight(100.0, false);
-    // A roll of 0 of 3: it stands its ten decisions.
+    // A roll of 0 of 3: it stands that tick, and decides again at the next (#4662).
     let mut rolls = Script::new(vec![0]);
     assert_eq!(
         larva.cast(&near, &cast, || true, &mut rolls),
         Some(Pursues::Faces)
     );
-    assert_eq!(larva.stands, casts::LARVA_STANDS);
-    // No straight line to the hero: it stands.
-    larva.stands = 0;
+    assert_eq!(larva.stands, 0);
+    // No straight line to the hero: it leaves its fight (#4663).
     let mut rolls = Script::new(vec![1]);
     assert_eq!(
         larva.cast(&near, &cast, || false, &mut rolls),
-        Some(Pursues::Faces)
+        Some(Pursues::GivesUp)
     );
+    assert!(!larva.fighting());
+    larva.fighting = true;
     // From twice its reach on it fights in melee; within it, it may hide.
     let reach = reach_f32(larva.size(), SIZE);
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1]);
     let far = hornets_sight(2.0 * reach, false);
     assert_eq!(larva.cast(&far, &cast, || true, &mut rolls), None);
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1, 1, 0]);
     let within = hornets_sight(1.5 * reach, false);
     assert!(matches!(
         larva.cast(&within, &cast, || true, &mut rolls),
         Some(Pursues::Hides { .. })
     ));
-    // Finding nowhere to hide, it decides again at once.
-    larva.hides_nowhere();
+    // Hiding, it stands none either.
     assert_eq!(larva.stands, 0);
     // Near, by its coin, or attacked whatever the coin, it hides from an angle at random.
     let mut rolls = Script::new(vec![1, 1, 90]);
@@ -1479,14 +1476,12 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
         larva.cast(&near, &cast, || true, &mut rolls),
         Some(Pursues::Hides { from: 90 })
     );
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1, 0, 30]);
     let attacked = hornets_sight(100.0, true);
     assert_eq!(
         larva.cast(&attacked, &cast, || true, &mut rolls),
         Some(Pursues::Hides { from: 30 })
     );
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1, 0]);
     assert_eq!(larva.cast(&near, &cast, || true, &mut rolls), None);
     // Its points: 800 from it, 20° apart from the angle, onward.
@@ -1965,9 +1960,18 @@ fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
         decide(&mut footer, Some(0.5), true, vec![4, 0]),
         Some(Pursues::Stares { strength: 0.5 })
     );
-    assert_eq!(footer.stands, casts::STARE_STANDS);
+    // It stands none after it, deciding again at its next tick (#4660).
+    assert_eq!(footer.stands, 0);
     // Its deadline renewed as the casters', from the clock's whole second: none while it runs.
-    assert!(footer.cast_deadline > 50.0);
+    let sight = cast(Some(0.5));
+    let renewed = sight.now.floor()
+        + f64::from(casts::deadline(
+            footer.level,
+            sight.elite,
+            sight.hostiles,
+            0,
+        ));
+    assert!((footer.cast_deadline - renewed).abs() < 1e-9);
     assert_eq!(decide(&mut footer, Some(0.5), true, vec![0, 0]), None);
     // Nor without a straight line, nor with its deadline more than 100 s ahead.
     let mut footer = fighting(351);
@@ -1981,7 +1985,7 @@ fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
         decide(&mut weak, None, true, vec![0, 0, 0]),
         Some(Pursues::Faces)
     );
-    assert_eq!(weak.stands, casts::STARE_STANDS);
+    assert_eq!(weak.stands, 0);
     assert!(weak.cast_deadline > 50.0);
     // Its strength by the levels.
     let terms = (0.85, 1.0, 1.1);
@@ -2049,7 +2053,8 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         decide(&mut dryad, &near, &found, vec![0]),
         Some(Pursues::Leaps(to))
     );
-    assert!(dryad.cast_ordered && dryad.stands == casts::DRYAD_STANDS);
+    // Its melee taken up from its start at the leap's end, it stands none after it (#4659).
+    assert!(!dryad.cast_ordered && dryad.stands == 0);
     assert_eq!(decide(&mut fighting(218), &near, &found, vec![1]), None);
     assert_eq!(decide(&mut fighting(218), &near, &none, vec![0]), None);
     // Nothing while it does not fight, or while it strikes.
@@ -8112,4 +8117,114 @@ fn a_split_creature_is_marked_split_and_fled_a_levelled_one_fled_alone() {
     let mut levelled = made();
     levelled.levelled();
     assert!(!levelled.split() && levelled.fled());
+}
+
+/// The black magician 10 stands its count after its turn and its blink, and its splinters' end
+/// clears it (`0x4D71BF`, #4665).
+#[test]
+fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    // Between its blink and its band: its turn by 1 of a coin, its splinters by 0.
+    let mut mage = fighting(271);
+    let mid = hornets_sight(250.0, false);
+    assert_eq!(
+        mage.cast(&mid, &cast, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(mage.stands, casts::BLINKER_STANDS);
+    let mut mage = fighting(271);
+    assert_eq!(
+        mage.cast(&mid, &cast, || true, &mut Script::new(vec![0])),
+        Some(Pursues::Casts {
+            spell: casts::SPLINTERS,
+            variant: 0
+        })
+    );
+    mage.cast_ends();
+    assert_eq!(mage.stands, 0);
+    // Near, it blinks and then stands.
+    let mut mage = fighting(271);
+    assert_eq!(
+        mage.cast(
+            &hornets_sight(100.0, false),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::Blinks)
+    );
+    assert_eq!(mage.stands, casts::BLINKER_STANDS);
+}
+
+/// A magician whose band's walk orders none, Anducar's demon between 300 and 800 from its target,
+/// stands two ticks and decides at the third; a decision past its band puts its moves back to 0
+/// where it does not walk, and keeps them where it walks (#4496).
+#[test]
+fn a_magician_whose_bands_walk_orders_none_stands_two_ticks_and_then_decides() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let mut demon = fighting(casts::ANDUCARS_DEMON);
+    let far = hornets_sight(700.0, false);
+    let mut rolls = Script::new(vec![]);
+    assert_eq!(
+        demon.cast(&far, &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    assert_eq!((demon.band_waits, demon.band_moves), (casts::BAND_WAITS, 1));
+    assert!(!demon.banding);
+    for _ in 0..casts::BAND_WAITS {
+        assert_eq!(
+            demon.cast(&far, &cast, || true, &mut rolls),
+            Some(Pursues::Faces)
+        );
+    }
+    // The two ticks count no move and draw no roll; the third decides, its band again.
+    assert_eq!(
+        (demon.band_waits, demon.band_moves, rolls.taken()),
+        (0, 1, 0)
+    );
+    demon.cast(&far, &cast, || true, &mut rolls);
+    assert_eq!((demon.band_waits, demon.band_moves), (casts::BAND_WAITS, 2));
+    // Out of its band's entry and standing, its moves go back to 0; walking, they stay.
+    let near = hornets_sight(400.0, false);
+    let mut mage = fighting(266);
+    mage.band_moves = 5;
+    mage.cast(&near, &cast, || true, &mut Script::new(vec![2, 2, 2]));
+    assert_eq!(mage.band_moves, 0);
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(100.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..near
+    };
+    mage.band_moves = 5;
+    mage.cast(&walking, &cast, || true, &mut Script::new(vec![2, 2, 2]));
+    assert_eq!(mage.band_moves, 6);
+    // A cast's end clears the wait.
+    demon.cast_ends();
+    assert_eq!(demon.band_waits, 0);
+}
+
+/// The band's walk nearer than its lower bound draws its run's roll where it runs already, a type
+/// not of class 5, and none of class 5 (`0x4E2119`–`0x4E215B`, #4496).
+#[test]
+fn the_bands_walk_near_its_target_draws_the_run_s_roll_but_for_class_5() {
+    use crate::spawning::Script;
+    let thief = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (313, 14));
+    let undead = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (32, 5));
+    let mut rolls = Script::new(vec![0]);
+    assert!(thief.keeps_band_runs(200.0, &mut rolls));
+    assert_eq!(rolls.taken(), 1);
+    let mut rolls = Script::new(vec![0]);
+    assert!(!undead.keeps_band_runs(200.0, &mut rolls));
+    assert_eq!(rolls.taken(), 0);
 }

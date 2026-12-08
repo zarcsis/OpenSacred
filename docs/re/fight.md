@@ -191,6 +191,7 @@ Any creature in the melee's state 4 steps back so, whatever its target (the hero
   Its target on another floor or layer nearer than `R − 15`, the point is its own place mirrored about the target's and the bit set (`0x4E476A`–`0x4E478B`); the mark 9, the type 56, asks its special first (`0x4E4709`–`0x4E4720`).
   So `+0x12A` counts the ticks of its come-ons outside the band, and `+0x12B` the mirror's ticks; neither raise tests the class.
 - Moving in the sub-state 2, a creature whose byte `+0x128` is not 1 (`0x4E41A5`; 1 takes the casters' band, docs/re/ai.md, "The creatures' spells") tests in a fixed order (`0x4E4390`–`0x4E4791`).
+  Under the mode 1 the sub-state 2, standing or moving, is the band's alone: it strikes nothing and asks no way, and between 240 and 300 from its target writes the sub-state 6 at once (`0x4E436F`).
   It gives up beyond 2,000 (`0x4E43BF`), tests the bow (`0x4E43C5`), then the counters (`0x4E4404`–`0x4E4414`), and only where either counter is 0 the band's strike, the push or the mirror (`0x4E4536`–`0x4E46BB`), else the walk to its target (`0x4E4709`).
   The counters' test asks no class, floor, layer or distance.
 - Where both counters are above 0 and either is 3 or less, it is steered to the point `P` and both are raised by 1 (`0x4E4474`–`0x4E4531`).

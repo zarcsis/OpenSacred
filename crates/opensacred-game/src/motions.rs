@@ -219,8 +219,8 @@ pub fn own_stance(kind: u32, class: u8) -> Option<u16> {
 /// running, the runs first, then the walks, at a walk. Its other cases are followed elsewhere:
 /// the fight stance by [`Slots::stance`] (#219), the heroes' own standing cases by [`own_idle`]
 /// and [`own_stance`] (#3891, #3892), the attacks by [`Slots::attacks`], a rider's 169, else
-/// 166, and a flyer's 179 by `npcs` (#2288, #2250); the small spider's walk, always the slot 27,
-/// is not followed.
+/// 166, and a flyer's 179 by `npcs` (#2288, #2250), and the small spider's walk, always the slot
+/// 27, by `npcs` too (#2913).
 pub fn slot(action: Action, class: u8, has: impl Fn(u16) -> bool) -> (u16, Action) {
     let slot = table(action, class);
     if slot != 0 && has(slot) {

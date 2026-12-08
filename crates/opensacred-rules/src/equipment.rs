@@ -153,7 +153,7 @@ pub struct Asks {
 /// The creature that would use an item, as the use's test weighs it (`0x54ABE0`): its type, its
 /// level (`+0x3FE`), its six attributes with its items' bonuses (`+0x3B8` to `+0x3C2`), and its
 /// skills' levels with their items' bonuses (`0x582450`, at most 255). The attributes or the
-/// skills are none where they are not followed for it: the item's then pass whatever they ask.
+/// skills are none where the caller has none for it: the item's then pass whatever they ask.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wearer<'a> {
     pub creature: u32,
@@ -164,7 +164,7 @@ pub struct Wearer<'a> {
 
 impl Wearer<'_> {
     /// A creature of the type `creature` and the level `level` whose attributes and skills are not
-    /// followed.
+    /// given.
     pub fn of(creature: u32, level: u32) -> Self {
         Self {
             creature,
@@ -173,7 +173,7 @@ impl Wearer<'_> {
         }
     }
 
-    /// The level of its skill `skill` (0 without it), none where its skills are not followed.
+    /// The level of its skill `skill` (0 without it), none where its skills are not given.
     fn skill(&self, skill: u8) -> Option<u32> {
         let skills = self.skills?;
         Some(
@@ -187,7 +187,7 @@ impl Wearer<'_> {
     /// Whether it has the skill of two weapons ([`TWO_WEAPONS`]), its level with its items'
     /// bonuses above 0 (`0x582450`), which lets a second one-handed weapon into its left hand
     /// (the weapon sets' rule, `0x6E09C0`, `crate::sets::put`); not where its skills are not
-    /// followed (#2723).
+    /// given (#2723).
     pub fn two_weapons(&self) -> bool {
         self.skill(TWO_WEAPONS).is_some_and(|level| level > 0)
     }
@@ -736,7 +736,7 @@ mod tests {
         };
         let learned: &[(u8, u32)] = &[(4, 2), (TWO_WEAPONS, 3)];
         assert!(wearer(Some(learned)).two_weapons());
-        // Another skill's level, the skill at 0, none at all, or skills not followed.
+        // Another skill's level, the skill at 0, none at all, or skills not given.
         let other: &[(u8, u32)] = &[(4, 2), (7, 1)];
         assert!(!wearer(Some(other)).two_weapons());
         let unlearned: &[(u8, u32)] = &[(TWO_WEAPONS, 0)];
@@ -1090,7 +1090,7 @@ mod tests {
                 ..sword
             }
         ));
-        // No skill or no level asks nothing; skills not followed pass.
+        // No skill or no level asks nothing; skills not given pass.
         assert!(may_use(
             &seraphim,
             &Asks {

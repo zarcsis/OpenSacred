@@ -135,8 +135,8 @@ const POWER_UP: u32 = 33;
 /// A statue's power-up on the hero `hero` of the whole value `whole` for `seconds` seconds: its
 /// effect 33 of the adder's half (whose whole values 0 to 3 add it to a damage kind's factor,
 /// 4 and 5 the potions' bits, docs/re/inventory.md), its health whole, its arts ready (the
-/// adder's `0x562470` of −1000 s for both kinds), its pick-up's clip and the jingle; the
-/// adder's effect 30 of a second is not followed.
+/// adder's `0x562470` of −1000 s for both kinds), its pick-up's clip and the jingle. Not followed
+/// (#4783): the adder's effect 30 of a second.
 fn power_up(
     commands: &mut Commands,
     hero: Entity,

@@ -43,6 +43,27 @@ pub struct SavedHero {
     /// offers it the difficulties up to one past the highest (`0x6F4F20`; docs/re/fight.md).
     #[serde(default)]
     pub won: Vec<bool>,
+    /// The player's statistics that its section `0xC4` keeps (docs/02 §9, "The statistics"),
+    /// which its import puts back.
+    #[serde(default)]
+    pub statistics: SavedStatistics,
+}
+
+/// A saved hero's statistics of its section `0xC4`, in whole counts and seconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(proptest_derive::Arbitrary))]
+pub struct SavedStatistics {
+    /// The resurrections.
+    pub rises: u32,
+    /// The kills.
+    pub kills: u32,
+    /// The survival counter's whole seconds.
+    pub survival: u32,
+    /// The runes of the hero's class that the quests gave.
+    pub runes_given: u32,
+    /// The time played in whole seconds, its file's hours, minutes and seconds, the seconds kept
+    /// (docs/decisions/interface.md, "The installation's heroes' seconds played").
+    pub played: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
