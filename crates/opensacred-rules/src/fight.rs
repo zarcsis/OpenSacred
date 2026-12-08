@@ -5636,10 +5636,8 @@ pub fn poison_tick(gathered: u32, value: f32, dt: f32) -> (u32, Option<u32>) {
 /// damage, the gold that paid it, and whether the strike stunned.
 fn taken(sum: f32, blow: Blow, rng: &mut impl Dice) -> (u32, u32, bool) {
     let sum = stored(blow.weapons * f64::from(sum));
-    let mut damage = scaled(sum, blow.share).max(1.0);
-    if blow.doom > 1.0 {
-        damage = stored(f64::from(damage) * f64::from(blow.doom));
-    }
+    let held = scaled(sum, blow.share).max(1.0);
+    let mut damage = stored(f64::from(held) * f64::from(blow.doom.max(1.0)));
     let stunned = blow
         .stun
         .is_some_and(|(value, params)| stuns(value, params, rng.below(STUN_FACES)));
