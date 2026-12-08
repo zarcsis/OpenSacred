@@ -13,8 +13,8 @@
 //! A rare effect's per cent is the share of its rolls that hold, as its code rolls them
 //! (`opensacred_rules::fight::rare_odds`, #1796), where the original's list truncates the chance
 //! of the item's whole value, which tells 4 % for a stun that holds in 5 % of the strikes; the
-//! magic defence's (858) has none, its chance being the caster's, and the stonewall's (861), whose
-//! roll is not read, keeps the original's.
+//! magic defence's (858) has none, its chance being the caster's, and the stonewall's (861) keeps
+//! the original's.
 
 use opensacred_data::tables::EffectChance;
 use opensacred_rules::fight::{self, Listed};
