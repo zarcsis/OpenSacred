@@ -27,7 +27,7 @@ use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use opensacred_data::netscript::{Body as RecordBody, Record, Value};
 use opensacred_rules::containers::{Content, Fill, Opening};
-use opensacred_rules::minds::OPENS_WITHIN;
+use opensacred_rules::minds::{OPENS_WITHIN, opens_within};
 
 use crate::attack::{self, Aim};
 use crate::frame::{Control, Step, Unpaused};
@@ -583,11 +583,11 @@ fn whole(value: f32) -> i32 {
 }
 
 /// Whether a hero standing at `hero` opens the container at `container`: within
-/// [`OPENS_WITHIN`] of it on the ground, and with a straight way from it to the
-/// container (`0x53BEDC`, `0x4FCC80`, `paths::straight`), which lets the container's own closed
-/// cell through as the line's last.
+/// [`OPENS_WITHIN`] of it on the ground, rounded ([`opens_within`]), and with a straight way from
+/// it to the container (`0x53BEDC`, `0x4FCC80`, `paths::straight`), which lets the container's own
+/// closed cell through as the line's last.
 fn opens_from(hero: Vec3, container: Vec3, walkable: impl Fn(crate::paths::Cell) -> bool) -> bool {
-    (container - hero).xz().length() <= OPENS_WITHIN
+    opens_within((container - hero).xz().length())
         && crate::paths::straight(hero.xz(), container.xz(), walkable)
 }
 
@@ -736,6 +736,12 @@ mod tests {
         ));
         assert!(!opens_from(
             container + Vec3::new(250.0, 0.0, 250.0),
+            container,
+            open
+        ));
+        // Rounded to the nearest, 300.4 off (#4424).
+        assert!(opens_from(
+            container + Vec3::new(300.4, 0.0, 0.0),
             container,
             open
         ));
