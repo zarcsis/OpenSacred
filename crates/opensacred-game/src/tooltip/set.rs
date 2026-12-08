@@ -122,6 +122,9 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
         // Set 40's line at 6 (`0x571710`'s `%d%% {T1073}`), the most health's per cent more as
         // the code applies it on every difficulty, where the original's tells it times `D`.
         Told::Health(per_cent) => white(format!("{per_cent}% {}", n(1073))),
+        // Set 51's line at 6 (`0x571710`'s `%d {T1098}`), the speeds' cap raised as the code
+        // raises it.
+        Told::FasterCap(raise) => white(format!("{raise:.0} {}", n(1098))),
         // The line of sets 43 at 5 and 64 at 4 (`0x571710`'s `{T1128}: +%d%%`), a kill's
         // experience's share more.
         Told::KillExperience(x) => white(format!("{}: {}", n(1128), share(x))),
@@ -504,6 +507,7 @@ mod tests {
             ["<1080> <1076>: +50%"]
         );
         assert_eq!(told(Told::Bonus(Bonus::PaceTimes(1.15))), ["<1098>: +15%"]);
+        assert_eq!(told(Told::FasterCap(40.0)), ["40 <1098>"]);
         assert_eq!(
             told(Told::Bonus(Bonus::Arts(&[1014, 1015], 2))),
             ["<art 1014>: +2", "<art 1015>: +2"]

@@ -585,6 +585,15 @@ fn sets_40_43_62_and_64_set_the_health_the_experience_and_the_cut_flags() {
     assert!(healthy.healthier());
     assert!(!stats(&wearing(40, 5), Difficulty::Niobium, false).healthier());
     assert!(told(40, &wearing(40, 6), Difficulty::Niobium, false).contains(&Told::Health(4)));
+    // Set 51 at 6: the speeds' cap 40 higher, on every difficulty (#4567).
+    for difficulty in [Difficulty::Bronze, Difficulty::Niobium] {
+        assert!(told(51, &wearing(51, 6), difficulty, false).contains(&Told::FasterCap(40.0)));
+    }
+    assert!(
+        !told(51, &wearing(51, 5), Difficulty::Bronze, false)
+            .iter()
+            .any(|told| matches!(told, Told::FasterCap(_)))
+    );
     // Sets 43 at 5 and 64 at 4: a kill's base times `0.06·D` more (`0x57DC05`).
     assert!(close(
         stats(&wearing(43, 5), Difficulty::Bronze, false).kill_share(),
