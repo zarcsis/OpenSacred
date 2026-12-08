@@ -14,8 +14,6 @@
 //!
 //! The creatures' marks as the lens draws them (#1571, `lens_creatures`), and the scripts'
 //! places and the pin as the world map's lens draws them (#2932, `world_map::places_in_lens`).
-//!
-//! Not followed yet: the scripts' boxes' tooltip, which no box of the release has.
 
 use bevy::prelude::*;
 use bevy::text::FontSize;

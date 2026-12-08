@@ -36,7 +36,8 @@
 //! `SetMapIcon`s whose sector has been seen, written on its arc in the ink of
 //! `ui_worldMapFontBg`.
 //!
-//! Not followed yet: the lens's party and its titles' layout apart.
+//! The lens draws no party, which a network game alone has (docs/re/maps.md, "The lens and the
+//! fog of war").
 
 use bevy::input::InputSystems;
 use bevy::input::mouse::AccumulatedMouseMotion;

@@ -10,8 +10,6 @@
 //!
 //! The buttons are their words alone, white, yellow (`0xFFFFFF00`) under the pointer, and play no
 //! click of their own (seen, #2940).
-//!
-//! Not followed: the blacksmith's and the master's questions.
 
 use bevy::prelude::*;
 

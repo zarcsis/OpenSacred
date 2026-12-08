@@ -12,8 +12,6 @@
 //! the bar's selected slot (`0x6BF420`, the taskbar's message 6; `art_slots`).
 //!
 //! While the combat master's window shows, a control's tooltip is its own text, 9937 (#3113).
-//!
-//! Not followed: `FX_COMBOALPHA180`, `120` and `90`, which the page loads and never draws.
 
 use bevy::prelude::*;
 
