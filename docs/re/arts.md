@@ -2373,13 +2373,13 @@ By the object (its spell, "The spells' executor" above):
 | 823 `FX_METEOR` | 26 | the event at every run |
 | 826 `FX_TWISTER` | 28 | once a second, on its bearer's owner's machine, the event from the bearer, and to every target in its reach the event `0x112` for a level 4 or more below the spell's, or by a roll of one in `3·(M − L + 6) + 1`: disarmed (`0x4E9900`) |
 | 831 `FX_WINDSTRIKE` | 29 | the event to every target, and to one whose level (a boss's scaled) is below `0.4·L' + 5·L` and of no big type the event of kind 3, the knockback, of the spell's value 1 at its level (`0x4D26B0`), once a second |
-| 838 `FX_FLASH` | | the event, once |
+| 838 `FX_FLASH` | | none in play: nothing makes the object ("The flash 838 and the spider arrow's smoke 855" below); its case (`0x5AD78A`) would send the event once (`+0x11C` −1, `0x5AD7B6`) to each target gathered under its system's flag `0x400` that does not turn it aside (`0x561860`) |
 | 839 `FX_ICEBULLETS` | 34 | the event, once a second, from a caster of the local player |
 | 840 `FX_CIRCLEOFICE` | 35 | the event, once a second |
 | 847 `FX_BUBBLETRAP` | 38 | the event every 0.5 s, passing through |
 | 848 `FX_KILLERPLANTS` | 39 | the event, once a second (`0x5ADBCF`), through its rise and its sink |
 | 850 `FX_LOSTSOULS` | 41 | an event of `0x51CB00` to its target, then a new target within a squared 100,000, about 316 (`0x600570`): the souls fly on |
-| 855 `FX_ARACATTACK` | | the event to its owner's target, once |
+| 855 `FX_ARACATTACK` | | none: the update never hands it a target ("The flash 838 and the spider arrow's smoke 855" below); its case (`0x5ADCE4`) would send the event once a second (`+0x11C` 1.0) to the creature it follows (`+0x68`), asking `0x561860` |
 | 867 `FX_BALL` | 53 alone (its start `0x79EA50` gives 53's ball the flag `0x80000`; the Dark Elf's traps make none) | to each hostile target (`0x548FB0`) an event of `0x51CB00` from the caster and an object 786 (`FX_GOBLINIMPACT`) at it, sent to the network (`0x5B7590`); landing on no creature, one 786 at its own place that summons (docs/re/effects.md, "The goblin mages' ball") |
 | 871 `FX_CONFUSION` | | to a target neither a boss nor of `+0x2B8` bit `0x40`, without the effects 13 and 14, by a coin the effect 14 or 13 for `3·min(1, 5L/M)` seconds, its whole value the caster's level, and it stops ("The spells' objects" above) |
 | 875 `FX_BFG` | the Seraphim's 1018 | the event, once |
@@ -2405,6 +2405,14 @@ By the object (its spell, "The spells' executor" above):
 **Seen** 2026-10-24 in the running original (the driver of #448, the Seraphim of level 1, `arts learn 15`, `arts select 15` and the right button at the feet of a hostile goblin warrior of level 30): its health went from 757 to 715 within a second and to 571 within four, so that `HIMMELSLEUCHTEN` hits again and again over its time (its one object 804 hits once a second, "The Seraphim's spells" below); the immortal goblins' hook of the driver, which tells the strikes of `0x56B130`, told none of these hits.
 Seen again 2026-10-25 with the hook of `0x43EEE0` (#874): the light's hits were 21 of the magic each second, 56.6, 57.6, 58.7, 59.7 and 60.7 s, and the rest of that loss was the goblin's fight with others.
 The other objects (the shields, the healings, the summons and the changes of form among them) have no case here and log their type: what they give comes from their actions ("The objects' actions" above) and from their own updates (not read).
+
+**The flash 838 and the spider arrow's smoke 855** (**confirmed** by code unless marked):
+
+- No code makes an object 838: no maker's call takes the type 838 as an immediate nor from a switch of types (scans of `Sacred.exe` and `GameServer.exe` for the value pushed or tabled, the 505 calls of the object makers sorted by their type's argument, and the table of the FX types of the scripts' `CreateObj`).
+  A maker that takes its type from data is not found either (**hypothesis** that none makes 838).
+- 855 is made by 1006's arrow's hit (`0x5BC352`), the one maker's call that takes the type, and started by the FX event `0x4F`, which makes it follow the struck creature (docs/re/effects.md, "The spider arrow's smoke").
+- Its system's flags are `0x40` alone (its start `0x78E630`), which its first placing clears (`0x5A9D52`), and no setter of the flags (`0x7CBA90`) gives it `0x400`, so that the update gathers no targets for it and never runs its case of the hits.
+- That case (`0x5ADCE4`–`0x5ADD79`) would, once a second (`+0x11C` 1.0), send the event to the creature it follows (`+0x68`) where that creature does not turn it aside (`0x561860`), while the creature's stamp (`+0x6C`) is the object manager's (`0x5FE8D0`); a stale stamp ends its system (`0x7CBA10`, `0x5ADD27`).
 
 #### The Seraphim's bolts
 
