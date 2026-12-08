@@ -5801,6 +5801,7 @@ pub const STONEWALL_FACES: u32 = 100;
 pub fn stands_firm(value: f32, params: [f32; 3], roll: impl FnOnce() -> u32) -> bool {
     value > 2f32.powi(-23) && f64::from(roll()) < rare_chance(value, params)
 }
+
 /// A float's whole part, truncated toward 0 as `__ftol` takes it, at least 0.
 pub(crate) fn whole_part(x: f32) -> u32 {
     whole_f64(f64::from(x).trunc().max(0.0))

@@ -4202,7 +4202,8 @@ fn a_stonewall_refuses_a_knock_back_below_its_chance() {
     assert!(stands_firm(50.0, params, || 33) && !stands_firm(50.0, params, || 34));
     assert!(stands_firm(1e6, params, || 97) && !stands_firm(1e6, params, || 98));
     let least = 2f32.powi(-23);
-    assert!(!stands_firm(0.0, params, || 0) && !stands_firm(least, params, || 0));
+    let no_roll = || -> u32 { panic!("no roll at a value of 2⁻²³ or less") };
+    assert!(!stands_firm(0.0, params, no_roll) && !stands_firm(least, params, no_roll));
     assert!(stands_firm(least.next_up(), params, || 0));
 }
 
