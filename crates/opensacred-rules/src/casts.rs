@@ -669,10 +669,18 @@ pub fn band_walks(distance: f32, creature: u32) -> bool {
     distance < BAND_NEAR || distance > far
 }
 
-/// Whether a magician casts at a decision (`0x4D5F33`): a roll `rand() % 3` of 1, with a straight
-/// way to its target and its deadline passed, or whatever they are where its target fights it.
-pub fn mage_casts(roll: u32, way: bool, passed: bool, fought: bool) -> bool {
-    roll % 3 == 1 && ((way && passed) || fought)
+/// Whether a magician of the mark 8 casts at a decision (`0x4D6834`–`0x4D68F3`; Anducar's copy
+/// `0x4D6D93`–`0x4D6E48`), and Anducar's guard its fire (`0x212`, `0x4DB020`–`0x4DB0AE`): a roll
+/// `rand() % 3` of 1 with a straight way to its target and its deadline passed, or else, where
+/// its target fights it, a second roll `rand() % 3` of 0 (`second`, drawn then alone).
+pub fn mage_casts(
+    roll: u32,
+    way: bool,
+    passed: bool,
+    fought: bool,
+    second: impl FnOnce() -> u32,
+) -> bool {
+    (roll % 3 == 1 && way && passed) || (fought && second().is_multiple_of(3))
 }
 
 /// Whether a magician that does not cast stays facing its target (`0x4D5F33`): a roll
@@ -1855,12 +1863,33 @@ mod tests {
     }
 
     #[test]
+    fn a_magician_whose_target_fights_it_casts_by_a_second_roll() {
+        // docs/re/ai.md, "The mark 8's decision" (`0x4D6834`–`0x4D68F3`).
+        let never = || -> u32 { panic!("a second roll drawn") };
+        assert!(mage_casts(1, true, true, false, never) && mage_casts(4, true, true, true, never));
+        assert!(
+            !mage_casts(1, true, false, false, never) && !mage_casts(1, false, true, false, never)
+        );
+        assert!(!mage_casts(0, true, true, false, never));
+        assert!(
+            mage_casts(0, false, false, true, || 3) && !mage_casts(1, false, false, true, || 2)
+        );
+        // Its target fighting it: with the way and the deadline passed in 5 decisions of 9,
+        // without them in 3 of 9.
+        let casts_of = |way: bool| {
+            (0..3)
+                .flat_map(|roll| (0..3).map(move |second| (roll, second)))
+                .filter(|&(roll, second)| mage_casts(roll, way, way, true, || second))
+                .count()
+        };
+        assert_eq!((casts_of(true), casts_of(false)), (5, 3));
+    }
+
+    #[test]
     fn a_magician_keeps_its_band_casts_and_stays() {
         assert!(mage_leaves_band(650.0, false, 1) && !mage_leaves_band(650.0, false, 20));
         assert!(mage_leaves_band(300.0, true, 1) && !mage_leaves_band(300.0, false, 1));
         assert!(band_walks(650.0, 266) && !band_walks(650.0, 183) && !band_walks(270.0, 266));
-        assert!(mage_casts(1, true, true, false) && mage_casts(4, false, false, true));
-        assert!(!mage_casts(1, true, false, false) && !mage_casts(0, true, true, true));
         assert!(mage_stays(0, 500.0, true) && !mage_stays(1, 500.0, true));
         assert!(!mage_stays(0, 399.0, true) && !mage_stays(0, 500.0, false));
         assert!(cages(266, 500.0, (2, 0), (8, 3), (false, true)));
