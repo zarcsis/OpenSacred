@@ -3205,10 +3205,9 @@ impl Mind {
         // 0, it is steered to the band's middle ([`steered_to`]) for a tick, both raised, and
         // both above [`STEERS_FOR`] it strikes at once wherever its target stands, both set to 0.
         // Beyond the band, or its target on another level, it counts a tick of its come-on
-        // (`0x4E478E`).
-        // Not followed (#4582): the original's attack refuses a strike nearer than `R − 15`,
-        // as this one or one where it stands after its step back may be, and the creature
-        // decides again from the sub-state 0 (`0x4E51FD`–`0x4E5220`).
+        // (`0x4E478E`). That strike carries no mark of a near one, so that the attack's start
+        // refuses it nearer than the band's lower bound to one not of the heroes' class
+        // ([`Pursues::Refused`]).
         if let Some(moves) = walk.filter(|walk| walk.comes_on || stepped || self.placing.is_some())
         {
             if self.comes > 0 && self.mirrors > 0 {
@@ -3216,6 +3215,9 @@ impl Mind {
                 if self.comes > STEERS_FOR && self.mirrors > STEERS_FOR {
                     self.comes = 0;
                     self.mirrors = 0;
+                    if !heroes && !striking && d.round() < lo {
+                        return Some(Pursues::Refused);
+                    }
                     return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
                 }
                 self.comes = self.comes.wrapping_add(1);
@@ -3243,8 +3245,9 @@ impl Mind {
             });
         }
         // Stopped after its step back, still in the sub-state 2 (`0x4E43C5`), it decides nothing
-        // anew: the hero not beyond its band, it strikes where it stands; one that stood on the
-        // hero's own point stepped off it in a direction rolled ([`step_off`]).
+        // anew: the hero not beyond its band, it strikes where it stands, nearer than the band's
+        // lower bound too, its strike marked so (`0x4E499F`); one that stood on the hero's own
+        // point stepped off it in a direction rolled ([`step_off`]).
         if stepped && walk.is_none() && d <= hi {
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
         }
@@ -4442,6 +4445,12 @@ pub enum Pursues {
     /// The type 56's dash reaches its target: a plain strike with no clip, the knock-back of
     /// [`DASH_KNOCKBACK`] and the green sparks at its target (`0x4E166B`–`0x4E1716`, #4133).
     DashStrikes,
+    /// The step's counters' strike nearer than the band's lower bound, of a creature not of the
+    /// heroes' class: the attack's start, where no parry takes it first, refuses it, the strike
+    /// marked as no near one (`+0x164` not `0x6F`), so that the creature stands turned to its
+    /// target and decides again at its next update (`0x4E51FD`–`0x4E5207`, `0x4E521C`,
+    /// `0x4E6303`–`0x4E6324`; docs/re/fight.md, "Stepping off its target", #4582).
+    Refused,
     /// It stands off from its target, a player's hero held by a knock-back (#4147).
     StandsOff,
     /// It makes the weapon art `art` at its target, as a special orders it (the AI's state 11,

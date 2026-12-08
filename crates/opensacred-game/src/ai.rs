@@ -2413,6 +2413,33 @@ fn pursue(
                         .insert(Strikes::at(aimed, choice).opening(!chains));
                 }
             }
+            // Its strike refused by the attack's start, nearer than its band (#4582): turned to
+            // its target, it parries where the parry takes it, else stands, its walk ended, and
+            // decides again at its next update; it does not speak.
+            Pursues::Refused => {
+                transform.rotation = crate::hero::facing(hero - here);
+                let chains = std::mem::take(&mut mind.chains);
+                let target_fights = match foe {
+                    Some(foe) => foes.get(&foe).is_some_and(|&(.., fighting, _)| fighting),
+                    None => attacking,
+                };
+                if let Some(slot) = opensacred_rules::minds::parry(
+                    chains,
+                    target_fights,
+                    walked,
+                    || minds.rng.below(4),
+                    clips.get(entity).ok().and_then(|npc| npc.defend_slot()),
+                ) {
+                    debug!("ai: {entity} parries {aimed} by its slot {slot}");
+                    commands
+                        .entity(entity)
+                        .remove::<Walk>()
+                        .insert(crate::npcs::ScriptClip::parry(slot));
+                    continue;
+                }
+                debug!("ai: {entity}'s strike at {aimed} is refused, nearer than its band");
+                commands.entity(entity).remove::<Walk>();
+            }
             Pursues::BacksOff {
                 to,
                 runs,

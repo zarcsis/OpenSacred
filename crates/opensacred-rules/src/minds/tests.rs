@@ -4264,12 +4264,71 @@ fn the_steps_counters_steer_a_creature_to_its_bands_middle_then_strike_at_once()
         steers(at(-78.0, 104.0), true)
     );
     assert_eq!((goblin.comes, goblin.mirrors), (4, 4));
-    // Then it strikes at once wherever the hero stands, 50 off too, both counters 0.
-    assert!(matches!(
+    // Then it strikes at once wherever the hero stands, both counters 0: 50 off, nearer than
+    // the band, the attack's start refuses that strike.
+    assert_eq!(
         goblin.pursue(&walking(at(-30.0, 40.0), false), || true, &mut rng),
+        Some(Pursues::Refused)
+    );
+    assert_eq!((goblin.comes, goblin.mirrors), (0, 0));
+}
+
+#[test]
+fn the_steps_counters_strike_nearer_than_the_band_is_refused_unless_of_the_heroes_class() {
+    // docs/re/fight.md, "Stepping off its target": a goblin's band 115 to 145 from a hero of the
+    // size 130 at the origin; its counters' strike refused nearer than 115, as rounded.
+    let mut rng = Rng::of(7, 0, 1);
+    let counted = || Mind {
+        comes: 4,
+        mirrors: 4,
+        ..goblin()
+    };
+    let at_x = |x| walking(at(x, 0.0), true);
+    for (x, refused) in [
+        (50.0, true),
+        (114.4, true),
+        (114.6, false),
+        (115.0, false),
+        (130.0, false),
+        (200.0, false),
+    ] {
+        let mut goblin = counted();
+        let next = goblin.pursue(&at_x(x), || true, &mut rng);
+        if refused {
+            assert_eq!(next, Some(Pursues::Refused), "{x}");
+        } else {
+            assert!(matches!(next, Some(Pursues::Strikes(Some(_)))), "{x}");
+        }
+        assert_eq!((goblin.comes, goblin.mirrors), (0, 0), "{x}");
+    }
+    // The heroes' class strikes nearer too, and a strike under way is not refused.
+    let mut hero_like = Mind {
+        class: HEROES_CLASS,
+        ..counted()
+    };
+    assert!(matches!(
+        hero_like.pursue(&at_x(50.0), || true, &mut rng),
         Some(Pursues::Strikes(Some(_)))
     ));
-    assert_eq!((goblin.comes, goblin.mirrors), (0, 0));
+    let mut striking = counted();
+    let sight = Pursuit {
+        striking: true,
+        ..walking(at(50.0, 0.0), true)
+    };
+    assert_eq!(
+        striking.pursue(&sight, || true, &mut rng),
+        Some(Pursues::Strikes(None))
+    );
+    // Standing after its step back, its strike is marked a near one and passes nearer too.
+    let mut standing = Mind {
+        stepped: true,
+        ..counted()
+    };
+    let stands = listed(at(60.0, 0.0), 0, at(60.0, 0.0));
+    assert!(matches!(
+        standing.pursue(&stands, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
 }
 
 #[test]
