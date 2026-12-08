@@ -2614,6 +2614,9 @@ fn make(
                 // starts its regeneration (`0x506770` at `0x507DAA`); its executor ends there, but
                 // the hero's action stays the art's while its clip plays on through the flight and
                 // the landing, and the making ends with the clip.
+                // Not followed (#4722): the original marks its act at its leap (docs/re/arts.md,
+                // "Which arts end at their act"); whether a click is then taken in its flight is
+                // not read.
                 if playing.struck == 0 && due(1.0 - arts::PANTHER_LEAPS, done) {
                     playing.struck = 1;
                     let to = Vec3::new(playing.point.x, here.y, playing.point.z);
@@ -2703,9 +2706,10 @@ fn make(
                 // At its first run each hostile creature within its radius of the hero, or of
                 // the friend it is made on (`0x5490B0`, #3124), by a kick's roll, is knocked back
                 // from there and held; then its regeneration starts and its clip plays on
-                // (`0x4FF0B0` at `0x4FFB75`).
+                // (`0x4FF0B0` at `0x4FFB75`), that run its act (`0x50073A`).
                 if playing.struck == 0 {
                     playing.struck = 1;
+                    playing.act();
                     let here = creatures
                         .get(playing.target)
                         .map_or(here, |(_, at, ..)| at.translation());
@@ -3603,7 +3607,8 @@ fn make(
             | Style::Ward
             | Style::WardSpells
             | Style::Form => {
-                // Its effects on the hero at its point (`0x506770`), and its regeneration.
+                // Its effects on the hero at its point (`0x506770`), and its regeneration; its
+                // act, after which it plays on (docs/re/arts.md, "Which arts end at their act").
                 if playing.struck == 0
                     && playing
                         .points
@@ -3611,6 +3616,7 @@ fn make(
                         .is_some_and(|&point| due(point, done))
                 {
                     playing.struck = 1;
+                    playing.act();
                     for &id in crate::art_sounds::objects(making.art).1 {
                         points.write(crate::sfx::PlayAt {
                             sound: crate::sfx::Of::Id(id),
