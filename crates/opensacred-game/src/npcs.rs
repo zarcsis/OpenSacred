@@ -8825,9 +8825,9 @@ fn spawn(
         entity.insert(equipment(assets, &placement.equipment));
     }
     // A vision, of its type or a script's mark (#2519, #3064).
-    if !placement.object
-        && (placement.vision || opensacred_rules::spells::VISIONS.contains(&placement.creature.0))
-    {
+    let vision = !placement.object
+        && (placement.vision || opensacred_rules::spells::VISIONS.contains(&placement.creature.0));
+    if vision {
         envision(entity.reborrow(), placement.creature.0);
     }
     if placement.casts {
@@ -8940,8 +8940,10 @@ fn spawn(
         // regeneration.
         let mut dice = spawning::Rng::of(x, y, usize::try_from(creature).unwrap_or(0));
         // A creature hostile to the hero hardened on platinum and niobium (`0x5796A0`, #1125).
+        // A vision fights by its mark's values (#4550).
         let base = fight::Base(opensacred_rules::fight::Base {
             hardened: rules.hardened(minds::hostile_to_heroes(placement.side, creature)),
+            vision,
             ..placement.base.0
         });
         // A fill's black rider's weapon at its level brought to bronze's scale, on the run's
@@ -13586,6 +13588,9 @@ pub(crate) fn script_records(
                 && let Some(mind) = mind.as_ref()
             {
                 envision(commands.entity(entity), mind.creature);
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    fight_as_vision(world, entity);
+                });
             }
             // Its body let go before its death (`0x80`, #3445): no hold of the flags word, no
             // talk, its body then going at its time after its death.
@@ -14512,6 +14517,37 @@ fn envision(mut entity: bevy::ecs::system::EntityCommands, creature: u32) {
         Vision,
         crate::skins::Asked(crate::skins::Overlay::Vision(look), f32::INFINITY),
     ));
+}
+
+/// Gives `entity`, a living NPC, a vision's values (`opensacred_rules::fight::Base::vision`,
+/// #4550): its fight's values made anew at its level with its effects ([`refit`]); one already a
+/// vision is left as it is.
+fn fight_as_vision(world: &mut bevy::prelude::World, entity: Entity) {
+    world.resource_scope(|world, npcs: bevy::prelude::Mut<Npcs>| {
+        let mut creatures = world.query::<(
+            (&mut ai::Mind, &mut fight::Combat, &mut Npc, &mut Arms),
+            (&fight::Health, Option<&crate::effects::Effects>),
+        )>();
+        let Ok(((mut mind, mut combat, mut npc, mut arms), (health, effects))) =
+            creatures.get_mut(world, entity)
+        else {
+            return;
+        };
+        if arms.base.0.vision {
+            return;
+        }
+        arms.base.0.vision = true;
+        let effects = effects
+            .map(crate::effects::Effects::list)
+            .unwrap_or_default();
+        refit(
+            &arms,
+            health.level,
+            &npcs.fight,
+            &effects,
+            (&mut mind, &mut combat, &mut npc),
+        );
+    });
 }
 
 /// The id of the text a fill's creature is called by, its `MakeGroup` rule's name, which
