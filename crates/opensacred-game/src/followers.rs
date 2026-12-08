@@ -1343,9 +1343,9 @@ pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
 /// hostiles where it stands within 300 of the master, else the attacker
 /// (`opensacred_rules::minds::answers_strike`). It sends none of the flag 4, not being of the flag
 /// `0x100`, nor the Vampiress's guarding bat, which takes her strikes on itself instead (`+0x260`
-/// bit 2, #4103).
-// Not followed (#4756): the original stops and wakes each follower of the flag 4 with a behaviour
-// of 1 to 72 within 350 of its struck hero (`0x535FAD`).
+/// bit 2, #4103). One of the flag 4 of a script's spell near its master it stops and wakes
+/// instead (`opensacred_rules::minds::escort_woken`), so that a healer walking by its master
+/// heals it at once.
 fn answer_strikes(
     mut commands: Commands,
     mut hits: MessageReader<crate::fight::Hit>,
@@ -1368,8 +1368,25 @@ fn answer_strikes(
             .and_then(|&second| Some((second, spot(places.get(second).ok()?.translation()))));
         let foe = minds::answers_strike(spot(master), hit.attacker, second);
         for (entity, mut mind, mut follower) in &mut followers {
+            if follower.master != hit.target {
+                continue;
+            }
+            if follower.escorted {
+                let here = places.get(entity).map(GlobalTransform::translation);
+                if here.is_ok_and(|here| minds::escort_woken(mind.spell, spot(here), spot(master)))
+                {
+                    debug!(
+                        "followers: {entity} stops and wakes, as {} struck {}",
+                        hit.attacker, hit.target
+                    );
+                    mind.wake();
+                    follower.stepping_off = false;
+                    commands.entity(entity).remove::<Walk>();
+                }
+                continue;
+            }
             let guards = mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0;
-            if follower.master != hit.target || follower.escorted || guards || !mind.send_at(foe) {
+            if guards || !mind.send_at(foe) {
                 continue;
             }
             // In the update of its master's striker, or between two ticks for a missile, after
