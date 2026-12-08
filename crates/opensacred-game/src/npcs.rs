@@ -5307,6 +5307,12 @@ impl Npcs {
         self.types.get(&creature).map_or(0, |kind| kind.flags)
     }
 
+    /// Whether the type `creature` is a big one, its `Creature.pak` flags' bit `0x02`
+    /// (`0x426CB0`), which a kick knocks back less often (`opensacred_rules::arts::knockback_chance`).
+    pub(crate) fn big(&self, creature: u32) -> bool {
+        self.table_flags(creature) & BIG != 0
+    }
+
     /// The `Creature.pak` walk and run speeds of the type `creature` (`+0x26`, `+0x28`).
     pub(crate) fn speeds_of(&self, creature: u32) -> [u16; 2] {
         self.makers
@@ -12136,6 +12142,12 @@ impl ScriptClip {
         }
     }
 
+    /// A creature's kick's clip of the slot `slot`, once at `rate` (none: its attack speed's),
+    /// marked as it passes the share `share`, where the kick strikes (`creature_arts`, #4600).
+    pub(crate) fn kick(slot: u16, rate: Option<f32>, share: f32) -> Self {
+        Self::boon(slot, rate, share)
+    }
+
     /// A creature's parry, its defending clip of the slot `slot` once in place of a strike, as
     /// a script's `PlayAnim` plays one (`0x4E4F50`–`0x4E4F85`, #2487).
     pub(crate) fn parry(slot: u16) -> Self {
@@ -15636,7 +15648,7 @@ pub(crate) fn level_follower(
         else {
             return;
         };
-        if !always && health.level >= opensacred_rules::fight::follower_scale(hero, rules) {
+        if !always && health.level >= opensacred_rules::fight::scaled_level(hero, rules) {
             return;
         }
         let rank = ranked.map_or(fight::Rank::Common, |ranked| ranked.0);
