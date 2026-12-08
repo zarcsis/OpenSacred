@@ -788,23 +788,23 @@ pub(crate) fn dying_names(slots: &motions::Slots) -> Vec<(u16, String)> {
 }
 
 /// The index among `dying`, the dying clips by their slots, of the one that a death of the type
-/// `creature` takes: rolled ([`opensacred_rules::undead::dying_slot`]), the first where it rides,
-/// 0 where none is the slot rolled.
+/// `creature` takes: rolled ([`opensacred_rules::undead::dying_slot`]), the first where it rides;
+/// none where none is the slot rolled, a model without its 173, which plays none
+/// (`0x53F2C3`–`0x53F2D5`, #4397).
 pub(crate) fn dying_choice(
     creature: u32,
     dying: &[u16],
     rides: bool,
     dice: &mut crate::spawning::Rng,
-) -> u32 {
+) -> Option<u32> {
     if rides {
-        return 0;
+        return Some(0);
     }
     let slot = opensacred_rules::undead::dying_slot(creature, |slot| dying.contains(&slot), dice);
     dying
         .iter()
         .position(|&had| had == slot)
         .and_then(|index| u32::try_from(index).ok())
-        .unwrap_or(0)
 }
 
 /// The dice of the dying clips' rolls (`rand()` at `0x53EF90`).
@@ -1884,6 +1884,31 @@ impl Npc {
             },
             pace: 1.0,
             stilled: None,
+        }
+    }
+
+    /// An NPC of no model whose clips `player` plays, its dying clip the slot 173 at `node`, for
+    /// the tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn dying_by(player: Entity, node: AnimationNodeIndex) -> Self {
+        Self {
+            graph: Some(Clips {
+                graph: Handle::default(),
+                idle: node,
+                walk: None,
+                run: None,
+                fly: None,
+                stance: None,
+                idle_again: node,
+                stance_again: None,
+                talk: None,
+                fun: [None; 4],
+                attacks: Vec::new(),
+                dying: vec![(opensacred_rules::undead::DYING_A, node)],
+                scripted: HashMap::new(),
+                layered: None,
+            }),
+            ..Self::with_player(player)
         }
     }
 
@@ -12112,6 +12137,13 @@ pub struct ArtHit {
 }
 
 impl ScriptClip {
+    /// Whether it plays a dying clip's slot (`opensacred_rules::undead::dying`): a swoop's fall,
+    /// a backbreaker's throw or a knock-down's fall, in which a death is asked no dying clip
+    /// (`0x53EF2A`, #4397).
+    pub(crate) fn dying(&self) -> bool {
+        self.playing.is_some() && opensacred_rules::undead::dying(self.slot)
+    }
+
     /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`, #1364).
     pub(crate) fn fidget(slot: u16) -> Self {
         Self::new(slot, 1)
@@ -14369,6 +14401,10 @@ pub struct Dies {
     /// How long it has lain already, in seconds, which its [`Stashed`] counts on from: a save's
     /// follower that lay to rise again (#2947).
     lain: f32,
+    /// Whether it plays no dying clip of its own, so that nothing waits for one's end: it died in
+    /// a dying clip it played already ([`ScriptClip::dying`], `0x53EF2A`), or its model lacks the
+    /// slot rolled (`0x53F2C3`–`0x53F2D5`, [`dying_choice`], #4397).
+    pub clipless: bool,
 }
 
 impl Default for Dies {
@@ -14385,6 +14421,7 @@ impl Default for Dies {
             rises: false,
             fallen: false,
             lain: 0.0,
+            clipless: false,
         }
     }
 }
@@ -14523,6 +14560,7 @@ pub(crate) fn die(
         &mut Dies,
         (Option<&ai::Mind>, Option<&crowd::InTheWay>),
         (Option<&Transform>, Option<&arrows::Size>),
+        Option<&ScriptClip>,
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     catchers: Query<(&Transform, &hero::Body, &crate::effects::Effects), Without<Npc>>,
@@ -14533,7 +14571,7 @@ pub(crate) fn die(
     ),
 ) {
     let detail = crate::settings::detail(settings.as_deref());
-    for (entity, npc, mut dies, (mind, way), (at, size)) in &mut dying {
+    for (entity, npc, mut dies, (mind, way), (at, size), clip) in &mut dying {
         if dies.played {
             continue;
         }
@@ -14593,6 +14631,14 @@ pub(crate) fn die(
             dies.played = true;
             continue;
         }
+        // Dead in a dying clip it plays already, it is asked none, that clip playing on
+        // (`0x53EF2A`, #4397).
+        if clip.is_some_and(ScriptClip::dying) {
+            bevy::log::debug!("npcs: {entity} dies in the dying clip it plays");
+            dies.clipless = true;
+            dies.played = true;
+            continue;
+        }
         let (Some(graph), Some(player)) = (&npc.graph, npc.player) else {
             continue;
         };
@@ -14605,7 +14651,14 @@ pub(crate) fn die(
             && let Some(mind) = mind
         {
             let slots: Vec<u16> = graph.dying.iter().map(|&(slot, _)| slot).collect();
-            dies.choice = dying_choice(mind.creature, &slots, mind.rides, &mut dice.0);
+            let choice = dying_choice(mind.creature, &slots, mind.rides, &mut dice.0);
+            dies.clipless = choice.is_none();
+            dies.choice = choice.unwrap_or(0);
+        }
+        if dies.clipless {
+            bevy::log::debug!("npcs: {entity} has no dying clip of the slot rolled");
+            dies.played = true;
+            continue;
         }
         if let Some(&(slot, node)) = graph
             .dying
@@ -14626,8 +14679,11 @@ pub(crate) fn die(
 
 /// Whether the dying clip that `dies` chose of `npc` has ended, as its `+0x14` bit `0x2000000`
 /// clears once its clip has ended (docs/re/fight.md, "The bodies' end", #3082): at once where it
-/// plays none.
+/// plays none ([`Dies::clipless`]).
 pub(crate) fn dying_ended(npc: &Npc, dies: &Dies, players: &Query<&AnimationPlayer>) -> bool {
+    if dies.clipless {
+        return true;
+    }
     let (Some(graph), Some(player)) = (&npc.graph, npc.player) else {
         return true;
     };
@@ -14985,15 +15041,16 @@ impl ShotEnded {
 /// original looses it at the first tick past the fraction, or at the clip's end (`0x4DD90E`),
 /// from which tick the shot's end counts here too;
 /// a shot of bolts plays its bolt's clip at its own rate, its stand-in where the model lacks it,
-/// and sends its bolts in place of the arrow (`bolts::Fire`, `0x4DCB80`, #2899); one whose model
-/// has neither plays nothing, the clip in play going on: the creature's stance, whose fraction is
-/// 0, so that its first bolt leaves at the first tick after its start (#3303) and a railgun's
-/// second at the first tick after it at which the stance has played 0.6 of its loop
-/// (`opensacred_rules::arts::second_bolt_due`, #3562). A shot ends at the second tick after its
-/// arrow or its last bolt, whatever is left of its clip, and never at its clip's end, a clip
-/// played out before that tick holding its last pose till then (`0x4DCB80`'s sub-state 2,
-/// `0x4DFD47`; seen, #3312, #4315), one that plays no clip at the first after a railgun's second
-/// bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
+/// and sends its bolts in place of the arrow (`bolts::Fire`, `0x4DCB80`, #2899), a railgun's
+/// second once what is left of its clip's loop is at most the slot's second fraction
+/// (`opensacred_rules::arts::second_bolt_due`, `0x4DE20A`, #4398); one whose model has neither
+/// plays nothing, the clip in play going on: the creature's stance, whose fractions are 0, so
+/// that its first bolt leaves at the first tick after its start (#3303) and a railgun's second at
+/// the first tick after it at which the stance has played 0.6 of its loop (#3562). A shot ends at
+/// the second tick after its arrow or its last bolt, whatever is left of its clip, and never at
+/// its clip's end, a clip played out before that tick holding its last pose till then
+/// (`0x4DCB80`'s sub-state 2, `0x4DFD47`; seen, #3312, #4315), a railgun's at the first after its
+/// second bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
 /// ([`ShotEnded`]); one that played no clip starts its standing clip anew at the rate 1.0,
 /// blended in over 0.2 s from its other node ([`Clips::again`]).
 #[expect(
@@ -15074,10 +15131,13 @@ fn strike(
                 }
                 let count = strikes.fires.unwrap_or(bolt).count();
                 let struck = u32::from(strikes.struck);
+                // The stance's slot has no second fraction (seen: past 0.6 of its loop, #3562).
                 let looses = struck == 0
                     || (struck < count
                         && loop_share(&transitions, &player, graph, (&graphs, &clips))
-                            .is_some_and(opensacred_rules::arts::second_bolt_due));
+                            .is_some_and(|share| {
+                                opensacred_rules::arts::second_bolt_due(share, 0.0)
+                            }));
                 if looses {
                     bevy::log::debug!(
                         "npcs: {entity} shoots its bolt {struck} in the clip it plays"
@@ -15178,13 +15238,20 @@ fn strike(
         // #2748, #3686); the first marked whether or not the target is within reach
         // (`0x4EA304`), so that one beyond it takes nothing that swing.
         let shot = strikes.shot.is_some();
+        // A shot's bolts, each at its own tick: the first at the first fraction, a railgun's
+        // second once its second fraction is left (`0x4DE20A`, #4398).
+        let shot_bolt = strikes.fires.or(strikes.bolt);
+        let count = shot_bolt.map_or(1, opensacred_rules::arts::Bolt::count);
         let due = opensacred_rules::minds::strike_steps(
             shot,
             tick.seconds.is_some(),
             active.is_finished(),
         ) && match (strikes.shot, strikes.struck) {
             (Some(_), 0) => opensacred_rules::minds::looses(fractions[0], done),
-            (Some(_), _) => false,
+            (Some(_), struck) => {
+                u32::from(struck) < count
+                    && opensacred_rules::arts::second_bolt_due(done, fractions[1])
+            }
             (None, struck) => opensacred_rules::minds::hit_due(
                 fractions,
                 struck,
@@ -15214,10 +15281,11 @@ fn strike(
             });
         }
         if due && strikes.shot.is_some() {
+            let only = u32::from(strikes.struck);
             strikes.struck += 1;
             if strikes.bolt.is_some() {
-                // Its bolts toward its target's place (the FX events of `0x4DCB80`), none where it
-                // looses none (#3030).
+                // Its bolt of this tick toward its target's place (the FX events of `0x4DCB80`),
+                // none where it looses none (#3030).
                 let toward = places
                     .get(strikes.target)
                     .map_or(at.translation(), |(target, ..)| target.translation());
@@ -15226,7 +15294,7 @@ fn strike(
                         shooter: entity,
                         toward,
                         bolt,
-                        only: None,
+                        only: Some(only),
                     });
                 }
             }
@@ -15270,12 +15338,19 @@ fn strike(
                 });
             }
         }
-        // A shot's ticks after its arrow, the tick that loosed it aside; a strike ends with its
-        // clip, a shot at the second of them alone (`0x4DFD47`, #4315).
-        if shot && strikes.struck > 0 && !due && tick.seconds.is_some() {
+        // A shot's ticks after its arrow or its last bolt, the tick that loosed it aside; a
+        // strike ends with its clip, a shot at the second of them alone, a railgun's at the first
+        // (`0x4DFD47`, `0x4DE20A`, #4315, #4398).
+        if shot && u32::from(strikes.struck) >= count && !due && tick.seconds.is_some() {
             strikes.after += 1;
         }
-        if opensacred_rules::minds::strike_ends(shot, strikes.after, active.is_finished()) {
+        let ends_after = shot.then(|| {
+            shot_bolt.map_or(
+                opensacred_rules::minds::SHOT_ENDS_AFTER,
+                opensacred_rules::arts::Bolt::ends_after,
+            )
+        });
+        if opensacred_rules::minds::strike_ends(ends_after, strikes.after, active.is_finished()) {
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();
             if shot {
