@@ -2848,8 +2848,8 @@ fn a_follower_takes_the_heros_level_held_by_its_own_sector() {
         6
     );
     // On bronze the scale keeps the hero's level.
-    assert_eq!(follower_scale(15, &rules), 15);
-    assert_eq!(follower_scale(0, &rules), 1);
+    assert_eq!(scaled_level(15, &rules), 15);
+    assert_eq!(scaled_level(0, &rules), 1);
 }
 
 #[test]

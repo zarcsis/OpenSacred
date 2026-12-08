@@ -6190,12 +6190,13 @@ pub fn follower_level(
     values: Option<&SpawnValues>,
     rules: &Rules,
 ) -> u32 {
-    rank.held(follower_scale(hero, rules), values, creature, big, rules)
+    rank.held(scaled_level(hero, rules), values, creature, big, rules)
 }
 
-/// The hero's level `hero` scaled by the difficulty with a survival counter of 0 (`0x552230(L,
-/// 0)`), which a follower kept below it rises toward ([`follower_level`]).
-pub fn follower_scale(hero: u32, rules: &Rules) -> u32 {
+/// A player's hero's level `hero` scaled by the difficulty with a survival counter of 0
+/// (`0x552230(L, 0)`): which a follower kept below it rises toward ([`follower_level`]), and the
+/// level against which a kick knocks the hero back (`crate::arts::knockback_chance`).
+pub fn scaled_level(hero: u32, rules: &Rules) -> u32 {
     played_level(hero, Played::default(), rules)
 }
 
