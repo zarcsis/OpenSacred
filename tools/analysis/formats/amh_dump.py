@@ -59,7 +59,9 @@ level, bonus, flags, and the time, the factor and the remaining as the hexadecim
 item of the backpack's grid: file, id, column, row, width, height, type (the templates' 32: three potions in the first
 column's top cells and a torch of 1 x 2 below them each); --summaries a row per file:
 file, level, class, the equipment's slots and types as slot:type joined by commas (the templates' weapons alone, 15 and
-14 items in the two saves), and the six won bytes as 0/1 (all 0 in the 10 files); --stats a row per file of its creature's
+14 items in the two saves), and the six won bytes as 0/1 (all 0 in the 10 files); --statistics a row per file of
+its section 0xC4: file, the resurrections, the kills, the survival counter's seconds, the runes given, the hours, the
+minutes and the seconds played (docs/02 §9); --stats a row per file of its creature's
 stats: file, class, level, experience, gold, the attributes, the base attributes and the points spent on each (comma-joined),
 the attribute points left, the skills as slot:skill:base:bonus, the skill points, the skills to learn, and the equipment as
 slot:object id; --sets a row per half of a weapon set that holds an item: file, set, half (0 the left hand), the item's
@@ -154,6 +156,7 @@ def main():
     ap.add_argument('--arts', help='write a TSV row per combat art of the creature sections')
     ap.add_argument('--backpack', help='write a TSV row per item of the backpack grids')
     ap.add_argument('--summaries', help='write a TSV row per file of its summary\'s equipment and won difficulties')
+    ap.add_argument('--statistics', help='write a TSV row per file of its section 0xC4\'s statistics')
     ap.add_argument('--stats', help='write a TSV row per file of its creature\'s stats and equipment')
     ap.add_argument('--sets', help='write a TSV row per weapon set\'s half that holds an item')
     ap.add_argument('--sockets', help='write a TSV row per socketed item\'s record')
@@ -163,6 +166,7 @@ def main():
     set_rows = []
     socket_rows = []
     summary_rows = []
+    statistics_rows = []
     stats_rows = []
     item_rows = []
     backpack_rows = []
@@ -207,6 +211,9 @@ def main():
                 summary_rows.append((rel, level, cls,
                                      ','.join(f'{k}:{t}' for k, t in enumerate(equipment) if t),
                                      ''.join(str(int(b != 0)) for b in won)))
+            if tag == MINI:
+                check('0xC4: zeros after the byte 31', not any(kept[32:]), where)
+                statistics_rows.append((rel,) + struct.unpack_from('<7I', kept, 0))
             rows.append((rel, slot, tag, size, int(compressed), len(kept), f'{zlib.crc32(kept):08x}'))
         inflated = {tag: data for _, tag, _, _, data, _, _, _ in secs}
         if CREATURE in inflated:
@@ -358,6 +365,13 @@ def main():
             for row in summary_rows:
                 f.write('\t'.join(str(x) for x in row) + '\n')
         print(f'{len(summary_rows)} rows -> {args.summaries}')
+    print(f'{len(statistics_rows)} statistics')
+    if args.statistics:
+        with open(args.statistics, 'w', encoding='ascii', newline='\n') as f:
+            f.write('file\trises\tkills\tsurvival\trunes\thours\tminutes\tseconds\n')
+            for row in statistics_rows:
+                f.write('\t'.join(str(x) for x in row) + '\n')
+        print(f'{len(statistics_rows)} rows -> {args.statistics}')
     print(f'{len(art_rows)} combat arts')
     if args.arts:
         with open(args.arts, 'w', encoding='ascii', newline='\n') as f:

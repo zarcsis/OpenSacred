@@ -1,15 +1,16 @@
 //! The installation's heroes of the Underworld campaign, `heroes.ron`'s `saved` (the Dwarf of
-//! `hero06.pax` and the Daemon of `hero07.pax`, docs/02 §9), made characters of the heroes'
-//! folder (#4193) as the original's loader puts a hero's file over the hero made from its class's
-//! template (`0x6058A0`; docs/re/underworld.md, "What the hero's file carries"; #2362): its level
-//! and experience, the attribute points spent on each attribute and those left, its skills with
-//! their bases, the skill points and the skills left to learn, and its gold, of its creature
-//! section (docs/02 §9, "The creature"); its items in place of its template's: those its
-//! equipment's slots hold worn in them, those of its backpack at their cells and its weapon sets,
-//! the set in its hands selected, each of its record's values with the items in its sockets; its
-//! bar's art slots and the slot its file selects (#2370); its combat arts its file's; and the
-//! difficulties its summary tells it won. `exports` writes them into the folder as it makes it,
-//! and a game started with one puts its character on its hero as any of the folder's
+//! `hero06.pax` and the Daemon of `hero07.pax`, docs/02 §9), made characters of the heroes' folder
+//! (#4193) as the original's loader puts a hero's file over the hero made from its class's template
+//! (`0x6058A0`; docs/re/underworld.md, "What the hero's file carries"; #2362): its level and
+//! experience, the attribute points spent on each attribute and those left, its skills with their
+//! bases, the skill points and the skills left to learn, and its gold, of its creature section
+//! (docs/02 §9, "The creature"); its items in place of its template's: those its equipment's slots
+//! hold worn in them, those of its backpack at their cells and its weapon sets, the set in its
+//! hands selected, each of its record's values with the items in its sockets; its bar's art slots
+//! and the slot its file selects (#2370); its combat arts its file's; the difficulties its summary
+//! tells it won; and its kills, resurrections, survival counter, time played and runes given of its
+//! statistics' section (docs/02 §9, "The statistics"). `exports` writes them into the folder as it
+//! makes it, and a game started with one puts its character on its hero as any of the folder's
 //! (`saves::Chosen`), its health full once its items' values are in it.
 
 use std::path::Path;
@@ -94,6 +95,12 @@ pub fn character(
     for (count, &won) in wins.0.iter_mut().zip(&saved.won) {
         *count = u8::from(won);
     }
+    let statistics = saved.statistics;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a counter's whole seconds, far below the 2^24 that a float keeps whole"
+    )]
+    let survival = statistics.survival as f32;
     Ok(Character {
         name: saved.name.clone(),
         class,
@@ -105,13 +112,17 @@ pub fn character(
         combos: Default::default(),
         pack: pack.kept(),
         sets: hero.sets(tables),
-        tally: Default::default(),
+        tally: crate::statistics::Tally {
+            kills: statistics.kills,
+            rises: statistics.rises,
+            played: f64::from(statistics.played),
+        },
         kills: Default::default(),
         history: Default::default(),
         wins,
-        runes_given: 0,
+        runes_given: statistics.runes_given,
         quests: Default::default(),
-        survival: 0.0,
+        survival,
         // The installation's heroes' sections `0xCE` hold no quest bit (docs/re/saves.md, "The
         // hero's quest bits").
         quest_bits: Default::default(),
@@ -442,6 +453,13 @@ mod tests {
             },
             equipment: Vec::new(),
             won: vec![true, false, false, false, false],
+            statistics: opensacred_data::heroes::SavedStatistics {
+                rises: 1,
+                kills: 2,
+                survival: 3,
+                runes_given: 4,
+                played: 2797,
+            },
         };
         let character = character(
             &saved,
@@ -479,5 +497,15 @@ mod tests {
         let in_hands = character.sets.halves[0][0].as_ref().map(|half| half.item);
         assert_eq!((character.sets.selected, in_hands), (0, Some(3096)));
         assert_eq!(character.wins.0, [1, 0, 0, 0, 0]);
+        // Its statistics' section's counters.
+        assert_eq!(
+            character.tally,
+            crate::statistics::Tally {
+                kills: 2,
+                rises: 1,
+                played: 2797.0,
+            }
+        );
+        assert_eq!((character.survival, character.runes_given), (3.0, 4));
     }
 }
