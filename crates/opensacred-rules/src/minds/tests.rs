@@ -2353,6 +2353,83 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
 }
 
 #[test]
+fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
+    use crate::spawning::Script;
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: false,
+        target_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        striker: None,
+        armed: false,
+        leap: None,
+    };
+    // At 500 with no deadline, no cast (0) and staying (0 of 2), each turns, then by a roll of
+    // four the god faces its target on 0 alone and Anducar's copy on all but 0; a black
+    // magician draws no such roll.
+    let decides = |creature: u32, turn: u32| {
+        let mut mind = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        mind.level = 10;
+        assert!(mind.sent_at());
+        mind.cast(
+            &sight(500.0),
+            &cast,
+            || true,
+            &mut Script::new(vec![0, 0, turn]),
+        )
+    };
+    assert_eq!(decides(casts::GOD, 0), Some(Pursues::Faces));
+    assert_eq!(decides(casts::GOD, 1), None);
+    assert_eq!(decides(casts::GOD, 3), None);
+    assert_eq!(decides(casts::ANDUCAR, 0), None);
+    assert_eq!(decides(casts::ANDUCAR, 3), Some(Pursues::Faces));
+    assert_eq!(decides(266, 1), Some(Pursues::Faces));
+}
+
+#[test]
 fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_striking() {
     use crate::spawning::Script;
     let mage_of = |creature| {
