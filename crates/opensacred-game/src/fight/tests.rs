@@ -1423,7 +1423,8 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        // Dice by which a strike's death would raise the skeleton below.
+        .insert_resource(Dice(Rng::of(1, 2, 3)))
         .init_resource::<Experience>()
         .init_resource::<Rules>()
         .init_resource::<crate::crowd::Nearest>()
@@ -1438,14 +1439,14 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
     ));
     // A goblin of level 7 and one of level 8, 300 off: the hero of level 20 with 10 of the
     // terror on bronze fells those of a level up to 7 (`Rules::terror_threshold`).
-    let goblin = |world: &mut World, level| {
+    let goblin = |world: &mut World, level, kind| {
         let mind = crate::ai::Mind::new(
             Vec3::ZERO,
             opensacred_rules::ways::HOSTILE,
             (false, false),
             None,
             [70.0, 180.0],
-            (76, 1),
+            (kind, 1),
         );
         let health = Health {
             current: 50,
@@ -1456,15 +1457,21 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
             .spawn((Transform::from_xyz(300.0, 0.0, 0.0), health, mind, combat))
             .id()
     };
-    let weak = goblin(world, 7);
-    let strong = goblin(world, 8);
+    let weak = goblin(world, 7, 76);
+    let strong = goblin(world, 8, 76);
+    // A magic skeleton that it fells dies its last death: the terror sets its most health 0,
+    // where a strike's death rolls its rise (`+0x4D4`; docs/re/fight.md, "The terror (852)", #4395).
+    let skeleton = goblin(world, 7, 48);
     let mut nearest = world.resource_mut::<crate::crowd::Nearest>();
     nearest.looked = true;
-    nearest.hostiles = vec![weak, strong];
+    nearest.hostiles = vec![weak, strong, skeleton];
     app.update();
     let fell = |entity| app.world().get::<Dies>(entity).is_some();
     assert!(fell(weak) && !fell(strong));
     assert_eq!(app.world().get::<Health>(weak).unwrap().current, 0);
+    assert!(fell(skeleton));
+    assert!(!app.world().get::<Dies>(skeleton).unwrap().rises);
+    assert!(app.world().get::<crate::undead::Rises>(skeleton).is_none());
 }
 
 #[test]

@@ -2924,9 +2924,13 @@ fn items_experience(holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
 
 /// The hero's state that a creature's fall to it reads ([`kill`], [`terrify`]): whether its
 /// effects banish the undead, its items' and mentoring's and its sets' shares of the experience,
-/// its sets and its items' exorcism, and its fight values for the statistics.
+/// its sets and its items' exorcism, and its fight values for the statistics; and whether the
+/// fall is a last death.
 struct Slayer<'a> {
     banished: bool,
+    /// Whether the creatures it fells die their last death, rolling no rise: the terror's, which
+    /// sets their most health 0 (`+0x4D4`; docs/re/fight.md, "The terror (852)").
+    last: bool,
     bonus: (f32, f32),
     sets: Option<&'a opensacred_rules::set_bonuses::Stats>,
     holding: Option<&'a Holding>,
@@ -2947,6 +2951,7 @@ impl<'a> Slayer<'a> {
         let sets = holding.map(|holding| &holding.0.sets);
         Self {
             banished: potions::banishes(effects),
+            last: false,
             bonus: (
                 killers_bonus(holding, attributes_of(combat), effects),
                 sets.map_or(0.0, |sets| sets.experience()),
@@ -2957,8 +2962,8 @@ impl<'a> Slayer<'a> {
         }
     }
 
-    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`), and
-    /// the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
+    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`) but
+    /// in a last death ([`Self::last`]), and the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
     /// one's (#1856), counted among the hero's kills (#1611) and in its statistics, none of them
     /// where it rises again; the experience earned.
     fn slay(
@@ -2973,20 +2978,24 @@ impl<'a> Slayer<'a> {
         (worth, rank, combat): (Option<&Worth>, Option<&Ranked>, &Combat),
     ) -> u32 {
         health.current = 0;
-        let rises = crate::undead::rolls(
-            &mut dice.0,
-            mind,
-            rank.map_or(Rank::Common, |rank| rank.0),
-            (true, self.banished, marked),
-            (0, 0),
-            (
-                self.sets,
-                (
-                    exorcist(self.holding, None, attributes_of(self.combat)),
-                    rules.rare(opensacred_rules::undead::EXORCISM),
-                ),
-            ),
-        );
+        let rises = (!self.last)
+            .then(|| {
+                crate::undead::rolls(
+                    &mut dice.0,
+                    mind,
+                    rank.map_or(Rank::Common, |rank| rank.0),
+                    (true, self.banished, marked),
+                    (0, 0),
+                    (
+                        self.sets,
+                        (
+                            exorcist(self.holding, None, attributes_of(self.combat)),
+                            rules.rare(opensacred_rules::undead::EXORCISM),
+                        ),
+                    ),
+                )
+            })
+            .flatten();
         let gains = kills::gains(
             Killer::Hero,
             mind.flags & opensacred_rules::casts::RAISED != 0,
@@ -3031,9 +3040,9 @@ impl<'a> Slayer<'a> {
 /// (`opensacred_rules::fight::terrifies`: none while the hero lies `Downed`, within 800, 400
 /// while the hero walks, its level on bronze's scale at most the threshold that the effect's
 /// value and the hero's level make, of no big type, no boss nor champion by the mark, and no
-/// script holds it) falls at once as the hero's kill (#1125), its weapon thrown down where
-/// `R(0, 100)` falls below the levels' difference (`opensacred_rules::fight::terror_disarms`,
-/// `npcs::disarm`, #2298).
+/// script holds it) falls at once as the hero's kill (#1125), its last death, from which no undead
+/// rises ([`Slayer::last`], #4395), its weapon thrown down where `R(0, 100)` falls below the
+/// levels' difference (`opensacred_rules::fight::terror_disarms`, `npcs::disarm`, #2298).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -3094,7 +3103,11 @@ pub fn terrify(
         return;
     }
     let effects = effects.map(|effects| effects.list()).unwrap_or_default();
-    let slayer = Slayer::of(&effects, holding, hero_combat);
+    // Its falls are last deaths: no undead rises from them (#4395).
+    let slayer = Slayer {
+        last: true,
+        ..Slayer::of(&effects, holding, hero_combat)
+    };
     let walks = body.moving().is_some();
     for &entity in &nearest.hostiles {
         let Ok((transform, mut health, mind, worth, (rank, combat, marked), queued)) =
