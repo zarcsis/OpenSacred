@@ -454,6 +454,38 @@ fn facing(direction: Vec3) -> Quat {
     }
 }
 
+/// What an arrow's way finds in a frame, the one it deals with (`0x5BBC96`–`0x5BBCC3`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Found {
+    /// A creature, the hero included, which it hits or passes.
+    Creature(Entity),
+    /// A bubble ([`crate::bolts::Bubble`], the effect 847), which it bursts and ends at
+    /// (`0x5BD149`–`0x5BD180`, #4433).
+    Bubble(Entity),
+}
+
+/// What an arrow of size `size` finds on its frame's `way` ([`arrows::picks`]): its `target`
+/// among the creatures `near`, each with its point and size, else the first of them, else the
+/// first of the `bubbles` at their points; a bubble on its way is passed by where its target is
+/// met (docs/re/fight.md, "The archers"; docs/decisions/fight.md, "An arrow's way finds
+/// creatures, the hero first").
+fn finds(
+    way: (Spot, Spot),
+    size: f32,
+    near: impl IntoIterator<Item = (Entity, Spot, f32)>,
+    bubbles: impl IntoIterator<Item = (Entity, Spot)>,
+    target: Entity,
+) -> Option<Found> {
+    let reach = opensacred_rules::spells::BUBBLE_COURSE.2;
+    let near = near
+        .into_iter()
+        .map(|(creature, at, its)| (Found::Creature(creature), at, its));
+    let bubbles = bubbles
+        .into_iter()
+        .map(|(bubble, at)| (Found::Bubble(bubble), at, reach));
+    arrows::picks(way, size, near.chain(bubbles), Found::Creature(target))
+}
+
 /// Whether an arrow of `shooter` hits what it comes on: the hero, alive when `hero` holds
 /// `Some(true)`, when the shooter is hostile to it; a creature, alive when `other` holds its mind,
 /// when the shooter is hostile to its side or type (`0x548F60`) and it is no follower of the hero
@@ -798,25 +830,9 @@ fn fly(
                 &mut trail_dice.0,
             );
         }
-        // A bubble on its way bursts, the arrow flying on (`0x5BD149`–`0x5BD180`, #2128).
-        let on_way = bubbles.iter().map(|(bubble, at)| {
-            let reach = opensacred_rules::spells::BUBBLE_COURSE.2;
-            (
-                Some(bubble),
-                Spot::new(at.translation.x, at.translation.z),
-                reach,
-            )
-        });
-        if let Some(bubble) = arrows::picks(way, arrow.size, on_way, None).flatten() {
-            debug!(
-                "arrows: {entity} of {} bursts the bubble {bubble}",
-                arrow.shooter
-            );
-            pops.write(crate::bolts::Pops(bubble));
-        }
         // The creatures on its level, and the hero first, but its shooter where that is not its
         // target (`arrows::meets`; docs/decisions/fight.md, "An arrow's way finds creatures, the
-        // hero first").
+        // hero first"); then the bubbles.
         let near = hero
             .iter()
             .filter(|&&(e, _, body, ..)| {
@@ -842,8 +858,22 @@ fn fly(
                         (e, Spot::new(at.translation.x, at.translation.z), size)
                     }),
             );
-        let Some(on) = arrows::picks(way, arrow.size, near, arrow.target) else {
-            continue;
+        let on_way = bubbles
+            .iter()
+            .map(|(bubble, at)| (bubble, Spot::new(at.translation.x, at.translation.z)));
+        let on = match finds(way, arrow.size, near, on_way, arrow.target) {
+            None => continue,
+            Some(Found::Creature(on)) => on,
+            // A bubble bursts, and the arrow ends there, striking nothing more.
+            Some(Found::Bubble(bubble)) => {
+                debug!(
+                    "arrows: {entity} of {} bursts the bubble {bubble} and ends",
+                    arrow.shooter
+                );
+                pops.write(crate::bolts::Pops(bubble));
+                commands.entity(entity).despawn();
+                continue;
+            }
         };
         // The hero, alive, to a shooter hostile to it; a creature, alive, to one of a hostile side
         // or type; the shooter alive. One the hero sent back hits a creature hostile to the hero.
@@ -1494,6 +1524,35 @@ mod tests {
         let hired = mind(537, crate::followers::HIRED_SIDE);
         assert!(lands(&thief, None, Some(&hired), false));
         assert!(!lands(&thief, None, Some(&hired), true));
+    }
+
+    #[test]
+    fn an_arrow_ends_at_a_bubble_on_its_way_unless_it_meets_its_target_there() {
+        let mut world = World::new();
+        let (goblin, bubble) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let goblin_at = (goblin, Spot::new(300.0, 0.0), arrows::size(0));
+        let bubble_at = (bubble, Spot::new(150.0, 0.0));
+        // Loosed at a goblin 300 off, a bubble 150 off on its line: the frame that reaches the
+        // bubble finds it, and the goblin is not struck.
+        let way = (Spot::new(140.0, 0.0), Spot::new(150.0, 0.0));
+        assert_eq!(
+            finds(way, 50.0, [goblin_at], [bubble_at], goblin),
+            Some(Found::Bubble(bubble))
+        );
+        // The goblin and the bubble both within one frame's reach: the goblin, the bubble whole.
+        let near = (Spot::new(160.0, 0.0), Spot::new(250.0, 0.0));
+        assert_eq!(
+            finds(near, 50.0, [goblin_at], [bubble_at], goblin),
+            Some(Found::Creature(goblin))
+        );
+        // Another creature met there, not its target, comes before the bubble.
+        let other = world.spawn_empty().id();
+        let beside = (other, Spot::new(150.0, 10.0), arrows::size(0));
+        assert_eq!(
+            finds(way, 50.0, [goblin_at, beside], [bubble_at], goblin),
+            Some(Found::Creature(other))
+        );
+        assert_eq!(finds(way, 50.0, [goblin_at], [], goblin), None);
     }
 
     #[test]

@@ -16,8 +16,8 @@
 //! Mage's fireball flies as a bolt too, of its own speed and time by its level, and strikes every
 //! creature it found at its first contact and goes (`spells`, #872). Her whirlwinds and ice
 //! splinters and the Wood Elf's bubble fly as bolts that strike what they touch once a beat and
-//! fly on through it ([`Strikes::Passing`]), the bubble bursting as an arrow passes through it
-//! (#2128), and the creatures' fire bolt as one that strikes like the fireball
+//! fly on through it ([`Strikes::Passing`]), the bubble bursting where an arrow comes on it
+//! (#2128, #4433), and the creatures' fire bolt as one that strikes like the fireball
 //! ([`Course::fire_bolt`]). The railgun's, the BFG's, the fireball's and the Daemon's look as the
 //! original's systems (`bolt_looks`, #1092), told of each one's end, the whirlwind's and the fire
 //! bolt's as their trails (`bolt_trails`), the splinters' as their icicles (`ice_splinters`), the
@@ -269,7 +269,7 @@ pub struct Launch {
     pub wait: f32,
 }
 
-/// A bolt that an arrow's passing through bursts, the Wood Elf's bubble (847, `0x797D80`'s
+/// A bolt that an arrow coming on it bursts, the Wood Elf's bubble (847, `0x797D80`'s
 /// signal 8; #2128): whether a hero cast it, its direction on the ground and its seconds, which
 /// its look takes (`bubble_traps`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -781,7 +781,7 @@ fn fly(
                 "bolts: {entity} of {} ends at {:.0},{:.0}",
                 bolt.shooter, ground.x, ground.y
             );
-            // A bubble that an arrow passes through bursts, striking about it at its factor; a
+            // A bubble that an arrow comes on bursts, striking about it at its factor; a
             // cell that stops it ends it without (#2128). A creature's (#1854) on the hero alone.
             if let Some((reach, factor)) = course.bursts.filter(|_| bursts) {
                 let here = transform.translation.xz();
