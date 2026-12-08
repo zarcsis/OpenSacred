@@ -127,9 +127,27 @@ A rider walks as its horse would, the game's rider and horse moving as one; a pl
 
 ## The idle action
 
-`0x54EA30` acts only on a creature that stands (AI 0, action 0, `+0x152` below 100), that no one owns and whose `REFKEY` is its type; when its group fights it alerts the group instead ("Groups" below).
-It returns at once, before its rolls, for a creature with a mount (`+0x1EC`, `0x54EA53`) and for any creature of the type 261, the black horse (`0x54EA61`), so that neither a rider on its horse nor a black horse fidgets or steps (read 2026-12-05 for #4315, **confirmed** by code; docs/re/horses.md, "Who steers").
-`opensacred-game` follows it since #4319 (`opensacred_rules::minds::Mind::think`, by its idle action); until #4319 a riding black rider fidgeted and stepped about as any idle creature.
+`0x54EA30` (a `__thiscall` on the creature) acts only on a creature that passes these gates, asked in this order; at the first that fails it returns, before its rolls:
+
+1. it has no mount (`+0x1EC` 0, `0x54EA53`) and is not of the type 261, the black horse (`0x54EA61`), so that neither a rider on its horse nor a black horse fidgets or steps (docs/re/horses.md, "Who steers");
+2. it lacks the confusion's `+0x1F4` bit `0x20000` (`0x54EA6E`; docs/re/arts.md, "The Seraphim's spells");
+3. its id is above 16 and its simulating client (`+0x39`) is the local player (`0x54EA7E`–`0x54EA9D`);
+4. it stands: the AI's state 0 in any sub-state, the action 0, and the action's sub-state below 100 (`0x54EAA3`–`0x54EAC5`);
+5. it lacks `+0x1F4` bit `0x8000000`, the hold of `CreateNPC`'s tag `0x74` and of a carried creature (`0x54EACB`; "A held creature" below);
+6. its `REFKEY` (`0x44A1C0`) is its type (`0x54EADB`–`0x54EAE5`).
+
+Then comes the group's alarm, before the rolls (`0x54EAEB`–`0x54EB1E`): a creature of a group (`+0x249` not 0) of which another member fights (`0x46B370` with its group and its own id, "Groups" below) raises its group's alarm and returns.
+The call (`0x46AE70` at `0x54EB19`) passes the group, the distance 0 and the creature's own id, so that the alarm runs on the group's list.
+The branch takes no roll and writes nothing on the creature, no timer, no flag and no target: every idle action of such a member raises the alarm while a fellow fights, and makes it neither fidget nor step.
+The raiser stands, so the alarm finds it fighting no one and wakes the group's other members in the AI's state 0 (`sdk_WAKE`), sending none a target ("Groups" below).
+A standing member so woken decides by its own idle handler at its next update, as at any wake ("Dormant and awake" above): a hostile one of the flags' bit 0 takes its own target up, the local hero or a creature that fights in its sector ("Foes among the creatures" below), not the fighting fellow's.
+Raised from the hero's look, whose update comes first in a tick ("The world's tick" above), the alarm wakes each member before its update of that tick; raised from a creature's own idle handler, it reaches a member updated before the raiser at the next tick.
+The idle action's callers are the hero's look, for a hostile creature outside its gate (`0x547863`, "Dormant and awake" above); the idle handler, where the test of the levels fails in one case of three (`0x543E37`) and where no way leads to the target (`0x544270`); and the fight's specials' case of the mark `0x21A`, after its stop `0x54E6D0(1, 0)` (`0x4D9C20`, its condition not read).
+An archer whose shot plays stands in the AI's state 0 and the action 5 (docs/re/fight.md, "At range: the AI's state 8"), which the gate 4 refuses, so that its idle action does nothing until its shot's end.
+The end writes the action 0 in its sub-state 1 and the AI's state 0 in its sub-state 0 (`0x4DFD2A`–`0x4DFD4E`), after which the archer passes the gates as any standing creature and raises the alarm where a fellow fights.
+While its shot plays it counts as fighting for its fellows (the action 5 with the action's target, `0x46B370`), and the alarm of a fellow's idle action wakes it too, in the AI's state 0 whatever its action; its idle handler then takes it into its fight again or leaves it dormant (docs/re/fight.md, "At range: the AI's state 8", the awake idle handler).
+
+Past the alarm come the rolls (from `0x54EB23`):
 
 - In one case of ten it fidgets: half of those times with one of its model's `*_FUN_IDLE_*` clips (the slots 180 to 192, each tried with a chance of one half; 39 models have one), the other half with its attack's clip.
   Read 2026-11-07 for #1364 (`0x54EA30`, **confirmed** by code): `rand() % 10 == 9` fidgets; the clip is first its attack's, the action 4's slot of `0x5467A0` (79 + 5 × its class), and in one case of two (`rand() % 2 == 0`) the model's slots 180 to 192 that it has, found once and kept as a mask at `+0xF8`, are tried from 180 up, each taken where `rand() % 2` is not 0, the first taken played, the attack's where none is; the standing action (`+0x150` 0) then plays that slot (`+0x154`) once, its sub-state `+0x152` 101 (`0x65`), as a script's `PlayAnim` does, and the idle action passes over it meanwhile.
@@ -355,14 +373,30 @@ The dusk is 20:20 to 22:20 (`0x41BB50`), the night 22:20 to 03:20 (`0x41BAB0`, d
 
 `+0x249` is a group's number (5,000 to 9,999 at random, kept in a map of the script manager's, `0x4A9EF0`), not a leader.
 A group's creatures do not follow one another: when one of a group of an `Enter` function takes a step, every member walks by the same step (within 50 more) from its own place, its home moving with it.
-When one of them fights, or decides to attack (in one case of two), the group's alarm (`0x46AE70`) sends the idle members against its target, or the hero when it is dead, or wakes them.
-Idle is the AI's state 0 alone (`0x46B17F`), whatever the action: a member whose strike or shot plays, its AI in the state 0 since that order, is sent too, and an archer sent while its shot plays raises its shots' chain (read 2026-11-21 for #3313, **confirmed** by code; docs/re/fight.md, "The shots' chain").
-The member that raises it is passed over, and it sends its target only where it fights (the AI's state 4 or 8 with a target, or the action 3 or 5 or the AI's state 6 or 11 with the action's target), so that the idle action's alarm of a standing member (`0x54EB19`) only wakes.
-`+0x255` (`FillSector`'s `36:n`) serves nothing: its one reader is a branch of the alarm that no caller takes.
 A fill's creature takes as its group a dword of the fill's data, `+0x18` from its entry's place (`0x47EFA9`–`0x47F002`; **hypothesis**: a number that the fill's record gives the entry), entered in the groups' map where it is above 0 (`0x4A9EF0` at `0x47EFD0`).
 So a fill's pack shares the alarm, and a creature of the group 0 has none.
 **Seen**: one roll of the fill of 48,38 made a pack of four 307s of one group and three creatures of another beside its creatures of no group, and another roll made none of a group (docs/re/evidence/fight.md, "A fill's pack between its shots: the group's alarm traced"; docs/re/evidence/fight.md, "A fill of no groups: a soldier's take-ups at its timer").
+Four calls raise the group's alarm (`0x46AE70`): a member's take-up of a target, in one case of two (`0x5442DC`); a member that a strike's event reaches (`0x5337CE`, and once more in one case of three at the handler's tail, `0x535DD3`; docs/re/fight.md, "At range: the AI's state 8"); and the idle action of a standing member while another fights (`0x54EB19`, "The idle action" above).
+The alarm is a `__thiscall` on the script manager (`0xAACF80`), the group's number, a distance and the raiser's id on the stack; each of the four passes the distance 0, which takes the group's list from the manager's map (`+0x7510`).
+It passes over the raiser, and each member that is no creature, whose simulating client (`+0x39`) is not the local player, or whose AI's state is not 0 (`0x46B17F`).
+Idle is the AI's state 0 alone, whatever its sub-state and its action: a member whose strike or shot plays, its AI in the state 0 since that order, is reached too, and an archer sent while its shot plays raises its shots' chain (docs/re/fight.md, "The shots' chain").
+Each member so reached:
+
+- takes the raiser's target by the event `0x100` ("Foes among the creatures" below), where the raiser fights: the AI's state 4 or 8 with a target (`+0x104`), or, in another AI's state, the action 3 or 5 or the AI's state 6 or 11 with the action's target (`+0x158`), which the event carries;
+- else is woken (`sdk_WAKE` at `0x46B336`, "Dormant and awake" above), where the raiser is alive (`0x549080`: its AI's state not 9, its action not 6, its health `+0x4D8` not 0);
+- else, the raiser dead, takes the local hero by the event `0x100`, which carries the local client's id (`0x46B29F`–`0x46B31C`).
+
+So the idle action's alarm, raised by a member that stands, only wakes.
 **Seen** in the pack: the idle action's alarm (`0x54EB19`) woke the archers between their shots through `sdk_WAKE` (`0x46B336`), and a member's take-up's alarm (`0x5442DC`) sent them the event `0x100`, which took them into the state 8 (`0x52FA63`) (docs/re/evidence/fight.md, "A fill's pack between its shots: the group's alarm traced").
+A group's list of more than 1,000 members is emptied, and the alarm reaches no one (`0x46B0D1`–`0x46B0DD`).
+A distance above 0 takes another branch, over the hero's list of hostiles within that distance, whose members of `+0x255` above 0 (`FillSector`'s `36:n`) in the AI's state 0 take the raiser's target; no caller takes it, so that `+0x255` serves nothing.
+
+Whether another member of a group fights (`0x46B370`, a `__thiscall` on the script manager, the group's number and the asker's id on the stack) is answered by the target of the first member of the group's list, other than the asker, that fights, else 0 (`0x46B3ED`–`0x46B472`).
+
+- A member fights as the alarm's raiser does: in the AI's state 4 or 8 with a target (`+0x104`), or, in another AI's state, in the action 3 or 5 or the AI's state 6 or 11 with the action's target (`+0x158`); one in the state 4 or 8 without a target counts for nothing, whatever its action.
+- It asks nothing more: not the member's simulating client, its distance from the asker, nor its target's side.
+- A list of more than 1,000 members is emptied and the answer is 0 (`0x46B3C1`–`0x46B3DC`).
+- Its callers are the idle action (`0x54EAFF`, "The idle action" above), which reads the answer only as not 0, and the awake idle handler of a creature in the action 3 or 5 (`0x544329`; docs/re/fight.md, "At range: the AI's state 8").
 
 ## Foes among the creatures
 
@@ -637,7 +671,7 @@ Since #4300 each way into a fight names its place in the tick (`minds::Entry`), 
 - a take-up's alarm (`ai::think`, `ai::sent_by_alarm`: `Mind::joins` at a creature, `Mind::hears_alarm` at the hero): `Entry::Sent`, its members deciding in that tick;
 - a struck creature turned from another state (`ai::turn_on_attackers`, `Mind::turns_on`), a struck member's alarm (`ai::alarm`, `Mind::joins`, `Mind::hears_alarm`, a horse's rider by `Mind::send_at`) and a struck master's call (`followers::answer_strikes`): `Entry::Between` for an arrow's, a bolt's, a hurled item's or an effect's object's hit, else `Entry::Sent` (`ai::hit_entry`), the hero's gun's shot among them, which strikes as its clip begins;
 - a follower (`followers::keep`): `Entry::Sent` for a creature coming at its master (`minds::defends`), `Entry::Own` for its master's target (`Mind::helps`).
-A creature updated before its sender acts as one updated after it (docs/decisions/ai.md, "A fight entered from another's update acts as after it"); one struck by a strike shoots at the tick after it, a tick after the original's that is updated after its striker, the strike landing after the tick's chain.
+A creature updated before its sender acts as one updated after it (docs/decisions/ai.md, "The creatures' updates in no order within a tick"); one struck by a strike shoots at the tick after it, a tick after the original's that is updated after its striker, the strike landing after the tick's chain.
 At range the ticks above bring the creature to its decision, whose shot from 250 to 650 comes in that tick; since #4306 its move, or its shot nearer or farther, comes at the tick after (`Mind::at_range`; docs/re/fight.md, "The tick between the decision and the move"), as the table's first walk or strike, where until #4306 it came in the decision's tick.
 
 The scripts' attacks (`script_attacks`) and the spiders of a follower's spell (`followers`) send their creatures as the event `0x100` does; where in the tick the original's scripts and spells send theirs was not read.

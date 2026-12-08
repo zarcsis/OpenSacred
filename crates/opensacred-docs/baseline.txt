@@ -8,7 +8,7 @@ path docs/re/arts.md 1
 path docs/re/effects.md 5
 path docs/re/interface.md 1
 path docs/re/sets.md 1
-row docs/decisions/ai.md 6
+row docs/decisions/ai.md 5
 row docs/decisions/arts.md 15
 row docs/decisions/drawing.md 26
 row docs/decisions/interface.md 23
@@ -215,7 +215,7 @@ phrasing docs/decisions/fight.md 1
 phrasing docs/decisions/interface.md 7
 phrasing docs/decisions/netscript.md 1
 phrasing docs/decisions/spawning.md 4
-phrasing docs/re/ai.md 340
+phrasing docs/re/ai.md 336
 phrasing docs/re/arts.md 928
 phrasing docs/re/blacksmith.md 19
 phrasing docs/re/character.md 29
