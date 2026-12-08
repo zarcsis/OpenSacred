@@ -583,6 +583,8 @@ fn fire(
 /// Makes the bolt of each launch where its shooter stands, on its level, at its bone or at
 /// [`HEIGHT`] ([`leaving`]): the hero's, or a creature's that casts (#1852); its system's start's
 /// sound at it, where it has one.
+// Not followed (#4761): the original's bolt and its burst take their caster's floor's layer and
+// hide with that floor.
 fn launch(
     mut commands: Commands,
     mut launches: MessageReader<Launch>,
