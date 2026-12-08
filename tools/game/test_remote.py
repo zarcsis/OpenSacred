@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/game/remote.py's search for this Claude Code session's game (#1397): the key of a session's record
-as the game makes it, the port found without --port, and a wait's search for a game that records its port late.
+as the game makes it, the port found without --port, and a wait's search for a game that records its port late; and
+of the state's lines.
 
 Example
   uv run python -I -m unittest discover -s tools/game -p "test_*.py"
@@ -97,6 +98,16 @@ class Wait(unittest.TestCase):
 
     def test_a_wait_polls_a_port_given_as_it_is(self):
         self.assertEqual(self.poll(50001, {50001}), [50001])
+
+
+class Lines(unittest.TestCase):
+    def test_the_state_names_the_difficulty_where_the_snapshot_has_one(self):
+        # The original's host puts it in its snapshot of a game, as the game does (#4612).
+        snapshot = {'version': '2.28', 'fps': 25.0, 'frame_ms': 40.0, 'slowest_ms': 41.0, 'state': 'game',
+                    'clock': ['08:13', 'day'], 'zoom': 1.0, 'npcs': 3, 'objects': 9, 'entities': 9, 'ready': True}
+        self.assertEqual(remote.lines(snapshot)[2], '08:13 day  zoom 1.00')
+        snapshot['difficulty'] = 'silver'
+        self.assertEqual(remote.lines(snapshot)[2], '08:13 day  difficulty silver  zoom 1.00')
 
 
 if __name__ == '__main__':

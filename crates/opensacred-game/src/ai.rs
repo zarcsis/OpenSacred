@@ -1129,6 +1129,9 @@ pub(crate) fn unseen_hero(
 /// Runs the creatures' timers, the wakes of the hero's look (`crowd::look`), and the awake
 /// creatures' thought (`opensacred_rules::minds::Mind::think`), and walks them where it sends
 /// them: a creature without a straight line to the hero to the door in its way, if it finds one.
+/// It raises the groups' alarms that the thought raises: one that takes its target up sends the
+/// group's idle members at it, and one that stands while a fellow fights wakes them
+/// ([`woken_by_alarm`], #4639).
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -1179,7 +1182,7 @@ fn think(
             Without<crate::carried::Carried>,
         ),
     >,
-    (queued, npcs, mut shots, heroes, waits): (
+    (queued, npcs, mut shots, heroes, mut waits): (
         Query<
             (),
             Or<(
@@ -1190,7 +1193,7 @@ fn think(
         Query<&crate::npcs::Npc>,
         Query<&mut Strikes>,
         Query<Entity, With<Body>>,
-        Query<&crate::npcs::ShotEnded>,
+        Query<&mut crate::npcs::ShotEnded>,
     ),
 ) {
     let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed))) =
@@ -1213,6 +1216,16 @@ fn think(
         .filter(|(.., mind, _, _, _, _)| mind.fighting())
         .map(|(entity, transform, _, mind, ..)| Other::of(entity, transform.translation, mind))
         .collect();
+    // The members of a group that fight, with their groups: in the AI's state 4 or 8, or their
+    // strike or shot playing, but none dormant after its shot's end, which stands in the AI's
+    // state 0 and its action 0 (`0x46B370`).
+    let fellows: Vec<(u32, Entity)> = creatures
+        .iter()
+        .filter(|&(entity, _, _, mind, ..)| {
+            mind.fighting() && !waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant)
+        })
+        .filter_map(|(entity, _, _, mind, ..)| Some((mind.group?, entity)))
+        .collect();
     // The hero's list of hostiles, nearest first, among which the Underworld's pairs look for
     // each other (`0xAD3CE0`, #2905).
     let listed_others: Vec<Other> = nearest
@@ -1232,10 +1245,11 @@ fn think(
     let hero_moves = body.moving().is_some();
     // The steps taken this tick: a creature, its target, and its group's step to share; the
     // groups whose alarm goes, each with its raiser and the raiser's target, a creature or the
-    // hero (none).
+    // hero (none); and those whose alarm a standing member raises, with that member.
     let mut steps: Vec<(Entity, Vec3)> = Vec::new();
     let mut fidgets: Vec<(Entity, minds::Fidget)> = Vec::new();
     let mut alarms: Vec<(Entity, u32, Option<Entity>)> = Vec::new();
+    let mut wakes: Vec<(Entity, u32)> = Vec::new();
     let mut grouped: Vec<(u32, Vec3)> = Vec::new();
     let seen = doors.seen(&heights);
     // A creature's level on bronze's scale, which it weighs against its foe's (`0x5522D0`).
@@ -1348,7 +1362,8 @@ fn think(
                 experience.level,
                 balance.experience,
             ),
-            walking,
+            // Its strike or its shot playing, it stands not, as when it walks (the action not 0).
+            walking: walking || shots.contains(entity),
             sliding,
             flight,
             hero_size,
@@ -1361,6 +1376,11 @@ fn think(
                     ranked.0,
                     crate::fight::Rank::Boss | crate::fight::Rank::Champion
                 )
+            }),
+            fellow_fights: mind.group.is_some_and(|group| {
+                fellows
+                    .iter()
+                    .any(|&(fellows, fellow)| fellows == group && fellow != entity)
             }),
         };
         // A line of sight to its target, the straight way's test with the flyer's flag, over the
@@ -1426,6 +1446,10 @@ fn think(
             if let (true, Some(group)) = (thought.alarm, mind.group) {
                 alarms.push((entity, group, mind.foe));
             }
+        } else if let (true, Some(group)) = (thought.alarm, mind.group) {
+            // Standing, its idle action raises its group's alarm while a fellow fights
+            // (`0x54EB19`).
+            wakes.push((entity, group));
         }
         // A step of a group's member of an `Enter` function moves the whole group, the stepper
         // among them, below (`0x54F2AE`).
@@ -1502,11 +1526,33 @@ fn think(
                 }
             } else if (!mind.fighting()
                 || waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant))
-                // In the update of its raiser, before the tick's fight (#4300).
+                // In the update of its raiser, before the tick's fight (#4300;
+                // docs/decisions/ai.md, "The creatures' updates in no order within a tick").
                 && sent_by_alarm(&mut mind, entity, (group, foe), (Entry::Sent, true))
             {
                 commands.entity(entity).remove::<crate::npcs::ShotEnded>();
             }
+        }
+    }
+    // The alarm of a member that stands, which fights no one, wakes the group's idle members, each
+    // to decide at its next tick (`0x46AE70`, `sdk_WAKE` from `0x46B336`;
+    // docs/decisions/ai.md, "The creatures' updates in no order within a tick").
+    for (raiser, group) in wakes {
+        let mut woken = 0;
+        for (entity, _, _, mut mind, ..) in &mut creatures {
+            if entity != raiser {
+                let wait = waits.get_mut(entity).ok();
+                woken += usize::from(woken_by_alarm(
+                    &mut commands,
+                    entity,
+                    &mut mind,
+                    wait,
+                    group,
+                ));
+            }
+        }
+        if woken > 0 {
+            debug!("ai: {raiser} stands while its group {group} fights, {woken} woken");
         }
     }
 }
@@ -4049,6 +4095,35 @@ fn sent_by_alarm(
     sent
 }
 
+/// The member `entity` of the group `group` that the group's alarm reaches from a raiser that
+/// fights no one and lives (`0x46AE70`, `sdk_WAKE` from `0x46B336`): one dormant after its shot
+/// (`wait`) is roused, to take its target up at the next tick as the hero's look does; one that
+/// has taken its target up again after its shot is passed by; any other wakes where it is idle
+/// ([`minds::Mind::wakes`]), its sight running where it sees the hero ([`Woken`], #3149).
+/// Whether it hears the alarm.
+fn woken_by_alarm(
+    commands: &mut Commands,
+    entity: Entity,
+    mind: &mut Mind,
+    wait: Option<Mut<crate::npcs::ShotEnded>>,
+    group: u32,
+) -> bool {
+    match wait {
+        Some(wait) if !wait.dormant() => false,
+        Some(mut wait) if mind.group == Some(group) => {
+            wait.roused = true;
+            true
+        }
+        _ => {
+            let wakes = mind.wakes(group);
+            if wakes {
+                commands.entity(entity).insert(Woken);
+            }
+            wakes
+        }
+    }
+}
+
 /// Raises the group's alarm of each creature in a group that a strike reaches, as the strike's
 /// event comes (`0x5337CE`, `0x46AE70`), whatever the strike resolves to: the group's other idle
 /// members (`minds::Mind::idle`) take its foe for theirs where it fights a creature, come at the
@@ -4139,18 +4214,7 @@ fn alarm(
                     }
                     sent
                 }
-                (None, Some(mut wait)) if mind.group == Some(group) => {
-                    wait.roused = true;
-                    true
-                }
-                // Woken, its sight runs where it sees the hero (`0x46B336`, #3149).
-                (None, _) => {
-                    let wakes = mind.wakes(group);
-                    if wakes {
-                        commands.entity(entity).insert(Woken);
-                    }
-                    wakes
-                }
+                (None, wait) => woken_by_alarm(&mut commands, entity, &mut mind, wait, group),
             };
             woken += usize::from(heard);
         }

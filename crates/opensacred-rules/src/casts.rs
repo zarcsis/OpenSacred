@@ -87,9 +87,11 @@ pub const EYE_LASERS: u16 = 49;
 pub const DEMON_FIRE: u16 = 50;
 
 /// What a big demon casts at a decision of its melee (`0x4D5B95`), standing: in one decision of
-/// three (a roll `rand() % 3` of 0; **hypothesis** for the value) with a straight way to its target
+/// three (a roll `rand() % 3` of 0, `0x4D5D96`–`0x4D5E94`) with a straight way to its target
 /// (`way`), the eye lasers in two cases of three (`choice`, a `rand() % 3` below 2) or the fire, with
-/// no deadline; without the way, none: it runs about its target ([`big_demon_runs`]).
+/// no deadline; without the way, none, and it fights hand to hand: the walk about its target that
+/// its specials order there (`0x4D5E99`–`0x4D5F2D`) goes on into the melee's decision, which turns
+/// it at its target at the next tick (docs/re/fight.md, "The stand under the special mode").
 pub fn big_demon_casts(roll: u32, way: bool, choice: u32) -> Option<u16> {
     (roll.is_multiple_of(3) && way).then_some(if choice % 3 < 2 {
         EYE_LASERS
@@ -97,15 +99,6 @@ pub fn big_demon_casts(roll: u32, way: bool, choice: u32) -> Option<u16> {
         DEMON_FIRE
     })
 }
-
-/// Whether a big demon without a straight way runs about its target at a decision (`0x4D5B95`):
-/// in the decision of three that would have cast.
-pub fn big_demon_runs(roll: u32, way: bool) -> bool {
-    roll.is_multiple_of(3) && !way
-}
-
-/// How many decisions a big demon stands facing its target after its run about it (`+0x129`).
-pub const DEMON_STANDS: u8 = 50;
 
 /// The distances of a big demon's casts as it comes on (`0x4E1F73`): from [`APPROACH_FROM`], the
 /// eye lasers beyond [`LASERS_BEYOND`].
@@ -444,8 +437,8 @@ pub fn leaves_band(distance: f32, ordered: bool, moves: u8) -> bool {
 /// How far about its target a caster runs to where it neither casts nor keeps its band.
 pub const STROLL: f32 = 280.0;
 
-/// How many world's ticks a caster of the mark 1 stands facing its target after a decision
-/// (`+0x129`), before it decides again.
+/// How many world's ticks a caster of the mark 1 stands facing its target after a decision that
+/// orders no cast (`+0x129`), before it decides again.
 pub const STANDS: u8 = 10;
 
 /// The seconds of the real clock until a caster may cast again (`0x4D4670(1)`, the deadline
@@ -994,8 +987,6 @@ pub fn executor(creature: u32) -> Option<u32> {
 pub const GLADIATORS_ATTACKE: u16 = 1059;
 pub const DARK_ELFS_HARDHIT: u16 = 1066;
 pub const DARK_ELFS_ATTACKE: u16 = 1067;
-/// The decisions a creature stands after it is ordered an art (`+0x129` 10).
-pub const ART_STANDS: u8 = 10;
 /// How far beyond its reach the ice elf champion makes its arts (`0x4D8133`).
 pub const ICE_CHAMPION_REACH: f32 = 30.0;
 /// The specials' rolls' `b` (#2548): the hell golems' 15, the queens' of `0x217` 50.
@@ -1009,8 +1000,6 @@ pub const FETZER_PHASE: u16 = 0x217;
 pub const FETZER_FAST: u16 = 0x21B;
 pub const FETZER_344_B: u32 = 30;
 pub const FETZERS_FAST_B: u32 = 15;
-/// The decisions a Fetzer stands as it chooses (`+0x129` 1).
-pub const FETZER_STANDS: u8 = 1;
 
 /// The minimummies' terms (`0x4D8C4F`, #2565): Tuktuk, a boss whatever its rank; the boss's
 /// blink nearer than `⌊1.5·R⌋` to `3·R` from the hero, `R` the two creatures' reach, its run
@@ -1748,7 +1737,6 @@ mod tests {
         assert_eq!(big_demon_casts(3, true, 2), Some(DEMON_FIRE));
         assert_eq!(big_demon_casts(1, true, 0), None);
         assert_eq!(big_demon_casts(0, false, 0), None);
-        assert!(big_demon_runs(0, false) && !big_demon_runs(0, true) && !big_demon_runs(2, false));
         // Coming on: from 371, by a roll below 5 of 101; beyond 500 the lasers, nearer the fire
         // in four cases of five.
         assert_eq!(big_demon_approaches(370.0, 0, 0), None);
