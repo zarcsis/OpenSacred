@@ -4807,6 +4807,31 @@ fn a_creature_whose_effect_54_names_a_weapon_takes_that_weapons_strikes_alone() 
 }
 
 #[test]
+fn the_balance_scales_the_damage_let_through() {
+    let rules = Rules::default();
+    let mut attacker = combat(&a_wolf(), 1, Holds::default(), &[], &rules);
+    attacker.damage = [[10.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]];
+    let mut defender = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
+    defender.resistance = [10.0, 0.0, 0.0, 0.0];
+    defender.damping = [0; KINDS];
+    let through = |balance, sets| {
+        let blow = Blow {
+            balance,
+            kinds: [sets; KINDS],
+            ..Blow::default()
+        };
+        sure_landed(&attacker, &defender, blow, &mut Rng::of(50, 39, 0)).through[0]
+    };
+    // 10 against 10 lets `10²/20`, 5, through, times each factor: scaled before, the 20 against
+    // 40 of `BalanceDmg` 2 and `BalanceRes` 4 would let `20²/60` through.
+    assert_eq!(through([1.0, 1.0], 1.0), 5.0);
+    assert_eq!(through([2.0, 4.0], 1.0), 40.0);
+    assert_eq!(through([2.0, 1.0], 1.0), 10.0);
+    // The sets' factor multiplies with them.
+    assert_eq!(through([2.0, 4.0], 2.0), 80.0);
+}
+
+#[test]
 fn the_type_94_strikes_with_half_its_damage_words() {
     // `0x56C386`: 50 times the float 0.01, a hair below a half; any other type keeps its words.
     assert_eq!(words_factor(53), 1.0);
