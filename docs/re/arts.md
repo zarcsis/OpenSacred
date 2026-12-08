@@ -2152,7 +2152,7 @@ The recomputation (`0x5796A0`) adds each to the stats by its id, in the list's o
 | 1 | adds its value to `A`'s multiplier (`+0xE6`) |
 | 2 | adds it to `D`'s (`+0xEA`), held at 0.01 at least |
 | 3 to 6 | to the physical, fire, magic and poison damage multipliers (`+0x96`, `+0x9A`, `+0x9E`, `+0xA2`) |
-| 7 to 10 | to the four resistances themselves (`+0x66`, `+0x6A`, `+0x6E`, `+0x72`), before their multipliers |
+| 7 to 10 | to the four resistances themselves (`+0x66`, `+0x6A`, `+0x6E`, `+0x72`), before their multipliers, each held at 0 after the loop (docs/re/fight.md, "The poison") |
 | 11 (`0xB`) | to both regeneration speeds, the spells' (`+0xEE`) and the weapon arts' (`+0xF2`), before the attributes' factors (above) |
 | 12 | the regeneration value (`+0x138`) times 1 plus it, truncated |
 | 28 | `+0x3E`, the attack speed (`+0x3C`) and the pace (`+0x40`) times it, each truncated |
