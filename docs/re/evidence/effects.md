@@ -144,3 +144,110 @@ The claims it bears: docs/re/drawing.md, "The effects under a faded tree"; docs/
 - The crown of that tree lies over the Dwarf at 4134,2656 and 4134,2658 and over the Seraphim's whole figure at 4133,2657 (docs/re/effects.md, "The puffs and the crown, measured"), and over neither at 4133,2660.
 
 The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The braziers of 50,39 by noon and by night
+
+**Seen** 2026-10-27 for #1159, #1092 and #1191 in the running original under the driver of #448, `opensacred-game` beside it for the last two: the four braziers about the cell (3239, 2532) of 50,39 at the zoom 1, by noon and by night.
+- By noon each bowl bears a small flame of about 20 pixels, a yellow core and an orange top under a faint grey smoke.
+- Measured by noon: 239 of a flame's pixels of red above 200 and green above 150, its brightest (255, 255, 157); the game's then 247 and (255, 255, 165), its extent within two or three pixels of the original's.
+- By night the flame keeps its yellow and orange while the scene darkens, its smoke lighter than the ground about it.
+
+The claims it bears: docs/re/effects.md, "The fires and smokes: `cParticleSystem_smoke`".
+
+## The butterflies of 54,42 by noon and by night
+
+**Seen** 2026-10-27 for #1159 in the running original: the sector 54,42 by noon and at 23:30, at the zoom 1.
+- Four swarms drawn at once, of 3, 5, 6 and 6 butterflies, each moving some 0.3 units a frame, about 20 a second.
+- By noon small coloured specks; by night clusters of three to six yellow-green glowing dots.
+
+The claims it bears: docs/re/effects.md, "The butterflies: `cParticleSystem_butterfly`".
+
+## The magic skeleton's drain beam
+
+**Seen** 2026-10-28 for #1263 in the running original, `opensacred-game` beside it: a Daemon of the level 1 killing a magic skeleton of the level 3, `createLaserbeam` (`0x604030`) traced, frames about every third of a second from the skeleton's fall.
+- The trace ran as the skeleton fell, and a beam lay between the Daemon and it, its light showing as a glow.
+
+The claims it bears: docs/re/effects.md, "The laser beams".
+
+## The BFG and the braziers beside the game's by day
+
+**Seen** 2026-11-04 for #2017 in the running original beside `opensacred-game`, both at the zoom 1 by day.
+- The Seraphim's BFG at 3262,2560, measured against the hero's height: the starburst's bright core 0.54 of it wide in the original against 0.24 in the game then, the ground glow 1.2 against 0.6.
+- The braziers of 50,39 by noon: the original's flames orange, where the game's were then pale and their smoke white.
+
+The claims it bears: docs/re/effects.md, "The BFG (875)" and "In `opensacred-game`" of the bolts.
+
+## The red smoke at a grave by noon and by night
+
+**Seen** 2026-11-03 for #1846 in the running original under its driver: the hero at 1509,1216, `script OMO10251GrabTriggerArea_10251` run by noon and by night.
+- A bright red puff over the grave by noon, a dark red one by night.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The variant 5's one maker probed
+
+**Seen** 2026-11-03 for #1888 in the running original under its driver: the zombie 33 named `res:R2_special_Zombie` that `grab_special_ok` makes, killed, its death function `special_R2_OD` making two objects at `CPOS:res:R2_special_Zombie` and a `Partikel` of the variant 5 at `cpos:res:R2_special_Zombie`; probes at `0x4A915F`, `0x4A918F` and `0x796E50`.
+- The `Partikel`'s name gave the key −1 at the lookup (`0x464BD0`), the creature found was 0 and its cell −1, and no 856 started between the death function's start and its popup.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The gold arrows of the Gladiator's quest 30
+
+**Seen** 2026-11-03 for #1846 in the running original under its driver: a Gladiator's new game, `script extquest1`, `extquest2` and `trigger2_2` run.
+- A gold arrow pointing down over the stairs, turning, with a thin gold ring climbing about its lower half.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The gold arrows through a save
+
+**Seen** 2026-11-22 for #3443 in the running original under the driver of #448: the Gladiator's game of `extquest1`, `extquest2` and `trigger2_2`, the hero by the stairs at 3787,337; a save, then its load through the saves' window.
+- After the load the gold arrow stood over the stairs as before, and the load's log rebuilt two systems of the type 856, the two arrows, among the others of the particles' part.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes" and "Through a save".
+
+## The gold arrow's light by noon
+
+**Seen** 2026-11-23 for #3169 and #3601 in the running original under the driver of #448: the Gladiator's new game, `extquest1`, `extquest2` and `trigger2_2` run, the hero at 3787,337 at 12:00, three frames.
+- The arrow a saturated yellow gold: the face turned toward the light an even bright yellow, its edges and the facets toward the upper left a lighter, near-white yellow, the faces turned away a deeper ochre; the thin gold ring about it.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The steps' small fire behind the Seraphim
+
+**Seen** 2026-11-02 for #1808 in the running original, `opensacred-game` beside it: the Seraphim's start with the six statues of set 23 carried, after a few steps.
+- A trail of flames over glowing cracks behind her in both, the game's flames a little brighter at their cores.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The big demons' fire's small fire traced
+
+**Seen** 2026-11-19 for #2898 in the running original: a spawned big demon 94 casting its spell 50, the maker of its 878 (`0x527669`) traced.
+- The maker ran as the demon 94 cast, and a small fire burned at its feet.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The Big Demon's steps' fire at 50,39
+
+**Seen** 2026-11-21 for #3028 in the running original under the driver of #448, `opensacred-game` beside it: the Seraphim at 50,39, a Big Demon of the level 2 closing on her; probes of its fire's strikes at `0x5AE5B8` (the sides' predicate's answer) and `0x5AE5F2` (the event's target and caster).
+- In both games a small fire at the demon's steps as it closed on her.
+- The predicate held for the hero, and the fire sent her its event from the demon once a second.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The braziers of 50,39 in the renderer's wind
+
+**Seen** 2026-11-24 for #3154 in the running original under the driver of #448: a Wood Elf's new game, the hero at 3232,2528, the clock set to 00:00, 6:00, 12:00 and 18:00 in turn and held by `day-speed 0`, six frames at the zoom 1 from 8 to 10 s after each, the two braziers above the statue on the screen measured; for #3661 the same frames beside `opensacred-game`'s at 1024 × 768.
+- At 00:00 each flame lies over toward the screen's left as a slanted tongue roughly 30° above the horizontal, its grey smoke trailing on up and to the left as far as about 35 pixels from the bowl's middle.
+- Its bright part (red above 200) then reaches about 21 pixels left of the bowl's middle, where it reaches 9 at the other three times, and its middle lies about 7 pixels left of where it stands at 6:00 and 18:00.
+- At 12:00 the flame stands upright, its middle about a pixel to the right; at 6:00 it stands taller, its top about 5 pixels above noon's; at 18:00 it is squat, its top about 5 pixels below noon's and its smoke spread low over the bowl.
+- The two braziers' bright pixels a frame: 255 and 226 at 00:00, their middles 6.9 and 6.7 pixels left of their bowls' and reaching 20.9 and 20.1; 197 and 208 at 18:00.
+- The game's beside them, its flames and smoke drawn as one mesh in their slots' order: 262 and 238, 8.0 and 6.2, reaching 19.7 and 18.1, and 204 and 177; drawn as two meshes, 162 and 134, 3.7 and 2.3, and 133 and 153; at 6:00 and 12:00 as many as the original's.
+
+The claims it bears: docs/re/effects.md, "The renderer's wind".
+
+## The breath's fires with no burnt ground
+
+**Seen** 2026-12-05 for #4221 in the running original under the driver of #448, `opensacred-game` beside it: the Daemon's 1102 at 4133,2657.
+- From 2.8 to 6.0 s after the order the breath's fires burned on the grass with no cracks on the ground about her; the game's then laid yellow glowing cracks of `FX_GROUNDSTEP` about her feet.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".

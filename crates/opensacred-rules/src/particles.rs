@@ -766,10 +766,10 @@ pub const GROUND_GRID: u8 = 4;
 pub const GROUND_TEXTURE: &str = "fx_groundstep";
 
 /// The small fire of `cParticleSystem_smallfire` (`0x79F600`, the type 878, `FX_SMALLFIRE`) of the
-/// variant 2, which six pieces of set 23 leave at each of the hero's steps (#1808; docs/re/
-/// effects.md): the smoke class's `FX_FI_SMOKE_L` in its flame, its places spread ± 15 along
-/// both axes of the ground, a shorter smoke that spins ± 2, and a light of 150 (`0x79F970`); it
-/// emits for [`SMALL_FIRE_EMITS`] seconds.
+/// variant 2, which six pieces of set 23 leave at each of the hero's steps (#1808;
+/// docs/re/effects.md, "The steps' small fire"): the smoke class's `FX_FI_SMOKE_L` in its flame,
+/// its places spread ± 15 along both axes of the ground, a shorter smoke that spins ± 2, and a
+/// light of 150 (`0x79F970`); it emits for [`SMALL_FIRE_EMITS`] seconds.
 pub fn small_fire() -> Fire {
     let block = |buoyancy: Spread<f32>, size: Spread<f32>, spin: f32| Block {
         buoyancy,
