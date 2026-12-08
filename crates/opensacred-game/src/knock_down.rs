@@ -139,20 +139,61 @@ pub(crate) fn hold(commands: &mut Commands, hero: Entity, from: Vec3, left: f32)
     crate::holding_sights::burn(commands, hero, opensacred_rules::particles::BURNING_KNOCKED);
 }
 
-/// Knocks each hero sent a [`Knock`] back and holds it ([`hold`]), unless its set 55 refuses the
-/// knock-back by its roll (`0x531AE8`'s query `0x50`, `0x55D260`; docs/re/sets.md §5, #3437).
+/// Whether a hero holding `holding`, of the attributes `attributes`, refuses a knock-back
+/// (`0x531AE8`'s query `0x50`, `0x55D260`): its set 55 in two cases of three (docs/re/sets.md
+/// §5, #3437), else its items' stonewall by its roll and the balance's parameters `params`
+/// ([`opensacred_rules::fight::stands_firm`]).
+pub(crate) fn refuses(
+    holding: Option<&crate::fight::Holding>,
+    (attributes, params): ([f32; 6], [f32; 3]),
+    dice: &mut impl opensacred_rules::spawning::Dice,
+) -> bool {
+    let Some(holding) = holding else {
+        return false;
+    };
+    if holding.0.sets.refuses_knock(dice.below(32_768)) {
+        debug!("knock_down: the hero's set refuses a knock-back");
+        return true;
+    }
+    let value = opensacred_rules::fight::item_effect(
+        &holding.0.items,
+        opensacred_rules::fight::STONEWALL,
+        attributes,
+        None,
+    );
+    let firm = opensacred_rules::fight::stands_firm(value, params, || {
+        dice.below(opensacred_rules::fight::STONEWALL_FACES)
+    });
+    if firm {
+        debug!("knock_down: the hero's stonewall of {value} refuses a knock-back");
+    }
+    firm
+}
+
+/// Knocks each hero sent a [`Knock`] back and holds it ([`hold`]), unless it refuses the
+/// knock-back ([`refuses`]).
 fn knocks(
     mut commands: Commands,
     mut knocks: MessageReader<Knock>,
-    holdings: Query<Option<&crate::fight::Holding>, With<Body>>,
+    holdings: Query<
+        (
+            Option<&crate::fight::Holding>,
+            Option<&crate::fight::Combat>,
+        ),
+        With<Body>,
+    >,
+    rules: Option<Res<crate::fight::Rules>>,
     mut dice: ResMut<Dice>,
 ) {
+    let params = rules.map_or(opensacred_rules::fight::RARE, |rules| {
+        rules.rare(opensacred_rules::fight::STONEWALL)
+    });
     for knock in knocks.read() {
-        let Ok(holding) = holdings.get(knock.hero) else {
+        let Ok((holding, combat)) = holdings.get(knock.hero) else {
             continue;
         };
-        if holding.is_some_and(|holding| holding.0.sets.refuses_knock(dice.0.below(32_768))) {
-            debug!("knock_down: the hero's set refuses a knock-back");
+        let attributes = combat.map_or([0.0; 6], |combat| combat.attributes);
+        if refuses(holding, (attributes, params), &mut dice.0) {
             continue;
         }
         hold(&mut commands, knock.hero, knock.from, knock.left);
@@ -467,5 +508,31 @@ mod tests {
             (moved.x - 120.0).abs() < 0.01 && moved.z.abs() < 0.01,
             "{moved}"
         );
+    }
+
+    #[test]
+    fn a_heros_stonewall_refuses_a_knock_back_by_its_roll() {
+        // docs/re/arts.md, "The kicks": the query `0x50` asks the bonus 861 where set 55 does
+        // not refuse; a value of 1,000 of (100, 100, 98) holds below 91.4, most rolls refusing.
+        let params = [100.0, 100.0, 98.0];
+        let mut item = opensacred_rules::fight::ItemValues::default();
+        item.bonuses[0] = opensacred_rules::fight::Bonus {
+            condition: 0,
+            effect: opensacred_rules::fight::STONEWALL,
+            value: 1_000,
+        };
+        let holding = crate::fight::Holding(opensacred_rules::fight::Holds {
+            items: vec![item],
+            ..Default::default()
+        });
+        let mut dice = crate::spawning::Rng::of(0, 0, 0);
+        let refused = (0..200)
+            .filter(|_| refuses(Some(&holding), ([0.0; 6], params), &mut dice))
+            .count();
+        assert!((150..200).contains(&refused), "{refused}");
+        // With no item of it, or no holding, none.
+        let bare = crate::fight::Holding(opensacred_rules::fight::Holds::default());
+        assert!((0..50).all(|_| !refuses(Some(&bare), ([0.0; 6], params), &mut dice)));
+        assert!(!refuses(None, ([0.0; 6], params), &mut dice));
     }
 }
