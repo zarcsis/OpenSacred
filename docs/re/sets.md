@@ -5,7 +5,7 @@ Read 2026-11-01 for #1727 by code: the disassembly of `0x5711F0`, `0x571710` (it
 **Confirmed** by code and the emulation unless marked otherwise; nothing here is seen in the running original yet, but set 3's flag at four pieces (docs/re/interface.md, "The labels on Alt").
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
-Implemented in `opensacred-game` (`bolts`, `knock_down`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`knock_down`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## 1. Counting the pieces: the recomputation and `0x5711F0`
 
@@ -526,4 +526,4 @@ Since #2931 the dominance bonus of section 1 (`opensacred_rules::set_bonuses::do
 **Seen** in the game beside the original's frames (#2931): the Seraphim's eighth item of the physical kind, a ring, raised her physical resistance's factor by 0.15 (the game's `stats`), and the icon's list began with the same line, an empty line after it.
 And since #3437 set 55's `0x1000` and set 52's `0x800` (section 5): a whirlwind's knock-back of the hero is refused in two cases of three (`Stats::refuses_knock`, `bolts`), its slide under way going on, and a creature's hold at the hero, the stone or the plant cage, is turned in one case of three onto the caster or the hero's nearest hostile (`Stats::turns_holds`, `opensacred_rules::casts::turned_hold`, `minds`, `ai`, `creature_casts`), the mark 8's chooser's cage not ("The holds turned by set 52").
 And since #3438 the creature's `+0x1FC` bit 4 of sets 27 and 31 (section 5): the strikes of its wearer give the effect 38 where their fire passes the struck one's resistance (`Stats::marks_for_fire`, `opensacred_rules::fight::spared_by_fire`, `fight::resolve`), which the Daemon's breath's fires spare (`breath`).
-Not followed yet: the other flags' readers (section 5), and the query `0x50`'s second ground, the bonus 861 (docs/re/arts.md, "The kicks").
+Not followed yet: the other flags' readers (section 5).

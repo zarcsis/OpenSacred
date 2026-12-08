@@ -13,8 +13,9 @@
 //! after the needle and before the other pins (`0x48C860`, `0x6E3F70`; docs/re/interface.md, "The
 //! compass", #3104). Where the hero and a marker's target lie on different sides of a
 //! dungeon's mouth, every marker points at the way between them, the way out at every call
-//! (`opensacred_rules::mouths`, #3419). Not followed: objects named by `CreateObj`.
-//! A creature that lives away from the world is sought where it stands away (#2406).
+//! (`opensacred_rules::mouths`, #3419). A script's object is sought by its name too
+//! (`npcs::ObjectName`), and a creature that lives away from the world where it stands away
+//! (#2406).
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;

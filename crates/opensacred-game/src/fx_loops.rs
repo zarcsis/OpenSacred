@@ -7,9 +7,9 @@
 //! fading by the object's place (`0x6934E0`). `npcs` places them; their looks are `stargates`'
 //! and `element_stones`'.
 //!
-//! Not followed: the sound manager's list of the objects near the listener that they are taken
-//! from (`+0x1EB8`, its count `+0xAF38`; docs/decisions/sound.md, "Waterfalls' and effects'
-//! loops by distance alone").
+//! The effects' loops come from every element stone and stargate within reach, not from the
+//! sound manager's list of the objects near the listener (`+0x1EB8`, its count `+0xAF38`;
+//! docs/decisions/sound.md, "Waterfalls' and effects' loops by distance alone").
 
 use bevy::prelude::*;
 

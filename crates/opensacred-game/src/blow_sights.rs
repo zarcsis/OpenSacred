@@ -9,8 +9,9 @@
 //! (`opensacred_rules::particles::{Bleed, Parade}`).
 //!
 //! Under `[gameplay] violence` a bleed leaves its blood's splashes on the ground about its
-//! creature as it ends (903, `marks::splashes`, #2773). Not followed: the
-//! parade's frame, taken as the camera's (**hypothesis**).
+//! creature as it ends (903, `marks::splashes`, #2773). The parade's streaks lie in the
+//! camera's plane, the draw's matrix taken for the camera's (docs/re/effects.md, "The bleed and
+//! the parade", a **hypothesis**).
 
 use std::collections::HashMap;
 

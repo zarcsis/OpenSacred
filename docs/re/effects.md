@@ -329,10 +329,11 @@ So the four classes of an alpha byte `0xFF` (the choir, the thrown balls, the sp
 ### The effects' models' shadows
 
 Read 2026-11-23 for #3162 (**confirmed** by code; not seen).
-- Four classes draw a model's shadow (`cGranny::renderShadow`, `0x406FF0`) right before the model: the demon fire's inner sphere (`0x7B2F7D`), the hell disk (`0x7ADC84`), the bubble's bush (`0x79817A`) and each spike of the rings and the fan (`0x7C03E3`, `0x7C0BF3`, at `DETAILLEVEL` 2 alone), with the model's own matrix set first (`0x4021D0`) and the bounds' test on (the last argument 1).
+- Five classes draw a model's shadow (`cGranny::renderShadow`, `0x406FF0`) right before the model: the demon fire's inner sphere (`0x7B2F7D`), the hell disk (`0x7ADC84`), the bubble's bush (`0x79817A`), each spike of the rings and the fan (`0x7C03E3`, `0x7C0BF3`) and each of the temple door's six spikes (`0x7C46FD`).
+  The spikes' shadows are drawn at `DETAILLEVEL` 2 alone; each call sets the model's own matrix first (`0x4021D0`) and turns the bounds' test on (the last argument 1).
 - Each passes as the shadow's height `s` its system's height (`+0x10`) less its height over the ground (`+0xA4`), which the update sets just before the draw to that same height less the ground's under the object's place (`0x5A9A6D`–`0x5A9A9B`: `0x4EB6F0` of the system's position less `0x636310` of the object's `+0x18`): so `s` is the ground's height under the object, whatever the height its model flies at.
 - The shadow's matrix (docs/re/drawing.md, "The models' shadows") flattens every vertex onto the plane of that height and moves it by half its height over the plane along the models' `x` and against their `y`: the demon fire's sphere, 45 over its point, casts 22.5 units right and 22.5 away from the viewer, some 43 pixels right of the point under it and 19 up at zoom 1; the hell disk and the bubble cast on the ground under them as they fly, shifted by half their height; a spike, standing on the ground, from its foot.
-- Two more calls of `0x406FF0` (`0x41F889`, `0x7C46FD`) are not read here.
+- One more call of `0x406FF0` (`0x41F889`) is not read here.
 
 ### What the textures are
 
@@ -908,6 +909,7 @@ The speeds so seen: the souls' 148 to 150, the hell disk's 247 to 250 (355 to 36
 - Its body (`0x77E7A0`): twelve white vertices of two crossed quads, one flat and one upright, 40 along it and 30 across (`±20`, `±15`), of `FX_PLASMA_CENTER` (128 × 64, a cyan comet whose head lies a quarter along the texture), its `u` 0 at the front and 1 at the back; turned once at its start so that its length lies along the flight (`0x642690` about the axis `x × d`, `0x77EF50`).
   Drawn laid over by its alpha (`SRCALPHA`, `INVSRCALPHA`), the depth tested and not written, both faces, untinted (`0x77EBC0`).
 - Before it, for a hero's bolt (`+0xA9` 0), a line of eight glows of `PARTICLE_GLOW01` facing the camera (`0x40DA80`), each of a half side of 15 and the colour (32, 32, 64), added, the first 20 behind its centre and each 5 on.
+- Where `+0xA9` is 1, its caster gone, the draw (`0x77EBC0`) writes its twelve vertices opaque black (`0xFF000000`) before it draws them, so that the bolt is a black streak.
 - It flies at 400 for 2 s at most and ends at its hit or a cell that stops it, with no burst; its light 100; the shot plays `SERA_PLASMASHOT` (2072) with the first bolt (its id pushed at `0x4DDE02`, `playSFX` at `0x4DDE12`, docs/re/sound.md).
 - **Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width, leaving her right hand; a shot's two bolts close together; nothing stays at the hit.
 
@@ -937,6 +939,7 @@ The speeds so seen: the souls' 148 to 150, the hell disk's 247 to 250 (355 to 36
 - **Seen**: the bolts leave about 2 s after the click, each a small white ball with violet and white rays; two hit the goblin and stayed on its chest as a large crackling ball for about 2 s, the third flew on.
 - **The flare's time, probed** 2026-12-05 for #4221 in the running original (the Daemon's 1103 at the level 1 in 1100's form on a goblin warrior held two cells off, two makings; the hit's block `0x5B097E` and the run `0x7BDA50` at its flare `0x7BDADA` and its end `0x7BDA9F`): each of the two bolts that struck reached the hit's block once and flared once, its clock then 0.08 to 0.10 s, its end of rays moved from 1.14 to 2.1 of its clock, and it ended at its clock 2.32, 2.23 s of the real time after the hit, its last rays living out; the third flew on and ended at its clock 1.39 with no flare (**confirmed** by the probes).
   So its clock runs at the real time, and a struck bolt's lightning lasts 2 s and the rays' 0.21 s after its hit, a bolt that strikes nothing 1.14 s and the same; the hits came 1.9 to 2.05 s after the order.
+- **Seen**: the flare's rays near white with a faint blue, green or lilac cast over the grass, the near-white pixels about the struck goblin of the mean (239, 243, 231) and the paler ones (166, 177, 145), whole to 4.0 s after the order and gone by 4.3 s (docs/re/evidence/effects.md, "The emperor's flare beside the game's").
 
 ### 776, a weapon's glow
 
@@ -1064,7 +1067,11 @@ Read 2026-11-04 for #1092 in Ghidra (**confirmed** by code unless marked otherwi
   - down the screen, the point some 643 frame units off, it stopped at the point, 628 frame units off in the frame's plane and 631 in three dimensions, 854 world units off (575 and 631), its start 149 a second, 199 world units a second;
   - its hop began 79.76 over the ground in the frame's height.
 - **Its hop's height** (**confirmed** by code): the maker sends the event `0x87` from the Daemon's position in the frame (`0x4B2FF0`, his `+0x7C` … `+0x84`, at `0x51AD15` to `0x51AD3A`), so that `H` is his height in the frame plus 80, over the ground's height under the breath's start, which the handler takes once (`+0xB4`) and the hop keeps for its whole flight (`0x5A6FCA` to `0x5A6FF0`).
-  On high ground, where his frame's height is the ground's (**hypothesis**), the hop's peak so stands the ground's height twice over the plane of height 0 plus 80, and its reach's distance in three dimensions counts that height from its start.
+  His height in the frame is his standing height, the ground's under him, and the start's `+0xB4` is the same height (**seen**: docs/re/evidence/effects.md, "The breath's hop on a hill probed").
+  So on high ground the hop rises `ground + 80` over the ground at its start, its peak at `2·ground + 80` in the frame's height, and its lows keep the start's ground all along its way, over lower or higher ground alike.
+  **Seen** (docs/re/evidence/effects.md, "The breath's hop on a hill probed"): on the ground's height 47.5, `H` 127.5, the first step 174.6 high, the peaks 161.7 at 1.05 s and 148.4 at 2.08 s as `47.5 + (1 − t/10)·127.5`, the lows 47.5 over ground down to some 30.
+  Its reach's distance in three dimensions counts the hop's height from its start, so that a reach under `H` stops it after its first step, straight up over its start.
+  **Seen** (docs/re/evidence/effects.md, "The breath's hop on a hill probed"): a point 8 cells off gave the reach 338.15, and the breath stopped at 2.60 s, 339 units off in the frame's plane and 5 over its start's height; an order whose reach came to 0 stopped it after its first step, 127 straight up, where its wall of fires rose.
 
 ### A fire of its wall (1007)
 
@@ -1170,9 +1177,10 @@ It loads `fx_ringofpoison01`, `PARTICLE_SPARK06` and `Fx_twirl_rays`, makes its 
 - `FX_LIGHTSTRIKE05` is a strip of a bolt along the top eighth of its 512 × 512, seamless along its width, its `u` repeated.
 
 **Seen**: three slanting blue zigzags rising out of the frame from the goblin, a white flash at their foot and a shower of blue-white sparks after (docs/re/evidence/effects.md, "The lightning beside the game's").
-**When its sparks fall** (**confirmed** by code and the data): the spell 13 acts at 0.5 of its clip, the Seraphim's slot 158 `SERA_CAST_MAGIC05` of 5.5 s, 4.4 s at `GameSpeed` 1.25, so that its system comes 2.2 s after the order.
-Its 150 sparks burst at its clock's 0 within 10 of the neck, rise at 30 to 70 units a second, fall back under their buoyancy of 150 ± 40 a second each second, and die 1.02 s after their birth (the life −250 a second), so that the shower hangs about the struck creature's neck and sinks below it until about 3.2 s after the order.
-**Seen**: the bolts at 2.2 s after the order and none at 2.0 s, the action's sub-state 4 at 2.11 s, and the shower about the goblin from 2.4 to 3.0 s, gone by 3.4 s (docs/re/evidence/effects.md, "The lightning timed beside the game's").
+**When its sparks fall** (**confirmed** by code and the data): the spell 13 acts at 0.5 of its clip, the Seraphim's slot 158 `SERA_CAST_MAGIC05` of 5.5 s, played at `GameSpeed` 1.25 times the cast's rate 1.2 (her stats' `+0x3E` 120 over 100; docs/re/arts.md, "The spells' cast"), 3.67 s, so that its system comes 1.83 s after the clip's start, at the first tick after.
+Its 150 sparks burst at its clock's 0 within 10 of the neck, rise at 30 to 70 units a second, fall back under their buoyancy of 150 ± 40 a second each second, and die 1.02 s after their birth (the life −250 a second), so that the shower hangs about the struck creature's neck and sinks below it until about 2.9 s after the order.
+**Seen**: in two runs the bolts came 1.82 to 1.92 s after the order and were gone by 2.10 and 2.20 s, the shower on after (docs/re/evidence/effects.md, "The lightning timed again beside the game's").
+**Seen** in an earlier run: the bolts at 2.2 s after the order and none at 2.0 s, the action's sub-state 4 at 2.11 s, and the shower about the goblin from 2.4 to 3.0 s, gone by 3.4 s (docs/re/evidence/effects.md, "The lightning timed beside the game's").
 
 ## The light
 
@@ -1307,6 +1315,8 @@ The original's frames under the driver show the flames gathered in tall columns 
 
 **Seen**: a golden column of light rising out of the frame from a fire as it goes from the goblin to the Mage (docs/re/evidence/effects.md, "The purgatory beside the game's").
 **Seen**: the Mage shows inside the fire where it stands on her, as if drawn over its flames (docs/re/evidence/effects.md, "The purgatory beside the game's").
+**Seen**: a goblin held in it and then the Mage, to whom it went on after the goblin's death, showed their bodies over its flames, tinted yellow, the flames' white foot over their feet alone (docs/re/evidence/effects.md, "The purgatory on a goblin and on the Mage beside the game's").
+**Seen**: on the Mage its flames rose on her left, and over her right and her feet lay a pale grey wash, the grass dim through it (docs/re/evidence/effects.md, "The purgatory on a goblin and on the Mage beside the game's").
 
 ## The hail of meteors
 
@@ -3750,3 +3760,4 @@ The 856's variant 2 (`cParticleSystem_generic`, "The generic system's flashes"; 
 - `cParticleSystem_anducar_human`'s virtual table (`0x898FEC`) while `0x5A0C50` builds 1169 with `anducar_demon`'s constructor.
 - Whether the whitish arc behind a glowing weapon's head is its glow's sparks ("776, a weapon's glow", #3888), and how many of the scripts' and the fills' armed creatures roll a slot of a style (a probe of `0x5CDD69` in the running original over a play through their sectors; none of 61 in the dungeon of 59,1 and eight sectors of the main land, #3907).
 - The fire ghoul 73's last burning, not seen, and whose were the red-orange flames and the white flash once seen at a magic skeleton's last death (#1202), against the variant 8's pale blue-white of the magic skeleton 48.
+- What draws the pale grey wash over the Mage's right side and feet where her purgatory stands on her, in place of its flames there ("The purgatory").
