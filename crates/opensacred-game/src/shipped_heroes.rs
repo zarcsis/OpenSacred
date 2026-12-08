@@ -112,6 +112,9 @@ pub fn character(
         runes_given: 0,
         quests: Default::default(),
         survival: 0.0,
+        // The installation's heroes' sections `0xCE` hold no quest bit (docs/re/saves.md, "The
+        // hero's quest bits").
+        quest_bits: Default::default(),
     })
 }
 

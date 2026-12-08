@@ -1009,3 +1009,43 @@ fn a_mouse_events_uses_run_out_unless_endless_and_its_flags_choose_its_look() {
         assert_eq!(events.search((7, 8)).map(|event| event.uses), Some(ENDLESS));
     }
 }
+
+#[test]
+fn a_quest_bit_is_its_difficultys_own_and_bits_past_159_or_difficulties_past_niobium_are_none() {
+    let mut bits = QuestBits::default();
+    bits.set(1, 102, true);
+    // The bit 102 of silver: the bit 6 of its word 3, apart from the bit 6 and from bronze's.
+    assert_eq!(bits.0[1], [0, 0, 0, 1 << 6, 0]);
+    assert!(bits.holds(1, 102));
+    assert!(!bits.holds(1, 6));
+    assert!(!bits.holds(0, 102));
+    for (difficulty, bit) in [(0, 0), (0, 31), (0, 32), (4, 159)] {
+        bits.set(difficulty, bit, true);
+        assert!(bits.holds(difficulty, bit), "{difficulty} {bit}");
+    }
+    assert_eq!(bits.0[0], [1 | 1 << 31, 1, 0, 0, 0]);
+    assert_eq!(bits.0[4], [0, 0, 0, 0, 1 << 31]);
+    // Out of range: nothing set, and false.
+    let before = bits;
+    for (difficulty, bit) in [(0, 160), (0, -1), (0, i32::MIN), (5, 0), (u8::MAX, 3)] {
+        bits.set(difficulty, bit, true);
+        assert!(!bits.holds(difficulty, bit), "{difficulty} {bit}");
+    }
+    assert_eq!(bits, before);
+    // Cleared, its neighbours kept.
+    bits.set(0, 31, false);
+    bits.set(1, 102, false);
+    assert_eq!(bits.0[0], [1, 1, 0, 0, 0]);
+    assert_eq!(bits.0[1], [0; 5]);
+    bits.set(1, 102, false);
+    assert_eq!(bits.0[1], [0; 5]);
+}
+
+#[test]
+fn an_older_saves_word_is_the_bits_0_to_31_of_its_difficulty() {
+    let bits = QuestBits::of_word(2, 0b1_0010);
+    assert_eq!(bits.0[2], [0b1_0010, 0, 0, 0, 0]);
+    assert!(bits.holds(2, 1) && bits.holds(2, 4) && !bits.holds(2, 0));
+    assert_eq!(bits.0.iter().filter(|set| **set != [0; 5]).count(), 1);
+    assert_eq!(QuestBits::of_word(5, u32::MAX), QuestBits::default());
+}
