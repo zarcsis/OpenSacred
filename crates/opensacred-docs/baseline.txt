@@ -26,7 +26,7 @@ address crates/opensacred-convert/src/voices.rs 2
 address crates/opensacred-data/src/tables.rs 1
 address crates/opensacred-formats/src/bin_tables.rs 1
 address crates/opensacred-formats/src/netscript/vectoren.rs 2
-address crates/opensacred-game/src/ai.rs 19
+address crates/opensacred-game/src/ai.rs 18
 address crates/opensacred-game/src/ambience.rs 1
 address crates/opensacred-game/src/arrows.rs 3
 address crates/opensacred-game/src/attack.rs 2
@@ -115,7 +115,7 @@ address crates/opensacred-game/src/world_map.rs 6
 address crates/opensacred-game/src/zhadums.rs 2
 address crates/opensacred-oracle/src/machine.rs 13
 address crates/opensacred-rules/src/arts.rs 39
-address crates/opensacred-rules/src/casts.rs 16
+address crates/opensacred-rules/src/casts.rs 15
 address crates/opensacred-rules/src/containers.rs 11
 address crates/opensacred-rules/src/drops.rs 15
 address crates/opensacred-rules/src/drops/names.rs 2
