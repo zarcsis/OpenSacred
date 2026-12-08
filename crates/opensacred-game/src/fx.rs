@@ -13,7 +13,7 @@
 //!
 //! The small fires of `cParticleSystem_smallfire`'s variant 2 (878, `FX_SMALLFIRE`, #1808) that
 //! six pieces of set 23 leave at each of the hero's steps (`0x63918C`, `sound::HeroStep`): their
-//! flames and smoke as the fires', emitted for 8 s, over a patch of burnt ground (`FX_GROUNDSTEP`'s
+//! flames and smoke as the fires', emitted for 8 s and drawn at the top detail alone, over a patch of burnt ground (`FX_GROUNDSTEP`'s
 //! frames, added to the frame) for 9 s, a light of 150, the fires' loop at 0.6, and once a second
 //! a strike at each living creature hostile to the hero within their reach of the hero's place at
 //! the step, of the hero's strength and dexterity (`opensacred_rules::fight::small_fire_damages`,
@@ -1763,16 +1763,19 @@ fn push_particle(quads: &mut Quads, fire: &Fire, particle: &Particle, sign: f32)
 }
 
 /// Runs each step's small fire a frame on (`0x79F6D0`): its particles, emitted while its clock is
-/// below [`SMALL_FIRE_EMITS`], and its burnt ground's frame (`0x79F7D0`, the quad of a half side
-/// of [`GROUND_HALF`] turned by a half turn); it goes once it emits no more and its last particle
-/// and its ground are gone.
+/// below [`SMALL_FIRE_EMITS`] and drawn at the top detail alone, and its burnt ground's frame,
+/// drawn at every detail (`0x79F7D0`, the quad of a half side of [`GROUND_HALF`] turned by a half
+/// turn); it goes once it emits no more and its last particle and its ground are gone.
 fn smoulder(
     mut commands: Commands,
     time: Res<Time>,
     mut fires: Query<(Entity, &mut StepFire)>,
     mut meshes: ResMut<Assets<Mesh>>,
+    settings: Option<Res<crate::settings::Settings>>,
 ) {
     let dt = time.delta_secs().min(0.1);
+    // Its flames and smoke at the top detail alone (`DETAILLEVEL` 2).
+    let drawn = crate::settings::detail(settings.as_deref()) == 2;
     for (entity, mut step) in &mut fires {
         let StepFire {
             fire,
@@ -1792,10 +1795,12 @@ fn smoulder(
             commands.entity(entity).despawn();
             continue;
         }
-        for (quads, handle) in drawn_quads(fire, system, layers.len())
-            .into_iter()
-            .zip(layers)
-        {
+        let quads = if drawn {
+            drawn_quads(fire, system, layers.len())
+        } else {
+            layers.iter().map(|_| Quads::default()).collect()
+        };
+        for (quads, handle) in quads.into_iter().zip(layers) {
             if let Some(mut mesh) = meshes.get_mut(handle) {
                 quads.into_mesh(&mut mesh);
             }

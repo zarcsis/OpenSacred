@@ -95,15 +95,35 @@ pub fn markers(root: &Path, issues: &BTreeSet<u32>) -> io::Result<Vec<(String, u
             continue;
         }
         let text = fs::read_to_string(root.join(&path))?;
+        // Each line, and each run of a source's comment lines joined, for a marker broken over
+        // two of them.
+        let mut file = BTreeSet::new();
         for (number, line) in text.lines().enumerate() {
             for (at, _) in line.match_indices(MARKER) {
-                for issue in named(&line[at + MARKER.len()..]) {
-                    if issues.contains(&issue) {
-                        found.push((path.clone(), number + 1, issue));
-                    }
+                file.extend(
+                    named(&line[at + MARKER.len()..])
+                        .into_iter()
+                        .map(|issue| (number + 1, issue)),
+                );
+            }
+        }
+        if path.starts_with("crates/") {
+            for (joined, starts) in crate::checks::comment_runs(&text) {
+                for (at, _) in joined.match_indices(MARKER) {
+                    let number = crate::checks::line_at(&starts, at);
+                    file.extend(
+                        named(&joined[at + MARKER.len()..])
+                            .into_iter()
+                            .map(|issue| (number, issue)),
+                    );
                 }
             }
         }
+        found.extend(
+            file.into_iter()
+                .filter(|(_, issue)| issues.contains(issue))
+                .map(|(number, issue)| (path.clone(), number, issue)),
+        );
     }
     Ok(found)
 }
