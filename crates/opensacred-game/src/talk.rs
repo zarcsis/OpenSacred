@@ -1414,8 +1414,9 @@ fn veil(
 
 /// Shows the scripts' `InfoPlayer`s' texts (#1033): of a mode that shows one, each, as lines
 /// under those that show (`info_lines`, #2499), the mode 3 with its click (#2891); of the other
-/// modes `fades`, `movies`, `pictures` and `statistics` take theirs before it, and the rest (an
-/// event, the interface's states) are not followed.
+/// modes `fades`, `movies`, `pictures` and `statistics` take theirs before it, and the rest
+/// change nothing: the sound events of the modes 0 to 2 play nothing, and the modes' bit of 23 to
+/// 25 holds in a game of one player always (`opensacred_rules::spells::vision`).
 pub(crate) fn notices(
     mut infos: ResMut<scripts::Infos>,
     (texts, controls): (Option<Res<Texts>>, Option<Res<crate::controls::Controls>>),

@@ -176,8 +176,9 @@ use crate::{arts, drops, making};
 /// version 99 the hero's quest bits of each difficulty in its character (#4417); the version 100
 /// the art that a creature makes, by which its kick knocks and sparks (#4600); the version 101
 /// the weapon whose strikes alone a script's creature takes (#4626); the version 102 whether a
-/// creature's clip is a fidget's (#4562).
-pub const VERSION: u32 = 102;
+/// creature's clip is a fidget's (#4562); the version 103 a magician's ticks still to stand in its
+/// band (#4496).
+pub const VERSION: u32 = 103;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

@@ -1424,7 +1424,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         })),
         (6, Style::Hardhit) => Some(attack),
         // The boons, on foot, at the blend 0.5 and the rate 1.0: the Dark Elf's the slot 180
-        // (`0x506770` at `0x50A09F`; mounted, 194 at 0.2, not followed), the Dwarf's 1089 the
+        // (`0x506770` at `0x50A09F`; mounted, 194 at 0.2, `saddle_clip`'s), the Dwarf's 1089 the
         // slot 154 (`0x514790`).
         (4, Style::Boon) => Some(plain(180)),
         // The Gladiator's 1012 the slot 146 at the blend 0.5 and the rate 1.0 (`0x4FF0B0` at
@@ -1535,7 +1535,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         // His 1102 the slot 157 so (197 mounted).
         (9, Style::Breath) => Some(plain(157)),
         // The Daemon's forms the slot 160 at the blend 0.2 and the rate 1.0 on himself
-        // (`0x5192E0` at `0x51BEF5`; 197 at the attack's rate otherwise, not followed).
+        // (`0x5192E0` at `0x51BEF5`; from the saddle 197, `saddle_clip`'s).
         (9, Style::Form) => Some(ArtAction {
             blend: RIDER_BLEND,
             ..plain(160)
@@ -1727,7 +1727,7 @@ pub struct Boon {
 ///   and her 1019 below 0.35 the effect [`RAILGUN`] so (its object 844 left out);
 /// - the Dwarf's 1089 below 0.2 the effects 1 of `a` and 2 of `b` for `L·[+0x64] + [+0x60]`
 ///   hundredths of a second (`0x514790`; to the hero, whom `0x51D840` refuses it while they
-///   hold; a friend's effects of it raised by `0x5904E0`, not followed);
+///   hold). Not followed (#4787): a friend's effects of it raised by `0x5904E0`;
 /// - the Dwarf's 1082 below 0.9 the effect [`FRENZY`] of the whole value `b` and the value
 ///   `[+0x60]` for `a` seconds (`0x514790` at `0x516040`);
 /// - the Daemon's 1094 (`0x5192E0`): as it starts, the effects keyed by 1094, 1097 to 1100 and
