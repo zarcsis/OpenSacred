@@ -1,8 +1,9 @@
 //! The values of a strike's rare effects on its whole damage ([`Rare::of`]): the wounds', the
-//! critical hit's, the gold pile's, the effect 842's and the life leech's, of the attacker's items
-//! and sets, which the resolution applies in that order (`0x56E15D`–`0x570A80`; docs/re/fight.md,
+//! critical hit's, the split's, the gold pile's, the effect 842's and the life leech's, of the
+//! attacker's items and sets, which the resolution applies in that order (`0x56E15D`–`0x570A80`; docs/re/fight.md,
 //! "The rare effects").
 
+use super::split::SPLIT;
 use super::{CRITICAL, GOLD_PILE, HurledAt, ItemValues, LEECH, PAINKILLER, WOUNDS, item_effect};
 use crate::set_bonuses::Stats;
 
@@ -15,6 +16,9 @@ pub struct Rare {
     /// The critical hit's value (859, [`super::critical`]), the slots against the struck one's
     /// class counted.
     pub critical: f32,
+    /// The split's value (846, [`super::split::splits`]), against no opponent, which no set
+    /// raises.
+    pub split: f32,
     /// The gold pile's value (856, [`super::gold_pile`]).
     pub gold_pile: f32,
     /// The value of the effect 842 ([`super::painkiller`]).
@@ -41,6 +45,7 @@ impl Rare {
         Self {
             wounds: grown(effect(WOUNDS, None), Stats::wounds) + berserk,
             critical: grown(effect(CRITICAL, Some(struck)), Stats::critical),
+            split: effect(SPLIT, None),
             gold_pile: grown(effect(GOLD_PILE, None), Stats::gold_pile),
             painkiller: grown(effect(PAINKILLER, None), Stats::painkiller),
             leech: effect(LEECH, None),
@@ -63,6 +68,7 @@ mod tests {
             (GOLD_PILE, 7),
             (PAINKILLER, 4),
             (LEECH, 9),
+            (SPLIT, 6),
         ]
         .into_iter()
         .enumerate()
@@ -74,7 +80,7 @@ mod tests {
             };
         }
         // A critical hit's slot against the side 7 alone.
-        bonuses[5] = Bonus {
+        bonuses[6] = Bonus {
             condition: 7,
             effect: CRITICAL,
             value: 30,
@@ -100,6 +106,7 @@ mod tests {
             Rare {
                 wounds: 20.0,
                 critical: 12.0,
+                split: 6.0,
                 gold_pile: 7.0,
                 painkiller: 4.0,
                 leech: 9.0,
@@ -131,5 +138,6 @@ mod tests {
         assert!((rare.gold_pile - 17.0).abs() < 1e-4);
         assert!((rare.painkiller - 7.0).abs() < 1e-4);
         assert_eq!(rare.leech, 9.0);
+        assert_eq!(rare.split, 6.0);
     }
 }

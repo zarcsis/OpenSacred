@@ -271,6 +271,7 @@ mod spells;
 mod spells_page;
 mod spikes;
 mod spits;
+mod splits;
 mod srgb;
 mod stables;
 mod stargates;

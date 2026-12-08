@@ -2071,11 +2071,12 @@ pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) ->
 }
 
 /// The colours of the fight's flashes, the generic sparks' (docs/re/effects.md, "The generic
-/// system's flashes", #3081): a critical hit's at its defender (859's, `0x56EF58`), and 842's at
-/// its attacker as it pays (`0x570803`), whose alpha by its value adds nothing, the variant 0
-/// adding whole.
+/// system's flashes", #3081): a critical hit's at its defender (859's, `0x56EF58`), 842's at its
+/// attacker as it pays (`0x570803`), whose alpha by its value adds nothing, the variant 0 adding
+/// whole, and the split's white at each of its two (846's, `0x56F530`, `0x56F5E1`).
 pub const CRITICAL_FLASH: u32 = 0xFFFF_2020;
 pub const PAINKILLER_FLASH: u32 = 0xFFF0_4040;
+pub const SPLIT_FLASH: u32 = 0xFFFF_FFFF;
 
 /// The seconds of the burning light (816) that a stun makes at its creature (`0x56D739`, the FX
 /// event `0x2B` with an array of 0s, `0x77FA60`; #3081).

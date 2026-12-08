@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-18.
 The draw lists and the cells' chains are in [docs/02 §6.1](../02-data-formats.md#61-itemspak-itm-v5-the-object-template-database) and [§5.5](../02-data-formats.md#55-staticpak-floorpak-triggerspak); the depth formula is in [§5.3](../02-data-formats.md#53-heights-and-the-render-contract).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`world`), `opensacred-data` (`world`), `opensacred-formats` (`items`, `world`), `opensacred-game` (`backpack`, `blended`, `buildings`, `daynight`, `fade_points`, `fliers`, `footprints`, `fx`, `game`, `hero`, `iso`, `liquids`, `marks`, `model_effects`, `models`, `models.wesl`, `nearest.wesl`, `npcs`, `order.wesl`, `shadow_dots`, `shadows`, `shadows.wesl`, `sprites.wesl`, `srgb`, `standard.wesl`, `statics`, `terrain`, `veil`) and `opensacred-rules` (`particles`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`world`), `opensacred-data` (`world`), `opensacred-formats` (`items`, `world`), `opensacred-game` (`backpack`, `blended`, `buildings`, `daynight`, `fade_points`, `fliers`, `footprints`, `fx`, `game`, `hero`, `iso`, `liquids`, `marks`, `model_effects`, `models`, `models.wesl`, `nearest.wesl`, `npcs`, `order.wesl`, `shadow_dots`, `shadows`, `shadows.wesl`, `sprites.wesl`, `srgb`, `standard.wesl`, `statics`, `terrain`, `veil`) and `opensacred-rules` (`fight/split`, `particles`) (generated from the code's citations of this note).
 
 ## The rows
 

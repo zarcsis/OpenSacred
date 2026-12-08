@@ -608,6 +608,12 @@ pub(crate) struct Around<'w, 's> {
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
     /// The horses that the hero rides, which stand on their rider's side.
     ridden: Query<'w, 's, (), With<crate::riding::Ridden>>,
+    /// The cells that may be walked on, where a split's new creature may stand.
+    heights: Option<Res<'w, crate::terrain::Heights>>,
+    /// The creatures that stand in the cells.
+    crowd: Option<Res<'w, crate::crowd::Crowd>>,
+    /// The heroes' levels and sizes, by which a split's new creature is placed.
+    heroes: Query<'w, 's, (&'static Body, Option<&'static crate::hero::Size>)>,
 }
 
 impl Around<'_, '_> {
@@ -686,6 +692,8 @@ struct Striker<'a> {
     mind: Option<&'a crate::ai::Mind>,
     /// Where it stands.
     from: Vec3,
+    /// Where it faces, a direction on the ground.
+    facing: Vec3,
     /// Its rank, a boss's or a champion's.
     ranked: Option<&'a Ranked>,
     /// Whom it follows.
@@ -832,6 +840,7 @@ pub(crate) fn resolve(
                 hero,
                 mind,
                 from: from.translation(),
+                facing: from.rotation() * Vec3::X,
                 ranked,
                 follower,
                 holding,
@@ -921,8 +930,8 @@ pub(crate) fn resolve(
             &mut commands,
             &strike,
             (damage, &rare, attacker_health),
-            &health,
-            (&around.rules, &mut dice.0),
+            &mut health,
+            (&around, &mut dice.0),
             (&mut signs.piles, &mut signs.sounds),
         );
         let damage = take_health(
@@ -1717,22 +1726,21 @@ fn rare_of(strike: &Strike, striker_attributes: [f32; 6], around: &Around) -> Ra
 
 /// The attacker's rare effects on the whole damage `damage` (#1779), in turn, the damage after
 /// them: its wounds', of its own health `own` (`0x549460`); the hero's knock-down; its critical
-/// hit's with its red flash; and its gold pile.
+/// hit's with its red flash; its split of the struck creature ([`split`]); and its gold pile.
 fn rare_effects(
     commands: &mut Commands,
     strike: &Strike,
     (damage, rare, own): (u32, &Rare, Option<(u32, u32)>),
-    health: &Health,
-    (rules, dice): (&Rules, &mut Rng),
+    health: &mut Health,
+    (around, dice): (&Around, &mut Rng),
     (piles, sounds): (
         &mut MessageWriter<crate::drops::PileFromHit>,
         &mut MessageWriter<crate::sfx::Play>,
     ),
 ) -> u32 {
-    // Not followed (#4409): the bonus 846 splits the struck creature (`0x56F011`–`0x56F679`),
-    // with two white sparks 856.
     // Not followed (#4416): the rare effect's kind 8, its drain (`0x56FB20`).
     let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
+    let rules = &around.rules;
     let damage = match own {
         Some(own) => opensacred_rules::fight::wounded(damage, rare.wounds, own, rules),
         None => damage,
@@ -1802,10 +1810,12 @@ fn rare_effects(
         }
         None => damage,
     };
+    let before = health.current;
+    split(commands, strike, rare.split, (health, around), dice);
     // A gold pile that the hit makes the struck one drop: the attacker's items' effect 856 and
     // its sets' part, held at the damage and at the health before the hit (`0x56F679`, #1779).
     if let Some((item, most)) =
-        opensacred_rules::fight::gold_pile(rare.gold_pile, damage, health.current, dice)
+        opensacred_rules::fight::gold_pile(rare.gold_pile, damage, before, dice)
     {
         piles.write(crate::drops::PileFromHit {
             creature: hit.target,
@@ -1815,6 +1825,68 @@ fn rare_effects(
         sounds.write(crate::pickup::gold_sound());
     }
     damage
+}
+
+/// The split of a creature that the hero strikes, of its items' bonus 846 `value`
+/// (`0x56F011`–`0x56F679`, [`opensacred_rules::fight::split`]): where the struck one may be split
+/// and the roll holds, a new creature of its type stands on the first cell that it may stand on
+/// of the points tried from the hero's place and heading at their reach, on the hero's level;
+/// the struck one's `health` is halved, and the new one made with it ([`crate::splits::make`]).
+fn split(
+    commands: &mut Commands,
+    strike: &Strike,
+    value: f32,
+    (health, around): (&mut Health, &Around),
+    dice: &mut Rng,
+) {
+    use opensacred_rules::{fight::split, minds::Spot};
+    let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
+    let Some(mind) = struck.mind else {
+        return;
+    };
+    let boss = struck.rank.is_some_and(|rank| rank.0 == Rank::Boss);
+    let marks = (mind.split(), boss, mind.fled());
+    if !split::may_split(striker.hero, !struck.hero, marks, mind.size())
+        || !split::splits(value, dice)
+    {
+        return;
+    }
+    let (Some(heights), Some(crowd), Ok((body, size))) = (
+        around.heights.as_deref(),
+        around.crowd.as_deref(),
+        around.heroes.get(hit.attacker),
+    ) else {
+        return;
+    };
+    let level = body.level();
+    let hero_size = size.map_or(opensacred_rules::minds::SIZE, |size| size.0);
+    let reach = opensacred_rules::minds::reach_f32(mind.size(), hero_size);
+    let heading = split::screen_heading(Spot::new(striker.facing.x, striker.facing.z));
+    let from = Spot::new(striker.from.x, striker.from.z);
+    // The first point whose cell the struck creature may stand on (`0x4F7DD0`, `0x56F164`).
+    let Some(place) = split::places(from, heading, reach).find(|place| {
+        let cell = crate::paths::cell_of(place.x, place.y);
+        heights.walkable_on(cell, level) && !crowd.stops(cell, level, hit.target, false)
+    }) else {
+        debug!(
+            "fight: {} splits {}, which has no room",
+            hit.attacker, hit.target
+        );
+        return;
+    };
+    let half = split::halved(health.current);
+    info!(
+        "fight: {} splits {}, each of health {half}",
+        hit.attacker, hit.target
+    );
+    health.current = half;
+    let made = crate::splits::Split {
+        struck: hit.target,
+        at: Vec3::new(place.x, striker.from.y, place.y),
+        level,
+        health: half,
+    };
+    commands.queue(move |world: &mut World| crate::splits::make(world, made));
 }
 
 /// The health that the strike of `damage` takes, the damage that the resolution answers: the

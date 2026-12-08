@@ -4152,6 +4152,7 @@ pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
 
 pub(crate) mod magic;
 pub mod rare;
+pub mod split;
 
 /// The effects' ids that the recomputation follows (`0x5796A0`, its loop over the list after the
 /// items and the record's bonuses, before the skills).
