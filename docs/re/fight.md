@@ -895,11 +895,27 @@ Each record adds its holder's items' bonus slots against the opponent's class, t
   There `c` is the survival bonus's curve of the survival counter's whole minutes, 0 below one (`0x424650`'s seconds over 60, `0x56C1DA`–`0x56C230`; docs/re/character.md, "The window"), and `LongivityCombatFactor` 0.5 (`0xAD56B0`).
   And `s` is 10 times the difficulty's factor `f` where the attacker's count of the set 28 (`+0x4F8`, its byte `0x1C`) is 6 or more, else 0 (`0x56C240`–`0x56C2B2`, `f` by `0x182EE44` at `0x56C26B`, the float 10 at `0x89076C`).
   The rest of the resolution's scaling is a tail that both branches share (`0x56C30A`), which the attack record's branch reaches after its hit test (`0x56C0D1`, `0x56C12E`, `0x56C14B`).
-  In it a struck creature of `+0x200` bit `0x10000` (the effect 54's) whose list holds an effect 54 of a whole value not 0 drops the strike, the answer 0, unless the id that `0x464BD0` (on the scripts' manager `0xAACF80`) gives for that value is the record's word `+0x04`, the weapon's id (`0x56C30A`–`0x56C4AE`; **hypothesis**: a creature that only one named object harms, the value not read).
+  In it a struck creature of `+0x200` bit `0x10000` (the effect 54's) whose list holds an effect 54 of a whole value not 0 drops the strike, the answer 0, unless the id that the scripts' map of names gives for that value is the record's word `+0x04`, the weapon's id (`0x56C30A`–`0x56C4AE`; the first effect 54 of the list).
+  The map of names is `0x464BD0` on the scripts' manager `0xAACF80` (docs/re/netscript.md, "Order traps"): a key up to 16 is a player's id, another the id that the map keeps for that name, else an object's whose key (`sdk_REFKEY`) it is, else none, the id 0.
+  **seen**: a goblin warrior given an effect 54 of a key that names nothing took none of the Seraphim's strikes, each with her weapon's id, 18, at `+0x04`, the key's id 0 (docs/re/evidence/fight.md, "The effect 54: a key that names nothing").
+  The whole value is a script's name: `CreateNPC`'s tag `0x9D` (`0x482D48`) gives the creature it makes the effect 54 of the key of its name, a `res:` name resolved as the creature's own `0x01`, with the seconds −2.0, which never run out (`0x485A03`–`0x485A1A`; `0x4FCC10` ends only those of −1.0).
+  So that creature takes strikes only from the weapon that a `CreateObj` of that name lays, which the map of names keeps under it, and nothing of the sudden death ("The sudden death (the event 9)" below).
+  Two creatures carry the tag, each in every tree that holds its quest:
+
+  | The function | The creature | Its name names |
+  |---|---|---|
+  | `QIS_OnEnter9011`, quest 9011's entry | the priest 312 (its `0x01` 17685, its dialogue `boss9011`, its death's function `sieg9011`) | 17684: the weapon 7919 that `eskorte9011` lays at the hero's place (`CPOS:HERO`), and that `item9011` gives straight into the main quest's items, no object (`0x61`; docs/re/netscript.md, "The log's quest items (10260)") |
+  | `QIS_OnEnter11104`, the addon's quest 11104's entry | the giant 137 (its `0x01` `SAM4_GOLEM`) | `SAM3_WAFFE`: the weapon 1714 that quest 11103's set-up (`QIS_OnSetUp11103`) lays at the place `LWAFFE`, its taking running `Meister11103` |
+
   An attacker of the type 94, a big demon, has its four words halved, whatever its strike (`0x56C386`–`0x56C3ED`: 50 at `0x8907D0` times 0.01 at `0x890CB0`).
   An attacker whose creature's `+0x2B8` has bit `0x20` has each word times a whole per cent rolled in `[⌊v/2⌋, 2v]` (`rand()`, a roll a word; `0x56C3F4`–`0x56C611`), `v` the whole value of the struck one's first effect 31, held to 1 to 120, and 0 where it holds none.
-  The effect 31's adder sets that bit on its bearer's creature (`0x58438A`), and no code clears it (a scan of the code's stores to `+0x2B8`).
-  **Hypothesis**: as read, a creature once under the effect 31 strikes one without it for 0, which the strikes seen by such a creature, as strong as without it, contradict (docs/re/arts.md, "The effects"); a run settles it.
+  **seen**: the Seraphim's strikes that landed while her bit was set, of the words about 31, came to the words 0 at a goblin warrior without the effect and to 0.62, 2 per cent, at one whose effect 31 held the whole value 1, each a hit of 1 by the hold below (docs/re/evidence/fight.md, "The effect 31: strikes while its bit is set").
+  The bit is the effect 31's while it lasts: its adder sets it on the bearer's creature (`0x58438A`), and its end clears it (`0x587C2E`, the effects' taker `0x586D80` from the stats' update at `0x562DD6`), as does the removal of the effects 23, 30 and 31 at a rise (`0x582BBC` in `0x582B30`, from `0x53E460` at `0x53E545`).
+  The taker also tells the network (`0x54D760(0x169)`).
+  A new effect 31 takes the whole value 0 whatever its adder is given (`0x58439D`).
+  At each of its passes the stats' update (`0x562E84`–`0x562EE9`) sets the effect 31's seconds to 0.005, moves its whole value one toward its art, lowers its art by one, and sets its seconds to 0 where the whole value is below 1.
+  So an effect 31 ends at the update's second pass after its adding, whatever its seconds, its whole value 0 and then 1: its bit lasts a fraction of a second, and a strike landing in it does next to nothing.
+  **seen**: the effects 31 of a barrel's script (10 s, the art 500) and of the driver (10 s, the whole value 100, the art 100) ended 0.13 to 0.23 s after their adding, the bit cleared at `0x587C2E`, and the Seraphim's strikes after it took 25 to 28 of a goblin warrior's 52 as without it (docs/re/evidence/fight.md, "The effect 31: strikes while its bit is set").
   The levels' weighing (`0x56B787`–`0x56B935`), the resistances' exponent and the four kinds through `0x43EEE0` (`0x56C8D9`–`0x56CA61`) come before and after the split and hold for both branches.
   So do the difficulty's other parts in them: the damping by its column (`0x56C7DE`) and the cut of the physical resistance by an attacker's flag `0x8000000` (`0x56C825`; "What the difficulty changes" below).
   At `0x56C8D9` and the three calls after it, `0x43EEE0` takes the kind's damage of `[esp + 0xD4]`…`[esp + 0xE0]` for `x` and the struck one's resistance of `[esp + 0x154]`…`[esp + 0x160]` for `y`, the record's slots that the block of `ProzRes` scales (`0x56BC3A`–`0x56BC73`) and the fixed branch leaves as they were.
@@ -1787,8 +1803,7 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - What the object flag `+0x14 & 4` that the arrows' gather skips is (`0x5FFED3`; "The archers").
 - Which of the Wood Elf's spells' strikes carried the multi-shot's factor, and her plain arrow's factor under the effect, not probed ("The archers").
 - The attacker's own factors of `+0x4F0` bits `0x7C2` (`0x56D0C9`–`0x56D11E`) and the shot's weapon factors (`0x56D219`–`0x56D47A`), not read ("A strike's resolution").
-- What the effect 54's whole value names, by which a creature drops the strikes of all but one object (`0x56C45E`–`0x56C4AE`; "A strike's resolution").
-- Whether a creature once under the effect 31 strikes one without it for 0, as the code reads (`0x56C3F4`, `0x58438A`): the hero after a barrel's effect 31, her strikes at a goblin probed at `0x56C3F4` and `0x56C611` for her creature's `+0x2B8` and the four words ("A strike's resolution").
+- Whether the weapon that a `CreateObj` of an effect 54's name lays keeps, picked up and held, the id that the map of names keeps for it, so that its strikes pass (`0x56C48C`; quests 9011 and 11104 not played; "A strike's resolution").
 - Which strikes take the blend 0.5 (`0x4E6128`, `0x4E62D9`, `0x4E6474`) and when an NPC's strike counts as chained (`0x4E775A`'s case; "The strikes' blends").
 - What the flag of `0x4E4B63` is, which chooses `0x4DBAD0` over `0x44DD90` for the Ctrl click's turn (**hypothesis**: the mount's turn, docs/re/horses.md, "The mount's turns"; "The hero's attack").
 - What `0x547060` answers, the flag that bars the held chain (**hypothesis**: a rider's; "The hero's attack").

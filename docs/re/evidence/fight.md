@@ -528,6 +528,43 @@ What they showed:
 
 The claims it bears: docs/re/fight.md, "A strike's resolution", "The difficulty" and "What opens the levels"; docs/re/effects.md, "The fires and smokes: `cParticleSystem_smoke`".
 
+## The effect 31: strikes while its bit is set
+
+**Seen** 2026-12-08 for #4593 under the driver (docs/03 §3.8), one run.
+A new Seraphim game on bronze, the hero of level 1 at 3283,2533 under the god mode, a goblin warrior 76 of level 1 (52 health) made hostile and immortal two cells east by `spawn`, struck by clicks.
+The probes:
+
+- `0x582D50`: the adder's effect, whole value, value, seconds and art;
+- `0x58438A` and `0x584391`: the bearer and the dword at its creature's `+0x2B8` (its low byte the flags byte) before and after the adder's OR;
+- `0x562DD6`: the effect that the stats' update hands its taker;
+- `0x587C2E` and `0x582BBC`: the word at `+0x2B7` before each clear;
+- `0x56C3F4`: the attacker, the dword at its `+0x2B8`, the struck one and the four words;
+- `0x56C4CB`: `v` in `EAX`; `0x56C611`: the four words after the scaling;
+- the preset `strike`, and the immortal guard's record of each hit's loss.
+
+What they showed:
+
+- The barrel's `script Fass_gesoffen2203`, twelve times: the adder took 31, 0, 0, 10 s and the art 500 for the hero, whose byte went from 0 to `0x20`; the stats' update handed the effect 31 to its taker 0.13 to 0.23 s later, and `0x587C2E` cleared the bit each time.
+  `0x582BBC` was never reached.
+- The driver's `effect 31 0 --whole 100 --seconds 10 --art 100 --id 1457`, six times, each some 0.03 s before a barrel: the adder took 31, 100, 0, 10 s and 100 for the goblin, its byte to `0x20`, and its effect ended and its bit cleared 0.13 to 0.18 s later.
+- Her strikes that landed with her byte at `0x20`, the words before about 31 (30.70 to 32.28), 0, 0, 0:
+  - two at the goblin without an effect 31: `v` 0, the words after 0, 0, 0, 0, and the goblin lost 1;
+  - three at the goblin three frames after its own adding: `v` 0, the words after 0, and a loss of 1 each;
+  - one at the goblin eight frames after its adding: `v` 1, the words after 0.6198, 0, 0, 0 (30.9876 times 2 per cent), and a loss of 1.
+- Her strikes that landed with her byte at 0, before and after: `v` not reached, the words after as before, and the goblin lost 25 to 28.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution"; docs/re/arts.md, "The effects".
+
+## The effect 54: a key that names nothing
+
+**Seen** 2026-12-08 for #4593 in the run of "The effect 31: strikes while its bit is set" above, the same game and goblin.
+The driver's `effect 54 0 --whole 99999 --seconds 60 --id 1457` gave the goblin the effect 54; the hero then struck it by five clicks.
+The probes: `0x56C311` (reached) and `0x56C48C` (the id that `0x464BD0` found, in `EDX`, and the record's `+0x04` and `+0x08`), with the preset `strike`.
+
+What they showed: four of her strikes came to `0x56C48C` with the id 0 found and the record's `+0x04` 18 and `+0x08` 1, the hero; none reached `0x56C3F4`, the goblin's health stayed 52 of 52 and the immortal guard logged no loss, where her strikes before had taken 25 to 28.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
 ## The poison's sight: the green halo at each strike
 
 **Seen** 2026-11-22 in the running original (the driver's `effect 30 8 --seconds 8` on the Seraphim and on a goblin warrior, a probe at `0x560855` of the bearer at `[ebp + 4]`): the probe was reached once a strike, eight times in the 8 s and about a second apart, and at each a vivid green halo rose about the bearer for half a second, by day and by night alike (docs/re/effects.md, "The generic system's flashes", "Seen"); with each strike the bearer bled as at a hit, and the strike's number showed.

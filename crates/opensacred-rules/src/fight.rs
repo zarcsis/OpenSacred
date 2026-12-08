@@ -5454,6 +5454,10 @@ const HALVED_WORDS: f32 = 50.0;
 /// tail that the fixed branch and the attack record's branch share (`0x56C30A`): [`HALVED_WORDS`]
 /// times the float 0.01 for [`HALVED_WORDS_TYPE`], at 53 bits (`0x56C386`–`0x56C3ED`), else 1.
 pub fn words_factor(creature: u32) -> f64 {
+    // Not followed (#4626): a struck creature whose effect 54 names another weapon drops the
+    // strike (`0x56C30A`–`0x56C4AE`).
+    // Not followed (#4627): while its effect 31 lasts, the attacker's words times a per cent
+    // rolled by the struck one's effect 31 (`0x56C3F4`–`0x56C611`).
     if creature == HALVED_WORDS_TYPE {
         f64::from(HALVED_WORDS) * HUNDREDTH
     } else {

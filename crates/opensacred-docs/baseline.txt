@@ -216,7 +216,7 @@ phrasing docs/decisions/interface.md 7
 phrasing docs/decisions/netscript.md 1
 phrasing docs/decisions/spawning.md 4
 phrasing docs/re/ai.md 342
-phrasing docs/re/arts.md 930
+phrasing docs/re/arts.md 928
 phrasing docs/re/blacksmith.md 19
 phrasing docs/re/character.md 29
 phrasing docs/re/containers.md 64
