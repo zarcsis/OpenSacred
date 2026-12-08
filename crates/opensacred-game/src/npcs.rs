@@ -14679,7 +14679,8 @@ pub(crate) fn die(
 
 /// Whether the dying clip that `dies` chose of `npc` has ended, as its `+0x14` bit `0x2000000`
 /// clears once its clip has ended (docs/re/fight.md, "The bodies' end", #3082): at once where it
-/// plays none ([`Dies::clipless`]).
+/// plays none ([`Dies::clipless`]), and on the screen or off it
+/// (docs/decisions/fight.md, "Bodies off the screen end at their time").
 pub(crate) fn dying_ended(npc: &Npc, dies: &Dies, players: &Query<&AnimationPlayer>) -> bool {
     if dies.clipless {
         return true;
