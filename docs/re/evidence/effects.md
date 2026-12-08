@@ -454,3 +454,230 @@ The same box over her three figures at 0.35, 0.5, 0.8, 1.2 and 1.6 s after the o
 - The game's figures of #4148 were as broad as the original's to the eye; its frames of the Daemon's 60 and the Dwarf's 55 so captured showed no change to the eye beside the original's.
 
 The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The thorns' light on a goblin
+
+**Seen** 2026-11-05 for #2106 in the running original under the driver of #448: a goblin standing in the Wood Elf's thorns (848), frames beside `opensacred-game`'s of the same day.
+- The goblin's legs and an arm were lit green by the plant's light, about the vine before it.
+
+The claims it bears: docs/re/effects.md, "The systems' Direct3D lights".
+
+## The twirls' swirl measured
+
+**Seen** 2026-12-05 for #4281 in the running original under the driver of #448 and in `opensacred-game` beside it: both at 4133,2660 at the zoom 0.5, 37 made, frames 1.7 to 3.0 s after the order.
+- The light each frame adds against its frame at 0.9 s, laid back onto the ground by the health ring's ellipse and the hero's legs left out, gave the mean of `sin 2φ`, `φ` the angle from the radius about the hero to the light's gradient, weighted by the gradient's square.
+- The mean was +0.03 to +0.10 in the original's four frames and −0.01 to −0.06 in the game's.
+- `PARTICLE_TWIRL02` as stored gave −0.13 and flipped top to bottom +0.13; rings of ten twirls drawn at random angles and offsets as the system draws them gave −0.05 to −0.12 and +0.06 to +0.13.
+- The grown ring's twirls overlap, so the measure is an estimate.
+
+The claims it bears: docs/re/effects.md, "The turns about the upright and the quads' sides".
+
+## The hell disk at a goblin's neck
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's 60 at the level 5 cast at a goblin.
+- In both a whirling ring of lava at the goblin's neck in a bright orange glow, a curving trail of orange glows behind it.
+
+The claims it bears: docs/re/effects.md, "The hell disk".
+
+## The hell disk's shadow in #4090's frames
+
+**Seen** 2026-12-03 for #4090 in the running original under the driver of #448: the Daemon of level 1, his 60 cast at a goblin two cells from him; frames at 2.0 and 2.8 s after the order.
+- A dark-brown ring with a star in it lay on the ground some 1.5 cells from him toward the goblin: the disk's shadow, beside the goblin while the disk circled its head and under the disk on its way back.
+- `opensacred-game`'s frames of the same day showed its disk striking the goblin at about 1.9 and 2.6 s after the order.
+
+The claims it bears: docs/re/effects.md, "The hell disk".
+
+## The hell disk's flight timed
+
+**Seen** 2026-12-04 for #4090 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2, 124 units off, and left free, `arts make 60` on it; the objects' making `0x5FBA82`, the disk's flight `0x5A7DCD` and the strikes traced; frames by the wall clock; three runs.
+- The casts' three objects 791 came at his place 0.03 to 0.05 s after the order, and the disk, the object 1005, at his place at 1.35 to 1.40 s.
+- In one run the disk was 29 units from him at 1.47 s, 63 at 1.57 s, 104 at 1.68 s and at the goblin at 1.78 s, the goblin taking 27 at 1.54 s.
+  It circled within some 20 units of the goblin, 21 to 40 units up, until its second strike killed it at 2.53 s, then flew back, 103 units from him at 2.64 s, 75 at 2.74, 46 at 2.85 and 16 at 2.97, and from 3.07 s stayed over him, some 111 units up from 3.19 s.
+- In another run it struck at 1.59 and 2.59 s and was back over him by 3.27 s.
+- The frames by day showed the disk just made at his shins at 1.4 s, a ring of lava in an orange glow over a faint dark-brown star on the ground.
+  At 1.7, 2.0 and 2.4 s, while the disk circled the goblin's head, the dark-brown ring with a star in it lay on the ground beside the goblin toward him, where the goblin's own shadow falls.
+
+The claims it bears: docs/re/effects.md, "The hell disk".
+
+## The hell disk's ground beside the game's
+
+**Seen** 2026-12-04 for #4090 by `tools/game/arts.py capture` of the Daemon's 60 in the running original and in `opensacred-game`: the save `all-arts-daemon` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 at −2,+2; the original's frames at 1.30 to 2.80 s after the order, the game's at 1.46 to 2.81 s at the details 2 and 1.
+- In the original three things lay on the ground: the disk itself, flat at his shins as it was made and rising from there; its shadow, the three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height, beside the goblin at 2.0 s and toward him at 2.8 s; and the style 22's twirls, a dim brown added that the day's frames did not show.
+- In the game the same three: its disk flat at his feet in the lava's colours as it was made, rising from there, its shadow under it and the twirls.
+- The game's first frame of a disk, or every frame while the game was paused then, drew its model white and in its rest pose, a pale grey star at his feet by day and a white one by night.
+- At the game's highest detail its shadow was a soft dark blot wider than its rings' lines; at the medium detail it was as sharp as the original's.
+
+The claims it bears: docs/re/effects.md, "The hell disk".
+
+## The hell disk's speed probed
+
+**Seen** 2026-12-05 for #4229 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, `arts make 60` on a goblin warrior 76 held at −3,+3; `0x5A8543` probed at each of its moves.
+- From its start its position went 247 to 250 frame units a second in three dimensions, and its world place 355 to 369 world units a second toward the goblin across the screen, part of its motion upward; then it circled the goblin's neck.
+
+The claims it bears: docs/re/effects.md, "The hell disk".
+
+## A creature's poison trap without its circle
+
+**Seen** 2026-11-16 for #2746 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's new game at the graveyard of his start (the sector about 55,38), where a creature of the type 34 throws its poison trap (1052) at the hero.
+- The original's trap showed its green stain and smoke with no circle under them; the game's showed the turning circle too.
+
+The claims it bears: docs/re/effects.md, "The traps' landings".
+
+## The traps' landings' sizes measured
+
+**Seen** 2026-12-03 for #4067 in the running original under the driver of #448, beside `opensacred-game`: the Dark Elf of level 1 with every art at level 1, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2, each trap of level 1 made on it; frames at 1024 × 768 and the zoom 1 at fixed times after the order (1051 at 2.0 s, 1052 at 2.8 s).
+- The pentagram's star of 1050 was 152 px across in both games.
+- The confusion's circle was 232 × 114 px in the original and 367 × 193 px in the game; the poison's 188 × 100 px and 305 × 160 px: the game's about 1.6 times as wide.
+
+The claims it bears: docs/re/effects.md, "The traps' landings".
+
+## The traps' landings beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Dark Elf's traps 1050, 1051 and 1052 at the level 5 by goblins.
+- In both the poison's green stain over its turning circle in green smoke, the confusion's turquoise rune circle with its small purple one, and the pentagram's bluish ring and star of sparks drawing themselves.
+
+The claims it bears: docs/re/effects.md, "The traps' landings".
+
+## The guard's fire's flight probed
+
+**Seen** 2026-12-05 for #4229 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, the Daemon taught the guard's spell 70 by `arts learn 70`, `arts make 70` on a goblin warrior 76 held some four cells off at 4129,2661; `0x5A8543` probed at each move.
+- After its charge 1164's position went 4.17 frame units a frame of 16.7 ms, 250 a second in three dimensions, and its world place 6.0 to 6.4 world units a frame, about 375 a second across the screen (150 world units in 0.4 s), its height falling from 65 to 47.7 toward the goblin's neck.
+- The Daemon taught 910's spell 50 made his fire, which charged at his hand, but its system stayed at the bone's place after the charge and never flew, its world place his own.
+
+The claims it bears: docs/re/effects.md, "The homing fires".
+
+## The whirlwind and the fire bolt beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Mage's whirlwinds at her start; the fire bolt of the spell 52 taught to the Mage in the original, Sharifo's in the game.
+- In both the whirlwinds' dark green dust about her and along their way, gone where a tree stopped them.
+- The fire bolt's teal and white glow at the caster's hand and at its target, alike in size and colour.
+
+The claims it bears: docs/re/effects.md, "The whirlwind and the fire bolt".
+
+## The fire bolt taught to the Mage, not sent
+
+**Seen** 2026-11-22 for #3443 in the running original under the driver of #448: the Mage taught the spell 52 by the driver at the levels 1 and 6, the spell selected and made by a right click on a goblin four cells away.
+- The Mage turned to the goblin but sent no bolt, three times, where the spell 5 selected so was made at once.
+
+The claims it bears: docs/re/effects.md, "The whirlwind and the fire bolt".
+
+## The fire bolt stopped by the firs
+
+**Seen** 2026-11-23 for #3492 in the running original under the driver of #448: at the Mage's start, the spell 52 taught by the driver, selected and made by a right click on a goblin with firs between them.
+- The order sent the bolt: the glow at the caster's hand and the ball flying toward the firs, and the goblin struck by nothing.
+- In the open the bolts struck.
+
+The claims it bears: docs/re/effects.md, "The whirlwind and the fire bolt".
+
+## The ice splinters beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Mage's splinters of the level 5 cast at a goblin.
+- In both a cluster of white icicles and pale rings, alike in size and colour, flying to the goblin, and their sparks at their end.
+
+The claims it bears: docs/re/effects.md, "The ice splinters".
+
+## The bubble beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Wood Elf's bubble of the level 5 cast at a goblin.
+- In both an orange ball of vines and green leaves, alike in size, flying from her hand.
+- The original's arrow struck the goblin before it reached the bubble; in the game her arrow burst it over a chasm, its green puff and the ring spreading on the chasm's floor.
+
+The claims it bears: docs/re/effects.md, "The bubble".
+
+## The bubble's shadow
+
+**Seen** 2026-12-05 for #4220 and #4245 by `tools/game/arts.py` in the running original and in `opensacred-game`: the Wood Elf's all-arts save at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2, the art at its level 1 ordered on it, frames 0.2 to 6.0 s after the order.
+- The original's bush laid its dark shadow on the ground beside it in every frame it stood.
+- The game's at its highest detail showed none to be seen in any frame, its branches' shadow a faint haze; at the medium detail its branches' shadow lay sharp on the ground beside the bush.
+
+The claims it bears: docs/re/effects.md, "The bubble".
+
+## The soulcatcher and the souls beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Dark Elf's soulcatcher of the level 5, goblins killed by him under it.
+- In both a gold vortex over his head, alike in its place, its colour and its spiral, the game's a little smaller.
+- In both a goblin's figure in pale green sparks streaming up and to the Dark Elf, its sparks vanishing at his soulcatcher.
+
+The claims it bears: docs/re/effects.md, "The soulcatcher" and "The souls".
+
+## A goblin's soul traced with and without the soulcatcher
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448: goblins killed by the Dark Elf, the 780's start `0x76CD50` traced.
+- A goblin killed without his soulcatcher started no 780, one killed with it one.
+
+The claims it bears: docs/re/effects.md, "The soulcatcher".
+
+## The spikes beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: Anducar's demon casting its rings at the Mage.
+- In both a field of dark red spikes with glowing tips about the Mage, the game's a little shorter and thinner.
+- In the game alone, the demon prince 250's fan, its smaller spikes' tips orange, along his line to the Mage.
+
+The claims it bears: docs/re/effects.md, "The spikes".
+
+## The Kernland's stargate beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Kernland's waypoint (2642, 3057, `OMO-1Wegpunkte_Kernland`).
+- In both a window of a sector's map inside the stone arch, a violet and blue whirl about it, alike in size and colour.
+
+The claims it bears: docs/re/effects.md, "The stargates".
+
+## The dwarves' magic beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: 4510, 915 in the dark elves' cave (70,14).
+- In both the blue stars twinkling over the blue crystal lamps, alike in size, colour and count.
+
+The claims it bears: docs/re/effects.md, "The dwarves' magic".
+
+## The flamethrower's axis probed
+
+**Seen** 2026-12-04 for #4098 in the running original under the driver of #448: the save `all-arts-dwarf` with the cannon 1700 worn, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned at −2,+2, straight along the models' frame's −x from him, `arts make 1085` on it; the system's run `0x7B35F0` probed each frame for its clock, its position and its matrix's rows; times from the order.
+- Its first run came 1.29 s after the order, its position 42 to 44 units over the ground.
+- The `x` row of its matrix, the axis along which each flame is born, pointed 7° from the goblin away from the viewer then, and swung on with the muzzle's bone as his clip ran: about 0° at 1.45 s, 32° toward the viewer at 1.92 s, 0° at 2.30 s, 48° away from the viewer at 2.80 s and 53° at 2.99 s, 0° at 3.65 s and 35° toward the viewer at 4.17 s.
+  Its upward part was 0.05 to 0.12: a sweep of some 85° to and fro over about 2.2 s.
+- The frames: at 2.0 s the stream ran straight at the goblin, at 2.8 s it bent up and away to the screen's upper left from a white-yellow blaze on the goblin.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's guns' fires".
+
+## The burning light and the halo beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Seraphim's irritation (18) and conversion (19) on a goblin.
+- In both the irritation's bursts of white and pale blue sparks about the goblin, and the conversion's white halo over its head, alike, the game's halo a little bluer.
+
+The claims it bears: docs/re/effects.md, "The burning light and the holy conversion".
+
+## The teleport's rings
+
+**Seen** 2026-11-22 for #3443 in the running original under the driver of #448: the Mage taught the spell 1 by the driver, selected and made by a right click on the ground four cells away; frames at 1024 × 768.
+- The two rings opened as arcs, closed into rings and rose into cylinders at the Mage's feet and at the arrival, white and blue.
+- The stars were a few pixels each and the rings saturated to white where they crowded, so that no star's turn could be told.
+
+The claims it bears: docs/re/effects.md, "The teleport".
+
+## The teleport's two pillars
+
+**Seen** 2026-12-03 for #4079 in the running original under the driver of #448: the Mage of level 1 with every art at level 1, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2, `arts make 1` of level 1; frames at fixed times after the order.
+- Two pillars stood after its jump at about 3.17 s after the order, the old one standing until between 4 and 6 s.
+
+The claims it bears: docs/re/effects.md, "The teleport".
+
+## The Vampiress's casts beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Vampiress's change (1022).
+- In both her change's ribbons alike: chains of magenta glows with bright heads rising over her head and sweeping about her, turning orange, with golden stars among them.
+
+The claims it bears: docs/re/effects.md, "The Vampiress's casts".
+
+## The Vampiress's change at 2.8 s
+
+**Seen** 2026-12-05 for #4222 by `tools/game/arts.py` in the running original and in `opensacred-game`: the Vampiress's all-arts save at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2, 1022 at its level 1 ordered on it, frames 0.2 to 6.0 s after the order.
+- At 2.8 s the original's ring about her held a low smoke of grey-white and orange, her figure seen through it, and the game's a bright white glow standing over her whole figure.
+
+The claims it bears: docs/re/effects.md, "The Vampiress's casts".
+
+## The Vampiress's change every 0.2 s
+
+**Seen** 2026-12-05 for #4249 in the running original under the driver of #448 and in `opensacred-game`: the setup of "The Vampiress's change at 2.8 s", frames every 0.2 s from 2.0 to 3.2 s and at 4.0 s after the order.
+- The game's white disc stood over her figure at 2.6 and 2.8 s alone; the frames before and after them were alike in both, the ribbons among them.
+
+The claims it bears: docs/re/effects.md, "The Vampiress's casts".
