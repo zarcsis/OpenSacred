@@ -1005,13 +1005,6 @@ const ASIDE_TRIES: usize = 10;
 /// #466, #4308).
 const DECIDES_IN: u8 = 2;
 
-/// Whether a creature of type `creature` is marked, of any mark that the creature's maker gives
-/// ([`crate::casts::mark`], kept at `+0x25F`): its next strike chains in one case of four only
-/// (`0x4E4CF0`, #466), the goblins (76 and 118) among them.
-pub fn marked(creature: u32) -> bool {
-    crate::casts::mark(creature) != 0
-}
-
 /// [`Mind::rides`] as a save holds it: the `Option<bool>` of the saves before it, whose boolean,
 /// the rider's id's parity that nothing reads, is written `false` and passed over as read.
 mod saved_rides {
@@ -1536,15 +1529,16 @@ impl Mind {
     }
 
     /// As its strike in melee ends, whether the next one chains (`0x4E4CF0`, the attack action's
-    /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one of a marked type
-    /// ([`marked`]) chains on a `roll` of 0 of `0..4`, any other always. One that does not chain
+    /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one whose mark (`+0x25F`,
+    /// [`Self::mark`]) is set chains on a `roll` of 0 of `0..4`, any other always, one whose
+    /// raising cleared its mark among them ([`Self::raised`]). One that does not chain
     /// and fights takes the sub-state 6 in that tick, decides at its next and strikes, comes on or
     /// steps back at the one after (`0x4E81EB`–`0x4E81FA`, `0x4E09D7`; docs/re/fight.md, "The
     /// decision's tick", #4308): it stands through [`Self::takes_up`] for the two ticks, the
     /// strike's end coming before this tick's. Whether it chains.
     pub fn ends_strike(&mut self, roll: u32) -> bool {
         self.shots.reset();
-        let chains = self.class != HEROES && (!marked(self.creature) || roll == 0);
+        let chains = self.class != HEROES && (self.mark() == 0 || roll == 0);
         if !chains && self.fighting {
             self.taking_up = DECIDES_IN;
         }
@@ -2019,13 +2013,13 @@ impl Mind {
 
     /// Whether it goes for a door in its way (`0x4D4800`): not of the classes 2, 5 and 6
     /// (`Creature.pak +0x04`; by their models the beasts, the undead and the animals), but one of
-    /// class 5 whose mark (`+0x25F`) is set ([`marked`], the mark its maker gives by its type,
-    /// `0x43C540`): the magic skeletons, the mummies, the zombie 34, the undead goblins' magician
-    /// and the black rider (#1369).
+    /// class 5 whose mark (`+0x25F`) is set ([`Self::mark`]): of their makers' marks
+    /// (`0x43C540`) the magic skeletons, the mummies, the zombie 34, the undead goblins' magician
+    /// and the black rider (#1369), and none whose raising cleared it ([`Self::raised`]).
     pub fn seeks_doors(&self) -> bool {
         match self.class {
             2 | 6 => false,
-            5 => marked(self.creature),
+            5 => self.mark() != 0,
             _ => true,
         }
     }

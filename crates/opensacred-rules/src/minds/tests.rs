@@ -5006,6 +5006,7 @@ fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
 
 #[test]
 fn a_marked_creatures_strike_chains_in_one_case_of_four() {
+    let marked = |creature| casts::mark(creature) != 0;
     assert!(marked(76) && marked(118) && marked(34) && marked(573) && marked(701));
     assert!(!marked(77) && !marked(572) && !marked(1) && !marked(36));
     // A goblin warrior chains on a roll of 0, acting at once, else stands for the tick of
@@ -5041,6 +5042,11 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
     human.class = 1;
     assert!(!human.ends_strike(0));
     assert_eq!(human.takes_up(), TakeUp::Waits);
+    // Its own mark, not its type's: a goblin raised by the awakening 1034, its mark cleared,
+    // chains always (docs/re/fight.md, "The strike's end and its chain").
+    let mut raised = goblin();
+    raised.raised();
+    assert!((1..4).all(|roll| raised.ends_strike(roll)));
 }
 
 #[test]
@@ -6181,6 +6187,11 @@ fn the_marked_undead_go_for_doors_and_the_rest_of_their_class_not() {
     assert!(!mind(32, 5) && !mind(36, 5));
     assert!(mind(48, 5) && mind(44, 5) && mind(256, 5));
     assert!(!mind(190, 2) && !mind(516, 6));
+    // Its own mark, not its type's: a magic skeleton raised by the awakening 1034, its mark
+    // cleared, goes for no door (docs/re/fight.md, "Doors in the way").
+    let mut raised = Mind::new(home, 0, (false, false), None, SPEEDS, (48, 5));
+    raised.raised();
+    assert!(raised.mark() == 0 && !raised.seeks_doors());
 }
 
 #[test]
