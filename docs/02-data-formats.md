@@ -1159,7 +1159,7 @@ Table @0x100: 16 slots × `{u32 tag; u32 off; u32 size}`; data from 0x1C0 (= sac
 | 4 | 0xC3 (195) | 556 | uncompressed | summary: `u32 level`, `u32 classId` (1..9, see §6.1), `wchar name[32]`, the equipment (below), statistics (kills, gold, time) |
 | 5 | 0xC4 (196) | 64 on disk (556 in the table) | uncompressed | mini block |
 | 8 | 0xCD (205) | 822,824 | zlib | world/quest/chest state (98.6% zeros; markers 0xB00B/0xDEAD; templates differ in ~60 bytes, saves in ~240) |
-| 9 | 0xCE (206) | 100 | uncompressed | zeros (there is no room for a checksum) |
+| 9 | 0xCE (206) | 100 | uncompressed | the hero's quest bits: five sets of 160 bits, a set a difficulty from bronze, the bit `b` of the difficulty `d` the bit `b mod 32` of the `u32` `5·d + ⌊b/32⌋`, the statistics' `+0x5724` copied (docs/re/saves.md, "The hero's quest bits"); zeros in the 10 files |
 
 Compressed sections: a 32-byte prefix `u32 0xBAADC0DE, u32 csize, 24 × 0` + zlib (`78 DA`); inflate yields exactly `size`.
 **Confirmed on every section 2026-10-17** by `tools/analysis/formats/amh_dump.py`: the sections follow the table in slot order, back to back, the last to the end of the file; a stored section is `size` bytes on disk but for 0xC4 (64 bytes for a size of 556).
