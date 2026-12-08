@@ -1732,6 +1732,7 @@ impl Mind {
             listed,
             own,
             ranked,
+            fellow_fights,
         } = *senses;
         let mut thought = Thought::default();
         self.run_timer(dt, (sliding, flight), rng);
@@ -1861,7 +1862,7 @@ impl Mind {
         // One dormant after its shot steps and fidgets as any dormant one does (docs/re/fight.md,
         // "At range: the AI's state 8").
         if idle && !walking && (!self.fighting || self.after_shot()) && !self.to_door {
-            match idle_action(self, here, hero, rng) {
+            match idle_action(self, (here, hero), fellow_fights, rng) {
                 // A hostile one of the guards' mode takes its behaviour instead, its home moved
                 // to the step (#3073).
                 Some(Idle::Step(step)) if self.guards_instead() => self.home = step,
@@ -1872,6 +1873,7 @@ impl Mind {
                     }
                 }
                 Some(Idle::Fidget(fidget)) => thought.fidget = Some(fidget),
+                Some(Idle::Alarm) => thought.alarm = true,
                 None => {}
             }
         }
@@ -4020,6 +4022,10 @@ pub struct Senses<'a> {
     /// `0x40`, not of a champion's levelling alone), which a failed test of the levels spares
     /// outside a group ([`Mind::think`]).
     pub ranked: bool,
+    /// Whether another member of its group fights (`0x46B370`): in the AI's state 4 or 8 with a
+    /// target, or with its strike or its shot playing, whatever its place, which raises the
+    /// group's alarm in its idle action's stead ([`Thought::alarm`]).
+    pub fellow_fights: bool,
 }
 
 /// A creature that an idle hostile creature may take for its foe ([`Senses::foes`]): where it
@@ -4039,8 +4045,10 @@ pub struct Foe {
 pub struct Thought {
     /// It walks home, to this point.
     pub home: Option<Spot>,
-    /// It comes at its target (the AI's state 4), and raises its group's alarm.
+    /// It comes at its target (the AI's state 4).
     pub attacks: bool,
+    /// It raises its group's alarm (`0x46AE70`): at its target where it attacks, else standing
+    /// by its idle action, which only wakes the group's idle members (`0x54EB19`).
     pub alarm: bool,
     /// Its target, the index of a creature of [`Senses::foes`], or `None` for the hero.
     pub foe: Option<usize>,
@@ -4069,17 +4077,27 @@ pub const FUN_COUNT: u16 = 13;
 enum Idle {
     Step(Spot),
     Fidget(Fidget),
+    Alarm,
 }
 
 /// What the idle action makes a creature at `here` do (`0x54EA30`): nothing, before its rolls,
 /// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`) and for a black horse
-/// (`0x54EA61`, #4319); else in one case of ten it fidgets ([`fidget`]), else in one case of four
-/// it steps: within 150 along each axis, or home in one case of four, for a creature of an `Init`
-/// function or the start script; its place turned about the hero by −30° to +30°, for one of an
-/// `Enter` function; `None` otherwise.
-fn idle_action(mind: &Mind, here: Spot, hero: Spot, rng: &mut impl Dice) -> Option<Idle> {
+/// (`0x54EA61`, #4319); its group's alarm, before its rolls too, for a member of a group of which
+/// another member fights (`fellow_fights`, `0x54EAEB`–`0x54EB1E`); else in one case of ten it
+/// fidgets ([`fidget`]), else in one case of four it steps: within 150 along each axis, or home in
+/// one case of four, for a creature of an `Init` function or the start script; its place turned
+/// about the hero by −30° to +30°, for one of an `Enter` function; `None` otherwise.
+fn idle_action(
+    mind: &Mind,
+    (here, hero): (Spot, Spot),
+    fellow_fights: bool,
+    rng: &mut impl Dice,
+) -> Option<Idle> {
     if mind.rides || mind.creature == BLACK_HORSE {
         return None;
+    }
+    if fellow_fights && mind.group.is_some() {
+        return Some(Idle::Alarm);
     }
     if rng.below(10) == 0 {
         return Some(Idle::Fidget(fidget(mind.fun, rng)));

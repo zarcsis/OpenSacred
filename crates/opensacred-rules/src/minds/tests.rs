@@ -2899,6 +2899,7 @@ fn sensing<'a>(d: f32, dt: f32, (seen, moves, held): (bool, bool, bool)) -> Sens
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     }
 }
 
@@ -4884,6 +4885,7 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     // Idle by the hero without a straight line, it goes for the door in its way.
     let mut opener = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -4919,6 +4921,7 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     let mut rider = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
     assert!(
@@ -5065,6 +5068,7 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     for (ranged, ticks) in [(false, 2), (true, 1)] {
         let mut rng = Rng::of(50, 40, 8);
@@ -5154,6 +5158,7 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     // A creature of a script, woken as it is made, with the period 2.5 s.
     let mut goblin = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
@@ -5274,6 +5279,7 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     // A creature of a script, awake as it is made, by the hero: with a straight line it
     // attacks; without, it goes for a door that is found, and is busy with it.
@@ -5332,6 +5338,7 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             listed: &[],
             own: 0.0,
             ranked: false,
+            fellow_fights: false,
         }
     }
     // Awake as it is made; the idle action, where it comes, is a fidget at the roll 0.
@@ -5444,6 +5451,7 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     let ranked = Senses {
         ranked: true,
@@ -6411,12 +6419,12 @@ fn the_idle_action_steps_about_home_or_turns_about_the_hero() {
     let script = Mind::new(at(1480.0, 990.0), 0x1, (false, true), None, SPEEDS, (0, 0));
     let fill = Mind::new(here, 0x1, (true, false), None, SPEEDS, (0, 0));
     let (mut steps, mut homes, mut fidgets) = (0, 0, 0);
-    let step = |mind: &Mind, rng: &mut Rng| match idle_action(mind, here, hero, rng) {
+    let step = |mind: &Mind, rng: &mut Rng| match idle_action(mind, (here, hero), false, rng) {
         Some(Idle::Step(target)) => Some(target),
         _ => None,
     };
     for _ in 0..2000 {
-        if let Some(Idle::Fidget(_)) = idle_action(&script, here, hero, &mut rng) {
+        if let Some(Idle::Fidget(_)) = idle_action(&script, (here, hero), false, &mut rng) {
             fidgets += 1;
         }
         if let Some(target) = step(&script, &mut rng) {
@@ -6448,8 +6456,8 @@ fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
     let horse = Mind::new(here, 0x1, (false, true), None, SPEEDS, (BLACK_HORSE, 0));
     let (mut rng, mut fresh) = (Rng::of(48, 22, 1), Rng::of(48, 22, 1));
     for _ in 0..500 {
-        assert!(idle_action(&rider, here, hero, &mut rng).is_none());
-        assert!(idle_action(&horse, here, hero, &mut rng).is_none());
+        assert!(idle_action(&rider, (here, hero), false, &mut rng).is_none());
+        assert!(idle_action(&horse, (here, hero), false, &mut rng).is_none());
     }
     // No roll taken: the dice go on as fresh ones.
     assert_eq!(
@@ -6459,9 +6467,80 @@ fn a_creature_riding_and_a_black_horse_take_no_idle_action_before_its_rolls() {
     // On foot the rider fidgets and steps again, as any other creature.
     rider.rides = false;
     let acts = (0..500)
-        .filter(|_| idle_action(&rider, here, hero, &mut rng).is_some())
+        .filter(|_| idle_action(&rider, (here, hero), false, &mut rng).is_some())
         .count();
     assert!((50..250).contains(&acts), "{acts}");
+}
+
+#[test]
+fn a_standing_member_raises_its_groups_alarm_while_a_fellow_fights_in_its_idle_actions_stead() {
+    // docs/re/ai.md, "The idle action" (`0x54EAEB`–`0x54EB1E`).
+    let (hero, here) = (at(1000.0, 1000.0), at(1500.0, 1000.0));
+    let member = Mind::new(here, 0x1, (true, false), Some(5000), SPEEDS, (640, 3));
+    let (mut rng, mut fresh) = (Rng::of(48, 38, 4), Rng::of(48, 38, 4));
+    for _ in 0..200 {
+        let action = idle_action(&member, (here, hero), true, &mut rng);
+        assert_eq!(action, Some(Idle::Alarm));
+    }
+    // No roll taken: the dice go on as fresh ones.
+    assert_eq!(
+        [(); 8].map(|()| rng.below(1000)),
+        [(); 8].map(|()| fresh.below(1000))
+    );
+    // No fellow that fights, or no group: its rolls, a step or a fidget now and then.
+    let alone = Mind::new(here, 0x1, (true, false), None, SPEEDS, (640, 3));
+    for (mind, fights) in [(&member, false), (&alone, true)] {
+        let acts: Vec<Idle> = (0..200)
+            .filter_map(|_| idle_action(mind, (here, hero), fights, &mut rng))
+            .collect();
+        assert!(!acts.is_empty() && !acts.contains(&Idle::Alarm), "{acts:?}");
+    }
+    // A rider on its horse returns before the alarm.
+    let mut rider = Mind::new(
+        here,
+        0x1,
+        (false, true),
+        Some(5000),
+        SPEEDS,
+        (BLACK_RIDER, 5),
+    );
+    rider.rides = true;
+    assert!(idle_action(&rider, (here, hero), true, &mut rng).is_none());
+    // Through its thought, the hero walking 600 off, whose look wakes it not: the alarm in its
+    // idle action's stead, no target taken up, neither a step nor a fidget.
+    let mut standing = Mind::new(
+        Spot::default(),
+        0x1,
+        (true, false),
+        Some(5000),
+        SPEEDS,
+        (640, 3),
+    );
+    let senses = Senses {
+        fellow_fights: true,
+        ..sensing(600.0, 0.0, (true, true, false))
+    };
+    for _ in 0..60 {
+        let thought = standing.think(&senses, |_| true, || false, |_| true, &mut rng);
+        assert!(thought.alarm && !thought.attacks, "{thought:?}");
+        assert!(
+            thought.step.is_none() && thought.fidget.is_none(),
+            "{thought:?}"
+        );
+        assert!(!standing.fighting());
+    }
+    // The hero out of its range: no idle action, no alarm.
+    let thought = standing.think(
+        &Senses {
+            fellow_fights: true,
+            ..sensing(RANGE, 0.0, (true, false, false))
+        },
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!(!thought.alarm);
 }
 
 #[test]
@@ -6609,6 +6688,7 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         listed: &listed,
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     let thought = goblin.think(&senses, |_| true, || true, |_| true, &mut Rng::of(1, 2, 3));
     assert!(thought.attacks && goblin.fighting);
@@ -6676,6 +6756,7 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     let mut rng = Rng::of(30, 73, 1);
     let attacks = |mind: &mut Mind, rng: &mut Rng| {
@@ -6707,6 +6788,7 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     // A plain hostile one steps about, beyond its wake's reach.
     let mut rng = Rng::of(30, 73, 1);
@@ -6794,6 +6876,7 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     // The hero's look gives it the idle action alone, without bit 0.
     let thought = bear.think(&senses, |_| true, || true, |_| true, &mut rng);
@@ -6927,6 +7010,7 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     let bear = || {
         let mut bear = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (537, 6));
@@ -7090,6 +7174,7 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         listed: &listed,
         own: 600.0,
         ranked: false,
+        fellow_fights: false,
     };
     let mut hunter = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (189, 6));
     hunter.side = 2;
@@ -7158,6 +7243,7 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
         listed: &[],
         own: 0.0,
         ranked: false,
+        fellow_fights: false,
     };
     // A goblin made by a fill, not woken, sent at the hero.
     let fighting = || {
