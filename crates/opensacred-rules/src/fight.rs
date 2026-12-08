@@ -525,6 +525,41 @@ pub fn experience_with(
     whole(x.max(1.0))
 }
 
+/// The `Creature.pak` class whose creatures earn of a player's hero they kill (`0x426B70` at
+/// `0x533547`, `0x57D93D`).
+pub const HERO_KILLERS_CLASS: u8 = 10;
+/// The fixed amount's part by which the experience of its level's span is divided
+/// (`0x57D9A4`–`0x57D9B3`).
+const HERO_KILL_SHARE: u64 = 3;
+/// The fixed amount's least, added to its share of the span (`0x57D93D`–`0x57D9C5`).
+const HERO_KILL_LEAST: u64 = 500;
+/// The marks of its flags word (`+0x1F4`) by which a killer earns no fixed amount
+/// (`0x57D8A1`–`0x57D8C5`): a raised one's ([`crate::casts::RAISED`]) and a follower's
+/// ([`crate::minds::FOLLOWS`], [`crate::minds::ESCORTED`]).
+const UNPAID_MARKS: u32 = crate::casts::RAISED | crate::minds::FOLLOWS | crate::minds::ESCORTED;
+
+/// What a creature that kills a player's hero by a strike earns (`0x53351E`–`0x5335D8`;
+/// docs/re/fight.md, "The hero's levels"): nothing unless it is of [`HERO_KILLERS_CLASS`]; then
+/// `⌊(X(L) − X(L − 1))/3⌋·(d + 1) + 500` of its own level `L` and the difficulty `difficulty`,
+/// `d` 0 on bronze, with none of a kill's factors (`0x57D93D`–`0x57D9C5`); 1 where it fails a gate
+/// (`0x57DFE2`–`0x57DFF7`): a mark of its flags word `flags`, a master (`follows`), or a hero
+/// that does not take it for a foe or a killer dying (`foe`, `0x548F60` at `0x57D8FC`–`0x57D904`).
+pub fn hero_killers_experience(
+    (class, level, flags): (u8, u32, u32),
+    (follows, foe): (bool, bool),
+    difficulty: Difficulty,
+) -> u32 {
+    if class != HERO_KILLERS_CLASS {
+        return 0;
+    }
+    if flags & UNPAID_MARKS != 0 || follows || !foe {
+        return 1;
+    }
+    let span = (level_end(level) - level_start(level)) / HERO_KILL_SHARE;
+    let times = u64::try_from(difficulty.index()).unwrap_or(0) + 1;
+    u32::try_from(span * times + HERO_KILL_LEAST).unwrap_or(u32::MAX)
+}
+
 impl Rules {
     /// The levels' weighing's terms of the balance: `UnterExpAnteil`, `UnterExpVoll` and
     /// `ObereEXPVoll` ([`weighing`]).

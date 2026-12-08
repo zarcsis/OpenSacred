@@ -5323,6 +5323,7 @@ fn kill_by(killer: Entity) -> fight::Kill {
         level: 1,
         rank: fight::Rank::Common,
         earns: true,
+        fixed: None,
     }
 }
 
@@ -5362,6 +5363,22 @@ fn a_ridden_horses_kill_goes_to_the_horse_at_its_level_and_to_its_rider_the_same
         fight::level_start(30) + earned
     );
     assert_eq!(world.resource::<fight::Experience>().points, earned);
+}
+
+#[test]
+fn a_heros_kill_gives_its_killer_its_fixed_amount_as_it_is() {
+    let mut app = earning();
+    let world = app.world_mut();
+    let killer = horse_of_30(world);
+    world.write_message(fight::Kill {
+        fixed: Some(1_466),
+        ..kill_by(killer)
+    });
+    app.update();
+    assert_eq!(
+        app.world().get::<fight::Points>(killer).unwrap().0,
+        fight::level_start(30) + 1_466
+    );
 }
 
 #[test]
