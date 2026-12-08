@@ -2761,7 +2761,7 @@ impl Mind {
                 let reaches = d.floor() < 2.0 * reach.floor();
                 if self.mark() == casts::DRYAD_LANDED {
                     if !reaches {
-                        return (!self.ranged).then(|| self.takes_dryads_bow(rng));
+                        return (!self.ranged).then(|| self.takes_a_bow(rng));
                     }
                     self.phase = None;
                     return None;
@@ -3719,19 +3719,9 @@ impl Mind {
         Pursues::ToMelee(weapon)
     }
 
-    /// A dryad's bow taken (`0x4D4A80`): its state the ranged one, a bow of [`casts::DRYADS_BOWS`]
-    /// by a coin into its left hand (#2566).
-    fn takes_dryads_bow(&mut self, rng: &mut impl Dice) -> Pursues {
-        let bow = casts::DRYADS_BOWS[usize::from(rng.below(2) != 0)];
-        match self.takes_a_bow(rng) {
-            Pursues::TakesBow(_) => Pursues::TakesBow(bow),
-            other => other,
-        }
-    }
-
-    /// It takes a bow again (`0x4D4A80`): `BOW_LONG` or `BOW_SHORT` by a coin ([`bow`]) in its
-    /// left hand, its right hand emptied, the bit cleared, and it fights at range (the AI's state
-    /// 8, deciding).
+    /// It takes a bow again (`0x4D4A80`), a landed dryad too (#2566): `BOW_LONG` or `BOW_SHORT`
+    /// by one coin ([`bow`], #4400) in its left hand, its right hand emptied, the bit cleared, and
+    /// it fights at range (the AI's state 8, deciding).
     fn takes_a_bow(&mut self, rng: &mut impl Dice) -> Pursues {
         self.takes_bow = false;
         self.ranged = true;
