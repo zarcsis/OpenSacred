@@ -27,7 +27,7 @@ use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use opensacred_data::netscript::{Body as RecordBody, Record, Value};
 use opensacred_rules::containers::{Content, Fill, Opening};
-use opensacred_rules::minds::{OPENS_WITHIN, opens_within};
+use opensacred_rules::minds::opens_within;
 
 use crate::attack::{self, Aim};
 use crate::frame::{Control, Step, Unpaused};
@@ -583,7 +583,7 @@ fn whole(value: f32) -> i32 {
 }
 
 /// Whether a hero standing at `hero` opens the container at `container`: within
-/// [`OPENS_WITHIN`] of it on the ground, rounded ([`opens_within`]), and with a straight way from
+/// [`OPENS_WITHIN`](opensacred_rules::minds::OPENS_WITHIN) of it on the ground, rounded ([`opens_within`]), and with a straight way from
 /// it to the container (`0x53BEDC`, `0x4FCC80`, `paths::straight`), which lets the container's own
 /// closed cell through as the line's last.
 fn opens_from(hero: Vec3, container: Vec3, walkable: impl Fn(crate::paths::Cell) -> bool) -> bool {

@@ -5290,6 +5290,8 @@ fn a_creature_goes_for_the_nearest_closed_door_that_a_hero_turned() {
     assert!(opens(at(0.0, 0.0), 0, at(300.4, 0.0), 0));
     assert!(!opens(at(0.0, 0.0), 0, at(300.6, 0.0), 0));
     assert!(!opens(at(0.0, 0.0), 0, at(250.0, 200.0), 0));
+    // The distance between the two, away from the origin.
+    assert!(opens(at(1000.0, 0.0), 0, at(1200.0, 0.0), 0));
     assert!(!opens(at(0.0, 0.0), 2, at(10.0, 0.0), 1));
 }
 
