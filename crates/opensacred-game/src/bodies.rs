@@ -323,8 +323,9 @@ fn vanish(
             lies.puddle = false;
             commands.entity(entity).insert(Puddles(corpse.creature));
         }
-        // A big demon's death in its puddle's place, with the violence on or off (`0x53FC5C`).
-        if lies.demon {
+        // A big demon's death in its puddle's place, with the violence on or off, once its dying
+        // clip has ended as the puddle (`0x53FC5C`, #4397).
+        if lies.demon && ended {
             lies.demon = false;
             crate::demon_deaths::spawn(&mut commands, entity, at.translation());
         }
@@ -370,7 +371,11 @@ fn vanish(
             continue;
         }
         debug!("bodies: {entity}, a {}, vanishes", corpse.creature);
-        vanished.write(crate::souls::Vanished { body: entity, at });
+        vanished.write(crate::souls::Vanished {
+            body: entity,
+            at,
+            level: corpse.level,
+        });
         commands.entity(entity).remove::<Lies>();
         gone(&mut commands, entity);
     }
@@ -790,6 +795,48 @@ mod tests {
             assert_eq!(deaths.iter(app.world()).count(), 1);
             assert!(app.world().get::<Puddles>(rises).is_none());
         }
+    }
+
+    #[test]
+    fn a_big_demons_death_comes_once_its_dying_clip_has_ended() {
+        // `0x53FC5C` (#4397): the 919 in its puddle's place, past its dying clip as the puddle.
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .add_message::<crate::souls::Vanished>()
+            .add_systems(Update, (lie, vanish).chain());
+        let node = AnimationNodeIndex::new(1);
+        let mut player = AnimationPlayer::default();
+        player.play(node);
+        let player = app.world_mut().spawn(player).id();
+        app.world_mut().spawn((
+            Corpse {
+                creature: undead::BIG_DEMONS[0],
+                ..corpse(0)
+            },
+            Dies::default(),
+            GlobalTransform::default(),
+            Npc::dying_by(player, node),
+        ));
+        let deaths = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<(), With<crate::demon_deaths::Unmade>>()
+                .iter(app.world())
+                .count()
+        };
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(deaths(&mut app), 0);
+        if let Some(mut player) = app.world_mut().get_mut::<AnimationPlayer>(player) {
+            player.stop(node);
+        }
+        app.update();
+        assert_eq!(deaths(&mut app), 1);
     }
 
     #[test]

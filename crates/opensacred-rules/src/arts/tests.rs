@@ -2414,9 +2414,14 @@ fn the_daemons_breath_slows_bounces_and_lays_a_wall() {
 }
 
 #[test]
-fn a_shot_of_no_clip_looses_its_second_railgun_bolt_past_six_tenths_of_the_loop() {
-    assert!(!second_bolt_due(0.0) && !second_bolt_due(0.5982));
-    assert!(second_bolt_due(0.6) && second_bolt_due(0.6056) && second_bolt_due(0.99));
+fn a_shot_looses_its_second_railgun_bolt_once_its_second_fraction_is_left() {
+    // A slot of no second fraction: past six tenths of the loop, as a stance's was seen.
+    assert!(!second_bolt_due(0.0, 0.0) && !second_bolt_due(0.5982, 0.0));
+    assert!(second_bolt_due(0.6, 0.0) && second_bolt_due(0.6056, 0.0));
+    assert!(second_bolt_due(0.99, -1.0) && !second_bolt_due(0.59, -1.0));
+    // A second fraction `b` of 0.3: once 0.3 of the loop is left (#4398).
+    assert!(!second_bolt_due(0.69, 0.3) && second_bolt_due(0.7, 0.3));
+    assert!(second_bolt_due(0.5, 0.5) && !second_bolt_due(0.49, 0.5));
 }
 
 #[test]

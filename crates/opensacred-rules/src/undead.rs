@@ -73,6 +73,14 @@ pub const DYING_FLAT_OTHERS: std::ops::RangeInclusive<u16> = 229..=233;
 /// The types that take the flat fall once more in a roll of two (`0x53EF90`–`0x53F31D`).
 const FALLING_FLAT: std::ops::RangeInclusive<u32> = 140..=146;
 
+/// Whether `slot` is a dying clip's: a rider's death ([`crate::horses::DEATH`]), 173, 174 or a
+/// flat fall, 228 to 233; a creature that dies while its clip in play is of one is asked no
+/// dying clip, its clip playing on (`0x53EF2A`).
+pub fn dying(slot: u16) -> bool {
+    matches!(slot, crate::horses::DEATH | DYING_A | DYING_B | DYING_FLAT)
+        || DYING_FLAT_OTHERS.contains(&slot)
+}
+
 /// The slot of the dying clip of a creature of the type `creature` that does not ride, whose
 /// model has a clip in a slot where `has` holds it, rolled at each death on `dice`
 /// (`0x53EF90`–`0x53F31D`; docs/re/fight.md, "The bodies' end", "The dying clip"; #3400): 174
@@ -255,6 +263,14 @@ pub fn end(kind: u32) -> End {
 /// Whether the type `kind` is a skeleton warrior, whole or without a part.
 pub fn warrior(kind: u32) -> bool {
     kind == WARRIOR || (HEADLESS..=117).contains(&kind)
+}
+
+/// Whether a creature of the type `kind` whose rise's roll at a strike's death fails bursts at
+/// once with its head's and its arms' parts beside its bones (`0x4E8DA0(1, 2)` at its type's
+/// switch, `0x53305B`): the whole skeleton warrior 32 alone; the others burst with their bones
+/// alone as they lie (`0x4E8DA0(1, 1)`, `0x54233F`).
+pub fn bursts_whole(kind: u32) -> bool {
+    kind == WARRIOR
 }
 
 /// The type that a skeleton warrior of the type `kind` changes into as it rises from a strike's
@@ -880,6 +896,9 @@ mod tests {
         assert_eq!([32, 115, 36, 44, 48].map(gib_set), [3, 3, 1, 2, 0]);
         assert_eq!(end(32), End::Bursts);
         assert_eq!(end(115), End::Bursts);
+        // The whole warrior alone bursts at its strike's switch with its head and its arms.
+        assert!(bursts_whole(32));
+        assert!(![112, 115, 117, 36, 48].into_iter().any(bursts_whole));
         assert_eq!(end(36), End::Bursts);
         assert_eq!(end(33), End::Bursts);
         assert_eq!(end(80), End::Burns);
@@ -939,6 +958,17 @@ mod tests {
         assert_eq!(slot(147, &flat, &[0, 0, 0]), DYING_A);
         // A model with no 173 still gives 173, which plays nothing.
         assert_eq!(slot(76, &[], &[99]), DYING_A);
+    }
+
+    #[test]
+    fn a_death_in_a_dying_clip_is_asked_none() {
+        // A rider's death, 173, 174 and the flat falls 228 to 233 (`0x53EF2A`).
+        for slot in [168, 173, 174, 228, 229, 233] {
+            assert!(dying(slot), "{slot}");
+        }
+        for slot in [0, 167, 169, 172, 175, 227, 234] {
+            assert!(!dying(slot), "{slot}");
+        }
     }
 
     #[test]

@@ -148,16 +148,17 @@ pub(crate) fn again(world: &mut World, (souls, fading): (Vec<SavedSoul>, Vec<Sav
 }
 
 /// A body that vanishes as it has lain its time (`0x53ECA0`'s lying step, `0x541491`): the body,
-/// whose figure its soul takes, and where it lies.
+/// whose figure its soul takes, where it lies and on which level.
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Vanished {
     pub(crate) body: Entity,
     pub(crate) at: Vec3,
+    pub(crate) level: Level,
 }
 
 /// Sends the soul of each body that vanishes: to the hero where his effect 35 holds within
-/// [`SOUL_REACH`] of it, of the health that his 1044 at its level in play gives, else rising where
-/// it lay, homing on nothing.
+/// [`SOUL_REACH`] of it on its level (`0x5ABB20`, #4397), of the health that his 1044 at its level
+/// in play gives, else rising where it lay, homing on nothing.
 fn catch(
     mut commands: Commands,
     mut vanished: MessageReader<Vanished>,
@@ -181,8 +182,13 @@ fn catch(
         let heals = soul_heals(spell, level.unwrap_or(1));
         Some((hero, at.translation, body.level(), heals))
     });
-    for &Vanished { body: from, at } in vanished.read() {
-        let home = catcher.filter(|&(_, to, ..)| (at - to).xz().length() < SOUL_REACH);
+    for &Vanished {
+        body: from,
+        at,
+        level: lies_on,
+    } in vanished.read()
+    {
+        let home = catcher.filter(|&(_, to, level, _)| homes((at, lies_on), (to, level)));
         // It leaves the body's place at its height (`0x5A46B3`).
         let mut soul = commands.spawn((
             Transform::from_translation(at),
@@ -202,6 +208,12 @@ fn catch(
             });
         }
     }
+}
+
+/// Whether a soul that leaves `at` on `level` homes on a soulcatcher at `to` on `on`: within
+/// [`SOUL_REACH`] of it on its own level (`0x5ABB20` through `0x5FF7C0`, #4397).
+fn homes((at, level): (Vec3, Level), (to, on): (Vec3, Level)) -> bool {
+    level == on && (at - to).xz().length() < SOUL_REACH
 }
 
 /// Flies each soul toward the hero's neck and heals him as it reaches him (`0x5A7BB2`,
@@ -318,6 +330,17 @@ impl Plugin for SoulsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_soul_homes_on_a_soulcatcher_on_its_level_alone() {
+        // `0x5ABB20` (#4397): within its reach on its own level, none upstairs.
+        let at = Vec3::ZERO;
+        let near = Vec3::new(SOUL_REACH - 1.0, 0.0, 0.0);
+        assert!(homes((at, None), (near, None)));
+        assert!(!homes((at, None), (near, Some((0, 0, 1)))));
+        assert!(!homes((at, Some((0, 0, 1))), (near, None)));
+        assert!(!homes((at, None), (Vec3::new(SOUL_REACH, 0.0, 0.0), None)));
+    }
 
     #[test]
     fn a_soul_saved_goes_on_to_the_dark_elf_of_its_name_with_its_heals() {

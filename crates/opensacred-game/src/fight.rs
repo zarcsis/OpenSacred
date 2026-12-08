@@ -1498,8 +1498,9 @@ fn mark_undead(
         (None, Some(arms)) => opensacred_rules::fight::marks_undead(&arms.item_values(), kind),
         (None, None) => false,
     };
+    // Of the undead's side (`+0x1F0`, `0x568D70` at `0x569095`, #4512).
     let undead = |mind: Option<&crate::ai::Mind>| {
-        mind.is_some_and(|mind| mind.class == opensacred_rules::undead::CLASS)
+        mind.is_some_and(|mind| mind.side == opensacred_rules::undead::CLASS)
     };
     let undead_marked = struck.undead_marked
         || (hit.fixed_damages().is_none()
@@ -2159,11 +2160,7 @@ fn show(
             at: strike.struck.at + Vec3::Y * NUMBER_ABOVE,
             left: NUMBER_SHOWS,
             text: damage.to_string(),
-            color: if strike.at_hero() {
-                HERO_HIT
-            } else {
-                NUMBER_COLOR
-            },
+            color: number_color(strike.at_hero(), strike.struck.followed),
             label: None,
         },
         DespawnOnExit(AppState::InGame),
@@ -2227,24 +2224,29 @@ fn death(
     // The killing blow's whole damage and its fire's part as it came through, which
     // halves the chance by its roll (`0x532BFC`, #3385).
     let fire = whole(landed.through[1]);
-    let rises = struck.mind.and_then(|victim| {
-        crate::undead::rolls(
+    let fate = struck.mind.map_or(crate::undead::Fate::Dies, |victim| {
+        let fate = crate::undead::rolls(
             &mut dice.0,
             victim,
             rank_of,
             (plain, banished, undead_marked),
             (damage, fire),
             (sets, exorcism),
-        )
-        .inspect(|_| {
+        );
+        if let crate::undead::Fate::Rises(_) = fate {
             crate::undead::drain(
                 commands,
                 (hit.attacker, hit.target),
                 (victim.creature, rules.on_bronze(health.level)),
                 striker.level,
             );
-        })
+        }
+        fate
     });
+    if let crate::undead::Fate::Bursts = fate {
+        commands.entity(hit.target).insert(crate::undead::Bursts);
+    }
+    let rises = fate.rises();
     // A creature that a raising stood up gives no experience (`0x534857`, #1856).
     let raised = struck
         .mind
@@ -2603,14 +2605,18 @@ fn burn(
             Has<Body>,
             Has<Immortal>,
             Option<&crate::ai::Mind>,
-            (Has<Downed>, Has<crate::knock_down::KnockHeld>),
+            (
+                Has<Downed>,
+                Has<crate::knock_down::KnockHeld>,
+                Has<crate::followers::Follower>,
+            ),
         ),
         Without<Dies>,
     >,
     mut struck: MessageWriter<Struck>,
 ) {
     for burn in burns.read() {
-        let Ok((mut health, defender, at, hero_hit, immortal, mind, (downed, knock_held))) =
+        let Ok((mut health, defender, at, hero_hit, immortal, mind, (downed, knock_held, follows))) =
             targets.get_mut(burn.target)
         else {
             continue;
@@ -2665,7 +2671,7 @@ fn burn(
                 at: at.translation() + Vec3::Y * NUMBER_ABOVE,
                 left: NUMBER_SHOWS,
                 text: damage.to_string(),
-                color: if hero_hit { HERO_HIT } else { NUMBER_COLOR },
+                color: number_color(hero_hit, follows),
                 label: None,
             },
             DespawnOnExit(AppState::InGame),
@@ -2924,9 +2930,13 @@ fn items_experience(holding: Option<&Holding>, attributes: [f32; 6]) -> f32 {
 
 /// The hero's state that a creature's fall to it reads ([`kill`], [`terrify`]): whether its
 /// effects banish the undead, its items' and mentoring's and its sets' shares of the experience,
-/// its sets and its items' exorcism, and its fight values for the statistics.
+/// its sets and its items' exorcism, and its fight values for the statistics; and whether the
+/// fall is a last death.
 struct Slayer<'a> {
     banished: bool,
+    /// Whether the creatures it fells die their last death, rolling no rise: the terror's, which
+    /// sets their most health 0 (`+0x4D4`; docs/re/fight.md, "The terror (852)").
+    last: bool,
     bonus: (f32, f32),
     sets: Option<&'a opensacred_rules::set_bonuses::Stats>,
     holding: Option<&'a Holding>,
@@ -2947,6 +2957,7 @@ impl<'a> Slayer<'a> {
         let sets = holding.map(|holding| &holding.0.sets);
         Self {
             banished: potions::banishes(effects),
+            last: false,
             bonus: (
                 killers_bonus(holding, attributes_of(combat), effects),
                 sets.map_or(0.0, |sets| sets.experience()),
@@ -2957,8 +2968,8 @@ impl<'a> Slayer<'a> {
         }
     }
 
-    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`), and
-    /// the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
+    /// Fells `entity` as the hero's kill: its health 0, its rising rolled (`undead::rolls`) but
+    /// in a last death ([`Self::last`]), and the kill's gains as the hero's ([`kills::gains`]): its experience earned but a raised
     /// one's (#1856), counted among the hero's kills (#1611) and in its statistics, none of them
     /// where it rises again; the experience earned.
     fn slay(
@@ -2973,20 +2984,28 @@ impl<'a> Slayer<'a> {
         (worth, rank, combat): (Option<&Worth>, Option<&Ranked>, &Combat),
     ) -> u32 {
         health.current = 0;
-        let rises = crate::undead::rolls(
-            &mut dice.0,
-            mind,
-            rank.map_or(Rank::Common, |rank| rank.0),
-            (true, self.banished, marked),
-            (0, 0),
-            (
-                self.sets,
+        let fate = if self.last {
+            crate::undead::Fate::Dies
+        } else {
+            crate::undead::rolls(
+                &mut dice.0,
+                mind,
+                rank.map_or(Rank::Common, |rank| rank.0),
+                (true, self.banished, marked),
+                (0, 0),
                 (
-                    exorcist(self.holding, None, attributes_of(self.combat)),
-                    rules.rare(opensacred_rules::undead::EXORCISM),
+                    self.sets,
+                    (
+                        exorcist(self.holding, None, attributes_of(self.combat)),
+                        rules.rare(opensacred_rules::undead::EXORCISM),
+                    ),
                 ),
-            ),
-        );
+            )
+        };
+        if let crate::undead::Fate::Bursts = fate {
+            commands.entity(entity).insert(crate::undead::Bursts);
+        }
+        let rises = fate.rises();
         let gains = kills::gains(
             Killer::Hero,
             mind.flags & opensacred_rules::casts::RAISED != 0,
@@ -3031,9 +3050,9 @@ impl<'a> Slayer<'a> {
 /// (`opensacred_rules::fight::terrifies`: none while the hero lies `Downed`, within 800, 400
 /// while the hero walks, its level on bronze's scale at most the threshold that the effect's
 /// value and the hero's level make, of no big type, no boss nor champion by the mark, and no
-/// script holds it) falls at once as the hero's kill (#1125), its weapon thrown down where
-/// `R(0, 100)` falls below the levels' difference (`opensacred_rules::fight::terror_disarms`,
-/// `npcs::disarm`, #2298).
+/// script holds it) falls at once as the hero's kill (#1125), its last death, from which no undead
+/// rises ([`Slayer::last`], #4395), its weapon thrown down where `R(0, 100)` falls below the
+/// levels' difference (`opensacred_rules::fight::terror_disarms`, `npcs::disarm`, #2298).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -3094,7 +3113,11 @@ pub fn terrify(
         return;
     }
     let effects = effects.map(|effects| effects.list()).unwrap_or_default();
-    let slayer = Slayer::of(&effects, holding, hero_combat);
+    // Its falls are last deaths: no undead rises from them (#4395).
+    let slayer = Slayer {
+        last: true,
+        ..Slayer::of(&effects, holding, hero_combat)
+    };
     let walks = body.moving().is_some();
     for &entity in &nearest.hostiles {
         let Ok((transform, mut health, mind, worth, (rank, combat, marked), queued)) =
@@ -3303,13 +3326,18 @@ fn keep_health(
 /// How long a damage's number shows, in seconds: its alpha falls by 60 of its 255 a second from
 /// its start, and it is freed below 0 (`0x41E4D0`, `0x41E520`, #4255); how high over the
 /// target's feet it starts, in world units, and how fast it rises, in the interface's pixels a
-/// second, whatever the zoom (its velocity (0, −25)); its colour over another than the hero and
-/// over the hero (`0x5325BD`).
+/// second, whatever the zoom (its velocity (0, −25)); its colour over a creature, over the hero
+/// and over a creature that follows the hero, a player (`0x5325BD`, the struck one's `+0x251` 1
+/// to 16).
 const NUMBER_SHOWS: f32 = 255.0 / 60.0;
 const NUMBER_ABOVE: f32 = 110.0;
 const NUMBER_RISES: f32 = 25.0;
 const NUMBER_COLOR: Color = Color::srgb(1.0, 1.0, 0.0);
 const HERO_HIT: Color = Color::srgb(1.0, 0.0, 0.0);
+const FOLLOWER_HIT: Color = Color::srgb(1.0, 0.0, 1.0);
+/// How far right of its place a number's box is centred, in the interface's pixels at the zoom
+/// 1, which the zoom divides (`0x41E7D0`, `0x41E590`).
+const NUMBER_RIGHT: f32 = 20.0;
 const NUMBER_SIZE: f32 = 16.0;
 /// The height of the font's capitals at [`NUMBER_SIZE`], in the interface's pixels: a number's
 /// box in the layout is its text's width and this height, 2 pixels larger each way (`0x41E590`).
@@ -3323,6 +3351,28 @@ struct Number {
     text: String,
     color: Color,
     label: Option<Entity>,
+}
+
+/// The colour of a damage's number over its struck one (`0x5325BD`): red over the `hero`, magenta
+/// over a creature that `follows` it ([`crate::followers::Follower`]), yellow over any other.
+fn number_color(hero: bool, follows: bool) -> Color {
+    if hero {
+        HERO_HIT
+    } else if follows {
+        FOLLOWER_HIT
+    } else {
+        NUMBER_COLOR
+    }
+}
+
+/// The upper left corner of a number's box of `size`, its place at `point` in the interface's
+/// pixels, risen `risen` at the camera's `zoom`: centred [`NUMBER_RIGHT`] right of the point,
+/// divided by the zoom, its rise not.
+fn number_corner(point: Vec2, size: Vec2, (risen, zoom): (f32, f32)) -> Vec2 {
+    Vec2::new(
+        point.x + NUMBER_RIGHT / zoom.max(f32::EPSILON) - size.x / 2.0,
+        point.y - risen,
+    )
 }
 
 /// How far a number has risen, in the interface's pixels, and its strength, 1 to 0, with `left`
@@ -3355,16 +3405,20 @@ fn rise(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<AssetServer>,
-    cameras: Query<(&Camera, &GlobalTransform), crate::iso::Eye>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection), crate::iso::Eye>,
     ui_scale: Res<UiScale>,
     mut numbers: Query<(Entity, &mut Number)>,
     mut labels: NumberLabels,
 ) {
-    let Some((camera, view)) = cameras.iter().next() else {
+    let Some((camera, view, projection)) = cameras.iter().next() else {
         return;
     };
+    let zoom = match projection {
+        Projection::Orthographic(ortho) => ortho.scale,
+        _ => 1.0,
+    };
     // Each measured number's time left, its label and its box wanted: its text's width and the
-    // capitals' height, 2 pixels larger each way, centred over its place and risen.
+    // capitals' height, 2 pixels larger each way, centred right of its place and risen.
     let mut wanted: Vec<(f32, Entity, Rect)> = Vec::new();
     for (entity, mut number) in &mut numbers {
         number.left -= time.delta_secs();
@@ -3414,7 +3468,7 @@ fn rise(
         // The window's pixels in the interface's, which `UiScale` scales (`hud::scale`).
         let point = point / ui_scale.0;
         let size = Vec2::new(width, NUMBER_CAP) + 2.0;
-        let corner = Vec2::new(point.x - size.x / 2.0, point.y - risen);
+        let corner = number_corner(point, size, (risen, zoom));
         wanted.push((
             number.left,
             label,

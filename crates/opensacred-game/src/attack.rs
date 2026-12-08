@@ -672,9 +672,15 @@ fn engage(
             // The action tests its hits at its steps, the world's ticks, alone (`0x4EA1F0`); with
             // two weapons it hits twice whatever its clip, each hit of half the share (`0x4EA3F0`,
             // #2748), the hero being of the heroes' class, which takes its second hit (#3686).
+            // A railgun's second bolt once its clip's second fraction is left (`0x4DE20A`, #4398).
             let due = ticked
                 && !arrow
-                && minds::hit_due(striking.fractions, striking.struck, done, class, true);
+                && match striking.bolt {
+                    Some(Bolt::Railgun) if striking.struck == 1 => {
+                        opensacred_rules::arts::second_bolt_due(done, striking.fractions[1])
+                    }
+                    _ => minds::hit_due(striking.fractions, striking.struck, done, class, true),
+                };
             if ticked && striking.loosed {
                 striking.after = Some(striking.after.map_or(0, |after| after.saturating_add(1)));
             }
@@ -711,14 +717,16 @@ fn engage(
             if due {
                 striking.struck += 1;
                 if let Some(bolt) = striking.bolt {
-                    // Its bolts leave at the clip's first hit toward its target, or the point it
-                    // strikes (`0x4DDD2A`, `0x4DE162`, `0x4DE5EC`), which the bolts fly and hit.
-                    if striking.struck == 1 {
+                    // Its first bolt leaves at the clip's first hit toward its target, or the point
+                    // it strikes (`0x4DDD2A`, `0x4DE162`, `0x4DE5EC`), a railgun's second at its
+                    // own tick, which the bolts fly and hit.
+                    let only = u32::from(striking.struck) - 1;
+                    if only < bolt.count() {
                         bolts.write(crate::bolts::Fire {
                             shooter: hero,
                             toward: target.unwrap_or(attack.point),
                             bolt,
-                            only: None,
+                            only: Some(only),
                         });
                     }
                 } else if let (Some(entity), Some(at)) = (attack.target, target)
@@ -862,9 +870,9 @@ fn engage(
             } else if arrow
                 && !attack.held
                 && !attack.goes_on
-                && striking
-                    .after
-                    .is_some_and(|after| minds::strike_ends(true, after, false))
+                && striking.after.is_some_and(|after| {
+                    minds::strike_ends(Some(minds::SHOT_ENDS_AFTER), after, false)
+                })
             {
                 // An unheld shot's action ends at the second tick after its arrow, its clip
                 // playing out (`0x4DFD47`); a click kept meanwhile takes the state 8 at the next
