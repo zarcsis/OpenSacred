@@ -329,3 +329,128 @@ The claims it bears: docs/re/effects.md, "The casts' sights".
 - At 4134,2658 the crown's faded leaves lie by eye over his screen-right arm and shoulder and over the right of the ring, his left side and the ring's left clear of them; at 4132,2658 nothing lies over him or the ring.
 
 The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The light manager's slots probed
+
+**Seen** 2026-11-08 for #2282 in the running original under the driver of #448: a probe of `0x642B90` while the Wood Elf's thorns' plants (848) made their lights.
+- The manager's `+0x04`, its count of the device's lights, was 8.
+
+The claims it bears: docs/re/effects.md, "The systems' Direct3D lights".
+
+## The casts' sights beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448 and in `opensacred-game` beside it: the Mage's fireball and the Daemon's fire form cast in each.
+- The original's Mage: small orange glows at his left hand as he cast, as in the game.
+- The original's Daemon in his fire form: tongues of flame about his raised hands, where the game showed orange sparks at his hands.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## Anducar's demon's cast sights probed
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448: Anducar's demon casting his fire bolt, a probe of the sights' draw `0x776CA0`.
+- His sights were drawn of the style 13, their system's `+0xA9` 2.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## The style 22's twirls by day and by night
+
+**Seen** 2026-12-04 for #4090 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 under the god mode, a goblin warrior 76 of level 1 held two cells off, his 60 at the level 1 made on it; a probe at the twirl's quad `0x777185` reading the system's clock `+0x20A4`; frames by `tools/game/arts.py capture` at 12:00 and at 22:30, `opensacred-game` beside it at 22:30.
+- The twirls were drawn at every frame from 1.535 s after the order, their clock then 1.82, to the probe's end at 6.0 s, their clock 7.16 to 7.18.
+- By day the frames do not show them.
+- At 22:30 a warm orange-brown brightening of the ground at his feet showed from 1.6 s, wide, smaller at 4.0 s with faint red rays, faint at 6.0 s and gone by 9.0 s; the hell disk's light lay over him from 3.2 s.
+- At 2.0 and 2.8 s a dark-brown ring with a star in it lay on the ground some 1.5 cells from him toward the goblin, beside the goblin while the hell disk circled its head.
+- The game's frames at 22:30 showed a warm brightening at his feet at 4.0 and 6.0 s, gone by 9.0 s; at 1.4 s a pale grey star on the ground at his feet, white by night, its hell disk drawn white in its rest pose in its first frame, where the original's showed the disk at his shins over a faint dark-brown star.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## The greed's stars in the first frames beside the game's
+
+**Seen** 2026-12-03 for #4084 in the running original under the driver of #448 and in `opensacred-game` beside it: the Dwarf of level 1 making his 55 on himself.
+- The original's frames: 10 to 40 gold pixels about his upper body.
+- The game's: 130 to 250, its stars larger and down to his legs.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's sparks probed
+
+**Seen** 2026-12-04 for #4084 in the running original under the driver of #448: `load all-arts-dwarf` at 4133,2657 at 12:00 under the god mode, a goblin warrior beside him, `arts make 55` on himself; frames at 2.0, 2.8 and 4.0 s after the order at the zoom 1.
+A second Frida session read after the particles' update `0x7BB660` the dead slots' count `+0x2080`, the vector `+0x68`, the clock, the position and the origin, and each particle that the billboards draw at `0x761F87`.
+- The object 1155 came 1.17 s after the order; its vector held 100 slots, of which 12, 26, 41 and 45 lived at its clock's 0.12, 0.22, 0.32 and 0.43 s, and 45 or 46 from then on.
+- Its position and its origin were one point, the neck, 37 to 42 units over the ground, the cell's height 0.
+- Each particle's place relative to it: its `y` within −18 and +18 and its `z` within −35 and +5, from about 3 to 47 units over the ground; the sizes 1.1 to 5.3, the mean 3.0; each drawn twice, the gold at its size and the white at 0.4 of it, some 92 quads a frame.
+- The frames: some 8 to 12 small four-pointed gold stars at once, each a bright core of 2 or 3 pixels in a star some 7 pixels across, from his head and shoulders down to his belt, none over his legs.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's stars beside the game's
+
+**Seen** 2026-12-04 for #4084 by `tools/game/arts.py capture` in the running original and in `opensacred-game` (its build of the same day): `load all-arts-dwarf` at 4133,2657 at 12:00, the zoom 1, `arts make 55` on himself, frames at 1.5, 2.0, 2.8 and 4.0 s after the order.
+- The original's Dwarf stood turned from the camera, the game's toward it.
+- Stars at once: 10, 9, 6 and 7 in the original against 12, 8, 9 and 10 in the game.
+- The original's cores peaked near (236, 242, 197), the game's at 255 in every channel; the original's bright blobs covered 10 to 20 pixels, the game's 20 to 47, its large bright stars 2.5 to 3 times as many.
+- The original's stars showed at his outline about his head and shoulders, the game's over his face, beard and chest.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's stars in three facings
+
+**Seen** 2026-12-04 for #4084 by `tools/game/arts.py capture --setup` in the running original and in `opensacred-game` of #4148, both at 1024 × 768 and the zoom 1, the game at the detail 2: `load all-arts-dwarf` at 12:00, a step of one cell, 2.5 s standing, then `arts make 55` on himself; frames at 1.5 to 4.3 s after the order.
+A white core is a blob whose red and green are 235 or more and whose blue rose 70 or more over the frames' median.
+
+| Step, cell, facing | The original | The game |
+|---|---|---|
+| `go +1,+1`, 4134,2658, the camera (eight frames each) | 16.6 white cores a frame, of 88 pixels; 278 gold pixels, some 65 his own lit colours; some 7 stars at once to the eye; the cores' places' standard deviation 11 pixels across, 27 up and down | 18.2, of 87 pixels; 308 gold pixels, some 65 his own; some 9 stars; 23 across, 23 up and down |
+| `go +1,-1`, 4134,2656, the screen's right (eight frames) | 2.2; the stars about as many to the eye, dim gold with no white core | 18.5, bright |
+| `go -1,+1`, 4132,2658, the screen's left | 29.4 | 23.0 |
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's draw probed in three facings
+
+**Seen** 2026-12-04 for #4160 in the running original under the driver of #448, the setup of "The greed's stars in three facings", each facing from a fresh load; a second Frida session.
+- `0x405C90`, `0x7BB830` and `0x761B00` traced over some 15 frames, turned right and turned left: in each frame five models were drawn before the greed's draw and its two passes of `0x761B00`, turned left a sixth after them.
+- At each billboard's colour's write (`0x7622BD`: its colour, its particle's size and life, its ramp and two corners, some 50 quads a frame), turned right and turned left: the gold pass's colours averaged (173, 119, 13) and the white's (197, 197, 197), the sizes 3.1 and 3.3, the white quad's half side 0.4 of the gold's, the quads facing the camera alike.
+- The level-up's 500 places (`0x7680E8`) and the greed's position (`0x7BB620`) in each facing: the neck 38 to 41 units over his feet; the box's centre, 15 below it, within 1.5 units across and 1.5 along the line of sight of the centroid of his figure's places in all three facings; his head's and beard's places 6.5 units before the neck whichever way he faced.
+- The billboards' depth test turned off by turning `0x761B00`'s `0x643430(1, 1)`, at its return `0x761B5B`, into `(1, 0)`, eight frames of the same cast before and eight after: the white cores a frame 2.4 with the test and 1.6 without it turned right, 23.9 and 32.8 turned left, 13.5 and 15.1 facing the camera; without the test his stars over his figure pale yellow with no white core.
+- At 4134,2656 the leaves of the crown of a tree of a later row showed over his figure, faded about him, the cores under them dimmed to some 200 of 255; the pixels a frame of 250 or more in every channel about him were 2 or 3 turned right, with the test and without it, against 54 and 101 turned left.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The flashes of the variants 0, 6 and 8
+
+**Seen** 2026-11-22 for #3081 in the running original under the driver of #448: the Seraphim's new game, the view at its closest, `zoom 0.5`, frames at set times after a probe's record; the probes, the items worn and the counts are in docs/re/fight.md, "The poison", "The rare effects" and "The undead that rise again".
+- The variant 6 at a poison's strike, on the hero and on a goblin warrior of the size 25: at 0.03 s small bright green glints all over the figure, which swelled and climbed; a green rim about the whole outline at 0.13 s, a halo about the upper body at 0.27 and 0.37 s, near white where the glows crowded, a green cloud over the head at 0.45 s, nothing at 0.53 s.
+  The body hid the glows behind it and stood dark within its halo.
+  Of the 12,000 pixels that the hero's halo turned greener at 0.37 s, 7,000 held a green of 250 or more, its top climbing 93 pixels in 0.42 s; the goblin's halo covered 5,900 pixels and climbed 40.
+  At 00:00 the ground was dark and the halo as bright as at 12:00, 12,900 pixels with 6,800 of them whole.
+- The variant 0 in the critical hit's red, (255, 32, 32): sparks over the goblin's whole figure from 0.03 s, red at their rim and yellow-white where they crowded, staying where they were made as the goblin was knocked aside.
+  A bright heap on the ground at 0.6 s, up again about the figure's middle at 0.9 and 1.4 s, smaller, a few at the feet at 2.4 s and none at 3.2 s; the objects ended 3.4 and 3.5 s after their making.
+- The variant 0 in 842's red, (240, 64, 64), at an alpha of 38 and of 25 of 255: over the hero's own figure, as bright as the critical hit's of a whole alpha, the same red rim and yellow-white middle; a flash at every strike, the sparks of one still falling as the next was made.
+- The stun of 862's burning light: three bursts beside the goblin's head and shoulders at 0.05, 0.22 and 0.40 s, each a white ball as it was made, which scattered into small pale blue sparks, fell, and were gone 1.2 s after the stun.
+- The variant 8 at three magic skeletons 48 that died their last death in one frame: pale blue-white flames taller than a skeleton from 0.5 to 1.0 s after the death, gone at 1.6 s, a black scorch left under each and no corpse.
+- Not seen: 846's white flash, the variant 9, the glows of the effects 62 and 31, and a rider's second flash at its mount.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes" and "The burning light and the holy conversion"; docs/re/fight.md, "The rare effects".
+
+## The type 56's dash figures
+
+**Seen** 2026-12-04 for #4133 in the running original under the driver of #448: `load all-arts-vampiress` at 4133,2657 at 12:00 under the god mode, a type 56 of level 10 made hostile 8 cells west by the driver's `spawn`, dashing at her (docs/re/ai.md, "The other marks"); frames at the zoom 1.
+- The 24 figures of a dash of four ticks made one streak, which fell and spread into a pink sheet on the ground, gone by 2.6 to 3 s.
+- Its lone sparks were round, some 15 pixels across, red at their rims with a white middle.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The Vampiress's dash figures counted
+
+**Seen** 2026-12-04 for #4148: the original's frames of the Vampiress's 1028 of #4126 (docs/re/arts.md, "The Vampiress's": `load all-arts-vampiress` at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2, recorded running free at 1024 × 768) beside `opensacred-game`'s by `tools/game/arts.py capture` at 12:00 in a release build of #4148 and its frames before #4148.
+The same box over her three figures at 0.35, 0.5, 0.8, 1.2 and 1.6 s after the order; a white pixel one whose every channel is 220 or more.
+
+| Frames | White pixels | Red pixels |
+|---|---|---|
+| The original's | 3,209, 2,462, 1,618, 1,062, 228 | 3,793 to 1,916 |
+| The game's of #4148 | 3,320, 2,794, 2,019, 1,430, 269 | 4,749 to 3,157 |
+| The game's before | 918, 618, 267, 128, 25 | 6,107 to 4,032 |
+
+- The game's figures of #4148 were as broad as the original's to the eye; its frames of the Daemon's 60 and the Dwarf's 55 so captured showed no change to the eye beside the original's.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
