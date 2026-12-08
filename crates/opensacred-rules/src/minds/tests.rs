@@ -1963,7 +1963,15 @@ fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
     // It stands none after it, deciding again at its next tick (#4660).
     assert_eq!(footer.stands, 0);
     // Its deadline renewed as the casters', from the clock's whole second: none while it runs.
-    assert!(footer.cast_deadline > 50.0);
+    let sight = cast(Some(0.5));
+    let renewed = sight.now.floor()
+        + f64::from(casts::deadline(
+            footer.level,
+            sight.elite,
+            sight.hostiles,
+            0,
+        ));
+    assert!((footer.cast_deadline - renewed).abs() < 1e-9);
     assert_eq!(decide(&mut footer, Some(0.5), true, vec![0, 0]), None);
     // Nor without a straight line, nor with its deadline more than 100 s ahead.
     let mut footer = fighting(351);
