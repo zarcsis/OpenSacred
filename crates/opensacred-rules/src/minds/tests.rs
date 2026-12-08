@@ -1216,6 +1216,28 @@ fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fight
 }
 
 #[test]
+fn the_dryad_druid_blinks_about_its_target_and_decides_again_two_seconds_after() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        now: 50.4,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let mut druid = fighting(casts::DRYAD_DRUID);
+    let decided = druid.cast(
+        &hornets_sight(300.0, true),
+        &cast,
+        || true,
+        &mut Script::new(vec![]),
+    );
+    assert!(
+        matches!(decided, Some(Pursues::DruidBlinks { .. })),
+        "{decided:?}"
+    );
+    // The deadline's whole second, then two.
+    assert_eq!(druid.cast_deadline, 50.0 + casts::DRUID_DEADLINE);
+}
+
+#[test]
 fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     use crate::spawning::Script;
     let cast = CastSight {
