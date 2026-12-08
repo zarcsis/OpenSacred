@@ -55,15 +55,16 @@ fn whole_degrees(degrees: f64) -> i32 {
 }
 
 /// The points the split tries for the new creature, in turn (`0x56F0B7`–`0x56F164`): `reach` from
-/// the attacker's place `from` along each of the angles `heading`, `heading + 1`, … in whole
-/// degrees, [`TRIES`] of them, which the cosine and the sine take as radians, so that two tries
-/// lie some 57° apart.
+/// the attacker's place `from` in whole units along each of the angles `heading`, `heading + 1`,
+/// … in whole degrees, [`TRIES`] of them, which the cosine and the sine take as radians, so that
+/// two tries lie some 57° apart; each coordinate cut toward 0 to whole units.
 pub fn places(from: Spot, heading: i32, reach: f32) -> impl Iterator<Item = Spot> {
+    let (x, y) = (from.x.trunc(), from.y.trunc());
     (0..TRIES).map(move |step| {
         let angle = f64::from(heading + step);
         Spot::new(
-            from.x + reach * narrow(angle.cos()),
-            from.y + reach * narrow(angle.sin()),
+            (x + reach * narrow(angle.cos())).trunc(),
+            (y + reach * narrow(angle.sin())).trunc(),
         )
     })
 }
@@ -126,11 +127,18 @@ mod tests {
         let tried: Vec<Spot> = places(Spot::new(100.0, 200.0), 0, 130.0).collect();
         assert_eq!(tried.len(), 360);
         assert_eq!(tried[0], Spot::new(230.0, 200.0));
-        let second = tried[1];
-        assert!((second.x - (100.0 + 130.0 * 1.0_f32.cos())).abs() < 1e-3);
-        assert!((second.y - (200.0 + 130.0 * 1.0_f32.sin())).abs() < 1e-3);
+        // 100 + 130 cos 1 = 170.24, 200 + 130 sin 1 = 309.39.
+        assert_eq!(tried[1], Spot::new(170.0, 309.0));
+        // 10 cos 2 = −4.16 and 10 sin 2 = 9.09, cut toward 0.
         let from_two: Vec<Spot> = places(Spot::default(), 2, 10.0).take(1).collect();
-        assert!((from_two[0].x - 10.0 * 2.0_f32.cos()).abs() < 1e-4);
+        assert_eq!(from_two[0], Spot::new(-4.0, 9.0));
+    }
+
+    #[test]
+    fn the_split_tries_its_points_from_the_attackers_place_in_whole_units() {
+        // The place 100.9 cut to 100, then 100 + 26.9 = 126.9 cut to 126: not 127.
+        let tried: Vec<Spot> = places(Spot::new(100.9, 200.9), 0, 26.9).take(1).collect();
+        assert_eq!(tried[0], Spot::new(126.0, 200.0));
     }
 
     #[test]
