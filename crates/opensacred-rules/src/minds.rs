@@ -3037,7 +3037,9 @@ impl Mind {
     /// rolls ([`Self::comes_on_runs`]), after the hero as it moves; nearer, it steps back to the
     /// band's middle off its own place ([`step_off`]), steered by the hero as it goes, striking at
     /// once in the band, and strikes where it stops, the hero still nearer (the sub-state 2,
-    /// [`Self::stepped`]); else it stands in the band, turned to the hero, where it strikes
+    /// [`Self::stepped`]); moving so after a tick of the mirror's and one beyond the band, it is
+    /// steered to the band's middle by the step's counters, then strikes at once
+    /// ([`Pursues::Steers`]); else it stands in the band, turned to the hero, where it strikes
     /// (#280), and decides again when the strike ends (`0x4E81EB`–`0x4E81FA`): at once when the
     /// strike chains, else once it has waited
     /// ([`Self::ends_strike`]). Deciding, the second, third or fourth of the hero's list of
