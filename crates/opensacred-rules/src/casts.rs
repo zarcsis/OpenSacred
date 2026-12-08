@@ -1028,6 +1028,7 @@ pub fn art_turn(creature: u32, art: u16) -> f32 {
         0.0
     }
 }
+
 /// How far beyond its reach a creature makes the arts of its special: the ice elf champion's
 /// (`0x4D8133`), the dark elves' (`0x4D7FBA`) and the type 701's (`0x4D78E7`).
 pub const SPECIAL_ARTS_REACH: f32 = 30.0;
@@ -2151,6 +2152,8 @@ mod tests {
     fn the_type_701s_attacke_alone_turns_off_its_target() {
         use super::{ATTACKE_TURN, GENERIC_ATTACKE, GENERIC_HARDHIT, art_turn};
         assert_eq!(art_turn(701, GENERIC_ATTACKE), ATTACKE_TURN);
+        // Some 45°, counter-clockwise on the screen.
+        assert!((art_turn(701, GENERIC_ATTACKE).to_degrees() + 45.26).abs() < 0.01);
         assert_eq!(art_turn(701, GENERIC_HARDHIT), 0.0);
         assert_eq!(art_turn(127, GENERIC_ATTACKE), 0.0);
     }
