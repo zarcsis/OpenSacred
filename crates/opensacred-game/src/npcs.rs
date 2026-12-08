@@ -1224,6 +1224,9 @@ fn hands(items: &[(u8, Option<u8>)]) -> Vec<Option<Hand>> {
 
 /// The items of `worn` that a weapon set's halves hold, each of its `gear`, in its half's hand:
 /// the half 0 the left, the half 1 the right (`0x6E1690`, #3964).
+// Not followed (#4762): the original moves a left hand's item whose model lacks
+// `Bone_weapon_02` into an empty right hand (`0x5555F3`) and writes the kind 1 into its type's
+// record (`0x555611`).
 fn in_halves(worn: &[Worn], gear: &HashMap<u32, Gear>) -> Vec<InHand> {
     worn.iter()
         .filter_map(|worn| {
@@ -9783,6 +9786,8 @@ pub fn animate(
 /// clips by their nodes, which the new graph gives to others, and they go first: a stale stance
 /// looping on at what is now the dying clip's node made a corpse replay its death on and on, as
 /// `AnimationPlayer::start` keeps an active clip's repeat (#1538).
+// Not followed (#4764): the original starts a first looped clip played without a blend up
+// to 0.5 s into its loop (`0x593229`).
 fn first_clip(
     player: &mut AnimationPlayer,
     node: AnimationNodeIndex,
@@ -12016,7 +12021,7 @@ enum Until {
     Idle,
     /// `0x5C`: until it stands idle, while it is busy.
     Busy,
-    /// `0x5D`, `0x5E`: a variable's bit (not followed: done at once).
+    /// `0x5D`, `0x5E`: a variable's bit, done at once: no tree's `Wait` carries either.
     Bit,
     /// `0x5F`: a number of seconds of the real clock, of hundredths where negative, counted from
     /// the record's whole second or hundredth; the deadline in seconds once the record ran.
@@ -13096,7 +13101,8 @@ fn morph(
 /// What an `ActObj` does to the trigger of the object `object`'s door, as a `SetObjState` would
 /// (`0x4A4310`, the step `0x59E9D5`; #1827): opening, the trigger's bar (`0x8000`) cleared and its
 /// open bit set, the door swinging open (the object's slot 170); closing, the open bit cleared, the
-/// door swinging shut (171). A mount mounted or left (`0x4266F0`) is not followed.
+/// door swinging shut (171). A mount mounted or left (`0x4266F0`) is left out: no
+/// record of the trees names one.
 fn act_on(object: &str, open: bool) -> crate::scripts::ObjState {
     crate::scripts::ObjState {
         name: object.to_owned(),
@@ -14793,8 +14799,8 @@ pub struct Strikes {
 }
 
 /// An NPC's strike as a save keeps it (#3759): its target by its name, the hits it has struck and
-/// its shot's state; a load plays its clip again from its start, as the original's load plays the
-/// slot in play anew, so that a strike saved before its hit hits once and one saved after it hits
+/// its shot's state; a load plays its clip again from its start at its own rate, as the original's
+/// load plays the slot in play anew (docs/decisions/fight.md, "Clips at their own rate after a load"), so that a strike saved before its hit hits once and one saved after it hits
 /// no more (docs/re/saves.md, "What a load gives back of the doings").
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedStrikes {

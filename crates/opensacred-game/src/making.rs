@@ -1952,9 +1952,12 @@ fn make(
         // A walk ordered while it plays takes the action from it at the next tick of the
         // world, before its act or after it, and the hero walks off (`0x4EE030`); while the
         // maker's `+0x200` bit `0x10` holds, and while a flight carries the hero, the walk is
-        // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123).
+        // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123), but in the
+        // Dark Elf's leap, which sets no bit: there it walks on from the landing (`hero::run`;
+        // docs/re/arts.md, "The click after the act").
         if body.ordered() {
-            if arts::walk_lost(making.art, playing.struck) || leaps.contains(hero) {
+            let flight_holds = leaps.contains(hero) && playing.style != Style::Panther;
+            if arts::walk_lost(making.art, playing.struck) || flight_holds {
                 body.stop();
             } else if tick.seconds.is_some() {
                 info!("making: a walk takes the action from {}", making.art);
@@ -1973,7 +1976,8 @@ fn make(
         }
         // The clip the hero stands in after the art, of what it holds now.
         let standing = clips.standing(&nearest, holding, (riding, effects));
-        // A loaded save's art plays its clip again from its start (#3764).
+        // A loaded save's art plays its clip again from its start at its own rate
+        // (docs/decisions/fight.md, "Clips at their own rate after a load").
         if std::mem::take(&mut playing.resume) {
             transitions
                 .play(&mut player, playing.node, Duration::ZERO)
@@ -2614,12 +2618,12 @@ fn make(
                 // Below 0.7 left of its clip it leaps to its point in half its clip's time and
                 // starts its regeneration (`0x506770` at `0x507DAA`); its executor ends there, but
                 // the hero's action stays the art's while its clip plays on through the flight and
-                // the landing, and the making ends with the clip.
-                // Not followed (#4746): the original marks its act at its leap, so that a click in
-                // its flight is taken, the strike starting in the air (docs/re/arts.md, "Which
-                // arts end at their act").
+                // the landing, and the making ends with the clip. Its act is its leap
+                // (`0x507E75`), so that a click in its flight is taken, the flight going on under
+                // the strike (docs/re/arts.md, "The click after the act").
                 if playing.struck == 0 && due(1.0 - arts::PANTHER_LEAPS, done) {
                     playing.struck = 1;
+                    playing.act();
                     let to = Vec3::new(playing.point.x, here.y, playing.point.z);
                     commands.entity(hero).insert(Leap {
                         from: here,
@@ -4440,6 +4444,7 @@ pub(crate) fn leap(
         transform.translation = Vec3::new(ground.x, y + up, ground.z);
         if t >= 1.0 {
             commands.entity(hero).remove::<Leap>();
+            debug!("making: {hero}'s flight lands");
         }
     }
 }

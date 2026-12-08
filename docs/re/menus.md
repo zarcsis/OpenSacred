@@ -124,7 +124,9 @@ The descriptions mark words to stand out with `<colorw=FFFFFF80>`, the colour of
 A description stands in a box of 390 × 150 pixels from the column 316 and the row 562, in the panel's letters, its first line's foot on the row 580 and a line every 20 pixels, of the colour (198, 202, 187), its marked words (255, 255, 128), the tag's `FFFF80` (**seen** 2026-10-27, #1146; **hypothesis**: the tag's first byte is the alpha).
 A word stays on its line while it ends short of the box's width, and each line but a paragraph's last spreads its gaps evenly to the width, the last keeping spaces of 5 pixels (**confirmed**, #1221: the Gladiator's and the Dwarf's line breaks reproduced by these rules).
 The chosen hero's own figure shows no description under the cursor; the others' do (**seen**).
+The draw lights the figure of the pedestal chosen (`+0x1D6`) in every mode (`0x70F760`), and the description (`0x70F5C0`) shows for a figure under the cursor other than that one (**confirmed**).
 Start Game starts a game of the chosen class, name and difficulty (`cUI_Character::executeAction(SINGLE_GO) difficulty[%d] hardcore=%d`), from the class's template `Templates\Hero%.2d.ptx` (docs/02 §9), through the loading screen.
+In the mode 0 Start Game starts nothing: its press reaches the accept (`0x70EC50`) whatever its flag 4, and the accept's action 1 (`SINGLE_GO`) returns at once outside the mode 1 (**confirmed**; **seen**, docs/re/evidence/menus.md, "The import's Back: the figure left lit and Start Game inert").
 Back returns to the main menu.
 
 The Underworld Campaign shows the same picture with no class's figures: on the pedestals stand the heroes saved in `save/` (`hero*.pax`, docs/02 §9), each labelled with its name and its level, and the free pedestals are labelled `<empty>`, a click on one doing nothing; the labels are in docs/re/underworld.md, "The pedestals".
@@ -135,7 +137,9 @@ Start Game is greyed until a hero of level 25 or more is chosen; what a chosen h
 
 - The choice is the window `cUI_Character`, made by `0x70C1D0`, whose layout `0x710270` makes its controls (**confirmed**).
 - The interface keeps two: the menus' at the manager's `+0x134` (`0x75A575`), and the game's at `+0xD0` (`cUI_Manager_createGameWindows`, `0x75A159`), which the menu over a game's Export shows (**confirmed**; **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
-- Its mode is the word `+0x390`: 0 and 1 the classes, 5 the export, 6 the export's question over a taken pedestal, 7 the saved heroes of the Ancaria campaign's Import and of the Underworld campaign (docs/re/underworld.md) (**confirmed**; each **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- Its mode is the word `+0x390`: 0 and 1 the classes, 2 to 4 the network's ("The network's modes" below), 5 the export, 6 the export's question over a taken pedestal, 7 the saved heroes of the Ancaria campaign's Import and of the Underworld campaign (docs/re/underworld.md) (**confirmed**; each but 2 to 4 **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- The mode 0's setup (`0x70CD50(0)`, `0x70CE70`–`0x70CF17`) clears Start Game's flag 4, labels the second button Import, enables it where `save/` holds a hero, and asks the next draw to put the classes back on the pedestals (`+0x3C4`, `0x70C710`); it keeps the pedestal chosen (**confirmed**).
+- In the modes 0 and 1 the draw shows Import, the difficulty's box only while Start Game's flag 4 is set, and the name's field (`+0x3B8`) only in the mode 1 (**confirmed**).
 - The pedestal chosen is the byte `+0x1D6`, its slot, or −1 for none (**confirmed**; **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
 - Neither the panel's controls nor the pedestals are among the window's children (`+0x78`), which `cUI_Window2`'s draw (`0x7277B0`) and input (`0x726FF0`) walk (**confirmed**).
 - The layout puts each of the panel's controls into a field of its own and into a second vector of the window, `+0x90` (its begin and end), which neither walks (**confirmed**).
@@ -151,7 +155,7 @@ The panel's controls by their fields, their rectangles as the driver read them o
 | `+0x39C` | `UI_BTN_BACK` | `cUI_Button2` | (368, 698) 96 × 37 |
 | `+0x3A0` | `UI_BTN_TOGGLE`: Import, and back to the classes | `cUI_Button2` | (448, 646) 128 × 37 |
 | `+0x3A4` | `UI_FRAME_DESCRIPTION` | `cUI_Frame` | (320, 583) 384 × 128 |
-| `+0x3A8` | `UI_FRAME_SEP` (made by `0x73A7A0`) | not seen | not seen |
+| `+0x3A8` | `UI_FRAME_SEP` (made by `0x73A7A0`): the rule over the buttons | `cUI_Frame` | (300, 683) 424 × 128 |
 | `+0x3AC` | `UI_FRAME_TRANSITION` | `cUI_Static2` | (300, 563) 424 × 168 |
 | `+0x3B0` | `UI_BTN_HARDCORE` | `cUI_Button2` | (680, 570) 35 × 36 |
 | `+0x3B4` | `UI_CHAR_ERASE_TOOLTIP`: the erase button | `cUI_Button2` | (680, 578) 16 × 16 |
@@ -160,6 +164,9 @@ The panel's controls by their fields, their rectangles as the driver read them o
 | `+0x3C0` | the buttons' default name, `DEFAULT_BUTTON` (`0x72A8F0`), its tooltip `UI_CHAR_RENAME` | `cUI_Button2` | (320, 578) 16 × 16 |
 
 - A button's flag 4 takes a press: the export's Export has it clear until a pedestal is chosen, as Start Game until a hero is (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- `UI_FRAME_SEP` is a frame of the style 2 that the layout places with its flag 4 alone, its flag 1 clear (`0x710784`); it is the rule across the panel over the buttons ("The choice of the hero" above) (**confirmed**; its rectangle and flags **seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
+- The choice's draw renders it every frame in every mode (`0x70FA40`), the field's one reader besides the layout (**confirmed**: `0x7107A5` stores it, `0x7107F1` pushes it to `+0x90`); the rule showed in the modes 0, 1, 5 and 7 (**seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
+- A press on a pedestal whose event's byte `+0x12` is set runs the accept (`0x70EC50`) once the pedestal is chosen, as Start Game's press does (`0x70EE60`, **confirmed** by code; **hypothesis**: the byte marks a double click; not seen).
 - The eight pedestals are windows of their own, `cUI_NetGranny` named `UI_WND_GRANNY`, at `+0x1B4 + 4 · slot` (**confirmed**).
 - A pedestal keeps its hero's summary from `+0x2FC`: the level, the class at `+0x300`, and the wins of six difficulties a byte each from `+0x3E9` (docs/re/underworld.md, "The eight slots"; **confirmed**).
 - In the modes 0 and 1 the pedestals hold the classes' templates, in the modes 5 to 7 the heroes of `save/`, `HeroNN.pax` on the slot N, a free one of the level 0 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
@@ -176,10 +183,31 @@ The panel's controls by their fields, their rectangles as the driver read them o
 | 6 | (760, 250) 90 × 220 | Dark Elf |
 | 7 | (860, 345) 90 × 310 | Vampiress |
 
+### The network's modes
+
+The modes 2 to 4 are the network game's choice, none reachable offline (**confirmed** by code unless marked; none seen).
+
+- The network's window (`cUI_Network`, `UI_WND_NETWORK`) keeps a choice of its own at `+0x170`, made by `0x70BF10` in the mode 4, which its page 5 (`+0x158`) shows.
+- The window's kind `+0x154` comes with the interface's event (5, `0x36`, 2, kind): the main menu's LAN sends 3 (`0x71492A`), the closed internet 4 (`0x714B38`) and the open internet 6 (`0x714D3E`); connected, they become 1, 2 and 5.
+- The choice's show (`0x70E8A0`) turns the mode 2 into 4, and 1 and 7 into 0.
+- **The mode 4**, the network's heroes (`0x70D2A9`): Back reads `UI_NET_LOGOUT` and the second button `UI_NET_PLAYER_NEW`.
+  - On the closed internet it posts the profile's event (`0x7F06F0`), labels Start Game `UI_NET_LOBBY`, empties the pedestals (`0x70C6A0(1)`) and takes the heroes from the interface's events of the kind `0xB` (`0x70C7E0`).
+  - On a LAN or the open internet it labels Start Game `UI_NET_LOBBY_LAN` and reads `save/` (`0x70C6A0(5)`); on the open internet it also calls `0x7DC240` and `0x7F3020`.
+  - It draws the second button and a name's field: the editable `+0x3B8` where the rename button `+0x3C0` is shown and pressed in (its flag `0x10`), else the read-only `+0x3BC`; with a pedestal chosen, the rename button with its tooltip and the erase button.
+  - Start Game runs the action 11 on the open internet, 5 on the closed (the hardcore flag from the summary's `+0x3EF` and `+0x3F5`), and 8 on a LAN.
+  - The second button runs the action 10: the slot `+0x1D7` takes the pedestal chosen, and the mode turns to 3 where that pedestal holds a hero, else to 2.
+  - Back runs the action 0, which asks whether to log out (the busy dialog) and calls `0x7F0520`.
+- **The mode 3** asks the busy dialog's `UI_MSG_OVERWRITE_CHAR`: its OK (the answer 2) turns the mode to 2, the other answer back to the mode before (`+0x394`), with the profile's event on the closed internet.
+- **The mode 2**, a new network hero on the slot `+0x1D7` (`0x70D391`), clears the choice, asks the next draw for the classes (`+0x3C4`), focuses the name's field and sets both fields to the profile's name (`0x6F0790`).
+  - Back reads `UI_NET_LOGOUT`, Start Game `UI_NET_OK` and the second button `UI_NET_BACK`; the water shows its reflection, as in the modes 0 and 1.
+  - It draws the second button, the name's field and the hardcore button `+0x3B0` with its tooltip, which takes a press in the mode 2 alone; the name takes keys in the modes 1 and 2.
+  - Start Game runs the action 3, which makes the hero through `0x7F1A50` with the slot + 1 and the class, 8 more for a hardcore hero, copies its files on a LAN or the open internet, and turns to the mode 4; the second button returns to the mode 4 with the profile's event.
+- Outside a network game (`0x182EBEC` clear) the draw, in any mode but 0, 1 and 7, posts the interface's events that show `UI_MAINMENU` (`0x11`) and hide `UI_WND_NETWORK` (`0x12`) (`0x70FDF2`).
+  The export's modes 5 and 6 drew no main menu over a game (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"; **hypothesis**: no window of that name answers within a game).
+
 ### Open
 
-- The choice's modes 2 to 4, and the controls each mode draws and presses (`0x70F760`, `0x70EE60`).
-- `UI_FRAME_SEP` (`+0x3A8`): its class and where it shows.
+- Whether a double click on a figure or a saved hero starts its game (a pedestal's press with its byte `+0x12`, "The choice's controls" above).
 
 ## The water
 
@@ -250,6 +278,7 @@ Read 2026-11-01 (#1687), **confirmed** by code unless marked otherwise, and **se
   While the first button's reaction is 2, the dialog takes P itself (`0x50` or `0x70`): it hides, logs `busydialog: UNPAUSE` and goes on (`0x721380`).
 - **Seen**: P shows the screen darkened, the box and frame of the quit's question, the line in white about the row 367 and an OK alone under it, centred at x 512 about the row 440; Esc does nothing under it; the OK and P again go on.
   P pauses wherever the cursor is, over the taskbar too, and through a talk (**seen** 2026-11-18, #2877).
+- Its other modes and reactions serve the network's and the loading's waits; of its senders in a game of one, those but the pause, the menus' questions and the saves' are not read.
 
 ## The saves' window (`UI_WND_SAVEGAME`)
 
@@ -540,7 +569,6 @@ Read 2026-11-29 for #3987 in the code (**confirmed**) and measured on the origin
 ## In `opensacred-game`
 
 The main menu, its submenus and the choices of the hero follow the sections above (`menu`, `choice`, #1118, #1119).
-Not followed: the Multiplayer submenu's three items, which wait for the multiplayer (M9), stand grey and do nothing (`menu::Item::works`).
 Since #2929 the Extras' Credits roll as "The credits" tells (`credits`): the main menu's picture and water, the lines of the converted `credits2.txt` with the game's texts they name, the Cancel button, Esc and the end back to the Extras (**seen** beside the original's frames: the title, a heading and its names in their colours, 25 pixels apart, and the button lit under the cursor).
 Since #2490 a choice's screen shows whole: black covers it (`choice::Veil`) until its pictures and fonts are there, every figure's scene and items are in place and its meshes have their own materials, and for three frames more, which let the figures' pipelines compile, five seconds at the most; where it filled piece by piece over some twelve frames before, its picture's tiles, then the figures, then their items, the original loads the screen before it shows it.
 The figures' scenes and items take the figures' layer from their first frame (`Propagate` of `RenderLayers`), so that the world's camera never draws one over the black.
@@ -551,13 +579,12 @@ In a game the menu over it's Save Game, red while the interface allows no save (
 Since #1410 the menu over a game is the original's (`esc_menu`): Esc and the taskbar's Options button pause the game under the window at its place, its fill and the standard frame drawn with the choice of the hero's pieces (`choice::frame_about`), its items in Carolingia at the main menu's size, pale and lit white under the cursor (seen: the letters (228, 212, 169), the lit (249, 249, 249)); Options and Save Game open their windows in its place (#1096, #1095), Export since #2554 the choice of the hero in its export mode (docs/re/underworld.md, "When the original writes one"), Continue goes on, and Quit opens the dialog, the screen darkened by half (**estimate**), its box, frame, question and the buttons OK and Cancel at their places (**estimate** to a few pixels), OK leaving for the main menu and Cancel, or Esc, closing it alone.
 Since #1687 the dialog is a module of its own (`busy_dialog`), which the quit's question takes, and the key P (`controls.toml`'s `pause`) pauses a running game under it with the line `UI_BUSY_PAUSE` and an OK alone, the OK or P going on, Esc and the Options button doing nothing under it; P under the menu over a game does nothing.
 Since #3421 Escape on the main menu asks one of the eight questions at random over OK and Cancel, OK quitting (`menu`), and its Quit asks none, as the original's.
-Not followed: the dialog's other modes and reactions, which the network's and the loading's waits take; of the dialog's other senders in a game of one, beside the pause, the menus' questions and the saves', none is read.
 Since #3171 a save of another version stands in the saves' list (`saves::slots`, `saves_window`), its name its header's where that reads, else its file's, of no picture, and its load answered with `UI_BUSY_SAVEGAME_VER` and a Cancel alone, as the original's.
 Since #4095 a save of any version that reads loads, and the row that does not load is a save that does not read: a postcard save of before #4095, or one whose header does not read; a save whose other part does not read as it loads is answered so too, its error in the log (docs/re/saves.md, "For `opensacred-game`").
 Since #2877 Esc and P pause with the pointer over the bar or a window and while a dialogue's window shows, as the original's do: the windows under the pointer and the dialogue's hold back the clicks on the world alone (`frame::Control`), and the keys of the pause and the menus (`frame::Menus`) wait only for what takes the keyboard, the open console, a movie, the scripts' cinema, a purchase's question and the world map.
 Since #2340 the main menu's Options (the menu's screen `Options`), the menu over a game's Options and the key O (`controls.toml`'s `options`) show the options window above (`options`): its background, fills, frames, titles, separators, labels, ticks and round choices with their glow under the cursor (`control_glow`), sliders and buttons at the original's places, its words the game's texts by their names (`menu::Words`, which the menus and a game share); each show sets the controls from the settings, OK writes their fifteen keys into `settings.toml` (docs/10 §3) and Cancel, Esc and O again write nothing, each going back to the main menu, or on with the game paused under the window.
 A slider takes a press as the original's: the input's and its frame's draw's, then one every sixtieth of a second while the button is held (docs/decisions/interface.md); the wheel over it moves a position, up raising it (**estimate**: the bit of the original's event is not read).
-The 3D sound's choice is hidden, as the original's on a computer without a 3D provider, and since #3990 its row stays empty where the original's says that no 3D sound card is found (docs/decisions/interface.md, "Options' 3D sound never offered"); a 3D sound of the game's own waits for #3989.
+The 3D sound's choice is hidden, as the original's on a computer without a 3D provider, and since #3990 its row stays empty where the original's says that no 3D sound card is found (docs/decisions/interface.md, "Options' 3D sound never offered").
 What the settings change in play is, since #2342, the detail's readers of the list above (the liquids' animation and the clear waters' second layer, the statics' and the models' shadows, the weather, the animals left out of the fills at 0, the glitter's sparks and the menus' water's steps, drops, highlights and reflection; since #2352 the effects' intervals, the models' effects (at once since #2943, before as the models spawned) and the hidden corpses' times, since #2377 the models' shadow dots) and the autosave's and the violence's, which act since #1989 and #1964, the volumes and the sound's switch since #2341 (docs/re/sound.md, "The volumes"), and since #2343 the map's transparency, the fog of war, the atmospheric animation, the collect modes and the cursor that follows the foe (docs/re/maps.md, docs/re/items.md, docs/re/horses.md; `follow_foe`: while the hero walks to the foe it attacks, the system's cursor moves by the view's scroll on the screen, only while the window has the focus); the FSAA filter and the data flow change nothing (docs/decisions/interface.md).
 Since #3987 the saves' window's buttons, the options window's OK and Cancel and the credits' Cancel set their words by "The buttons' words (`cUI_Button2`)" (`saves_window::word_node`): in the button's rectangle raised by its window's rise, the top of a line of the font 1 at 20 pixels on the row ⌊h/2⌋ − 10 under it, which stands the letters on the original's rows (**measured** at 3,840 × 2,160: Load's from the row 294, its feet on 308, Back's from 678, its feet on 692, Cancel's feet on 667).
 Since #3991 the busy dialog's buttons set theirs alike, at 20 pixels in their rectangles raised 4 rows, judged by eye on the game's frames and not measured against the original's (docs/decisions/interface.md, "Texts placed by Bevy's layout").

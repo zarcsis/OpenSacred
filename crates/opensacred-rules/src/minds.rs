@@ -2033,6 +2033,9 @@ impl Mind {
     /// step, its own or its group fellow's, which takes it: an order to walk sets its AI's state 2
     /// (`0x52F142`), whose behaviour runs for the mode whatever its bit 0 (`0x4EE030` at
     /// `0x4EE1A4`; docs/re/ai.md, "The guards' mode on a hostile creature", #3073).
+    // Not followed (#4758): the original's guard woken in mid-strike takes its behaviour, and one
+    // before a dead or absent hero, or no longer hostile to it, loses its bit 0 (`0x543076`,
+    // `0x5430F6`).
     pub fn guards_instead(&mut self) -> bool {
         if self.hostile() && self.is_guard() && !self.fighting {
             self.active = true;
@@ -2484,6 +2487,8 @@ impl Mind {
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
     /// champion of a mark of [`casts::KEEPS_BACK`], of a type of no cast too, may keep back
     /// (#2563).
+    // Not followed (#4759): the original turns a spitter's answer 1 into the places' sub-state 5
+    // where it is the hero's second to fourth hostile nearer than its band (`0x4E13F4`).
     pub fn cast(
         &mut self,
         sight: &Pursuit,

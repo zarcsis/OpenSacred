@@ -284,4 +284,3 @@ Since #1613 it draws the game's history (`quest_book::history_panel`, `statistic
 The record's `A` and `D` take the creature's own values, its effects in them, times `ProzAW` and its rank's factors (`opensacred_rules::fight::Rules::getters`, `statistics::Foe::of`), as the getters give the original's.
 Since #3423 the graph's maxima and its count of levels are written in the system font (`0x182EE2C`, above; `quest_book`), its texture kept by the converter.
 Since #3109 a latest foe's portrait shows its name's tooltip as above (`quest_book::foe_tip`).
-Not followed: the halving of a hero's damage without a weapon in the history's records (#2935), the bar's button's pressed look (#2924); a compass's place is taken where its creature stands as the book is built (#3110).

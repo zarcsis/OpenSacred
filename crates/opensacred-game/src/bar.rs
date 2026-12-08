@@ -149,6 +149,8 @@ fn button_image(button: usize, pressed: bool) -> Option<u32> {
 /// click or its key and closed by either or by Esc (**seen**): the inventory's, the menu over the
 /// game's (the pause but a still one's), the world map's and the quest book's; the collecting's,
 /// which opens no window, lit.
+// Not followed (#4763): the original's Collect button shows its pressed image 135 at its click
+// (the UI event `0x12` with 1 and 150).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's optional resources, grouped"
