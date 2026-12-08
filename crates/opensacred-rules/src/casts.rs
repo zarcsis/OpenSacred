@@ -1014,6 +1014,13 @@ pub const HURLED_BLADES: u16 = 1013;
 pub const MUMMIES_B: u32 = 40;
 pub const MUMMY_STANDS: u8 = 15;
 
+/// The goblins' run round a member of their group (`0x4DB4B7`–`0x4DB65A`, #4666): their mark,
+/// the share of the reach `r` of the goblin and the second other member that strikes at which
+/// it runs about that member, `⌊3·r/2⌋`, and the decisions the run stands (`0x4DB5A6`).
+pub const GOBLINS_MARK: u16 = 0x400;
+pub const GOBLINS_ROUND: f32 = 1.5;
+pub const GOBLINS_STANDS: u8 = 15;
+
 /// The minimummies' daggers (`0x4D93C1`, the runner `0x4FE870`, #2575): the dagger 1712 that one
 /// takes into its empty right hand (slot 13), and the more it throws after the first, `R(2, 4)`
 /// (`+0x2B3`), each taken anew as the one before strikes; how long after it holds a dagger it
@@ -1027,8 +1034,7 @@ pub const DAGGER_THROWN_AFTER: f32 = 0.6;
 /// bow they take from twice their reach off; the leap's one decision in three near the hero
 /// and the arts' one in six far from it; the decisions each order stands (`+0x129` 5); the leap's
 /// art 1003, its clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip
-/// played at which it flies (less than 0.8 left) and ends (less than 0.6), and the bows a
-/// dryad takes, 1732 or 1733 by a coin (`0x4D4A80`).
+/// played at which it flies (less than 0.8 left) and ends (less than 0.6).
 pub const DRYAD_LANDED: u16 = 0x210;
 pub const DRYADS_LEAP_ONE_IN: u32 = 3;
 pub const DRYADS_ART_ONE_IN: u32 = 6;
@@ -1037,7 +1043,6 @@ pub const LEAP: u16 = 1003;
 pub const LEAP_SLOT: u16 = 84;
 pub const LEAP_FLIES: f32 = 0.2;
 pub const LEAP_ENDS: f32 = 0.4;
-pub const DRYADS_BOWS: [u32; 2] = [crate::minds::BOW_SHORT, crate::minds::BOW_LONG];
 /// The arts a dryad far from the hero orders: 1062 in one case of three, else 1004 or 1008 by
 /// a coin.
 pub const DRYADS_ARTS: [u16; 3] = [1062, 1004, 1008];

@@ -271,20 +271,29 @@ fn a_creature_goes_home_only_far_from_it_and_from_the_hero_in_another_sector() {
 }
 
 #[test]
-fn a_creature_comes_on_at_a_run_in_29_cases_of_33_one_of_class_5_in_7_of_11() {
+fn a_creature_comes_on_and_steps_back_at_a_run_in_29_cases_of_33_one_of_class_5_in_7_of_11() {
     let mut rng = Rng::of(1, 2, 2489);
-    let share = |mind: &Mind, rng: &mut Rng| {
-        let runs = (0..20_000).filter(|_| mind.comes_on_runs(rng)).count();
+    let share = |runs: &mut dyn FnMut(&mut Rng) -> bool, rng: &mut Rng| {
+        let runs = (0..20_000).filter(|_| runs(rng)).count();
         runs as f64 / 20_000.0
     };
     let thief = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (313, 14));
     let undead = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (32, 5));
-    assert!((share(&thief, &mut rng) - 29.0 / 33.0).abs() < 0.015);
-    assert!((share(&undead, &mut rng) - 7.0 / 11.0).abs() < 0.015);
-    // Its band near the target at a run but for class 5; its step back in 2 of 3.
+    for mind in [&thief, &undead] {
+        let expected = if mind.class == 5 {
+            7.0 / 11.0
+        } else {
+            29.0 / 33.0
+        };
+        let comes_on = share(&mut |rng: &mut Rng| mind.comes_on_runs(rng), &mut rng);
+        assert!((comes_on - expected).abs() < 0.015, "{comes_on}");
+        // Its step back keeps the come-on's gait (#4421).
+        let steps_back = share(&mut |rng: &mut Rng| mind.steps_back_runs(rng), &mut rng);
+        assert!((steps_back - expected).abs() < 0.015, "{steps_back}");
+    }
+    // Its band near the target at a run but for class 5.
     assert!(thief.keeps_band_runs(200.0, &mut rng));
     assert!(!undead.keeps_band_runs(200.0, &mut rng));
-    assert!(!undead.steps_back_runs(&mut rng));
     // From the band's near edge on, as it comes on: here at a walk, its rolls 10 and 0.
     assert!(!thief.keeps_band_runs(casts::BAND_NEAR, &mut Rolls(vec![10, 0])));
 }
@@ -551,6 +560,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -726,6 +736,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -838,6 +849,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -926,6 +938,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -1015,6 +1028,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -1101,6 +1115,7 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     }
@@ -1569,6 +1584,10 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     // A list of two keeps it back already.
     assert!(decide(&mut goblin, &near, &boss(2), vec![2, 0]).is_some());
     goblin.stands = 0;
+    // A whole boss of the mark 0, which casts nothing, keeps back as the goblin.
+    let mut other = fighting(77);
+    assert_eq!(other.mark(), 0);
+    assert!(decide(&mut other, &near, &boss(3), vec![2, 0]).is_some());
     // Missing less than a twelfth (9 of 120 below 10): it walks to 280 from the hero at the
     // angle of its roll, by its roll of 2 of 3, and stands 25 decisions.
     let to = decide(&mut goblin, &sight(270.0, 111), &boss(3), vec![2, 90]);
@@ -1960,14 +1979,18 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
     let mut archer = fighting(218);
     archer.ranged = true;
     assert_eq!(decide(&mut archer, &far, &none, vec![1]), None);
-    // Landed (`0x210`): far, its bow of the two by a coin; with one, nothing; near, `0x20E`.
+    // Landed (`0x210`): far, its bow of the two by one coin (#4400); with one, nothing; near,
+    // `0x20E`.
     for (coin, bow) in [(0, 1732), (1, 1733)] {
         let mut landed = fighting(218);
         landed.phase = Some(casts::DRYAD_LANDED);
+        landed.stands = 0;
+        let mut rolls = Script::new(vec![coin]);
         assert_eq!(
-            decide(&mut landed, &far, &none, vec![coin]),
+            landed.cast(&far, &none, || true, &mut rolls),
             Some(Pursues::TakesBow(bow))
         );
+        assert_eq!(rolls.taken(), 1);
         assert!(landed.ranged);
     }
     let mut landed = fighting(218);
@@ -2002,6 +2025,53 @@ fn a_leaps_search_turns_by_a_tenth_from_its_angle_at_300_to_500() {
         None
     );
     assert!((602..=604).contains(&count), "{count}");
+}
+
+#[test]
+fn a_goblin_of_the_mark_0x400_runs_round_the_second_member_of_its_group_that_strikes() {
+    use crate::spawning::Script;
+    // `0x4DB4B7`–`0x4DB65A` (#4666): about the second other member that strikes, at
+    // `⌊3·r/2⌋` and a random angle, standing 15 decisions; with fewer it fights hand to hand.
+    let member = at(500.0, 200.0);
+    let cast = |striker| CastSight {
+        ranged_target: false,
+        striker,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let sight = hornets_sight(150.0, false);
+    let mut goblin = fighting(76);
+    assert_eq!(goblin.mark(), casts::GOBLINS_MARK);
+    let mut rolls = Script::new(vec![90]);
+    let Some(Pursues::Strolls(to, true)) =
+        goblin.cast(&sight, &cast(Some((member, SIZE))), || true, &mut rolls)
+    else {
+        panic!("no run round");
+    };
+    let round = (casts::GOBLINS_ROUND * reach_f32(goblin.size(), SIZE)).floor();
+    assert!((to - (member + at(0.0, round))).length() < 1e-2, "{to:?}");
+    assert_eq!(goblin.stands, casts::GOBLINS_STANDS);
+    // Standing, it faces; with no second striker it fights hand to hand.
+    assert_eq!(
+        goblin.cast(&sight, &cast(Some((member, SIZE))), || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    let mut alone = fighting(76);
+    assert_eq!(
+        alone.cast(&sight, &cast(None), || true, &mut Script::new(vec![])),
+        None
+    );
+    // Another mark's creature takes no such run.
+    let mut other = fighting(77);
+    assert_ne!(other.mark(), casts::GOBLINS_MARK);
+    assert_eq!(
+        other.cast(
+            &sight,
+            &cast(Some((member, SIZE))),
+            || true,
+            &mut Script::new(vec![90])
+        ),
+        None
+    );
 }
 
 #[test]
@@ -2170,6 +2240,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -2262,6 +2333,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -2400,6 +2472,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -5077,6 +5150,137 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
 }
 
 #[test]
+fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_and_acts_after() {
+    // Seen (#4300): a goblin whose walk in the sub-state 6 ended decided at the next update and
+    // walked at the one after (docs/re/fight.md, "The decision's tick", #4361).
+    let mut rng = Rng::of(51, 39, 7);
+    let mut walker = goblin();
+    let band = listed(at(-120.0, 0.0), 0, at(-120.0, 0.0));
+    let walking = |comes_on| Pursuit {
+        walk: Some(Walking {
+            target: at(-300.0, 0.0),
+            comes_on,
+            runs: false,
+        }),
+        ..band
+    };
+    // Its walk goes on at the tick t: it decides nothing.
+    walker.walk_goes_on(true);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    assert_eq!(walker.pursue(&walking(false), || true, &mut rng), None);
+    // Ended by t + 1, it stands at t + 1, its decision's tick, and strikes at t + 2.
+    walker.walk_goes_on(false);
+    assert_eq!(walker.takes_up(), TakeUp::Decides);
+    walker.walk_goes_on(false);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    assert!(matches!(
+        walker.pursue(&band, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // Once only: at the tick after, it acts again.
+    walker.walk_goes_on(false);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    // A walk that goes on through the tick waits for its end.
+    assert_eq!(walker.pursue(&walking(false), || true, &mut rng), None);
+    walker.walk_goes_on(true);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    // A come-on's end leaves it in the sub-state 2: it acts at once.
+    let mut coming = goblin();
+    let far = Pursuit {
+        walk: Some(Walking {
+            target: at(-10.0, 0.0),
+            comes_on: true,
+            runs: false,
+        }),
+        ..listed(at(-400.0, 0.0), 0, at(-400.0, 0.0))
+    };
+    assert_eq!(coming.pursue(&far, || true, &mut rng), None);
+    coming.walk_goes_on(false);
+    assert_eq!(coming.takes_up(), TakeUp::Acts);
+    // At range, or out of its fight, it waits for nothing.
+    let mut archer = goblin();
+    assert_eq!(archer.pursue(&walking(false), || true, &mut rng), None);
+    archer.ranged = true;
+    archer.walk_goes_on(false);
+    assert_eq!(archer.takes_up(), TakeUp::Acts);
+    let mut done = goblin();
+    assert_eq!(done.pursue(&walking(false), || true, &mut rng), None);
+    done.loses_foe();
+    done.walk_goes_on(false);
+    assert_eq!(done.takes_up(), TakeUp::Acts);
+}
+
+#[test]
+fn a_wounded_creature_flees_along_the_line_or_about_itself_on_its_targets_place() {
+    // `0x4E115F`–`0x4E126E` (#4422): 5 from the hero, its flight's roll 0, it flees to a point
+    // `R(0, 800) − 400` off its place along each axis; 10 from it, 700 beyond along the line.
+    let wounded = |here: Spot| Pursuit {
+        health: Some((10, 72)),
+        ..listed(here, 0, here)
+    };
+    let mut rolls = crate::spawning::Script::new(vec![0, 100, 700]);
+    assert_eq!(
+        goblin().pursue(&wounded(at(5.0, 0.0)), || true, &mut rolls),
+        Some(Pursues::Flees(at(-295.0, 300.0)))
+    );
+    let mut rolls = crate::spawning::Script::new(vec![0]);
+    assert_eq!(
+        goblin().pursue(&wounded(at(10.0, 0.0)), || true, &mut rolls),
+        Some(Pursues::Flees(at(710.0, 0.0)))
+    );
+}
+
+#[test]
+fn a_melee_creature_decides_a_tick_later_after_its_flight_ends() {
+    // The original's flight ends in the sub-state 3, which writes the sub-state 0 at the update
+    // after the walk's end; its melee decides at the next (docs/re/fight.md, "The decision's
+    // tick", #4361).
+    let mut fleer = goblin();
+    let wounded = Pursuit {
+        health: Some((10, 72)),
+        listed: None,
+        ..listed(at(-150.0, 0.0), 0, at(-150.0, 0.0))
+    };
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    let Some(Pursues::Flees(to)) = fleer.pursue(&wounded, || true, &mut rolls) else {
+        panic!("a wounded goblin flees");
+    };
+    // Its flight goes on: it decides nothing.
+    let fleeing = Pursuit {
+        walk: Some(Walking {
+            target: to,
+            comes_on: false,
+            runs: true,
+        }),
+        ..wounded
+    };
+    fleer.walk_goes_on(true);
+    assert_eq!(fleer.takes_up(), TakeUp::Acts);
+    let mut rng = Rng::of(51, 39, 7);
+    assert_eq!(fleer.pursue(&fleeing, || true, &mut rng), None);
+    // Ended by t + 1, it stands at t + 1 and t + 2, decides at t + 2 and acts at t + 3.
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Waits);
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Decides);
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Acts);
+    // A walk of its sub-state 6 after it is decided a tick after its end again.
+    assert_eq!(fleer.pursue(&fleeing, || true, &mut rng), None);
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Decides);
+    // Out of its fight it forgets its flight.
+    let mut gone = goblin();
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    assert!(matches!(
+        gone.pursue(&wounded, || true, &mut rolls),
+        Some(Pursues::Flees(_))
+    ));
+    gone.loses_foe();
+    assert!(!gone.in_flight);
+}
+
+#[test]
 fn a_creature_goes_for_the_nearest_closed_door_that_a_hero_turned() {
     let door = |door, x, layer, open, barred, marked| DoorSeen {
         door,
@@ -5773,9 +5977,12 @@ fn a_shot_steps_at_ticks_alone_and_ends_at_its_second_tick_after_its_arrow() {
     assert!(!strike_steps(true, false, true) && !strike_steps(false, false, false));
     // A strike ends with its clip whatever its ticks, a shot at its second tick after its
     // arrow whatever is left of its clip.
-    assert!(strike_ends(false, 0, true) && !strike_ends(false, 2, false));
-    assert!(!strike_ends(true, 1, true) && !strike_ends(true, 0, true));
-    assert!(strike_ends(true, 2, false) && strike_ends(true, 3, true));
+    let shot = Some(SHOT_ENDS_AFTER);
+    assert!(strike_ends(None, 0, true) && !strike_ends(None, 2, false));
+    assert!(!strike_ends(shot, 1, true) && !strike_ends(shot, 0, true));
+    assert!(strike_ends(shot, 2, false) && strike_ends(shot, 3, true));
+    // A railgun's shot at its first tick after its second bolt (#4398).
+    assert!(!strike_ends(Some(1), 0, true) && strike_ends(Some(1), 1, false));
 }
 
 #[test]

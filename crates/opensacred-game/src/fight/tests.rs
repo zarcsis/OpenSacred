@@ -1423,7 +1423,8 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
     });
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
-        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        // Dice by which a strike's death would raise the skeleton below.
+        .insert_resource(Dice(Rng::of(1, 2, 3)))
         .init_resource::<Experience>()
         .init_resource::<Rules>()
         .init_resource::<crate::crowd::Nearest>()
@@ -1438,14 +1439,14 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
     ));
     // A goblin of level 7 and one of level 8, 300 off: the hero of level 20 with 10 of the
     // terror on bronze fells those of a level up to 7 (`Rules::terror_threshold`).
-    let goblin = |world: &mut World, level| {
+    let goblin = |world: &mut World, level, kind| {
         let mind = crate::ai::Mind::new(
             Vec3::ZERO,
             opensacred_rules::ways::HOSTILE,
             (false, false),
             None,
             [70.0, 180.0],
-            (76, 1),
+            (kind, 1),
         );
         let health = Health {
             current: 50,
@@ -1456,15 +1457,21 @@ fn the_heros_terror_fells_the_weak_hostiles_at_its_look() {
             .spawn((Transform::from_xyz(300.0, 0.0, 0.0), health, mind, combat))
             .id()
     };
-    let weak = goblin(world, 7);
-    let strong = goblin(world, 8);
+    let weak = goblin(world, 7, 76);
+    let strong = goblin(world, 8, 76);
+    // A magic skeleton that it fells dies its last death: the terror sets its most health 0,
+    // where a strike's death rolls its rise (`+0x4D4`; docs/re/fight.md, "The terror (852)", #4395).
+    let skeleton = goblin(world, 7, 48);
     let mut nearest = world.resource_mut::<crate::crowd::Nearest>();
     nearest.looked = true;
-    nearest.hostiles = vec![weak, strong];
+    nearest.hostiles = vec![weak, strong, skeleton];
     app.update();
     let fell = |entity| app.world().get::<Dies>(entity).is_some();
     assert!(fell(weak) && !fell(strong));
     assert_eq!(app.world().get::<Health>(weak).unwrap().current, 0);
+    assert!(fell(skeleton));
+    assert!(!app.world().get::<Dies>(skeleton).unwrap().rises);
+    assert!(app.world().get::<crate::undead::Rises>(skeleton).is_none());
 }
 
 #[test]
@@ -1488,6 +1495,29 @@ fn a_number_rises_25_pixels_a_second_and_fades_from_its_start() {
     assert!((strength - 135.0 / 255.0).abs() < 1e-6);
     assert!((NUMBER_SHOWS - 4.25).abs() < 1e-6);
     assert_eq!(shown(0.0).1, 0.0);
+}
+
+#[test]
+fn a_number_is_yellow_red_over_the_hero_and_magenta_over_its_follower() {
+    // `0x5325BD`'s colours (#4388).
+    assert_eq!(number_color(false, false), Color::srgb(1.0, 1.0, 0.0));
+    assert_eq!(number_color(true, false), Color::srgb(1.0, 0.0, 0.0));
+    assert_eq!(number_color(false, true), Color::srgb(1.0, 0.0, 1.0));
+}
+
+#[test]
+fn a_numbers_box_stands_centred_20_pixels_right_of_its_place_at_the_zoom_1() {
+    // A box 40 wide at 100,200, risen 10 (#4388): from 100 + 20 − 20 across, 190 down.
+    let size = Vec2::new(40.0, 13.0);
+    assert_eq!(
+        number_corner(Vec2::new(100.0, 200.0), size, (10.0, 1.0)),
+        Vec2::new(100.0, 190.0)
+    );
+    // The zoom 2, the widest view, halves the 20; its rise it leaves.
+    assert_eq!(
+        number_corner(Vec2::new(100.0, 200.0), size, (10.0, 2.0)),
+        Vec2::new(90.0, 190.0)
+    );
 }
 
 #[test]
