@@ -674,6 +674,90 @@ fn an_archer_dormant_after_its_shot_answers_its_groups_alarm() {
 }
 
 #[test]
+fn a_standing_members_alarm_wakes_its_groups_idle_members_alone() {
+    // docs/re/ai.md, "The idle action" and "Groups": the alarm of a member that stands while a
+    // fellow fights (`0x54EB19`) carries no target, and wakes the group's members in the AI's
+    // state 0, an archer dormant after its shot among them.
+    use bevy::ecs::system::RunSystemOnce;
+    let mut rng = Rng::of(50, 39, 11);
+    let mut world = World::new();
+    let member = |group| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            group,
+            [70.0, 180.0],
+            (567, 2),
+        );
+        mind.side = 2;
+        mind
+    };
+    let idle = world.spawn(member(Some(10))).id();
+    let stranger = world.spawn(member(Some(11))).id();
+    let mut fighter = member(Some(10));
+    assert!(fighter.send_at_hero());
+    let fighter = world.spawn(fighter).id();
+    let dormant = world
+        .spawn((
+            shot_archer(Some(10), &mut rng),
+            crate::npcs::ShotEnded::default(),
+        ))
+        .id();
+    let taken_up = world
+        .spawn((
+            shot_archer(Some(10), &mut rng),
+            crate::npcs::ShotEnded {
+                woken: Some(0),
+                roused: false,
+            },
+        ))
+        .id();
+    let heard = world
+        .run_system_once(
+            |mut commands: Commands,
+             mut minds: Query<(Entity, &mut Mind)>,
+             mut waits: Query<&mut crate::npcs::ShotEnded>| {
+                let mut heard = Vec::new();
+                for (entity, mut mind) in &mut minds {
+                    let wait = waits.get_mut(entity).ok();
+                    if woken_by_alarm(&mut commands, entity, &mut mind, wait, 10) {
+                        heard.push(entity);
+                    }
+                }
+                heard
+            },
+        )
+        .unwrap();
+    let mut expected = vec![idle, dormant];
+    expected.sort();
+    let mut heard = heard;
+    heard.sort();
+    assert_eq!(heard, expected);
+    // The idle one wakes, its sight to run; the dormant archer is roused as the hero's look
+    // rouses it.
+    assert!(world.get::<Mind>(idle).unwrap().awake());
+    assert!(world.get::<Woken>(idle).is_some());
+    let wait = world.get::<crate::npcs::ShotEnded>(dormant).unwrap();
+    assert!(wait.roused && wait.dormant());
+    // Neither one of another group, nor one that fights, nor one that took its target up again
+    // after its shot (awake since its making, by `CreateNPC`).
+    for deaf in [stranger, fighter, taken_up] {
+        assert!(world.get::<Woken>(deaf).is_none(), "{deaf}");
+    }
+    for deaf in [stranger, fighter] {
+        assert!(!world.get::<Mind>(deaf).unwrap().awake(), "{deaf}");
+    }
+    assert!(world.get::<Mind>(fighter).unwrap().fighting());
+    assert!(
+        !world
+            .get::<crate::npcs::ShotEnded>(taken_up)
+            .unwrap()
+            .roused
+    );
+}
+
+#[test]
 fn an_archer_struck_after_its_shot_decides_at_its_next_update() {
     // docs/re/ai.md, "Foes among the creatures": the blow takes it from the AI's state 0 to its
     // fight's decision, whatever the hero's look.
@@ -755,6 +839,7 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
                 listed: &[],
                 own: 0.0,
                 ranked: false,
+                fellow_fights: false,
             };
             archer
                 .thinks

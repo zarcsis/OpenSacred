@@ -87,9 +87,11 @@ pub const EYE_LASERS: u16 = 49;
 pub const DEMON_FIRE: u16 = 50;
 
 /// What a big demon casts at a decision of its melee (`0x4D5B95`), standing: in one decision of
-/// three (a roll `rand() % 3` of 0; **hypothesis** for the value) with a straight way to its target
+/// three (a roll `rand() % 3` of 0, `0x4D5D96`–`0x4D5E94`) with a straight way to its target
 /// (`way`), the eye lasers in two cases of three (`choice`, a `rand() % 3` below 2) or the fire, with
-/// no deadline; without the way, none: it runs about its target ([`big_demon_runs`]).
+/// no deadline; without the way, none, and it fights hand to hand: the walk about its target that
+/// its specials order there (`0x4D5E99`–`0x4D5F2D`) goes on into the melee's decision, which turns
+/// it at its target at the next tick (docs/re/fight.md, "The stand under the special mode").
 pub fn big_demon_casts(roll: u32, way: bool, choice: u32) -> Option<u16> {
     (roll.is_multiple_of(3) && way).then_some(if choice % 3 < 2 {
         EYE_LASERS
@@ -97,15 +99,6 @@ pub fn big_demon_casts(roll: u32, way: bool, choice: u32) -> Option<u16> {
         DEMON_FIRE
     })
 }
-
-/// Whether a big demon without a straight way runs about its target at a decision (`0x4D5B95`):
-/// in the decision of three that would have cast.
-pub fn big_demon_runs(roll: u32, way: bool) -> bool {
-    roll.is_multiple_of(3) && !way
-}
-
-/// How many decisions a big demon stands facing its target after its run about it (`+0x129`).
-pub const DEMON_STANDS: u8 = 50;
 
 /// The distances of a big demon's casts as it comes on (`0x4E1F73`): from [`APPROACH_FROM`], the
 /// eye lasers beyond [`LASERS_BEYOND`].
@@ -444,8 +437,8 @@ pub fn leaves_band(distance: f32, ordered: bool, moves: u8) -> bool {
 /// How far about its target a caster runs to where it neither casts nor keeps its band.
 pub const STROLL: f32 = 280.0;
 
-/// How many world's ticks a caster of the mark 1 stands facing its target after a decision
-/// (`+0x129`), before it decides again.
+/// How many world's ticks a caster of the mark 1 stands facing its target after a decision that
+/// orders no cast (`+0x129`), before it decides again.
 pub const STANDS: u8 = 10;
 
 /// The seconds of the real clock until a caster may cast again (`0x4D4670(1)`, the deadline
@@ -676,10 +669,18 @@ pub fn band_walks(distance: f32, creature: u32) -> bool {
     distance < BAND_NEAR || distance > far
 }
 
-/// Whether a magician casts at a decision (`0x4D5F33`): a roll `rand() % 3` of 1, with a straight
-/// way to its target and its deadline passed, or whatever they are where its target fights it.
-pub fn mage_casts(roll: u32, way: bool, passed: bool, fought: bool) -> bool {
-    roll % 3 == 1 && ((way && passed) || fought)
+/// Whether a magician of the mark 8 casts at a decision (`0x4D6834`–`0x4D68F3`; Anducar's copy
+/// `0x4D6D93`–`0x4D6E48`), and Anducar's guard its fire (`0x212`, `0x4DB020`–`0x4DB0AE`): a roll
+/// `rand() % 3` of 1 with a straight way to its target and its deadline passed, or else, where
+/// its target fights it, a second roll `rand() % 3` of 0 (`second`, drawn then alone).
+pub fn mage_casts(
+    roll: u32,
+    way: bool,
+    passed: bool,
+    fought: bool,
+    second: impl FnOnce() -> u32,
+) -> bool {
+    (roll % 3 == 1 && way && passed) || (fought && second().is_multiple_of(3))
 }
 
 /// Whether a magician that does not cast stays facing its target (`0x4D5F33`): a roll
@@ -986,8 +987,6 @@ pub fn executor(creature: u32) -> Option<u32> {
 pub const GLADIATORS_ATTACKE: u16 = 1059;
 pub const DARK_ELFS_HARDHIT: u16 = 1066;
 pub const DARK_ELFS_ATTACKE: u16 = 1067;
-/// The decisions a creature stands after it is ordered an art (`+0x129` 10).
-pub const ART_STANDS: u8 = 10;
 /// How far beyond its reach the ice elf champion makes its arts (`0x4D8133`).
 pub const ICE_CHAMPION_REACH: f32 = 30.0;
 /// The specials' rolls' `b` (#2548): the hell golems' 15, the queens' of `0x217` 50.
@@ -1001,8 +1000,6 @@ pub const FETZER_PHASE: u16 = 0x217;
 pub const FETZER_FAST: u16 = 0x21B;
 pub const FETZER_344_B: u32 = 30;
 pub const FETZERS_FAST_B: u32 = 15;
-/// The decisions a Fetzer stands as it chooses (`+0x129` 1).
-pub const FETZER_STANDS: u8 = 1;
 
 /// The minimummies' terms (`0x4D8C4F`, #2565): Tuktuk, a boss whatever its rank; the boss's
 /// blink nearer than `⌊1.5·R⌋` to `3·R` from the hero, `R` the two creatures' reach, its run
@@ -1604,8 +1601,8 @@ fn whole(value: f64) -> u32 {
 mod tests {
     #[test]
     fn the_marks_by_type() {
-        assert!(crate::minds::marked(76) && crate::minds::marked(118));
-        assert!(!crate::minds::marked(1));
+        assert!(super::mark(76) != 0 && super::mark(118) != 0);
+        assert_eq!(super::mark(1), 0);
         assert_eq!(super::mark(44), 1);
         assert_eq!(super::mark(56), 9);
         assert_eq!(super::mark(271), 0x20);
@@ -1740,7 +1737,6 @@ mod tests {
         assert_eq!(big_demon_casts(3, true, 2), Some(DEMON_FIRE));
         assert_eq!(big_demon_casts(1, true, 0), None);
         assert_eq!(big_demon_casts(0, false, 0), None);
-        assert!(big_demon_runs(0, false) && !big_demon_runs(0, true) && !big_demon_runs(2, false));
         // Coming on: from 371, by a roll below 5 of 101; beyond 500 the lasers, nearer the fire
         // in four cases of five.
         assert_eq!(big_demon_approaches(370.0, 0, 0), None);
@@ -1867,12 +1863,33 @@ mod tests {
     }
 
     #[test]
+    fn a_magician_whose_target_fights_it_casts_by_a_second_roll() {
+        // docs/re/ai.md, "The mark 8's decision" (`0x4D6834`–`0x4D68F3`).
+        let never = || -> u32 { panic!("a second roll drawn") };
+        assert!(mage_casts(1, true, true, false, never) && mage_casts(4, true, true, true, never));
+        assert!(
+            !mage_casts(1, true, false, false, never) && !mage_casts(1, false, true, false, never)
+        );
+        assert!(!mage_casts(0, true, true, false, never));
+        assert!(
+            mage_casts(0, false, false, true, || 3) && !mage_casts(1, false, false, true, || 2)
+        );
+        // Its target fighting it: with the way and the deadline passed in 5 decisions of 9,
+        // without them in 3 of 9.
+        let casts_of = |way: bool| {
+            (0..3)
+                .flat_map(|roll| (0..3).map(move |second| (roll, second)))
+                .filter(|&(roll, second)| mage_casts(roll, way, way, true, || second))
+                .count()
+        };
+        assert_eq!((casts_of(true), casts_of(false)), (5, 3));
+    }
+
+    #[test]
     fn a_magician_keeps_its_band_casts_and_stays() {
         assert!(mage_leaves_band(650.0, false, 1) && !mage_leaves_band(650.0, false, 20));
         assert!(mage_leaves_band(300.0, true, 1) && !mage_leaves_band(300.0, false, 1));
         assert!(band_walks(650.0, 266) && !band_walks(650.0, 183) && !band_walks(270.0, 266));
-        assert!(mage_casts(1, true, true, false) && mage_casts(4, false, false, true));
-        assert!(!mage_casts(1, true, false, false) && !mage_casts(0, true, true, true));
         assert!(mage_stays(0, 500.0, true) && !mage_stays(1, 500.0, true));
         assert!(!mage_stays(0, 399.0, true) && !mage_stays(0, 500.0, false));
         assert!(cages(266, 500.0, (2, 0), (8, 3), (false, true)));

@@ -332,7 +332,8 @@ impl Rank {
         }
     }
 
-    /// Its kill's factor of the experience (`0x57D860`): [`BOSS_EXPERIENCE`] for a boss,
+    /// Its kill's factor of the experience (`0x57D860`), which [`experience_with`] takes after
+    /// the killer's bonuses and before the levels' weighing: [`BOSS_EXPERIENCE`] for a boss,
     /// [`CHAMPION_EXPERIENCE`] for a champion; a champion's levelling alone a common creature's
     /// (**hypothesis**: which bit gives the factor is not read, #621).
     pub fn experience(self) -> f32 {
@@ -341,13 +342,6 @@ impl Rank {
             Self::Boss => BOSS_EXPERIENCE,
             Self::Champion => CHAMPION_EXPERIENCE,
         }
-    }
-
-    /// Its kill's experience of `earned`, what its level and worth earn ([`experience_of`]):
-    /// times its factor, whole (**hypothesis**: the order of the factors makes no difference but
-    /// at the least of 1).
-    pub fn earned(self, earned: u32) -> u32 {
-        whole(to_f32(earned) * self.experience())
     }
 
     /// Whether it bears a boss's bit or a champion's mark, which a champion's levelling alone
@@ -484,10 +478,10 @@ impl Bands {
 /// `ObereEXPVoll/r` above, at least 0.04, and 1 for none; above `LevelKap`, read by the
 /// difficulty itself and none above gold, the hero's level `H` takes it down by `(LevelKap/H)²`,
 /// from level 100 the decay of a high hero (`0x57E050`), and above the difficulty's levels the
-/// fade of a difficulty outgrown ([`fade`]); at least 1, whole. No bonuses of the killer
-/// ([`experience_with`]), bosses or champions.
+/// fade of a difficulty outgrown ([`fade`]); at least 1, whole. A common creature's, with no
+/// bonuses of the killer ([`experience_with`]).
 pub fn experience_of(worth: [u16; 2], level: u32, hero: u32, rules: &Rules) -> u32 {
-    experience_with(worth, level, hero, rules, (0.0, 0.0))
+    experience_with(worth, level, hero, rules, (0.0, 0.0), Rank::Common)
 }
 
 /// [`experience_of`] with the killer's `bonus`, the shares of the kill's base experience that it
@@ -497,13 +491,16 @@ pub fn experience_of(worth: [u16; 2], level: u32, hero: u32, rules: &Rules) -> u
 /// which the experience grows after the levels' weighing (`0x57DDE3`,
 /// `set_bonuses::Stats::experience`, #1727). The killer's bonuses take the share of its sets'
 /// flag `set_bonuses::EXPERIENCED` (`set_bonuses::Stats::kill_share`) between the items' and the
-/// potions'; a network game's team's is not followed.
+/// potions'; a network game's team's is not followed. The creature's `rank` then multiplies it
+/// ([`Rank::experience`]), before the weighing, the decay and the fade, and the whole is taken of
+/// the product (`0x57D860`; docs/re/fight.md, "Bosses and champions").
 pub fn experience_with(
     [a, b]: [u16; 2],
     level: u32,
     hero: u32,
     rules: &Rules,
     (bonus, sets): (f32, f32),
+    rank: Rank,
 ) -> u32 {
     let [share, anteil, voll, upper] = rules.experience;
     let level = rules.on_bronze(level);
@@ -514,6 +511,7 @@ pub fn experience_with(
         x *= cap * cap / (h * h);
     }
     x = stored(f64::from(x) * f64::from(bonus) + f64::from(x));
+    x *= rank.experience();
     x *= weighing(level, hero, (anteil, voll, upper));
     if sets > 0.0 {
         x *= 1.0 + sets;

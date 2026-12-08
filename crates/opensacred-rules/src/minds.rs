@@ -1005,13 +1005,6 @@ const ASIDE_TRIES: usize = 10;
 /// #466, #4308).
 const DECIDES_IN: u8 = 2;
 
-/// Whether a creature of type `creature` is marked, of any mark that the creature's maker gives
-/// ([`crate::casts::mark`], kept at `+0x25F`): its next strike chains in one case of four only
-/// (`0x4E4CF0`, #466), the goblins (76 and 118) among them.
-pub fn marked(creature: u32) -> bool {
-    crate::casts::mark(creature) != 0
-}
-
 /// [`Mind::rides`] as a save holds it: the `Option<bool>` of the saves before it, whose boolean,
 /// the rider's id's parity that nothing reads, is written `false` and passed over as read.
 mod saved_rides {
@@ -1547,15 +1540,16 @@ impl Mind {
     }
 
     /// As its strike in melee ends, whether the next one chains (`0x4E4CF0`, the attack action's
-    /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one of a marked type
-    /// ([`marked`]) chains on a `roll` of 0 of `0..4`, any other always. One that does not chain
+    /// sub-state 2, #466): one of class 1 never chains (`0x426650`), one whose mark (`+0x25F`,
+    /// [`Self::mark`]) is set chains on a `roll` of 0 of `0..4`, any other always, one whose
+    /// raising cleared its mark among them ([`Self::raised`]). One that does not chain
     /// and fights takes the sub-state 6 in that tick, decides at its next and strikes, comes on or
     /// steps back at the one after (`0x4E81EB`–`0x4E81FA`, `0x4E09D7`; docs/re/fight.md, "The
     /// decision's tick", #4308): it stands through [`Self::takes_up`] for the two ticks, the
     /// strike's end coming before this tick's. Whether it chains.
     pub fn ends_strike(&mut self, roll: u32) -> bool {
         self.shots.reset();
-        let chains = self.class != HEROES && (!marked(self.creature) || roll == 0);
+        let chains = self.class != HEROES && (self.mark() == 0 || roll == 0);
         if !chains && self.fighting {
             self.taking_up = DECIDES_IN;
         }
@@ -1746,6 +1740,7 @@ impl Mind {
             listed,
             own,
             ranked,
+            fellow_fights,
         } = *senses;
         let mut thought = Thought::default();
         self.run_timer(dt, (sliding, flight), rng);
@@ -1875,7 +1870,7 @@ impl Mind {
         // One dormant after its shot steps and fidgets as any dormant one does (docs/re/fight.md,
         // "At range: the AI's state 8").
         if idle && !walking && (!self.fighting || self.after_shot()) && !self.to_door {
-            match idle_action(self, here, hero, rng) {
+            match idle_action(self, (here, hero), fellow_fights, rng) {
                 // A hostile one of the guards' mode takes its behaviour instead, its home moved
                 // to the step (#3073).
                 Some(Idle::Step(step)) if self.guards_instead() => self.home = step,
@@ -1886,6 +1881,7 @@ impl Mind {
                     }
                 }
                 Some(Idle::Fidget(fidget)) => thought.fidget = Some(fidget),
+                Some(Idle::Alarm) => thought.alarm = true,
                 None => {}
             }
         }
@@ -2047,13 +2043,13 @@ impl Mind {
 
     /// Whether it goes for a door in its way (`0x4D4800`): not of the classes 2, 5 and 6
     /// (`Creature.pak +0x04`; by their models the beasts, the undead and the animals), but one of
-    /// class 5 whose mark (`+0x25F`) is set ([`marked`], the mark its maker gives by its type,
-    /// `0x43C540`): the magic skeletons, the mummies, the zombie 34, the undead goblins' magician
-    /// and the black rider (#1369).
+    /// class 5 whose mark (`+0x25F`) is set ([`Self::mark`]): of their makers' marks
+    /// (`0x43C540`) the magic skeletons, the mummies, the zombie 34, the undead goblins' magician
+    /// and the black rider (#1369), and none whose raising cleared it ([`Self::raised`]).
     pub fn seeks_doors(&self) -> bool {
         match self.class {
             2 | 6 => false,
-            5 => marked(self.creature),
+            5 => self.mark() != 0,
             _ => true,
         }
     }
@@ -2168,11 +2164,12 @@ impl Mind {
         Some(None)
     }
 
-    /// The order of the art `art` at its target, after which it stands [`casts::ART_STANDS`]
-    /// decisions (`+0x12B` 2, `+0x129` 10).
+    /// The order of the art `art` at its target, at whose end its melee takes its target up again
+    /// from its start, its counters cleared, the order's own among them (the AI's state 0,
+    /// `0x51D041`–`0x51D076`, `0x4FE80A`; docs/re/fight.md, "The stand under the special
+    /// mode"): cleared at the order, as no decision comes before the end ([`Self::cast_ends`]).
     fn ordered_art(&mut self, art: u16) -> Pursues {
-        self.stands = casts::ART_STANDS;
-        self.cast_ordered = true;
+        self.cast_ends();
         Pursues::MakesArt { art }
     }
 
@@ -2424,22 +2421,24 @@ impl Mind {
     /// cast, out of the fight, at range, striking or coming on to its target (the melee's
     /// sub-state 1, which runs no specials); it decides standing or on a run of its own. Walking
     /// into its band, it decides nothing until it stands. It stands facing its target for
-    /// [`casts::STANDS`] decisions after each; it casts the stone at the hero from 400 to 1,500
+    /// [`casts::STANDS`] decisions after each, which a cast's end clears ([`Self::cast_ends`]); it
+    /// casts the stone at the hero from 400 to 1,500
     /// ([`casts::holds`]); else, on its casting path ([`casts::casting`]), it keeps its band
     /// ([`casts::leaves_band`]), casts its type's spell by a roll with a straight way (`clear`)
     /// once its deadline has passed ([`casts::casts`], the deadline renewed), or else, in one case
     /// of three with the deadline passed and standing, runs to a point 280 about its target at a
     /// whole degree, else stands facing it. Off its path, none: it fights hand to hand.
     /// A dragon (`0x4D5B95`, #1853) casts its meteors farther than its reach and 500 from its
-    /// target in one decision of two ([`casts::dragon_casts`]), and stands facing it after. A big
+    /// target in one decision of two ([`casts::dragon_casts`]). A big
     /// demon casts its eye lasers or its fire as it comes on ([`casts::big_demon_approaches`]) or
-    /// standing ([`casts::big_demon_casts`]), and without a straight way walks about its target and
-    /// stands facing it after ([`casts::big_demon_runs`]); none of the three keeps a deadline.
+    /// standing ([`casts::big_demon_casts`]), and without a straight way fights hand to hand; none
+    /// of the three keeps a deadline.
     /// A magician of the mark 8 (`0x4D5F33`, #1854) decides at every tick: the plant cage at the
     /// hero from 400 to 1,500 ([`casts::cages`]); its band ([`casts::mage_leaves_band`],
-    /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or where its
-    /// target fights it ([`casts::mage_casts`]), the spell its type's ([`casts::mage_spell`]); else
-    /// it stays facing its target ([`casts::mage_stays`]) or, standing, runs about it.
+    /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or else by a
+    /// second where its target fights it ([`casts::mage_casts`]), the spell its type's
+    /// ([`casts::mage_spell`]); else it stays facing its target ([`casts::mage_stays`]) or,
+    /// standing, runs about it.
     /// A caster of a mark of its own decides by its mark ([`casts::own_mark`], #1855). The spiders
     /// 75 and 55 and the crab queen make their own as they come on, and a dragon breathes its fire
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
@@ -2542,12 +2541,6 @@ impl Mind {
         if demon {
             let roll = rng.below(3);
             let way = clear();
-            // Its gait about its target a walk, the gait 1 (`0x4D5E99`–`0x4D5F2D`, #2497).
-            if casts::big_demon_runs(roll, way) {
-                self.stands = casts::DEMON_STANDS;
-                let to = Self::about_target(target, casts::STROLL, rng);
-                return Some(Pursues::Strolls(to, false));
-            }
             let spell = casts::big_demon_casts(roll, way, rng.below(3))?;
             return Some(Pursues::Casts { spell, variant: 0 });
         }
@@ -2565,7 +2558,6 @@ impl Mind {
             if !casts::dragon_casts(d, reach, rng.below(2)) {
                 return None;
             }
-            self.stands = casts::STANDS;
             return Some(Pursues::Casts {
                 spell: casts::METEORS,
                 variant: 0,
@@ -2587,7 +2579,6 @@ impl Mind {
                 (self.level, cast.target_level),
                 (cast.held, clear()),
             ) {
-                self.stands = casts::STANDS;
                 renew(self, &mut |n| rng.below(n));
                 return Some(hold(casts::STONE, cast.uncaged, rng));
             }
@@ -2700,12 +2691,12 @@ impl Mind {
             }
             // A Fetzer chooses its phase once (`0x4D9A62`): `0x217` where no other Fetzer
             // fights the hero; where one does that the hero attacks, `0x21B` in one case of three,
-            // else `0x217`; else it waits; it stands a decision whichever. Then the Dark Elf's
-            // `Attacke` by its phase's roll (`0x4DA90D`, `0x4DA9EC`).
+            // else `0x217`; else it waits; it stands this decision whichever, and decides anew at
+            // the next, its count of 1 reaching no stand (`0x4D9B4B`, `0x4D9C0B`). Then the Dark
+            // Elf's `Attacke` by its phase's roll (`0x4DA90D`, `0x4DA9EC`).
             OwnMark::Fetzer => {
                 let b = match self.mark() {
                     casts::FETZER_CHOOSES => {
-                        self.stands = casts::FETZER_STANDS;
                         match cast.fetzer {
                             None => self.phase = Some(casts::FETZER_PHASE),
                             Some(true) => self.fetzer_struck(rng.below(3)),
@@ -2828,8 +2819,8 @@ impl Mind {
             }
             // A lich or an animated conjurer, by a roll of three of 1 and its deadline below the
             // clock, throws its trap at the hero's place wherever it stands, its deadline renewed
-            // as the casters' (`0x4D4670(1)`), and stands after as an art's order has it; else it
-            // fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap a pseudo-spell of its casts.
+            // as the casters' (`0x4D4670(1)`), its melee taken up again from its start at the
+            // cast's end ([`Self::cast_ends`]); else it fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap a pseudo-spell of its casts.
             OwnMark::Trapper => {
                 if rng.below(3) != 1 || self.cast_deadline >= cast.now {
                     return None;
@@ -2837,7 +2828,6 @@ impl Mind {
                 let roll = rng.below(3);
                 self.cast_deadline = cast.now.floor()
                     + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
-                self.stands = casts::ART_STANDS;
                 self.cast_ordered = true;
                 return Some(Pursues::Casts {
                     spell: casts::trap_of(self.creature),
@@ -2945,9 +2935,9 @@ impl Mind {
             }
             // Its band as a magician's; then nearer than five times its reach, by a roll of 1 in
             // 3, its order of itself, the blades of light about itself or the Seraphim's art at
-            // the hero, after which it stands; else a stroll about its target, after whose start
-            // it stands 3 decisions (`0x4D7C31`–`0x4D7E55`, #2899). The stroll sets no gait,
-            // so that it goes at the one it has, a run in a fight (**hypothesis**).
+            // the hero, after which its melee starts anew; else a stroll about its target, after
+            // whose start it stands 3 decisions (`0x4D7C31`–`0x4D7E55`, #2899). The stroll sets
+            // no gait, so that it goes at the one it has, a run in a fight (**hypothesis**).
             OwnMark::IceDruid => {
                 if let Some(band) = self.keeps_mages_band(sight) {
                     return Some(band);
@@ -2959,7 +2949,6 @@ impl Mind {
                 let blades = rng.below(3);
                 match casts::ice_druid_order(blades, || rng.below(6)) {
                     casts::DruidOrder::Blades => {
-                        self.stands = casts::ART_STANDS;
                         self.cast_ordered = true;
                         casts(casts::BLADES)
                     }
@@ -2977,7 +2966,8 @@ impl Mind {
                 })
             }
             OwnMark::AnducarsGuard => {
-                if casts::mage_casts(rng.below(3), clear(), passed, sight.targeted) {
+                let roll = rng.below(3);
+                if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
                     renew(self, rng.below(3));
                     return casts(casts::GUARDS_FIRE);
                 }
@@ -3055,7 +3045,8 @@ impl Mind {
                 level: self.level,
             };
         }
-        if casts::mage_casts(rng.below(3), clear(), passed, sight.targeted) {
+        let roll = rng.below(3);
+        if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
             self.cast_ordered = true;
             renew(self, rng.below(3));
             let spell = casts::mage_spell(
@@ -4081,6 +4072,8 @@ pub struct Senses<'a> {
     /// dormant (`0x543E93`).
     pub hero_held: bool,
     pub takes_on: bool,
+    /// Whether it walks or its strike or its shot plays, its action not 0: it takes no idle
+    /// action then (`0x54EAA3`–`0x54EAC5`), nor a walk home.
     pub walking: bool,
     /// Whether it slides from a knockback (`+0x200` bit `0x20000`), which holds it on
     /// ([`Mind::knocked`]).
@@ -4097,6 +4090,10 @@ pub struct Senses<'a> {
     /// `0x40`, not of a champion's levelling alone), which a failed test of the levels spares
     /// outside a group ([`Mind::think`]).
     pub ranked: bool,
+    /// Whether another member of its group fights (`0x46B370`): in the AI's state 4 or 8 with a
+    /// target, or with its strike or its shot playing, whatever its place, which raises the
+    /// group's alarm in its idle action's stead ([`Thought::alarm`]).
+    pub fellow_fights: bool,
 }
 
 /// A creature that an idle hostile creature may take for its foe ([`Senses::foes`]): where it
@@ -4116,8 +4113,10 @@ pub struct Foe {
 pub struct Thought {
     /// It walks home, to this point.
     pub home: Option<Spot>,
-    /// It comes at its target (the AI's state 4), and raises its group's alarm.
+    /// It comes at its target (the AI's state 4).
     pub attacks: bool,
+    /// It raises its group's alarm (`0x46AE70`): at its target where it attacks, else standing
+    /// by its idle action, which only wakes the group's idle members (`0x54EB19`).
     pub alarm: bool,
     /// Its target, the index of a creature of [`Senses::foes`], or `None` for the hero.
     pub foe: Option<usize>,
@@ -4146,17 +4145,27 @@ pub const FUN_COUNT: u16 = 13;
 enum Idle {
     Step(Spot),
     Fidget(Fidget),
+    Alarm,
 }
 
 /// What the idle action makes a creature at `here` do (`0x54EA30`): nothing, before its rolls,
 /// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`) and for a black horse
-/// (`0x54EA61`, #4319); else in one case of ten it fidgets ([`fidget`]), else in one case of four
-/// it steps: within 150 along each axis, or home in one case of four, for a creature of an `Init`
-/// function or the start script; its place turned about the hero by −30° to +30°, for one of an
-/// `Enter` function; `None` otherwise.
-fn idle_action(mind: &Mind, here: Spot, hero: Spot, rng: &mut impl Dice) -> Option<Idle> {
+/// (`0x54EA61`, #4319); its group's alarm, before its rolls too, for a member of a group of which
+/// another member fights (`fellow_fights`, `0x54EAEB`–`0x54EB1E`); else in one case of ten it
+/// fidgets ([`fidget`]), else in one case of four it steps: within 150 along each axis, or home in
+/// one case of four, for a creature of an `Init` function or the start script; its place turned
+/// about the hero by −30° to +30°, for one of an `Enter` function; `None` otherwise.
+fn idle_action(
+    mind: &Mind,
+    (here, hero): (Spot, Spot),
+    fellow_fights: bool,
+    rng: &mut impl Dice,
+) -> Option<Idle> {
     if mind.rides || mind.creature == BLACK_HORSE {
         return None;
+    }
+    if fellow_fights && mind.group.is_some() {
+        return Some(Idle::Alarm);
     }
     if rng.below(10) == 0 {
         return Some(Idle::Fidget(fidget(mind.fun, rng)));

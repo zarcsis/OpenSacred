@@ -5374,6 +5374,7 @@ fn a_ridden_horses_kill_goes_to_the_horse_at_its_level_and_to_its_rider_the_same
         30,
         &bare_npcs().fight,
         (0.0, 0.0),
+        fight::Rank::Common,
     ));
     let world = app.world();
     assert_eq!(
@@ -5418,6 +5419,7 @@ fn a_riders_kill_goes_to_its_mount_the_same() {
         1,
         &bare_npcs().fight,
         (0.0, 0.0),
+        fight::Rank::Common,
     ));
     let world = app.world();
     assert_eq!(world.get::<fight::Points>(rider).unwrap().0, 5 + earned);

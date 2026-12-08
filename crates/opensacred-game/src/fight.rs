@@ -2159,11 +2159,7 @@ fn show(
             at: strike.struck.at + Vec3::Y * NUMBER_ABOVE,
             left: NUMBER_SHOWS,
             text: damage.to_string(),
-            color: if strike.at_hero() {
-                HERO_HIT
-            } else {
-                NUMBER_COLOR
-            },
+            color: number_color(strike.at_hero(), strike.struck.followed),
             label: None,
         },
         DespawnOnExit(AppState::InGame),
@@ -2603,14 +2599,18 @@ fn burn(
             Has<Body>,
             Has<Immortal>,
             Option<&crate::ai::Mind>,
-            (Has<Downed>, Has<crate::knock_down::KnockHeld>),
+            (
+                Has<Downed>,
+                Has<crate::knock_down::KnockHeld>,
+                Has<crate::followers::Follower>,
+            ),
         ),
         Without<Dies>,
     >,
     mut struck: MessageWriter<Struck>,
 ) {
     for burn in burns.read() {
-        let Ok((mut health, defender, at, hero_hit, immortal, mind, (downed, knock_held))) =
+        let Ok((mut health, defender, at, hero_hit, immortal, mind, (downed, knock_held, follows))) =
             targets.get_mut(burn.target)
         else {
             continue;
@@ -2665,7 +2665,7 @@ fn burn(
                 at: at.translation() + Vec3::Y * NUMBER_ABOVE,
                 left: NUMBER_SHOWS,
                 text: damage.to_string(),
-                color: if hero_hit { HERO_HIT } else { NUMBER_COLOR },
+                color: number_color(hero_hit, follows),
                 label: None,
             },
             DespawnOnExit(AppState::InGame),
@@ -2807,8 +2807,8 @@ fn earn(
     let Some((worth, rank, bonus)) = worth else {
         return 0;
     };
-    let earned = experience_with(worth.0, health.level, experience.level, rules, bonus);
-    let earned = rank.unwrap_or_default().0.earned(earned);
+    let rank = rank.unwrap_or_default().0;
+    let earned = experience_with(worth.0, health.level, experience.level, rules, bonus, rank);
     let grew = experience.add(u64::from(earned), rules);
     info!(
         "fight: the hero kills {target} and earns {earned} experience, {} in all",
@@ -3303,13 +3303,18 @@ fn keep_health(
 /// How long a damage's number shows, in seconds: its alpha falls by 60 of its 255 a second from
 /// its start, and it is freed below 0 (`0x41E4D0`, `0x41E520`, #4255); how high over the
 /// target's feet it starts, in world units, and how fast it rises, in the interface's pixels a
-/// second, whatever the zoom (its velocity (0, −25)); its colour over another than the hero and
-/// over the hero (`0x5325BD`).
+/// second, whatever the zoom (its velocity (0, −25)); its colour over a creature, over the hero
+/// and over a creature that follows the hero, a player (`0x5325BD`, the struck one's `+0x251` 1
+/// to 16).
 const NUMBER_SHOWS: f32 = 255.0 / 60.0;
 const NUMBER_ABOVE: f32 = 110.0;
 const NUMBER_RISES: f32 = 25.0;
 const NUMBER_COLOR: Color = Color::srgb(1.0, 1.0, 0.0);
 const HERO_HIT: Color = Color::srgb(1.0, 0.0, 0.0);
+const FOLLOWER_HIT: Color = Color::srgb(1.0, 0.0, 1.0);
+/// How far right of its place a number's box is centred, in the interface's pixels at the zoom
+/// 1, which the zoom divides (`0x41E7D0`, `0x41E590`).
+const NUMBER_RIGHT: f32 = 20.0;
 const NUMBER_SIZE: f32 = 16.0;
 /// The height of the font's capitals at [`NUMBER_SIZE`], in the interface's pixels: a number's
 /// box in the layout is its text's width and this height, 2 pixels larger each way (`0x41E590`).
@@ -3323,6 +3328,28 @@ struct Number {
     text: String,
     color: Color,
     label: Option<Entity>,
+}
+
+/// The colour of a damage's number over its struck one (`0x5325BD`): red over the `hero`, magenta
+/// over a creature that `follows` it ([`crate::followers::Follower`]), yellow over any other.
+fn number_color(hero: bool, follows: bool) -> Color {
+    if hero {
+        HERO_HIT
+    } else if follows {
+        FOLLOWER_HIT
+    } else {
+        NUMBER_COLOR
+    }
+}
+
+/// The upper left corner of a number's box of `size`, its place at `point` in the interface's
+/// pixels, risen `risen` at the camera's `zoom`: centred [`NUMBER_RIGHT`] right of the point,
+/// divided by the zoom, its rise not.
+fn number_corner(point: Vec2, size: Vec2, (risen, zoom): (f32, f32)) -> Vec2 {
+    Vec2::new(
+        point.x + NUMBER_RIGHT / zoom.max(f32::EPSILON) - size.x / 2.0,
+        point.y - risen,
+    )
 }
 
 /// How far a number has risen, in the interface's pixels, and its strength, 1 to 0, with `left`
@@ -3355,16 +3382,20 @@ fn rise(
     mut commands: Commands,
     time: Res<Time>,
     assets: Res<AssetServer>,
-    cameras: Query<(&Camera, &GlobalTransform), crate::iso::Eye>,
+    cameras: Query<(&Camera, &GlobalTransform, &Projection), crate::iso::Eye>,
     ui_scale: Res<UiScale>,
     mut numbers: Query<(Entity, &mut Number)>,
     mut labels: NumberLabels,
 ) {
-    let Some((camera, view)) = cameras.iter().next() else {
+    let Some((camera, view, projection)) = cameras.iter().next() else {
         return;
     };
+    let zoom = match projection {
+        Projection::Orthographic(ortho) => ortho.scale,
+        _ => 1.0,
+    };
     // Each measured number's time left, its label and its box wanted: its text's width and the
-    // capitals' height, 2 pixels larger each way, centred over its place and risen.
+    // capitals' height, 2 pixels larger each way, centred right of its place and risen.
     let mut wanted: Vec<(f32, Entity, Rect)> = Vec::new();
     for (entity, mut number) in &mut numbers {
         number.left -= time.delta_secs();
@@ -3414,7 +3445,7 @@ fn rise(
         // The window's pixels in the interface's, which `UiScale` scales (`hud::scale`).
         let point = point / ui_scale.0;
         let size = Vec2::new(width, NUMBER_CAP) + 2.0;
-        let corner = Vec2::new(point.x - size.x / 2.0, point.y - risen);
+        let corner = number_corner(point, size, (risen, zoom));
         wanted.push((
             number.left,
             label,
