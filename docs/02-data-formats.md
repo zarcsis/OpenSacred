@@ -1199,6 +1199,21 @@ A template's summary names its weapon alone (the slot 13, the Wood Elf's bow in 
 At `0xED` a byte for each of six difficulties, bronze's first: how many times the hero won it, at most 254 (`0x424CF0`, #2464), which `0x6F4F20` reads as won where not 0 (docs/re/fight.md, "What opens the levels"); 0 in the 10 files.
 `opensacred-convert heroes` keeps whether each is won (`SavedHero::won`), which is all the choice reads of them.
 
+**The statistics** `0xC4`, 64 bytes, **confirmed** by the hero's loader (`0x6058A0`, `0x606697` to `0x6068C0`), which reads them only for the local player's hero (docs/re/underworld.md, "What the hero's file carries"), and on the 10 files (a scratch dump of the section's sixteen `u32`):
+
+| Offset | Field | The 8 templates | `hero06.pax`, `hero07.pax` |
+|---|---|---|---|
+| `+0x00` | the resurrections, `+0x56F4` (`0x424C50`) | 0 | 0, 0 |
+| `+0x04` | the statistics' `+0x56F0` (`0x424C40`) | 0 | 0, 0 |
+| `+0x08` | the survival counter in whole seconds (`0x424670`) | 0, but 91 in the Wood Elf's `Hero04.ptx` | 2, 0 |
+| `+0x0C` | the word `+0x5710` (`0x4246C0`) | 0 | 0, 0 |
+| `+0x10`, `+0x14`, `+0x18` | the time played: hours, minutes and milliseconds (`0x424C60`) | 0, 0 and 7 to 33; the Wood Elf's 0, 1 and 33 | 0, 46 and 37; 1, 20 and 38 |
+| `+0x1C` | three bytes for `+0x5720` to `+0x5722` (`0x423F20`) | 0 | 7, 3, 25 in both |
+| `+0x20`, `+0x24`, `+0x28` | the time played read in place of `+0x10` to `+0x18` where a byte the loader keeps beside the section (`[esp+0x1FB]`) is below 3 (**hypothesis**: the file's version) | 0 | 0 |
+| `+0x2C` to `+0x3F` | not read | 0 | 0 |
+
+The milliseconds of the 8 templates are 18, 11, 21, 27, 33, 21, 14 and 7 in the order `Hero00.ptx` to `Hero07.ptx`.
+
 **The inventory containers** `0xCA` and `0xCB`, **confirmed** 2026-10-19 (#133) by the client's reader (`0x5DDA30`, which the hero's loader `0x6058A0` calls for both, `0xCB` for the reference `0x11`) and on every section of the 10 files, read back to their exact 4,444 bytes: six u16, the container's number (1 for the backpack, 17 = `0x11` for the second), flags (16 in every backpack, 0 or 4 in the second container; `+0x1162` of the object), two more (the second 392 in the saves' backpacks, 0 in the templates', 20 in every second container), the grid's width and height (20 × 8 and 20 × 10); `0x400` bytes (zeros in all 10); the grid, `0xC00` bytes of 256 cells of 12 bytes, row by row, width × height of them used, a cell's first u32 an item reference (0 none); `0x78` bytes, five records of 24 bytes of two references each (the weapon sets, below); 200 bytes, the bar's art slots, and two `u16`, the selections, and four bytes more (below); then the quest items, a u32 count and 8 bytes each (the client logs it as `NumQuestItem`), and the scrolls, a u32 count and 4 bytes each (`NumScrolls`), both 0 in all 10 files.
 The backpack of a template holds 4 items, one cell each (the three healing potions and the large torch of `Hero01.ptx`'s inventory), the saves' 33 and 39; the second container is empty in all 10.
 **The weapon sets**, the `0x78` bytes after the grid, **confirmed** 2026-10-28 (#1347) on the 8 templates: five records of 24 bytes, one a set, each two halves of 12 bytes, the left hand's and the right's, as the inventory's entry keeps them (docs/re/inventory.md, §5); a half's first `u32` the item's object id, 0 for none, the two after it garbage (the model's pointers of the game that wrote the file).

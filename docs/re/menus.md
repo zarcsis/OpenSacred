@@ -125,7 +125,7 @@ A description stands in a box of 390 × 150 pixels from the column 316 and the r
 A word stays on its line while it ends short of the box's width, and each line but a paragraph's last spreads its gaps evenly to the width, the last keeping spaces of 5 pixels (**confirmed**, #1221: the Gladiator's and the Dwarf's line breaks reproduced by these rules).
 The chosen hero's own figure shows no description under the cursor; the others' do (**seen**).
 The draw lights the figure of the pedestal chosen (`+0x1D6`) in every mode (`0x70F760`), and the description (`0x70F5C0`) shows for a figure under the cursor other than that one (**confirmed**).
-Start Game starts a game of the chosen class, name and difficulty (`cUI_Character::executeAction(SINGLE_GO) difficulty[%d] hardcore=%d`), from the class's template `Templates\Hero%.2d.ptx` (docs/02 §9), through the loading screen.
+Start Game starts a game of the chosen class, name and difficulty (`cUI_Character::executeAction(SINGLE_GO) difficulty[%d] hardcore=%d`), through the loading screen; it opens no template of `Templates/` (docs/02 §9), whose one reader is the network's new hero (docs/re/saves.md, "The hero's quest bits").
 In the mode 0 Start Game starts nothing: its press reaches the accept (`0x70EC50`) whatever its flag 4, and the accept's action 1 (`SINGLE_GO`) returns at once outside the mode 1 (**confirmed**; **seen**, docs/re/evidence/menus.md, "The import's Back: the figure left lit and Start Game inert").
 Back returns to the main menu.
 
@@ -166,10 +166,16 @@ The panel's controls by their fields, their rectangles as the driver read them o
 - A button's flag 4 takes a press: the export's Export has it clear until a pedestal is chosen, as Start Game until a hero is (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
 - `UI_FRAME_SEP` is a frame of the style 2 that the layout places with its flag 4 alone, its flag 1 clear (`0x710784`); it is the rule across the panel over the buttons ("The choice of the hero" above) (**confirmed**; its rectangle and flags **seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
 - The choice's draw renders it every frame in every mode (`0x70FA40`), the field's one reader besides the layout (**confirmed**: `0x7107A5` stores it, `0x7107F1` pushes it to `+0x90`); the rule showed in the modes 0, 1, 5 and 7 (**seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
-- A press on a pedestal whose event's byte `+0x12` is set runs the accept (`0x70EC50`) once the pedestal is chosen, as Start Game's press does (`0x70EE60`, **confirmed** by code; **hypothesis**: the byte marks a double click; not seen).
+- A press on a pedestal (`0x70EE60`, the loop `0x70F216` to `0x70F259` over the pedestals whose window takes the point) chooses it (`0x70CA30`) and, where the event's byte `+0x12` is set, runs the accept (`0x70EC50`) as Start Game's press does (**confirmed** by code); a pedestal whose byte `0x17EA3D0 + slot` is set takes no press (not read further).
+  - The byte is a double click's (**confirmed** by code): the program's window class takes double clicks (its style `0xB`, `CS_DBLCLKS` among it, `0x813BB7`; its procedure `0x812BF0`).
+    Its `WM_LBUTTONDOWN` posts the mouse's down event `cEvent_mouseButton` (`0x71BD10`, the virtual table `0x89704C`) with the byte 0 (`0x812358` to `0x812369`), its `WM_LBUTTONDBLCLK` the same event with the byte 1 (`0x8124F7` to `0x812508`).
+  - So a double click's first press chooses the pedestal, and its second, the `WM_LBUTTONDBLCLK`, chooses it again and accepts, as Start Game would then (**confirmed** by code; not seen).
+  - On a class's figure in the mode 0 or 1 the game of that class starts, with the name in the field and the difficulty in the box: the choice turns the mode 0 into 1 (`0x70CD50(1)`), and the accept's action 1 (`SINGLE_GO`) runs where the pedestal chosen holds its `+0x2F8` (`0x70EC60` to `0x70EC85`).
+  - On a saved hero of the Import (the mode 7) the accept runs the action that the pedestal holds at `+0x2F8` with its slot (`0x70ED89` to `0x70EDB4`), as Start Game does.
+  - In the Underworld campaign (`0x182EE48` 1) the choice refuses a hero below the level 25 and keeps the pedestal chosen before (`0x70CA63` to `0x70CA83`), and the press accepts all the same: a double click on such a hero, another chosen, starts the game of the one chosen.
 - The eight pedestals are windows of their own, `cUI_NetGranny` named `UI_WND_GRANNY`, at `+0x1B4 + 4 · slot` (**confirmed**).
 - A pedestal keeps its hero's summary from `+0x2FC`: the level, the class at `+0x300`, and the wins of six difficulties a byte each from `+0x3E9` (docs/re/underworld.md, "The eight slots"; **confirmed**).
-- In the modes 0 and 1 the pedestals hold the classes' templates, in the modes 5 to 7 the heroes of `save/`, `HeroNN.pax` on the slot N, a free one of the level 0 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- In the modes 0 and 1 the pedestals hold the classes, their summaries from the table compiled at `0x9E3248` and no template file (`0x70C710`; docs/re/equipment.md, "The choice of the hero's figures"), in the modes 5 to 7 the heroes of `save/`, `HeroNN.pax` on the slot N, a free one of the level 0 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
 - Their rectangles, a click in whose middle chose the slot's figure (**seen** for the slots 0, 1 and 3, the Seraphim's and the Dwarf's among them, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"); the classes' points of the table above fall one in each, in its order:
 
 | Slot | Rectangle | Its class in the modes 0 and 1 |
@@ -207,7 +213,7 @@ The modes 2 to 4 are the network game's choice, none reachable offline (**confir
 
 ### Open
 
-- Whether a double click on a figure or a saved hero starts its game (a pedestal's press with its byte `+0x12`, "The choice's controls" above).
+- A double click on a figure or a saved hero, which the code reads as Start Game's press ("The choice's controls" above), not seen.
 
 ## The water
 
