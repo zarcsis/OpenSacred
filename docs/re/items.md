@@ -552,7 +552,8 @@ Read 2026-10-25 (#911) by the static reading of `Sacred.exe`; **confirmed** by c
 
 - In the sub-state 3, once the creature stands (`+0x150` 0, `+0x241` 0), it takes the item if the item lies within its reach, else the order ends (the idle) without it:
   - the reach is 100 for an id up to 16 (the heroes) and 200 for a higher one;
-  - the distance is the straight distance between the two world points, its integer square root rounded up;
+  - the distance is the straight distance between the two world points, its integer square root rounded to the nearest (`0x53C8E5`–`0x53C915`), 32,000 beyond ±32,000 along an axis (`0x53C8C7`–`0x53C8E3`);
+  - an item is within the reach where that whole distance is not above it (`0x53C91F`–`0x53C934`), so within 100 up to a squared distance of 10,100, about 100.5;
   - a hero also needs a straight line of walkable cells to the item (`0x4FCC80`).
   The walk stops at most 50 + 25·√2, about 85, from the item, so a walk that reaches its point ends within a hero's reach.
 - A creature without `+0x200` bit 6 takes the item at once, with no clip (**hypothesis**: the bit marks a player's hero): it leaves the world (`0x5FC8B0`) for the slot its type gives (`0x54ACC0`, `sdk_EQUIP`).

@@ -101,7 +101,7 @@ The loader `0x6058A0` reads every section onto the hero made from the template (
 - **The summary `0xC3`**: the levels the hero reached on each difficulty (`0x425290`, `0x424D30`) and the hardcore flag.
 - **`0xC4`** (64 bytes) is read only for the profile's own hero, into the player's record (`0x424670`, `0x4246C0`, `0x424C40`, `0x424C50`, `0x424C60`, `0x423F20`) (**confirmed** that it is read; not read further).
 - **`0xCD`**, 822,824 bytes, is read where the file's version byte is above `0x19` and the world exists: a count and, an entry each, 8 bytes and `0x80` more applied to a sector (`0x634840`, `0x622BA0`) (**confirmed** that it is read; **hypothesis**: a sector's state, such as the land explored).
-- **`0xCE`**, 100 bytes, goes to the player's record's `+0x5724` (**confirmed**; not read further).
+- **`0xCE`**, 100 bytes, the hero's quest bits of the five difficulties, replaces the statistics' `+0x5724` whole where the hero is the local player's (`0x606AE9`–`0x606B4C`; docs/re/saves.md, "The hero's quest bits") (**confirmed**), so that the shipped heroes' zeros clear the bits of the run.
 
 Not the file's (**confirmed**): the difficulty, the bar's; the place and the home, the start script's; the quests, the log book and the scripts' state, the Underworld tree's start run anew; the campaign, the Underworld's whatever the hero played before.
 

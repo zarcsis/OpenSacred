@@ -32,7 +32,7 @@ The file begins with a header of 256 bytes, then a table of its parts, 64 entrie
 - **the weather** (`0x92`, `0x41BBA0`);
 - **the quests** (`0x91`): the scripts' state (`sdk_SAVELOAD_SERIAL`: the quests, their flags, the variables, the timers);
 - **the picture** (`0x93`): the frame shown in the saves' window ("The picture", below), listed 0x6000 bytes long in the table but written 0x8000 long and followed by `0xDEADC0DE`;
-- **the stats** (`0x9B`, `0x424E10`): the player's statistics object (`0x425290`, at `0xAA5598`; docs/re/questbook.md, "The statistics' book"): its 768 records by type, the ten types of the most kills, the 16 latest kills, the levels' records and their count, the sectors visited, the kills, the resurrections, the hours, minutes and milliseconds played (`+0x56F8` to `+0x5700`), the wins of each of six difficulties (`+0x5704`, a byte each, `0x424CF0`), a word `+0x570A` (not read), the runes of the class that the quests gave (`+0x5710`, `0x424690`; docs/re/netscript.md), and the hero's quest bits of each of five difficulties (`+0x5724`, 160 bits each, `HeroQBit`, `0x424DA0`); not `+0x570C`, the survival counter, whose whole seconds the header keeps instead (above), nor the marks of the last two minutes' event (`+0x5714` to `+0x571C`, `0x424A60`), and not the regions' counts, which lie after the object (from `0xAAAD58`; docs/re/maps.md) (read 2026-11-25 for #3739, **confirmed** by code);
+- **the stats** (`0x9B`, `0x424E10`): the player's statistics object (`0x425290`, at `0xAA5598`; docs/re/questbook.md, "The statistics' book"): its 768 records by type, the ten types of the most kills, the 16 latest kills, the levels' records and their count, the sectors visited, the kills, the resurrections, the hours, minutes and milliseconds played (`+0x56F8` to `+0x5700`), the wins of each of six difficulties (`+0x5704`, a byte each, `0x424CF0`), a word `+0x570A` (not read), the runes of the class that the quests gave (`+0x5710`, `0x424690`; docs/re/netscript.md), and the hero's quest bits of each of five difficulties after the marker `0xF00DF00D` (`+0x5724`, 160 bits each, `HeroQBit`, `0x424DA0`; "The hero's quest bits" below); not `+0x570C`, the survival counter, whose whole seconds the header keeps instead (above), nor the marks of the last two minutes' event (`+0x5714` to `+0x571C`, `0x424A60`), and not the regions' counts, which lie after the object (from `0xAAAD58`; docs/re/maps.md) (read 2026-11-25 for #3739, **confirmed** by code);
 - **the interface** (`0x9C`): whether the quest book (the interface manager's `+0xA8`, `0x75A970`) and the inventory (`+0x84`, `0x75A990`) show, a byte each in 64; and `0x9D`, 1 KiB of zeros (read 2026-11-25 for #3739, **confirmed** by code and **seen**, "What a load puts back" below);
 - **the hero** (`0xC3`, 556 bytes): the hero's name and the values that the saves' list and the choice of a campaign's hero show (`0x604300`).
 
@@ -201,6 +201,25 @@ Read 2026-11-25 for #3750 (**confirmed** by code unless marked otherwise).
   - after the first, the sector's living fills came back on the cells where they had stood at its exit, as new objects (1405 as 1479 on 3224,2465, 1402 as 1477 on 3233,2456, 1407 as 1481 on 3259,2449, and the rest so);
   - after the second, the sector was filled anew: ten creatures on other cells, four of them of the type 593, of which its first fill had made none.
   So a creature killed far away stays dead, by its object; a fill's sector keeps the rest of its fills through a save only within `Respawn` of its exit, and is rolled anew after it.
+
+## The hero's quest bits
+
+The scripts' quest bits of the hero (`HeroQBit` and the `IF` tags `0x9B` and `0x9C`, docs/re/fight.md, "The difficulty") lie in the player's statistics object (`0x425290`, at `0xAA5598`), not on the hero's creature.
+
+- They are its 100 bytes from `+0x5724`: five sets of 160 bits, a set a difficulty from bronze, so that the bit `b` of the difficulty `d` is the bit `b mod 32` of the dword `5·d + ⌊b/32⌋` (`0x424D6B`–`0x424D7D`).
+- The reader `0x424D50(d, b)` answers false, and the writer `0x424DA0(d, b, set)` does nothing, for a `b` of 160 or more or a `d` of 5 or more.
+- `HeroQBit`'s set (`0x49B840`, at `0x49BA7E`) and clear (`0x49C160`, at `0x49C3B3`) and the `IF`'s tests (`0x4987B0`, at `0x498BA8` and `0x498BE5`) take the game's difficulty `0x182EE44` for `d`.
+  So a hero that plays another difficulty meets that difficulty's set, which its games on the others never touched.
+- Those two are the scripts' `set_var_bit` and `unset_var_bit` of a variable named `HeroQBit`, its case aside (`_stricmp`, `0x859690`, against `0x94F504`), which set and clear the quest bit in place of a variable's (`0x49BA47`–`0x49BA8A`, `0x49C380`–`0x49C3BF`).
+- The scripts of the trees set the bits 0 to 4, 6 to 9, 11 and 101 to 106 and clear none, and their `IF`s test the bits 0 to 4, 6 to 9, 11 and 101 to 106 (a scan of the converter's scripts); the quests 11101 to 11105 set 101 to 105 in turn, each testing the one before.
+- A save keeps the 100 bytes in its stats part `0x9B` after the marker `0xF00DF00D` (`0x424F13`–`0x424F2B`).
+  Its load reads them where that marker follows the part's earlier fields, and else goes back the four bytes and leaves the bits as they were (`0x425023`–`0x425053`).
+- The hero's file keeps them as its section `0xCE` (docs/02 §9): its save copies them from the statistics (`0x6054B2`–`0x6054E8`), and its load copies the section whole into them where the loader's player is the local client's (`0x606AE9`–`0x606B4C`).
+- So a hero carried by its file into a game, by the Underworld's or the Ancaria campaign's import (docs/re/underworld.md, "The engine's start"), brings its five sets and replaces those that the run's statistics held; the shipped heroes' and the templates' sets are zeros.
+- A new game of a class (`SINGLE_GO`) loads no hero's file, the command's slot being 0 (`0x60BE52`).
+- Nothing clears the statistics as a game starts: their clear (`0x423E60`) runs only as the object is first made in a run (`0x4252DD`) and as the program starts (`0x423C75`).
+- The other stores to `+0x5724` are those above and the copy of a whole statistics message of `0x26D4` bytes (`0x425080`; **hypothesis**: a network client's of the server's), by a scan of the code for the field's offset.
+- **Hypothesis**: a new game's hero so starts with the sets that the run's statistics last held, zeros in a fresh run of the program, else those of the game played or loaded before it in the same run.
 
 ## When it saves
 
