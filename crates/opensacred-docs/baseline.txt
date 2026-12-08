@@ -115,7 +115,7 @@ address crates/opensacred-game/src/world_map.rs 6
 address crates/opensacred-game/src/zhadums.rs 2
 address crates/opensacred-oracle/src/machine.rs 13
 address crates/opensacred-rules/src/arts.rs 39
-address crates/opensacred-rules/src/casts.rs 17
+address crates/opensacred-rules/src/casts.rs 16
 address crates/opensacred-rules/src/containers.rs 11
 address crates/opensacred-rules/src/drops.rs 15
 address crates/opensacred-rules/src/drops/names.rs 2
