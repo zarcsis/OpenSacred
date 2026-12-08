@@ -1604,8 +1604,8 @@ fn whole(value: f64) -> u32 {
 mod tests {
     #[test]
     fn the_marks_by_type() {
-        assert!(crate::minds::marked(76) && crate::minds::marked(118));
-        assert!(!crate::minds::marked(1));
+        assert!(super::mark(76) != 0 && super::mark(118) != 0);
+        assert_eq!(super::mark(1), 0);
         assert_eq!(super::mark(44), 1);
         assert_eq!(super::mark(56), 9);
         assert_eq!(super::mark(271), 0x20);
