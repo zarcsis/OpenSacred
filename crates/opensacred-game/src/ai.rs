@@ -2404,7 +2404,7 @@ fn pursue(
                     .entity(entity)
                     .insert(Walk::run(point(to, here.y), way.level, mind.run));
             }
-            // At a run in two cases of three (#2489).
+            // At a run as it comes on (`Mind::steps_back_runs`, #2489, #4421).
             Pursues::StepsBack(to) => {
                 let to = point(to, here.y);
                 // A step back to where it stands, the mirror of the hero's own point as it moves

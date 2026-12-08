@@ -3447,10 +3447,11 @@ impl Mind {
         }
     }
 
-    /// Whether it steps back from too near at a run (the step back `0x4E1E22`–`0x4E1F57`, its
-    /// upgrade to a run at `0x4E2102`, #2489): a type not of class 5 in two cases of three.
+    /// Whether it steps back from too near at a run (the step back `0x4E1E22`–`0x4E1F57`, #2489):
+    /// as it comes on ([`Self::comes_on_runs`]), the step back writing no gait of its own over its
+    /// decision's roll before the upgrade of every move (`0x4E2102`, #4421).
     pub fn steps_back_runs(&self, rng: &mut impl Dice) -> bool {
-        self.class != 5 && rng.below(3) != 0
+        self.comes_on_runs(rng)
     }
 
     /// The leash (`0x4E4023`–`0x4E419C`, read whole for #2489): fighting in melee, not at range
