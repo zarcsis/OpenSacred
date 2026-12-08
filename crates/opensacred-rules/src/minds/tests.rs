@@ -565,7 +565,8 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         })
     );
     assert_eq!(skeleton.cast_deadline, 105.0);
-    // It then stands facing its target for its ten decisions.
+    // Its decision set its stands, which the cast's end clears (`cast_ends`, below);
+    // while its order is given, it stands facing its target for its ten decisions.
     let mut none = Script::new(Vec::new());
     for _ in 0..casts::STANDS {
         assert_eq!(
@@ -573,7 +574,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
             Some(Pursues::Faces)
         );
     }
-    // Nearer than 240 after its cast, it walks back to 270 from its target.
+    // Nearer than 240 with its order given, it walks back to 270 from its target.
     let mut rolls = Script::new(vec![0, 1]);
     assert_eq!(
         skeleton.cast(&sight(200.0), &cast, || true, &mut rolls),
@@ -592,6 +593,8 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         skeleton.cast(&walking, &cast, || true, &mut none),
         Some(Pursues::Faces)
     );
+    // That decision of no cast set its stands again.
+    assert_eq!(skeleton.stands, casts::STANDS);
     // Coming on to its target, it decides none of its casts, its stands kept.
     skeleton.cast_ends();
     skeleton.stands = 3;
@@ -677,7 +680,7 @@ fn a_struck_creature_turns_on_its_attacker_unless_busy_or_striking() {
 }
 
 #[test]
-fn a_dragon_casts_its_meteors_from_beyond_its_reach_and_then_stands() {
+fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
     use crate::spawning::Script;
     let mut dragon = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (52, 10));
     dragon.level = 30;
@@ -736,13 +739,8 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach_and_then_stands() {
             variant: 0
         })
     );
-    let mut none = Script::new(Vec::new());
-    for _ in 0..casts::STANDS {
-        assert_eq!(
-            dragon.cast(&sight(far), &cast, || false, &mut none),
-            Some(Pursues::Faces)
-        );
-    }
+    // It orders no stand: it takes its melee up from its start at the cast's end.
+    assert_eq!(dragon.stands, 0);
     // By its roll of 1, or nearer, it fights hand to hand.
     let mut rolls = Script::new(vec![1, 0]);
     assert_eq!(dragon.cast(&sight(far), &cast, || true, &mut rolls), None);
@@ -1038,19 +1036,15 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
             variant: 0
         })
     );
-    // Without a way it walks to a point 280 about its target (the gait 1, #2497), then stands
-    // 50 decisions.
-    let mut rolls = Script::new(vec![0, 0]);
-    assert_eq!(
-        demon.cast(&sight(200.0, false), &cast, || false, &mut rolls),
-        Some(Pursues::Strolls(at(200.0 + casts::STROLL, 0.0), false))
-    );
-    let mut none = Script::new(Vec::new());
-    for _ in 0..casts::DEMON_STANDS {
+    // Without a way it fights hand to hand at once, its walk about its target turned at it by
+    // the melee's decision, and stands at no decision after.
+    for _ in 0..3 {
+        let mut rolls = Script::new(vec![0, 0]);
         assert_eq!(
-            demon.cast(&sight(200.0, false), &cast, || false, &mut none),
-            Some(Pursues::Faces)
+            demon.cast(&sight(200.0, false), &cast, || false, &mut rolls),
+            None
         );
+        assert_eq!(demon.stands, 0);
     }
     // Its other decisions it fights hand to hand.
     let mut rolls = Script::new(vec![1]);
@@ -1207,7 +1201,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
             variant: 0,
         })
     );
-    assert!(druid.cast_ordered && druid.stands == casts::ART_STANDS);
+    assert!(druid.cast_ordered && druid.stands == 0);
     // Else the BFG by 1 to 5 of 6, the energy bolts by 0.
     let art = |art| Some(Pursues::MakesArt { art });
     let mut druid = fighting(141);
@@ -1215,7 +1209,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
         decide(&mut druid, &sight(499.0), vec![0, 0, 5]),
         art(casts::ICE_DRUIDS_BFG)
     );
-    assert!(druid.cast_ordered && druid.stands == casts::ART_STANDS);
+    assert!(!druid.cast_ordered && druid.stands == 0);
     assert_eq!(
         decide(&mut fighting(141), &sight(300.0), vec![0, 0, 0]),
         art(casts::ICE_DRUIDS_BOLTS)
@@ -1641,7 +1635,7 @@ fn a_lich_and_an_animated_conjurer_throw_their_traps_by_a_roll_of_three() {
     );
     // The roll of three, and the deadline's.
     assert_eq!(dice.taken(), 2);
-    assert_eq!(lich.stands, casts::ART_STANDS);
+    assert_eq!(lich.stands, 0);
     assert!(lich.cast_ordered);
     let renewed = cast.now.floor() + f64::from(casts::deadline(lich.level, false, 0, 0));
     assert!((lich.cast_deadline - renewed).abs() < 1e-9);
@@ -1693,12 +1687,17 @@ fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
     let mut champion = fighting(146);
     let reach = reach_f32(champion.size(), SIZE);
     let edge = hornets_sight(reach + casts::ICE_CHAMPION_REACH, false);
+    // The order clears its counters, as the art's end takes its melee up from its start
+    // (docs/re/fight.md, "The stand under the special mode").
+    (champion.band_moves, champion.banding, champion.cast_ordered) = (2, true, true);
+    (champion.comes, champion.mirrors) = (1, 1);
     assert_eq!(
         decide(&mut champion, &edge, &cast, vec![0, 0]),
         order(casts::DARK_ELFS_ATTACKE)
     );
-    assert_eq!(champion.stands, casts::ART_STANDS);
-    assert!(champion.cast_ordered);
+    assert_eq!((champion.stands, champion.band_moves), (0, 0));
+    assert_eq!((champion.comes, champion.mirrors), (0, 0));
+    assert!(!champion.cast_ordered && !champion.banding);
     let mut champion = fighting(146);
     assert_eq!(
         decide(&mut champion, &near, &cast, vec![0, 1]),
@@ -1764,7 +1763,7 @@ fn a_fetzer_chooses_its_phase_once_and_makes_its_art_by_it() {
     assert_eq!(fetzer.mark(), casts::FETZER_CHOOSES);
     assert_eq!(decide(&mut fetzer, None, vec![]), Some(Pursues::Faces));
     assert_eq!(fetzer.mark(), casts::FETZER_PHASE);
-    assert_eq!(fetzer.stands, casts::FETZER_STANDS);
+    assert_eq!(fetzer.stands, 0);
     // Then by 50 p, 65 on niobium.
     assert_eq!(decide(&mut fetzer, None, vec![63]), art);
     assert_eq!(decide(&mut fetzer, None, vec![64]), None);
@@ -2041,7 +2040,7 @@ fn a_minimummy_blinks_throws_runs_or_strikes() {
             decide(&mut thrower, &far, &armed, vec![0, roll]),
             Some(Pursues::ThrowsDaggers { more })
         );
-        assert!(thrower.cast_ordered && thrower.stands == casts::ART_STANDS);
+        assert!(!thrower.cast_ordered && thrower.stands == 0);
         assert!((thrower.cast_deadline - 52.0).abs() < 1e-9);
     }
     assert!(matches!(
