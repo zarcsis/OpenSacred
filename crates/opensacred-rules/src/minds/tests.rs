@@ -5948,9 +5948,12 @@ fn a_shot_steps_at_ticks_alone_and_ends_at_its_second_tick_after_its_arrow() {
     assert!(!strike_steps(true, false, true) && !strike_steps(false, false, false));
     // A strike ends with its clip whatever its ticks, a shot at its second tick after its
     // arrow whatever is left of its clip.
-    assert!(strike_ends(false, 0, true) && !strike_ends(false, 2, false));
-    assert!(!strike_ends(true, 1, true) && !strike_ends(true, 0, true));
-    assert!(strike_ends(true, 2, false) && strike_ends(true, 3, true));
+    let shot = Some(SHOT_ENDS_AFTER);
+    assert!(strike_ends(None, 0, true) && !strike_ends(None, 2, false));
+    assert!(!strike_ends(shot, 1, true) && !strike_ends(shot, 0, true));
+    assert!(strike_ends(shot, 2, false) && strike_ends(shot, 3, true));
+    // A railgun's shot at its first tick after its second bolt (#4398).
+    assert!(!strike_ends(Some(1), 0, true) && strike_ends(Some(1), 1, false));
 }
 
 #[test]

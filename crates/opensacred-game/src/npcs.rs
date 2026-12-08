@@ -14985,15 +14985,16 @@ impl ShotEnded {
 /// original looses it at the first tick past the fraction, or at the clip's end (`0x4DD90E`),
 /// from which tick the shot's end counts here too;
 /// a shot of bolts plays its bolt's clip at its own rate, its stand-in where the model lacks it,
-/// and sends its bolts in place of the arrow (`bolts::Fire`, `0x4DCB80`, #2899); one whose model
-/// has neither plays nothing, the clip in play going on: the creature's stance, whose fraction is
-/// 0, so that its first bolt leaves at the first tick after its start (#3303) and a railgun's
-/// second at the first tick after it at which the stance has played 0.6 of its loop
-/// (`opensacred_rules::arts::second_bolt_due`, #3562). A shot ends at the second tick after its
-/// arrow or its last bolt, whatever is left of its clip, and never at its clip's end, a clip
-/// played out before that tick holding its last pose till then (`0x4DCB80`'s sub-state 2,
-/// `0x4DFD47`; seen, #3312, #4315), one that plays no clip at the first after a railgun's second
-/// bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
+/// and sends its bolts in place of the arrow (`bolts::Fire`, `0x4DCB80`, #2899), a railgun's
+/// second once what is left of its clip's loop is at most the slot's second fraction
+/// (`opensacred_rules::arts::second_bolt_due`, `0x4DE20A`, #4398); one whose model has neither
+/// plays nothing, the clip in play going on: the creature's stance, whose fractions are 0, so
+/// that its first bolt leaves at the first tick after its start (#3303) and a railgun's second at
+/// the first tick after it at which the stance has played 0.6 of its loop (#3562). A shot ends at
+/// the second tick after its arrow or its last bolt, whatever is left of its clip, and never at
+/// its clip's end, a clip played out before that tick holding its last pose till then
+/// (`0x4DCB80`'s sub-state 2, `0x4DFD47`; seen, #3312, #4315), a railgun's at the first after its
+/// second bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
 /// ([`ShotEnded`]); one that played no clip starts its standing clip anew at the rate 1.0,
 /// blended in over 0.2 s from its other node ([`Clips::again`]).
 #[expect(
@@ -15074,10 +15075,13 @@ fn strike(
                 }
                 let count = strikes.fires.unwrap_or(bolt).count();
                 let struck = u32::from(strikes.struck);
+                // The stance's slot has no second fraction (seen: past 0.6 of its loop, #3562).
                 let looses = struck == 0
                     || (struck < count
                         && loop_share(&transitions, &player, graph, (&graphs, &clips))
-                            .is_some_and(opensacred_rules::arts::second_bolt_due));
+                            .is_some_and(|share| {
+                                opensacred_rules::arts::second_bolt_due(share, 0.0)
+                            }));
                 if looses {
                     bevy::log::debug!(
                         "npcs: {entity} shoots its bolt {struck} in the clip it plays"
@@ -15178,13 +15182,20 @@ fn strike(
         // #2748, #3686); the first marked whether or not the target is within reach
         // (`0x4EA304`), so that one beyond it takes nothing that swing.
         let shot = strikes.shot.is_some();
+        // A shot's bolts, each at its own tick: the first at the first fraction, a railgun's
+        // second once its second fraction is left (`0x4DE20A`, #4398).
+        let shot_bolt = strikes.fires.or(strikes.bolt);
+        let count = shot_bolt.map_or(1, opensacred_rules::arts::Bolt::count);
         let due = opensacred_rules::minds::strike_steps(
             shot,
             tick.seconds.is_some(),
             active.is_finished(),
         ) && match (strikes.shot, strikes.struck) {
             (Some(_), 0) => opensacred_rules::minds::looses(fractions[0], done),
-            (Some(_), _) => false,
+            (Some(_), struck) => {
+                u32::from(struck) < count
+                    && opensacred_rules::arts::second_bolt_due(done, fractions[1])
+            }
             (None, struck) => opensacred_rules::minds::hit_due(
                 fractions,
                 struck,
@@ -15214,10 +15225,11 @@ fn strike(
             });
         }
         if due && strikes.shot.is_some() {
+            let only = u32::from(strikes.struck);
             strikes.struck += 1;
             if strikes.bolt.is_some() {
-                // Its bolts toward its target's place (the FX events of `0x4DCB80`), none where it
-                // looses none (#3030).
+                // Its bolt of this tick toward its target's place (the FX events of `0x4DCB80`),
+                // none where it looses none (#3030).
                 let toward = places
                     .get(strikes.target)
                     .map_or(at.translation(), |(target, ..)| target.translation());
@@ -15226,7 +15238,7 @@ fn strike(
                         shooter: entity,
                         toward,
                         bolt,
-                        only: None,
+                        only: Some(only),
                     });
                 }
             }
@@ -15270,12 +15282,19 @@ fn strike(
                 });
             }
         }
-        // A shot's ticks after its arrow, the tick that loosed it aside; a strike ends with its
-        // clip, a shot at the second of them alone (`0x4DFD47`, #4315).
-        if shot && strikes.struck > 0 && !due && tick.seconds.is_some() {
+        // A shot's ticks after its arrow or its last bolt, the tick that loosed it aside; a
+        // strike ends with its clip, a shot at the second of them alone, a railgun's at the first
+        // (`0x4DFD47`, `0x4DE20A`, #4315, #4398).
+        if shot && u32::from(strikes.struck) >= count && !due && tick.seconds.is_some() {
             strikes.after += 1;
         }
-        if opensacred_rules::minds::strike_ends(shot, strikes.after, active.is_finished()) {
+        let ends_after = shot.then(|| {
+            shot_bolt.map_or(
+                opensacred_rules::minds::SHOT_ENDS_AFTER,
+                opensacred_rules::arts::Bolt::ends_after,
+            )
+        });
+        if opensacred_rules::minds::strike_ends(ends_after, strikes.after, active.is_finished()) {
             let mut ended = commands.entity(entity);
             ended.remove::<Strikes>();
             if shot {
