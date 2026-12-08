@@ -5005,33 +5005,42 @@ fn the_multi_shot_lowers_a_strikes_factor_by_multipfeil_to_its_whole_value() {
 #[test]
 fn the_multipliers_are_the_originals_four_arrays_built_step_by_step() {
     // docs/re/fight.md, "The multipliers' arithmetic": a Seraphim of level 10 with spent points,
-    // an item of a slot to each array and of 3 to `a0`, and the skills 2, 11 and 14.
+    // an item of a slot to each array, one of a bonus to each attribute, and the skills 2, 11
+    // and 14.
     let rules = Rules::default();
     let seraphim = Base {
         id: 1,
         attributes: [20, 15, 15, 15, 15, 20],
-        extras: [2, 1, 0, 0, 3, 0],
+        extras: [2, 1, 4, 0, 3, 5],
         ..Base::default()
     };
-    let mut item = ItemValues::default();
-    for (slot, (effect, condition, value)) in [
+    let item = |slots: &[(u32, u16, i16)]| {
+        let mut item = ItemValues::default();
+        for (slot, &(effect, condition, value)) in slots.iter().enumerate() {
+            item.bonuses[slot] = Bonus {
+                condition,
+                effect,
+                value,
+            };
+        }
+        item
+    };
+    let arrays = item(&[
         (805, 0, 12),
         (806, 0x4000, 7),
         (807, 0x2000, 9),
         (808, 0x8000, 11),
+    ]);
+    // 815 to 820 to `a0`, `a2`, `a1`, `a3`, `a4` and `a5`.
+    let attributes = item(&[
         (815, 0, 3),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        item.bonuses[slot] = Bonus {
-            condition,
-            effect,
-            value,
-        };
-    }
+        (816, 0, 4),
+        (817, 0, 2),
+        (819, 0, 6),
+        (820, 0, 7),
+    ]);
     let holds = Holds {
-        items: vec![item],
+        items: vec![arrays, attributes],
         ..Holds::default()
     };
     let skills = [(2, 5), (11, 4), (14, 6)];
@@ -5041,8 +5050,8 @@ fn the_multipliers_are_the_originals_four_arrays_built_step_by_step() {
     let f = (156.0 - off) * 10.0 * f64::from(1.0_f32 / 156.0) + off + 9.0;
     let t = f64::from(0.1_f32);
     let b = [20.0, 15.0, 15.0, 15.0, 15.0, 20.0];
-    let e = [2.0, 1.0, 0.0, 0.0, 3.0, 0.0];
-    let g0 = 3.0;
+    let e = [2.0, 1.0, 4.0, 0.0, 3.0, 5.0];
+    let g = [3.0, 2.0, 4.0, 0.0, 6.0, 7.0];
     let by = rules.damage_divisors.map(f64::from);
     let p = [raised(0.0, 12.0) + 1.0, 1.0, 1.0, 1.0];
     let mut w = [0.0, raised(0.0, 7.0), 0.0, 0.0];
@@ -5051,16 +5060,19 @@ fn the_multipliers_are_the_originals_four_arrays_built_step_by_step() {
     let magic = (b[4] * f * t + e[4]) / by[2];
     w[2] = stored(magic);
     w[3] = stored(((b[1] + b[5]) * f * t + 2.0 * (e[1] + e[5])) / by[3]);
-    w[0] = stored(f64::from(w[0]) + g0 / by[0]);
-    w[1] = stored(fire + g0 / by[1]);
+    w[0] = stored(f64::from(w[0]) + g[0] / by[0]);
+    w[2] = stored(f64::from(w[2]) + g[4] / by[2]);
+    w[3] = stored(f64::from(w[3]) + (g[1] + g[5]) / by[3]);
+    w[1] = stored(fire + (g[0] + g[2]) / by[1]);
     let w = w.map(|times| raised(times, curve(rules.curves.damage, 5)));
+    // The spells' magic part without `g4`.
     let s = [0.0, 0.0, raised(0.0, 9.0), 0.0].map(|times| {
         raised(
             stored(f64::from(times) + magic),
             curve(rules.curves.magic, 6),
         )
     });
-    let resisting = b[1] * f * t + e[1];
+    let resisting = b[1] * f * t + g[1] + e[1];
     let r: [f32; KINDS] = std::array::from_fn(|k| {
         let items = if k == 3 { raised(0.0, 11.0) } else { 0.0 };
         let factor =
@@ -5078,4 +5090,49 @@ fn the_multipliers_are_the_originals_four_arrays_built_step_by_step() {
     assert_eq!(set.attributes[0], values.attributes[0] + 5.0);
     assert_eq!(set.multipliers, values.multipliers);
     assert_eq!(set.resistance_factors, values.resistance_factors);
+}
+
+#[test]
+fn the_balance_scales_the_damages_and_the_resistances_after_the_multipliers() {
+    let seraphim = Base {
+        id: 1,
+        attributes: [20, 15, 15, 15, 15, 20],
+        ..Base::default()
+    };
+    let plain = combat(&seraphim, 10, Holds::default(), &[], &Rules::default());
+    let rules = Rules {
+        balance: [2.0, 0.5],
+        ..Rules::default()
+    };
+    let balanced = combat(&seraphim, 10, Holds::default(), &[], &rules);
+    assert_eq!(balanced.damage[0], plain.damage[0].map(|end| end * 2.0));
+    assert_eq!(
+        balanced.resistance,
+        plain.resistance.map(|value| value * 0.5)
+    );
+}
+
+#[test]
+fn the_sets_adds_join_the_first_second_and_spells_multipliers() {
+    let rules = Rules::default();
+    let seraphim = Base {
+        id: 1,
+        attributes: [20, 15, 15, 15, 15, 20],
+        ..Base::default()
+    };
+    let plain = combat(&seraphim, 10, Holds::default(), &[], &rules);
+    let mut holds = Holds::default();
+    holds.sets.damage[0] = 0.25;
+    holds.sets.weapon[1] = 0.5;
+    holds.sets.spells[3] = 0.15;
+    let set = combat(&seraphim, 10, holds, &[], &rules);
+    assert_eq!(set.multipliers[0], plain.multipliers[0] + 0.25);
+    assert_eq!(set.multipliers[1], plain.multipliers[1] + 0.5);
+    assert_eq!(set.multipliers[2..], plain.multipliers[2..]);
+    // The first multipliers' 0.25 joins the spells' too, and the spells' own 0.15 them alone,
+    // each at its own step.
+    let raised_by = |kind: usize| set.spells[kind] - plain.spells[kind];
+    assert!((raised_by(0) - 0.25).abs() < 1e-6);
+    assert_eq!(set.spells[1..3], plain.spells[1..3]);
+    assert!((raised_by(3) - 0.15).abs() < 1e-6);
 }
