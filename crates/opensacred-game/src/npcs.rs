@@ -15462,14 +15462,15 @@ pub(crate) fn earn(
             let bonus = effects.map_or(0.0, |effects| {
                 opensacred_rules::potions::mentored(&effects.list())
             });
-            kill.rank.earned(fight::experience_with(
+            fight::experience_with(
                 kill.worth.0,
                 kill.level,
                 health.level,
                 rules,
                 // A creature's count vector is the dummy: no set's share (`0x57DDE3`).
                 (bonus, 0.0),
-            ))
+                kill.rank,
+            )
         });
         take_experience(&mut commands, &mut takers, (kill.killer, earned), &npcs);
         let Some(linked) = links.get(kill.killer).ok().and_then(|(seat, ridden)| {
