@@ -6207,6 +6207,7 @@ fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
         held,
         rides,
         roused,
+        fidgets: false,
     };
     let none = wakes(false, false, false, false);
     // Unwoken it stands dormant.
@@ -6246,6 +6247,31 @@ fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
     );
     // The count stops at its top.
     assert_eq!(after_shot(Some(u8::MAX), none, true).woken, Some(u8::MAX));
+    // A fidget loses every wake that finds it, and the count, once started, goes on.
+    for (woken, rides, roused) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let fidgets = ShotWakes {
+            fidgets: true,
+            ..wakes(woken, false, rides, roused)
+        };
+        assert_eq!(after_shot(None, fidgets, true), AfterShot::default());
+        assert_eq!(after_shot(Some(0), fidgets, true).woken, Some(1));
+    }
+}
+
+#[test]
+fn a_wake_found_in_a_fidget_is_lost() {
+    // docs/re/ai.md, "Dormant and awake": `0x542CAE`, `0x5445DF`.
+    let mut rng = Rng::of(50, 40, 8);
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    mind.clock = 0.0;
+    mind.run_timer(PERIOD + 0.1, (false, false), &mut rng);
+    assert!(mind.awake);
+    mind.loses_wake();
+    assert!(!mind.awake);
 }
 
 #[test]

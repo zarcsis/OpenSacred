@@ -12076,6 +12076,8 @@ pub struct SavedScriptClip {
     hits: Option<Vec<f32>>,
     half: bool,
     passed: usize,
+    #[serde(default)]
+    fidget: bool,
 }
 
 impl MapEntities for SavedScriptClip {
@@ -12095,6 +12097,7 @@ impl crate::doings::Saves for ScriptClip {
             hits: self.hits.clone(),
             half: self.half,
             passed: self.passed,
+            fidget: self.fidget,
         })
     }
 
@@ -12109,6 +12112,7 @@ impl crate::doings::Saves for ScriptClip {
             hits: saved.hits,
             half: saved.half,
             passed: saved.passed,
+            fidget: saved.fidget,
         })
     }
 }
@@ -12130,6 +12134,8 @@ pub struct ScriptClip {
     hits: Option<Vec<f32>>,
     half: bool,
     passed: usize,
+    /// Whether it is a fidget's ([`ScriptClip::fidget`]), in which a wake is lost.
+    fidget: bool,
 }
 
 /// A hit point of a creature's art's clip that its clip passed, the `n`-th from 0
@@ -12148,9 +12154,19 @@ impl ScriptClip {
         self.playing.is_some() && opensacred_rules::undead::dying(self.slot)
     }
 
-    /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`, #1364).
+    /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`, #1364): the
+    /// standing action's sub-state `0x65`, which loses a wake that finds it
+    /// (`opensacred_rules::minds::Mind::loses_wake`).
     pub(crate) fn fidget(slot: u16) -> Self {
-        Self::new(slot, 1)
+        Self {
+            fidget: true,
+            ..Self::new(slot, 1)
+        }
+    }
+
+    /// Whether it is a fidget's ([`Self::fidget`]).
+    pub(crate) fn fidgets(&self) -> bool {
+        self.fidget
     }
 
     /// The fall of a creature that a horse tramples, once at the rate 1.0 (`0x5941A0` at
@@ -12182,6 +12198,7 @@ impl ScriptClip {
             hits: None,
             half: false,
             passed: 0,
+            fidget: false,
         }
     }
 
