@@ -2807,8 +2807,8 @@ fn earn(
     let Some((worth, rank, bonus)) = worth else {
         return 0;
     };
-    let earned = experience_with(worth.0, health.level, experience.level, rules, bonus);
-    let earned = rank.unwrap_or_default().0.earned(earned);
+    let rank = rank.unwrap_or_default().0;
+    let earned = experience_with(worth.0, health.level, experience.level, rules, bonus, rank);
     let grew = experience.add(u64::from(earned), rules);
     info!(
         "fight: the hero kills {target} and earns {earned} experience, {} in all",

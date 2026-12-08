@@ -2393,9 +2393,18 @@ fn a_kill_earns_the_creatures_experience_by_the_levels() {
     assert_eq!(experience_of(worth, 1, 1, &more), 50);
     // A blue potion's 0.5 adds half the base before the weighing: 25 · 1.5, then 35 · 1.5
     // times 1.1/1.2.
-    assert_eq!(experience_with(worth, 1, 1, &rules, (0.5, 0.0)), 37);
-    assert_eq!(experience_with(worth, 3, 1, &rules, (0.5, 0.0)), 48);
-    assert_eq!(experience_with(worth, 3, 1, &rules, (0.0, 0.0)), 32);
+    assert_eq!(
+        experience_with(worth, 1, 1, &rules, (0.5, 0.0), Rank::Common),
+        37
+    );
+    assert_eq!(
+        experience_with(worth, 3, 1, &rules, (0.5, 0.0), Rank::Common),
+        48
+    );
+    assert_eq!(
+        experience_with(worth, 3, 1, &rules, (0.0, 0.0), Rank::Common),
+        32
+    );
 }
 
 #[test]
@@ -3742,9 +3751,18 @@ fn a_boss_or_champion_takes_the_heros_level_plus_two_within_its_sectors() {
     assert!((Rank::Champion.health(137, 8, &rules) - 6.0).abs() < 1e-6);
     assert_eq!(Rank::Boss.fight(&rules), [1.5, 2.0]);
     assert!((Rank::Champion.experience() - 1.5).abs() < 1e-6);
-    assert_eq!(Rank::Champion.earned(25), 37);
-    assert_eq!(Rank::Boss.earned(25), 50);
-    assert_eq!(Rank::Common.earned(25), 25);
+    let rules = Rules::default();
+    let earned = |rank| experience_with([20, 5], 1, 1, &rules, (0.0, 0.0), rank);
+    assert_eq!(earned(Rank::Champion), 37);
+    assert_eq!(earned(Rank::Boss), 50);
+    assert_eq!((earned(Rank::Common), earned(Rank::Levelled)), (25, 25));
+    // The factor comes before the whole: a champion's base of 12.7 earns 19, not 18 (#4392).
+    let less = Rules {
+        experience: [0.508, 0.85, 1.0, 1.1],
+        ..Rules::default()
+    };
+    let earned = |rank| experience_with([20, 5], 1, 1, &less, (0.0, 0.0), rank);
+    assert_eq!((earned(Rank::Common), earned(Rank::Champion)), (12, 19));
 }
 
 #[test]
