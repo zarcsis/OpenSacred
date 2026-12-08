@@ -1123,6 +1123,11 @@ pub struct Mind {
     band_moves: u8,
     cast_ordered: bool,
     banding: bool,
+    /// A magician's world's ticks still to stand where its band's walk ordered none, the melee's
+    /// sub-states 1 and 2 of the special mode, before it decides at the next
+    /// ([`Self::keeps_mages_band`]).
+    #[serde(default)]
+    band_waits: u8,
     /// In melee: whether it walks to its place about the hero for this tick (the sub-state 5),
     /// and then at a run.
     placing: Option<bool>,
@@ -1300,6 +1305,7 @@ impl Mind {
             band_moves: 0,
             cast_ordered: false,
             banding: false,
+            band_waits: 0,
             placing: None,
             stepped: false,
             comes: 0,
@@ -2423,6 +2429,7 @@ impl Mind {
         self.band_moves = 0;
         self.cast_ordered = false;
         self.banding = false;
+        self.band_waits = 0;
         self.comes = 0;
         self.mirrors = 0;
     }
@@ -2546,9 +2553,14 @@ impl Mind {
                 return None;
             }
         }
-        // Its band's walk (the sub-state 1) it ends before it decides again.
+        // Its band's walk (the sub-state 1) it ends before it decides again, and it stands out
+        // the band's sub-states that ordered no walk ([`Self::keeps_mages_band`]).
         self.banding &= sight.walk.is_some();
         if self.banding {
+            return Some(Pursues::Faces);
+        }
+        if self.band_waits > 0 {
+            self.band_waits -= 1;
             return Some(Pursues::Faces);
         }
         if sight.walk.is_some_and(|walk| walk.comes_on) {
@@ -3073,8 +3085,9 @@ impl Mind {
     /// A magician's band (the mark 8's at `0x4D6203`, the ice druid's alike at `0x4D7C3C`), this
     /// decision counted: nearer than [`casts::MAGE_NEAR`] after a cast or farther than
     /// [`casts::MAGE_FAR`] while its decisions stay below [`casts::MAGE_MOVES`], it faces its
-    /// target as it walks, else walks into its band where [`casts::band_walks`]; none where it
-    /// decides on.
+    /// target as it walks, else walks into its band where [`casts::band_walks`], and else stands
+    /// [`casts::BAND_WAITS`] ticks more before its next decision (the sub-states 1 and 2,
+    /// `0x4E1DC7`, `0x4E436F`); none where it decides on.
     fn keeps_mages_band(&mut self, sight: &Pursuit) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
@@ -3085,10 +3098,14 @@ impl Mind {
         if sight.walk.is_some() {
             return Some(Pursues::Faces);
         }
-        casts::band_walks(d, self.creature).then(|| {
-            self.banding = true;
-            Pursues::KeepsBand(target + (here - target).unit() * casts::BAND_POINT)
-        })
+        if !casts::band_walks(d, self.creature) {
+            self.band_waits = casts::BAND_WAITS;
+            return Some(Pursues::Faces);
+        }
+        self.banding = true;
+        Some(Pursues::KeepsBand(
+            target + (here - target).unit() * casts::BAND_POINT,
+        ))
     }
 
     /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), standing or on its own
@@ -3125,6 +3142,12 @@ impl Mind {
         }
         if let Some(band) = self.keeps_mages_band(sight) {
             return Some(band);
+        }
+        // Not walking, its moves go back to 0 (`0x4D625C`).
+        // Not followed (#4775): walking, the original's answers 1 here (`0x4D6234`) and takes the
+        // band's sub-state 1, casting nothing until its walk ends.
+        if sight.walk.is_none() {
+            self.band_moves = 0;
         }
         // The dryad druid blinks about its target where it fights it, and sets thorns there
         // (`0x4D6350`): it decides again 2 s after.
@@ -3531,7 +3554,13 @@ impl Mind {
     /// farther as it comes on ([`Self::comes_on_runs`]).
     pub fn keeps_band_runs(&self, d: f32, rng: &mut impl Dice) -> bool {
         if d < casts::BAND_NEAR {
-            self.class != 5
+            if self.class == 5 {
+                return false;
+            }
+            // The walk's end draws its roll of the run where it runs already
+            // (`0x4E2119`–`0x4E215B`).
+            rng.below(3);
+            true
         } else {
             self.comes_on_runs(rng)
         }
