@@ -1384,6 +1384,9 @@ fn weigh(
         blow.share = rules.multi_shot_share(share, multi.whole);
     }
     blow.weapons = factor;
+    // The second big demon strikes with half its words (`0x56C386`).
+    blow.words =
+        opensacred_rules::fight::words_factor(striker.mind.map_or(0, |mind| mind.creature));
     // The six sets' last bonuses: the strike's whole damage times the difficulty's factor
     // (`0x56D0C9`, `set_bonuses::WHOLE_DAMAGE`; #1727).
     if let Some(times) = striker

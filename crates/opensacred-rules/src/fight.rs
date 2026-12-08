@@ -4966,6 +4966,9 @@ pub struct Blow {
     /// The factor of each kind's damage let through its resistance: the hero's sets against the
     /// kind of the creature struck (`0x56CA85`…, `set_bonuses::Stats::against`, #1727), else 1.
     pub kinds: [f32; KINDS],
+    /// The factor of each of the four damage words after the attack record and the fixed
+    /// branch's raise ([`words_factor`]).
+    pub words: f64,
     /// The defender's effect 866 and its gold, which may pay the strike's damage
     /// ([`gold_for_health`], #1779), none where it has neither.
     pub gold: Option<(f32, u32)>,
@@ -4985,6 +4988,7 @@ impl Default for Blow {
             weapons: 1.0,
             cap: None,
             kinds: [1.0; KINDS],
+            words: 1.0,
             gold: None,
             stun: None,
         }
@@ -5399,6 +5403,24 @@ pub fn weapon_comment(landed: &Landed, total: u32, most: u32) -> Option<u8> {
     comment_kind(landed, total, [|d, r| d < r, |d, r| d <= r])
 }
 
+/// The type of the second big demon, whose strikes take [`HALVED_WORDS`] per cent of their
+/// damage words (`0x56C386`).
+pub const HALVED_WORDS_TYPE: u32 = 94;
+/// The per cent of its damage words that a strike of [`HALVED_WORDS_TYPE`] keeps (the float at
+/// `0x8907D0`).
+const HALVED_WORDS: f32 = 50.0;
+
+/// The factor of the four damage words of a strike by an attacker of the type `creature`, in the
+/// tail that the fixed branch and the attack record's branch share (`0x56C30A`): [`HALVED_WORDS`]
+/// times the float 0.01 for [`HALVED_WORDS_TYPE`], at 53 bits (`0x56C386`–`0x56C3ED`), else 1.
+pub fn words_factor(creature: u32) -> f64 {
+    if creature == HALVED_WORDS_TYPE {
+        f64::from(HALVED_WORDS) * HUNDREDTH
+    } else {
+        1.0
+    }
+}
+
 /// The kind of the poison's damage, the last of [`KINDS`].
 const POISON: usize = 3;
 /// The fire's place among the kinds of damage.
@@ -5407,7 +5429,10 @@ const FIRE_KIND: usize = 1;
 /// A strike's damage once it lands: each kind's rolled and let through by its resistance, less
 /// the damping, summed, and what the sum takes off the health ([`taken`]).
 fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice) -> Landed {
-    let rolled = roll_damage(&attacker.damage, blow.rolled, rng);
+    let mut rolled = roll_damage(&attacker.damage, blow.rolled, rng);
+    if blow.words != 1.0 {
+        rolled = rolled.map(|d| stored(f64::from(d) * blow.words));
+    }
     let through: Vec<f32> = rolled
         .iter()
         .zip(defender.resistance)

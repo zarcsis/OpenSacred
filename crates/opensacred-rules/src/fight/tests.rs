@@ -4734,3 +4734,31 @@ fn the_multi_shot_lowers_a_strikes_factor_by_multipfeil_to_its_whole_value() {
     assert_eq!(rules.multi_shot_share(0.5, 1), 0.5);
     assert_eq!(rules.multi_shot_share(0.0, 0), 1.0);
 }
+
+#[test]
+fn the_type_94_strikes_with_half_its_damage_words() {
+    // `0x56C386`: 50 times the float 0.01, a hair below a half; any other type keeps its words.
+    assert_eq!(words_factor(53), 1.0);
+    assert!((words_factor(HALVED_WORDS_TYPE) - 0.5).abs() < 1e-7);
+    let rules = Rules::default();
+    let mut attacker = combat(&a_wolf(), 1, Holds::default(), &[], &rules);
+    attacker.damage = [[20.0; 2], [0.0; 2], [8.0; 2], [0.0; 2]];
+    let mut defender = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
+    defender.resistance = [10.0, 0.0, 0.0, 0.0];
+    defender.damping = [0; KINDS];
+    let halved = Blow {
+        words: words_factor(HALVED_WORDS_TYPE),
+        ..Blow::default()
+    };
+    let mut rng = Rng::of(50, 39, 0);
+    let landed = sure_landed(&attacker, &defender, halved, &mut rng);
+    assert_eq!(landed.rolled, [10.0, 0.0, 4.0, 0.0]);
+    // 10 against 10: `10²/20`, 5 let through; the magic 4 against none, `x/y` taken as 10,000.
+    assert!((landed.through[0] - 5.0).abs() < 1e-4, "{landed:?}");
+    assert!(
+        (landed.through[2] - 4.0 * 10_000.0 / 10_001.0).abs() < 1e-4,
+        "{landed:?}"
+    );
+    let whole = sure_landed(&attacker, &defender, Blow::default(), &mut rng);
+    assert_eq!(whole.rolled, [20.0, 0.0, 8.0, 0.0]);
+}
