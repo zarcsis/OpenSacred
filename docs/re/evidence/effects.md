@@ -145,6 +145,174 @@ The claims it bears: docs/re/drawing.md, "The effects under a faded tree"; docs/
 
 The claims it bears: docs/re/effects.md, "The level-up's sparks".
 
+## The braziers of 50,39 by noon and by night
+
+**Seen** 2026-10-27 for #1159, #1092 and #1191 in the running original under the driver of #448, `opensacred-game` beside it for the last two: the four braziers about the cell (3239, 2532) of 50,39 at the zoom 1, by noon and by night.
+- By noon each bowl bears a small flame of about 20 pixels, a yellow core and an orange top under a faint grey smoke.
+- Measured by noon: 239 of a flame's pixels of red above 200 and green above 150, its brightest (255, 255, 157); the game's then 247 and (255, 255, 165), its extent within two or three pixels of the original's.
+- By night the flame keeps its yellow and orange while the scene darkens, its smoke lighter than the ground about it.
+
+The claims it bears: docs/re/effects.md, "The fires and smokes: `cParticleSystem_smoke`".
+
+## The butterflies of 54,42 by noon and by night
+
+**Seen** 2026-10-27 for #1159 in the running original: the sector 54,42 by noon and at 23:30, at the zoom 1.
+- Four swarms drawn at once, of 3, 5, 6 and 6 butterflies, each moving some 0.3 units a frame, about 20 a second.
+- By noon small coloured specks; by night clusters of three to six yellow-green glowing dots.
+
+The claims it bears: docs/re/effects.md, "The butterflies: `cParticleSystem_butterfly`".
+
+## The magic skeleton's drain beam
+
+**Seen** 2026-10-28 for #1263 in the running original, `opensacred-game` beside it: a Daemon of the level 1 killing a magic skeleton of the level 3, `createLaserbeam` (`0x604030`) traced, frames about every third of a second from the skeleton's fall.
+- The trace ran as the skeleton fell, and a beam lay between the Daemon and it, its light showing as a glow.
+
+The claims it bears: docs/re/effects.md, "The laser beams".
+
+## The BFG and the braziers beside the game's by day
+
+**Seen** 2026-11-04 for #2017 in the running original beside `opensacred-game`, both at the zoom 1 by day.
+- The Seraphim's BFG at 3262,2560, measured against the hero's height: the starburst's bright core 0.54 of it wide in the original against 0.24 in the game then, the ground glow 1.2 against 0.6.
+- The braziers of 50,39 by noon: the original's flames orange, where the game's were then pale and their smoke white.
+
+The claims it bears: docs/re/effects.md, "The BFG (875)" and "In `opensacred-game`" of the bolts.
+
+## The red smoke at a grave by noon and by night
+
+**Seen** 2026-11-03 for #1846 in the running original under its driver: the hero at 1509,1216, `script OMO10251GrabTriggerArea_10251` run by noon and by night.
+- A bright red puff over the grave by noon, a dark red one by night.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The variant 5's one maker probed
+
+**Seen** 2026-11-03 for #1888 in the running original under its driver: the zombie 33 named `res:R2_special_Zombie` that `grab_special_ok` makes, killed, its death function `special_R2_OD` making two objects at `CPOS:res:R2_special_Zombie` and a `Partikel` of the variant 5 at `cpos:res:R2_special_Zombie`; probes at `0x4A915F`, `0x4A918F` and `0x796E50`.
+- The `Partikel`'s name gave the key −1 at the lookup (`0x464BD0`), the creature found was 0 and its cell −1, and no 856 started between the death function's start and its popup.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The gold arrows of the Gladiator's quest 30
+
+**Seen** 2026-11-03 for #1846 in the running original under its driver: a Gladiator's new game, `script extquest1`, `extquest2` and `trigger2_2` run.
+- A gold arrow pointing down over the stairs, turning, with a thin gold ring climbing about its lower half.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The gold arrows through a save
+
+**Seen** 2026-11-22 for #3443 in the running original under the driver of #448: the Gladiator's game of `extquest1`, `extquest2` and `trigger2_2`, the hero by the stairs at 3787,337; a save, then its load through the saves' window.
+- After the load the gold arrow stood over the stairs as before, and the load's log rebuilt two systems of the type 856, the two arrows, among the others of the particles' part.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes" and "Through a save".
+
+## The gold arrow's light by noon
+
+**Seen** 2026-11-23 for #3169 and #3601 in the running original under the driver of #448: the Gladiator's new game, `extquest1`, `extquest2` and `trigger2_2` run, the hero at 3787,337 at 12:00, three frames.
+- The arrow a saturated yellow gold: the face turned toward the light an even bright yellow, its edges and the facets toward the upper left a lighter, near-white yellow, the faces turned away a deeper ochre; the thin gold ring about it.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The steps' small fire behind the Seraphim
+
+**Seen** 2026-11-02 for #1808 in the running original, `opensacred-game` beside it: the Seraphim's start with the six statues of set 23 carried, after a few steps.
+- A trail of flames over glowing cracks behind her in both, the game's flames a little brighter at their cores.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The big demons' fire's small fire traced
+
+**Seen** 2026-11-19 for #2898 in the running original: a spawned big demon 94 casting its spell 50, the maker of its 878 (`0x527669`) traced.
+- The maker ran as the demon 94 cast, and a small fire burned at its feet.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The Big Demon's steps' fire at 50,39
+
+**Seen** 2026-11-21 for #3028 in the running original under the driver of #448, `opensacred-game` beside it: the Seraphim at 50,39, a Big Demon of the level 2 closing on her; probes of its fire's strikes at `0x5AE5B8` (the sides' predicate's answer) and `0x5AE5F2` (the event's target and caster).
+- In both games a small fire at the demon's steps as it closed on her.
+- The predicate held for the hero, and the fire sent her its event from the demon once a second.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The braziers of 50,39 in the renderer's wind
+
+**Seen** 2026-11-24 for #3154 in the running original under the driver of #448: a Wood Elf's new game, the hero at 3232,2528, the clock set to 00:00, 6:00, 12:00 and 18:00 in turn and held by `day-speed 0`, six frames at the zoom 1 from 8 to 10 s after each, the two braziers above the statue on the screen measured; for #3661 the same frames beside `opensacred-game`'s at 1024 × 768.
+- At 00:00 each flame lies over toward the screen's left as a slanted tongue roughly 30° above the horizontal, its grey smoke trailing on up and to the left as far as about 35 pixels from the bowl's middle.
+- Its bright part (red above 200) then reaches about 21 pixels left of the bowl's middle, where it reaches 9 at the other three times, and its middle lies about 7 pixels left of where it stands at 6:00 and 18:00.
+- At 12:00 the flame stands upright, its middle about a pixel to the right; at 6:00 it stands taller, its top about 5 pixels above noon's; at 18:00 it is squat, its top about 5 pixels below noon's and its smoke spread low over the bowl.
+- The two braziers' bright pixels a frame: 255 and 226 at 00:00, their middles 6.9 and 6.7 pixels left of their bowls' and reaching 20.9 and 20.1; 197 and 208 at 18:00.
+- The game's beside them, its flames and smoke drawn as one mesh in their slots' order: 262 and 238, 8.0 and 6.2, reaching 19.7 and 18.1, and 204 and 177; drawn as two meshes, 162 and 134, 3.7 and 2.3, and 133 and 153; at 6:00 and 12:00 as many as the original's.
+
+The claims it bears: docs/re/effects.md, "The renderer's wind".
+
+## The breath's fires with no burnt ground
+
+**Seen** 2026-12-05 for #4221 in the running original under the driver of #448, `opensacred-game` beside it: the Daemon's 1102 at 4133,2657.
+- From 2.8 to 6.0 s after the order the breath's fires burned on the grass with no cracks on the ground about her; the game's then laid yellow glowing cracks of `FX_GROUNDSTEP` about her feet.
+
+The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The Seraphim's puffs probed
+
+**Seen** 2026-12-04 for #4185 in the running original under the driver of #448: `load all-arts-seraphim` at 4133,2657 at 12:00, a goblin of the type 76 held two cells off, the art made, the world paused at a time after the order; a second Frida session at the start `0x7773D0`, the draw `0x776CA0`, the billboards `0x761B00` and the device's `DrawPrimitive`; `opensacred-game` beside it, its sights read from its save and its base frame with the two sights' meshes hidden alone.
+- Her 21 at 6.0 s: two sights of the style 8, one at each hand, their clocks 7.06 to 7.08 at the rate 1.2, of 45 to 49 particles each; the block's colour `0x505080` and its spread `0x101030`, its buoyancy −30 ± 10, its size 6 ± 2 and its interval 0.025 s, the layer's life −1 and size −6 a second.
+- Each particle's red and green bytes lay within 64 to 95 and its blue within 80 to 174, each at random.
+- At the sights' draw the device held `PARTICLE_GLOW03` as a 64 × 64 surface of A4R4G4B4, texel for texel the converter's master of it (the surface read under a lock); its states the depth tested and not written, `ONE` and `ONE`, the stage's `MODULATE` of the texture and the vertices' colour, linear filtering and no mipmaps, no fog.
+- Each live particle was one quad of the half side its size, square to the view: its corners at ±1 across and ±(0, −0.447, 0.894) up, times its size, from its place (the vertices read); every live particle of a sight drawn in one call.
+- Like particles of the colour (32, 32, 32) and the size 8 stacked at one place over her head added 32 each at the quad's middle until white, and 19,725 each over the frame in the three channels, as a quad of 30.6 pixels a side at the zoom 1 gives (1.915 pixels a unit).
+- The same particles lifted 80 units over her body added 623,000 over the frame against 415,000 in place, the three channels summed, and turned 640 pixels white against 10.
+- A depth test set off through the device at `0x776CA0` changed the frame by some 6% alone.
+- Her 18 at 2.0, 2.4 and 2.8 s: one sight of the style 7 at her right hand, its block's colour `0x505050` and spread `0x303030`, its size 10 ± 5 and interval 0.1 s, the layer's size −6 a second; 4, 9 and 13 particles, each channel of each within 32 to 127: cyan (35, 119, 120), green (72, 113, 46), pink (127, 57, 90) and olive (102, 125, 34) among them.
+- The game's 21 at the same moment: the same counts, sizes, colours and places within the rolls' spread, its light over the same pixels, each cluster's spread on the screen within a pixel of the original's, but 444,000 at her hands against the original's 285,000 and 21% less above them, and 479 pixels white against 8.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## The Seraphim's energy bolts' start probed
+
+**Seen** 2026-12-04 for #4185 in the running original under the driver of #448: `load all-arts-seraphim` at 4133,2657 at 12:00, her 1019 made on herself with a goblin held two cells off, a second Frida session at the starts `0x796E10`, `0x790CE0` and `0x7773D0`, timed from the order; four casts; `opensacred-game` beside it.
+- At 1.38, 1.41, 1.42 and 1.48 s after the order one 856 of the variant 2 in `0xFF8080FF` (500 slots, at her sword, the one item in her hands) and the two 844s (200 slots each) started in the same frame, and no cast's sight (791) at all.
+- Frames at 1.3, 1.5, 1.7 and 2.0 s: the sword still in her hand at 1.3 s; at 1.5 and 1.7 s a pale grey-white puff at each hand and a smaller one by her foot at the sword's tip; at 2.0 s the bolts' arcs about her hands, the puffs fading.
+- The game's act came at 1.31, 1.33, 1.35 and 1.36 s after the order in four casts (one at 1.81 s, after a slow start of the art), the sword's sparks and the bursts with it.
+
+The claims it bears: docs/re/effects.md, "The Seraphim's casts".
+
+## The Seraphim's puffs and the crown
+
+**Seen** 2026-12-04 for #4188 in the running original under the driver of #448 and in `opensacred-game` at `a460e255`, both at 1024 × 768 and the zoom 1: `load all-arts-seraphim` at 12:00, a goblin 76 of level 1 held two cells off, her 21 made on herself, at 4133,2657 and at 4133,2660 (`cell 4132,2659` and `go +1,+1`), the world paused 6.0 s after the order.
+In the original a second Frida session at the start `0x7773D0` read and moved every live particle of the two sights; in the game the sights' meshes were moved over Bevy's remote protocol and their particles read from a save.
+Frames with the sights in place, moved 300 units toward the viewer along the line of sight (500 of the game's world), lifted 80 units, and put out or hidden for the base; the light each frame's rise in red, green and blue over its base in a box of 160 × 290 pixels about her and the lift, per unit of the particles' sizes squared times their three colour bytes; four runs at 4133,2660 and two at 4133,2657 in each game.
+- In both games she faced as at the load and stood alike at 6.0 s: in the original her facing `(1.12, 1.12, 0)` before and after, `0x44DBF0` not called for her.
+- At 4133,2660: moved toward the viewer the original's sights kept 1.00 of their lifted light and the game's 0.99; in place the original's shed 1.54 per unit (1.52 to 1.57) and turned 545 pixels white (464 to 650), the game's 1.49 (1.37 to 1.58) and 507 (457 to 569); in place 0.93 and 0.92 of their light moved before her in the two games.
+- The original's puffs at 4133,2660 were bright white cores in pale blue-violet halos, as the game's.
+- At 4133,2657 the crown of the tree on her right lay over her whole figure in the original, its veil dimming her own colours: moved toward the viewer the original's sights kept 0.69 of their lifted light and the game's 0.96; in place the original's shed 1.11 per unit and turned 12 pixels white, the game's 1.46 and 425; lifted 80 units, some 137 pixels up the screen, 1.73 per unit against 1.75.
+- Her 1019's two 844 bursts held 1.55 s after the order, their sparks alone moved or put out and their comets' glows kept in the base, the game's Seraphim turned to the original's facing first, the ages by the sparks' life: at 4133,2660 at 0.18 to 0.22 s, lifted, the original's added 882,000 and 911,000 in the box against the game's 887,000 and 925,000; in place they turned 736 and 754 pixels white against 756 and 784, and kept 0.90 and 0.96 of their light moved toward the viewer against 0.91 and 0.92; two runs of the original's and three of the game's near those ages.
+- At 4133,2657 the original's bursts turned 40 pixels white against the game's 524.
+
+The claims it bears: docs/re/effects.md, "The casts' sights" and "The Seraphim's casts"; docs/re/drawing.md, "The effects under a faded tree".
+
+## The Seraphim's bursts over her figure
+
+**Seen** 2026-12-04 for #4196 in the running original under the driver of #448 and in `opensacred-game` of #4188's build, both at 1024 × 768 and the zoom 1: `load all-arts-seraphim` at 12:00, `cell 4132,2659` and `go +1,+1` to 4133,2660, where no crown lies over her, a goblin 76 of level 1 held two cells off, her 1019 made on herself, the game's Seraphim turned to the original's facing first; the world paused so that the 844s' sparks were 0.13 to 0.33 s old in twelve runs of the original's and 0.07 to 0.25 s old in fifteen of the game's.
+In the original a second Frida session at the starts `0x790CE0` and `0x796E10` read and moved every live particle of the two 844s and of the 856 apart, and logged at each run of `0x790680` each 844's place and its sparks' mean place; in the game the sights' meshes were hidden or moved over Bevy's remote protocol and their particles read from a save.
+Frames with all in place, with the 856 put out, with the 844s' sparks then moved toward the viewer or lifted 80 units, with both put out for the base, with the 856 back alone, and with it moved toward the viewer, alone and under the 844s' sparks; the light each frame's rise over its base in #4188's box, in thousands.
+- With the 856 put out the 844s' sparks added in place 706 to 783 in the original at 0.18 to 0.22 s against 661 to 757 in the game at 0.185 to 0.202 s, moved toward the viewer 752 to 818 against 704 to 801, lifted 899 to 964 against 863 to 932; at 0.166 s in each, 647, 693 and 867 against 653, 693 and 859.
+- Over the 856 in place they kept 0.61 to 0.67 of that light in the original and 0.68 to 0.74 in the game, 455 to 520 against 469 to 546; over the 856 moved toward the viewer 0.58 in the original (one run at 0.2 s) and 0.56 to 0.60 in the game (four runs).
+- Under their footprint the original's 856 held 1,907 to 2,196 pixels' channels at 250 or more and the game's 1,398 to 1,805.
+- The 856's own light in place was 683 to 740 in the original and 569 to 666 in the game; per square unit of its sparks' sizes 0.20 to 0.25 in the original (six runs, 0.2 to 0.33 s) and 0.16 to 0.20 in the game (nine runs); moved toward the viewer 0.222 in the original at 0.2 s and 0.212 to 0.229 in the game.
+- In place the original's 856 kept 0.90 to 0.99 of its light moved toward the viewer (six runs) and the game's 0.75 to 0.79 (four runs).
+- The original's glare at her right hip spread over her hip and thigh, where the game's stopped at her body's outline, and the game's glare at her foot was cut on the side of her leg.
+- In the original's twelve runs her hands stayed within 3 units of the burst's place until 0.25 to 0.3 s after it and then moved 16 to 18 units by 0.45 to 0.5 s, while the sparks' mean place moved 2 to 5 units, 13 to 15 behind the hand.
+
+The claims it bears: docs/re/effects.md, "The Seraphim's casts".
+
+## The Daemon's 66, 65 and 64 at two cells
+
+**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original and in `opensacred-game`: `load all-arts-daemon` at 12:00, a goblin warrior 76 of level 1 held two cells off, the spell at the level 1 on it, frames from 0.2 to 6.0 s after the order; at 4133,2657, and at 4133,2660 by `cell 4132,2659` and `go +1,+1`.
+- At 4133,2657 the original's Daemon faced left after the load where the game's faced the camera, and the crown of the tree on her right lay over her in the original alone; the game's black puffs of 66 at her hands covered 1.5 to 2 times the original's dark pixels, and its fire trails of 65 and 64 looked a third of the original's one wide arc.
+- At 4133,2660, under no crown, both facing the camera: the puffs of 66 darkened 3.8, 8.9, 10.2 and 7.7 thousand pixels anew in the original at 0.5, 0.9, 1.4 and 2.0 s against 4.2, 9.4, 10.6 and 8.7 thousand in the game, their summed darkening within 3%; 65's and 64's trails were the same two curls and upright column of flame in both, of one size and time.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
 ## The crown over the Dwarf in the greed's frames
 
 **Seen** in the original's frames of the greed's runs of 2026-12-04 (the driver of #448; `load all-arts-dwarf` at 12:00, 1024 × 768, the zoom 1, `arts make 55` on himself), read for #4623.
@@ -161,3 +329,128 @@ The claims it bears: docs/re/effects.md, "The level-up's sparks".
 - At 4134,2658 the crown's faded leaves lie by eye over his screen-right arm and shoulder and over the right of the ring, his left side and the ring's left clear of them; at 4132,2658 nothing lies over him or the ring.
 
 The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The light manager's slots probed
+
+**Seen** 2026-11-08 for #2282 in the running original under the driver of #448: a probe of `0x642B90` while the Wood Elf's thorns' plants (848) made their lights.
+- The manager's `+0x04`, its count of the device's lights, was 8.
+
+The claims it bears: docs/re/effects.md, "The systems' Direct3D lights".
+
+## The casts' sights beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448 and in `opensacred-game` beside it: the Mage's fireball and the Daemon's fire form cast in each.
+- The original's Mage: small orange glows at his left hand as he cast, as in the game.
+- The original's Daemon in his fire form: tongues of flame about his raised hands, where the game showed orange sparks at his hands.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## Anducar's demon's cast sights probed
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448: Anducar's demon casting his fire bolt, a probe of the sights' draw `0x776CA0`.
+- His sights were drawn of the style 13, their system's `+0xA9` 2.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## The style 22's twirls by day and by night
+
+**Seen** 2026-12-04 for #4090 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 under the god mode, a goblin warrior 76 of level 1 held two cells off, his 60 at the level 1 made on it; a probe at the twirl's quad `0x777185` reading the system's clock `+0x20A4`; frames by `tools/game/arts.py capture` at 12:00 and at 22:30, `opensacred-game` beside it at 22:30.
+- The twirls were drawn at every frame from 1.535 s after the order, their clock then 1.82, to the probe's end at 6.0 s, their clock 7.16 to 7.18.
+- By day the frames do not show them.
+- At 22:30 a warm orange-brown brightening of the ground at his feet showed from 1.6 s, wide, smaller at 4.0 s with faint red rays, faint at 6.0 s and gone by 9.0 s; the hell disk's light lay over him from 3.2 s.
+- At 2.0 and 2.8 s a dark-brown ring with a star in it lay on the ground some 1.5 cells from him toward the goblin, beside the goblin while the hell disk circled its head.
+- The game's frames at 22:30 showed a warm brightening at his feet at 4.0 and 6.0 s, gone by 9.0 s; at 1.4 s a pale grey star on the ground at his feet, white by night, its hell disk drawn white in its rest pose in its first frame, where the original's showed the disk at his shins over a faint dark-brown star.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## The greed's stars in the first frames beside the game's
+
+**Seen** 2026-12-03 for #4084 in the running original under the driver of #448 and in `opensacred-game` beside it: the Dwarf of level 1 making his 55 on himself.
+- The original's frames: 10 to 40 gold pixels about his upper body.
+- The game's: 130 to 250, its stars larger and down to his legs.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's sparks probed
+
+**Seen** 2026-12-04 for #4084 in the running original under the driver of #448: `load all-arts-dwarf` at 4133,2657 at 12:00 under the god mode, a goblin warrior beside him, `arts make 55` on himself; frames at 2.0, 2.8 and 4.0 s after the order at the zoom 1.
+A second Frida session read after the particles' update `0x7BB660` the dead slots' count `+0x2080`, the vector `+0x68`, the clock, the position and the origin, and each particle that the billboards draw at `0x761F87`.
+- The object 1155 came 1.17 s after the order; its vector held 100 slots, of which 12, 26, 41 and 45 lived at its clock's 0.12, 0.22, 0.32 and 0.43 s, and 45 or 46 from then on.
+- Its position and its origin were one point, the neck, 37 to 42 units over the ground, the cell's height 0.
+- Each particle's place relative to it: its `y` within −18 and +18 and its `z` within −35 and +5, from about 3 to 47 units over the ground; the sizes 1.1 to 5.3, the mean 3.0; each drawn twice, the gold at its size and the white at 0.4 of it, some 92 quads a frame.
+- The frames: some 8 to 12 small four-pointed gold stars at once, each a bright core of 2 or 3 pixels in a star some 7 pixels across, from his head and shoulders down to his belt, none over his legs.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's stars beside the game's
+
+**Seen** 2026-12-04 for #4084 by `tools/game/arts.py capture` in the running original and in `opensacred-game` (its build of the same day): `load all-arts-dwarf` at 4133,2657 at 12:00, the zoom 1, `arts make 55` on himself, frames at 1.5, 2.0, 2.8 and 4.0 s after the order.
+- The original's Dwarf stood turned from the camera, the game's toward it.
+- Stars at once: 10, 9, 6 and 7 in the original against 12, 8, 9 and 10 in the game.
+- The original's cores peaked near (236, 242, 197), the game's at 255 in every channel; the original's bright blobs covered 10 to 20 pixels, the game's 20 to 47, its large bright stars 2.5 to 3 times as many.
+- The original's stars showed at his outline about his head and shoulders, the game's over his face, beard and chest.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's stars in three facings
+
+**Seen** 2026-12-04 for #4084 by `tools/game/arts.py capture --setup` in the running original and in `opensacred-game` of #4148, both at 1024 × 768 and the zoom 1, the game at the detail 2: `load all-arts-dwarf` at 12:00, a step of one cell, 2.5 s standing, then `arts make 55` on himself; frames at 1.5 to 4.3 s after the order.
+A white core is a blob whose red and green are 235 or more and whose blue rose 70 or more over the frames' median.
+
+| Step, cell, facing | The original | The game |
+|---|---|---|
+| `go +1,+1`, 4134,2658, the camera (eight frames each) | 16.6 white cores a frame, of 88 pixels; 278 gold pixels, some 65 his own lit colours; some 7 stars at once to the eye; the cores' places' standard deviation 11 pixels across, 27 up and down | 18.2, of 87 pixels; 308 gold pixels, some 65 his own; some 9 stars; 23 across, 23 up and down |
+| `go +1,-1`, 4134,2656, the screen's right (eight frames) | 2.2; the stars about as many to the eye, dim gold with no white core | 18.5, bright |
+| `go -1,+1`, 4132,2658, the screen's left | 29.4 | 23.0 |
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The greed's draw probed in three facings
+
+**Seen** 2026-12-04 for #4160 in the running original under the driver of #448, the setup of "The greed's stars in three facings", each facing from a fresh load; a second Frida session.
+- `0x405C90`, `0x7BB830` and `0x761B00` traced over some 15 frames, turned right and turned left: in each frame five models were drawn before the greed's draw and its two passes of `0x761B00`, turned left a sixth after them.
+- At each billboard's colour's write (`0x7622BD`: its colour, its particle's size and life, its ramp and two corners, some 50 quads a frame), turned right and turned left: the gold pass's colours averaged (173, 119, 13) and the white's (197, 197, 197), the sizes 3.1 and 3.3, the white quad's half side 0.4 of the gold's, the quads facing the camera alike.
+- The level-up's 500 places (`0x7680E8`) and the greed's position (`0x7BB620`) in each facing: the neck 38 to 41 units over his feet; the box's centre, 15 below it, within 1.5 units across and 1.5 along the line of sight of the centroid of his figure's places in all three facings; his head's and beard's places 6.5 units before the neck whichever way he faced.
+- The billboards' depth test turned off by turning `0x761B00`'s `0x643430(1, 1)`, at its return `0x761B5B`, into `(1, 0)`, eight frames of the same cast before and eight after: the white cores a frame 2.4 with the test and 1.6 without it turned right, 23.9 and 32.8 turned left, 13.5 and 15.1 facing the camera; without the test his stars over his figure pale yellow with no white core.
+- At 4134,2656 the leaves of the crown of a tree of a later row showed over his figure, faded about him, the cores under them dimmed to some 200 of 255; the pixels a frame of 250 or more in every channel about him were 2 or 3 turned right, with the test and without it, against 54 and 101 turned left.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
+
+## The flashes of the variants 0, 6 and 8
+
+**Seen** 2026-11-22 for #3081 in the running original under the driver of #448: the Seraphim's new game, the view at its closest, `zoom 0.5`, frames at set times after a probe's record; the probes, the items worn and the counts are in docs/re/fight.md, "The poison", "The rare effects" and "The undead that rise again".
+- The variant 6 at a poison's strike, on the hero and on a goblin warrior of the size 25: at 0.03 s small bright green glints all over the figure, which swelled and climbed; a green rim about the whole outline at 0.13 s, a halo about the upper body at 0.27 and 0.37 s, near white where the glows crowded, a green cloud over the head at 0.45 s, nothing at 0.53 s.
+  The body hid the glows behind it and stood dark within its halo.
+  Of the 12,000 pixels that the hero's halo turned greener at 0.37 s, 7,000 held a green of 250 or more, its top climbing 93 pixels in 0.42 s; the goblin's halo covered 5,900 pixels and climbed 40.
+  At 00:00 the ground was dark and the halo as bright as at 12:00, 12,900 pixels with 6,800 of them whole.
+- The variant 0 in the critical hit's red, (255, 32, 32): sparks over the goblin's whole figure from 0.03 s, red at their rim and yellow-white where they crowded, staying where they were made as the goblin was knocked aside.
+  A bright heap on the ground at 0.6 s, up again about the figure's middle at 0.9 and 1.4 s, smaller, a few at the feet at 2.4 s and none at 3.2 s; the objects ended 3.4 and 3.5 s after their making.
+- The variant 0 in 842's red, (240, 64, 64), at an alpha of 38 and of 25 of 255: over the hero's own figure, as bright as the critical hit's of a whole alpha, the same red rim and yellow-white middle; a flash at every strike, the sparks of one still falling as the next was made.
+- The stun of 862's burning light: three bursts beside the goblin's head and shoulders at 0.05, 0.22 and 0.40 s, each a white ball as it was made, which scattered into small pale blue sparks, fell, and were gone 1.2 s after the stun.
+- The variant 8 at three magic skeletons 48 that died their last death in one frame: pale blue-white flames taller than a skeleton from 0.5 to 1.0 s after the death, gone at 1.6 s, a black scorch left under each and no corpse.
+- Not seen: 846's white flash, the variant 9, the glows of the effects 62 and 31, and a rider's second flash at its mount.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes" and "The burning light and the holy conversion"; docs/re/fight.md, "The rare effects".
+
+## The type 56's dash figures
+
+**Seen** 2026-12-04 for #4133 in the running original under the driver of #448: `load all-arts-vampiress` at 4133,2657 at 12:00 under the god mode, a type 56 of level 10 made hostile 8 cells west by the driver's `spawn`, dashing at her (docs/re/ai.md, "The other marks"); frames at the zoom 1.
+- The 24 figures of a dash of four ticks made one streak, which fell and spread into a pink sheet on the ground, gone by 2.6 to 3 s.
+- Its lone sparks were round, some 15 pixels across, red at their rims with a white middle.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The Vampiress's dash figures counted
+
+**Seen** 2026-12-04 for #4148: the original's frames of the Vampiress's 1028 of #4126 (docs/re/arts.md, "The Vampiress's": `load all-arts-vampiress` at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2, recorded running free at 1024 × 768) beside `opensacred-game`'s by `tools/game/arts.py capture` at 12:00 in a release build of #4148 and its frames before #4148.
+The same box over her three figures at 0.35, 0.5, 0.8, 1.2 and 1.6 s after the order; a white pixel one whose every channel is 220 or more.
+
+| Frames | White pixels | Red pixels |
+|---|---|---|
+| The original's | 3,209, 2,462, 1,618, 1,062, 228 | 3,793 to 1,916 |
+| The game's of #4148 | 3,320, 2,794, 2,019, 1,430, 269 | 4,749 to 3,157 |
+| The game's before | 918, 618, 267, 128, 25 | 6,107 to 4,032 |
+
+- The game's figures of #4148 were as broad as the original's to the eye; its frames of the Daemon's 60 and the Dwarf's 55 so captured showed no change to the eye beside the original's.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".

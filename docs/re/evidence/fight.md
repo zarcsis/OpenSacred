@@ -1171,3 +1171,57 @@ The claims it bears: docs/re/fight.md, "The health rings".
 The hero's own ring showed with nothing hostile near, and probes of the render's two stores of the ring's timer (`0x599A96`, `0x599A8E`) logged nothing over 15 s while it showed.
 
 The claims it bears: docs/re/fight.md, "The health rings".
+
+## The effect 10 below 0: two goblins
+
+**Seen** 2026-12-08 for #4597 under the driver of #448.
+The shipped Dwarf, imported into the Ancaria campaign on bronze, under the god mode at 3470,2779; two goblin warriors 76 of the level 10 spawned hostile and immortal three cells off, each of the resistances 10.327272, 10.011765, 0 and 1.8 (the physical, the fire, the magic and the poison) and their multipliers 1.269414, 1.269414, 1.2357372 and 1.2901381.
+The driver's `effect` gave the first an effect 10 of −50 and the second one of −1, each for 120 s, and its `stats` read them after.
+- The first's poison resistance read 0, the second's 0.79999995.
+- Their other three resistances and the four multipliers stayed as they were.
+
+The claims it bears: docs/re/fight.md, "The poison".
+
+## The Vampiress's magic resistance: her shield's own
+
+**Seen** 2026-12-08 for #4597 under the driver of #448.
+The save `all-arts-vampiress`, the Vampiress of the level 1 on bronze at about 22:34, her shield 7905 in the slot 12 and her sword 7906 in the slot 13; her stats recomputed by the driver's `effect` of a thousandth to `A`'s multiplier and read by `stats`.
+Traced: the items' resistances' adds of the recomputation (`0x57A3E3`, the magic's add: the item's record's least and most physical damage `+0x1C` and `+0x24`, its `D` `+0x2E`, its four resistances `+0x32` to `+0x38`, and the stats' magic resistance before the add), the item loop's step (`0x57A2C7`) and the recomputation (`0x5796A0`).
+- Two items reached the adds in each recomputation: the first of the damages 0 and 0, the `D` 8 and the resistances 4, 0, 1 and 0, the shield; the second of the damages 21 and 23, the `D` 3 and no resistance, the sword; the magic resistance 0 before the first's add.
+- Her day form (the stats' type 6, the attributes 26, 22, 21, 22, 0 and 21): the resistances 6, 1.2352941, 1 and 1.72.
+- Her night form, taken by `arts make 1022 1` at night (the stats' type 7, the attributes 33, 22, 21, 18, 0 and 26): 5.818182, 1.2352941, 1 and 1.92, the same two items with the same resistances in each recomputation, and the same after a later recomputation.
+
+The claims it bears: docs/re/fight.md, "The poison".
+
+## A fill of no groups: a soldier's take-ups at its timer
+
+**Seen** 2026-12-08 for #4597 under the driver of #448.
+The Seraphim's new game on bronze, at the level 3 by the driver's `level` under the god mode, put by its `cell` at 3085,2458 in the fill of 48,38 (its creatures of the levels 24 to 27), the zoom 2; the fill's soldier 279 1036 standing at 3105,2441 with its bow, its other archers the 279s 1033, 1035 and 1039 and the 307s 1040 and 1041.
+The hero walked to and fro by the driver's `go` every 1.07 s between the cells 1036's plus (−7, +7) plus or minus (5, 5), 474 to 646 off it at its looks, for 440 s.
+Traced:
+- `sdk_WAKE` (`0x59F580`) with its creature and its return, the alarm (`0x46AE70`) with its return and its three arguments, and its event `0x100` to a member (`0x46B311`);
+- the take-up (`0x54428E`), the event `0x100`'s case (`0x52FA63`), the shot's order (`0x4DC9B6`) and end (`0x4DFD47`), and the idle action that the look gives (`0x547863`);
+- for the last 186 s, the look's gate (`0x5474AB`: the creature, the distance and the hero's action) and the timer's wake (`0x53949A`) with its creature.
+
+A gap is the time from a shot's end to the archer's next shot's order in which every look found the hero walking and 401 to 800 off.
+- The look's gate read the group (`+0x249`) 0 on each of the 16 hostile creatures that it gated.
+- No alarm was raised.
+- 17 gaps of 1036: each taken up at its own timer's wake, 2.66 to 5.27 s, the median 3.63 s; 4 of them in the frame of a look that gave it the idle action, the timer's wake logged after that idle action and before the take-up.
+- The timer's wakes of every creature over the last 186 s: 80 of 1,297 in a frame where the look gated that creature, where its gates' share of the 6,260 frames would give 16.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.md, "Groups".
+
+## A fill's pack between its shots: the group's alarm traced
+
+**Seen** 2026-12-08 for #4597 under the driver of #448.
+The setup of "A fill of no groups: a soldier's take-ups at its timer" in a new run of the program, whose fill of 48,38 rolled otherwise: the look's gate read the group 9276 on the 307s 1038, 1043, 1044 and 1047 about 3116,2449, the group 8484 on three creatures of the types 260, 266 and 306 about 3074,2500, and 0 on the others, the soldiers 279 1037, 1039, 1042, 1045, 1046, 1048 and 1049 among them.
+The hero, put at 3107,2454, walked to and fro every 1.07 s between the cells 1043's plus (−7, +7) plus or minus (5, 5) for 300 s; every probe of that entry traced from the start.
+Gaps as there: 456, 430 of the pack (1043 143, 1047 103, 1038 98, 1044 86) and 26 of the soldiers 1046, 1042 and 1048.
+- 292 of the pack's were taken up in a frame where the alarm woke the archer (`sdk_WAKE` returning to `0x46B33B`): 0.088 to 5.319 s, the median 0.33 s, the mean 0.55 s; 194 through the take-up and 98 through the event's case; of the alarms in those frames, 784 called from the idle action (returning to `0x54EB1E`) and 64 from a take-up (to `0x5442E1`).
+- 112 of the pack's were taken up in a frame of an alarm with no wake of the archer: 104 through the event's case and 8 through the take-up, 0.102 to 4.484 s, the median 0.99 s, the mean 1.72 s; the alarms there 112 from a take-up and 55 from the idle action.
+- 16 of the pack's were taken up at the archer's own timer's wake, 0.219 to 5.133 s, the median 4.41 s.
+- 10 of the pack's, 0.30 to 3.07 s, the median 0.53 s, had no wake of the archer from its shot's end to its take-up.
+- The soldiers': 21 at their own timer's wake, 1.30 to 5.28 s, the median 3.73 s; 5 with no wake from the end, 0.65 to 1.41 s.
+- The timer's wakes of every creature: 244 of 2,917 in a frame where the look gated that creature, where its gates' share of the 16,919 frames would give 43.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.md, "Groups".
