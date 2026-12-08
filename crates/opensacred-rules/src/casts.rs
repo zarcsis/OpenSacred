@@ -681,6 +681,23 @@ pub fn mage_casts(
     (roll % 3 == 1 && way && passed) || (fought && second().is_multiple_of(3))
 }
 
+/// The god (144), a magician of the mark 8 whose turn to its target ([`mage_turns`]) is mostly
+/// its melee's.
+pub const GOD: u32 = 144;
+
+/// Whether a magician of the mark 8 that turns to its target, casting nor running, decides that
+/// turn alone (answers 1), else fights hand to hand at once (answers 0), by a roll of four faces
+/// that `roll` draws: the god ([`GOD`]) in one case of four (`0x4D6C53`–`0x4D6C7D`), Anducar's
+/// copy ([`ANDUCAR`], [`ANDUCARS_DEMON`]) in three (`0x4D7152`–`0x4D71A0`); any other always,
+/// with no roll. Which face answers is not read: the god's 0, Anducar's copy's all but 0.
+pub fn mage_turns(creature: u32, roll: impl FnOnce() -> u32) -> bool {
+    match creature {
+        GOD => roll() == 0,
+        ANDUCAR | ANDUCARS_DEMON => roll() != 0,
+        _ => true,
+    }
+}
+
 /// Whether a magician that does not cast stays facing its target (`0x4D5F33`): a roll
 /// `rand() % (k + 1)` not 1, `k` 9 while its deadline runs and 1 once it passed, farther than 399
 /// with a straight way; else, standing, it runs about its target.
@@ -2156,5 +2173,15 @@ mod tests {
         assert!((art_turn(701, GENERIC_ATTACKE).to_degrees() + 45.26).abs() < 0.01);
         assert_eq!(art_turn(701, GENERIC_HARDHIT), 0.0);
         assert_eq!(art_turn(127, GENERIC_ATTACKE), 0.0);
+    }
+
+    #[test]
+    fn the_god_turns_alone_in_one_case_of_four_and_anducar_in_three() {
+        use super::{ANDUCAR, ANDUCARS_DEMON, GOD, mage_turns};
+        let faces = |creature| (0..4).filter(|&face| mage_turns(creature, || face)).count();
+        assert_eq!(faces(GOD), 1);
+        assert_eq!(faces(ANDUCAR), 3);
+        assert_eq!(faces(ANDUCARS_DEMON), 3);
+        assert!(mage_turns(127, || panic!("no roll for another magician")));
     }
 }

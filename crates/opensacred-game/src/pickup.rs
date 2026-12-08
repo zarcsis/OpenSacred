@@ -1613,9 +1613,9 @@ fn take_about(taking: &mut Taking, here: Vec3, items: Vec<(Entity, Vec3)>) -> bo
 }
 
 /// Whether a hero standing at `hero` takes the item at `item`: within [`REACH`] of it on the
-/// ground, the integer root rounded up (`0x53A170`).
+/// ground, the integer root rounded to the nearest (`0x53A170`, `0x53C8E5`–`0x53C934`).
 fn takes(hero: Vec3, item: Vec3) -> bool {
-    (item - hero).xz().length().ceil() <= REACH
+    (item - hero).xz().length().round() <= REACH
 }
 
 /// The items that the hero's template carries in its backpack at the start (`heroes.ron`,
@@ -1821,7 +1821,12 @@ mod tests {
         assert!(takes(item + Vec3::new(BESIDE, 30.0, BESIDE), item));
         assert!(takes(item + Vec3::new(100.0, 0.0, 0.0), item));
         assert!(takes(item + Vec3::new(70.0, 0.0, 71.0), item));
-        assert!(!takes(item + Vec3::new(71.0, 0.0, 71.0), item));
+        // 71 and 71 lie 100.41 off, within; 71 and 72 lie 101.12 off, beyond.
+        assert!(takes(item + Vec3::new(71.0, 0.0, 71.0), item));
+        assert!(!takes(item + Vec3::new(71.0, 0.0, 72.0), item));
+        // 100.4 off is 100, rounded to the nearest; 100.6 is 101.
+        assert!(takes(item + Vec3::new(100.4, 0.0, 0.0), item));
+        assert!(!takes(item + Vec3::new(100.6, 0.0, 0.0), item));
     }
 
     #[test]

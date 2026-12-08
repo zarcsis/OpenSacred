@@ -2468,7 +2468,8 @@ impl Mind {
     /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or else by a
     /// second where its target fights it ([`casts::mage_casts`]), the spell its type's
     /// ([`casts::mage_spell`]); else it stays facing its target ([`casts::mage_stays`]) or,
-    /// standing, runs about it.
+    /// standing, runs about it; the god and Anducar's copy fight hand to hand after some of their
+    /// turns ([`casts::mage_turns`]).
     /// A caster of a mark of its own decides by its mark ([`casts::own_mark`], #1855). The spiders
     /// 75 and 55 and the crab queen make their own as they come on, and a dragon breathes its fire
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
@@ -2576,7 +2577,7 @@ impl Mind {
         }
         let (here, target) = (sight.here, sight.hero);
         if mage {
-            return Some(self.mage_casts(sight, cast, clear, rng));
+            return self.mage_casts(sight, cast, clear, rng);
         }
         if let Some(own) = own {
             return self.own_casts(own, sight, cast, clear, rng);
@@ -3082,14 +3083,15 @@ impl Mind {
     }
 
     /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), standing or on its own
-    /// walk, its stands counted down before.
+    /// walk, its stands counted down before; none where it fights hand to hand
+    /// ([`casts::mage_turns`]).
     fn mage_casts(
         &mut self,
         sight: &Pursuit,
         cast: &CastSight,
         mut clear: impl FnMut() -> bool,
         rng: &mut impl Dice,
-    ) -> Pursues {
+    ) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
         let creature = self.creature;
@@ -3109,11 +3111,11 @@ impl Mind {
                 (cast.held, clear()),
             ) {
                 renew(self, rng.below(3));
-                return hold(casts::CAGE, cast.uncaged, rng);
+                return Some(hold(casts::CAGE, cast.uncaged, rng));
             }
         }
         if let Some(band) = self.keeps_mages_band(sight) {
-            return band;
+            return Some(band);
         }
         // The dryad druid blinks about its target where it fights it, and sets thorns there
         // (`0x4D6350`): it decides again 2 s after.
@@ -3123,10 +3125,10 @@ impl Mind {
             let reach = reach_f32(self.size(), sight.hero_size);
             let (x, y) = casts::druid_blink(rng.below(361), reach);
             self.cast_deadline = cast.now.floor() + casts::DRUID_DEADLINE;
-            return Pursues::DruidBlinks {
+            return Some(Pursues::DruidBlinks {
                 to: target + Spot::new(x, y),
                 level: self.level,
-            };
+            });
         }
         let roll = rng.below(3);
         if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
@@ -3154,26 +3156,33 @@ impl Mind {
                         cast.friends.1
                     }
             });
-            return spell.map_or(Pursues::Faces, |spell| Pursues::Casts { spell, variant: 0 });
+            return Some(
+                spell.map_or(Pursues::Faces, |spell| Pursues::Casts { spell, variant: 0 }),
+            );
         }
+        // It turns to its target, staying or walking, and the god and Anducar's copy may fight
+        // hand to hand after the turn (`0x4D6C22`–`0x4D6C7D`, `0x4D6B17`, `0x4D7152`–`0x4D71A0`).
+        let turns = |rng: &mut _| {
+            casts::mage_turns(creature, || Dice::below(rng, 4)).then_some(Pursues::Faces)
+        };
         let bound = casts::mage_stays_bound(passed);
         if casts::mage_stays(rng.below(bound), d, clear()) {
-            return Pursues::Faces;
+            return turns(rng);
         }
         // Anducar's copy sets its count first, walking too (`0x4D7057`).
         if matches!(creature, casts::ANDUCAR | casts::ANDUCARS_DEMON) {
             self.stands = casts::MAGE_RUN_STANDS;
         }
         if sight.walk.is_some() {
-            return Pursues::Faces;
+            return turns(rng);
         }
         // Anducar's demon beyond 400 stays in two cases of three, its count set
         // (`0x4D706A`–`0x4D7097`).
         if creature == casts::ANDUCARS_DEMON && d > 400.0 && rng.below(3) < 2 {
-            return Pursues::Faces;
+            return Some(Pursues::Faces);
         }
         self.stands = casts::MAGE_RUN_STANDS;
-        Self::runs(target, casts::mage_run(creature), rng)
+        Some(Self::runs(target, casts::mage_run(creature), rng))
     }
 
     /// The end of the stand of a magician of the mark 8 whose target fights it, at its decision
@@ -5238,10 +5247,10 @@ pub enum Keeps {
     StepsOff,
 }
 
-/// What a follower standing at `here` does about its master at `master`, the distance rounded up
-/// (`0x4F3E65`).
+/// What a follower standing at `here` does about its master at `master`, the distance rounded to
+/// the nearest (`0x4F3E65`, `0x5370B0` at `0x4F3FCA`).
 pub fn keeps(here: Spot, master: Spot) -> Keeps {
-    let d = (master - here).length().ceil();
+    let d = (master - here).length().round();
     if d > PUT_NEAR {
         Keeps::PutNear
     } else if d > WALKS_TO {
