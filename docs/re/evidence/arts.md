@@ -24,6 +24,20 @@ The claims it bears: docs/re/arts.md, "The Vampiress's".
 
 The claims it bears: docs/re/arts.md, "The Vampiress's".
 
+## The Vampiress's pose at her dash beside the game's
+
+**Seen** 2026-12-08 for #4689 by `tools/game/arts.py` in the running original under the driver of #448 and in `opensacred-game` (a release build of `main` of the same day): the Vampiress's all-arts save at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held through the art (`--hold`), 1028 at its level 1 ordered on it, twice in each game.
+In the original the clips' player `0x593320`, her executor's test of the blend `0x50E90A`, the dash's test `0x50F6AD` (the seconds of `left` and the loop's span at `[esp+0x1C]` and `[esp+0x18]`, Granny's clock and the control's start and end) and the figure's posing `0x50F833` were probed; its frames were taken running free, 18 from the order and then 6 from the clip's start, the game's with its world paused at each, 15 from the clip's start and then 6.
+- The original's clip 144 at the blend 0.5, the loops 1 and the rate 5, its span on Granny's clock 0.6773 s.
+- The first dash: the run 0.133 s after the clip's start by the clock found 0.544 s of it left (0.803) and its blend run; the next, at 0.251 s, found 0.427 s (0.630) and made four figures in its frame.
+- The second dash: 0.117 s and 0.828 left, then 0.217 s and 0.680 left, four figures.
+- In the original's frames from the clip's start to the dash she stood side-on to the camera, both arms raised over her head, the sword high and her head thrown back, alike in every frame; the game's frames from 0.09 to 0.23 s after its clip's start showed the same pose, its figures made between 0.23 and 0.28 s.
+- The figures' first frames alike in both: four figures, each a slim body with a glowing hand high on either side.
+- Their later frames, about 0.3, 0.6, 1.0, 1.3, 1.6 and 2.0 s after the clip's start, alike to the eye in both: the figures sinking into four glowing heaps by 1.0 s and scattering in pink sparks across the line by 1.6 to 2.0 s.
+- Neither game showed the two poses that "The Vampiress's dash figures beside the game's" tells of the frames before the dash.
+
+The claims it bears: docs/re/arts.md, "The Vampiress's".
+
 ## The strikes of 1071 and 1059 counted
 
 **Seen** 2026-10-23 for #508 in the running original under the driver of #448 with the arts' commands of #569: the Seraphim's start on bronze, an immortal goblin warrior of level 1 (`D` 13.39) made beside her by `spawn --immortal`, the chance's rolls traced.
