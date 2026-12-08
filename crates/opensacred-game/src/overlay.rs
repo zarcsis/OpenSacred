@@ -116,6 +116,9 @@ pub struct Snapshot {
     pub hero: Option<HeroState>,
     /// The clock as `HH:MM`, and the phase of the day.
     pub clock: Option<(String, &'static str)>,
+    /// The game's difficulty by its name (`game::Difficulty`, `game::DIFFICULTIES`), while one is
+    /// played.
+    pub difficulty: Option<&'static str>,
     pub zoom: Option<f32>,
     /// The sectors spawned, and those being built.
     pub sectors: Option<(usize, usize)>,
@@ -218,6 +221,9 @@ impl Snapshot {
         let mut world = Vec::new();
         if let Some((time, phase)) = &self.clock {
             world.push(format!("{time} {phase}"));
+        }
+        if let Some(difficulty) = self.difficulty {
+            world.push(format!("difficulty {difficulty}"));
         }
         if let Some(zoom) = self.zoom {
             world.push(format!("zoom {zoom:.2}"));
@@ -338,6 +344,7 @@ pub struct Probe<'w, 's> {
     movie: Option<Res<'w, crate::movies::Movie>>,
     compass: Option<Res<'w, crate::compass::Targets>>,
     game_seed: Option<Res<'w, crate::seed::Game>>,
+    difficulty: Option<Res<'w, crate::game::Difficulty>>,
 }
 
 impl Probe<'_, '_> {
@@ -428,6 +435,12 @@ impl Probe<'_, '_> {
                 .map(|game| game.0),
             hero,
             clock,
+            difficulty: self
+                .difficulty
+                .as_deref()
+                .filter(|_| state != "menu")
+                .and_then(|difficulty| crate::game::DIFFICULTIES.get(difficulty.0.index()))
+                .copied(),
             zoom,
             sectors: self
                 .streamer
@@ -672,6 +685,13 @@ mod tests {
                 "NPCs 34  objects 120  entities 18234",
             ]
         );
+        // The difficulty by its name (#4612).
+        snapshot.difficulty = Some("silver");
+        assert_eq!(
+            snapshot.lines()[3],
+            "08:13 day  difficulty silver  zoom 1.00  sectors 9 +0"
+        );
+        snapshot.difficulty = None;
         // The compass's targets (#2403): a creature by its name, where it stands or away.
         let aim = |quest, cell, name: Option<&str>, away| crate::compass::Aim {
             quest,

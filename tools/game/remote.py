@@ -153,6 +153,9 @@ def lines(snapshot):
     world = []
     if snapshot.get('clock'):
         world.append(f"{snapshot['clock'][0]} {snapshot['clock'][1]}")
+    if snapshot.get('difficulty'):
+        # The game's difficulty by its name, the original's host's from its snapshot (#4612).
+        world.append(f"difficulty {snapshot['difficulty']}")
     if snapshot.get('zoom') is not None:
         world.append(f"zoom {snapshot['zoom']:.2f}")
     if snapshot.get('sectors'):
