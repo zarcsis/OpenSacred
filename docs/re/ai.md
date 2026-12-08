@@ -359,6 +359,10 @@ When one of them fights, or decides to attack (in one case of two), the group's 
 Idle is the AI's state 0 alone (`0x46B17F`), whatever the action: a member whose strike or shot plays, its AI in the state 0 since that order, is sent too, and an archer sent while its shot plays raises its shots' chain (read 2026-11-21 for #3313, **confirmed** by code; docs/re/fight.md, "The shots' chain").
 The member that raises it is passed over, and it sends its target only where it fights (the AI's state 4 or 8 with a target, or the action 3 or 5 or the AI's state 6 or 11 with the action's target), so that the idle action's alarm of a standing member (`0x54EB19`) only wakes.
 `+0x255` (`FillSector`'s `36:n`) serves nothing: its one reader is a branch of the alarm that no caller takes.
+A fill's creature takes as its group a dword of the fill's data, `+0x18` from its entry's place (`0x47EFA9`–`0x47F002`; **hypothesis**: a number that the fill's record gives the entry), entered in the groups' map where it is above 0 (`0x4A9EF0` at `0x47EFD0`).
+So a fill's pack shares the alarm, and a creature of the group 0 has none.
+**Seen**: one roll of the fill of 48,38 made a pack of four 307s of one group and three creatures of another beside its creatures of no group, and another roll made none of a group (docs/re/evidence/fight.md, "A fill's pack between its shots: the group's alarm traced"; docs/re/evidence/fight.md, "A fill of no groups: a soldier's take-ups at its timer").
+**Seen** in the pack: the idle action's alarm (`0x54EB19`) woke the archers between their shots through `sdk_WAKE` (`0x46B336`), and a member's take-up's alarm (`0x5442DC`) sent them the event `0x100`, which took them into the state 8 (`0x52FA63`) (docs/re/evidence/fight.md, "A fill's pack between its shots: the group's alarm traced").
 
 ## Foes among the creatures
 
