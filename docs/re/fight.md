@@ -161,14 +161,14 @@ A creature still moving (the action 1) in sub-state 2 is steered by its target a
   - the flight is the wounded's (`0x4E115F`, above): to 700 from its place away from its target, the sub-state 3, the fled bit set; its end takes the sub-state 0 (`0x4E14FE`–`0x4E151D`);
   - any other strikes (`0x4E0B5F`–`0x4E0B9D`): the action 3 at its target in its sub-state 0, the AI's block `+0x100` to `+0x11F` copied over the action's `+0x154` to `+0x173` once its 64 bytes are zeroed, the AI's state 0 and its sub-state 0, as the band's strike, at whatever distance it stands.
 - So the strike and the flight are the mark 8's magicians' alone (docs/re/ai.md, "The creatures' spells").
-- The counts that reach the branch are those that the specials leave with the mode set in the AI's state 4 and its sub-state 6, written or kept from a decision of the sub-state 6:
-  - the mark 8's run about its target, 3 (`0x4D6B27` with `0x4D6BDD`; Anducar's copy `0x4D7057` with `0x4D7117`), and Anducar's demon's stay beyond 400, 3 with its sub-state kept (docs/re/ai.md, "The mark 8's decision");
-  - the keep-back's stand, 2, and its walk to 280, 25, their sub-state kept (`0x4D500F`, `0x4D509E`; docs/re/ai.md, "The keep-back of the bosses and champions").
+- The counts that reach the branch are those that the specials leave with the mode set in the AI's state 4 and its sub-state 6: written with the sub-state 6, kept from a decision of the sub-state 6, or kept through the band's walk under the mode 1, which ends in the sub-state 6 (`0x4E436F`, `0x4E4382`).
 - A caster's decisions come from the sub-state 6 after a strike's end and after its band in the sub-state 2 (`0x4E81FA`, `0x4E436F`, `0x4E4382`), and from the sub-state 0 after a cast, a refused strike or a target taken.
-- Three counts never reach the branch:
-  - the big demons' run about their target, 50 (`0x4D5E99`): its path goes on into the default `0x4D5F33`, which clears the mode and answers 0, so that the decision writes the sub-state 1 or 2 over the 6 at once;
-  - the 10 of an order of a cast or an art (the AI's state 6 or 11): both end in the AI's state 0 and its sub-state 0 (`0x51D041`–`0x51D076`, `0x4FDAD2`, `0x4FE80A`), and the melee takes its target up again in its sub-state 0 (the event `0x100`, `0x52FB12`–`0x52FB19`; the idle handler, `0x544267`–`0x54429A`), which clears it;
-  - the Fetzer's choice of its phase, 1 (`0x4D9B4B`, `0x4D9C0B`), which sets no mode of its own (`0x4D9A62`–`0x4D9C2A`).
+- A count never reaches the branch where its path:
+  - orders a cast or an art (the AI's state 6 or 11): both end in the AI's state 0 and its sub-state 0 (`0x51D041`–`0x51D076`, `0x4FDAD2`, `0x4FE80A`), and the melee takes its target up again in its sub-state 0 (the event `0x100`, `0x52FB12`–`0x52FB19`; the idle handler, `0x544267`–`0x54429A`), which clears it;
+  - goes on into the default `0x4D5F33`, which clears the mode and answers 0, so that the decision writes the sub-state 1 or 2 over the 6 at once: the big demons' run about their target, 50 (`0x4D5E99`), and the god's child's, 3 (`0x4D82CD`);
+  - sets no mode, on a mark whose paths set it only with an order of a cast or an art: the swoopers', the larvae's, the hornet queen's, the brain-footers', the demon prince's and his guards', and the Fetzer's choice of its phase (`0x4D9B4B`, `0x4D9C0B`; `0x4D9A62`–`0x4D9C2A`);
+  - or answers 1 with its sub-state kept in a decision of the sub-state 0, whose next update clears it.
+- Every store and its path: docs/re/ai.md, "The stand count's stores".
 - The strike asks no distance: the attack's start passes it at `R − 15` or more on its target's layer, beyond the band too, and refuses it nearer and on another layer ("Stepping off its target" below), and its swing lands only within `3·(R + 15)` ("The strike's end and its chain" below).
 - So a magician whose target fights it strikes from wherever its run has taken it, a tick to three after it set out.
   **Hypothesis**: from its band, 240 to 300 off (docs/re/ai.md, "The creatures' spells"), those ticks keep it beyond `R − 15`, so that the start refuses the strike only where the magician decided near its target, its target having come at it; not seen.

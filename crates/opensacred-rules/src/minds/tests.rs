@@ -1174,6 +1174,33 @@ fn the_ice_druid_and_the_guards_hold_the_hero_and_set_52_turns_the_cage() {
 }
 
 #[test]
+fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fights_it() {
+    use crate::spawning::Script;
+    let decide = |targeted: bool, rolls: Vec<u32>| {
+        let mut guard = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (184, 2));
+        guard.fighting = true;
+        guard.level = 10;
+        guard.cast(
+            &hornets_sight(600.0, targeted),
+            &hornets_cast(0, (0, false), false),
+            || true,
+            &mut Script::new(rolls),
+        )
+    };
+    let fire = Some(Pursues::Casts {
+        spell: casts::GUARDS_FIRE,
+        variant: 0,
+    });
+    // No hold (a roll of 0 of 4), then a roll of 1 of 3 with its way: its fire, the deadline's
+    // roll after it.
+    assert_eq!(decide(false, vec![0, 1, 0]), fire);
+    assert_eq!(decide(false, vec![0, 0]), None);
+    // Its target fighting it, a second roll of 0 of 3 casts it too, and no other (#4619).
+    assert_eq!(decide(true, vec![0, 0, 0, 0]), fire);
+    assert_eq!(decide(true, vec![0, 2, 1]), None);
+}
+
+#[test]
 fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     use crate::spawning::Script;
     let cast = CastSight {

@@ -7,11 +7,11 @@
 //! (`opensacred_rules::arts::hit_clip_weight`), the pose moved by it toward the hit clip's, the
 //! clip in play going on beneath it with its time and its hits; a clip started after it hides it
 //! as its blend rises. A blow plays none while the creature casts (`creature_casts::Casting`), is
-//! held by a knock or rides, nor on the hero but standing idle; an NPC walking that a ranged
-//! weapon's shot strikes from farther than 300 stops instead (`0x5358E0`–`0x53594E`, **seen**,
-//! #3708). Two clips asked of a creature in one frame, the cannon's and the Daemon's blast's
-//! (`0x5178C9`, `0x5B1F6C`), are laid one over the other, the pose moved by `1 − (1 − w)²`
-//! (#3708).
+//! held by a knock or rides, nor on the hero but standing idle; else an NPC walking that a
+//! ranged weapon's shot strikes from farther than 300 stops instead (`0x5358E0`–`0x53594E`,
+//! **seen**, #3708, #4387). Two clips asked of a creature in one frame, the cannon's and the
+//! Daemon's blast's (`0x5178C9`, `0x5B1F6C`), are laid one over the other, the pose moved by
+//! `1 − (1 − w)²` (#3708).
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{HEROES_HIT_CLIP_WEIGHT, HIT_CLIP_RATE, HIT_CLIP_WEIGHT};
@@ -90,25 +90,46 @@ struct Struckee {
     /// Whether it is the hero, and whether the hero stands idle (the AI's state 0, its action 0).
     hero: Option<bool>,
     heroes_class: bool,
+    /// Whether it is an NPC that walks, struck from farther than [`STOPS_FROM`] by a ranged
+    /// weapon's shot.
+    shot_walking: bool,
 }
 
-/// The weight at its start of the hit clip that a blow plays on its struck creature, none where
-/// it plays none (the event 5's handler, `0x534FAB`–`0x535986`): one that the blow left alive and
-/// that neither casts, is held nor rides, the hero only standing idle; 0.1 for the heroes' class.
-fn blow_plays(struck: Struckee) -> Option<f32> {
-    let plays = struck.alive
+/// What a blow does to its struck creature ([`blow_does`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reaction {
+    /// It stops its walk and plays no hit clip.
+    Stops,
+    /// It plays its hit clip, of this weight at its start.
+    Plays(f32),
+}
+
+/// What a blow does to its struck creature, none where it does nothing (the event 5's handler,
+/// `0x534FAB`–`0x535986`), in the handler's order: nothing where the blow left it dead, it casts
+/// (`0x534FB2`), is held or rides, or is the hero not standing idle (`0x53588F`–`0x5358DA`);
+/// else, walking and shot from afar, it stops (`0x5358E0`–`0x53594E`); else its hit clip, of the
+/// weight 0.1 for the heroes' class.
+fn blow_does(struck: Struckee) -> Option<Reaction> {
+    let free = struck.alive
         && !struck.casting
         && !struck.held
         && !struck.rides
         && struck.hero.is_none_or(|idle| idle);
-    plays.then_some(if struck.heroes_class {
+    if !free {
+        return None;
+    }
+    if struck.shot_walking {
+        return Some(Reaction::Stops);
+    }
+    Some(Reaction::Plays(if struck.heroes_class {
         HEROES_HIT_CLIP_WEIGHT
     } else {
         HIT_CLIP_WEIGHT
-    })
+    }))
 }
 
-/// Asks the hit clip of each creature that a blow left alive and that plays one ([`blow_plays`]).
+/// Asks the hit clip of each creature that a blow left alive and that plays one, or stops the
+/// walk of one shot from afar ([`blow_does`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -146,8 +167,8 @@ fn ask(
             continue;
         };
         // A walking NPC that a ranged weapon's shot strikes from afar stops and stands, and plays
-        // no hit clip (`0x5358E0`–`0x53594E`; seen: a goblin shot by the Seraphim from 762 to 966
-        // stood two ticks and came on again, #3708).
+        // no hit clip, where nothing before holds it (`0x5358E0`–`0x53594E`; seen: a goblin shot
+        // by the Seraphim from 762 to 966 stood two ticks and came on again, #3708, #4387).
         let from_afar = blow.shooter.is_some_and(|shooter| {
             places
                 .get(shooter)
@@ -157,11 +178,6 @@ fn ask(
                     (target.translation() - shooter.translation()).xz().length() > STOPS_FROM
                 })
         });
-        if walks && body.is_none() && from_afar {
-            debug!("hit clips: {} stops, shot from afar", blow.target);
-            commands.entity(blow.target).remove::<crate::npcs::Walk>();
-            continue;
-        }
         let hero = body.map(|body| {
             body.moving().is_none()
                 && heroes.get(blow.target).is_ok_and(
@@ -181,9 +197,15 @@ fn ask(
             rides: mind.is_some_and(|mind| mind.rides),
             hero,
             heroes_class: hero.is_some() || mind.is_some_and(|mind| mind.class == HEROES_CLASS),
+            shot_walking: walks && body.is_none() && from_afar,
         };
-        if let Some(weight) = blow_plays(struck) {
-            ask_clip(&mut commands, blow.target, weight);
+        match blow_does(struck) {
+            Some(Reaction::Stops) => {
+                debug!("hit clips: {} stops, shot from afar", blow.target);
+                commands.entity(blow.target).remove::<crate::npcs::Walk>();
+            }
+            Some(Reaction::Plays(weight)) => ask_clip(&mut commands, blow.target, weight),
+            None => {}
         }
     }
 }
@@ -353,19 +375,25 @@ mod tests {
     }
 
     #[test]
-    fn a_blow_plays_the_hit_clip_on_whom_it_leaves_alive_and_free() {
+    fn a_blow_plays_the_hit_clip_on_whom_it_leaves_alive_and_free_or_stops_one_shot_walking() {
         let npc = Struckee {
             alive: true,
             ..Struckee::default()
         };
-        assert_eq!(blow_plays(npc), Some(0.25));
+        assert_eq!(blow_does(npc), Some(Reaction::Plays(0.25)));
         assert_eq!(
-            blow_plays(Struckee {
+            blow_does(Struckee {
                 heroes_class: true,
                 ..npc
             }),
-            Some(0.1)
+            Some(Reaction::Plays(0.1))
         );
+        // Walking, shot from afar, it stops and plays none.
+        let shot = Struckee {
+            shot_walking: true,
+            ..npc
+        };
+        assert_eq!(blow_does(shot), Some(Reaction::Stops));
         // Dead, casting, held or riding: none.
         for none in [
             Struckee {
@@ -379,7 +407,26 @@ mod tests {
             Struckee { held: true, ..npc },
             Struckee { rides: true, ..npc },
         ] {
-            assert_eq!(blow_plays(none), None, "{none:?}");
+            assert_eq!(blow_does(none), None, "{none:?}");
+        }
+        // Those tests come before the stop: one held, walking and shot from afar keeps its walk
+        // (#4387), and so does one dead, casting or riding.
+        for kept in [
+            Struckee { held: true, ..shot },
+            Struckee {
+                alive: false,
+                ..shot
+            },
+            Struckee {
+                casting: true,
+                ..shot
+            },
+            Struckee {
+                rides: true,
+                ..shot
+            },
+        ] {
+            assert_eq!(blow_does(kept), None, "{kept:?}");
         }
         // The hero standing idle alone, at 0.1.
         let hero = Struckee {
@@ -387,9 +434,9 @@ mod tests {
             heroes_class: true,
             ..npc
         };
-        assert_eq!(blow_plays(hero), Some(0.1));
+        assert_eq!(blow_does(hero), Some(Reaction::Plays(0.1)));
         assert_eq!(
-            blow_plays(Struckee {
+            blow_does(Struckee {
                 hero: Some(false),
                 ..hero
             }),

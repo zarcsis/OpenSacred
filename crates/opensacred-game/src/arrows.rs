@@ -814,11 +814,14 @@ fn fly(
             );
             pops.write(crate::bolts::Pops(bubble));
         }
-        // The creatures on its level, and the hero first, but its shooter (docs/decisions/fight.md,
-        // "An arrow's way finds creatures, the hero first").
+        // The creatures on its level, and the hero first, but its shooter where that is not its
+        // target (`arrows::meets`; docs/decisions/fight.md, "An arrow's way finds creatures, the
+        // hero first").
         let near = hero
             .iter()
-            .filter(|&&(e, _, body, ..)| body.level() == level && e != arrow.shooter)
+            .filter(|&&(e, _, body, ..)| {
+                body.level() == level && arrows::meets(e, arrow.shooter, arrow.target)
+            })
             .map(|&(e, at, ..)| {
                 (
                     e,
@@ -830,7 +833,9 @@ fn fly(
                 creatures
                     .iter()
                     .filter(|&(e, _, way, _)| {
-                        e != arrow.shooter && way.creature && way.level == level
+                        arrows::meets(e, arrow.shooter, arrow.target)
+                            && way.creature
+                            && way.level == level
                     })
                     .map(|(e, at, _, size)| {
                         let size = size.map_or(arrows::size(0), |size| size.0);
@@ -904,9 +909,9 @@ fn fly(
                         };
                         arrow.flight.turn(direction, frame());
                         arrow.shooter = hero_entity;
-                        // Its target the hero that sent it back (`+0x204`), which it meets no
-                        // more: it strikes the first creature hostile to the hero on its way, its
-                        // old shooter of no preference (#3397).
+                        // Its target the hero that sent it back (`+0x204`): it strikes nothing
+                        // while it meets the hero, and then the first creature hostile to the hero
+                        // on its way, its old shooter of no preference (#3397, #4382).
                         arrow.target = hero_entity;
                         arrow.share = ward.value;
                         transform.rotation = pointing(arrow.flight.velocity());
