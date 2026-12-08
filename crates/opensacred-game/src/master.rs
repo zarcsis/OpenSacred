@@ -35,9 +35,6 @@
 //!
 //! A combo dropped on the symbol selects the spells page, which plays its `UI_CLICK01` every time,
 //! where that page shows already too (#3467).
-//!
-//! Not followed: the spells page's view under the master (the Vampiress's arts not greyed), and a
-//! combo on the page's tooltip.
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;

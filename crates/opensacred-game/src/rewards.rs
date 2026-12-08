@@ -16,7 +16,8 @@
 //! (`opensacred_rules::fight::Rules::reward_level`) and lies at rest 40 before the hero, as a
 //! side quest's rune does (#2872).
 //!
-//! Not followed yet: a reward to another creature than the hero.
+//! No reward of the release goes to another creature than the hero (docs/re/netscript.md, "The
+//! rewards: `AddExp`, `AddGold` and `Gewinn`").
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;

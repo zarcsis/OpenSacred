@@ -329,10 +329,11 @@ So the four classes of an alpha byte `0xFF` (the choir, the thrown balls, the sp
 ### The effects' models' shadows
 
 Read 2026-11-23 for #3162 (**confirmed** by code; not seen).
-- Four classes draw a model's shadow (`cGranny::renderShadow`, `0x406FF0`) right before the model: the demon fire's inner sphere (`0x7B2F7D`), the hell disk (`0x7ADC84`), the bubble's bush (`0x79817A`) and each spike of the rings and the fan (`0x7C03E3`, `0x7C0BF3`, at `DETAILLEVEL` 2 alone), with the model's own matrix set first (`0x4021D0`) and the bounds' test on (the last argument 1).
+- Five classes draw a model's shadow (`cGranny::renderShadow`, `0x406FF0`) right before the model: the demon fire's inner sphere (`0x7B2F7D`), the hell disk (`0x7ADC84`), the bubble's bush (`0x79817A`), each spike of the rings and the fan (`0x7C03E3`, `0x7C0BF3`) and each of the temple door's six spikes (`0x7C46FD`).
+  The spikes' shadows are drawn at `DETAILLEVEL` 2 alone; each call sets the model's own matrix first (`0x4021D0`) and turns the bounds' test on (the last argument 1).
 - Each passes as the shadow's height `s` its system's height (`+0x10`) less its height over the ground (`+0xA4`), which the update sets just before the draw to that same height less the ground's under the object's place (`0x5A9A6D`–`0x5A9A9B`: `0x4EB6F0` of the system's position less `0x636310` of the object's `+0x18`): so `s` is the ground's height under the object, whatever the height its model flies at.
 - The shadow's matrix (docs/re/drawing.md, "The models' shadows") flattens every vertex onto the plane of that height and moves it by half its height over the plane along the models' `x` and against their `y`: the demon fire's sphere, 45 over its point, casts 22.5 units right and 22.5 away from the viewer, some 43 pixels right of the point under it and 19 up at zoom 1; the hell disk and the bubble cast on the ground under them as they fly, shifted by half their height; a spike, standing on the ground, from its foot.
-- Two more calls of `0x406FF0` (`0x41F889`, `0x7C46FD`) are not read here.
+- One more call of `0x406FF0` (`0x41F889`) is not read here.
 
 ### What the textures are
 
@@ -908,6 +909,7 @@ The speeds so seen: the souls' 148 to 150, the hell disk's 247 to 250 (355 to 36
 - Its body (`0x77E7A0`): twelve white vertices of two crossed quads, one flat and one upright, 40 along it and 30 across (`±20`, `±15`), of `FX_PLASMA_CENTER` (128 × 64, a cyan comet whose head lies a quarter along the texture), its `u` 0 at the front and 1 at the back; turned once at its start so that its length lies along the flight (`0x642690` about the axis `x × d`, `0x77EF50`).
   Drawn laid over by its alpha (`SRCALPHA`, `INVSRCALPHA`), the depth tested and not written, both faces, untinted (`0x77EBC0`).
 - Before it, for a hero's bolt (`+0xA9` 0), a line of eight glows of `PARTICLE_GLOW01` facing the camera (`0x40DA80`), each of a half side of 15 and the colour (32, 32, 64), added, the first 20 behind its centre and each 5 on.
+- Where `+0xA9` is 1, its caster gone, the draw (`0x77EBC0`) writes its twelve vertices opaque black (`0xFF000000`) before it draws them, so that the bolt is a black streak.
 - It flies at 400 for 2 s at most and ends at its hit or a cell that stops it, with no burst; its light 100; the shot plays `SERA_PLASMASHOT` (2072) with the first bolt (its id pushed at `0x4DDE02`, `playSFX` at `0x4DDE12`, docs/re/sound.md).
 - **Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width, leaving her right hand; a shot's two bolts close together; nothing stays at the hit.
 

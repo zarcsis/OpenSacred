@@ -11,7 +11,7 @@
 //! (`fx::Orders::borne_by`, #3458). A shield, a cosmetic item and a weapon whose model lacks the
 //! bones show none.
 //!
-//! Not followed: the streak of an art that plays no clip of its own (a jump that fails, the
+//! Not followed (#4743): the streak of an art that plays no clip of its own (a jump that fails, the
 //! Seraphim's 1013, 1020 and 1054 refused with a bow), which the original lays on the clip it
 //! finds playing.
 

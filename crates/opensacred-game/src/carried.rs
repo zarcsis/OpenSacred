@@ -8,9 +8,9 @@
 //! carrier's place, its heading as it was taken up. The add-on's `nimm_vilya_1` alone asks it: the
 //! demon carries Vilya to the gate at the Underworld's start.
 //!
-//! Not followed: the item that the carrier's right hand held, which the original loses, and the
-//! carrier's `+0x200` bit `0x10`, which spares it the strikes; neither the demon nor the script
-//! comes to them.
+//! The original's take-up drops the item of the carrier's right hand and spares the carrier the
+//! strikes; the carrier keeps both here (docs/decisions/netscript.md, "Carrying keeps the
+//! carrier's hand and its strikes").
 
 use bevy::prelude::*;
 

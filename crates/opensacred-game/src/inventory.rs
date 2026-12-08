@@ -17,8 +17,10 @@
 //!
 //! The grid's cells and the items are `backpack`'s (#1268), the slots `equipment`'s (#1288), the
 //! spells' and the combos' pages `spells_page`'s (#1528) and `combos_page`'s (#1530), and the
-//! statistics window beside them `statistics`' (#1521). Not followed: the tabs' buttons' pressed
-//! looks, and the camera's shift as the equipment shows.
+//! statistics window beside them `statistics`' (#1521). Not followed (#4738): the tabs' labels'
+//! shadow and their colours of the selected page and of the pointer. The camera does not shift
+//! as the equipment shows (docs/decisions/drawing.md, "Camera without the view's lag and
+//! offset").
 
 use bevy::input::InputSystems;
 use bevy::prelude::*;

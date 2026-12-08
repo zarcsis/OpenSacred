@@ -24,7 +24,8 @@
 //! counters ([`Tally`], #1611), the kills ([`Kills`], #1612) and the game's history ([`History`],
 //! #1613); and the wins of each difficulty ([`Wins`], #2464).
 //!
-//! Not followed yet: the player's own name, and a follower's points of the levels it reaches.
+//! A follower's points of the levels it reaches are not shown (docs/decisions/interface.md, "A
+//! follower's points not shown").
 
 use bevy::prelude::*;
 use opensacred_rules::fight::EffectLine;

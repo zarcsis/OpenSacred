@@ -10,7 +10,7 @@
 //! spikes, lit models as the world's. The start's own spikes end at once, as the original's, and
 //! are never placed (`npcs`, #3049).
 //!
-//! Not followed: the spikes' shadows.
+//! Not followed (#4742): the spikes' shadows.
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::math::Affine2;
