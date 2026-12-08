@@ -139,7 +139,8 @@ fn part(parent: &mut EntityCommands, mesh: &Handle<Mesh>, material: Option<Handl
 }
 
 /// Makes the two claws' glows of each night's art that the Vampiress starts (the start's cases 2
-/// to 4, `0x513E3B`), the right's first.
+/// to 4, `0x513E3B`), the right's first; neither the claws nor the bats make a light
+/// (docs/decisions/drawing.md, "Vampiress's claws and bats make no light").
 fn claws(
     mut commands: Commands,
     started: Query<(Entity, &Making, &GlobalTransform), Added<Playing>>,
