@@ -2133,6 +2133,33 @@ fn plain(sum: f32, factor: f32, weapons: f64, cap: Option<f64>) -> u32 {
 }
 
 #[test]
+fn the_call_of_death_multiplies_the_sum_held_at_1_before_the_cap_and_the_rounding() {
+    struct NoRoll;
+    impl Dice for NoRoll {
+        fn below(&mut self, _: u32) -> u32 {
+            unreachable!("a blow of no gold and no stun rolls nothing")
+        }
+    }
+    let doomed = |sum, doom, cap| {
+        let blow = Blow {
+            doom,
+            cap,
+            ..Blow::default()
+        };
+        taken(sum, blow, &mut NoRoll).0
+    };
+    // 10.4 times 1.5, 15.6, rounded: 16, not 15 of the rounded 10 times 1.5.
+    assert_eq!(doomed(10.4, 1.5, None), 16);
+    // 0.5 held at 1, then 1.5, rounded a half up: 2.
+    assert_eq!(doomed(0.5, 1.5, None), 2);
+    // The doom 1 or below changes nothing.
+    assert_eq!(doomed(10.4, 1.0, None), 10);
+    assert_eq!(doomed(10.4, 0.5, None), 10);
+    // The cap holds the product.
+    assert_eq!(doomed(10.4, 1.5, Some(12.0)), 12);
+}
+
+#[test]
 fn a_goblins_strikes_at_the_seraphim_take_what_the_originals_took() {
     // The original's strikes of a goblin warrior (76) of level 1 at the Seraphim of level 1
     // (#615): its rolled physical damages after `ProzDmg` and her physical resistance, as

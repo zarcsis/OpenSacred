@@ -4994,6 +4994,9 @@ pub struct Blow {
     pub rolled: f32,
     /// The factor of the sum by the attacker's level ([`weapons_factor`]).
     pub weapons: f64,
+    /// The attacker's call of death's value (`crate::spells::DOOMED`), which multiplies the sum
+    /// held at 1 where it is above 1 (`0x56D1D4`–`0x56D215`); 1 where it holds none.
+    pub doom: f32,
     /// The most that the strike takes off a player's health: a creature's strike at the hero
     /// ([`Rules::player_cap`]), none else.
     pub cap: Option<f64>,
@@ -5023,6 +5026,7 @@ impl Default for Blow {
             k: 1.0,
             rolled: 1.0,
             weapons: 1.0,
+            doom: 1.0,
             cap: None,
             kinds: [1.0; KINDS],
             words: 1.0,
@@ -5623,7 +5627,8 @@ pub fn poison_tick(gathered: u32, value: f32, dt: f32) -> (u32, Option<u32>) {
 /// What the sum `sum` of a strike's kinds of damage takes off its defender's health (`0x56B130`):
 /// times the factor of the attacker's level, the blow's `weapons` ([`weapons_factor`], at
 /// `0x56D05C`), the product on the x87 unit stored as a float, times the strike's factor, its
-/// `share` ([`scaled`]), at least 1; the stun's roll where the blow has one ([`stuns`],
+/// `share` ([`scaled`]), at least 1; times the blow's `doom` where that is above 1 (`0x56D1D4`);
+/// the stun's roll where the blow has one ([`stuns`],
 /// `0x56D685`); paid from the defender's gold where its effect 866 holds ([`gold_for_health`]);
 /// held at the blow's `cap` where that is below it (`0x56DA8E`); rounded to the nearest whole, a
 /// half up, as the resolution adds a half before it truncates (`0x56DAA1`; nothing between the
@@ -5632,6 +5637,9 @@ pub fn poison_tick(gathered: u32, value: f32, dt: f32) -> (u32, Option<u32>) {
 fn taken(sum: f32, blow: Blow, rng: &mut impl Dice) -> (u32, u32, bool) {
     let sum = stored(blow.weapons * f64::from(sum));
     let mut damage = scaled(sum, blow.share).max(1.0);
+    if blow.doom > 1.0 {
+        damage = stored(f64::from(damage) * f64::from(blow.doom));
+    }
     let stunned = blow
         .stun
         .is_some_and(|(value, params)| stuns(value, params, rng.below(STUN_FACES)));
