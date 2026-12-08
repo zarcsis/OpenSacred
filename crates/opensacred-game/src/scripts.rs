@@ -888,6 +888,16 @@ impl Live {
         self.minute = None;
     }
 
+    /// The hero's quest bits, which its character carries.
+    pub fn quest_bits(&self) -> quests::QuestBits {
+        self.state.quest_bits
+    }
+
+    /// Puts the quest bits of the hero's character on the scripts.
+    pub fn put_quest_bits(&mut self, bits: quests::QuestBits) {
+        self.state.quest_bits = bits;
+    }
+
     /// The value of the scripts' variable `name`, 0 for one never set (`this+0x7550`).
     pub fn variable(&self, name: &str) -> i32 {
         self.state.variables.value(name)
@@ -1750,6 +1760,14 @@ impl Host for Recorder<'_> {
             }
             "set_var_bit" => {
                 if let Some(name) = tags.names("_01", variables).first() {
+                    // `HeroQBit` sets the hero's quest bits of the difficulty played
+                    // (`0x49BA47`–`0x49BA8A`).
+                    if name.eq_ignore_ascii_case(QUEST_BITS) {
+                        for &bit in &tags.numbers("_0B") {
+                            self.state.quest_bits.set(self.state.difficulty, bit, true);
+                        }
+                        return Handled::Done;
+                    }
                     let mask = tags
                         .numbers("_0B")
                         .iter()
@@ -1763,8 +1781,15 @@ impl Host for Recorder<'_> {
                 if let (Some(name), Some(&bit)) = (
                     tags.names("_01", variables).first(),
                     tags.numbers("_0B").last(),
-                ) && let Some(old) = variables.get(name)
-                {
+                ) {
+                    // `HeroQBit` clears the hero's quest bit (`0x49C380`–`0x49C3BF`).
+                    if name.eq_ignore_ascii_case(QUEST_BITS) {
+                        self.state.quest_bits.set(self.state.difficulty, bit, false);
+                        return Handled::Done;
+                    }
+                    let Some(old) = variables.get(name) else {
+                        return Handled::Done;
+                    };
                     let old = u32::from_ne_bytes(old.to_ne_bytes());
                     let new = old & !(1 << bit.rem_euclid(32));
                     variables.set(name, i32::from_ne_bytes(new.to_ne_bytes()));
@@ -2454,8 +2479,8 @@ impl Tags<'_> {
     /// place a class's own NPCs); `0x3A` the hero holding the named object in its list of the main
     /// quest's items (#1257) or among the items it carries, `carried` (#3147), never another
     /// creature; `0x96` to `0x9A` the game on bronze to niobium, and `0x9B` and `0x9C` the hero's
-    /// quest bit of the number set and clear, the variable `HeroQBit` that `HeroQBit`'s records set
-    /// and clear (#1125); `0x40` the named creature among `party`, the hero's followers and its
+    /// quest bit of the number set and clear, of the difficulty played
+    /// ([`quests::QuestBits::holds`]); `0x40` the named creature among `party`, the hero's followers and its
     /// horse, not known at the start (#2440); `0xA0` a game of one player, which holds, and `0x91`
     /// a network game, which does not (`0x182EBEC`, #1946); a test of any other tag has no meaning
     /// yet.
@@ -2519,8 +2544,7 @@ impl Tags<'_> {
                 let Some(n) = int(*n) else {
                     return Handled::Unknown;
                 };
-                let bits = u32::from_ne_bytes(variables.value(QUEST_BITS).to_ne_bytes());
-                if (bits & (1_u32 << n.rem_euclid(32)) != 0) != wanted {
+                if state.quest_bits.holds(difficulty, n) != wanted {
                     return Handled::Answer(false);
                 }
                 continue;
@@ -2578,10 +2602,9 @@ impl Tags<'_> {
 
 /// The `IF`s' tags that hold on bronze to niobium (`0x4987B0`).
 const DIFFICULTY_TESTS: [&str; 5] = ["_96", "_97", "_98", "_99", "_9A"];
-// Not followed (#4417): the original keeps the quest bits with the hero, a word per difficulty,
-// so that a hero carried into another game keeps them.
-/// The variable of the hero's quest bits of the difficulty played (`HeroQBit`).
-const QUEST_BITS: &str = "HeroQBit";
+/// The name that sets and clears the hero's quest bits in place of a variable's (`0x94F504`),
+/// and the variable that kept them in a save of the version 98 or older.
+pub(crate) const QUEST_BITS: &str = "HeroQBit";
 
 /// The tags whose strings the engine expands as it reads them, wherever a string holds a `+`
 /// ([`expand`]): the strings' handlers of `01 29 63 68 69 6A 9D` (`0x472C4D`, `ConstructVar`

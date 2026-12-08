@@ -74,6 +74,7 @@ use opensacred_rules::arts::Arts;
 use opensacred_rules::drops::Difficulty;
 use opensacred_rules::explored::{Explored, Sectors};
 use opensacred_rules::fight::Experience;
+use opensacred_rules::quests::QuestBits;
 use opensacred_rules::trade::stock::Stock;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -171,8 +172,11 @@ use crate::{arts, drops, making};
 /// hand's (#4202); the version 95 a creature's wait after a strike in melee no more kept, counted
 /// in ticks as its fight's take-up's (#4308); the version 96 whether a fill's black rider's
 /// weapon is made on bronze's scale, riding or thrown off (#4322); the version 97 a creature's
-/// step's counters in melee (#4401); the version 98 whether a creature was split (#4409).
-pub const VERSION: u32 = 98;
+/// step's counters in melee (#4401); the version 98 whether a creature was split (#4409); the
+/// version 99 the hero's quest bits of each difficulty in its character (#4417).
+pub const VERSION: u32 = 99;
+/// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
+const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
@@ -210,7 +214,7 @@ pub struct Header {
 /// of its class once it stands: its name and class, its base values (its attributes and skills),
 /// experience and points, combat arts, art slots and selected art, combos, pack (the gold, the
 /// backpack, the items worn, the quests' items, the books read), weapon sets, statistics, wins,
-/// runes given, quests' counts and survival counter. Its health is the game's ([`Hero`]): a hero
+/// runes given, quests' counts, survival counter and quest bits. Its health is the game's ([`Hero`]): a hero
 /// carried into a new game stands at full health, as the original's loader makes it (`0x6058A0`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Character {
@@ -245,6 +249,11 @@ pub struct Character {
     /// whole seconds in its header's `+0x44` (#3785).
     #[serde(default)]
     pub survival: f32,
+    /// Its quest bits of each difficulty, which the scripts set and test
+    /// (`quests::Scripts::quest_bits`), as the original's hero file keeps them in its section
+    /// `0xCE` and its save in its stats part (`0x6054B2`, `0x424F13`).
+    #[serde(default)]
+    pub quest_bits: QuestBits,
 }
 
 impl Character {
@@ -870,16 +879,28 @@ pub fn read(path: &Path) -> Result<Parts> {
             Character::older(&text, (&header.hero, header.class))
                 .with_context(|| format!("reading the character of {HERO}"))?
         };
-        Ok(Parts {
+        let mut parts = Parts {
             header,
             character,
             hero: part_of(&archive, HERO)?,
             scripts: part_of(&archive, SCRIPTS)?,
             world: part_of(&archive, WORLD)?,
             live: part_of(&archive, LIVE)?,
-        })
+        };
+        if parts.header.version < QUEST_BITS_KEPT {
+            parts.character.quest_bits = older_quest_bits(&parts.scripts.scripts.state);
+        }
+        Ok(parts)
     };
     parts().with_context(|| path.display().to_string())
+}
+
+/// The hero's quest bits of a save older than [`QUEST_BITS_KEPT`], whose scripts' variable
+/// `HeroQBit` kept the bits 0 to 31 of the difficulty played, a bit past 31 on the bit of its
+/// number modulo 32.
+fn older_quest_bits(scripts: &opensacred_rules::quests::Scripts) -> QuestBits {
+    let word = scripts.variables.value(crate::scripts::QUEST_BITS);
+    QuestBits::of_word(scripts.difficulty, u32::from_ne_bytes(word.to_ne_bytes()))
 }
 
 /// The saves in `dir`, each its file's name and its header, the newest first; a file that does
@@ -1153,6 +1174,10 @@ pub(crate) fn gather(
         survival: world
             .get_resource::<drops::Survival>()
             .map_or(0.0, drops::Survival::seconds),
+        quest_bits: world
+            .get_non_send::<crate::scripts::Live>()
+            .map(crate::scripts::Live::quest_bits)
+            .unwrap_or_default(),
     };
     let hero = Hero {
         at,
@@ -1852,7 +1877,8 @@ fn resume(world: &mut bevy::prelude::World) {
 
 /// Puts `character` on the hero `entity` (#1095, #2552, #4192): its values at its level, its
 /// experience and points, combat arts and their slots, combos, pack and weapon sets, its
-/// statistics and wins and the survival counter, its values made anew with them, and its health,
+/// statistics and wins, the survival counter and the quest bits, which the scripts take, its
+/// values made anew with them, and its health,
 /// a save's as saved (`health`), else full once its items' values are in it, as the original's
 /// loader gives a hero of its file (`0x6058A0`, [`Filling`]); not where it stands, its home, its
 /// effects or the clock, which a save puts back and an import does not.
@@ -1897,6 +1923,9 @@ fn put_character(
     world.insert_resource(crate::rewards::RunesGiven(hero.runes_given));
     world.insert_resource(crate::rewards::QuestCounts(hero.quests));
     world.insert_resource(drops::Survival::of(hero.survival));
+    if let Some(mut live) = world.get_non_send_mut::<crate::scripts::Live>() {
+        live.put_quest_bits(hero.quest_bits);
+    }
     if let Err(e) = world.run_system_cached(refit) {
         warn!("saves: making the hero's values anew: {e}");
     }
@@ -2501,6 +2530,7 @@ pub(crate) mod tests {
                 since_piece: 5,
             },
             survival: 125.0,
+            quest_bits: QuestBits::of_word(1, 0b100_0001),
         }
     }
 
@@ -2990,6 +3020,7 @@ pub(crate) mod tests {
             "runes_given",
             "quests",
             "survival",
+            "quest_bits",
         ];
         let trimmed = without(&text_of(&character()).unwrap(), &defaulted);
         for field in defaulted {
@@ -3006,6 +3037,7 @@ pub(crate) mod tests {
             runes_given: 0,
             quests: opensacred_rules::rewards::QuestCounts::default(),
             survival: 0.0,
+            quest_bits: QuestBits::default(),
             ..character()
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
@@ -3114,7 +3146,7 @@ pub(crate) mod tests {
         let texts = [
             text_of(&header).unwrap(),
             older_hero_text(&character()),
-            text_of(&saved_scripts()).unwrap(),
+            text_of(&older_scripts()).unwrap(),
             text_of(&World::default()).unwrap(),
             text_of(&Live::default()).unwrap(),
         ];
@@ -3143,6 +3175,58 @@ pub(crate) mod tests {
         let character: Character = part_of(&archive, CHARACTER).unwrap();
         assert_eq!(character.name, "Elda");
         drop(archive);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The scripts of a save older than [`QUEST_BITS_KEPT`] whose variable `HeroQBit` holds the
+    /// quest bits of [`character`], on silver.
+    fn older_scripts() -> Scripts {
+        let mut scripts = saved_scripts();
+        let state = &mut scripts.scripts.state;
+        state.difficulty = 1;
+        state.variables.set(crate::scripts::QUEST_BITS, 0b100_0001);
+        scripts
+    }
+
+    #[test]
+    fn a_save_of_the_version_98_takes_its_quest_bits_from_its_scripts_variable_and_a_later_not() {
+        let dir = scratch("quest-bits");
+        let none = Character {
+            quest_bits: QuestBits::default(),
+            ..character()
+        };
+        let cases = [
+            (98, without(&text_of(&none).unwrap(), &["quest_bits"])),
+            (VERSION, text_of(&none).unwrap()),
+        ];
+        for (version, character_text) in cases {
+            let path = file(&dir, &format!("v{version}")).unwrap();
+            let header = Header {
+                version,
+                ..header("quest bits", 1)
+            };
+            let texts = [
+                text_of(&header).unwrap(),
+                character_text,
+                text_of(&hero()).unwrap(),
+                text_of(&older_scripts()).unwrap(),
+                text_of(&World::default()).unwrap(),
+                text_of(&Live::default()).unwrap(),
+            ];
+            let entries = [HEADER, CHARACTER, HERO, SCRIPTS, WORLD, LIVE]
+                .into_iter()
+                .zip(&texts)
+                .map(|(name, text)| (name, text.as_bytes()))
+                .collect::<Vec<_>>();
+            write_parts(&path, &entries).unwrap();
+            let bits = read(&path).unwrap().character.quest_bits;
+            let wanted = if version < QUEST_BITS_KEPT {
+                character().quest_bits
+            } else {
+                QuestBits::default()
+            };
+            assert_eq!(bits, wanted, "{version}");
+        }
         fs::remove_dir_all(&dir).unwrap();
     }
 }
