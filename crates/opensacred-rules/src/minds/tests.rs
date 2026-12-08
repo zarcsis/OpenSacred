@@ -271,20 +271,29 @@ fn a_creature_goes_home_only_far_from_it_and_from_the_hero_in_another_sector() {
 }
 
 #[test]
-fn a_creature_comes_on_at_a_run_in_29_cases_of_33_one_of_class_5_in_7_of_11() {
+fn a_creature_comes_on_and_steps_back_at_a_run_in_29_cases_of_33_one_of_class_5_in_7_of_11() {
     let mut rng = Rng::of(1, 2, 2489);
-    let share = |mind: &Mind, rng: &mut Rng| {
-        let runs = (0..20_000).filter(|_| mind.comes_on_runs(rng)).count();
+    let share = |runs: &mut dyn FnMut(&mut Rng) -> bool, rng: &mut Rng| {
+        let runs = (0..20_000).filter(|_| runs(rng)).count();
         runs as f64 / 20_000.0
     };
     let thief = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (313, 14));
     let undead = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (32, 5));
-    assert!((share(&thief, &mut rng) - 29.0 / 33.0).abs() < 0.015);
-    assert!((share(&undead, &mut rng) - 7.0 / 11.0).abs() < 0.015);
-    // Its band near the target at a run but for class 5; its step back in 2 of 3.
+    for mind in [&thief, &undead] {
+        let expected = if mind.class == 5 {
+            7.0 / 11.0
+        } else {
+            29.0 / 33.0
+        };
+        let comes_on = share(&mut |rng: &mut Rng| mind.comes_on_runs(rng), &mut rng);
+        assert!((comes_on - expected).abs() < 0.015, "{comes_on}");
+        // Its step back keeps the come-on's gait (#4421).
+        let steps_back = share(&mut |rng: &mut Rng| mind.steps_back_runs(rng), &mut rng);
+        assert!((steps_back - expected).abs() < 0.015, "{steps_back}");
+    }
+    // Its band near the target at a run but for class 5.
     assert!(thief.keeps_band_runs(200.0, &mut rng));
     assert!(!undead.keeps_band_runs(200.0, &mut rng));
-    assert!(!undead.steps_back_runs(&mut rng));
     // From the band's near edge on, as it comes on: here at a walk, its rolls 10 and 0.
     assert!(!thief.keeps_band_runs(casts::BAND_NEAR, &mut Rolls(vec![10, 0])));
 }

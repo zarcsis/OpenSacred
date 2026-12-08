@@ -206,6 +206,7 @@ fn spurt(
                 Option<&crate::fight::KnockMarks>,
             ),
             &Dies,
+            Option<&crate::npcs::ScriptClip>,
         ),
         (
             Added<Dies>,
@@ -223,11 +224,11 @@ fn spurt(
     if !settings.is_some_and(|settings| settings.gameplay.violence) {
         return;
     }
-    for (entity, mind, at, (is_hero, bled, downed, marks), dies) in &dying {
-        // Dead in its knock-down's fall, it is asked no clip and its fountain is not rolled
-        // (`0x53EF2A`, #3465); dead suddenly, it never reaches the dead state that rolls it
-        // (`0x52F3C3`, #4044).
-        if downed || dies.sudden {
+    for (entity, mind, at, (is_hero, bled, downed, marks), dies, clip) in &dying {
+        // Dead in its knock-down's fall, or a creature in any dying clip it plays, it is asked no
+        // clip and its fountain is not rolled (`0x53EF2A`, #3465, #4397); dead suddenly, it never
+        // reaches the dead state that rolls it (`0x52F3C3`, #4044).
+        if downed || dies.sudden || clip.is_some_and(crate::npcs::ScriptClip::dying) {
             continue;
         }
         let (creature, class) = match (mind, is_hero) {
