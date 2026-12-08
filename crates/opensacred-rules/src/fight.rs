@@ -1799,6 +1799,12 @@ pub struct Base {
     /// Whether its creature is in the Vampiress's night form (`+0x14` bit `0x2000`), which takes
     /// [`NIGHT_SLOWS`] off its three speeds.
     pub night: bool,
+    /// Whether its creature is a vision (`+0x14` bit `0x200000`), whose magic damage multiplier
+    /// and resistances' factors [`combat_with`] changes ([`VISION_MAGIC_RISE`],
+    /// [`VISION_RESISTANCE_TIMES`]). Not saved: an NPC's is made again with the NPC, and no hero
+    /// is one.
+    #[serde(skip)]
+    pub vision: bool,
     /// How the difficulty hardens its creature, hostile to the hero ([`Rules::hardened`]).
     pub hardened: Hardened,
 }
@@ -1806,6 +1812,15 @@ pub struct Base {
 /// The casts' speed `+0x3E` that a creature starts with but the Wood Elf ([`cast_speed`]; seen
 /// 120 for the Mage and the Vampiress by day, #672, #792).
 pub const CAST_SPEED: f32 = 120.0;
+
+/// What a vision's mark adds to its magic damage multiplier `P_2` after the multipliers' 1
+/// (`0x57B696`; docs/re/fight.md, "The multipliers' arithmetic").
+pub const VISION_MAGIC_RISE: f32 = 0.5;
+
+/// What a vision's mark multiplies its resistances' factors `R_k` by, kind by kind, before the
+/// resistance skill's part (`0x57B6A8`–`0x57B6DE`; docs/re/fight.md, "The multipliers'
+/// arithmetic").
+pub const VISION_RESISTANCE_TIMES: [f32; KINDS] = [2.0, 2.0, 0.5, 2.0];
 
 /// What the Vampiress's night form takes off the attack speed, `+0x3E` and the pace, after the
 /// skills and before their limits (`0x5796A0` at `0x57CA23`, the creature's `+0x14` bit
@@ -1834,6 +1849,7 @@ impl Base {
             levels: [0; 8],
             learnable: creature.skills_extra,
             night: false,
+            vision: false,
             hardened: Hardened::No,
         }
     }
@@ -4532,8 +4548,13 @@ pub fn combat_with(
         p[k] += 1.0;
         r[k] = stored(resisting / f64::from(rules.resistance_divisors[k]) + f64::from(r[k]) + 1.0);
     }
-    // Not followed (#4550): a vision's mark (`+0x14` bit `0x200000`) raises `P_2` by 0.5, doubles
-    // the physical, fire and poison resistances' factors and halves the magic one.
+    // A vision's mark (`+0x14` bit `0x200000`, `0x57B68D`–`0x57B6DE`).
+    if base.vision {
+        p[2] += VISION_MAGIC_RISE;
+        for (factor, times) in r.iter_mut().zip(VISION_RESISTANCE_TIMES) {
+            *factor *= times;
+        }
+    }
     // The Daemon's forms' rise of a second multiplier, before the effects' loop.
     for effect in effects {
         if let Some((kind, rise)) = form_rise(effect, rules) {

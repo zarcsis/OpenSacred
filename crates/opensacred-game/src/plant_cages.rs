@@ -28,8 +28,10 @@ const GROUND_LIFT: f32 = 0.5;
 /// The bone a cage stands at (3), else its creature's root.
 const NECK: [&str; 1] = ["Bip01 Neck"];
 
-/// A cage to make about its creature ([`make`]): whose it is, its hold's seconds, whether it
-/// sounds, and whether it holds its creature as it has grown (the first of a cast).
+/// A cage to make about its creature ([`make`]): whose it is (a creature's whatever its target's
+/// height, docs/decisions/drawing.md, "Creature's cage a creature's at any height"), its hold's
+/// seconds, whether it sounds, and whether it holds its creature as it has grown (the first of a
+/// cast).
 #[derive(Component)]
 struct Unmade {
     target: Entity,

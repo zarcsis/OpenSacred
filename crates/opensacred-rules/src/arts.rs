@@ -878,7 +878,7 @@ pub const LANDS_WITHIN: i32 = 5;
 
 /// The cell the Daemon is put on as his form ends on `at`, a cell he may not stand on: one at
 /// random of the first ring about him, 1 to 5 cells off, that holds one he may (`walkable`,
-/// `0x636C10`, `0x5FC8B0` in `0x5881A0`; **hypothesis**: the rings square, as the ways' window);
+/// `0x636C10`, `0x5FC8B0` in `0x5881A0`; the rings square, `0x58813B`–`0x588223`);
 /// none where none does, and he drowns ([`drowning`]).
 pub fn landing(
     (x, y): (i32, i32),
@@ -1709,8 +1709,7 @@ pub struct Boon {
     pub starts: Vec<(Effect, f32)>,
     /// The keys whose effects it takes off at its point, before it gives its own.
     pub replaces: Vec<u32>,
-    /// Whether it ends as it gives them, the rest of its clip cut (the Dark Elf's 1044, the
-    /// Daemon's 1094).
+    /// Whether it ends as it gives them, the rest of its clip cut (the Daemon's 1094).
     pub ends: bool,
 }
 

@@ -12,11 +12,10 @@
 //! (`window_damage`, #1545).
 //!
 //! Not followed: the first block's time of the flags 1 by the last entry's level and bonus (the
-//! entry's own taken, as the bar's), the language's other level line (`0x17E7D34` 3), and of some
-//! arts a part of their values: the difficulty's scaling of the levels of 66, 1003 and 1091
-//! (bronze's), the stats' flag `0x400000` of 1022 and 1023 (their time
-//! doubled by night instead, #1742), and the low 32 bits of 1011's value as a double, which the
-//! original prints (the value shown whole).
+//! entry's own taken, as the bar's), and of some arts a part of their values: the difficulty's
+//! scaling of the levels of 66, 1003 and 1091 (bronze's), the stats' flag `0x400000` of 1022 and
+//! 1023 (their time doubled by night instead, #1742), and the low 32 bits of 1011's value as a
+//! double, which the original prints (the value shown whole).
 
 use opensacred_data::tables::{Arts as Tables, Spell, WeaponArt};
 use opensacred_rules::arts::{self, Arts, Speeds};
