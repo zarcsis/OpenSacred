@@ -3,7 +3,7 @@
 Read 2026-11-08 for #1675 in `Sacred.exe` (GOG 2.28) and in the running original under the driver of #448.
 Each claim is **confirmed** (read in the code, or seen in the running original) or a **hypothesis**; texts are named by their keys.
 The choice of the hero's screen itself is in docs/re/menus.md, "The choice of the hero"; the heroes' file format in docs/02-data-formats.md §9.
-Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`) and `opensacred-game` (`choice`, `exports`, `game`, `saves`, `shipped_heroes`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`) and `opensacred-game` (`choice`, `exports`, `game`, `pause`, `saves`, `shipped_heroes`) (generated from the code's citations of this note).
 
 ## The heroes of `save/hero*.pax`
 
@@ -46,7 +46,8 @@ Read in the code (**confirmed**) and on the frames of the run (**seen**):
   From #2551 to #4095 it was `heroes/hero%02d.hero` in postcard, its summary first (the saves' version, its name, class and level, the items of its equipment's slots by the slots, its wins of each difficulty and its hardcore mode, none in the game), then the hero as a save kept it, and from #4095 to #4192 a ZIP of `summary.ron` and `hero.ron`; the folder's read writes such a ZIP of a slot that holds no `.ron` again as its `.ron`, and leaves it in place until the slot's hero is erased.
   Since #4193 the game makes the folder where there is none, once the items' tables are read, with the installation's two heroes in it, `hero06.ron` and `hero07.ron` (`shipped_heroes`; "For `opensacred-game`" below), and leaves a folder that is there as it is.
   The console's `export SLOT` writes one over what the slot held, `exports` lists them, and `exports restore` writes the installation's two into their slots again where those are free.
-  Since #2554 the menu over a game's Export shows the choice of the hero in its export mode over the game, which runs on under it and takes none of the player's keys or clicks (`pause::Exporting`): its pedestals, its title, Back and Export, the question on a taken pedestal and the write, the screen again with the new hero on its pedestal, Back returning to the game and Esc to the menu, the game paused again.
+  Since #2554 the menu over a game's Export shows the choice of the hero in its export mode over the game, which runs on under it and takes none of the player's keys or clicks (`pause::Exporting`).
+  The choice shows its pedestals, its title, Back and Export, the question on a taken pedestal and the write, and the screen again with the new hero on its pedestal; Back returns to the game, and Esc to the menu, the game paused again.
 
 ### Import and Delete
 

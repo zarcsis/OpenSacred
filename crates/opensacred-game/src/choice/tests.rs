@@ -238,6 +238,7 @@ fn the_arrows_choose_a_hero_whose_name_the_keys_type_and_enter_starts_it() {
     .add_plugins((menu::MenuPlugin, ChoicePlugin))
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<Request>();
+    crate::frame::held_back(&mut app);
     app.update();
     app.world_mut()
         .resource_mut::<NextState<Screen>>()
