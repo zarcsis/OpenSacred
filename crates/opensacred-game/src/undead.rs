@@ -17,13 +17,13 @@
 //! (#1264), and under `[gameplay] violence` its body parts and its blood (`body_parts`, #1935);
 //! an arm that a warrior loses shows no bone, as in the original (#3082). A body
 //! hidden so, or one that vanishes as it has lain its time (`bodies`, #2501), goes 25, 10 or 7 s
-//! after its death by the options' detail (`0x553DC0`, #2352), unless a death's function still
-//! stands for it or it has a dialogue.
+//! after its death by the options' detail (`0x553DC0`, #2352), unless its flags' `LIES_ON`, a
+//! death's function or a dialogue holds it.
 
 use crate::buildings::Layered;
 use bevy::prelude::*;
 use opensacred_rules::particles;
-use opensacred_rules::undead::{self, End, LIES, RISEN};
+use opensacred_rules::undead::{self, End, LIES, LIES_ON, RISEN};
 
 use crate::ai::Mind;
 use crate::crowd::InTheWay;
@@ -95,10 +95,33 @@ struct BurnsAfterClip;
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Destroyed(pub(crate) f32);
 
-/// A creature of any class that bursts as it lies dead ([`last`]), the corpse of a tentacle's
-/// (`0x53382F`, #2104).
+/// A creature of any class that bursts as it lies dead ([`last`]), with its head's and its arms'
+/// parts beside the rest (`0x4E8DA0(1, 2)`): the corpse of a tentacle's (`0x53382F`, #2104), or
+/// a whole skeleton warrior whose rise's roll at a strike's death failed ([`Fate::Bursts`]).
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Bursts;
+
+/// What a strike's death makes of its creature by its rolls ([`rolls`]).
+#[derive(Clone, Copy, Debug)]
+pub enum Fate {
+    /// It rises again.
+    Rises(Rises),
+    /// Its roll failed, the whole skeleton warrior, which bursts at once at its type's switch
+    /// (`opensacred_rules::undead::bursts_whole`, [`Bursts`], #4397).
+    Bursts,
+    /// It dies, its last death where it is of the class 5.
+    Dies,
+}
+
+impl Fate {
+    /// Its rising, where it rises again.
+    pub fn rises(self) -> Option<Rises> {
+        match self {
+            Self::Rises(rises) => Some(rises),
+            Self::Bursts | Self::Dies => None,
+        }
+    }
+}
 
 /// An undead that a bonus against the undead marked (`+0x2B7` bit `0x80`; `fight` marks it,
 /// `opensacred_rules::fight::marks_undead`, #3385): the chance of its rise halved ([`rolls`]),
@@ -117,8 +140,8 @@ impl Default for Dice {
     }
 }
 
-/// Whether `mind`'s creature of `rank`, falling to a strike (`plain`: of the record's kind 0),
-/// rises again, by a roll of `R(0, 100)` on `dice`, and, a skeleton warrior, the type it changes
+/// The [`Fate`] of `mind`'s creature of `rank` falling to a strike (`plain`: of the record's kind
+/// 0): whether it rises again, by a roll of `R(0, 100)` on `dice`, and, a skeleton warrior, the type it changes
 /// into, by two draws (`opensacred_rules::undead::change_faces`: `rand() % 3` each, the
 /// headless 112's first at even odds): a magic skeleton or an undead goblin not risen yet and
 /// neither a boss nor a champion, which its first fight marks as a rise does (`0x532E5A`,
@@ -131,7 +154,8 @@ impl Default for Dice {
 /// the killing `blow`, its whole damage and its fire's part, wins its roll, drawn first
 /// (`undead::fire_halves`), and again where the dead is [`Marked`] (`undead::halved`, #3385). The
 /// fire's and the exorcism's rolls are drawn for those types alone (docs/decisions/fight.md, "The
-/// undead's dice drawn only for a type that may rise").
+/// undead's dice drawn only for a type that may rise"). A whole skeleton warrior whose roll fails
+/// bursts at once ([`Fate::Bursts`]); one laid to rest by the exorcism dies as the others.
 pub fn rolls(
     dice: &mut Rng,
     mind: &Mind,
@@ -142,32 +166,37 @@ pub fn rolls(
         Option<&opensacred_rules::set_bonuses::Stats>,
         (f32, [f32; 3]),
     ),
-) -> Option<Rises> {
+) -> Fate {
     let kind = mind.creature;
     let warrior = undead::warrior(kind);
     if !(warrior || rank == Rank::Common && undead::rises(kind) && mind.flags & RISEN == 0) {
-        return None;
+        return Fate::Dies;
     }
     let fire = undead::fire_halves(blow.0, blow.1, dice);
     let chance = undead::halved(undead::chance(plain, banished), (fire, marked));
     let chance = sets.map_or(chance, |sets| sets.rising(chance));
     let (value, params) = exorcism;
+    // Laid to rest, it jumps past its type's switch (`0x532D39`–`0x532E36`).
     if undead::exorcised(value, params, dice.below(undead::EXORCISM_FACES)) {
-        return None;
+        return Fate::Dies;
     }
     if !undead::rolls(dice.below(101), chance) {
-        return None;
+        return if undead::bursts_whole(kind) {
+            Fate::Bursts
+        } else {
+            Fate::Dies
+        };
     }
     let into = if warrior {
         let [first, second] = undead::change_faces(kind);
-        Some(undead::changes(
-            kind,
-            [dice.below(first), dice.below(second)],
-        )?)
+        let Some(into) = undead::changes(kind, [dice.below(first), dice.below(second)]) else {
+            return Fate::Dies;
+        };
+        Some(into)
     } else {
         None
     };
-    Some(Rises {
+    Fate::Rises(Rises {
         hostile: mind.hostile(),
         lies: LIES,
         into,
@@ -510,6 +539,11 @@ fn last(
         }
         commands.entity(entity).insert(destroyed);
         match undead::end(corpse.creature) {
+            // A corpse kept (its flags' `LIES_ON`) burns not, and lies on (`0x542015`,
+            // `0x541B95`, #4397).
+            End::Burns if corpse.flags & LIES_ON != 0 => {
+                debug!("undead: {entity}, a {}, lies on", corpse.creature);
+            }
             End::Burns => {
                 // At its first tick of lying, whose case burns it (seen: 0.23 to 0.33 s after the
                 // kill).
@@ -636,7 +670,12 @@ fn burn_out(
 }
 
 /// Burns each undead away whose moment came (`0x542015`, `0x541B95`): its burning ([`burn_out`])
-/// and its body gone ([`gone`]).
+/// and its body gone ([`gone`]), unless a death's function still stands for it or it has a
+/// dialogue, which keep its body shown where it lies (#4397).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 fn burn(
     mut commands: Commands,
     time: Res<Time>,
@@ -646,11 +685,12 @@ fn burn(
         &Corpse,
         &GlobalTransform,
         Option<&Layered>,
+        (Option<&OnDeath>, Has<Talk>),
     )>,
     (shapes, meshes): (crate::vertices::ModelPoints, Res<Assets<Mesh>>),
     (mut sounds, mut dice): (MessageWriter<Play>, ResMut<Dice>),
 ) {
-    for (entity, mut burns, corpse, at, layered) in &mut burning {
+    for (entity, mut burns, corpse, at, layered, (on_death, talks)) in &mut burning {
         burns.0 -= time.delta_secs();
         if burns.0 > 0.0 {
             continue;
@@ -662,7 +702,11 @@ fn burn(
             (&shapes, &meshes),
             (&mut sounds, &mut dice),
         );
-        gone(&mut commands, entity);
+        if talks || on_death.is_some_and(|on_death| on_death.0.holds()) {
+            commands.entity(entity).remove::<Burns>();
+        } else {
+            gone(&mut commands, entity);
+        }
     }
 }
 
@@ -680,7 +724,7 @@ fn burn_after_clip(
     (mut sounds, mut dice): (MessageWriter<Play>, ResMut<Dice>),
 ) {
     for (entity, npc, dies, at, layered) in &burning {
-        if npc.died(dies.choice, &players) {
+        if dies.clipless || npc.died(dies.choice, &players) {
             debug!("undead: {entity}, a fire ghoul, burns away");
             burn_out(
                 &mut commands,
@@ -699,8 +743,9 @@ fn burn_after_clip(
 }
 
 /// Destroys each hidden body of a last death once its seconds have run out (`0x553DC0`), out of
-/// its sector's entities: a body still lying waits until it is hidden, and one for which a
-/// death's function still stands or that has a dialogue stays (`0x542937`'s holds, #2501).
+/// its sector's entities: a body still lying waits until it is hidden, and one kept by its flags
+/// word's `LIES_ON`, for which a death's function still stands or that has a dialogue stays
+/// (`0x542937`'s holds, #2501, #4397).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -714,15 +759,17 @@ fn destroy(
             Has<Corpse>,
             Option<&OnDeath>,
             Has<Talk>,
+            Option<&crate::npcs::Stashed>,
         ),
         Without<Rises>,
     >,
     mut streamer: ResMut<crate::sectors::Streamer>,
     time: Res<Time>,
 ) {
-    for (entity, mut destroyed, lying, on_death, talks) in &mut hidden {
+    for (entity, mut destroyed, lying, on_death, talks, stashed) in &mut hidden {
         destroyed.0 -= time.delta_secs();
-        let held = on_death.is_some_and(|on_death| on_death.0.holds());
+        let held = on_death.is_some_and(|on_death| on_death.0.holds())
+            || stashed.is_some_and(|stashed| stashed.mind.flags & LIES_ON != 0);
         if destroyed.0 > 0.0 || lying || held || talks {
             continue;
         }
@@ -808,8 +855,109 @@ mod tests {
                 (0, 0),
                 (None, (0.0, [0.0; 3])),
             )
+            .rises()
             .is_some()
         })
+    }
+
+    /// The bursts' parts, as they were sent.
+    #[derive(Resource, Default)]
+    struct Parts(Vec<u8>);
+
+    fn parts(mut bursts: MessageReader<crate::body_parts::Burst>, mut seen: ResMut<Parts>) {
+        seen.0.extend(bursts.read().map(|burst| burst.parts));
+    }
+
+    #[test]
+    fn a_last_death_burns_bursts_or_lies_on_by_its_holds() {
+        // `0x542015`, `0x541B95` (#4397): a magic skeleton's last death burns it, its body
+        // hidden but where its dialogue holds it, and not at all where its flags' `LIES_ON` keeps
+        // its corpse; a whole warrior that `Bursts` bursts with its head and its arms
+        // (`0x4E8DA0(1, 2)`), a headless one with its bones alone (`0x4E8DA0(1, 1)`).
+        use bevy::time::TimeUpdateStrategy;
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .init_resource::<Dice>()
+            .init_resource::<Parts>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_message::<Play>()
+            .add_message::<crate::body_parts::Burst>()
+            .add_systems(Update, (last, burn, parts).chain());
+        let corpse = |creature, flags| Corpse {
+            creature,
+            class: undead::CLASS,
+            dialogue: false,
+            level: None,
+            hostile: true,
+            flags,
+        };
+        let mut spawn = |bundle| {
+            app.world_mut()
+                .spawn((bundle, Dies::default(), GlobalTransform::default()))
+                .id()
+        };
+        let plain = spawn(corpse(48, 0));
+        let kept = spawn(corpse(48, LIES_ON));
+        let talks = app
+            .world_mut()
+            .spawn((
+                corpse(48, 0),
+                Dies::default(),
+                GlobalTransform::default(),
+                Talk("held".into()),
+            ))
+            .id();
+        app.world_mut().spawn((
+            corpse(32, 0),
+            Dies::default(),
+            GlobalTransform::default(),
+            Bursts,
+        ));
+        app.world_mut()
+            .spawn((corpse(112, 0), Dies::default(), GlobalTransform::default()));
+        for _ in 0..6 {
+            app.update();
+        }
+        let hidden =
+            |app: &App, body| app.world().get::<Visibility>(body) == Some(&Visibility::Hidden);
+        assert!(hidden(&app, plain));
+        assert!(!hidden(&app, talks));
+        assert!(app.world().get::<Corpse>(talks).is_some());
+        assert!(app.world().get::<Burns>(talks).is_none());
+        assert!(!hidden(&app, kept));
+        assert!(app.world().get::<Burns>(kept).is_none());
+        let mut seen = app.world().resource::<Parts>().0.clone();
+        seen.sort_unstable();
+        assert_eq!(seen, [1, 2]);
+    }
+
+    #[test]
+    fn a_whole_skeleton_warrior_whose_roll_fails_bursts_with_its_head_and_its_arms() {
+        // `0x53305B` (#4397): the whole warrior 32's failed roll bursts it at once, `0x4E8DA0(1,
+        // 2)`; a headless one's dies, to burst as it lies; the exorcism lays the whole one to
+        // rest past its switch, so that it dies too.
+        let fate = |kind, game, exorcism| {
+            rolls(
+                &mut Rng::of(game, 0, 0x1199),
+                &undead(kind),
+                Rank::Common,
+                (true, false, false),
+                (0, 0),
+                (None, (exorcism, [100.0, 100.0, 98.0])),
+            )
+        };
+        let whole: Vec<Fate> = (0..100).map(|game| fate(32, game, 0.0)).collect();
+        assert!(whole.iter().any(|fate| matches!(fate, Fate::Bursts)));
+        assert!(whole.iter().all(|fate| !matches!(fate, Fate::Dies)));
+        assert!((0..100).any(|game| matches!(fate(32, game, 1_000.0), Fate::Dies)));
+        let headless: Vec<Fate> = (0..100).map(|game| fate(112, game, 0.0)).collect();
+        assert!(headless.iter().any(|fate| matches!(fate, Fate::Dies)));
+        assert!(headless.iter().all(|fate| !matches!(fate, Fate::Bursts)));
     }
 
     #[test]

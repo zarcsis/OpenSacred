@@ -788,23 +788,23 @@ pub(crate) fn dying_names(slots: &motions::Slots) -> Vec<(u16, String)> {
 }
 
 /// The index among `dying`, the dying clips by their slots, of the one that a death of the type
-/// `creature` takes: rolled ([`opensacred_rules::undead::dying_slot`]), the first where it rides,
-/// 0 where none is the slot rolled.
+/// `creature` takes: rolled ([`opensacred_rules::undead::dying_slot`]), the first where it rides;
+/// none where none is the slot rolled, a model without its 173, which plays none
+/// (`0x53F2C3`–`0x53F2D5`, #4397).
 pub(crate) fn dying_choice(
     creature: u32,
     dying: &[u16],
     rides: bool,
     dice: &mut crate::spawning::Rng,
-) -> u32 {
+) -> Option<u32> {
     if rides {
-        return 0;
+        return Some(0);
     }
     let slot = opensacred_rules::undead::dying_slot(creature, |slot| dying.contains(&slot), dice);
     dying
         .iter()
         .position(|&had| had == slot)
         .and_then(|index| u32::try_from(index).ok())
-        .unwrap_or(0)
 }
 
 /// The dice of the dying clips' rolls (`rand()` at `0x53EF90`).
@@ -1884,6 +1884,31 @@ impl Npc {
             },
             pace: 1.0,
             stilled: None,
+        }
+    }
+
+    /// An NPC of no model whose clips `player` plays, its dying clip the slot 173 at `node`, for
+    /// the tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn dying_by(player: Entity, node: AnimationNodeIndex) -> Self {
+        Self {
+            graph: Some(Clips {
+                graph: Handle::default(),
+                idle: node,
+                walk: None,
+                run: None,
+                fly: None,
+                stance: None,
+                idle_again: node,
+                stance_again: None,
+                talk: None,
+                fun: [None; 4],
+                attacks: Vec::new(),
+                dying: vec![(opensacred_rules::undead::DYING_A, node)],
+                scripted: HashMap::new(),
+                layered: None,
+            }),
+            ..Self::with_player(player)
         }
     }
 
@@ -12112,6 +12137,13 @@ pub struct ArtHit {
 }
 
 impl ScriptClip {
+    /// Whether it plays a dying clip's slot (`opensacred_rules::undead::dying`): a swoop's fall,
+    /// a backbreaker's throw or a knock-down's fall, in which a death is asked no dying clip
+    /// (`0x53EF2A`, #4397).
+    pub(crate) fn dying(&self) -> bool {
+        self.playing.is_some() && opensacred_rules::undead::dying(self.slot)
+    }
+
     /// The clip of an idle creature's fidget, once, where it stands (`0x54EA30`, #1364).
     pub(crate) fn fidget(slot: u16) -> Self {
         Self::new(slot, 1)
@@ -14369,6 +14401,10 @@ pub struct Dies {
     /// How long it has lain already, in seconds, which its [`Stashed`] counts on from: a save's
     /// follower that lay to rise again (#2947).
     lain: f32,
+    /// Whether it plays no dying clip of its own, so that nothing waits for one's end: it died in
+    /// a dying clip it played already ([`ScriptClip::dying`], `0x53EF2A`), or its model lacks the
+    /// slot rolled (`0x53F2C3`–`0x53F2D5`, [`dying_choice`], #4397).
+    pub clipless: bool,
 }
 
 impl Default for Dies {
@@ -14385,6 +14421,7 @@ impl Default for Dies {
             rises: false,
             fallen: false,
             lain: 0.0,
+            clipless: false,
         }
     }
 }
@@ -14523,6 +14560,7 @@ pub(crate) fn die(
         &mut Dies,
         (Option<&ai::Mind>, Option<&crowd::InTheWay>),
         (Option<&Transform>, Option<&arrows::Size>),
+        Option<&ScriptClip>,
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     catchers: Query<(&Transform, &hero::Body, &crate::effects::Effects), Without<Npc>>,
@@ -14533,7 +14571,7 @@ pub(crate) fn die(
     ),
 ) {
     let detail = crate::settings::detail(settings.as_deref());
-    for (entity, npc, mut dies, (mind, way), (at, size)) in &mut dying {
+    for (entity, npc, mut dies, (mind, way), (at, size), clip) in &mut dying {
         if dies.played {
             continue;
         }
@@ -14593,6 +14631,14 @@ pub(crate) fn die(
             dies.played = true;
             continue;
         }
+        // Dead in a dying clip it plays already, it is asked none, that clip playing on
+        // (`0x53EF2A`, #4397).
+        if clip.is_some_and(ScriptClip::dying) {
+            bevy::log::debug!("npcs: {entity} dies in the dying clip it plays");
+            dies.clipless = true;
+            dies.played = true;
+            continue;
+        }
         let (Some(graph), Some(player)) = (&npc.graph, npc.player) else {
             continue;
         };
@@ -14605,7 +14651,14 @@ pub(crate) fn die(
             && let Some(mind) = mind
         {
             let slots: Vec<u16> = graph.dying.iter().map(|&(slot, _)| slot).collect();
-            dies.choice = dying_choice(mind.creature, &slots, mind.rides, &mut dice.0);
+            let choice = dying_choice(mind.creature, &slots, mind.rides, &mut dice.0);
+            dies.clipless = choice.is_none();
+            dies.choice = choice.unwrap_or(0);
+        }
+        if dies.clipless {
+            bevy::log::debug!("npcs: {entity} has no dying clip of the slot rolled");
+            dies.played = true;
+            continue;
         }
         if let Some(&(slot, node)) = graph
             .dying
@@ -14626,8 +14679,11 @@ pub(crate) fn die(
 
 /// Whether the dying clip that `dies` chose of `npc` has ended, as its `+0x14` bit `0x2000000`
 /// clears once its clip has ended (docs/re/fight.md, "The bodies' end", #3082): at once where it
-/// plays none.
+/// plays none ([`Dies::clipless`]).
 pub(crate) fn dying_ended(npc: &Npc, dies: &Dies, players: &Query<&AnimationPlayer>) -> bool {
+    if dies.clipless {
+        return true;
+    }
     let (Some(graph), Some(player)) = (&npc.graph, npc.player) else {
         return true;
     };

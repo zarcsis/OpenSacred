@@ -1498,8 +1498,9 @@ fn mark_undead(
         (None, Some(arms)) => opensacred_rules::fight::marks_undead(&arms.item_values(), kind),
         (None, None) => false,
     };
+    // Of the undead's side (`+0x1F0`, `0x568D70` at `0x569095`, #4512).
     let undead = |mind: Option<&crate::ai::Mind>| {
-        mind.is_some_and(|mind| mind.class == opensacred_rules::undead::CLASS)
+        mind.is_some_and(|mind| mind.side == opensacred_rules::undead::CLASS)
     };
     let undead_marked = struck.undead_marked
         || (hit.fixed_damages().is_none()
@@ -2223,24 +2224,29 @@ fn death(
     // The killing blow's whole damage and its fire's part as it came through, which
     // halves the chance by its roll (`0x532BFC`, #3385).
     let fire = whole(landed.through[1]);
-    let rises = struck.mind.and_then(|victim| {
-        crate::undead::rolls(
+    let fate = struck.mind.map_or(crate::undead::Fate::Dies, |victim| {
+        let fate = crate::undead::rolls(
             &mut dice.0,
             victim,
             rank_of,
             (plain, banished, undead_marked),
             (damage, fire),
             (sets, exorcism),
-        )
-        .inspect(|_| {
+        );
+        if let crate::undead::Fate::Rises(_) = fate {
             crate::undead::drain(
                 commands,
                 (hit.attacker, hit.target),
                 (victim.creature, rules.on_bronze(health.level)),
                 striker.level,
             );
-        })
+        }
+        fate
     });
+    if let crate::undead::Fate::Bursts = fate {
+        commands.entity(hit.target).insert(crate::undead::Bursts);
+    }
+    let rises = fate.rises();
     // A creature that a raising stood up gives no experience (`0x534857`, #1856).
     let raised = struck
         .mind
@@ -2978,24 +2984,28 @@ impl<'a> Slayer<'a> {
         (worth, rank, combat): (Option<&Worth>, Option<&Ranked>, &Combat),
     ) -> u32 {
         health.current = 0;
-        let rises = (!self.last)
-            .then(|| {
-                crate::undead::rolls(
-                    &mut dice.0,
-                    mind,
-                    rank.map_or(Rank::Common, |rank| rank.0),
-                    (true, self.banished, marked),
-                    (0, 0),
+        let fate = if self.last {
+            crate::undead::Fate::Dies
+        } else {
+            crate::undead::rolls(
+                &mut dice.0,
+                mind,
+                rank.map_or(Rank::Common, |rank| rank.0),
+                (true, self.banished, marked),
+                (0, 0),
+                (
+                    self.sets,
                     (
-                        self.sets,
-                        (
-                            exorcist(self.holding, None, attributes_of(self.combat)),
-                            rules.rare(opensacred_rules::undead::EXORCISM),
-                        ),
+                        exorcist(self.holding, None, attributes_of(self.combat)),
+                        rules.rare(opensacred_rules::undead::EXORCISM),
                     ),
-                )
-            })
-            .flatten();
+                ),
+            )
+        };
+        if let crate::undead::Fate::Bursts = fate {
+            commands.entity(entity).insert(crate::undead::Bursts);
+        }
+        let rises = fate.rises();
         let gains = kills::gains(
             Killer::Hero,
             mind.flags & opensacred_rules::casts::RAISED != 0,
