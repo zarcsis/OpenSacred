@@ -16271,6 +16271,26 @@ impl Rearms {
         }
     }
 
+    /// The items that `arms` holds and wears, each into its hand or put on with its values, a split
+    /// creature's for its new one, whose hands are empty (`0x56F26A`–`0x56F50B`, #4409); the
+    /// worn ones of no model.
+    pub(crate) fn copying(arms: &Arms) -> Self {
+        Self {
+            away: Vec::new(),
+            takes: arms
+                .holding
+                .iter()
+                .map(|&(held, values)| (held.item, held.hand, values))
+                .collect(),
+            disarmed: false,
+            wears: arms
+                .worn
+                .iter()
+                .map(|&(item, category, values)| (item, category, None, values))
+                .collect(),
+        }
+    }
+
     /// A new item of the type `item` and the category `category` put on, made at its level, of no
     /// model (a restocked horse's bridle, `0x538199`, #2907).
     pub(crate) fn wearing(item: u32, category: u8) -> Self {

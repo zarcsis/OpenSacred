@@ -1110,6 +1110,10 @@ pub struct Mind {
     /// it has fled in this fight (`+0x1F4` bit `0x200`).
     fighting: bool,
     fled: bool,
+    /// Whether a hero's bonus 846 split it, or it was made of a split (`+0x1FC` bit 2,
+    /// [`Mind::split_off`]), which splits it no more.
+    #[serde(default)]
+    split: bool,
     /// Whether it waits in its queue on a `Wait` of the conditions `0x58` to `0x5C` (`+0x200` bit
     /// `0x10`, #3253): it takes no event `0x100` and does not part ([`Self::waits`]).
     deaf: bool,
@@ -1283,6 +1287,7 @@ impl Mind {
             fighting: false,
             deaf: false,
             fled: false,
+            split: false,
             cast_deadline: 0.0,
             stands: 0,
             band_moves: 0,
@@ -2308,6 +2313,26 @@ impl Mind {
     /// nor backs off at range until it leaves its fight.
     pub fn levelled(&mut self) {
         self.fled = true;
+    }
+
+    /// Split by a hero's bonus 846, or made of the split, it splits no more (`+0x1FC` bit 2) and
+    /// counts as fled (`+0x1F4` bit `0x200`, `0x56F1C9`–`0x56F259`; docs/re/fight.md, "The rare
+    /// effects"), so that it neither flees wounded nor backs off at range until it leaves its
+    /// fight.
+    pub fn split_off(&mut self) {
+        self.split = true;
+        self.fled = true;
+    }
+
+    /// Whether a hero's bonus 846 split it, or it was made of a split ([`Self::split_off`]).
+    pub fn split(&self) -> bool {
+        self.split
+    }
+
+    /// Whether it counts as fled in its fight (`+0x1F4` bit `0x200`): fled wounded, or levelled
+    /// as a boss or a champion ([`Self::levelled`]), or split ([`Self::split_off`]).
+    pub fn fled(&self) -> bool {
+        self.fled
     }
 
     /// It leaves its fight, with the hero or a creature.

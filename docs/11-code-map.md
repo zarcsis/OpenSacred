@@ -408,6 +408,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/spells_page.rs`: The inventory's spells page
 - `crates/opensacred-game/src/spikes.rs`: The looks of Anducar's demon's rings (1163, `FX_ANDUCAR_DEMON`) and the demon prince's fan (1166, `FX_DAEMONENFUERST`)
 - `crates/opensacred-game/src/spits.rs`: The creatures' spit
+- `crates/opensacred-game/src/splits.rs`: The split's new creature
 - `crates/opensacred-game/src/sprites.wesl`: The static objects' shader
 - `crates/opensacred-game/src/srgb.rs`: The frame in sRGB values
 - `crates/opensacred-game/src/stables.rs`: The stables' horse window
@@ -491,6 +492,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight.rs`: The fight's rules as far as the game follows them
 - `crates/opensacred-rules/src/fight/magic.rs`: The item maker's magic bonus
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
+- `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
