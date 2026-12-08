@@ -1216,6 +1216,28 @@ fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fight
 }
 
 #[test]
+fn the_dryad_druid_blinks_about_its_target_and_decides_again_two_seconds_after() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        now: 50.4,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let mut druid = fighting(casts::DRYAD_DRUID);
+    let decided = druid.cast(
+        &hornets_sight(300.0, true),
+        &cast,
+        || true,
+        &mut Script::new(vec![]),
+    );
+    assert!(
+        matches!(decided, Some(Pursues::DruidBlinks { .. })),
+        "{decided:?}"
+    );
+    // The deadline's whole second, then two.
+    assert_eq!(druid.cast_deadline, 50.0 + casts::DRUID_DEADLINE);
+}
+
+#[test]
 fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     use crate::spawning::Script;
     let cast = CastSight {
@@ -2350,6 +2372,83 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         Some(Pursues::Strolls(at(680.0, 0.0), true))
     );
     assert_eq!(mage.stands, casts::MAGE_RUN_STANDS);
+}
+
+#[test]
+fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
+    use crate::spawning::Script;
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: false,
+        target_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        striker: None,
+        armed: false,
+        leap: None,
+    };
+    // At 500 with no deadline, no cast (0) and staying (0 of 2), each turns, then by a roll of
+    // four the god faces its target on 0 alone and Anducar's copy on all but 0; a black
+    // magician draws no such roll.
+    let decides = |creature: u32, turn: u32| {
+        let mut mind = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        mind.level = 10;
+        assert!(mind.sent_at());
+        mind.cast(
+            &sight(500.0),
+            &cast,
+            || true,
+            &mut Script::new(vec![0, 0, turn]),
+        )
+    };
+    assert_eq!(decides(casts::GOD, 0), Some(Pursues::Faces));
+    assert_eq!(decides(casts::GOD, 1), None);
+    assert_eq!(decides(casts::GOD, 3), None);
+    assert_eq!(decides(casts::ANDUCAR, 0), None);
+    assert_eq!(decides(casts::ANDUCAR, 3), Some(Pursues::Faces));
+    assert_eq!(decides(266, 1), Some(Pursues::Faces));
 }
 
 #[test]
