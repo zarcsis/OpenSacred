@@ -50,6 +50,16 @@ HEROES = {                      # the figures of the hero's choice, left to righ
 }
 HERO_NAME = (510, 586)          # the name's field, under the figures
 DIFFICULTIES = ['bronze', 'silver', 'gold', 'platinum', 'niobium']
+# The levels that the choice offers a new hero of a class, bronze and silver: its click gives the difficulty's list
+# the highest 1 (0x70CACA, for 0x710190); an imported hero's wins open more (docs/re/fight.md, "What opens the levels").
+NEW_HERO_LEVELS = 2
+# The difficulty's list (docs/re/menus.md, "The choice of the hero", #4474): a press within the 36 columns right of its
+# bar opens it (0x730280), its round button's middle this far right of the bar; its rows' middles, a row a level from
+# bronze; a press chooses the row that the list's last drawing found under the cursor (0x72FCD0), which the driver
+# waits to read before it presses.
+LIST_BUTTON = 18
+LIST_ROW = lambda level: (512, 644 + 22 * level)
+CHOICE_BACK = (415, 716)        # Back, to the main menu
 START_GAME = (607, 714)
 # The first window of a new game, of a height that depends on its text: Enter is its OK, and its Skip Tutorial and the
 # tutorial's first tip's No more Tips are green words found on a frame, in these columns.
@@ -87,6 +97,33 @@ def entered(marks):
     keeps while the creature lives, `enter` for the object's alone, which it destroys; nothing for none."""
     maker, object_mark = marks
     return ' enter fill' if maker else ' enter' if object_mark else ''
+
+
+def parse_new_game(rest):
+    """`new-game`'s options, or a ValueError: a difficulty above the levels that the choice offers a new hero is
+    refused (#4474)."""
+    parser = argparse.ArgumentParser(prog='new-game', add_help=False, exit_on_error=False)
+    parser.add_argument('--class', dest='hero', choices=list(HEROES), default='seraphim')
+    parser.add_argument('--difficulty', choices=DIFFICULTIES, default='bronze')
+    parser.add_argument('--name')
+    parser.add_argument('--skip-tutorial', action='store_true')
+    parser.add_argument('--leave-open', action='store_true')
+    try:
+        options, unknown = parser.parse_known_args(rest.split())
+    except (argparse.ArgumentError, SystemExit) as e:
+        raise ValueError(f'new-game: {e}') from None
+    if unknown:
+        raise ValueError(f"new-game: unknown {' '.join(unknown)}")
+    if DIFFICULTIES.index(options.difficulty) >= NEW_HERO_LEVELS:
+        raise ValueError(f'new-game: the choice offers a new hero {offered(NEW_HERO_LEVELS)} alone, not '
+                         f'{options.difficulty}: a higher level opens to an imported hero by its wins')
+    return options
+
+
+def offered(levels):
+    """The levels that a difficulty's list of `levels` rows offers, in words: `bronze and silver`."""
+    names = DIFFICULTIES[:max(1, levels)]
+    return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
 
 # The world's commands (#451). A cell that the scripts' Teleport takes for the end of the game (sdk_ENGINE_TP) is
 # refused; the interface's bar covers the window's bottom, where a click would not reach the ground.
@@ -719,9 +756,9 @@ class Host:
                 'help: these lines',
                 'new-game [--class CLASS] [--difficulty LEVEL] [--name NAME] [--skip-tutorial|--leave-open]: from the '
                 'main menu, a new game of the Ancaria campaign (classes: ' + ', '.join(HEROES) + '; the Seraphim by '
-                'default; bronze alone, the level a new hero starts on), its first '
-                'window and the tutorial\'s first tip closed unless --leave-open leaves them to ui press; then '
-                'wait-ready',
+                'default) on bronze or silver (bronze by default), the levels the choice offers a new hero, chosen '
+                'in its difficulty\'s list; its first window and the tutorial\'s first tip closed unless --leave-open '
+                'leaves them to ui press; then wait-ready',
                 "save NAME: in a game, saves through the original's menu into the save of that name, or a new one",
                 'load NAME: from the main menu or a game, loads the save of that name; then wait-ready',
                 'saves: the saves of save/, their files and names',
@@ -789,7 +826,8 @@ class Host:
                 "a register plus an offset as that instruction is reached, a function's middle too (the kinds and "
                 'double); MODULE!EXPORT names an export; traces lists those running and the presets; untrace '
                 'NAME|GROUP|all',
-                "ui: the interface's windows shown, their controls' names, classes and rectangles; ui press WINDOW "
+                "ui: the interface's windows shown, their controls' names, classes and rectangles, and on the choice "
+                "of the hero its difficulty's list; ui press WINDOW "
                 'CONTROL [--button left|right]: a click in the middle of the control of that name shown within that '
                 'window, at any depth',
                 'quit: closes the game as its window is closed, ends it after 15 s if it is still running']}
@@ -832,23 +870,7 @@ class Host:
     # --- The menus ---------------------------------------------------------------------------------------------
 
     def new_game_options(self, rest):
-        parser = argparse.ArgumentParser(prog='new-game', add_help=False, exit_on_error=False)
-        parser.add_argument('--class', dest='hero', choices=list(HEROES), default='seraphim')
-        parser.add_argument('--difficulty', choices=DIFFICULTIES, default='bronze')
-        parser.add_argument('--name')
-        parser.add_argument('--skip-tutorial', action='store_true')
-        parser.add_argument('--leave-open', action='store_true')
-        try:
-            options, unknown = parser.parse_known_args(rest.split())
-        except (argparse.ArgumentError, SystemExit) as e:
-            raise ValueError(f'new-game: {e}') from None
-        if unknown:
-            raise ValueError(f"new-game: unknown {' '.join(unknown)}")
-        # The menu's arrows choose among the levels that an imported hero has unlocked: a new hero starts on bronze
-        # alone, an arrow's click choosing nothing and the next click lost (seen 2026-11-22, #3374).
-        if options.difficulty != 'bronze':
-            raise ValueError(f'new-game: the original starts a new hero on bronze alone, not {options.difficulty}: its '
-                             'menu offers the levels that an imported hero has unlocked')
+        options = parse_new_game(rest)
         if self.agent_state().get('screen') != 'menu':
             raise RuntimeError('new-game starts from the main menu')
         return options
@@ -915,6 +937,49 @@ class Host:
             time.sleep(0.25)
         time.sleep(2)
 
+    def combo(self):
+        """The choice of the hero's difficulty's list as the agent reads it (its rectangle, the levels offered, the
+        level chosen, whether it is open, the row under the cursor), or None while no hero's choice shows."""
+        try:
+            choice = self.agent.choice()
+        except Exception:
+            return None
+        return None if choice is None else choice.get('combo')
+
+    def wait_combo(self, test, what, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            combo = self.combo()
+            if combo is not None and test(combo):
+                return combo
+            if self.ended.is_set() or time.monotonic() > deadline:
+                raise RuntimeError(f'new-game: {what} in {timeout:g} s (the list: {combo})')
+            time.sleep(0.1)
+
+    def choose_difficulty(self, options):
+        """Chooses the difficulty as a player does (#4474): the list opened by the round button right of its bar,
+        the cursor on the level's row until the list finds it there, then a press on it; or Back to the main menu
+        where the chosen hero is not offered that level. Gives how it was chosen, for the journal."""
+        level = DIFFICULTIES.index(options.difficulty)
+        combo = self.wait_combo(lambda c: c['shown'] and c['levels'] > 0,
+                                "no hero chosen: the difficulty's list stays hidden")
+        if level >= combo['levels']:
+            self.click(CHOICE_BACK, 1.5)
+            raise RuntimeError(f"new-game: the {options.hero} is offered {offered(combo['levels'])} alone, not "
+                               f'{options.difficulty}; back on the main menu')
+        if combo['chosen'] == level:
+            return f"the list's choice already, of {offered(combo['levels'])}"
+        x, y, w, h = combo['rect']
+        self.click((x + w + LIST_BUTTON, y + h // 2), 0.3)
+        self.wait_combo(lambda c: c['open'], "the difficulty's list did not open")
+        row = LIST_ROW(level)
+        self.agent.input({'move': list(row)})
+        self.wait_combo(lambda c: c['hovered'] == level, f'the list did not find the cursor on the row of '
+                        f'{options.difficulty} at {row[0]},{row[1]}')
+        self.click(row, 0.3)
+        self.wait_combo(lambda c: not c['open'] and c['chosen'] == level, f'{options.difficulty} was not chosen')
+        return f"chosen in the list of {offered(combo['levels'])}"
+
     def new_game(self, options):
         """Clicks through the original's menus: the Ancaria campaign, the hero, the name, the difficulty, Start Game,
         then the first window of the game and the tutorial's first tip."""
@@ -931,18 +996,18 @@ class Host:
                 time.sleep(0.05)
             self.agent.input({'text': options.name})
             time.sleep(0.5)
+        # After the name: the list takes the keyboard's focus and does not give it back (docs/re/menus.md).
+        step(f'{options.difficulty}, {self.choose_difficulty(options)}')
         step('Start Game')
         self.click(START_GAME, 0.5)
         self.wait_screen({'loading', 'game', 'paused'}, 120)
         self.wait_screen({'game', 'paused'}, 300)
         time.sleep(2)
-        # The menu offers the levels unlocked alone, so that an arrow's click may choose nothing: the game's own word
-        # tells what was chosen (#3374).
+        # The game's own word tells the level it runs on, beside the list's choice (#3374).
         chosen = self.world('snapshot', {}).get('difficulty')
         if chosen != DIFFICULTIES.index(options.difficulty):
             got = DIFFICULTIES[chosen] if isinstance(chosen, int) and 0 <= chosen < len(DIFFICULTIES) else chosen
-            raise RuntimeError(f'new-game: the game runs on {got}, not {options.difficulty}: the original offers a new '
-                               'hero the levels unlocked alone')
+            raise RuntimeError(f'new-game: the game runs on {got}, not {options.difficulty}')
         if options.leave_open:
             # The first window stays for `ui` and `ui press` (#1340), its button pressed as a player presses it.
             step('the first window left open')
@@ -1614,6 +1679,17 @@ class Host:
                     walk(child, depth + 1)
             for window in windows:
                 walk(window, 0)
+            # The choice of the hero keeps its panel's controls apart from its children (#4474): its difficulty's list.
+            choice = self.agent.choice()
+            if choice is not None and choice.get('combo') is not None:
+                c = choice['combo']
+                x, y, w, h = c['rect']
+                chosen = 'none' if c['chosen'] is None else DIFFICULTIES[c['chosen']] \
+                    if c['chosen'] < len(DIFFICULTIES) else c['chosen']
+                lines.append(f"the choice's difficulty: {c['class']} {x},{y} {w}x{h}, "
+                             f"{'shown' if c['shown'] else 'hidden'}, {offered(c['levels'])} offered, {chosen} chosen, "
+                             f"{'open, the row ' + str(c['hovered']) + ' under the cursor' if c['open'] else 'closed'}"
+                             f" (mode {choice['mode']}, figure {choice['figure']})")
             return lines or ['no window shown']
         parser = argparse.ArgumentParser(prog='ui press', add_help=False, exit_on_error=False)
         parser.add_argument('press', choices=['press'])
