@@ -1675,10 +1675,10 @@ mod tests {
         app.update();
         // The `Hardhit` faces its target; the type 701's `Attacke` turned by 0.79 rad off it.
         let facing = crate::hero::facing(Vec3::new(0.0, 0.0, 20.0));
-        let rotation = |maker| app.world().get::<Transform>(maker).unwrap().rotation;
-        assert!(rotation(hardhit).angle_between(facing) < 1e-4);
+        let rotation = |app: &App, maker| app.world().get::<Transform>(maker).unwrap().rotation;
+        assert!(rotation(&app, hardhit).angle_between(facing) < 1e-4);
         let off = Quat::from_rotation_y(-casts::ATTACKE_TURN) * facing;
-        assert!(rotation(attacke).angle_between(off) < 1e-4);
+        assert!(rotation(&app, attacke).angle_between(off) < 1e-4);
         // Its target dead, the `Attacke` takes the hero, hostile within the reach and 45, and
         // turns to it; the `Hardhit` strikes no dead target.
         app.world_mut().get_mut::<Health>(target).unwrap().current = 0;
@@ -1688,7 +1688,7 @@ mod tests {
         app.update();
         assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, hero);
         let to_hero = crate::hero::facing(Vec3::new(30.0, 0.0, 0.0));
-        assert!(rotation(attacke).angle_between(to_hero) < 1e-4);
+        assert!(rotation(&app, attacke).angle_between(to_hero) < 1e-4);
         let struck: Vec<_> = app
             .world()
             .resource::<Struck>()
