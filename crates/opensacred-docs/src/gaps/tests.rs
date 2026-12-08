@@ -24,7 +24,7 @@ fn the_markers_of_the_issues_closed_are_found_in_the_sources_and_the_notes() {
     for (path, text) in [
         (
             "crates/opensacred-a/src/fight.rs",
-            "//! The fight.\n\n// Not followed (#12): the hop.\nfn hop() {}\n// Not followed (#13, #14): the fall.\n",
+            "//! The fight.\n\n// Not followed (#12): the hop.\nfn hop() {}\n// Not followed (#13, #14): the fall.\n\n    // The leap. Not followed\n    // (#12): its height.\n",
         ),
         (
             "docs/re/fight.md",
@@ -43,6 +43,7 @@ fn the_markers_of_the_issues_closed_are_found_in_the_sources_and_the_notes() {
         [
             ("crates/opensacred-a/src/fight.rs".to_owned(), 3, 12),
             ("crates/opensacred-a/src/fight.rs".to_owned(), 5, 14),
+            ("crates/opensacred-a/src/fight.rs".to_owned(), 7, 12),
             ("docs/re/fight.md".to_owned(), 3, 14),
         ]
     );

@@ -161,6 +161,37 @@ fn comment_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
     })
 }
 
+/// The runs of consecutive comment lines of a source's `text` ([`comment_lines`]), each joined
+/// into one text, its lines' bodies trimmed and parted by a space, so that a phrase broken over
+/// two lines reads whole; with each line's number from 1 and the offset where its body starts.
+pub(crate) fn comment_runs(text: &str) -> Vec<(String, Vec<(usize, usize)>)> {
+    let mut runs: Vec<(String, Vec<(usize, usize)>)> = Vec::new();
+    let mut last = 0;
+    for (number, body) in comment_lines(text) {
+        let body = body.trim();
+        match runs.last_mut() {
+            Some((joined, starts)) if number == last + 1 => {
+                joined.push(' ');
+                starts.push((number, joined.len()));
+                joined.push_str(body);
+            }
+            _ => runs.push((body.to_owned(), vec![(number, 0)])),
+        }
+        last = number;
+    }
+    runs
+}
+
+/// The number of the line of a run of [`comment_runs`], given its `starts`, that holds the
+/// offset `at` of its joined text.
+pub(crate) fn line_at(starts: &[(usize, usize)], at: usize) -> usize {
+    starts
+        .iter()
+        .rev()
+        .find(|&&(_, start)| start <= at)
+        .map_or(0, |&(number, _)| number)
+}
+
 /// Whether `c` may stand in a word, so that a number beside it is part of the word.
 fn worded(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
@@ -244,18 +275,19 @@ fn uncited_seen(line: &str) -> bool {
     })
 }
 
-/// The gaps that a comment's `line` tells without an issue: each [`GAP`] not followed by
-/// [`crate::gaps::MARKER`]'s rest and a `#` before a digit.
-fn unnumbered_gaps(line: &str) -> usize {
+/// The gaps that a comment's `text` tells without an issue, each as its offset in `text`: each
+/// [`GAP`] not followed by [`crate::gaps::MARKER`]'s rest and a `#` before a digit.
+fn unnumbered_gaps(text: &str) -> Vec<usize> {
     let marked = &crate::gaps::MARKER[GAP.len()..];
-    line.match_indices(GAP)
-        .filter(|(at, _)| {
-            !line[at + GAP.len()..]
+    text.match_indices(GAP)
+        .map(|(at, _)| at)
+        .filter(|&at| {
+            !text[at + GAP.len()..]
                 .strip_prefix(marked)
                 .and_then(|rest| rest.strip_prefix('#'))
                 .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         })
-        .count()
+        .collect()
 }
 
 /// Whether `text` cites a journal's entry or a note's heading or section.
@@ -397,9 +429,12 @@ pub fn findings(root: &Path) -> io::Result<Findings> {
                         format!("line {number}: `{phrasing}`"),
                     );
                 }
-                // This crate's comments name the marker itself, `Not followed (#N):`.
-                if !path.starts_with("crates/opensacred-docs/") {
-                    for _ in 0..unnumbered_gaps(line) {
+            }
+            // This crate's comments name the marker itself, `Not followed (#N):`.
+            if !path.starts_with("crates/opensacred-docs/") {
+                for (joined, starts) in comment_runs(&text) {
+                    for at in unnumbered_gaps(&joined) {
+                        let number = line_at(&starts, at);
                         found.add(
                             Check::Gap,
                             path,
@@ -602,18 +637,51 @@ mod tests {
 
     #[test]
     fn a_gap_names_its_issue() {
-        assert_eq!(unnumbered_gaps(" Not followed (#12): the hop."), 0);
-        assert_eq!(
-            unnumbered_gaps(" Not followed (#12, #14): the hop and the fall."),
-            0
-        );
+        assert!(unnumbered_gaps(" Not followed (#12): the hop.").is_empty());
+        assert!(unnumbered_gaps(" Not followed (#12, #14): the hop and the fall.").is_empty());
         assert_eq!(
             unnumbered_gaps(" Not followed: the hop. Not followed yet: the fall."),
-            2
+            [1, 24]
         );
-        assert_eq!(unnumbered_gaps(" Not followed (#N): a placeholder."), 1);
-        assert_eq!(unnumbered_gaps(" Not followed (by choice): the hop."), 1);
-        assert_eq!(unnumbered_gaps(" The hop, followed."), 0);
+        assert_eq!(
+            unnumbered_gaps(" Not followed (#N): a placeholder.").len(),
+            1
+        );
+        assert_eq!(
+            unnumbered_gaps(" Not followed (by choice): the hop.").len(),
+            1
+        );
+        assert!(unnumbered_gaps(" The hop, followed.").is_empty());
+    }
+
+    #[test]
+    fn a_gap_broken_over_two_comment_lines_is_read_whole() {
+        let text = "fn a() {}\n    // The hop. Not\n    // followed: the fall.\n/// Not followed\n\
+            /// (#12): the leap.\n\n// Not followed: the rest.\n";
+        let gaps: Vec<_> = comment_runs(text)
+            .iter()
+            .flat_map(|(joined, starts)| {
+                unnumbered_gaps(joined)
+                    .into_iter()
+                    .map(|at| line_at(starts, at))
+            })
+            .collect();
+        assert_eq!(gaps, [2, 7]);
+    }
+
+    #[test]
+    fn a_run_of_comment_lines_is_joined_with_its_lines_starts() {
+        let runs = comment_runs("//! A\n//! b.\nfn a() {}\n    // c\n");
+        assert_eq!(
+            runs,
+            [
+                ("A b.".to_owned(), vec![(1, 0), (2, 2)]),
+                ("c".to_owned(), vec![(4, 0)]),
+            ]
+        );
+        assert_eq!(line_at(&runs[0].1, 0), 1);
+        assert_eq!(line_at(&runs[0].1, 1), 1);
+        assert_eq!(line_at(&runs[0].1, 2), 2);
     }
 
     #[test]

@@ -1388,6 +1388,7 @@ pub fn run(
                     Has<crate::fight::Downed>,
                     Has<crate::fight::Pushed>,
                     Has<crate::knock_down::KnockHeld>,
+                    Has<crate::making::Leap>,
                 ),
             ),
         ),
@@ -1410,7 +1411,7 @@ pub fn run(
         mut transform,
         mut body,
         (striking, defending, shooed),
-        (making, picking, collects, (held, seat, (downed, pushed, knock_held))),
+        (making, picking, collects, (held, seat, (downed, pushed, knock_held, leaping))),
         dying,
         flies,
         (effects, holding, unseen, attack),
@@ -1420,8 +1421,16 @@ pub fn run(
         // its clip plays (`riding`, #2299).
         // Knocked down, it lies where its fall throws it (`knock_down`, #2311); knocked back, it
         // slides (#2901) and takes no step for its hold, a walk ordered meanwhile waiting for its
-        // end (`0x4F479E`, #4147).
-        if held || downed || pushed || knock_held || seat.is_some_and(crate::riding::Seat::busy) {
+        // end (`0x4F479E`, #4147). Flying a leap or a jump (`making::Leap`), it takes no step,
+        // a walk ordered meanwhile going on from its landing (docs/re/arts.md, "The click after
+        // the act").
+        if held
+            || downed
+            || pushed
+            || knock_held
+            || leaping
+            || seat.is_some_and(crate::riding::Seat::busy)
+        {
             continue;
         }
         // Riding, it goes at its horse's speeds, by no stair, teleport or entrance, and every
