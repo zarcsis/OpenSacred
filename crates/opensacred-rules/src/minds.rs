@@ -2140,11 +2140,12 @@ impl Mind {
         Some(None)
     }
 
-    /// The order of the art `art` at its target, after which it stands [`casts::ART_STANDS`]
-    /// decisions (`+0x12B` 2, `+0x129` 10).
+    /// The order of the art `art` at its target, at whose end its melee takes its target up again
+    /// from its start, its counters cleared, the order's own among them (the AI's state 0,
+    /// `0x51D041`–`0x51D076`, `0x4FE80A`; docs/re/fight.md, "The stand under the special
+    /// mode"): cleared at the order, as no decision comes before the end ([`Self::cast_ends`]).
     fn ordered_art(&mut self, art: u16) -> Pursues {
-        self.stands = casts::ART_STANDS;
-        self.cast_ordered = true;
+        self.cast_ends();
         Pursues::MakesArt { art }
     }
 
@@ -2394,17 +2395,18 @@ impl Mind {
     /// cast, out of the fight, at range, striking or coming on to its target (the melee's
     /// sub-state 1, which runs no specials); it decides standing or on a run of its own. Walking
     /// into its band, it decides nothing until it stands. It stands facing its target for
-    /// [`casts::STANDS`] decisions after each; it casts the stone at the hero from 400 to 1,500
+    /// [`casts::STANDS`] decisions after each, which a cast's end clears ([`Self::cast_ends`]); it
+    /// casts the stone at the hero from 400 to 1,500
     /// ([`casts::holds`]); else, on its casting path ([`casts::casting`]), it keeps its band
     /// ([`casts::leaves_band`]), casts its type's spell by a roll with a straight way (`clear`)
     /// once its deadline has passed ([`casts::casts`], the deadline renewed), or else, in one case
     /// of three with the deadline passed and standing, runs to a point 280 about its target at a
     /// whole degree, else stands facing it. Off its path, none: it fights hand to hand.
     /// A dragon (`0x4D5B95`, #1853) casts its meteors farther than its reach and 500 from its
-    /// target in one decision of two ([`casts::dragon_casts`]), and stands facing it after. A big
+    /// target in one decision of two ([`casts::dragon_casts`]). A big
     /// demon casts its eye lasers or its fire as it comes on ([`casts::big_demon_approaches`]) or
-    /// standing ([`casts::big_demon_casts`]), and without a straight way walks about its target and
-    /// stands facing it after ([`casts::big_demon_runs`]); none of the three keeps a deadline.
+    /// standing ([`casts::big_demon_casts`]), and without a straight way fights hand to hand; none
+    /// of the three keeps a deadline.
     /// A magician of the mark 8 (`0x4D5F33`, #1854) decides at every tick: the plant cage at the
     /// hero from 400 to 1,500 ([`casts::cages`]); its band ([`casts::mage_leaves_band`],
     /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or where its
@@ -2512,12 +2514,6 @@ impl Mind {
         if demon {
             let roll = rng.below(3);
             let way = clear();
-            // Its gait about its target a walk, the gait 1 (`0x4D5E99`–`0x4D5F2D`, #2497).
-            if casts::big_demon_runs(roll, way) {
-                self.stands = casts::DEMON_STANDS;
-                let to = Self::about_target(target, casts::STROLL, rng);
-                return Some(Pursues::Strolls(to, false));
-            }
             let spell = casts::big_demon_casts(roll, way, rng.below(3))?;
             return Some(Pursues::Casts { spell, variant: 0 });
         }
@@ -2535,7 +2531,6 @@ impl Mind {
             if !casts::dragon_casts(d, reach, rng.below(2)) {
                 return None;
             }
-            self.stands = casts::STANDS;
             return Some(Pursues::Casts {
                 spell: casts::METEORS,
                 variant: 0,
@@ -2557,7 +2552,6 @@ impl Mind {
                 (self.level, cast.target_level),
                 (cast.held, clear()),
             ) {
-                self.stands = casts::STANDS;
                 renew(self, &mut |n| rng.below(n));
                 return Some(hold(casts::STONE, cast.uncaged, rng));
             }
@@ -2670,12 +2664,12 @@ impl Mind {
             }
             // A Fetzer chooses its phase once (`0x4D9A62`): `0x217` where no other Fetzer
             // fights the hero; where one does that the hero attacks, `0x21B` in one case of three,
-            // else `0x217`; else it waits; it stands a decision whichever. Then the Dark Elf's
-            // `Attacke` by its phase's roll (`0x4DA90D`, `0x4DA9EC`).
+            // else `0x217`; else it waits; it stands this decision whichever, and decides anew at
+            // the next, its count of 1 reaching no stand (`0x4D9B4B`, `0x4D9C0B`). Then the Dark
+            // Elf's `Attacke` by its phase's roll (`0x4DA90D`, `0x4DA9EC`).
             OwnMark::Fetzer => {
                 let b = match self.mark() {
                     casts::FETZER_CHOOSES => {
-                        self.stands = casts::FETZER_STANDS;
                         match cast.fetzer {
                             None => self.phase = Some(casts::FETZER_PHASE),
                             Some(true) => self.fetzer_struck(rng.below(3)),
@@ -2798,8 +2792,8 @@ impl Mind {
             }
             // A lich or an animated conjurer, by a roll of three of 1 and its deadline below the
             // clock, throws its trap at the hero's place wherever it stands, its deadline renewed
-            // as the casters' (`0x4D4670(1)`), and stands after as an art's order has it; else it
-            // fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap a pseudo-spell of its casts.
+            // as the casters' (`0x4D4670(1)`), its melee taken up again from its start at the
+            // cast's end ([`Self::cast_ends`]); else it fights in melee (`0x4DB689`…`0x4DB7B1`, #2731). The trap a pseudo-spell of its casts.
             OwnMark::Trapper => {
                 if rng.below(3) != 1 || self.cast_deadline >= cast.now {
                     return None;
@@ -2807,7 +2801,6 @@ impl Mind {
                 let roll = rng.below(3);
                 self.cast_deadline = cast.now.floor()
                     + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
-                self.stands = casts::ART_STANDS;
                 self.cast_ordered = true;
                 return Some(Pursues::Casts {
                     spell: casts::trap_of(self.creature),
@@ -2915,9 +2908,9 @@ impl Mind {
             }
             // Its band as a magician's; then nearer than five times its reach, by a roll of 1 in
             // 3, its order of itself, the blades of light about itself or the Seraphim's art at
-            // the hero, after which it stands; else a stroll about its target, after whose start
-            // it stands 3 decisions (`0x4D7C31`–`0x4D7E55`, #2899). The stroll sets no gait,
-            // so that it goes at the one it has, a run in a fight (**hypothesis**).
+            // the hero, after which its melee starts anew; else a stroll about its target, after
+            // whose start it stands 3 decisions (`0x4D7C31`–`0x4D7E55`, #2899). The stroll sets
+            // no gait, so that it goes at the one it has, a run in a fight (**hypothesis**).
             OwnMark::IceDruid => {
                 if let Some(band) = self.keeps_mages_band(sight) {
                     return Some(band);
@@ -2929,7 +2922,6 @@ impl Mind {
                 let blades = rng.below(3);
                 match casts::ice_druid_order(blades, || rng.below(6)) {
                     casts::DruidOrder::Blades => {
-                        self.stands = casts::ART_STANDS;
                         self.cast_ordered = true;
                         casts(casts::BLADES)
                     }

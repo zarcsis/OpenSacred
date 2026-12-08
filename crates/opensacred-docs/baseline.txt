@@ -215,7 +215,7 @@ phrasing docs/decisions/fight.md 1
 phrasing docs/decisions/interface.md 7
 phrasing docs/decisions/netscript.md 1
 phrasing docs/decisions/spawning.md 4
-phrasing docs/re/ai.md 338
+phrasing docs/re/ai.md 336
 phrasing docs/re/arts.md 928
 phrasing docs/re/blacksmith.md 19
 phrasing docs/re/character.md 29
@@ -364,7 +364,7 @@ header crates/opensacred-rules/src/music.rs 1
 header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
-line docs/re/ai.md 261
+line docs/re/ai.md 260
 line docs/re/arts.md 635
 line docs/re/blacksmith.md 19
 line docs/re/character.md 31
