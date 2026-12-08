@@ -574,3 +574,42 @@ fn a_layered_effect_takes_its_layers_order_and_keeps_the_rest() {
     assert_eq!(rings.base.alpha_mode, added.base.alpha_mode);
     assert!(!added.extension.layered);
 }
+
+#[test]
+fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone() {
+    for (detail, drawn) in [(0, false), (1, false), (2, true)] {
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Assets<Mesh>>();
+        let mut settings = crate::settings::Settings::default();
+        settings.graphics.detail = detail;
+        world.insert_resource(settings);
+        let fire = Arc::new(small_fire());
+        let mut system = System::new(1);
+        let mut dice = Rng::of(1, 2, 3);
+        system.emit(&fire.blocks, &fire.layers, fire.count, &mut dice);
+        assert!(!system.particles.is_empty());
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::default(),
+        ));
+        world.spawn(StepFire {
+            fire,
+            system,
+            dice,
+            meshes: vec![mesh.clone()],
+            ground: None,
+            level: None,
+            caster: None,
+            cooldown: 0.0,
+        });
+        world.run_system_cached(smoulder).unwrap();
+        let meshes = world.resource::<Assets<Mesh>>();
+        let indices = meshes
+            .get(&mesh)
+            .and_then(Mesh::indices)
+            .map_or(0, |i| i.len());
+        // An empty mesh keeps one degenerate quad's six indices.
+        assert_eq!(indices > 6, drawn, "detail {detail}");
+    }
+}
