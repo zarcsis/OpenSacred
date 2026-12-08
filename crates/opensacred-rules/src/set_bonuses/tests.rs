@@ -577,3 +577,100 @@ fn set_32_at_seven_keeps_the_mages_spring_and_no_other_types() {
     assert!(keeps_spring(3, SPRING_FLAG | MARKS_FOR_FIRE));
     assert!(!keeps_spring(3, MARKS_FOR_FIRE));
 }
+
+#[test]
+fn sets_40_43_62_and_64_set_the_health_the_experience_and_the_cut_flags() {
+    // Set 40 at 6: the most health ×104/100 on every difficulty (`0x565B51`).
+    let healthy = stats(&wearing(40, 6), Difficulty::Niobium, false);
+    assert!(healthy.healthier());
+    assert!(!stats(&wearing(40, 5), Difficulty::Niobium, false).healthier());
+    assert!(told(40, &wearing(40, 6), Difficulty::Niobium, false).contains(&Told::Health(4)));
+    // Sets 43 at 5 and 64 at 4: a kill's base times `0.06·D` more (`0x57DC05`).
+    assert!(close(
+        stats(&wearing(43, 5), Difficulty::Bronze, false).kill_share(),
+        0.06
+    ));
+    assert!(close(
+        stats(&wearing(64, 4), Difficulty::Niobium, false).kill_share(),
+        0.1404
+    ));
+    assert_eq!(
+        stats(&wearing(43, 4), Difficulty::Bronze, false).kill_share(),
+        0.0
+    );
+    assert!(
+        told(43, &wearing(43, 5), Difficulty::Bronze, false)
+            .iter()
+            .any(|line| matches!(line, Told::KillExperience(x) if close(*x, 0.06)))
+    );
+    // Set 62 at 4 with its sockets filled: the defender's physical resistance times
+    // `max(0, 1 − 0.4·D)` (`0x56C825`), 0.6 on bronze, 0.064 on niobium.
+    assert_eq!(
+        stats(&wearing(62, 4), Difficulty::Bronze, false).physical_cut(),
+        1.0
+    );
+    let filled = wearing(62, 4).filled(62);
+    let cuts = |difficulty| stats(&filled, difficulty, false).physical_cut();
+    assert!((cuts(Difficulty::Bronze) - 0.6).abs() < 1e-6);
+    assert!((cuts(Difficulty::Niobium) - 0.064).abs() < 1e-6);
+    assert!(
+        told(62, &filled, Difficulty::Niobium, false)
+            .iter()
+            .any(|line| matches!(line, Told::CutsPhysical(x) if close(*x, 0.936)))
+    );
+    // Never below 0.
+    assert_eq!(physical_cut(3.0), 0.0);
+}
+
+#[test]
+fn set_40s_flag_raises_the_most_health_after_the_ranks_factor() {
+    use crate::fight::{Holds, Rules, hero_health_held, most_health_held};
+    let rules = Rules::default();
+    let base = crate::fight::Base {
+        id: 3,
+        attributes: [16, 15, 20, 14, 30, 10],
+        ..crate::fight::Base::default()
+    };
+    let plain = Holds::default();
+    let healthy = Holds {
+        sets: stats(&wearing(40, 6), Difficulty::Bronze, false),
+        ..Holds::default()
+    };
+    let most = hero_health_held(&base, 10, &plain, &[], &rules);
+    assert_eq!(
+        hero_health_held(&base, 10, &healthy, &[], &rules),
+        most * 104 / 100
+    );
+    // A boss's factor first, each taken whole; a creature of the heroes' class takes no level's
+    // factor after them.
+    let heroes = crate::minds::HEROES_CLASS;
+    let boss = most_health_held(&base, (10, heroes), &plain, &[], 2.5, &rules);
+    assert_eq!(boss, most * 5 / 2);
+    assert_eq!(
+        most_health_held(&base, (10, heroes), &healthy, &[], 2.5, &rules),
+        boss * 104 / 100
+    );
+}
+
+#[test]
+fn set_62s_flag_cuts_the_physical_resistance_that_a_strike_meets() {
+    use crate::fight::{Base, Blow, Holds, Rules, combat, sure_landed};
+    let rules = Rules::default();
+    let mut attacker = combat(&Base::default(), 1, Holds::default(), &[], &rules);
+    attacker.damage = [[30.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]];
+    let mut defender = attacker;
+    defender.resistance = [10.0, 0.0, 0.0, 0.0];
+    defender.damping = [0; crate::fight::KINDS];
+    let filled = wearing(62, 4).filled(62);
+    let blow = Blow {
+        physical_cut: stats(&filled, Difficulty::Bronze, false).physical_cut(),
+        ..Blow::default()
+    };
+    let mut rng = crate::spawning::Rng::of(50, 39, 0);
+    let landed = sure_landed(&attacker, &defender, blow, &mut rng);
+    // 30 against 10 cut to 6: `30²/36`, 25 let through.
+    assert!(close(landed.resistance[0], 6.0), "{landed:?}");
+    assert!(close(landed.through[0], 25.0), "{landed:?}");
+    let plain = sure_landed(&attacker, &defender, Blow::default(), &mut rng);
+    assert!(close(plain.through[0], 22.5), "{plain:?}");
+}

@@ -119,6 +119,20 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
     let a = wearer.attributes;
     match line {
         Told::WholeDamage(x) => white(format!("{}: {}", n(1076), share(x))),
+        // Set 40's line at 6 (`0x571710`'s `%d%% {T1073}`), the most health's per cent more as
+        // the code applies it on every difficulty, where the original's tells it times `D`.
+        Told::Health(per_cent) => white(format!("{per_cent}% {}", n(1073))),
+        // The line of sets 43 at 5 and 64 at 4 (`0x571710`'s `{T1128}: +%d%%`), a kill's
+        // experience's share more.
+        Told::KillExperience(x) => white(format!("{}: {}", n(1128), share(x))),
+        // Set 62's line at 4 with its sockets filled (`0x571710`'s
+        // `-%d%% {K:UI_STAT_REDUCE_ENEMY_PHY_RES}`), the share of the defender's physical
+        // resistance cut away.
+        Told::CutsPhysical(x) => white(format!(
+            "-{:.0}% {}",
+            whole_pc(x),
+            words.of("UI_STAT_REDUCE_ENEMY_PHY_RES")
+        )),
         Told::Survival(per_cent) => white(format!("{}: {}", n(1159), share(per_cent / 100.0))),
         Told::IntoGold => white(words.of("UI_SET_VERSILBERN")),
         Told::Luck(x) => white(format!("{}: {}", n(1124), share(x))),

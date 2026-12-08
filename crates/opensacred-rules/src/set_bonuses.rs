@@ -484,9 +484,6 @@ pub struct Stats {
     pub arts_speed: f32,
     /// The pace's factor, where a set gives one.
     pub pace_times: Option<f32>,
-    // Not followed (#4410): nothing reads three of these bits, which the original reads: `0x80000`
-    // raises the most health ×104/100, `0x800000` the kill's experience by the difficulty's
-    // value, and `0x8000000` cuts the defender's resistance to `max(0, 1 − 0.4·f)`.
     /// The bits of the stats' flags `+0x148` and of the creature's `+0x1FC`.
     pub flags: u32,
     pub creature_flags: u32,
@@ -561,6 +558,36 @@ pub const WARDS: u32 = 0x10_0000;
 /// reach 260 in place of 220 (`0x57D14E`–`0x57D1AD`; [`Stats::faster`],
 /// `crate::fight::bounded`).
 pub const FASTER: u32 = 0x1_0000;
+/// The stats' flag `+0x148` bit `0x80000` (set 40 at 6), by which its wearer's most health is
+/// [`crate::fight::SET_HEALTH`] per cent of it, on every difficulty (`0x565B51`;
+/// [`Stats::healthier`]).
+pub const HEALTHIER: u32 = 0x8_0000;
+/// The stats' flag `+0x148` bit `0x800000` (set 43 at 5, set 64 at 4), by which its wearer's
+/// kills earn more ([`kill_share`], `0x57DC05`–`0x57DC5E`; [`Stats::kill_share`]).
+pub const EXPERIENCED: u32 = 0x80_0000;
+/// The share of a kill's base experience that [`EXPERIENCED`] adds for each unit of the
+/// difficulty's factor (the float at `0x8912E4`).
+const KILL_SHARE: f32 = 0.06;
+/// The stats' flag `+0x148` bit `0x8000000` (set 62 at 4 with its sockets filled), by which its
+/// wearer's strikes cut their defender's physical resistance ([`physical_cut`], `0x56C825`;
+/// [`Stats::physical_cut`]).
+pub const CUTS_PHYSICAL: u32 = 0x800_0000;
+/// The share of the defender's physical resistance that [`CUTS_PHYSICAL`] cuts for each unit of
+/// the difficulty's factor (the float at `0x890E94`).
+const CUT_SHARE: f32 = 0.4;
+
+/// The share of a kill's base experience that [`EXPERIENCED`] adds on the difficulty's factor
+/// `d`: `0.06·d` (`0x57DC05`–`0x57DC5E`).
+pub fn kill_share(d: f32) -> f32 {
+    KILL_SHARE * d
+}
+
+/// The factor of a struck defender's physical resistance under [`CUTS_PHYSICAL`] on the
+/// difficulty's factor `d`: `max(0, 1 − 0.4·d)` (`0x56C825`–`0x56C89A`).
+pub fn physical_cut(d: f32) -> f64 {
+    (1.0 - f64::from(CUT_SHARE) * f64::from(d)).max(0.0)
+}
+
 /// The stats' flag `+0x148` bit `0x4000` (set 58 at 6, `UI_SET_FLUCHT`), by which a creature that
 /// would flee its wearer wounded is struck down instead where its level allows (`0x4E1052`;
 /// [`Stats::strikes_fleeing`], `crate::minds::struck_down`).
@@ -1092,6 +1119,31 @@ impl Stats {
         self.worn.reads().any(|read| read.reads == Reader::Potions)
     }
 
+    /// Whether the wearer's most health takes set 40's raise ([`HEALTHIER`]).
+    pub fn healthier(&self) -> bool {
+        self.flags & HEALTHIER != 0
+    }
+
+    /// The share of a kill's base experience that [`EXPERIENCED`] adds among the killer's
+    /// bonuses ([`kill_share`]), 0 without it.
+    pub fn kill_share(&self) -> f32 {
+        if self.flags & EXPERIENCED == 0 {
+            0.0
+        } else {
+            kill_share(self.factor)
+        }
+    }
+
+    /// The factor of the physical resistance of a defender that the wearer strikes
+    /// ([`physical_cut`] under [`CUTS_PHYSICAL`]), 1 without it.
+    pub fn physical_cut(&self) -> f64 {
+        if self.flags & CUTS_PHYSICAL == 0 {
+            1.0
+        } else {
+            physical_cut(self.factor)
+        }
+    }
+
     /// The share of a kill's experience that the wearer earns more ([`Reader::Experience`]).
     pub fn experience(&self) -> f32 {
         self.worn
@@ -1232,6 +1284,12 @@ pub enum Told {
     Bonus(Bonus),
     /// A strike's whole damage's share more, `D − 1`.
     WholeDamage(f32),
+    /// The per cent more of the most health ([`HEALTHIER`]).
+    Health(u32),
+    /// The share more of a kill's experience ([`EXPERIENCED`]).
+    KillExperience(f32),
+    /// The share of a struck defender's physical resistance cut away ([`CUTS_PHYSICAL`]).
+    CutsPhysical(f32),
     /// The survival bonus's part, in per cent.
     Survival(f32),
     /// The backpack's items turned into gold ([`into_gold`]).
@@ -1319,6 +1377,11 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(STRIKES_FLEEING) => Told::StrikesFleeing,
                 Bonus::Flag(LONGER_NIGHT) => Told::NightForm(night_times(d) - 1.0),
                 Bonus::Flag(LONGER_FLIGHT) => Told::Flight(flight_times(d) - 1.0),
+                Bonus::Flag(HEALTHIER) => Told::Health(crate::fight::SET_HEALTH - 100),
+                Bonus::Flag(EXPERIENCED) => Told::KillExperience(kill_share(d)),
+                Bonus::Flag(CUTS_PHYSICAL) => {
+                    Told::CutsPhysical(crate::fight::stored(1.0 - physical_cut(d)))
+                }
                 // Not followed (#4567): the line of the flag `FASTER`, the cap's raise of the pace.
                 Bonus::Flag(_) | Bonus::CreatureFlag(_) => return None,
                 bonus => Told::Bonus(bonus),
