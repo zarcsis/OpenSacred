@@ -73,3 +73,27 @@ The claims it bears: docs/re/fight.md, "What opens the levels"; docs/re/underwor
 - Export again, then Esc: the menu over the game shown again, the timer paused.
 
 The claims it bears: docs/re/underworld.md, "When the original writes one"; docs/re/menus.md, "The menu over a game (Esc)".
+
+## The import's Back: the figure left lit and Start Game inert
+
+**Seen** 2026-12-08 for #4727 under the driver (docs/03 §3.8), its agent reading the choice's mode, figure and controls with their flags (`call original/choice`) and taking frames of 1024 × 768.
+
+- The Ancaria campaign's choice opened in the mode 0, the figure −1, every class's figure dark.
+- Import (`+0x3A0`) turned the mode to 7, the slots 6 and 7 holding the installation's Dwarf and Daemon of level 29; a press in the middle of the pedestal 6 chose the figure 6, Start Game's flag 4 set, the box's flag 1 set with bronze and silver.
+- Back (`+0x39C`) turned the mode to 0 with the figure 6: the pedestals held the classes again, the slot 6 the Dark Elf; Start Game's flag 4 clear; the box's flag 1 still set with its two levels, but the frame drew no box, the panel showing Import alone over Back and the greyed Start Game.
+  Against the frame before the Import, the Dark Elf's figure stood lit, its colours shown, while the other seven stayed dark.
+- The cursor on the Dark Elf's figure (805, 330): no description in the panel, Import still shown.
+- A press in Start Game's middle (608, 716): the screen stayed the menu, the mode 0 and the figure 6, no game loading.
+- A press in the middle of the pedestal 6: the mode 1, the figure 6, Start Game's flag 4 set; the frame showed the name's field with the class's name, the box on bronze, Import and Start Game lit.
+- Back went to the main menu.
+
+The claims it bears: docs/re/menus.md, "The choice of the hero"; docs/re/underworld.md, "Import and Delete".
+
+## The choice's rule in the modes 0, 1, 5 and 7
+
+**Seen** 2026-12-08 for #4729 under the driver (docs/03 §3.8), in the same start as "The import's Back: the figure left lit and Start Game inert" and in a game after it, its agent listing the choice's controls with their flags.
+
+- `UI_FRAME_SEP` (`+0x3A8`) read as a `cUI_Frame` at (300, 683), 424 × 128, its flag 1 clear and its flag 4 set, in the modes 0, 1, 7 and 5 alike.
+- The frames of the mode 0 (before and after the Import), the mode 1 (the Dark Elf chosen), the mode 7 (the Dwarf chosen) and the mode 5 (the menu over a game's Export, no pedestal chosen) each showed the rule across the panel over Back and Start Game, from the column 300 to 723, on the rows 683 to some 699.
+
+The claims it bears: docs/re/menus.md, "The choice's controls".

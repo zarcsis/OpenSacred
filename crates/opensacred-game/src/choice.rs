@@ -1035,6 +1035,8 @@ fn screen(
     mut choice: ResMut<Choice>,
     mut ripples: Ripples,
 ) {
+    // A choice made anew, after the import's Back too (docs/decisions/interface.md, "The choice
+    // cleared after the import's Back").
     *choice = Choice {
         scope: Some(Scope::Menu(Screen::Heroes)),
         ..default()
