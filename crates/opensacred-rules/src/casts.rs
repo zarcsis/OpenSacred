@@ -1122,13 +1122,11 @@ pub const DAGGER_THROWN_AFTER: f32 = 0.6;
 
 /// The dryads' terms (`0x4D8657`, `0x4D8980`, #2566): the mark a leap leaves them of, whose
 /// bow they take from twice their reach off; the leap's one decision in three near the hero
-/// and the arts' one in six far from it; the decisions each order stands (`+0x129` 5); the leap's
-/// art 1003, its clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip
+/// and the arts' one in six far from it; the leap's art 1003, its clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip
 /// played at which it flies (less than 0.8 left) and ends (less than 0.6).
 pub const DRYAD_LANDED: u16 = 0x210;
 pub const DRYADS_LEAP_ONE_IN: u32 = 3;
 pub const DRYADS_ART_ONE_IN: u32 = 6;
-pub const DRYAD_STANDS: u8 = 5;
 pub const LEAP: u16 = 1003;
 pub const LEAP_SLOT: u16 = 84;
 pub const LEAP_FLIES: f32 = 0.2;
@@ -1176,11 +1174,10 @@ pub fn blink_fog_seconds(level: u32) -> f32 {
     f32::from(u16::try_from(value).unwrap_or(60)) * 0.1
 }
 
-/// The brain-footers' stare (`0x4D9C2F`, #2567): its roll's `b`, the decisions it stands after
-/// it or its failure, how far ahead of the real clock a deadline it waits for may stand, and the
-/// seconds of its drain and its freeze by its strength `w`, `10·w`.
+/// The brain-footers' stare (`0x4D9C2F`, #2567): its roll's `b`, how far ahead of the real clock a
+/// deadline it waits for may stand, and the seconds of its drain and its freeze by its strength
+/// `w`, `10·w`.
 pub const STARE_B: u32 = 30;
-pub const STARE_STANDS: u8 = 15;
 pub const STARE_AHEAD: f64 = 100.0;
 pub const STARE_SECONDS: f32 = 10.0;
 /// The bone it stares from (24) and the bones of its target it takes one of (`rand() % 50`),
@@ -1294,16 +1291,13 @@ pub const FLANK_TURN: f32 = 45.0;
 
 /// The queen's circle (`0x4DAB44`): 480 from the hero, at its own angle from the hero turned by
 /// 0.4 rad, one way for an odd id and the other for an even one; its walk kept while it is 100 or
-/// more from its point, and the decisions it then stands, 10.
+/// more from its point.
 pub const QUEEN_CIRCLE: f32 = 480.0;
 pub const QUEEN_TURN: f32 = 0.4;
 pub const QUEEN_KEEPS: f32 = 100.0;
-pub const QUEEN_STANDS: u8 = 10;
 
-/// The larva's dithering and its hiding (`0x4D9789`): the decisions it stands, 10; it hides 800
-/// from itself, the first of 18 points 20° apart from an angle at random that it may stand on,
-/// out of the hero's straight line, with a path to it.
-pub const LARVA_STANDS: u8 = 10;
+/// The larva's hiding (`0x4D9789`): 800 from itself, the first of 18 points 20° apart from an
+/// angle at random that it may stand on, out of the hero's straight line, with a path to it.
 pub const HIDES_AT: f32 = 800.0;
 pub const HIDE_TRIES: u32 = 18;
 pub const HIDE_STEP: f32 = 20.0;
@@ -1323,6 +1317,9 @@ pub const FAN_OF_FLAMES: u16 = 71;
 pub const BLINKER_FAR: f32 = 350.0;
 pub const BLINKER_NEAR: f32 = 200.0;
 pub const BLINK_TRIES: u32 = 15;
+/// The ticks the black magician 10 stands after a decision, its count stored with the special
+/// mode (`0x4D71BF`).
+pub const BLINKER_STANDS: u8 = 10;
 /// The colour of the sight it leaves where it stood (856, its event's `+0x38`).
 pub const BLINK_COLOUR: u32 = 0xFF80_FF80;
 
