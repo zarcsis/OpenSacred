@@ -2631,11 +2631,12 @@ fn a_hire_keeps_the_kept_body_and_the_high_bits_and_drops_the_modes() {
 fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     let master = at(1000.0, 1000.0);
     let off = |d: f32| keeps(at(1000.0 + d, 1000.0), master);
-    assert_eq!(off(1_500.5), Keeps::PutNear);
-    assert_eq!(off(1_499.0), Keeps::Walks);
-    assert_eq!(off(240.5), Keeps::Walks);
-    assert_eq!([240.0, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
-    assert_eq!(off(149.0), Keeps::StepsOff);
+    // The distance rounded to the nearest: 1,500.4 is 1,500 and 240.4 is 240, 149.4 is 149.
+    assert_eq!(off(1_500.6), Keeps::PutNear);
+    assert_eq!(off(1_500.4), Keeps::Walks);
+    assert_eq!(off(240.6), Keeps::Walks);
+    assert_eq!([240.4, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
+    assert_eq!(off(149.4), Keeps::StepsOff);
     // On its way to the master it heads again from beyond 270 and stops within 170; stepping
     // off it does neither.
     let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off);

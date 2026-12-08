@@ -5238,10 +5238,10 @@ pub enum Keeps {
     StepsOff,
 }
 
-/// What a follower standing at `here` does about its master at `master`, the distance rounded up
-/// (`0x4F3E65`).
+/// What a follower standing at `here` does about its master at `master`, the distance rounded to
+/// the nearest (`0x4F3E65`, `0x5370B0` at `0x4F3FCA`).
 pub fn keeps(here: Spot, master: Spot) -> Keeps {
-    let d = (master - here).length().ceil();
+    let d = (master - here).length().round();
     if d > PUT_NEAR {
         Keeps::PutNear
     } else if d > WALKS_TO {
