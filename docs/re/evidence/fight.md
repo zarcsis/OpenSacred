@@ -1225,3 +1225,16 @@ Gaps as there: 456, 430 of the pack (1043 143, 1047 103, 1038 98, 1044 86) and 2
 - The timer's wakes of every creature: 244 of 2,917 in a frame where the look gated that creature, where its gates' share of the 16,919 frames would give 43.
 
 The claims it bears: docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.md, "Groups".
+
+## The wins: a new game's and an import's
+
+**Seen** 2026-12-08 for #4728 under the driver (docs/03 §3.8): the counts of the player's statistics record (`0xAA5598`, its bytes `+0x5704 + d`) read by `wins` and added through the original's own `0x424CF0` by `win`, the games left through the menu's Quit (`main-menu`), the hero exported and imported through the choice (`export`, `new-game --import`).
+
+- A new Seraphim's game on bronze, the first since the original started: no wins.
+  `win bronze`, then `win all` twice: bronze 3, silver 2, gold 2, platinum 2, niobium 2; the export into the slot 0 wrote `save/Hero00.pax` with those counts.
+- The main menu, then a new Gladiator's game on bronze: no wins.
+  `win all` four times: each count 4.
+- The main menu, then the import of the slot 0 on bronze: bronze 3, silver 2, gold 2, platinum 2, niobium 2, the file's, not the game before's.
+- The exported `save/Hero00.pax` was removed after the run.
+
+The claims it bears: docs/re/fight.md, "What opens the levels".

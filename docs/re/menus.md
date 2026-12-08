@@ -124,7 +124,9 @@ The descriptions mark words to stand out with `<colorw=FFFFFF80>`, the colour of
 A description stands in a box of 390 × 150 pixels from the column 316 and the row 562, in the panel's letters, its first line's foot on the row 580 and a line every 20 pixels, of the colour (198, 202, 187), its marked words (255, 255, 128), the tag's `FFFF80` (**seen** 2026-10-27, #1146; **hypothesis**: the tag's first byte is the alpha).
 A word stays on its line while it ends short of the box's width, and each line but a paragraph's last spreads its gaps evenly to the width, the last keeping spaces of 5 pixels (**confirmed**, #1221: the Gladiator's and the Dwarf's line breaks reproduced by these rules).
 The chosen hero's own figure shows no description under the cursor; the others' do (**seen**).
+The draw lights the figure of the pedestal chosen (`+0x1D6`) in every mode (`0x70F760`), and the description (`0x70F5C0`) shows for a figure under the cursor other than that one (**confirmed**).
 Start Game starts a game of the chosen class, name and difficulty (`cUI_Character::executeAction(SINGLE_GO) difficulty[%d] hardcore=%d`), from the class's template `Templates\Hero%.2d.ptx` (docs/02 §9), through the loading screen.
+In the mode 0 Start Game starts nothing: its press reaches the accept (`0x70EC50`) whatever its flag 4, and the accept's action 1 (`SINGLE_GO`) returns at once outside the mode 1 (**confirmed**; **seen**, docs/re/evidence/menus.md, "The import's Back: the figure left lit and Start Game inert").
 Back returns to the main menu.
 
 The Underworld Campaign shows the same picture with no class's figures: on the pedestals stand the heroes saved in `save/` (`hero*.pax`, docs/02 §9), each labelled with its name and its level, and the free pedestals are labelled `<empty>`, a click on one doing nothing; the labels are in docs/re/underworld.md, "The pedestals".
@@ -135,7 +137,9 @@ Start Game is greyed until a hero of level 25 or more is chosen; what a chosen h
 
 - The choice is the window `cUI_Character`, made by `0x70C1D0`, whose layout `0x710270` makes its controls (**confirmed**).
 - The interface keeps two: the menus' at the manager's `+0x134` (`0x75A575`), and the game's at `+0xD0` (`cUI_Manager_createGameWindows`, `0x75A159`), which the menu over a game's Export shows (**confirmed**; **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
-- Its mode is the word `+0x390`: 0 and 1 the classes, 5 the export, 6 the export's question over a taken pedestal, 7 the saved heroes of the Ancaria campaign's Import and of the Underworld campaign (docs/re/underworld.md) (**confirmed**; each **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- Its mode is the word `+0x390`: 0 and 1 the classes, 2 to 4 the network's ("The network's modes" below), 5 the export, 6 the export's question over a taken pedestal, 7 the saved heroes of the Ancaria campaign's Import and of the Underworld campaign (docs/re/underworld.md) (**confirmed**; each but 2 to 4 **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- The mode 0's setup (`0x70CD50(0)`, `0x70CE70`–`0x70CF17`) clears Start Game's flag 4, labels the second button Import, enables it where `save/` holds a hero, and asks the next draw to put the classes back on the pedestals (`+0x3C4`, `0x70C710`); it keeps the pedestal chosen (**confirmed**).
+- In the modes 0 and 1 the draw shows Import, the difficulty's box only while Start Game's flag 4 is set, and the name's field (`+0x3B8`) only in the mode 1 (**confirmed**).
 - The pedestal chosen is the byte `+0x1D6`, its slot, or −1 for none (**confirmed**; **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
 - Neither the panel's controls nor the pedestals are among the window's children (`+0x78`), which `cUI_Window2`'s draw (`0x7277B0`) and input (`0x726FF0`) walk (**confirmed**).
 - The layout puts each of the panel's controls into a field of its own and into a second vector of the window, `+0x90` (its begin and end), which neither walks (**confirmed**).
@@ -151,7 +155,7 @@ The panel's controls by their fields, their rectangles as the driver read them o
 | `+0x39C` | `UI_BTN_BACK` | `cUI_Button2` | (368, 698) 96 × 37 |
 | `+0x3A0` | `UI_BTN_TOGGLE`: Import, and back to the classes | `cUI_Button2` | (448, 646) 128 × 37 |
 | `+0x3A4` | `UI_FRAME_DESCRIPTION` | `cUI_Frame` | (320, 583) 384 × 128 |
-| `+0x3A8` | `UI_FRAME_SEP` (made by `0x73A7A0`) | not seen | not seen |
+| `+0x3A8` | `UI_FRAME_SEP` (made by `0x73A7A0`): the rule over the buttons | `cUI_Frame` | (300, 683) 424 × 128 |
 | `+0x3AC` | `UI_FRAME_TRANSITION` | `cUI_Static2` | (300, 563) 424 × 168 |
 | `+0x3B0` | `UI_BTN_HARDCORE` | `cUI_Button2` | (680, 570) 35 × 36 |
 | `+0x3B4` | `UI_CHAR_ERASE_TOOLTIP`: the erase button | `cUI_Button2` | (680, 578) 16 × 16 |
@@ -160,6 +164,9 @@ The panel's controls by their fields, their rectangles as the driver read them o
 | `+0x3C0` | the buttons' default name, `DEFAULT_BUTTON` (`0x72A8F0`), its tooltip `UI_CHAR_RENAME` | `cUI_Button2` | (320, 578) 16 × 16 |
 
 - A button's flag 4 takes a press: the export's Export has it clear until a pedestal is chosen, as Start Game until a hero is (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- `UI_FRAME_SEP` is a frame of the style 2 that the layout places with its flag 4 alone, its flag 1 clear (`0x710784`); it is the rule across the panel over the buttons ("The choice of the hero" above) (**confirmed**; its rectangle and flags **seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
+- The choice's draw renders it every frame in every mode (`0x70FA40`), the field's one reader besides the layout (**confirmed**: `0x7107A5` stores it, `0x7107F1` pushes it to `+0x90`); the rule showed in the modes 0, 1, 5 and 7 (**seen**, docs/re/evidence/menus.md, "The choice's rule in the modes 0, 1, 5 and 7").
+- A press on a pedestal whose event's byte `+0x12` is set runs the accept (`0x70EC50`) once the pedestal is chosen, as Start Game's press does (`0x70EE60`, **confirmed** by code; **hypothesis**: the byte marks a double click; not seen).
 - The eight pedestals are windows of their own, `cUI_NetGranny` named `UI_WND_GRANNY`, at `+0x1B4 + 4 · slot` (**confirmed**).
 - A pedestal keeps its hero's summary from `+0x2FC`: the level, the class at `+0x300`, and the wins of six difficulties a byte each from `+0x3E9` (docs/re/underworld.md, "The eight slots"; **confirmed**).
 - In the modes 0 and 1 the pedestals hold the classes' templates, in the modes 5 to 7 the heroes of `save/`, `HeroNN.pax` on the slot N, a free one of the level 0 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
@@ -176,10 +183,31 @@ The panel's controls by their fields, their rectangles as the driver read them o
 | 6 | (760, 250) 90 × 220 | Dark Elf |
 | 7 | (860, 345) 90 × 310 | Vampiress |
 
+### The network's modes
+
+The modes 2 to 4 are the network game's choice, none reachable offline (**confirmed** by code unless marked; none seen).
+
+- The network's window (`cUI_Network`, `UI_WND_NETWORK`) keeps a choice of its own at `+0x170`, made by `0x70BF10` in the mode 4, which its page 5 (`+0x158`) shows.
+- The window's kind `+0x154` comes with the interface's event (5, `0x36`, 2, kind): the main menu's LAN sends 3 (`0x71492A`), the closed internet 4 (`0x714B38`) and the open internet 6 (`0x714D3E`); connected, they become 1, 2 and 5.
+- The choice's show (`0x70E8A0`) turns the mode 2 into 4, and 1 and 7 into 0.
+- **The mode 4**, the network's heroes (`0x70D2A9`): Back reads `UI_NET_LOGOUT` and the second button `UI_NET_PLAYER_NEW`.
+  - On the closed internet it posts the profile's event (`0x7F06F0`), labels Start Game `UI_NET_LOBBY`, empties the pedestals (`0x70C6A0(1)`) and takes the heroes from the interface's events of the kind `0xB` (`0x70C7E0`).
+  - On a LAN or the open internet it labels Start Game `UI_NET_LOBBY_LAN` and reads `save/` (`0x70C6A0(5)`); on the open internet it also calls `0x7DC240` and `0x7F3020`.
+  - It draws the second button and a name's field: the editable `+0x3B8` where the rename button `+0x3C0` is shown and pressed in (its flag `0x10`), else the read-only `+0x3BC`; with a pedestal chosen, the rename button with its tooltip and the erase button.
+  - Start Game runs the action 11 on the open internet, 5 on the closed (the hardcore flag from the summary's `+0x3EF` and `+0x3F5`), and 8 on a LAN.
+  - The second button runs the action 10: the slot `+0x1D7` takes the pedestal chosen, and the mode turns to 3 where that pedestal holds a hero, else to 2.
+  - Back runs the action 0, which asks whether to log out (the busy dialog) and calls `0x7F0520`.
+- **The mode 3** asks the busy dialog's `UI_MSG_OVERWRITE_CHAR`: its OK (the answer 2) turns the mode to 2, the other answer back to the mode before (`+0x394`), with the profile's event on the closed internet.
+- **The mode 2**, a new network hero on the slot `+0x1D7` (`0x70D391`), clears the choice, asks the next draw for the classes (`+0x3C4`), focuses the name's field and sets both fields to the profile's name (`0x6F0790`).
+  - Back reads `UI_NET_LOGOUT`, Start Game `UI_NET_OK` and the second button `UI_NET_BACK`; the water shows its reflection, as in the modes 0 and 1.
+  - It draws the second button, the name's field and the hardcore button `+0x3B0` with its tooltip, which takes a press in the mode 2 alone; the name takes keys in the modes 1 and 2.
+  - Start Game runs the action 3, which makes the hero through `0x7F1A50` with the slot + 1 and the class, 8 more for a hardcore hero, copies its files on a LAN or the open internet, and turns to the mode 4; the second button returns to the mode 4 with the profile's event.
+- Outside a network game (`0x182EBEC` clear) the draw, in any mode but 0, 1 and 7, posts the interface's events that show `UI_MAINMENU` (`0x11`) and hide `UI_WND_NETWORK` (`0x12`) (`0x70FDF2`).
+  The export's modes 5 and 6 drew no main menu over a game (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"; **hypothesis**: no window of that name answers within a game).
+
 ### Open
 
-- The choice's modes 2 to 4, and the controls each mode draws and presses (`0x70F760`, `0x70EE60`).
-- `UI_FRAME_SEP` (`+0x3A8`): its class and where it shows.
+- Whether a double click on a figure or a saved hero starts its game (a pedestal's press with its byte `+0x12`, "The choice's controls" above).
 
 ## The water
 
