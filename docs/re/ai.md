@@ -989,8 +989,8 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
   The marks above `0x20` go to `0x4D74AD`: `0x20A` to `0x4D8133`; `0x20B` to `0x210` by the table `0x4DB808` (`0x20D` `0x4D8C4F`, `0x20E` `0x4D8657`, `0x20F` `0x4D89F2`, `0x210` `0x4D8980`); `0x211` to `0x4D9674`; those above by the table `0x4DB820` at `0x4D9763` (`0x213` `0x4DB7B6`, `0x214` `0x4DAB44`, `0x215` `0x4D9789`, `0x216` the default, `0x217` `0x4DA90D`, `0x219` `0x4D9C2F`, `0x21A` `0x4D9A62`, `0x21B` `0x4DA9EC`, `0x21C` `0x4DAA8A`).
   The default `0x4D5F33` clears the special mode (`+0x128` bit 0) and answers 0, so the melee decides; `0x4D5F37` answers 0 keeping it.
 - The ranged state 8 calls the specials only for the marks `0xA`, `0x20E` and `0x210` (`0x4DC441`).
-- `+0x129` is the count of decisions the creature then stands, `+0x12A` its moves, `+0x12B` 2 an order given; a walk's order sets `+0x150` 1, its point `+0x158`/`+0x15C`, its floor `+0x160`, its stop `+0x174`, `+0x176` 20 and its gait `+0x1F8` (2 a run, 1 a walk).
-  A count stands the creature only where a decision of the melee's sub-state 6 finds it under the special mode; the counts of an order of a cast or an art, of the big demons' walk and of a Fetzer's choice of its phase never do (docs/re/fight.md, "The stand under the special mode").
+- `+0x129` is the count of the updates that the creature stands under the special mode, `+0x12A` its moves, `+0x12B` 2 an order given; a walk's order sets `+0x150` 1, its point `+0x158`/`+0x15C`, its floor `+0x160`, its stop `+0x174`, `+0x176` 20 and its gait `+0x1F8` (2 a run, 1 a walk).
+  Which of its stores stand the creature: "The stand count's stores" below.
 - A weapon art ordered (the AI's state 11, `0x4FD0F0`) takes the order block (`+0x100` the target, `+0x108`/`+0x10C` its point, `+0x114` its floor, `+0x120` the art) and the action of `0x95583C` by `0x5500D0` of the type: 146, 190, 202, 203, 247, 344, 351, 352 and 354 the Dark Elf's action (10); 192, 204, 329, 342, 343, 350 and 363 the Gladiator's (8); 218 and 219 the Wood Elf's (11).
   Read whole for #2731 (**confirmed** by code): `0x5500D0` gives a hero's type below 10 its own kind, 2 for the Gladiator's types above, 3 for 137 and 701, 1 for 141, 5 for 218 and 219, 7 for 80, and 4, the Dark Elf's, for 34, 48, 81, 186 and 202 by name and for every other type of 10 or more.
 - The casters of `0x1000`, the lich (34) and the animated conjurer (81), read for #2731 (**confirmed** by code and **seen**): their decision (`0x4DB689`…`0x4DB7B1`, from `0x4D4E50` through `0x4D74AD`, `0x4D9763` and `0x4DB67E`) takes a roll `rand() % 3`, and on any value but 1 goes to `0x4D5F33`, which clears the special mode and fights hand to hand; on 1, with its deadline `+0x24D` passed, it orders a weapon art (the state 11, `+0x110` the local hero, `+0x100` left 0 so that the art aims at the order's point, the hero's place of the moment), 1049 for 81 and 1052 for any other type of the mark (`0x4DB710`), sets the special mode (`+0x128`), the count 10 (`+0x129`) and `+0x12B` 2, and renews its deadline as the casters do (`0x4D4670(1)`); no test of the distance nor of the way.
@@ -999,6 +999,72 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
   **Seen** 2026-11-14 in the running original (a Daemon's new game, `spawn 34 --level 5 --hostile` beside her): the orders came 8 to 13 s apart, the point her place each time, thrown from 1.5 to 2 cells; the lich played the slot 84 (its model has no 109), the ball made 0.52 to 0.55 s into the clip, the green ground poison under her with her damages shown; an animated conjurer ordered 1049 and played the slot 84 too.
   A creature's art level is `⌊L/5⌋ + 1`, times 1.4 for a boss and 1.2 for a champion.
 - The rolls that the difficulty scales take `p` of 20, 60, 80, 100 and 130 from bronze to niobium and pass where `R(1, 100)` falls below `⌊b·p/100⌋`: `b` 40 for a plain minimummy (`0x4D2D90(40)` at `0x4D8DA1`), 30 for `0x219` (`0x4D9C2F`), 50 for `0x217` and 30 for its type 344 (`0x4DA90D`), 15 for `0x21B` (`0x4DAA03`) and for `0x21C` (`0x4DAAA1`).
+
+### The stand count's stores
+
+- A count of `+0x129` stands the creature only where a decision of the melee's sub-state 6 finds it under the special mode (docs/re/fight.md, "The stand under the special mode").
+- So a count stands where its path sets the mode and writes the sub-state 6 itself, where it answers 1 with its sub-state kept in a decision of the sub-state 6, or where it leaves the mode 1 to the band's walk.
+- The band's walk is the sub-states 1 and 2 under the mode 1 (`0x4E1BBD`, `0x4E41A5`); it ends in the sub-state 6 (`0x4E436F`, `0x4E4382`), the count kept.
+- A path that answers 1 with its sub-state kept in a decision of the sub-state 0 stands nothing: the next update's sub-state 0 stops its walk, clears the mode and the count, and decides again (`0x4E06DD`–`0x4E0726`).
+- A count never stands where its path orders a cast or an art (the AI's state 6 or 11, whose end takes the melee up again in its sub-state 0), where its path runs on into the default `0x4D5F33`, which clears the mode, or where it sets no mode on a mark whose paths set it only with an order of a cast or an art.
+- The melee writes the mode only to clear it (`0x4E070F`, `0x4E2040`), and the specials set it only on the paths that the table marks with it and in their orders of a cast or an art (a scan of their stores of `+0x128`).
+- The table holds every store to `+0x129` in `0x4D4E50`–`0x4DB8A0`, by a scan of their bytes, each path read to its answer (**confirmed** by code, not seen).
+
+| Store | Mark | Count | Its path | It stands |
+|---|---|---|---|---|
+| `0x4D500F` | the keep-back's (below) | 2 | each keep-back's decision, the mode set: its band's walk (the sub-state 1, `0x4D5046`), its turn or its walk (below) | after the band's walk; else decided in the sub-state 6 |
+| `0x4D509E` | the keep-back's | 25 | its walk to 280 from the hero, its sub-state kept | decided in the sub-state 6 |
+| `0x4D5327` | 1 | 10 | the stone's order (the state 6) | never |
+| `0x4D549B` | 1 | 10 | each decision of its casting path, the mode set: its band's walk (the sub-state 1, `0x4D5535`), its cast (the state 6, `0x4D56BB`), its run (below) or its turn to its target (`0x4D5919`) | after the band's walk; after the turn decided in the sub-state 6; not after the cast |
+| `0x4D5845` | 1 | 10 | its run about its target at a walk (the gait 1), its sub-state kept | decided in the sub-state 6 |
+| `0x4D5D52` | 4, the dragons | 10 | the meteors' order (the state 6) | never |
+| `0x4D5E99` | 4, the big demons | 50 | the walk about the target, on into the default | never |
+| `0x4D5F8C` | 8 | 0 | each decision's start, the mode set | none |
+| `0x4D6B27` | 8 | 3 | the run about its target, the sub-state 6 (`0x4D6BDD`) | always |
+| `0x4D6CC0` | 8, Anducar's copy (182, 183) | 0 | each decision's start, the mode set | none |
+| `0x4D7057` | 8, Anducar's copy | 3 | the run, the sub-state 6 (`0x4D7117`); Anducar's demon's stay beyond 400, its sub-state kept | after the run; after the stay decided in the sub-state 6 |
+| `0x4D71BF` | `0x20`, the black magician 10 (271) | 10 | each decision, the mode set: beyond 350 its band's walk (the sub-state 1, `0x4D71EB`); within 200 its blink; else its ice splinters by a coin (the state 6, `0x4D7440`) or its turn to its target alone | after the band's walk; after the blink or the turn decided in the sub-state 6; not after the cast |
+| `0x4D7628` | 2, `0x80`, `0x100`, the swoopers | 100 | the swoop (the sub-state 7), no mode | never |
+| `0x4D76B5` | `0x40`, the type 71 | 10 | beyond twice its reach, the mode and the sub-state 1, then the default, which clears the mode | never |
+| `0x4D79FF` | `0x209`, the ice druid | 0 | each decision's start, the mode set | none |
+| `0x4D7DAE` | `0x209` | 10 | its blades of light (the state 6) or its art (the state 11) | never |
+| `0x4D7DC2` | `0x209` | 3 | its stroll about its target, the sub-state 6 (`0x4D7E3C`) | always |
+| `0x4D7F72` | `0x208`, the ice elf; `0x20C`, the demon prince | 10 | the tail of their casts (the state 6; `0x4D8573` the prince's) | never |
+| `0x4D810B` | `0x1FF`, `0x20A`, `0x20B` | 10 | the tail of the dark elves' and the ice elf champion's arts (the state 11) and of the god's child's casts (the state 6, `0x4D82A8`) | never |
+| `0x4D82CD` | `0x20B`, the god's child | 3 | beyond its reach and 30, a run about its target with the sub-state 6, on into the default (`0x4D5F2D`) as the big demons' | never |
+| `0x4D85B5` | `0x20C`, the demon prince | 3 | within its reach and 30, where a member of its group is near (below), a run about its target, the sub-state 6, no mode | never |
+| `0x4D896F` | `0x20E`, the dryads | 5 | the leap 1003 or the far arts (the state 11) | never |
+| `0x4D8E7C` | `0x20D`, a plain minimummy | 10 | 1059 (the state 11) | never |
+| `0x4D8EB6` | `0x20D`, a plain minimummy | 15 | its run round, the mode set, at a run, its sub-state kept (`0x4DB628`) | decided in the sub-state 6 |
+| `0x4D954E` | `0x20D`, a boss, a champion or Tuktuk | 10 | the daggers' throw 1013 (the state 11) | never |
+| `0x4D95BC` | `0x20D`, a boss, a champion or Tuktuk | 15 | its run to 3·reach about the hero, the mode set, the sub-state 6 (`0x4D9666`) | always |
+| `0x4D9A40` | `0x215`, the larvae | 10 | its run to its hiding point, no mode | never |
+| `0x4D9A54` | `0x215` | 10 | walking, in one decision of three, or after its stop without a straight way, no mode | never |
+| `0x4D9B4B`, `0x4D9C0B` | `0x21A`, the Fetzers | 1 | the choice of its phase, no mode | never |
+| `0x4DA3B5` | `0x219`, the brain-footers | 15 | the stare's tail, its deadline renewed, no mode | never |
+| `0x4DA7EC` | `0x218`, the prince's guards | 25 | its walk to its place beside the first member of its group (below), no mode | never |
+| `0x4DA89D` | `0x218` | 10 | within 10 of that place, its turn as that member faces, no mode | never |
+| `0x4DA9DB` | `0x1FE`, `0x217`, `0x21B`, `0x21C` | 10 | the tail of their arts (the state 11) | never |
+| `0x4DABBC` | `0x214`, the hornet queen | 10 | walking 100 or more from its way's first point, no mode | never |
+| `0x4DAD36` | `0x214` | 10 | its run to 480 from the hero, no mode | never |
+| `0x4DAD60` | `0x212`, Anducar's guard | 0 | each decision's start, the mode set | none |
+| `0x4DB2EE` | `0x212` | 3 | its run about its target, the sub-state 6 (`0x4DB412`) (below) | after the run, or after the band's walk where its answer is 0 |
+| `0x4DB5A6` | `0x400`, the goblins | 15 | its run round a member of its group (below), the mode set, at a run, its sub-state kept (`0x4DB628`) | decided in the sub-state 6 |
+| `0x4DB73F` | `0x1000` | 10 | the trap's order (the state 11) | never |
+
+- The count 100 is the greatest stored, so that the branch's bound (`0x4E0BA2`) changes none.
+- Anducar's guard decides as the mark 8's magicians do, by a copy of their decision (`0x4DAD41`–`0x4DB4B2`): the cast of its fire 70 at the cage's path or by its roll (the state 6, `0x4DAEBD`, `0x4DB103`), the band's entry (`0x4DAF56`–`0x4DAF99`) and the run (`0x4DB2D9`–`0x4DB43D`).
+  - Its run's point lies 300 from its target (the float `0x890E88`), at `R(0, 359)` degrees, or, where it is in its group's list, at `120·i` degrees for its place `i` below 3 and `120·i + 60` from 3 on (`0x4DB34F`–`0x4DB37F`); nearer than 80 to itself it orders no walk.
+  - Each of these paths ends in `0x4DB4A0`, which answers 1 where `rand() % 11` is not 0 and 0 where it is, where the mark 8's run answers 1 always (`0x4D6C18`).
+  - Under the answer 0 the melee writes the sub-state 1 or 2 with the mode 1, the band's walk, at whose end the count 3 stands it.
+- The goblins of `0x400` in a group (`0x4DB4B7`–`0x4DB65A`) count the other members whose action is the strike (3), along the group's list (`0x4EB8E0` on `0xAACF80`, `+0x249`); at the second, they run to a point at `R(0, 360)` degrees about that member, at `⌊3·r/2⌋`, `r` the reach of the two (`0x4DBC60`); with fewer they fight hand to hand (`0x4D5F33`).
+- The demon prince (`0x4D8385`–`0x4D8656`) sends the event `0x100` at the local hero to each member of its group within 1,000 of it that lives, is hostile to the hero and fights nothing (`0x4EB890` of 0), and counts each member within 1,000 that lives and is hostile to the hero, fighting or not.
+  - Beyond its reach and 30 it casts its fan of flames by a coin (`rand() % 2` of 0), else answers 1 where it counted a member and 0 where none.
+  - Within its reach and 30, with no member counted, it answers 0 keeping the mode (`0x4D5F37`); with one, it runs about its target, 280 off at `R(0, 359)` degrees (the float `0x890EC0`).
+- The prince's guards (`0x4DA3CE`–`0x4DA908`) beyond seven times their reach from a target that fights nothing, with more than nine tenths of their health, stop (`0x54E6D0(1, 0)`, the AI's state 0 and the action 0) and answer 1 (`0x4DA4A4`).
+  - Farther than twice their reach, in a group of more than one whose first member is another, they take a place by that first member: `⌊2·i·s/3⌋` from it, `i` their place in the list and `s` their size (`0x4DBC60` of themselves), at its heading turned by a quarter turn (`0x450680`, the floats `0x890E18`, `0x890E14`, `0x890E90`).
+  - They walk there at the first member's gait, stopping within 20, and within 10 of it turn as it faces (`0x44DEC0`, `0x44DBF0`; **hypothesis** for the two calls, not read).
+  - Else they answer 0 (`0x4D5F37`) or take the default.
 
 ### The keep-back of the bosses and champions (`0x4D4EF6`–`0x4D51AC`)
 
@@ -1011,8 +1077,10 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
 - **`0x20F`, the hornet 190** (`0x4D89F2`): along the hero's list, the first other hornet of its mark whose action is 3, 5 or 10, or else by `R(0, 2)` of 0 for each, sends it at a run to the hero's place and the line from the hero to it, of the length `50·((id & 3) + 8)` (400 to 550 by its id), turned 45° one way for an odd id and the other for an even one, its floor the hero's, and the decision is taken; with none it fights in melee.
   Its melee (`0x4E05DE`–`0x4E062F`) keeps the flyer's bit `+0x1F4` `0x200000` on the hornets 190, 335 and 336, which they have from their making ("The flyers").
 - **`0x213`, the hornet hunter 335** (`0x4DB7B6`, as the minotaurs' `0x800`): `R(0, 2)` of 2 starts the melee's sub-state 11, the black rider's charge (docs/re/horses.md, "The black riders"), whatever it does; the effect 24 of a charge again is the mark 10's alone (`0x4E33B5`).
-- **`0x214`, the hornet queen 336** (`0x4DAB44`): walking, 100 or more from its way's first point, it walks on and stands 10 decisions; else, where another hornet (190, 335, 336) lives in the hero's list, it runs to 480 from the hero at its own angle from the hero turned by 0.4 rad, one way for an odd id and the other for an even one, and stands 10 decisions; else it fights in melee.
-- **`0x215`, the insect larva 191 and the small slime worm 248** (`0x4D9789`): walking, or in one decision of three, it stands 10 decisions; without a straight way to the hero (`0x4FCC80`) it stops and stands 10; from twice its reach on it fights in melee; nearer, by a coin or where the hero targets it, it hides: from `rand() % 360` degrees by 20° at a time, 18 tries, the point 800 from itself on the ground (`0x635C40`) that it may stand on, with no straight way from it to the hero, to which a path leads (`0x4F7710`); it runs there and stands 10; with none it decides in melee.
+- **`0x214`, the hornet queen 336** (`0x4DAB44`): walking, 100 or more from its way's first point, it walks on; else, where another hornet (190, 335, 336) lives in the hero's list, it runs to 480 from the hero at its own angle from the hero turned by 0.4 rad, one way for an odd id and the other for an even one; else it fights in melee.
+  Its walk and its run answer 1 with the count 10 under no mode, so that it decides again at its next update and stands none ("The stand count's stores" above).
+- **`0x215`, the insect larva 191 and the small slime worm 248** (`0x4D9789`): walking, or in one decision of three, it answers 1, walking on or standing that update; without a straight way to the hero (`0x4FCC80`) it stops, the AI's state 0 and the action 0 (`0x54E6D0(1, 0)`, `0x4D9A4F`), out of its fight until it takes it up again; from twice its reach on it fights in melee; nearer, by a coin or where the hero targets it, it hides: from `rand() % 360` degrees by 20° at a time, 18 tries, the point 800 from itself on the ground (`0x635C40`) that it may stand on, with no straight way from it to the hero, to which a path leads (`0x4F7710`); it runs there; with none it decides in melee.
+  Each of these answers 1 with the count 10 under no mode, so that it decides again at its next update and stands none ("The stand count's stores" above).
   Read again 2026-11-22 for #3069 (**confirmed** by code): the first test passes the larva's own id (`0x4D97EB`), so that no creature stops its line, and the hiding point's passes the hero's (`0x4D9950`), so that every other creature on the line from the point stops it (docs/re/movement.md, "The straight way").
 - **`0x216`** (195, 353): no code reads it; they fight in melee.
 
@@ -1045,6 +1113,7 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
 - **`0x20D`, the minimummies 192, 329, 342, 343 and Tuktuk 363** (`0x4D8C4F`, #2565): walking it walks on.
   A boss, a champion or Tuktuk nearer than 1.5·reach blinks to 3·reach from the hero at a random angle (`0x54D9D0`), with a battle fog 868 by the FX event `0x5C` at the place it leaves (variant 1) and at the one it takes (variant 2; the event's `+0x3C`, docs/re/effects.md, "The battle fog"); else, its deadline passed or Tuktuk, by a coin, it makes a dagger 1712 in its empty right hand (slot 13, `0x4D93C1`: the item maker at its level, the key 0, `R(1, 4)`) and its deadline is 2 s on, or with one marks it (`+0xB0` bit 8, a thrown item that strikes players alone), turns to the hero and throws it by the art 1013, with 2 to 4 more after in a volley (`+0x2B3` `R(2, 4)`, `+0x2B4` 250): the runner `0x4FE870`, at each end of the throw's action while `+0x2B3` lasts, makes a fresh dagger in its empty hand and counts down; else it runs to 3·reach about the hero; it never fights in melee.
   A plain one runs round the hero to 1.5·reach once two other members of its group strike, else makes the Gladiator's art 1059 by its roll (`b` 40).
+  The run to 3·reach writes the sub-state 6 and stands 15 updates after it; the plain one's run round keeps its sub-state and stands 15 only where it was decided in the sub-state 6 ("The stand count's stores" above).
   Since #2565 `opensacred-game` follows them (`casts::OwnMark::Minimummy`, `Pursues::BlinksTo`, `ai::pursue`): the blink with its two fogs (`battle_fogs`, their seconds `casts::blink_fog_seconds`), the runs about and round the hero, the plain ones' 1059 (`creature_arts`).
   Since #2575 the daggers too (`Pursues::TakesDagger`, `Pursues::ThrowsDaggers`, `npcs::Rearms::dagger`, `creature_arts::Volley`): the dagger taken into its hand, and each of the volley thrown `casts::DAGGER_THROWN_AFTER` after it holds it, on the arc of a creature's throw (`arts::throw_end`, 750 along the line, 55 high, `d/1000` s), striking the hero alone with its own damages as the hero's hurled weapon does and gone, a fresh dagger in its hand as it strikes or ends while the volley lasts.
   Read 2026-11-22 for #3381 (**confirmed** by code unless marked): the dagger's hit names no thrower.
@@ -1062,6 +1131,7 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
   Since #2566 `opensacred-game` follows them (`casts::OwnMark::Dryad`, `casts::leap_point`, `Pursues::Leaps`, `ai::dryads_leap`, `creature_arts::Leaps`): the leap's clip of the slot 84 at the jumps' rate by its distance, its flight as a hero's jump flies (`making::Leap`), the mark `0x210` once 0.6 of the clip is left, the bow 1732 or 1733 taken by a coin beyond twice the reach, and the arts far from the hero ordered as the other creatures' (#2564); the search tests every point from where the dryad stands and moves it nowhere (docs/decisions/ai.md, "The dryads' leap's search").
   **Seen** 2026-11-11: five dryads 218 of level 10 spawned beside the Gladiator, four leapt 5 to 9 cells off within the first second, took their bows and shot at her; in the original beside it, three of five leapt as far in the AI's state 11 within the first second and shot from the state 8.
 - **`0x219`, the brain-footers 203, 351 and 352** (`0x4D9C2F`, #2567): by its roll (`b` 30), with a straight line to the hero and its casters' deadline passed, it beams from its bone 24 to a bone of the hero (the beam's variants 10, 11 and 12), lengthens the regeneration of the hero's arts of its kinds by `10·w` seconds, `w` its strength by the levels' weighing (`0x551530`: 0.1 to 1), gives the hero the effect 57 (its regeneration frozen as long), stops and burns the hero's sight (816 `FX_BURNINGLIGHT`); 203 sounds 2074.
+  Its stare's tail renews its deadline and answers 1 with the count 15 under no mode, so that it decides again at its next update and stands none (`0x4DA352`–`0x4DA3C9`; "The stand count's stores" above).
   Since #2567 `opensacred-game` follows it (`casts::OwnMark::BrainFooter`, `casts::stare_strength`, `casts::stare`, `Pursues::Stares`, `creature_arts::stare`): the beam from its bone 24 to a bone of the hero's of the bones' table (`beams`), the hero's arts' and combos' regeneration lengthened (`Arts::start`, `combos::used`) and frozen while the effect 57 holds (`arts`, `combos`); the sight's seconds an **estimate** of 2, its AI timer's whole seconds not read.
   **Seen** 2026-11-11: a brain-footer 203 of level 5 on niobium stared at the Gladiator of level 1 at the strength 0.30, and her 1059's regeneration took 3.0 s more.
 - **`0x21A`, `0x217` and `0x21B`, the Fetzers 202 and 344 and the queens 247 and 354** (#2568): a Fetzer starts of `0x21A` and takes `0x21B` in one case of three where another Fetzer fights the hero and is fought, else `0x217` (`0x4D9A62`, `0x4D9BFA`, the struck reaction `0x535C78`); `0x217` makes the Dark Elf's art 1067 by its roll (`b` 50, 30 for 344), `0x21B` by `b` 15.
