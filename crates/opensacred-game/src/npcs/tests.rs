@@ -61,14 +61,16 @@ fn a_creature_that_dies_in_a_dying_clip_it_plays_is_asked_none() {
 #[test]
 fn a_model_without_the_dying_slot_rolled_plays_none() {
     // `0x53F2C3`–`0x53F2D5` (#4397): a 173 rolled of a model with 174 alone plays nothing; a
-    // rider takes its first.
+    // rider takes its 168 where it has it, else its 173, none where it has neither (#4518).
     let mut dice = crate::spawning::Rng::of(0, 0, 0x228);
     let choices: Vec<Option<u32>> = (0..40)
         .map(|_| dying_choice(76, &[174], false, &mut dice))
         .collect();
     assert!(choices.contains(&None) && choices.contains(&Some(0)));
     assert!((0..40).all(|_| dying_choice(76, &[173, 174], false, &mut dice).is_some()));
-    assert_eq!(dying_choice(76, &[], true, &mut dice), Some(0));
+    assert!((0..40).all(|_| dying_choice(76, &[174, 168], true, &mut dice) == Some(1)));
+    assert!((0..40).all(|_| dying_choice(76, &[174, 173], true, &mut dice) == Some(1)));
+    assert_eq!(dying_choice(76, &[174], true, &mut dice), None);
 }
 
 #[test]
