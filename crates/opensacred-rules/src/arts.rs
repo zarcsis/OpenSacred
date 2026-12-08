@@ -484,20 +484,23 @@ pub fn soul_heals(spell: &Spell, level: u32) -> u32 {
 /// `0x53AACE`).
 pub const BFG_BEYOND: f32 = 200.0;
 
-/// How long after a shot's first [`Bolt::Railgun`] its second leaves, in seconds (seen: two
-/// objects 801 0.1 s apart; **hypothesis**: the same for every clip).
-pub const RAILGUN_SECOND: f32 = 0.1;
+/// The share of its clip's loop left at most at which a shot's second [`Bolt::Railgun`] leaves
+/// where the slot's second fraction (`MotionDesc +0xA4`) is 0 or less (`0x4DE20A`; docs/re/fight.md,
+/// "The archers").
+pub const SECOND_BOLT_LEFT: f32 = 0.4;
 
-/// The share of the loop of the clip in play past which a shot that plays no clip of its own
-/// looses its second [`Bolt::Railgun`], once at most 0.4 of the loop is left, its first at the
-/// shot's first tick (`0x4DCB80`; seen through 106 pairs, the least share at a second bolt 0.6056
-/// and the greatest at a tick before one 0.5982, #3303; docs/re/fight.md, "The archers").
-pub const SECOND_BOLT_AT: f32 = 0.6;
-
-/// Whether a shot that plays no clip looses its second railgun bolt at a tick where the clip in
-/// play has played `share` of its loop ([`SECOND_BOLT_AT`], #3562).
-pub fn second_bolt_due(share: f32) -> bool {
-    share >= SECOND_BOLT_AT
+/// Whether a shot looses its second railgun bolt at a tick where its clip, or the clip in play
+/// where it plays none, has played `share` of its loop: once what is left is at most the slot's
+/// second fraction `second`, [`SECOND_BOLT_LEFT`] where that is 0 or less (`0x4DE20A`; seen of a
+/// stance through 106 pairs, the least share at a second bolt 0.6056 and the greatest at a tick
+/// before one 0.5982, #3303, #3562, #4398).
+pub fn second_bolt_due(share: f32, second: f32) -> bool {
+    1.0 - share
+        <= if second > 0.0 {
+            second
+        } else {
+            SECOND_BOLT_LEFT
+        }
 }
 
 /// A bolt of the Seraphim's shots, the objects 801 (`FX_RAILGUN`) and 875 (`FX_BFG`)
@@ -554,8 +557,8 @@ impl Bolt {
         }
     }
 
-    /// At which world's tick after its last bolt a shot that plays no clip of its own ends
-    /// (`0x4DCB80`'s sub-state 2): the railgun's at the first, its second bolt taking the
+    /// At which world's tick after its last bolt a shot of bolts ends, its clip's or the clip in
+    /// play's (`0x4DCB80`'s sub-state 2): the railgun's at the first, its second bolt taking the
     /// sub-state 2 in its own call (`0x4DE20A`), the BFG's at the second, as a plain shot's after
     /// its arrow (`0x4DF08F`–`0x4DF099`; seen 359 times of 359 on the ice druid, #3572;
     /// docs/re/fight.md, "The archers").

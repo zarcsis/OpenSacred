@@ -1014,6 +1014,13 @@ pub const HURLED_BLADES: u16 = 1013;
 pub const MUMMIES_B: u32 = 40;
 pub const MUMMY_STANDS: u8 = 15;
 
+/// The goblins' run round a member of their group (`0x4DB4B7`–`0x4DB65A`, #4666): their mark,
+/// the share of the reach `r` of the goblin and the second other member that strikes at which
+/// it runs about that member, `⌊3·r/2⌋`, and the decisions the run stands (`0x4DB5A6`).
+pub const GOBLINS_MARK: u16 = 0x400;
+pub const GOBLINS_ROUND: f32 = 1.5;
+pub const GOBLINS_STANDS: u8 = 15;
+
 /// The minimummies' daggers (`0x4D93C1`, the runner `0x4FE870`, #2575): the dagger 1712 that one
 /// takes into its empty right hand (slot 13), and the more it throws after the first, `R(2, 4)`
 /// (`+0x2B3`), each taken anew as the one before strikes; how long after it holds a dagger it

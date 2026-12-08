@@ -551,6 +551,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -726,6 +727,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -838,6 +840,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -926,6 +929,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -1015,6 +1019,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -1101,6 +1106,7 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     }
@@ -1569,6 +1575,10 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
     // A list of two keeps it back already.
     assert!(decide(&mut goblin, &near, &boss(2), vec![2, 0]).is_some());
     goblin.stands = 0;
+    // A whole boss of the mark 0, which casts nothing, keeps back as the goblin.
+    let mut other = fighting(77);
+    assert_eq!(other.mark(), 0);
+    assert!(decide(&mut other, &near, &boss(3), vec![2, 0]).is_some());
     // Missing less than a twelfth (9 of 120 below 10): it walks to 280 from the hero at the
     // angle of its roll, by its roll of 2 of 3, and stands 25 decisions.
     let to = decide(&mut goblin, &sight(270.0, 111), &boss(3), vec![2, 90]);
@@ -2009,6 +2019,53 @@ fn a_leaps_search_turns_by_a_tenth_from_its_angle_at_300_to_500() {
 }
 
 #[test]
+fn a_goblin_of_the_mark_0x400_runs_round_the_second_member_of_its_group_that_strikes() {
+    use crate::spawning::Script;
+    // `0x4DB4B7`–`0x4DB65A` (#4666): about the second other member that strikes, at
+    // `⌊3·r/2⌋` and a random angle, standing 15 decisions; with fewer it fights hand to hand.
+    let member = at(500.0, 200.0);
+    let cast = |striker| CastSight {
+        ranged_target: false,
+        striker,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let sight = hornets_sight(150.0, false);
+    let mut goblin = fighting(76);
+    assert_eq!(goblin.mark(), casts::GOBLINS_MARK);
+    let mut rolls = Script::new(vec![90]);
+    let Some(Pursues::Strolls(to, true)) =
+        goblin.cast(&sight, &cast(Some((member, SIZE))), || true, &mut rolls)
+    else {
+        panic!("no run round");
+    };
+    let round = (casts::GOBLINS_ROUND * reach_f32(goblin.size(), SIZE)).floor();
+    assert!((to - (member + at(0.0, round))).length() < 1e-2, "{to:?}");
+    assert_eq!(goblin.stands, casts::GOBLINS_STANDS);
+    // Standing, it faces; with no second striker it fights hand to hand.
+    assert_eq!(
+        goblin.cast(&sight, &cast(Some((member, SIZE))), || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    let mut alone = fighting(76);
+    assert_eq!(
+        alone.cast(&sight, &cast(None), || true, &mut Script::new(vec![])),
+        None
+    );
+    // Another mark's creature takes no such run.
+    let mut other = fighting(77);
+    assert_ne!(other.mark(), casts::GOBLINS_MARK);
+    assert_eq!(
+        other.cast(
+            &sight,
+            &cast(Some((member, SIZE))),
+            || true,
+            &mut Script::new(vec![90])
+        ),
+        None
+    );
+}
+
+#[test]
 fn a_minimummy_blinks_throws_runs_or_strikes() {
     use crate::spawning::Script;
     let cast = |elite, group_strike| CastSight {
@@ -2174,6 +2231,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -2266,6 +2324,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -2404,6 +2463,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         fetzer: None,
         stare: None,
         group_strike: None,
+        striker: None,
         armed: false,
         leap: None,
     };
@@ -5888,9 +5948,12 @@ fn a_shot_steps_at_ticks_alone_and_ends_at_its_second_tick_after_its_arrow() {
     assert!(!strike_steps(true, false, true) && !strike_steps(false, false, false));
     // A strike ends with its clip whatever its ticks, a shot at its second tick after its
     // arrow whatever is left of its clip.
-    assert!(strike_ends(false, 0, true) && !strike_ends(false, 2, false));
-    assert!(!strike_ends(true, 1, true) && !strike_ends(true, 0, true));
-    assert!(strike_ends(true, 2, false) && strike_ends(true, 3, true));
+    let shot = Some(SHOT_ENDS_AFTER);
+    assert!(strike_ends(None, 0, true) && !strike_ends(None, 2, false));
+    assert!(!strike_ends(shot, 1, true) && !strike_ends(shot, 0, true));
+    assert!(strike_ends(shot, 2, false) && strike_ends(shot, 3, true));
+    // A railgun's shot at its first tick after its second bolt (#4398).
+    assert!(!strike_ends(Some(1), 0, true) && strike_ends(Some(1), 1, false));
 }
 
 #[test]
