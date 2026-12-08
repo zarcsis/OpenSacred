@@ -144,3 +144,20 @@ The claims it bears: docs/re/drawing.md, "The effects under a faded tree"; docs/
 - The crown of that tree lies over the Dwarf at 4134,2656 and 4134,2658 and over the Seraphim's whole figure at 4133,2657 (docs/re/effects.md, "The puffs and the crown, measured"), and over neither at 4133,2660.
 
 The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The crown over the Dwarf in the greed's frames
+
+**Seen** in the original's frames of the greed's runs of 2026-12-04 (the driver of #448; `load all-arts-dwarf` at 12:00, 1024 × 768, the zoom 1, `arts make 55` on himself), read for #4623.
+- The first run's frames at 4133,2657, the save's cell, at 2.0, 2.8 and 4.0 s after the order: the faded leaves of the crown of the tree on his right lie over his whole figure and over the ring on the ground about him.
+- The frames of #4160, each facing from a fresh load and a step before the order (`go +1,+1` to 4134,2658, `go -1,+1` to 4132,2658, `go +1,-1` to 4134,2656), eight frames with the billboards' depth test and eight of the same cast without it.
+  The stars' light is each pixel's rise of red, green and blue over the eight frames' per-pixel median, summed where it is 60 or more, in a box from 70 pixels left of x = 514 to 70 right of it and from 250 to 419 down; x = 514 is where his point lay at 4134,2656 (docs/re/drawing.md, "The trees about the heroes").
+
+| Cell, his facing | The light right of x = 514 over the light left of it, the test on and off | The pixels of 250 or more in every channel a frame, left and right, the test on | The same, the test off |
+|---|---|---|---|
+| 4134,2658, the camera | 0.48, 0.52 | 26.2, 0.4 | 48.6, 0.4 |
+| 4132,2658, the screen's left | 0.67, 0.78 | 38.9, 15.5 | 72.5, 28.1 |
+| 4134,2656, the screen's right | 1.75, 1.27 | 0.6, 2.1 | 0.0, 2.0 |
+
+- At 4134,2658 the crown's faded leaves lie by eye over his screen-right arm and shoulder and over the right of the ring, his left side and the ring's left clear of them; at 4132,2658 nothing lies over him or the ring.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's greed".
