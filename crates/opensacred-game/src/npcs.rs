@@ -5351,6 +5351,13 @@ struct Arming {
 }
 
 impl Npcs {
+    /// Whether the model of `npc` has a clip of the slot `slot`.
+    pub(crate) fn has_slot(&self, npc: &Npc, slot: u16) -> bool {
+        self.slots
+            .get(&npc.model)
+            .is_some_and(|slots| slots.slot(slot).is_some())
+    }
+
     /// The `Creature.pak` flags of the type `creature` (`+6`, `0x43AD80`), 0 for a type without
     /// a model: the ghosts' `0x20` (`opensacred_rules::undead::GHOST_FLAG`).
     pub(crate) fn table_flags(&self, creature: u32) -> u8 {

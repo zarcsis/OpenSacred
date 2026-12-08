@@ -500,7 +500,8 @@ fn flower_reach(
 }
 
 /// Begins each cast's clip: its slot by spell and type, its spell acting at the spell's share
-/// (`0x521D60`); a flower's leap's at the panther's rate by its reach (`0x50A02D`).
+/// (`0x521D60`); a flower's leap's at the panther's rate by its reach (`0x50A02D`); a trap's
+/// its model's (`casts::trap_clip`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -514,21 +515,29 @@ fn begin(
             &Mind,
             Option<&crate::fight::Combat>,
             Option<&crate::fight::Ranked>,
+            Option<&crate::npcs::Npc>,
         ),
         Without<Dies>,
     >,
-    (arts, rules): (Option<Res<crate::arts::HeroArts>>, Res<crate::fight::Rules>),
+    (arts, rules, npcs): (
+        Option<Res<crate::arts::HeroArts>>,
+        Res<crate::fight::Rules>,
+        Option<Res<crate::npcs::Npcs>>,
+    ),
     mut sights: MessageWriter<crate::cast_sights::CreatureCast>,
 ) {
-    for (entity, mut cast, mind, combat, rank) in &mut casting {
+    for (entity, mut cast, mind, combat, rank, npc) in &mut casting {
         if cast.begun {
             continue;
         }
         cast.begun = true;
-        let slot = casts::clip(cast.spell, mind.creature, casts::dragon(mind.creature));
         if casts::throws_trap(cast.spell) {
             // A trap thrown as the Dark Elf's executor throws it: its clip once at the rate 1.0,
             // the ball as its share passes (`0x50A0FA`, `0x509987`, #2731).
+            let slot = casts::trap_clip(|slot| {
+                npc.zip(npcs.as_deref())
+                    .is_some_and(|(npc, npcs)| npcs.has_slot(npc, slot))
+            });
             debug!(
                 "creature_casts: {entity} throws the trap {} by its clip {slot}",
                 cast.spell
@@ -538,6 +547,7 @@ fn begin(
                 .insert(ScriptClip::thrown(slot, casts::TRAP_THROWN));
             continue;
         }
+        let slot = casts::clip(cast.spell, mind.creature, casts::dragon(mind.creature));
         // Its cast's sights in its hands (`0x51E110`; `cast_sights`), on its clip's rate.
         sights.write(crate::cast_sights::CreatureCast {
             caster: entity,
