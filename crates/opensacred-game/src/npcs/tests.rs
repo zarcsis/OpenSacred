@@ -1564,6 +1564,24 @@ fn a_set_npc_state_gives_the_creature_its_dialogue_side_flags_home_and_trade() {
 }
 
 #[test]
+fn a_create_npc_names_its_quests_weapon_by_its_last_tag_0x9d() {
+    let op = |tag, value| Operand { tag, value };
+    let named = |names: &[&str]| {
+        let mut ops = vec![op(0x02, Value::I32(312))];
+        ops.extend(
+            names
+                .iter()
+                .map(|&name| op(QUEST_WEAPON, Value::Str(name.into()))),
+        );
+        quest_weapon(&ops)
+    };
+    assert_eq!(named(&[]), None);
+    assert_eq!(named(&[""]), None);
+    assert_eq!(named(&["SAM3_WAFFE"]).as_deref(), Some("sam3_waffe"));
+    assert_eq!(named(&["x", "17684"]).as_deref(), Some("17684"));
+}
+
+#[test]
 fn a_create_npc_takes_the_last_of_its_level_tags() {
     let op = |tag, value| Operand { tag, value };
     let creature = op(0x02, Value::I32(32));

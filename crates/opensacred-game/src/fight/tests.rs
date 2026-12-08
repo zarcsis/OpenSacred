@@ -758,7 +758,11 @@ fn a_sudden_death_kills_of_no_strike_and_takes_the_body_of_no_dialogue_away() {
         .id();
     let immortal = world.spawn((health, Worth([100, 0]), Immortal)).id();
     let risen = world.spawn((health, Worth([100, 0]))).id();
-    for target in [plain, talker, immortal, risen] {
+    // The effect 54's bit spares a quest's creature (`0x52F3C3`).
+    let quests = world
+        .spawn((health, Worth([100, 0]), QuestWeapon("17684".into())))
+        .id();
+    for target in [plain, talker, immortal, risen, quests] {
         world.write_message(SuddenDeath {
             killer: Some(hero),
             target,
@@ -770,6 +774,8 @@ fn a_sudden_death_kills_of_no_strike_and_takes_the_body_of_no_dialogue_away() {
     assert_eq!((current(plain), current(talker)), (0, 0));
     assert_eq!(current(immortal), health.current);
     assert!(world.get::<Dies>(immortal).is_none());
+    assert_eq!(current(quests), health.current);
+    assert!(world.get::<Dies>(quests).is_none());
     // Of no strike, so of no blood, line, drop or region's count, and its experience the
     // hero's as a strike's kill gives it.
     let dies = world.get::<Dies>(plain).unwrap();
@@ -1648,6 +1654,73 @@ fn hit_of(attacker: Entity, target: Entity, fixed: Option<[f32; 4]>) -> Hit {
         ward: false,
         object: false,
     }
+}
+
+/// The health that 20 of the hero's strikes leave of a creature of the quest's weapon `only`
+/// where some, the hero holding a weapon of the script name `name` in its right hand where
+/// some, each hit made over by `shaped`.
+fn left_by_strikes(only: Option<&str>, name: Option<&str>, shaped: impl Fn(Hit) -> Hit) -> u32 {
+    let mut app = resolving();
+    let mut sets = crate::sets::WeaponSets::default();
+    sets.halves[0][1] = Some(opensacred_rules::drops::Dropped {
+        kind: opensacred_rules::drops::Kind::Weapon,
+        item: 7919,
+        level: 1,
+        key: 0,
+        quality: 0,
+        amount: 1,
+        values: None,
+        named: None,
+        socketed: Vec::new(),
+        name_key: 0,
+        script: name.map(str::to_owned),
+    });
+    app.insert_resource(sets);
+    let world = app.world_mut();
+    let holding = Holding(Holds {
+        weapon: true,
+        ..Holds::default()
+    });
+    let hero = world
+        .spawn((
+            fighter(400.0, 10.0, 20.0),
+            holding,
+            Body::standing(),
+            GlobalTransform::default(),
+        ))
+        .id();
+    let target = creatures_of(world, 8, 1)[0];
+    if let Some(only) = only {
+        world
+            .entity_mut(target)
+            .insert(QuestWeapon(only.to_owned()));
+    }
+    for _ in 0..20 {
+        world.write_message(shaped(hit_of(hero, target, None)));
+    }
+    app.update();
+    app.world().get::<Health>(target).unwrap().current
+}
+
+#[test]
+fn a_quests_creature_takes_the_strikes_of_its_weapon_alone() {
+    // docs/re/fight.md, "A strike's resolution": the effect 54 of `CreateNPC`'s tag `0x9D`
+    // drops each strike whose record names another weapon, as a miss.
+    let plain = |hit| hit;
+    assert!(left_by_strikes(None, None, plain) < 1_000);
+    assert!(left_by_strikes(Some("17684"), Some("17684"), plain) < 1_000);
+    assert_eq!(
+        left_by_strikes(Some("17684"), Some("sam3_waffe"), plain),
+        1_000
+    );
+    assert_eq!(left_by_strikes(Some("17684"), None, plain), 1_000);
+    // A spell's object's strike names the object, not the weapon.
+    let object = |hit| Hit {
+        object: true,
+        fixed: Some([20.0, 0.0, 0.0, 0.0]),
+        ..hit
+    };
+    assert_eq!(left_by_strikes(Some("17684"), Some("17684"), object), 1_000);
 }
 
 /// How many of 40 creatures the hero's strike stunned, each struck once by the hero holding an

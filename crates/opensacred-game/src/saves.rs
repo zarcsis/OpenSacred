@@ -174,8 +174,9 @@ use crate::{arts, drops, making};
 /// weapon is made on bronze's scale, riding or thrown off (#4322); the version 97 a creature's
 /// step's counters in melee (#4401); the version 98 whether a creature was split (#4409); the
 /// version 99 the hero's quest bits of each difficulty in its character (#4417); the version 100
-/// the art that a creature makes, by which its kick knocks and sparks (#4600).
-pub const VERSION: u32 = 100;
+/// the art that a creature makes, by which its kick knocks and sparks (#4600); the version 101
+/// the weapon whose strikes alone a script's creature takes (#4626).
+pub const VERSION: u32 = 101;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

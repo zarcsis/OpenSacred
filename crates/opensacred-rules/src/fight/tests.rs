@@ -4737,6 +4737,17 @@ fn the_multi_shot_lowers_a_strikes_factor_by_multipfeil_to_its_whole_value() {
 }
 
 #[test]
+fn a_creature_whose_effect_54_names_a_weapon_takes_that_weapons_strikes_alone() {
+    // `0x56C30A`–`0x56C4AE`: quest 9011's priest takes its weapon's strikes and drops the rest.
+    assert!(takes_strike(None, []));
+    assert!(takes_strike(None, ["17684"]));
+    assert!(takes_strike(Some("17684"), ["17684"]));
+    assert!(takes_strike(Some("17684"), ["other", "17684"]));
+    assert!(!takes_strike(Some("17684"), ["sam3_waffe"]));
+    assert!(!takes_strike(Some("17684"), []));
+}
+
+#[test]
 fn the_type_94_strikes_with_half_its_damage_words() {
     // `0x56C386`: 50 times the float 0.01, a hair below a half; any other type keeps its words.
     assert_eq!(words_factor(53), 1.0);
