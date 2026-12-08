@@ -170,8 +170,9 @@ use crate::{arts, drops, making};
 /// part of its own (#4192); the version 94 the place where a multiple shot's sight burst and its
 /// hand's (#4202); the version 95 a creature's wait after a strike in melee no more kept, counted
 /// in ticks as its fight's take-up's (#4308); the version 96 whether a fill's black rider's
-/// weapon is made on bronze's scale, riding or thrown off (#4322).
-pub const VERSION: u32 = 96;
+/// weapon is made on bronze's scale, riding or thrown off (#4322); the version 97 a creature's
+/// step's counters in melee (#4401).
+pub const VERSION: u32 = 97;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";

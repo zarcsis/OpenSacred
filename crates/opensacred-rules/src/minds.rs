@@ -598,6 +598,11 @@ const PLACES: [Spot; 3] = [
     Spot::new(0.0, 1.0),
 ];
 const PLACE_WITHIN: f32 = 40.0;
+/// The step's counters (docs/re/fight.md, "Stepping off its target"): above how many ticks
+/// each a creature moving in its band's sub-state strikes at once (`0x4E441A`–`0x4E446C`), and
+/// how near the point they steer it to its walk stops (`+0x176` 20, `0x4E4509`–`0x4E451E`).
+const STEERS_FOR: u8 = 3;
+pub const STEERED_WITHIN: f32 = 20.0;
 /// How near a door or a container one that went for it turns it, standing, a hero or a creature:
 /// the rounded root of their squared distance on the ground compared at `0x53BE8C`.
 pub const OPENS_WITHIN: f32 = 300.0;
@@ -808,6 +813,21 @@ pub fn push_off(here: Spot, target: Spot, reach: f32) -> Spot {
     Spot::new(
         here.x + (lo * dx / d).trunc(),
         here.y + (lo * dy / d).trunc(),
+    )
+}
+
+/// The point to which the step's counters steer a creature moving in its band's sub-state
+/// (`0x4E4474`–`0x4E4502`; docs/re/fight.md, "Stepping off its target", #4401): `reach`, the
+/// band's middle, from its target at `target` along the line from it through the creature at
+/// `here`, their distance a whole number rounded to the nearest, 1 where it is 0, and each
+/// axis's share cut toward 0 as the integer division cuts it; the target's own place where the
+/// two stand on one.
+pub fn steered_to(here: Spot, target: Spot, reach: f32) -> Spot {
+    let (dx, dy) = ((here.x - target.x).trunc(), (here.y - target.y).trunc());
+    let d = (dx * dx + dy * dy).sqrt().round().max(1.0);
+    Spot::new(
+        target.x + (reach * dx / d).trunc(),
+        target.y + (reach * dy / d).trunc(),
     )
 }
 
@@ -1109,6 +1129,16 @@ pub struct Mind {
     /// it in (`0x4E210A`): steered by the hero alone while it moves, and striking where it stands
     /// once it stops.
     stepped: bool,
+    // Not followed (#4583): the original's casters' band and the fight's specials write these
+    // bytes too, and a way found from the sub-state 2 clears them (`0x4E4921`).
+    /// In melee, the step's counter of its ticks moving in the band's sub-state beyond the band
+    /// or its target on another level (`+0x12A`, [`Mind::pursue`]), a byte that wraps.
+    #[serde(default)]
+    comes: u8,
+    /// In melee, the step's counter of its ticks steered by the mirror (`+0x12B`,
+    /// [`Mind::mirrored`]), a byte that wraps.
+    #[serde(default)]
+    mirrors: u8,
     /// Whether it goes for a door in its way (the AI's state 1 with the door its target,
     /// `0x4D4800`).
     to_door: bool,
@@ -1260,6 +1290,8 @@ impl Mind {
             banding: false,
             placing: None,
             stepped: false,
+            comes: 0,
+            mirrors: 0,
             to_door: false,
             deciding: true,
             shot: false,
@@ -2293,12 +2325,14 @@ impl Mind {
     }
 
     /// A caster takes its melee up again from its start after its cast (the sub-state 0, which
-    /// clears `+0x128` to `+0x12B`; #1852).
+    /// clears `+0x128` to `+0x12B`, `0x4E070F`–`0x4E0726`; #1852), the step's counters too.
     pub fn cast_ends(&mut self) {
         self.stands = 0;
         self.band_moves = 0;
         self.cast_ordered = false;
         self.banding = false;
+        self.comes = 0;
+        self.mirrors = 0;
     }
 
     /// Stopped as the player's hero falls knocked down, as each of the hero's near hostiles is
@@ -3003,7 +3037,9 @@ impl Mind {
     /// rolls ([`Self::comes_on_runs`]), after the hero as it moves; nearer, it steps back to the
     /// band's middle off its own place ([`step_off`]), steered by the hero as it goes, striking at
     /// once in the band, and strikes where it stops, the hero still nearer (the sub-state 2,
-    /// [`Self::stepped`]); else it stands in the band, turned to the hero, where it strikes
+    /// [`Self::stepped`]); moving so after a tick of the mirror's and one beyond the band, it is
+    /// steered to the band's middle by the step's counters, then strikes at once
+    /// ([`Pursues::Steers`]); else it stands in the band, turned to the hero, where it strikes
     /// (#280), and decides again when the strike ends (`0x4E81EB`–`0x4E81FA`): at once when the
     /// strike chains, else once it has waited
     /// ([`Self::ends_strike`]). Deciding, the second, third or fourth of the hero's list of
@@ -3133,21 +3169,50 @@ impl Mind {
                 return None;
             }
         }
-        // Moving nearer than the band, it is steered to its own place mirrored about the hero's,
-        // as far again (`0x4E4677`–`0x4E46BB`: twice its place less the target's); deciding, it
-        // steps off ([`step_off`]); either leaves it in the sub-state 2 (`0x4E210A`). The heroes'
-        // class never steps back: it strikes where it stands (`0x4E1E33`).
-        let steps_back = || Pursues::StepsBack(here + (here - hero));
+        // Deciding nearer than the band, it steps off ([`step_off`]), and moving so near it is
+        // steered by the mirror ([`Self::mirrored`]); either leaves it in the sub-state 2
+        // (`0x4E210A`). The heroes' class never steps back: it strikes where it stands
+        // (`0x4E1E33`).
         let heroes = self.class == HEROES_CLASS;
         let stepped = std::mem::take(&mut self.stepped);
+        // Moving in the band's sub-state, coming on, stepping back, steered or to its place,
+        // the step's counters come before the band's tests (`0x4E4404`–`0x4E4414`): both above
+        // 0, it is steered to the band's middle ([`steered_to`]) for a tick, both raised, and
+        // both above [`STEERS_FOR`] it strikes at once wherever its target stands, both set to 0.
+        // Beyond the band, or its target on another level, it counts a tick of its come-on
+        // (`0x4E478E`).
+        // Not followed (#4582): the original's attack refuses a strike nearer than `R − 15`,
+        // as this one or one where it stands after its step back may be, and the creature
+        // decides again from the sub-state 0 (`0x4E51FD`–`0x4E5220`).
+        if let Some(moves) = walk.filter(|walk| walk.comes_on || stepped || self.placing.is_some())
+        {
+            if self.comes > 0 && self.mirrors > 0 {
+                self.placing = None;
+                if self.comes > STEERS_FOR && self.mirrors > STEERS_FOR {
+                    self.comes = 0;
+                    self.mirrors = 0;
+                    return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
+                }
+                self.comes = self.comes.wrapping_add(1);
+                self.mirrors = self.mirrors.wrapping_add(1);
+                self.stepped = true;
+                return Some(Pursues::Steers {
+                    to: steered_to(here, hero, reach),
+                    runs: moves.runs,
+                    backwards: d.round() <= hi,
+                });
+            }
+            if d.round() > hi || !levels_meet {
+                self.comes = self.comes.wrapping_add(1);
+            }
+        }
         // Its place held for a tick, it is steered by the hero alone, as the sub-state 2 steers
         // a creature that moves (`0x4E23A4`).
         if let Some(runs) = self.placing.take() {
             return Some(if d > hi {
                 Pursues::ComesOn { runs, within }
             } else if d < lo && !heroes {
-                self.stepped = true;
-                steps_back()
+                self.mirrored(here, hero)
             } else {
                 Pursues::Strikes((!striking).then(|| rng.below(5)))
             });
@@ -3190,9 +3255,6 @@ impl Mind {
                 });
             }
         }
-        // Not followed (#4401): with both melee counters (`+0x12A`, `+0x12B`) above 0 as it moves,
-        // the original steers it to the point `R` from its target (stop 20, mode 1), and with
-        // both above 3 it strikes at once (`0x4E4404`–`0x4E446C`).
         match walk {
             // Coming on, at a tick that finds it in the band, its distance a whole number rounded
             // to the nearest, the hero on its level, it strikes at once where it stands (the
@@ -3227,10 +3289,7 @@ impl Mind {
             Some(_) if stepped && d.round() >= lo => {
                 Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
             }
-            Some(_) if stepped => {
-                self.stepped = true;
-                Some(steps_back())
-            }
+            Some(_) if stepped => Some(self.mirrored(here, hero)),
             Some(_) => {
                 self.stepped = stepped;
                 None
@@ -3250,6 +3309,15 @@ impl Mind {
             }
             None => Some(Pursues::Strikes((!striking).then(|| rng.below(5)))),
         }
+    }
+
+    /// Moving nearer than its band to the hero at `hero`, it is steered to its own place `here`
+    /// mirrored about the hero's, as far again (twice its place less the target's), staying in
+    /// the sub-state 2, and counts a tick of the mirror's (`+0x12B`, `0x4E4677`–`0x4E46BB`).
+    fn mirrored(&mut self, here: Spot, hero: Spot) -> Pursues {
+        self.stepped = true;
+        self.mirrors = self.mirrors.wrapping_add(1);
+        Pursues::StepsBack(here + (here - hero))
     }
 
     /// Whether it comes on at a run (#2489): in [`RUNS_IN`] cases of 11 as it decides
@@ -3587,6 +3655,9 @@ impl Mind {
         self.backs = 0;
         self.placing = None;
         self.stepped = false;
+        // The state 8's decision clears the step's counters (`0x4DC4B5`–`0x4DC4C3`).
+        self.comes = 0;
+        self.mirrors = 0;
         Pursues::ToMelee(weapon)
     }
 
@@ -4309,6 +4380,14 @@ pub enum Pursues {
     /// `0x4E1E22`–`0x4E1F57`, its upgrade at `0x4E2102`; docs/re/movement.md, "The walk
     /// backwards").
     StepsBack(Spot),
+    /// Moving in its band's sub-state with both of the step's counters above 0, it walks to the
+    /// point at its gait, backwards where `backwards`, and stops within [`STEERED_WITHIN`] of it
+    /// ([`steered_to`], `0x4E4474`–`0x4E4531`, #4401).
+    Steers {
+        to: Spot,
+        runs: bool,
+        backwards: bool,
+    },
     /// Of the heroes' class, moving nearer than its band to its target, it strikes at once by
     /// the choice of its attack's clip, as [`Pursues::Strikes`] does, and sends its target an
     /// order to walk to the point ([`push_off`], `0x4E4589`–`0x4E4672`, #4156).

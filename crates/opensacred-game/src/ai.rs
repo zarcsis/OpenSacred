@@ -2342,6 +2342,30 @@ fn pursue(
                     commands.entity(entity).insert(walk.backwards());
                 }
             }
+            // Steered by the step's counters, at its gait, its walk stopping near the point
+            // (#4401).
+            Pursues::Steers {
+                to,
+                runs,
+                backwards,
+            } => {
+                debug!(
+                    "ai: {entity} is steered to {:.0},{:.0}, {:.0} from {aimed}",
+                    to.x,
+                    to.y,
+                    (hero - here).xz().length()
+                );
+                let to = point(to, here.y);
+                let walk = if runs {
+                    Walk::run(to, way.level, mind.run)
+                } else {
+                    Walk::to(to, way.level, mind.speed)
+                }
+                .within(minds::STEERED_WITHIN);
+                commands
+                    .entity(entity)
+                    .insert(if backwards { walk.backwards() } else { walk });
+            }
             Pursues::GoesBack => {
                 debug!("ai: {entity} {:?} from the fight", Why::GoesBack);
                 let home = point(mind.home, here.y);
