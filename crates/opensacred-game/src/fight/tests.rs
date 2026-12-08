@@ -2079,3 +2079,96 @@ fn the_multi_shot_lowers_every_hit_of_its_bearer_with_a_bow_in_hand_once() {
     // With a sword in hand it lowers nothing.
     assert_eq!(lost_under_multi_shot(true, false, false), whole);
 }
+
+#[test]
+fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_goblin_nothing() {
+    // docs/re/fight.md, "The hero's levels" (seen): on bronze a flying lizard 35 of level 4 that
+    // killed the hero of level 1 earned 1,466; a goblin warrior 76 of level 4 nothing.
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 200.0,
+        defence: 10.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let kill = |(creature, class): (u32, u8)| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Hit>()
+            .add_message::<Kill>()
+            .add_message::<Struck>()
+            .add_message::<crate::voices::Speak>()
+            .add_message::<crate::sfx::Blow>()
+            .add_message::<crate::remarks::Remark>()
+            .add_message::<crate::drops::PileFromHit>()
+            .add_message::<crate::sfx::Play>()
+            .insert_resource(Dice(Rng::of(0, 0, 0)))
+            .init_resource::<Experience>()
+            .init_resource::<crate::statistics::Tally>()
+            .init_resource::<Rules>()
+            .add_systems(Update, resolve);
+        let world = app.world_mut();
+        let health = |current| Health {
+            current,
+            most: 1_000,
+            level: 1,
+        };
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (creature, class),
+        );
+        mind.level = 4;
+        assert!(mind.hostile(), "{creature}");
+        let killer = world
+            .spawn((combat, health(500), mind, GlobalTransform::default()))
+            .id();
+        let hero = world
+            .spawn((
+                combat,
+                health(10),
+                crate::hero::Body::standing(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        world.write_message(Hit {
+            attacker: killer,
+            target: hero,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([100.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+        });
+        app.update();
+        let world = app.world_mut();
+        assert_eq!(world.get::<Health>(hero).unwrap().current, 0);
+        let kills: Vec<Kill> = world.resource_mut::<Messages<Kill>>().drain().collect();
+        assert!(
+            kills
+                .iter()
+                .all(|kill| kill.killer == killer && kill.victim == hero)
+        );
+        kills
+            .iter()
+            .map(|kill| (kill.earns, kill.fixed))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kill((35, 10)), [(true, Some(1_466))]);
+    assert_eq!(kill((76, 2)), []);
+}

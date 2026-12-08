@@ -675,7 +675,8 @@ fn chain(
     killers: Query<(&Follower, &Mind)>,
     rising: Query<(Entity, &Rising, &Transform), With<crate::npcs::Corpse>>,
 ) {
-    for kill in kills.read() {
+    // A player's hero killed rises by its own way (`hero::Fallen`).
+    for kill in kills.read().filter(|kill| kill.fixed.is_none()) {
         let Ok((follower, mind)) = killers.get(kill.killer) else {
             continue;
         };
@@ -1766,6 +1767,7 @@ mod tests {
                     level: 3,
                     rank: crate::fight::Rank::Common,
                     earns: false,
+                    fixed: None,
                 });
             }
             let rises = Rng::of(seed, 0, 0).below(2) == 0;
