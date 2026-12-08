@@ -14,7 +14,8 @@
 //! is the slot of that class's art for what the creature holds (`opensacred_rules::arts::action`),
 //! the hell golems' and the minimummies' `Attacke` their own (`casts::attacke_slot`, #3428),
 //! of the creature's own model (its `*_SPECIAL_MULTI_*` and `*_SPECIAL_HHIT_*`), played once at
-//! its attack speed; its level in play `⌊L/5⌋ + 1`, times the balance's factor for a boss or a
+//! its attack speed, or at the rate 1.0 of the generic `Hardhit` 1001 and `Attacke` 1002 (#4601);
+//! its level in play `⌊L/5⌋ + 1`, times the balance's factor for a boss or a
 //! champion (`0x580A10`), and its strikes carry the art's factor at that level, halved for two
 //! blades (`0x4EA3F0`). An `Attacke` strikes its target at each of its clip's hit points while
 //! the target stands within the two creatures' reach and 45; a `Hardhit` once, at its clip's hit
@@ -149,6 +150,8 @@ fn start(
 ) {
     for (entity, order, mind, rank, arms) in &ordered {
         commands.entity(entity).remove::<Ordered>();
+        // Not followed (#4625): the executor's turn of its maker to its target as the art starts,
+        // the type 701's `Attacke` 1002 by the vector turned by −0.79 rad.
         let (Some(kind), Some(style)) = (casts::executor(mind.creature), arts::style(order.art))
         else {
             continue;
@@ -207,7 +210,11 @@ fn start(
                 (Style::Kick, Some(point)) => {
                     ScriptClip::kick(slot, action.fixed.then_some(action.rate), point)
                 }
-                _ => ScriptClip::art(slot, style == Style::Hardhit),
+                _ => ScriptClip::art(
+                    slot,
+                    style == Style::Hardhit,
+                    action.fixed.then_some(action.rate),
+                ),
             },
         };
         if order.art == casts::ICE_DRUIDS_BFG {
@@ -332,6 +339,8 @@ fn strike(
         if health.current == 0 {
             continue;
         }
+        // Not followed (#4625): an `Attacke` whose target is gone takes the next hostile creature
+        // within the reach and 45, turning to it.
         let strikes = match makes.style {
             Style::Attacke => {
                 let target_size = target_mind
@@ -1436,6 +1445,118 @@ mod tests {
                 target: Entity::PLACEHOLDER,
                 ..volley
             })
+        );
+    }
+
+    #[test]
+    fn a_701_makes_the_generic_attacke_and_hardhit_at_the_rate_1_and_strikes_by_their_styles() {
+        let record = |id| opensacred_data::tables::WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [0.75, 0.05],
+            value_58: [0.0, 0.0],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 4,
+            flags: 0,
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::arts::HeroArts {
+                tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: Vec::new(),
+                    weapon_arts: vec![record(1001), record(1002)],
+                }),
+                ..default()
+            })
+            .init_resource::<fight::Rules>()
+            .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
+            .init_resource::<Struck>()
+            .add_message::<fight::Hit>()
+            .add_message::<ArtHit>()
+            .add_systems(Update, (start, strike, collect).chain());
+        let target = |x| {
+            (
+                GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0)),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 2,
+                },
+            )
+        };
+        let near = app.world_mut().spawn(target(20.0)).id();
+        let far = app.world_mut().spawn(target(5_000.0)).id();
+        let maker = |art, target| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (701, 2),
+            );
+            mind.level = 12;
+            (Ordered { art, target }, mind, GlobalTransform::default())
+        };
+        let attacke = [near, far].map(|target| app.world_mut().spawn(maker(1002, target)).id());
+        let hardhit = app.world_mut().spawn(maker(1001, far)).id();
+        app.update();
+        // Each its executor's clip at the rate 1.0: 1002 holding nothing 210, 1001 the action
+        // 4's.
+        let level = app
+            .world()
+            .resource::<fight::Rules>()
+            .creature_spell_level(12, fight::Rank::Common);
+        let factor = arts::factor(&record(1002), level);
+        for (maker, art, style, slot) in [
+            (attacke[0], 1002, Style::Attacke, 210),
+            (attacke[1], 1002, Style::Attacke, 210),
+            (
+                hardhit,
+                1001,
+                Style::Hardhit,
+                crate::motions::Slots::attack_slot(0),
+            ),
+        ] {
+            let makes = app.world().get::<Makes>(maker).unwrap();
+            assert_eq!((makes.art, makes.style, makes.level), (art, style, level));
+            assert_eq!(makes.factor, factor);
+            let clip = app.world().get::<ScriptClip>(maker).unwrap();
+            assert_eq!((clip.slot(), clip.rate()), (slot, Some(1.0)));
+        }
+        for n in 0..3 {
+            for creature in [attacke[0], attacke[1], hardhit] {
+                app.world_mut().write_message(ArtHit { creature, n });
+            }
+        }
+        app.update();
+        // 1002 strikes its target within the reach and 45 at each hit point, the far one never;
+        // 1001 once, at its first, whatever the distance.
+        let struck: Vec<_> = app
+            .world()
+            .resource::<Struck>()
+            .0
+            .iter()
+            .map(|hit| (hit.attacker, hit.target, hit.share, hit.art, hit.kind))
+            .collect();
+        let hit = |by, on| (by, on, factor, Some(level), fight::Kind::Art);
+        assert_eq!(
+            struck,
+            [
+                hit(attacke[0], near),
+                hit(hardhit, far),
+                hit(attacke[0], near),
+                hit(attacke[0], near)
+            ]
         );
     }
 

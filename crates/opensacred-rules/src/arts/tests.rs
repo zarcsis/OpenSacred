@@ -829,8 +829,9 @@ fn the_other_classes_arts_play_their_executors_clips() {
     assert_eq!(slot(9, Style::Attacke, 1), Some((211, true, None)));
     assert_eq!(slot(9, Style::Rundum, 1), None);
     assert_eq!(slot(9, Style::Hardhit, 1), None);
-    // The Mage has none, and the bows shoot.
-    assert_eq!(slot(3, Style::Attacke, 1), None);
+    // The Mage's executor has the generic `Attacke` at 1.0 and no `Rundum`; the bows shoot.
+    assert_eq!(slot(3, Style::Attacke, 1), Some((211, true, None)));
+    assert_eq!(slot(3, Style::Rundum, 1), None);
     assert_eq!(slot(5, Style::Attacke, 7), None);
 }
 
@@ -881,9 +882,40 @@ fn an_arts_action_plays_its_classs_clip_for_what_it_holds() {
     assert_eq!(slot(2, Style::Rundum, 3), Some((222, 1.0)));
     assert_eq!(slot(2, Style::Hardhit, 1), Some((202, 1.0)));
     assert_eq!(slot(2, Style::Hardhit, 8), Some((207, 1.0)));
-    // With a bow the arts are shots; the Mage's executor is not read.
+    // With a bow the arts are shots.
     assert_eq!(action(1, Style::Attacke, 7), None);
-    assert_eq!(action(3, Style::Attacke, 1), None);
+    assert_eq!(action(3, Style::Attacke, 7), None);
+}
+
+#[test]
+fn the_generic_hardhit_and_attacke_play_their_executors_clips_at_the_rate_1() {
+    // The specials order them as themselves (#4601): `0x50CD10` makes them its own.
+    assert_eq!(style(1001), Some(Style::Hardhit));
+    assert_eq!(style(1002), Some(Style::Attacke));
+    assert_eq!(style(1000), None);
+    // 1002 by the class held, 0 210, 4 214, 5 215, else 211, at the blend 0.25.
+    for (class, slot) in [
+        (0, 210),
+        (1, 211),
+        (2, 211),
+        (3, 211),
+        (4, 214),
+        (5, 215),
+        (8, 211),
+    ] {
+        let attacke = action(3, Style::Attacke, class).unwrap();
+        assert_eq!(attacke.clip, ArtClip::Slot(slot), "{class}");
+        assert!(attacke.fixed && !attacke.cast, "{class}");
+        assert_eq!((attacke.rate, attacke.blend), (1.0, 0.25), "{class}");
+    }
+    // 1001 the action 4's clip, whatever the class, at the blend 0.5.
+    for class in [0, 1, 2, 4, 5, 8] {
+        let hardhit = action(3, Style::Hardhit, class).unwrap();
+        assert_eq!(hardhit.clip, ArtClip::Attack, "{class}");
+        assert!(hardhit.fixed, "{class}");
+        assert_eq!((hardhit.rate, hardhit.blend), (1.0, CLIP_BLEND), "{class}");
+    }
+    assert_eq!(action(3, Style::Rundum, 1), None);
 }
 
 #[test]
