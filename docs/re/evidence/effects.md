@@ -681,3 +681,825 @@ The claims it bears: docs/re/effects.md, "The Vampiress's casts".
 - The game's white disc stood over her figure at 2.6 and 2.8 s alone; the frames before and after them were alike in both, the ribbons among them.
 
 The claims it bears: docs/re/effects.md, "The Vampiress's casts".
+
+## The offsets' frames probed
+
+**Seen** 2026-12-05 for #4224 in the running original under the driver of #448: the Mage's all-arts save at 4133,2657 at 12:00 under the god mode, a hostile goblin warrior 76 of level 1 spawned at −2,+2 or −3,+3 and held by the driver's `hold`.
+- The purgatory (23) made at her place went from (221826, 142616) to (221790, 142651) in 0.832 s toward the goblin at her lower left, 60.4 world units a second along the screen's horizontal (`0x5A79D0` probed at each frame).
+- The ice splinters (34) on the goblin took the line to it as (−82.09, 0) in the frame, the goblin 124.5 world units off along the screen's horizontal, and their four directions (−0.983, 0.182), (−1, 0), (−0.983, −0.182) and (−0.934, −0.357) (`0x525A78`, `0x525B3A` and `0x525B62` probed).
+- The Daemon's 1103 (in 1100's form) on the goblin took its line as (−83.03, 0, 0.19) in the frame (`0x51AF7E` probed).
+- His breath 1102 (in 1098's form) laid its wall's lines at one frame position along its way and each tick 30 to 34 farther along the frame's second axis, the first 32.8 of it, 31.5 world units along each of the world's x and y (`0x5B3E39` probed).
+
+The claims it bears: docs/re/effects.md, "The frames of the offsets about a point".
+
+## The flights' speeds in the frame probed
+
+**Seen** 2026-12-05 for #4229 in the running original under the driver of #448: the all-arts saves at 4133,2657 at 12:00 under the god mode, a hostile goblin warrior 76 of level 1 held by the driver's `hold`; each object's frame position and world place probed at each of its moves, the setups in the entries of each object.
+Every flight went its speed in the frame in three dimensions, and its world place followed by 1.516 world units a frame unit across the screen and 1.356 up or down it.
+The speeds: the souls' 148 to 150, the hell disk's 247 to 250 (355 to 369 world units a second across the screen), the guard's fire 70's 250 (375 across), the breath's 149 at its start (226 across, 199 down) and the arrows' 600 (910 across).
+
+The claims it bears: docs/re/effects.md, "The frames of the offsets about a point".
+
+## The dome and the skull turned beside the game's
+
+**Seen** 2026-12-05 for #4287 and #4288 in the running original under the driver of #448, beside `opensacred-game` through its remote control: the all-arts saves at 4133,2657 at 12:00, the zoom 1; the Dwarf's burrowing and the Vampiress's 1033 in her night form of the level 1 on a goblin held at −2,+2.
+- The original's dome, its clock probed at its draw (`0x7B99D0`, `+0x20A0`) at 1.52, 1.92, 2.34, 2.77 and 3.15, showed the outline of the file's model mirrored in `y` and turned by `0x653790` of the clock, its upper edge within 1.9 to 6.4 pixels on the mean of the outline so computed and 6.1 to 9.6 of the outline turned an eighth less or not mirrored.
+- The game's dome, its model's rotation read through the remote protocol at 1.46, 1.47 and 1.49, showed the outline turned an eighth less, within 6.7 to 7.5 pixels against 9.2 to 9.6 of the original's, a hexagon where the original's at 1.52 had some ten corners.
+- The skull's heading, probed at its draw (`0x7A6040`, `+0x38`), went from (−0.06, 0.00, 1.00) to (−0.99, 0.00, 0.12) over its first 0.4 s and on down to (−0.95, 0.00, −0.32), so that it flew to the screen's left, its face to the left showing its eye's hollow and its jaw.
+- At the same heading, its turn −1.556, the game's skull showed the thin red crescent of its crown's side, as the model turned by `skull_turn` alone shows it.
+
+The claims it bears: docs/re/effects.md, "The turns about the upright and the quads' sides"; docs/re/effects.md, "The flying skull".
+
+## The icebergs' turns beside the game's
+
+**Seen** 2026-12-05 for #4294 in the running original under the driver of #448, beside `opensacred-game` at `1b02d1d8` by its remote protocol: the Mage's all-arts save at 4133,2660 at 12:00 under the god mode, the zoom 1, her ring of frost 35 made on herself and both worlds paused 4.5 s after the order; the original's eight icebergs' turns `+0x20AC` written by a second Frida session, the game's models' rotations by the remote protocol.
+With every iceberg at the frame's turn 0, π/4 and π/2 in the original and the game's turned by Bevy's `k·π/8` for `k` from 0 to 15, the two front icebergs, whose silhouettes match best, matched the original's best at `k` 2, 4 and 6 for the three turns, the frame's angle and an eighth more (an intersection over union of 0.71 to 0.81), and less at `k` 0, 2 and 4 (0.57 to 0.74).
+The Dwarf's mine (his 56, the same setup at the zoom 0.5, its system moved off him), a squat dome whose button lies on its upright, showed too little of its turn to tell.
+
+The claims it bears: docs/re/effects.md, "The turns about the upright and the quads' sides".
+
+## The Daemon's blast beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's charge 1091 at the level 10 in his form 1094 by a goblin.
+In both a white fountain of sparks and pale twirls on the ground about the Daemon where his charge landed.
+
+The claims it bears: docs/re/effects.md, "The Daemon's blast".
+
+## The holy light beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Seraphim's new game in the chapel of 50,39, her spell 15 at the level 5 on a goblin.
+In both a soft white column rising out of the frame with sparks climbing it, over a cyan glow and the turning symbol, alike in breadth, both narrowing as they faded.
+
+The claims it bears: docs/re/effects.md, "The holy light".
+
+## The blades of light beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Seraphim's new game in the chapel of 50,39, her spell 17 at the level 5.
+In both the ring and the two spirals rising about her as stacked rings of blue dots, alike in size; their bright pixels' mean (163, 169, 225) in the original's frames and (139, 148, 215) in the game's.
+
+The claims it bears: docs/re/effects.md, "The blades of light".
+
+## The lightning beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Seraphim's new game in the chapel of 50,39, her spell 13 at the level 5 on a goblin.
+In both three slanting blue zigzags rising out of the frame from the goblin, a white flash at their foot and a shower of blue-white sparks after.
+
+The claims it bears: docs/re/effects.md, "The lightning".
+
+## The lightning timed beside the game's
+
+**Seen** 2026-12-04 for #4086 and #4118 by `tools/game/arts.py capture` (#4119's time base) in the running original and in `opensacred-game`: the Seraphim of `all-arts-seraphim` at 4133,2657 by day, a goblin warrior 76 of level 1 at −2,+2 held, `arts make 13` on it; frames at 1.4, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0 and 3.4 s after the order.
+The original's bolts at 2.2 s and none at 2.0 s, its action's sub-state 4 polled at 2.11 s; the game's bolts at 2.0 s.
+The shower about the goblin in both from 2.4 to 3.0 s, gone in both by 3.4 s.
+The original's goblin kept its health and the game's died, so that their deaths were not compared.
+
+The claims it bears: docs/re/effects.md, "The lightning".
+
+## The light beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Seraphim's new game in the chapel of 50,39, her spell 20 at the level 5 on herself.
+In both a pale blue-white glow about her head and raised arms, alike in size.
+
+The claims it bears: docs/re/effects.md, "The light".
+
+## The fire skin beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 24 at the level 5 on herself.
+In both flames rising about her feet over an orange glow, alike in size.
+
+The claims it bears: docs/re/effects.md, "The fire skin".
+
+## The skin of lava beside the game's
+
+**Seen** 2026-11-05 for #2042 in the running original under the driver of #448, beside `opensacred-game`: the Mage's start, her spell 24 at the level 10.
+In both the Mage orange all over under her flames, her hood with her; her staff not told apart under the flames in front of it.
+
+The claims it bears: docs/re/effects.md, "The fire skin".
+
+## The overlays on the Mage's staff
+
+**Seen** 2026-12-03 for #4078 in the running original under the driver of #448, beside `opensacred-game`: the comparison of every combat art, the Mage of level 1 by day.
+The original's staff orange-red under the fire skin 24, blue-silver under the quickening 27, and under the water form 4 gone with the body but for its shadow and a faint tip; the game's staff black under 24.
+The game's lava looked the brighter of the two, its pulse of the same grey (not measured apart from the flames in front of it).
+
+The claims it bears: docs/re/effects.md, "The fire skin"; docs/re/effects.md, "The light strikes".
+
+## The gust at the Mage's start
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 28 on herself at the start, on grass; a probe at `0x788D9B`.
+The colour handed to the start was `0xFF304010`.
+In both a dark green swirl of dust widening and rising about her.
+
+The claims it bears: docs/re/effects.md, "The gust".
+
+## The battle fog at the Dark Elf's start
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Dark Elf's new game, her trap 1053 at the level 5 on a goblin; a probe at `0x770A02`.
+Four starts at the trap's landing, each of the variant (`+0x3C`) 0, the level 5 and the factor 1.
+In both grey fog billowing up over the trap's cells, alike in size and colour.
+
+The claims it bears: docs/re/effects.md, "The battle fog".
+
+## The banishing circle's runes beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 16 at the level 5.
+In both glowing red runes on the ground about her with an orange bar of light rising from each, alike in place and size.
+
+The claims it bears: docs/re/effects.md, "The banishing circle's runes".
+
+## The fire spiral reaching a goblin
+
+**Seen** 2026-12-05 for #4217 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage at 4133,2657 by noon, a goblin held at −2,+2, the fire spiral made.
+At 1.2 and 1.5 s after the order the original's fire spread to the goblin on her left, which it struck at 1.06 s; the game's stayed a round blob about her, not reaching the goblin.
+
+The claims it bears: docs/re/effects.md, "The fire spiral".
+
+## The fire spiral beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 11 at the level 5.
+In both the five flames' fires merged into a white-hot blob about her at first, then a ring of fire about her as they spread, alike in size.
+
+The claims it bears: docs/re/effects.md, "The fire spiral".
+
+## The purgatory beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 23 at the level 5 at a goblin.
+In both a golden column of light rising out of the frame from a fire, alike in breadth and place, as it went from the goblin to the Mage.
+In the original the Mage showed inside the fire where it stood on her, as if drawn over its flames; in the game its flames in front of her covered her.
+
+The claims it bears: docs/re/effects.md, "The purgatory".
+
+## The hail of meteors beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 26 at the level 5 at a goblin, by day.
+In both streaks of fire falling from the upper left onto the goblin, alike in slant and length, and dark craters left on the ground.
+The original's smoke lay over the place as a light grey haze; the game's showed darker.
+
+The claims it bears: docs/re/effects.md, "The hail of meteors".
+
+## The meteors' heads timed beside the game's
+
+**Seen** 2026-12-05 for #4217 in the running original under the driver of #448 and in `opensacred-game`: the Mage at 4133,2657 by noon, the spell of level 1 at a goblin, three meteors; frames every 0.1 s from 1.3 to 2.8 s after the order.
+The rock's red head at the foot of the fire's streak as a meteor fell in both, the original's at 1.90 to 2.20 s and the game's at 1.91 and 2.40 s; the meteors' waits of up to 0.8 s are rolled in each game (**estimate**).
+The original's falling streaks showed in these frames as strings of separate puffs, the game's as one even streak.
+
+The claims it bears: docs/re/effects.md, "The hail of meteors".
+
+## The ring of frost beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 35 at the level 5, by day.
+In both white strikes of light flickering down at the objects' places, then white icebergs standing there over a glow, alike in size and place.
+
+The claims it bears: docs/re/effects.md, "The ring of frost".
+
+## The ring of frost's icebergs lit
+
+**Seen** 2026-11-23 for #3169 and #3601 in the running original under the driver of #448: the Mage of level 1 at her start, 3292,2508, at 12:00, 35 of the level 1 by `arts make` on herself, six frames 0.5 s apart.
+Four icebergs about her, tall white spires lit near white on their faces toward the upper left and pale blue-grey in their folds, with white sparks about their feet.
+
+The claims it bears: docs/re/effects.md, "The ring of frost".
+
+## The chain lightning beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Mage's new game, her spell 33 at the level 5 at two goblins on open ground, by day.
+In both a thin bright bolt from her hand to the goblin between a glow at her hand and a bright glow and sparks at the goblin, alike in place and size.
+
+The claims it bears: docs/re/effects.md, "The chain lightning".
+
+## The lost souls beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Wood Elf's new game, her spell 41 at the level 5 by two goblins, by day.
+In both green balls of light trailing green dots, alike in colour and size, rising from her in a fan and curving about as their headings turned.
+
+The claims it bears: docs/re/effects.md, "The lost souls".
+
+## The lost souls' flight probed
+
+**Seen** 2026-12-05 for #4229 in the running original under the driver of #448: `load all-arts-wood-elf` at 4133,2657 at 12:00 under the god mode, `arts make 41` on herself, once with a goblin warrior 76 held at −3,+3 and once with none; `0x5A8543` probed, after the homing's `0x5AA330`, at each move of each soul.
+- Each soul's position went 148.4 to 149.9 frame units a second in three dimensions, and a soul near the ground about 143 a second in the frame's plane, 205 to 218 world units a second.
+- With none to home on, the aims of a soul's runs spread over 98.8 along the frame's first axis and 100.7 along its second, their height fixed at 58.82, her neck's.
+
+The claims it bears: docs/re/effects.md, "The lost souls".
+
+## The choir at the Daemon's start
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, his spell 66 at the level 5 on two goblins, by day.
+The original's frames showed its strikes on the goblins, 37 a second, but its dark look hard to tell among the lilac lights behind them (#2063); the game's showed the shadow under each goblin.
+
+The claims it bears: docs/re/effects.md, "The choir".
+
+## The choir's disc beside the game's
+
+**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original and in `opensacred-game`: `load all-arts-daemon` at 12:00, the spell 66 at the level 1 on a goblin warrior held two cells off, frames from 0.2 to 6.0 s; at 4133,2657 and at 4133,2660, by `cell 4132,2659` and `go +1,+1`.
+The dark disc under the goblin showed in part by 1.4 s and whole by 2.0 s in both games, alike in size and darkness, its summed darkening within a few per cent.
+
+The claims it bears: docs/re/effects.md, "The choir".
+
+## The magic bars at the Daemon's start
+
+**Seen** 2026-11-04 for #1964 and #2063 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game by day, `cell-info` about his cell 352,1722.
+The row of lilac lights along the south-west edge of his starting platform was eleven objects 854, one a cell from 344,1727 to 354,1727.
+The game's frames showed the same row, alike in place, height and colour.
+
+The claims it bears: docs/re/effects.md, "The magic prison".
+
+## The bubble prison at the Daemon's captive
+
+**Seen** 2026-11-16 for #2750 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, the captive Seraphim of quest 209 about 3782,99 in the sector 58,1.
+His tree made the object 853 at its start about her; the death of her guard `res:17435` removed it.
+In both the violet column about her, its glow on the ground, and its last ring rising out of it and starting again.
+
+The claims it bears: docs/re/effects.md, "The bubble prison".
+
+## The fear beside the game's
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, his spell 67 at the level 5 by two goblins, by day.
+In both five tall golden columns of light about him, each over an orange glow, with golden rings spreading from their feet over and over, alike in place, size and colour.
+
+The claims it bears: docs/re/effects.md, "The fear".
+
+## The scripts' Pong at its court
+
+**Seen** 2026-11-04 for #2008 in the running original under the driver of #448: the Daemon's new game, the hero at (5398, 5147) and (5406, 5165); the experience traced at `0x549520`.
+The two bats showed as lilac boxes about four cells long across the court's ends and the ball as a blue-white glow between them, the court's walls about it.
+With the hero standing still behind his bat, it returned five balls in 150 s, each of 100 experience, the others passing it.
+
+The claims it bears: docs/re/effects.md, "The scripts' Pong".
+
+## The big demon's summoning at its lair
+
+**Seen** 2026-11-04 for #2006 in the running original under the driver of #448, beside `opensacred-game`'s frames at the same cell and times: the Daemon's new game, the hero at (6063, 2513), the lair's script run.
+A circle and a five-pointed star of orange glows on the ground about the lair's middle, each moving end white-hot, the circle drawn clockwise on the screen, all gone about 10 s after the script; the star's point toward the viewer and a side across the screen below its middle.
+The game's alike in size, colours, the circle's way and time and the moving ends.
+
+The claims it bears: docs/re/effects.md, "The big demon's summoning".
+
+## The emerging glow of quest 74's demon
+
+**Seen** 2026-11-22 for #3074 in the running original under the driver of #448: the Seraphim's new game, `god on`, the hero at 6059,2509, the fill's undead about it killed until none rose, `script HornTot74`, which made the big demon 53 at 6063,2514; probes at `0x44ADA7` of the object, its `+0x68` and its `+0x6C`, and at `0x44ADD7`; frames at about 0.1, 0.5, 1.5, 2.5, 3.2, 3.5, 4.5, 6, 7.5 and 8.5 s; three runs, two with the clock set to 12:00 and one to 00:00.
+- The level was stepped at the object's updates, one every 0.100 s or 0.117 s (77 steps in 499 draws), up by 0.030 or 0.035 and down by 0.020 or 0.0233; the phase became 1 at 3.37 s and at 3.43 s after the first draw, and the last draw came at 8.41 s and at 8.43 s.
+- The model's pass (`0x44ADD7`) was reached in no frame of the phase 0 and once in every frame of the phase 1.
+- In the phase 0 the figure was a flat grey through which the ground showed, brighter in steps where its parts overlapped: at a level of 0.44 the most pixels brighter than the frame before by 112 in each channel (3,634), a second group by 224 (466); at 0.96 one white silhouette.
+- In the phase 1 the white silhouette at 1.0 gave way to the body in its own colours under a pale wash at 0.49 and nearly its own colours at 0.19.
+- Paused (`pause on`) at levels of 0.59 and 0.60, the level stood for 2.2 s while the draws went on.
+- The ground there was as dark at 12:00 as at 00:00 (a patch's mean (13.4, 13.1, 11.5)).
+
+The claims it bears: docs/re/effects.md, "The emerging glow".
+
+## The blood fountain at the wolves' deaths
+
+**Seen** 2026-11-04 for #1964 in the running original under the driver of #448: the Daemon's game, its options' "Display of violence" ticked for the check and unticked after it; wolves 588 killed by the driver, the maker `0x4E87E0` and the system's start traced.
+The wolves made the 908 at a few of their deaths.
+The option also left blood on the ground under the dead and the struck: the dead's puddle 907 and scattered drops, which the frames' clutter of corpses kept from comparing with the fountain's drops.
+
+The claims it bears: docs/re/effects.md, "The blood fountain".
+
+## The big demon's death at 3250,2500
+
+**Seen** 2026-11-11 for #2537 in the running original under the driver of #448, beside `opensacred-game`'s frames of the same death: a big demon 53 killed by `kill` at 3250,2500.
+A white glow at its body and orange writhing rays rising from it one after another; the game's alike in the glow and the rays.
+
+The claims it bears: docs/re/effects.md, "The big demons' death".
+
+## The butterflies of a barrel
+
+**Seen** 2026-11-21 for #3023 in the running original under the driver of #448: the Seraphim, `script Fass_gesoffen2203` run, frames every 0.6 s.
+Blue butterflies by her head, gone between 74.6 and 75.7 s after the call.
+They had been seen for #2889 on 2026-11-19 as well.
+
+The claims it bears: docs/re/effects.md, "The butterflies over a head".
+
+## The blood splashes about the struck
+
+**Seen** 2026-11-17 for #2773 and #2776: a frame of the original sent by the maintainer, and a run of the original under its driver beside `opensacred-game`: the Seraphim's start, a goblin of the type 76 beside her, the zoom 1; `0x76B060` and `0x7A5C30` traced.
+- The maintainer's frame showed small red blobs scattered on the floor about a wounded soldier.
+- Each blow that bled started its splashes 0.43 s after it, a miss none; they fell about the struck one's feet, the hero's own too.
+- Flat red blobs, their pixels' mean colour (157, 8, 6) on the grey floor, a blob 7 pixels wide and 3 high at the median, a system's blobs within about ± 45 by ± 20 pixels.
+- The game's blobs as flat, their mean (155, 9, 7), 6 pixels wide at the median, falling as soon after the blow (its bleed's 0.425 s), under the hero as under the goblin; their width to their height 1.59 against the original's 1.86 over a frame.
+
+The claims it bears: docs/re/effects.md, "The blood splashes".
+
+## The lava dragon's fire at 12,74
+
+**Seen** 2026-11-05 for #1964 in the running original under the driver of #448: the Daemon's game at the sector 12,74.
+Its lava dragon breathed at the Daemon beside its mouth, a white-hot jet from the mouth along its heading and white flames standing under it, as the game's did.
+The dragon 52 by the start had kept its AI's state 0 by the Daemon, struck too, and walked off.
+
+The claims it bears: docs/re/effects.md, "The dragons' fire".
+
+## The spit's landings probed
+
+**Seen** 2026-12-05 for #4229 in the running original under the driver of #448: `load all-arts-seraphim` at 4133,2657 at 12:00 under the god mode, a giant spider 55 of level 10 spawned hostile at +5,−5; `0x4E5C24` probed at each spit's making and `0x5A7145` at each move of its arc.
+Six spits, their facings world vectors toward her such as (−269, 268) and (−262, 17), their ends 302.8 to 398.1 frame units off.
+Each landed within 1 to 2 % of its end put on the ground through the frame and within 0.1° of its angle, the arc's share ending at 1.007 to 1.016.
+One landed 476.3 world units off at 173.25°, where the frame puts its end at 470.8 and 173.15°, and a way laid in the world's frame at 492.8 and 176.29°.
+
+The claims it bears: docs/re/effects.md, "The creatures' spit".
+
+## The lava bursts at 12,74
+
+**Seen** 2026-11-05 for #1964 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's game at the sector 12,74; the bursts traced at `0x79F160`.
+Bursts every few seconds, and small flames standing on the lava and on the rock about it.
+The game's rocks of lava arced out of the pool with their glows and trails about once a second, small fires on the lava where they left and on the rock where they landed.
+
+The claims it bears: docs/re/effects.md, "The lava bursts".
+
+## The dryad ghosts' dummies at 16,79
+
+**Seen** 2026-11-22 for #3161 and #3443 in the running original under the driver of #448: the Seraphim at the level 12 at the sector 16,79 among the dryads' ghosts; the dummies' cells read, a strike trace, a probe at `0x5A9B87`.
+- The dummies 1537 and 1547 left their cells 1076,5093 and 1076,5098 and went round the hero's cell 1071,5095 within 2 s, cell by cell as their ghosts circled her.
+- The dummy 1515, its ghost hunting the hero, went from 1081,5126 in the sector 16,80 to 1081,5114 in 16,79 as she was put across that border, and circled her there.
+- The dummies stood at the AI's state 0 with the hero beside them.
+- The pointer some 30 to 60 pixels above a ghost's dummy's place showed the attack's sword, at its place and 90 above the arrow; clicks there sent the hero's strikes at the dummies, one at 1537 of no damage and one at 1547 of 18, whose health then came back by its regeneration.
+- Struck, the dummies took the flags word's bit 1 and the AI's state 4 with the hero their target (`0x9000001`, where `0x9000000` before).
+- The dummies' strikes reached her about once a second each, one of 63 against her at the level 12 from a dummy of the level 42, the god mode off for 4 s.
+- The driver's `kill` killed the dummies 1537 and 1547: the probe at `0x5A9B87` was reached for each in the frame after their deaths, their ghosts' glows were gone within 0.5 s, the dummies were hidden (the sub-mode 3) without a body, and each gave the hero some 420 to 500 experience.
+
+The claims it bears: docs/re/effects.md, "The dryad ghost".
+
+## The dryad ghosts beside the game's
+
+**Seen** 2026-11-05 for #1964 in the running original under the driver of #448, beside `opensacred-game`: the Seraphim's game at the sector 16,79.
+The dummies of neither game showing or stirring; in both a green glow trailing blue dots that rose and flew at the Seraphim within some six cells and circled about her head, striking her.
+
+The claims it bears: docs/re/effects.md, "The dryad ghost".
+
+## The Dwarf's mines beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Dwarf's new game, his spell 56 at the level 5.
+- The mines going off after their 30 s: in both a white and orange fireball over each mine, and a dark round scorch left on the ground where it lay.
+- The Dwarf laying his mines as he walked: in both a small dark dome with a red button lying where each was laid, and in the game blue tongues spread about his feet.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's mines".
+
+## The mines' sign measured beside the game's
+
+**Seen** 2026-12-05 for #4218 in the running original under the driver of #448, beside `opensacred-game`: the all-arts Dwarf at the arena by noon, a goblin held, 56 at the level 1, the world paused 3, 4.5 and 6 s after the order; the original's sign read and hidden by a second Frida session that stood in for its draw `0x7BA830`, the game's read from a save of the paused world and its tongues' mesh hidden over BRP; the frame with the sign less the frame without it taken as the light it adds.
+- The tongues the same in both: 205 to 206 living, one mine laid at once and none after, as he stood within 50 of it; on the circle of 25 about the origin at the height 0, along the arc from 0 to 288° from the screen's right toward the viewer, their tips pointing out within ±0.1; their sizes from 2 to 16, some 9 on the mean, their lives across the ramp's 256.
+- The ring's centre fitted to the light it adds lay within 1.2 pixels of each other in the two games.
+- The light it adds, the three channels summed: about the hero 165 to 206 thousand in the original against 204 to 212 thousand in the game; with the sign moved off him by (−40, 110) of the models' frame in both, some 411 thousand against 480 thousand.
+- By sectors of 30° from the screen's right toward the viewer, the light about him in thousands, the original's then the game's: 18.2 and 22.0, 25.4 and 31.2, 19.9 and 43.6, 19.0 and 23.9, 20.0 and 17.9, 30.2 and 34.6, 33.3 and 5.1, 17.8 and 27.5, 0.8 and 1.5, 0 and 0.2, 0 and 0, 0.7 and 0.7.
+- The original's all-arts Dwarf faced the screen's right after the save's load and cast without turning, his body over the arc behind him; the game's faced the viewer, his mace held out at his left over the arc there.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's mines".
+
+## The flying skull beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Vampiress in her night form, her 1033 at the level 5 on a goblin.
+In both a small red skull at the head of a trail of orange glows flying from the Vampiress at the goblin; the game's trail shorter and wider.
+
+The claims it bears: docs/re/effects.md, "The flying skull".
+
+## The flying skull's first glow probed
+
+**Seen** 2026-12-05 for #4270 in the running original under the driver of #448: the Vampiress's all-arts save at 4133,2657 by noon under her 1022, 1033 at the level 1 on a held goblin; a second Frida session on the start `0x7A6370` and the run `0x7A5F40`, reading the system's clock `+0x20A0`, its moment of the last emission `+0x2084` and its glows.
+- At the start, the detail 2 (`0x182EE78`), the interval 0.05 s, the layer's life −300 and size −15 a second, the moment 0.
+- At the first run, its clock 0.0144 s, one glow of the life 255 at the skull, and the moment set to 0.0144.
+- No other until the run of the clock 0.0952, which emitted one glow and set the moment to 0.0644.
+
+The claims it bears: docs/re/effects.md, "The flying skull".
+
+## The flying skull's trail beside the game's
+
+**Seen** 2026-12-05 for #4270 by `tools/game/arts.py` in the running original and in `opensacred-game`: the same setup as "The flying skull's first glow probed", frames 0.1 s apart laid side by side at about equal ages of the skull.
+In the first frame the original's skull had a glow at its head where the game's had none, in the second the original's glow was the wider and brighter, and from the third the two trails looked alike.
+In the same frames the original's skull showed its face as it rose from her and the game's its side, a red crescent.
+
+The claims it bears: docs/re/effects.md, "The flying skull".
+
+## The thorns' plants beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Wood Elf's 39 at the level 5 on a goblin.
+In both a green vine of white-hot dots with its spurs over a green glow on the ground.
+
+The claims it bears: docs/re/effects.md, "The thorns' plants".
+
+## The tentacles beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's 65 at the level 5, a goblin killed under it.
+In both a ring of black runes about the Daemon's feet, and at the burst goblin's place five black tendrils over their runes.
+
+The claims it bears: docs/re/effects.md, "The tentacles".
+
+## The thrown balls beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Dark Elf's poison trap 1052 at the level 5 on a goblin.
+In both a green streak thick at its head and dotted at its tail arcing from the Dark Elf's hand over her head to the goblin.
+
+The claims it bears: docs/re/effects.md, "The thrown balls".
+
+## The demon fire beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's 64 at the level 5 by a goblin.
+In both an orange lava ball in a starburst of thin rays over the point.
+
+The claims it bears: docs/re/effects.md, "The demon fire".
+
+## The water's element stone beside the game's
+
+**Seen** 2026-11-19 for #2915 in the running original under the driver of #448, beside `opensacred-game`: the water's stone (827) at the cell 204,3303.
+In both the floating veined element, the zigzags of its signs, the flickering beam and spark and the pale glow about it.
+
+The claims it bears: docs/re/effects.md, "The element stones".
+
+## The scripts' traps in the cave
+
+**Seen** 2026-11-19 for #2916 in the running original under the driver of #448, beside `opensacred-game`: the Seraphim's new game, the god mode on, in the cave of the pill field and at the fences' door.
+- Some 230 balls and twelve faces on the corridors of the cave, the balls beating in step.
+- The hero's experience 30 to 40 at a step onto a pill, and a strike from nobody every second or so while a ghost touched her, the god mode sparing her; after the strikes she glowed green, poisoned.
+- A pill taken, the sector left and come back to: the pill there again.
+- A fence crossing the hero at the door, its glows at both ends, another sweeping farther along the corridor; 296 and smaller numbers over her at each pass; the creatures that wandered into the fences killed.
+- The game's field on the same points of the cave's corridors, its faces gliding along them, its balls eaten for 10 experience each, the faces' strikes; its fences crossing the hero at the door and striking her.
+
+The claims it bears: docs/re/effects.md, "The scripts' traps".
+
+## The scripts' traps through a save
+
+**Seen** 2026-11-22 for #3175 and #3443 in the running original under the driver of #448: the Seraphim in the cave of the pill field, and the Vampiress at the fences' door.
+- Three pills eaten (the experience 0 to 30), a save, and its load through the saves' window, whose log rebuilt 221 pills 892, 12 ghosts 893 and the field 891 among the particle systems.
+- The hero put again on the cells of the eaten pills gained nothing (30 stayed 30), and only after she had gone to another region and come back did a pill there give 10 again (40).
+- At the fences' door a save and its load brought the maker 894 and a flying segment 895 back among the object manager's objects, and the fences swept the corridor across the hero again within seconds of the load; their timers' values were not read.
+- A first such load in another game ended the original's process some 7 s after it (the host's heartbeat lost amid the fences' strikes), which the second did not repeat.
+
+The claims it bears: docs/re/effects.md, "The scripts' traps".
+
+## The gate down's pool in frames
+
+**Seen** 2026-11-28 for #3958 in the running original under the driver of #448: the Underworld campaign's start with the shipped Dwarf (`hero06.pax`), Vilya's dialogue and its button run as a player runs them, so that `tor_beschworen2` made the gate down at 6258,3871; some 20 frames in two runs, four of them 1 to 1.5 s apart while the world ran, the others between short pauses of the driver's `pause` over some 12 s.
+In every frame a dense red pool, its red of many small rings of dots, with small yellow and orange specks scattered evenly through it, and its middle dark, where the smallest rings end black; never all yellow nor all red, and no frame unlike the others; the stones of the gate's statics in front of it hid its near edge.
+
+The claims it bears: docs/re/effects.md, "The hell gates".
+
+## The hell gate's head at 12,79
+
+**Seen** 2026-11-19 for #2917 in the running original under the driver of #448: the hero at 789,5088 before the head of 12,79.
+Two red glows at the stone head's eyes and a pale red cloud before its mouth.
+
+The claims it bears: docs/re/effects.md, "The hell gates".
+
+## Shaddar's slaves in the finale's hall
+
+**Seen** 2026-11-20 for #2919 in the running original under the driver of #448: the Seraphim in the finale's hall among Shaddar's slaves.
+The Seraphim touched by a slave wore the spinning cyan emblem over her head, and her strikes then harmed Shaddar, who took none before.
+
+The claims it bears: docs/re/effects.md, "Shaddar's slaves".
+
+## The zhadum's beams at the sword
+
+**Seen** 2026-11-20 for #2920 in the running original under the driver of #448, beside `opensacred-game`: the Seraphim put about the zhadum by the sword, four of its beams' ends traced.
+- Teleported 13 cells south of it, she was struck by a purple streaming beam from its point through her chest and some 2,800 units on, its end `wp(315508,124461)`; west of it, north of it and south-east of it the ends lay 2,859, 2,846 and 2,713 away along her directions.
+- The driver's `god` did not save her: she fell and rose at her home.
+- The creatures made beside it out of the view died alike, their three beams aimed at the world's origin.
+- A beam from the shape's eye eastward to the cave's wall; the game's beam through the hero by the sword ended within 4 units of the original's.
+
+The claims it bears: docs/re/effects.md, "The zhadum".
+
+## The terror sprinters' aura beside the game's
+
+**Seen** 2026-11-20 for #2921 in the running original under the driver of #448, beside `opensacred-game`: a terror sprinter mage 212 of the level 10 made by the driver beside three sprinters 211.
+The mage's purple circle with its band of black runes about its feet, its legs lit purple; the sprinters' smaller circles showed in the game alone, the original's hidden under their models in its frames.
+
+The claims it bears: docs/re/effects.md, "The terror sprinters' aura".
+
+## The big demon's illusion taken nine times
+
+**Seen** 2026-11-21 for #3059 in the running original under the driver of #448: nine new games of a Seraphim, `take402` run by the driver's `script` in eight and by a click as a player's in one, with probes at the object's making (`0x489050`), at its system's constructor, start, run and draw (`0x7A8826` the matrix, `0x7A8842` the grey), at the objects' draw (`0x5A9C50`) and at `sdk_DESTROY`, and frames at the zooms 1 and 2, by day and by night.
+What each probe and frame showed is told on the note's **seen** lines of "The big demon's illusion": the click's path to the bush, `T`, the bytes at `+0x20A8` and which takings lived, the poses by the clock, the world light by night, the clock under the pause, the matrix and the grey, and the look by day and by night.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's device probed
+
+**Seen** 2026-11-21 for #3318 in the running original under the driver of #448: three takings at the zoom 2 by day, the hero at 2146,2930, `take402` run by the driver's `script`, with a second Frida session's probe of the Direct3D 7 device at the model's draw (`0x40D517` in `0x40D310`, counted within `0x7A87B0`), which in two of them also set the byte `+0x20A8` at the system's start.
+The device's states, stages, transforms and textures, asked at the frames 1, 2, 60, 300, 540, 541 and 800 of two lives, gave the same answers at each of the fourteen, as the note's "The device at its draw" tells them.
+The first taking, in a new game, had no run and no draw of its system in the 40 s probed; in the other two the four bytes at `+0x20A8` read 0 at the start, and each lived its 17.93 s once the probe set the first to 1.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion beside the game's
+
+**Seen** 2026-11-21 for #3059 and #3318 in the running original under the driver of #448, beside `opensacred-game` at the same place and clocks: the zoom 2 by day, the hero at 2146,2930, the game's frame of 1920 by 1080 showing the same ground 1.41 times as large.
+- The same place (the middles of the still net of its hooves 1.3 of the original's pixels apart across and 2.6 up), the same size, parts, turn and poses, the game's frames at 3, 9 and 16 s overlapping the original's at 3.0, 9.0 and 16.0 s most.
+- In a box of 65 by 34 of the original's pixels on the upper part of the still net of the hooves, clear of the quest's line of text, at 9.2 s: the original added (15.9, 8.6, 2.2) on the mean and (69, 34, 11) at the ninth decile, 1.9 in 100 of the box full in red.
+- The game, its model's one mesh drawn three times in the illusion's material, added (33.0, 24.2, 7.5), (140, 113, 33) and 15.0; with its two copies despawned over the remote protocol (18.5, 9.9, 2.5), (79, 39, 11) and 2.6, its veins the original's thin orange lines.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The Daemon's crest probed
+
+**Seen** 2026-11-30 for #3164 in the running original under the driver of #448: the Daemon of a new game in the Underworld under the god mode, his physical form 1097 cast; a probe at `0x7B23A7`; frames from behind, from the side running and standing.
+`T`'s rows were of length 1, the first some 6° off the models' `z`, up; as he stood facing the screen's left, the second (0.98, 0.19, 0.10), toward the screen's right, behind his head, and the third (−0.18, 0.98, −0.03), toward the viewer.
+The crest showed from behind as a narrow upright spike, and from the side as a wide burst over and behind his head, none before his face.
+
+The claims it bears: docs/re/effects.md, "The Daemon's forms".
+
+## The Daemon's forms beside the game's
+
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's fire and energy forms.
+In both the comets whirling in their colour about his head and chest, his crest of rays over his head.
+The tongues of flame about his hands in the original's frames were his form's casts' sights.
+
+The claims it bears: docs/re/effects.md, "The Daemon's forms".
+
+## The light strikes beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Mage's and the Seraphim's starts, their stone skin, quickening and water form, by day and at 22:00.
+- The stone skin's and the quickening's bolts and their glows, white and violet, alike in both.
+- The stone skin's pale glow over the Mage, alike in both; the quickening's blue skin brighter in the game.
+- The water form at the Mage's start at 22:00: a faint translucent figure of light outlines, her head and limbs edged, her staff not told apart, alike in both.
+
+The claims it bears: docs/re/effects.md, "The light strikes".
+
+## The skins' pulse beside the game's
+
+**Seen** 2026-11-06 for #2169 in the running original under the driver of #448, beside `opensacred-game`: the Mage's start at 22:00 and the zoom 2, the quickening made, frames about half a second apart over the pulse; the Seraphim's crusader's strength.
+The quickening's blue streaks over the Mage's own colours rose and fell in both, the bluish pixels' mean from (43, 55, 74) to (82, 101, 135) in the original and from (66, 74, 101) to (93, 109, 151) in the game.
+The crusader's crosses on the Seraphim were faint in both.
+
+The claims it bears: docs/re/effects.md, "The light strikes".
+
+## The shields beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Seraphim's and the Mage's starts at 22:00 and the zoom 2.
+In both the holy shield's pale blue band sweeping about her over its arc on the ground, the shield wall's red walls over their bright ring of glows, and the mana's spring's blue symbol over its glow.
+
+The claims it bears: docs/re/effects.md, "The holy shield, the shield wall, the mana's spring and the regeneration".
+
+## The regeneration's ring measured beside the game's
+
+**Seen** 2026-12-05 for #4217 in the running original under the driver of #448 and in `opensacred-game`: the Mage's regeneration 32 of level 1 on herself by noon, frames from 1.4 to 4.0 s after the order, the light that its ring adds over a frame before it measured in boxes of a 1,024 × 768 frame about her feet.
+- At 4131,2659, under no crown: in the box of 170 × 85 pixels about her at 3.4 s the original's ring added (96.9, 53.8, 54.2) and the game's (100.6, 57.2, 57.9), 4 to 6 per cent more, the two alike in the frames.
+- At 4133,2657, under the faded crown of the tree before her: the game's added 18 per cent more than the original's on her left and 35 per cent more on her right, toward the trunk, the crown's veil dimming the original's where the game's hole about her let it through whole.
+
+The claims it bears: docs/re/effects.md, "The holy shield, the shield wall, the mana's spring and the regeneration".
+
+## The Dark Elf's ward in the maintainer's frame
+
+**Seen** 2026-12-02 for #4036 in a frame of the running original sent by the maintainer: a ward about the Dark Elf standing, the arrowproof by its magenta rings (**estimate**).
+A magenta band crossing behind his legs, at its full strength on either side of them and absent over them; the cyan arc just below it added over his legs; and the band across his waist added over his body.
+
+The claims it bears: docs/re/effects.md, "The Dark Elf's wards".
+
+## The Dark Elf's streaks
+
+**Seen** 2026-12-04 for #4070 in the running original under the driver of #448, in the issue's comparison: the Dark Elf's 1065, 1066 and 1067 made with his blade, frames and the game's log.
+A pale yellow-green ribbon along his blade, its pixels at about 255 in red and green and 120 to 165 in blue over the ground, through 1066 from 0.2 s to 0.9 s after the order, 1065 from 0.2 s to 1.4 s and 1067 at its kick and its hand's blows.
+The log wrote `cWeapon3D::forceVisuals` for each, its `fxRef` the new object's id.
+
+The claims it bears: docs/re/effects.md, "The arts' streaks".
+
+## The Gladiator's streak
+
+**Seen** 2026-11-22 for #3170 and #3443 in the running original under the driver of #448: a Gladiator at the level 1 making 1003 with his sword on a goblin, frames 0.1 s apart.
+A pale blue ribbon swept behind the blade through the art's leap and stroke, over some 0.6 s, each stretch fading behind the blade; nothing of it stood after the clip.
+
+The claims it bears: docs/re/effects.md, "The arts' streaks".
+
+## The arts' streaks by hero
+
+**Seen** 2026-11-23 for #3454 in the running original under the driver of #448: each hero of level 1 under the god mode beside an immortal goblin warrior 76, the arts made by `arts make`, the game's log of `forceVisuals`, frames 0.2 s apart.
+- The Seraphim with her sword 7901 in her right hand and nothing in her left: her 1071 made one object, a pale blue ribbon swept behind the blade; with a second sword 7901 put into her slot 12, her 1071 and then her 1069 each made two objects in the same millisecond, one on each blade, and two ribbons showed; her kick 1072 made none.
+- The Dwarf with his hammer 7909 (its model with both bones): his 1080 made one object and a pale blue ribbon followed the hammer's head; with the hammer 1711 (its model with neither) in his hand, his 1080 made the object and no ribbon showed in eight frames over 1.5 s.
+- Tuktuk 363 of level 5 made hostile beside the Seraphim: each throw of its volleys made an object on the dagger it threw, 0.7 to 0.9 s apart, in the action 8; the frames did not tell a ribbon apart from the hits' flashes on her.
+
+The claims it bears: docs/re/effects.md, "The arts' streaks".
+
+## The dome at the Dwarf's start
+
+**Seen** 2026-11-23 for #3169 and #3601 in the running original under the driver of #448: the Dwarf of level 1 at his start, 3470,2779, the clock held at 12:00, 57 of the level 1 by `arts make` on himself, six frames 0.7 s apart.
+A pale blue translucent dome of large flat facets about him, turning, its facets toward the upper left bright, near white at their brightest, the others grey-blue and nearly clear, so that the highlights moved from facet to facet as it turned.
+`opensacred-game` at the Dwarf's start by noon at 1024 × 768, beside those frames on 2026-11-24, showed its facets toward the upper left brighter and whiter than before #3169.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's burrowing".
+
+## The dome's draws and device probed
+
+**Seen** 2026-12-05 for #4218 in the running original under the driver of #448: the all-arts Dwarf at the arena by noon, 57 at the level 1; a second Frida session hooked on the Direct3D device's setters and draws over the dome's draw `0x7B99D0`.
+- 119 draws of the dome in 119 frames, each with one indexed draw of the lit pass, the FVF `0x152`, and one of the added pass, `0x142`, in that order after the two glows.
+- At the lit pass's draw: the lighting on, the specular off, the blending `SRCALPHA`, `INVSRCALPHA`, the culling `CCW`, the depth write off; the stage 0's alpha the texture's times the diffuse's, its texture transform of two coordinates, the stage 1 off; the world's light the directional white of the direction (0.302, −0.302, −0.905) and the ambient 0.8.
+- At the added pass's draw: the lighting off, the blending `ONE`, `ONE`, the rest as the lit pass's.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's burrowing".
+
+## The dome's passes measured beside the game's
+
+**Seen** 2026-12-05 for #4218, #4226 and #4232 in the running original under the driver of #448, beside `opensacred-game` at one clock: the all-arts Dwarf at the arena by noon, a goblin held, 57 at the level 1, the world paused 2 and 3 s after the order; a second Frida session at the original's draw `0x7B99D0` wrote the game's clock of the dome at the pause, 1.668 and 2.652 s, the brightness `b` 0.443 and 0.802, into the original's, and left out its glows', lit pass's or added pass's calls in turn by popping their arguments in place of the calls; the game's glow, lit meshes and added copies hidden in turn over BRP.
+The light that each added against the frame without the dome, in thousands over 220 by 200 pixels about him, red, green and blue, at the two clocks:
+
+| Pass | Original | Game |
+|---|---|---|
+| The glows alone | (153, 167, 428), (266, 300, 741) | (188, 200, 512), (337, 358, 873) |
+| The lit pass alone | (−167, −225, 602), (−202, −334, 1227) | (−144, −166, 347), (−199, −222, 390) |
+| The added pass alone | (592, 1142, 1141), (1006, 1900, 1930) | (389, 925, 925), (833, 1619, 1624) |
+| The whole dome | (551, 1050, 2077), (984, 1789, 3491) | (167, 415, 1190), (426, 886, 2010) |
+
+- The original's added pass's light in the whole, the whole less the frame without the added pass, was 0.93 to 1.02 of its light alone; the game's whole 0.39 to 0.70 of the sum of its passes.
+- The lit pass's coverage, by a regression of the frame with it on the frame without the dome: 0.38 to 0.44 in the original at `b` 0.802 and 0.41 to 0.44 in the game at 0.847, 0.64 to 0.65 in both in the top band of rows.
+- The lit pass's source colour, the frame's change over the alpha: the mean (69, 52, 159) in the original and (49, 36, 115) in the game, against the texture's mean (78, 62, 177).
+- The game with its sun given the layers 0 and `iso::UNTINTED` over BRP, at 2.717 s: its lit pass (−130, −247, 1098), its source colour's mean (78, 62, 148), its whole dome (711, 1326, 2950).
+- The single passes' frames showed the original's facets toward the upper left bright by the lit pass's diffuse light and the added pass over it, with no specular highlight.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's burrowing".
+
+## The war cry timed
+
+**Seen** 2026-12-03 and 2026-12-04 for #4085 in the running original under the driver of #448: the save `all-arts-dwarf`, a Dwarf of level 1 with every art at 1, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned at −2,+2; `arts make 1089` on himself and, from a fresh load, on the goblin; the order's call of `0x617030`, `0x518ABA`, the start `0x7B8300`, the run `0x7B7F10` and the clip player `0x593320` probed; times from the order.
+- The issue's frames of 2026-12-03 showed its column at its brightest about 2.0 s after the order and its glow at 0.9 s small and soft, unburst.
+- The object was made and started at the first world tick after the order, 0.050 s after it on himself and 0.017 s after it on the goblin, in the tick that started his clip 154 at the blend 0.5 and the rate 1.0, with no turn or walk before it.
+- Its run read the rate 1.2 and the frame's real time (1/60 s, once 1/30), its clock (on the goblin) 0.18 at 0.17 s after the order, 1.0 at 0.85 s and 2.0 at 1.69 s; it burst 0.94 s after the order on the goblin and 0.97 s on himself.
+- The frames at 0.9 s showed the soft glow at his feet and the first ghost over his head, unburst, and those at 2.0 s the ghosts faint and high over him.
+
+The claims it bears: docs/re/effects.md, "The Dwarf's war cry".
+
+## The changeling's ring at 3440,2703
+
+**Seen** 2026-12-03 for #4056 in the running original under the driver of #448: a Wood Elf of the level 1 with the spell 36 at the level 5 at 3440,2703 in the sector 53,42, three goblins of the level 1 beside her; frames at 0.24, 0.52, 0.8, 1.1, 1.37, 1.75, 2.23 and 2.93 s after the objects were made.
+- 11 of the 16 objects were made, those on the cliffs' edges left out, so that the ring stood open at its left and right ends.
+- At 0.24 s a band of green glow lay on the ground about her with a bright column at each object, and so at 0.52 and 0.8 s; at 1.1 s the band was fading.
+- At 1.37 s the band was gone and the columns stood as the goblins changed, 1.333 s after the ring was made; at 1.75 s the columns were thinner, at 2.23 s a few specks were left and at 2.93 s none.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The speed's ramps probed
+
+**Seen** 2026-12-05 for #4247 in the running original under the driver of #448: `load all-arts-wood-elf` at 4133,2657 at 12:00 under the god mode, 37 made by `arts make`; the ramp's read `0x762277` traced over some 600 billboards of about two frames.
+Each of the 194 twirls (the half side 40 ± 1) held the colour of the twirls' ramp at its life, and each of the 76 dots (the half sides 30 and 26) the dots' ramp's, within 1 of 255 on each channel of the ramps that `opensacred_rules::particles::SpeedSight` builds.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The healing's butterflies probed
+
+**Seen** 2026-12-05 for #4246 in the running original under the driver of #448: `load all-arts-wood-elf` at 4133,2657 at 12:00 under the god mode, 42 made by `arts make`; `0x762338` traced over one frame of the healing's draw.
+Each of the 398 particles drawn held a colour word whose alpha byte was `0xFF`, whatever its life, from 60 to 255.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The speed's ring at the Wood Elf's start
+
+**Seen** 2026-11-06 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Wood Elf at her start, 37 made on herself.
+A flat ring of green, yellow, cyan, blue and white swirls about her feet, growing over its first second, alike in both.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The Wood Elf's arts beside the game's at 4133,2657
+
+**Seen** 2026-12-05 for #4220 in the running original under the driver of #448 and in `opensacred-game`, by `tools/game/arts.py` in both: the Wood Elf's all-arts save at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2, each art at its level 1 ordered on it; frames 0.2 to 6.0 s after the order, for 37 every 0.15 s from 0.8 to 2.6 s and for 1006 every 0.15 s from 0.5 to 2.4 s too.
+- 37: both rings showed from the same frame and grew alike; the original's paler and whiter about a yellow edge, the game's greener and more saturated.
+- 1005: both flashes at her left hand alike in their first frame, whitish green; at 0.5 s the game's burst still lingered green to the left of her hand where the original's was gone.
+- 42: the original's butterflies brighter and more of them, rising about her to her chest by 2.0 s; the game's dimmer and fewer, below her knees from 2.8 s.
+- 1006: the smoke peaked 1.25 to 1.4 s after the order and was gone by 2.0 s in both, the game's about 0.9 as bright; its arrow stood in the goblin after its hit in the original and was gone at once in the game.
+- 1063: the stuck arrow stood out of the goblin's neck towards her in both, the original's about 5° off the screen's horizontal, the game's about 20° (an estimate from the frames).
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights", "The Wood Elf's arrows' sights" and "The arrows' elements".
+
+## The healing's butterflies beside the game's
+
+**Seen** 2026-12-05 for #4246 in the running original under the driver of #448 and in `opensacred-game`, the setup of "The Wood Elf's arts beside the game's at 4133,2657", 42 ordered, frames 0.9 to 4.0 s after the order.
+From 1.4 to 4.0 s the original's butterflies stood about her up to her chest as opaque specks of every colour; the game's, each then drawn at the alpha of its life, rose as far as a pale whitish haze of faint specks, their colours washed out under the added glows.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The speed's onset beside the game's
+
+**Seen** 2026-12-05 for #4247 and #4250 in the running original under the driver of #448 and in `opensacred-game`, the setup of "The Wood Elf's arts beside the game's at 4133,2657", 37 ordered, frames every 0.1 s from 1.0 to 1.8 s after the order; the original's cast's start `0x51E110` and the system's start `0x79AB70` traced, the game's log read.
+- The game's ring lagged the original's by about 0.1 to 0.2 s at its onset, its swirls at 1.5 to 1.6 s as the original's at 1.4 s, its particles younger at one time after the order and its ring greener; from about 2 s the two agreed in their colours.
+- From the order to the cast's start 0.02 s in the original and 0.105 s in the game; from the cast's start to the system's 0.767 to 0.800 s in the original and 0.788 s in the game.
+- The game takes an order at the world's next tick; eight of its orders of 1033 took 0.012 to 0.114 s, the original's driver's mostly the next frame, so a capture's lag is that spread of a tick.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The speed's ring once grown, measured beside the game's
+
+**Seen** 2026-12-05 for #4271 and #4281 in the running original under the driver of #448 and in `opensacred-game`, both at 1024 × 768 and the zoom 1.
+- #4271 measured the frames of "The Wood Elf's arts beside the game's at 4133,2657" and "The speed's onset beside the game's": one capture of each game for each issue, the frames at 2.8, 4.0 and 6.0 s and at 3.0, 4.0 and 6.0 s after the order, each against its own game's frame at 0.5 s, before the ring starts.
+  - Her centre, that of her orange health ring, lay at 509.5,383.5 in the original and 509.5,382.5 in the game, the health ring 135 pixels across in both and 61 and 69 deep.
+  - The outer edge, the last pixel out from her centre along its row where the added light is 15 % of its peak, lay 69 to 79 pixels right of her in the original (72.3 on the mean; 68 to 71 left of her in #4247's capture) and 69 to 76 in the game (72.7).
+  - Down the screen in front of her the original's reached 30 to 35 pixels (32.3) and the game's 35 to 40 (37.2), 1.15 times.
+  - Over a box of 200 × 110 pixels about her centre, her legs' column and the game's companion's side left out, the original's ring added on the mean (7.9, 19.5, 21.5) of red, green and blue a pixel and the game's (14.8, 27.2, 28.0); per pixel inside each game's own ellipse of the ring, the game's green 1.13 to 1.31 times and blue 1.10 to 1.24 times the original's.
+  - The original's red a pixel fell from 18 to 7 between 2.8 and 6.0 s of #4220's capture while its green and blue held; the game's red stood 1.2 to 1.9 times the original's in the other frames.
+  - At 2.0 s in #4247's capture the game's ring reached 55 pixels right of her against the original's 63 and added 0.96 to 1.04 times its light.
+  - At 4133,2657 the original's ring lay grey under the leaves of the tree on her right and her legs were veiled; the game's ring and legs were whole.
+- #4281 took one capture of each game at 4133,2660, under no crown, by `tools/game/arts.py`, the frames at 2.8, 3.0 and 4.0 s after the order against each game's frame at 0.5 s; the health ring's centre at 511.5,386.4 in the original and 509.0,385.1 in the game, 140 and 137 pixels across and 60 and 65 deep; a pixel that any channel darkened by more than 12 left out.
+  - Inside its own ellipse the game's ring added (54.0, 101.0, 102.8) a pixel against the original's (40.6, 87.4, 86.6), and over the box (26.2, 46.4, 45.1) against (15.9, 33.7, 33.0).
+  - In the game's frame at 0.5 s its companion stood at her right over that side of her health ring and had walked off by the later frames; in the original's frame at 3.0 s a creature stood on the ring behind her and blood lay in it.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The speed's ring held still beside the game's
+
+**Seen** 2026-12-05 for #4297 in the running original under the driver of #448 and in `opensacred-game` at `1b02d1d8`, both at 1024 × 768 and the zoom 1: the Wood Elf's all-arts save at 4133,2660 under the god mode, no goblin, 37 made on herself, both worlds paused 3.0 s after the order, at 00:00 and at 12:00.
+A second Frida session read the original's two systems 846 at their draw `0x79A8F0` and emptied them, or all but one twirl, by their particles' vector `+0x68` and `+0x6C`; the game saved, its particles read from the save, and its two meshes hidden by its remote protocol.
+- Each of the original's two systems held a vector of 250 particles, the dead zeroed; 10 twirls lived, their lives 25.5 apart, and 4 dots, 63.75 apart; the particles' own colour `+0x34` was 0. The game's systems held as many, their lives as far apart.
+- The original's frame of the ten twirls less the frame without them was, to the unit, the sum of the frames of each twirl alone, each less that frame, clipped at 255.
+- A lone twirl added, in green and blue, 0.95 of its ramp's colour times `PARTICLE_TWIRL02`'s mean value (16.75 of 255) times its quad's area of `(2s)²` square units at 1.9176 pixels a unit across and 0.447 of it deep, and in red 0.77 to 0.91.
+- Drawn from their particles so, the original's texture filtered bilinearly in its values and the game's in linear light, its quads 0.5 deep, each game's twirls fit its frame within 1.4 to 2.5 of 255 a pixel on the mean, their light 0.93 to 0.95 of the drawing's in the original and 0.87 to 0.93 in the game.
+- Over a disc of 45 units about her root, the game's ring added a pixel 0.94 (12:00) and 1.03 (00:00) times the original's in green and blue, and in red 0.98 and 1.17; over #4281's ellipses 0.96 to 1.01 at 12:00 in two runs and 1.00 to 1.05 at 00:00.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The mortar's impact beside the game's
+
+**Seen** 2026-11-06 for #2160 in the running original beside `opensacred-game`: the Dwarf's mortar shell fired at a goblin.
+The shell's flaming ring, its dark cloud and its crater at the goblin, alike in both.
+
+The claims it bears: docs/re/effects.md, "The mortar's impact".
+
+## The healing beside the game's
+
+**Seen** 2026-11-06 for #2149 in the running original beside `opensacred-game`: the Mage's heal.
+A white disk at his feet rising into a pink column and its sparks, alike in both.
+
+The claims it bears: docs/re/effects.md, "The healing".
+
+## The summoning beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original beside `opensacred-game`: the Wood Elf's unicorn summoned.
+A green flare, its rays fanning out over the ground and its green rings of runes under it, alike in both.
+
+The claims it bears: docs/re/effects.md, "The summoning".
+
+## The plant cages beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original beside `opensacred-game`: the Wood Elf's cages cast on a goblin.
+Green vines from its neck to their glowing bases on the ground, alike in both.
+
+The claims it bears: docs/re/effects.md, "The plant cage".
+
+## The plant cages traced at 4133,2657
+
+**Seen** 2026-12-04 for #4088 in the running original under the driver of #448: `load all-arts-wood-elf` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2 with `--immortal` and held by `hold`, `arts make 40` on it; the vine's start `0x79A6BC`, its event's point `+0x20` to `+0x28` and its base `+0x20B0` to `+0x20B8`, and the objects' making `0x5FBA82` traced.
+- One cast made its three cages, the objects 849, together, 0.88 s after its 791, each event's point the goblin's place on the ground (36859.1, 189813.6 in the models' frame, the height 0.28), and their bases (+34.4, −39.5), (+41.9, −29.0) and (−6.6, −28.4) from it, each within 50 along each axis.
+- `tools/game/arts.py capture` of both games the same day, the goblin held, the save's follower, a creature of the type 319, fighting it in both and killing it in the game: long vines in both, the original's cast's bases 70 to 95 pixels to the goblin's left, away from her, the game's 60 to 110 pixels to its right, toward her.
+- In `opensacred-game` alone, two casts by day: three cages a cast, their bases within about 50 of the goblin's place along each axis, about 100 pixels across in one cast and some 280 in the next, the second's vines long and nearly level at the goblin's waist.
+
+The claims it bears: docs/re/effects.md, "The plant cage".
+
+## The flesh to stone beside the game's
+
+**Seen** 2026-11-06 for #1092 in the running original beside `opensacred-game`: the Mage's flesh to stone cast on a goblin.
+The goblin stood grey-olive in stone on its block, alike in both.
+
+The claims it bears: docs/re/effects.md, "The flesh to stone".
+
+## The raised dead's kills by night
+
+**Seen** 2026-11-22 for #3443 in the running original under the driver of #448, by night: one of `change1_vampsq`'s creatures of the bit `0x2000000` hired by the driver, its word `0x2000100` after the hire, of the level 3; the kill's roll probed at `0x534DCA`.
+- It killed ten goblins in turn, the raised among them killing too; each kill went through the resolution's path (`0x534D71`), and its roll of `0x443B20(0, 1)` gave 0, 0, 1, 0, 1, 1, 0, 1, 0, 1.
+- The five of 1 rose at once as the hero's followers at the killer's level less 1, the word `0x2000100`, the side 3, each in a red pentagram in its ring of runes, its body overlaid with red lines that stayed on it after; the five of 0 lay as bodies.
+- The 1034 itself was not made: three of the driver's right clicks on a body raised nothing.
+
+The claims it bears: docs/re/effects.md, "The Vampiress's domination and raising".
+
+## The goblin mages' ball beside the game's
+
+**Seen** 2026-11-06 for #2147 in the running original beside `opensacred-game`: a goblin mage's ball landing on no creature, and on the hero.
+The miss's column of blue streaks alike in size in both, brighter at its right edge and its foot; in the game the hit's cracks radiating from the hero's feet.
+
+The claims it bears: docs/re/effects.md, "The goblin mages' ball".
+
+## Arrows stuck in the wolves
+
+**Seen** 2026-11-29 for #3978 in the running original under the driver of #448: the Wood Elf of a new game at 3440,2703 by day under the god mode with her starting bow; immortal hostile wolves 568 of the level 1 made two to six cells off, which ran at her, each shot by a click, four times; probes at `0x5BAB40`, `0x5BACBC`, `0x5BACDC`, `0x5BAEB9`, `0x5BB110` and `0x5BB306`.
+- The arrow's point at its hit lay 44 to 60 before the hit its ray found, along its unit direction.
+- The point kept lay 8.5 back from the hit, 10.4 to 23.2 from the wolf's neck.
+- The neck's turn was a rotation, its rows of length 1, and the point and the direction kept, turned back by it, gave again the point and the direction at the hit.
+- In the steps after, the arrow's point moved with the neck, its offset from it turning as the wolf moved.
+- In the two frames where the wolf showed, the arrow stood in its neck, its feathers out towards the Wood Elf and its point hidden in the wolf.
+
+The claims it bears: docs/re/effects.md, "The arrows' elements".
+
+## A burning arrow stuck in a wolf
+
+**Seen** 2026-11-28 for #3974 in the running original under the driver of #448: the Wood Elf of a new game raised to the level 25 under the god mode at 3440,2703, the bow 1789 put into her left hand by the driver's `wear`, of the record's 42 to 53 physical and 32 to 45 fire; an immortal wolf 568 of the level 10 made hostile six cells east and shot by a click, four times, by day and by the clock set to 23:30; probes of the arrow's start `0x5BD2D0`, of `0x5BAB40` and of `0x5BD940`; frames between short pauses of the driver's `pause`.
+- Each arrow turned its fire on, the client's log giving the intensity 0.4245, and stuck in the wolf's back, its shaft standing out of it with an orange glow along it in every frame of its 5 s, the burning bone 788 at the wolf's head in the first.
+- `toggleVisuals` was never called, and the client's log held no line of an element turned off.
+- The arrow and its object 796 lay in the wolf's cell 3446,2704 while it was stuck, and were gone from it two seconds after its 5 s.
+
+The claims it bears: docs/re/effects.md, "The arrows' elements".
+
+## The stuck arrow's slope probed
+
+**Seen** 2026-12-05 for #4248 in the running original under the driver of #448 and in `opensacred-game`, the setup of "The Wood Elf's arts beside the game's at 4133,2657", 1063 ordered on the goblin; `0x5BAB40` probed in the original; `tools/game/arts.py` captures of both games, frames 1.0 to 2.5 s after the order.
+- The direction kept at the hit was (−0.887, −0.174, −0.427), its upward part −0.427, some 25° downward from her left hand to the goblin's neck.
+- The original's arrow stood 17° to 40° off the screen's horizontal in two captures and 2° to 5° in a third, the goblin turning as it fought.
+- The game's stood 35° to 50° off the horizontal at the hit, the goblin 89 from her, and upright where the goblin faced the viewer.
+- The captures compared goblins at other distances and in other poses, the game's `spawn --at` landing it 117 to 136 off for the same cells (#4243), so they set no like-for-like frame of the two games.
+
+The claims it bears: docs/re/effects.md, "The arrows' elements".
+
+## The weapons' elements and glows beside the game's
+
+**Seen** 2026-11-05 for #2089 and #2091 in the running original beside `opensacred-game`.
+- At 3440,2703, the Wood Elf at the level 25 with the bow 1789 of 42 to 53 physical and 32 to 45 fire, the share 0.41: she held it across her shoulders at rest in both games, an orange line of glows along it of about the same length and width, the original's upright with the bow in another phase of her idle.
+- The Seraphim at her start by night: the long sword 1742 with a blue glow at its hilt, the wings 3111 with a white glitter at each of their roots, the staff 3809 with a broad lavender glow along it and the lightsaber 3072 with its bright core and faint halo, alike in both.
+
+The claims it bears: docs/re/effects.md, "The arrows' elements".
+
+## The effect 33's auras on the Seraphim
+
+**Seen** 2026-11-17 for #2767 in the running original under the driver of #448, and beside `opensacred-game`: the Seraphim.
+- After `script Powerup2` and `script statue_ok`, a green aura about her head and shoulders for the power-up's 60 s, gone after, the frame's green raised by up to 96.
+- The driver's `effect 33 0.5 --whole 5`: an orange ring of rays about her head, about 95 pixels across at 1,024 × 768, its middle saturated.
+- Beside the game at 1,080 lines: the statue's green aura and the blue potion's orange one about her head in both, the orange about 140 pixels across in the game against the original's 134.
+
+The claims it bears: docs/re/effects.md, "The effect 33's auras".
