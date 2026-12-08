@@ -2615,9 +2615,9 @@ fn make(
                 // starts its regeneration (`0x506770` at `0x507DAA`); its executor ends there, but
                 // the hero's action stays the art's while its clip plays on through the flight and
                 // the landing, and the making ends with the clip.
-                // Not followed (#4722): the original marks its act at its leap (docs/re/arts.md,
-                // "Which arts end at their act"); whether a click is then taken in its flight is
-                // not read.
+                // Not followed (#4746): the original marks its act at its leap, so that a click in
+                // its flight is taken, the strike starting in the air (docs/re/arts.md, "Which
+                // arts end at their act").
                 if playing.struck == 0 && due(1.0 - arts::PANTHER_LEAPS, done) {
                     playing.struck = 1;
                     let to = Vec3::new(playing.point.x, here.y, playing.point.z);
