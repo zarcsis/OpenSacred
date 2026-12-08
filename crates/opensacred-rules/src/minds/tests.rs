@@ -5541,6 +5541,133 @@ fn a_timer_fires_after_its_period_less_its_jitter_and_counts_for_the_timed_and_t
 }
 
 #[test]
+fn a_timers_firing_jitters_and_wakes_only_a_dormant_creature() {
+    // `0x53949A`, `0x5394EE` (#4560): a firing that finds the creature awake, or fighting not
+    // after its shot, wakes nothing and keeps what is above its period, its next a period later.
+    let made = || {
+        let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+        mind.clock = 0.0;
+        mind.awake = false;
+        mind
+    };
+    let jitter = |rng: &Rng| {
+        let mut same = rng.clone();
+        f32::from(u16::try_from(same.below(31)).unwrap_or(0)) * 0.1
+    };
+    let mut rng = Rng::of(50, 40, 8);
+    let drawn = jitter(&rng);
+    assert!((drawn - JITTER).abs() > 0.05, "{drawn}");
+    // Dormant, and dormant after its shot: woken, the jitter taken off.
+    let mut after_shot = made();
+    after_shot.fighting = true;
+    after_shot.shot = true;
+    for mut dormant in [made(), after_shot] {
+        let drawn = jitter(&rng);
+        dormant.run_timer(2.55, (false, false), &mut rng);
+        assert!(dormant.awake);
+        let kept = 0.05 - (drawn - JITTER);
+        assert!((dormant.clock - kept).abs() < 1e-4, "{}", dormant.clock);
+    }
+    // Awake already, fighting, going for a door or taking its behaviour: no wake, no jitter, and
+    // no number drawn.
+    let mut awake = made();
+    awake.awake = true;
+    let mut fighting = made();
+    fighting.fighting = true;
+    let mut to_door = made();
+    to_door.to_door = true;
+    let mut active = made();
+    active.active = true;
+    for (index, mut mind) in [awake, fighting, to_door, active].into_iter().enumerate() {
+        let before = rng.clone();
+        mind.run_timer(2.55, (false, false), &mut rng);
+        assert_eq!(mind.awake, index == 0, "{index}");
+        assert!((mind.clock - 0.05).abs() < 1e-5, "{index}: {}", mind.clock);
+        assert_eq!(rng, before, "{index}");
+        // Its next firing a period later.
+        mind.run_timer(2.4, (false, false), &mut rng);
+        assert!((mind.clock - 2.45).abs() < 1e-5, "{index}: {}", mind.clock);
+        mind.run_timer(0.1, (false, false), &mut rng);
+        assert!((mind.clock - 0.05).abs() < 1e-4, "{index}: {}", mind.clock);
+    }
+    // A held one, out of its fight, is let go and woken.
+    let mut held = made();
+    held.fighting = true;
+    held.stunned(1.0);
+    held.run_timer(10.0, (false, false), &mut rng);
+    assert!(!held.held() && held.awake);
+    // Held while it slides, woken: it thinks nothing, its wake kept for its hold's end.
+    let mut slides = made();
+    slides.stunned(1.0);
+    slides.think(
+        &Senses {
+            sliding: true,
+            ..sensing(600.0, 10.0, (true, false, false))
+        },
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!(slides.held() && slides.awake);
+}
+
+#[test]
+fn a_wake_by_a_call_starts_the_timers_period_again() {
+    // `sdk_WAKE` (`0x59F5AC`–`0x59F5CF`, #4561): the creature woken, its timer's count at its
+    // period, so that its next firing wakes nothing and starts the period again.
+    let mut rng = Rng::of(50, 40, 8);
+    // `CreateNPC`'s wake: the count at its period of 2.5 s, its first firing a tick on.
+    let mut created = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    assert!(created.awake && created.clock == PERIOD_HOSTILE);
+    let before = rng.clone();
+    created.run_timer(0.1, (false, false), &mut rng);
+    assert!(
+        (created.clock - 0.1).abs() < 1e-5 && rng == before,
+        "{}",
+        created.clock
+    );
+    // The hero's look: its wake in the same tick as the firing, which draws nothing; the timer
+    // fires next a period on.
+    let mut looked = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    looked.clock = 4.0;
+    looked.think(
+        &sensing(600.0, 0.1, (true, false, false)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!((looked.clock - 0.1).abs() < 1e-5, "{}", looked.clock);
+    assert!(!looked.awake);
+    // A look that finds it fighting leaves its timer alone.
+    let mut fighting = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    fighting.fighting = true;
+    fighting.clock = 4.0;
+    fighting.think(
+        &sensing(600.0, 0.1, (true, false, false)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!((fighting.clock - 4.1).abs() < 1e-5, "{}", fighting.clock);
+    // Its group's alarm: an idle member's count at its period; a wake pending keeps its count.
+    let mut member = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        Some(7),
+        SPEEDS,
+        (76, 8),
+    );
+    member.clock = 1.0;
+    assert!(member.wakes(7) && member.awake && member.clock == PERIOD);
+    member.clock = 1.0;
+    assert!(member.wakes(7) && member.clock == 1.0);
+}
+
+#[test]
 fn no_hold_lasts_past_its_bounds_and_a_throws_flight_counts_no_time() {
     let mut rng = Rng::of(50, 40, 8);
     let held = |seconds| {
@@ -6080,6 +6207,7 @@ fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
         held,
         rides,
         roused,
+        fidgets: false,
     };
     let none = wakes(false, false, false, false);
     // Unwoken it stands dormant.
@@ -6119,6 +6247,31 @@ fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
     );
     // The count stops at its top.
     assert_eq!(after_shot(Some(u8::MAX), none, true).woken, Some(u8::MAX));
+    // A fidget loses every wake that finds it, and the count, once started, goes on.
+    for (woken, rides, roused) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let fidgets = ShotWakes {
+            fidgets: true,
+            ..wakes(woken, false, rides, roused)
+        };
+        assert_eq!(after_shot(None, fidgets, true), AfterShot::default());
+        assert_eq!(after_shot(Some(0), fidgets, true).woken, Some(1));
+    }
+}
+
+#[test]
+fn a_wake_found_in_a_fidget_is_lost() {
+    // docs/re/ai.md, "Dormant and awake": `0x542CAE`, `0x5445DF`.
+    let mut rng = Rng::of(50, 40, 8);
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    mind.clock = 0.0;
+    mind.run_timer(PERIOD + 0.1, (false, false), &mut rng);
+    assert!(mind.awake);
+    mind.loses_wake();
+    assert!(!mind.awake);
 }
 
 #[test]

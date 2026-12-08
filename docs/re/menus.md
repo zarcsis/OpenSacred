@@ -131,6 +131,56 @@ The Underworld Campaign shows the same picture with no class's figures: on the p
 The GOG installation ships two of them, a Dwarf and a Daemon of level 29 (`save/hero06.pax`, `hero07.pax`, docs/02 §13), which stand on the two right pedestals.
 Start Game is greyed until a hero of level 25 or more is chosen; what a chosen hero's game starts with, the export that writes a hero and the deletion are in docs/re/underworld.md (#1675).
 
+### The choice's controls
+
+- The choice is the window `cUI_Character`, made by `0x70C1D0`, whose layout `0x710270` makes its controls (**confirmed**).
+- The interface keeps two: the menus' at the manager's `+0x134` (`0x75A575`), and the game's at `+0xD0` (`cUI_Manager_createGameWindows`, `0x75A159`), which the menu over a game's Export shows (**confirmed**; **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- Its mode is the word `+0x390`: 0 and 1 the classes, 5 the export, 6 the export's question over a taken pedestal, 7 the saved heroes of the Ancaria campaign's Import and of the Underworld campaign (docs/re/underworld.md) (**confirmed**; each **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- The pedestal chosen is the byte `+0x1D6`, its slot, or −1 for none (**confirmed**; **seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- Neither the panel's controls nor the pedestals are among the window's children (`+0x78`), which `cUI_Window2`'s draw (`0x7277B0`) and input (`0x726FF0`) walk (**confirmed**).
+- The layout puts each of the panel's controls into a field of its own and into a second vector of the window, `+0x90` (its begin and end), which neither walks (**confirmed**).
+- The window's own draw (`0x70F760`) and press (`0x70EE60`) take each control by its field, as the mode asks (**confirmed**).
+- So a control's flag 1, shown, does not tell whether the screen shows it: under the export's question Import's and the two name fields' flags stayed set, the screen showing none of them (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+
+The panel's controls by their fields, their rectangles as the driver read them on the screen of 1024 × 768 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"; the names **confirmed**):
+
+| Field | Name | Class | Rectangle |
+|---|---|---|---|
+| `+0x300` | `UI_COMBOBOX_DIFFICULTY` | `cUI_Combobox` | (448, 606) 128 × 37 |
+| `+0x398` | `UI_BTN_ACCEPT`: Start Game, and the export's Export | `cUI_Button2` | (560, 698) 96 × 37 |
+| `+0x39C` | `UI_BTN_BACK` | `cUI_Button2` | (368, 698) 96 × 37 |
+| `+0x3A0` | `UI_BTN_TOGGLE`: Import, and back to the classes | `cUI_Button2` | (448, 646) 128 × 37 |
+| `+0x3A4` | `UI_FRAME_DESCRIPTION` | `cUI_Frame` | (320, 583) 384 × 128 |
+| `+0x3A8` | `UI_FRAME_SEP` (made by `0x73A7A0`) | not seen | not seen |
+| `+0x3AC` | `UI_FRAME_TRANSITION` | `cUI_Static2` | (300, 563) 424 × 168 |
+| `+0x3B0` | `UI_BTN_HARDCORE` | `cUI_Button2` | (680, 570) 35 × 36 |
+| `+0x3B4` | `UI_CHAR_ERASE_TOOLTIP`: the erase button | `cUI_Button2` | (680, 578) 16 × 16 |
+| `+0x3B8` | `UI_EDIT_NAME` | `cUI_EditControl` | (380, 575) 264 × 24 |
+| `+0x3BC` | `UI_EDIT_NAME_RO` | `cUI_EditControl` | (380, 575) 264 × 24 |
+| `+0x3C0` | the buttons' default name, `DEFAULT_BUTTON` (`0x72A8F0`), its tooltip `UI_CHAR_RENAME` | `cUI_Button2` | (320, 578) 16 × 16 |
+
+- A button's flag 4 takes a press: the export's Export has it clear until a pedestal is chosen, as Start Game until a hero is (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- The eight pedestals are windows of their own, `cUI_NetGranny` named `UI_WND_GRANNY`, at `+0x1B4 + 4 · slot` (**confirmed**).
+- A pedestal keeps its hero's summary from `+0x2FC`: the level, the class at `+0x300`, and the wins of six difficulties a byte each from `+0x3E9` (docs/re/underworld.md, "The eight slots"; **confirmed**).
+- In the modes 0 and 1 the pedestals hold the classes' templates, in the modes 5 to 7 the heroes of `save/`, `HeroNN.pax` on the slot N, a free one of the level 0 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- Their rectangles, a click in whose middle chose the slot's figure (**seen** for the slots 0, 1 and 3, the Seraphim's and the Dwarf's among them, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"); the classes' points of the table above fall one in each, in its order:
+
+| Slot | Rectangle | Its class in the modes 0 and 1 |
+|---|---|---|
+| 0 | (35, 320) 120 × 320 | Gladiator |
+| 1 | (170, 220) 100 × 290 | Seraphim |
+| 2 | (300, 230) 120 × 290 | Daemon |
+| 3 | (465, 330) 125 × 200 | Dwarf |
+| 4 | (605, 240) 65 × 230 | Wood Elf |
+| 5 | (680, 280) 75 × 260 | Battle Mage |
+| 6 | (760, 250) 90 × 220 | Dark Elf |
+| 7 | (860, 345) 90 × 310 | Vampiress |
+
+### Open
+
+- The choice's modes 2 to 4, and the controls each mode draws and presses (`0x70F760`, `0x70EE60`).
+- `UI_FRAME_SEP` (`+0x3A8`): its class and where it shows.
+
 ## The water
 
 Read 2026-10-26 in the code (#1127) and seen with the driver of #448: 109 drops traced, the frames of the three screens.
@@ -181,9 +231,10 @@ Seen 2026-10-29 with the driver of #448 (#1410: the Seraphim's new game, its win
   Esc opens it wherever the cursor is, over the taskbar too (**seen** 2026-11-18, #2877: the cursor at (607, 714), under `UI_WND_TASKBAR`), and through a talk (docs/re/netscript.md, "The talk's own end, and the world meanwhile").
 - The window is the rectangle (380, 284)–(644, 484), 264 × 200, dark and translucent, with the frame of the choice of the hero's panel about the box (400, 304)–(624, 464): the crest's halves at the middle of its top and its foot, the corners, the edges along the top and the foot (the foot's 12 below the box) and the sides (the right's 15 out of the box), the same pieces at the same sizes (`UI_STATIC_FRAME`, its 36 controls listed).
 - Its five items are texts of the class `cUI_StaticText64`, not buttons: `UI_ESC_OPTIONS`, `UI_ESC_SAVE`, `UI_ESC_EXPORT`, `UI_ESC_QUIT` and `UI_ESC_CONTINUE`, each 32 high and the window's width, at the rows 8, 44, 80, 116 and 152 of the window, their words centred (`0x6BBBD0`, **confirmed**); their words are the texts 1050, 1051, 1049, 1052 and 1053 of `global.res` (the hashes of those numbers find them in the order the window shows them).
+  The window keeps them in a vector of its own, `+0x158`, not among its children (`+0x78`) (**confirmed**; **seen**: each 264 × 32 from (380, 292), 36 rows apart, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
   They stand in a golden letter, the one under the cursor lit, as the main menu's.
   Save Game stands red while the interface allows no save (`0x75ADB0`; **seen** 2026-11-18, #2880, under the first window of a new game: its letters (255, 51, 51) on the frame, the other items' (230, 214, 170)).
-- Options opens `UI_WND_OPTIONS`, Save Game `UI_WND_SAVEGAME` (both through the window's events, `0x6BBBD0`; the options' window below), Export the character's window (`UI_CHARACTER`, not read), Continue closes the menu, and Quit asks first in `DEFAULT_BUSYDLG` (`cUI_BusyDlg`, the text `UI_BUSY_2MAINMENU`).
+- Options opens `UI_WND_OPTIONS`, Save Game `UI_WND_SAVEGAME` (both through the window's events, `0x6BBBD0`; the options' window below), Export the game's choice of the hero in its export mode, the menu hidden (docs/re/underworld.md, "When the original writes one"), Continue closes the menu, and Quit asks first in `DEFAULT_BUSYDLG` (`cUI_BusyDlg`, the text `UI_BUSY_2MAINMENU`).
 - That dialog darkens the whole screen (`UI_STATIC_BG`, 1024 × 768), lays its dark box (288, 288)–(736, 480) with the same frame about (320, 320)–(704, 448), its question in white in the middle, and two buttons of the choice of the hero's kind under it, OK (the text 1024) and Cancel (1025): OK leaves the game for the main menu, and Cancel closes the dialog alone, the menu staying (**seen**).
 
 ## The busy dialog (`DEFAULT_BUSYDLG`)
@@ -192,6 +243,8 @@ Read 2026-11-01 (#1687), **confirmed** by code unless marked otherwise, and **se
 
 - `cUI_BusyDlg` (its vtable `0x897134`, its input `0x721380`) takes the UI event `0x39`, whose kind 2 sets its mode (`0x7208F0`), its line (a text of the game by its number or name) and the reactions of its two buttons (`+0x2F8` the first's, `+0x2F4` the second's), and shows it; the mode 4 hides it.
 - The modes lay the buttons out against the window's rectangle `(x, y, w, h)` (`0x7208F0`), at the row `y + h − 24`: 1 and 7 the first button (`+0x238`) alone, centred along the window; 2, 5 and 6 the second (`+0x17C`) alone, centred; 3 and 8 the first from `x + 64` and the second ending at `x + w − 64`.
+- The two buttons are members of the dialog's object, not among its children (`+0x78`), and both keep the buttons' default name `DEFAULT_BUTTON` (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- Under the export's question over a taken pedestal they stood at (384, 424) and (564, 424), 76 × 37 each, which puts the window's rectangle at the frame's box, (320, 320) 384 × 128 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"; the rectangle reckoned from them).
 - A click on the first button hides the dialog and runs its reaction, on the second the second's (`0x7210E0`, the reactions `0x720A80`): 1 the main menu, 2 the game goes on (`0x6413E0(0)`, `0x641720(0)`), 3 leaves the game, 4 sends the engine its event `0x16`, 5 closes the window (`WM_CLOSE`), and the others the network's.
 - The key P outside a network game (`cEngine_receiveEvent`, `0x618090`) pauses a running game (`0x6413E0`, `0x641720`) and shows the dialog in the mode 1 with the line `UI_BUSY_PAUSE` and the reaction 2; over a paused game it hides it in the mode 4.
   While the first button's reaction is 2, the dialog takes P itself (`0x50` or `0x70`): it hides, logs `busydialog: UNPAUSE` and goes on (`0x721380`).

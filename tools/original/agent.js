@@ -884,6 +884,26 @@ function tooltipLinks(tooltip, [x, y]) {
   return links;
 }
 
+// The controls of a vector of a window's (its begin and end), each a pointer.
+function vectorControls(window, offset) {
+  const begin = window.add(offset).readPointer();
+  const end = window.add(offset + 4).readPointer();
+  const n = begin.isNull() ? 0 : Math.min(end.sub(begin).toInt32() / 4, 64);
+  return Array.from({ length: n }, (_, i) => begin.add(4 * i).readPointer());
+}
+
+// The windows that keep controls of theirs apart from their children (+0x78), which `ui` lists among them (#4613),
+// each as `{ control, field, alias }`: the choice of the hero its panel's and its pedestals (`choiceOwn`); the menu
+// over a game its five items, in its vector +0x158 (0x6BBBD0); the busy dialog its two buttons, held in it, the first
+// at +0x238 and the second at +0x17C (0x7208F0), both named by the buttons' default.
+const ESC_MENU_ITEMS = 0x158;
+const BUSY_BUTTONS = [[0x238, 'first'], [0x17c, 'second']];
+const OWN_CONTROLS = {
+  cUI_Character: (window) => choiceOwn(window),
+  cUI_EscMenu: (window) => vectorControls(window, ESC_MENU_ITEMS).map((control) => ({ control })),
+  cUI_BusyDlg: (window) => BUSY_BUTTONS.map(([field, alias]) => ({ control: window.add(field), field, alias })),
+};
+
 // The controls shown, from the manager's windows down: each with its name, class, rectangle and children shown.
 function uiTree() {
   const manager = UI.manager.readPointer();
@@ -906,6 +926,21 @@ function uiTree() {
       children: [] };
     if (kind.name === 'cUI_Tooltip') {
       node.children.push(...tooltipLinks(control, node.rect));
+    }
+    const kept = OWN_CONTROLS[kind.name];
+    if (kept !== undefined) {
+      // The controls that the window keeps apart from its children (#4613), first, so that the point's search finds
+      // them before the pictures behind them.
+      for (const own of kept(control)) {
+        const child = describe(own.control);
+        if (child !== null) {
+          Object.assign(child, { field: own.field ?? null, alias: own.alias });
+          if (child.class === 'cUI_Button2') {
+            child.enabled = (own.control.add(CONTROL.flags).readU32() & ENABLED) !== 0;
+          }
+          node.children.push(child);
+        }
+      }
     }
     if (kind.window) {
       const begin = control.add(CONTROL.children).readPointer();
@@ -995,16 +1030,48 @@ function uiState(withTree) {
   return out;
 }
 
-// The choice of the hero (`cUI_Character`, docs/re/menus.md, "The choice of the hero", #4474): its mode (+0x390), the
-// figure chosen (+0x1D6, -1 none) and its difficulty's combo box (+0x300, `cUI_Combobox`), which the window keeps
-// in a vector of its own, not among its children. The combo box's levels offered are its items of 40 bytes between
-// +0x78 and +0x7C (0x710190 makes bronze up to the highest opened), the level chosen +0x84 (0xFFFF none), its list
-// open while the flag 0x8000 of +0x10 is set, and +0x144 the row that its last drawing found under the cursor (-1
-// none, 0x72FCD0), which a press on the open list chooses (0x730280).
-const CHOICE = { mode: 0x390, figure: 0x1d6, combo: 0x300 };
+// The choice of the hero (`cUI_Character`, docs/re/menus.md, "The choice of the hero"): its mode (+0x390), the
+// figure or pedestal chosen (+0x1D6, -1 none), and its panel's controls and its eight pedestals, which it keeps
+// apart from its children (+0x78). Its making (0x710270) puts each panel's control into a field of its own and into
+// `cUI_Window2`'s vector +0x90 (its begin and end), which nothing walks for the window's drawing or input: the
+// window's own draw (0x70F760) and press (0x70EE60) take each control by its field, by the mode, where
+// `cUI_Window2`'s walk the children alone (0x7277B0, 0x726FF0). One, the rename's button, keeps the buttons' default
+// name, and goes here by the key of the tooltip its making gives it.
+const CHOICE = { mode: 0x390, figure: 0x1d6, combo: 0x300, controls: 0x90, pedestals: 0x1b4, count: 8 };
+const CHOICE_TOOLTIPS = { 0x3c0: 'UI_CHAR_RENAME' };
+const CHOICE_FIELDS = [0x300, 0x398, 0x39c, 0x3a0, 0x3a4, 0x3a8, 0x3ac, 0x3b0, 0x3b4, 0x3b8, 0x3bc, 0x3c0];
+const DEFAULT_BUTTON = 'DEFAULT_BUTTON';   // a button's name until its maker names it (0x72A8F0)
+const ENABLED = 0x4;                 // a control's flag that takes a press (Start Game's, cleared until a choice)
+// The difficulty's combo box (`cUI_Combobox`, +0x300): its levels offered are its items of 40 bytes between +0x78
+// and +0x7C (0x710190 makes bronze up to the highest opened), the level chosen +0x84 (0xFFFF none), its list open
+// while the flag 0x8000 of +0x10 is set, and +0x144 the row that its last drawing found under the cursor (-1 none,
+// 0x72FCD0), which a press on the open list chooses (0x730280).
 const COMBOBOX = { begin: 0x78, end: 0x7c, item: 0x28, chosen: 0x84, open: 0x8000, hovered: 0x144 };
+// A pedestal (`cUI_NetGranny`, a window of its own, +0x1B4 + 4 * its slot): the summary of its class or saved hero
+// from +0x2FC (0x6F4E60), the level a u32 and the class the next, and the hero's wins of each of six difficulties
+// from bronze, a byte each from +0x3E9 (0x6F4F20).
+const PEDESTAL = { level: 0x2fc, class: 0x300, wins: 0x3e9, difficulties: 6 };
 
-function choiceState() {
+// The choice's own controls, the panel's in their vector's order and then the pedestals: each its object, its field
+// in the window and the driver's second name for it, the tooltip's key or `pedestalN`.
+function choiceOwn(window) {
+  const own = [];
+  for (const control of vectorControls(window, CHOICE.controls)) {
+    const field = CHOICE_FIELDS.find((f) => window.add(f).readPointer().equals(control));
+    const unnamed = controlName(control) === DEFAULT_BUTTON;
+    own.push({ control, field, alias: unnamed ? CHOICE_TOOLTIPS[field] ?? null : null });
+  }
+  for (let slot = 0; slot < CHOICE.count; slot += 1) {
+    const field = CHOICE.pedestals + 4 * slot;
+    const control = window.add(field).readPointer();
+    if (!control.isNull()) {
+      own.push({ control, field, alias: `pedestal${slot}`, slot });
+    }
+  }
+  return own;
+}
+
+function choiceWindow() {
   const manager = UI.manager.readPointer();
   if (manager.isNull()) {
     return null;
@@ -1013,32 +1080,55 @@ function choiceState() {
     for (let offset = first; offset <= last; offset += 4) {
       const window = manager.add(offset).readPointer();
       const kind = window.isNull() ? null : uiClass(window);
-      if (kind === null || kind.name !== 'cUI_Character' || (window.add(CONTROL.flags).readU32() & 1) === 0) {
-        continue;
+      if (kind !== null && kind.name === 'cUI_Character' && (window.add(CONTROL.flags).readU32() & 1) !== 0) {
+        return { window, field: offset };
       }
-      const combo = window.add(CHOICE.combo).readPointer();
-      const comboKind = combo.isNull() ? null : uiClass(combo);
-      const flags = comboKind === null ? 0 : combo.add(CONTROL.flags).readU32();
-      const chosen = comboKind === null ? 0xffff : combo.add(COMBOBOX.chosen).readU16();
-      const items = comboKind === null ? 0
-        : combo.add(COMBOBOX.end).readPointer().sub(combo.add(COMBOBOX.begin).readPointer()).toInt32();
-      return {
-        field: offset,
-        mode: window.add(CHOICE.mode).readS32(),
-        figure: window.add(CHOICE.figure).readS8(),
-        combo: comboKind === null ? null : {
-          class: comboKind.name,
-          rect: controlRect(combo),
-          shown: (flags & 1) !== 0,
-          open: (flags & COMBOBOX.open) !== 0,
-          levels: items / COMBOBOX.item,
-          chosen: chosen === 0xffff ? null : chosen,
-          hovered: combo.add(COMBOBOX.hovered).readS32(),
-        },
-      };
     }
   }
   return null;
+}
+
+function choiceState() {
+  const found = choiceWindow();
+  if (found === null) {
+    return null;
+  }
+  const { window, field } = found;
+  const combo = window.add(CHOICE.combo).readPointer();
+  const comboKind = combo.isNull() ? null : uiClass(combo);
+  const flags = comboKind === null ? 0 : combo.add(CONTROL.flags).readU32();
+  const chosen = comboKind === null ? 0xffff : combo.add(COMBOBOX.chosen).readU16();
+  const items = comboKind === null ? 0
+    : combo.add(COMBOBOX.end).readPointer().sub(combo.add(COMBOBOX.begin).readPointer()).toInt32();
+  const controls = choiceOwn(window).map((own) => {
+    const kind = uiClass(own.control);
+    const bits = own.control.add(CONTROL.flags).readU32();
+    const out = { name: kind === null ? null : controlName(own.control), alias: own.alias,
+      class: kind === null ? null : kind.name, field: own.field ?? null, rect: controlRect(own.control),
+      shown: (bits & 1) !== 0, enabled: (bits & ENABLED) !== 0 };
+    if (own.slot !== undefined) {
+      out.slot = own.slot;
+      out.level = own.control.add(PEDESTAL.level).readU32();
+      out.hero_class = own.control.add(PEDESTAL.class).readU32();
+      out.wins = [...new Uint8Array(own.control.add(PEDESTAL.wins).readByteArray(PEDESTAL.difficulties))];
+    }
+    return out;
+  });
+  return {
+    field,
+    mode: window.add(CHOICE.mode).readS32(),
+    figure: window.add(CHOICE.figure).readS8(),
+    controls,
+    combo: comboKind === null ? null : {
+      class: comboKind.name,
+      rect: controlRect(combo),
+      shown: (flags & 1) !== 0,
+      open: (flags & COMBOBOX.open) !== 0,
+      levels: items / COMBOBOX.item,
+      chosen: chosen === 0xffff ? null : chosen,
+      hovered: combo.add(COMBOBOX.hovered).readS32(),
+    },
+  };
 }
 
 // --- The world -----------------------------------------------------------------------------------------------------
@@ -1199,6 +1289,12 @@ const COMBO = { list: 0x10e, end: 0x112, size: 38, id: 0, arts: 2, levels: 0x12,
 const addEffect = new NativeFunction(WORLD.addEffect, 'void',
   ['pointer', 'uint32', 'int32', 'float', 'float', 'uint32', 'uint32', 'uint32', 'uint32'], 'thiscall');
 const addGold = new NativeFunction(WORLD.addGold, 'void', ['pointer', 'int32'], 'thiscall');
+// The player's statistics (`cStatsManager`, whose getter 0x425290 answers this one record whatever it is passed): the
+// wins of each of six difficulties from bronze, a byte each from +0x5704, which the hero's summary takes as it is
+// written (0x604300) and its load puts back (0x6058A0), and which 0x424CF0, thiscall (record, difficulty), raises by
+// one up to 254, as the console's `win LEVEL` (0x615550) and the scripts' InfoPlayer of the mode 27 do.
+const STATISTICS = { record: ptr('0xaa5598'), wins: 0x5704, difficulties: 6 };
+const addWin = new NativeFunction(ptr('0x424cf0'), 'void', ['pointer', 'uint32'], 'thiscall');
 // Four arguments past the manager, as the original's callers pass them: the type, an id of 0 for a new one and two flags of
 // 0; with one alone the stack's leftover was taken for the id, and every `wear` made one object again (#3719).
 const makeObject = new NativeFunction(WORLD.makeObject, 'uint32', ['pointer', 'uint32', 'uint32', 'uint32', 'uint32'], 'thiscall');
@@ -2049,6 +2145,15 @@ const COMMANDS = {
       addGold(h.add(STATS), Math.min(to, MOST_GOLD) - gold.readS32());
     }
     return gold.readS32();
+  },
+  // The local player's wins of each difficulty, or each of `add` raised by one first as the console's `win LEVEL`
+  // raises it (#4614, docs/re/fight.md, "What opens the levels").
+  wins: (engine, { add }) => {
+    const record = STATISTICS.record;
+    for (const difficulty of add ?? []) {
+      addWin(record, difficulty);
+    }
+    return [...new Uint8Array(record.add(STATISTICS.wins).readByteArray(STATISTICS.difficulties))];
   },
   // The hero's home, where it rises after its death (#973), or set to a cell's centre on a floor, its sector's number
   // filled in as a position's is.
