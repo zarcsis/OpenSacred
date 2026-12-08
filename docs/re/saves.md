@@ -215,11 +215,15 @@ The scripts' quest bits of the hero (`HeroQBit` and the `IF` tags `0x9B` and `0x
 - A save keeps the 100 bytes in its stats part `0x9B` after the marker `0xF00DF00D` (`0x424F13`–`0x424F2B`).
   Its load reads them where that marker follows the part's earlier fields, and else goes back the four bytes and leaves the bits as they were (`0x425023`–`0x425053`).
 - The hero's file keeps them as its section `0xCE` (docs/02 §9): its save copies them from the statistics (`0x6054B2`–`0x6054E8`), and its load copies the section whole into them where the loader's player is the local client's (`0x606AE9`–`0x606B4C`).
-- So a hero carried by its file into a game, by the Underworld's or the Ancaria campaign's import (docs/re/underworld.md, "The engine's start"), brings its five sets and replaces those that the run's statistics held; the shipped heroes' and the templates' sets are zeros.
+- The Ancaria campaign's import loads its hero's file from the engine's constructor through the loader `0x61D0F0` with the player 1 (`0x60BE8C`), which the test at `0x606AF8` finds the local client's, so that the copy runs (**seen**: docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
+- So a hero carried by its file into a game, by the Underworld's or the Ancaria campaign's import (docs/re/underworld.md, "The engine's start"), brings its five sets over the statistics' cleared ones (below); the shipped heroes' and the templates' sets are zeros.
 - A new game of a class (`SINGLE_GO`) loads no hero's file, the command's slot being 0 (`0x60BE52`).
-- Nothing clears the statistics as a game starts: their clear (`0x423E60`) runs only as the object is first made in a run (`0x4252DD`) and as the program starts (`0x423C75`).
+- The statistics are made anew for each game: the engine's destructor (`0x60D540`) destroys their manager (`0x4252F0` at `0x60D605`), which clears its marker (`0xAAAD20`), and the next engine's first access (`0x425290`) makes it again and clears the statistics whole (`0x423E60` at `0x4252DD`).
+  The program's start clears them too (`0x423C75`).
+- So a new game of a class starts with no quest bits and the time played (`+0x56F8` hours, `+0x56FC` minutes, `+0x5700` milliseconds) 0, whatever the game before it in the same run set (**seen**: docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
+- An import's game starts from the cleared statistics too, and its file's sections set them: `0xCE` the quest bits, `0xC4` the time played, the survival counter and the other fields of docs/re/underworld.md, "What the hero's file carries".
+  **Seen**: the shipped Dwarf's import started with the bits 0, the time played 46 minutes and the survival counter 2 s (docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
 - The other stores to `+0x5724` are those above and the copy of a whole statistics message of `0x26D4` bytes (`0x425080`; **hypothesis**: a network client's of the server's), by a scan of the code for the field's offset.
-- **Hypothesis**: a new game's hero so starts with the sets that the run's statistics last held, zeros in a fresh run of the program, else those of the game played or loaded before it in the same run.
 
 ## When it saves
 
