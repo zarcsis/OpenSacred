@@ -35,6 +35,44 @@ fn the_items_attributes_count_once_in_the_multipliers_attributes_parts() {
 }
 
 #[test]
+fn a_visions_mark_raises_its_magic_multiplier_and_turns_its_resistances_factors() {
+    // `0x57B68D`–`0x57B6DE` (#4550): `P_2` half a unit more, the factors of the physical, the
+    // fire and the poison doubled and the magic one halved, before the resistance skill's part.
+    let rules = Rules::default();
+    let wolf = a_wolf();
+    let vision = Base {
+        vision: true,
+        ..wolf
+    };
+    let values = |base: &Base, skills: &[(u8, u32)]| {
+        combat_with(base, 10, Holds::default(), skills, &[], &rules)
+    };
+    let (plain, seen) = (values(&wolf, &[]), values(&vision, &[]));
+    let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    assert!(close(seen.multipliers[2], plain.multipliers[2] + 0.5));
+    for kind in [0, 1, 3] {
+        assert!(close(seen.multipliers[kind], plain.multipliers[kind]));
+    }
+    let times = [2.0, 2.0, 0.5, 2.0];
+    for kind in 0..KINDS {
+        let factor = plain.resistance_factors[kind] * times[kind];
+        assert!(close(seen.resistance_factors[kind], factor), "{kind}");
+    }
+    // The resistance skill's part after it, not turned.
+    let skilled = [(11, 10)];
+    let (plain_skilled, seen_skilled) = (values(&wolf, &skilled), values(&vision, &skilled));
+    for kind in 0..KINDS {
+        let part = plain_skilled.resistance_factors[kind] - plain.resistance_factors[kind];
+        assert!(part > 0.0);
+        let factor = plain.resistance_factors[kind] * times[kind] + part;
+        assert!(
+            close(seen_skilled.resistance_factors[kind], factor),
+            "{kind}"
+        );
+    }
+}
+
+#[test]
 fn the_multiplier_bonuses_of_the_bits_14_and_15_go_to_the_weapon_and_the_resistances() {
     // The bonuses 805 to 808 by the first of the condition's bits 15, 14 and 13 that they
     // hold (`0x57A683`): the resistance's factor, the weapon's multiplier, the spells'.
