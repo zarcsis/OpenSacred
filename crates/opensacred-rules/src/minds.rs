@@ -1230,7 +1230,8 @@ impl Mind {
 
     /// The mind of a creature made at `home` with the flags word `flags`, by an `Enter` function
     /// or not, by `CreateNPC` (`created`) or a fill: `CreateNPC` wakes its creatures of the flags'
-    /// bit 0 as it makes them (`sdk_WAKE`) and gives them a timer of 2.5 s.
+    /// bit 0 as it makes them (`sdk_WAKE`, its timer's count at its period) and gives them a timer
+    /// of 2.5 s.
     pub fn new(
         home: Spot,
         flags: u32,
@@ -1316,7 +1317,8 @@ impl Mind {
             takes_bow: false,
             first,
             awake: woken,
-            clock: 0.0,
+            // `sdk_WAKE` sets its timer's count to its period (`0x59F5AC`–`0x59F5CF`).
+            clock: if woken { PERIOD_HOSTILE } else { 0.0 },
             period: if woken { PERIOD_HOSTILE } else { PERIOD },
             held: false,
             taking_up: 0,
@@ -1652,8 +1654,10 @@ impl Mind {
     }
 
     /// Runs its timer `dt` seconds on (the creatures' update, `0x53947B`–`0x53954A`): a creature
-    /// of the timed flags or held counts it, and its firing wakes it, the jitter taken off what
-    /// the timer kept (`0x5375C0`, #617), and lets a held creature go where it slides no more.
+    /// of the timed flags or held counts it, and its firing that finds it dormant
+    /// ([`Self::dormant`]) wakes it, the jitter taken off what the timer kept (`0x5375C0`, #617);
+    /// one that finds it awake wakes nothing and keeps no jitter, its next firing a period later
+    /// (`0x53949A`, `0x5394EE`, #4560). Its firing lets a held creature go where it slides no more.
     /// Before it counts, a count set back below [`COUNT_LEAST`] is put to 0 and a period above
     /// [`PERIOD_MOST`] to [`PERIOD`], so that no hold lasts longer than [`PERIOD_MOST`] and a
     /// period; and it counts no time while the creature is in a throw's `flight`, though it tests
@@ -1672,11 +1676,11 @@ impl Mind {
                 self.clock += dt;
             }
             if fires(&mut self.clock, self.period) {
-                // Not followed (#4560): the original jitters only a firing that finds the
-                // creature dormant, an awake one's next firing coming a period later.
-                let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
-                self.clock -= jitter - JITTER;
-                self.awake = true;
+                if self.dormant() {
+                    let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
+                    self.clock -= jitter - JITTER;
+                    self.awake = true;
+                }
                 if !sliding {
                     self.held = false;
                 }
@@ -1684,11 +1688,29 @@ impl Mind {
         }
     }
 
+    /// Whether it is dormant, the AI's state 0 in its sub-state 0, which its timer and
+    /// `sdk_WAKE` wake (`0x53949A`, `0x59F580`): idle ([`Self::idle`]) or standing after its shot
+    /// ([`Self::after_shot`]), with no wake pending.
+    fn dormant(&self) -> bool {
+        !self.awake && (self.idle() || self.after_shot())
+    }
+
+    /// Woken by `sdk_WAKE` (`0x59F580`) where it is dormant ([`Self::dormant`]), its timer's
+    /// count set to its period (`0x59F5AC`–`0x59F5CF`), so that its timer's next firing wakes
+    /// nothing and starts its period again (#4561).
+    fn called(&mut self) {
+        if self.dormant() {
+            self.awake = true;
+            self.clock = self.period;
+        }
+    }
+
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
-    /// (`0x5375C0`, `0x542B20`): the timer of a hostile creature or a townsperson wakes it
-    /// every 5 s (2.5 s for one that `CreateNPC` woke), jittered by ±1.5 s; the hero's look
-    /// wakes a creature not hostile within 1,875 and a hostile one of bit 0 through its gate
-    /// ([`passes_gate`]), and gives the idle action to the other hostile ones in range.
+    /// (`0x5375C0`, `0x542B20`): the hero's look first wakes a dormant creature not hostile within
+    /// 1,875 and a hostile one of bit 0 through its gate ([`passes_gate`]), and gives the idle
+    /// action to the other hostile ones in range; then the timer of a hostile creature or a
+    /// townsperson fires every 5 s (2.5 s for one that `CreateNPC` woke) and wakes it where it is
+    /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
     /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
     /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting walks home in one
@@ -1742,27 +1764,29 @@ impl Mind {
             fellow_fights,
         } = *senses;
         let mut thought = Thought::default();
+        let distance = (here - hero).length();
+        let mut idle = false;
+        // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
+        // neither a held creature (`0x59F580`'s test of `+0x200` bit `0x40000`) nor a hostile one
+        // on guard (the AI's state 2, which the look, the idle action and its group's alarm, all
+        // of the state 0, do not reach; #3073); its wake restarts the timer's period, whose
+        // firing below wakes nothing (#4561).
+        if seen && distance < RANGE && !self.held && !self.on_guard() {
+            if !self.hostile()
+                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
+            {
+                self.called();
+            } else {
+                idle = true;
+            }
+        }
         self.run_timer(dt, (sliding, flight), rng);
         if !self.turned {
             self.waits_turned = false;
         }
-        // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (the AI's state 2,
-        // which the look, the idle action and its group's alarm, all of the state 0, do not
-        // reach; #3073).
+        // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (#3073).
         if self.held || self.on_guard() {
             return thought;
-        }
-        let distance = (here - hero).length();
-        let mut idle = false;
-        if seen && distance < RANGE {
-            if !self.hostile()
-                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
-            {
-                // Not followed (#4561): the original's wake sets its timer's count to its period.
-                self.awake = true;
-            } else {
-                idle = true;
-            }
         }
         if self.awake {
             self.awake = false;
@@ -2030,13 +2054,13 @@ impl Mind {
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights no one, alive
-    /// (`0x46AE70`, `sdk_WAKE`): an idle member wakes, and decides at its next tick; whether it
-    /// does.
+    /// (`0x46AE70`, `sdk_WAKE`): an idle member wakes, its timer's period started again
+    /// ([`Self::called`]), and decides at its next tick; whether it does.
     pub fn wakes(&mut self, group: u32) -> bool {
         if self.group != Some(group) || !self.idle() {
             return false;
         }
-        self.awake = true;
+        self.called();
         true
     }
 

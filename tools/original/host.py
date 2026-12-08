@@ -44,12 +44,22 @@ WIDTH, HEIGHT = 1024, 768
 
 # The original's menus, in the window's pixels (1024 x 768), recorded on 2026-10-21 (#450).
 MAIN_ANCARIA = (512, 287)       # the main menu's "Ancaria Campaign"
-HEROES = {                      # the figures of the hero's choice, left to right as they stand
-    'gladiator': (95, 480), 'seraphim': (215, 380), 'daemon': (365, 380), 'dwarf': (530, 430),
-    'wood-elf': (620, 330), 'mage': (735, 400), 'dark-elf': (805, 330), 'vampiress': (890, 480),
-}
-HERO_NAME = (510, 586)          # the name's field, under the figures
+# The heroes' creature types (docs/02 §6.1) by the driver's names of the classes, as a pedestal's summary names its
+# class: the choice of the hero's pedestals hold the classes in the Ancaria campaign's modes 0 and 1, the heroes of
+# save/ in its import's mode 7 (docs/re/menus.md, "The choice's controls").
+HEROES = {'seraphim': 1, 'gladiator': 2, 'mage': 3, 'dark-elf': 4, 'wood-elf': 5, 'vampiress': 6, 'dwarf': 8,
+          'daemon': 9}
+CLASSES = {kind: name for name, kind in HEROES.items()}
 DIFFICULTIES = ['bronze', 'silver', 'gold', 'platinum', 'niobium']
+HERO_SLOTS = 8                  # the choice's pedestals, the slots of save/Hero00.pax to Hero07.pax
+HERO_FILE = re.compile(r'hero(\d\d)\.pax', re.IGNORECASE)
+# A hero file (docs/02 §9): its table of 16 slots of (tag, offset, size) at 0x100, and its summary, the section 0xC3,
+# stored as it is: the level and the class its first two u32, the wins of six difficulties a byte each from 0xED.
+AMH_TABLE, AMH_SLOTS, AMH_SUMMARY, SUMMARY_WINS = 0x100, 16, 0xC3, 0xED
+# The two heroes that the GOG installation ships in save/ (their SHA-256, as opensacred-convert's heroes reads
+# them), which `export` never writes over.
+SHIPPED_HEROES = {'d66a82a06c1d935a5c83e0ff48b0e96cf6b7ddfae17adeb4b5b3cbbd408db392',
+                  '63a064c23a61c93579c946af7840a449e4126c9ef5d2469840e056258aaacd57'}
 # The levels that the choice offers a new hero of a class, bronze and silver: its click gives the difficulty's list
 # the highest 1 (0x70CACA, for 0x710190); an imported hero's wins open more (docs/re/fight.md, "What opens the levels").
 NEW_HERO_LEVELS = 2
@@ -58,9 +68,13 @@ NEW_HERO_LEVELS = 2
 # bronze; a press chooses the row that the list's last drawing found under the cursor (0x72FCD0), which the driver
 # waits to read before it presses.
 LIST_BUTTON = 18
-LIST_ROW = lambda level: (512, 644 + 22 * level)
-CHOICE_BACK = (415, 716)        # Back, to the main menu
-START_GAME = (607, 714)
+LIST_FIRST_ROW, LIST_ROW_STEP = 38, 22   # bronze's row's middle under the bar's top, and a row's step (seen, #4474)
+SAVED_HEROES_MODES = (4, 5, 6, 7)   # the choice's modes whose pedestals hold the heroes of save/
+IMPORT_MODE, EXPORT_MODE = 7, 5     # the choice's modes of the Ancaria campaign's import and of a game's export
+# The busy dialog (`DEFAULT_BUSYDLG`, docs/re/menus.md, "The busy dialog"), which asks before the menu over the game's
+# Quit and before an export writes over a hero: its first button, OK.
+QUIT_WINDOW, QUIT_OK = 'DEFAULT_BUSYDLG', 'first'
+OVERWRITE_WINDOW, OVERWRITE_OK = 'DEFAULT_BUSYDLG', 'first'
 # The first window of a new game, of a height that depends on its text: Enter is its OK, and its Skip Tutorial and the
 # tutorial's first tip's No more Tips are green words found on a frame, in these columns.
 DREAM_SKIP_TUTORIAL = (540, 680)
@@ -101,9 +115,11 @@ def entered(marks):
 
 def parse_new_game(rest):
     """`new-game`'s options, or a ValueError: a difficulty above the levels that the choice offers a new hero is
-    refused (#4474)."""
+    refused (#4474) unless the hero is imported (`--import SLOT`, #4614), whose wins the choice's list follows, and an
+    imported hero takes no class and no name, which its file holds."""
     parser = argparse.ArgumentParser(prog='new-game', add_help=False, exit_on_error=False)
-    parser.add_argument('--class', dest='hero', choices=list(HEROES), default='seraphim')
+    parser.add_argument('--class', dest='hero', choices=list(HEROES))
+    parser.add_argument('--import', dest='slot', type=int, choices=range(HERO_SLOTS))
     parser.add_argument('--difficulty', choices=DIFFICULTIES, default='bronze')
     parser.add_argument('--name')
     parser.add_argument('--skip-tutorial', action='store_true')
@@ -114,16 +130,153 @@ def parse_new_game(rest):
         raise ValueError(f'new-game: {e}') from None
     if unknown:
         raise ValueError(f"new-game: unknown {' '.join(unknown)}")
+    if options.slot is not None:
+        if options.hero is not None or options.name is not None:
+            raise ValueError('new-game: an imported hero keeps the class and the name of its file: no --class or '
+                             '--name with --import')
+        return options
+    options.hero = options.hero or 'seraphim'
     if DIFFICULTIES.index(options.difficulty) >= NEW_HERO_LEVELS:
         raise ValueError(f'new-game: the choice offers a new hero {offered(NEW_HERO_LEVELS)} alone, not '
-                         f'{options.difficulty}: a higher level opens to an imported hero by its wins')
+                         f'{options.difficulty}: a higher level opens to an imported hero by its wins (--import SLOT)')
     return options
+
+
+def parse_export(rest):
+    """`export`'s options, or a ValueError: the slot of save/HeroNN.pax and whether a hero there may be written over
+    (#4614)."""
+    parser = argparse.ArgumentParser(prog='export', add_help=False, exit_on_error=False)
+    parser.add_argument('slot', type=int, choices=range(HERO_SLOTS))
+    parser.add_argument('--overwrite', action='store_true')
+    try:
+        return parser.parse_args(rest.split())
+    except (argparse.ArgumentError, SystemExit) as e:
+        raise ValueError(f'export SLOT [--overwrite]: {e}') from None
+
+
+def parse_win(rest):
+    """`win`'s difficulties, or a ValueError: one level, or `all`, bronze to niobium, as the console's `win` takes
+    them (0x615550, #4614)."""
+    word = rest.strip().lower()
+    if word == 'all':
+        return list(range(len(DIFFICULTIES)))
+    if word in DIFFICULTIES:
+        return [DIFFICULTIES.index(word)]
+    raise ValueError(f"win {'|'.join(DIFFICULTIES)}|all")
+
+
+def list_row(rect, level):
+    """The middle of the difficulty list's row of a level, under the combo box's bar of the rectangle `rect`."""
+    x, y, w, _ = rect
+    return (x + w // 2, y + LIST_FIRST_ROW + LIST_ROW_STEP * level)
+
+
+def choice_control(choice, name):
+    """The choice of the hero's own control (a panel's control or a pedestal) of that name or second name, as the
+    agent reads it, or a RuntimeError (#4613)."""
+    for control in choice.get('controls', []):
+        if name.lower() in (str(control['name']).lower(), str(control.get('alias')).lower()):
+            return control
+    raise RuntimeError(f'the choice has no control {name} (ui lists them)')
+
+
+def class_pedestal(choice, hero):
+    """The pedestal of a class on the Ancaria campaign's choice, by its summary's class, or a RuntimeError."""
+    for control in choice.get('controls', []):
+        if control.get('slot') is not None and control.get('hero_class') == HEROES[hero]:
+            return control
+    raise RuntimeError(f'no pedestal holds the {hero}')
+
+
+def hero_summary(data):
+    """A hero file's summary (save/HeroNN.pax, docs/02 §9): its level, class and wins of each of six difficulties,
+    from its section 0xC3, stored as it is; or None where the file holds none."""
+    if len(data) < AMH_TABLE + AMH_SLOTS * 12 or data[:3] != b'AMH':
+        return None
+    for slot in range(AMH_SLOTS):
+        tag, offset, size = struct.unpack_from('<III', data, AMH_TABLE + 12 * slot)
+        if tag == AMH_SUMMARY and offset + SUMMARY_WINS + 6 <= len(data):
+            level, kind = struct.unpack_from('<II', data, offset)
+            return {'level': level, 'class': kind, 'wins': list(data[offset + SUMMARY_WINS:offset + SUMMARY_WINS + 6])}
+    return None
 
 
 def offered(levels):
     """The levels that a difficulty's list of `levels` rows offers, in words: `bronze and silver`."""
     names = DIFFICULTIES[:max(1, levels)]
     return names[0] if len(names) == 1 else ', '.join(names[:-1]) + ' and ' + names[-1]
+
+
+def middle(rect):
+    """The middle pixel of a control's rectangle `[x, y, width, height]`, where a player's click on it falls."""
+    x, y, w, h = rect
+    return (x + w // 2, y + h // 2)
+
+
+def control_line(node):
+    """A control of `ui`'s list in words: its name, its second name (a tooltip's key, a pedestal's slot), class,
+    rectangle, its field in its window or the manager, and `greyed` where it takes no press (#1340, #4613)."""
+    x, y, w, h = node['rect']
+    alias = f" ({node['alias']})" if node.get('alias') else ''
+    field = f" +{node['field']:#x}" if node.get('field') is not None else ''
+    greyed = ' greyed' if node.get('enabled') is False else ''
+    return f"{node['name'] or '(no name)'}{alias} {node['class']} {x},{y} {w}x{h}{field}{greyed}"
+
+
+def find_control(windows, window, control):
+    """The control shown within a window named `window`, at any depth, whose name or second name is `control`, or whose
+    field in its window is (`+0x39c`), the last one found where several are; None for none (#1340, #4613)."""
+    wanted = control.lower()
+    found = []
+
+    def matches(node):
+        field = node.get('field')
+        return (node['name'].lower() == wanted or (node.get('alias') or '').lower() == wanted
+                or (field is not None and wanted == f'+{field:#x}'))
+
+    def search(node, within):
+        within = within or node['name'].lower() == window.lower()
+        if within and matches(node):
+            found.append(node)
+        for child in node['children']:
+            search(child, within)
+    for top in windows:
+        search(top, False)
+    return found[-1] if found else None
+
+
+def won(wins):
+    """A hero's wins of each difficulty in words, `silver 1, platinum 2`, or `none`."""
+    named = [f'{DIFFICULTIES[d] if d < len(DIFFICULTIES) else d} {n}' for d, n in enumerate(wins) if n]
+    return ', '.join(named) or 'none'
+
+
+def hero_words(summary):
+    """A hero file's summary in words: `the dwarf of level 29, who won silver 1`."""
+    if summary is None:
+        return 'no summary'
+    return (f"the {CLASSES.get(summary['class'], summary['class'])} of level {summary['level']}, who won "
+            f"{won(summary['wins'])}")
+
+
+def choice_lines(choice):
+    """`ui`'s lines of the choice of the hero: its mode and figure chosen, its difficulty's list, and the heroes on its
+    pedestals while it shows the saved ones (#4474, #4613)."""
+    lines = [f"the choice: mode {choice['mode']}, figure {choice['figure']}"]
+    c = choice.get('combo')
+    if c is not None:
+        x, y, w, h = c['rect']
+        chosen = 'none' if c['chosen'] is None else DIFFICULTIES[c['chosen']] \
+            if c['chosen'] < len(DIFFICULTIES) else c['chosen']
+        lines.append(f"the choice's difficulty: {c['class']} {x},{y} {w}x{h}, "
+                     f"{'shown' if c['shown'] else 'hidden'}, {offered(c['levels'])} offered, {chosen} chosen, "
+                     f"{'open, the row ' + str(c['hovered']) + ' under the cursor' if c['open'] else 'closed'}")
+    if choice['mode'] in SAVED_HEROES_MODES:
+        for p in choice.get('controls', []):
+            if p.get('slot') is not None and p['level']:
+                lines.append(f"pedestal{p['slot']}: {CLASSES.get(p['hero_class'], p['hero_class'])} of level "
+                             f"{p['level']}, won {won(p['wins'])}")
+    return lines
 
 # The world's commands (#451). A cell that the scripts' Teleport takes for the end of the game (sdk_ENGINE_TP) is
 # refused; the interface's bar covers the window's bottom, where a click would not reach the ground.
@@ -754,11 +907,18 @@ class Host:
         if word == 'help':
             return {'output': [
                 'help: these lines',
-                'new-game [--class CLASS] [--difficulty LEVEL] [--name NAME] [--skip-tutorial|--leave-open]: from the '
-                'main menu, a new game of the Ancaria campaign (classes: ' + ', '.join(HEROES) + '; the Seraphim by '
-                'default) on bronze or silver (bronze by default), the levels the choice offers a new hero, chosen '
-                'in its difficulty\'s list; its first window and the tutorial\'s first tip closed unless --leave-open '
+                'new-game [--class CLASS | --import SLOT] [--difficulty LEVEL] [--name NAME] '
+                '[--skip-tutorial|--leave-open]: from the main menu, a new game of the Ancaria campaign, of a new hero '
+                '(classes: ' + ', '.join(HEROES) + '; the Seraphim by default) on bronze or silver (bronze by default), '
+                "or of save/'s hero SLOT (heroes lists them) imported, on any level its wins open; the level chosen "
+                "in the choice's list; its first window and the tutorial's first tip closed unless --leave-open "
                 'leaves them to ui press; then wait-ready',
+                "export SLOT [--overwrite]: in a game, the hero exported through the Esc menu into save/'s hero SLOT "
+                '(0 to 7), its wins with it; a slot that holds a hero only with --overwrite, never the shipped two',
+                "main-menu: in a game, back to the main menu through the Esc menu's quit, unsaved",
+                "heroes: save/'s heroes, their slots, files, classes, levels and wins",
+                "win LEVEL|all: a win of the level (bronze to niobium) or of each counted, as the console's win counts "
+                'it, so that an export carries it; wins: the wins counted',
                 "save NAME: in a game, saves through the original's menu into the save of that name, or a new one",
                 'load NAME: from the main menu or a game, loads the save of that name; then wait-ready',
                 'saves: the saves of save/, their files and names',
@@ -826,13 +986,28 @@ class Host:
                 "a register plus an offset as that instruction is reached, a function's middle too (the kinds and "
                 'double); MODULE!EXPORT names an export; traces lists those running and the presets; untrace '
                 'NAME|GROUP|all',
-                "ui: the interface's windows shown, their controls' names, classes and rectangles, and on the choice "
-                "of the hero its difficulty's list; ui press WINDOW "
-                'CONTROL [--button left|right]: a click in the middle of the control of that name shown within that '
-                'window, at any depth',
+                "ui: the interface's windows shown, their controls' names, classes and rectangles, those a window "
+                "keeps apart too (the choice's panel and pedestals, the Esc menu's items, the busy dialog's buttons) "
+                "with their fields and aliases, and on the choice of the hero its mode, figure, difficulty's list and "
+                "the saved heroes' pedestals; ui press WINDOW CONTROL [--button left|right]: a click in the middle of "
+                'the control of that name, alias or field (+0x3a0) shown within that window, at any depth',
                 'quit: closes the game as its window is closed, ends it after 15 s if it is still running']}
         if word == 'new-game':
             return {'output': [self.start_script('new-game', self.new_game, self.new_game_options(rest))]}
+        if word == 'export':
+            options = self.export_options(rest)
+            return {'output': [self.start_script(f'export {options.slot}', self.export, options)]}
+        if word == 'main-menu':
+            if self.agent_state().get('screen') != 'game':
+                raise RuntimeError('main-menu works in a game, its first window and tutorial closed')
+            return {'output': [self.start_script('main-menu', self.main_menu, None)]}
+        if word == 'heroes':
+            return {'output': [f'{slot} {file} {hero_words(summary)}' for slot, file, summary in self.heroes()]
+                    or ['no heroes in save/']}
+        if word in ('win', 'wins'):
+            add = parse_win(rest) if word == 'win' else []
+            wins = self.world('wins', {'add': add})
+            return {'output': [f'the wins: {won(wins)}']}
         if word in ('trace', 'untrace', 'traces'):
             return {'output': self.command_trace(word, rest.strip())}
         if word in WORLD_COMMANDS:
@@ -937,13 +1112,29 @@ class Host:
             time.sleep(0.25)
         time.sleep(2)
 
+    def choice(self):
+        """The choice of the hero as the agent reads it (its mode, the figure chosen, its own controls and pedestals,
+        its difficulty's list), or None while it does not show."""
+        try:
+            return self.agent.choice()
+        except Exception:
+            return None
+
+    def wait_choice(self, test, what, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while True:
+            choice = self.choice()
+            if choice is not None and test(choice):
+                return choice
+            if self.ended.is_set() or time.monotonic() > deadline:
+                mode = None if choice is None else choice['mode']
+                raise RuntimeError(f'{what} in {timeout:g} s (the choice: mode {mode})')
+            time.sleep(0.1)
+
     def combo(self):
         """The choice of the hero's difficulty's list as the agent reads it (its rectangle, the levels offered, the
         level chosen, whether it is open, the row under the cursor), or None while no hero's choice shows."""
-        try:
-            choice = self.agent.choice()
-        except Exception:
-            return None
+        choice = self.choice()
         return None if choice is None else choice.get('combo')
 
     def wait_combo(self, test, what, timeout=5.0):
@@ -956,7 +1147,30 @@ class Host:
                 raise RuntimeError(f'new-game: {what} in {timeout:g} s (the list: {combo})')
             time.sleep(0.1)
 
-    def choose_difficulty(self, options):
+    def press_choice(self, name, pause=1.0):
+        """A click in the middle of the choice's own control of that name, as a player presses it (#4613); a button
+        greyed or hidden is refused."""
+        control = choice_control(self.wait_choice(lambda c: True, 'no choice of the hero'), name)
+        if not control['shown'] or (control['class'] == 'cUI_Button2' and not control['enabled']):
+            raise RuntimeError(f"the choice's {name} is {'greyed' if control['shown'] else 'hidden'}")
+        self.click(middle(control['rect']), pause)
+
+    def press_ui(self, window, name, pause=1.0):
+        """A click in the middle of a control shown within a window of the interface, by their names (#1340)."""
+        found = find_control(self.agent.ui(True)['windows'], window, name)
+        if found is None:
+            raise RuntimeError(f'no control {name} shown within a window {window}')
+        self.click(middle(found['rect']), pause)
+
+    def leave_choice(self):
+        """Back until the choice no longer shows: from the import's saved heroes to the classes, from them to the main
+        menu."""
+        for _ in range(3):
+            if self.choice() is None:
+                return
+            self.press_choice('UI_BTN_BACK', 1.5)
+
+    def choose_difficulty(self, options, who):
         """Chooses the difficulty as a player does (#4474): the list opened by the round button right of its bar,
         the cursor on the level's row until the list finds it there, then a press on it; or Back to the main menu
         where the chosen hero is not offered that level. Gives how it was chosen, for the journal."""
@@ -964,15 +1178,15 @@ class Host:
         combo = self.wait_combo(lambda c: c['shown'] and c['levels'] > 0,
                                 "no hero chosen: the difficulty's list stays hidden")
         if level >= combo['levels']:
-            self.click(CHOICE_BACK, 1.5)
-            raise RuntimeError(f"new-game: the {options.hero} is offered {offered(combo['levels'])} alone, not "
+            self.leave_choice()
+            raise RuntimeError(f"new-game: {who} is offered {offered(combo['levels'])} alone, not "
                                f'{options.difficulty}; back on the main menu')
         if combo['chosen'] == level:
             return f"the list's choice already, of {offered(combo['levels'])}"
         x, y, w, h = combo['rect']
         self.click((x + w + LIST_BUTTON, y + h // 2), 0.3)
         self.wait_combo(lambda c: c['open'], "the difficulty's list did not open")
-        row = LIST_ROW(level)
+        row = list_row(combo['rect'], level)
         self.agent.input({'move': list(row)})
         self.wait_combo(lambda c: c['hovered'] == level, f'the list did not find the cursor on the row of '
                         f'{options.difficulty} at {row[0]},{row[1]}')
@@ -980,26 +1194,47 @@ class Host:
         self.wait_combo(lambda c: not c['open'] and c['chosen'] == level, f'{options.difficulty} was not chosen')
         return f"chosen in the list of {offered(combo['levels'])}"
 
-    def new_game(self, options):
-        """Clicks through the original's menus: the Ancaria campaign, the hero, the name, the difficulty, Start Game,
-        then the first window of the game and the tutorial's first tip."""
-        step = lambda message: self.journal.push('INFO', 'host', f'new-game: {message}')
-        self.wait_main_menu()
-        step('Ancaria Campaign')
-        self.click(MAIN_ANCARIA, 2.5)
-        step(options.hero)
-        self.click(HEROES[options.hero], 1.5)
+    def choose_hero(self, options, step):
+        """On the Ancaria campaign's choice, the class's figure chosen and its name typed, or the import's saved hero
+        of the slot chosen (#4614); gives the hero in words."""
+        choice = self.wait_choice(lambda c: c['mode'] in (0, 1), 'the choice of the hero did not show', 10)
+        if options.slot is None:
+            pedestal = class_pedestal(choice, options.hero)
+            who = f'the {options.hero}'
+        else:
+            step('Import')
+            self.press_choice('UI_BTN_TOGGLE', 1.5)
+            choice = self.wait_choice(lambda c: c['mode'] == IMPORT_MODE, "Import did not show save/'s heroes")
+            pedestal = choice_control(choice, f'pedestal{options.slot}')
+            if not pedestal['level']:
+                self.leave_choice()
+                raise RuntimeError(f'new-game: save/ holds no hero in the slot {options.slot}; back on the main menu')
+            who = (f"the imported {CLASSES.get(pedestal['hero_class'], pedestal['hero_class'])} of level "
+                   f"{pedestal['level']}, who won {won(pedestal['wins'])}")
+        step(who)
+        self.click(middle(pedestal['rect']), 1.5)
+        self.wait_choice(lambda c: c['figure'] == pedestal['slot'], f'{who} was not chosen')
         if options.name:
-            self.click(HERO_NAME, 0.5)
+            self.press_choice('UI_EDIT_NAME', 0.5)
             for _ in range(24):
                 self.agent.input({'key': 'Backspace'})
                 time.sleep(0.05)
             self.agent.input({'text': options.name})
             time.sleep(0.5)
+        return who
+
+    def new_game(self, options):
+        """Clicks through the original's menus: the Ancaria campaign, the hero or the import's saved hero, the name,
+        the difficulty, Start Game, then the first window of the game and the tutorial's first tip."""
+        step = lambda message: self.journal.push('INFO', 'host', f'new-game: {message}')
+        self.wait_main_menu()
+        step('Ancaria Campaign')
+        self.click(MAIN_ANCARIA, 2.5)
+        who = self.choose_hero(options, step)
         # After the name: the list takes the keyboard's focus and does not give it back (docs/re/menus.md).
-        step(f'{options.difficulty}, {self.choose_difficulty(options)}')
+        step(f'{options.difficulty}, {self.choose_difficulty(options, who)}')
         step('Start Game')
-        self.click(START_GAME, 0.5)
+        self.press_choice('UI_BTN_ACCEPT', 0.5)
         self.wait_screen({'loading', 'game', 'paused'}, 120)
         self.wait_screen({'game', 'paused'}, 300)
         time.sleep(2)
@@ -1027,6 +1262,89 @@ class Host:
                 raise RuntimeError("no tutorial's tip after the first window")
             self.click(button, 1.5)
         self.wait_screen({'game'}, 30)
+
+    def hero_path(self, slot):
+        """The file of save/ that holds the hero of a slot, in whatever case it was written, or None."""
+        folder = os.path.join(self.game_dir, 'save')
+        for file in os.listdir(folder) if os.path.isdir(folder) else []:
+            match = HERO_FILE.fullmatch(file)
+            if match and int(match.group(1)) == slot:
+                return os.path.join(folder, file)
+        return None
+
+    def heroes(self):
+        """The heroes of save/ as the choice's pedestals take them: `(slot, file, summary)` by their slots."""
+        found = []
+        for slot in range(HERO_SLOTS):
+            path = self.hero_path(slot)
+            if path is not None:
+                with open(path, 'rb') as f:
+                    found.append((slot, os.path.basename(path), hero_summary(f.read())))
+        return found
+
+    def export_options(self, rest):
+        options = parse_export(rest)
+        if self.agent_state().get('screen') != 'game':
+            raise RuntimeError('export works in a game, its first window and tutorial closed')
+        path = self.hero_path(options.slot)
+        if path is not None and sha256(path) in SHIPPED_HEROES:
+            raise RuntimeError(f'the slot {options.slot} holds a hero the installation ships, '
+                               f'{os.path.basename(path)}: export writes over none of them')
+        if path is not None and not options.overwrite:
+            raise RuntimeError(f'the slot {options.slot} holds {os.path.basename(path)}: --overwrite writes over it')
+        return options
+
+    def export(self, options):
+        """Writes the hero into save/HeroNN.pax through the menu over the game's Export, as a player does (#4614): the
+        choice in its export's mode, the slot's pedestal, Export (the choice's Start Game), OK of the question where the
+        slot holds a hero, then Back into the game again."""
+        step = lambda message: self.journal.push('INFO', 'host', f'export {options.slot}: {message}')
+        path = self.hero_path(options.slot)
+        before = None if path is None else os.path.getmtime(path)
+        self.agent.input({'key': 'Escape'})
+        self.wait_screen({'paused'}, 10)
+        time.sleep(0.5)
+        step("the menu's Export")
+        self.press_ui('UI_WND_ESCMENU', 'UI_ESC_EXPORT', 1.5)
+        choice = self.wait_choice(lambda c: c['mode'] == EXPORT_MODE, "Export did not show the pedestals", 10)
+        pedestal = choice_control(choice, f'pedestal{options.slot}')
+        self.click(middle(pedestal['rect']), 1.0)
+        self.wait_choice(lambda c: c['figure'] == options.slot, f'the pedestal {options.slot} was not chosen')
+        step('Export')
+        self.press_choice('UI_BTN_ACCEPT', 1.0)
+        if path is not None:
+            step('OK, the hero there written over')
+            self.press_ui(OVERWRITE_WINDOW, OVERWRITE_OK, 1.0)
+        deadline = time.monotonic() + 30
+        while True:
+            path = self.hero_path(options.slot)
+            if path is not None and os.path.getmtime(path) != before:
+                break
+            if self.ended.is_set() or time.monotonic() > deadline:
+                raise TimeoutError(f'no hero written into the slot {options.slot} in 30 s')
+            time.sleep(0.25)
+        self.wait_choice(lambda c: c['mode'] == EXPORT_MODE, 'the export did not show its pedestals again', 10)
+        time.sleep(1)
+        # Back closes the choice and the menu with it: the game goes on.
+        self.press_choice('UI_BTN_BACK', 1.0)
+        deadline = time.monotonic() + 10
+        while self.choice() is not None or self.agent_state().get('screen') != 'game':
+            if self.ended.is_set() or time.monotonic() > deadline:
+                raise TimeoutError('Back did not lead from the export into the game in 10 s')
+            time.sleep(0.25)
+        with open(path, 'rb') as f:
+            summary = hero_summary(f.read())
+        step(f"{os.path.basename(path)}, {hero_words(summary)}")
+
+    def main_menu(self, _):
+        """Leaves the game for the main menu through the menu over the game's Quit and its question's OK, as a player
+        does (#4614)."""
+        self.agent.input({'key': 'Escape'})
+        self.wait_screen({'paused'}, 10)
+        time.sleep(0.5)
+        self.press_ui('UI_WND_ESCMENU', 'UI_ESC_QUIT', 1.5)
+        self.press_ui(QUIT_WINDOW, QUIT_OK, 1.0)
+        self.wait_screen({'menu'}, 60)
 
     def save_files(self):
         """The saves of save/ that the original's window lists (0x71EAA0): `(number, file, name)` of each
@@ -1672,24 +1990,14 @@ class Host:
             lines = []
 
             def walk(node, depth):
-                x, y, w, h = node['rect']
-                field = f" +{node['field']:#x}" if node.get('field') is not None else ''
-                lines.append(f"{'  ' * depth}{node['name'] or '(no name)'} {node['class']} {x},{y} {w}x{h}{field}")
+                lines.append('  ' * depth + control_line(node))
                 for child in node['children']:
                     walk(child, depth + 1)
             for window in windows:
                 walk(window, 0)
-            # The choice of the hero keeps its panel's controls apart from its children (#4474): its difficulty's list.
             choice = self.agent.choice()
-            if choice is not None and choice.get('combo') is not None:
-                c = choice['combo']
-                x, y, w, h = c['rect']
-                chosen = 'none' if c['chosen'] is None else DIFFICULTIES[c['chosen']] \
-                    if c['chosen'] < len(DIFFICULTIES) else c['chosen']
-                lines.append(f"the choice's difficulty: {c['class']} {x},{y} {w}x{h}, "
-                             f"{'shown' if c['shown'] else 'hidden'}, {offered(c['levels'])} offered, {chosen} chosen, "
-                             f"{'open, the row ' + str(c['hovered']) + ' under the cursor' if c['open'] else 'closed'}"
-                             f" (mode {choice['mode']}, figure {choice['figure']})")
+            if choice is not None:
+                lines.extend(choice_lines(choice))
             return lines or ['no window shown']
         parser = argparse.ArgumentParser(prog='ui press', add_help=False, exit_on_error=False)
         parser.add_argument('press', choices=['press'])
@@ -1700,22 +2008,13 @@ class Host:
             options = parser.parse_args(rest.split())
         except (argparse.ArgumentError, SystemExit) as e:
             raise ValueError(f'ui [press WINDOW CONTROL [--button left|right]]: {e}') from None
-        found = []
-
-        def search(node, within):
-            within = within or node['name'].lower() == options.window.lower()
-            if within and node['name'].lower() == options.control.lower():
-                found.append(node)
-            for child in node['children']:
-                search(child, within)
-        for window in windows:
-            search(window, False)
-        if not found:
+        found = find_control(windows, options.window, options.control)
+        if found is None:
             raise RuntimeError(f'no control {options.control} shown within a window {options.window} (ui lists them)')
-        x, y, w, h = found[-1]['rect']
-        point = [x + w // 2, y + h // 2]
-        self.agent.input({'click': point, 'button': options.button})
-        return [f"pressed {options.window} {found[-1]['name']} at {point[0]},{point[1]}"]
+        point = middle(found['rect'])
+        self.agent.input({'click': list(point), 'button': options.button})
+        alias = f" ({found['alias']})" if found.get('alias') else ''
+        return [f"pressed {options.window} {found['name']}{alias} at {point[0]},{point[1]}"]
 
     def quit_later(self):
         if not self.ended.wait(15):
@@ -1724,7 +2023,8 @@ class Host:
 
     METHODS = {'opensacred/state': lambda self, params: self.state(),
                'opensacred/screenshot': screenshot, 'opensacred/logs': logs, 'opensacred/exec': exec,
-               'opensacred/input': input, 'original/trace': trace, 'original/untrace': untrace}
+               'opensacred/input': input, 'original/trace': trace, 'original/untrace': untrace,
+               'original/choice': lambda self, params: self.agent.choice()}
 
 
 WORLD_COMMANDS = {

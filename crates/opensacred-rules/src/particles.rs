@@ -8370,10 +8370,9 @@ impl GoblinImpact {
 
     /// Runs it `dt` seconds on: a hit ages its cracks and makes them while its glow's half side
     /// stays above 10, which falls by 5 a second; a miss ages its streaks and makes them along
-    /// its circle while its turn, growing by 10 a second, stays below 2π. The original sets its
-    /// block's offset to the turn's point once a frame, so that a frame's streaks stand together;
-    /// they are born here along the turn's way in the frame, as at any frame's rate
-    /// (**estimate**).
+    /// its circle while its turn, growing by 10 a second, stays below 2π, born along the turn's
+    /// way in the frame (docs/decisions/drawing.md, "Goblin ball's ring's streaks along its
+    /// turn").
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
         let layers = [self.layer()];
         self.system.update(dt, &layers);
@@ -14632,7 +14631,8 @@ impl GrenadeImpact {
     }
 
     /// A run of `dt` seconds (`0x7B6BE0`): at its first its 210 sparks burst at its place, each
-    /// of its block by a roll of 211 against their counts (the last roll of none, dropped); while it
+    /// of its block by a roll of 211 against their counts, the last roll of none dropped
+    /// (docs/decisions/drawing.md, "Mortar's impact's sparks of its three blocks"); while it
     /// bursts its flash grows by 200 a second and past 70 fades by 4, its cloud grows by 170 and
     /// past 25 fades by 10, its tongues' scale grows by 4 and past 1.3 they fade by 4, its sparks
     /// age, bouncing on the ground; with all faded and the sparks gone it stops, its crater lies
