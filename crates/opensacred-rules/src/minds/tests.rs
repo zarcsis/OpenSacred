@@ -5211,6 +5211,26 @@ fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_a
 }
 
 #[test]
+fn a_wounded_creature_flees_along_the_line_or_about_itself_on_its_targets_place() {
+    // `0x4E115F`–`0x4E126E` (#4422): 5 from the hero, its flight's roll 0, it flees to a point
+    // `R(0, 800) − 400` off its place along each axis; 10 from it, 700 beyond along the line.
+    let wounded = |here: Spot| Pursuit {
+        health: Some((10, 72)),
+        ..listed(here, 0, here)
+    };
+    let mut rolls = crate::spawning::Script::new(vec![0, 100, 700]);
+    assert_eq!(
+        goblin().pursue(&wounded(at(5.0, 0.0)), || true, &mut rolls),
+        Some(Pursues::Flees(at(-295.0, 300.0)))
+    );
+    let mut rolls = crate::spawning::Script::new(vec![0]);
+    assert_eq!(
+        goblin().pursue(&wounded(at(10.0, 0.0)), || true, &mut rolls),
+        Some(Pursues::Flees(at(710.0, 0.0)))
+    );
+}
+
+#[test]
 fn a_melee_creature_decides_a_tick_later_after_its_flight_ends() {
     // The original's flight ends in the sub-state 3, which writes the sub-state 0 at the update
     // after the walk's end; its melee decides at the next (docs/re/fight.md, "The decision's
