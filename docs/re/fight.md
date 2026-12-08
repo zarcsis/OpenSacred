@@ -1489,8 +1489,11 @@ A save keeps it in its header (docs/re/saves.md), and the load (`0x61B6F0`) sets
 ### What opens the levels
 
 The box takes the levels from bronze up to a highest `n`, at most niobium (`0x710190`), and lets none be chosen but bronze where `n` is 0.
-The Ancaria campaign's new hero is offered bronze and silver (**seen**): the box is a drop-down list (docs/re/menus.md, "The choice of the hero"), and a new Seraphim whose list's Silver was chosen began her game on silver (**seen**, docs/re/evidence/fight.md, "A fixed strike on silver and a caster's on bronze").
-So the screen's modes 0 and 1 (`+0x390`), which give `n` 1 to a new hero, are the Ancaria campaign's (**hypothesis**: the modes are not traced).
+The window makes the box with `n` 0 (`0x710F96`), and `0x710190` hides a box of `n` 0 (the bit 0 of its flags cleared by `0x7325C0`) and shows one of more (`0x732550`).
+A figure's click in the screen's mode 0 or 1 (`+0x390`, `0x70CA30`) gives the box `n` 1, bronze and silver, whatever the class (its push at `0x70CACA`).
+The click also sets the mode (`0x70CD50`, which keeps the one before at `+0x394`): 1, or 0 where the class's byte of `0x17EA3D0` is set (not read).
+The Ancaria campaign's choice runs in these modes: it opened in the mode 0, its box hidden with bronze alone, and after a click on the Dwarf's or the Seraphim's figure it was in the mode 1, its box shown with bronze and silver (**seen**, docs/re/evidence/menus.md, "The difficulty's list: the modes and the levels offered").
+The box is a drop-down list (docs/re/menus.md, "The choice of the hero"), and a new Seraphim whose list's Silver was chosen began her game on silver (**seen**, docs/re/evidence/fight.md, "A fixed strike on silver and a caster's on bronze"; docs/re/evidence/menus.md, "The difficulty's list: the modes and the levels offered").
 A hero of the saves, as the Underworld campaign offers them, has one more than the highest difficulty it won (`0x6F4F20` over its bytes `+0x3E9`…`+0x3EE`), so silver at least.
 A hero's bytes of the difficulties are its wins of each, counts rather than marks: `0x424CF0` adds 1 to the game's difficulty's, at most 254, in the player's statistics record (`0xAA5598` by the hero's type, its bytes `+0x5704 + d`), which a save and the hero's export keep.
 It is called by the console's `win` (`0x615550`) and by the scripts' `InfoPlayer` of the mode 27, which the Ancaria campaign's finale gives before Shaddar is fought (`OMO81AutoSavevorShaddar`, with the popup that asks for the hero's export) and the Underworld's at its last boss's death (`the_end_of_uw`).

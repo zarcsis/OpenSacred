@@ -995,6 +995,52 @@ function uiState(withTree) {
   return out;
 }
 
+// The choice of the hero (`cUI_Character`, docs/re/menus.md, "The choice of the hero", #4474): its mode (+0x390), the
+// figure chosen (+0x1D6, -1 none) and its difficulty's combo box (+0x300, `cUI_Combobox`), which the window keeps
+// in a vector of its own, not among its children. The combo box's levels offered are its items of 40 bytes between
+// +0x78 and +0x7C (0x710190 makes bronze up to the highest opened), the level chosen +0x84 (0xFFFF none), its list
+// open while the flag 0x8000 of +0x10 is set, and +0x144 the row that its last drawing found under the cursor (-1
+// none, 0x72FCD0), which a press on the open list chooses (0x730280).
+const CHOICE = { mode: 0x390, figure: 0x1d6, combo: 0x300 };
+const COMBOBOX = { begin: 0x78, end: 0x7c, item: 0x28, chosen: 0x84, open: 0x8000, hovered: 0x144 };
+
+function choiceState() {
+  const manager = UI.manager.readPointer();
+  if (manager.isNull()) {
+    return null;
+  }
+  for (const [first, last] of UI.fields) {
+    for (let offset = first; offset <= last; offset += 4) {
+      const window = manager.add(offset).readPointer();
+      const kind = window.isNull() ? null : uiClass(window);
+      if (kind === null || kind.name !== 'cUI_Character' || (window.add(CONTROL.flags).readU32() & 1) === 0) {
+        continue;
+      }
+      const combo = window.add(CHOICE.combo).readPointer();
+      const comboKind = combo.isNull() ? null : uiClass(combo);
+      const flags = comboKind === null ? 0 : combo.add(CONTROL.flags).readU32();
+      const chosen = comboKind === null ? 0xffff : combo.add(COMBOBOX.chosen).readU16();
+      const items = comboKind === null ? 0
+        : combo.add(COMBOBOX.end).readPointer().sub(combo.add(COMBOBOX.begin).readPointer()).toInt32();
+      return {
+        field: offset,
+        mode: window.add(CHOICE.mode).readS32(),
+        figure: window.add(CHOICE.figure).readS8(),
+        combo: comboKind === null ? null : {
+          class: comboKind.name,
+          rect: controlRect(combo),
+          shown: (flags & 1) !== 0,
+          open: (flags & COMBOBOX.open) !== 0,
+          levels: items / COMBOBOX.item,
+          chosen: chosen === 0xffff ? null : chosen,
+          hovered: combo.add(COMBOBOX.hovered).readS32(),
+        },
+      };
+    }
+  }
+  return null;
+}
+
 // --- The world -----------------------------------------------------------------------------------------------------
 
 // The world's objects, the hero, the clock and the view (docs/re/objects.md).
@@ -3431,6 +3477,9 @@ rpc.exports = {
   },
   ui(withTree) {
     return uiState(withTree === true);
+  },
+  choice() {
+    return choiceState();
   },
   world(name, args) {
     return worldCommand(name, args);
