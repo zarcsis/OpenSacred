@@ -1407,8 +1407,8 @@ fn the_queen_circles_the_hero_while_another_hornet_lives() {
         queen.cast(&sight, &odd, || true, &mut rolls),
         Some(Pursues::Strolls(at(300.0, 0.0) + away.turned(turn), true))
     );
-    assert_eq!(queen.stands, casts::QUEEN_STANDS);
-    queen.stands = 0;
+    // It stands none after its run, deciding again at its next tick (#4661).
+    assert_eq!(queen.stands, 0);
     let even = hornets_cast(4, (0, false), true);
     assert_eq!(
         queen.cast(&sight, &even, || true, &mut rolls),
@@ -1425,12 +1425,11 @@ fn the_queen_circles_the_hero_while_another_hornet_lives() {
         ..sight
     };
     let none = hornets_cast(1, (0, false), false);
-    queen.stands = 0;
     assert_eq!(
         queen.cast(&walking(at(50.0, 200.0)), &none, || true, &mut rolls),
         Some(Pursues::Faces)
     );
-    queen.stands = 0;
+    assert_eq!(queen.stands, 0);
     assert_eq!(
         queen.cast(&walking(at(50.0, 100.0)), &none, || true, &mut rolls),
         None
@@ -1443,15 +1442,14 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
     let mut larva = fighting(191);
     let cast = hornets_cast(0, (0, false), false);
     let near = hornets_sight(100.0, false);
-    // A roll of 0 of 3: it stands its ten decisions.
+    // A roll of 0 of 3: it stands that tick, and decides again at the next (#4662).
     let mut rolls = Script::new(vec![0]);
     assert_eq!(
         larva.cast(&near, &cast, || true, &mut rolls),
         Some(Pursues::Faces)
     );
-    assert_eq!(larva.stands, casts::LARVA_STANDS);
+    assert_eq!(larva.stands, 0);
     // No straight line to the hero: it stands.
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1]);
     assert_eq!(
         larva.cast(&near, &cast, || false, &mut rolls),
@@ -1459,19 +1457,16 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
     );
     // From twice its reach on it fights in melee; within it, it may hide.
     let reach = reach_f32(larva.size(), SIZE);
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1]);
     let far = hornets_sight(2.0 * reach, false);
     assert_eq!(larva.cast(&far, &cast, || true, &mut rolls), None);
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1, 1, 0]);
     let within = hornets_sight(1.5 * reach, false);
     assert!(matches!(
         larva.cast(&within, &cast, || true, &mut rolls),
         Some(Pursues::Hides { .. })
     ));
-    // Finding nowhere to hide, it decides again at once.
-    larva.hides_nowhere();
+    // Hiding, it stands none either.
     assert_eq!(larva.stands, 0);
     // Near, by its coin, or attacked whatever the coin, it hides from an angle at random.
     let mut rolls = Script::new(vec![1, 1, 90]);
@@ -1479,14 +1474,12 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
         larva.cast(&near, &cast, || true, &mut rolls),
         Some(Pursues::Hides { from: 90 })
     );
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1, 0, 30]);
     let attacked = hornets_sight(100.0, true);
     assert_eq!(
         larva.cast(&attacked, &cast, || true, &mut rolls),
         Some(Pursues::Hides { from: 30 })
     );
-    larva.stands = 0;
     let mut rolls = Script::new(vec![1, 0]);
     assert_eq!(larva.cast(&near, &cast, || true, &mut rolls), None);
     // Its points: 800 from it, 20° apart from the angle, onward.

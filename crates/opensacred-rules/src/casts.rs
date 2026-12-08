@@ -1289,16 +1289,13 @@ pub const FLANK_TURN: f32 = 45.0;
 
 /// The queen's circle (`0x4DAB44`): 480 from the hero, at its own angle from the hero turned by
 /// 0.4 rad, one way for an odd id and the other for an even one; its walk kept while it is 100 or
-/// more from its point, and the decisions it then stands, 10.
+/// more from its point.
 pub const QUEEN_CIRCLE: f32 = 480.0;
 pub const QUEEN_TURN: f32 = 0.4;
 pub const QUEEN_KEEPS: f32 = 100.0;
-pub const QUEEN_STANDS: u8 = 10;
 
-/// The larva's dithering and its hiding (`0x4D9789`): the decisions it stands, 10; it hides 800
-/// from itself, the first of 18 points 20° apart from an angle at random that it may stand on,
-/// out of the hero's straight line, with a path to it.
-pub const LARVA_STANDS: u8 = 10;
+/// The larva's hiding (`0x4D9789`): 800 from itself, the first of 18 points 20° apart from an
+/// angle at random that it may stand on, out of the hero's straight line, with a path to it.
 pub const HIDES_AT: f32 = 800.0;
 pub const HIDE_TRIES: u32 = 18;
 pub const HIDE_STEP: f32 = 20.0;

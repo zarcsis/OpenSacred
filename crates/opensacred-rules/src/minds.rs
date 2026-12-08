@@ -2336,11 +2336,6 @@ impl Mind {
         }
     }
 
-    /// A larva that found no point to hide at decides again at once ([`Pursues::Hides`]).
-    pub fn hides_nowhere(&mut self) {
-        self.stands = 0;
-    }
-
     /// Stunned by a strike's effect 862 (M18, `0x56D74B`): it leaves its fight and stands, and is
     /// held for [`SHOCKED`] seconds, which cuts any longer hold short.
     pub fn shocked(&mut self) {
@@ -2701,19 +2696,18 @@ impl Mind {
                 return Some(Pursues::Strolls(flank(here, target, cast.id), true));
             }
             // It keeps its walk 100 or more from its point; else, while another hornet lives in
-            // the hero's list, it circles the hero (`0x4DAB44`).
+            // the hero's list, it circles the hero (`0x4DAB44`). Either deciding again at its next
+            // tick, its count set under no mode (`0x4DABBC`, `0x4DAD36`).
             OwnMark::Queen => {
                 if sight
                     .walk
                     .is_some_and(|walk| (walk.target - here).length() >= casts::QUEEN_KEEPS)
                 {
-                    self.stands = casts::QUEEN_STANDS;
                     return Some(Pursues::Faces);
                 }
                 if !cast.hornet_lives {
                     return None;
                 }
-                self.stands = casts::QUEEN_STANDS;
                 return Some(Pursues::Strolls(circle(here, target, cast.id), true));
             }
             // Within its reach and 30, in one decision of three, the Dark Elf's `Attacke` or
@@ -2927,17 +2921,16 @@ impl Mind {
             }
             // It walks on or stands in one decision of three, stands where it has no straight
             // line to the hero, and within twice its reach hides by a coin or while the hero
-            // attacks it (`0x4D9789`).
+            // attacks it (`0x4D9789`). Each decides again at its next tick, its count set under
+            // no mode (`0x4D9A40`, `0x4D9A54`).
             OwnMark::Larva => {
                 if sight.walk.is_some() || rng.below(3) == 0 || !clear() {
-                    self.stands = casts::LARVA_STANDS;
                     return Some(Pursues::Faces);
                 }
                 if d >= 2.0 * reach {
                     return None;
                 }
                 if rng.below(2) == 1 || sight.targeted {
-                    self.stands = casts::LARVA_STANDS;
                     return Some(Pursues::Hides {
                         from: rng.below(360),
                     });
