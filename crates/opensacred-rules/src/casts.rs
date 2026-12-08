@@ -1469,6 +1469,13 @@ pub fn aid(roll: u32, chance: u32, (wounded, fighting): (bool, bool), shield: u3
 
 /// Sharifa (697), whose heal goes to the hero under a third of his health (`0x4D31C0`).
 pub const SHARIFA: u32 = 697;
+/// Sharifo (700), who flees a target that fights it at its stand's end whatever else holds
+/// (`0x4E0B4C`).
+pub const SHARIFO: u32 = 700;
+/// Anducar (182) and his demon (183), who decide by a copy of the mark 8's decision of their own
+/// (`0x4D6CA1`).
+pub const ANDUCAR: u32 = 182;
+pub const ANDUCARS_DEMON: u32 = 183;
 
 /// Whether the local hero at `health` of `most` is low enough for Sharifa's heal (`0x4D31C0`):
 /// his health under a third of his most, whole.

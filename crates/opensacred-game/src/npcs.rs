@@ -15247,6 +15247,7 @@ fn strike(
                             .length(),
                         minds::reach(size, other),
                         false,
+                        mind.is_some_and(|mind| mind.big),
                     )
                 });
             if reaches {

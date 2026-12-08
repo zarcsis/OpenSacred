@@ -1,11 +1,11 @@
 //! The gold arrows that a script's `Partikel` of the variant 3 sets over a place (#1846;
-//! docs/re/effects.md, the 856's variant 3): `ARROW2.GRN` in `ARROW2_GOLD`, turning and bobbing,
-//! with a helix of `FX_HELIX01` in the record's colour about it, added by its alpha, which climbs
-//! and fades in and out, and a light that pulses (`opensacred_rules::particles::Beacon`). The
-//! arrow is lit as the world's models are, the helix untinted by the night; neither ends. A save
-//! keeps each arrow's place and colour, which its load sets again in place of those its start made
-//! (#3456), as the original's save writes every live particle system and its load rebuilds each
-//! (`0x7CC3B0`).
+//! docs/re/effects.md, "The generic system's flashes"): `ARROW2.GRN` in `ARROW2_GOLD`, turning and
+//! bobbing, with a helix of `FX_HELIX01` in the record's colour about it, added by its alpha, which
+//! climbs and fades in and out, and a light that pulses (`opensacred_rules::particles::Beacon`).
+//! The arrow is lit as the world's models are, the helix untinted by the night; neither ends. A
+//! save keeps each arrow's place and colour, which its load sets again in place of those its start
+//! made (#3456), as the original's save writes every live particle system and its load rebuilds
+//! each (`0x7CC3B0`; docs/re/effects.md, "Through a save").
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{self, Beacon};

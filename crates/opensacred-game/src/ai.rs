@@ -1562,7 +1562,10 @@ fn pursue(
             Entity,
             &Transform,
             (Has<crate::attack::Striking>, Has<crate::making::Playing>),
-            Option<&crate::attack::Attack>,
+            (
+                Option<&crate::attack::Attack>,
+                Option<&crate::making::Making>,
+            ),
             Option<&crate::hero::Size>,
             Option<&crate::spells::Unseen>,
             Option<&crate::fight::Holding>,
@@ -1634,7 +1637,7 @@ fn pursue(
         the_hero,
         hero,
         (hero_strikes, hero_makes),
-        attack,
+        (attack, making),
         size,
         unseen,
         holding,
@@ -1665,6 +1668,11 @@ fn pursue(
     let hero = hero.translation;
     // The creature the hero attacks.
     let attacked = attack.and_then(crate::attack::Attack::target);
+    // The creature the hero fights (`0x4EB890`): the one it attacks, or makes an art or a spell
+    // at (its AI's states 11 and 6).
+    let fought = |creature| {
+        attacked == Some(creature) || making.is_some_and(|making| making.target == creature)
+    };
     // Where the nearest of the hero's hostiles stands.
     let first = nearest
         .hostiles
@@ -1672,17 +1680,16 @@ fn pursue(
         .and_then(|&first| creatures.get(first).ok())
         .map(|(_, transform, ..)| spot(transform.translation));
     // Where each creature stands, whether it casts, the creature it fights, its size, its level
-    // where it is the hero's follower, whether it fights and the level it stands on: the foes.
+    // and whether it is the hero's follower, whether it fights and the level it stands on: the
+    // foes.
     let foes: std::collections::HashMap<
         Entity,
-        (Vec3, bool, Option<Entity>, u32, Option<u32>, bool, Level),
+        (Vec3, bool, Option<Entity>, u32, (u32, bool), bool, Level),
     > = creatures
         .iter()
         .map(
             |(entity, transform, way, mind, .., (_, casting, _, follower, ..))| {
-                let led = follower
-                    .is_some_and(|follower| follower.master == the_hero)
-                    .then_some(mind.level);
+                let led = follower.is_some_and(|follower| follower.master == the_hero);
                 (
                     entity,
                     (
@@ -1690,7 +1697,7 @@ fn pursue(
                         casting,
                         mind.foe(),
                         mind.size(),
-                        led,
+                        (mind.level, led),
                         mind.fighting(),
                         way.level,
                     ),
@@ -1894,7 +1901,7 @@ fn pursue(
                     .iter()
                     .position(|&hostile| hostile == entity)
                     .zip(first),
-                attacked == Some(entity),
+                fought(entity),
                 hero_size,
                 hero_layer,
             ),
@@ -2020,7 +2027,9 @@ fn pursue(
                 let sight_of_cast = opensacred_rules::minds::CastSight {
                     now,
                     at_hero: foe.is_none(),
-                    hero_level,
+                    target_level: foe
+                        .and_then(|foe| foes.get(&foe))
+                        .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
                     held: hero_held,
                     // The hero of set 52's six pieces, whose holds may be turned (#3437).
                     uncaged: foe.is_none()
@@ -2108,7 +2117,9 @@ fn pursue(
         // #4377), weighing its target's level.
         let home_elsewhere = sector_of(point(mind.home, here.y)) != sector_of(here);
         let led = match foe {
-            Some(foe) => foes.get(&foe).and_then(|&(_, _, _, _, led, ..)| led),
+            Some(foe) => foes
+                .get(&foe)
+                .and_then(|&(_, _, _, _, (level, led), ..)| led.then_some(level)),
             None => Some(hero_level),
         };
         let leashed = !striking
