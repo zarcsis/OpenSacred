@@ -2930,14 +2930,12 @@ fn pursue(
                         (!seen && way_to(here, way.level, to, &heights))
                             .then_some(Vec3::new(at.x, height, at.z))
                     });
-                match found {
-                    Some(to) => {
-                        debug!("ai: {entity} hides from the hero at {to}");
-                        commands
-                            .entity(entity)
-                            .insert(Walk::run(to, None, mind.run).within(STROLL_WITHIN));
-                    }
-                    None => mind.hides_nowhere(),
+                // Finding nowhere to hide, it decides again at its next tick.
+                if let Some(to) = found {
+                    debug!("ai: {entity} hides from the hero at {to}");
+                    commands
+                        .entity(entity)
+                        .insert(Walk::run(to, None, mind.run).within(STROLL_WITHIN));
                 }
             }
             Pursues::Blinks => {

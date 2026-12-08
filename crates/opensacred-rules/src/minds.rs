@@ -2342,11 +2342,6 @@ impl Mind {
         }
     }
 
-    /// A larva that found no point to hide at decides again at once ([`Pursues::Hides`]).
-    pub fn hides_nowhere(&mut self) {
-        self.stands = 0;
-    }
-
     /// Stunned by a strike's effect 862 (M18, `0x56D74B`): it leaves its fight and stands, and is
     /// held for [`SHOCKED`] seconds, which cuts any longer hold short.
     pub fn shocked(&mut self) {
@@ -2713,19 +2708,18 @@ impl Mind {
                 return Some(Pursues::Strolls(flank(here, target, cast.id), true));
             }
             // It keeps its walk 100 or more from its point; else, while another hornet lives in
-            // the hero's list, it circles the hero (`0x4DAB44`).
+            // the hero's list, it circles the hero (`0x4DAB44`). Either deciding again at its next
+            // tick, its count set under no mode (`0x4DABBC`, `0x4DAD36`).
             OwnMark::Queen => {
                 if sight
                     .walk
                     .is_some_and(|walk| (walk.target - here).length() >= casts::QUEEN_KEEPS)
                 {
-                    self.stands = casts::QUEEN_STANDS;
                     return Some(Pursues::Faces);
                 }
                 if !cast.hornet_lives {
                     return None;
                 }
-                self.stands = casts::QUEEN_STANDS;
                 return Some(Pursues::Strolls(circle(here, target, cast.id), true));
             }
             // Within its reach and 30, in one decision of three, the Dark Elf's `Attacke` or
@@ -2794,11 +2788,11 @@ impl Mind {
                     None if rng.below(2) == 0 => Pursues::Faces,
                     None => return None,
                 };
-                // Its deadline renewed as the casters' (`0x4D4670(1)`).
+                // Its deadline renewed as the casters' (`0x4D4670(1)`); its count stored under no
+                // special mode (`0x4DA3B5`), it decides again at its next tick.
                 let roll = rng.below(3);
                 self.cast_deadline = cast.now.floor()
                     + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
-                self.stands = casts::STARE_STANDS;
                 return Some(next);
             }
             // A minimummy walks on; a boss or Tuktuk blinks from near, by a coin once its
@@ -2868,8 +2862,9 @@ impl Mind {
                         return None;
                     }
                     let to = cast.leap?;
-                    self.stands = casts::DRYAD_STANDS;
-                    self.cast_ordered = true;
+                    // Its leap's end takes its melee up from its start, which clears the count its
+                    // order stores (`0x4D896F`), as an ordered art's ([`Self::ordered_art`]).
+                    self.cast_ends();
                     return Some(Pursues::Leaps(to));
                 }
                 if rng.below(casts::DRYADS_ART_ONE_IN) != 1 || self.ranged {
@@ -2937,19 +2932,24 @@ impl Mind {
                 let art = casts::generic_art(self.creature, rng.below(2));
                 return Some(self.ordered_art(art));
             }
-            // It walks on or stands in one decision of three, stands where it has no straight
-            // line to the hero, and within twice its reach hides by a coin or while the hero
-            // attacks it (`0x4D9789`).
+            // It walks on or stands in one decision of three, leaves its fight where it has no
+            // straight line to the hero, and within twice its reach hides by a coin or while the
+            // hero attacks it (`0x4D9789`). Each decides again at its next tick, its count set under
+            // no mode (`0x4D9A40`, `0x4D9A54`).
             OwnMark::Larva => {
-                if sight.walk.is_some() || rng.below(3) == 0 || !clear() {
-                    self.stands = casts::LARVA_STANDS;
+                if sight.walk.is_some() || rng.below(3) == 0 {
                     return Some(Pursues::Faces);
+                }
+                // Without a straight way to the hero it stops, out of its fight until its idle
+                // handler takes it up again (`0x54E6D0(1, 0)`, `0x4D9A4F`).
+                if !clear() {
+                    self.leaves_fight();
+                    return Some(Pursues::GivesUp);
                 }
                 if d >= 2.0 * reach {
                     return None;
                 }
                 if rng.below(2) == 1 || sight.targeted {
-                    self.stands = casts::LARVA_STANDS;
                     return Some(Pursues::Hides {
                         from: rng.below(360),
                     });
@@ -3011,7 +3011,11 @@ impl Mind {
                     casts::Flower::Melee | casts::Flower::Stands => Some(Pursues::Faces),
                 }
             }
+            // Each decision stores its count with the special mode (`0x4D71BF`), so that it
+            // stands after its band's walk, its blink or its turn; its splinters' end clears it
+            // ([`Self::cast_ends`]).
             OwnMark::Blinker => {
+                self.stands = casts::BLINKER_STANDS;
                 self.band_moves = self.band_moves.saturating_add(1);
                 if d > casts::BLINKER_FAR && self.band_moves < casts::BAND_MOVES {
                     if sight.walk.is_some() {
@@ -4598,7 +4602,7 @@ pub struct Walking {
 /// What a creature fighting the hero does next ([`Mind::pursue`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pursues {
-    /// Too far from the hero, it leaves the fight.
+    /// Too far from the hero, or a larva with no straight way to it, it leaves the fight.
     GivesUp,
     /// Wounded, it runs to the point.
     Flees(Spot),
@@ -4683,7 +4687,7 @@ pub enum Pursues {
     /// A larva hides from its target (#2562): it runs to the first of [`casts::HIDE_TRIES`] points
     /// [`casts::HIDES_AT`] from it, from the angle `from` in degrees by [`casts::HIDE_STEP`], that
     /// it may stand on, with no straight line from its target and a path to it; with none it
-    /// decides again ([`Mind::hides_nowhere`]).
+    /// decides again at its next tick.
     Hides { from: u32 },
     /// The dryad druid blinks to the point about its target and sets thorns about the target
     /// ([`casts::druid_thorns`] of its level), where it may stand there (#1883).
