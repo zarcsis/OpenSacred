@@ -171,8 +171,8 @@ use crate::{arts, drops, making};
 /// hand's (#4202); the version 95 a creature's wait after a strike in melee no more kept, counted
 /// in ticks as its fight's take-up's (#4308); the version 96 whether a fill's black rider's
 /// weapon is made on bronze's scale, riding or thrown off (#4322); the version 97 a creature's
-/// step's counters in melee (#4401).
-pub const VERSION: u32 = 97;
+/// step's counters in melee (#4401); the version 98 whether a creature was split (#4409).
+pub const VERSION: u32 = 98;
 /// The saves' directory beside the settings' file, and their extension.
 const DIRECTORY: &str = "saves";
 const EXTENSION: &str = "sav";
