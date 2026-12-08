@@ -400,9 +400,9 @@ fn shooter(hit: &Hit) -> Option<Entity> {
 }
 
 /// A creature killed by another that is no hero (#690), the hero's follower too, whose kill a
-/// raised dead's raising chains (`followers`, #4354): the killer, the victim, what the victim was
-/// worth, its level and its rank, and whether the killer earns its experience (the event
-/// `0x10D`, `0x5311F5`).
+/// raised dead's raising chains (`followers`, #4354), or a player's hero killed by a creature: the
+/// killer, the victim, what the victim was worth, its level and its rank, whether the killer earns
+/// its experience (the event `0x10D`, `0x5311F5`), and the amount of a hero's kill.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Kill {
     pub killer: Entity,
@@ -414,6 +414,9 @@ pub struct Kill {
     /// whose kill's experience goes to the hero (docs/re/fight.md, "Who is sent the
     /// experience"), nor one of a victim of no worth.
     pub earns: bool,
+    /// What a player's hero killed is worth to its killer as it is, in place of a creature's
+    /// reckoning (`opensacred_rules::fight::hero_killers_experience`).
+    pub fixed: Option<u32>,
 }
 
 /// A player's hero knocked down by a heavy blow (`0x56E366`–`0x56E8CC`, #2311): the seconds it
@@ -706,6 +709,8 @@ struct Striker<'a> {
     saddle: Option<&'a crate::riding::Seat>,
     /// Its level: its mind's, else the hero's.
     level: u32,
+    /// Whether it lives as its hit comes: not dying, its health above 0.
+    alive: bool,
 }
 
 /// A hit's target as the resolution reads it, but its health, which the resolution takes down.
@@ -847,6 +852,7 @@ pub(crate) fn resolve(
                 arms,
                 saddle,
                 level: mind.map_or(experience.level, |mind| mind.level),
+                alive: attacker_health.is_some_and(|(current, _)| current > 0),
             },
             struck: StruckOne {
                 combat: defender,
@@ -2225,7 +2231,28 @@ fn death(
             level: health.level,
             rank: rank_of,
             earns: gains.earner == Some(Earner::Killer) && gains.worth && struck.worth.is_some(),
+            fixed: None,
         });
+    }
+    // A player's hero killed pays a creature of the class 10 alone, its fixed amount, which the
+    // killer takes as a kill's (`0x533547`–`0x5335D8`; docs/re/fight.md, "The hero's levels").
+    if let Some(mind) = striker.mind.filter(|_| struck.hero && !striker.hero) {
+        let earned = opensacred_rules::fight::hero_killers_experience(
+            (mind.class, striker.level, mind.flags),
+            (striker.follower.is_some(), striker.alive && mind.hostile()),
+            rules.difficulty(),
+        );
+        if earned > 0 {
+            kills.write(Kill {
+                killer: hit.attacker,
+                victim: hit.target,
+                worth: Worth([0, 0]),
+                level: health.level,
+                rank: Rank::Common,
+                earns: true,
+                fixed: Some(earned),
+            });
+        }
     }
     // The foe the hero or its follower kills, which the statistics window's last foe and
     // hit chance and the statistics tab show (the player's statistics' record;
@@ -2476,6 +2503,7 @@ fn suddenly_killed(
             level: health.level,
             rank: rank.map_or(Rank::Common, |rank| rank.0),
             earns: worth.is_some(),
+            fixed: None,
         });
     }
 }

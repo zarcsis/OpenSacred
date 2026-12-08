@@ -40,4 +40,8 @@ exclude_re = [
     # Equivalent: the standing creatures' flags `0x800 | 0x1000` as `^`, the two bits apart
     # (#4458); a constant's mutant names no function.
     'minds\.rs:\d+:\d+: replace \| with \^$',
+    # Equivalent: the marks that bar a hero's killer from its fixed amount, a raised one's, a
+    # follower's and an escort's bits `0x100000 | 0x100 | 4` as `^`, the three apart (#4596); a
+    # constant's mutant names no function.
+    'fight\.rs:\d+:\d+: replace \| with \^$',
 ]

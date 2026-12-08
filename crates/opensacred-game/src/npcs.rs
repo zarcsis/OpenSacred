@@ -15390,7 +15390,8 @@ fn first_fight(
 /// to the horse and its rider alike (#4355). The hero's mount takes what the hero takes of its own
 /// kills ([`mount_earns`], #3393); a follower of the hero earns nothing by a strike's kill, which
 /// goes to the hero (`fight::resolve`, #3394), and its own by a sudden death's
-/// (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience (#1353).
+/// (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience (#1353). A
+/// player's hero killed gives its fixed amount as it is (`Kill::fixed`, `0x533578`–`0x53359A`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -15413,18 +15414,20 @@ pub(crate) fn earn(
         let Ok((.., health, _, _, _, effects, _)) = takers.get(kill.killer) else {
             continue;
         };
-        // A blue potion's effect adds to it (#1353).
-        let bonus = effects.map_or(0.0, |effects| {
-            opensacred_rules::potions::mentored(&effects.list())
+        let earned = kill.fixed.unwrap_or_else(|| {
+            // A blue potion's effect adds to it (#1353).
+            let bonus = effects.map_or(0.0, |effects| {
+                opensacred_rules::potions::mentored(&effects.list())
+            });
+            kill.rank.earned(fight::experience_with(
+                kill.worth.0,
+                kill.level,
+                health.level,
+                rules,
+                // A creature's count vector is the dummy: no set's share (`0x57DDE3`).
+                (bonus, 0.0),
+            ))
         });
-        let earned = kill.rank.earned(fight::experience_with(
-            kill.worth.0,
-            kill.level,
-            health.level,
-            rules,
-            // A creature's count vector is the dummy: no set's share (`0x57DDE3`).
-            (bonus, 0.0),
-        ));
         take_experience(&mut commands, &mut takers, (kill.killer, earned), &npcs);
         let Some(linked) = links.get(kill.killer).ok().and_then(|(seat, ridden)| {
             seat.and_then(crate::riding::Seat::ridden)

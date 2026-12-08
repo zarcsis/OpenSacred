@@ -984,3 +984,153 @@ The driver's `wear` put 1714 (an 817 of −22) into her hand and 3316 (an 820 of
 - With 3316 too: `a1` and `a5` 0, the poison 11.15, of her items' own; no poison was struck at her.
 
 The claims it bears: docs/re/fight.md, "The poison".
+
+## Sides: quest 74's demon made by its script
+
+**Seen** 2026-11-10 for #2461 under the driver of #448: the hero in the throne room at 6051,2510, the script's function `HornTot74` run by the driver's `script`.
+The demon (53) that it made stood peaceful at first, at level 1 on the side 3, its flags word `0x80001`, its health 2,748.
+Made at the time 18508.563, it was hostile at 18515.892, 7.17 s on: at level 30 on the side 2, its flags word `0x80201`, its health 33,138, striking the hero.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
+## Melee: the start's outlaws coming on
+
+**Seen** 2026-11-10 for #2489 under the driver of #448, beside the game: the first group of the start's outlaws, three thieves 313, three thieves 308 and the black magician 267, coming at the hero.
+9 of their 10 come-ons ended at a run.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
+## At range: a thief of 50,41 losing the hero beyond 800
+
+**Seen** 2026-10-25 for #972 (#227, its check 26) under the driver of #448, twice: the thief 308 of 50,41, about 3251,2659, shooting at the hero.
+With the hero about 630 off, it shot from where it stood, its target the hero.
+With the hero walked out to about 875 north-east, and in the second run to about 940 west, it dropped its target as its shot ended and went back to its idle steps about its place, never coming at the hero.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## Across a building's levels: the launch test each frame
+
+**Seen** 2026-11-26 for #3857 under the driver of #448, at the merchant's house of "Across a building's levels: casts, arts and shots at the merchant's house of 50,40" above: a probe at the launch test (`0x51D840`) found it run twice a frame.
+
+The claims it bears: docs/re/fight.md, "Across a building's levels".
+
+## Bosses and champions: the start's boss 689 after a bear
+
+**Seen** by 2026-10-23 for #630 under the driver of #448: the save `start-seraphim` loaded, the hero at 1425,3547.
+The boss 689, peaceful to the hero, at 1414,3541, was in the AI's state 4 with the creature 471 for its target, a hostile bear of the type 537 and level 11, which had the boss for its own target in the same state.
+The boss stood at level 13 and 733 health.
+
+The claims it bears: docs/re/fight.md, "Bosses and champions".
+
+## The archers: the Wood Elf's arrow beside her
+
+**Seen** by 2026-11-29 for #3983 by the maintainer, playing the original: the Wood Elf's arrow leaves beside her, once she has swung her bow aside with her left hand, not from the bow held drawn before her.
+
+The claims it bears: docs/re/fight.md, "The archers".
+
+## The hero's attack: a hold's strikes traced
+
+**Seen** 2026-10-23 for #707 under the driver of #448: the Seraphim of level 1, her button held through five strikes, the hit's test (`0x4EA1F0`) and the motion's queue (`0x5491F0`) of the hero traced.
+At the step that landed a strike's hits, with the button held and the target alive within the band, the action queued the next strike's clip and stayed in its sub-state 1.
+Her two one-handed clips, 1.9 s each at 1.54 · 1.25, began 867 ms apart, and their hits came 833 to 883 ms apart.
+The first test of a strike's hit came 0.20 to 0.25 of its clip in.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## A hero's chain: from the click to the shot
+
+**Seen** in the runs of "A hero's chain: the Mage's runs" above: in 13 presses of the Mage's button on the goblin, the shot started 0.22 to 0.25 s after the click's state 1.
+
+The claims it bears: docs/re/fight.md, "The hero's attack".
+
+## The damage's numbers: their colours and their rise
+
+**Seen** 2026-10-22 for #470 (#227, its check 22) under the driver of #448: the Seraphim on bronze striking the goblin 1231 of 51,39 and struck by it, at the zoom 1 and 1024 × 768, a screenshot about every 33 ms.
+The damage she dealt showed over the goblin in pure yellow (its brightest pixels about 250, 250, 0), the damage she took over her in pure red (about 250, 0, 0), in the game's serif digits a few pixels right of the head.
+Each number came within a frame or two of the health's fall, stayed at full strength about 0.7 s, and was gone 1.5 to 2.2 s after the hit.
+It rose about 30 pixels in its first 1.3 s, and never sideways.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution".
+
+## The resistances' factors: the Dwarf's four
+
+**Seen** in the run of "The damage's multipliers: the Dwarf's items and spent points" above, his values read by the driver's `stats` as exact floats.
+His raw resistances were 145.14, 67.08, 144.48 and 48.24, the physical, the fire, the magic and the poison, and their factors 2.5464864, 2.0639439, 2.217646 and 2.5924351.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## An NPC's values: the x87's precision and the exact floats
+
+**Seen** 2026-10-23 for #589 under the driver of #448, its `stats` reading the floats exactly.
+Its `fpu` read the x87 control word `0x027F`, 53 bits, in the render thread's frame where its commands run, in the stats' recomputation (`0x5796A0`) and in a strike (`0x56B130`).
+The type 200 at level 31 had `A` 142, its multiplier the float 1.4299999475, and the type 51 at level 78 had `D` 851, its multiplier 4.2599998.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## An NPC's values: the skeleton warrior 32's fist fight
+
+**Seen** 2026-10-23 for #588 under the driver of #448, with `tools/game/compare.py stats` of #587 over the types that the scripts make: the skeleton warrior 32, unarmed, had `A` 47 and the attack speed 153 at level 10, and 180 and 182 at level 40.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".
+
+## The hero's levels: the masters about the start
+
+**Seen** 2026-11-16 for #2762 under the driver of #448: a probe at the idle handler (`0x542B20`) read the master `+0x251` of the 83 creatures about the start of a Seraphim's game, 0 for each.
+
+The claims it bears: docs/re/fight.md, "The hero's levels".
+
+## Health: the Dwarf's most at level 1
+
+**Seen** in the runs of "The heroes of level 1: their values in new games" above, for #492: the Dwarf of level 1 had the most health 138.
+
+The claims it bears: docs/re/fight.md, "Health".
+
+## Health: the boss 577's most
+
+**Seen** 2026-10-23 for #579 under the driver of #448, with `tools/game/compare.py` of #574: the boss 577 of 55,39 at level 3 had the most health 196.
+
+The claims it bears: docs/re/fight.md, "Health".
+
+## Health: the regeneration's ticks probed
+
+**Seen** 2026-10-23 for #616 under the driver of #448: the Seraphim of level 30 alone at the stable of 64,41, no hostile within 40 cells, 20 s a run (the conformance suite `regeneration` of #609).
+She regained 4.55 health a second.
+A probe of her update found it every 100 or 117 ms, its argument 0.1 or 0.117, 6 or 7 frames at 60 frames a second, 108 ms on average.
+Her accumulator changed at each of the 18 resets of `0xAD6EFC` in 2 s and at no other time.
+
+The claims it bears: docs/re/fight.md, "Health".
+
+## The burst without VIOLENCE: a zombie 36 killed
+
+**Seen** 2026-11-03 for #1264 under the driver of #448, the installation's `Settings.cfg` holding `VIOLENCE : 0`: a zombie 36 killed by the driver's `kill`, the objects' makers traced, made no 800 and no 779, only the cloud 809 and the burst's sound.
+
+The claims it bears: docs/re/fight.md, "The other deaths of class 5".
+
+## The bodies' end: Granny's log at deaths
+
+**Seen** 2026-11-22 for #3378 under the driver of #448, in about 90 runs of a new game: creatures made by the driver's `spawn` (eight ogres 39 and four trolls 49, or eight goblin warriors 76), killed by its `kill`, by the hero's clicks or by the Seraphim's spin attack 1069, then the driver's `quit`.
+- Each death logged Granny's failed removal of a control (`cGranny::freeControlForSequence()`) once in the game's log: 12 lines for 12 kills, 8 for 8 and 3 for 3, the deaths by the hero's own strikes as by the driver's.
+- At the game's end the cache's flush (`cGrannyModelManager::flushCache()`) counted 8 instances of the ogres' model and 4 of the trolls' where none had died, and 16 and 8 where all had.
+
+The claims it bears: docs/re/fight.md, "The bodies' end".
+
+## The bodies' end: the medium spiders' young
+
+**Seen** 2026-11-10 for #2504 under the driver of #448, probes at `0x540034`, `0x540081`, `0x540296` and `0x54045E`.
+`+0x2B5` was 0 for the world's creatures, the spawned spiders and the hero alike, and the local player's id (`0x7D84A0()+0x14`) 1.
+Three medium spiders 75 killed, their count of young 2, were hidden at their first tick of lying, and no small spider was made.
+
+The claims it bears: docs/re/fight.md, "The bodies' end".
+
+## The health rings: the Seraphim shooing a town's children
+
+**Seen** in the run of "The hero's defence: Shift among a town's children" above, in its frames: the Seraphim's ring showed after each shoo, faint some 0.8 s after the look that cleared her fight stance's bit, and gone a second after that look.
+
+The claims it bears: docs/re/fight.md, "The health rings".
+
+## The health rings: the hero's own poison in the cave of 38,98
+
+**Seen** 2026-11-19 for #3045 under the driver of #448, in the cave of 38,98: the ghosts' strike from nobody poisoned the hero, and its poison's strikes, once a second from right after the first ghost's strike, came from the hero itself (the strikes' trace: the attacker 1, the defender 1).
+The hero's own ring showed with nothing hostile near, and probes of the render's two stores of the ring's timer (`0x599A96`, `0x599A8E`) logged nothing over 15 s while it showed.
+
+The claims it bears: docs/re/fight.md, "The health rings".
