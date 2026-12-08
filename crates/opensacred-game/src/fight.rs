@@ -1738,7 +1738,8 @@ fn rare_effects(
         &mut MessageWriter<crate::sfx::Play>,
     ),
 ) -> u32 {
-    // Not followed (#4416): the rare effect's kind 8, its drain (`0x56FB20`).
+    // The rare effect's kind 8, its drain (`0x56FB20`), no strike of a game of one player reaches
+    // (docs/re/fight.md, "The rare effects").
     let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
     let rules = &around.rules;
     let damage = match own {
