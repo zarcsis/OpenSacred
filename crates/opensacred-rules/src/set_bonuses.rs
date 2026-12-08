@@ -73,7 +73,8 @@ pub enum Give {
     /// The pace (`+0x40`) times `c·D`, truncated (`0x55E0F0(1.15)`).
     PaceTimes(f32),
     /// A bit of the stats' flags `+0x148`, which other code reads (docs/re/sets.md §5).
-    // Not followed (#4765): the readers of several flags, some not read.
+    // Not followed (#4793, #4794, #4795, #4796): the readers of the flags of the sets 43, 55, 61
+    // and 64.
     Flag(u32),
     /// A bit of the creature's `+0x1FC`.
     CreatureFlag(u32),
