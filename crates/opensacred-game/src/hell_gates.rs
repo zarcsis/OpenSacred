@@ -10,9 +10,8 @@
 //! (`HellgateHead`). The threads, the rings and the eyes are untinted by the night, the head's
 //! smoke tinted; none lights the world.
 //!
-//! The rings are drawn in their particles' order of birth, where the original draws them in their
-//! slots' order, a new particle taking the lowest dead slot, so that after the first seconds its
-//! slots no longer follow the ages: the mix of red over yellow is as steady, its order otherwise.
+//! The rings are drawn in their particles' order of birth (docs/decisions/drawing.md, "Hell gate
+//! down's particles in the order of their births").
 //!
 //! Not followed: a signal to a gate down, which the original takes for its event again (its
 //! point unwritten, its loop started twice; docs/re/effects.md, "The hell gates").

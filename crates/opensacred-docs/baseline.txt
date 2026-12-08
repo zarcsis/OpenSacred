@@ -222,7 +222,7 @@ phrasing docs/re/containers.md 64
 phrasing docs/re/cursor.md 38
 phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 236
-phrasing docs/re/effects.md 160
+phrasing docs/re/effects.md 91
 phrasing docs/re/equipment.md 20
 phrasing docs/re/horses.md 86
 phrasing docs/re/interface.md 175
@@ -264,7 +264,6 @@ header crates/opensacred-game/src/blacksmith.rs 1
 header crates/opensacred-game/src/bodies.rs 1
 header crates/opensacred-game/src/bolt_looks.rs 1
 header crates/opensacred-game/src/bolts.rs 1
-header crates/opensacred-game/src/bonus_list.rs 1
 header crates/opensacred-game/src/breath.rs 1
 header crates/opensacred-game/src/buildings.rs 1
 header crates/opensacred-game/src/choice.rs 1
@@ -371,7 +370,7 @@ line docs/re/containers.md 32
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
-line docs/re/effects.md 406
+line docs/re/effects.md 383
 line docs/re/equipment.md 14
 line docs/re/fight.md 211
 line docs/re/horses.md 48
@@ -412,7 +411,7 @@ seen docs/re/containers.md 34
 seen docs/re/cursor.md 19
 seen docs/re/daynight.md 5
 seen docs/re/drawing.md 79
-seen docs/re/effects.md 58
+seen docs/re/effects.md 40
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 25
 seen docs/re/interface.md 79

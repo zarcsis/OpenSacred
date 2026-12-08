@@ -90,6 +90,8 @@ fn make(
             Kind::Blast(_) => particles::blast_sparks(&mut rolls.0),
         };
         crate::puffs::spawn(&mut commands, sparks, at, None);
+        // The charge's blast's quake alone as he lands (docs/decisions/weather.md, "Daemon's
+        // charge lands with its blast's quake alone").
         commands.queue(|world: &mut World| {
             if let Some(mut weather) = world.get_resource_mut::<crate::weather::Weather>() {
                 weather.set(opensacred_rules::weather::Event::Quake(
