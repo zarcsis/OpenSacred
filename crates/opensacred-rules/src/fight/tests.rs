@@ -4200,7 +4200,9 @@ fn a_stonewall_refuses_a_knock_back_below_its_chance() {
     let params = [100.0, 100.0, 98.0];
     assert!(stands_firm(50.0, params, || 33) && !stands_firm(50.0, params, || 34));
     assert!(stands_firm(1e6, params, || 97) && !stands_firm(1e6, params, || 98));
-    assert!(!stands_firm(0.0, params, || panic!("no roll at a value of 0")));
+    assert!(!stands_firm(0.0, params, || panic!(
+        "no roll at a value of 0"
+    )));
 }
 
 #[test]
