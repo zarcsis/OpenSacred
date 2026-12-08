@@ -1960,14 +1960,18 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
     let mut archer = fighting(218);
     archer.ranged = true;
     assert_eq!(decide(&mut archer, &far, &none, vec![1]), None);
-    // Landed (`0x210`): far, its bow of the two by a coin; with one, nothing; near, `0x20E`.
+    // Landed (`0x210`): far, its bow of the two by one coin (#4400); with one, nothing; near,
+    // `0x20E`.
     for (coin, bow) in [(0, 1732), (1, 1733)] {
         let mut landed = fighting(218);
         landed.phase = Some(casts::DRYAD_LANDED);
+        landed.stands = 0;
+        let mut rolls = Script::new(vec![coin]);
         assert_eq!(
-            decide(&mut landed, &far, &none, vec![coin]),
+            landed.cast(&far, &none, || true, &mut rolls),
             Some(Pursues::TakesBow(bow))
         );
+        assert_eq!(rolls.taken(), 1);
         assert!(landed.ranged);
     }
     let mut landed = fighting(218);
