@@ -1132,7 +1132,7 @@ Since #3301 the breath leaves at each bounce while it flies a small fire of the 
 
 ## The ring of poison
 
-Read 2026-11-04 for #1092 in Ghidra (**confirmed** by code unless marked otherwise) and seen in the running original under the driver of #448 (the Daemon's new game at 352,1722, his form 1099 and its ring 1101 among three goblins).
+Read 2026-11-04 for #1092 in Ghidra (**confirmed** by code unless marked otherwise).
 
 | Object | FX type | Class (virtual table) | Its constructor, draw, update, start |
 |---|---|---|---|
@@ -1147,14 +1147,15 @@ Read 2026-11-04 for #1092 in Ghidra (**confirmed** by code unless marked otherwi
   - its particles as billboards of the flags `0x19` (`ONE`, `ONE`, the ramp's colour, not turned) of `PARTICLE_SPARK06`.
 - `Fx_twirl_rays`' texels carry their brightness in their alpha as well, which the source `ONE` leaves out.
 
-`opensacred-game` makes it since #1092 (`poison_rings`, `opensacred_rules::particles::{poison_ring, poison_twirls, ring_sparks}`): where the Daemon's 1101 burns about him, its sparks (`puffs`), its quake of 30 (`weather`), its ring and twirls on the ground added whole and untinted by the night, and its light of 200 at it, for 3 s.
-**Seen** 2026-11-04 beside the original's frames at the Daemon's start by night: the green twirls shrinking at his feet, the white fountain of sparks over him, and the green ring spreading past the twirls, alike in size; the original's ring a darker green.
+**Seen** by night: green twirls shrinking at his feet, a white fountain of sparks over him, and a green ring spreading past the twirls (docs/re/evidence/effects.md, "The ring of poison: the Daemon's start by night").
 **When it spreads** (**confirmed** by code and the data): the Daemon's 1101 makes its object once less than 0.3 of its clip is left, the slot 155 `DAEM_CAST_MAGIC02` of 2.38 s, 1.90 s at `GameSpeed` 1.25, which by that share alone would start the ring 1.33 s after the order; the clip's start and the act's lag put it later (below).
 At 0.07 s of its own clock the ring lies between the radii 10 and 50, under its twirls of the half side 100; its outer edge passes a goblin two cells off, about 100 units away, at 0.40 s, and its inner edge at 0.67 s, as its share falls from 1 at 0.45 s to 0 at 0.75 s.
-**Seen** 2026-12-04 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, his 1099 made on himself 4 s before, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held by `hold`, `arts make 1101` on it; the order's call `0x617030`, the clips' player `0x593320`, the objects' making `0x5FBA82`, the ring's start `0x7AF840` and the strikes traced; frames by the wall clock): his clip 155 began at the blend 0.5 0.07 s after the order, and the ring, the object 1008, was made at his place and started at 1.47 s, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"); the goblin took 26 at 1.57 s and 26 more at 2.60 s.
-Its frames show his hands' green sparks alone at 1.3 and 1.4 s, a bright green disk about him some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading at 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s.
-`tools/game/arts.py capture` of both games the same day (#4119's time base, the goblin held, 1099 made 4 s before): the original's frames show his hands' sparks alone at 1.4 s, the ring about the goblin at 1.7 s and widest and faint at 2.0 s; the game's a bright disk at his feet at 1.4 s, some 210 pixels across, a ring as wide as the original's at 1.7 s, some 250 pixels, and a fainter and narrower one at 2.0 s.
-So the original's ring starts at 1.47 s after the order, 0.14 s after the 1.33 s of the share alone, by its clip's start, 0.07 s after the order, and the act's lag (docs/re/arts.md, "Her lift and the staff raised").
+**Seen**: his clip 155 begins at the blend 0.5 0.07 s after the order, and the ring, the object 1008, is made at his place and starts 1.47 s after the order, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"; docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+**Seen**: a goblin held near him is struck 1.57 s and 2.60 s after the order (docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+**Seen**: his hands' green sparks alone at 1.3 and 1.4 s after the order, a bright green disk about him some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading from 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s (docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+So the original's ring starts at 1.47 s after the order, 0.14 s after the 1.33 s of the share alone, by its clip's start, 0.07 s after the order, and the act's lag (docs/re/arts.md, "Her lift and the staff raised"; **seen**: docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+
+`opensacred-game` makes it since #1092 (`poison_rings`, `opensacred_rules::particles::{poison_ring, poison_twirls, ring_sparks}`): where the Daemon's 1101 burns about him, its sparks (`puffs`), its quake of 30 (`weather`), its ring and twirls on the ground added whole and untinted by the night, and its light of 200 at it, for 3 s.
 
 ## The Daemon's blast
 
