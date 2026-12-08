@@ -2426,8 +2426,9 @@ impl Mind {
         let own = casts::own_mark(self.creature);
         let shot = casts::coming_on(self.creature);
         let caster = mark_1.is_some() || dragon || demon || mage || own.is_some() || shot.is_some();
+        let goblin = self.mark() == casts::GOBLINS_MARK;
         // A boss or a champion that casts nothing may keep back ([`Self::keeps_back`], #2563).
-        if !caster && !cast.elite {
+        if !caster && !goblin && !cast.elite {
             return None;
         }
         // The ranged state calls the specials of the marks that cast nothing, a dryad's
@@ -2495,6 +2496,18 @@ impl Mind {
         }
         if let Some(decided) = self.keeps_back(sight, cast, rng) {
             return decided;
+        }
+        // A goblin of the mark `0x400` runs round the second other member of its group that
+        // strikes, at a random angle, else fights hand to hand (`0x4DB4B7`–`0x4DB65A`, #4666).
+        if goblin {
+            let (at, size) = cast.striker?;
+            let round = (casts::GOBLINS_ROUND * reach_f32(self.size(), size)).floor();
+            let degrees = f32::from(u16::try_from(rng.below(361)).unwrap_or(0)).to_radians();
+            self.stands = casts::GOBLINS_STANDS;
+            return Some(Pursues::Strolls(
+                at + Spot::new(degrees.cos(), degrees.sin()) * round,
+                true,
+            ));
         }
         if !caster {
             return None;
@@ -4276,6 +4289,9 @@ pub struct CastSight {
     /// The size of the second of the other members of its group that strike (their action 3 or
     /// their art's), none where fewer strike (`0x4D8E3F`, #2565).
     pub group_strike: Option<u32>,
+    /// The place and the size of the second of the other members of its group whose action is
+    /// the strike (3), none where fewer strike (`0x4DB4B7`–`0x4DB65A`, #4666).
+    pub striker: Option<(Spot, u32)>,
     /// Whether its right hand holds an item (slot 13, `0x4EB870(13)`), which a minimummy throws
     /// (#2575).
     pub armed: bool,

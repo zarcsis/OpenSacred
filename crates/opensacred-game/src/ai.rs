@@ -1816,11 +1816,20 @@ fn pursue(
             ))
         })
         .collect();
-    // The creatures of a group that strike, each its group and its size (#2565).
-    let strikers: Vec<(Entity, u32, u32)> = creatures
+    // The creatures of a group that strike or make an art, each its group, its size, its place
+    // and whether it strikes (#2565, #4666).
+    let strikers: Vec<(Entity, u32, u32, Spot, bool)> = creatures
         .iter()
         .filter(|(other, _, _, _, _, strikes, ..)| *strikes || makers.contains(*other))
-        .filter_map(|(other, _, _, mind, ..)| Some((other, mind.group?, mind.size())))
+        .filter_map(|(other, transform, _, mind, _, strikes, ..)| {
+            Some((
+                other,
+                mind.group?,
+                mind.size(),
+                spot(transform.translation),
+                strikes,
+            ))
+        })
         .collect();
     // The Fetzers of the hero's list that fight the hero (#2568).
     let fetzers: Vec<Entity> = nearest
@@ -2066,95 +2075,107 @@ fn pursue(
             .map(|f| (f.0, f.1));
         let fighting_friend = near.iter().find(|(.., fights)| *fights).map(|f| (f.0, f.1));
         // A caster's decision first (#1852), while it casts none; the casts the game follows.
-        // A boss's or a champion's keep-back too, whatever its mark (#2563).
+        // A boss's or a champion's keep-back too, whatever its mark (#2563), and the goblins' run
+        // round their group's striker (#4666).
         let elite = rank.is_some_and(|rank| rank.0 != crate::fight::Rank::Common);
-        let cast =
-            (!casting && (crate::creature_casts::casts(mind.creature) || elite)).then(|| {
-                let sight_of_cast = opensacred_rules::minds::CastSight {
-                    now,
-                    at_hero: foe.is_none(),
-                    target_level: foe
-                        .and_then(|foe| foes.get(&foe))
-                        .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
-                    held: hero_held,
-                    // The hero of set 52's six pieces, whose holds may be turned (#3437).
-                    uncaged: foe.is_none()
-                        && holding.is_some_and(|holding| holding.0.sets.turns_holds()),
-                    // The hero with a bow or a crossbow in a hand (`0x54A2A0`), or the Mage (the
-                    // type 3), by which a creature of the mark 4 takes its special the more
-                    // (#3263); a creature fought, none.
-                    ranged_target: foe.is_none()
-                        && (holding.is_some_and(|holding| holding.0.ranged)
-                            || kind.as_deref().is_some_and(|hero| hero.creature == MAGE)),
-                    elite: rank.is_some_and(|rank| rank.0 != crate::fight::Rank::Common),
-                    hostiles: hand_to_hand,
-                    crowded: nearest.hostiles.len() > 1,
-                    nearest: nearest.hostiles.first() == Some(&entity),
-                    scripted: u16::from(mind.spell),
-                    hero_low: mind.creature == opensacred_rules::casts::SHARIFA
-                        && hero_health.is_some_and(|(current, most)| {
-                            opensacred_rules::casts::hero_low(current, most)
-                        }),
-                    followers: summoned.get(&entity).copied().unwrap_or(0),
-                    friends: (wounded_friend.is_some(), fighting_friend.is_some()),
-                    id: stand_in_id(mind.home),
-                    hornets: {
-                        let others = || {
-                            hornets.iter().filter(|&&(other, creature, _)| {
-                                other != entity && creature == opensacred_rules::casts::HORNET
-                            })
-                        };
-                        (
-                            u32::try_from(others().count()).unwrap_or(u32::MAX),
-                            others().any(|&(.., strikes)| strikes),
-                        )
-                    },
-                    hornet_lives: hornets.iter().any(|&(other, ..)| other != entity),
-                    listed: u32::try_from(nearest.hostiles.len()).unwrap_or(u32::MAX),
-                    difficulty,
-                    fetzer: fetzers
-                        .iter()
-                        .find(|&&other| other != entity)
-                        .map(|&other| attacked == Some(other)),
-                    // Whether its right hand holds an item, a minimummy's dagger (#2575).
-                    armed: arms.get(entity).is_ok_and(|arms| arms.right().is_some()),
-                    // A dryad of `0x20E` near its target, the point it may leap to (#2566).
-                    leap: dryads_leap(
-                        (entity, &mind),
-                        (here, target, target_size),
-                        (way.level, &heights, &crowd),
-                        &mut minds.rng,
-                    ),
-                    group_strike: mind.group.and_then(|group| {
-                        strikers
-                            .iter()
-                            .filter(|&&(other, of, _)| other != entity && of == group)
-                            .nth(1)
-                            .map(|&(.., size)| size)
+        let special = crate::creature_casts::casts(mind.creature)
+            || elite
+            || mind.mark() == opensacred_rules::casts::GOBLINS_MARK;
+        let cast = (!casting && special).then(|| {
+            let sight_of_cast = opensacred_rules::minds::CastSight {
+                now,
+                at_hero: foe.is_none(),
+                target_level: foe
+                    .and_then(|foe| foes.get(&foe))
+                    .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
+                held: hero_held,
+                // The hero of set 52's six pieces, whose holds may be turned (#3437).
+                uncaged: foe.is_none()
+                    && holding.is_some_and(|holding| holding.0.sets.turns_holds()),
+                // The hero with a bow or a crossbow in a hand (`0x54A2A0`), or the Mage (the
+                // type 3), by which a creature of the mark 4 takes its special the more
+                // (#3263); a creature fought, none.
+                ranged_target: foe.is_none()
+                    && (holding.is_some_and(|holding| holding.0.ranged)
+                        || kind.as_deref().is_some_and(|hero| hero.creature == MAGE)),
+                elite: rank.is_some_and(|rank| rank.0 != crate::fight::Rank::Common),
+                hostiles: hand_to_hand,
+                crowded: nearest.hostiles.len() > 1,
+                nearest: nearest.hostiles.first() == Some(&entity),
+                scripted: u16::from(mind.spell),
+                hero_low: mind.creature == opensacred_rules::casts::SHARIFA
+                    && hero_health.is_some_and(|(current, most)| {
+                        opensacred_rules::casts::hero_low(current, most)
                     }),
-                    // A brain-footer's strength by its level on bronze's scale against the
-                    // hero's (#2567).
-                    stare: opensacred_rules::casts::stare(mind.creature)
-                        .and(rules.as_deref())
-                        .and_then(|rules| {
-                            opensacred_rules::casts::stare_strength(
-                                rules.on_bronze(mind.level),
-                                hero_level,
-                                rules.weighing_terms(),
-                            )
-                        }),
-                };
-                let line = || {
-                    if stares {
-                        sighted()
-                    } else if demon {
-                        walked()
-                    } else {
-                        clear()
-                    }
-                };
-                mind.cast(&sight, &sight_of_cast, line, &mut minds.rng)
-            });
+                followers: summoned.get(&entity).copied().unwrap_or(0),
+                friends: (wounded_friend.is_some(), fighting_friend.is_some()),
+                id: stand_in_id(mind.home),
+                hornets: {
+                    let others = || {
+                        hornets.iter().filter(|&&(other, creature, _)| {
+                            other != entity && creature == opensacred_rules::casts::HORNET
+                        })
+                    };
+                    (
+                        u32::try_from(others().count()).unwrap_or(u32::MAX),
+                        others().any(|&(.., strikes)| strikes),
+                    )
+                },
+                hornet_lives: hornets.iter().any(|&(other, ..)| other != entity),
+                listed: u32::try_from(nearest.hostiles.len()).unwrap_or(u32::MAX),
+                difficulty,
+                fetzer: fetzers
+                    .iter()
+                    .find(|&&other| other != entity)
+                    .map(|&other| attacked == Some(other)),
+                // Whether its right hand holds an item, a minimummy's dagger (#2575).
+                armed: arms.get(entity).is_ok_and(|arms| arms.right().is_some()),
+                // A dryad of `0x20E` near its target, the point it may leap to (#2566).
+                leap: dryads_leap(
+                    (entity, &mind),
+                    (here, target, target_size),
+                    (way.level, &heights, &crowd),
+                    &mut minds.rng,
+                ),
+                group_strike: mind.group.and_then(|group| {
+                    strikers
+                        .iter()
+                        .filter(|&&(other, of, ..)| other != entity && of == group)
+                        .nth(1)
+                        .map(|&(_, _, size, ..)| size)
+                }),
+                striker: mind.group.and_then(|group| {
+                    strikers
+                        .iter()
+                        .filter(|&&(other, of, .., strikes)| {
+                            other != entity && of == group && strikes
+                        })
+                        .nth(1)
+                        .map(|&(_, _, size, at, _)| (at, size))
+                }),
+                // A brain-footer's strength by its level on bronze's scale against the
+                // hero's (#2567).
+                stare: opensacred_rules::casts::stare(mind.creature)
+                    .and(rules.as_deref())
+                    .and_then(|rules| {
+                        opensacred_rules::casts::stare_strength(
+                            rules.on_bronze(mind.level),
+                            hero_level,
+                            rules.weighing_terms(),
+                        )
+                    }),
+            };
+            let line = || {
+                if stares {
+                    sighted()
+                } else if demon {
+                    walked()
+                } else {
+                    clear()
+                }
+            };
+            mind.cast(&sight, &sight_of_cast, line, &mut minds.rng)
+        });
         if casting {
             continue;
         }
