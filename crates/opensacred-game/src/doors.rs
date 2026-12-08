@@ -26,7 +26,7 @@ use crate::hero::{self, Body};
 use crate::hud::Pointer;
 use crate::npcs::{Door, Npcs, Object, Swing};
 use crate::terrain::{Heights, Level};
-use opensacred_rules::minds::{AT_THE_DOOR_POINT, OPENS_WITHIN, meets};
+use opensacred_rules::minds::{AT_THE_DOOR_POINT, meets, opens_within};
 
 /// The door that the hero was sent to by a click, which it turns as it stands near.
 #[derive(Component)]
@@ -196,9 +196,10 @@ fn turn(
 }
 
 /// Whether a hero standing at `hero` on its layer turns the door at `door` on its own: within
-/// [`OPENS_WITHIN`] of it on the ground, on a layer that meets the door's ([`meets`]).
+/// [`OPENS_WITHIN`](opensacred_rules::minds::OPENS_WITHIN) of it on the ground, rounded ([`opens_within`]), on a layer that meets the
+/// door's ([`meets`]).
 fn turns((hero, layer): (Vec3, i32), (door, door_layer): (Vec3, i32)) -> bool {
-    (door - hero).xz().length() <= OPENS_WITHIN && meets(layer, door_layer)
+    opens_within((door - hero).xz().length()) && meets(layer, door_layer)
 }
 
 /// The doors that the hero opens and closes.
@@ -236,6 +237,11 @@ mod tests {
         ));
         assert!(turns(
             ground(door + Vec3::new(300.0, 0.0, 0.0)),
+            ground(door)
+        ));
+        // Rounded to the nearest, 300.4 off (#4424).
+        assert!(turns(
+            ground(door + Vec3::new(300.4, 0.0, 0.0)),
             ground(door)
         ));
         assert!(!turns(

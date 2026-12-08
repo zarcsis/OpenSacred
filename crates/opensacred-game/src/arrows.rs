@@ -1,6 +1,6 @@
 //! The archers' arrows (#391; docs/re/fight.md, "The archers"): a shot's arrow, `ARROW_LONG.GRN`
-//! (type 3070), leaves its shooter's left hand (`Bip01 L Hand`) toward its target's neck
-//! (`Bip01 Neck`, `0x44CBB0`), flies straight at 600 a second of the effects' frame for 1.5 s
+//! (type 3070), leaves its shooter's left hand (`Bip01 L Hand`) toward its target's place at
+//! its neck's height (`Bip01 Neck`, `0x44CBB0`; [`aim`]), flies straight at 600 a second of the effects' frame for 1.5 s
 //! ([`frame`]), ends on a cell that may
 //! not be walked on but the ground's nibble 2 or at the ground, and in each frame hits its target,
 //! or the first creature, nearer its way than the sum of the two sizes, alive and hostile to the
@@ -40,6 +40,7 @@ use crate::{ai, iso, models, paths};
 /// the target's bone of kind 3, its neck, else its root (the table of bones at `0x8E7200`).
 const HAND: &str = "Bip01 L Hand";
 pub const NECK: &str = "Bip01 Neck";
+const AIM: [&str; 2] = [NECK, "__Root"];
 /// How high over its feet an arrow leaves a shooter whose model has no left hand, in world
 /// units (**hypothesis**: about a hand's height; docs/decisions/fight.md, "Archers' melee switch
 /// and rearming").
@@ -454,6 +455,38 @@ fn facing(direction: Vec3) -> Quat {
     }
 }
 
+/// What an arrow's way finds in a frame, the one it deals with (`0x5BBC96`–`0x5BBCC3`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Found {
+    /// A creature, the hero included, which it hits or passes.
+    Creature(Entity),
+    /// A bubble ([`crate::bolts::Bubble`], the effect 847), which it bursts and ends at
+    /// (`0x5BD149`–`0x5BD180`, #4433).
+    Bubble(Entity),
+}
+
+/// What an arrow of size `size` finds on its frame's `way` ([`arrows::picks`]): its `target`
+/// among the creatures `near`, each with its point and size, else the first of them, else the
+/// first of the `bubbles` at their points; a bubble on its way is passed by where its target is
+/// met (docs/re/fight.md, "The archers"; docs/decisions/fight.md, "An arrow's way finds
+/// creatures, the hero first").
+fn finds(
+    way: (Spot, Spot),
+    size: f32,
+    near: impl IntoIterator<Item = (Entity, Spot, f32)>,
+    bubbles: impl IntoIterator<Item = (Entity, Spot)>,
+    target: Entity,
+) -> Option<Found> {
+    let reach = opensacred_rules::spells::BUBBLE_COURSE.2;
+    let near = near
+        .into_iter()
+        .map(|(creature, at, its)| (Found::Creature(creature), at, its));
+    let bubbles = bubbles
+        .into_iter()
+        .map(|(bubble, at)| (Found::Bubble(bubble), at, reach));
+    arrows::picks(way, size, near.chain(bubbles), Found::Creature(target))
+}
+
 /// Whether an arrow of `shooter` hits what it comes on: the hero, alive when `hero` holds
 /// `Some(true)`, when the shooter is hostile to it; a creature, alive when `other` holds its mind,
 /// when the shooter is hostile to its side or type (`0x548F60`) and it is no follower of the hero
@@ -471,7 +504,8 @@ fn lands(
 }
 
 /// Makes the arrow of each shot that leaves (`0x4EB700`): from the shooter's left hand, or its
-/// place at a hand's height, toward its target's neck, or its place, on the shooter's level.
+/// place at a hand's height, toward its target's place at its neck's height ([`aim`]), on the
+/// shooter's level.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -513,7 +547,7 @@ fn loose(
         };
         let from =
             bone(shot.shooter, HAND).unwrap_or(shooter.translation() + Vec3::Y * HAND_HEIGHT);
-        // Its target's neck, else its place; or a point's, level with the hand.
+        // Its target's place at its neck's height; or a point's, level with the hand.
         let target = match shot.at {
             Some(at) => at.with_y(from.y),
             None => match places.get(shot.target) {
@@ -523,7 +557,10 @@ fn loose(
         };
         let toward = match shot.at {
             Some(_) => target,
-            None => bone(shot.target, NECK).unwrap_or(target),
+            None => aim(
+                target,
+                crate::making::bone(shot.target, &AIM, &children, (&bones, &worn)),
+            ),
         };
         let first = arrows::Arrow::new(point(from), point(toward), frame());
         let level = ways.get(shot.shooter).ok().and_then(|way| way.level);
@@ -798,25 +835,9 @@ fn fly(
                 &mut trail_dice.0,
             );
         }
-        // A bubble on its way bursts, the arrow flying on (`0x5BD149`–`0x5BD180`, #2128).
-        let on_way = bubbles.iter().map(|(bubble, at)| {
-            let reach = opensacred_rules::spells::BUBBLE_COURSE.2;
-            (
-                Some(bubble),
-                Spot::new(at.translation.x, at.translation.z),
-                reach,
-            )
-        });
-        if let Some(bubble) = arrows::picks(way, arrow.size, on_way, None).flatten() {
-            debug!(
-                "arrows: {entity} of {} bursts the bubble {bubble}",
-                arrow.shooter
-            );
-            pops.write(crate::bolts::Pops(bubble));
-        }
         // The creatures on its level, and the hero first, but its shooter where that is not its
         // target (`arrows::meets`; docs/decisions/fight.md, "An arrow's way finds creatures, the
-        // hero first").
+        // hero first"); then the bubbles.
         let near = hero
             .iter()
             .filter(|&&(e, _, body, ..)| {
@@ -842,8 +863,22 @@ fn fly(
                         (e, Spot::new(at.translation.x, at.translation.z), size)
                     }),
             );
-        let Some(on) = arrows::picks(way, arrow.size, near, arrow.target) else {
-            continue;
+        let on_way = bubbles
+            .iter()
+            .map(|(bubble, at)| (bubble, Spot::new(at.translation.x, at.translation.z)));
+        let on = match finds(way, arrow.size, near, on_way, arrow.target) {
+            None => continue,
+            Some(Found::Creature(on)) => on,
+            // A bubble bursts, and the arrow ends there, striking nothing more.
+            Some(Found::Bubble(bubble)) => {
+                debug!(
+                    "arrows: {entity} of {} bursts the bubble {bubble} and ends",
+                    arrow.shooter
+                );
+                pops.write(crate::bolts::Pops(bubble));
+                commands.entity(entity).despawn();
+                continue;
+            }
         };
         // The hero, alive, to a shooter hostile to it; a creature, alive, to one of a hostile side
         // or type; the shooter alive. One the hero sent back hits a creature hostile to the hero.
@@ -1257,9 +1292,29 @@ impl Plugin for ArrowsPlugin {
     }
 }
 
+/// Where a shot at a target whose place is `place` aims, its bone of the kind 3 at `bone`: over
+/// the place at the bone's height, its neck's else its root's, the place where it has neither
+/// (`0x4DCB80` with `0x44CBB0` of 1, no jitter, and the place put into the frame, `0x6239C0`;
+/// docs/re/fight.md, "The archers", #4432).
+fn aim(place: Vec3, bone: Option<Vec3>) -> Vec3 {
+    bone.map_or(place, |bone| place.with_y(bone.y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shot_aims_over_its_targets_place_at_its_necks_height() {
+        // #4432: a neck 20 ahead of the place and 90 up: over the place, 90 up.
+        let place = Vec3::new(100.0, 0.0, 200.0);
+        assert_eq!(
+            aim(place, Some(Vec3::new(120.0, 90.0, 200.0))),
+            Vec3::new(100.0, 90.0, 200.0)
+        );
+        // Neither neck nor root: the place.
+        assert_eq!(aim(place, None), place);
+    }
 
     /// The levels at the cells that an arrow loosed at the height 40 from the centre of cell
     /// `from` toward that of `to`, on `level`, reaches frame by frame over the tests' built
@@ -1494,6 +1549,35 @@ mod tests {
         let hired = mind(537, crate::followers::HIRED_SIDE);
         assert!(lands(&thief, None, Some(&hired), false));
         assert!(!lands(&thief, None, Some(&hired), true));
+    }
+
+    #[test]
+    fn an_arrow_ends_at_a_bubble_on_its_way_unless_it_meets_its_target_there() {
+        let mut world = World::new();
+        let (goblin, bubble) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let goblin_at = (goblin, Spot::new(300.0, 0.0), arrows::size(0));
+        let bubble_at = (bubble, Spot::new(150.0, 0.0));
+        // Loosed at a goblin 300 off, a bubble 150 off on its line: the frame that reaches the
+        // bubble finds it, and the goblin is not struck.
+        let way = (Spot::new(140.0, 0.0), Spot::new(150.0, 0.0));
+        assert_eq!(
+            finds(way, 50.0, [goblin_at], [bubble_at], goblin),
+            Some(Found::Bubble(bubble))
+        );
+        // The goblin and the bubble both within one frame's reach: the goblin, the bubble whole.
+        let near = (Spot::new(160.0, 0.0), Spot::new(250.0, 0.0));
+        assert_eq!(
+            finds(near, 50.0, [goblin_at], [bubble_at], goblin),
+            Some(Found::Creature(goblin))
+        );
+        // Another creature met there, not its target, comes before the bubble.
+        let other = world.spawn_empty().id();
+        let beside = (other, Spot::new(150.0, 10.0), arrows::size(0));
+        assert_eq!(
+            finds(way, 50.0, [goblin_at, beside], [bubble_at], goblin),
+            Some(Found::Creature(other))
+        );
+        assert_eq!(finds(way, 50.0, [goblin_at], [], goblin), None);
     }
 
     #[test]
