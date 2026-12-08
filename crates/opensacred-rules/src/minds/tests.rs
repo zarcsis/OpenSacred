@@ -4300,11 +4300,11 @@ fn the_steps_counters_steer_only_a_creature_that_moves_with_both_above_0() {
         mirrors.pursue(&walking(at(60.0, 0.0), false), || true, &mut rng),
         Some(Pursues::StepsBack(at(120.0, 0.0)))
     );
-    // One above 3 and the other not, it is steered still, coming on, stepping back or to its
-    // place.
+    // One above 3 and the other not, 3 too, it is steered still, coming on, stepping back or to
+    // its place.
     for (comes, mirrors, stepped, placing, comes_on) in [
-        (4, 2, false, None, true),
-        (2, 4, true, None, false),
+        (4, 3, false, None, true),
+        (3, 4, true, None, false),
         (2, 2, false, Some(true), false),
     ] {
         let mut mind = Mind {
@@ -4345,6 +4345,24 @@ fn the_steps_counters_steer_only_a_creature_that_moves_with_both_above_0() {
         Some(Pursues::Strikes(_))
     ));
     assert_eq!((standing.comes, standing.mirrors), (2, 2));
+}
+
+#[test]
+fn the_mirror_steers_a_creature_to_its_place_mirrored_about_the_heros_wherever_it_stands() {
+    // The hero at 100,50, the goblin stepping back 40 off along `+x`: to 40 beyond itself.
+    let mut goblin = Mind {
+        stepped: true,
+        ..goblin()
+    };
+    let sight = Pursuit {
+        hero: at(100.0, 50.0),
+        ..walking(at(140.0, 50.0), false)
+    };
+    assert_eq!(
+        goblin.pursue(&sight, || true, &mut Rng::of(7, 0, 1)),
+        Some(Pursues::StepsBack(at(180.0, 50.0)))
+    );
+    assert_eq!(goblin.mirrors, 1);
 }
 
 #[test]
