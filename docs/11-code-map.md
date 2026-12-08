@@ -493,6 +493,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/magic.rs`: The item maker's magic bonus
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
+- `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
