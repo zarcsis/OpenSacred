@@ -1973,6 +1973,13 @@ impl Mind {
         std::mem::take(&mut self.shot_woken)
     }
 
+    /// Its wake lost, found in a fidget's clip: its idle handler leaves a creature whose action
+    /// stands in a sub-state of 100 or more dormant again (`0x542CAE`, `0x5445DF`; docs/re/ai.md,
+    /// "Dormant and awake").
+    pub fn loses_wake(&mut self) {
+        self.awake = false;
+    }
+
     /// Whether it stands after its shot, its AI in the state 0 from that order until its next
     /// decision at range (`0x4DC9CD`), which its group's alarm reaches as an idle member
     /// (`0x46B17F`; docs/re/fight.md, "The shots' chain", #4370).
@@ -5981,6 +5988,9 @@ pub struct ShotWakes {
     /// Whether its group's alarm that carries no target roused it, which wakes it as the look
     /// does.
     pub roused: bool,
+    /// Whether a fidget's clip plays: a wake that finds it so is lost, its idle handler leaving
+    /// it dormant ([`Mind::loses_wake`]).
+    pub fidgets: bool,
 }
 
 /// A creature's step after its shot at a tick of its decisions ([`after_shot`]).
@@ -5996,13 +6006,13 @@ pub struct AfterShot {
 
 /// The step of a creature dormant after its shot, `woken` ticks since its wake or none before
 /// it, at a tick of its decisions with the wakes `wakes` and a `ranged` weapon in hand or not.
-/// A wake that takes its target up, its horse or its group's alarm starts the count at 0, which
-/// then goes on a tick at each step; it searches a way and decides again as its count reaches
+/// A wake that takes its target up, its horse or its group's alarm starts the count at 0, unless
+/// it fidgets, which then goes on a tick at each step; it searches a way and decides again as its count reaches
 /// [`searches_after_shot`] and [`shot_wake`] (docs/re/fight.md, "At range: the AI's state 8").
 pub fn after_shot(woken: Option<u8>, wakes: ShotWakes, ranged: bool) -> AfterShot {
     let taken_up = wakes.woken && !wakes.held;
     let woken = match woken {
-        None if taken_up || wakes.rides || wakes.roused => 0,
+        None if !wakes.fidgets && (taken_up || wakes.rides || wakes.roused) => 0,
         None => return AfterShot::default(),
         Some(ticks) => ticks.saturating_add(1),
     };

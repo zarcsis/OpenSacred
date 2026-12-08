@@ -795,8 +795,8 @@ fn an_archer_struck_after_its_shot_decides_at_its_next_update() {
 fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
     // docs/re/fight.md, "At range: the AI's state 8": the hero's look wakes it only through its
     // gate (`Mind::think`); a wake that finds the hero held ends its take-up, and one while its
-    // shot still plays is lost.
-    let run = |woken: bool, held: bool, waits: bool| {
+    // shot still plays is lost, as is one while it fidgets (docs/re/ai.md, "Dormant and awake").
+    let run = |woken: bool, held: bool, waits: bool, fidgets: bool| {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<crate::voices::Speak>()
@@ -859,6 +859,9 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
         if waits {
             spawned.insert(crate::npcs::ShotEnded::default());
         }
+        if fidgets {
+            spawned.insert(crate::npcs::ScriptClip::fidget(8));
+        }
         let archer = spawned.id();
         app.update();
         let wait = app
@@ -869,12 +872,13 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
         (wait, mind.woken_after_shot())
     };
     // The look alone wakes it not; its wake does, the hero free.
-    assert_eq!(run(false, false, true), (Some(None), false));
-    assert_eq!(run(true, false, true), (Some(Some(0)), false));
+    assert_eq!(run(false, false, true, false), (Some(None), false));
+    assert_eq!(run(true, false, true, false), (Some(Some(0)), false));
     // The hero held, its wake takes nothing up.
-    assert_eq!(run(true, true, true), (Some(None), false));
-    // A wake while its shot plays is taken and lost.
-    assert!(!run(true, false, false).1);
+    assert_eq!(run(true, true, true, false), (Some(None), false));
+    // A wake while its shot plays is taken and lost; so is one while it fidgets.
+    assert!(!run(true, false, false, false).1);
+    assert_eq!(run(true, false, true, true), (Some(None), false));
 }
 
 #[test]

@@ -1184,7 +1184,7 @@ fn think(
     >,
     (queued, npcs, mut shots, heroes, mut waits): (
         Query<
-            (),
+            Option<&crate::npcs::ScriptClip>,
             Or<(
                 With<crate::npcs::ScriptQueue>,
                 With<crate::npcs::ScriptClip>,
@@ -1269,12 +1269,14 @@ fn think(
         // One whose script's queue runs or whose script's clip plays leaves its idle thought,
         // fighting still where it fights (`0x542B20` at `0x542D9E`, #1220); its timer runs on all
         // the same, as the creatures' update runs it, so that a hold ends while a clip plays
-        // (`0x53947B`, #3628).
-        // Not followed (#4562): the original loses a wake that finds the creature in a fidget
-        // (its action's sub-state 100 or more), where here it takes its target up after the clip,
-        // and one dormant after its shot shoots in its fidget.
-        if queued.contains(entity) && !mind.fighting() {
+        // (`0x53947B`, #3628). A wake that finds it in a fidget's clip is lost.
+        if let Ok(clip) = queued.get(entity)
+            && !mind.fighting()
+        {
             mind.run_timer(dt, (sliding, flight), &mut minds.rng);
+            if clip.is_some_and(crate::npcs::ScriptClip::fidgets) {
+                mind.loses_wake();
+            }
             continue;
         }
         let here = transform.translation;
@@ -1893,13 +1895,20 @@ fn pursue(
         if let Some(mut wait) = shot_ended {
             // By its hands, not by its fight at range, which the ice druid's bolts' effects give it
             // (#3571); its group's alarm that carries no target wakes it as the look does
-            // (`ai::alarm`, #4370).
+            // (`ai::alarm`, #4370), and a fidget loses each wake.
+            let fidgets = scripted
+                .get(entity)
+                .is_ok_and(crate::npcs::ScriptClip::fidgets);
             let wakes = minds::ShotWakes {
                 woken,
                 held: mind.foe().is_none() && (knock_held || downed),
                 rides: mind.rides,
                 roused: wait.roused,
+                fidgets,
             };
+            if fidgets && wait.roused {
+                wait.roused = false;
+            }
             let holds_ranged = arms.get(entity).is_ok_and(crate::npcs::Arms::ranged);
             let step = minds::after_shot(wait.woken, wakes, holds_ranged);
             if wait.woken != step.woken {
