@@ -5306,7 +5306,12 @@ fn a_creature_goes_for_the_nearest_closed_door_that_a_hero_turned() {
     assert!(meets(0, 1) && meets(1, 0) && meets(2, 2) && !meets(0, 2) && !meets(2, 1));
     // It opens a door within 300 on a layer that meets the door's.
     assert!(opens(at(0.0, 0.0), 0, at(300.0, 0.0), 1));
+    // The distance rounded to the nearest: below 300.5 (#4424).
+    assert!(opens(at(0.0, 0.0), 0, at(300.4, 0.0), 0));
+    assert!(!opens(at(0.0, 0.0), 0, at(300.6, 0.0), 0));
     assert!(!opens(at(0.0, 0.0), 0, at(250.0, 200.0), 0));
+    // The distance between the two, away from the origin.
+    assert!(opens(at(1000.0, 0.0), 0, at(1200.0, 0.0), 0));
     assert!(!opens(at(0.0, 0.0), 2, at(10.0, 0.0), 1));
 }
 
