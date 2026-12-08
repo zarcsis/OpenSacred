@@ -5137,6 +5137,117 @@ fn a_marked_creatures_strike_chains_in_one_case_of_four() {
 }
 
 #[test]
+fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_and_acts_after() {
+    // Seen (#4300): a goblin whose walk in the sub-state 6 ended decided at the next update and
+    // walked at the one after (docs/re/fight.md, "The decision's tick", #4361).
+    let mut rng = Rng::of(51, 39, 7);
+    let mut walker = goblin();
+    let band = listed(at(-120.0, 0.0), 0, at(-120.0, 0.0));
+    let walking = |comes_on| Pursuit {
+        walk: Some(Walking {
+            target: at(-300.0, 0.0),
+            comes_on,
+            runs: false,
+        }),
+        ..band
+    };
+    // Its walk goes on at the tick t: it decides nothing.
+    walker.walk_goes_on(true);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    assert_eq!(walker.pursue(&walking(false), || true, &mut rng), None);
+    // Ended by t + 1, it stands at t + 1, its decision's tick, and strikes at t + 2.
+    walker.walk_goes_on(false);
+    assert_eq!(walker.takes_up(), TakeUp::Decides);
+    walker.walk_goes_on(false);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    assert!(matches!(
+        walker.pursue(&band, || true, &mut rng),
+        Some(Pursues::Strikes(Some(_)))
+    ));
+    // Once only: at the tick after, it acts again.
+    walker.walk_goes_on(false);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    // A walk that goes on through the tick waits for its end.
+    assert_eq!(walker.pursue(&walking(false), || true, &mut rng), None);
+    walker.walk_goes_on(true);
+    assert_eq!(walker.takes_up(), TakeUp::Acts);
+    // A come-on's end leaves it in the sub-state 2: it acts at once.
+    let mut coming = goblin();
+    let far = Pursuit {
+        walk: Some(Walking {
+            target: at(-10.0, 0.0),
+            comes_on: true,
+            runs: false,
+        }),
+        ..listed(at(-400.0, 0.0), 0, at(-400.0, 0.0))
+    };
+    assert_eq!(coming.pursue(&far, || true, &mut rng), None);
+    coming.walk_goes_on(false);
+    assert_eq!(coming.takes_up(), TakeUp::Acts);
+    // At range, or out of its fight, it waits for nothing.
+    let mut archer = goblin();
+    assert_eq!(archer.pursue(&walking(false), || true, &mut rng), None);
+    archer.ranged = true;
+    archer.walk_goes_on(false);
+    assert_eq!(archer.takes_up(), TakeUp::Acts);
+    let mut done = goblin();
+    assert_eq!(done.pursue(&walking(false), || true, &mut rng), None);
+    done.loses_foe();
+    done.walk_goes_on(false);
+    assert_eq!(done.takes_up(), TakeUp::Acts);
+}
+
+#[test]
+fn a_melee_creature_decides_a_tick_later_after_its_flight_ends() {
+    // The original's flight ends in the sub-state 3, which writes the sub-state 0 at the update
+    // after the walk's end; its melee decides at the next (docs/re/fight.md, "The decision's
+    // tick", #4361).
+    let mut fleer = goblin();
+    let wounded = Pursuit {
+        health: Some((10, 72)),
+        listed: None,
+        ..listed(at(-150.0, 0.0), 0, at(-150.0, 0.0))
+    };
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    let Some(Pursues::Flees(to)) = fleer.pursue(&wounded, || true, &mut rolls) else {
+        panic!("a wounded goblin flees");
+    };
+    // Its flight goes on: it decides nothing.
+    let fleeing = Pursuit {
+        walk: Some(Walking {
+            target: to,
+            comes_on: false,
+            runs: true,
+        }),
+        ..wounded
+    };
+    fleer.walk_goes_on(true);
+    assert_eq!(fleer.takes_up(), TakeUp::Acts);
+    let mut rng = Rng::of(51, 39, 7);
+    assert_eq!(fleer.pursue(&fleeing, || true, &mut rng), None);
+    // Ended by t + 1, it stands at t + 1 and t + 2, decides at t + 2 and acts at t + 3.
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Waits);
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Decides);
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Acts);
+    // A walk of its sub-state 6 after it is decided a tick after its end again.
+    assert_eq!(fleer.pursue(&fleeing, || true, &mut rng), None);
+    fleer.walk_goes_on(false);
+    assert_eq!(fleer.takes_up(), TakeUp::Decides);
+    // Out of its fight it forgets its flight.
+    let mut gone = goblin();
+    let mut rolls = crate::spawning::Script::new(vec![0; 4]);
+    assert!(matches!(
+        gone.pursue(&wounded, || true, &mut rolls),
+        Some(Pursues::Flees(_))
+    ));
+    gone.loses_foe();
+    assert!(!gone.in_flight);
+}
+
+#[test]
 fn a_creature_goes_for_the_nearest_closed_door_that_a_hero_turned() {
     let door = |door, x, layer, open, barred, marked| DoorSeen {
         door,

@@ -1963,8 +1963,10 @@ fn pursue(
         };
         // Gone into its fight at this tick or the ones before, it stands until its fight's first
         // decision acts, a walk it began before going on until its melee decides (`0x542B20`,
-        // `0x4E0300`, #4289, #4300); so after a strike that did not chain and after its switch
-        // from a bow, until its melee's next decision acts (`0x4E09D7`, #4308).
+        // `0x4E0300`, #4289, #4300); so after a strike that did not chain, after its switch
+        // from a bow and after a walk its melee let run on ended, until its melee's next
+        // decision acts (`0x4E09D7`, #4308, #4361).
+        mind.walk_goes_on(walk.is_some());
         match mind.takes_up() {
             TakeUp::Acts => {}
             TakeUp::Waits => continue,
