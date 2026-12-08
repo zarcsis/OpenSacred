@@ -5454,8 +5454,6 @@ const HALVED_WORDS: f32 = 50.0;
 /// tail that the fixed branch and the attack record's branch share (`0x56C30A`): [`HALVED_WORDS`]
 /// times the float 0.01 for [`HALVED_WORDS_TYPE`], at 53 bits (`0x56C386`–`0x56C3ED`), else 1.
 pub fn words_factor(creature: u32) -> f64 {
-    // Not followed (#4626): a struck creature whose effect 54 names another weapon drops the
-    // strike (`0x56C30A`–`0x56C4AE`).
     // Not followed (#4627): while its effect 31 lasts, the attacker's words times a per cent
     // rolled by the struck one's effect 31 (`0x56C3F4`–`0x56C611`).
     if creature == HALVED_WORDS_TYPE {
@@ -5463,6 +5461,14 @@ pub fn words_factor(creature: u32) -> f64 {
     } else {
         1.0
     }
+}
+
+/// Whether a struck creature takes a strike, in the tail that the fixed branch and the attack
+/// record's branch share (`0x56C30A`–`0x56C4AE`): one whose effect 54 names a weapon, `only`, the
+/// script name that `CreateNPC`'s tag `0x9D` gives it, takes only a strike whose record names that
+/// weapon among `weapons`, the script names of the attacker's weapons; it drops any other.
+pub fn takes_strike<'a>(only: Option<&str>, weapons: impl IntoIterator<Item = &'a str>) -> bool {
+    only.is_none_or(|only| weapons.into_iter().any(|weapon| weapon == only))
 }
 
 /// The kind of the poison's damage, the last of [`KINDS`].

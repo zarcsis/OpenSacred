@@ -239,6 +239,9 @@ const PARTIKEL: u16 = 99;
 const ATTACK: u16 = 92;
 /// `Attack`'s art or spell by name (`+0xA880`), which #1831 follows; `ECS_NOSPELL` is none.
 const ART: u8 = 0x67;
+/// `CreateNPC`'s name of the one weapon whose strikes its creature takes (`0x482D48`; the effect
+/// 54, `fight::QuestWeapon`).
+const QUEST_WEAPON: u8 = 0x9D;
 const NO_SPELL: &str = "ecs_nospell";
 /// The art of an `Attack` that teleports its creature, `PHASEN` (the reader's 1, #1831).
 const TELEPORTS: &str = "ecs_teleport";
@@ -550,6 +553,10 @@ struct Placement {
     /// An NPC's script's spell, its `CreateNPC`'s last [`ART`] ([`script_spell`], `+0x2B6`), which
     /// a magician's chooser takes first (`0x4D31C0`, #1869); 0 for none.
     spell: u8,
+    /// The script name, lower case, of the one weapon whose strikes it takes, its `CreateNPC`'s
+    /// last [`QUEST_WEAPON`] (`fight::QuestWeapon`); none for none.
+    #[serde(default)]
+    quest_weapon: Option<String>,
 }
 
 impl Placement {
@@ -1359,6 +1366,7 @@ fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Placement {
         container: None,
         uses: None,
         spell: 0,
+        quest_weapon: None,
     }
 }
 
@@ -3065,6 +3073,18 @@ fn horse_class(ops: &[opensacred_data::netscript::Operand]) -> u8 {
         .and_then(|o| value_i32(&o.value))
         .and_then(|class| u8::try_from(class).ok())
         .unwrap_or(0)
+}
+
+/// The script name, lower case, of the weapon whose strikes alone a `CreateNPC` of the operands
+/// `ops` lets its creature take: its last [`QUEST_WEAPON`]'s, none for none or an empty one.
+fn quest_weapon(ops: &[opensacred_data::netscript::Operand]) -> Option<String> {
+    ops.iter()
+        .rev()
+        .find_map(|o| match (o.tag, &o.value) {
+            (QUEST_WEAPON, Value::Str(name)) => Some(name.to_ascii_lowercase()),
+            _ => None,
+        })
+        .filter(|name| !name.is_empty())
 }
 
 /// The tag of a horse's class (`SetHorseClass:`, docs/re/horses.md).
@@ -4908,6 +4928,11 @@ impl Makers {
                     .unwrap_or(0)
             } else {
                 0
+            },
+            quest_weapon: if record.kind == CREATE_NPC {
+                quest_weapon(ops)
+            } else {
+                None
             },
         }))
     }
@@ -8826,6 +8851,9 @@ fn spawn(
         mind.hold(placement.dialogue, placement.trades != 0, placement.kept);
         mind.spell = placement.spell;
         mind.fun = placement.clips.fun_slots;
+        if let Some(name) = &placement.quest_weapon {
+            entity.insert(fight::QuestWeapon(name.clone()));
+        }
         mind.woman = placement.woman;
         if placement.trades != 0 {
             entity.insert(Trades(placement.trades));
