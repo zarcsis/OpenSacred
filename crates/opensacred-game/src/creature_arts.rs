@@ -42,10 +42,6 @@ use crate::ai::Mind;
 use crate::fight::{self, Health};
 use crate::npcs::{self, ArtHit, ScriptClip};
 
-/// How far beyond the two creatures' reach an `Attacke` strikes its target (`0x5370B0` against
-/// `0x4DBC60` and 45).
-const ATTACKE_BEYOND: f32 = 45.0;
-
 /// A creature ordered to make the weapon art `art` at `target` (the AI's state 11), which
 /// [`start`] takes up.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -135,23 +131,23 @@ impl crate::doings::Saves for Makes {
 )]
 fn start(
     mut commands: Commands,
-    ordered: Query<(
+    mut ordered: Query<(
         Entity,
         &Ordered,
         &Mind,
         Option<&fight::Ranked>,
         Option<&npcs::Arms>,
+        Option<&mut Transform>,
     )>,
+    places: Query<&GlobalTransform>,
     (arts_tables, rules, mut dice): (
         Option<Res<crate::arts::HeroArts>>,
         Res<fight::Rules>,
         ResMut<ClipDice>,
     ),
 ) {
-    for (entity, order, mind, rank, arms) in &ordered {
+    for (entity, order, mind, rank, arms, transform) in &mut ordered {
         commands.entity(entity).remove::<Ordered>();
-        // Not followed (#4625): the executor's turn of its maker to its target as the art starts,
-        // the type 701's `Attacke` 1002 by the vector turned by −0.79 rad.
         let (Some(kind), Some(style)) = (casts::executor(mind.creature), arts::style(order.art))
         else {
             continue;
@@ -217,6 +213,18 @@ fn start(
                 ),
             },
         };
+        // Its executor turns it to its target at once as the art starts, on foot, the type 701's
+        // `Attacke` off it (docs/re/arts.md, "The maker's turn").
+        if let (Some(mut transform), Ok(here), Ok(there)) =
+            (transform, places.get(entity), places.get(order.target))
+            && let Some(rotation) = turned(
+                here.translation(),
+                there.translation(),
+                casts::art_turn(mind.creature, order.art),
+            )
+        {
+            transform.rotation = rotation;
+        }
         if order.art == casts::ICE_DRUIDS_BFG {
             crate::sera_sights::charge_on(&mut commands, entity);
         }
@@ -316,12 +324,29 @@ fn at_range(
 #[derive(Component, Debug)]
 struct Bolted;
 
+/// The facing of a maker at `here` turned to its target at `there`, the line turned by `angle`
+/// in radians, a positive one clockwise on the screen (`opensacred_rules::casts::art_turn`); none
+/// for a line of no length, which leaves its facing.
+fn turned(here: Vec3, there: Vec3, angle: f32) -> Option<Quat> {
+    let direction = (there - here).with_y(0.0);
+    (direction.length_squared() >= f32::EPSILON)
+        .then(|| Quat::from_rotation_y(-angle) * crate::hero::facing(direction))
+}
+
 /// Each hit point of a creature's art's clip ([`ArtHit`]): an `Attacke` strikes its target
-/// within the two creatures' reach and 45, a `Hardhit` at its first, whatever the distance.
+/// within the two creatures' reach and 45, else the first other creature hostile to it within
+/// them, which becomes its target and to which it turns (`arts::attacke_target`; docs/re/arts.md,
+/// "An art in a strike"), none striking nothing; a `Hardhit` its target at its first, whatever
+/// the distance.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries take their components one by one"
+)]
 fn strike(
     mut points: MessageReader<ArtHit>,
-    makers: Query<(&Makes, &GlobalTransform, &Mind)>,
+    mut makers: Query<(&mut Makes, Option<&mut Transform>, &GlobalTransform, &Mind)>,
     targets: Query<(
+        Entity,
         &GlobalTransform,
         &Health,
         Option<&Mind>,
@@ -330,27 +355,73 @@ fn strike(
     mut hits: MessageWriter<fight::Hit>,
 ) {
     for point in points.read() {
-        let Ok((makes, at, mind)) = makers.get(point.creature) else {
+        let Ok((mut makes, transform, at, mind)) = makers.get_mut(point.creature) else {
             continue;
         };
-        let Ok((target_at, health, target_mind, size)) = targets.get(makes.target) else {
-            continue;
-        };
-        if health.current == 0 {
-            continue;
-        }
-        // Not followed (#4625): an `Attacke` whose target is gone takes the next hostile creature
-        // within the reach and 45, turning to it.
+        let here = at.translation();
         let strikes = match makes.style {
             Style::Attacke => {
-                let target_size = target_mind
-                    .map(|mind| mind.size())
-                    .or(size.map(|size| size.0))
-                    .unwrap_or(minds::SIZE);
-                let reach = minds::reach_f32(mind.size(), target_size) + ATTACKE_BEYOND;
-                (target_at.translation() - at.translation()).xz().length() <= reach
+                // Each creature in the world's order, the target and the hero among them: its
+                // whole distance, the two's reach, and whether it lives and the maker may strike
+                // it, its target alive whatever it is.
+                let found: Vec<(Entity, Vec3, arts::Candidate)> = targets
+                    .iter()
+                    .filter(|&(entity, ..)| entity != point.creature)
+                    .enumerate()
+                    .map(|(index, (entity, there, health, other, hero))| {
+                        let size = other
+                            .map(|other| other.size())
+                            .or(hero.map(|size| size.0))
+                            .unwrap_or(minds::SIZE);
+                        // The hero, of a size and no mind, by the maker's hostility to the
+                        // heroes; a creature by the two's sides.
+                        let may = entity == makes.target
+                            || match other {
+                                Some(other) => mind.hostile_to(other),
+                                None => hero.is_some() && mind.hostile(),
+                            };
+                        let candidate = arts::Candidate {
+                            id: u32::try_from(index).unwrap_or(u32::MAX),
+                            distance: crate::making::whole_distance(there.translation(), here),
+                            reach: minds::reach(mind.size(), size),
+                            hostile: may && health.current > 0,
+                        };
+                        (entity, there.translation(), candidate)
+                    })
+                    .collect();
+                let current = found
+                    .iter()
+                    .find(|(entity, ..)| *entity == makes.target)
+                    .map(|&(.., candidate)| candidate);
+                let others: Vec<arts::Candidate> = found.iter().map(|&(.., c)| c).collect();
+                let chosen = arts::attacke_target(current, &others)
+                    .and_then(|id| usize::try_from(id).ok())
+                    .and_then(|index| found.get(index));
+                match chosen {
+                    Some(&(entity, there, _)) => {
+                        if entity != makes.target {
+                            debug!(
+                                "creature_arts: {} takes {entity} for its art's target",
+                                point.creature
+                            );
+                            makes.target = entity;
+                            if let Some(mut transform) = transform
+                                && let Some(rotation) = turned(here, there, 0.0)
+                            {
+                                transform.rotation = rotation;
+                            }
+                        }
+                        true
+                    }
+                    None => false,
+                }
             }
-            Style::Hardhit => point.n == 0,
+            Style::Hardhit => {
+                point.n == 0
+                    && targets
+                        .get(makes.target)
+                        .is_ok_and(|(_, _, health, ..)| health.current > 0)
+            }
             _ => false,
         };
         if strikes {
@@ -1550,6 +1621,76 @@ mod tests {
                 hit(attacke[0], near)
             ]
         );
+    }
+
+    #[test]
+    fn a_creatures_art_turns_it_to_its_target_and_its_attacke_to_a_new_one() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<fight::Rules>()
+            .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
+            .init_resource::<Struck>()
+            .add_message::<fight::Hit>()
+            .add_message::<ArtHit>()
+            .add_systems(Update, (start, strike, collect).chain());
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 2,
+        };
+        let at = |x, z| GlobalTransform::from_translation(Vec3::new(x, 0.0, z));
+        // Its target 20 along z, the hero 30 along x, of a size and no mind.
+        let target = app.world_mut().spawn((at(0.0, 20.0), health)).id();
+        let hero = app
+            .world_mut()
+            .spawn((at(30.0, 0.0), health, crate::hero::Size(minds::SIZE)))
+            .id();
+        let maker = |art| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (701, 2),
+            );
+            mind.level = 12;
+            (
+                Ordered { art, target },
+                mind,
+                Transform::from_rotation(Quat::from_rotation_y(2.0)),
+                GlobalTransform::default(),
+            )
+        };
+        let hardhit = app.world_mut().spawn(maker(1001)).id();
+        let attacke = app.world_mut().spawn(maker(1002)).id();
+        app.update();
+        // The `Hardhit` faces its target; the type 701's `Attacke` turned by 0.79 rad off it.
+        let facing = crate::hero::facing(Vec3::new(0.0, 0.0, 20.0));
+        let rotation = |app: &App, maker| app.world().get::<Transform>(maker).unwrap().rotation;
+        // The same turn, `angle_between`'s approximate arc too coarse near 0.
+        let same = |a: Quat, b: Quat| a.dot(b).abs() > 1.0 - 1e-6;
+        assert!(same(rotation(&app, hardhit), facing));
+        let off = Quat::from_rotation_y(-casts::ATTACKE_TURN) * facing;
+        assert!(same(rotation(&app, attacke), off));
+        // Its target dead, the `Attacke` takes the hero, hostile within the reach and 45, and
+        // turns to it; the `Hardhit` strikes no dead target.
+        app.world_mut().get_mut::<Health>(target).unwrap().current = 0;
+        for creature in [hardhit, attacke] {
+            app.world_mut().write_message(ArtHit { creature, n: 0 });
+        }
+        app.update();
+        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, hero);
+        let to_hero = crate::hero::facing(Vec3::new(30.0, 0.0, 0.0));
+        assert!(same(rotation(&app, attacke), to_hero));
+        let struck: Vec<_> = app
+            .world()
+            .resource::<Struck>()
+            .0
+            .iter()
+            .map(|hit| (hit.attacker, hit.target))
+            .collect();
+        assert_eq!(struck, [(attacke, hero)]);
     }
 
     #[derive(Resource, Default)]
