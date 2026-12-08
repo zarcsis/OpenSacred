@@ -3953,9 +3953,9 @@ fn to_f32_i64(value: i64) -> f32 {
     i16::try_from(value).map_or(0.0, f32::from)
 }
 
-/// A creature's attack `A`, defence `D`, each kind's least and most damage and resistance, with
-/// the balance's factors, the per cent of each kind's damage that it takes off, and its attack
-/// speed in per cent.
+/// A creature's attack `A`, defence `D`, each kind's least and most damage and resistance, the
+/// per cent of each kind's damage that it takes off, and its attack speed in per cent; the
+/// balance's factors of all damages and resistances come at the strike ([`Blow::balance`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Combat {
     pub attack: f32,
@@ -4688,9 +4688,8 @@ pub fn combat_with(
     // Each array held at 0 (`0x57CF03`, `0x57CFFD`, `0x57D061`, `0x57CF67`).
     let [p, w, s, r] = [p, w, s, r].map(|array| array.map(|times| times.max(0.0)));
     // The attack record multiplies each end by `P_k + W_k`, the sum on the unit, where it is not
-    // 1, and each resistance by `R_k` where it is not 1 (`0x569E9C`–`0x569EE5`).
-    // Not followed (#4580): `BalanceDmg` and `BalanceRes` come at the strike's resolution.
-    let [dmg, res] = rules.balance;
+    // 1, and each resistance by `R_k` where it is not 1 (`0x569E9C`–`0x569EE5`); the balance's
+    // factors come at the strike's resolution (`Blow::balance`).
     let times = |value: f32, by: f64| {
         let value = value.max(0.0);
         if by == 1.0 {
@@ -4701,10 +4700,10 @@ pub fn combat_with(
     };
     for (k, ends) in damage.iter_mut().enumerate() {
         let by = f64::from(p[k]) + f64::from(w[k]);
-        *ends = ends.map(|end| times(end, by) * dmg);
+        *ends = ends.map(|end| times(end, by));
     }
     for (value, factor) in resistance.iter_mut().zip(r) {
-        *value = times(*value, f64::from(factor)) * res;
+        *value = times(*value, f64::from(factor));
     }
     let multipliers: [f32; KINDS] = std::array::from_fn(|k| p[k] + w[k]);
     let spells: [f32; KINDS] = std::array::from_fn(|k| p[k] + s[k]);
@@ -5021,6 +5020,9 @@ pub struct Blow {
     /// The most that the strike takes off a player's health: a creature's strike at the hero
     /// ([`Rules::player_cap`]), none else.
     pub cap: Option<f64>,
+    /// The balance's factors of each kind's damage let through its resistance, `BalanceDmg` and
+    /// `BalanceRes` ([`Rules`]'s), in that order (docs/re/fight.md, "A strike's resolution").
+    pub balance: [f32; 2],
     /// The factor of each kind's damage let through its resistance: the hero's sets against the
     /// kind of the creature struck (`0x56CA85`…, `set_bonuses::Stats::against`, #1727), else 1.
     pub kinds: [f32; KINDS],
@@ -5049,6 +5051,7 @@ impl Default for Blow {
             weapons: 1.0,
             doom: 1.0,
             cap: None,
+            balance: [1.0; 2],
             kinds: [1.0; KINDS],
             words: 1.0,
             physical_cut: 1.0,
@@ -5114,7 +5117,10 @@ pub fn weighed(
         }
     }
     let [aw, dmg, res] = if fixed { [1.0; 3] } else { rules.difficulty };
-    let mut blow = Blow::default();
+    let mut blow = Blow {
+        balance: rules.balance,
+        ..Blow::default()
+    };
     match hero {
         Some(Side::Defender) => {
             attacker.attack *= aw;
@@ -5516,7 +5522,9 @@ fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice)
         .zip(defender.damping)
         .zip(blow.kinds)
         .map(|(((&d, r), damping), times)| {
-            dealt(d, r, blow.k) * times * f32::from(100_u8.saturating_sub(damping)) / 100.0
+            let [dmg, res] = blow.balance;
+            dealt(d, r, blow.k) * dmg * res * times * f32::from(100_u8.saturating_sub(damping))
+                / 100.0
         })
         .collect();
     let total: f32 = through.iter().sum();

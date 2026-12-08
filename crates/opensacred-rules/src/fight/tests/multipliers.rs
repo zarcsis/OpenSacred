@@ -442,7 +442,7 @@ fn the_multipliers_are_the_originals_four_arrays_built_step_by_step() {
 }
 
 #[test]
-fn the_balance_scales_the_damages_and_the_resistances_after_the_multipliers() {
+fn the_balance_leaves_the_values_to_the_strike() {
     let seraphim = Base {
         id: 1,
         attributes: [20, 15, 15, 15, 15, 20],
@@ -454,11 +454,15 @@ fn the_balance_scales_the_damages_and_the_resistances_after_the_multipliers() {
         ..Rules::default()
     };
     let balanced = combat(&seraphim, 10, Holds::default(), &[], &rules);
-    assert_eq!(balanced.damage[0], plain.damage[0].map(|end| end * 2.0));
-    assert_eq!(
-        balanced.resistance,
-        plain.resistance.map(|value| value * 0.5)
-    );
+    assert_eq!(balanced.damage, plain.damage);
+    assert_eq!(balanced.resistance, plain.resistance);
+    // The strike between them carries the factors, whichever side is the hero's or fixed.
+    for side in [Some(Side::Attacker), Some(Side::Defender), None] {
+        for fixed in [false, true] {
+            let (.., blow) = weighed(balanced, plain, (side, fixed), (1, 1), &rules);
+            assert_eq!(blow.balance, [2.0, 0.5]);
+        }
+    }
 }
 
 #[test]
