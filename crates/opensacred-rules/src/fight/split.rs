@@ -107,9 +107,12 @@ mod tests {
         assert!(splits(5.0, &mut Script::new(vec![4])));
         assert!(!splits(5.0, &mut Script::new(vec![5])));
         assert!(splits(5.5, &mut Script::new(vec![5])));
-        // At 0 nothing is rolled.
-        assert!(!splits(0.0, &mut Script::new(vec![0])));
-        assert!(!splits(-1.0, &mut Script::new(vec![0])));
+        // At 0 or below nothing is rolled.
+        for value in [0.0, -1.0] {
+            let mut dice = Script::new(vec![0]);
+            assert!(!splits(value, &mut dice));
+            assert_eq!(dice.taken(), 0);
+        }
     }
 
     #[test]

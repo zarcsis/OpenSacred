@@ -7136,3 +7136,24 @@ fn a_hostile_leaves_its_fight_as_the_hero_falls_knocked_down() {
     mind.hero_falls();
     assert!(!mind.fighting());
 }
+
+#[test]
+fn a_split_creature_is_marked_split_and_fled_a_levelled_one_fled_alone() {
+    let made = || {
+        Mind::new(
+            Spot::new(10.0, 20.0),
+            0x1,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        )
+    };
+    let mut split = made();
+    assert!(!split.split() && !split.fled());
+    split.split_off();
+    assert!(split.split() && split.fled());
+    let mut levelled = made();
+    levelled.levelled();
+    assert!(!levelled.split() && levelled.fled());
+}
