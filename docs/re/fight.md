@@ -1100,7 +1100,7 @@ The resolution's rare effects (`0x56B130`, `0x570ED0`, `0x5F23A0`); the sets' pa
   So by code a creature's id flashes at its first critical hit and at none after while the world stands, and a creature made into a freed id never, where the gate reads as meant for one flash at a time: a defect.
   The damage is multiplied before the gate is asked, whatever it answers.
   **Seen**: a goblin flashed at its first critical hit and at none of its later ones, the gate answering 0 to each after (docs/re/evidence/fight.md, "The critical hit's flash: one a creature's id").
-  The flash is red sparks over the whole figure, yellow-white where they crowd (docs/re/effects.md, "The generic system's flashes", "Seen").
+  The flash is red sparks over the whole figure, yellow-white where they crowd (docs/re/effects.md, "The generic system's flashes"; docs/re/evidence/effects.md, "The flashes of the variants 0, 6 and 8").
   **Seen**: the item 1779's slot of 859 carries the condition of the class 9, so that 89 strikes at a goblin, of the side 8, brought no critical hit (docs/re/evidence/fight.md, "The critical hit: the item 1779 against a goblin").
 - **867, the wounds**: the attacker's 867 (every slot), plus `0.1·D` for set 26 at 6 and `0.2·D` for set 62 at 4 (no test of the local), plus the first word of its effect 47 (the Dwarf's berserk's `3L + 27`), a per cent `p`; with `w` the share of its own health lost, `x = w·p·0.01` as a float, the damage becomes `⌊d·(1 + x·TollwutFactor)⌋` (1.0 on file); no roll.
   The sets' terms add a tenth or a fifth of a point of the per cent, where their lines say 10 % and 20 %.
