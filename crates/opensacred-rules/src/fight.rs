@@ -3372,6 +3372,12 @@ pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<(u16, u16)> {
 pub const CONCENTRATION: u32 = 845;
 /// The item effect `848_Agilitat`, which raises `A`'s and `D`'s multipliers.
 pub const AGILITY: u32 = 848;
+/// The item effect that raises every kind's resistance factor by a hundredth of its value
+/// (`0x57AAF7`).
+pub const RESISTANCES: u32 = 847;
+/// The item effect that raises every kind's first damage multiplier by a hundredth of its value
+/// (`0x57AC29`).
+pub const DAMAGES: u32 = 860;
 
 /// The bonus of the items of `holds` to every weapon art of a creature of `base` at level `level`
 /// (`0x5796A0` at `0x57A9E3`): each slot of the effect [`CONCENTRATION`] that holds for it, its
@@ -4308,8 +4314,8 @@ pub fn combat_with(
     }
     // The items' own damage, resistances, `A` and `D`, and their bonus slots (`0x5796A0`, #490):
     // 801 to 804 a kind's damage (with the condition's bit 15, its resistance), 805 to 808 a
-    // hundredth to one of its multipliers or its resistance's factor, 809 and 810 to those of `A`
-    // and `D`, 848 to both, 811 the attack speed, 812 the pace, 815 to 820 the attributes, by the
+    // hundredth to one of its multipliers or its resistance's factor, 847 and 860 to every kind's,
+    // 809 and 810 to those of `A` and `D`, 848 to both, 811 the attack speed, 812 the pace, 815 to 820 the attributes, by the
     // attributes before them; the loop passes the other effects by.
     // `A` and `D` and their multipliers as the recomputation stores them (`+0x5A`, `+0x5E`, `+0xE6`,
     // `+0xEA`): each item's `A` and `D` times the row's 100 per cent, then its bonuses.
@@ -4318,7 +4324,6 @@ pub fn combat_with(
     // The four arrays of multipliers (docs/re/fight.md, "The multipliers' arithmetic"): `p` the
     // first damage multipliers (`+0x96`), `w` the second (`+0xA6`), `s` the spells' (`+0xB6`) and
     // `r` the resistances' factors (`+0xD6`).
-    // Not followed (#4549): the items' effects 847 and 860 add to `r` and `p` for every kind.
     let mut p = [0.0_f32; KINDS];
     let mut w = [0.0_f32; KINDS];
     let mut s = [0.0_f32; KINDS];
@@ -4364,6 +4369,16 @@ pub fn combat_with(
                         _ => &mut p,
                     };
                     if let Some(times) = kind(805).and_then(|kind| to.get_mut(kind)) {
+                        *times = raised(*times, value);
+                    }
+                }
+                RESISTANCES => {
+                    for times in &mut r {
+                        *times = raised(*times, value);
+                    }
+                }
+                DAMAGES => {
+                    for times in &mut p {
                         *times = raised(*times, value);
                     }
                 }
