@@ -22,6 +22,56 @@ fn a_states_butterflies_are_its_last_0x7f_above_0() {
 }
 
 #[test]
+fn a_creature_that_dies_in_a_dying_clip_it_plays_is_asked_none() {
+    // `0x53EF2A` (#4397): a swoop's fall or a throw in 173, a knock-down's fall in 228, plays on,
+    // nothing waiting for a dying clip's end; a hit's clip, or a 173 not begun, is no such clip.
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<DyingDice>()
+        .add_systems(Update, die);
+    let dying = |app: &mut App, slot: u16, begun: bool| {
+        let clip = ScriptClip {
+            playing: begun.then(|| (AnimationNodeIndex::new(1), Handle::default())),
+            ..ScriptClip::fidget(slot)
+        };
+        app.world_mut()
+            .spawn((
+                Transform::default(),
+                Npc::with_player(Entity::PLACEHOLDER),
+                Dies::default(),
+                ai::Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2)),
+                crowd::InTheWay::of(0, 0, None),
+                clip,
+            ))
+            .id()
+    };
+    let swoop = dying(&mut app, 173, true);
+    let knocked = dying(&mut app, 228, true);
+    let hit = dying(&mut app, 175, true);
+    let asked = dying(&mut app, 173, false);
+    app.update();
+    let clipless = |entity| app.world().get::<Dies>(entity).map(|dies| dies.clipless);
+    assert_eq!(clipless(swoop), Some(true));
+    assert_eq!(clipless(knocked), Some(true));
+    assert_eq!(clipless(hit), Some(false));
+    assert_eq!(clipless(asked), Some(false));
+}
+
+#[test]
+fn a_model_without_the_dying_slot_rolled_plays_none() {
+    // `0x53F2C3`–`0x53F2D5` (#4397): a 173 rolled of a model with 174 alone plays nothing; a
+    // rider takes its first.
+    let mut dice = crate::spawning::Rng::of(0, 0, 0x228);
+    let choices: Vec<Option<u32>> = (0..40)
+        .map(|_| dying_choice(76, &[174], false, &mut dice))
+        .collect();
+    assert!(choices.contains(&None) && choices.contains(&Some(0)));
+    assert!((0..40).all(|_| dying_choice(76, &[173, 174], false, &mut dice).is_some()));
+    assert_eq!(dying_choice(76, &[], true, &mut dice), Some(0));
+}
+
+#[test]
 fn a_death_beside_a_soulcatcher_on_its_level_puts_its_stamp_back() {
     let mut app = App::new();
     app.add_plugins(bevy::prelude::MinimalPlugins)

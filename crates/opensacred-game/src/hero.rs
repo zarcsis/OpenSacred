@@ -1924,7 +1924,8 @@ pub fn fall(
             // Its dying clip rolled as a creature's (`0x53EF90`–`0x53F31D`, #3400).
             if let Some(dice) = dice.as_deref_mut() {
                 let slots: Vec<u16> = clips.dying.iter().map(|&(slot, _)| slot).collect();
-                dies.choice = crate::npcs::dying_choice(hero.creature, &slots, false, &mut dice.0);
+                dies.choice = crate::npcs::dying_choice(hero.creature, &slots, false, &mut dice.0)
+                    .unwrap_or(0);
             }
             let index = usize::try_from(dies.choice).unwrap_or(0) % clips.dying.len().max(1);
             if let (Some((mut player, mut transitions)), Some(&(slot, node))) =
