@@ -228,7 +228,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 42 | 6 | flags +0x148 bit(s) | or 0x400000 | 40% {T8225} ; 93% {T8225} | New bit 0x400000: 1022's effect 22 lasts 1.4·D times as long, its tooltip and this line tell 1 + 0.4·D (docs/re/arts.md, "The Vampiress's"; section 5). |
 | 43 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 43 | 4 | — (text only in 0x571710) | — | {T1137}: +3 ; {T1137}: +7 | Text only (all arts +3): nothing applied. |
-| 43 | 5 | flags +0x148 bit(s) | or 0x800000 | {T1128}: +6% ; {T1128}: +14% | Bit 0x800000 (reader 0x57DC05, not read). |
+| 43 | 5 | flags +0x148 bit(s) | or 0x800000 | {T1128}: +6% ; {T1128}: +14% | Bit 0x800000: a kill's experience gains 0.06·D of its base (0x57DC05, docs/re/fight.md, "The hero's levels"), as the line tells. |
 | 43 | 6 | flags +0x148 bit(s) | or 0x20000 | {T8220} ; {T8220} | New bit 0x20000: the Gladiator's effect 40 with the art 1015 (0x57B025; docs/re/arts.md). |
 | 44 | 2 | skill 5's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9404}: +5 ; {T9404}: +11 |  |
 | 44 | 3 | flags +0x148 bit(s) | or 0x100000 | 10% {K:MAGIEABWEHR} ; 23% {K:MAGIEABWEHR} | Magic defence: effect 858 + 10·D (M17). |
@@ -312,7 +312,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 61 | 4 | flags +0x148 bit(s) | or 0x6000000 | +15% {K:UI_RARE_EXORZIST} ; +35% {K:UI_RARE_EXORZIST}<br>15% {T778} ; 35% {T778} | 0x2000000 always (effect 863 + 0.15·D, M20); 0x4000000 and its line only while +0x154+61 is 7 (reader 0x53533D, not read). |
 | 62 | 2 | a2 (+0x14) | +⌊6·D⌋ (6/8/10/12/14) | {T1092}: +6 ; {T1092}: +14 |  |
 | 62 | 3 | phys. weapon mult. m′ (+0xA6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15 {T1078} ; +35 {T1078} | The text calls it +⌊15·D⌋ T1078. |
-| 62 | 4 | flags +0x148 bit(s) | or 0x8000000 | +20% {T1135} ; +46% {T1135}<br>-40% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} ; -93% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} | The first line is applied by M10 (effect 867 + 0.2·D); the bit 0x8000000 and its line only while +0x154+62 is 7 (0x56C825: the defender's resistance × max(0, 1 − 0.4·f)). |
+| 62 | 4 | flags +0x148 bit(s) | or 0x8000000 | +20% {T1135} ; +46% {T1135}<br>-40% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} ; -93% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} | The first line is applied by M10 (effect 867 + 0.2·D); the bit 0x8000000 and its line only while +0x154+62 is 7 (0x56C825: the defender's physical resistance × max(0, 1 − 0.4·D)). |
 | 63 | 2 | skill 7's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9406}: +5 ; {T9406}: +11 |  |
 | 63 | 3 | — (text only in 0x571710) | — | +6% {T1132} ; +14% {T1132} | Text only here; effect 859 + 6·D (M3). |
 | 63 | 4 | attack speed (+0x3C) | +⌊10·D⌋ (10/13/16/20/23) | {K:UI_SET_DURCHBOHREN} ; {K:UI_SET_DURCHBOHREN}<br>+10 {T1100} ; +23 {T1100} | 0x10000000 always (0x5BBD87: the wearer's arrows pass through what they hit, docs/re/fight.md, "The archers"); the attack speed and its line only while +0x154+63 is 7. |
@@ -396,15 +396,15 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x8000` | 59 ≥ 6 | `UI_SET_FLIEGEN` | `0x519A5E` (the Daemon's 1094: its time `min(29 + L, 180)` times `1 + 0.4·D`, docs/re/arts.md, "The Daemon's"; its tooltip leaves the factor out), the one test of the bit that a scan of the loads and tests of `+0x4F0` and `+0x148` finds (read 2026-11-23 for #3136) |
 | `0x10000` | 51 ≥ 6 | T1098 | `0x57D153` (the recomputation's caps of the three speeds, docs/re/fight.md, "The speeds' bounds") |
 | `0x20000` | 43 ≥ 6 | T8220 | `0x57B025` (the Gladiator's effect 40 with 1015), `0x57C48F`, `0x586EC5` |
-| `0x80000` | 40 ≥ 6 | T1073 | `0x565B51` (the most health ×104/100) |
+| `0x80000` | 40 ≥ 6 | T1073 | `0x565B51` (the most health `⌊104·m/100⌋` after the boss's or champion's factor, docs/re/fight.md, "Health") |
 | `0x100000` | 41 ≥ 5, 44 ≥ 3, 59 ≥ 3, 65 ≥ 3 | `MAGIEABWEHR` | `0x5618A1` (M17) |
 | `0x200000` | 42 ≥ 5, 49 ≥ 4, 50 ≥ 6, 64 ≥ 3 | `UI_RARE_SCHOCK` | `0x56D4D6` (M18) |
 | `0x400000` | 42 ≥ 6 | T8225 | `0x5128D6` (1022's effect 22, its seconds times `1.4·D`, the float 1.4 at `0x8910AC` and `D` of `0x51CEF0`), `0x58DE2B` (1022's tooltip, its time times `1 + 0.4·D`, as the set's line tells: a text that disagrees with the code above bronze; read 2026-11-23 for #3136, docs/re/arts.md, "The Vampiress's") |
-| `0x800000` | 43 ≥ 5, 64 ≥ 4 | T1128 | `0x57DC05` (not read) |
+| `0x800000` | 43 ≥ 5, 64 ≥ 4 | T1128 | `0x57DC05` (a kill's experience: the base times `0.06·D` among the killer's bonuses, docs/re/fight.md, "The hero's levels") |
 | `0x1000000` | 60 ≥ 4 with `+0x190` = 7 | `UI_SET_ROOTEN` | `0x4E0713` (the melee's sub-state 0's cages, docs/re/fight.md), `0x526367` (not read) |
 | `0x2000000` | 61 ≥ 4 | `UI_RARE_EXORZIST` | `0x532D77` (M20) |
 | `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D` (not read) |
-| `0x8000000` | 62 ≥ 4 with `+0x192` = 7 | `UI_STAT_REDUCE_ENEMY_PHY_RES` | `0x56C825` (the defender's resistance × max(0, 1 − 0.4·f), docs/re/fight.md) |
+| `0x8000000` | 62 ≥ 4 with `+0x192` = 7 | `UI_STAT_REDUCE_ENEMY_PHY_RES` | `0x56C825` (the defender's physical resistance × max(0, 1 − 0.4·D), docs/re/fight.md, "What the difficulty changes") |
 | `0x10000000` | 63 ≥ 4 | `UI_SET_DURCHBOHREN` | `0x5BBD87` (the arrows pass through, #2276) |
 | `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560` (not read) |
 | `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`; its loss removes the effects keyed 1097 (`0x57C1B3`) |
