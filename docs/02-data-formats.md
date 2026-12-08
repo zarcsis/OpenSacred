@@ -1157,7 +1157,7 @@ Table @0x100: 16 slots × `{u32 tag; u32 off; u32 size}`; data from 0x1C0 (= sac
 | 2 | 0xCB (203) | 4,444 | zlib | a second inventory container, 20 × 10 cells, of the reference `0x11`, empty in all 10 files |
 | 3 | 0xC8 (200) | 2,528 / 21,148–23,216 | zlib | inventory: a block per item (below; 5 to 7 in a template, 52/58 in saves) |
 | 4 | 0xC3 (195) | 556 | uncompressed | summary: `u32 level`, `u32 classId` (1..9, see §6.1), `wchar name[32]`, the equipment (below), statistics (kills, gold, time) |
-| 5 | 0xC4 (196) | 64 on disk (556 in the table) | uncompressed | mini block |
+| 5 | 0xC4 (196) | 64 on disk (556 in the table) | uncompressed | the player's statistics: the resurrections, the kills, the survival counter, the class's runes given, the time played and the hero's first save's date (below) |
 | 8 | 0xCD (205) | 822,824 | zlib | world/quest/chest state (98.6% zeros; markers 0xB00B/0xDEAD; templates differ in ~60 bytes, saves in ~240) |
 | 9 | 0xCE (206) | 100 | uncompressed | the hero's quest bits: five sets of 160 bits, a set a difficulty from bronze, the bit `b` of the difficulty `d` the bit `b mod 32` of the `u32` `5·d + ⌊b/32⌋`, the statistics' `+0x5724` copied (docs/re/saves.md, "The hero's quest bits"); zeros in the 10 files |
 
@@ -1198,6 +1198,25 @@ The 8 templates are of 8 different classes (1–6, 8, 9), level 1, without a nam
 A template's summary names its weapon alone (the slot 13, the Wood Elf's bow in 12, the Vampiress's shield in 12 too), not its cosmetic item, which the class's default fills; the saved Dwarf's names 15 items and the Daemon's 14, the potions of their belts and the weapons of their other sets not among them.
 At `0xED` a byte for each of six difficulties, bronze's first: how many times the hero won it, at most 254 (`0x424CF0`, #2464), which `0x6F4F20` reads as won where not 0 (docs/re/fight.md, "What opens the levels"); 0 in the 10 files.
 `opensacred-convert heroes` keeps whether each is won (`SavedHero::won`), which is all the choice reads of them.
+At `0x104` three bytes, the hero's first save's date as `0xC4` keeps it (below): the year less 1980, the month and the day (`0x423F50` at `0x60466B`); 25, 3 and 7 in the two saves, zeros in the templates (**confirmed**).
+
+**The statistics** `0xC4`, **confirmed** by the hero's writer (`0x605240`–`0x605348`) and loader (`0x6066CC`–`0x6068E8`) and on the 10 files: 64 bytes, the player's statistics (`0x425290`; docs/re/questbook.md, "The statistics' book") as the writer takes them by their getters and the loader sets them back, zeros after the byte 31 in every file:
+
+| Byte | Type | What | The statistics' field |
+|---|---|---|---|
+| 0 | `u32` | the resurrections | `+0x56F4` (`0x4246F0`; `0x424C50` at `0x60684A`) |
+| 4 | `u32` | the kills | `+0x56F0` (`0x424640`; `0x424C40` at `0x60685D`) |
+| 8 | `u32` | the survival counter's whole seconds | `+0x570C`, in milliseconds (`0x424650`; `0x424670` at `0x6066E8`) |
+| 12 | `u32` | the runes of the class that the quests gave, its low word read | `+0x5710`, a `u16` (`0x4246B0`; `0x4246C0` at `0x6066F7`) |
+| 16, 20 | `u32` | the hours and the minutes played | `+0x56F8`, `+0x56FC` and their copies `+0x5714`, `+0x5718` (`0x424C10`; `0x424C60` at `0x60689F`) |
+| 24 | `u32` | the seconds played, the milliseconds over 1,000 cut | `+0x5700` and its copy `+0x571C`, which the loader sets to the seconds as they are |
+| 28 | 3 × `u8` | the hero's first save's date: the day, the month and the year less 1980 | `+0x5722`, `+0x5721`, `+0x5720` (`0x423F50`; `0x423F20` at `0x6068D6`) |
+
+- The milliseconds played are written as whole seconds and read back as milliseconds, so that a hero carried by its file starts with the seconds of its time played lost, a defect of the original.
+- The date is the computer's, set at the hero's first write that finds the field 0 (`0x423F50`, `GetSystemTime`); the one writer's call passes 0 for its flag that would write it 0 (`0x61D03A`).
+- The loader reads the bytes 32, 36 and 40 for the hours, the minutes and the milliseconds where the header's byte 3 is below 3, and sets the date to 28 February 2004 where it is below 7 (`0x6068E0`); it is 27 (`0x1B`) in the 10 files.
+- The two saves: the Dwarf's `hero06.pax` 0 resurrections and 0 kills, the survival counter 2 s, 0 runes, 0 hours 46 minutes and 37 seconds; the Daemon's `hero07.pax` 0, 0, 0 s, 0, 1 hour 20 minutes and 38 seconds; both dated 7 March 2005.
+- The templates: only the seconds played are not 0 (7 to 33), but in `Hero04.ptx`, the Wood Elf's, the survival counter 91 s and 1 minute; no date.
 
 **The inventory containers** `0xCA` and `0xCB`, **confirmed** 2026-10-19 (#133) by the client's reader (`0x5DDA30`, which the hero's loader `0x6058A0` calls for both, `0xCB` for the reference `0x11`) and on every section of the 10 files, read back to their exact 4,444 bytes: six u16, the container's number (1 for the backpack, 17 = `0x11` for the second), flags (16 in every backpack, 0 or 4 in the second container; `+0x1162` of the object), two more (the second 392 in the saves' backpacks, 0 in the templates', 20 in every second container), the grid's width and height (20 × 8 and 20 × 10); `0x400` bytes (zeros in all 10); the grid, `0xC00` bytes of 256 cells of 12 bytes, row by row, width × height of them used, a cell's first u32 an item reference (0 none); `0x78` bytes, five records of 24 bytes of two references each (the weapon sets, below); 200 bytes, the bar's art slots, and two `u16`, the selections, and four bytes more (below); then the quest items, a u32 count and 8 bytes each (the client logs it as `NumQuestItem`), and the scrolls, a u32 count and 4 bytes each (`NumScrolls`), both 0 in all 10 files.
 The backpack of a template holds 4 items, one cell each (the three healing potions and the large torch of `Hero01.ptx`'s inventory), the saves' 33 and 39; the second container is empty in all 10.
