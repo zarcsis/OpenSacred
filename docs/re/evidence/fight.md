@@ -903,3 +903,84 @@ The Seraphim stood 602 off and was held for 10 s by the driver's `hold` (docs/re
 - The fourth, 1.2 s after the hold's end, woke it to a take-up and a shot, and from then on a look woke it after each shot.
 
 The claims it bears: docs/re/ai.md, "Dormant and awake".
+
+## The hero's killers: a flying lizard earns, a goblin does not
+
+**Seen** 2026-12-08 for #4451 under the driver of #448.
+The Seraphim's new game on bronze, level 1, the god mode off, at 3250,2600; a flying lizard 35 of level 4 (the class 10) and later a goblin warrior 76 of level 4 made hostile beside her by the driver's `spawn`, her health lowered by `heal --to` so that each killed her.
+Traced: the class 10's branch of the hero's death (`0x533554`: the killer, its type, its level, the victim), the kill's reckoning (`0x57D860`, the preset `experience`, with its answer), the event `0x10D`'s handler (`0x5319B4`: the receiver, its type, the amount) and the path's end (`0x533B89`: the victim, the killer).
+- The lizard's kill: the branch reached with the lizard, its type 35 and level 4 and the victim 1; `0x57D860` called with the victim's level 1 and the level 1 passed, and answering 1,466; the handler gave the lizard 1,466; then the path's end.
+- The goblin's kill: the path's end alone, with the goblin as the killer; no reckoning and no event `0x10D`.
+- She rose each time at 3236,2511.
+
+The claims it bears: docs/re/fight.md, "The hero's levels".
+
+## Bodies off the screen: a skeleton waits, a goblin vanishes
+
+**Seen** 2026-12-08 for #4453 under the driver of #448.
+The Seraphim's new game on bronze under the god mode at 3250,2600, the zoom 1; a magic skeleton 48 and a goblin warrior 76, both of level 5, made hostile 25 cells east of her by the driver's `spawn`, neither on the screen (its screenshot); the driver's `kill 27` killed both in one frame.
+Traced: the draw's clearing of the clip's hold (`0x44B554`: the id and `+0x14`), the lying gate of the risers and the fire ghoul (`0x5416AF`), the puddle's block (`0x540025`), the vanishing (`0x541491`) and the preset `death`.
+- The goblin vanished 20.03 s after its death, the draw's clearing and the puddle's block never reached for it.
+- The skeleton lay in the AI's state 9.1 and the action 6.2 for 34.9 s, neither the draw's clearing nor its gate reached.
+- The driver's `cell` then put the hero at 3262,2597, beside it; the next frame drew it and cleared the bit (`+0x14` `0x6408000` before), and the next tick, six frames on, passed the puddle's block and the gate, and it rose with 54 of its 219 health, in the AI's state 0.1.
+
+The claims it bears: docs/re/fight.md, "The bodies' end".
+
+## The looks after a hold's end: a thief's fidget
+
+**Seen** 2026-12-08 for #4563 under the driver of #448, with the save, the thief and the probes of "An archer's wakes between its shots: the hero standing, walking and far", the thief's action and its sub-state read at each look's gate and wake.
+The Seraphim of level 2 stood 577 from the thief 1385 under the god mode and was held 4 times for 10 s and 15 times for 2 s by the driver's `hold`.
+- In each of the 19 holds she made no look while held, the thief's timer woke it 3 to 5 times in a 10 s hold, and each wake ended at the held-target test.
+- The first look at each hold's end found the bit `0x40000` and gave the thief the idle action, the thief standing (the action 0, its sub-state 1).
+- In 18 holds the thief still stood at the next look, 0.22 to 0.35 s after the end, which woke it to a take-up, and it shot 0.1 s later.
+- In one 2 s hold the idle action made it fidget, its action's sub-state 102: the next three looks, 0.33, 0.57 and 0.87 s after the end, woke it in that sub-state and none reached the held-target test; the fourth, 1.2 s after the end, found the sub-state 1, took it up, and it shot 0.12 s later.
+
+The claims it bears: docs/re/ai.md, "Dormant and awake".
+
+## The hero's looks through a knock-down and a knock-back
+
+**Seen** 2026-12-08 for #4563 under the driver of #448, with the save, the thief 1385 and the probes of "The looks after a hold's end: a thief's fidget", the god mode off; also traced: the knock-down's fall (`0x56E415`), the knock's taker (`0x531AF7`), the timer's clearing of the hold (`0x539538`), the stops (`0x54E6D0`) and the preset `strike`.
+- The knock-down: a goblin warrior 76 of level 10 made hostile 3 cells off struck the Seraphim, of level 2 and lowered to 23 health, for 21, leaving her 2; she fell, and in that frame the stop was called on her, the goblin and the thief, whose shot was playing.
+  She made no look for 5.2 s, from 0.12 s before the blow to 5.08 s after it; the thief's timer woke it 1.67 and 3.67 s after the blow and the goblin's at 4.22 s, each wake ending at the held-target test.
+  The first look, 5.08 s after the blow, found the bit and gave both the idle action, and the bit was cleared in that update; the next, 0.32 s on, woke both to their take-ups, the thief now 693 off as she had slid, and it shot 0.22 s later.
+- A second knock-down by the same goblin 1.7 s after that hold's end took her from 4 to 1, the stop again on all three; no look came for 5.1 s, and then the thief, 821 off after her second slide, took the idle action at each look and its timer's wake ended at the take-up's test of the distance.
+- The knock-back: a type 56 of level 10 made hostile 8 cells off dashed at her, its strike missing and its knock reaching her; she made no look for 3.12 s, the first then finding the bit and giving the thief, 946 off, the idle action, the bit cleared in that update.
+- Its later blows took her from 137 to 52, 46 and 0: the last, as large as her health, killed her, the fall's probe not reached, as the mark of her two knock-downs before bars a third.
+
+The claims it bears: docs/re/ai.md, "Dormant and awake"; docs/re/fight.md, "A knock-down".
+
+## A fill's archers between their shots: the hero walking 480 to 800 off
+
+**Seen** 2026-12-08 for #4563 under the driver of #448.
+The Seraphim of level 3 under the god mode, put by the driver's `cell` at 3085,2458 in the fill of 48,38 (its creatures of level 25), the zoom 2, among the fill's archers: the soldiers 279 1463, 1379 and 1453 and the 307s 1473, 1489 and 1549, each of the timer's period 5 s and with its bow.
+She walked to and fro by the driver's clicks every 1.07 s, along a line taken again from 1463's cell at each click, 7 cells off along (−1, +1) and 5 either way along (+1, +1), for 300 s, her distance from each archer as its looks found it.
+Traced: the probes of "An archer's wakes between its shots: the hero standing, walking and far" on every creature, the idle action's calls of four of them.
+A gap is the time from a shot's end to the archer's next shot's order in which every look found her walking (the action 1) and 401 to 800 off; 1453 had none.
+- 97 gaps over five archers: 0.32 to 16.1 s, the median 3.53 s, the mean 3.22 s; the 279s 49, the median 3.63 s, the 307s 48, the median 3.28 s.
+- 70 were taken up in the frame of a wake of the archer's own timer: 0.32 to 16.1 s, the median 3.84 s, the mean 4.17 s; 5 of its wakes in those gaps found no take-up.
+- 27 were taken up in the frame of a look that gave the archer, or another, the idle action, with no wake of its own: 0.32 to 2.25 s, the median 0.55 s; 16 of them were the 307 1473's, whose 26 gaps had the median 0.65 s.
+- The shots' orders to their ends took 1.18 to 1.32 s for the 279s and 0.72 to 0.88 s for the 307s.
+
+The claims it bears: docs/re/fight.md, "At range: the AI's state 8".
+
+## The skills 6 and 24: the Vampiress's hands and her night form
+
+**Seen** 2026-12-08 for #4473 under the driver of #448.
+The save `all-arts-vampiress`, the Vampiress of level 1 on bronze, put by the driver's `cell` at 4133,2657 at about 22:50; her skills 6 and 24 learnt at 10 by the driver's `skills learn`, her night form taken by `arts make 1022 1`, her stats recomputed by the driver's `wear` and read by `stats`.
+Traced: the recomputation (`0x5796A0`) and the skills' function (`0x566070`), the cases of the skills 6 (`0x566B12`, its add `0x566C9C`) and 24 (`0x5664BE`), the skill 24's test (`0x5665FB`: `0x546F80`'s class, the curves' `A` and speed, `A`'s multiplier) and its add's end (`0x566633`), each with `A`'s multiplier `+0xE6` and the attack speed `+0x3C`.
+- In her day form with her sword 7906 and her shield 7905: `A`'s multiplier 1 and the attack speed 154, the skills learnt or not.
+- In her night form with the same two items (her `+0x14` `0x4400A000`, the stats' type 7): the skill 24's test read the class 1, and neither skill added: 1 and 139.
+- In her day form, its time run out, with a 7905 in each hand: the class 0 at the test; the skill 6 raised the multiplier from 1 to 1.6935593 and the speed from 140 to 174, and the skill 24 then to 2.3871186 and 208, the curves giving 69.355934 and 34.677967 for each.
+- The driver's `skills learn` alone made no recomputation; the `wear` made three in two frames, and the stats that it printed were those of the first, before the item reached the second hand.
+
+The claims it bears: docs/re/fight.md, "The weapon skills"; docs/re/motions.md, "The class of what a creature holds".
+
+## A poison resistance brought low: the Vampiress with 1714 and 3316
+
+**Seen** 2026-12-08 for #4477 under the driver of #448, with the Vampiress of "The skills 6 and 24: the Vampiress's hands and her night form", her day form's attributes 26, 22, 21, 22, 0 and 21.
+The driver's `wear` put 1714 (an 817 of −22) into her hand and 3316 (an 820 of −100) into its slot, and `stats` read her attributes and her four resistances, the physical, the fire, the magic and the poison.
+- With her sword 7906 and her shield 7905, her `a4` 0: the resistances 6, 1.2352941, 1 and 1.72 in her day form, and 1.8181819, 1.2352941, 0 and 1.92 in her night form (its attributes 33, 22, 21, 18, 0 and 26).
+- In her day form with 1714 in her hand: `a1` 0, the poison 0.84, `a5`'s 21 over 25.
+- With 3316 too: `a1` and `a5` 0, the poison 11.15, of her items' own; no poison was struck at her.
+
+The claims it bears: docs/re/fight.md, "The poison".

@@ -321,6 +321,10 @@ A timer's wake is lost where it finds the archer in a fidget that an idle action
 An idle step walks the archer meanwhile, and a wake in that walk takes the target up as one standing does (**seen**).
 **Seen** for a thief 308 of the period 2.5 s, with the hero walking to and fro 409 to 749 off: the next shot 0.32 to 7.49 s after the end, the median 1.85 s, the mean 2.39 s, over 67 shots, each woken by its timer (docs/re/evidence/fight.md, "An archer's wakes between its shots: the hero standing, walking and far").
 **Seen** with the hero walking 330 to 400 off: the look woke it after 38 of 40 shots, the next 0.20 to 2.42 s after the end, the median 0.43 s.
+**Seen** for five archers of a fill, of the period 5 s, two soldiers 279 and three of the type 307, with the hero walking 480 to 800 off them: the next shot 0.32 to 16.1 s after the last one's end, the median 3.53 s and the mean 3.22 s, over 97 shots (docs/re/evidence/fight.md, "A fill's archers between their shots: the hero walking 480 to 800 off").
+- 70 of them were taken up at a wake of the archer's own timer, 0.32 to 16.1 s after the end, the median 3.84 s and the mean 4.17 s, the longest after lost wakes.
+- 27 were taken up in the frame of a look that gave the archer or a fellow the idle action, 0.32 to 2.25 s after the end, the median 0.55 s: the group's alarm that a standing member's idle action raises while the group fights wakes the others (docs/re/ai.md, "Groups"; **hypothesis** that it was the alarm, not traced).
+So a fill's archer woken by its timer alone shoots at a walking hero about half as often as a `CreateNPC` archer of the period 2.5 s, and one of a pack whose members fight is woken sooner by its group (one 307's median 0.65 s over 26 shots).
 
 With the hero standing 800 or more off, the look gives the archer the idle action, and each wake of its own timer ends at the take-up's test of the distance (`0x543F43`), so that it shoots nothing until it or the hero comes nearer than 800.
 **Seen**: a thief 831 to 987 from the standing hero shot nothing for 16.4 s through 7 wakes of its timer, 1.1 to 3.6 s apart, and shot at the next look after its idle step brought it to 796, then every 1.1 to 1.3 s (docs/re/evidence/fight.md, "An archer's wakes between its shots: the hero standing, walking and far").
@@ -630,7 +634,10 @@ For the marks `0xA`, `0x20E` and `0x210` the fight's specials (`0x4D4E50`) come 
 A creature of the champion's levelling alone (`+0xB0` bit `0x400`, a fill's 343 and 212) takes none in the state 8.
 So an archer is levelled by the local hero at its first decision, before its first shot's hit (`0x56B130`) could level it by its target; a strike or hit on it before that decision levels it by its striker first.
 The hero's look (`0x547070`, at `0x547377`) levels so, by the hero, each boss, champion or creature of a champion's levelling of level 1 or 1000 in its range that is alive and hostile to the hero, or of `+0x1F4` bit `0x40000`; one not hostile to the hero waits for its first strike or hit, or for its state 8's first decision; a strike's opponent may be a creature: the start's boss 689, a guard peaceful on the side 7, stood at 13 and 733 health after its fight with a bear of level 11 (**seen**).
-`cCreature_render` calls the levelling too, by the local hero as the state 8 does (`0x599B6C`; when, not read).
+`cCreature_render` calls the levelling too, by the local hero as the state 8 does, after the creature's ring's timer (`0x599B03`–`0x599B6C`): for a creature not of a horse's type (`0x4266F0`), with a local hero, whose ring's timer (`+0x20C`) is above 0 and which takes the living hero for a foe (`0x548F60` with the hero) or is a player's hero itself (`+0x200` bit `0x40`).
+A boss (`+0x1F4` bit `0x80000`) takes `0x550E50` with `LevelUpBoss` (its first argument 1), else one of the mark `+0x2B8` bit `0x40` with `LevelUpChamp` (0); a creature of the champion's levelling alone, the fill's 343 and 212, takes none here.
+The ring's timer runs for 7 s after the hero's strike at the creature, at least 1 s under the cursor and 1 s with Alt held for a hostile one in view ("The health rings" below), and `0x550E50` levels only an unmarked boss or champion of level 1 or 1000 (`0x550E74`–`0x550EC4`).
+So the draw levels a hostile boss or champion that the hero strikes, points at or shows with Alt, as the look does at its next turn, and never a peaceful one; it comes first only between two looks, while the hero is held and makes none (docs/re/ai.md, "Dormant and awake"), or for one in view beyond the look's reach.
 By the mark, not by the levelling's bit (`0x5658F0`, `0x56B9EB`), its most health is times `HPFakBoss` (2.5) or `HPFakChamp` (2.0), three times that for the types 701, 137 and 53, and for a dragon or flyer (class 10, `0x426B70`) 1.8 times on bronze, 2.8 times on silver and 4 times from gold up (`0x565AF1`, the doubles `0x891288`, `0x891280` and `0x8907B0`); a boss attacks with `A` times `AWFakBoss` (1.5) and defends with `D` times `VWFakBoss` (2.0), a champion with `AWFakChamp` (1.3) and `VWFakChamp` (1.5); its kill's experience is twice or 1.5 times.
 
 ## The archers
@@ -882,7 +889,12 @@ Each record adds its holder's items' bonus slots against the opponent's class, t
   The kind 18 is sent by nothing found (**hypothesis**: the tests of 18 at `0x56DFBF` and `0x56E093` read a second word that no build sends, of a scan of the image that finds no store of 18 into a strike's record beside an event 5's build and no 18 pushed to the builders `0x4EA3F0`, `0x51CB00` and `0x4EB670`, where it finds the known stores of 17; a record copied from data was not looked for).
   The poison is weighed only where `p` is above `q` (`0x56DFC8`–`0x56DFDB`), else nothing and no roll; `p − q` above 99 poisons at once (`0x56DFE1`–`0x56DFFA`); else the roll is drawn and `p − q` above it poisons (`0x56DFFC`–`0x56E027`).
 - The poison is the effect 30 (`0x582D50` at `0x56E082`) of the whole value `⌊5·p/q⌋` (the float 5.0 at `0x890754`), the value a tenth (`0x890D9C`) of the poison that the resistance and the damping let through (`[esp + 0x28]`, the hint's fourth word), `p/q` seconds, the key `⌊p/q⌋` (`0xEFFF` from `0x10000`), and the attacker's id as the eighth argument, first in the entry's list (`+0x08`).
-  Against a resistance of 0 the x87 unit's share is infinite and its integers indefinite (`0x80000000`); no creature's or hero's resistance comes to 0, as each comes of its attributes.
+  `q` is the struck one's poison resistance, `(a5 + a1)/BalanceResGi` with the items', the effects' and the bonuses' ("An NPC's attack, defence and damage" below), after `ProzRes`.
+  Against a `q` of 0 the share `p/q` is infinite on the x87 unit: the seconds the float +∞, and the whole value and the key the indefinite integer `0x80000000` (`_ftol`), which the adder takes as a key above `0xFFFF` and so as `0xEFFF` (`0x582D6F`–`0x582D7C`); a struck one of the stats' `+0x148` bit `0x10` takes no effect 30 at all.
+  No creature's poison resistance comes to 0: every `Creature.pak` record has `b1 + b5` above 0, and the bonuses add to it.
+  A hero's comes to 0 only with `a1` and `a5` both 0 and nothing adding to it; the items' attributes' bonuses reach 0 (an 817 takes `a1` down, an 820 `a5`, their sums held at no less than `−a_i`, `0x57B09B`).
+  The one item found whose 820 takes `a5` to 0, 3316, adds a poison resistance of its own (**seen**: the Vampiress with 1714 and 3316, `a1` and `a5` 0, her poison resistance 11.15; docs/re/evidence/fight.md, "A poison resistance brought low: the Vampiress with 1714 and 3316").
+  The magic resistance, `a4/BalanceResMa` and the items', comes to 0 for a creature of `b4` 0 holding nothing that adds it, 328 of the 474 records, and for the Vampiress, whose `a4` is 0 (**seen**: 0 in her night form with her sword and shield, 1 in her day form with them, by an addition not read).
 - The adder (`0x582D50` at `0x583E40`) takes a poison into the first effect 30 held: nothing where its source is that entry's (a creature's poison neither renews nor stacks on its own); else the entry's source becomes the new one's where its dose, value times seconds, is the larger, the value becomes `(v₁·s₁ + v₂·s₂)/max(s₁, s₂)` and the seconds the longer, its whole value staying; without one it is added at the list's end.
 - The effect's whole value slows its bearer (the recomputation takes it off the attack speed, the pace and `+0x3E`).
 - At each update (`0x560340` at `0x5605D3`, `dt` held at 0.3 s, with the bleeding): a dead bearer's poison ends at once (its seconds 0.001); else the key gathers `⌊dt·v·100 + gathered⌋` (the float 100.0 at `0x890998`), and once that is 100 or more and above `99·v`, on the bearer's own client and while it lives, the bearer is sent the event 5 of the kind 17 with the fixed poison damage `⌊gathered/100⌋`, at least 1, from the entry's source where it has one, else from itself (`0x560766`), and keeps the rest of 100, and the object 856 is made at it with the effect's event `0x50`; so a poison of the value `v` strikes about once a second for about `v`, and its death is its poisoner's kill.
@@ -1285,7 +1297,8 @@ The skills 3 to 7, 13 and 24 (`0x566070`'s cases) raise `A`'s multiplier and the
 
 - So a sword (the family 0) takes the skill 4, a shield beside it or not; two swords take 6 and not 4; a bow takes 7, and 6 too with a weapon in the other hand, the left no shield.
 - A staff of the family 10 and the kind 10 takes 4 and 13; two weapons, the right of the family 10, take 6 and 13.
-- The class 0 with an item in the right hand, a weapon of the kind 0 or anything that the night form holds there, takes 6 and 24.
+- The class 0 with an item in the right hand, an item of the kind 0 there (`Weapon.pak +0x1E`), takes 6 and 24.
+- The class is `0x546F80`'s of the items held, which knows nothing of the night form: the night form's class 0 is the slot function's alone (`0x5467A0`, docs/re/motions.md, "The class of what a creature holds"), so that the Vampiress by night takes the skills of what her hands hold, as by day.
 - The skill 7 raises the attack speed, by which the shots play too ("The archers" above), and not the casts' rate `+0x3E`; the arts' skills raise that by the same `FEK` keys of the speed (docs/re/arts.md, "The regeneration").
 - **Seen** (the Gladiator of level 1, his skills learnt and raised by the driver; docs/re/evidence/fight.md, "The weapon skills: the Gladiator's sword, two swords, a staff and a bow"):
   - with his sword 7900 alone, the skill 4 at 1 gave `A`'s multiplier 1.09 and the attack speed 146, and at 10 1.5201695 and 174;
@@ -1293,6 +1306,10 @@ The skills 3 to 7, 13 and 24 (`0x566070`'s cases) raise `A`'s multiplier and the
   - with the staff 1862 and a shield, the skill 4 at 10 and 13 at 1, 5 and 20 gave the multiplier 1.6101695, 1.8190584 and 2.3866913;
   - with the bow 7902 and the shield, the speed was 147 without the skill 7 and 153 with it at 1, the multiplier 1.09, the casts' rate 120 throughout.
 - **Seen**: the skeleton warrior 32 at level 10, its skills 2 and 24 at 3, has `A` 47 for 37.5 and the speed 153, at level 40 180 and 182.
+- **Seen** (the Vampiress of level 1, her skills 6 and 24 learnt at 10 by the driver; docs/re/evidence/fight.md, "The skills 6 and 24: the Vampiress's hands and her night form"):
+  - in her day form with her sword 7906 of the kind 1 and her shield 7905 of the kind 0, the class 1, neither skill added: `A`'s multiplier 1, the attack speed 154;
+  - in her night form with the same two, its bit `0x2000` set, the class was still 1 at the skill 24's test and neither added: 1 and 139, the night form's 15 off;
+  - in her day form with a 7905 in each hand, the class 0, the skill 6 added 0.6935593 and 34 and the skill 24 as much: 1, 1.6935593 and 2.3871186, the speed 140, 174 and 208.
 
 **The regeneration value** (`+0x138`, the creature's `+0x4E0`, a whole number `r`) is made in three steps, in this order (**confirmed** by code):
 
@@ -1366,6 +1383,11 @@ The factor `0x551530` (`cdecl`, the creature's level and the hero's, the creatur
 It tests the bit `0x100000`, a master (`+0x251` above 0) and the flags `0x104`, first on the killer (`0x57D8A1`–`0x57D8C5`) and then on the victim (`0x57D8CB`–`0x57D8F6`), with the killer's hostility to the victim (`0x548F60`, `0x57D8FD`), only to gate two fixed amounts; failing any of them, the kill's experience is reckoned as above (`0x57DA2A`).
 A killer of the type 189 or 334 that kills one of the type 188 or 245 earns `⌊(X(L) − X(L − 1))/4⌋·(d + 1) + 500` (`0x57D90A`–`0x57D937`, `0x57D9C8`–`0x57DA27`), `L` the killer's level, `X(0)` 0, `d` the difficulty 0 to 4; in the dying creature's handler such a victim also bursts (`0x4E8DA0(1, 2)` at `0x5337FF`).
 A killer of the class 10 (`0x426B70`) that kills a player's hero (an id up to 16) earns `⌊(X(L) − X(L − 1))/3⌋·(d + 1) + 500` (`0x57D93D`–`0x57D9C5`).
+No other killer of a player's hero earns anything: the strike's death of a victim of the heroes' class (`0x426650`) of an id up to 16 leaves the kill's path of `0x52E590` (`0x53351E`–`0x53352F`), so that it makes no drop, no quests' count, no kill's record and no experience there (`0x533BA8`).
+On that path only a killer of the class 10 (`0x533547`) is reckoned: `0x57D860` with the victim's level, the local hero's level and the killer (`0x533554`–`0x5335D8`), its amount sent to the killer as the event `0x10D`, as a creature's kill sends its own (`0x534D0B`), whose handler adds it (`0x5319B4`).
+The fixed amount takes the killer's own level (`+0x3FE`, `0x57D962`), not the level passed.
+A killer of the class 10 that fails one of the gates (a master, the bit `0x100000`, the flags `0x104`, the hostility) takes `0x57DA2A`'s reckoning of the hero's record, whose experience words are 0 for the types 1 to 9, and earns 1, the least that it holds (`0x57DFE2`–`0x57DFF7`).
+**Seen** on bronze (docs/re/evidence/fight.md, "The hero's killers: a flying lizard earns, a goblin does not"): a flying lizard 35 of level 4 that killed the Seraphim of level 1 earned 1,466, `⌊(5,900 − 3,000)/3⌋ + 500`; a goblin warrior 76 of level 4 that killed her was reckoned nothing.
 In a party the kill is shared by `Teambonus^min(n − 1, 3)` and each member's `(L + 9)²` over their sum.
 The killer's bonuses are a sum, added to the base at once (`0x57DD83`), the base being the experience after `LevelKap` and the multiplayer bonus, its terms in this order (**confirmed** by code):
 - the items' effect 843: its value `v` times the base times the float 0.01 at `0x890CB0`, `v` per cent of the base (`0x57DBDD`–`0x57DBF9`), nothing where `v` is 0;
@@ -1592,8 +1614,10 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
   So the puddle is laid at the first tick of lying after the body's dying clip has ended in a frame that drew the body, and a body that is hidden or rises before its clip's end lays none.
   The one instruction of the image that clears the bit `0x2000000` of an object's `+0x14` is the model's draw's (`0x44B554`; the mask `0xFDFFFFFF`'s other two uses are of a settings word, `0x182EE38`), and `0x44B230` is reached from `cCreature_render` (`0x599F29`), from `0x5BEE6F` and through the objects' table at `0x890D10`, from a frame's draw alone.
   A creature off the screen is not drawn (**seen**: "When a held item counts", the riders never drawn), so that a body whose dying clip is not drawn keeps the bit until a frame draws it past the clip's end.
-  So a body off the screen lays no puddle, and an undead to rise or a fire ghoul to burn waits, until the player sees it: the class 5 and the type 73 go to their gate (`0x540491`–`0x5404A2`, `0x541699`), not to the vanishing's path, and do not vanish meanwhile (**hypothesis** for the bodies until seen).
+  So a body off the screen lays no puddle, and an undead to rise or a fire ghoul to burn waits, until the player sees it: the class 5 and the type 73 go to their gate (`0x540491`–`0x5404A2`, `0x541699`), not to the vanishing's path, and do not vanish meanwhile.
   An undead at its last death (most health 0) bursts or burns at once, drawn or not, and any other body vanishes at its time (`0x54101B`), drawn or not.
+  **Seen** (docs/re/evidence/fight.md, "Bodies off the screen: a skeleton waits, a goblin vanishes"): a magic skeleton 48 killed off the screen lay 34.9 s with the bit, the draw's clearing and its rise's gate (`0x5416AF`) not reached; the first frame that drew it cleared the bit, and at the next tick it passed the puddle's block (`0x540025`) and rose with a quarter of its health.
+  A goblin warrior 76 killed beside it vanished at its 20 s (`0x541491`), never drawn, the puddle's block never reached; the fire ghoul's wait is by code alone.
   **The dying clip** is rolled at each death by the dying action's first tick, its sub-mode 0 (`0x53EF90`–`0x53F318`), of numbers drawn there alone ("No roll for the clip at the death" below).
   Its draws and steps, in their order:
   1. `r = rand() % 100 + 1` (`0x53EF90`), drawn always: the slot 174 where `r` is at least 20, at least 50 for a model with no clip in the slot 228 (`0x53EFAF`–`0x53EFD4`), else 173.
@@ -1675,7 +1699,6 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - Whether the melee's decision reaches the dodge for the specials' marks before an earlier branch takes them (the bow's test at `0x4E0C63` comes first), and the dodge in play, not seen ("Melee: the AI's state 4").
 - Why a walk that the step's counters point anew within 20 of the creature, a tick after the mirror's, goes on a tick's step past its point before it ends, where the mode 1's test (`0x4F5B05`) would end it ("Stepping off its target").
 - What the move in the state 4 does after its two failed searches when no door is found (`0x4F565F` on; "Doors in the way").
-- The times between the shots of a fill's archer, of the period 5 s, at a hero walking from 400 to 800 off, not seen ("At range: the AI's state 8").
 - Whether any boss of the type 137 is made in play, whose specials give it the mark `0x1FE` ("At range: the AI's state 8").
 - Whether a save keeps the trigger's word `+0x04` and its mark ("Doors in the way").
 - Which end of its walk stopped the hero 25 short of the door's point, where the move in the state 1 ends within 20 of it ("Doors in the way").
@@ -1694,5 +1717,7 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - What the split's new creature does after it is made, its waking, its drops and its experience, not seen ("The rare effects").
 - The fire ghoul's puddle in play, `VIOLENCE` on ("The bodies' end").
 - What a death's function and the quests' hook (`0x471790` with 4, through `0x471000`) draw at the death of a creature that they name ("The bodies' end", "No roll for the clip at the death").
-- A body off the screen in play: its puddle, an undead's rise and a fire ghoul's burn waiting for its first drawn frame ("The bodies' end").
 - What the flags' bit 0 that a blow leaves does later to a follower of the flag 4 in its idle state (docs/re/ai.md, "Followers").
+- Whether an effect lowers a poison resistance to 0 or below it, and what holds it there ("The poison").
+- What adds 1 to the Vampiress's magic resistance in her day form, her `a4` 0 ("The poison").
+- What took up a fill's archer in a look's frame with no wake of its own, the group's alarm by the reading, not traced ("At range: the AI's state 8").
