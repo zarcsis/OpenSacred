@@ -13,8 +13,9 @@
 //! demon's step's (`steps`, #1171) or its fire's (`creature_casts`), moves it down by its pixels
 //! as it falls, in a dungeon too.
 //!
-//! Not followed: the drops' and the flakes' light is the night's tint over the whole screen, not
-//! the light where each falls (`0x41B510`). The butterflies and the birds over the camera are
+//! Not followed (#4740): the drops' and the flakes' light is the night's tint over the whole
+//! screen, not the light where each falls (`0x41B510`). The butterflies and the birds over the
+//! camera are
 //! `butterflies`' and `fliers`'.
 
 use crate::sfx::PlayMiles;

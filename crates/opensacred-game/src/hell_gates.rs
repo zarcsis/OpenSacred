@@ -13,8 +13,9 @@
 //! The rings are drawn in their particles' order of birth (docs/decisions/drawing.md, "Hell gate
 //! down's particles in the order of their births").
 //!
-//! Not followed: a signal to a gate down, which the original takes for its event again (its
-//! point unwritten, its loop started twice; docs/re/effects.md, "The hell gates").
+//! A signal to a gate down does nothing, where the original takes it for its event again (its
+//! point unwritten, its loop started twice; docs/decisions/drawing.md, "A hell gate down not
+//! placed again").
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

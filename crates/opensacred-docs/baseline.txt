@@ -9,8 +9,8 @@ path docs/re/interface.md 1
 path docs/re/sets.md 1
 row docs/decisions/ai.md 5
 row docs/decisions/arts.md 15
-row docs/decisions/drawing.md 26
-row docs/decisions/interface.md 23
+row docs/decisions/drawing.md 24
+row docs/decisions/interface.md 21
 row docs/decisions/items.md 3
 row docs/decisions/models.md 11
 row docs/decisions/movement.md 8
@@ -307,7 +307,6 @@ header crates/opensacred-game/src/models.rs 1
 header crates/opensacred-game/src/movies.rs 1
 header crates/opensacred-game/src/music.rs 1
 header crates/opensacred-game/src/npcs.rs 1
-header crates/opensacred-game/src/overview.rs 1
 header crates/opensacred-game/src/pickup.rs 1
 header crates/opensacred-game/src/place_names.rs 1
 header crates/opensacred-game/src/quest_book.rs 1
@@ -342,7 +341,6 @@ header crates/opensacred-game/src/steps.rs 1
 header crates/opensacred-game/src/talk.rs 1
 header crates/opensacred-game/src/tooltip.rs 1
 header crates/opensacred-game/src/tooltip/art.rs 1
-header crates/opensacred-game/src/tooltip/lines.rs 1
 header crates/opensacred-game/src/ui_layers.rs 1
 header crates/opensacred-game/src/undead.rs 1
 header crates/opensacred-game/src/under_cursor.rs 1

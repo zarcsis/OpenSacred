@@ -35,9 +35,8 @@
 //! portraits (`0x6DDCC0`, `0x6DE2B0`, #1612), a latest foe's name under the pointer (#3109), and
 //! the game history's graph (`0x6DE710`, #1613), of what `statistics` keeps.
 //!
-//! Not followed yet: the item's model turning in the circle (#3547), the bar's button's pressed look,
-//! and the place of a compass on a creature taken where the creature stands as the book is
-//! built, not as the quest was entered.
+//! A compass on a creature or an object places the picture where its target stands as the book
+//! is built (docs/decisions/interface.md, "Quest book's picture where its creature stands").
 
 use std::collections::HashMap;
 

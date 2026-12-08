@@ -11,7 +11,8 @@
 //! `CreateNPC`'s tags keep (`+0x200` `0x100` or `0x200`) is white as a talkable one; and a
 //! creature on a floor stands its floor's height over 8 higher (#3107).
 //!
-//! Not followed: the dynamic quests' cyan and the debug toggle's animals.
+//! The dynamic quests' cyan and the debug toggle's animals, which the release's play never shows,
+//! are left out (docs/re/maps.md, "The lens and the fog of war").
 
 use std::collections::HashMap;
 

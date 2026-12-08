@@ -42,6 +42,9 @@ const HISTORY: [&str; 3] = ["since #", "before #", "until #"];
 /// The words of a passage read once more.
 const READ_AGAIN: &str = "read again";
 
+/// The words of a gap's marker, which [`crate::gaps::MARKER`] goes on to the issues it names.
+const GAP: &str = "Not followed";
+
 /// The marks of a claim seen in the running original.
 const SEEN: [&str; 2] = ["**seen**", "**Seen**"];
 
@@ -77,11 +80,14 @@ pub enum Check {
     /// A line of a note of `docs/re/`, but for its evidence, that marks a claim **seen** and
     /// cites no run after the mark ([`uncited_seen`]).
     Seen,
+    /// A gap told in a comment of `crates/` that names no issue: a [`GAP`] that is no marker of
+    /// [`crate::gaps::MARKER`] and an issue's number ([`unnumbered_gaps`]).
+    Gap,
 }
 
 impl Check {
     /// Every kind, in the baseline's order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Path,
         Self::Row,
         Self::Address,
@@ -90,6 +96,7 @@ impl Check {
         Self::Line,
         Self::Size,
         Self::Seen,
+        Self::Gap,
     ];
 
     /// The kind's word in [`BASELINE`].
@@ -104,6 +111,7 @@ impl Check {
             Self::Line => "line",
             Self::Size => "size",
             Self::Seen => "seen",
+            Self::Gap => "gap",
         }
     }
 
@@ -234,6 +242,20 @@ fn uncited_seen(line: &str) -> bool {
         line.match_indices(mark)
             .any(|(at, _)| !cites_a_run(&line[at + mark.len()..]))
     })
+}
+
+/// The gaps that a comment's `line` tells without an issue: each [`GAP`] not followed by
+/// [`crate::gaps::MARKER`]'s rest and a `#` before a digit.
+fn unnumbered_gaps(line: &str) -> usize {
+    let marked = &crate::gaps::MARKER[GAP.len()..];
+    line.match_indices(GAP)
+        .filter(|(at, _)| {
+            !line[at + GAP.len()..]
+                .strip_prefix(marked)
+                .and_then(|rest| rest.strip_prefix('#'))
+                .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .count()
 }
 
 /// Whether `text` cites a journal's entry or a note's heading or section.
@@ -374,6 +396,16 @@ pub fn findings(root: &Path) -> io::Result<Findings> {
                         path,
                         format!("line {number}: `{phrasing}`"),
                     );
+                }
+                // This crate's comments name the marker itself, `Not followed (#N):`.
+                if !path.starts_with("crates/opensacred-docs/") {
+                    for _ in 0..unnumbered_gaps(line) {
+                        found.add(
+                            Check::Gap,
+                            path,
+                            format!("line {number}: a gap that names no issue"),
+                        );
+                    }
                 }
             }
             let bytes = header_bytes(path, &text);
@@ -566,6 +598,22 @@ mod tests {
             ["2026-10-23", "since #2513", "read again"]
         );
         assert!(phrasings("ever since #a, the 2026th").is_empty());
+    }
+
+    #[test]
+    fn a_gap_names_its_issue() {
+        assert_eq!(unnumbered_gaps(" Not followed (#12): the hop."), 0);
+        assert_eq!(
+            unnumbered_gaps(" Not followed (#12, #14): the hop and the fall."),
+            0
+        );
+        assert_eq!(
+            unnumbered_gaps(" Not followed: the hop. Not followed yet: the fall."),
+            2
+        );
+        assert_eq!(unnumbered_gaps(" Not followed (#N): a placeholder."), 1);
+        assert_eq!(unnumbered_gaps(" Not followed (by choice): the hop."), 1);
+        assert_eq!(unnumbered_gaps(" The hop, followed."), 0);
     }
 
     #[test]
