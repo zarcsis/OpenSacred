@@ -519,6 +519,13 @@ impl KnockMarks {
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Immortal;
 
+/// The script name, lower case, of the one weapon whose strikes a creature takes: the effect 54
+/// that `CreateNPC`'s tag `0x9D` gives it (`0x485A03`–`0x485A1A`), the others dropped as a miss
+/// is (`opensacred_rules::fight::takes_strike`), and the sudden death passing it by (`0x52F3C3`;
+/// docs/re/fight.md, "A strike's resolution").
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
+pub struct QuestWeapon(pub String);
+
 /// The scripts' mark to rise again on a struck creature (`+0x2B7` bit 8, `npcs::RisesAgain`;
 /// docs/re/ai.md, "The scripts' hired followers"): whether it bears the mark, a hero's strike or
 /// another's (`hero`), on Sharifa or another (`sharifa`), of a hero for its master, of a dialogue,
@@ -770,6 +777,8 @@ struct Strike<'a> {
     struck: StruckOne<'a>,
     /// The hero's side, where one of the two is the hero and the other not.
     side: Option<Side>,
+    /// Whether the struck one drops it, landed or not, as a miss ([`refuses`]).
+    refused: bool,
 }
 
 impl Strike<'_> {
@@ -790,19 +799,25 @@ impl Strike<'_> {
 /// carries ([`carry`]), its damage ([`damage_of`]) and its rare effects ([`rare_effects`]), the
 /// health it takes ([`take_health`]), its signs ([`show`]) and the death ([`death`]). A target
 /// without a health, or dying, ignores it.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 pub(crate) fn resolve(
     mut commands: Commands,
     mut hits: MessageReader<Hit>,
     (mut kills, mut signs, mut statistics): (MessageWriter<Kill>, Signs, Statistics),
     around: Around,
-    (mut dice, mut experience, mut pack): (
+    (mut dice, mut experience, mut pack, sets): (
         ResMut<Dice>,
         ResMut<Experience>,
         Option<ResMut<crate::pickup::Pack>>,
+        Option<Res<crate::sets::WeaponSets>>,
     ),
-    (mut lusts, guarding): (
+    (mut lusts, guarding, quest_weapons): (
         Query<&mut Bloodlust>,
         Query<(Entity, &crate::followers::Follower, &crate::ai::Mind)>,
+        Query<&QuestWeapon>,
     ),
     (attackers, mut targets): (Query<StrikerData>, Query<TargetData, Without<Dies>>),
 ) {
@@ -882,6 +897,12 @@ pub(crate) fn resolve(
                 (false, true) => Some(Side::Defender),
                 _ => None,
             },
+            refused: refuses(
+                hit,
+                hero.then_some(holding).flatten(),
+                quest_weapons.get(hit.target).ok(),
+                sets.as_deref(),
+            ),
         };
         if !enters(&strike, &around) || !reaches(&mut commands, &strike, &around, &mut dice) {
             continue;
@@ -1522,7 +1543,10 @@ fn land(
         Landing::Sure => Some(sure_landed(attacker, defender, blow, dice)),
         Landing::Art(art) => art_landed(attacker, defender, blow, art, dice),
         Landing::Plain => strike_landed(attacker, defender, blow, dice),
-    };
+    }
+    // After its hit's roll, the struck one of a quest's weapon drops another's strike, the answer
+    // 0 (`0x56C30A`–`0x56C4AE`).
+    .filter(|_| !strike.refused);
     if !hit.object {
         blows.write(crate::sfx::Blow::Target {
             striker: hit.attacker,
@@ -1532,6 +1556,29 @@ fn land(
         });
     }
     landed
+}
+
+/// Whether the struck one of the [`QuestWeapon`] `only` drops a strike of `hit`
+/// (`opensacred_rules::fight::takes_strike`): it takes only the hero's, `holding` its hands,
+/// whose record carries a weapon ([`Hit::carries_weapon`]) of its script name in a hand of the
+/// hero's selected set, `sets` (either hand: which of two the record names is not read).
+fn refuses(
+    hit: &Hit,
+    holding: Option<&Holding>,
+    only: Option<&QuestWeapon>,
+    sets: Option<&crate::sets::WeaponSets>,
+) -> bool {
+    let Some(only) = only else {
+        return false;
+    };
+    let wields = holding.is_some_and(|holding| hit.carries_weapon(holding.0.weapon));
+    let weapons = sets
+        .filter(|_| wields)
+        .and_then(|sets| sets.halves.get(sets.selected))
+        .into_iter()
+        .flatten()
+        .filter_map(|half| half.as_ref()?.script.as_deref());
+    !opensacred_rules::fight::takes_strike(Some(&only.0), weapons)
 }
 
 /// The open wound's rolls of a strike that the struck one lives through, a miss's too (#1727,
@@ -2407,6 +2454,7 @@ pub(crate) fn die_suddenly(
             Option<&Ranked>,
             Has<Immortal>,
             Has<crate::npcs::Talk>,
+            Has<QuestWeapon>,
         ),
         (Without<Dies>, Without<Body>),
     >,
@@ -2420,14 +2468,15 @@ pub(crate) fn die_suddenly(
     >,
     mut kills: MessageWriter<Kill>,
 ) {
-    // Not followed (#4413): the effect 54's bit spares the victim; the victim is taken off its
-    // mount or its rider (`0x551E40`); the burst's event 9 of a living creature; the hardcore
-    // byte.
+    // Not followed (#4413): the victim is taken off its mount or its rider (`0x551E40`); the
+    // burst's event 9 of a living creature; the hardcore byte.
     for death in deaths.read() {
-        let Ok((mut health, worth, rank, immortal, talks)) = targets.get_mut(death.target) else {
+        let Ok((mut health, worth, rank, immortal, talks, spared)) = targets.get_mut(death.target)
+        else {
             continue;
         };
-        if immortal || health.current == 0 {
+        // The effect 54's bit spares it (`0x52F3C3`).
+        if immortal || spared || health.current == 0 {
             continue;
         }
         health.current = 0;
