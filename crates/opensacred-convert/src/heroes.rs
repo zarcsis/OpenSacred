@@ -338,7 +338,7 @@ mod tests {
             .map(|s| (s.slot, s.hero.class, s.hero.level, s.name.is_empty()))
             .collect();
         assert_eq!(saved, [(6, 8, 29, false), (7, 9, 29, false)]);
-        // Their statistics (docs/02 §9, "The statistics `0xC4`"): the Dwarf's survival counter
+        // Their statistics (docs/02 §9, "The statistics"): the Dwarf's survival counter
         // of 2 s and 46 minutes 37 seconds played, the Daemon's 1 hour 20 minutes 38 seconds.
         let statistics: Vec<_> = index.saved.iter().map(|s| s.statistics).collect();
         let played = |seconds| SavedStatistics {

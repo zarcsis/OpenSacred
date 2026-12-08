@@ -35,7 +35,7 @@ pub const INVENTORY: u32 = 0xC8;
 /// The backpack's section: an inventory container whose grid names its items by their ids.
 pub const BACKPACK: u32 = 0xCA;
 /// A stored section whose 64 bytes on disk stand for a table size of 556: the player's statistics
-/// (docs/02 §9, "The statistics `0xC4`").
+/// (docs/02 §9, "The statistics").
 const MINI: u32 = 0xC4;
 /// The marker of an item's block in the inventory section, after the item's type, and how far
 /// from it the block holds the object's id (`u16`), the type again and the item's record.
@@ -128,7 +128,7 @@ pub struct Summary {
     pub won: [bool; WON_COUNT],
 }
 
-/// The player's statistics of the section `0xC4` (docs/02 §9, "The statistics `0xC4`"), as the
+/// The player's statistics of the section `0xC4` (docs/02 §9, "The statistics"), as the
 /// hero's writer takes them (`0x605240`) and its loader sets them back (`0x6066CC`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Statistics {

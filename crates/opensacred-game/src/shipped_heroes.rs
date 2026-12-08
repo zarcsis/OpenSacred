@@ -1,16 +1,16 @@
 //! The installation's heroes of the Underworld campaign, `heroes.ron`'s `saved` (the Dwarf of
-//! `hero06.pax` and the Daemon of `hero07.pax`, docs/02 §9), made characters of the heroes'
-//! folder (#4193) as the original's loader puts a hero's file over the hero made from its class's
-//! template (`0x6058A0`; docs/re/underworld.md, "What the hero's file carries"; #2362): its level
-//! and experience, the attribute points spent on each attribute and those left, its skills with
-//! their bases, the skill points and the skills left to learn, and its gold, of its creature
-//! section (docs/02 §9, "The creature"); its items in place of its template's: those its
-//! equipment's slots hold worn in them, those of its backpack at their cells and its weapon sets,
-//! the set in its hands selected, each of its record's values with the items in its sockets; its
-//! bar's art slots and the slot its file selects (#2370); its combat arts its file's; the
-//! difficulties its summary tells it won; and its kills, resurrections, survival counter, time
-//! played and runes given of its statistics' section (docs/02 §9, "The statistics `0xC4`"). `exports` writes them into the folder as it makes it,
-//! and a game started with one puts its character on its hero as any of the folder's
+//! `hero06.pax` and the Daemon of `hero07.pax`, docs/02 §9), made characters of the heroes' folder
+//! (#4193) as the original's loader puts a hero's file over the hero made from its class's template
+//! (`0x6058A0`; docs/re/underworld.md, "What the hero's file carries"; #2362): its level and
+//! experience, the attribute points spent on each attribute and those left, its skills with their
+//! bases, the skill points and the skills left to learn, and its gold, of its creature section
+//! (docs/02 §9, "The creature"); its items in place of its template's: those its equipment's slots
+//! hold worn in them, those of its backpack at their cells and its weapon sets, the set in its
+//! hands selected, each of its record's values with the items in its sockets; its bar's art slots
+//! and the slot its file selects (#2370); its combat arts its file's; the difficulties its summary
+//! tells it won; and its kills, resurrections, survival counter, time played and runes given of its
+//! statistics' section (docs/02 §9, "The statistics"). `exports` writes them into the folder as it
+//! makes it, and a game started with one puts its character on its hero as any of the folder's
 //! (`saves::Chosen`), its health full once its items' values are in it.
 
 use std::path::Path;

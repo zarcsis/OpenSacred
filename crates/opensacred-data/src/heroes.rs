@@ -43,8 +43,8 @@ pub struct SavedHero {
     /// offers it the difficulties up to one past the highest (`0x6F4F20`; docs/re/fight.md).
     #[serde(default)]
     pub won: Vec<bool>,
-    /// The player's statistics that its section `0xC4` keeps (docs/02 §9, "The statistics
-    /// `0xC4`"), which its import puts back.
+    /// The player's statistics that its section `0xC4` keeps (docs/02 §9, "The statistics"),
+    /// which its import puts back.
     #[serde(default)]
     pub statistics: SavedStatistics,
 }
