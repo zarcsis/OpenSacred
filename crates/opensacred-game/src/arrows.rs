@@ -1,6 +1,6 @@
 //! The archers' arrows (#391; docs/re/fight.md, "The archers"): a shot's arrow, `ARROW_LONG.GRN`
-//! (type 3070), leaves its shooter's left hand (`Bip01 L Hand`) toward its target's neck
-//! (`Bip01 Neck`, `0x44CBB0`), flies straight at 600 a second of the effects' frame for 1.5 s
+//! (type 3070), leaves its shooter's left hand (`Bip01 L Hand`) toward its target's place at
+//! its neck's height (`Bip01 Neck`, `0x44CBB0`; [`aim`]), flies straight at 600 a second of the effects' frame for 1.5 s
 //! ([`frame`]), ends on a cell that may
 //! not be walked on but the ground's nibble 2 or at the ground, and in each frame hits its target,
 //! or the first creature, nearer its way than the sum of the two sizes, alive and hostile to the
@@ -40,6 +40,7 @@ use crate::{ai, iso, models, paths};
 /// the target's bone of kind 3, its neck, else its root (the table of bones at `0x8E7200`).
 const HAND: &str = "Bip01 L Hand";
 pub const NECK: &str = "Bip01 Neck";
+const AIM: [&str; 2] = [NECK, "__Root"];
 /// How high over its feet an arrow leaves a shooter whose model has no left hand, in world
 /// units (**hypothesis**: about a hand's height; docs/decisions/fight.md, "Archers' melee switch
 /// and rearming").
@@ -471,7 +472,8 @@ fn lands(
 }
 
 /// Makes the arrow of each shot that leaves (`0x4EB700`): from the shooter's left hand, or its
-/// place at a hand's height, toward its target's neck, or its place, on the shooter's level.
+/// place at a hand's height, toward its target's place at its neck's height ([`aim`]), on the
+/// shooter's level.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -513,7 +515,7 @@ fn loose(
         };
         let from =
             bone(shot.shooter, HAND).unwrap_or(shooter.translation() + Vec3::Y * HAND_HEIGHT);
-        // Its target's neck, else its place; or a point's, level with the hand.
+        // Its target's place at its neck's height; or a point's, level with the hand.
         let target = match shot.at {
             Some(at) => at.with_y(from.y),
             None => match places.get(shot.target) {
@@ -523,7 +525,10 @@ fn loose(
         };
         let toward = match shot.at {
             Some(_) => target,
-            None => bone(shot.target, NECK).unwrap_or(target),
+            None => aim(
+                target,
+                crate::making::bone(shot.target, &AIM, &children, (&bones, &worn)),
+            ),
         };
         let first = arrows::Arrow::new(point(from), point(toward), frame());
         let level = ways.get(shot.shooter).ok().and_then(|way| way.level);
@@ -1257,9 +1262,29 @@ impl Plugin for ArrowsPlugin {
     }
 }
 
+/// Where a shot at a target whose place is `place` aims, its bone of the kind 3 at `bone`: over
+/// the place at the bone's height, its neck's else its root's, the place where it has neither
+/// (`0x4DCB80` with `0x44CBB0` of 1, no jitter, and the place put into the frame, `0x6239C0`;
+/// docs/re/fight.md, "The archers", #4432).
+fn aim(place: Vec3, bone: Option<Vec3>) -> Vec3 {
+    bone.map_or(place, |bone| place.with_y(bone.y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shot_aims_over_its_targets_place_at_its_necks_height() {
+        // #4432: a neck 20 ahead of the place and 90 up: over the place, 90 up.
+        let place = Vec3::new(100.0, 0.0, 200.0);
+        assert_eq!(
+            aim(place, Some(Vec3::new(120.0, 90.0, 200.0))),
+            Vec3::new(100.0, 90.0, 200.0)
+        );
+        // Neither neck nor root: the place.
+        assert_eq!(aim(place, None), place);
+    }
 
     /// The levels at the cells that an arrow loosed at the height 40 from the centre of cell
     /// `from` toward that of `to`, on `level`, reaches frame by frame over the tests' built
