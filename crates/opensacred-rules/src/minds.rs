@@ -5990,14 +5990,13 @@ pub fn strike_steps(shot: bool, tick: bool, finished: bool) -> bool {
 }
 
 /// Whether a creature's strike or shot ends at this frame: a strike with its clip (`finished`), a
-/// `shot` at the [`SHOT_ENDS_AFTER`]th tick after its arrow or its bolts (`after`) alone, whatever
-/// is left of its clip, a clip played out before then holding its last pose (`0x4DFD47`; seen,
-/// #3312, #4315).
-pub fn strike_ends(shot: bool, after: u8, finished: bool) -> bool {
-    if shot {
-        after >= SHOT_ENDS_AFTER
-    } else {
-        finished
+/// shot at the `shot`th tick after its arrow or its last bolt (`after`) alone ([`SHOT_ENDS_AFTER`],
+/// a shot of bolts its [`crate::arts::Bolt::ends_after`]), whatever is left of its clip, a clip
+/// played out before then holding its last pose (`0x4DFD47`; seen, #3312, #4315).
+pub fn strike_ends(shot: Option<u8>, after: u8, finished: bool) -> bool {
+    match shot {
+        Some(ends_after) => after >= ends_after,
+        None => finished,
     }
 }
 
