@@ -400,11 +400,9 @@ Two kinds, by their pixels (counted 2026-10-27): white with an alpha mask, tinte
 | terrorsprinter | 1167 | (1, 0.1, 1) | 1 | for its event's `+0x38` 0 alone |
 | gunfire | 1172 | (1, 1, 1) | 1 | 5 along its shot's way from its place (**hypothesis**) |
 
-`opensacred-game` follows them since #2106 (`fx_lights`) for the systems it draws: the fireball's, the torches' flames', the ground poison's, the lightning strike's, the chain lightning's first bolt's and its impacts', the holy light's, the thorns' plants', the lost souls' and the dryad ghosts', the flying skull's, the fire bolt's, the hell disk's, the demon fire's and the guns' flashes', and, as their systems came to be drawn, the Seraphim's charge's (844), the speed's (846), the plant cages' (849), the domination's (857), the Vampiress's change's (863), the Daemon's forms' (1014), the Dwarf's guns' fires' (1016 to 1018), his armour's and his steel's (1021, 1022) and his greed's (1155), each a light of its colour on the models about it, following its system while it moves and taken off with its look.
-Since #3692 the models' shader sums them from their own places at the fixed function's `1/(1 + 0.000125 d²)`, cut at 200, at most seven at once (`models::Anchors::effect_lights`, `standard.wesl`; docs/re/drawing.md, "The models' light").
-**Seen** 2026-11-05 in the game: a goblin standing in the Wood Elf's thorns, its legs lit green as the original's (#2106's frames).
+**Seen**: a goblin standing in the Wood Elf's thorns has its legs and an arm lit green by the plant's light, about the vine before it (docs/re/evidence/effects.md, "The thorns' light on a goblin").
 
-**The world view's light on the effects' models** (read 2026-11-24 for #3669 in Ghidra, **confirmed** by code; docs/re/drawing.md, "The models' light"): the light of the kind 1 lights every model of the world, from the left, the viewer's side and above, coloured before each object's draw by the world's colour at its place on the ground, its ambient 0.8 of it for an FX object.
+**The world view's light on the effects' models** (**confirmed** by code; docs/re/drawing.md, "The models' light"): the light of the kind 1 lights every model of the world, from the left, the viewer's side and above, coloured before each object's draw by the world's colour at its place on the ground, its ambient 0.8 of it for an FX object.
 The gold arrow (the 856's variant 3, `0x7967B0`) and the ring of frost's iceberg (840, `0x78DD00`) are drawn through `0x405C90` in that light and the light manager's default material, the diffuse 1, the ambient 0.7 and the specular 1 of the power 30: each draw sets its model's matrix (`0x4021D0`) and its texture (`0x401BD0`) and turns the specular on (`0x80`) around it, and nothing else of its own, no material, no light of a system (neither type has one, the table above) and no stage but `MODULATE`.
 So by noon each face shows its texel times `min(1, 0.56 + max(N·L, 0))` and the highlight `(N·H)³⁰` over it: the arrow's gold whole on its faces toward the left and the viewer, the icebergs' near white.
 
@@ -935,10 +933,8 @@ Read 2026-12-05 for #4281, #4287 and #4288 (**confirmed** by code unless marked 
 - **The quads' sides.**
   The billboards drawn in the identity lay their texture's top row toward the viewer, the flat quads of `0x7631E0` on the far side ("The billboards", "The other primitives" above), so that the two primitives show one texture as mirror images of each other on the ground.
   The original's draws of `0x761B00` in the identity are six: the goblin mages' ball's cracks (786, `0x774910`, the flags `0x18C`), the floops of 842 (`0x78ED70`, `0x8D`), the speed's twirls and dots (846, `0x79A8F0`, `0x1D`), a blow's splashes (903, `0x7A59E0`, `0x14C`), the mines' sign (1154, `0x7BA830`, `0x8D`) and the gate down (1161, `0x7BEB50`, `0x10D`).
-  `goblin_impacts`, `floops`, `mines` and `hell_gates` give their corners the template's texture, its top row toward the quad's `+y`; `speed_sights` and the splashes of `marks` gave the corner `(−s, −s)` the texture's `(0, 0)`, the flat quads' way, and so laid their textures mirrored against the original's until #4281; since #4281 they give it the template's `(0, 1)`.
-  The style 22's twirls of `cast_sights`, flat quads of `0x7631E0` in the original ("The casts' sights"), took the billboards' way instead, their top row toward the viewer, and so lay mirrored against the original's too until #4295; since #4295 they take the flat quads' way.
-  **Seen** for 37's twirls 2026-12-05 (both games at 4133,2660 at the zoom 0.5, frames 1.7 to 3.0 s after the order; an **estimate** by a measure, since the grown ring's twirls overlap): the light each frame adds against its frame at 0.9 s, laid back onto the ground by the health ring's ellipse and its hero's legs left out, gives the mean of `sin 2φ`, `φ` the angle from the radius about her to the light's gradient, weighted by the gradient's square, of +0.03 to +0.10 in the original's four frames and −0.01 to −0.06 in the game's; `PARTICLE_TWIRL02` as stored, the way `speed_sights` lays it, gives −0.13, and flipped top to bottom, the way the template lays it, +0.13, and rings of ten twirls drawn at random angles and offsets as the system draws them −0.05 to −0.12 and +0.06 to +0.13.
-  So the original's twirls swirl as the flipped texture does, and the game's swirled the other way round until #4281.
+  The style 22's twirls are flat quads of `0x7631E0` ("The casts' sights"), their texture's top row on the far side.
+  **Seen**: 37's twirls swirl as `PARTICLE_TWIRL02` flipped top to bottom does (an **estimate** by a measure, since the grown ring's twirls overlap; docs/re/evidence/effects.md, "The twirls' swirl measured").
 - **The turns' sense.**
   `shields`, `doom_signs`, `dwarf_armours`, `marks`, `speed_sights`, `mines` and `floops` turn their corners by `0x653790`'s formula; `poison_rings` (the ring of poison's and the blast's twirls), `cast_sights` (the style 22's twirls), `pong` (the ball's twirls), `goblin_impacts` and `hell_gates` turned them by `(x·cos a − y·sin a, x·sin a + y·cos a)`, the other way round, until #4295, and turn them by `0x653790`'s since.
   For an angle at random over the whole turn the sense shows nothing; for the twirls that turn by their clock (`−1.7·t` and `−1.3·t` in the original), it shows: the original's turn clockwise as seen from above, and the game's turned anticlockwise until #4295.
@@ -2159,7 +2155,7 @@ Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code) and seen in the runn
 
 ## The hell disk
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code) and seen in the running original under the driver of #448 (the Daemon's 60 at the level 5 by a goblin).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2175,27 +2171,21 @@ Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code) and seen in the runn
   - a glow of the style 5 (`0x762E10`: `PARTICLE_GLOW03` added whole) at its place, of the half side `30 + 10·(1 + sin t)`, in (176, 113, 81);
   - its trail, billboards of the flags `0x0D` (`0x761B00`: the ramp's colour, added by their alpha), the grid 1, the factor 1.
 - So a small gyroscope of flowing lava whirls along its flight in a pulsing dull orange glow, trailing orange glows that light up a little behind it and fade within 1.3 s.
+  **Seen**: a whirling ring of lava at a goblin's neck in a bright orange glow, a curving trail of orange glows behind it (docs/re/evidence/effects.md, "The hell disk at a goblin's neck").
 
-`opensacred-game` draws it since #1092 (`hell_disks`, `opensacred_rules::particles::HellDisk`): each hell disk of `spells` shows its model at 0.08 of its size playing its clip's loop, in the lava's frames, lit in its own material and again added over itself on copies of its meshes, and its glow and its trail added and untinted by the night; stopped, it stays where its disk ended until its last glow; its shadow on the ground under it follows since #3162 (`shadows::Plane`), its Direct3D light since #2106.
-**Seen** 2026-11-05 beside the original: in both a whirling ring of lava at the goblin's neck in a bright orange glow, a curving trail of orange glows behind it.
-#4090's frames of the original (2026-12-03, a goblin two cells from the Daemon of level 1) show a dark-brown ring with a star in it on the ground some 1.5 cells from him toward the goblin at 2.0 and 2.8 s after the order: the disk's shadow, beside the goblin while the disk circles its head and under the disk on its way back (**seen** below; "The casts' sights", "The style 22's twirls").
-**Seen** 2026-12-04 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2, 124 units off, and left free, `arts make 60` on it; the objects' making `0x5FBA82`, the disk's flight `0x5A7DCD` and the strikes traced; frames by the wall clock; three runs): the casts' three objects 791 came at his place 0.03 to 0.05 s after the order, and the disk, the object 1005, at his place at 1.35 to 1.40 s.
-In one run the disk was 29 units from him at 1.47 s, 63 at 1.57 s, 104 at 1.68 s and at the goblin at 1.78 s, the goblin taking 27 at 1.54 s; it circled within some 20 units of the goblin, 21 to 40 units up, until its second strike killed it at 2.53 s, then flew back, 103 units from him at 2.64 s, 75 at 2.74, 46 at 2.85 and 16 at 2.97, and from 3.07 s stayed over him, some 111 units up from 3.19 s; in another run it struck at 1.59 and 2.59 s and was back over him by 3.27 s.
-Its frames by day show the disk just made at his shins at 1.4 s, a ring of lava in an orange glow over a faint dark-brown star on the ground; and at 1.7, 2.0 and 2.4 s, while the disk circles the goblin's head, the dark-brown ring with a star in it on the ground beside the goblin toward him, where the goblin's own shadow falls.
-The game's frames of 2026-12-03 showed its disk striking the goblin at about 1.9 and 2.6 s, where the original's struck at 1.54 to 1.59 s and 2.53 to 2.59 s (to compare on #4119's time base).
-**Seen** 2026-12-04 for #4090 beside `opensacred-game` (`tools/game/arts.py capture` of the Daemon's 60 in both, the save `all-arts-daemon` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 at −2,+2; the original's frames at 1.30 to 2.80 s, the game's at 1.46 to 2.81 s at the details 2 and 1), what lies on the ground during the art:
-- In the original, three things: the disk itself, flat at his shins as it is made and rising from there; its shadow, the three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height (`0x406FF0`), beside the goblin at 2.0 s and toward him at 2.8 s; and the style 22's twirls, a dim brown added that the day's frames do not show ("The casts' sights").
-- In the game, the same three: its disk flat at his feet in the lava's colours as it is made, rising from there, its shadow under it and the twirls.
-- It departed twice.
-  The first frame of a disk, or every frame while the game was paused then, drew its model white and in its rest pose, a pale grey star at his feet by day and a white one by night: `hell_disks::show` spawns the scene, and `dress` dresses its meshes in the lava and starts its clip once they are there and only while the game runs (`Unpaused`), and the converted `hell_disk` carries no texture of its own, its material plain white; the paused frames of `arts.py capture` catch it, and in play it is a frame or two.
-  At the highest detail its shadow is a soft dark blot, the models' shadows' blur (docs/decisions/drawing.md, "The models' shadows' soft edges") wider than its rings' lines, where the original's shows the rings and the star; at the medium detail the game's is as sharp as the original's.
-- So the original's dark-brown ring with a star in it is the disk's shadow, which the game draws too, and the game's pale star at his feet is its own disk undressed in its first frame, which the original never shows.
-  The changes they call for: the disk's model hidden until `dress` has dressed it and started its clip, or dressed in the frame it is made; and its shadow, a caster of thin parts, sharp at the highest detail too, which the maintainer declined: it stays as soft as every caster's (#4150; docs/decisions/drawing.md, "The models' shadows' soft edges").
-  `opensacred-game` follows the first since #4090: `hell_disks::show` makes the disk's model hidden, and `dress` shows it once it has dressed its meshes and started its clip, so that no frame draws it white.
+**The disk's flight** (**seen**, docs/re/evidence/effects.md, "The hell disk's flight timed"):
+- The casts' three objects 791 come at the Daemon's place 0.03 to 0.05 s after the order, and the disk, the object 1005, at his place at 1.35 to 1.40 s.
+- It flies to a goblin 124 units off in some 0.4 s; the goblin is struck at 1.54 to 1.59 s after the order and again at 2.53 to 2.59 s.
+- Between the strikes it circles within some 20 units of the goblin, 21 to 40 units up.
+- Its goblin dead, it flies back over him, and from 3.07 to 3.27 s on stays there, some 111 units up.
 
-**Its speed's frame** (read 2026-12-05 for #4229, **confirmed** by code and **seen**): the disk flies by the homing flight (its flag `0x10000`, `0x5A7DBF` to `0x5A853E`, the type 1005's own aim at `0x5A7F4B`; docs/re/arts.md, "The Daemon's spells"), its 250 a second along its heading in three dimensions of the models' frame, its world place following through `0x5AA330` ("The frames of the offsets about a point" above).
-`opensacred-game` moves it as the original does (#4234; `spells::hell_disk`, `spells::homing`): by `speed · dt` of the frame along its heading in three dimensions, turned in the frame, its slowing by its distance in the frame.
-**Seen** 2026-12-05 for #4229 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, `arts make 60` on a goblin warrior 76 held at −3,+3; `0x5A8543` probed at each of its moves): from its start its position went 247 to 250 frame units a second in three dimensions, and its world place 355 to 369 world units a second toward the goblin across the screen, part of its motion upward; then it circled the goblin's neck.
+**What lies on the ground under it** (**seen**, docs/re/evidence/effects.md, "The hell disk's shadow in #4090's frames", "The hell disk's flight timed" and "The hell disk's ground beside the game's"):
+- The disk itself, flat at his shins as it is made and rising from there: at 1.4 s a ring of lava in an orange glow over a faint dark-brown star on the ground.
+- Its shadow (`0x406FF0`), its three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height: beside the goblin, toward him, while the disk circles the goblin's head, and under the disk on its way back.
+- The style 22's twirls, a dim brown added that the day's frames do not show ("The casts' sights", "The style 22's twirls").
+
+**Its speed's frame** (**confirmed** by code): the disk flies by the homing flight (its flag `0x10000`, `0x5A7DBF` to `0x5A853E`, the type 1005's own aim at `0x5A7F4B`; docs/re/arts.md, "The Daemon's spells"), its 250 a second along its heading in three dimensions of the models' frame, its world place following through `0x5AA330` ("The frames of the offsets about a point" above).
+**Seen**: from its start its position goes 247 to 250 frame units a second in three dimensions, and its world place 355 to 369 world units a second toward the goblin across the screen, part of its motion upward; then it circles the goblin's neck (docs/re/evidence/effects.md, "The hell disk's speed probed").
 
 ## The `Hardhit`'s ray
 
@@ -2217,7 +2207,7 @@ Read 2026-11-08 for #2279 in Ghidra (**confirmed** by code unless marked otherwi
 
 ## The traps' landings
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code) and seen in the running original under the driver of #448 (the Dark Elf's traps 1050, 1051 and 1052 at the level 5 by goblins).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2243,17 +2233,15 @@ The spells' executor still makes 782 for the spell 6 and 792 for the spell 12 (`
 - Its constructor (200 particles) loads `FX_GROUNDPOISON`, `PARTICLE_SMOKE03` and `FX_MAGICCIRCLE03`, its ramp from (0.5, 1, 0.5) to (0.2, 1, 0.2) over 128 entries and to black over 128, opaque, and a Direct3D point light of (0.3, 1, 0.3), the range 200 and the attenuations 1, 0 and 0.000125; its start its seconds, its flags `0x400`, its light 280, `DELF_GIFTHAUCH_LOOP`; one layer of the buoyancy's rate −5, the life −200 a second and the size −2; one block of the buoyancy −100, the size 18, the place ± 15 across and a frame below 4, one every 0.04 s at the detail 2.
 - Its run: past its seconds it ends at once; its puffs rise and age, and it makes new ones.
 - Its draw: its light; for a player's trap (the system's `+0xA9` 0) a circle of `FX_MAGICCIRCLE03` flat on the ground, of the half side 65, in (160, 160, 160), turned by 0.2 times its clock, added whole; a stain of `FX_GROUNDPOISON` flat over it, of the half side 70, laid by its alpha; its puffs, billboards of `PARTICLE_SMOKE03` of the flags `0x109` (the ramp's colour, added, the frame of the grid of 2 by their byte).
+  **Seen**: the trap that a creature of the type 34 throws at the hero shows its green stain and smoke with no circle under them (docs/re/evidence/effects.md, "A creature's poison trap without its circle").
 
-**Their sizes** (read again 2026-12-04 for #4067, **confirmed** by code and by the issue's frames):
+**Their sizes** (**confirmed** by code unless marked otherwise):
 - The half sides that the draws hand to the flat quads' helper (`0x7631E0`) are constants pushed in the code, the same at every level and for any strike's radius: the pentagram's glow 70 (`0x773054`), the poison's circle 65 (`0x7789F8`) and its stain 70 (`0x778A3E`), the confusion's circle 70 (`0x779067`) and its small circle 17 (`0x7790C3`).
 - The helper lays its corners at the half side about the system's place in the effects' frame, the models' ("A flat quad" above), so that in world units each is 1.52 times its number: 106.4 for the glows, the stain and the confusion's circle, 98.8 for the poison's circle, 25.8 for the small circle.
   So the confusion's circle is some 4 cells across (212.8 units, a cell being 53.67) and the poison's some 3.7, neither following the trap's radius of strikes (docs/re/arts.md, "The Dark Elf's").
-- The issue's frames bear the frame out: the pentagram's star (its radius 40 in the same frame) is 152 px across in both games, while ours drew the confusion's circle 367 × 193 px against the original's 232 × 114 and the poison's 305 × 160 against 188 × 100, about 1.6 times as wide, near the 1.52 that one scale too many gives.
+- **Seen**: at 1024 × 768 and the zoom 1 the pentagram's star (its radius 40 in the same frame) is 152 px across, the confusion's circle 232 × 114 px and the poison's 188 × 100 px (docs/re/evidence/effects.md, "The traps' landings' sizes measured").
 
-`opensacred-game` draws them since #1092 (`trap_landings`, `opensacred_rules::particles::{PentagramKiller, ConfusionCircle, GroundPoison, helix_ribbons}`): each landing of `spells` takes its look, the glows, the sparks, the puffs, the helix and the smoke added and untinted by the night, the poison's stain in the world's camera; the pentagram's look outlives its object while it bursts or fades out; their flat parts lie level over the ground, not hidden by it where it rises, and the poison's Direct3D light follows since #2106.
-The poison's circle turns under a hero's trap alone, a creature's showing the stain, the smoke and the light (#2746): **seen** 2026-11-16 at the Daemon's start, where a creature of the type 34 throws its trap at the hero, the original's without the circle.
-**Seen** 2026-11-05 beside the original: in both the poison's green stain over its turning circle in green smoke, the confusion's turquoise rune circle with its small purple one, and the pentagram's bluish ring and star of sparks drawing themselves.
-`opensacred-game` lays the flat parts at these half sides since #4067 (`trap_landings`' `flat`, which maps its corners through `bolt_looks::world` and so scales them by `iso::MODEL_SCALE` once), where they lay 1.52 times as wide before: the pentagram's glow, the confusion's two circles and the poison's circle and stain.
+**Seen**: the poison's green stain over its turning circle in green smoke, the confusion's turquoise rune circle with its small purple one, and the pentagram's bluish ring and star of sparks drawing themselves (docs/re/evidence/effects.md, "The traps' landings beside the game's").
 
 ## The laser beams
 
@@ -2299,7 +2287,7 @@ Read 2026-11-05 for #1092 and #2119 in Ghidra (**confirmed** by code), and the h
 
 ## The homing fires
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2313,17 +2301,13 @@ The two run one code; their FX events (`0x7A`, `0xA8`) follow the caster at its 
 - Its draw: billboards of the flags `0x0D` (the ramp's colour, turned, added by their alpha), the grid 1, untinted; the additive blend leaves the ramp's black part unseen.
 - So a flickering fire burns in the caster's right hand as it charges, trails its flames behind it as it homes, and bursts in a ball of up to 300 flames gone within a second.
 
-`opensacred-game` draws them since #1092 (`homing_fires`, `opensacred_rules::particles::{HomingFlames, HomingKind}`): each homing fire of `creature_casts` charges at its caster's `Bip01 R Finger31`, leaves its flames in the world along its way and bursts where it strikes the hero or a cell stops it, its flames added and untinted by the night; the demons' flames riding with their caster (the flag 4) are left in the world as the guards' (**estimate**: how its riding origin carries into the flight is not read); both its layers take the renderer's wind at each frame since #3154 (`HomingFlames::wind`).
-**Seen** 2026-11-05 in the game: an Anducar's guard 184 of the level 20 striking the Seraphim with its fire, a ball of orange flames bursting at her.
-
-**Their flight's frame** (read 2026-12-05 for #4229, **confirmed** by code and **seen** for 1164): at its charge's end each update of 910 and 1164 writes its system's speed `+0x98` as the whole 250 and its flags `0x10001`, and the homing flight (`0x5A7DBF` to `0x5A853E`; docs/re/arts.md, "The creatures' own spells") flies it at 250 a second along its heading in three dimensions of the models' frame, toward `0x44CBB0` of its target with the second argument 1: the target's `Bip01 Neck`, else its root, with no jitter; its world place follows through `0x5AA330` ("The frames of the offsets about a point" above).
-`opensacred-game` flies it in the models' frame (#4234; `creature_casts::home`, `spells::homing`): `casts::HOMING_SPEED` frame units a second along its heading in three dimensions, turned in the frame toward the target's `Bip01 Neck`, else its root, and never below the ground; it keeps its heading on the ground alone from one move to the next, so that its rise is turned anew from the level at each, by at most `casts::HOMING_TURN` times the move's time.
-**Seen** 2026-12-05 for #4229 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, the Daemon taught the guard's spell 70 by `arts learn 70` and `arts make 70` on a goblin warrior 76 held some four cells off at 4129,2661; `0x5A8543` probed at each move): after its charge 1164's position went 4.17 frame units a frame of 16.7 ms, 250 a second in three dimensions, and its world place 6.0 to 6.4 world units a frame, about 375 a second across the screen (150 world units in 0.4 s), its height falling from 65 to 47.7 toward the goblin's neck.
-The Daemon taught 910's spell 50 made his fire, which charged at his hand, but its system stayed at the bone's place after the charge and never flew, its world place his own (**hypothesis**: the act's direction from his bone 2 to the target, flattened, came out empty; not read further).
+**Their flight's frame** (**confirmed** by code): at its charge's end each update of 910 and 1164 writes its system's speed `+0x98` as the whole 250 and its flags `0x10001`, and the homing flight (`0x5A7DBF` to `0x5A853E`; docs/re/arts.md, "The creatures' own spells") flies it at 250 a second along its heading in three dimensions of the models' frame, toward `0x44CBB0` of its target with the second argument 1: the target's `Bip01 Neck`, else its root, with no jitter; its world place follows through `0x5AA330` ("The frames of the offsets about a point" above).
+**Seen**: after its charge 1164's position goes 250 frame units a second in three dimensions, and its world place about 375 world units a second across the screen, its height falling from 65 to 47.7 toward the goblin's neck (docs/re/evidence/effects.md, "The guard's fire's flight probed").
+**Seen**: 910, made by the Daemon taught its spell 50, charges at his hand, then stays at the bone's place and never flies, its world place his own (**hypothesis**: the act's direction from his bone 2 to the target, flattened, comes out empty; docs/re/evidence/effects.md, "The guard's fire's flight probed").
 
 ## The whirlwind and the fire bolt
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2336,27 +2320,22 @@ Their FX events take the event's direction and the flag `0x40`, so each flies le
 - Its start: that colour on its block, spread by ± 16 in each channel; one layer of the life −400 a second (0.64 s) and the size +30; one block of the buoyancy 700 (falling), the size 10 ± 5, the angle π ± π, the velocity (0, 0, 350) ± (0, 0, 50), the place ± 15 along x and y, one every 0.01 s at the detail 2; its speed 200, its flags `0x50`.
 - Its run: it makes its puffs, left in the world along its way, for 2 s, then makes no more and ends with its last; a cell that stops it (its word `+0x74` bit 2) ends it at once, its puffs gone with it.
 - Its draw: billboards of the flags `0x64` (each puff's own colour at the alpha of its life, turned), laid over by their alpha (`SRCALPHA`, `INVSRCALPHA`), the grid 1.
-  Its start clears the ground colour's alpha (`0x78A17F`) and spreads none into it (`0x101010`), so the life is its puffs' alpha; and its flag `0x40` tints nothing, a particle's own colour (`0x20`) taking no tint ("The billboards"), so its dust keeps its colour by night (read 2026-12-05 for #4267, **confirmed** by code and **probed** at 23:00: every quad of the type 831 drawn as its life truncated in the top byte over its own colour, the tint `0x9F9FB5` and `0x68686A` left out; "The classes' alphas"); the note read it before as tinted by the light at it.
+  Its start clears the ground colour's alpha (`0x78A17F`) and spreads none into it (`0x101010`), so the life is its puffs' alpha; and its flag `0x40` tints nothing, a particle's own colour (`0x20`) taking no tint ("The billboards"), so its dust keeps its colour by night (**confirmed** by code and **probed** at 23:00: every quad of the type 831 drawn as its life truncated in the top byte over its own colour, the tint `0x9F9FB5` and `0x68686A` left out; "The classes' alphas").
 - So about 64 puffs of the ground's colour live along its last 0.64 s of way, each shooting up to 87.5 at 0.5 s and grown to about 29: a column of dust about 90 high trailing behind it.
 - The fire bolt's constructor (200 particles) loads `PARTICLE_SMOKE03` and a Direct3D light of (1.0, 0.8, 0.4), its range 200.
 - Its start: its seconds 2; one layer of the life −450 a second (0.57 s) and the size +13; one block of the size 12 ± 6, the angle π ± π, the spin 0 ± 10, the velocity ± 18 along each axis, the first frame of its 2 × 2, one every 0.05 s at the detail 2; its ramp at the alpha 0.781 from (0.332, 0.980, 0.758) to (0.555, 0.984, 0.645) over 76 entries, to (0.129, 0.996, 0.641) over 66, to nothing over 114; its speed 150, its flags `0x53` (the flag 2 its puffs about its place, riding with it), its light 200.
 - Its run: it makes its puffs while it flies; at its hit or a cell that stops it (bit 2), or past its 2 s, it makes no more, its flags cleared (`+0x7C` 0, so that its flight stops), and ends with its last.
-  At the hit or the cell alone, not past its 2 s, it first bursts one puff more (`0x7AAAC0`–`0x7AAB46`, read again 2026-11-22 for #3163, **confirmed** by code): its block cleared whole and given the size 10, the angle π ± π, the velocity 0 ± 20 and the place 0 ± 15 along each axis, the interval 0 and the count 0, so that the burst (`0x764760` of the interval 0) makes one particle and stops; it is born as the trail's are, about the place 0 under the flag 2 still standing, before the flags are cleared, of the first frame of the 2 × 2, its colour the ramp's and its life the layer's (0.57 s, growing by 13 a second).
-  So by the code it shows where the bolt stops, among its last puffs and of their size (10 against their 12 ± 6), spreading a little faster (**hypothesis** until seen: the note read it before as drawn from a stale origin, which the burst's place does not bear out).
+  At the hit or the cell alone, not past its 2 s, it first bursts one puff more (`0x7AAAC0`–`0x7AAB46`): its block cleared whole and given the size 10, the angle π ± π, the velocity 0 ± 20 and the place 0 ± 15 along each axis, the interval 0 and the count 0, so that the burst (`0x764760` of the interval 0) makes one particle and stops; it is born as the trail's are, about the place 0 under the flag 2 still standing, before the flags are cleared, of the first frame of the 2 × 2, its colour the ramp's and its life the layer's (0.57 s, growing by 13 a second).
+  So by the code it shows where the bolt stops, among its last puffs and of their size (10 against their 12 ± 6), spreading a little faster (**hypothesis**: not seen).
 - Its draw: its light at its place; billboards of the flags `0x10D` (the ramp's colour, turned, the frame of the particle's byte), added by their alpha (`SRCALPHA`, `ONE`), the grid 2.
 - So about 11 green smoke puffs travel with it, a pale green glow from its caster's left hand to its target, fading where it ends.
 
-`opensacred-game` draws them since #1092 (`bolt_trails`, `opensacred_rules::particles::{BoltTrail, TrailKind}`), in place of their stand-in balls: the whirlwind leaves its caster's `__Root` and flies level at its height, its dust left along its way in the colour of the ground where it leaves (`terrain::Heights::nature`, `GROUND_COLOURS`), at the alpha of its life, laid over by it and untinted by the night (since #4278, below); the fire bolt leaves its caster's left hand, its smoke riding with it, added and untinted by the night.
-The dust is untinted by the night since #4278 (`bolt_trails`, on the untinted camera's layer), as the original's; until #4278 it was tinted by the light at it, drawn with the world among the objects (#4267).
-**Seen** 2026-11-05 beside the original: the Mage's whirlwinds' dark green dust about her and along their way, gone where a tree stops them; the fire bolt's teal and white glow at the caster's hand and at its target alike in size and colour (Sharifo's in the game, the Mage's taught the spell 52 in the original).
-Each puff of the dust takes its own colour about the ground's by 16 since #3155 (`BoltTrail::with_ground`, `WINDSTRIKE_SPREAD`).
-Not run on #3443 (2026-11-22): the Mage taught the spell 52 by the driver (at the levels 1 and 6), selected and made by a right click on a goblin four cells away, turned to it but sent no bolt, three times, where the spell 5 selected so was made at once; the one puff at the bolt's end stays a **hypothesis** from the code.
-**Seen** 2026-11-23 for #3492: at the Mage's start the same order sent the bolt, the glow at his hand and the ball flying toward the firs that stood between him and the goblin, and the goblin struck by nothing (**hypothesis**: the firs' cells stopped the bolt); in the open the bolts struck (docs/re/arts.md, "The right button").
-The fire bolt's one puff at its hit or a cell that stops it follows since #3457 (`BoltTrail::end`), and its Direct3D light since #2106.
+**Seen**: the whirlwinds' dark green dust about the Mage and along their way, gone where a tree stops them; the fire bolt's teal and white glow at the caster's hand and at its target (docs/re/evidence/effects.md, "The whirlwind and the fire bolt beside the game's").
+**Seen**: the fire bolt of the spell 52 taught to the Mage, made on a goblin with firs between them, flies toward the firs, and the goblin is struck by nothing (**hypothesis**: the firs' cells stop it); in the open the bolts strike (docs/re/evidence/effects.md, "The fire bolt taught to the Mage, not sent" and "The fire bolt stopped by the firs").
 
 ## The ice splinters
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2369,13 +2348,12 @@ Its FX event (`0x3F`) takes the event's direction and the flag `0x40`, so each b
 - Its draw, flying: each icicle `Icicle01` in its world matrix, laid along its heading and turned about it by its clock (a radian a second), at its place and its offset, in `ICICLE` for a hero's (`+0xA9` 0) or `ICICLE2` for another's, lit, its depth written; then, unlit, depth tested and not written, both faces, a square of `FX_CIRCLE02` at each of its first four places and each icicle's offset, in the plane across its flight and turned with its icicles, its half side `2·((2 − t) + j)` for the `j`-th place back and the timer `t`, a hero's added (`ONE`, `ONE`) in a grey of 128, another's laid over (`SRCALPHA`, `INVSRCALPHA`) in black at the alpha 128, the fourth's 128 taken times the timer; burst, its sparks as billboards of the flags `0x19` (the ramp's colour, added whole), the grid 1.
 - So five icicles fly in a loose cluster rolling slowly about their way, each trailing four pale rings growing from 2 to 10 about 15 apart, and at 3 s or a wall they burst into 200 blue-white sparks that fall and bounce for 1.7 s; `MAGE_ICEBULLETS` (2026) sounds once as the spell is cast (docs/re/sound.md).
 
-`opensacred-game` draws them since #1092 (`ice_splinters`, `opensacred_rules::particles::IceSplinters`), in place of their stand-in balls: each splinter bolt leaves its caster's left hand, its icicles the model's point (its `+Z`) forward, another caster's in `ICICLE2`; its rings and its sparks untinted by the night.
-**Seen** 2026-11-05 beside the original: the Mage's splinters of the level 5, a cluster of white icicles and pale rings alike in size and colour flying to the goblin, and their sparks at their end.
-Not followed: which end of the icicle leads (**hypothesis**: its point, the model's thin end), and its turn's sense in the mirrored frame.
+**Seen**: the splinters of the level 5, a cluster of white icicles and pale rings flying to a goblin, and their sparks at their end (docs/re/evidence/effects.md, "The ice splinters beside the game's").
+Which end of the icicle leads is not read (**hypothesis**: its point, the model's thin end).
 
 ## The bubble
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2390,15 +2368,12 @@ Its FX event (`0x47`) takes the event's direction and the flag `0x40`, so the bu
 - 906's start: its corners' colour `0x0080FF80`, its radius 10, its flags `0x400` (it strikes, docs/re/arts.md), its light 200; its run: its radius grows by 250 a second, and it ends past 0.5 s; its draw: one flat ring of `FX_SONAREFFECT` on the ground under it (`0x763530`), from its radius to 30 more, of 50 segments, added whole, depth tested and not written, unlit, both faces, its colour `(⌊128 f⌋, ⌊255 f⌋, ⌊128 f⌋)` for `f = 2·(0.5 − t)`.
 - So a thorny bush of orange vines and green leaves, about 38 across, grows in a third of a second at the Elf's hand, flies whirling for 7.35 s and shrinks away; burst, a puff of 75 green glows drifts and fades for 1.7 s and a green ring spreads on the ground from 10 to 135 in half a second.
 
-`opensacred-game` draws them since #1092 (`bubble_traps`, `opensacred_rules::particles::{BubbleTrap, SonarRing}`), in place of its stand-in ball: the bubble leaves its caster's right hand, its bush its clip's loop playing, along its flight; burst by an arrow (`bolts::Pops`), its glows from its bush's `Bone01` as its clip has it and its ring on the ground under it, both untinted by the night; since #3153 the bubble lights the world by 100 on the ground under it, by 150 once burst, and its ring by 200 (`daynight::Light`).
-**Seen** 2026-11-05 beside the original: the Wood Elf's bubble of the level 5, an orange ball of vines and green leaves alike in size flying from her hand; in the game her arrow burst it over a chasm, its green puff and the ring spreading on the chasm's floor (the original's arrow struck the goblin before it reached the bubble).
-Its bush's shadow on the ground under it follows since #3162 (`shadows::Plane`).
-**Seen** 2026-12-05 for #4220 beside the original (`tools/game/arts.py` in both games: the Wood Elf's all-arts save at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2, the art at its level 1 ordered on it, frames 0.2 to 6.0 s after the order): the original's bush lays its dark shadow on the ground beside it in every frame it stands, the game's none to be seen in any frame.
-The game draws it (**seen** 2026-12-05 for #4245, the same start at both details): at the medium detail (`[graphics] detail = 1`) its branches' shadow lies sharp on the ground beside the bush, as the original's; at the highest, the default, the models' shadows' soft edges blur its branches, thinner than the blur, into a faint haze, which those frames took for none (docs/decisions/drawing.md, "The models' shadows' soft edges"; the maintainer's choice of #4150).
+**Seen**: the Wood Elf's bubble of the level 5, an orange ball of vines and green leaves flying from her hand (docs/re/evidence/effects.md, "The bubble beside the game's").
+**Seen**: the bush lays its dark shadow on the ground beside it in every frame it stands (docs/re/evidence/effects.md, "The bubble's shadow").
 
 ## The soulcatcher
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2406,20 +2381,19 @@ Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
 
 Its FX event (`0x5D`) follows its target, the Dark Elf, at his neck (`0x44CB80`: the bone 3 `Bip01 Neck`, else 0 `__Root`).
 - Its constructor (100 particles) loads `PARTICLE_TWIRL01` and fills two ramps: the gold (0.977, 0.883, 0.1875) from nothing to the alpha 0.25 over 128 entries and back to nothing over 128, and the black from nothing to 0.996 over 128 and back over 128.
-- Its start: its seconds its record's value 0 at the level times the event's factor, the effect 35 keyed by 1044 on its target for them (docs/re/arts.md); two layers of the life −500 a second (0.51 s) and −250 (1.02 s); two blocks alike, of the size 20 ± 8, the angle π ± π, the spin 6 ± 2, the place (0, 0, 40) ± 1 along each axis, one every 0.02 s at the detail 2; its flags `0x204` (the flag 4 its particles riding with its bearer, `0x200` at his bone each frame), no light; `DELF_SOULCATCHER_LOOP` (2068) looping at the sample's own rate and the place's factor 1 (`0x76AC66`: the two 0.5 of the call are the rate's factor and the pan of a sound not placed, docs/re/sound.md, "A sound's place"; read again 2026-11-21 for #3068).
+- Its start: its seconds its record's value 0 at the level times the event's factor, the effect 35 keyed by 1044 on its target for them (docs/re/arts.md); two layers of the life −500 a second (0.51 s) and −250 (1.02 s); two blocks alike, of the size 20 ± 8, the angle π ± π, the spin 6 ± 2, the place (0, 0, 40) ± 1 along each axis, one every 0.02 s at the detail 2; its flags `0x204` (the flag 4 its particles riding with its bearer, `0x200` at his bone each frame), no light; `DELF_SOULCATCHER_LOOP` (2068) looping at the sample's own rate and the place's factor 1 (`0x76AC66`: the two 0.5 of the call are the rate's factor and the pan of a sound not placed, docs/re/sound.md, "A sound's place").
 - Its run: its twirls age; its blocks' size is its pulse and 20, its pulse falling by 13 a second; while its seconds last it makes twirls, four in five of the first layer and one in five of the second (`0x7687F0`); past them it ends at once, its twirls with it; a soul's signal (its word `+0x74` bit 8) plays `DELF_SOULCATCHER_ABSORP` (2069) once and sets its pulse to 20.
 - Its draw: billboards of `PARTICLE_TWIRL01` of the flags `0x0C` (the ramp's colour, turned), the grid 1, in one batch in their slots' order, the first layer added by its alpha (`SRCALPHA`, `ONE`) and the second laid over (`SRCALPHA`, `INVSRCALPHA`), the blend switched at each change of layer; while its pulse lasts a glow of the style 4 (`PARTICLE_SPARK07` added whole, `0x762E10`), its half side twice the pulse, in `0xFFFFEF80`, 40 over the bone, depth tested.
 - So for its time a cluster of spinning twirls 24 to 56 across hangs 40 over his neck, riding with him, about 30 alive: faint gold, darkened where a black one falls late in the batch; at each soul its twirls swell to twice their size and shrink back over 1.5 s under a pale yellow flash.
 
-`opensacred-game` draws it since #1092 (`soulcatchers`, `opensacred_rules::particles::Soulcatcher`): the soulcatcher's object that `making` hangs at the Dark Elf takes its look, its twirls over his `Bip01 Neck` riding with him, each run of one layer in their order a mesh of its own drawn after the one before (`depth_bias`), untinted by the night; each soul that `souls` absorbs swells them and lights the glow.
-**Seen** 2026-11-05 beside the original: the Dark Elf's soulcatcher of the level 5, a gold vortex over his head alike in its place, its colour and its spiral, a little smaller; the swelling and the flash at a soul in the game.
-Not followed: the order of the twirls' slots, which reuses the dead ones (ours their births', docs/decisions/drawing.md, "Soulcatcher's twirls in the order of their births"), so that its fully dark moments are rarer.
-In the original a creature's ordinary death makes no soul (780): a goblin killed by the Dark Elf without his soulcatcher started none (the trace of `0x76CD50`), one killed with it one; its body makes one 20 s later as it vanishes, homing on nothing (#2501, "The souls" below).
-Beside a soulcatcher a body vanishes 2 s after its death, its death's stamp put back, and its soul homes (read and seen 2026-11-22 for #3076, docs/re/fight.md, "The bodies' end").
+**Seen**: the Dark Elf's soulcatcher of the level 5, a gold vortex over his head (docs/re/evidence/effects.md, "The soulcatcher and the souls beside the game's").
+A creature's ordinary death makes no soul (780); its body makes one 20 s later as it vanishes, homing on nothing ("The souls" below).
+**Seen**: a goblin killed by the Dark Elf without his soulcatcher starts no 780, one killed with it one (the trace of `0x76CD50`; docs/re/evidence/effects.md, "A goblin's soul traced with and without the soulcatcher").
+Beside a soulcatcher a body vanishes 2 s after its death, its death's stamp put back, and its soul homes (docs/re/fight.md, "The bodies' end").
 
 ## The souls
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2429,16 +2403,15 @@ Its FX event (`0xC`, docs/re/arts.md) puts it at the dying creature's place at i
 - Its constructor (500 particles) loads `PARTICLE_SPARK06` (and `PARTICLE_FACE01`, never drawn).
 - Its start: its four corners `0x00A0FFB0`, pale green (160, 255, 176); homing, its layer's pull (`+0x1C`) 50, its life's rate 0 and its size's −2, its block's buoyancy −50 (rising) and size 5; then, its target a model, a particle at every `⌊V/500⌋`-th vertex of each of its meshes, skinned to its pose (`0x767FB0`, `0x44FC30`), up to 500, of its block's values and the life 255.
 - Its run: its speed `⌊10 t⌋` toward its target's neck (`0x44CBB0`, the bone 3, else the root); its pull grows by 100 a second and its size's rate by 0.5 a second up to 0; its sparks age, each drawn toward its place (`0x7640C0`: its velocity less `dt` times the pull along the unit way from its place to it); at its arrival, or at a cell that stops it (its word `+0x74` bit 2), every spark's velocity is zeroed and its life's rate −250; with no spark alive it asks the soulcatcher's signal 8; past 10 s it ends.
-- Its draw: billboards of `PARTICLE_SPARK06` of the flags `0x13` (the corners' colour, its alpha 0 ORed with the life, added whole), the grid 1; added whole (`ONE`, `ONE`), the blend reads no alpha, so the sparks keep their colour to their death (read 2026-12-05 for #4267, **confirmed** by code; "The classes' alphas").
+- Its draw: billboards of `PARTICLE_SPARK06` of the flags `0x13` (the corners' colour, its alpha 0 ORed with the life, added whole), the grid 1; added whole (`ONE`, `ONE`), the blend reads no alpha, so the sparks keep their colour to their death ("The classes' alphas").
 - So the dead creature's figure in up to 500 pale green sparks, their half side 5 shrinking to 1 over 4 s, rises and is pulled ever harder to a place speeding from its feet to the Dark Elf's neck: a swirling green cloud streaming to him; at its arrival the sparks stop and vanish together 1.02 s later.
+- A soul that homes on nothing (no flag `0x4000`, `0x76CDD4`, `0x76CA9D`), as a body's that vanishes as it has lain its time: its layer's life −100 a second and size −2, no pull, its run neither growing them nor ending it at 10 s, so that its sparks rise straight up and are gone in 2.5 s, where their size reaches 0 (docs/re/fight.md, "The bodies' end").
 
-`opensacred-game` draws them since #1092 (`soul_sparks`, `opensacred_rules::particles::SoulSparks`, the pull of `Layer::pull` and `System::update_toward`), in place of the stand-in ball, and since #3133 makes each as its body vanishes (`souls::Vanished`), homing or not: each soul that `souls` sends takes the vertices of its creature's meshes but its worn items', skinned on the CPU by its joints' places as it dies, and flies from its feet to the Dark Elf's `Bip01 Neck` (90 over the ground before); a soul that a cell stops fades and is absorbed without healing him, as the original's.
-**Seen** 2026-11-05 beside the original: a goblin's figure in pale green sparks streaming up and to the Dark Elf in both, its sparks vanishing at his soulcatcher.
-Since #2501 a body that vanishes as it has lain its time leaves a soul that homes on nothing (no flag `0x4000`, `0x76CDD4`, `0x76CA9D`): its layer's life −100 a second and size −2, no pull, its run neither growing them nor ending it at 10 s, so that its sparks rise straight up and are gone in 2.5 s, where their size reaches 0 (`opensacred_rules::particles::SoulSparks::rising`, `bodies`; docs/re/fight.md, "The bodies' end").
+**Seen**: a goblin's figure in pale green sparks streaming up and to the Dark Elf, its sparks vanishing at his soulcatcher (docs/re/evidence/effects.md, "The soulcatcher and the souls beside the game's").
 
 ## The spikes
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2451,9 +2424,7 @@ The two draw no particles: each object raises spikes about its place, its constr
 - Their draw: each spike not waiting nor gone in its world matrix, its scale half its size times its growth across and its size times its growth up, turned and at its place and offset; its texture overridden by `Andukar_demon_512` (`0x401BD0`); at the detail 2 its shadow (`0x406FF0`); its model lit, its depth written (`0x405C90`); at the detail 2 again added in its glow's texture and colour (`0x40D310`), white for 1163.
 - So a field of tall thin dark red spikes, their tips aglow in orange, springs from the ground as a wave from the target (1163) or from the prince along his line (1166), stands and sinks back within 2 to 3 s.
 
-`opensacred-game` draws them since #1092 (`spikes`, `opensacred_rules::particles::{Spikes, SpikesKind}`), in place of the stand-in balls of flame: each object of `creature_casts`' rings and fan raises its 3, 6 or 10 spikes by the detail on the ground (`spikes_at`, #2817), its models in `Andukar_demon_512`, their glow added in copies of their meshes; the last stand-in ball of the bolts gone with them.
-**Seen** 2026-11-05 beside the original: Anducar's demon's rings about the Mage, a field of dark red spikes with glowing tips in both, the game's a little shorter and thinner; in the game alone, the demon prince 250's fan, its smaller spikes' tips orange, along his line to the Mage.
-Their shadows, at the highest detail alone, follow since #3162 (`shadows::Casts`).
+**Seen**: Anducar's demon's rings about the Mage, a field of dark red spikes with glowing tips (docs/re/evidence/effects.md, "The spikes beside the game's").
 
 ## The element stones
 
@@ -2544,7 +2515,7 @@ As before the save, a sector that leaves and comes back makes its trap anew.
 
 ## The stargates
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2560,13 +2531,8 @@ The two run one code; 1180 takes other textures.
   Note: `0x643430`'s bit `0x100` sets the depth's write on with its second argument 1 (the billboards' draws call it with 0, the write off).
 - So an upright window 114 by 198, centred 95 over the waypoint, shows a sector of the map rippling in rings from its middle, its edges fading; every 5 s another picture fades in over it; two whirls of 250 by 440 turn about it over everything, the blended one at 0.3 a second and the added one at 0.4; it grows from a point over 2 s, its whirls spinning fast while it is small; by night it lights the ground within 200 of it, its own colours as by day.
 
-`opensacred-game` draws them since #1092 (`stargates`, `opensacred_rules::particles::Stargate`): each gate object of the scripts (`npcs`, which loops its sound, `fx_loops`) shows its window's two copies, rewritten each frame, its whirls over everything and its light in the world's table, untinted by the night.
-Since #2220 the gate lies at its place in the order of drawing (`fx::Orders::at`): its window no nearer than that place, its whirls at it whole and depth tested (`fx::Quads::at_order`), so that they lie over what the order draws before the gate and under what it draws after, as the original's untested whirls do (docs/re/drawing.md, "The effects among the creatures").
-**Seen** 2026-11-07 at the Kernland's waypoint: a troll standing a cell in front of the gate over its window and whirls, where before the whirls lay over the troll.
-**Seen** 2026-11-05 beside the original at the Kernland's waypoint (2642, 3057, `OMO-1Wegpunkte_Kernland`): in both a window of a sector's map inside the stone arch, a violet and blue whirl about it, alike in size and colour.
-Since #2539 the whirls are drawn after the window and the window lies at least 0.5 behind the gate's depth (`stargates::UNDER_WHIRLS`, `fx::InOrder::behind`): the window's two copies and its whirls stand at one place, so that the blended meshes' sort by their distance tied and drew them in either order, and where the ripples brought the window forward it was clamped onto the whirls' own depth; either way, once in each ripple's 1.26 s the window's rectangle hid the whirls in a band about its picture, the gate blinking about once a second.
-**Seen** 2026-11-11 in the game at the gate of 2201,2815: before, the gate's area fell from 137 to 108 in brightness for some 22 frames in every 60; after, it held between 137 and 138 over 240 frames.
-Not followed: the window's depth written over its whole rectangle, its clear corners included (**hypothesis**: the original's alpha test is off there).
+**Seen**: at the Kernland's waypoint (2642, 3057, `OMO-1Wegpunkte_Kernland`) a window of a sector's map inside the stone arch, a violet and blue whirl about it (docs/re/evidence/effects.md, "The Kernland's stargate beside the game's").
+The window's depth is written over its whole rectangle, its clear corners included (**hypothesis**: its draw's alpha test is off).
 
 ## The hell gates
 
@@ -2626,7 +2592,7 @@ Not followed: a signal to a gate down (docs/decisions/drawing.md, "A hell gate d
 
 ## The dwarves' magic
 
-Read 2026-11-05 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2639,8 +2605,7 @@ The scripts' `CreateObj` makes them (about 900 in the Seraphim's tree, the secto
 - Its draw: billboards of the flags `0x1D` (the ramp's colour, turned, added whole, `ONE`, `ONE`), the grid 1; untinted by the night.
 - So about 100 over its place a faint twinkle of small stars, seven to nine at once, each rising some 37 (68) units as it swells, turns and fades through pale yellow (pale blue) to nothing; and a pool of the world's light of 350 (400) about it by night or in a dungeon.
 
-`opensacred-game` draws them since #1092 (`dwarf_magics`, `opensacred_rules::particles::DwarfMagic`): each such object of the scripts (`npcs`) twinkles at its place and height and lights the world's table, untinted by the night.
-**Seen** 2026-11-05 beside the original at 4510, 915 (the dark elves' cave, 70,14): in both the blue stars twinkling over the blue crystal lamps, alike in size, colour and count.
+**Seen**: at 4510, 915 (the dark elves' cave, 70,14) the blue stars twinkling over the blue crystal lamps (docs/re/evidence/effects.md, "The dwarves' magic beside the game's").
 
 ## The Underworld's glyphs
 
@@ -2947,7 +2912,7 @@ The spells' cast (`0x51E110`, its table `0x521C34` by the spell) makes them for 
 
 ## The Dwarf's guns' fires
 
-Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -2960,16 +2925,12 @@ Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
 - The flamethrower (999 particles; `particle_flamethrower`, a 2 × 2 grid, and `particle_smoke04`): its flag `0x200` stands it at the muzzle each frame with the bone's turn; its three blocks' velocity is 200 along the bone's `x` axis, set again each frame, their sizes 2 ± 1, 2 ± 1 and 2 ± 0.7, spinning, the velocity ± 5, ± 8 and ± 10, every 0.003, 0.001 and 0.001 s (times 1.5 and 2.2 at the detail levels 1 and 0), each particle of its block's frame, three layers of the life −250 and the sizes +13, +4 and +20 a second; it streams them until `3.25/r` s, and once the last is gone a smoke rises at the muzzle every 0.05 s until `6.25/r` (a buoyancy of −55 ± 10, the size 1, the life −200 and the size +4), ending with its last puff.
   Its draw: the flames turned, of their layer's ramp's colour (the flags `0x10D`, the byte `b` 1), the layer 0's dark smoke laid over by its alpha and the layers 1 and 2, white-yellow and orange, added; the smoke laid over by its alpha.
   Its light shines at the muzzle until the last flame dies; its sound 2113.
-  Read again 2026-12-04 for #4098 (**confirmed** by code, `0x7B3870`, `0x7B35F0`): its flags are `0x200` alone, so that each flame is born at the muzzle in the world and keeps the velocity it was born with, the muzzle's `x` axis times 200 at its birth (`0x653EA0` with the system's matrix), its spread of ± 5 to ± 10 apart; no buoyancy, no ground and no target stop it, and each lives 1.02 s (255 at −250 a second), so the stream reaches about 204 along the axis the muzzle had as each flame left it, bending only as the muzzle turns.
+  Its flags are `0x200` alone (`0x7B3870`, `0x7B35F0`), so that each flame is born at the muzzle in the world and keeps the velocity it was born with, the muzzle's `x` axis times 200 at its birth (`0x653EA0` with the system's matrix), its spread of ± 5 to ± 10 apart; no buoyancy, no ground and no target stop it, and each lives 1.02 s (255 at −250 a second), so the stream reaches about 204 along the axis the muzzle had as each flame left it, bending only as the muzzle turns.
   It makes no blaze at what it reaches: the blaze over a burned creature is the burning bones 788 that the burn's effect 62 sets on about a third of its bones as it is added (docs/re/arts.md, "The effect 62"), each of the size 12 in the grey 135, from its burn's start for its seconds and half a second more.
-  **Seen** 2026-12-04 in the running original (the driver of #448; the save `all-arts-dwarf` with the cannon 1700 worn, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned at −2,+2, straight along the models' frame's −x from him, `arts make 1085` on it; the system's run `0x7B35F0` probed each frame for its clock, its position and its matrix's rows; times from the order): its first run came 1.29 s after the order, its position 42 to 44 units over the ground; the `x` row of its matrix, the axis along which each flame is born, pointed 7° from the goblin away from the viewer then, and swung on with the muzzle's bone as his clip ran: about 0° at 1.45 s, 32° toward the viewer at 1.92 s, 0° at 2.30 s, 48° away from the viewer at 2.80 s and 53° at 2.99 s, 0° at 3.65 s and 35° toward the viewer at 4.17 s, its upward part 0.05 to 0.12, a sweep of some 85° to and fro over about 2.2 s.
-  The frames show it: at 2.0 s the stream runs straight at the goblin, at 2.8 s it bends up and away to the screen's upper left from a white-yellow blaze on the goblin (**hypothesis** for the bend: the flames born under the earlier axes flying on along them, as the code above gives).
+  **Seen**: its first run comes 1.29 s after the order, its position 42 to 44 units over the ground, and the `x` row of its matrix, the axis along which each flame is born, swings on with the muzzle's bone as his clip runs, some 85° to and fro over about 2.2 s, its upward part 0.05 to 0.12 (docs/re/evidence/effects.md, "The flamethrower's axis probed").
+  **Seen**: at 2.0 s the stream runs straight at the goblin, at 2.8 s it bends up and away to the screen's upper left from a white-yellow blaze on it (**hypothesis** for the bend: the flames born under the earlier axes flying on along them, as the code above gives; docs/re/evidence/effects.md, "The flamethrower's axis probed").
 - The cannon's flash and the mortar's burst (500 particles each; `particle_shoot`, a 2 × 2 grid): at the second run the flag `0x40` places it once at the muzzle with the bone's turn, where it stays; four blocks along the bone's `x` axis, smoke at 25 (a buoyancy of −60 ± 20, the size 10 ± 4), sparks at 100 ± 40 (the size 4 ± 1), fire at 15 (4 ± 2, its place ± 5) and streaks at 1500 (5 ± 1, a buoyancy of 11 ± 10), every 0.001, 0.00007, 0.0006 and 0.0001 s, chosen by their rates; their layers the smoke's of the life −100 and the size +20, the sparks' of −300 drawn back by 80 a second, the fire's of −350 and +17, the streaks' of −1200 blown back along the shot; streamed until `0.18/r` s (the cannon's) or 0.15 s (the mortar's), lit until then, and ended with the last particle; drawn as the flamethrower's, the smoke laid over and the rest added; the sounds 2116 and 2114.
   The mortar's object asks its impact, the object 1020 (`cParticleSystem_grenadeimpact`), at its target's place 0.775 s on (its action 1, `0x5B40C4`); it does not fly.
-
-`opensacred-game` draws them since #1092 (`dwarf_fires`, `opensacred_rules::particles::{DwarfFire, DwarfFireSight}`) as `making` sounds them, at the Dwarf's `canon_fx01`, else his right hand, the flamethrower's along the bone's glTF `x` each frame, the shots' placed at their first frame, their lights at the muzzle while they fire; their intervals take the detail's factor since #2352 ("The emission").
-**Seen** 2026-11-06 in the game: the Dwarf's flamethrower streaming from his back's cannon over a goblin and smoking after, and his cannon's flash toward it; not beside the original, whose driver's right button does not make the Dwarf's 1085 to 1087 (#2162).
-The impact 1020 follows since #2160 ("The mortar's impact").
 
 ## The light strikes
 
@@ -3599,7 +3560,7 @@ Read 2026-11-07 for #1935 (**confirmed** by code unless marked).
 
 ## The burning light and the holy conversion
 
-Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -3607,7 +3568,7 @@ Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
 | The holy conversion | 806 `FX_HOLYCONVERT` | `cParticleSystem_holyconvert` (`0x897F20`) | `0x7827D0`, `0x782EF0`, `0x782A60`, `0x782AD0` |
 
 - The burning light (200 particles, `PARTICLE_SPARK06`, no light): the FX event `0x2B` follows its creature at its neck (3), else its root.
-  Its makers: the Seraphim's irritation (18) at the act, for the record's value 0 times its factor (docs/re/arts.md); every knock-back, the creature's event 3 (`0x531BB6`), for 3 s; the Dwarf's 1083 on its held target, its flyer's blows, the Gladiator's 1003 at each creature it stuns (made on the Gladiator himself, for 0.5 s, and **seen** there 2026-11-24, nothing at the stunned: docs/re/arts.md, "The Gladiator's"), the stun of 862 (0.5 s) and the laser stare of the types 203, 351 and 352.
+  Its makers: the Seraphim's irritation (18) at the act, for the record's value 0 times its factor (docs/re/arts.md); every knock-back, the creature's event 3 (`0x531BB6`), for 3 s; the Dwarf's 1083 on its held target, its flyer's blows, the Gladiator's 1003 at each creature it stuns (made on the Gladiator himself, for 0.5 s, and **seen** there, nothing at the stunned: docs/re/arts.md, "The Gladiator's"), the stun of 862 (0.5 s) and the laser stare of the types 203, 351 and 352.
   Its start: its spread the half of its creature's size (`items.pak +0x14`, 50 for none); its seconds the event's array `[1]` read as an unsigned whole (`0x77FAF0`–`0x77FB0F`), 0.5 where it is 0, and the record's value 0 times its factor where the array's `[13]` names a record (the irritation, its action 7, the hold).
   Its run, skipped for a frame longer than a second: until its seconds, each time its timer of 0.01 to 0.2 s runs out, 30 sparks burst together at a point within its spread across and 10 up and down of its place, falling (a buoyancy of 30), of the size 4 ± 2 shrinking by 2 a second, turned at random, flying ± 17 on each axis, living 1.02 s, left in the world; it ends with its last spark.
   Its draw: the sparks turned and added by their alpha, from (0.7, 0.7, 1) to black over their life, untinted.
@@ -3617,9 +3578,7 @@ Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
   Its run: past its seconds its scale grows by 10 a second and its fade falls by 1; it ends faded.
   Its draw, unlit, added whole, untinted: at each glow a quad facing the camera of the half side of its scale in (100, 100, 255) times its fade, and at the tenth, the twentieth and the thirtieth one of eight times its scale in a grey of 64 times its fade: a halo over the creature's head.
 
-`opensacred-game` draws them since #1092 (`holding_sights`, `opensacred_rules::particles::{BurningLight, HolyConversion}`, `spells::holding_sight`): the irritation's light and the conversion's halo as `spells` holds their target, and the light on every creature that a blow knocks back (`making::Knocked` inserted), for 3 s; the halo's offset taken in the head bone's glTF axes, the original's `y` its `z`.
-**Seen** 2026-11-06 beside the original: the irritation's bursts of white and pale blue sparks about the goblin, and the conversion's white halo over its head, alike in both, the game's halo a little bluer.
-The Dwarf's 1083's own lights since #3142, its thrown target's for its hold and each creature bowled over's for 2 s (`making`), and the stun of 862's for 0.5 s since #3081 (`fight`); the Gladiator's 1003's since #3639 at each creature it stuns for its hold, not at himself (`making`; docs/decisions/arts.md, "Gladiator's jump's light at each creature it stuns"); the laser stare's follows since #2567 (`creature_arts::stare`, docs/re/ai.md).
+**Seen**: the irritation's bursts of white and pale blue sparks about a goblin, and the conversion's white halo over its head (docs/re/evidence/effects.md, "The burning light and the halo beside the game's").
 
 ## The mortar's impact
 
@@ -3642,7 +3601,7 @@ Not followed: the sparks' roll of 211 that falls to an unset fourth block, dropp
 
 ## The teleport
 
-Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -3654,23 +3613,17 @@ Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
 - Its run, by the time times `s`, skipped for a frame longer than a second: at its first, each spark on the ring at the angle 0 at its own rate of ± (0.5 to 3) a second, its bob's phase at random; each frame a spark on the ring at `(30 cos φ, 30 sin φ, 50 + H sin θ)` about its place, `φ` held within the arc and `θ` running at 1 a second, and one of 5001 breaking away at 10 to 20 a second outward from its place, falling by 90 a second, bouncing on the ground at 0.9 and shrinking by 2 a second from 7 until it is put back on the ring.
   Its stages: the arc opens by 6 a second to 2π, the height rises by 25 a second to 50, it holds 0.3 s, when the departure's puts the hero at the arrival (the event 8, `0x52F206`) and stays where he was and the arrival's rides on him; 0.3 s more; the height sinks and the arc closes as they came; it ends, `6.69/s` s after the act (the hero put at `3.35/s`).
 - Its draw: its sparks of the half side 7, the loose ones' their life, now and then 10 to 12 more, facing the camera and added by their alpha in its corners' colours, untinted.
-  Read again 2026-11-22 for #3170 (**confirmed** by code): the billboards' flags are 5 (`0x771C10`), the destination `ONE` and each quad turned by its particle's angle (`+0x30`); the run gives a spark its angle at random over a whole turn as it puts it on the ring, at its first frame and each time a loose spark comes back to it, and never turns it after (the class runs no common update, `0x7640C0`, which would add an angle's speed), so that each star of `PARTICLE_SPARK02` stands at a turn of its own, fixed while it rides the ring or flies loose.
-- **The arrival's fog** (read 2026-11-22 for #3170, **confirmed** by code): at the end of its hold the departure, as it sends its caster the event 8 that puts it at the arrival, stamps the land explored about the arrival's cell (`0x771B19`, `0x5997C0`) with the mask of the place and the time (2 in a dungeon, the renderer's `+0x9E0C`; 1 at night, `0x41BAB0`; else 0), whoever its caster; the creatures' moves stamp as the local hero's cell changes (`0x59825F`, docs/re/maps.md, "The lens and the fog of war (#1568)"), so in a game of one, where only the hero casts it, the arrival's disc is the one that its first cell there gives.
+  The billboards' flags are 5 (`0x771C10`), the destination `ONE` and each quad turned by its particle's angle (`+0x30`); the run gives a spark its angle at random over a whole turn as it puts it on the ring, at its first frame and each time a loose spark comes back to it, and never turns it after (the class runs no common update, `0x7640C0`, which would add an angle's speed), so that each star of `PARTICLE_SPARK02` stands at a turn of its own, fixed while it rides the ring or flies loose.
+- **The arrival's fog**: at the end of its hold the departure, as it sends its caster the event 8 that puts it at the arrival, stamps the land explored about the arrival's cell (`0x771B19`, `0x5997C0`) with the mask of the place and the time (2 in a dungeon, the renderer's `+0x9E0C`; 1 at night, `0x41BAB0`; else 0), whoever its caster; the creatures' moves stamp as the local hero's cell changes (`0x59825F`, docs/re/maps.md, "The lens and the fog of war (#1568)"), so in a game of one, where only the hero casts it, the arrival's disc is the one that its first cell there gives.
 
-`opensacred-game` draws them since #1092 (`teleports`, `opensacred_rules::particles::TeleportSight`) at the Mage's feet and at the arrival on the ground as his teleport acts (`spells`), the hero put there as the departure's hold ends (below).
-**Seen** 2026-11-06 in the game: the two blue rings opening, rising into cylinders, and closing; not beside the original, whose driver's right button on the ground did not make the Mage's teleport.
-**Seen** 2026-11-22 in the running original (#3443): the Mage taught the spell 1 by the driver, selected and made by a right click on the ground four cells away, the two rings opened as arcs, closed into rings and rose into cylinders at the Mage's feet and at the arrival, white and blue; at the 1024 × 768 frames the stars are a few pixels each and the rings saturate to white where they crowd, so that no star's turn could be told, and the fixed turns stay **confirmed** by code alone.
-Since #3455 each star stands at its own turn, rolled over a whole turn as it is put on the ring and kept while it rides it or flies loose (`TeleportSight::sparks`).
-The fog about the arrival is the original's: the game stamps it as the hero's cell changes there (`explored`), which gives the same disc in the same frame or the next.
+**Seen**: the two rings open as arcs, close into rings and rise into cylinders at the Mage's feet and at the arrival, white and blue (docs/re/evidence/effects.md, "The teleport's rings").
+At 1024 × 768 the stars are a few pixels each and the rings saturate to white where they crowd, so that no star's turn can be told: the fixed turns are **confirmed** by code alone.
 
-**The jump and the two pillars**, read again 2026-12-04 for #4079 (**confirmed** by code; **seen** in the original's frames of #4079):
+**The jump and the two pillars**:
 - The run (`0x771410`) tests a stage's end before it steps on, so that each of the arc's and the height's stages ends a frame after its value is reached; the hold's 0.3 s are its timer `+0x20B4` (set by the start, `0x771E20`).
 - At the hold's end, in one frame: the arrival (its `+0x20BC` 0) takes the flags `0x200` and follows its caster from then; the departure (its `+0x20BC` the caster) takes the flags 0 and stays at the place it last followed, sends its caster the event 8 with the arrival's place, which puts him there (`0x52F206`), and stamps the fog about it.
 - So the jump is the departure's own act, and from it the two pillars stand at once, the departure's at the old place and the arrival's on him, each for its 0.3 s more, its sinking and its closing, `3.347/s` s after the jump (2.79 s at the Mage's rate of 1.2; docs/re/arts.md, "The Mage's other spells").
-  **Seen** so in the original's frames of #4079 (2026-12-03, the Mage of level 1): two pillars after its jump at about 3.17 s after the order, the old one standing until between 4 and 6 s.
-Since #4079 `opensacred-game` follows it: the departure's sight, as its hold ends, puts its caster at the arrival (`teleports::Arrives`, which `spells`' `Teleporting` and `script_attacks`' `Phase` take, each with its timer of `TELEPORT_TIME` over the rate kept as a guard a second past it, `teleports::LATE`) and stands at his old place from then (`teleports::run`); its stages test their ends before they step on (`TeleportSight::update`); and a load makes each sight riding by its stage (`teleports::again`, `TeleportSight::arrived`), the departure until its hold's end and the arrival from it.
-Before, it put the hero at the arrival by its own timer apart from the sights, and the departure, its stages each losing what was left of the frame in which they ended, rode on him a frame or two past the timer's 2.79 s and stayed at the arrival (**hypothesis** of the cause, from the code), and its load made the departure ride whatever its stage.
-**Seen** so 2026-12-04 in `opensacred-game` before #4079 (main's build, the Mage of level 1 at 4133,2657 by day, the spell 1 of level 1 by `arts make` on a goblin two cells off, frames 2.0, 3.0 and 4.0 s after the order): two pillars before the jump, at the hero and at the arrival, and after it one, about the hero, none at his old place.
+  **Seen**: two pillars after its jump at about 3.17 s after the order, the old one standing until between 4 and 6 s (docs/re/evidence/effects.md, "The teleport's two pillars").
 
 ## The healing
 
@@ -3759,7 +3712,7 @@ Not followed: `FX_AURA`, loaded and never drawn.
 
 ## The Vampiress's casts
 
-Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -3774,12 +3727,9 @@ Its constructor (200 particles) loads `FX_TRIBALS2_VAMP`, `FX_TRIBALS2_VAMP_G`, 
   Each makes a glow of the size 6 every 0.01 s (times 1.5 and 2.2 at the detail levels 1 and 0) until 2.2, 0.7 and 1.5 s, left where it is born, of the life −400 and the size −20 a second, so gone in 0.3 s, in the red ramp of the case 1; drawn `PARTICLE_GLOW03` added (the flags `0x19`), untinted.
 - The case 0, the change (1022 and 1023): the executor's start of the art (`0x51431A`) makes four in the tick its clip starts, at the caster's root once (the flag `0x40`), of the angles 0, π/2, π and 3π/2 (`+0x2C`); each samples the bone `particle_source_01` of the model `cast01` on its clip at each run, turns the point about the upright by its angle, and makes its three blocks' particles along that way (block 0's interval 0.01 s; the sizes 8 ± 1, 8 ± 1 and 2 ± 0.3, the velocity 0 ± 12 on each axis, the frame its block's of `MULTI01`), of three layers (the life −260 and the size −1, the life −320, the life −150) in three ramps from magenta to orange to nothing; at the ribbon's head while its clock is within the clip's length a red glow (`GLOW03`, half 25) and a white spark (`SPARK06`, half 12), added; the object of the angle 0 alone lights the night by 250 at the caster's cell.
 
-`opensacred-game` draws them since #1092 (`vamp_casts`, `opensacred_rules::particles::{VampClaw, VampBats, VampRibbon, spark_trail, vamp_red}`): the claws' glows as the night's arts' clips start (`making::Playing` added), at her fingers, else her hands; the bats' sight at the bat's place as `followers` makes it; and the change's four ribbons as its clip starts, about her place, each along the bone `particle_source_01` of the model `cast01` playing its clip once in a scene of its own, the models' frame taking the glTF's (x, z, y), its particles born along the head's way in the frame (**estimate**, as the goblin mages' ring's), its head's glow and spark and its pale blue light, the first ribbon lighting the night by 250; all untinted by the night.
-**Seen** 2026-11-06 in the game: the Vampiress's night `Attacke` with red glows trailing from both her hands, and her bat's call with the red rings of runes on the ground under its sparks; beside the original, her change's ribbons alike, chains of magenta glows with bright heads rising over her head and sweeping about her, turning orange, with golden stars among them.
-Not followed: the cases 1 to 4's Direct3D lights (they stand at the world's origin); the ribbons' end read from the model's control (the clip's length 3.98 s taken).
-**Seen** 2026-12-05 for #4222 beside the original (`tools/game/arts.py` in both games: the Vampiress's all-arts save at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2, the art at its level 1 ordered on it, 1022, frames 0.2 to 6.0 s after the order): at 2.8 s the original's ring about her held a low smoke of grey-white and orange, her figure seen through it, and the game's a bright white glow standing over her whole figure.
-**Seen** again 2026-12-05 for #4249 (the same setup, frames every 0.2 s from 2.0 s to 3.2 s and at 4.0 s after the order): the game's white disc stands over her figure at 2.6 and 2.8 s alone, and the frames before and after it are alike in both, the ribbons among them.
-Its cause is the game's ring of 781's variant 2 ("The undead's effects" above): `forms` makes it at her change, half her clip, some 2.5 s after the order, 50 pink sparks of the size 25 added whole about her waist for half a second, which pile up to white over her figure (**hypothesis** for the look by its time, place and colour; **confirmed** by code that the game makes it there); the original makes none at 1022 (docs/re/arts.md, "Her change's event").
+**Seen**: her change's ribbons, chains of magenta glows with bright heads rising over her head and sweeping about her, turning orange, with golden stars among them (docs/re/evidence/effects.md, "The Vampiress's casts beside the game's").
+**Seen**: 2.8 s after the order of 1022 a low smoke of grey-white and orange rings her, her figure seen through it (docs/re/evidence/effects.md, "The Vampiress's change at 2.8 s" and "The Vampiress's change every 0.2 s").
+Her change makes no ring of 781's variant 2 (docs/re/arts.md, "Her change's event").
 
 ## The Vampiress's domination and raising
 
@@ -3837,7 +3787,7 @@ The sound of the ring's FX event is the handler's common play of its type's soun
 
 ## The guns' sights
 
-Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
+**Confirmed** by code unless marked otherwise.
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
@@ -3855,11 +3805,7 @@ Read 2026-11-06 for #1092 in Ghidra (**confirmed** by code unless marked).
 - Its start bursts all its 200 particles of `particle_dots03` at its first run: a buoyancy of 30 ± 5 (they fall), a size of 5 ± 1 growing by 4 a second, turned by π ± π, the velocity 120 along the shot ± 40 on each axis and the place ± 5, drawn back to its place by 80 a second, living 0.73 s (the life's rate −350); laid over by their alpha, turned and tinted by the night (the flags `0x4C`), in its red ramp (`+0x3C` 0) from (254, 12, 0) opaque to (164, 3, 0) at 164 over 124 entries, to (137, 3, 0) at 139 over 61 and to nothing over 71; no light; it never ends itself, drawing nothing once its particles are gone.
 - An ordinary shot of a gun, the hero's or a creature's, makes the flash alone.
 
-`opensacred-game` draws them since #1092 (`gun_fires`, `opensacred_rules::particles::{gunfire_quads, gunfire_scale, shoot_impact}`): each `sfx::Gunfire` of a shooter holding a gun flashes at its muzzle, of its gun's scale and one of the four textures, lighting the night by 300 and the models white ahead of it; it keeps to the muzzle and turns with the barrel while it shows, where the original leaves it where it was made (docs/decisions/drawing.md, "The guns' flash at the muzzle").
-Each strike of the Dwarf's `Rundum`, `Hardhit` and `Attacke` with a gun, and each creature his cannon strikes, sprays the impact at the struck creature's neck, else its place (`puffs`, its pull `Layer::pull`).
-**Seen** 2026-11-06 in the game: the Dwarf's pistol's flash at its muzzle, turning with it as he raises it to shoot a goblin (a flash held 3 s in a scratch build, to see it whole); the red spray at the goblin's neck at his `Attacke` and his cannon.
-The impact's test of a destroyed object needs none of its own: `gun_fires::impact` sprays at no creature that is gone.
-The cannon's own flash (1017, `dwarf_shoot`) is `dwarf_fires`' ("The Dwarf's guns' fires").
+The cannon's own flash is the 1017 (`dwarf_shoot`, "The Dwarf's guns' fires").
 
 ## The arrows' elements
 
@@ -4004,7 +3950,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 - **The sparks' light**: `PARTICLE_SPARK06` is a disc of 64 texels a side, its values falling from 255 at the middle through 204, 136 and 68 to 51, 34 and 17 toward its rim, 0 at the outer two texels (the converter's master).
   The device adds each texel's value times the vertex colour's value, the bytes' product as they are ("Drawing and blending"): in `0xFF842222` (8.8, 2.3, 2.3) of 255 at its texels of 17 and (17.6, 4.5, 4.5) at those of 34, and its green reaches 2 of 255 over 3,012 of the 4,096 texels: the whole quad glows.
   A lone spark of the size 5 so shows as a glow some 15 to 18 pixels across at the zoom 1 (**estimate**), and where they crowd the sparks reach white and spread a glow about the figure.
-  **Seen**: lone sparks 15 pixels across in the type 56's figures, round, red at their rims with a white middle (docs/re/evidence/effects.md, "The type 56's dash figures"), and 6 × 12 to 6 × 19 pixels in the Vampiress's, taller than wide (docs/re/arts.md, "The Vampiress's").
+  **Seen**: lone sparks 15 pixels across in the type 56's figures, round, red at their rims with a white middle (docs/re/evidence/effects.md, "The type 56's dash figures"), and 6 × 12 to 6 × 19 pixels in the Vampiress's, taller than wide (docs/re/evidence/arts.md, "The Vampiress's dash figures beside the game's").
   **Seen**: the Vampiress's three figures of 1028 held 3,209, 2,462, 1,618, 1,062 and 228 white pixels (each channel 220 or more) at 0.35, 0.5, 0.8, 1.2 and 1.6 s after the order, and 3,793 to 1,916 red ones (docs/re/evidence/effects.md, "The Vampiress's dash figures counted").
 - **The type 56's figures** (`0x4E1A1F`, the mark 9's dash, docs/re/ai.md, "The other marks"): the same variant in the same colour as the Vampiress's dash's, made at each point of its line, six a tick at the counts 0, 19, … 95, 19 units apart, where hers are 30 apart and three or so in all.
   Its model is not posed again at each, so that each figure is its standing figure as last drawn (**hypothesis** for the pose).
