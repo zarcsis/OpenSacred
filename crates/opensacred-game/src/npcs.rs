@@ -12121,12 +12121,14 @@ impl ScriptClip {
         }
     }
 
-    /// A creature's weapon art's clip of the slot `slot`, once, an [`ArtHit`] at each of its hit
-    /// points, or at its half where `half` and it has none (`creature_arts`, #2564).
-    pub(crate) fn art(slot: u16, half: bool) -> Self {
+    /// A creature's weapon art's clip of the slot `slot`, once at `rate` (none: its attack
+    /// speed's), an [`ArtHit`] at each of its hit points, or at its half where `half` and it has
+    /// none (`creature_arts`, #2564).
+    pub(crate) fn art(slot: u16, half: bool, rate: Option<f32>) -> Self {
         Self {
             hits: Some(Vec::new()),
             half,
+            rate,
             ..Self::new(slot, 1)
         }
     }

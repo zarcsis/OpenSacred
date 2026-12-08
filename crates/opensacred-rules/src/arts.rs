@@ -981,7 +981,8 @@ pub fn saddle_clip(art: u16) -> Option<(u16, SaddleRate)> {
 /// `Attacke` and `Kick`, which `0x581D40` finds for the generic 1000, 1001, 1002 and 1009 (the
 /// Gladiator's 1057 to 1060 and the Seraphim's 1069 to 1072 read in their executors, the others'
 /// `Attacke` by the same test of the reach; **hypothesis** for the other classes' `Rundum`,
-/// `Hardhit` and `Kick`); none for another.
+/// `Hardhit` and `Kick`), and the generic `Hardhit` 1001 and `Attacke` 1002 themselves, which
+/// their executor `0x50CD10` makes as its own; none for another.
 pub fn style(art: u16) -> Option<Style> {
     if crate::spells::made(art) {
         return Some(Style::Cast(crate::spells::slot(art)));
@@ -1096,6 +1097,12 @@ pub fn style(art: u16) -> Option<Style> {
     }
     if art == 1033 {
         return Some(Style::Kiss);
+    }
+    if art == 1001 {
+        return Some(Style::Hardhit);
+    }
+    if art == 1002 {
+        return Some(Style::Attacke);
     }
     OWN.iter()
         .zip([Style::Rundum, Style::Hardhit, Style::Attacke, Style::Kick])
@@ -1262,9 +1269,9 @@ const SERAPHIMS_ATTACKE: f32 = 0.73;
 /// (`motions::class`, `0x546F80`), on foot (the Gladiator's `0x4FF0B0`, the Seraphim's
 /// `0x5038F0`, the Dark Elf's `0x506770`, the Wood Elf's `0x50AC00`, the Vampiress's
 /// `0x50E6C0`, the Dwarf's `0x514790`, the Daemon's `0x5192E0`; docs/re/arts.md, "The arts'
-/// clips" and "The other classes' clips", #649): none with a bow or a crossbow (the classes 7
-/// and 12, whose arts are shots, not here), nor for the Daemon's `Rundum`, the other classes'
-/// kicks and the Mage, not read. The Vampiress by night (7) plays her claws' column
+/// clips" and "The other classes' clips", #649), and the generic `Attacke` 1002 and `Hardhit`
+/// 1001 of the type 3's `0x50CD10`: none with a bow or a crossbow (the classes 7 and 12, whose
+/// arts are shots, not here), nor for the Daemon's `Rundum` and the generic `Rundum` 1000. The Vampiress by night (7) plays her claws' column
 /// (**hypothesis**: her night form is the one of the flag `+0x14` bit `0x2000`).
 pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
     // A spell's clip is its slot's whatever the class and the hand, at the rate of the casts'
@@ -1389,6 +1396,21 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             5 => 224,
             _ => 220,
         })),
+        // The generic executor's `Attacke` 1002 at the rate 1.0, its `Hardhit` 1001 the action
+        // 4's clip at the rate 1.0 (`0x50CD10`).
+        (3, Style::Attacke) => Some(ArtAction {
+            blend: GENERIC_ATTACKE_BLEND,
+            ..plain(match class {
+                0 => 210,
+                4 => 214,
+                5 => 215,
+                _ => 211,
+            })
+        }),
+        (3, Style::Hardhit) => Some(ArtAction {
+            fixed: true,
+            ..attack
+        }),
         (7, Style::Attacke) => Some(slot(210)),
         (7, Style::Hardhit) => Some(slot(201)),
         (7, Style::Rundum) => Some(slot(219)),
@@ -1611,6 +1633,8 @@ pub const CLIP_BLEND: f32 = 0.5;
 const JUMP_BLEND: f32 = 0.15;
 /// The blend of the Wood Elf's `Attacke`, `Hardhit` and `Rundum`.
 const WOOD_ELFS_BLEND: f32 = 0.25;
+/// The blend of the generic `Attacke` 1002 (`0x50CD10`).
+const GENERIC_ATTACKE_BLEND: f32 = 0.25;
 /// The blend of the Vampiress's changeling 1022 and 1023.
 const CHANGELING_BLEND: f32 = 0.25;
 /// The blend of a rider's clip of an art (194, 197, 199), of a spell's cast and of the Daemon's
