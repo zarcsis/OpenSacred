@@ -45,6 +45,9 @@ const READ_AGAIN: &str = "read again";
 /// The words of a gap's marker, which [`crate::gaps::MARKER`] goes on to the issues it names.
 const GAP: &str = "Not followed";
 
+/// The words of a note's line that tell what our game does not do, beside [`GAP`]'s.
+const GAME_GAP: &str = "the game does not";
+
 /// The marks of a claim seen in the running original.
 const SEEN: [&str; 2] = ["**seen**", "**Seen**"];
 
@@ -80,14 +83,17 @@ pub enum Check {
     /// A line of a note of `docs/re/`, but for its evidence, that marks a claim **seen** and
     /// cites no run after the mark ([`uncited_seen`]).
     Seen,
-    /// A gap told in a comment of `crates/` that names no issue: a [`GAP`] that is no marker of
-    /// [`crate::gaps::MARKER`] and an issue's number ([`unnumbered_gaps`]).
+    /// A gap told in a comment of `crates/` that names no issue: a [`GAP`] in any case that is no
+    /// marker of [`crate::gaps::MARKER`] and an issue's number ([`unnumbered_gaps`]).
     Gap,
+    /// A line of a note of `docs/re/`, but for its evidence, that tells a gap of our game, which
+    /// its issue and its code's marker tell alone ([`tells_a_gap`]).
+    NoteGap,
 }
 
 impl Check {
     /// Every kind, in the baseline's order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Path,
         Self::Row,
         Self::Address,
@@ -97,6 +103,7 @@ impl Check {
         Self::Size,
         Self::Seen,
         Self::Gap,
+        Self::NoteGap,
     ];
 
     /// The kind's word in [`BASELINE`].
@@ -112,6 +119,7 @@ impl Check {
             Self::Size => "size",
             Self::Seen => "seen",
             Self::Gap => "gap",
+            Self::NoteGap => "note-gap",
         }
     }
 
@@ -276,18 +284,30 @@ fn uncited_seen(line: &str) -> bool {
 }
 
 /// The gaps that a comment's `text` tells without an issue, each as its offset in `text`: each
-/// [`GAP`] not followed by [`crate::gaps::MARKER`]'s rest and a `#` before a digit.
+/// [`GAP`] in any case that is not [`crate::gaps::MARKER`] followed by a `#` before a digit.
 fn unnumbered_gaps(text: &str) -> Vec<usize> {
-    let marked = &crate::gaps::MARKER[GAP.len()..];
-    text.match_indices(GAP)
+    text.to_ascii_lowercase()
+        .match_indices(&GAP.to_ascii_lowercase())
         .map(|(at, _)| at)
         .filter(|&at| {
-            !text[at + GAP.len()..]
-                .strip_prefix(marked)
+            !text[at..]
+                .strip_prefix(crate::gaps::MARKER)
                 .and_then(|rest| rest.strip_prefix('#'))
                 .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         })
         .collect()
+}
+
+/// Whether `line` of a note tells a gap of our game: [`GAP`] or [`GAME_GAP`], in any case,
+/// outside its code spans.
+fn tells_a_gap(line: &str) -> bool {
+    let prose = line
+        .split('`')
+        .step_by(2)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    prose.contains(&GAP.to_ascii_lowercase()) || prose.contains(GAME_GAP)
 }
 
 /// Whether `text` cites a journal's entry or a note's heading or section.
@@ -481,6 +501,13 @@ pub fn findings(root: &Path) -> io::Result<Findings> {
                         format!("line {}: a claim marked seen cites no run", at + 1),
                     );
                 }
+                if note && tells_a_gap(line) {
+                    found.add(
+                        Check::NoteGap,
+                        path,
+                        format!("line {}: tells a gap of the game", at + 1),
+                    );
+                }
             }
         }
     }
@@ -652,6 +679,30 @@ mod tests {
             1
         );
         assert!(unnumbered_gaps(" The hop, followed.").is_empty());
+        assert_eq!(
+            unnumbered_gaps(" The hop is not followed; NOT FOLLOWED: the fall."),
+            [12, 26]
+        );
+        assert_eq!(unnumbered_gaps(" not followed (#12): the hop.").len(), 1);
+    }
+
+    #[test]
+    fn a_notes_line_tells_a_gap_of_the_game_in_any_case_outside_its_code() {
+        for told in [
+            "- The hop (`0x401000`), not followed.",
+            "Not followed (#12): the hop.",
+            "The game does not hop.",
+            "- Where the game does not hop, it falls.",
+        ] {
+            assert!(tells_a_gap(told), "{told}");
+        }
+        for not_told in [
+            "- The hop (`0x401000`), not traced further.",
+            "- The hop's `not followed` flag.",
+            "- The hop, followed by the fall.",
+        ] {
+            assert!(!tells_a_gap(not_told), "{not_told}");
+        }
     }
 
     #[test]

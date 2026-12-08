@@ -92,7 +92,7 @@ impl Wearing<'_, '_> {
 
 /// The hero of the type `creature` and the level `level` as the use's test weighs it: its
 /// attributes of `combat` (the stats' words `+0x10`…, with its items' bonuses) and its skills of
-/// `arts` (`fight::hero_skills`, with theirs); either not followed where it is missing.
+/// `arts` (`fight::hero_skills`, with theirs); either none where it is missing.
 pub(crate) fn wearer<'a>(
     creature: u32,
     level: u32,
