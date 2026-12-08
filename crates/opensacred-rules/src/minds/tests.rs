@@ -1449,12 +1449,14 @@ fn a_larva_dithers_and_hides_from_the_hero_near_it() {
         Some(Pursues::Faces)
     );
     assert_eq!(larva.stands, 0);
-    // No straight line to the hero: it stands.
+    // No straight line to the hero: it leaves its fight (#4663).
     let mut rolls = Script::new(vec![1]);
     assert_eq!(
         larva.cast(&near, &cast, || false, &mut rolls),
-        Some(Pursues::Faces)
+        Some(Pursues::GivesUp)
     );
+    assert!(!larva.fighting());
+    larva.fighting = true;
     // From twice its reach on it fights in melee; within it, it may hide.
     let reach = reach_f32(larva.size(), SIZE);
     let mut rolls = Script::new(vec![1]);
@@ -1958,7 +1960,8 @@ fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
         decide(&mut footer, Some(0.5), true, vec![4, 0]),
         Some(Pursues::Stares { strength: 0.5 })
     );
-    assert_eq!(footer.stands, casts::STARE_STANDS);
+    // It stands none after it, deciding again at its next tick (#4660).
+    assert_eq!(footer.stands, 0);
     // Its deadline renewed as the casters', from the clock's whole second: none while it runs.
     assert!(footer.cast_deadline > 50.0);
     assert_eq!(decide(&mut footer, Some(0.5), true, vec![0, 0]), None);
@@ -1974,7 +1977,7 @@ fn a_brain_footer_stares_by_its_roll_its_deadline_and_its_strength() {
         decide(&mut weak, None, true, vec![0, 0, 0]),
         Some(Pursues::Faces)
     );
-    assert_eq!(weak.stands, casts::STARE_STANDS);
+    assert_eq!(weak.stands, 0);
     assert!(weak.cast_deadline > 50.0);
     // Its strength by the levels.
     let terms = (0.85, 1.0, 1.1);
@@ -2042,7 +2045,8 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         decide(&mut dryad, &near, &found, vec![0]),
         Some(Pursues::Leaps(to))
     );
-    assert!(dryad.cast_ordered && dryad.stands == casts::DRYAD_STANDS);
+    // Its melee taken up from its start at the leap's end, it stands none after it (#4659).
+    assert!(!dryad.cast_ordered && dryad.stands == 0);
     assert_eq!(decide(&mut fighting(218), &near, &found, vec![1]), None);
     assert_eq!(decide(&mut fighting(218), &near, &none, vec![0]), None);
     // Nothing while it does not fight, or while it strikes.
@@ -8105,4 +8109,45 @@ fn a_split_creature_is_marked_split_and_fled_a_levelled_one_fled_alone() {
     let mut levelled = made();
     levelled.levelled();
     assert!(!levelled.split() && levelled.fled());
+}
+
+/// The black magician 10 stands its count after its turn and its blink, and its splinters' end
+/// clears it (`0x4D71BF`, #4665).
+#[test]
+fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    // Between its blink and its band: its turn by 1 of a coin, its splinters by 0.
+    let mut mage = fighting(271);
+    let mid = hornets_sight(250.0, false);
+    assert_eq!(
+        mage.cast(&mid, &cast, || true, &mut Script::new(vec![1])),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(mage.stands, casts::BLINKER_STANDS);
+    let mut mage = fighting(271);
+    assert_eq!(
+        mage.cast(&mid, &cast, || true, &mut Script::new(vec![0])),
+        Some(Pursues::Casts {
+            spell: casts::SPLINTERS,
+            variant: 0
+        })
+    );
+    mage.cast_ends();
+    assert_eq!(mage.stands, 0);
+    // Near, it blinks and then stands.
+    let mut mage = fighting(271);
+    assert_eq!(
+        mage.cast(
+            &hornets_sight(100.0, false),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::Blinks)
+    );
+    assert_eq!(mage.stands, casts::BLINKER_STANDS);
 }
