@@ -240,7 +240,8 @@ impl Default for Sparks {
 /// `⌊V/500⌋`th vertex of the item's model as last drawn (`0x767FB0`,
 /// `opensacred_rules::particles::{vertex_picks, vertex_sparks}`), drawn over the hero's model and
 /// depth tested against it, as the original tests them at the weapon's vertices
-/// ([`crate::puffs::spawn_over`]; docs/re/effects.md, "The bursts over her figure, measured").
+/// ([`crate::puffs::spawn_over`]; docs/re/effects.md, "The level-up's sparks" and
+/// "The bolts' bursts over her figure").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"

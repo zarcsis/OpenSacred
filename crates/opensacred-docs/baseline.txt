@@ -222,8 +222,8 @@ phrasing docs/re/character.md 29
 phrasing docs/re/containers.md 64
 phrasing docs/re/cursor.md 38
 phrasing docs/re/daynight.md 13
-phrasing docs/re/drawing.md 237
-phrasing docs/re/effects.md 931
+phrasing docs/re/drawing.md 236
+phrasing docs/re/effects.md 906
 phrasing docs/re/equipment.md 20
 phrasing docs/re/horses.md 86
 phrasing docs/re/interface.md 175
@@ -371,8 +371,8 @@ line docs/re/character.md 31
 line docs/re/containers.md 32
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
-line docs/re/drawing.md 128
-line docs/re/effects.md 606
+line docs/re/drawing.md 127
+line docs/re/effects.md 585
 line docs/re/equipment.md 14
 line docs/re/fight.md 211
 line docs/re/horses.md 48
@@ -413,7 +413,7 @@ seen docs/re/containers.md 34
 seen docs/re/cursor.md 19
 seen docs/re/daynight.md 5
 seen docs/re/drawing.md 79
-seen docs/re/effects.md 327
+seen docs/re/effects.md 318
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 25
 seen docs/re/interface.md 79

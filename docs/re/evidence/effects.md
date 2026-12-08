@@ -251,3 +251,64 @@ The claims it bears: docs/re/effects.md, "The renderer's wind".
 - From 2.8 to 6.0 s after the order the breath's fires burned on the grass with no cracks on the ground about her; the game's then laid yellow glowing cracks of `FX_GROUNDSTEP` about her feet.
 
 The claims it bears: docs/re/effects.md, "The steps' small fire".
+
+## The Seraphim's puffs probed
+
+**Seen** 2026-12-04 for #4185 in the running original under the driver of #448: `load all-arts-seraphim` at 4133,2657 at 12:00, a goblin of the type 76 held two cells off, the art made, the world paused at a time after the order; a second Frida session at the start `0x7773D0`, the draw `0x776CA0`, the billboards `0x761B00` and the device's `DrawPrimitive`; `opensacred-game` beside it, its sights read from its save and its base frame with the two sights' meshes hidden alone.
+- Her 21 at 6.0 s: two sights of the style 8, one at each hand, their clocks 7.06 to 7.08 at the rate 1.2, of 45 to 49 particles each; the block's colour `0x505080` and its spread `0x101030`, its buoyancy −30 ± 10, its size 6 ± 2 and its interval 0.025 s, the layer's life −1 and size −6 a second.
+- Each particle's red and green bytes lay within 64 to 95 and its blue within 80 to 174, each at random.
+- At the sights' draw the device held `PARTICLE_GLOW03` as a 64 × 64 surface of A4R4G4B4, texel for texel the converter's master of it (the surface read under a lock); its states the depth tested and not written, `ONE` and `ONE`, the stage's `MODULATE` of the texture and the vertices' colour, linear filtering and no mipmaps, no fog.
+- Each live particle was one quad of the half side its size, square to the view: its corners at ±1 across and ±(0, −0.447, 0.894) up, times its size, from its place (the vertices read); every live particle of a sight drawn in one call.
+- Like particles of the colour (32, 32, 32) and the size 8 stacked at one place over her head added 32 each at the quad's middle until white, and 19,725 each over the frame in the three channels, as a quad of 30.6 pixels a side at the zoom 1 gives (1.915 pixels a unit).
+- The same particles lifted 80 units over her body added 623,000 over the frame against 415,000 in place, the three channels summed, and turned 640 pixels white against 10.
+- A depth test set off through the device at `0x776CA0` changed the frame by some 6% alone.
+- Her 18 at 2.0, 2.4 and 2.8 s: one sight of the style 7 at her right hand, its block's colour `0x505050` and spread `0x303030`, its size 10 ± 5 and interval 0.1 s, the layer's size −6 a second; 4, 9 and 13 particles, each channel of each within 32 to 127: cyan (35, 119, 120), green (72, 113, 46), pink (127, 57, 90) and olive (102, 125, 34) among them.
+- The game's 21 at the same moment: the same counts, sizes, colours and places within the rolls' spread, its light over the same pixels, each cluster's spread on the screen within a pixel of the original's, but 444,000 at her hands against the original's 285,000 and 21% less above them, and 479 pixels white against 8.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".
+
+## The Seraphim's energy bolts' start probed
+
+**Seen** 2026-12-04 for #4185 in the running original under the driver of #448: `load all-arts-seraphim` at 4133,2657 at 12:00, her 1019 made on herself with a goblin held two cells off, a second Frida session at the starts `0x796E10`, `0x790CE0` and `0x7773D0`, timed from the order; four casts; `opensacred-game` beside it.
+- At 1.38, 1.41, 1.42 and 1.48 s after the order one 856 of the variant 2 in `0xFF8080FF` (500 slots, at her sword, the one item in her hands) and the two 844s (200 slots each) started in the same frame, and no cast's sight (791) at all.
+- Frames at 1.3, 1.5, 1.7 and 2.0 s: the sword still in her hand at 1.3 s; at 1.5 and 1.7 s a pale grey-white puff at each hand and a smaller one by her foot at the sword's tip; at 2.0 s the bolts' arcs about her hands, the puffs fading.
+- The game's act came at 1.31, 1.33, 1.35 and 1.36 s after the order in four casts (one at 1.81 s, after a slow start of the art), the sword's sparks and the bursts with it.
+
+The claims it bears: docs/re/effects.md, "The Seraphim's casts".
+
+## The Seraphim's puffs and the crown
+
+**Seen** 2026-12-04 for #4188 in the running original under the driver of #448 and in `opensacred-game` at `a460e255`, both at 1024 × 768 and the zoom 1: `load all-arts-seraphim` at 12:00, a goblin 76 of level 1 held two cells off, her 21 made on herself, at 4133,2657 and at 4133,2660 (`cell 4132,2659` and `go +1,+1`), the world paused 6.0 s after the order.
+In the original a second Frida session at the start `0x7773D0` read and moved every live particle of the two sights; in the game the sights' meshes were moved over Bevy's remote protocol and their particles read from a save.
+Frames with the sights in place, moved 300 units toward the viewer along the line of sight (500 of the game's world), lifted 80 units, and put out or hidden for the base; the light each frame's rise in red, green and blue over its base in a box of 160 × 290 pixels about her and the lift, per unit of the particles' sizes squared times their three colour bytes; four runs at 4133,2660 and two at 4133,2657 in each game.
+- In both games she faced as at the load and stood alike at 6.0 s: in the original her facing `(1.12, 1.12, 0)` before and after, `0x44DBF0` not called for her.
+- At 4133,2660: moved toward the viewer the original's sights kept 1.00 of their lifted light and the game's 0.99; in place the original's shed 1.54 per unit (1.52 to 1.57) and turned 545 pixels white (464 to 650), the game's 1.49 (1.37 to 1.58) and 507 (457 to 569); in place 0.93 and 0.92 of their light moved before her in the two games.
+- The original's puffs at 4133,2660 were bright white cores in pale blue-violet halos, as the game's.
+- At 4133,2657 the crown of the tree on her right lay over her whole figure in the original, its veil dimming her own colours: moved toward the viewer the original's sights kept 0.69 of their lifted light and the game's 0.96; in place the original's shed 1.11 per unit and turned 12 pixels white, the game's 1.46 and 425; lifted 80 units, some 137 pixels up the screen, 1.73 per unit against 1.75.
+- Her 1019's two 844 bursts held 1.55 s after the order, their sparks alone moved or put out and their comets' glows kept in the base, the game's Seraphim turned to the original's facing first, the ages by the sparks' life: at 4133,2660 at 0.18 to 0.22 s, lifted, the original's added 882,000 and 911,000 in the box against the game's 887,000 and 925,000; in place they turned 736 and 754 pixels white against 756 and 784, and kept 0.90 and 0.96 of their light moved toward the viewer against 0.91 and 0.92; two runs of the original's and three of the game's near those ages.
+- At 4133,2657 the original's bursts turned 40 pixels white against the game's 524.
+
+The claims it bears: docs/re/effects.md, "The casts' sights" and "The Seraphim's casts"; docs/re/drawing.md, "The effects under a faded tree".
+
+## The Seraphim's bursts over her figure
+
+**Seen** 2026-12-04 for #4196 in the running original under the driver of #448 and in `opensacred-game` of #4188's build, both at 1024 × 768 and the zoom 1: `load all-arts-seraphim` at 12:00, `cell 4132,2659` and `go +1,+1` to 4133,2660, where no crown lies over her, a goblin 76 of level 1 held two cells off, her 1019 made on herself, the game's Seraphim turned to the original's facing first; the world paused so that the 844s' sparks were 0.13 to 0.33 s old in twelve runs of the original's and 0.07 to 0.25 s old in fifteen of the game's.
+In the original a second Frida session at the starts `0x790CE0` and `0x796E10` read and moved every live particle of the two 844s and of the 856 apart, and logged at each run of `0x790680` each 844's place and its sparks' mean place; in the game the sights' meshes were hidden or moved over Bevy's remote protocol and their particles read from a save.
+Frames with all in place, with the 856 put out, with the 844s' sparks then moved toward the viewer or lifted 80 units, with both put out for the base, with the 856 back alone, and with it moved toward the viewer, alone and under the 844s' sparks; the light each frame's rise over its base in #4188's box, in thousands.
+- With the 856 put out the 844s' sparks added in place 706 to 783 in the original at 0.18 to 0.22 s against 661 to 757 in the game at 0.185 to 0.202 s, moved toward the viewer 752 to 818 against 704 to 801, lifted 899 to 964 against 863 to 932; at 0.166 s in each, 647, 693 and 867 against 653, 693 and 859.
+- Over the 856 in place they kept 0.61 to 0.67 of that light in the original and 0.68 to 0.74 in the game, 455 to 520 against 469 to 546; over the 856 moved toward the viewer 0.58 in the original (one run at 0.2 s) and 0.56 to 0.60 in the game (four runs).
+- Under their footprint the original's 856 held 1,907 to 2,196 pixels' channels at 250 or more and the game's 1,398 to 1,805.
+- The 856's own light in place was 683 to 740 in the original and 569 to 666 in the game; per square unit of its sparks' sizes 0.20 to 0.25 in the original (six runs, 0.2 to 0.33 s) and 0.16 to 0.20 in the game (nine runs); moved toward the viewer 0.222 in the original at 0.2 s and 0.212 to 0.229 in the game.
+- In place the original's 856 kept 0.90 to 0.99 of its light moved toward the viewer (six runs) and the game's 0.75 to 0.79 (four runs).
+- The original's glare at her right hip spread over her hip and thigh, where the game's stopped at her body's outline, and the game's glare at her foot was cut on the side of her leg.
+- In the original's twelve runs her hands stayed within 3 units of the burst's place until 0.25 to 0.3 s after it and then moved 16 to 18 units by 0.45 to 0.5 s, while the sparks' mean place moved 2 to 5 units, 13 to 15 behind the hand.
+
+The claims it bears: docs/re/effects.md, "The Seraphim's casts".
+
+## The Daemon's 66, 65 and 64 at two cells
+
+**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original and in `opensacred-game`: `load all-arts-daemon` at 12:00, a goblin warrior 76 of level 1 held two cells off, the spell at the level 1 on it, frames from 0.2 to 6.0 s after the order; at 4133,2657, and at 4133,2660 by `cell 4132,2659` and `go +1,+1`.
+- At 4133,2657 the original's Daemon faced left after the load where the game's faced the camera, and the crown of the tree on her right lay over her in the original alone; the game's black puffs of 66 at her hands covered 1.5 to 2 times the original's dark pixels, and its fire trails of 65 and 64 looked a third of the original's one wide arc.
+- At 4133,2660, under no crown, both facing the camera: the puffs of 66 darkened 3.8, 8.9, 10.2 and 7.7 thousand pixels anew in the original at 0.5, 0.9, 1.4 and 2.0 s against 4.2, 9.4, 10.6 and 8.7 thousand in the game, their summed darkening within 3%; 65's and 64's trails were the same two curls and upright column of flame in both, of one size and time.
+
+The claims it bears: docs/re/effects.md, "The casts' sights".

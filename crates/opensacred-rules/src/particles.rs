@@ -7318,8 +7318,8 @@ impl MultiShot {
     /// A run of `dt` seconds, the hand at `hand` in the models' frame: its burst at its first, from
     /// the hand's place then, its sparks aged where they stand in the world and pulled toward the
     /// hand's place of the moment (`0x7640C0` applies a layer's pull to every system toward its
-    /// place, #2198; docs/re/effects.md, "The bursts over her figure, measured"), its comets'
-    /// angle on by 5 radians a second, wrapping.
+    /// place, #2198; docs/re/effects.md, "The bolts' sparks in the world"), its comets' angle on
+    /// by 5 radians a second, wrapping.
     pub fn update(&mut self, dt: f32, hand: [f32; 3], dice: &mut impl Dice) {
         let from = *self.from.get_or_insert(hand);
         self.hand = hand;
