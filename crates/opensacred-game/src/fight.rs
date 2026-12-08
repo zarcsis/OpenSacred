@@ -1384,6 +1384,9 @@ fn weigh(
         blow.share = rules.multi_shot_share(share, multi.whole);
     }
     blow.weapons = factor;
+    // The second big demon strikes with half its words (`0x56C386`).
+    blow.words =
+        opensacred_rules::fight::words_factor(striker.mind.map_or(0, |mind| mind.creature));
     // The six sets' last bonuses: the strike's whole damage times the difficulty's factor
     // (`0x56D0C9`, `set_bonuses::WHOLE_DAMAGE`; #1727).
     if let Some(times) = striker
@@ -1391,6 +1394,10 @@ fn weigh(
         .and_then(|holding| holding.0.sets.whole_damage)
     {
         blow.weapons *= f64::from(times);
+    }
+    // Set 62's flag: the defender's physical resistance cut (`0x56C825`).
+    if let Some(holding) = striker.holding {
+        blow.physical_cut = holding.0.sets.physical_cut();
     }
     // The hero's sets against the undead, the dragons and the demons: each kind's damage
     // through the resistances (`0x56CA85`…, #1727).
@@ -2273,7 +2280,7 @@ fn death(
     let bonus = if gains.bonus == Bonus::None {
         0.0
     } else {
-        items_experience(holding_of, attributes_of) + potions::mentored(&killer)
+        killers_bonus(holding_of, attributes_of, &killer)
     };
     let worth = struck
         .worth
@@ -2815,6 +2822,20 @@ pub fn kill(
     Ok(lines)
 }
 
+/// The shares of a kill's base experience that its killer earns more (`0x57D860`'s bonuses, in
+/// their order): its items' effect 843 ([`items_experience`]), its sets' flag
+/// (`opensacred_rules::set_bonuses::Stats::kill_share`) and its blue potions' of `effects`
+/// (`potions::mentored`).
+fn killers_bonus(
+    holding: Option<&Holding>,
+    attributes: [f32; 6],
+    effects: &[opensacred_rules::fight::Effect],
+) -> f32 {
+    items_experience(holding, attributes)
+        + holding.map_or(0.0, |holding| holding.0.sets.kill_share())
+        + potions::mentored(effects)
+}
+
 /// The share of a kill's base experience that the items of the hero of `holding`, of the stored
 /// attributes `attributes`, earn it more, their effect 843
 /// (`opensacred_rules::fight::items_experience`, #2805); none without them.
@@ -2850,7 +2871,7 @@ impl<'a> Slayer<'a> {
         Self {
             banished: potions::banishes(effects),
             bonus: (
-                items_experience(holding, attributes_of(combat)) + potions::mentored(effects),
+                killers_bonus(holding, attributes_of(combat), effects),
                 sets.map_or(0.0, |sets| sets.experience()),
             ),
             sets,

@@ -495,8 +495,9 @@ pub fn experience_of(worth: [u16; 2], level: u32, hero: u32, rules: &Rules) -> u
 /// effect 843 ([`items_experience`]) and the values of its blue potions' effects (the effect 33
 /// of the whole value 5, at `0x57DC62`; `potions::mentored`); and its sets' share `sets`, by
 /// which the experience grows after the levels' weighing (`0x57DDE3`,
-/// `set_bonuses::Stats::experience`, #1727). The others (the stats' `+0x4F0` bit `0x800000`'s,
-/// #4410, and a network game's team's) are not followed.
+/// `set_bonuses::Stats::experience`, #1727). The killer's bonuses take the share of its sets'
+/// flag `set_bonuses::EXPERIENCED` (`set_bonuses::Stats::kill_share`) between the items' and the
+/// potions'; a network game's team's is not followed.
 pub fn experience_with(
     [a, b]: [u16; 2],
     level: u32,
@@ -3371,6 +3372,12 @@ pub fn art_bonuses(base: &Base, level: u32, holds: &Holds) -> Vec<(u16, u16)> {
 pub const CONCENTRATION: u32 = 845;
 /// The item effect `848_Agilitat`, which raises `A`'s and `D`'s multipliers.
 pub const AGILITY: u32 = 848;
+/// The item effect that raises every kind's resistance factor by a hundredth of its value
+/// (`0x57AAF7`).
+pub const RESISTANCES: u32 = 847;
+/// The item effect that raises every kind's first damage multiplier by a hundredth of its value
+/// (`0x57AC29`).
+pub const DAMAGES: u32 = 860;
 
 /// The bonus of the items of `holds` to every weapon art of a creature of `base` at level `level`
 /// (`0x5796A0` at `0x57A9E3`): each slot of the effect [`CONCENTRATION`] that holds for it, its
@@ -4307,8 +4314,8 @@ pub fn combat_with(
     }
     // The items' own damage, resistances, `A` and `D`, and their bonus slots (`0x5796A0`, #490):
     // 801 to 804 a kind's damage (with the condition's bit 15, its resistance), 805 to 808 a
-    // hundredth to one of its multipliers or its resistance's factor, 809 and 810 to those of `A`
-    // and `D`, 848 to both, 811 the attack speed, 812 the pace, 815 to 820 the attributes, by the
+    // hundredth to one of its multipliers or its resistance's factor, 847 and 860 to every kind's,
+    // 809 and 810 to those of `A` and `D`, 848 to both, 811 the attack speed, 812 the pace, 815 to 820 the attributes, by the
     // attributes before them; the loop passes the other effects by.
     // `A` and `D` and their multipliers as the recomputation stores them (`+0x5A`, `+0x5E`, `+0xE6`,
     // `+0xEA`): each item's `A` and `D` times the row's 100 per cent, then its bonuses.
@@ -4317,7 +4324,6 @@ pub fn combat_with(
     // The four arrays of multipliers (docs/re/fight.md, "The multipliers' arithmetic"): `p` the
     // first damage multipliers (`+0x96`), `w` the second (`+0xA6`), `s` the spells' (`+0xB6`) and
     // `r` the resistances' factors (`+0xD6`).
-    // Not followed (#4549): the items' effects 847 and 860 add to `r` and `p` for every kind.
     let mut p = [0.0_f32; KINDS];
     let mut w = [0.0_f32; KINDS];
     let mut s = [0.0_f32; KINDS];
@@ -4363,6 +4369,16 @@ pub fn combat_with(
                         _ => &mut p,
                     };
                     if let Some(times) = kind(805).and_then(|kind| to.get_mut(kind)) {
+                        *times = raised(*times, value);
+                    }
+                }
+                RESISTANCES => {
+                    for times in &mut r {
+                        *times = raised(*times, value);
+                    }
+                }
+                DAMAGES => {
+                    for times in &mut p {
                         *times = raised(*times, value);
                     }
                 }
@@ -4951,6 +4967,12 @@ pub struct Blow {
     /// The factor of each kind's damage let through its resistance: the hero's sets against the
     /// kind of the creature struck (`0x56CA85`…, `set_bonuses::Stats::against`, #1727), else 1.
     pub kinds: [f32; KINDS],
+    /// The factor of each of the four damage words after the attack record and the fixed
+    /// branch's raise ([`words_factor`]).
+    pub words: f64,
+    /// The factor of the defender's physical resistance: the attacker's sets' flag
+    /// `set_bonuses::CUTS_PHYSICAL` (`set_bonuses::Stats::physical_cut`, `0x56C825`), else 1.
+    pub physical_cut: f64,
     /// The defender's effect 866 and its gold, which may pay the strike's damage
     /// ([`gold_for_health`], #1779), none where it has neither.
     pub gold: Option<(f32, u32)>,
@@ -4970,6 +4992,8 @@ impl Default for Blow {
             weapons: 1.0,
             cap: None,
             kinds: [1.0; KINDS],
+            words: 1.0,
+            physical_cut: 1.0,
             gold: None,
             stun: None,
         }
@@ -5384,6 +5408,24 @@ pub fn weapon_comment(landed: &Landed, total: u32, most: u32) -> Option<u8> {
     comment_kind(landed, total, [|d, r| d < r, |d, r| d <= r])
 }
 
+/// The type of the second big demon, whose strikes take [`HALVED_WORDS`] per cent of their
+/// damage words (`0x56C386`).
+pub const HALVED_WORDS_TYPE: u32 = 94;
+/// The per cent of its damage words that a strike of [`HALVED_WORDS_TYPE`] keeps (the float at
+/// `0x8907D0`).
+const HALVED_WORDS: f32 = 50.0;
+
+/// The factor of the four damage words of a strike by an attacker of the type `creature`, in the
+/// tail that the fixed branch and the attack record's branch share (`0x56C30A`): [`HALVED_WORDS`]
+/// times the float 0.01 for [`HALVED_WORDS_TYPE`], at 53 bits (`0x56C386`–`0x56C3ED`), else 1.
+pub fn words_factor(creature: u32) -> f64 {
+    if creature == HALVED_WORDS_TYPE {
+        f64::from(HALVED_WORDS) * HUNDREDTH
+    } else {
+        1.0
+    }
+}
+
 /// The kind of the poison's damage, the last of [`KINDS`].
 const POISON: usize = 3;
 /// The fire's place among the kinds of damage.
@@ -5392,10 +5434,17 @@ const FIRE_KIND: usize = 1;
 /// A strike's damage once it lands: each kind's rolled and let through by its resistance, less
 /// the damping, summed, and what the sum takes off the health ([`taken`]).
 fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice) -> Landed {
-    let rolled = roll_damage(&attacker.damage, blow.rolled, rng);
+    let mut rolled = roll_damage(&attacker.damage, blow.rolled, rng);
+    if blow.words != 1.0 {
+        rolled = rolled.map(|d| stored(f64::from(d) * blow.words));
+    }
+    // The attacker's flag cuts the physical resistance after the difficulty's damping and
+    // before the kinds' damages (`0x56C825`–`0x56C89A`), the product stored as a float.
+    let mut resistance = defender.resistance;
+    resistance[0] = stored(f64::from(resistance[0]) * blow.physical_cut);
     let through: Vec<f32> = rolled
         .iter()
-        .zip(defender.resistance)
+        .zip(resistance)
         .zip(defender.damping)
         .zip(blow.kinds)
         .map(|(((&d, r), damping), times)| {
@@ -5408,9 +5457,9 @@ fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice)
         damage,
         paid,
         stunned,
-        poison: [rolled[POISON], defender.resistance[POISON], through[POISON]],
+        poison: [rolled[POISON], resistance[POISON], through[POISON]],
         rolled: std::array::from_fn(|k| rolled.get(k).copied().unwrap_or(0.0)),
-        resistance: defender.resistance,
+        resistance,
         through: std::array::from_fn(|k| through.get(k).copied().unwrap_or(0.0)),
     }
 }
@@ -6128,6 +6177,10 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
     whole_f64(scaled.max(1.0))
 }
 
+/// The per cents of its most health that a wearer of set 40's flag has (`set_bonuses::HEALTHIER`;
+/// `0x565B51`–`0x565B7D`).
+pub const SET_HEALTH: u32 = 104;
+
 /// The most health of a creature of `Creature.pak`'s base bytes `base`, level `level` and class
 /// `class` (`0x5658F0`): with `a` and `b` the bytes 0 and 3, `S = a + b + (L − 1)a/10 + (L − 1)b/10`
 /// truncated and `g = 1.5 + G · max(0, 60 − a − b)`, `⌊S^g · (a0 + a3)/S · 10/31⌋`, 100 for 0,
@@ -6150,7 +6203,7 @@ pub fn most_health(
 ) -> u32 {
     health_spent(
         (base.attribute(0), base.attribute(3)),
-        0.0,
+        (0.0, false),
         level,
         health_raise(skills, rules),
         rank,
@@ -6190,7 +6243,7 @@ pub fn hero_health_held(
     let points = health_points(base, level, holds);
     health_spent(
         (base.attribute(0), base.attribute(3)),
-        points,
+        (points, holds.sets.healthier()),
         level,
         health_raise(skills, rules),
         1.0,
@@ -6211,7 +6264,7 @@ pub fn most_health_held(
 ) -> u32 {
     health_spent(
         (base.attribute(0), base.attribute(3)),
-        health_points(base, level, holds),
+        (health_points(base, level, holds), holds.sets.healthier()),
         level,
         health_raise(skills, rules),
         rank,
@@ -6247,13 +6300,15 @@ const HEALTH_EXPONENT: f32 = 0.003_996_323_3;
 /// precision as the client's FPU computes it: the exponent's factor a float, the rest doubles.
 fn health_of(base: [u8; 6], level: u32, raise: Option<f64>, rank: f32, factor: f64) -> u32 {
     let bases = (u32::from(base[0]), u32::from(base[3]));
-    health_spent(bases, 0.0, level, raise, rank, factor)
+    health_spent(bases, (0.0, false), level, raise, rank, factor)
 }
 
-/// [`health_of`] of the base bytes 0 and 3 `bases`, with `spent` points added to `a0 + a3`.
+/// [`health_of`] of the base bytes 0 and 3 `bases`, with `spent` points added to `a0 + a3`, and
+/// [`SET_HEALTH`] per cent of it after the rank's factor where `healthier` (set 40's flag,
+/// `set_bonuses::HEALTHIER`).
 fn health_spent(
     (b0, b3): (u32, u32),
-    spent: f64,
+    (spent, healthier): (f64, bool),
     level: u32,
     raise: Option<f64>,
     rank: f32,
@@ -6282,6 +6337,12 @@ fn health_spent(
         most
     } else {
         (most * f64::from(rank)).trunc()
+    };
+    // Set 40's flag, `⌊104·m/100⌋` in integers, on every difficulty (`0x565B51`–`0x565B7D`).
+    let most = if healthier {
+        (most * f64::from(SET_HEALTH) / 100.0).trunc()
+    } else {
+        most
     };
     let most = if most <= 0.0 { 100.0 } else { most };
     #[expect(

@@ -8,7 +8,7 @@ Distances are in world units, 53.66563 a cell; "straight" is the distance of `0x
 Status: **confirmed** on the code unless marked otherwise; where it says so, also by the vectors that `opensacred-oracle` records by running the functions themselves (docs/03 §3.4).
 The creature's fields are those of docs/re/ai.md: the AI's state `+0xFC` (sub-state `+0xFE`), the action's `+0x150` (`+0x152`), the target `+0x104`, the gait `+0x1F8` (1 walk, 2 run), the level `+0x3FE`.
 The balance's values are named by their keys and read from the image of `bin/Balance.bin` (docs/02 §6.3, `tables/balance.ron`); the difficulty is the int `0x182EE44`, 0 to 4, bronze to niobium ("The difficulty" below), and a balance row of six takes the sixth value for 0, else the value `0x182EE44 − 1`.
-Implemented in `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`), `opensacred-game` (`ai`, `arrows`, `attack`, `bodies`, `choice`, `crowd`, `debug`, `doors`, `fight`, `followers`, `game`, `health_rings`, `hero`, `hero_defence`, `hit_clips`, `hurled`, `knock_down`, `lens_creatures`, `level_sparks`, `npcs`, `rank_symbols`, `splits`, `terrain`, `undead`), `opensacred-oracle` (`fight`, `main`) and `opensacred-rules` (`arrows`, `arts`, `drops`, `fight`, `fight/rare`, `fight/split`, `kills`, `minds`, `particles`, `quests`, `set_bonuses`, `spells`, `undead`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`), `opensacred-game` (`ai`, `arrows`, `attack`, `bodies`, `choice`, `crowd`, `debug`, `doors`, `fight`, `followers`, `game`, `health_rings`, `hero`, `hero_defence`, `hit_clips`, `hurled`, `knock_down`, `lens_creatures`, `level_sparks`, `npcs`, `rank_symbols`, `splits`, `terrain`, `undead`), `opensacred-oracle` (`fight`, `main`) and `opensacred-rules` (`arrows`, `arts`, `drops`, `fight`, `fight/rare`, `fight/split`, `fight/tests/multipliers`, `kills`, `minds`, `particles`, `quests`, `set_bonuses`, `spells`, `undead`) (generated from the code's citations of this note).
 
 ## Who fights: the test of the levels
 
@@ -834,7 +834,15 @@ Each record adds its holder's items' bonus slots against the opponent's class, t
   Her plain strikes at it met them times 2.5 at `0x43EEE0`, 32.77, 31.77, 0 and 5.81 (docs/re/evidence/fight.md, "A fixed strike on silver and a caster's on bronze").
   **Seen** on silver: the fire smoke 813's strikes from nobody at a goblin warrior of level 10, the words 10, 10, 0 and 0, took the fixed branch with its record's resistances, 9 each (the same entry).
   **Seen** on bronze: an ice elf's lightning at the Seraphim, of the words 19, 0, 74 and 0, and the poison's own strikes it left, of 1 or 2, took the fixed branch and not `0x56BBB8`, `0x43EEE0` taking the words whole, not times `ProzDmg` (the same entry).
-  The fixed branch scales the words only for an attacker that is the local player's creature (the survival's raise, `0x56C1B2`–`0x56C303`, whose part of the set 28 reads the difficulty's factor `f`, `0x56C26B`) and for an attacker of the type 94 (`0x56C386`–`0x56C3F4`, its factor not read).
+  The fixed branch raises the words only for an attacker whose id is the local client's (`0x56C1AC`–`0x56C1C1`), the local hero: each word times `(100 + c·LongivityCombatFactor + s)·0.01` (`0x56C1B2`–`0x56C303`).
+  There `c` is the survival bonus's curve of the survival counter's whole minutes, 0 below one (`0x424650`'s seconds over 60, `0x56C1DA`–`0x56C230`; docs/re/character.md, "The window"), and `LongivityCombatFactor` 0.5 (`0xAD56B0`).
+  And `s` is 10 times the difficulty's factor `f` where the attacker's count of the set 28 (`+0x4F8`, its byte `0x1C`) is 6 or more, else 0 (`0x56C240`–`0x56C2B2`, `f` by `0x182EE44` at `0x56C26B`, the float 10 at `0x89076C`).
+  The rest of the resolution's scaling is a tail that both branches share (`0x56C30A`), which the attack record's branch reaches after its hit test (`0x56C0D1`, `0x56C12E`, `0x56C14B`).
+  In it a struck creature of `+0x200` bit `0x10000` (the effect 54's) whose list holds an effect 54 of a whole value not 0 drops the strike, the answer 0, unless the id that `0x464BD0` (on the scripts' manager `0xAACF80`) gives for that value is the record's word `+0x04`, the weapon's id (`0x56C30A`–`0x56C4AE`; **hypothesis**: a creature that only one named object harms, the value not read).
+  An attacker of the type 94, a big demon, has its four words halved, whatever its strike (`0x56C386`–`0x56C3ED`: 50 at `0x8907D0` times 0.01 at `0x890CB0`).
+  An attacker whose creature's `+0x2B8` has bit `0x20` has each word times a whole per cent rolled in `[⌊v/2⌋, 2v]` (`rand()`, a roll a word; `0x56C3F4`–`0x56C611`), `v` the whole value of the struck one's first effect 31, held to 1 to 120, and 0 where it holds none.
+  The effect 31's adder sets that bit on its bearer's creature (`0x58438A`), and no code clears it (a scan of the code's stores to `+0x2B8`).
+  **Hypothesis**: as read, a creature once under the effect 31 strikes one without it for 0, which the strikes seen by such a creature, as strong as without it, contradict (docs/re/arts.md, "The effects"); a run settles it.
   The levels' weighing (`0x56B787`–`0x56B935`), the resistances' exponent and the four kinds through `0x43EEE0` (`0x56C8D9`–`0x56CA61`) come before and after the split and hold for both branches.
   So do the difficulty's other parts in them: the damping by its column (`0x56C7DE`) and the cut of the physical resistance by an attacker's flag `0x8000000` (`0x56C825`; "What the difficulty changes" below).
   At `0x56C8D9` and the three calls after it, `0x43EEE0` takes the kind's damage of `[esp + 0xD4]`…`[esp + 0xE0]` for `x` and the struck one's resistance of `[esp + 0x154]`…`[esp + 0x160]` for `y`, the record's slots that the block of `ProzRes` scales (`0x56BC3A`–`0x56BC73`) and the fixed branch leaves as they were.
@@ -946,7 +954,7 @@ Its pentagram's kill is **seen** (below).
 The creatures' events' handler (`0x52E590`) takes a creature's event (the virtual table `0x89095C`) of the type 9 by its switch (`0x52EC4F`, the table `0x536C6C`) at `0x52F3C3`, which its log names `ACTION_SUDDEN_DEATH`.
 Of the event it reads the sender (`+0x08`), the killer; `+0x14`, which the destruction takes (below); and `+0x1C`, which makes a soul at 17 alone; no other word.
 A creature in the AI's state 9 takes none of it: of a dying creature's events only `0x111` reaches the switch (`0x52E62B`).
-- A creature of `+0x200` bit `0x10000` takes nothing of it (`0x52F3C3`): the bit is the effect 54's (its adder's case at `0x583164`), which `CreateNPC`'s tag `0x9D` gives its creature (`0x482D48`, `0x485A1A`); what else the effect does (a strike's resolution reads it at `0x56C311`) is not read here.
+- A creature of `+0x200` bit `0x10000` takes nothing of it (`0x52F3C3`): the bit is the effect 54's (its adder's case at `0x583164`), which `CreateNPC`'s tag `0x9D` gives its creature (`0x482D48`, `0x485A1A`); a strike's resolution reads it too (`0x56C311`, "A strike's resolution").
 - Its health (`+0x4D8`) is set to 0 at once (`0x549480(0, 2)` at `0x52F3F7`), its most health kept.
   No strike's resolution (`0x56B130`) runs: no hit chance, no resistance, no damage and no number over it; and nothing tests a boss, a champion, an undead that rises or the mark of `0x6B` by which the strikes leave a creature's health (docs/re/ai.md, "The scripts' hired followers").
 - Where the sender is a creature (`0x5FE000` and the cast to `cCreature`, `0x84A961`, at `0x52F414`), its killer:
@@ -1435,7 +1443,9 @@ Its level, experience, stats and the 19 slots of what it holds and wears stay.
 Every reference to the difficulty in the code is listed; **confirmed** by code unless marked otherwise.
 
 The difficulty is the int `0x182EE44`, 0 bronze, 1 silver, 2 gold, 3 platinum and 4 niobium.
-The choice of the hero sets it as Start Game or the import starts a game (`cUI_Character::executeAction`, `0x70D6E0`, its `SINGLE_GO` and `IMPORT_DO`), from the choice of its difficulty's box; the network's screens and messages set it too (`0x701280`, `0x6FAC30`, `0x71C600`, `0x7D8950`, the server's preconfigured level `NETWORK_PRECONFIG_LEVEL`), and a case of `0x67A7A0` at `0x684799` (not read).
+The choice of the hero sets it as Start Game or the import starts a game (`cUI_Character::executeAction`, `0x70D6E0`, its `SINGLE_GO` and `IMPORT_DO`), from the choice of its difficulty's box; the network's screens and messages set it too (`0x701280`, `0x6FAC30`, `0x71C600`, `0x7D8950`, the server's preconfigured level `NETWORK_PRECONFIG_LEVEL`).
+The sound manager's event handler (`0x67A7A0`) writes it too, from its third argument, in the case of the sound event (12, 9) (`0x684799`: the kind's table `0x684988`, the index 11, then the sub-kind's `0x685224`, the index 8), and only where the sound runs (`0xA1CD68`, `0x67A7AE`).
+No code posts that event: of the 154 calls of `0x67A7A0`, all direct and none through a table, the 19 of the kind 12 push the sub-kinds 1 to 8 (a scan of the calls' pushes), so that the case is never reached, in a single player's game or a network one.
 A save keeps it in its header (docs/re/saves.md), and the load (`0x61B6F0`) sets it from the save at `0x61BA4A`, or at `0x61BA3B` on a path through `0x7ED9C0` (not read).
 **Seen**: a save made on silver, loaded from a game on bronze, reached `0x61BA4A` alone of the int's 14 writers and ran on silver, and a save made on bronze, loaded from a game on silver, ran on bronze (docs/re/evidence/fight.md, "A fixed strike on silver and a caster's on bronze").
 
@@ -1476,7 +1486,7 @@ The items and the drops: the magic bonus times `f` and the term of the damage's 
 
 The AI: the test of the levels by the creature's level on bronze's scale (`0x542B20`); the marked creatures' specials (docs/re/ai.md, "The creatures' spells" and "The Underworld's bosses' specials"), their chances times 20, 60, 80, 100 or 130 per cent (`0x4D4E50`); three chances of the melee state by `f` and a test of the target's level plus `2·d + 2` (`0x4E0300`).
 
-The scripts: the `IF` tags `0x96` to `0x9A` hold on bronze to niobium, and `0x9B` and `0x9C` test the hero's quest bit of the current difficulty, a number, set and clear, which `HeroQBit` sets and clears (`0x4987B0`, `0x49B840`, `0x49C160`); the quests give a reward once by them (`_9C`, then `HeroQBit` set).
+The scripts: the `IF` tags `0x96` to `0x9A` hold on bronze to niobium, and `0x9B` and `0x9C` test the hero's quest bit of the current difficulty, a number, set and clear, which `HeroQBit` sets and clears (`0x4987B0`, `0x49B840`, `0x49C160`; their five sets, a difficulty each, in docs/re/saves.md, "The hero's quest bits"); the quests give a reward once by them (`_9C`, then `HeroQBit` set).
 
 The interface shows the difficulty's name (`0x6C6C50`); the music of foes far above the hero (`MUSIC_WRONGLEVEL`, 6569) starts where their mean level stands above the hero's by more than 10, 15, 20, 25 or 30 from bronze to niobium (`0x68BEA0`, docs/re/sound.md, "The fights' music and jingles").
 
@@ -1705,7 +1715,9 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - An arrow shot from the ground through an open door at a creature on the floor 1 inside, not seen; and whether the bolts (875) pass through `0x5FCCB0` as the arrows do ("Across a building's levels").
 - What the object flag `+0x14 & 4` that the arrows' gather skips is (`0x5FFED3`; "The archers").
 - Which of the Wood Elf's spells' strikes carried the multi-shot's factor, and her plain arrow's factor under the effect, not probed ("The archers").
-- The attacker's own factors of `+0x4F0` bits `0x7C2` (`0x56D0C9`–`0x56D11E`), the shot's weapon factors (`0x56D219`–`0x56D47A`) and the type 94's factor of the fixed branch (`0x56C386`, the float `0x8907D0`), not read ("A strike's resolution").
+- The attacker's own factors of `+0x4F0` bits `0x7C2` (`0x56D0C9`–`0x56D11E`) and the shot's weapon factors (`0x56D219`–`0x56D47A`), not read ("A strike's resolution").
+- What the effect 54's whole value names, by which a creature drops the strikes of all but one object (`0x56C45E`–`0x56C4AE`; "A strike's resolution").
+- Whether a creature once under the effect 31 strikes one without it for 0, as the code reads (`0x56C3F4`, `0x58438A`): the hero after a barrel's effect 31, her strikes at a goblin probed at `0x56C3F4` and `0x56C611` for her creature's `+0x2B8` and the four words ("A strike's resolution").
 - Which strikes take the blend 0.5 (`0x4E6128`, `0x4E62D9`, `0x4E6474`) and when an NPC's strike counts as chained (`0x4E775A`'s case; "The strikes' blends").
 - What the flag of `0x4E4B63` is, which chooses `0x4DBAD0` over `0x44DD90` for the Ctrl click's turn (**hypothesis**: the mount's turn, docs/re/horses.md, "The mount's turns"; "The hero's attack").
 - What `0x547060` answers, the flag that bars the held chain (**hypothesis**: a rider's; "The hero's attack").
