@@ -1087,6 +1087,7 @@ fn engage(
             .set_speed(played);
         // Over the clip of an art that has let it go, which ends with it.
         if playing.is_some() {
+            debug!("attack: the hero's strike takes the action from its art");
             crate::making::end_art(&mut commands, hero);
         }
         attack.asked = false;
