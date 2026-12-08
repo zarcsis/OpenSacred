@@ -16,3 +16,131 @@ Its frames show his hands' green sparks alone at 1.3 and 1.4 s, a bright green d
 `tools/game/arts.py capture` of the original the same day (#4119's time base, the goblin held, 1099 made 4 s before): its frames show his hands' sparks alone at 1.4 s, the ring about the goblin at 1.7 s, and the ring widest and faint at 2.0 s.
 
 The claims it bears: docs/re/effects.md, "The ring of poison".
+
+## The level-up's sparks: the Dwarf's frames beside the game's
+
+**Seen** in the frames of #4094, filed 2026-12-03: the original under the driver of #448 beside `opensacred-game`, the Dwarf's level-up at 4133,2657 at the zoom 1, frames from 0.2 s to 0.9 s after it.
+The original's sparks were a pale see-through shell about the figure, rounder and some 10 to 20 pixels larger than its outline, its rim brightest, the Dwarf's own colours showing through its middle; the game's were an opaque, saturated yellow over the whole figure, hugging its outline.
+Measured on the issue's frame at 0.2 s over the figure: of the yellow pixels, 58 were near white (red 250 and green 240 or more) in the original against 5,053 in the game, their mean (190, 181, 84) against (239, 222, 82).
+
+The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The level-up's sparks in three facings
+
+**Seen** 2026-12-04 for #4094 in the running original under the driver of #448: `load all-arts-dwarf` at 4133,2657 at 12:00, the zoom 1; in each of three facings in turn (`go +3,-3`, `go -3,+3` and `go +3,+3`, each followed by 3 s standing) the console's `level 2`, frames at 0.1, 0.2, 0.3 and 0.5 s after it.
+In each facing the yellow shell followed his outline as that facing showed it, its rim brightest and a little outside the figure, fainter at 0.5 s with his colours through it.
+So the sparks' figure turns with him: their points are not an unturned figure of the model's own frame.
+
+The claims it bears: docs/re/effects.md, "The emission at a figure"; docs/re/effects.md, "The level-up's sparks".
+
+## The models' states' world transforms
+
+**Seen** 2026-12-04 for #4160 in the running original under the driver of #448: the Dwarf at the arena with a goblin beside him; probes in the model's draw `0x405C90` at `0x405ECA` and `0x405EFA` over a frame.
+At `0x405ECA` each of the frame's eight rendering states had its matrix's flag 1, and at `0x405EFA` the matrix handed to `SetTransform` was the identity for all eight; the product's branch (`0x405EE6`) was never reached.
+The eight states: the goblin's of 1,408, 1,006 and 130 vertices; the Dwarf's of 1,017, 584 and 110; his goggles' of 204; and one of 85, his warhammer by its count (its mesh in the converter's master has 94 vertices, 85 distinct).
+
+The claims it bears: docs/re/drawing.md, "The models"; docs/re/effects.md, "The emission at a figure".
+
+## The level-up's sparks' points on the Dwarf
+
+**Seen** 2026-12-04 for #4094 in the running original under the driver of #448: `load all-arts-dwarf`, the console's `level 3`; a probe after the rendering state's lock in `0x767FB0`, at `0x768094`, and one at each spark's place as it is written, at `0x7680E8`.
+The Dwarf's model gave three rendering states of 1,017, 584 and 110 vertices, each vertex three floats (the state's stride, its `+0x34`, 3, the same that the model's draw `0x405C90` reads at `0x405F09`), so `V` 1,711, `N` 500 and the step 3.
+The sparks took every third vertex of the first state, 339, then of the second's first 483 vertices, 161, and none of the third.
+The 500 places lay within 28 units across, 39 deep and from 0 to 54 over the ground about the hero, the first state's from his feet to 47 up and the second's from 13 to 54: his body, then his head and beard, in the world and turned with him.
+The spark of the body's vertex 720, the second of its two position slots that no corner uses, lay half a unit under the ground at his feet.
+His goggles' state of 204 vertices, a worn item drawn after him, was not among them.
+
+The claims it bears: docs/re/effects.md, "The emission at a figure"; docs/re/effects.md, "The level-up's sparks"; docs/re/fight.md, "The hero's levels"; docs/02 §4.5.
+
+## A Granny rendering state's streams read whole
+
+**Seen** 2026-12-04 for #4167 in the running original under the driver of #448: `load all-arts-dwarf`, the console's `level 2`; a second Frida session at `0x768094` reading whole the six streams of each of the Dwarf's three states: the posed positions, the two sources, the posed normals and the indices.
+The texture coordinates of all 1,017, 584 and 110 vertices were those of the render mesh's rule (docs/02 §4.5), vertex for vertex in its order, and the triangles were the passes' rows in order, each with its first two corners swapped: 4,152, 2,472 and 408 indices.
+
+The claims it bears: docs/02 §4.5; docs/re/effects.md, "The emission at a figure".
+
+## The level-up's sparks' light facing the camera
+
+**Seen** 2026-12-04 for #4094 in the running original under the driver of #448 beside `opensacred-game` with #4148, both at 1024 × 768: the Dwarf walked by `go +1,+1` and stood 2.5 s before the console's `level 2`, facing the camera in both; frames at 0.1, 0.3, 0.5, 0.9, 1.3 and 2.6 s after the order.
+The light was each frame's rise in red, green and blue over the frame at 2.6 s, the sparks gone, in a box of 200 × 220 pixels about him, his figure the pixels of that last frame unlike the grass.
+- Over his figure the original's sparks added 1.10, 0.99, 0.84, 0.46 and 0.18 million at 0.1 to 1.3 s, and about it 1.36, 1.14, 0.89, 0.43 and 0.16 million; the game's, each quad then laid 2 world units before its vertex, 1.55, 1.40, 1.21, 0.72 and 0.29 million over it and 1.65, 1.33, 1.05, 0.52 and 0.17 million about it.
+- The pixels near white over his figure (each channel 235 or more) were 261, 181, 124, 47 and 29 in the original against 819, 600, 441, 134 and 22 in the game.
+- In the original the round of his tunic over his left shoulder and arm, the screen's right of his figure, stayed its own pale colour at 0.1 to 0.5 s, a little yellowed, inside a bright rim along its outline, and gained sparks over it only as they shrank, by 0.9 s; the game's was yellow-white over the whole figure from the first frame.
+- The game again, its quads at their vertices' own depths, the same setup: 1.38, 1.23, 1.06, 0.63 and 0.26 million over his figure and 1.59, 1.25, 1.01, 0.50 and 0.15 million about it; near white over it 570, 399, 262, 53 and 6; his goggles, face and beard showing through the sparks.
+- Measured again for #4160 on those frames, the light taken per pixel of each game's figure (9,978 pixels of the box in the game, 9,355 in the original, of the mean colours (99, 87, 57) and (100, 88, 54)): the game's sparks added 1.17, 1.17, 1.19, 1.30 and 1.31 times the original's per pixel over the figure at 0.1 to 1.3 s, and 1.17, 1.10, 1.13, 1.16 and 0.94 times about it (**estimate**).
+
+The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The level-up's sparks' light at matched ages
+
+**Seen** 2026-12-04 for #4167 in the running original under the driver of #448 beside `opensacred-game` at #4160's merge, both at 1024 × 768: the Dwarf walked by `go +1,+1` and stood 2.5 s before the console's `level 2`.
+The original's frames were aged from the burst `0x767FB0` by the traced draw `0x7969CB` of each frame, the game's by the world's times of the frames its `record` wrote, each pair within 8 ms, at 0.12, 0.23, 0.32, 0.53, 0.72, 0.93, 1.13 and 1.33 s.
+The light was each frame's rise in red, green and blue over a frame of its own game at 3.5 s, in a box of 200 × 175 pixels about him less the original's mouse cursor.
+- All the light that the game's sparks added was 1.08, 1.06, 1.04, 1.00, 0.94, 0.89, 0.83 and 0.76 times the original's.
+- Over each game's own figure (the base's pixels unlike the grass, 7,115 in the original and 6,434 in the game, whose figure stood a few pixels lower in the box) 0.96, 0.95, 0.93, 0.89, 0.84, 0.79, 0.74 and 0.71 times, and about it 1.20, 1.18, 1.17, 1.14, 1.09, 1.04, 0.97 and 0.86 times.
+- The original's light fell to 0.66, 0.33 and 0.12 of its first at 0.53, 0.93 and 1.33 s, the sparks' sizes' sum to 0.67, 0.36 and 0.13; the game's to 0.61, 0.27 and 0.08, toward the fall of their areas' sum (0.49, 0.18 and 0.04).
+- The bases stood at another pose than the measured frames, so that these falls are not the sparks' alone ("The level-up's sparks held at known ages").
+
+The claims it bears: none; "The level-up's sparks held at known ages" measures the falls again.
+
+## The level-up's sparks' sizes and life
+
+**Seen** 2026-12-04 for #4167 in the running original under the driver of #448, the setup of "The level-up's sparks' light at matched ages"; a second Frida session on the burst `0x767FB0`, the update `0x7640C0` and the draw `0x7969CB` of the burst's system.
+The burst laid 500 sparks of sizes from 4.0 to 9.96, spread evenly (their mean 6.99), each shrinking by 5 times the update's time, which was the frame's real time (2.017 s of it over 2.0 s of the clock); the system was updated before each draw from the burst's own frame on, and its last spark was gone 2.0 s after the burst.
+
+The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The level-up's sparks held at known ages
+
+**Seen** 2026-12-04 for #4172 in the running original under the driver of #448 beside `opensacred-game`, both at 1024 × 768, the setup of "The level-up's sparks' light at matched ages": the Dwarf at 4134,2658, a step `go +1,+1` from the save's 4133,2657.
+In the original a second Frida session summed the times that the update `0x7640C0` of the burst's system was handed from the burst `0x767FB0` on, and handed it, at the update that would pass the age, the time left and then 0, so that its sparks stood at that age; the driver's `pause on` stood the hero.
+In the game the world paused at about the age after the order.
+In each, a frame, the sparks' sizes read (from the system's particles in the original, from the burst's particles in a save in the game), and the base: a frame with the sparks put out in the original and with the effects' meshes hidden over Bevy's remote protocol in the game.
+Two runs, at 0.12, 0.53, 0.93, 1.33 and 1.6 s and at 0.12, 0.53, 0.93, 1.13 and 1.33 s, the two games' sums of their sparks' squared sizes within a sixth of each other at each age.
+- All the light that the game's sparks added, in the box of 200 × 175 pixels about him or in one of 280 × 218 alike, was 1.00 and 1.06 times the original's at 0.12 s, 0.98 and 0.97 at 0.53 s, 1.15 and 1.08 at 0.93 s, 1.26 at 1.13 s, 1.48 and 1.25 at 1.33 s and 1.04 at 1.6 s.
+- Each game's light fell from its first to 0.61 to 0.64, 0.27 to 0.30, 0.16 and 0.07 to 0.08 in the original and to 0.58 to 0.59, 0.31, 0.19 and 0.10 in the game at 0.53, 0.93, 1.13 and 1.33 s, in both between the fall of the sparks' sizes' sum (0.65 to 0.71, 0.36 to 0.39, 0.24 to 0.25 and 0.14 to 0.16) and that of their squares' (0.46 to 0.53, 0.19 to 0.20, 0.10 and 0.05).
+- Per square unit of the sparks' sizes the game's light was 1.01 and 1.03 times the original's at 0.12 s, 0.99 and 1.08 at 0.53 s, 1.22 and 1.08 at 0.93 s, 1.31 at 1.13 s, 1.27 and 1.22 at 1.33 s and 0.98 at 1.6 s; at 0.12 s 0.91 to 0.96 times over the figure and 1.10 to 1.16 times about it.
+- The pixels near white in the box (each channel 235 or more) were 324 and 285 in the original against 549 and 578 in the game at 0.12 s, 109 and 120 against 297 and 249 at 0.53 s, 22 and 24 against 7 and 11 at 1.33 s, and 19 against none at 1.6 s.
+- The game's frames before the burst in the recording of "The level-up's sparks' light at matched ages" rose 93,000 to 102,000 over that entry's base, half the sparks' light at 1.33 s (**estimate**): its bases' pose made its faster fall.
+
+The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The level-up's sparks held under the crown
+
+**Seen** 2026-12-04 for #4183 in the running original under the driver of #448 beside `opensacred-game` at #4171's merge, the setup of "The level-up's sparks held at known ages" (the Dwarf at 4134,2658, the light in the box of 200 × 175 pixels); three runs held at 0.12, 0.53, 0.93, 1.13, 1.33 and 1.6 s, the two games' sums of their sparks' squared sizes within a seventh of each other at each age.
+- All the light that the game's sparks added was 0.98 to 1.06 times the original's at 0.12 s, 1.00 to 1.10 at 0.53 s, 1.02 to 1.37 at 0.93 s, 1.10 to 1.23 at 1.13 s, 1.13 to 1.37 at 1.33 s and 1.03 to 1.40 at 1.6 s.
+- Per square unit of the sparks' sizes, 0.98, 0.99 and 0.95 times at 0.12 s, 1.05, 1.00 and 1.03 at 0.53 s, 1.19, 1.15 and 1.17 at 0.93 s, 1.21, 1.13 and 1.16 at 1.13 s, 1.21, 1.16 and 1.26 at 1.33 s and 1.22, 1.52 and 1.18 at 1.6 s.
+- The pixels near white were 308, 281 and 304 in the original against 490, 547 and 549 in the game at 0.12 s, 24, 26 and 30 against 16, 6 and 12 at 1.33 s, and 16, 19 and 21 against 3, 1 and 1 at 1.6 s.
+  Of the original's late ones 14 to 19 were its base's own, near white with the sparks put out, at his head (497 to 517 pixels across and 296 to 327 down; his goggles and the top of his beard by their place, **estimate**), where the game's base held 2 or fewer.
+  So the sparks themselves turned 5, 9 and 11 pixels white in the original against 15, 5 and 11 in the game at 1.33 s, and 1, 5 and 2 against 3, 1 and 0 at 1.6 s.
+- In the third run the held sparks were also lifted 80 units over him, clear of his body, some 137 pixels up the screen, and moved toward the viewer along the line of sight, 300 units in the original and 500 of the game's world, before him and on the same pixels, each frame against its base.
+  Lifted, the game's added 1.00, 1.04, 1.10, 1.04, 1.03 and 1.02 times the original's light per square unit at the six ages, in a box of 200 × 190 pixels over him.
+  In place the original's showed 0.58, 0.45, 0.31, 0.27, 0.22 and 0.20 of their lifted light and the game's 0.54, 0.44, 0.32, 0.31, 0.27 and 0.23.
+  Moved toward the viewer the original's added 0.73 to 0.82 of their lifted light per square unit at every age and the game's 0.94 to 0.98: something dimmed the original's before him as well as behind.
+
+The claims it bears: docs/re/effects.md, "The level-up's sparks".
+
+## The level-up's sparks moved before the Dwarf
+
+**Seen** 2026-12-04 for #4183 in the running original alone, the setup of "The level-up's sparks held under the crown"; the second Frida session moved, laid or put out the held sparks of the burst `0x767FB0`, their update `0x7640C0` handed 0.
+- At 1.33 s, moved toward the viewer along the line of sight, they added 0.60 of their light in place at 1 unit back, 1.41 at 1 unit forward, 2.55 at 10 and 3.05 from 30 units on to 300: past 30 units his body hid nothing, and what dimmed them further did not hang on their depth, neither the body's depth test nor the camera's near plane.
+- Held so over four later poses of his idle, their light in place stayed within 0.92 to 0.99 of the first.
+- 300 units toward the viewer and moved 70 units to the screen's right they added 0.38 of their light there unmoved, and moved 70 to the left 1.29; each spark's light there against the same spark's moved to the left was 0.99 on the cloud's left half and 0.64 on its right half.
+- At 1.13 s, 256 sparks of the size 2 laid 300 units toward the viewer on a grid of 18 pixels about him, the rest put out: those left of some 520 pixels across added each the same light (1.00 to 1.04 of the median), and those right of it, but for some in gaps of the leaves, 0.52 within 20 pixels of the point at 514,323, then 0.61, 0.56, 0.50, 0.45, 0.34, 0.24, 0.16 and 0.09 by 20 pixels out to 180.
+  The crown faded about his point with `k` 0 lets through `1 − (50 + 205·d/190)/255` at `d` pixels (docs/re/drawing.md, "The trees about the heroes"), 0.67, 0.59, 0.52, 0.43, 0.33, 0.25, 0.18 and 0.09 at those distances, and more within 20 pixels, where the original fades the corners of its pieces and not the point: within 0.06 from 20 pixels on.
+  That his point lay at 514,323, where the probes of the crown's fade at 4134,2656 found it (docs/re/drawing.md, "The trees about the heroes"), is an **estimate**.
+- So his late sparks lost some quarter of their light to the crown of the tree of a later row on his right, which `0x62FF60` fades about his point and draws after his cell's effects.
+
+The claims it bears: docs/re/drawing.md, "The effects under a faded tree"; docs/re/effects.md, "The level-up's sparks".
+
+## The level-up's sparks with no crown over the Dwarf
+
+**Seen** 2026-12-04 for #4183 in the running original under the driver of #448 beside `opensacred-game` at #4171's merge: the Dwarf at 4133,2660, a step `go +1,+1` from 4132,2659, the rest as in "The level-up's sparks held under the crown"; three runs, the first at the six ages and the two others at 0.93 to 1.6 s, the two games' sums of the squared sizes within an eighth of each other.
+- Per square unit of the sizes the game's light was 0.99 times the original's at 0.12 s, 0.93 at 0.53 s, 0.97, 0.96 and 1.05 at 0.93 s, 0.99, 1.08 and 1.00 at 1.13 s, 1.15, 1.05 and 0.99 at 1.33 s and 0.78, 1.16 and 0.88 at 1.6 s, their means 0.99, 1.02, 1.06 and 0.94 at the last four ages; all the light 0.98, 0.93, 0.99 to 1.19, 0.98 to 1.13, 0.97 to 1.17 and 0.87 to 1.19 times at the six.
+- The sparks' own pixels near white, white in the frame and not in its base, were 664 in the original against 748 in the game at 0.12 s, 232 against 227 at 0.53 s, 49, 30 and 48 against 57, 45 and 67 at 0.93 s, 18, 24 and 16 against 24, 19 and 16 at 1.13 s, 9, 16 and 2 against 8, 15 and 10 at 1.33 s, and 3, 1 and 1 against 2, 1 and 3 at 1.6 s.
+- Lifted, the game's added 0.93 to 1.03 times the original's light per square unit.
+  In place the original's showed 0.69, 0.60, 0.44, 0.38, 0.31 and 0.28 of their lifted light and the game's 0.73, 0.55, 0.44, 0.38, 0.34 and 0.22 in the first run, the two games' shares within 0.06 of each other at every age of the three runs.
+  Moved toward the viewer they kept 0.95 to 0.99 of it in the original and 0.93 to 0.97 in the game.
+- The crown of that tree lies over the Dwarf at 4134,2656 and 4134,2658 and over the Seraphim's whole figure at 4133,2657 (docs/re/effects.md, "The puffs and the crown, measured"), and over neither at 4133,2660.
+
+The claims it bears: docs/re/effects.md, "The level-up's sparks".
