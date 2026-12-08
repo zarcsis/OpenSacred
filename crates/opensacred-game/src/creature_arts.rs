@@ -18,7 +18,9 @@
 //! champion (`0x580A10`), and its strikes carry the art's factor at that level, halved for two
 //! blades (`0x4EA3F0`). An `Attacke` strikes its target at each of its clip's hit points while
 //! the target stands within the two creatures' reach and 45; a `Hardhit` once, at its clip's hit
-//! point or its half, whatever the distance (docs/re/arts.md, "An art in a strike").
+//! point or its half, whatever the distance (docs/re/arts.md, "An art in a strike"). A kick
+//! ([`kick`], #4600) strikes once at its clip's point and may knock a creature back, never the
+//! player's hero (docs/re/arts.md, "The other classes' kicks").
 //!
 //! The minimummy bosses' daggers (#2575, the Gladiator's hurled blades 1013 of a creature): a
 //! volley of the dagger in its hand and 2 to 4 more ([`Volley`]), each thrown a while after it
@@ -79,6 +81,10 @@ impl crate::doings::Saves for Ordered {
 pub struct Makes {
     #[serde(with = "crate::names::required")]
     target: Entity,
+    /// The art it makes, by which a kick knocks and sparks ([`kick`]); 0 in a save that kept
+    /// none, whose kick strikes alone.
+    #[serde(default)]
+    art: u16,
     style: Style,
     level: u32,
     factor: f32,
@@ -196,7 +202,13 @@ fn start(
             Some((_, boon)) => {
                 ScriptClip::boon(slot, action.fixed.then_some(action.rate), boon.point)
             }
-            None => ScriptClip::art(slot, style == Style::Hardhit),
+            // A kick strikes once at its point, where its class's executor has one (#4600).
+            None => match (style, arts::kick_point(kind, class)) {
+                (Style::Kick, Some(point)) => {
+                    ScriptClip::kick(slot, action.fixed.then_some(action.rate), point)
+                }
+                _ => ScriptClip::art(slot, style == Style::Hardhit),
+            },
         };
         if order.art == casts::ICE_DRUIDS_BFG {
             crate::sera_sights::charge_on(&mut commands, entity);
@@ -207,6 +219,7 @@ fn start(
             .insert((
                 Makes {
                     target: order.target,
+                    art: order.art,
                     style,
                     level,
                     factor,
@@ -349,6 +362,130 @@ fn strike(
                 object: false,
             });
         }
+    }
+}
+
+/// The dice of the creatures' kicks' knock-backs.
+#[derive(Resource)]
+struct KickDice(crate::spawning::Rng);
+
+/// Each creature whose kick's clip has passed its point ([`ScriptClip::kick`]), as its class's
+/// executor kicks (the Dark Elf's 1068, `0x506770` at `0x507A6A`; docs/re/arts.md, "The other
+/// classes' kicks", #4600): a roll of 0 to 99 below the kick's chance knocks a creature it kicks
+/// back by the kick's distance, and ends the slide of a player's hero, whom no creature's kick
+/// knocks (the bit `0x40` of `+0x200`, `0x507B57`–`0x507B71`); then its sparks and the strike of
+/// the art's factor at a target that lives. The art ends at its point, its clip playing on.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
+fn kick(
+    mut commands: Commands,
+    makers: Query<(Entity, &Makes, &GlobalTransform), With<npcs::ClipActs>>,
+    targets: Query<(&Health, Option<&Mind>, Has<crate::fight::Pushed>)>,
+    ranks: Query<&fight::Ranked>,
+    (arts_tables, hero, npcs, rules): (
+        Option<Res<crate::arts::HeroArts>>,
+        Option<Res<crate::hero::Hero>>,
+        Option<Res<npcs::Npcs>>,
+        Res<fight::Rules>,
+    ),
+    mut dice: ResMut<KickDice>,
+    (mut hits, mut sparks): (
+        MessageWriter<fight::Hit>,
+        MessageWriter<crate::hit_sparks::Spark>,
+    ),
+) {
+    for (entity, makes, at) in &makers {
+        if makes.style != Style::Kick {
+            continue;
+        }
+        commands.entity(entity).remove::<(npcs::ClipActs, Makes)>();
+        let Ok((health, mind, pushed)) = targets.get(makes.target) else {
+            continue;
+        };
+        if health.current == 0 {
+            continue;
+        }
+        // The chance by the target's level, a player's scaled by the difficulty
+        // (`0x552230(L, 0)`), and the target's alone but for the kick's level in play.
+        let chance = match mind {
+            Some(mind) => arts::knockback_chance(
+                makes.level,
+                (mind.creature, mind.level),
+                crate::making::is_boss(&ranks, makes.target),
+                mind.big,
+            ),
+            None => {
+                let creature = hero.as_deref().map_or(0, |hero| hero.creature);
+                let level = opensacred_rules::fight::scaled_level(health.level, &rules);
+                let big = npcs.as_deref().is_some_and(|npcs| npcs.big(creature));
+                arts::knockback_chance(makes.level, (creature, level), false, big)
+            }
+        };
+        let knocked = u16::try_from(dice.0.below(100)).is_ok_and(|roll| f32::from(roll) < chance);
+        match mind {
+            Some(mind) if knocked => {
+                let left = arts_tables
+                    .as_deref()
+                    .and_then(|tables| {
+                        tables
+                            .tables
+                            .weapon_arts
+                            .iter()
+                            .find(|record| record.id == makes.art)
+                    })
+                    .and_then(|record| arts::knockback(record, makes.level, mind.level))
+                    .map(|left| f32::from(u16::try_from(left).unwrap_or(u16::MAX)));
+                if let Some(left) = left {
+                    debug!(
+                        "creature_arts: {entity}'s kick knocks {} back {left}",
+                        makes.target
+                    );
+                    crate::making::hit_clip(&mut commands, makes.target, left);
+                    commands
+                        .entity(makes.target)
+                        .remove::<(npcs::Walk, npcs::Strikes)>()
+                        .insert(crate::making::Knocked {
+                            by: entity,
+                            from: at.translation(),
+                            left,
+                            held: 0.0,
+                            throw: None,
+                            unheld: false,
+                        });
+                }
+            }
+            // Its distance −1 (`0x507C49`) ends a slide the hero is in (`0x594D59`).
+            None if knocked && pushed => {
+                debug!(
+                    "creature_arts: {entity}'s kick ends {}'s slide",
+                    makes.target
+                );
+                commands
+                    .entity(makes.target)
+                    .remove::<crate::fight::Pushed>();
+            }
+            _ => {}
+        }
+        sparks.write(crate::hit_sparks::Spark {
+            art: makes.art,
+            by: entity,
+            on: makes.target,
+        });
+        debug!("creature_arts: {entity} kicks {}", makes.target);
+        hits.write(fight::Hit {
+            attacker: entity,
+            target: makes.target,
+            share: makes.factor,
+            ranged: false,
+            art: Some(makes.level),
+            fixed: None,
+            kind: fight::Kind::Art,
+            word: fight::Word::None,
+            ward: false,
+            object: false,
+        });
     }
 }
 
@@ -931,9 +1068,10 @@ impl Plugin for CreatureArtsPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(DaggerDice(crate::seed::dice(2575)))
             .insert_resource(ClipDice(crate::seed::dice(3428)))
+            .insert_resource(KickDice(crate::seed::dice(4600)))
             .add_systems(
                 Update,
-                (at_range, start, strike, give, end)
+                (at_range, start, strike, kick, give, end)
                     .chain()
                     .run_if(in_state(crate::game::AppState::InGame)),
             )
@@ -1191,6 +1329,7 @@ mod tests {
                 mind,
                 Makes {
                     target: Entity::PLACEHOLDER,
+                    art: casts::ICE_DRUIDS_BOLTS,
                     style: Style::Bolts,
                     level: 3,
                     factor: 1.0,
@@ -1241,6 +1380,7 @@ mod tests {
         };
         let makes = Makes {
             target: hero,
+            art: casts::ICE_DRUIDS_BOLTS,
             style: Style::Bolts,
             level: 3,
             factor: 1.5,
@@ -1297,5 +1437,161 @@ mod tests {
                 ..volley
             })
         );
+    }
+
+    #[derive(Resource, Default)]
+    struct Sparked(Vec<crate::hit_sparks::Spark>);
+
+    fn sparked(mut sparks: MessageReader<crate::hit_sparks::Spark>, mut sparked: ResMut<Sparked>) {
+        sparked.0.extend(sparks.read().copied());
+    }
+
+    #[test]
+    fn a_creatures_kick_strikes_at_its_point_knocks_a_creature_back_and_never_the_hero() {
+        let kick_art = opensacred_data::tables::WeaponArt {
+            id: 1068,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [0.8, 0.1],
+            value_58: [0.0, 0.0],
+            value_60: [110, 10],
+            value_68: [0, 0],
+            classes: 4,
+            flags: 0,
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::arts::HeroArts {
+                tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: Vec::new(),
+                    weapon_arts: vec![kick_art],
+                }),
+                ..default()
+            })
+            .init_resource::<fight::Rules>()
+            .insert_resource(KickDice(crate::spawning::Rng::of(1, 2, 3)))
+            .init_resource::<Struck>()
+            .init_resource::<Sparked>()
+            .add_message::<fight::Hit>()
+            .add_message::<crate::hit_sparks::Spark>()
+            .add_systems(Update, (kick, collect, sparked).chain());
+        let creature = |creature, level| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (creature, 2),
+            );
+            mind.level = level;
+            (
+                mind,
+                Health {
+                    current: 50,
+                    most: 50,
+                    level,
+                },
+            )
+        };
+        let goblin = app.world_mut().spawn(creature(76, 2)).id();
+        // A type that no kick moves.
+        let unmoved = app.world_mut().spawn(creature(52, 2)).id();
+        let hero = app
+            .world_mut()
+            .spawn((
+                Health {
+                    current: 80,
+                    most: 80,
+                    level: 1,
+                },
+                crate::fight::Pushed {
+                    from: Vec3::X,
+                    left: 200.0,
+                },
+            ))
+            .id();
+        let dead = app
+            .world_mut()
+            .spawn(Health {
+                current: 0,
+                most: 50,
+                level: 2,
+            })
+            .id();
+        let kicker = |target| {
+            (
+                Makes {
+                    target,
+                    art: 1068,
+                    style: Style::Kick,
+                    level: 5,
+                    factor: 1.3,
+                    boon: None,
+                },
+                GlobalTransform::default(),
+                npcs::ClipActs,
+            )
+        };
+        let kickers =
+            [goblin, unmoved, hero, dead].map(|target| app.world_mut().spawn(kicker(target)).id());
+        // An art not a kick keeps its mark for its own system.
+        let other = app
+            .world_mut()
+            .spawn((
+                Makes {
+                    style: Style::Attacke,
+                    ..kicker(goblin).0
+                },
+                npcs::ClipActs,
+                GlobalTransform::default(),
+            ))
+            .id();
+        app.update();
+        // Each kick's art ends at its point; the other's goes on.
+        for kicker in kickers {
+            assert!(app.world().get::<Makes>(kicker).is_none());
+            assert!(app.world().get::<npcs::ClipActs>(kicker).is_none());
+        }
+        assert!(app.world().get::<Makes>(other).is_some());
+        // The living targets struck once each with the art's factor at its level, the dead not.
+        let struck: Vec<_> = app
+            .world()
+            .resource::<Struck>()
+            .0
+            .iter()
+            .map(|hit| (hit.attacker, hit.target, hit.share, hit.art, hit.kind))
+            .collect();
+        assert_eq!(
+            struck,
+            [
+                (kickers[0], goblin),
+                (kickers[1], unmoved),
+                (kickers[2], hero)
+            ]
+            .map(|(by, target)| (by, target, 1.3, Some(5), fight::Kind::Art))
+        );
+        let sparked: Vec<_> = app
+            .world()
+            .resource::<Sparked>()
+            .0
+            .iter()
+            .map(|spark| (spark.art, spark.on))
+            .collect();
+        assert_eq!(sparked, [(1068, goblin), (1068, unmoved), (1068, hero)]);
+        // The goblin of level 2, its chance `100·25/2` past any roll, slides 110 off.
+        let knocked = app.world().get::<crate::making::Knocked>(goblin).unwrap();
+        assert_eq!((knocked.by, knocked.left), (kickers[0], 110.0));
+        assert!(app.world().get::<crate::making::Knocked>(unmoved).is_none());
+        // The hero is knocked by no creature's kick; the roll passed ends its slide.
+        assert!(app.world().get::<crate::making::Knocked>(hero).is_none());
+        assert!(app.world().get::<crate::fight::Pushed>(hero).is_none());
     }
 }
