@@ -8,7 +8,7 @@
 //! gives each primitive whole, so the primitives of one mesh count once (#2763). Its vertices
 //! are its Granny rendering state's, which the converter writes first, in the state's order, a
 //! position that no corner uses at the origin by its own weights, and counts in the mesh's extras
-//! (#4160, #4171; docs/02 §4.5; docs/re/effects.md, "In `opensacred-game`").
+//! (#4160, #4171; docs/02 §4.5; docs/re/effects.md, "The emission at a figure").
 //! The meshes come in the order of the model's nodes, which the converter writes in the order of
 //! the Granny model's rendering states; a burst takes the creature's own model alone, its held
 //! and shouldered items left out as well, which the original draws as models of their own.
@@ -53,7 +53,7 @@ impl ModelPoints<'_, '_> {
     /// The vertices of each mesh of the model at `root` alone, as [`Self::of`] gives them but
     /// its held and shouldered items' left out as well: the model that a burst's start loads
     /// (`0x44FC30`), the Dwarf's body, head and skirt, where the original draws his warhammer as a
-    /// model of its own (#4160; docs/re/effects.md, "In `opensacred-game`", the variant 2).
+    /// model of its own (#4160; docs/re/effects.md, "The level-up's sparks").
     fn own(&self, root: Entity, meshes: &Assets<Mesh>) -> Vec<Vec<Vec3>> {
         self.gathered(root, meshes, |entity| self.carried.contains(entity))
     }

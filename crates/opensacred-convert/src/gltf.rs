@@ -268,7 +268,7 @@ pub fn export(
 
 /// The meshes of `model` that its passes draw, each with its index, in the order of their first
 /// passes: the order of the model's rendering states in the original (`GrannyLockNextRenderingState`
-/// in `0x767FB0` and `0x405C90`; docs/re/effects.md, "In `opensacred-game`", the variant 2;
+/// in `0x767FB0` and `0x405C90`; docs/re/effects.md, "The emission at a figure";
 /// #4160), `DWARF.GRN`'s body, head and skirt, its meshes 2, 0 and 1.
 fn states<'m, 'a>(model: &'m Model<'a>) -> Vec<(usize, &'m Mesh<'a>)> {
     let mut order: Vec<usize> = Vec::new();
