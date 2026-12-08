@@ -943,8 +943,7 @@ fn sell(world: &mut World, opened: &Opened) {
 /// at its place, of its class, its level the hero's held within the sector's
 /// (`Npcs::restock_level`, `0x537270`), its trader's stock, with a new item of the stall's gear
 /// put on (its slot 1's, a bridle, #2907). A horse sold back joins no stall, as the original's
-/// joins no record. Not followed: the new horse's gold, which nothing read reads; the stalls
-/// are saved ([`SavedStall`]).
+/// joins no record. The stalls are saved ([`SavedStall`]).
 fn restock(world: &mut World) {
     if world
         .get_resource::<crate::frame::WorldTick>()

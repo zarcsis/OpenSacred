@@ -5,7 +5,8 @@
 //! (`opensacred_rules::particles::laser_impact`, drawn by `puffs`), lighting the world by 200 and
 //! the models about it by its Direct3D light of (1, 0.8, 0.2), the priority 2 (`fx_lights`).
 //!
-//! Not followed: the sparks' copies drawn back along their way, its draw's own trail layer.
+//! Not followed (#4739): the sparks' copies drawn back along their way, its draw's own trail
+//! layer.
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{LASER_IMPACT_D3D, laser_impact};

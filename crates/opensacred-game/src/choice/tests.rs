@@ -238,6 +238,7 @@ fn the_arrows_choose_a_hero_whose_name_the_keys_type_and_enter_starts_it() {
     .add_plugins((menu::MenuPlugin, ChoicePlugin))
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<Request>();
+    crate::frame::held_back(&mut app);
     app.update();
     app.world_mut()
         .resource_mut::<NextState<Screen>>()
@@ -493,4 +494,61 @@ fn the_figures_texture_follows_the_windows_height() {
     app.update();
     assert_eq!(size(&app), Some(UVec2::new(3065, 2160)));
     assert!(!told(&mut app));
+}
+
+#[test]
+fn the_export_runs_over_the_game_its_back_returns_to_it_and_esc_to_the_menu() {
+    // docs/re/underworld.md, "When the original writes one": under the export the game's time
+    // runs; Back hides the choice alone (`0x70D6E0`'s action 0), Esc brings the menu back paused.
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+        .insert_state(AppState::InGame)
+        .add_plugins(crate::pause::PausePlugin)
+        .init_resource::<ButtonInput<KeyCode>>()
+        .insert_resource(Choice {
+            scope: Some(Scope::Export),
+            ..Default::default()
+        })
+        .add_systems(
+            Update,
+            export_keys
+                .before(crate::pause::toggle)
+                .run_if(in_state(Exporting::Shown)),
+        );
+    app.update();
+    let states = |app: &App| {
+        (
+            *app.world().resource::<State<Exporting>>().get(),
+            *app.world().resource::<State<crate::pause::Play>>().get(),
+        )
+    };
+    let show = |app: &mut App| {
+        app.world_mut()
+            .resource_mut::<NextState<Exporting>>()
+            .set(Exporting::Shown);
+        app.update();
+    };
+    show(&mut app);
+    assert_eq!(
+        states(&app),
+        (Exporting::Shown, crate::pause::Play::Running)
+    );
+    // Back: the game again, running.
+    app.world_mut().run_system_cached(back).unwrap();
+    app.update();
+    assert_eq!(
+        states(&app),
+        (Exporting::Hidden, crate::pause::Play::Running)
+    );
+    // Esc: the menu over the game, paused.
+    show(&mut app);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::Escape);
+    app.update();
+    app.update();
+    assert_eq!(
+        states(&app),
+        (Exporting::Hidden, crate::pause::Play::Paused)
+    );
 }

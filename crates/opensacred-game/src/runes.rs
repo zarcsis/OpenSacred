@@ -16,9 +16,6 @@
 //!
 //! A rune that taught or raised an art flashes the spells page's tab (`UI_TABPAGE_SPELLS`), and a
 //! book new to the list sparkles the bar's book button (`UI_TB_BOOK`; `sparkles::Told`, #3095).
-//!
-//! Not followed: the `Use:` function of an item dropped into the world and taken again, or of a
-//! quest's item, which the hero's book only lists (`quest_book`, #1565).
 
 use bevy::prelude::*;
 use opensacred_rules::equipment::{class_bit, may_use};
