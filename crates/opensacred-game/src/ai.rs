@@ -1526,7 +1526,8 @@ fn think(
                 }
             } else if (!mind.fighting()
                 || waits.get(entity).is_ok_and(crate::npcs::ShotEnded::dormant))
-                // In the update of its raiser, before the tick's fight (#4300).
+                // In the update of its raiser, before the tick's fight (#4300;
+                // docs/decisions/ai.md, "The creatures' updates in no order within a tick").
                 && sent_by_alarm(&mut mind, entity, (group, foe), (Entry::Sent, true))
             {
                 commands.entity(entity).remove::<crate::npcs::ShotEnded>();
@@ -1534,7 +1535,8 @@ fn think(
         }
     }
     // The alarm of a member that stands, which fights no one, wakes the group's idle members, each
-    // to decide at its next tick (`0x46AE70`, `sdk_WAKE` from `0x46B336`).
+    // to decide at its next tick (`0x46AE70`, `sdk_WAKE` from `0x46B336`;
+    // docs/decisions/ai.md, "The creatures' updates in no order within a tick").
     for (raiser, group) in wakes {
         let mut woken = 0;
         for (entity, _, _, mut mind, ..) in &mut creatures {
