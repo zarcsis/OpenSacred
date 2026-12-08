@@ -1498,6 +1498,29 @@ fn a_number_rises_25_pixels_a_second_and_fades_from_its_start() {
 }
 
 #[test]
+fn a_number_is_yellow_red_over_the_hero_and_magenta_over_its_follower() {
+    // `0x5325BD`'s colours (#4388).
+    assert_eq!(number_color(false, false), Color::srgb(1.0, 1.0, 0.0));
+    assert_eq!(number_color(true, false), Color::srgb(1.0, 0.0, 0.0));
+    assert_eq!(number_color(false, true), Color::srgb(1.0, 0.0, 1.0));
+}
+
+#[test]
+fn a_numbers_box_stands_centred_20_pixels_right_of_its_place_at_the_zoom_1() {
+    // A box 40 wide at 100,200, risen 10 (#4388): from 100 + 20 − 20 across, 190 down.
+    let size = Vec2::new(40.0, 13.0);
+    assert_eq!(
+        number_corner(Vec2::new(100.0, 200.0), size, (10.0, 1.0)),
+        Vec2::new(100.0, 190.0)
+    );
+    // The zoom 2, the widest view, halves the 20; its rise it leaves.
+    assert_eq!(
+        number_corner(Vec2::new(100.0, 200.0), size, (10.0, 2.0)),
+        Vec2::new(90.0, 190.0)
+    );
+}
+
+#[test]
 fn two_numbers_at_one_place_stand_one_over_the_other() {
     // " 30 " twice at one place, as the original laid them (#4240): the second 14 up.
     let size = Vec2::new(29.0, NUMBER_CAP) + 2.0;
