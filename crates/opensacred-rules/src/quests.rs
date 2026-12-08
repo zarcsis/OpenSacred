@@ -9,8 +9,8 @@
 //! log's entries and their compasses, the creatures' death's and sight functions, the counts of
 //! the kills and of the items collected, the fills' replacements of `ReplaceSpawn` and the lists
 //! of `RegionChange`, the areas that `RegionFrei` pacified, the pools of `AddPoolPos`, the mouse
-//! events, the hidden stashes of `MachVersteck` among them, the main quest's items and the
-//! places' names on the world map. A transition names the section functions it runs for its
+//! events, the hidden stashes of `MachVersteck` among them, the main quest's items, the
+//! places' names on the world map and the hero's quest bits ([`QuestBits`]). A transition names the section functions it runs for its
 //! caller, the scripts' runtime, to run, and takes each one's answer, whether its body ran to its
 //! end (`0x46BA90`); all of it serializes, for the saves.
 
@@ -1573,6 +1573,63 @@ pub struct Scripts {
     /// The places that the maps' lens draws (`SetMapIcon` of a kind, #2932).
     #[serde(default)]
     pub map_places: MapPlaces,
+    /// The hero's quest bits, which `HeroQBit` sets and clears and the `IF`s' tags `0x9B` and
+    /// `0x9C` test at [`Self::difficulty`]: its character's, which carries them from game to game
+    /// and keeps them in a save, not the scripts'.
+    #[serde(skip)]
+    pub quest_bits: QuestBits,
+}
+
+/// The hero's quest bits (the statistics' `+0x5724`; docs/re/saves.md, "The hero's quest bits"):
+/// a set of [`QUEST_BITS`] bits for each of the five difficulties from bronze, each set in words
+/// of 32 bits, the lowest bit first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestBits(pub [[u32; QUEST_WORDS]; DIFFICULTIES]);
+
+/// The quest bits of a difficulty (`0x424D50`, `0x424DA0`).
+pub const QUEST_BITS: u32 = 160;
+/// The words of a difficulty's quest bits.
+const QUEST_WORDS: usize = 5;
+/// The difficulties that hold quest bits, bronze to niobium.
+const DIFFICULTIES: usize = 5;
+
+impl QuestBits {
+    /// Whether the bit `bit` of the difficulty `difficulty` (0 bronze) is set (`0x424D50`): false
+    /// for a bit outside 0 to [`QUEST_BITS`] or a difficulty past niobium.
+    pub fn holds(&self, difficulty: u8, bit: i32) -> bool {
+        Self::place(difficulty, bit).is_some_and(|(set, word, mask)| self.0[set][word] & mask != 0)
+    }
+
+    /// Sets the bit `bit` of the difficulty `difficulty`, or clears it (`0x424DA0`); nothing for
+    /// a bit or a difficulty that [`Self::holds`] answers false for.
+    pub fn set(&mut self, difficulty: u8, bit: i32, on: bool) {
+        if let Some((set, word, mask)) = Self::place(difficulty, bit) {
+            if on {
+                self.0[set][word] |= mask;
+            } else {
+                self.0[set][word] &= !mask;
+            }
+        }
+    }
+
+    /// The bits of a save of the version 98 or older, whose scripts kept them as the variable
+    /// `HeroQBit` of the difficulty played: that word as the bits 0 to 31 of `difficulty`.
+    pub fn of_word(difficulty: u8, word: u32) -> Self {
+        let mut bits = Self::default();
+        if let Some(set) = bits.0.get_mut(usize::from(difficulty)) {
+            set[0] = word;
+        }
+        bits
+    }
+
+    /// The set, the word and the mask of the bit `bit` of `difficulty` (`0x424D6B`–`0x424D7D`):
+    /// the bit `bit mod 32` of the word `bit / 32`.
+    fn place(difficulty: u8, bit: i32) -> Option<(usize, usize, u32)> {
+        let set = usize::from(difficulty);
+        let bit = u32::try_from(bit).ok().filter(|&bit| bit < QUEST_BITS)?;
+        let word = usize::try_from(bit / 32).ok()?;
+        (set < DIFFICULTIES).then_some((set, word, 1 << (bit % 32)))
+    }
 }
 
 /// The scripts' pools of places (`AddPoolPos`, 108; the interpreter's list at `+0x334`, entries

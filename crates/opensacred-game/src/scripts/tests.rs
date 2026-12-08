@@ -297,16 +297,23 @@ fn the_tests_read_the_difficulty_and_the_heros_quest_bits() {
         "local F = {}\n\
              F[\"StartCode\"] = function()\n\
              set_var_bit { _01 = \"HeroQBit\", _0B = 4 }\n\
+             set_var_bit { _01 = \"heroqbit\", _0B = 102 }\n\
+             set_var_bit { _01 = \"HEROQBIT\", _0B = 103 }\n\
+             unset_var_bit { _01 = \"HeroQBit\", _0B = 103 }\n\
              if test { _96 = true } then def_pos { _01 = \"bronze\", _0B = { 1, 1 } } end\n\
              if test { _97 = true } then def_pos { _01 = \"silver\", _0B = { 1, 1 } } end\n\
              if test { _9B = 4 } then def_pos { _01 = \"won\", _0B = { 1, 1 } } end\n\
              if test { _9C = 4 } then def_pos { _01 = \"not_won\", _0B = { 1, 1 } } end\n\
              if test { _9C = 5 } then def_pos { _01 = \"open\", _0B = { 1, 1 } } end\n\
+             if test { _9C = 6 } then def_pos { _01 = \"apart\", _0B = { 1, 1 } } end\n\
+             if test { _9B = 102 } then def_pos { _01 = \"later\", _0B = { 1, 1 } } end\n\
+             if test { _9B = 103 } then def_pos { _01 = \"cleared\", _0B = { 1, 1 } } end\n\
              return true\n\
              end\n\
              return F",
     )]);
-    // On silver: `_97` holds, `_96` not; the bit 4 set, the bit 5 clear.
+    // On silver: `_97` holds, `_96` not; the bits 4 and 102 set, whatever the name's case, the
+    // bit 103 set and cleared, and the bits 5 and 6 clear, 102 no alias of 6.
     let mut state = quests::Scripts {
         difficulty: 1,
         ..quests::Scripts::default()
@@ -331,8 +338,14 @@ fn the_tests_read_the_difficulty_and_the_heros_quest_bits() {
             _ => None,
         })
         .collect();
-    assert_eq!(named, ["silver", "won", "open"]);
+    assert_eq!(named, ["silver", "won", "open", "apart", "later"]);
     assert!(runtime.unknown().is_empty());
+    // Silver's bits alone, in the quest bits and not in a variable.
+    let mut bits = quests::QuestBits::default();
+    bits.set(1, 4, true);
+    bits.set(1, 102, true);
+    assert_eq!(state.quest_bits, bits);
+    assert_eq!(state.variables.get(QUEST_BITS), None);
 }
 
 #[test]
