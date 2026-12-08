@@ -1714,10 +1714,87 @@ fn a_lich_and_an_animated_conjurer_throw_their_traps_by_a_roll_of_three() {
     assert_eq!(casts::own_mark(34), Some(casts::OwnMark::Trapper));
     assert!(casts::throws_trap(casts::VENOM) && casts::throws_trap(casts::BOMB));
     assert!(!casts::throws_trap(casts::FLOWER_LEAP));
-    assert_eq!(casts::clip(casts::VENOM, 34, false), casts::TRAP_CLIP);
-    assert_eq!(casts::clip(casts::BOMB, 81, false), casts::TRAP_CLIP);
+    // The first of the slots 109, 84 and 79 that its model has: the lich's 84, which lacks 109;
+    // with none, the last, which plays nothing.
+    assert_eq!(casts::trap_clip(|slot| slot != 109), 84);
+    assert_eq!(casts::trap_clip(|_| true), 109);
+    assert_eq!(casts::trap_clip(|slot| slot == 79), 79);
+    assert_eq!(casts::trap_clip(|_| false), 79);
     // Thrown once less than 0.7 of its clip is left.
     assert!((casts::TRAP_THROWN - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
+    use crate::spawning::Script;
+    let cast = hornets_cast(0, (0, false), false);
+    let order = |art| Some(Pursues::MakesArt { art });
+    let trap = |spell| Some(Pursues::Casts { spell, variant: 0 });
+    let decide = |mind: &mut Mind, sight: &Pursuit, rolls: Vec<u32>| {
+        mind.cast(sight, &cast, || true, &mut Script::new(rolls))
+    };
+    for creature in [133, 319, 320, 321, 326] {
+        assert_eq!(casts::own_mark(creature), Some(casts::OwnMark::DarkElves));
+    }
+    assert_eq!(casts::own_mark(701), Some(casts::OwnMark::GenericArts));
+    // A dark elf within its reach and 30, by a roll of 0 of 3 with its deadline passed: by its
+    // first roll not 0 the kick or the `Attacke` by a coin, of 0 a trap by a roll of three.
+    let mut elf = fighting(133);
+    let reach = reach_f32(elf.size(), SIZE);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    let mut dice = Script::new(vec![0, 1, 1, 2]);
+    assert_eq!(
+        elf.cast(&edge, &cast, || true, &mut dice),
+        order(casts::DARK_ELFS_KICK)
+    );
+    assert_eq!(dice.taken(), 4);
+    let renewed = cast.now.floor() + f64::from(casts::deadline(elf.level, false, 0, 2));
+    assert!((elf.cast_deadline - renewed).abs() < 1e-9);
+    // Its count reaches no stand: the order clears its counters.
+    assert_eq!(elf.stands, 0);
+    assert!(!elf.cast_ordered);
+    // A first roll not 0 takes a coin: 2 of it is 0, the `Attacke`.
+    assert_eq!(
+        decide(&mut fighting(320), &edge, vec![0, 2, 2, 0]),
+        order(casts::DARK_ELFS_ATTACKE)
+    );
+    // A first of 0 takes a roll of three: 2 the explosive charge, 0 the venom, thrown as a lich
+    // throws them.
+    let mut elf = fighting(326);
+    assert_eq!(decide(&mut elf, &edge, vec![0, 0, 2, 0]), trap(casts::BOMB));
+    assert!(elf.cast_ordered);
+    assert_eq!(
+        decide(&mut fighting(319), &edge, vec![0, 0, 0, 0]),
+        trap(casts::VENOM)
+    );
+    // Its roll of 1 or 2, its deadline not below the clock, or beyond its reach and 30: none.
+    assert_eq!(decide(&mut fighting(133), &edge, vec![1, 1, 1, 0]), None);
+    let mut waiting = fighting(133);
+    waiting.cast_deadline = cast.now;
+    assert_eq!(decide(&mut waiting, &edge, vec![0, 1, 1, 0]), None);
+    let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
+    assert_eq!(decide(&mut fighting(133), &beyond, vec![0, 1, 1, 0]), None);
+    // The type 701 within its reach and 30 by a coin of 1, its art by a second, with no deadline.
+    let mut generic = fighting(701);
+    generic.cast_deadline = cast.now + 100.0;
+    let reach = reach_f32(generic.size(), SIZE);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    assert_eq!(
+        decide(&mut generic, &edge, vec![1, 1]),
+        order(casts::GENERIC_HARDHIT)
+    );
+    assert!((generic.cast_deadline - (cast.now + 100.0)).abs() < 1e-9);
+    assert_eq!(
+        decide(&mut fighting(701), &edge, vec![1, 0]),
+        order(casts::GENERIC_ATTACKE)
+    );
+    assert_eq!(decide(&mut fighting(701), &edge, vec![0, 1]), None);
+    let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
+    assert_eq!(decide(&mut fighting(701), &beyond, vec![1, 1]), None);
+    // A boss of 137 always the `Hardhit`.
+    assert_eq!(casts::generic_art(137, 0), casts::GENERIC_HARDHIT);
+    // Neither mark swoops.
+    assert!(!fighting(133).swoops() && !fighting(701).swoops());
 }
 
 #[test]
@@ -1732,7 +1809,7 @@ fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
     // The ice elf champion within its reach and 30, by a roll of 0 of 3, the coin's art.
     let mut champion = fighting(146);
     let reach = reach_f32(champion.size(), SIZE);
-    let edge = hornets_sight(reach + casts::ICE_CHAMPION_REACH, false);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
     // The order clears its counters, as the art's end takes its melee up from its start
     // (docs/re/fight.md, "The stand under the special mode").
     (champion.band_moves, champion.banding, champion.cast_ordered) = (2, true, true);
@@ -1750,7 +1827,7 @@ fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
         order(casts::DARK_ELFS_HARDHIT)
     );
     assert_eq!(decide(&mut fighting(146), &near, &cast, vec![1]), None);
-    let beyond = hornets_sight(reach + casts::ICE_CHAMPION_REACH + 1.0, false);
+    let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
     assert_eq!(decide(&mut fighting(146), &beyond, &cast, vec![0, 0]), None);
     // A hell golem by its roll of 15 p, 3 on bronze: R(1, 100) of 2 passes, of 3 not.
     assert_eq!(
