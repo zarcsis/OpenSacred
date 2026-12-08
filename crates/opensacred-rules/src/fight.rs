@@ -4220,12 +4220,16 @@ fn quickened(whole: f32, by: f64) -> f32 {
 ///   kind's most (`x`) and least (`x/2 + 1`), and where its physical most is still 0, the most
 ///   `0.15(2a0 + a2) + L/2` and the least `0.175(a0 + a2) + L/2`; armed or not, the bonuses to a
 ///   kind's resistance;
-/// - each kind's damage times `1 +` its part of the base attributes times `F` over `BalChar*D`;
-/// - the resistances of the attributes over `BalanceRes*`, times `1 + F·b1/10` over `BalChar*R`.
+/// - the resistances of the attributes over `BalanceRes*`;
+/// - each kind's damage times its multiplier `P_k + W_k`, its resistance times its factor `R_k`,
+///   and its spells' multiplier `P_k + S_k`, the four arrays built in the original's steps, each
+///   at 53 bits and stored as a float (docs/re/fight.md, "The multipliers' arithmetic"): `W_k`,
+///   `S_k` and `R_k` take parts of the base attributes by `F`, and `W_k` and `R_k` the items'
+///   attribute bonuses `g`, which the sets' attributes do not join.
 ///
-/// - the skills `skills` (`0x566070`): 2 raises every damage multiplier, 8 the attack's and the
-///   defence's, 9 the defence's (more with a shield), 11 each resistance's, by its curve's per
-///   cent, and each weapon skill whose test what it holds passes ([`Holds::trains`]) the
+/// - the skills `skills` (`0x566070`): 2 raises every `W_k`, 14 every `S_k`, 11 each `R_k`, 8
+///   the attack's and the defence's multiplier, 9 the defence's (more with a shield), by its
+///   curve's per cent, and each weapon skill whose test what it holds passes ([`Holds::trains`]) the
 ///   attack's by its curve's per cent and the attack speed by its other curve, taken whole
 ///   (#588, #4356); an attack or a defence whose multiplier is not 1 is truncated.
 /// - `A` and `D`, their multipliers and their products as the world's x87 unit computes them, at
@@ -4272,8 +4276,6 @@ pub fn combat_with(
         std::array::from_fn(|i| grown_by(attributes[i], level) + u32::from(base.extras[i]));
     let a = grown.map(to_f32);
     let l = to_f32(level);
-    let off = rules.stat_offset;
-    let f = (156.0 - off) * l / 156.0 + off + 9.0;
     let mut damage = [[0.0_f32; 2]; KINDS];
     let mut resistance = [0.0_f32; KINDS];
     for i in 0..6 {
@@ -4311,14 +4313,14 @@ pub fn combat_with(
     // `+0xEA`): each item's `A` and `D` times the row's 100 per cent, then its bonuses.
     let (mut attack, mut defence) = (0.0_f32, 0.0_f32);
     let (mut attack_times, mut defence_times) = (1.0_f32, 1.0_f32);
-    let mut item_multipliers = [0.0_f32; KINDS];
-    // The bonuses that only the spells' damages take, of the condition's bit 13 (`+0xB6`,
-    // `0x57A6E0`), after those of the bits 15 and 14; those of the bit 14, which the weapon's
-    // second multipliers take (`+0xA6`, `0x57A6BD`); and those of the bit 15, which the
-    // resistances' factors take (`+0xD6`, `0x57A69A`).
-    let mut spell_items = [0.0_f32; KINDS];
-    let mut weapon_items = [0.0_f32; KINDS];
-    let mut resistance_items = [0.0_f32; KINDS];
+    // The four arrays of multipliers (docs/re/fight.md, "The multipliers' arithmetic"): `p` the
+    // first damage multipliers (`+0x96`), `w` the second (`+0xA6`), `s` the spells' (`+0xB6`) and
+    // `r` the resistances' factors (`+0xD6`).
+    // Not followed (#4549): the items' effects 847 and 860 add to `r` and `p` for every kind.
+    let mut p = [0.0_f32; KINDS];
+    let mut w = [0.0_f32; KINDS];
+    let mut s = [0.0_f32; KINDS];
+    let mut r = [0.0_f32; KINDS];
     let mut speed_bonus = 0.0;
     let (start_speed, mut pace) = base
         .hardened
@@ -4354,13 +4356,13 @@ pub fn combat_with(
                 // that it holds, else to the first multipliers (`0x57A683`).
                 805..=808 => {
                     let to = match bonus.condition {
-                        c if c & 0x8000 != 0 => &mut resistance_items,
-                        c if c & 0x4000 != 0 => &mut weapon_items,
-                        c if c & 0x2000 != 0 => &mut spell_items,
-                        _ => &mut item_multipliers,
+                        c if c & 0x8000 != 0 => &mut r,
+                        c if c & 0x4000 != 0 => &mut w,
+                        c if c & 0x2000 != 0 => &mut s,
+                        _ => &mut p,
                     };
                     if let Some(times) = kind(805).and_then(|kind| to.get_mut(kind)) {
-                        *times += value / 100.0;
+                        *times = raised(*times, value);
                     }
                 }
                 809 => attack_times = raised(attack_times, value),
@@ -4385,17 +4387,19 @@ pub fn combat_with(
     // multipliers, the resistances and their factors, the attack speed, `A`'s and `D`'s
     // multipliers and the pace's factor.
     let sets = &holds.sets;
+    // The items' attribute bonuses alone are the multipliers' `g`: the sets' raise the attributes.
+    let g = attribute_bonuses;
     for (bonus, set) in attribute_bonuses.iter_mut().zip(sets.attributes) {
         *bonus += set;
     }
     for k in 0..KINDS {
-        item_multipliers[k] += sets.damage[k];
-        weapon_items[k] += sets.weapon[k];
-        spell_items[k] += sets.spells[k];
+        p[k] += sets.damage[k];
+        w[k] += sets.weapon[k];
+        s[k] += sets.spells[k];
         if sets.dominance[k] {
-            resistance_items[k] += crate::set_bonuses::DOMINANCE;
+            r[k] += crate::set_bonuses::DOMINANCE;
         }
-        resistance_items[k] += sets.resistance_factors[k];
+        r[k] += sets.resistance_factors[k];
         resistance[k] += sets.resistances[k];
     }
     speed_bonus += sets.attack_speed;
@@ -4425,7 +4429,7 @@ pub fn combat_with(
             }
             Special::ResistanceCurves => {
                 let (factors, raised) = resistance_curves(rules, level);
-                for (factor, share) in resistance_items.iter_mut().zip(factors) {
+                for (factor, share) in r.iter_mut().zip(factors) {
                     *factor += share;
                 }
                 pace = (pace + raised).trunc();
@@ -4451,10 +4455,39 @@ pub fn combat_with(
         damage[0][1] += 0.15 * (2.0 * a[0] + a[2]) + l / 2.0;
         damage[0][0] += 0.175 * (a[0] + a[2]) + l / 2.0;
     }
+    // The base attributes' and the spent points' parts by the level's factor `F`, which stays on
+    // the unit (`0x57B26C`–`0x57B2A3`), then the items' attributes' (`0x57B2BF`–`0x57B579`).
+    let off = f64::from(rules.stat_offset);
+    let f = (156.0 - off) * f64::from(level) * f64::from(1.0_f32 / 156.0) + off + 9.0;
+    let tenth = f64::from(0.1_f32);
+    let [b, e, g] = [b, e, g].map(|values| values.map(f64::from));
+    let by = rules.damage_divisors.map(f64::from);
+    // The physical part by `b2` rather than `b0` with a ranged weapon (#492).
+    let physical = if holds.ranged { 2 } else { 0 };
+    w[0] = stored(f64::from(w[0]) + (b[physical] * f * tenth + e[physical]) / by[0]);
+    let fire = f64::from(w[1]) + ((b[0] + b[2]) * f * tenth + 2.0 * (e[0] + e[2])) / by[1];
+    w[1] = stored(fire);
+    let magic = (b[4] * f * tenth + e[4]) / by[2];
+    w[2] = stored(f64::from(w[2]) + magic);
+    w[3] = stored(f64::from(w[3]) + ((b[1] + b[5]) * f * tenth + 2.0 * (e[1] + e[5])) / by[3]);
+    // The spells' take the magic part for every kind, without the items' `g4` (`0x57B3FE`).
+    s = s.map(|times| stored(f64::from(times) + magic));
+    w[0] = stored(f64::from(w[0]) + g[physical] / by[0]);
+    w[2] = stored(f64::from(w[2]) + g[4] / by[2]);
+    w[3] = stored(f64::from(w[3]) + (g[1] + g[5]) / by[3]);
+    // The fire's to its sum kept on the unit.
+    w[1] = stored(fire + (g[0] + g[2]) / by[1]);
+    let resisting = b[1] * f * tenth + g[1] + e[1];
+    for k in 0..KINDS {
+        p[k] += 1.0;
+        r[k] = stored(resisting / f64::from(rules.resistance_divisors[k]) + f64::from(r[k]) + 1.0);
+    }
+    // Not followed (#4550): a vision's mark (`+0x14` bit `0x200000`) raises `P_2` by 0.5, doubles
+    // the physical, fire and poison resistances' factors and halves the magic one.
     // The Daemon's forms' rise of a second multiplier, before the effects' loop.
     for effect in effects {
         if let Some((kind, rise)) = form_rise(effect, rules) {
-            weapon_items[kind] = stored(f64::from(weapon_items[kind]) + rise);
+            w[kind] = stored(f64::from(w[kind]) + rise);
         }
     }
     // The effects (`0x5796A0`, #651), after the items, before the skills. The attack speed is a
@@ -4474,13 +4507,13 @@ pub fn combat_with(
             }
             3..=6 => {
                 if let Some(kind) = kind(effects::DAMAGE) {
-                    item_multipliers[kind] += effect.value;
+                    p[kind] += effect.value;
                 }
             }
             effects::DAMAGE_OF => {
                 if let Some(times) = usize::try_from(effect.whole)
                     .ok()
-                    .and_then(|kind| item_multipliers.get_mut(kind))
+                    .and_then(|kind| p.get_mut(kind))
                 {
                     *times += effect.value;
                 }
@@ -4533,13 +4566,8 @@ pub fn combat_with(
     if let Some(turns) = effects.iter().find(|effect| effect.id == effects::TURNS) {
         turn_damage(&mut damage, turns);
     }
-    // The skills' parts of the multipliers.
-    // Not followed (#4548): the original adds the skills 2, 11 and 14 each at its own step of four
-    // multipliers' arrays apart, each step stored as a float, not into one sum of single precision.
+    // The skills' parts of the multipliers, each slot's per cent a hundredth to its array.
     let curves = &rules.curves;
-    let mut damage_skill = 0.0;
-    let mut magic_lore = 0.0;
-    let mut resistance_skill = [0.0; KINDS];
     let mut weapon_speed = 0.0;
     for &(skill, at) in skills {
         // An arts' skill of the flag 1 whose list holds the art of the bar's right selected slot:
@@ -4551,9 +4579,10 @@ pub fn combat_with(
             cast += curve(speed, at).trunc();
         }
         match skill {
-            2 => damage_skill += curve(curves.damage, at) / 100.0,
+            // To every kind of the second multipliers (`0x5662C9`).
+            2 => w = w.map(|times| raised(times, curve(curves.damage, at))),
             // To every kind of the spells' multipliers (`0x566070` at `0x566479`).
-            14 => magic_lore += curve(curves.magic, at) / 100.0,
+            14 => s = s.map(|times| raised(times, curve(curves.magic, at))),
             8 => {
                 attack_times = raised(attack_times, curve(curves.attack, at));
                 defence_times = raised(defence_times, curve(curves.defence, at));
@@ -4567,8 +4596,8 @@ pub fn combat_with(
                 defence_times = raised(defence_times, curve(parry, at));
             }
             11 => {
-                for (value, triple) in resistance_skill.iter_mut().zip(curves.resistances) {
-                    *value += curve(triple, at) / 100.0;
+                for (factor, triple) in r.iter_mut().zip(curves.resistances) {
+                    *factor = raised(*factor, curve(triple, at));
                 }
                 // And the pace by a fifth curve, truncated (`0x5681E1`).
                 pace = (pace + curve(curves.pace, at)).trunc();
@@ -4585,53 +4614,30 @@ pub fn combat_with(
             _ => {}
         }
     }
-    // The physical part by `b2` rather than `b0` with a ranged weapon (#492).
-    let physical = if holds.ranged { b[2] } else { b[0] };
-    let damage_parts = [physical, b[0] + b[2], b[4], b[1] + b[5]];
-    // The spent points' parts, and with them the items' and the sets' attributes once each
-    // (`g`): the carried Dwarf's multipliers lacked exactly his items' 2, 6, 8, 0, 0 and 2 over
-    // the divisors, the physical damage's `g2` with his gun, the fire's `g0 + g2`, the magic's
-    // `g4`, the poison's `g1 + g5` and every resistance's `g1` (**seen** 2026-11-09 beside the
-    // original's `stats`, #2370; **hypothesis** for the way, which `0x57B2BF` to `0x57B3E8`,
-    // reading the spent points and the base, do not take).
-    let g = attribute_bonuses;
-    let (spent, gained) = if holds.ranged {
-        (e[2], g[2])
-    } else {
-        (e[0], g[0])
-    };
-    let spent_parts = [
-        spent + gained,
-        2.0 * (e[0] + e[2]) + g[0] + g[2],
-        e[4] + g[4],
-        2.0 * (e[1] + e[5]) + g[1] + g[5],
-    ];
+    // Each array held at 0 (`0x57CF03`, `0x57CFFD`, `0x57D061`, `0x57CF67`).
+    let [p, w, s, r] = [p, w, s, r].map(|array| array.map(|times| times.max(0.0)));
+    // The attack record multiplies each end by `P_k + W_k`, the sum on the unit, where it is not
+    // 1, and each resistance by `R_k` where it is not 1 (`0x569E9C`–`0x569EE5`).
+    // Not followed (#4580): `BalanceDmg` and `BalanceRes` come at the strike's resolution.
     let [dmg, res] = rules.balance;
-    let multipliers: [f32; KINDS] = std::array::from_fn(|kind| {
-        (1.0 + damage_skill
-            + item_multipliers[kind]
-            + weapon_items[kind]
-            + (f * damage_parts[kind] / 10.0 + spent_parts[kind]) / rules.damage_divisors[kind])
-            .max(0.0)
-    });
-    for (ends, factor) in damage.iter_mut().zip(multipliers) {
-        *ends = ends.map(|end| end.max(0.0) * factor * dmg);
+    let times = |value: f32, by: f64| {
+        let value = value.max(0.0);
+        if by == 1.0 {
+            value
+        } else {
+            stored(f64::from(value) * by)
+        }
+    };
+    for (k, ends) in damage.iter_mut().enumerate() {
+        let by = f64::from(p[k]) + f64::from(w[k]);
+        *ends = ends.map(|end| times(end, by) * dmg);
     }
-    // The spells' `+0xB6`: their items' bonuses, then the attributes' magic part for every kind
-    // (`0x57B3FE`), then the magic lore's; with `+0x96`, 1 and the other items' bonuses.
-    let magic_part = (f * damage_parts[2] / 10.0 + spent_parts[2]) / rules.damage_divisors[2];
-    let spells: [f32; KINDS] = std::array::from_fn(|kind| {
-        ((1.0 + item_multipliers[kind]) + (spell_items[kind] + magic_part + magic_lore)).max(0.0)
-    });
-    let resistance_factors: [f32; KINDS] = std::array::from_fn(|kind| {
-        (1.0 + resistance_items[kind]
-            + resistance_skill[kind]
-            + (f * b[1] / 10.0 + e[1] + g[1]) / rules.resistance_divisors[kind])
-            .max(0.0)
-    });
-    for (value, factor) in resistance.iter_mut().zip(resistance_factors) {
-        *value = value.max(0.0) * factor * res;
+    for (value, factor) in resistance.iter_mut().zip(r) {
+        *value = times(*value, f64::from(factor)) * res;
     }
+    let multipliers: [f32; KINDS] = std::array::from_fn(|k| p[k] + w[k]);
+    let spells: [f32; KINDS] = std::array::from_fn(|k| p[k] + s[k]);
+    let resistance_factors = r;
     // The attributes' parts after the items' (`0x5796A0`), each held at 0 and above.
     let part =
         |[t0, t1]: [f32; 2]| f64::from(a[0]) * f64::from(t0) + f64::from(a[2]) * f64::from(t1);
