@@ -233,8 +233,8 @@ impl Rank {
     /// The rank of a `CreateNPC`'s creature of the level tag `0x1F`, `tag` (`0x4843C9`): a boss
     /// for [`BOSS_TAG`], else common.
     pub fn of_tag(tag: u32) -> Self {
-        // Not followed (#4412): the tag `0x72`, which only the dynamic quests' records carry,
-        // makes a boss too.
+        // The tag `0x72` makes a boss only of a running dynamic quest's target, which no game
+        // of the release runs (docs/re/fight.md, "Bosses and champions").
         if tag == BOSS_TAG {
             Self::Boss
         } else {

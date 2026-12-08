@@ -623,6 +623,8 @@ The engine keeps a system of dynamic quests, offered by givers that it picks at 
   - `+0x14` not 0 while it runs, `+0x18` its time limit (`SolveTime`, 122), `+0x1C` its list of entries, `+0x28` the `ToDo`s that `HideTmpToDo` (33, `0x4630A0`) hides.
 - An entry of the list (44 bytes) holds an object's id at `+0`, its flags at `+4`, the record's index at `+8`, and 8 words that `SetClientVars` and `GetClientVars` (118, 119) keep.
   Its flags: 1 the giver; 4 a creature to bring (`CreateNPC`'s `0x1A`); 8 an item (`CreateObj`); `0x10` that creature joined; `0x20` the one to report to (`0x70`); `0x40` a hired creature (`0x71`, `SetNPCState`'s `0x71` too, `0x462AC2`); `0x80` a target to kill with every member of its group (`0x72`).
+  `CreateNPC`'s tags `0x1A` and `0x70` to `0x72` give the creature the kept bit (`+0x200` `0x200`) and join it to a running record (`+0x14` not 0) whose list holds the creature that the call carries (`[esp + 0x6FC]`), or else the speaker (`+0x75C0`, `DLGNPC`); with no such record it joins none (`0x483D1A`–`0x483F86`).
+  The tag `0x72` then gives the creature the boss's bit (`+0x1F4` `0x80000`, `0x48407D`), whatever its level, and joins each creature of its group (`+0x249` above 0, through the groups' map `+0x7510`, up to 1,000 of them) to the record with the kept bit (`sdk_JOIN`, `0x48414E`), without the boss's bit.
   A creature belongs to its record by its `+0x94`, which is −1 for none (`0x44A40B`); its quest's number, which `SetNPCState`'s `0x75` writes at `+0x96` (`0x450E20`), is compared where a trigger reports.
 
 ### The maker and the `ToDo`s
