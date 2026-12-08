@@ -522,6 +522,15 @@ pub fn picks<T: Copy + PartialEq>(
     first
 }
 
+/// Whether an arrow's way finds `creature` among those near it ([`picks`]): any but its
+/// `shooter`, and its shooter too where that is its `target`, the creature that turned it aside
+/// and so took it over, its target kept (`+0x204`, `0x561090`; docs/re/fight.md, "The archers").
+/// So an arrow sent back strikes nothing while its sender lies within its reach, its sender no
+/// foe of its own.
+pub fn meets<T: PartialEq>(creature: T, shooter: T, target: T) -> bool {
+    creature != shooter || creature == target
+}
+
 /// Whether a stopped arrow sticks into the creature it hit (`0x5BAB40`): one of a size above 20,
 /// but not the local player's hero (`hero`).
 pub fn sticks(size: f32, hero: bool) -> bool {
@@ -955,6 +964,28 @@ mod tests {
             picks(still, 50.0, [("hero", at(0.0, 99.0), 50.0)], "hero"),
             Some("hero")
         );
+    }
+
+    #[test]
+    fn an_arrow_sent_back_meets_its_sender_and_strikes_none_beside_it_within_its_reach() {
+        // Sent back, its shooter and its target the hero, it finds the hero too (#4382); any
+        // other finds any creature but its shooter.
+        assert!(meets("hero", "hero", "hero") && meets("goblin", "hero", "hero"));
+        assert!(!meets("archer", "archer", "hero") && meets("hero", "archer", "hero"));
+        let way = (at(0.0, 0.0), at(100.0, 0.0));
+        let hero = ("hero", at(20.0, 10.0), 50.0);
+        let goblin = ("goblin", at(30.0, 20.0), 25.0);
+        let near = |list: Vec<(&'static str, Spot, f32)>| {
+            list.into_iter()
+                .filter(|&(creature, ..)| meets(creature, "hero", "hero"))
+        };
+        // The hero within its reach: its target, whom the hero's own arrow does not strike.
+        assert_eq!(
+            picks(way, 50.0, near(vec![goblin, hero]), "hero"),
+            Some("hero")
+        );
+        // The hero out of its reach: the goblin.
+        assert_eq!(picks(way, 50.0, near(vec![goblin]), "hero"), Some("goblin"));
     }
 
     #[test]
