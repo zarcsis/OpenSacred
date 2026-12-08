@@ -572,12 +572,11 @@ const GUARD_ATTACKS: f32 = 500.0;
 pub const SIZE: u32 = 130;
 const BAND: f32 = 15.0;
 const RUNS_IN: u32 = 7;
-/// How near the hero a wounded creature flees, how far, and in how many ticks of one it does
+/// How near the hero a wounded creature flees, and in how many ticks of one it does
 /// (`0x4E0300`); the leash's distances from home, the nearer for a creature more than
 /// [`LEASH_LEVELS`] above its target, and how far its target stands for it to hold
 /// (`0x4E4023`–`0x4E419C`, [`Mind::leash`]).
 const FLEES_WITHIN: f32 = 199.0;
-const FLEES_FOR: f32 = 700.0;
 const FLEES_ONE_IN: u32 = 8;
 /// How many levels above its own a magician's target stands at least, that the end of its stand
 /// may flee it (`0x4E0ACA`–`0x4E0B46`).
@@ -3108,7 +3107,7 @@ impl Mind {
 
     /// The end of the stand of a magician of the mark 8 whose target fights it, at its decision
     /// (`0x4E0A73`–`0x4E0B9D`; docs/re/fight.md, "The stand under the special mode"): it flees
-    /// 700 from its target as the wounded flee, by a coin where it is no boss, has not fled in
+    /// from its target as the wounded flee ([`runs_off`]), by a coin where it is no boss, has not fled in
     /// this fight, its target stands [`STAND_FLEES_ABOVE`] levels or more above it and makes no
     /// art nor spell, and [`casts::SHARIFO`] whatever else holds; else it strikes at once wherever
     /// it stands, which the attack's start refuses nearer than the band's lower bound to one not
@@ -3122,7 +3121,7 @@ impl Mind {
         if (may_flee && rng.below(2) == 1) || self.creature == casts::SHARIFO {
             self.fled = true;
             self.in_flight = true;
-            return Pursues::Flees(here + (here - target).unit() * FLEES_FOR);
+            return Pursues::Flees(runs_off(here, target, rng));
         }
         let lo = reach_f32(self.size(), sight.hero_size) - BAND;
         let near = self.class != HEROES_CLASS && (target - here).length().round() < lo;
@@ -3134,7 +3133,7 @@ impl Mind {
 
     /// What a creature that fights the hero does next, by what it sees (`0x4E0300`): farther
     /// than 2,000 it gives up; wounded to a third, near the hero, it flees 700 from it at a run,
-    /// once a fight (`flees`); farther than the band of its reach it comes on, at a run by its
+    /// or about itself on the hero's place ([`runs_off`]), once a fight (`flees`); farther than the band of its reach it comes on, at a run by its
     /// rolls ([`Self::comes_on_runs`]), after the hero as it moves; nearer, it steps back to the
     /// band's middle off its own place ([`step_off`]), steered by the hero as it goes, striking at
     /// once in the band, and strikes where it stops, the hero still nearer (the sub-state 2,
@@ -3344,7 +3343,9 @@ impl Mind {
                 self.flying = true;
             }
             self.in_flight = true;
-            return Some(Pursues::Flees(here + (here - hero).unit() * FLEES_FOR));
+            // Along the line from the hero, or about itself on the hero's place (`0x4E115F`–
+            // `0x4E126E`, #4422).
+            return Some(Pursues::Flees(runs_off(here, hero, rng)));
         }
         // Deciding, near the hero's nearest hostile, it takes its place (`0x4E1404`, `0x4E224E`).
         if walk.is_none()
@@ -4763,9 +4764,10 @@ fn flees(
 }
 
 /// Where a struck creature at `here` runs off to from its target at `from` (the flight's order
-/// `0x539F60(0)`, [`Mind::runs_off_struck`]; docs/re/ai.md, "Foes among the creatures"): 700
-/// beyond its place along the line from its target where it stands 10 to 1,000 off, else a point
-/// within 400 of itself along each axis (`rand() % 801 − 400`).
+/// `0x539F60(0)`, [`Mind::runs_off_struck`]; docs/re/ai.md, "Foes among the creatures"), and a
+/// wounded one flees to (`0x4E115F`–`0x4E126E`; docs/re/fight.md, "Melee: the AI's state 4",
+/// #4422): 700 beyond its place along the line from its target where it stands 10 to 1,000 off,
+/// else a point within 400 of itself along each axis (`rand() % 801 − 400`).
 pub fn runs_off(here: Spot, from: Spot, rng: &mut impl Dice) -> Spot {
     let away = here - from;
     if (RUNS_OFF_ALONG.0..=RUNS_OFF_ALONG.1).contains(&away.length()) {
