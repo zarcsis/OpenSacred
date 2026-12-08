@@ -14985,15 +14985,16 @@ impl ShotEnded {
 /// original looses it at the first tick past the fraction, or at the clip's end (`0x4DD90E`),
 /// from which tick the shot's end counts here too;
 /// a shot of bolts plays its bolt's clip at its own rate, its stand-in where the model lacks it,
-/// and sends its bolts in place of the arrow (`bolts::Fire`, `0x4DCB80`, #2899); one whose model
-/// has neither plays nothing, the clip in play going on: the creature's stance, whose fraction is
-/// 0, so that its first bolt leaves at the first tick after its start (#3303) and a railgun's
-/// second at the first tick after it at which the stance has played 0.6 of its loop
-/// (`opensacred_rules::arts::second_bolt_due`, #3562). A shot ends at the second tick after its
-/// arrow or its last bolt, whatever is left of its clip, and never at its clip's end, a clip
-/// played out before that tick holding its last pose till then (`0x4DCB80`'s sub-state 2,
-/// `0x4DFD47`; seen, #3312, #4315), one that plays no clip at the first after a railgun's second
-/// bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
+/// and sends its bolts in place of the arrow (`bolts::Fire`, `0x4DCB80`, #2899), a railgun's
+/// second once what is left of its clip's loop is at most the slot's second fraction
+/// (`opensacred_rules::arts::second_bolt_due`, `0x4DE20A`, #4398); one whose model has neither
+/// plays nothing, the clip in play going on: the creature's stance, whose fractions are 0, so
+/// that its first bolt leaves at the first tick after its start (#3303) and a railgun's second at
+/// the first tick after it at which the stance has played 0.6 of its loop (#3562). A shot ends at
+/// the second tick after its arrow or its last bolt, whatever is left of its clip, and never at
+/// its clip's end, a clip played out before that tick holding its last pose till then
+/// (`0x4DCB80`'s sub-state 2, `0x4DFD47`; seen, #3312, #4315), a railgun's at the first after its
+/// second bolt (`opensacred_rules::arts::Bolt::ends_after`, #3572), its creature then dormant
 /// ([`ShotEnded`]); one that played no clip starts its standing clip anew at the rate 1.0,
 /// blended in over 0.2 s from its other node ([`Clips::again`]).
 #[expect(
