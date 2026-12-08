@@ -1290,6 +1290,9 @@ pub enum Told {
     KillExperience(f32),
     /// The share of a struck defender's physical resistance cut away ([`CUTS_PHYSICAL`]).
     CutsPhysical(f32),
+    /// How much higher the stored speeds' and the pace's cap stands ([`FASTER`]):
+    /// [`crate::fight::SPEED_MOST_FASTER`] less [`crate::fight::SPEED_MOST`].
+    FasterCap(f32),
     /// The survival bonus's part, in per cent.
     Survival(f32),
     /// The backpack's items turned into gold ([`into_gold`]).
@@ -1382,7 +1385,9 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(CUTS_PHYSICAL) => {
                     Told::CutsPhysical(crate::fight::stored(1.0 - physical_cut(d)))
                 }
-                // Not followed (#4567): the line of the flag `FASTER`, the cap's raise of the pace.
+                Bonus::Flag(FASTER) => {
+                    Told::FasterCap(crate::fight::SPEED_MOST_FASTER - crate::fight::SPEED_MOST)
+                }
                 Bonus::Flag(_) | Bonus::CreatureFlag(_) => return None,
                 bonus => Told::Bonus(bonus),
             };
