@@ -1,8 +1,8 @@
 //! The bolts: the Seraphim's (#754; docs/re/arts.md, "The Seraphim's", her shots with 1018's and
 //! 1019's effects, and "The Seraphim's bolts") and the Daemon's 1103's (#760, "The Daemon's").
-//! While her effect 17 holds each of her shots makes two railgun bolts, the second
-//! [`RAILGUN_SECOND`] after the first, and while her effect 16 holds a shot beyond 200 makes one
-//! BFG bolt (`attack`); a creature under the same effects, the ice druid that makes her arts,
+//! While her effect 17 holds each of her shots makes two railgun bolts, the second at a later
+//! tick of its clip (`opensacred_rules::arts::second_bolt_due`), and while her effect 16 holds a
+//! shot beyond 200 makes one BFG bolt (`attack`); a creature under the same effects, the ice druid that makes her arts,
 //! shoots them so, their damages through its spells' factor (`npcs`, #2899); his 1103 makes a
 //! fan of them (`making`). A bolt leaves its shooter at the
 //! bone that its look names and flies level at that bone's height, or without the bone at a
@@ -24,7 +24,7 @@
 //! bubble's as its bush (`bubble_traps`).
 
 use bevy::prelude::*;
-use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, RAILGUN_SECOND, bolt_damages};
+use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, bolt_damages};
 
 use crate::crowd::InTheWay;
 use crate::effects::Effects;
@@ -85,10 +85,9 @@ fn leaving(
         .map_or((at + Vec3::Y * HEIGHT, None), |bone| (bone, Some(bone.y)))
 }
 
-/// A shot's bolts leaving their shooter toward `toward` (the FX events of `0x4DCB80`), which the
-/// shot's clip sends at its first hit (`attack`): all of them, the second railgun bolt
-/// [`RAILGUN_SECOND`] after the first, or the one of them `only`, at once, where the shooter times
-/// each itself (a creature's shot that plays no clip, `npcs`, #3562).
+/// A shot's bolts leaving their shooter toward `toward` (the FX events of `0x4DCB80`): the one of
+/// them `only`, as the shot looses each at its own tick (`attack`, `npcs`, #3562, #4398), or all
+/// of them at once.
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Fire {
     pub shooter: Entity,
@@ -493,8 +492,7 @@ fn warded(look: usize) -> bool {
 /// (#2899): its bolts along the line on the ground to `toward` (with none, its shooter's facing),
 /// of the damages of the bolt's record by the whole value of its shooter's effect and its
 /// multipliers, a creature's through its spells' factor at that level (`0x5ABD80`'s `0x56A800`),
-/// the second railgun bolt [`RAILGUN_SECOND`] after the first, or the one bolt a shot names alone
-/// at once ([`Fire::only`]).
+/// at once: the one bolt a shot names ([`Fire::only`]), or all of them.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -566,16 +564,17 @@ fn fire(
             if shot.only.is_some_and(|only| only != i) {
                 continue;
             }
+            let mut course = Course::of(shot.bolt);
+            // The railgun's sound once a shot, with its first bolt (`0x4DDE12`).
+            if i > 0 {
+                course.sounds.start = None;
+            }
             launches.write(Launch {
                 shooter: shot.shooter,
                 direction,
-                course: Course::of(shot.bolt),
+                course,
                 damages,
-                wait: if i == 0 || shot.only.is_some() {
-                    0.0
-                } else {
-                    RAILGUN_SECOND
-                },
+                wait: 0.0,
             });
         }
     }

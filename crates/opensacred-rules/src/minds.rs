@@ -572,12 +572,11 @@ const GUARD_ATTACKS: f32 = 500.0;
 pub const SIZE: u32 = 130;
 const BAND: f32 = 15.0;
 const RUNS_IN: u32 = 7;
-/// How near the hero a wounded creature flees, how far, and in how many ticks of one it does
+/// How near the hero a wounded creature flees, and in how many ticks of one it does
 /// (`0x4E0300`); the leash's distances from home, the nearer for a creature more than
 /// [`LEASH_LEVELS`] above its target, and how far its target stands for it to hold
 /// (`0x4E4023`–`0x4E419C`, [`Mind::leash`]).
 const FLEES_WITHIN: f32 = 199.0;
-const FLEES_FOR: f32 = 700.0;
 const FLEES_ONE_IN: u32 = 8;
 /// How many levels above its own a magician's target stands at least, that the end of its stand
 /// may flee it (`0x4E0ACA`–`0x4E0B46`).
@@ -1185,11 +1184,20 @@ pub struct Mind {
     /// with its slide over ([`Self::knocked`]).
     held: bool,
     /// The ticks it still stands before its fight's decision acts, after it went into its fight
-    /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]) and after
-    /// it put its bow away ([`Self::goes_to_melee`]), which [`Self::takes_up`] counts and a save
-    /// keeps not.
+    /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]), after
+    /// it put its bow away ([`Self::goes_to_melee`]) and after a walk that its melee let run on
+    /// ended ([`Self::walk_goes_on`]), which [`Self::takes_up`] counts and a save keeps not.
     #[serde(skip)]
     taking_up: u8,
+    /// Whether its melee's last decision let a walk run on, of its sub-state 6 or its flight
+    /// ([`Self::pursue`]), whose end its melee decides after ([`Self::walk_goes_on`]); a save
+    /// keeps it not.
+    #[serde(skip)]
+    walks_on: bool,
+    /// Whether its walk is its flight ([`Pursues::Flees`]), whose end its melee decides a tick
+    /// later than a walk's of its sub-state 6 ([`Self::walk_goes_on`]); a save keeps it not.
+    #[serde(skip)]
+    in_flight: bool,
     /// Its sides turned over, it found none of the hero's hostiles at its last thought, and so
     /// waits for one in the AI's state 2, whose behaviour sends it at one in the tick it finds
     /// it (`0x544303`, `0x4EFE3F`), which a save keeps not.
@@ -1312,6 +1320,8 @@ impl Mind {
             period: if woken { PERIOD_HOSTILE } else { PERIOD },
             held: false,
             taking_up: 0,
+            walks_on: false,
+            in_flight: false,
             waits_turned: false,
             decided: false,
             shot_woken: false,
@@ -1896,7 +1906,8 @@ impl Mind {
     /// range shoots at its next (`0x4DBFC0`; docs/re/ai.md, "The two steps after its end", "The
     /// ticks before a fight acts", #4289, #4300). So after a strike in melee that does not chain
     /// ([`Self::ends_strike`]) and after a switch from its bow ([`Self::goes_to_melee`]), whose
-    /// melee decides at its next update too (#4308). The decision acts in its own tick, so that a
+    /// melee decides at its next update too (#4308), and after a walk that its melee let run on
+    /// ended ([`Self::walk_goes_on`], #4361). The decision acts in its own tick, so that a
     /// flight comes a tick after the original's (docs/decisions/fight.md, "The melee decides and
     /// acts in one tick").
     pub fn takes_up(&mut self) -> TakeUp {
@@ -1908,6 +1919,24 @@ impl Mind {
             TakeUp::Decides
         } else {
             TakeUp::Waits
+        }
+    }
+
+    /// Whether its walk goes on at this tick (`walking`), told before [`Self::takes_up`]: where
+    /// a walk that its melee's decision let run on ([`Self::pursue`]) has ended, its melee
+    /// decides at this tick, standing, and walks or strikes at the next, as the original's
+    /// decides at the update after the one that ends a walk of the sub-state 6 (`0x4E09D7`);
+    /// where that walk was its flight, it stands this tick too, as the original's writes the
+    /// sub-state 0 at the update after the flight's end and decides at the next (`0x4E14FE`–
+    /// `0x4E151D`; docs/re/fight.md, "The decision's tick").
+    pub fn walk_goes_on(&mut self, walking: bool) {
+        if walking {
+            return;
+        }
+        let flight = std::mem::take(&mut self.in_flight);
+        if std::mem::take(&mut self.walks_on) && self.fighting && !self.ranged {
+            let ticks = if flight { DECIDES_IN } else { DECIDES_IN - 1 };
+            self.taking_up = self.taking_up.max(ticks);
         }
     }
 
@@ -2339,6 +2368,8 @@ impl Mind {
     fn leaves_fight(&mut self) {
         self.fighting = false;
         self.taking_up = 0;
+        self.walks_on = false;
+        self.in_flight = false;
         self.fled = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;
@@ -2426,8 +2457,9 @@ impl Mind {
         let own = casts::own_mark(self.creature);
         let shot = casts::coming_on(self.creature);
         let caster = mark_1.is_some() || dragon || demon || mage || own.is_some() || shot.is_some();
+        let goblin = self.mark() == casts::GOBLINS_MARK;
         // A boss or a champion that casts nothing may keep back ([`Self::keeps_back`], #2563).
-        if !caster && !cast.elite {
+        if !caster && !goblin && !cast.elite {
             return None;
         }
         // The ranged state calls the specials of the marks that cast nothing, a dryad's
@@ -2495,6 +2527,18 @@ impl Mind {
         }
         if let Some(decided) = self.keeps_back(sight, cast, rng) {
             return decided;
+        }
+        // A goblin of the mark `0x400` runs round the second other member of its group that
+        // strikes, at a random angle, else fights hand to hand (`0x4DB4B7`–`0x4DB65A`, #4666).
+        if goblin {
+            let (at, size) = cast.striker?;
+            let round = (casts::GOBLINS_ROUND * reach_f32(self.size(), size)).floor();
+            let degrees = f32::from(u16::try_from(rng.below(361)).unwrap_or(0)).to_radians();
+            self.stands = casts::GOBLINS_STANDS;
+            return Some(Pursues::Strolls(
+                at + Spot::new(degrees.cos(), degrees.sin()) * round,
+                true,
+            ));
         }
         if !caster {
             return None;
@@ -2761,7 +2805,7 @@ impl Mind {
                 let reaches = d.floor() < 2.0 * reach.floor();
                 if self.mark() == casts::DRYAD_LANDED {
                     if !reaches {
-                        return (!self.ranged).then(|| self.takes_dryads_bow(rng));
+                        return (!self.ranged).then(|| self.takes_a_bow(rng));
                     }
                     self.phase = None;
                     return None;
@@ -3063,7 +3107,7 @@ impl Mind {
 
     /// The end of the stand of a magician of the mark 8 whose target fights it, at its decision
     /// (`0x4E0A73`–`0x4E0B9D`; docs/re/fight.md, "The stand under the special mode"): it flees
-    /// 700 from its target as the wounded flee, by a coin where it is no boss, has not fled in
+    /// from its target as the wounded flee ([`runs_off`]), by a coin where it is no boss, has not fled in
     /// this fight, its target stands [`STAND_FLEES_ABOVE`] levels or more above it and makes no
     /// art nor spell, and [`casts::SHARIFO`] whatever else holds; else it strikes at once wherever
     /// it stands, which the attack's start refuses nearer than the band's lower bound to one not
@@ -3076,7 +3120,8 @@ impl Mind {
             && !sight.target_makes;
         if (may_flee && rng.below(2) == 1) || self.creature == casts::SHARIFO {
             self.fled = true;
-            return Pursues::Flees(here + (here - target).unit() * FLEES_FOR);
+            self.in_flight = true;
+            return Pursues::Flees(runs_off(here, target, rng));
         }
         let lo = reach_f32(self.size(), sight.hero_size) - BAND;
         let near = self.class != HEROES_CLASS && (target - here).length().round() < lo;
@@ -3088,7 +3133,7 @@ impl Mind {
 
     /// What a creature that fights the hero does next, by what it sees (`0x4E0300`): farther
     /// than 2,000 it gives up; wounded to a third, near the hero, it flees 700 from it at a run,
-    /// once a fight (`flees`); farther than the band of its reach it comes on, at a run by its
+    /// or about itself on the hero's place ([`runs_off`]), once a fight (`flees`); farther than the band of its reach it comes on, at a run by its
     /// rolls ([`Self::comes_on_runs`]), after the hero as it moves; nearer, it steps back to the
     /// band's middle off its own place ([`step_off`]), steered by the hero as it goes, striking at
     /// once in the band, and strikes where it stops, the hero still nearer (the sub-state 2,
@@ -3122,6 +3167,7 @@ impl Mind {
         }
         // Every decision in melee sets its shots' chain back (`0x4E1443`, `0x4E0E45`).
         self.shots.reset();
+        self.walks_on = false;
         // In melee a flyer is no flyer at each decision, but in its flight from the fight (its
         // sub-state 3: a fled one walking) and its swoop (the sub-states 7 and 8), and the
         // hornets take it again at once (`0x4E05DE`–`0x4E062F`, #2577); it comes down from where
@@ -3296,7 +3342,10 @@ impl Mind {
             if outdoors && FLY_LOOP.contains(&self.creature) {
                 self.flying = true;
             }
-            return Some(Pursues::Flees(here + (here - hero).unit() * FLEES_FOR));
+            self.in_flight = true;
+            // Along the line from the hero, or about itself on the hero's place (`0x4E115F`–
+            // `0x4E126E`, #4422).
+            return Some(Pursues::Flees(runs_off(here, hero, rng)));
         }
         // Deciding, near the hero's nearest hostile, it takes its place (`0x4E1404`, `0x4E224E`).
         if walk.is_none()
@@ -3348,8 +3397,11 @@ impl Mind {
                 Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
             }
             Some(_) if stepped => Some(self.mirrored(here, hero)),
-            Some(_) => {
+            // Any other walk runs on, of its sub-state 6 or its flight, and it decides after its
+            // end ([`Self::walk_goes_on`], #4361); a come-on's end leaves it in the sub-state 2.
+            Some(walk) => {
                 self.stepped = stepped;
+                self.walks_on = !walk.comes_on;
                 None
             }
             // Its target on another level it does not strike, in its band or not: it comes on,
@@ -3396,10 +3448,11 @@ impl Mind {
         }
     }
 
-    /// Whether it steps back from too near at a run (the step back `0x4E1E22`–`0x4E1F57`, its
-    /// upgrade to a run at `0x4E2102`, #2489): a type not of class 5 in two cases of three.
+    /// Whether it steps back from too near at a run (the step back `0x4E1E22`–`0x4E1F57`, #2489):
+    /// as it comes on ([`Self::comes_on_runs`]), the step back writing no gait of its own over its
+    /// decision's roll before the upgrade of every move (`0x4E2102`, #4421).
     pub fn steps_back_runs(&self, rng: &mut impl Dice) -> bool {
-        self.class != 5 && rng.below(3) != 0
+        self.comes_on_runs(rng)
     }
 
     /// The leash (`0x4E4023`–`0x4E419C`, read whole for #2489): fighting in melee, not at range
@@ -3719,19 +3772,9 @@ impl Mind {
         Pursues::ToMelee(weapon)
     }
 
-    /// A dryad's bow taken (`0x4D4A80`): its state the ranged one, a bow of [`casts::DRYADS_BOWS`]
-    /// by a coin into its left hand (#2566).
-    fn takes_dryads_bow(&mut self, rng: &mut impl Dice) -> Pursues {
-        let bow = casts::DRYADS_BOWS[usize::from(rng.below(2) != 0)];
-        match self.takes_a_bow(rng) {
-            Pursues::TakesBow(_) => Pursues::TakesBow(bow),
-            other => other,
-        }
-    }
-
-    /// It takes a bow again (`0x4D4A80`): `BOW_LONG` or `BOW_SHORT` by a coin ([`bow`]) in its
-    /// left hand, its right hand emptied, the bit cleared, and it fights at range (the AI's state
-    /// 8, deciding).
+    /// It takes a bow again (`0x4D4A80`), a landed dryad too (#2566): `BOW_LONG` or `BOW_SHORT`
+    /// by one coin ([`bow`], #4400) in its left hand, its right hand emptied, the bit cleared, and
+    /// it fights at range (the AI's state 8, deciding).
     fn takes_a_bow(&mut self, rng: &mut impl Dice) -> Pursues {
         self.takes_bow = false;
         self.ranged = true;
@@ -4276,6 +4319,9 @@ pub struct CastSight {
     /// The size of the second of the other members of its group that strike (their action 3 or
     /// their art's), none where fewer strike (`0x4D8E3F`, #2565).
     pub group_strike: Option<u32>,
+    /// The place and the size of the second of the other members of its group whose action is
+    /// the strike (3), none where fewer strike (`0x4DB4B7`–`0x4DB65A`, #4666).
+    pub striker: Option<(Spot, u32)>,
     /// Whether its right hand holds an item (slot 13, `0x4EB870(13)`), which a minimummy throws
     /// (#2575).
     pub armed: bool,
@@ -4718,9 +4764,10 @@ fn flees(
 }
 
 /// Where a struck creature at `here` runs off to from its target at `from` (the flight's order
-/// `0x539F60(0)`, [`Mind::runs_off_struck`]; docs/re/ai.md, "Foes among the creatures"): 700
-/// beyond its place along the line from its target where it stands 10 to 1,000 off, else a point
-/// within 400 of itself along each axis (`rand() % 801 − 400`).
+/// `0x539F60(0)`, [`Mind::runs_off_struck`]; docs/re/ai.md, "Foes among the creatures"), and a
+/// wounded one flees to (`0x4E115F`–`0x4E126E`; docs/re/fight.md, "Melee: the AI's state 4",
+/// #4422): 700 beyond its place along the line from its target where it stands 10 to 1,000 off,
+/// else a point within 400 of itself along each axis (`rand() % 801 − 400`).
 pub fn runs_off(here: Spot, from: Spot, rng: &mut impl Dice) -> Spot {
     let away = here - from;
     if (RUNS_OFF_ALONG.0..=RUNS_OFF_ALONG.1).contains(&away.length()) {
@@ -5952,14 +5999,13 @@ pub fn strike_steps(shot: bool, tick: bool, finished: bool) -> bool {
 }
 
 /// Whether a creature's strike or shot ends at this frame: a strike with its clip (`finished`), a
-/// `shot` at the [`SHOT_ENDS_AFTER`]th tick after its arrow or its bolts (`after`) alone, whatever
-/// is left of its clip, a clip played out before then holding its last pose (`0x4DFD47`; seen,
-/// #3312, #4315).
-pub fn strike_ends(shot: bool, after: u8, finished: bool) -> bool {
-    if shot {
-        after >= SHOT_ENDS_AFTER
-    } else {
-        finished
+/// shot at the `shot`th tick after its arrow or its last bolt (`after`) alone ([`SHOT_ENDS_AFTER`],
+/// a shot of bolts its [`crate::arts::Bolt::ends_after`]), whatever is left of its clip, a clip
+/// played out before then holding its last pose (`0x4DFD47`; seen, #3312, #4315).
+pub fn strike_ends(shot: Option<u8>, after: u8, finished: bool) -> bool {
+    match shot {
+        Some(ends_after) => after >= ends_after,
+        None => finished,
     }
 }
 
