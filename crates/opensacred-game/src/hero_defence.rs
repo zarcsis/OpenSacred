@@ -178,6 +178,7 @@ fn defend(
             (
                 Option<&crate::fight::Holding>,
                 Option<&crate::fight::Combat>,
+                Option<&crate::fight::Frenzy>,
             ),
             (
                 Has<crate::attack::Attack>,
@@ -212,7 +213,7 @@ fn defend(
         hero,
         body,
         defending,
-        (holding, combat),
+        (holding, combat, frenzy),
         (attack, striking, making, dies, downed),
         shooed,
     ) in &mut heroes
@@ -245,8 +246,11 @@ fn defend(
         match defending.step((time.delta_secs(), ticked), played, (stance, ordered)) {
             Next::Holds => {}
             Next::Starts => {
-                // At its attack speed over 100 (`0x584FE0`, held at 220).
-                let rate = combat.map_or(100.0, |combat| combat.speed.min(220.0)) / 100.0;
+                // At its attack speed over 100, quickened by the frenzy and the bloodlust
+                // (`0x584FE0`).
+                let rate = combat.map_or(100.0, |combat| {
+                    opensacred_rules::arts::quickened(combat.speed, frenzy.map_or(0.0, |f| f.0))
+                }) / 100.0;
                 let blend = opensacred_rules::arts::clip_blend(BLEND, rate);
                 transitions
                     .play(&mut player, node, Duration::from_secs_f32(blend))
@@ -397,6 +401,14 @@ mod tests {
         assert!((rate - 1.25 * 1.54).abs() < 1e-5, "{rate}");
         let held = defends_at(300.0, |_, _| {}).expect("it defends");
         assert!((held - 1.25 * 2.2).abs() < 1e-5, "{held}");
+        // Quickened by the frenzy or the bloodlust, the sum truncated (`arts::quickened`).
+        let truncated = defends_at(154.6, |_, _| {}).expect("it defends");
+        assert!((truncated - 1.25 * 1.54).abs() < 1e-5, "{truncated}");
+        let quickened = defends_at(154.6, |world, hero| {
+            world.entity_mut(hero).insert(crate::fight::Frenzy(20.7));
+        })
+        .expect("it defends");
+        assert!((quickened - 1.25 * 1.75).abs() < 1e-5, "{quickened}");
         let (mut app, hero, _) = standing(100.0);
         frame(&mut app, true);
         frame(&mut app, true);

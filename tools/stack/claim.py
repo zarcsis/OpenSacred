@@ -11,8 +11,8 @@ sessions' own account wrote are taken into work, so that another's text never re
 that another account filed is refused, naming its author, but for the daily dependency update's app (#1550); the open pull requests of other accounts are not read, so
 they hold nothing, and --base on another's pull request is refused. An issue is held when it is assigned (an issue is
 filed unassigned, and assigned here alone), when a branch `<type>/<N>-<slug>` exists, locally or on origin, or when an
-open pull request of the account closes it (`Closes #N`) or comes from such a branch; a closed issue, one that an open
-issue blocks (GitHub's "blocked by"), or one without an issue type of the forms', is refused too. Origin is fetched
+open pull request of the account closes it (`Closes #N`) or comes from such a branch; it waits for the maintainer's
+decision where it is labeled `needs-maintainer` (#4698). A closed issue, one that an open issue blocks (GitHub's "blocked by"), or one without an issue type of the forms', is refused too. Origin is fetched
 before these checks. Otherwise the issue is assigned to the account, the branch `<type>/<N>-<SLUG>` (its issue type in
 lower case) made from origin/main (or --base) in the worktree
 `.claude/worktrees/<N>-<SLUG>` of the main checkout, and pushed at once, so that a session that looks next sees it; a
@@ -38,6 +38,9 @@ ROOT = Path(__file__).resolve().parents[2]
 # (#1550, tools/deps/daily.py), whose issues are made of the manifests' names, the registries' version numbers and the
 # checks' names alone, never of another's words.
 TRUSTED = ('app/opensacred-deps',)
+# The label of an issue whose decision waits for the maintainer, asked on it, as of a pull request that waits for
+# the maintainer's merge (CLAUDE.md, "Issues and pull requests"; #4698).
+WAITING = 'needs-maintainer'
 # The issue types, one for each issue form, whose names in lower case are a branch's first part and its pull
 # request's label (CLAUDE.md, "Issues and pull requests").
 TYPES = ('Bug', 'Deps', 'Feature', 'Research', 'Infra', 'Docs')
@@ -62,7 +65,7 @@ class GitHub:
 
     def issue(self, number):
         return json.loads(self.run('issue', 'view', str(number), '--json',
-                                   'number,title,state,assignees,issueType,blockedBy,author'))
+                                   'number,title,state,assignees,issueType,blockedBy,author,labels'))
 
     def open_prs(self, author):
         """The open pull requests of the account `author`, their bodies with them; another's are not read
@@ -115,14 +118,17 @@ def foreign(issue, account):
 
 
 def holders(issue, prs, named):
-    """What holds the issue: its state, its assignees, the branches named after it and the open pull requests that
-    close it or come from such a branch (the account's own, `prs` read so)."""
+    """What holds the issue: its state, its assignees, the label of a decision that waits for the maintainer
+    ([`WAITING`]), the branches named after it and the open pull requests that close it or come from such a branch
+    (the account's own, `prs` read so)."""
     number, reasons = issue['number'], []
     if issue['state'] != 'OPEN':
         reasons.append(f"it is {issue['state'].lower()}")
     assignees = [a['login'] for a in issue.get('assignees') or []]
     if assignees:
         reasons.append(f"it is assigned to {', '.join(assignees)}, and every session works under that account")
+    if any(label.get('name') == WAITING for label in issue.get('labels') or []):
+        reasons.append(f"it waits for the maintainer's decision (the label {WAITING})")
     reasons += [f'the branch {name}' for name in named]
     closing = re.compile(rf'(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#{number}\b')
     for pr in prs:

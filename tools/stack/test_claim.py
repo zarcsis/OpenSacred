@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/stack/claim.py on temporary repositories, with `gh` stood in for: an issue that no session holds is
-taken (assigned, its branch pushed, its worktree added), and one that a session holds or an open issue blocks is
-refused, naming what holds or blocks it.
+taken (assigned, its branch pushed, its worktree added), and one that a session holds, that waits for the
+maintainer's decision or that an open issue blocks is refused, naming what holds or blocks it.
 
 Example
   uv run python -I -m unittest discover -s tools/stack -p "test_*.py"
@@ -46,9 +46,10 @@ class FakeGitHub:
         self.assigned.append(number)
 
 
-def issue(number=7, state='OPEN', assignees=(), kind='Infra', author=ACCOUNT, blocked=()):
+def issue(number=7, state='OPEN', assignees=(), kind='Infra', author=ACCOUNT, blocked=(), labels=()):
     """An issue as `gh issue view --json` gives it; `blocked` the (number, state) of the issues that block it."""
     return {'number': number, 'title': 'A task', 'state': state, 'assignees': [{'login': a} for a in assignees],
+            'labels': [{'name': name} for name in labels],
             'issueType': {'name': kind} if kind else None, 'author': {'login': author},
             'blockedBy': {'nodes': [{'number': n, 'title': 'Another', 'state': s} for n, s in blocked]}}
 
@@ -98,6 +99,12 @@ class Take(unittest.TestCase):
 
     def test_an_assigned_issue_is_refused(self):
         self.assertIn('assigned to zarcsis', self.refused(FakeGitHub(issue(assignees=['zarcsis']))))
+
+    def test_an_issue_that_waits_for_the_maintainers_decision_is_refused(self):
+        reason = self.refused(FakeGitHub(issue(labels=['bug', 'needs-maintainer'])))
+        self.assertIn("it waits for the maintainer's decision (the label needs-maintainer)", reason)
+        self.assertEqual(claim.holders(issue(labels=['decision']), [], []), [])
+        self.take(FakeGitHub(issue(labels=['bug'])))
 
     def test_an_issue_that_an_open_issue_blocks_is_refused(self):
         reason = self.refused(FakeGitHub(issue(blocked=[(5, 'OPEN'), (6, 'CLOSED')])))

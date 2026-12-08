@@ -81,42 +81,57 @@ pub fn dying(slot: u16) -> bool {
         || DYING_FLAT_OTHERS.contains(&slot)
 }
 
-/// The slot of the dying clip of a creature of the type `creature` that does not ride, whose
+/// The slot of the dying clip of a creature of the type `creature`, a rider where `rides`, whose
 /// model has a clip in a slot where `has` holds it, rolled at each death on `dice`
-/// (`0x53EF90`–`0x53F31D`; docs/re/fight.md, "The bodies' end", "The dying clip"; #3400): 174
-/// where `rand() % 100 + 1` is at least 20, at least 50 for a model with no flat fall, else 173;
-/// a 174 the model lacks becomes 173 and stays it; otherwise, with a flat fall, five rolls of six
-/// give 228, and one of two of those one of 229 to 233 at random where the model has it; the
-/// types 140 to 146 then take 228 in a roll of two where they have it; a slot without a clip
-/// gives 173.
+/// (`0x53EF90`–`0x53F318`; docs/re/fight.md, "The bodies' end", "The dying clip"; #3400, #4518):
+/// 174 where `rand() % 100 + 1` is at least 20, at least 50 for a model with no flat fall, else
+/// 173; a rider in its place the rider's death [`crate::horses::DEATH`] where its model has it,
+/// else 173; a 174 the model lacks 173. Then, but for that 173 and a rider's death, with a flat
+/// fall five rolls of six give 228, and one of two of those one of 229 to 233 at random where the
+/// model has it; a slot without a clip gives 173; and the types 140 to 146 take 228 by a roll of
+/// two where they have it, whatever came before.
 pub fn dying_slot(
     creature: u32,
+    rides: bool,
     has: impl Fn(u16) -> bool,
     dice: &mut impl crate::spawning::Dice,
 ) -> u16 {
     let flat = has(DYING_FLAT);
     let threshold = if flat { 20 } else { 50 };
-    let mut slot = if dice.below(100) + 1 >= threshold {
+    let rolled = if dice.below(100) + 1 >= threshold {
         DYING_B
     } else {
         DYING_A
     };
-    if slot == DYING_B && !has(DYING_B) {
-        return DYING_A;
-    }
-    if flat && dice.below(6) != 0 {
+    // A rider's death and a 174 the model lacks pass by the flat fall's rolls; a rider's 173 does
+    // not (`0x53F1E9`–`0x53F211`).
+    let (mut slot, passes) = if rides {
+        if has(crate::horses::DEATH) {
+            (crate::horses::DEATH, true)
+        } else {
+            (DYING_A, false)
+        }
+    } else if rolled == DYING_B && !has(DYING_B) {
+        (DYING_A, true)
+    } else {
+        (rolled, false)
+    };
+    if !passes && flat && dice.below(6) != 0 {
         slot = DYING_FLAT;
-        if dice.below(2) == 0 {
+        if dice.below(2) == 1 {
             let other = DYING_FLAT_OTHERS.start() + u16::try_from(dice.below(5)).unwrap_or(0);
             if has(other) {
                 slot = other;
             }
         }
     }
-    if FALLING_FLAT.contains(&creature) && flat && dice.below(2) == 0 {
+    if !has(slot) {
+        slot = DYING_A;
+    }
+    if FALLING_FLAT.contains(&creature) && dice.below(2) == 1 && flat {
         slot = DYING_FLAT;
     }
-    if has(slot) { slot } else { DYING_A }
+    slot
 }
 
 /// The medium spider, whose body vanishes at its first tick of lying, with no effect, held or not
@@ -932,32 +947,68 @@ mod tests {
         }
     }
 
+    /// Dice that count the numbers drawn of them.
+    struct Counted(Rolls, u32);
+
+    impl crate::spawning::Dice for Counted {
+        fn below(&mut self, n: u32) -> u32 {
+            self.1 += 1;
+            self.0.below(n)
+        }
+    }
+
     #[test]
     fn the_dying_clip_is_rolled_as_the_originals() {
-        let slot = |creature, slots: &[u16], rolls: &[u32]| {
-            dying_slot(creature, |s| slots.contains(&s), &mut Rolls(rolls.to_vec()))
+        // The slot and the count of the numbers drawn, the rolls given answering them in turn.
+        let roll = |creature, rides, slots: &[u16], rolls: &[u32]| {
+            let mut dice = Counted(Rolls(rolls.to_vec()), 0);
+            let slot = dying_slot(creature, rides, |s| slots.contains(&s), &mut dice);
+            (slot, dice.1)
         };
         let plain = [DYING_A, DYING_B];
         let flat = [DYING_A, DYING_B, DYING_FLAT];
+        let others = [DYING_A, DYING_FLAT, 231];
+        let death = crate::horses::DEATH;
         // Without a flat fall: 174 from a roll of 50 (`rand() % 100` of 49) up, else 173.
-        assert_eq!(slot(76, &plain, &[49]), DYING_B);
-        assert_eq!(slot(76, &plain, &[48]), DYING_A);
-        // With one: 174 from 20 up, then five rolls of six fall flat, one of two of those one
-        // of 229 to 233 where the model has it.
-        assert_eq!(slot(1, &flat, &[19, 0]), DYING_B);
-        assert_eq!(slot(1, &flat, &[18, 0]), DYING_A);
-        assert_eq!(slot(1, &flat, &[19, 3, 1]), DYING_FLAT);
-        assert_eq!(slot(1, &flat, &[0, 5, 1]), DYING_FLAT);
-        assert_eq!(slot(1, &flat, &[0, 5, 0, 2]), DYING_FLAT);
-        assert_eq!(slot(1, &[DYING_A, DYING_FLAT, 231], &[0, 5, 0, 2]), 231);
-        // A 174 the model lacks is 173 and stays it, whatever the flat fall.
-        assert_eq!(slot(1, &[DYING_A, DYING_FLAT], &[99, 5, 0]), DYING_A);
-        // The types 140 to 146 take the flat fall once more in a roll of two.
-        assert_eq!(slot(140, &flat, &[0, 0, 0]), DYING_FLAT);
-        assert_eq!(slot(140, &flat, &[0, 0, 1]), DYING_A);
-        assert_eq!(slot(147, &flat, &[0, 0, 0]), DYING_A);
+        assert_eq!(roll(76, false, &plain, &[49]), (DYING_B, 1));
+        assert_eq!(roll(76, false, &plain, &[48]), (DYING_A, 1));
+        // With one: 174 from 20 up, then five rolls of six fall flat, and on a coin's 1 one of
+        // 229 to 233 where the model has it.
+        assert_eq!(roll(1, false, &flat, &[19, 0]), (DYING_B, 2));
+        assert_eq!(roll(1, false, &flat, &[18, 0]), (DYING_A, 2));
+        assert_eq!(roll(1, false, &flat, &[19, 3, 0]), (DYING_FLAT, 3));
+        assert_eq!(roll(1, false, &flat, &[0, 5, 1, 2]), (DYING_FLAT, 4));
+        assert_eq!(roll(1, false, &others, &[0, 5, 1, 2]), (231, 4));
+        assert_eq!(roll(1, false, &others, &[0, 5, 0, 2]), (DYING_FLAT, 3));
+        // A 174 the model lacks is 173 and passes by the flat fall.
+        assert_eq!(
+            roll(1, false, &[DYING_A, DYING_FLAT], &[99, 5]),
+            (DYING_A, 1)
+        );
+        // A rider takes its death where its model has it, which passes by the flat fall, else
+        // 173, which does not.
+        let mounted = [death, DYING_A, DYING_B, DYING_FLAT];
+        assert_eq!(roll(76, true, &mounted, &[99, 5]), (death, 1));
+        assert_eq!(roll(76, true, &flat, &[99, 5, 0]), (DYING_FLAT, 3));
+        assert_eq!(roll(76, true, &flat, &[99, 0]), (DYING_A, 2));
+        assert_eq!(roll(76, true, &plain, &[99]), (DYING_A, 1));
+        // The types 140 to 146 draw a coin whatever came before, and on 1 fall flat where they
+        // have it.
+        assert_eq!(roll(140, false, &flat, &[0, 0, 1]), (DYING_FLAT, 3));
+        assert_eq!(roll(140, false, &flat, &[0, 0, 0]), (DYING_A, 3));
+        assert_eq!(
+            roll(146, false, &[DYING_A, DYING_FLAT], &[99, 1]),
+            (DYING_FLAT, 2)
+        );
+        assert_eq!(
+            roll(143, true, &[death, DYING_FLAT], &[0, 1]),
+            (DYING_FLAT, 2)
+        );
+        assert_eq!(roll(140, false, &plain, &[99, 1]), (DYING_B, 2));
+        assert_eq!(roll(139, false, &flat, &[0, 0, 1]), (DYING_A, 2));
+        assert_eq!(roll(147, false, &flat, &[0, 0, 1]), (DYING_A, 2));
         // A model with no 173 still gives 173, which plays nothing.
-        assert_eq!(slot(76, &[], &[99]), DYING_A);
+        assert_eq!(roll(76, false, &[], &[99]), (DYING_A, 1));
     }
 
     #[test]

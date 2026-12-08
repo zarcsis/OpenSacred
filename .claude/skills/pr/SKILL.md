@@ -28,7 +28,8 @@ uv run python -I tools/stack/issues.py --all        # with the issues held or bl
 ```
 
 Take the first.
-`issues.py` reads only the issues of the sessions' account and of the daily update's app, and leaves out one that is assigned, has a branch `*/<N>-*` or an open pull request that closes it, or waits for an open issue that blocks it.
+`issues.py` reads only the issues of the sessions' account and of the daily update's app, and leaves out one that is assigned, has a branch `*/<N>-*` or an open pull request that closes it, is labeled `needs-maintainer`, or waits for an open issue that blocks it.
+A decision that waits is asked on its issue: `gh issue edit <N> --add-label needs-maintainer`, and `--remove-label needs-maintainer` once the maintainer's answer is posted on it.
 
 ## Take
 

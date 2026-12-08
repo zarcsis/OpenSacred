@@ -2678,7 +2678,7 @@ impl Mind {
             // Within its reach and 30, in one decision of three, the Dark Elf's `Attacke` or
             // `Hardhit` by a coin (`0x4D8133`).
             OwnMark::IceChampion => {
-                if d > reach + casts::ICE_CHAMPION_REACH || rng.below(3) != 0 {
+                if d > reach + casts::SPECIAL_ARTS_REACH || rng.below(3) != 0 {
                     return None;
                 }
                 let art = if rng.below(2) == 0 {
@@ -2846,6 +2846,44 @@ impl Mind {
                     variant: 0,
                 });
             }
+            // Within its reach and 30 of its target, in one decision of three with its deadline
+            // passed, a dark elf or the elf magician orders the Dark Elf's kick or `Attacke`, or
+            // throws a trap as a lich throws it, its deadline renewed as the casters'
+            // (`0x4D4670(1)`), the art's end taking its melee up again from its start
+            // (`0x4D7FBA`). Neither its order nor 701's below gives the flyer's bit.
+            // Not followed (#4699): the original aims the art at the local hero where the two are
+            // hostile, and 701's at him always, not at its target.
+            OwnMark::DarkElves => {
+                if d > reach + casts::SPECIAL_ARTS_REACH
+                    || rng.below(3) != 0
+                    || self.cast_deadline >= cast.now
+                {
+                    return None;
+                }
+                let first = rng.below(3);
+                let then = rng.below(if first != 0 { 2 } else { 3 });
+                let art = casts::dark_elves_art(first, then);
+                let roll = rng.below(3);
+                self.cast_deadline = cast.now.floor()
+                    + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
+                if casts::throws_trap(art) {
+                    self.cast_ordered = true;
+                    return Some(Pursues::Casts {
+                        spell: art,
+                        variant: 0,
+                    });
+                }
+                return Some(self.ordered_art(art));
+            }
+            // Within its reach and 30 of its target, by a coin of 1, the type 701 orders the
+            // generic `Hardhit` or `Attacke` by a second, with no deadline (`0x4D78E7`).
+            OwnMark::GenericArts => {
+                if d > reach + casts::SPECIAL_ARTS_REACH || rng.below(2) != 1 {
+                    return None;
+                }
+                let art = casts::generic_art(self.creature, rng.below(2));
+                return Some(self.ordered_art(art));
+            }
             // It walks on or stands in one decision of three, stands where it has no straight
             // line to the hero, and within twice its reach hides by a coin or while the hero
             // attacks it (`0x4D9789`).
@@ -2906,7 +2944,9 @@ impl Mind {
             | OwnMark::BrainFooter
             | OwnMark::Minimummy
             | OwnMark::Dryad
-            | OwnMark::Trapper => None,
+            | OwnMark::Trapper
+            | OwnMark::DarkElves
+            | OwnMark::GenericArts => None,
             // A flower spits, leaps or stands beyond its melee, and fights in it (#2226).
             OwnMark::Flower => {
                 if casts::flower_melee(d, reach) {

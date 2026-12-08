@@ -623,7 +623,7 @@ struct ClipNames {
     stand_in: bool,
     /// Its dying clips by their slots: 173 and 174 (`*_DYING_A`, `*_DYING_B`) and the flat
     /// falls 228 to 233, of which [`die`] rolls one at each death
-    /// (`opensacred_rules::undead::dying_slot`, #3400); a rider's 168, else 173.
+    /// (`opensacred_rules::undead::dying_slot`, #3400); a rider's 168 among them.
     dying: Vec<(u16, String)>,
     /// Whether its model has no clip in the slot 173, by which its body vanishes at its first
     /// tick of lying (`0x426250(type, 0xAD)`, `0x4117B0`; `bodies`, #2514).
@@ -707,8 +707,8 @@ impl ClipNames {
 
     /// The clips of a rider of a model of `slots` holding what is of `class`, on its horse
     /// (`0x5467A0` on horseback, #2288): standing its slot 169, else 166, moving 166, its strike
-    /// the rider's of its weapon's class (`motions::Slots::riding_attack`), its death 168, else
-    /// 173; no stance, fidgets or juggling.
+    /// the rider's of its weapon's class (`motions::Slots::riding_attack`), its dying clips 168
+    /// and those of a creature on foot, rolled as a rider's; no stance, fidgets or juggling.
     fn riding(slots: &motions::Slots, class: u8) -> Self {
         let named = |slot| slots.slot(slot).map(str::to_owned);
         let ride = named(RIDE);
@@ -724,11 +724,8 @@ impl ClipNames {
             stand_in: false,
             dying: named(RIDING_DEATH)
                 .map(|name| (RIDING_DEATH, name))
-                .or_else(|| {
-                    named(opensacred_rules::undead::DYING_A)
-                        .map(|name| (opensacred_rules::undead::DYING_A, name))
-                })
                 .into_iter()
+                .chain(dying_names(slots))
                 .collect(),
             fun: [None, None, None, None],
             fun_slots: 0,
@@ -788,7 +785,7 @@ pub(crate) fn dying_names(slots: &motions::Slots) -> Vec<(u16, String)> {
 }
 
 /// The index among `dying`, the dying clips by their slots, of the one that a death of the type
-/// `creature` takes: rolled ([`opensacred_rules::undead::dying_slot`]), the first where it rides;
+/// `creature`, a rider where `rides`, takes: rolled ([`opensacred_rules::undead::dying_slot`]);
 /// none where none is the slot rolled, a model without its 173, which plays none
 /// (`0x53F2C3`–`0x53F2D5`, #4397).
 pub(crate) fn dying_choice(
@@ -797,10 +794,8 @@ pub(crate) fn dying_choice(
     rides: bool,
     dice: &mut crate::spawning::Rng,
 ) -> Option<u32> {
-    if rides {
-        return Some(0);
-    }
-    let slot = opensacred_rules::undead::dying_slot(creature, |slot| dying.contains(&slot), dice);
+    let slot =
+        opensacred_rules::undead::dying_slot(creature, rides, |slot| dying.contains(&slot), dice);
     dying
         .iter()
         .position(|&had| had == slot)
@@ -5351,6 +5346,13 @@ struct Arming {
 }
 
 impl Npcs {
+    /// Whether the model of `npc` has a clip of the slot `slot`.
+    pub(crate) fn has_slot(&self, npc: &Npc, slot: u16) -> bool {
+        self.slots
+            .get(&npc.model)
+            .is_some_and(|slots| slots.slot(slot).is_some())
+    }
+
     /// The `Creature.pak` flags of the type `creature` (`+6`, `0x43AD80`), 0 for a type without
     /// a model: the ghosts' `0x20` (`opensacred_rules::undead::GHOST_FLAG`).
     pub(crate) fn table_flags(&self, creature: u32) -> u8 {
