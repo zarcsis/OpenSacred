@@ -42,6 +42,19 @@ const HISTORY: [&str; 3] = ["since #", "before #", "until #"];
 /// The words of a passage read once more.
 const READ_AGAIN: &str = "read again";
 
+/// The marks of a claim seen in the running original.
+const SEEN: [&str; 2] = ["**seen**", "**Seen**"];
+
+/// The words of a head that names the status of the claims under it, each of which cites its
+/// run itself: "(**seen** where marked)" and the like.
+const SEEN_HEADS: [&str; 5] = [
+    "where marked",
+    "where said",
+    "marked **seen**",
+    "**seen** was seen",
+    "**Seen** unless",
+];
+
 /// What the rules forbid and a ratchet counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Check {
@@ -61,11 +74,14 @@ pub enum Check {
     Line,
     /// A source file larger than [`FILE_BUDGET`].
     Size,
+    /// A line of a note of `docs/re/`, but for its evidence, that marks a claim **seen** and
+    /// cites no run after the mark ([`uncited_seen`]).
+    Seen,
 }
 
 impl Check {
     /// Every kind, in the baseline's order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Path,
         Self::Row,
         Self::Address,
@@ -73,6 +89,7 @@ impl Check {
         Self::Header,
         Self::Line,
         Self::Size,
+        Self::Seen,
     ];
 
     /// The kind's word in [`BASELINE`].
@@ -86,6 +103,7 @@ impl Check {
             Self::Header => "header",
             Self::Line => "line",
             Self::Size => "size",
+            Self::Seen => "seen",
         }
     }
 
@@ -202,6 +220,42 @@ fn phrasings(line: &str) -> Vec<String> {
     }
     found.extend(lower.matches(READ_AGAIN).map(str::to_owned));
     found
+}
+
+/// Whether `line` of a note marks a claim **seen** and cites no run after one of its marks: an
+/// entry of a journal (`docs/re/evidence/<file>.md, "…"`) or another note's heading or section
+/// (`docs/re/<file>.md, "…"`, `docs/re/<file>.md §N`), on the mark's own line; a head of
+/// [`SEEN_HEADS`] is none.
+fn uncited_seen(line: &str) -> bool {
+    if SEEN_HEADS.iter().any(|head| line.contains(head)) {
+        return false;
+    }
+    SEEN.iter().any(|mark| {
+        line.match_indices(mark)
+            .any(|(at, _)| !cites_a_run(&line[at + mark.len()..]))
+    })
+}
+
+/// Whether `text` cites a journal's entry or a note's heading or section.
+fn cites_a_run(text: &str) -> bool {
+    const NOTES: &str = "docs/re/";
+    text.match_indices(NOTES).any(|(at, _)| {
+        let rest = &text[at + NOTES.len()..];
+        let (rest, journal) = match rest.strip_prefix("evidence/") {
+            Some(rest) => (rest, true),
+            None => (rest, false),
+        };
+        let Some(length) = rest.find(".md") else {
+            return false;
+        };
+        let name = &rest[..length];
+        let after = &rest[length + 3..];
+        !name.is_empty()
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+            && (after.starts_with(", \"") || !journal && after.starts_with(" §"))
+    })
 }
 
 /// The titles in quotes that `after`, the text after a document's name, cites: `, "A"`,
@@ -351,6 +405,13 @@ pub fn findings(root: &Path) -> io::Result<Findings> {
                         Check::Line,
                         path,
                         format!("line {}: {length} characters", at + 1),
+                    );
+                }
+                if note && uncited_seen(line) {
+                    found.add(
+                        Check::Seen,
+                        path,
+                        format!("line {}: a claim marked seen cites no run", at + 1),
                     );
                 }
             }
@@ -505,6 +566,29 @@ mod tests {
             ["2026-10-23", "since #2513", "read again"]
         );
         assert!(phrasings("ever since #a, the 2026th").is_empty());
+    }
+
+    #[test]
+    fn a_seen_mark_cites_its_run_after_it_on_its_line() {
+        for cited in [
+            "A (**seen**: docs/re/evidence/fight.md, \"Melee: the outlaws\").",
+            "**Seen**, a thief dropped it (docs/re/movement.md, \"The straight way\").",
+            "Its pace (**seen**, docs/re/inventory.md §7).",
+            "The heads: (**seen** where marked), (**seen** where said).",
+            "Read in Ghidra (**confirmed** by code).",
+        ] {
+            assert!(!uncited_seen(cited), "{cited}");
+        }
+        for uncited in [
+            "A strike (**seen** in a probe).",
+            "Cited before (docs/re/evidence/fight.md, \"A\"), then **seen** again.",
+            "**Seen** in docs/re/evidence/fight.md alone, no heading.",
+            "**seen** under docs/re/evidence/fight.md §2, a journal's section.",
+            "One cited (**seen**: docs/re/ai.md, \"A\") and one not, **Seen** after it.",
+            "**seen** by docs/re/Fight.md, \"A\", no note's name.",
+        ] {
+            assert!(uncited_seen(uncited), "{uncited}");
+        }
     }
 
     #[test]
