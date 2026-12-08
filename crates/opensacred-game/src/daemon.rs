@@ -137,9 +137,7 @@ fn ends(
     }
 }
 
-/// The drowning's strikes: every 0.5 s while its effect 55 holds, its whole value from himself,
-/// with no roll of the hit (`0x5881A0`, the event 5 of the hit's kind `0x11`; **hypothesis**:
-/// physical damage).
+/// The drowning's strikes: every 0.5 s while its effect 55 holds, [`drowning`] from himself.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -167,24 +165,32 @@ fn drown(
         while *since >= rules::DROWNING_EVERY {
             *since -= rules::DROWNING_EVERY;
             debug!("daemon: he drowns, {whole}");
-            hits.write(Hit {
-                attacker: hero,
-                target: hero,
-                share: 1.0,
-                ranged: false,
-                art: None,
-                fixed: Some([
-                    f32::from(u16::try_from(whole).unwrap_or(u16::MAX)),
-                    0.0,
-                    0.0,
-                    0.0,
-                ]),
-                kind: crate::fight::Kind::Plain,
-                word: crate::fight::Word::None,
-                ward: false,
-                object: false,
-            });
+            hits.write(drowning(hero, whole));
         }
+    }
+}
+
+/// A drowning's strike at `hero` from himself of the effect 55's whole value `whole`, with no roll
+/// of the hit (`0x5881A0`, the event 5 of the hit's kind `0x11`; **hypothesis**: physical
+/// damage), of the second word 17, an effect's tick (`0x562730` at `0x56357A`): it meets neither
+/// his resistance nor his defence, and leeches nothing.
+fn drowning(hero: Entity, whole: i32) -> Hit {
+    Hit {
+        attacker: hero,
+        target: hero,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some([
+            f32::from(u16::try_from(whole).unwrap_or(u16::MAX)),
+            0.0,
+            0.0,
+            0.0,
+        ]),
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::Tick,
+        ward: false,
+        object: false,
     }
 }
 
@@ -203,5 +209,21 @@ impl Plugin for DaemonPlugin {
                     .in_set(crate::frame::Unpaused)
                     .in_set(Step::Crowd),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drowning_strikes_as_an_effects_tick_of_its_whole_value() {
+        let hero = Entity::from_raw_u32(3).unwrap();
+        let hit = drowning(hero, 12);
+        assert_eq!((hit.attacker, hit.target), (hero, hero));
+        assert_eq!(hit.fixed, Some([12.0, 0.0, 0.0, 0.0]));
+        // The second word 17: it meets no resistance and leeches nothing (`Hit::ticks`).
+        assert_eq!(hit.word, crate::fight::Word::Tick);
+        assert!(hit.ticks());
     }
 }
