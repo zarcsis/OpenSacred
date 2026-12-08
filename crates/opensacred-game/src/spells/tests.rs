@@ -1032,3 +1032,61 @@ fn a_changelings_animal_stands_in_for_its_creature_as_the_heros_foe_once() {
     let mind = app.world().get::<ai::Mind>(animal).expect("its mind");
     assert_eq!(mind.flags, 0x21);
 }
+
+#[test]
+fn the_mines_sign_locks_its_spell_on_its_caster_until_it_goes() {
+    // docs/re/arts.md, "The effects", 35: the sign's marker keyed by 56 (`0x5A5848`), taken off
+    // as it goes (`0x5FBDB0` at `0x5FBE91`), so that the order's test refuses 56 meanwhile.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Play>()
+        .add_message::<crate::sfx::PlayAt>()
+        .add_systems(Update, mine);
+    let lock = Effect {
+        id: BORNE,
+        whole: 0,
+        value: 0.0,
+        art: u32::from(spells::MINES),
+        level: 0,
+    };
+    let mut effects = Effects::default();
+    effects.add(lock, spells::MINES_LOCK);
+    effects.add(Effect::new(opensacred_rules::fight::TIME, 1.2), 5.0);
+    let dwarf = app
+        .world_mut()
+        .spawn((Body::standing(), GlobalTransform::default(), effects))
+        .id();
+    let sign = |left| MineSign {
+        caster: dwarf,
+        left,
+        total: 2,
+        cooldown: 0.0,
+        damages: [1.0; 4],
+        level: None,
+    };
+    let carrying = app.world_mut().spawn((sign(2), Transform::default())).id();
+    app.update();
+    // Its first mine laid, it carries one more and the lock holds.
+    let world = app.world();
+    assert!(world.get::<MineSign>(carrying).is_some());
+    let held = world.get::<Effects>(dwarf).unwrap();
+    assert!(held.holds_any(&[spells::MINES]));
+    // The last one laid, the sign goes and takes the lock alone off.
+    let world = app.world_mut();
+    let laid: Vec<Entity> = world
+        .query_filtered::<Entity, With<Mine>>()
+        .iter(world)
+        .collect();
+    assert_eq!(laid.len(), 1);
+    for mine in laid {
+        world.despawn(mine);
+    }
+    world.get_mut::<MineSign>(carrying).unwrap().cooldown = 0.0;
+    app.update();
+    let world = app.world();
+    assert!(world.get_entity(carrying).is_err());
+    let left = world.get::<Effects>(dwarf).unwrap();
+    assert!(!left.holds_any(&[spells::MINES]));
+    assert!(left.holds(opensacred_rules::fight::TIME));
+}

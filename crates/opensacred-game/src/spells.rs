@@ -2840,7 +2840,16 @@ fn act(
             }
             spells::MINES => {
                 // His sign, with the mines' count of its values' ratio; their damages by his
-                // weapons' multipliers, the second array (`0x528995`).
+                // weapons' multipliers, the second array (`0x528995`). It locks the spell on him
+                // while it lives (`spells::MINES_LOCK`, `unlock_mines`).
+                let lock = Effect {
+                    id: BORNE,
+                    whole: 0,
+                    value: 0.0,
+                    art: u32::from(spells::MINES),
+                    level: 0,
+                };
+                give(&mut commands, act.caster, vec![(lock, spells::MINES_LOCK)]);
                 let damages = bolt_damages(
                     record,
                     level,
@@ -3374,6 +3383,16 @@ fn strike(
     }
 }
 
+/// Takes the mines' lock off `caster` as its sign goes (`sdk_DESTROY`, `0x5FBDB0` at
+/// `0x5FBE91`; [`spells::MINES_LOCK`]), where it is still there.
+fn unlock_mines(commands: &mut Commands, caster: Entity) {
+    if let Ok(mut caster) = commands.get_entity(caster) {
+        caster
+            .entry::<crate::effects::Effects>()
+            .and_modify(|mut effects| effects.take_off(&[u32::from(spells::MINES)]));
+    }
+}
+
 /// The mines' sounds: the sign's `DWARF_TELLERMINE_LEGEN` as it lays one, at a rate's factor of
 /// 0.45 and a tenth at random (`cParticleSystem_dwarf_mine_sign`, 1154, `0x7BA610`), and the
 /// mine's `DWARF_TELLERMINE_EXPLOSION` as it goes off, of 0.3 and up to 0.4 more
@@ -3419,6 +3438,7 @@ fn mine(
     for (entity, mut sign, mut transform) in &mut signs {
         let Ok(caster) = casters.get(sign.caster) else {
             commands.entity(entity).despawn();
+            unlock_mines(&mut commands, sign.caster);
             continue;
         };
         transform.translation = caster.translation();
@@ -3449,6 +3469,7 @@ fn mine(
         sign.cooldown = BEAT;
         if sign.left == 0 {
             commands.entity(entity).despawn();
+            unlock_mines(&mut commands, sign.caster);
         }
     }
     // The creatures on `level`, alive and hostile to the hero, nearer `centre` than `reach` and
