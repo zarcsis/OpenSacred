@@ -23,7 +23,8 @@
 //! rings of 1015 and 1016 are `glad_rings`'; the club arrow's ring and the spider arrow's smoke are
 //! `arrow_sights`'; a horse's floops are `floops`' (#2329), the Dark Elf's 1042 and 1046 to 1048
 //! `dark_sights`' (#2923), the Vampiress's 1030, 1031 and 1033 `bite_sights`' (#3062).
-//! Not followed (#4744): 843's 1003, a burst with the screen's quake. A horse's trample sends the
+//! 843's 1003, a burst with the screen's quake, is not made: no hero reaches its maker
+//! (docs/re/effects.md, "The hit sparks"). A horse's trample sends the
 //! awe's at each creature it knocks and at the horse (`trample`), and a riding creature's strike in passing and a flyer's swoop the same at
 //! their target, their light there (`ai`, #4104). Each guarding bat that a strike at the
 //! Vampiress passes through bursts her class's at its root (`0x54E350`, [`Guarded`], #4130).
