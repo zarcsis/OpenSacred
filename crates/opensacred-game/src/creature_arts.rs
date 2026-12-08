@@ -625,7 +625,7 @@ impl crate::doings::Saves for Leaps {
 impl Leaps {
     /// The leap from `here` to `to`, and its clip.
     pub fn start(here: Vec3, to: Vec3) -> (Self, ScriptClip) {
-        let rate = arts::jump_rate(whole_up((to - here).xz().length()));
+        let rate = arts::jump_rate(crate::making::whole_distance(here, to));
         (
             Self {
                 to,
@@ -635,16 +635,6 @@ impl Leaps {
             ScriptClip::leap(casts::LEAP_SLOT, rate, casts::LEAP_FLIES),
         )
     }
-}
-
-/// A distance on the ground rounded up to a whole number, as the leap's rate takes it.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a distance on the ground, whole and positive, far below the integers' range"
-)]
-fn whole_up(d: f32) -> u32 {
-    d.ceil() as u32
 }
 
 /// Each leap a frame on: its flight begun as its clip passes its share, its mark `0x210` as its
@@ -1169,8 +1159,10 @@ mod tests {
         );
         let to = Vec3::new(400.0, 0.0, 0.0);
         let (leap, _) = Leaps::start(Vec3::ZERO, to);
-        // 400 off: the rate 1.
+        // 400 off: the rate 1; 98.4 off is 98, rounded to the nearest, the rate 5.
         assert_eq!(leap.rate, 1.0);
+        let near = Leaps::start(Vec3::ZERO, Vec3::new(98.4, 0.0, 0.0)).0;
+        assert_eq!(near.rate, 5.0);
         let dryad = app
             .world_mut()
             .spawn((Transform::default(), mind, leap))
