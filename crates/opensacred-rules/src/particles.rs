@@ -9166,8 +9166,9 @@ pub const VAMP_RUNES: [&str; 2] = ["FX_TRIBALS2_VAMP", "FX_TRIBALS2_VAMP_G"];
 
 /// The Vampiress's change's ribbons (the case 0 of 863, her 1022 and 1023): their particles'
 /// texture of a 2 × 2 grid, the head's glow and spark, the model whose bone they follow and that
-/// bone, its clip's length where the model gives none (**hypothesis**: the control's span is the
-/// clip's), their four angles about the upright, and the night's light of the first.
+/// bone, the span in which they are made, its control's on the clip, the clip's length whatever
+/// the game's speed (`0x7927B2`–`0x7927E4`; **hypothesis**: Granny's length the last key's
+/// time), their four angles about the upright, and the night's light of the first.
 pub const VAMP_RIBBON_TEXTURE: &str = "PARTICLE_MULTI01";
 pub const VAMP_HEAD_GLOW: &str = "PARTICLE_GLOW03";
 pub const VAMP_HEAD_SPARK: &str = "PARTICLE_SPARK06";

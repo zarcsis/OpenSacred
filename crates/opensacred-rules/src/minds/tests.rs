@@ -8151,3 +8151,72 @@ fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
     );
     assert_eq!(mage.stands, casts::BLINKER_STANDS);
 }
+
+/// A magician whose band's walk orders none, Anducar's demon between 300 and 800 from its target,
+/// stands two ticks and decides at the third; a decision past its band puts its moves back to 0
+/// where it does not walk, and keeps them where it walks (#4496).
+#[test]
+fn a_magician_whose_bands_walk_orders_none_stands_two_ticks_and_then_decides() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let mut demon = fighting(casts::ANDUCARS_DEMON);
+    let far = hornets_sight(700.0, false);
+    let mut rolls = Script::new(vec![]);
+    assert_eq!(
+        demon.cast(&far, &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    assert_eq!((demon.band_waits, demon.band_moves), (casts::BAND_WAITS, 1));
+    assert!(!demon.banding);
+    for _ in 0..casts::BAND_WAITS {
+        assert_eq!(
+            demon.cast(&far, &cast, || true, &mut rolls),
+            Some(Pursues::Faces)
+        );
+    }
+    // The two ticks count no move and draw no roll; the third decides, its band again.
+    assert_eq!(
+        (demon.band_waits, demon.band_moves, rolls.taken()),
+        (0, 1, 0)
+    );
+    demon.cast(&far, &cast, || true, &mut rolls);
+    assert_eq!((demon.band_waits, demon.band_moves), (casts::BAND_WAITS, 2));
+    // Out of its band's entry and standing, its moves go back to 0; walking, they stay.
+    let near = hornets_sight(400.0, false);
+    let mut mage = fighting(266);
+    mage.band_moves = 5;
+    mage.cast(&near, &cast, || true, &mut Script::new(vec![2, 2, 2]));
+    assert_eq!(mage.band_moves, 0);
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(100.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..near
+    };
+    mage.band_moves = 5;
+    mage.cast(&walking, &cast, || true, &mut Script::new(vec![2, 2, 2]));
+    assert_eq!(mage.band_moves, 6);
+    // A cast's end clears the wait.
+    demon.cast_ends();
+    assert_eq!(demon.band_waits, 0);
+}
+
+/// The band's walk nearer than its lower bound draws its run's roll where it runs already, a type
+/// not of class 5, and none of class 5 (`0x4E2119`–`0x4E215B`, #4496).
+#[test]
+fn the_bands_walk_near_its_target_draws_the_run_s_roll_but_for_class_5() {
+    use crate::spawning::Script;
+    let thief = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (313, 14));
+    let undead = Mind::new(at(0.0, 0.0), 0x1, (true, true), None, SPEEDS, (32, 5));
+    let mut rolls = Script::new(vec![0]);
+    assert!(thief.keeps_band_runs(200.0, &mut rolls));
+    assert_eq!(rolls.taken(), 1);
+    let mut rolls = Script::new(vec![0]);
+    assert!(!undead.keeps_band_runs(200.0, &mut rolls));
+    assert_eq!(rolls.taken(), 0);
+}

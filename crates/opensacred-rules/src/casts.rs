@@ -661,11 +661,16 @@ pub fn mage_leaves_band(distance: f32, ordered: bool, moves: u8) -> bool {
 
 /// Whether the band's walk (`0x4E0300`'s sub-state 1 in the special mode) walks a caster of type
 /// `creature` at `distance` to [`BAND_POINT`] from its target: nearer than [`BAND_NEAR`], or
-/// farther than [`BAND_FAR`] (800 for Anducar's demon, 183); between them it decides again.
+/// farther than [`BAND_FAR`] (800 for Anducar's demon, 183); between them it orders none.
 pub fn band_walks(distance: f32, creature: u32) -> bool {
     let far = if creature == 183 { 800.0 } else { BAND_FAR };
     distance < BAND_NEAR || distance > far
 }
+
+/// The world's ticks a magician stands after the decision whose band's walk ordered none, before
+/// it decides at the next: the sub-state 1's end writes the sub-state 2 (`0x4E1DC7`, `0x4E210A`),
+/// which writes the sub-state 6 at once between the band's bounds (`0x4E436F`), whose tick decides.
+pub const BAND_WAITS: u8 = 2;
 
 /// Whether a magician of the mark 8 casts at a decision (`0x4D6834`–`0x4D68F3`; Anducar's copy
 /// `0x4D6D93`–`0x4D6E48`), and Anducar's guard its fire (`0x212`, `0x4DB020`–`0x4DB0AE`): a roll

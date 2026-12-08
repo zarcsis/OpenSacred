@@ -66,7 +66,7 @@ address crates/opensacred-game/src/labels.rs 5
 address crates/opensacred-game/src/lava_bursts.rs 1
 address crates/opensacred-game/src/level_sparks.rs 1
 address crates/opensacred-game/src/liquids.rs 1
-address crates/opensacred-game/src/making.rs 19
+address crates/opensacred-game/src/making.rs 18
 address crates/opensacred-game/src/marks.rs 2
 address crates/opensacred-game/src/master.rs 1
 address crates/opensacred-game/src/model_effects.rs 5
@@ -113,7 +113,7 @@ address crates/opensacred-game/src/waterfalls.rs 3
 address crates/opensacred-game/src/world_map.rs 6
 address crates/opensacred-game/src/zhadums.rs 2
 address crates/opensacred-oracle/src/machine.rs 13
-address crates/opensacred-rules/src/arts.rs 39
+address crates/opensacred-rules/src/arts.rs 37
 address crates/opensacred-rules/src/casts.rs 15
 address crates/opensacred-rules/src/containers.rs 11
 address crates/opensacred-rules/src/drops.rs 15
