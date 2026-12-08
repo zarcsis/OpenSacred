@@ -579,6 +579,9 @@ const RUNS_IN: u32 = 7;
 const FLEES_WITHIN: f32 = 199.0;
 const FLEES_FOR: f32 = 700.0;
 const FLEES_ONE_IN: u32 = 8;
+/// How many levels above its own a magician's target stands at least, that the end of its stand
+/// may flee it (`0x4E0ACA`–`0x4E0B46`).
+const STAND_FLEES_ABOVE: u32 = 2;
 /// The flight's order to a struck creature (`0x539F60(0)`, [`runs_off`]): how far beyond its
 /// place it runs along the line from its target, the distances from its target between which it
 /// runs so, and how far about itself along each axis it runs otherwise.
@@ -2482,6 +2485,12 @@ impl Mind {
             return None;
         }
         if self.stands > 0 {
+            // A magician of the mark 8 whose target fights it ends its stand at once
+            // (`0x4E0A73`–`0x4E0AC6`).
+            if mage && sight.targeted {
+                self.stands = 0;
+                return Some(self.stand_ends(sight, cast, rng));
+            }
             self.stands -= 1;
             return Some(Pursues::Faces);
         }
@@ -2543,7 +2552,7 @@ impl Mind {
             if casts::holds(
                 d,
                 (roll, cast.hostiles),
-                (self.level, cast.hero_level),
+                (self.level, cast.target_level),
                 (cast.held, clear()),
             ) {
                 self.stands = casts::STANDS;
@@ -2841,7 +2850,7 @@ impl Mind {
                 self.creature,
                 d,
                 (roll, cast.hostiles),
-                (self.level, cast.hero_level),
+                (self.level, cast.target_level),
                 (cast.held, clear()),
             ) {
                 renew(self, rng.below(3));
@@ -2991,7 +3000,7 @@ impl Mind {
                 creature,
                 d,
                 (roll, cast.hostiles),
-                (self.level, cast.hero_level),
+                (self.level, cast.target_level),
                 (cast.held, clear()),
             ) {
                 renew(self, rng.below(3));
@@ -3045,15 +3054,45 @@ impl Mind {
         if casts::mage_stays(rng.below(bound), d, clear()) {
             return Pursues::Faces;
         }
-        // Anducar's demon beyond 400 stays in two cases of three.
-        if creature == 183 && d > 400.0 && rng.below(3) < 2 {
-            return Pursues::Faces;
+        // Anducar's copy sets its count first, walking too (`0x4D7057`).
+        if matches!(creature, casts::ANDUCAR | casts::ANDUCARS_DEMON) {
+            self.stands = casts::MAGE_RUN_STANDS;
         }
         if sight.walk.is_some() {
             return Pursues::Faces;
         }
+        // Anducar's demon beyond 400 stays in two cases of three, its count set
+        // (`0x4D706A`–`0x4D7097`).
+        if creature == casts::ANDUCARS_DEMON && d > 400.0 && rng.below(3) < 2 {
+            return Pursues::Faces;
+        }
         self.stands = casts::MAGE_RUN_STANDS;
         Self::runs(target, casts::mage_run(creature), rng)
+    }
+
+    /// The end of the stand of a magician of the mark 8 whose target fights it, at its decision
+    /// (`0x4E0A73`–`0x4E0B9D`; docs/re/fight.md, "The stand under the special mode"): it flees
+    /// 700 from its target as the wounded flee, by a coin where it is no boss, has not fled in
+    /// this fight, its target stands [`STAND_FLEES_ABOVE`] levels or more above it and makes no
+    /// art nor spell, and [`casts::SHARIFO`] whatever else holds; else it strikes at once wherever
+    /// it stands, which the attack's start refuses nearer than the band's lower bound to one not
+    /// of the heroes' class, and on another level ([`Pursues::Refused`]).
+    fn stand_ends(&mut self, sight: &Pursuit, cast: &CastSight, rng: &mut impl Dice) -> Pursues {
+        let (here, target) = (sight.here, sight.hero);
+        let may_flee = !sight.boss
+            && !self.fled
+            && cast.target_level >= self.level + STAND_FLEES_ABOVE
+            && !sight.target_makes;
+        if (may_flee && rng.below(2) == 1) || self.creature == casts::SHARIFO {
+            self.fled = true;
+            return Pursues::Flees(here + (here - target).unit() * FLEES_FOR);
+        }
+        let lo = reach_f32(self.size(), sight.hero_size) - BAND;
+        let near = self.class != HEROES_CLASS && (target - here).length().round() < lo;
+        if near || !sight.levels_meet {
+            return Pursues::Refused;
+        }
+        Pursues::Strikes(Some(rng.below(5)))
     }
 
     /// What a creature that fights the hero does next, by what it sees (`0x4E0300`): farther
@@ -4176,9 +4215,10 @@ fn hold(spell: u16, uncaged: bool, rng: &mut impl Dice) -> Pursues {
 pub struct CastSight {
     /// The real clock's seconds, which a caster's deadline counts (`0x6413E0`).
     pub now: f64,
-    /// Whether its target is the hero, the hero's level and whether the hero is held already.
+    /// Whether its target is the hero, its target's level (the hero's, or its foe's) and whether
+    /// the hero is held already.
     pub at_hero: bool,
-    pub hero_level: u32,
+    pub target_level: u32,
     pub held: bool,
     /// Whether its target answers the query `0x4F` (set 52's six pieces), by which a hold at it
     /// may be turned ([`casts::turned_hold`], #3437).

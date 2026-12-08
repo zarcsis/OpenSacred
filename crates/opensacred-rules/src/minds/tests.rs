@@ -532,7 +532,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         ranged_target: false,
         now: 100.4,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -704,7 +704,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach_and_then_stands() {
         ranged_target: false,
         now: 0.0,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -821,7 +821,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         ranged_target: false,
         now: 0.0,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -909,7 +909,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         ranged_target,
         now: 0.0,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -998,7 +998,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         ranged_target: false,
         now: 0.0,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -1088,7 +1088,7 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         ranged_target: false,
         now: 50.0,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -2125,7 +2125,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         ranged_target: false,
         now: 50.0,
         at_hero: true,
-        hero_level: 3,
+        target_level: 3,
         held: false,
         uncaged: false,
         elite: false,
@@ -2176,6 +2176,228 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         Some(Pursues::Strolls(at(680.0, 0.0), true))
     );
     assert_eq!(mage.stands, casts::MAGE_RUN_STANDS);
+}
+
+#[test]
+fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_striking() {
+    use crate::spawning::Script;
+    let mage_of = |creature| {
+        let mut mage = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        mage.level = 10;
+        assert!(mage.sent_at());
+        mage.stands = casts::MAGE_RUN_STANDS;
+        mage
+    };
+    let sight = |distance: f32, targeted: bool| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let cast = |target_level| CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: true,
+        target_level,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    let decide = |mage: &mut Mind, sight: &Pursuit, level, rolls: Vec<u32>| {
+        mage.cast(sight, &cast(level), || true, &mut Script::new(rolls))
+    };
+    // A target that does not fight it: it stands on, its count falling.
+    let mut mage = mage_of(266);
+    assert_eq!(
+        decide(&mut mage, &sight(300.0, false), 12, vec![]),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(mage.stands, casts::MAGE_RUN_STANDS - 1);
+    // Its target two levels above it fights it: by the coin's 1 it flees 700 from it, once.
+    assert_eq!(
+        decide(&mut mage, &sight(300.0, true), 12, vec![1]),
+        Some(Pursues::Flees(at(-700.0, 0.0)))
+    );
+    assert_eq!(mage.stands, 0);
+    assert!(mage.fled());
+    // Fled already, it strikes at once wherever it stands, by its clip's choice.
+    mage.stands = 2;
+    assert_eq!(
+        decide(&mut mage, &sight(300.0, true), 12, vec![3]),
+        Some(Pursues::Strikes(Some(3)))
+    );
+    // By the coin's 0 it strikes; a target one level above it, a boss and a target that makes an
+    // art or a spell draw no coin.
+    let mut mage = mage_of(266);
+    assert_eq!(
+        decide(&mut mage, &sight(300.0, true), 12, vec![0, 4]),
+        Some(Pursues::Strikes(Some(4)))
+    );
+    for (level, boss, makes) in [(11, false, false), (12, true, false), (12, false, true)] {
+        let mut mage = mage_of(266);
+        let sight = Pursuit {
+            boss,
+            target_makes: makes,
+            ..sight(300.0, true)
+        };
+        assert_eq!(
+            decide(&mut mage, &sight, level, vec![2]),
+            Some(Pursues::Strikes(Some(2)))
+        );
+        assert!(!mage.fled());
+    }
+    // Sharifo flees whatever else holds.
+    let mut sharifo = mage_of(casts::SHARIFO);
+    assert_eq!(
+        decide(&mut sharifo, &sight(300.0, true), 1, vec![]),
+        Some(Pursues::Flees(at(-700.0, 0.0)))
+    );
+    // Nearer than the band's lower bound, or on another level, the attack's start refuses its
+    // strike.
+    let mut mage = mage_of(266);
+    assert_eq!(
+        decide(&mut mage, &sight(20.0, true), 1, vec![]),
+        Some(Pursues::Refused)
+    );
+    let mut mage = mage_of(266);
+    let apart = Pursuit {
+        levels_meet: false,
+        ..sight(300.0, true)
+    };
+    assert_eq!(decide(&mut mage, &apart, 1, vec![]), Some(Pursues::Refused));
+    assert_eq!(mage.stands, 0);
+    // The band's lower bound, the reach less 15, from wherever it stands: at it it strikes.
+    let lo = reach_f32(mage_of(266).size(), SIZE) - 15.0;
+    for (distance, strikes) in [(lo, true), (lo - 1.0, false)] {
+        let mut mage = mage_of(266);
+        let off = Pursuit {
+            here: at(100.0, 50.0),
+            hero: at(100.0 + distance, 50.0),
+            ..sight(300.0, true)
+        };
+        let decided = if strikes {
+            Pursues::Strikes(Some(2))
+        } else {
+            Pursues::Refused
+        };
+        assert_eq!(decide(&mut mage, &off, 1, vec![2]), Some(decided));
+    }
+}
+
+#[test]
+fn anducars_demon_beyond_400_stays_its_count_set() {
+    use crate::spawning::Script;
+    let mut demon = Mind::new(
+        at(0.0, 0.0),
+        0x1,
+        (true, false),
+        None,
+        SPEEDS,
+        (casts::ANDUCARS_DEMON, 2),
+    );
+    demon.level = 30;
+    assert!(demon.sent_at());
+    let sight = Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(500.0, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: true,
+        target_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        armed: false,
+        leap: None,
+    };
+    // No cage (0), no cast (0), no stay by its roll (1), its stay beyond 400 (0 of 3).
+    let mut rolls = Script::new(vec![0, 0, 1, 0]);
+    assert_eq!(
+        demon.cast(&sight, &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(demon.stands, casts::MAGE_RUN_STANDS);
+    // Its third case beyond 400, and any at 400, runs 700 about its target, at a run.
+    for (x, roll) in [(500.0, 2), (400.0, 0)] {
+        demon.stands = 0;
+        let sight = Pursuit {
+            hero: at(x, 0.0),
+            ..sight
+        };
+        let mut rolls = Script::new(vec![0, 0, 1, roll, 0]);
+        assert_eq!(
+            demon.cast(&sight, &cast, || true, &mut rolls),
+            Some(Pursues::Strolls(at(x + 700.0, 0.0), true))
+        );
+        assert_eq!(demon.stands, casts::MAGE_RUN_STANDS);
+    }
 }
 
 #[test]
