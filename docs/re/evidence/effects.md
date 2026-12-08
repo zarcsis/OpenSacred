@@ -175,7 +175,7 @@ The claims it bears: docs/re/effects.md, "The laser beams".
 - The Seraphim's BFG at 3262,2560, measured against the hero's height: the starburst's bright core 0.54 of it wide in the original against 0.24 in the game then, the ground glow 1.2 against 0.6.
 - The braziers of 50,39 by noon: the original's flames orange, where the game's were then pale and their smoke white.
 
-The claims it bears: docs/re/effects.md, "The BFG (875)" and "In `opensacred-game`" of the bolts.
+The claims it bears: docs/re/effects.md, "The BFG (875)".
 
 ## The red smoke at a grave by noon and by night
 
@@ -1528,3 +1528,39 @@ The claims it bears: docs/re/effects.md, "The arrows' elements".
 - Beside the game at 1,080 lines: the statue's green aura and the blue potion's orange one about her head in both, the orange about 140 pixels across in the game against the original's 134.
 
 The claims it bears: docs/re/effects.md, "The effect 33's auras".
+
+## The Gladiator's 842 measured beside the game's
+
+**Seen** 2026-12-04 for #4205 in the running original under the driver of #448, beside `opensacred-game`, both at 1024 × 768 and the zoom 1.
+- The setup: `load all-arts-gladiator` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile two cells off and held by `hold`, immortal where the ages were matched, `arts make` of 1057 to 1060 on it.
+- In the original a second Frida session at the start `0x78F180` and at each ageing `0x7640C0` of a hit's 842 held the first burst at each age asked, read its particles, and put their sizes to 0 for the base.
+- In the game the world paused at the burst's ages counted from its `hit_sparks` record, the bursts' meshes hidden over Bevy's remote protocol for the base, and the particles read from a save.
+- What was measured: the green that the sparks add over the base in a box about the goblin, in thousands; the frames stayed in the scratchpad.
+- The original's burst: 600 sparks live, their mean life 195 at 0.3 s, 112 at 0.7 s and 15 at 1.2 s, their summed squared sizes 14,135, 6,195 and 1,081, their mean height above the system's place falling from 45 to −18 and the lowest to −95 by 1.2 s; the game's save at 0.69 s held the mean life 117.8 and the summed squared sizes about 6,470.
+- The green of 1058 at 0.3, 0.7, 1.0 and 1.2 s: 1,105 to 1,137, 1,174 to 1,193, 256 to 259 and 28 in the original (two runs), against 878, 1,120 to 1,161, 297 to 316 and 49 to 66 in the game at the sparks' ages 0.29, 0.69, 0.95 to 0.97 and 1.14 to 1.16 s (two runs).
+- The green of 1060's kick at the same ages: 1,090, 1,183, 234 and 25 in the original against 1,032, 1,272, 293 and 48 in the game (one run each).
+- In the original's frames the white core lay over the goblin's head and chest at 0.3 s, and the green sparks over its figure as well as about it at 0.7 s, where the game's goblin then stood whole before the cloud, its light at 0.3 s some 0.78 of the original's.
+- The game measured again the same day with its sparks depth tested over the struck creature (two runs of 1058 at the ages 0.29 to 0.31, 0.70, 0.99 and 1.19 to 1.20 s): the green 964 to 1,130, 1,239 to 1,249, 312 to 338 and 60 to 70, the core and the sparks over the goblin's figure as in the original's frames.
+- The goblin stood in none of these runs where it is drawn after the striker in the order.
+- On a goblin that could die, the original's 1059 struck at 0.78, 1.31, 1.88 and 2.32 s after the order and the game's at 0.61 and 1.25 s, its goblin killed by the second; 1060's kick at 0.70 against 0.86 s, 1057 at 0.68 against 0.71 s and 1058 at 0.77 to 0.83 against 0.83 to 0.92 s.
+- A plain strike: the original's left click struck the immortal goblin for 35 with no start at `0x78F180`, and the game's `attack` logged no `hit_sparks`.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The breath of fire beside the game's by night
+
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`.
+- The setup: the Daemon's new game at 352,1722 by night, his form 1098 and its breath 1102 toward a point 174 off, frames of both games at the zoom 1.
+- The breath an orange plume with a dark smoke where it stops; the wall a row of tall flames that run together into a white and yellow sheet; alike in size in both games.
+- The original's smoke drifted and spread more than the game's.
+
+The claims it bears: docs/re/effects.md, "The breath of fire".
+
+## The Wood Elf's hard ray beside the game's
+
+**Seen** 2026-12-05 for #4220 in the running original under the driver of #448, beside `opensacred-game`, both through `tools/game/arts.py`.
+- The setup: the Wood Elf's all-arts save at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2, the art at its level 1 ordered on it, frames every 0.1 s from 0.5 s to 2.2 s after the order.
+- The green helix faded alike in both games and was gone by about 2.2 s in each, the game's at most 0.2 s ahead, within the spread of the two games' starts.
+- The game's helix was about 1.4 times as bright at its brightest.
+
+The claims it bears: docs/re/effects.md, "The `Hardhit`'s ray".

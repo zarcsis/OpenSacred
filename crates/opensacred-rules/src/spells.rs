@@ -842,7 +842,7 @@ pub fn locked_by(spell: u16) -> &'static [u16] {
 pub const STRENGTH_TIME: f32 = 1.6;
 
 /// The effect that the objects of 17 and 20 give their bearer for their time, keyed by the
-/// spell (`0x784C90`, `0x7850D0`); what it does is not read.
+/// spell (`0x784C90`, `0x7850D0`): a lock that the order's test reads (docs/re/arts.md).
 pub const BORNE: u32 = 35;
 
 /// How often an object that strikes about itself strikes, in seconds: the cooldown its case of
