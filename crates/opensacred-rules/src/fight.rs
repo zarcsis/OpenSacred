@@ -5789,6 +5789,18 @@ pub const STUN: u32 = 862;
 pub const STUN_FACES: u32 = 100;
 /// The faces of the critical hit's roll, `rand() % 101` ([`critical`]).
 pub const CRITICAL_FACES: u32 = 101;
+/// The items' effect of the stonewall (`0x35D`), by which its wearer refuses a knock-back.
+pub const STONEWALL: u32 = 861;
+/// The faces of the stonewall's roll, `rand() % 100` (`0x55DB4D`–`0x55DBD9`, [`stands_firm`]).
+pub const STONEWALL_FACES: u32 = 100;
+
+/// Whether the wearer of the stonewall's value `value` refuses a knock-back, the second ground
+/// of the query `0x50` (`0x55D260` at `0x55DB27`): with a value above `2⁻²³` alone, a roll of
+/// `R(0, 99)` drawn by `roll` below its chance ([`rare_chance`], the balance's parameters
+/// `params` for 861; docs/re/arts.md, "The kicks").
+pub fn stands_firm(value: f32, params: [f32; 3], roll: impl FnOnce() -> u32) -> bool {
+    value > 2f32.powi(-23) && f64::from(roll()) < rare_chance(value, params)
+}
 /// A float's whole part, truncated toward 0 as `__ftol` takes it, at least 0.
 pub(crate) fn whole_part(x: f32) -> u32 {
     whole_f64(f64::from(x).trunc().max(0.0))

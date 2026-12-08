@@ -4194,6 +4194,16 @@ fn the_items_light_grows_the_light_by_its_per_cent() {
 }
 
 #[test]
+fn a_stonewall_refuses_a_knock_back_below_its_chance() {
+    // 861 of (100, 100, 98) (`0x55DB4D`–`0x55DBD9`): a value of 50 holds below
+    // 100·50/150 + 0.5 = 33.8, the rolls 0 to 33; at most 98; no roll at a value of 0.
+    let params = [100.0, 100.0, 98.0];
+    assert!(stands_firm(50.0, params, || 33) && !stands_firm(50.0, params, || 34));
+    assert!(stands_firm(1e6, params, || 97) && !stands_firm(1e6, params, || 98));
+    assert!(!stands_firm(0.0, params, || panic!("no roll at a value of 0")));
+}
+
+#[test]
 fn a_strike_stuns_below_its_chance() {
     // A value of 10 of (300, 301, 75): (1 − 300/311)·100 + 0.5 = 4.04, the rolls 0 to 4.
     let params = [300.0, 301.0, 75.0];
