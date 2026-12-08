@@ -539,8 +539,8 @@ fn last(
         }
         commands.entity(entity).insert(destroyed);
         match undead::end(corpse.creature) {
-            // A corpse kept (its flags' `LIES_ON`) burns not, and lies on (`0x542015`,
-            // `0x541B95`, #4397).
+            // A corpse kept (its flags' `LIES_ON`) burns not, and lies on (docs/re/fight.md, "The
+            // undead that rise again", #4397).
             End::Burns if corpse.flags & LIES_ON != 0 => {
                 debug!("undead: {entity}, a {}, lies on", corpse.creature);
             }
@@ -870,10 +870,10 @@ mod tests {
 
     #[test]
     fn a_last_death_burns_bursts_or_lies_on_by_its_holds() {
-        // `0x542015`, `0x541B95` (#4397): a magic skeleton's last death burns it, its body
-        // hidden but where its dialogue holds it, and not at all where its flags' `LIES_ON` keeps
-        // its corpse; a whole warrior that `Bursts` bursts with its head and its arms
-        // (`0x4E8DA0(1, 2)`), a headless one with its bones alone (`0x4E8DA0(1, 1)`).
+        // docs/re/fight.md, "The undead that rise again" (#4397): a magic skeleton's last death
+        // burns it, its body hidden but where its dialogue holds it, and not at all where its
+        // flags' `LIES_ON` keeps its corpse; a whole warrior that `Bursts` bursts with its head and
+        // its arms (`0x4E8DA0(1, 2)`), a headless one with its bones alone (`0x4E8DA0(1, 1)`).
         use bevy::time::TimeUpdateStrategy;
         use std::time::Duration;
         let mut app = App::new();
