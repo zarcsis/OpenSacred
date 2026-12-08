@@ -62,8 +62,9 @@ impl Default for Dice {
     }
 }
 
-/// The materials of a kind of gate: its sixteen pictures', laid over by their alpha, and its
-/// whirls', the first laid over and the second added, both at the gate's depth in the order.
+/// The materials of a kind of gate: its sixteen pictures', laid over by their alpha and writing
+/// no depth (docs/decisions/drawing.md, "Stargates' window writes no depth"), and its whirls', the
+/// first laid over and the second added, both at the gate's depth in the order.
 #[derive(Clone, Default)]
 struct Materials {
     pictures: Vec<Option<Handle<Effect>>>,

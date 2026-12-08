@@ -2190,7 +2190,15 @@ The two run one code; their FX events (`0x7A`, `0xA8`) follow the caster at its 
 
 **Their flight's frame** (**confirmed** by code): at its charge's end each update of 910 and 1164 writes its system's speed `+0x98` as the whole 250 and its flags `0x10001`, and the homing flight (`0x5A7DBF` to `0x5A853E`; docs/re/arts.md, "The creatures' own spells") flies it at 250 a second along its heading in three dimensions of the models' frame, toward `0x44CBB0` of its target with the second argument 1: the target's `Bip01 Neck`, else its root, with no jitter; its world place follows through `0x5AA330` ("The frames of the offsets about a point" above).
 **Seen**: after its charge 1164's position goes 250 frame units a second in three dimensions, and its world place about 375 world units a second across the screen, its height falling from 65 to 47.7 toward the goblin's neck (docs/re/evidence/effects.md, "The guard's fire's flight probed").
-**Seen**: 910, made by the Daemon taught its spell 50, charges at his hand, then stays at the bone's place and never flies, its world place his own (**hypothesis**: the act's direction from his bone 2 to the target, flattened, comes out empty; docs/re/evidence/effects.md, "The guard's fire's flight probed").
+**Seen**: 910, made by the Daemon taught its spell 50, charges at his hand, then stays at the bone's place and never flies, its world place his own (docs/re/evidence/effects.md, "The guard's fire's flight probed").
+
+**Why 910 never flies** (**confirmed** by code, and **seen** where marked).
+- 910's start writes its flags `0x204` (`0x7A72AC`), the flag `4` measuring its position from its object's place on the ground ("Each frame"), where 1164's writes `0x200` (`0x7BFDD6`), its position the frame's own.
+- Its charge's end writes the flags `0x10001` (`0x7A6C38`), so that the flight takes the position held from its caster's place, some (−30, −15, 41), for a place of the frame near the frame's origin.
+- The flight's first step tests the cell of that place (`0x636D20` at `0x5A8486`), which stops it, and with the object's `+0x48` lacking `0x20` sets the word's bit 2 (`0x7CBA10` at `0x5A849E`).
+- The run then stops it in that frame (`0x7A6C49`): its speed 0, its flags 0 and its dead flames burst, where it stood at its caster's hand; with its flags 0 it strikes nothing.
+- So 910 charges in its caster's hand and bursts there at its charge's end, a big demon's as the Daemon's taught one (the same act and system; the big demon's own cast not seen).
+- **Seen**: the Daemon taught the spell 50 cast it at a held goblin four times; at the charge's end its origin was his place in the frame and its position (−30.1, −14.9, 41.0), its first step tested the place (−52, 28), and the stop came in that frame, the flight's branch never again (docs/re/evidence/effects.md, "The Daemon's fire stopped at its charge's end").
 
 ## The whirlwind and the fire bolt
 
@@ -2213,7 +2221,8 @@ Their FX events take the event's direction and the flag `0x40`, so each flies le
 - Its start: its seconds 2; one layer of the life −450 a second (0.57 s) and the size +13; one block of the size 12 ± 6, the angle π ± π, the spin 0 ± 10, the velocity ± 18 along each axis, the first frame of its 2 × 2, one every 0.05 s at the detail 2; its ramp at the alpha 0.781 from (0.332, 0.980, 0.758) to (0.555, 0.984, 0.645) over 76 entries, to (0.129, 0.996, 0.641) over 66, to nothing over 114; its speed 150, its flags `0x53` (the flag 2 its puffs about its place, riding with it), its light 200.
 - Its run: it makes its puffs while it flies; at its hit or a cell that stops it (bit 2), or past its 2 s, it makes no more, its flags cleared (`+0x7C` 0, so that its flight stops), and ends with its last.
   At the hit or the cell alone, not past its 2 s, it first bursts one puff more (`0x7AAAC0`–`0x7AAB46`): its block cleared whole and given the size 10, the angle π ± π, the velocity 0 ± 20 and the place 0 ± 15 along each axis, the interval 0 and the count 0, so that the burst (`0x764760` of the interval 0) makes one particle and stops; it is born as the trail's are, about the place 0 under the flag 2 still standing, before the flags are cleared, of the first frame of the 2 × 2, its colour the ramp's and its life the layer's (0.57 s, growing by 13 a second).
-  So by the code it shows where the bolt stops, among its last puffs and of their size (10 against their 12 ± 6), spreading a little faster (**hypothesis**: not seen).
+  So it shows where the bolt stops, among its last puffs and of their size (10 against their 12 ± 6), spreading a little faster: the burst's walk of the slots (`0x764760` of the interval 0) returns once the particles it made reach the block's count `+0x5C`, so that the count 0 stops it after one.
+  **Seen**: at the bolt's hit on a goblin its end's path ran once and its burst returned, in the frame of the hit (docs/re/evidence/effects.md, "The fire bolt's end probed").
 - Its draw: its light at its place; billboards of the flags `0x10D` (the ramp's colour, turned, the frame of the particle's byte), added by their alpha (`SRCALPHA`, `ONE`), the grid 2.
 - So about 11 green smoke puffs travel with it, a pale green glow from its caster's left hand to its target, fading where it ends.
 
@@ -2236,7 +2245,8 @@ Its FX event (`0x3F`) takes the event's direction and the flag `0x40`, so each b
 - So five icicles fly in a loose cluster rolling slowly about their way, each trailing four pale rings growing from 2 to 10 about 15 apart, and at 3 s or a wall they burst into 200 blue-white sparks that fall and bounce for 1.7 s; `MAGE_ICEBULLETS` (2026) sounds once as the spell is cast (docs/re/sound.md).
 
 **Seen**: the splinters of the level 5, a cluster of white icicles and pale rings flying to a goblin, and their sparks at their end (docs/re/evidence/effects.md, "The ice splinters beside the game's").
-Which end of the icicle leads is not read (**hypothesis**: its point, the model's thin end).
+Its thin point leads: the start keeps the heading's angle `atan2(−dy, dx) + π/2` (`0x78D647`–`0x78D6E4`, the double π/2 at `0x890D80`), and the draw turns the model about its `y` by its clock (`0x653850`) and then about the upright by that angle (`0x653790`, `0x78CFDD`–`0x78D01D`), which lays the model's `+y` along the heading.
+`Icicle01`'s long axis is its loaded `y`, the glTF's `Z`: its thin point 21.4 units out along `+y`, its base 10.6 back (**confirmed** by the converter's model).
 
 ## The bubble
 
@@ -2411,7 +2421,9 @@ The two run one code; 1180 takes other textures.
 - So an upright window 114 by 198, centred 95 over the waypoint, shows a sector of the map rippling in rings from its middle, its edges fading; every 5 s another picture fades in over it; two whirls of 250 by 440 turn about it over everything, the blended one at 0.3 a second and the added one at 0.4; it grows from a point over 2 s, its whirls spinning fast while it is small; by night it lights the ground within 200 of it, its own colours as by day.
 
 **Seen**: at the Kernland's waypoint (2642, 3057, `OMO-1Wegpunkte_Kernland`) a window of a sector's map inside the stone arch, a violet and blue whirl about it (docs/re/evidence/effects.md, "The Kernland's stargate beside the game's").
-The window's depth is written over its whole rectangle, its clear corners included (**hypothesis**: its draw's alpha test is off).
+The window's depth is written over its whole rectangle, its clear corners included: its draw (`0x780790`) asks the switch `0x643430` for no alpha test (the bit `0x4000`), and the test is off as it starts.
+Every draw that turns the test on turns it off before it returns (the pairs `0x405D33`/`0x406203` of `cGranny::render`, `0x406316`/`0x4064D3`, `0x40BE15`/`0x40BF98`, `0x40C07D`/`0x40C2D0`, `0x40C3C9`/`0x40CB22`, and the sprites' `0x6303A3`/`0x6309A9` and `0x62E77D`/`0x62ED79`), and the device's set-up (`0x643190`) leaves it off.
+**Seen**: the switch's cached states held no `0x4000` at each of the window's draws at the Kernland's waypoint (docs/re/evidence/effects.md, "The stargate's states probed").
 
 ## The hell gates
 
@@ -3448,6 +3460,8 @@ A creature's cage whose event's height `+0x28` is exactly 1.0 takes a hero's loo
 | The Vampiress's casts' sights | 863 `FX_VAMP_SM_CAST` | `cParticleSystem_vamp_sm_cast` (`0x898328`) | `0x7915C0`, `0x791FB0`, `0x7918D0`, `0x791AB0` |
 
 Its constructor (200 particles) loads `FX_TRIBALS2_VAMP`, `FX_TRIBALS2_VAMP_G`, `PARTICLE_SPARK07`, `PARTICLE_GLOW03`, `PARTICLE_MULTI01` (2 × 2), `PARTICLE_SPARK06` and the model `cast01` (its bone `particle_source_01` and its clip `FX_D_IDLE_BH`, 3.98 s), and makes a Direct3D light (0.8, 0.8, 1.0) for every object, which only the case 0's draw moves (to its ribbon's head); the case is the art at its event's `+0x3C`.
+The light is made at the frame's origin (`0x642B90` at `0x791824`, of the priority 1) and moved only in the case 0's draw (`0x642EF0`, `0x791C80`–`0x791CBA`), so that each of the cases 1 to 4 keeps its light there for its object's life.
+There it lights nothing, the frame's places of the play lying tens of thousands of units out (**seen**: the Daemon's at 352,1722 at (−34,293, 57,998); docs/re/evidence/effects.md, "The Daemon's fire stopped at its charge's end"), but it holds a slot of the device, and where the slots are full it takes an older light's of the priority 1, which stays out ("The systems' Direct3D lights").
 - The case 1, the bats (1035 to 1037): the executor (`0x50E6C0`, its running phase: `0x510B89`, `0x51190A`, `0x51210B`) makes one once what is left of the art's clip falls below 0.87, at the called bat's place, following nothing.
   Its start bursts ten sparks at once: a buoyancy of 180 ± 40 (they fall), a size of 6 ± 1, the velocity (0, 0, 100) ± (20, 20, 10) and the place ± 10 on each axis, living about 1 s (the life's rate −250) and shrinking by 4 a second, in a ramp worked out entry by entry, the entry `i` (i, ⌊i/4⌋, ⌊i/4⌋) (the rounding **hypothesis**), from (255, 63, 63) to black.
   Its run turns its runes by 2 a second and fades them from 1 by 0.75 a second; it ends with its last spark, so that its runes are cut off at about a quarter of their alpha.

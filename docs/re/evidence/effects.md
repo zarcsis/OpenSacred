@@ -546,6 +546,17 @@ The claims it bears: docs/re/effects.md, "The traps' landings".
 
 The claims it bears: docs/re/effects.md, "The homing fires".
 
+## The Daemon's fire stopped at its charge's end
+
+**Seen** 2026-12-08 for #4652 in the running original under the driver of #448: `load all-arts-daemon` (the Daemon at 352,1722 at 08:03) under the god mode, the spell 50 taught by `arts learn 50`, a goblin warrior 76 of level 1 spawned hostile and immortal at −4,+4 and held by the driver's `hold`, `arts make 50` on it four times, each with probes added to the last's.
+- The probes: the charge's end (`0x7A6C31`), the homing flight's branch (`0x5A7DCD`, its target and flags), the target's stamp's test (`0x5A7E30`), the cell test before the step (`0x5A7DB1`), the hit (`0x5AF3AE`), the flight's two setters of the bit 2 (`0x5A8029`, `0x5A8495`), the first step's place (`0x5A848B`) and the run's stop (`0x7A6C55`).
+- Each cast's charge ended and in the next frame the flight's branch ran once, its target the goblin, its flags `0x10001`, the stamp matching; it never ran again.
+- The second cast: the run's stop came in that same frame, and neither the hit nor the cell test before the step was reached.
+- The third: the stop's bit came from the setter after the step's cell test (`0x5A8495`), the object's `+0x48` 3; the other setter and the aim at the target (`0x5A7F25`) were not reached.
+- The fourth: at the charge's end the system's origin was (−34292.9, 57997.9, 0) and its position (−30.1, −14.9, 41.0); its first step's position (−38.1, −12.5, 41.0) went to the place (−52, 28) for the cell test, and the stop came in that frame.
+
+The claims it bears: docs/re/effects.md, "The homing fires" and "The Vampiress's casts"; docs/re/arts.md, "The creatures' own spells".
+
 ## The whirlwind and the fire bolt beside the game's
 
 **Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Mage's whirlwinds at her start; the fire bolt of the spell 52 taught to the Mage in the original, Sharifo's in the game.
@@ -566,6 +577,13 @@ The claims it bears: docs/re/effects.md, "The whirlwind and the fire bolt".
 **Seen** 2026-11-23 for #3492 in the running original under the driver of #448: at the Mage's start, the spell 52 taught by the driver, selected and made by a right click on a goblin with firs between them.
 - The order sent the bolt: the glow at the caster's hand and the ball flying toward the firs, and the goblin struck by nothing.
 - In the open the bolts struck.
+
+The claims it bears: docs/re/effects.md, "The whirlwind and the fire bolt".
+
+## The fire bolt's end probed
+
+**Seen** 2026-12-08 for #4652 in the running original under the driver of #448: `load all-arts-mage` (the Mage at 3289,2503 at 08:18) under the god mode, the spell 52 taught by `arts learn 52`, a goblin warrior 76 of level 1 spawned hostile and immortal at +3,−3 in the open and held by the driver's `hold`, `arts make 52` on it; the bolt's run probed on its end's path (`0x7AAACC`, which only its word `+0x74` bit 2 reaches) and after its burst (`0x7AAB46`).
+- The bolt struck the goblin, and in the frame of the strike the end's path ran once and its burst returned; neither ran again.
 
 The claims it bears: docs/re/effects.md, "The whirlwind and the fire bolt".
 
@@ -619,6 +637,13 @@ The claims it bears: docs/re/effects.md, "The spikes".
 
 **Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Kernland's waypoint (2642, 3057, `OMO-1Wegpunkte_Kernland`).
 - In both a window of a sector's map inside the stone arch, a violet and blue whirl about it, alike in size and colour.
+
+The claims it bears: docs/re/effects.md, "The stargates".
+
+## The stargate's states probed
+
+**Seen** 2026-12-08 for #4652 in the running original under the driver of #448: `load all-arts-mage`, the hero put at 2645,3060 by `cell` and walked onto the Kernland's waypoint at 2642,3057, which ran its waypoint's function and made the gate; the switch's call at the head of the gate's draw (`0x7807A5`) probed with the state object's cached bits (`[ecx+4]`).
+- At each of the window's draws the cached bits were `0x3E17`, the alpha test's `0x4000` not among them.
 
 The claims it bears: docs/re/effects.md, "The stargates".
 
