@@ -495,8 +495,9 @@ pub fn experience_of(worth: [u16; 2], level: u32, hero: u32, rules: &Rules) -> u
 /// effect 843 ([`items_experience`]) and the values of its blue potions' effects (the effect 33
 /// of the whole value 5, at `0x57DC62`; `potions::mentored`); and its sets' share `sets`, by
 /// which the experience grows after the levels' weighing (`0x57DDE3`,
-/// `set_bonuses::Stats::experience`, #1727). The others (the stats' `+0x4F0` bit `0x800000`'s,
-/// #4410, and a network game's team's) are not followed.
+/// `set_bonuses::Stats::experience`, #1727). The killer's bonuses take the share of its sets'
+/// flag `set_bonuses::EXPERIENCED` (`set_bonuses::Stats::kill_share`) between the items' and the
+/// potions'; a network game's team's is not followed.
 pub fn experience_with(
     [a, b]: [u16; 2],
     level: u32,
@@ -4951,6 +4952,9 @@ pub struct Blow {
     /// The factor of each kind's damage let through its resistance: the hero's sets against the
     /// kind of the creature struck (`0x56CA85`…, `set_bonuses::Stats::against`, #1727), else 1.
     pub kinds: [f32; KINDS],
+    /// The factor of the defender's physical resistance: the attacker's sets' flag
+    /// `set_bonuses::CUTS_PHYSICAL` (`set_bonuses::Stats::physical_cut`, `0x56C825`), else 1.
+    pub physical_cut: f64,
     /// The defender's effect 866 and its gold, which may pay the strike's damage
     /// ([`gold_for_health`], #1779), none where it has neither.
     pub gold: Option<(f32, u32)>,
@@ -4970,6 +4974,7 @@ impl Default for Blow {
             weapons: 1.0,
             cap: None,
             kinds: [1.0; KINDS],
+            physical_cut: 1.0,
             gold: None,
             stun: None,
         }
@@ -5393,9 +5398,13 @@ const FIRE_KIND: usize = 1;
 /// the damping, summed, and what the sum takes off the health ([`taken`]).
 fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice) -> Landed {
     let rolled = roll_damage(&attacker.damage, blow.rolled, rng);
+    // The attacker's flag cuts the physical resistance after the difficulty's damping and
+    // before the kinds' damages (`0x56C825`–`0x56C89A`), the product stored as a float.
+    let mut resistance = defender.resistance;
+    resistance[0] = stored(f64::from(resistance[0]) * blow.physical_cut);
     let through: Vec<f32> = rolled
         .iter()
-        .zip(defender.resistance)
+        .zip(resistance)
         .zip(defender.damping)
         .zip(blow.kinds)
         .map(|(((&d, r), damping), times)| {
@@ -5408,9 +5417,9 @@ fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice)
         damage,
         paid,
         stunned,
-        poison: [rolled[POISON], defender.resistance[POISON], through[POISON]],
+        poison: [rolled[POISON], resistance[POISON], through[POISON]],
         rolled: std::array::from_fn(|k| rolled.get(k).copied().unwrap_or(0.0)),
-        resistance: defender.resistance,
+        resistance,
         through: std::array::from_fn(|k| through.get(k).copied().unwrap_or(0.0)),
     }
 }
@@ -6128,6 +6137,10 @@ fn played_level(level: u32, played: Played, rules: &Rules) -> u32 {
     whole_f64(scaled.max(1.0))
 }
 
+/// The per cents of its most health that a wearer of set 40's flag has (`set_bonuses::HEALTHIER`;
+/// `0x565B51`–`0x565B7D`).
+pub const SET_HEALTH: u32 = 104;
+
 /// The most health of a creature of `Creature.pak`'s base bytes `base`, level `level` and class
 /// `class` (`0x5658F0`): with `a` and `b` the bytes 0 and 3, `S = a + b + (L − 1)a/10 + (L − 1)b/10`
 /// truncated and `g = 1.5 + G · max(0, 60 − a − b)`, `⌊S^g · (a0 + a3)/S · 10/31⌋`, 100 for 0,
@@ -6150,7 +6163,7 @@ pub fn most_health(
 ) -> u32 {
     health_spent(
         (base.attribute(0), base.attribute(3)),
-        0.0,
+        (0.0, false),
         level,
         health_raise(skills, rules),
         rank,
@@ -6190,7 +6203,7 @@ pub fn hero_health_held(
     let points = health_points(base, level, holds);
     health_spent(
         (base.attribute(0), base.attribute(3)),
-        points,
+        (points, holds.sets.healthier()),
         level,
         health_raise(skills, rules),
         1.0,
@@ -6211,7 +6224,7 @@ pub fn most_health_held(
 ) -> u32 {
     health_spent(
         (base.attribute(0), base.attribute(3)),
-        health_points(base, level, holds),
+        (health_points(base, level, holds), holds.sets.healthier()),
         level,
         health_raise(skills, rules),
         rank,
@@ -6247,13 +6260,15 @@ const HEALTH_EXPONENT: f32 = 0.003_996_323_3;
 /// precision as the client's FPU computes it: the exponent's factor a float, the rest doubles.
 fn health_of(base: [u8; 6], level: u32, raise: Option<f64>, rank: f32, factor: f64) -> u32 {
     let bases = (u32::from(base[0]), u32::from(base[3]));
-    health_spent(bases, 0.0, level, raise, rank, factor)
+    health_spent(bases, (0.0, false), level, raise, rank, factor)
 }
 
-/// [`health_of`] of the base bytes 0 and 3 `bases`, with `spent` points added to `a0 + a3`.
+/// [`health_of`] of the base bytes 0 and 3 `bases`, with `spent` points added to `a0 + a3`, and
+/// [`SET_HEALTH`] per cent of it after the rank's factor where `healthier` (set 40's flag,
+/// `set_bonuses::HEALTHIER`).
 fn health_spent(
     (b0, b3): (u32, u32),
-    spent: f64,
+    (spent, healthier): (f64, bool),
     level: u32,
     raise: Option<f64>,
     rank: f32,
@@ -6282,6 +6297,12 @@ fn health_spent(
         most
     } else {
         (most * f64::from(rank)).trunc()
+    };
+    // Set 40's flag, `⌊104·m/100⌋` in integers, on every difficulty (`0x565B51`–`0x565B7D`).
+    let most = if healthier {
+        (most * f64::from(SET_HEALTH) / 100.0).trunc()
+    } else {
+        most
     };
     let most = if most <= 0.0 { 100.0 } else { most };
     #[expect(
