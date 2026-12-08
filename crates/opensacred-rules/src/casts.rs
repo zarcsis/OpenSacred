@@ -1008,6 +1008,26 @@ pub const DARK_ELFS_ATTACKE: u16 = 1067;
 pub const DARK_ELFS_KICK: u16 = 1068;
 pub const GENERIC_HARDHIT: u16 = 1001;
 pub const GENERIC_ATTACKE: u16 = 1002;
+
+/// The type 701 ([`OwnMark::GenericArts`]), whose [`GENERIC_ATTACKE`] turns it off its target
+/// ([`art_turn`]).
+pub const GENERIC_ARTIST: u32 = 701;
+
+/// The angle in radians by which [`GENERIC_ARTIST`]'s [`GENERIC_ATTACKE`] turns the line from it
+/// to its target as the art starts, a positive one clockwise on the screen, as a rider's strike
+/// turns its mount (`0x50E1C0`): its target then stands 45° off its facing.
+pub const ATTACKE_TURN: f32 = -0.79;
+
+/// The angle by which a creature of the type `creature` that starts the art `art` turns off the
+/// line to its target (docs/re/arts.md, "The maker's turn"): [`ATTACKE_TURN`] for
+/// [`GENERIC_ARTIST`]'s [`GENERIC_ATTACKE`], else none.
+pub fn art_turn(creature: u32, art: u16) -> f32 {
+    if creature == GENERIC_ARTIST && art == GENERIC_ATTACKE {
+        ATTACKE_TURN
+    } else {
+        0.0
+    }
+}
 /// How far beyond its reach a creature makes the arts of its special: the ice elf champion's
 /// (`0x4D8133`), the dark elves' (`0x4D7FBA`) and the type 701's (`0x4D78E7`).
 pub const SPECIAL_ARTS_REACH: f32 = 30.0;
@@ -2125,5 +2145,13 @@ mod tests {
         // Another type, or another art, none.
         assert_eq!(slot(76, 0, &[0]), None);
         assert_eq!(attacke_slot(204, 0, 1058, &mut Rolls(vec![0])), None);
+    }
+
+    #[test]
+    fn the_type_701s_attacke_alone_turns_off_its_target() {
+        use super::{ATTACKE_TURN, GENERIC_ATTACKE, GENERIC_HARDHIT, art_turn};
+        assert_eq!(art_turn(701, GENERIC_ATTACKE), ATTACKE_TURN);
+        assert_eq!(art_turn(701, GENERIC_HARDHIT), 0.0);
+        assert_eq!(art_turn(127, GENERIC_ATTACKE), 0.0);
     }
 }
