@@ -24,6 +24,20 @@ The claims it bears: docs/re/arts.md, "The Vampiress's".
 
 The claims it bears: docs/re/arts.md, "The Vampiress's".
 
+## The Vampiress's pose at her dash beside the game's
+
+**Seen** 2026-12-08 for #4689 by `tools/game/arts.py` in the running original under the driver of #448 and in `opensacred-game` (a release build of `main` of the same day): the Vampiress's all-arts save at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held through the art (`--hold`), 1028 at its level 1 ordered on it, twice in each game.
+In the original the clips' player `0x593320`, her executor's test of the blend `0x50E90A`, the dash's test `0x50F6AD` (the seconds of `left` and the loop's span at `[esp+0x1C]` and `[esp+0x18]`, Granny's clock and the control's start and end) and the figure's posing `0x50F833` were probed; its frames were taken running free, 18 from the order and then 6 from the clip's start, the game's with its world paused at each, 15 from the clip's start and then 6.
+- The original's clip 144 at the blend 0.5, the loops 1 and the rate 5, its span on Granny's clock 0.6773 s.
+- The first dash: the run 0.133 s after the clip's start by the clock found 0.544 s of it left (0.803) and its blend run; the next, at 0.251 s, found 0.427 s (0.630) and made four figures in its frame.
+- The second dash: 0.117 s and 0.828 left, then 0.217 s and 0.680 left, four figures.
+- In the original's frames from the clip's start to the dash she stood side-on to the camera, both arms raised over her head, the sword high and her head thrown back, alike in every frame; the game's frames from 0.09 to 0.23 s after its clip's start showed the same pose, its figures made between 0.23 and 0.28 s.
+- The figures' first frames alike in both: four figures, each a slim body with a glowing hand high on either side.
+- Their later frames, about 0.3, 0.6, 1.0, 1.3, 1.6 and 2.0 s after the clip's start, alike to the eye in both: the figures sinking into four glowing heaps by 1.0 s and scattering in pink sparks across the line by 1.6 to 2.0 s.
+- Neither game showed the two poses that "The Vampiress's dash figures beside the game's" tells of the frames before the dash.
+
+The claims it bears: docs/re/arts.md, "The Vampiress's".
+
 ## The strikes of 1071 and 1059 counted
 
 **Seen** 2026-10-23 for #508 in the running original under the driver of #448 with the arts' commands of #569: the Seraphim's start on bronze, an immortal goblin warrior of level 1 (`D` 13.39) made beside her by `spawn --immortal`, the chance's rolls traced.
@@ -661,3 +675,25 @@ The claims it bears: docs/re/arts.md, "The Vampiress's".
 - Its reach, the point's distance in three dimensions of the frame held to 650, ended it 650.5 along the frame's first axis, 987 world units from him across the screen.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
+
+## The clicks in the panther's flight
+
+**Seen** 2026-12-08 for #4722 in the running original under the driver of #448, with a scratch script that polled the driver's `state` some every 0.03 s.
+- The setup: `load all-arts-dark-elf` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 made hostile at +6,+0 and held, every art ready, `arts make 1043` on it; a left click (`click`) at a time after the order on the goblin's body, 45 pixels above the pixel that `point` gave for it then, led by its motion on the screen.
+- Without a click: the action 10 from 0.05 s, his cell from 4133 to 4139 between 0.58 and 1.16 s, the sub-state 2 at 1.43 s, the action 0 and the AI's sub-state 2 at 1.56 s, the AI's state 0 at 1.66 s.
+- A click on the goblin at 0.75 s, his cell 4135: the AI's state 4 at 0.80 s, the AI's sub-state 2 and the action 0 at 0.90 s, the action 3 at 1.01 s; his cell 4136 at 0.78, 4137 at 0.86, 4138 at 0.96 and 4139 at 1.10 s; the strike's sub-state 2 at 1.56 s, the goblin's health from 52 to 23, the action 0 at 1.90 s.
+- Two clicks that met the ground, at 0.77 s (the goblin's pixel before the leap) and at 0.76 s (its pixel then, unled): the AI's state 0 and the action 1 at 0.77 and 0.86 s; the cells went on to 4139 by 1.08 and 1.19 s at the flight's pace, then a walk to 4141,2656 and 4139,2656.
+
+The claims it bears: docs/re/arts.md, "The click after the act".
+
+## The clicks during the fireball's cast
+
+**Seen** 2026-12-08 for #4722 in the running original under the driver of #448, with a scratch script that polled the driver's `state` some every 0.03 s.
+- The setup: `load all-arts-mage` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 made hostile and immortal at −2,+2 and held, every art ready, `arts make 5` on it; one left click at a time after the order on the goblin's body, 45 pixels above the pixel that `point` gave for it.
+- Without a click: the AI's state 6 and the action 4 from the order, the sub-state 4 at 0.41 s, the action 0 at 0.86 s, the AI's sub-state 2 at 0.96 s and the AI's state 0 at 1.08 s.
+- A click at 0.28 s and one at 0.43 s: the sub-state 4 at 0.43 and 0.46 s, the action 0 at 0.86 and 0.81 s, the AI's state 0 at 1.10 and 1.05 s, and the Mage stood to 5 s after the order.
+- A click at 0.62 s, the sub-state 4 polled at 0.48 s: the AI's state 4 at 0.71 s, its sub-state 2 and the action 0 at 0.81 s, the action 3 at 0.93 s, its sub-state 2 at 1.36 s, the action 0 at 2.11 s.
+- A click at 0.93 s, the action 0 at 0.81 s: the AI's state 4 at 1.03 s, the action 3 at 1.25 s; a click at 1.23 s on the Mage standing since 1.01 s: the AI's state 4 at 1.25 s, the action 3 at 1.48 s.
+- An earlier run with a click every 0.1 s from 0.3 s on a goblin that could die: nothing taken before the sub-state 4 at 0.53 s; the goblin no longer the nearest creature from 0.65 s, and the click at 0.61 s taken as a walk on the ground, the action 1 at 0.65 s.
+
+The claims it bears: docs/re/arts.md, "The spells' cast".

@@ -329,7 +329,9 @@ fn run(
         };
         // Shown and lighting while its model is drawn alone: a dead creature's glows go with its
         // body as it vanishes, where the original's hang alone in the air until its corpse goes
-        // (docs/decisions/drawing.md, "Weapon glows go with their vanished bodies", #3922).
+        // (docs/decisions/drawing.md, "Weapon glows go with their vanished bodies", #3922), and
+        // run on through its death as they were (docs/decisions/drawing.md, "Weapon glow kept
+        // through its holder's death").
         let shows = drawn.get(look.model).ok().is_none_or(|drawn| drawn.get());
         visibility.set_if_neq(if shows {
             Visibility::Inherited

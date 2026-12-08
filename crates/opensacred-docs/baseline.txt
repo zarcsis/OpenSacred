@@ -9,8 +9,8 @@ path docs/re/interface.md 1
 path docs/re/sets.md 1
 row docs/decisions/ai.md 5
 row docs/decisions/arts.md 15
-row docs/decisions/drawing.md 26
-row docs/decisions/interface.md 23
+row docs/decisions/drawing.md 24
+row docs/decisions/interface.md 21
 row docs/decisions/items.md 3
 row docs/decisions/models.md 11
 row docs/decisions/movement.md 8
@@ -222,7 +222,7 @@ phrasing docs/re/containers.md 64
 phrasing docs/re/cursor.md 38
 phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 236
-phrasing docs/re/effects.md 160
+phrasing docs/re/effects.md 91
 phrasing docs/re/equipment.md 20
 phrasing docs/re/horses.md 86
 phrasing docs/re/interface.md 175
@@ -264,7 +264,6 @@ header crates/opensacred-game/src/blacksmith.rs 1
 header crates/opensacred-game/src/bodies.rs 1
 header crates/opensacred-game/src/bolt_looks.rs 1
 header crates/opensacred-game/src/bolts.rs 1
-header crates/opensacred-game/src/bonus_list.rs 1
 header crates/opensacred-game/src/breath.rs 1
 header crates/opensacred-game/src/buildings.rs 1
 header crates/opensacred-game/src/choice.rs 1
@@ -308,7 +307,6 @@ header crates/opensacred-game/src/models.rs 1
 header crates/opensacred-game/src/movies.rs 1
 header crates/opensacred-game/src/music.rs 1
 header crates/opensacred-game/src/npcs.rs 1
-header crates/opensacred-game/src/overview.rs 1
 header crates/opensacred-game/src/pickup.rs 1
 header crates/opensacred-game/src/place_names.rs 1
 header crates/opensacred-game/src/quest_book.rs 1
@@ -343,7 +341,6 @@ header crates/opensacred-game/src/steps.rs 1
 header crates/opensacred-game/src/talk.rs 1
 header crates/opensacred-game/src/tooltip.rs 1
 header crates/opensacred-game/src/tooltip/art.rs 1
-header crates/opensacred-game/src/tooltip/lines.rs 1
 header crates/opensacred-game/src/ui_layers.rs 1
 header crates/opensacred-game/src/undead.rs 1
 header crates/opensacred-game/src/under_cursor.rs 1
@@ -371,7 +368,7 @@ line docs/re/containers.md 32
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
-line docs/re/effects.md 406
+line docs/re/effects.md 383
 line docs/re/equipment.md 14
 line docs/re/fight.md 211
 line docs/re/horses.md 48
@@ -412,7 +409,7 @@ seen docs/re/containers.md 34
 seen docs/re/cursor.md 19
 seen docs/re/daynight.md 5
 seen docs/re/drawing.md 79
-seen docs/re/effects.md 58
+seen docs/re/effects.md 40
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 25
 seen docs/re/interface.md 79
@@ -431,6 +428,6 @@ seen docs/re/sound.md 52
 seen docs/re/spawning.md 7
 seen docs/re/traces.md 1
 seen docs/re/trade.md 10
-seen docs/re/underworld.md 30
+seen docs/re/underworld.md 29
 seen docs/re/weather.md 2
 seen docs/re/window.md 3

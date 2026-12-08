@@ -696,14 +696,18 @@ fn fly(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
-    (mut hits, ranks, mut sounds, mut ends, mut pops, experience, (holdings, mut dice)): (
+    (mut hits, ranks, mut sounds, mut ends, mut pops, experience, (holdings, mut dice, rules)): (
         MessageWriter<fight::Hit>,
         Query<&fight::Ranked>,
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::bolt_looks::Ended>,
         MessageReader<Pops>,
         Option<Res<fight::Experience>>,
-        (Query<&fight::Holding>, ResMut<Dice>),
+        (
+            Query<(Option<&fight::Holding>, Option<&fight::Combat>)>,
+            ResMut<Dice>,
+            Option<Res<fight::Rules>>,
+        ),
     ),
     mut flying: Query<(Entity, &mut Flying, &mut Transform, &mut Visibility)>,
     (shooters, heroes, children, bones, worn): (
@@ -908,11 +912,17 @@ fn fly(
                     let level = experience
                         .as_deref()
                         .map_or(1, |experience| experience.level);
-                    // Set 55 refuses two knock-backs in three, its slide going on as it was
-                    // (`0x531AE8`'s query `0x50`, `0x55D260`; docs/re/sets.md §5, #3437).
-                    let refused = holdings
-                        .get(target)
-                        .is_ok_and(|holding| holding.0.sets.refuses_knock(dice.0.below(32_768)));
+                    // Its set 55 or its stonewall refuses it, its slide going on as it was
+                    // (`knock_down::refuses`).
+                    let params = rules
+                        .as_deref()
+                        .map_or(opensacred_rules::fight::RARE, |rules| {
+                            rules.rare(opensacred_rules::fight::STONEWALL)
+                        });
+                    let refused = holdings.get(target).is_ok_and(|(holding, combat)| {
+                        let attributes = combat.map_or([0.0; 6], |combat| combat.attributes);
+                        crate::knock_down::refuses(holding, (attributes, params), &mut dice.0)
+                    });
                     if refused {
                         debug!("bolts: the hero's set refuses {entity}'s knock-back");
                     } else if opensacred_rules::spells::whirlwind_knocks_back(

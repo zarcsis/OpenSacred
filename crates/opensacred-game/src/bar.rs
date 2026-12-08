@@ -18,9 +18,6 @@
 //! slots' arts and their choice `art_slots`', the buttons' windows their own modules', the
 //! controls' glow under the pointer `control_glow`'s, the tooltips `bar_tips`' and `tooltip`'s,
 //! and the points' "+" `points`'.
-//!
-//! Not followed yet: the buttons' pressed images, the damage icons in the left slots, the sparkle
-//! of the flag `0x20000000` (the potions' are `sparkles`') and the followers' rings' glow.
 
 use std::collections::HashMap;
 use std::path::Path;

@@ -4,8 +4,8 @@
 //! is: its dark fill, the interface's standard frame (`choice::frame_about`) and its five items in
 //! the menus' letter, the one under the cursor lit (`cUI_EscMenu`, `0x6BBBD0`). Options opens the
 //! options window and Save Game the saves' window in its place (#1096, #1095), Export the choice
-//! of the hero in its export mode (`pause::Exporting`, #2554), whose Back shows the menu again;
-//! Continue goes on, and Quit asks first in the original's dialog
+//! of the hero in its export mode over the game going on (`pause::Exporting`, #2554); Continue
+//! goes on, and Quit asks first in the original's dialog
 //! (`DEFAULT_BUSYDLG`, `busy_dialog`): the screen darkened, its framed box, its question and the
 //! buttons OK, which leaves the game for the main menu, and Cancel, which closes the dialog alone.
 //! A still frame's pause (`pause on`), the key P's (`busy_dialog`) and the keys S's and O's, under
@@ -112,17 +112,6 @@ fn show(
     // The save's picture as the window opens (`0x6BB795`'s `(0x13, 5, 1)`), of this frame, which
     // the window shows only after (#1991).
     crate::save_picture::take(&mut commands);
-    spawn(&mut commands, (&images, &assets, texts.as_deref()));
-}
-
-/// Shows the window again over the paused game, as the export's Back does (seen), the save's
-/// picture the one its first showing took.
-pub(crate) fn reopen(
-    mut commands: Commands,
-    (images, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),
-    mut lit: ResMut<Lit>,
-) {
-    lit.0 = None;
     spawn(&mut commands, (&images, &assets, texts.as_deref()));
 }
 
@@ -275,8 +264,9 @@ fn choose(
             }
             commands.queue(crate::options::open_in_game);
         }
-        // The choice of the hero in its export mode in the menu's place, the game still paused
-        // (`0x6BBBD0` posts `UI_CHARACTER`, `0x70E8A0`'s mode 5).
+        // The choice of the hero in its export mode in the menu's place, the menu hidden and the
+        // game's time running under it (`0x6BBBD0` posts `UI_CHARACTER`, `0x70E8A0`'s mode 5;
+        // seen).
         Entry::Export => {
             crate::inventory::play(&mut sounds, crate::inventory::CLICK);
             for window in &windows {
@@ -284,6 +274,7 @@ fn choose(
             }
             if let Some(mut export) = export {
                 export.set(Exporting::Shown);
+                play.set(Play::Running);
             }
         }
         Entry::SaveGame => {}
@@ -463,8 +454,8 @@ mod tests {
         press(&mut app, KeyCode::Escape);
         assert_eq!(asked(&mut app), 0);
         assert_eq!(play(&app), Some(Play::Paused));
-        // Export shows the export's screen in the menu's place, the game still paused, and the
-        // menu shows again as the export goes back.
+        // Export shows the export's screen in the menu's place, the menu gone and the game
+        // running under it; its Back leaves the game running with no menu.
         let exporting = |app: &App| {
             app.world()
                 .get_resource::<State<Exporting>>()
@@ -475,13 +466,16 @@ mod tests {
             .unwrap();
         app.update();
         assert_eq!(exporting(&app), Some(Exporting::Shown));
+        assert_eq!(play(&app), Some(Play::Running));
         assert_eq!(count(&mut app), 0);
         app.world_mut()
             .resource_mut::<NextState<Exporting>>()
             .set(Exporting::Hidden);
-        app.world_mut().run_system_cached(reopen).unwrap();
         app.update();
         assert_eq!(exporting(&app), Some(Exporting::Hidden));
+        assert_eq!(count(&mut app), 0);
+        assert_eq!(play(&app), Some(Play::Running));
+        press(&mut app, KeyCode::Escape);
         assert_eq!(count(&mut app), 5);
         assert_eq!(play(&app), Some(Play::Paused));
         // OK leaves for the main menu.

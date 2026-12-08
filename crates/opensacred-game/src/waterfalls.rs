@@ -5,8 +5,8 @@
 //! own rate, at the volume 1, panned and fading by the static's place (`0x6934E0`, seen panned
 //! to the waterfall's side). The list holds at most 16 statics (`0x6843CC`), so at most 16 loops.
 //!
-//! Not followed: the list's other statics (those of a sound profile, which take its places too),
-//! and that only a static drawn on the screen comes into it.
+//! The list takes the six looping types' statics alone, drawn or not (docs/decisions/sound.md,
+//! "Waterfalls' and effects' loops by distance alone").
 
 use std::collections::HashSet;
 

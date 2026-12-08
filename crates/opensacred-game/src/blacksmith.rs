@@ -33,7 +33,7 @@
 //! level and a quarter of his skill (`opensacred_rules::smith::Smith::allows`), so that nothing
 //! waits for its work, and the grid's refused item's tooltip shows its level red.
 //!
-//! Not followed yet: a network game's events.
+//! A network game's events wait for the multiplayer (M9, ADR-09).
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;

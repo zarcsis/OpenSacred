@@ -1232,7 +1232,8 @@ impl Mind {
 
     /// The mind of a creature made at `home` with the flags word `flags`, by an `Enter` function
     /// or not, by `CreateNPC` (`created`) or a fill: `CreateNPC` wakes its creatures of the flags'
-    /// bit 0 as it makes them (`sdk_WAKE`) and gives them a timer of 2.5 s.
+    /// bit 0 as it makes them (`sdk_WAKE`, its timer's count at its period) and gives them a timer
+    /// of 2.5 s.
     pub fn new(
         home: Spot,
         flags: u32,
@@ -1318,7 +1319,8 @@ impl Mind {
             takes_bow: false,
             first,
             awake: woken,
-            clock: 0.0,
+            // `sdk_WAKE` sets its timer's count to its period (`0x59F5AC`–`0x59F5CF`).
+            clock: if woken { PERIOD_HOSTILE } else { 0.0 },
             period: if woken { PERIOD_HOSTILE } else { PERIOD },
             held: false,
             taking_up: 0,
@@ -1654,8 +1656,10 @@ impl Mind {
     }
 
     /// Runs its timer `dt` seconds on (the creatures' update, `0x53947B`–`0x53954A`): a creature
-    /// of the timed flags or held counts it, and its firing wakes it, the jitter taken off what
-    /// the timer kept (`0x5375C0`, #617), and lets a held creature go where it slides no more.
+    /// of the timed flags or held counts it, and its firing that finds it dormant
+    /// ([`Self::dormant`]) wakes it, the jitter taken off what the timer kept (`0x5375C0`, #617);
+    /// one that finds it awake wakes nothing and keeps no jitter, its next firing a period later
+    /// (`0x53949A`, `0x5394EE`, #4560). Its firing lets a held creature go where it slides no more.
     /// Before it counts, a count set back below [`COUNT_LEAST`] is put to 0 and a period above
     /// [`PERIOD_MOST`] to [`PERIOD`], so that no hold lasts longer than [`PERIOD_MOST`] and a
     /// period; and it counts no time while the creature is in a throw's `flight`, though it tests
@@ -1674,11 +1678,11 @@ impl Mind {
                 self.clock += dt;
             }
             if fires(&mut self.clock, self.period) {
-                // Not followed (#4560): the original jitters only a firing that finds the
-                // creature dormant, an awake one's next firing coming a period later.
-                let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
-                self.clock -= jitter - JITTER;
-                self.awake = true;
+                if self.dormant() {
+                    let jitter = f32::from(u16::try_from(rng.below(31)).unwrap_or(15)) * 0.1;
+                    self.clock -= jitter - JITTER;
+                    self.awake = true;
+                }
                 if !sliding {
                     self.held = false;
                 }
@@ -1686,11 +1690,29 @@ impl Mind {
         }
     }
 
+    /// Whether it is dormant, the AI's state 0 in its sub-state 0, which its timer and
+    /// `sdk_WAKE` wake (`0x53949A`, `0x59F580`): idle ([`Self::idle`]) or standing after its shot
+    /// ([`Self::after_shot`]), with no wake pending.
+    fn dormant(&self) -> bool {
+        !self.awake && (self.idle() || self.after_shot())
+    }
+
+    /// Woken by `sdk_WAKE` (`0x59F580`) where it is dormant ([`Self::dormant`]), its timer's
+    /// count set to its period (`0x59F5AC`–`0x59F5CF`), so that its timer's next firing wakes
+    /// nothing and starts its period again (#4561).
+    fn called(&mut self) {
+        if self.dormant() {
+            self.awake = true;
+            self.clock = self.period;
+        }
+    }
+
     /// Its own timer, the hero's look and its thought this tick, by what it `senses`
-    /// (`0x5375C0`, `0x542B20`): the timer of a hostile creature or a townsperson wakes it
-    /// every 5 s (2.5 s for one that `CreateNPC` woke), jittered by ±1.5 s; the hero's look
-    /// wakes a creature not hostile within 1,875 and a hostile one of bit 0 through its gate
-    /// ([`passes_gate`]), and gives the idle action to the other hostile ones in range.
+    /// (`0x5375C0`, `0x542B20`): the hero's look first wakes a dormant creature not hostile within
+    /// 1,875 and a hostile one of bit 0 through its gate ([`passes_gate`]), and gives the idle
+    /// action to the other hostile ones in range; then the timer of a hostile creature or a
+    /// townsperson fires every 5 s (2.5 s for one that `CreateNPC` woke) and wakes it where it is
+    /// dormant, jittered by ±1.5 s ([`Self::run_timer`]).
     /// Awake, it goes dormant again farther than 1,500 or 1,000 from the hero along the grid's
     /// axes; one standing dormant after its shot ([`Self::after_shot`]) takes its target up in
     /// its fight ([`Self::woken_after_shot`]); a hostile creature not fighting walks home in one
@@ -1744,27 +1766,29 @@ impl Mind {
             fellow_fights,
         } = *senses;
         let mut thought = Thought::default();
+        let distance = (here - hero).length();
+        let mut idle = false;
+        // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
+        // neither a held creature (`0x59F580`'s test of `+0x200` bit `0x40000`) nor a hostile one
+        // on guard (the AI's state 2, which the look, the idle action and its group's alarm, all
+        // of the state 0, do not reach; #3073); its wake restarts the timer's period, whose
+        // firing below wakes nothing (#4561).
+        if seen && distance < RANGE && !self.held && !self.on_guard() {
+            if !self.hostile()
+                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
+            {
+                self.called();
+            } else {
+                idle = true;
+            }
+        }
         self.run_timer(dt, (sliding, flight), rng);
         if !self.turned {
             self.waits_turned = false;
         }
-        // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (the AI's state 2,
-        // which the look, the idle action and its group's alarm, all of the state 0, do not
-        // reach; #3073).
+        // Held, it thinks nothing (`0x542B20`); nor a hostile one on guard (#3073).
         if self.held || self.on_guard() {
             return thought;
-        }
-        let distance = (here - hero).length();
-        let mut idle = false;
-        if seen && distance < RANGE {
-            if !self.hostile()
-                || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
-            {
-                // Not followed (#4561): the original's wake sets its timer's count to its period.
-                self.awake = true;
-            } else {
-                idle = true;
-            }
         }
         if self.awake {
             self.awake = false;
@@ -1975,6 +1999,13 @@ impl Mind {
         std::mem::take(&mut self.shot_woken)
     }
 
+    /// Its wake lost, found in a fidget's clip: its idle handler leaves a creature whose action
+    /// stands in a sub-state of 100 or more dormant again (`0x542CAE`, `0x5445DF`; docs/re/ai.md,
+    /// "Dormant and awake").
+    pub fn loses_wake(&mut self) {
+        self.awake = false;
+    }
+
     /// Whether it stands after its shot, its AI in the state 0 from that order until its next
     /// decision at range (`0x4DC9CD`), which its group's alarm reaches as an idle member
     /// (`0x46B17F`; docs/re/fight.md, "The shots' chain", #4370).
@@ -2032,13 +2063,13 @@ impl Mind {
     }
 
     /// The alarm of its group `group` raised by a member that was struck and fights no one, alive
-    /// (`0x46AE70`, `sdk_WAKE`): an idle member wakes, and decides at its next tick; whether it
-    /// does.
+    /// (`0x46AE70`, `sdk_WAKE`): an idle member wakes, its timer's period started again
+    /// ([`Self::called`]), and decides at its next tick; whether it does.
     pub fn wakes(&mut self, group: u32) -> bool {
         if self.group != Some(group) || !self.idle() {
             return false;
         }
-        self.awake = true;
+        self.called();
         true
     }
 
@@ -2439,7 +2470,8 @@ impl Mind {
     /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or else by a
     /// second where its target fights it ([`casts::mage_casts`]), the spell its type's
     /// ([`casts::mage_spell`]); else it stays facing its target ([`casts::mage_stays`]) or,
-    /// standing, runs about it.
+    /// standing, runs about it; the god and Anducar's copy fight hand to hand after some of their
+    /// turns ([`casts::mage_turns`]).
     /// A caster of a mark of its own decides by its mark ([`casts::own_mark`], #1855). The spiders
     /// 75 and 55 and the crab queen make their own as they come on, and a dragon breathes its fire
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
@@ -2549,7 +2581,7 @@ impl Mind {
         }
         let (here, target) = (sight.here, sight.hero);
         if mage {
-            return Some(self.mage_casts(sight, cast, clear, rng));
+            return self.mage_casts(sight, cast, clear, rng);
         }
         if let Some(own) = own {
             return self.own_casts(own, sight, cast, clear, rng);
@@ -2682,7 +2714,7 @@ impl Mind {
             // Within its reach and 30, in one decision of three, the Dark Elf's `Attacke` or
             // `Hardhit` by a coin (`0x4D8133`).
             OwnMark::IceChampion => {
-                if d > reach + casts::ICE_CHAMPION_REACH || rng.below(3) != 0 {
+                if d > reach + casts::SPECIAL_ARTS_REACH || rng.below(3) != 0 {
                     return None;
                 }
                 let art = if rng.below(2) == 0 {
@@ -2850,6 +2882,44 @@ impl Mind {
                     variant: 0,
                 });
             }
+            // Within its reach and 30 of its target, in one decision of three with its deadline
+            // passed, a dark elf or the elf magician orders the Dark Elf's kick or `Attacke`, or
+            // throws a trap as a lich throws it, its deadline renewed as the casters'
+            // (`0x4D4670(1)`), the art's end taking its melee up again from its start
+            // (`0x4D7FBA`). Neither its order nor 701's below gives the flyer's bit.
+            // Not followed (#4699): the original aims the art at the local hero where the two are
+            // hostile, and 701's at him always, not at its target.
+            OwnMark::DarkElves => {
+                if d > reach + casts::SPECIAL_ARTS_REACH
+                    || rng.below(3) != 0
+                    || self.cast_deadline >= cast.now
+                {
+                    return None;
+                }
+                let first = rng.below(3);
+                let then = rng.below(if first != 0 { 2 } else { 3 });
+                let art = casts::dark_elves_art(first, then);
+                let roll = rng.below(3);
+                self.cast_deadline = cast.now.floor()
+                    + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
+                if casts::throws_trap(art) {
+                    self.cast_ordered = true;
+                    return Some(Pursues::Casts {
+                        spell: art,
+                        variant: 0,
+                    });
+                }
+                return Some(self.ordered_art(art));
+            }
+            // Within its reach and 30 of its target, by a coin of 1, the type 701 orders the
+            // generic `Hardhit` or `Attacke` by a second, with no deadline (`0x4D78E7`).
+            OwnMark::GenericArts => {
+                if d > reach + casts::SPECIAL_ARTS_REACH || rng.below(2) != 1 {
+                    return None;
+                }
+                let art = casts::generic_art(self.creature, rng.below(2));
+                return Some(self.ordered_art(art));
+            }
             // It walks on or stands in one decision of three, stands where it has no straight
             // line to the hero, and within twice its reach hides by a coin or while the hero
             // attacks it (`0x4D9789`).
@@ -2910,7 +2980,9 @@ impl Mind {
             | OwnMark::BrainFooter
             | OwnMark::Minimummy
             | OwnMark::Dryad
-            | OwnMark::Trapper => None,
+            | OwnMark::Trapper
+            | OwnMark::DarkElves
+            | OwnMark::GenericArts => None,
             // A flower spits, leaps or stands beyond its melee, and fights in it (#2226).
             OwnMark::Flower => {
                 if casts::flower_melee(d, reach) {
@@ -3015,14 +3087,15 @@ impl Mind {
     }
 
     /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), standing or on its own
-    /// walk, its stands counted down before.
+    /// walk, its stands counted down before; none where it fights hand to hand
+    /// ([`casts::mage_turns`]).
     fn mage_casts(
         &mut self,
         sight: &Pursuit,
         cast: &CastSight,
         mut clear: impl FnMut() -> bool,
         rng: &mut impl Dice,
-    ) -> Pursues {
+    ) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
         let creature = self.creature;
@@ -3042,11 +3115,11 @@ impl Mind {
                 (cast.held, clear()),
             ) {
                 renew(self, rng.below(3));
-                return hold(casts::CAGE, cast.uncaged, rng);
+                return Some(hold(casts::CAGE, cast.uncaged, rng));
             }
         }
         if let Some(band) = self.keeps_mages_band(sight) {
-            return band;
+            return Some(band);
         }
         // The dryad druid blinks about its target where it fights it, and sets thorns there
         // (`0x4D6350`): it decides again 2 s after.
@@ -3056,10 +3129,10 @@ impl Mind {
             let reach = reach_f32(self.size(), sight.hero_size);
             let (x, y) = casts::druid_blink(rng.below(361), reach);
             self.cast_deadline = cast.now.floor() + casts::DRUID_DEADLINE;
-            return Pursues::DruidBlinks {
+            return Some(Pursues::DruidBlinks {
                 to: target + Spot::new(x, y),
                 level: self.level,
-            };
+            });
         }
         let roll = rng.below(3);
         if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
@@ -3087,26 +3160,33 @@ impl Mind {
                         cast.friends.1
                     }
             });
-            return spell.map_or(Pursues::Faces, |spell| Pursues::Casts { spell, variant: 0 });
+            return Some(
+                spell.map_or(Pursues::Faces, |spell| Pursues::Casts { spell, variant: 0 }),
+            );
         }
+        // It turns to its target, staying or walking, and the god and Anducar's copy may fight
+        // hand to hand after the turn (`0x4D6C22`–`0x4D6C7D`, `0x4D6B17`, `0x4D7152`–`0x4D71A0`).
+        let turns = |rng: &mut _| {
+            casts::mage_turns(creature, || Dice::below(rng, 4)).then_some(Pursues::Faces)
+        };
         let bound = casts::mage_stays_bound(passed);
         if casts::mage_stays(rng.below(bound), d, clear()) {
-            return Pursues::Faces;
+            return turns(rng);
         }
         // Anducar's copy sets its count first, walking too (`0x4D7057`).
         if matches!(creature, casts::ANDUCAR | casts::ANDUCARS_DEMON) {
             self.stands = casts::MAGE_RUN_STANDS;
         }
         if sight.walk.is_some() {
-            return Pursues::Faces;
+            return turns(rng);
         }
         // Anducar's demon beyond 400 stays in two cases of three, its count set
         // (`0x4D706A`–`0x4D7097`).
         if creature == casts::ANDUCARS_DEMON && d > 400.0 && rng.below(3) < 2 {
-            return Pursues::Faces;
+            return Some(Pursues::Faces);
         }
         self.stands = casts::MAGE_RUN_STANDS;
-        Self::runs(target, casts::mage_run(creature), rng)
+        Some(Self::runs(target, casts::mage_run(creature), rng))
     }
 
     /// The end of the stand of a magician of the mark 8 whose target fights it, at its decision
@@ -5171,10 +5251,10 @@ pub enum Keeps {
     StepsOff,
 }
 
-/// What a follower standing at `here` does about its master at `master`, the distance rounded up
-/// (`0x4F3E65`).
+/// What a follower standing at `here` does about its master at `master`, the distance rounded to
+/// the nearest (`0x4F3E65`, `0x5370B0` at `0x4F3FCA`).
 pub fn keeps(here: Spot, master: Spot) -> Keeps {
-    let d = (master - here).length().ceil();
+    let d = (master - here).length().round();
     if d > PUT_NEAR {
         Keeps::PutNear
     } else if d > WALKS_TO {
@@ -5945,6 +6025,9 @@ pub struct ShotWakes {
     /// Whether its group's alarm that carries no target roused it, which wakes it as the look
     /// does.
     pub roused: bool,
+    /// Whether a fidget's clip plays: a wake that finds it so is lost, its idle handler leaving
+    /// it dormant ([`Mind::loses_wake`]).
+    pub fidgets: bool,
 }
 
 /// A creature's step after its shot at a tick of its decisions ([`after_shot`]).
@@ -5960,13 +6043,13 @@ pub struct AfterShot {
 
 /// The step of a creature dormant after its shot, `woken` ticks since its wake or none before
 /// it, at a tick of its decisions with the wakes `wakes` and a `ranged` weapon in hand or not.
-/// A wake that takes its target up, its horse or its group's alarm starts the count at 0, which
-/// then goes on a tick at each step; it searches a way and decides again as its count reaches
+/// A wake that takes its target up, its horse or its group's alarm starts the count at 0, unless
+/// it fidgets, which then goes on a tick at each step; it searches a way and decides again as its count reaches
 /// [`searches_after_shot`] and [`shot_wake`] (docs/re/fight.md, "At range: the AI's state 8").
 pub fn after_shot(woken: Option<u8>, wakes: ShotWakes, ranged: bool) -> AfterShot {
     let taken_up = wakes.woken && !wakes.held;
     let woken = match woken {
-        None if taken_up || wakes.rides || wakes.roused => 0,
+        None if !wakes.fidgets && (taken_up || wakes.rides || wakes.roused) => 0,
         None => return AfterShot::default(),
         Some(ticks) => ticks.saturating_add(1),
     };

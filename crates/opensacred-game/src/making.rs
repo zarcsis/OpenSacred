@@ -813,7 +813,8 @@ pub(crate) fn aim(
             continue;
         }
         // An art on an enemy wants a line of sight or a way to it (`0x51DD7B`, `0x51DDC5`,
-        // #3361).
+        // #3361); refused, it ends, and the hero's own play blends his stance in (`hero::run`;
+        // docs/decisions/arts.md, "Refused art's stance at the hero's blend").
         if launch == Some(1)
             && target != hero
             && heights.as_deref().is_some_and(|heights| {
@@ -2614,6 +2615,9 @@ fn make(
                 // starts its regeneration (`0x506770` at `0x507DAA`); its executor ends there, but
                 // the hero's action stays the art's while its clip plays on through the flight and
                 // the landing, and the making ends with the clip.
+                // Not followed (#4746): the original marks its act at its leap, so that a click in
+                // its flight is taken, the strike starting in the air (docs/re/arts.md, "Which
+                // arts end at their act").
                 if playing.struck == 0 && due(1.0 - arts::PANTHER_LEAPS, done) {
                     playing.struck = 1;
                     let to = Vec3::new(playing.point.x, here.y, playing.point.z);
@@ -2703,9 +2707,10 @@ fn make(
                 // At its first run each hostile creature within its radius of the hero, or of
                 // the friend it is made on (`0x5490B0`, #3124), by a kick's roll, is knocked back
                 // from there and held; then its regeneration starts and its clip plays on
-                // (`0x4FF0B0` at `0x4FFB75`).
+                // (`0x4FF0B0` at `0x4FFB75`), that run its act (`0x50073A`).
                 if playing.struck == 0 {
                     playing.struck = 1;
+                    playing.act();
                     let here = creatures
                         .get(playing.target)
                         .map_or(here, |(_, at, ..)| at.translation());
@@ -3603,7 +3608,8 @@ fn make(
             | Style::Ward
             | Style::WardSpells
             | Style::Form => {
-                // Its effects on the hero at its point (`0x506770`), and its regeneration.
+                // Its effects on the hero at its point (`0x506770`), and its regeneration; its
+                // act, after which it plays on (docs/re/arts.md, "Which arts end at their act").
                 if playing.struck == 0
                     && playing
                         .points
@@ -3611,6 +3617,7 @@ fn make(
                         .is_some_and(|&point| due(point, done))
                 {
                     playing.struck = 1;
+                    playing.act();
                     for &id in crate::art_sounds::objects(making.art).1 {
                         points.write(crate::sfx::PlayAt {
                             sound: crate::sfx::Of::Id(id),
@@ -3632,7 +3639,7 @@ fn make(
                             );
                             boon_of(arts, record, playing.level, (glance, flight_times))
                         });
-                    // The soulcatcher and the Daemon's 1094 end as they give their effects.
+                    // The Daemon's 1094 ends as it gives its effects.
                     let ends = boon.as_ref().is_some_and(|boon| boon.ends);
                     // An art of the launch type 2 made on a friend gives it its effects and its
                     // sights there (`0x5490B0`; 1015's target, the wards' objects at it; #3124).
@@ -4507,7 +4514,8 @@ pub(crate) fn hit_clip(commands: &mut Commands, entity: Entity, strength: f32) {
 /// `arts::KNOCKBACK_SPEED` times the frame's time, at most `arts::KNOCKBACK_STEP` of it, taken
 /// from what is left; the step moves it where it may stand on its level, else it stays; with
 /// nothing left it is free again. A creature that dies knocked slides on dead, on the level it
-/// died on, as the original's step runs on a corpse (`0x5941A0`, #4076).
+/// died on, as the original's step runs on a corpse (`0x5941A0`, #4076). Its steps are in
+/// fractions of a unit (docs/decisions/arts.md, "Knock-back's slide in fractions").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"

@@ -8,8 +8,7 @@
 //! depth from his root, as the original draws the system after the creature it follows
 //! (`fx::Orders::borne_by`, #3458) (`opensacred_rules::particles::GladSight`).
 //!
-//! The awe made on a follower of his shows at that friend (#3124). Not followed: the items' glows
-//! of his arts with empty hands.
+//! The awe made on a follower of his shows at that friend (#3124).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

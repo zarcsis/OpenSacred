@@ -374,16 +374,14 @@ pub const DEMON_FIRE_SIZE: f32 = 70.0;
 
 /// The clip's slot that a creature of type `creature` casts the spell `spell` with, on foot
 /// (`0x522030`): by the spell, a few types their own, the dragons (`dragon`, `Creature.pak`'s
-/// class 10) always 81, Anducar (182) and his demon (183) always 154.
+/// class 10) always 81, Anducar (182) and his demon (183) always 154. A trap's is its model's
+/// ([`trap_clip`]).
 pub fn clip(spell: u16, creature: u32, dragon: bool) -> u16 {
     if spell == SPIT && flowers(creature) {
         return FLOWERS_CLIP;
     }
     if spell == FLOWER_LEAP {
         return FLOWER_LEAP_CLIP;
-    }
-    if throws_trap(spell) {
-        return TRAP_CLIP;
     }
     if spell == GHOUL_FIREBALL {
         return GHOUL_CLIP;
@@ -683,6 +681,23 @@ pub fn mage_casts(
     (roll % 3 == 1 && way && passed) || (fought && second().is_multiple_of(3))
 }
 
+/// The god (144), a magician of the mark 8 whose turn to its target ([`mage_turns`]) is mostly
+/// its melee's.
+pub const GOD: u32 = 144;
+
+/// Whether a magician of the mark 8 that turns to its target, casting nor running, decides that
+/// turn alone (answers 1), else fights hand to hand at once (answers 0), by a roll of four faces
+/// that `roll` draws: the god ([`GOD`]) in one case of four (`0x4D6C53`–`0x4D6C7D`), Anducar's
+/// copy ([`ANDUCAR`], [`ANDUCARS_DEMON`]) in three (`0x4D7152`–`0x4D71A0`); any other always,
+/// with no roll. Which face answers is not read: the god's 0, Anducar's copy's all but 0.
+pub fn mage_turns(creature: u32, roll: impl FnOnce() -> u32) -> bool {
+    match creature {
+        GOD => roll() == 0,
+        ANDUCAR | ANDUCARS_DEMON => roll() != 0,
+        _ => true,
+    }
+}
+
 /// Whether a magician that does not cast stays facing its target (`0x4D5F33`): a roll
 /// `rand() % (k + 1)` not 1, `k` 9 while its deadline runs and 1 once it passed, farther than 399
 /// with a straight way; else, standing, it runs about its target.
@@ -911,6 +926,13 @@ pub enum OwnMark {
     /// The lich (34) and the animated conjurer (81) of `0x1000`: the Dark Elf's trap thrown at
     /// the hero's place by a roll of three, its deadline passed ([`trap_of`], `0x4DB689`, #2731).
     Trapper,
+    /// The dark elves (133, 319 to 321) and the elf magician (326) of `0x1FF`: near their target,
+    /// by a roll of three and their deadline passed, the Dark Elf's kick, `Attacke` or traps
+    /// ([`dark_elves_art`], `0x4D7FBA`, #4450).
+    DarkElves,
+    /// The type 701 of `0x1FE`: near its target, by a coin, the generic `Hardhit` or `Attacke`
+    /// ([`generic_art`], `0x4D78E7`, #4450).
+    GenericArts,
 }
 
 /// The caster's mark of its own of a creature of type `creature`, if any.
@@ -935,6 +957,8 @@ pub fn own_mark(creature: u32) -> Option<OwnMark> {
         192 | 329 | 342 | 343 | TUKTUK => OwnMark::Minimummy,
         218 | 219 => OwnMark::Dryad,
         34 | 81 => OwnMark::Trapper,
+        133 | 319..=321 | 326 => OwnMark::DarkElves,
+        701 => OwnMark::GenericArts,
         _ => return None,
     })
 }
@@ -957,12 +981,22 @@ pub fn throws_trap(spell: u16) -> bool {
     matches!(spell, VENOM | BOMB)
 }
 
-/// The clip that a creature throws its trap by: the first of the slots 109, 84 and 79 that its
-/// model has (`0x50A0FA`…`0x50A1A1`), 84 for the lich's and the animated conjurer's, which have
-/// no 109 (**seen**, #2731), at the rate 1.0; the ball thrown once less than [`crate::arts::TRAPS`]
-/// of it is left, at the share [`TRAP_THROWN`].
-pub const TRAP_CLIP: u16 = 84;
+/// The slots that a creature throws its trap by, the first its model has (`0x50A0FA`…`0x50A1A1`):
+/// 84 for the lich's and the animated conjurer's, which have no 109 (**seen**, #2731). It plays
+/// it at the rate 1.0, the ball thrown once less than [`crate::arts::TRAPS`] of it is left, at the
+/// share [`TRAP_THROWN`].
+pub const TRAP_CLIPS: [u16; 3] = [109, 84, 79];
 pub const TRAP_THROWN: f32 = 1.0 - crate::arts::TRAPS;
+
+/// The slot of the clip that a creature whose model has the slots that `has` answers throws its
+/// trap by: the first of [`TRAP_CLIPS`] it has, else the last, which it lacks, so that it throws
+/// at once.
+pub fn trap_clip(has: impl Fn(u16) -> bool) -> u16 {
+    TRAP_CLIPS
+        .into_iter()
+        .find(|&slot| has(slot))
+        .unwrap_or(TRAP_CLIPS[TRAP_CLIPS.len() - 1])
+}
 
 /// The kind of hero whose action of the arts a creature of type `creature` takes as it makes a
 /// weapon art at a special's order (`0x5500D0`, the action of `0x95583C`; #2564, read whole for
@@ -982,13 +1016,64 @@ pub fn executor(creature: u32) -> Option<u32> {
     })
 }
 
-/// The weapon arts that the specials order (#2564): the Gladiator's `Attacke`, the Dark Elf's
-/// `Hardhit` and `Attacke`.
+/// The weapon arts that the specials order (#2564, #4450): the Gladiator's `Attacke`, the Dark
+/// Elf's `Hardhit`, `Attacke` and kick, and the generic `Hardhit` and `Attacke` of the executor
+/// `0x50CD10`.
 pub const GLADIATORS_ATTACKE: u16 = 1059;
 pub const DARK_ELFS_HARDHIT: u16 = 1066;
 pub const DARK_ELFS_ATTACKE: u16 = 1067;
-/// How far beyond its reach the ice elf champion makes its arts (`0x4D8133`).
-pub const ICE_CHAMPION_REACH: f32 = 30.0;
+pub const DARK_ELFS_KICK: u16 = 1068;
+pub const GENERIC_HARDHIT: u16 = 1001;
+pub const GENERIC_ATTACKE: u16 = 1002;
+
+/// The type 701 ([`OwnMark::GenericArts`]), whose [`GENERIC_ATTACKE`] turns it off its target
+/// ([`art_turn`]).
+pub const GENERIC_ARTIST: u32 = 701;
+
+/// The angle in radians by which [`GENERIC_ARTIST`]'s [`GENERIC_ATTACKE`] turns the line from it
+/// to its target as the art starts, a positive one clockwise on the screen, as a rider's strike
+/// turns its mount (`0x50E1C0`): its target then stands 45° off its facing.
+pub const ATTACKE_TURN: f32 = -0.79;
+
+/// The angle by which a creature of the type `creature` that starts the art `art` turns off the
+/// line to its target (docs/re/arts.md, "The maker's turn"): [`ATTACKE_TURN`] for
+/// [`GENERIC_ARTIST`]'s [`GENERIC_ATTACKE`], else none.
+pub fn art_turn(creature: u32, art: u16) -> f32 {
+    if creature == GENERIC_ARTIST && art == GENERIC_ATTACKE {
+        ATTACKE_TURN
+    } else {
+        0.0
+    }
+}
+
+/// How far beyond its reach a creature makes the arts of its special: the ice elf champion's
+/// (`0x4D8133`), the dark elves' (`0x4D7FBA`) and the type 701's (`0x4D78E7`).
+pub const SPECIAL_ARTS_REACH: f32 = 30.0;
+
+/// The weapon art that a dark elf or the elf magician of `0x1FF` orders (`0x4D80BB`–`0x4D80FB`),
+/// by its first roll `R(0, 2)` and the roll `then` after it: a first not 0 gives the kick
+/// [`DARK_ELFS_KICK`] or the `Attacke` [`DARK_ELFS_ATTACKE`] by `then` a coin `R(0, 1)` of 1 or 0;
+/// a first of 0 the explosive charge [`BOMB`] or the venom [`VENOM`] by `then` an `R(0, 2)` not 0
+/// or 0.
+pub fn dark_elves_art(first: u32, then: u32) -> u16 {
+    match (first != 0, then != 0) {
+        (true, true) => DARK_ELFS_KICK,
+        (true, false) => DARK_ELFS_ATTACKE,
+        (false, true) => BOMB,
+        (false, false) => VENOM,
+    }
+}
+
+/// The weapon art that a creature of type `creature` of `0x1FE` orders (`0x4D794B`–`0x4D79C0`):
+/// a boss of 137 the `Hardhit` [`GENERIC_HARDHIT`] always, the type 701 by `coin`, an `R(0, 1)`,
+/// the `Hardhit` of 1 and the `Attacke` [`GENERIC_ATTACKE`] of 0.
+pub fn generic_art(creature: u32, coin: u32) -> u16 {
+    if creature == 137 || coin == 1 {
+        GENERIC_HARDHIT
+    } else {
+        GENERIC_ATTACKE
+    }
+}
 /// The specials' rolls' `b` (#2548): the hell golems' 15, the queens' of `0x217` 50.
 pub const GOLEMS_B: u32 = 15;
 pub const QUEENS_B: u32 = 50;
@@ -2078,5 +2163,25 @@ mod tests {
         // Another type, or another art, none.
         assert_eq!(slot(76, 0, &[0]), None);
         assert_eq!(attacke_slot(204, 0, 1058, &mut Rolls(vec![0])), None);
+    }
+
+    #[test]
+    fn the_type_701s_attacke_alone_turns_off_its_target() {
+        use super::{ATTACKE_TURN, GENERIC_ATTACKE, GENERIC_HARDHIT, art_turn};
+        assert_eq!(art_turn(701, GENERIC_ATTACKE), ATTACKE_TURN);
+        // Some 45°, counter-clockwise on the screen.
+        assert!((art_turn(701, GENERIC_ATTACKE).to_degrees() + 45.26).abs() < 0.01);
+        assert_eq!(art_turn(701, GENERIC_HARDHIT), 0.0);
+        assert_eq!(art_turn(127, GENERIC_ATTACKE), 0.0);
+    }
+
+    #[test]
+    fn the_god_turns_alone_in_one_case_of_four_and_anducar_in_three() {
+        use super::{ANDUCAR, ANDUCARS_DEMON, GOD, mage_turns};
+        let faces = |creature| (0..4).filter(|&face| mage_turns(creature, || face)).count();
+        assert_eq!(faces(GOD), 1);
+        assert_eq!(faces(ANDUCAR), 3);
+        assert_eq!(faces(ANDUCARS_DEMON), 3);
+        assert!(mage_turns(127, || panic!("no roll for another magician")));
     }
 }

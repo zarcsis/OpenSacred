@@ -5,7 +5,7 @@ The queue is the open issues of the sessions' account and of the daily update's 
 that `order` gives: the earliest open milestone (an issue without one counts in it), then the issue field Priority
 (`PRIORITIES`, Medium where none is set), then the issue type by `TYPES` (Deps, Infra, Docs, Research, Bug, Feature),
 then the number. An issue that a session holds (`claim.holders`: assigned, a branch `*/<N>-*`, an open pull request
-that closes it) or that an open issue blocks (GitHub's "blocked by") is left out, and listed with why under `--all`.
+that closes it), that waits for the maintainer's decision (the label `needs-maintainer`) or that an open issue blocks (GitHub's "blocked by") is left out, and listed with why under `--all`.
 `set` writes an issue's priority, which `gh` cannot.
 
 Example
@@ -111,7 +111,7 @@ def gather(github):
     """The open issues of the queue's authors, each with its priority, and the open milestones' order."""
     account = github.account()
     issues = json.loads(github.run('issue', 'list', '--state', 'open', '--limit', '1000', '--json',
-                                   'number,title,state,author,assignees,issueType,blockedBy,milestone'))
+                                   'number,title,state,author,assignees,issueType,blockedBy,milestone,labels'))
     issues = [issue for issue in issues if login(issue) == account or login(issue) in TRUSTED]
     levels = priorities()
     for issue in issues:

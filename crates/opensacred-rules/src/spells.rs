@@ -841,9 +841,16 @@ pub fn locked_by(spell: u16) -> &'static [u16] {
 /// rate, as the stone skin's does.
 pub const STRENGTH_TIME: f32 = 1.6;
 
-/// The effect that the objects of 17 and 20 give their bearer for their time, keyed by the
-/// spell (`0x784C90`, `0x7850D0`); what it does is not read.
+/// The effect that the objects of 17 and 20 give their bearer for their time, the Dwarf's
+/// armour 58 its target and the mines' sign 56 its caster for the sign's life ([`MINES_LOCK`]),
+/// keyed by the spell (`0x784C90`, `0x7850D0`, `0x5A5848`): a lock that the order's test reads
+/// (docs/re/arts.md, "The effects", 35).
 pub const BORNE: u32 = 35;
+
+/// How long the mines' sign gives its caster [`BORNE`] keyed by [`MINES`], in seconds
+/// (`0x5A5848`): longer than any sign lives, its going taking it off (`sdk_DESTROY`, `0x5FBDB0`
+/// at `0x5FBE91`).
+pub const MINES_LOCK: f32 = 10_000.0;
 
 /// How often an object that strikes about itself strikes, in seconds: the cooldown its case of
 /// the hits sets (`+0x11C`, counted down by the update).

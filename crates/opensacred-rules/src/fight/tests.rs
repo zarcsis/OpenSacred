@@ -4194,6 +4194,20 @@ fn the_items_light_grows_the_light_by_its_per_cent() {
 }
 
 #[test]
+fn a_stonewall_refuses_a_knock_back_below_its_chance() {
+    // 861 of (100, 100, 98) (`0x55DB4D`–`0x55DBD9`): a value of 50 holds below
+    // 100·50/150 + 0.5 = 33.8, the rolls 0 to 33; at most 98; no roll at a value of 0 nor of
+    // `2⁻²³`, a roll of 0 just above it.
+    let params = [100.0, 100.0, 98.0];
+    assert!(stands_firm(50.0, params, || 33) && !stands_firm(50.0, params, || 34));
+    assert!(stands_firm(1e6, params, || 97) && !stands_firm(1e6, params, || 98));
+    let least = 2f32.powi(-23);
+    let no_roll = || -> u32 { panic!("no roll at a value of 2⁻²³ or less") };
+    assert!(!stands_firm(0.0, params, no_roll) && !stands_firm(least, params, no_roll));
+    assert!(stands_firm(least.next_up(), params, || 0));
+}
+
+#[test]
 fn a_strike_stuns_below_its_chance() {
     // A value of 10 of (300, 301, 75): (1 − 300/311)·100 + 0.5 = 4.04, the rolls 0 to 4.
     let params = [300.0, 301.0, 75.0];
@@ -4790,6 +4804,31 @@ fn a_creature_whose_effect_54_names_a_weapon_takes_that_weapons_strikes_alone() 
     assert!(takes_strike(Some("17684"), ["other", "17684"]));
     assert!(!takes_strike(Some("17684"), ["sam3_waffe"]));
     assert!(!takes_strike(Some("17684"), []));
+}
+
+#[test]
+fn the_balance_scales_the_damage_let_through() {
+    let rules = Rules::default();
+    let mut attacker = combat(&a_wolf(), 1, Holds::default(), &[], &rules);
+    attacker.damage = [[10.0; 2], [0.0; 2], [0.0; 2], [0.0; 2]];
+    let mut defender = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
+    defender.resistance = [10.0, 0.0, 0.0, 0.0];
+    defender.damping = [0; KINDS];
+    let through = |balance, sets| {
+        let blow = Blow {
+            balance,
+            kinds: [sets; KINDS],
+            ..Blow::default()
+        };
+        sure_landed(&attacker, &defender, blow, &mut Rng::of(50, 39, 0)).through[0]
+    };
+    // 10 against 10 lets `10²/20`, 5, through, times each factor: scaled before, the 20 against
+    // 40 of `BalanceDmg` 2 and `BalanceRes` 4 would let `20²/60` through.
+    assert_eq!(through([1.0, 1.0], 1.0), 5.0);
+    assert_eq!(through([2.0, 4.0], 1.0), 40.0);
+    assert_eq!(through([2.0, 1.0], 1.0), 10.0);
+    // The sets' factor multiplies with them.
+    assert_eq!(through([2.0, 4.0], 2.0), 80.0);
 }
 
 #[test]

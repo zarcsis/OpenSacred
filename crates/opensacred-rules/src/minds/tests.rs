@@ -1216,6 +1216,28 @@ fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fight
 }
 
 #[test]
+fn the_dryad_druid_blinks_about_its_target_and_decides_again_two_seconds_after() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        now: 50.4,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let mut druid = fighting(casts::DRYAD_DRUID);
+    let decided = druid.cast(
+        &hornets_sight(300.0, true),
+        &cast,
+        || true,
+        &mut Script::new(vec![]),
+    );
+    assert!(
+        matches!(decided, Some(Pursues::DruidBlinks { .. })),
+        "{decided:?}"
+    );
+    // The deadline's whole second, then two.
+    assert_eq!(druid.cast_deadline, 50.0 + casts::DRUID_DEADLINE);
+}
+
+#[test]
 fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     use crate::spawning::Script;
     let cast = CastSight {
@@ -1714,10 +1736,87 @@ fn a_lich_and_an_animated_conjurer_throw_their_traps_by_a_roll_of_three() {
     assert_eq!(casts::own_mark(34), Some(casts::OwnMark::Trapper));
     assert!(casts::throws_trap(casts::VENOM) && casts::throws_trap(casts::BOMB));
     assert!(!casts::throws_trap(casts::FLOWER_LEAP));
-    assert_eq!(casts::clip(casts::VENOM, 34, false), casts::TRAP_CLIP);
-    assert_eq!(casts::clip(casts::BOMB, 81, false), casts::TRAP_CLIP);
+    // The first of the slots 109, 84 and 79 that its model has: the lich's 84, which lacks 109;
+    // with none, the last, which plays nothing.
+    assert_eq!(casts::trap_clip(|slot| slot != 109), 84);
+    assert_eq!(casts::trap_clip(|_| true), 109);
+    assert_eq!(casts::trap_clip(|slot| slot == 79), 79);
+    assert_eq!(casts::trap_clip(|_| false), 79);
     // Thrown once less than 0.7 of its clip is left.
     assert!((casts::TRAP_THROWN - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
+    use crate::spawning::Script;
+    let cast = hornets_cast(0, (0, false), false);
+    let order = |art| Some(Pursues::MakesArt { art });
+    let trap = |spell| Some(Pursues::Casts { spell, variant: 0 });
+    let decide = |mind: &mut Mind, sight: &Pursuit, rolls: Vec<u32>| {
+        mind.cast(sight, &cast, || true, &mut Script::new(rolls))
+    };
+    for creature in [133, 319, 320, 321, 326] {
+        assert_eq!(casts::own_mark(creature), Some(casts::OwnMark::DarkElves));
+    }
+    assert_eq!(casts::own_mark(701), Some(casts::OwnMark::GenericArts));
+    // A dark elf within its reach and 30, by a roll of 0 of 3 with its deadline passed: by its
+    // first roll not 0 the kick or the `Attacke` by a coin, of 0 a trap by a roll of three.
+    let mut elf = fighting(133);
+    let reach = reach_f32(elf.size(), SIZE);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    let mut dice = Script::new(vec![0, 1, 1, 2]);
+    assert_eq!(
+        elf.cast(&edge, &cast, || true, &mut dice),
+        order(casts::DARK_ELFS_KICK)
+    );
+    assert_eq!(dice.taken(), 4);
+    let renewed = cast.now.floor() + f64::from(casts::deadline(elf.level, false, 0, 2));
+    assert!((elf.cast_deadline - renewed).abs() < 1e-9);
+    // Its count reaches no stand: the order clears its counters.
+    assert_eq!(elf.stands, 0);
+    assert!(!elf.cast_ordered);
+    // A first roll not 0 takes a coin: 2 of it is 0, the `Attacke`.
+    assert_eq!(
+        decide(&mut fighting(320), &edge, vec![0, 2, 2, 0]),
+        order(casts::DARK_ELFS_ATTACKE)
+    );
+    // A first of 0 takes a roll of three: 2 the explosive charge, 0 the venom, thrown as a lich
+    // throws them.
+    let mut elf = fighting(326);
+    assert_eq!(decide(&mut elf, &edge, vec![0, 0, 2, 0]), trap(casts::BOMB));
+    assert!(elf.cast_ordered);
+    assert_eq!(
+        decide(&mut fighting(319), &edge, vec![0, 0, 0, 0]),
+        trap(casts::VENOM)
+    );
+    // Its roll of 1 or 2, its deadline not below the clock, or beyond its reach and 30: none.
+    assert_eq!(decide(&mut fighting(133), &edge, vec![1, 1, 1, 0]), None);
+    let mut waiting = fighting(133);
+    waiting.cast_deadline = cast.now;
+    assert_eq!(decide(&mut waiting, &edge, vec![0, 1, 1, 0]), None);
+    let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
+    assert_eq!(decide(&mut fighting(133), &beyond, vec![0, 1, 1, 0]), None);
+    // The type 701 within its reach and 30 by a coin of 1, its art by a second, with no deadline.
+    let mut generic = fighting(701);
+    generic.cast_deadline = cast.now + 100.0;
+    let reach = reach_f32(generic.size(), SIZE);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
+    assert_eq!(
+        decide(&mut generic, &edge, vec![1, 1]),
+        order(casts::GENERIC_HARDHIT)
+    );
+    assert!((generic.cast_deadline - (cast.now + 100.0)).abs() < 1e-9);
+    assert_eq!(
+        decide(&mut fighting(701), &edge, vec![1, 0]),
+        order(casts::GENERIC_ATTACKE)
+    );
+    assert_eq!(decide(&mut fighting(701), &edge, vec![0, 1]), None);
+    let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
+    assert_eq!(decide(&mut fighting(701), &beyond, vec![1, 1]), None);
+    // A boss of 137 always the `Hardhit`.
+    assert_eq!(casts::generic_art(137, 0), casts::GENERIC_HARDHIT);
+    // Neither mark swoops.
+    assert!(!fighting(133).swoops() && !fighting(701).swoops());
 }
 
 #[test]
@@ -1732,7 +1831,7 @@ fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
     // The ice elf champion within its reach and 30, by a roll of 0 of 3, the coin's art.
     let mut champion = fighting(146);
     let reach = reach_f32(champion.size(), SIZE);
-    let edge = hornets_sight(reach + casts::ICE_CHAMPION_REACH, false);
+    let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
     // The order clears its counters, as the art's end takes its melee up from its start
     // (docs/re/fight.md, "The stand under the special mode").
     (champion.band_moves, champion.banding, champion.cast_ordered) = (2, true, true);
@@ -1750,7 +1849,7 @@ fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
         order(casts::DARK_ELFS_HARDHIT)
     );
     assert_eq!(decide(&mut fighting(146), &near, &cast, vec![1]), None);
-    let beyond = hornets_sight(reach + casts::ICE_CHAMPION_REACH + 1.0, false);
+    let beyond = hornets_sight(reach + casts::SPECIAL_ARTS_REACH + 1.0, false);
     assert_eq!(decide(&mut fighting(146), &beyond, &cast, vec![0, 0]), None);
     // A hell golem by its roll of 15 p, 3 on bronze: R(1, 100) of 2 passes, of 3 not.
     assert_eq!(
@@ -2276,6 +2375,83 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
 }
 
 #[test]
+fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
+    use crate::spawning::Script;
+    let sight = |distance: f32| Pursuit {
+        here: at(0.0, 0.0),
+        hero: at(distance, 0.0),
+        walk: None,
+        striking: false,
+        health: None,
+        target_makes: false,
+        listed: None,
+        targeted: false,
+        hero_size: SIZE,
+        outdoors: true,
+        strikes_down: false,
+        levels_meet: true,
+        way: false,
+        held: None,
+        hired: false,
+        boss: false,
+    };
+    let cast = CastSight {
+        ranged_target: false,
+        now: 50.0,
+        at_hero: false,
+        target_level: 3,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        striker: None,
+        armed: false,
+        leap: None,
+    };
+    // At 500 with no deadline, no cast (0) and staying (0 of 2), each turns, then by a roll of
+    // four the god faces its target on 0 alone and Anducar's copy on all but 0; a black
+    // magician draws no such roll.
+    let decides = |creature: u32, turn: u32| {
+        let mut mind = Mind::new(
+            at(0.0, 0.0),
+            0x1,
+            (true, false),
+            None,
+            SPEEDS,
+            (creature, 2),
+        );
+        mind.level = 10;
+        assert!(mind.sent_at());
+        mind.cast(
+            &sight(500.0),
+            &cast,
+            || true,
+            &mut Script::new(vec![0, 0, turn]),
+        )
+    };
+    assert_eq!(decides(casts::GOD, 0), Some(Pursues::Faces));
+    assert_eq!(decides(casts::GOD, 1), None);
+    assert_eq!(decides(casts::GOD, 3), None);
+    assert_eq!(decides(casts::ANDUCAR, 0), None);
+    assert_eq!(decides(casts::ANDUCAR, 3), Some(Pursues::Faces));
+    assert_eq!(decides(266, 1), Some(Pursues::Faces));
+}
+
+#[test]
 fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_striking() {
     use crate::spawning::Script;
     let mage_of = |creature| {
@@ -2554,11 +2730,12 @@ fn a_hire_keeps_the_kept_body_and_the_high_bits_and_drops_the_modes() {
 fn a_follower_keeps_the_band_of_150_to_240_about_its_master() {
     let master = at(1000.0, 1000.0);
     let off = |d: f32| keeps(at(1000.0 + d, 1000.0), master);
-    assert_eq!(off(1_500.5), Keeps::PutNear);
-    assert_eq!(off(1_499.0), Keeps::Walks);
-    assert_eq!(off(240.5), Keeps::Walks);
-    assert_eq!([240.0, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
-    assert_eq!(off(149.0), Keeps::StepsOff);
+    // The distance rounded to the nearest: 1,500.4 is 1,500 and 240.4 is 240, 149.4 is 149.
+    assert_eq!(off(1_500.6), Keeps::PutNear);
+    assert_eq!(off(1_500.4), Keeps::Walks);
+    assert_eq!(off(240.6), Keeps::Walks);
+    assert_eq!([240.4, 200.0, 149.5].map(off), [Keeps::Stands; 3]);
+    assert_eq!(off(149.4), Keeps::StepsOff);
     // On its way to the master it heads again from beyond 270 and stops within 170; stepping
     // off it does neither.
     let way = |d: f32, off| on_the_way(at(1000.0 + d, 1000.0), master, off);
@@ -5464,6 +5641,133 @@ fn a_timer_fires_after_its_period_less_its_jitter_and_counts_for_the_timed_and_t
 }
 
 #[test]
+fn a_timers_firing_jitters_and_wakes_only_a_dormant_creature() {
+    // `0x53949A`, `0x5394EE` (#4560): a firing that finds the creature awake, or fighting not
+    // after its shot, wakes nothing and keeps what is above its period, its next a period later.
+    let made = || {
+        let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+        mind.clock = 0.0;
+        mind.awake = false;
+        mind
+    };
+    let jitter = |rng: &Rng| {
+        let mut same = rng.clone();
+        f32::from(u16::try_from(same.below(31)).unwrap_or(0)) * 0.1
+    };
+    let mut rng = Rng::of(50, 40, 8);
+    let drawn = jitter(&rng);
+    assert!((drawn - JITTER).abs() > 0.05, "{drawn}");
+    // Dormant, and dormant after its shot: woken, the jitter taken off.
+    let mut after_shot = made();
+    after_shot.fighting = true;
+    after_shot.shot = true;
+    for mut dormant in [made(), after_shot] {
+        let drawn = jitter(&rng);
+        dormant.run_timer(2.55, (false, false), &mut rng);
+        assert!(dormant.awake);
+        let kept = 0.05 - (drawn - JITTER);
+        assert!((dormant.clock - kept).abs() < 1e-4, "{}", dormant.clock);
+    }
+    // Awake already, fighting, going for a door or taking its behaviour: no wake, no jitter, and
+    // no number drawn.
+    let mut awake = made();
+    awake.awake = true;
+    let mut fighting = made();
+    fighting.fighting = true;
+    let mut to_door = made();
+    to_door.to_door = true;
+    let mut active = made();
+    active.active = true;
+    for (index, mut mind) in [awake, fighting, to_door, active].into_iter().enumerate() {
+        let before = rng.clone();
+        mind.run_timer(2.55, (false, false), &mut rng);
+        assert_eq!(mind.awake, index == 0, "{index}");
+        assert!((mind.clock - 0.05).abs() < 1e-5, "{index}: {}", mind.clock);
+        assert_eq!(rng, before, "{index}");
+        // Its next firing a period later.
+        mind.run_timer(2.4, (false, false), &mut rng);
+        assert!((mind.clock - 2.45).abs() < 1e-5, "{index}: {}", mind.clock);
+        mind.run_timer(0.1, (false, false), &mut rng);
+        assert!((mind.clock - 0.05).abs() < 1e-4, "{index}: {}", mind.clock);
+    }
+    // A held one, out of its fight, is let go and woken.
+    let mut held = made();
+    held.fighting = true;
+    held.stunned(1.0);
+    held.run_timer(10.0, (false, false), &mut rng);
+    assert!(!held.held() && held.awake);
+    // Held while it slides, woken: it thinks nothing, its wake kept for its hold's end.
+    let mut slides = made();
+    slides.stunned(1.0);
+    slides.think(
+        &Senses {
+            sliding: true,
+            ..sensing(600.0, 10.0, (true, false, false))
+        },
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!(slides.held() && slides.awake);
+}
+
+#[test]
+fn a_wake_by_a_call_starts_the_timers_period_again() {
+    // `sdk_WAKE` (`0x59F5AC`–`0x59F5CF`, #4561): the creature woken, its timer's count at its
+    // period, so that its next firing wakes nothing and starts the period again.
+    let mut rng = Rng::of(50, 40, 8);
+    // `CreateNPC`'s wake: the count at its period of 2.5 s, its first firing a tick on.
+    let mut created = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (76, 8));
+    assert!(created.awake && created.clock == PERIOD_HOSTILE);
+    let before = rng.clone();
+    created.run_timer(0.1, (false, false), &mut rng);
+    assert!(
+        (created.clock - 0.1).abs() < 1e-5 && rng == before,
+        "{}",
+        created.clock
+    );
+    // The hero's look: its wake in the same tick as the firing, which draws nothing; the timer
+    // fires next a period on.
+    let mut looked = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    looked.clock = 4.0;
+    looked.think(
+        &sensing(600.0, 0.1, (true, false, false)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!((looked.clock - 0.1).abs() < 1e-5, "{}", looked.clock);
+    assert!(!looked.awake);
+    // A look that finds it fighting leaves its timer alone.
+    let mut fighting = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    fighting.fighting = true;
+    fighting.clock = 4.0;
+    fighting.think(
+        &sensing(600.0, 0.1, (true, false, false)),
+        |_| true,
+        || false,
+        |_| true,
+        &mut rng,
+    );
+    assert!((fighting.clock - 4.1).abs() < 1e-5, "{}", fighting.clock);
+    // Its group's alarm: an idle member's count at its period; a wake pending keeps its count.
+    let mut member = Mind::new(
+        Spot::default(),
+        0x1,
+        (false, false),
+        Some(7),
+        SPEEDS,
+        (76, 8),
+    );
+    member.clock = 1.0;
+    assert!(member.wakes(7) && member.awake && member.clock == PERIOD);
+    member.clock = 1.0;
+    assert!(member.wakes(7) && member.clock == 1.0);
+}
+
+#[test]
 fn no_hold_lasts_past_its_bounds_and_a_throws_flight_counts_no_time() {
     let mut rng = Rng::of(50, 40, 8);
     let held = |seconds| {
@@ -6003,6 +6307,7 @@ fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
         held,
         rides,
         roused,
+        fidgets: false,
     };
     let none = wakes(false, false, false, false);
     // Unwoken it stands dormant.
@@ -6042,6 +6347,31 @@ fn a_shooter_dormant_after_its_shot_wakes_counts_its_ticks_and_decides() {
     );
     // The count stops at its top.
     assert_eq!(after_shot(Some(u8::MAX), none, true).woken, Some(u8::MAX));
+    // A fidget loses every wake that finds it, and the count, once started, goes on.
+    for (woken, rides, roused) in [
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let fidgets = ShotWakes {
+            fidgets: true,
+            ..wakes(woken, false, rides, roused)
+        };
+        assert_eq!(after_shot(None, fidgets, true), AfterShot::default());
+        assert_eq!(after_shot(Some(0), fidgets, true).woken, Some(1));
+    }
+}
+
+#[test]
+fn a_wake_found_in_a_fidget_is_lost() {
+    // docs/re/ai.md, "Dormant and awake": `0x542CAE`, `0x5445DF`.
+    let mut rng = Rng::of(50, 40, 8);
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    mind.clock = 0.0;
+    mind.run_timer(PERIOD + 0.1, (false, false), &mut rng);
+    assert!(mind.awake);
+    mind.loses_wake();
+    assert!(!mind.awake);
 }
 
 #[test]

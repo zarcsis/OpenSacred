@@ -11,7 +11,7 @@
 //! aloft, the hero in a winged form, the Big Demon or the hero of six pieces of set 23, whose
 //! steps leave fires (`fx`).
 //!
-//! Not followed: a footprint on a building's floor, whose cells' natures the steps do not read.
+//! On a building's floor a print takes the ground's nature, as the original's does.
 
 use std::collections::VecDeque;
 
