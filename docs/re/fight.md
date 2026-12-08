@@ -169,7 +169,7 @@ A creature still moving (the action 1) in sub-state 2 is steered by its target a
   - orders a cast or an art (the AI's state 6 or 11): both end in the AI's state 0 and its sub-state 0 (`0x51D041`–`0x51D076`, `0x4FDAD2`, `0x4FE80A`), and the melee takes its target up again in its sub-state 0 (the event `0x100`, `0x52FB12`–`0x52FB19`; the idle handler, `0x544267`–`0x54429A`), which clears it;
   - goes on into the default `0x4D5F33`, which clears the mode and answers 0, so that the decision writes the sub-state 1 or 2 over the 6 at once: the big demons' run about their target, 50 (`0x4D5E99`), and the god's child's, 3 (`0x4D82CD`);
   - sets no mode, on a mark whose paths set it only with an order of a cast or an art: the swoopers', the larvae's, the hornet queen's, the brain-footers', the demon prince's and his guards', and the Fetzer's choice of its phase (`0x4D9B4B`, `0x4D9C0B`; `0x4D9A62`–`0x4D9C2A`);
-  - or answers 1 with its sub-state kept in a decision of the sub-state 0, whose next update clears it.
+  - or answers 1 with its sub-state kept in a decision of the sub-state 0, whose next update clears it and decides again, at every update until a decision writes another sub-state (**seen**: docs/re/ai.md, "The stand count's stores").
 - Every store and its path: docs/re/ai.md, "The stand count's stores".
 - The strike asks no distance: the attack's start passes it at `R − 15` or more on its target's layer, beyond the band too, and refuses it nearer and on another layer ("Stepping off its target" below), and its swing lands only within `3·(R + 15)` ("The strike's end and its chain" below).
 - So a magician whose target fights it strikes from wherever its run has taken it, a tick to three after it set out.
