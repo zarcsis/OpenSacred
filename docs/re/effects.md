@@ -46,7 +46,7 @@ Implemented in `opensacred-convert` (`gltf`), `opensacred-game` (`ai`, `arrow_el
 | `+0x04` | the kind, which the handler switches on (1 to `0xB4`) |
 | `+0x08` | the caster's id (for the world's effects 0; for a weapon's effect the weapon object) |
 | `+0x0C` | the target's id |
-| `+0x10` … `+0x1C` | four words (a colour or a quaternion by the kind; not followed) |
+| `+0x10` … `+0x1C` | four words (a colour or a quaternion by the kind; not traced) |
 | `+0x20` … `+0x28` | a point in the models' frame (the position of the world's effects) |
 | `+0x2C` … `+0x34` | a direction (the bolts', the fireball's) |
 | `+0x38` | an integer: the variant of the system, or a switch (0 stops some systems) |
@@ -87,7 +87,7 @@ Then the handler sets `+0x48` bit 2, the object started, which its draw requires
 - In the Seraphim's tree (`assets-src/netscript/type_npc_seraphim`, counted 2026-10-27) the sectors' and quests' functions make 1,453 objects 886, 375 of 885 and 42 of 884 (the fires, 1,870), 750 of 812, 183 of 813 and 66 of 876 (the fire smokes), 248 of 882 and 167 of 881 (the lava smokes), 292 geysers 879, 185 of 832 and 715 of 833 (`FX_DWARFMAGIC`), 35 magic fires 904, 26, 4 and 12 chimney smokes (811, 810, 771), 65 gates 802, and a few dozen of the rest.
   The start's sector 50,39 has four fires 886 about the cell (3239, 2532), 50,40 two and 50,38 one; 54,42 one.
 - **The spells and the arts**: the executors make their objects with `sdk_CREATE` and send them the kinds that docs/re/arts.md lists (`0x5B`, `0x63`, `0x21`, …).
-- **The weapons and the torches**: `cWeapon3D`'s switch of its effects (`0x5CDB60`, with an argument on or off) makes, when on, an `FX_TORCHSMOKE` (787) for the types `0x1600` and `0x1601` (`TORCH_SMALL_ON`, `TORCH_LARGE_ON`, `0x428150`) with the kind `0x13` (the handler follows the torch object, bone 15 `weapon_fx01`), and the weapons' own effects by their bonuses and records: the kind `0xB` by a bonus's kind (`0x5CEA50`, a style 1 to 5), `0x52` for the record `0x6EB`, `0x33` for `0xC01`, `0x3C` for `0xFAA` and `0xFFC`, and `0x1C` or `0x1D` by the weapon's shares of its damage kinds (`+0x13C` to `+0x142`) on the bones 15 and 16; off, it sends the same kinds to end them (not followed further).
+- **The weapons and the torches**: `cWeapon3D`'s switch of its effects (`0x5CDB60`, with an argument on or off) makes, when on, an `FX_TORCHSMOKE` (787) for the types `0x1600` and `0x1601` (`TORCH_SMALL_ON`, `TORCH_LARGE_ON`, `0x428150`) with the kind `0x13` (the handler follows the torch object, bone 15 `weapon_fx01`), and the weapons' own effects by their bonuses and records: the kind `0xB` by a bonus's kind (`0x5CEA50`, a style 1 to 5), `0x52` for the record `0x6EB`, `0x33` for `0xC01`, `0x3C` for `0xFAA` and `0xFFC`, and `0x1C` or `0x1D` by the weapon's shares of its damage kinds (`+0x13C` to `+0x142`) on the bones 15 and 16; off, it sends the same kinds to end them (not traced further).
 - **The weather**: the event of kind 10 makes ten butterflies per entry of type 5 (docs/re/weather.md), each sent the kind `0x61` from `0x419A70`.
 
 ### Each frame
@@ -233,7 +233,7 @@ A class keeps one ramp per layer, side by side; the draw takes the entry of the 
 - **What moves the object**: a system that follows a creature's bone (its flags `0x200`, `0x40`, `0x1000`, `0x400000`) is placed at the bone by the draw alone (`0x5A9C50`), and its object stays in the chain of the cell and the layer where it was made; the flights move the object itself to the system's place (`0x5AA330`, on its own floor byte `+0x24`; called from 13 places of `0x5A6680`, of which the two read, `0x5A68A8` and `0x5A6C00`, are flights turning by a rate, the others not read).
   The fireball's burst and the other objects that a hit makes are made at the hitting object's place (**hypothesis**: on its floor byte, as `sdk_CREATE` takes it; not read).
   The move (`0x5FCCB0`) keeps a layer other than the ground's only while the new place's ground cell is a building's (its flags' bit 0, `0x634EC0`), else it puts the object on the ground; its entrances, exits, stairs and teleports move creatures alone (`0x426610`), and its building's mass puts on the floor 1 any type but the FX types `0x300` to `0x39C`.
-  So a bolt cast on a floor stays on it while it flies over the building's cells and comes onto the ground past them; a sight made on a floor stays hidden with it, wherever its caster goes after; and one made on the ground (the layer 0, drawn on every cell whatever the state) shows while its caster walks onto a floor that the state hides (**hypothesis** for the two last: the sight's life of a few seconds was not followed across a change of level).
+  So a bolt cast on a floor stays on it while it flies over the building's cells and comes onto the ground past them; a sight made on a floor stays hidden with it, wherever its caster goes after; and one made on the ground (the layer 0, drawn on every cell whatever the state) shows while its caster walks onto a floor that the state hides (**hypothesis** for the two last: the sight's life of a few seconds was not traced across a change of level).
 
 ### The billboards (`0x761B00`)
 

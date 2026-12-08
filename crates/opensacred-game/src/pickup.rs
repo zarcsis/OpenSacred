@@ -1121,8 +1121,9 @@ fn into_hands(
 }
 
 /// The rate of the pick-up's clip of a hero of the attack speed `attack_speed` (`0x584FE0`, the
-/// Dwarf's frenzy in it): its hundredth, times [`RATE`] (`0x544BCC`; the creature's `+0x2C9`,
-/// 1.0 but for the effect 15, not followed). The Seraphim's 154 plays it at 2.772 (seen, #1255).
+/// Dwarf's frenzy in it): its hundredth, times [`RATE`] (`0x544BCC`). Not followed (#4782): the
+/// creature's `+0x2C9`, 1.0 but for the effect 15. The Seraphim's 154 plays it at 2.772 (seen,
+/// #1255).
 fn rate(attack_speed: f32) -> f32 {
     attack_speed / 100.0 * RATE
 }

@@ -203,8 +203,8 @@ pub fn animals_foe(bears: bool, class: u8, followed: bool) -> bool {
 /// and type `other` (`0x423580`, through `0x548F60` and `0x549000`): its side's row of
 /// [`FRIENDS`] without the other's side's bit, either of them of the type [`AGAINST_ALL`] and
 /// the other not of its friends' types, 75, 99 and 109 (`0x4236D9` to `0x423707`), or either of
-/// [`UNDERWORLD_HUNTERS`] and the other of [`UNDERWORLD_HUNTED`]. The client's other cases are
-/// not followed ([`hostile_to_heroes`]).
+/// [`UNDERWORLD_HUNTERS`] and the other of [`UNDERWORLD_HUNTED`]. Its other cases, the animals'
+/// foe and the turn of the flags word's bit `0x40000`, are the callers' ([`hostile_to_heroes`]).
 pub fn hostile(side: u8, creature: u32, other_side: u8, other: u32) -> bool {
     let friends = FRIENDS.get(usize::from(side)).is_some_and(|row| {
         u32::from(*row) & 1_u32.checked_shl(u32::from(other_side)).unwrap_or(0) != 0
@@ -4984,9 +4984,9 @@ pub enum Decision<T> {
 }
 
 /// A townsperson's doings (`+0x261`; docs/re/interface.md, "The labels on Alt"), written by the
-/// townsfolk's behaviour (`0x4EF150`) and the meetings (`0x4FC490`) as they take one up; the
-/// animals' (22 to 25) and the fields' (28, 29) are not followed, a visit's barbecue (19) and the
-/// doors' retries (20, 21, 27) neither.
+/// townsfolk's behaviour (`0x4EF150`) and the meetings (`0x4FC490`) as they take one up. Not
+/// followed (#4784): the animals' (22 to 25), the fields' (28, 29), a visit's barbecue (19) and
+/// the doors' retries (20, 21, 27).
 pub mod activity {
     /// None: its roll stopped (`0x4F31E5`), or a meeting starts (`0x4FC4DA`).
     pub const NONE: u16 = 0;
