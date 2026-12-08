@@ -1192,11 +1192,20 @@ pub struct Mind {
     /// with its slide over ([`Self::knocked`]).
     held: bool,
     /// The ticks it still stands before its fight's decision acts, after it went into its fight
-    /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]) and after
-    /// it put its bow away ([`Self::goes_to_melee`]), which [`Self::takes_up`] counts and a save
-    /// keeps not.
+    /// ([`Self::enters`]), after a strike that does not chain ([`Self::ends_strike`]), after
+    /// it put its bow away ([`Self::goes_to_melee`]) and after a walk that its melee let run on
+    /// ended ([`Self::walk_goes_on`]), which [`Self::takes_up`] counts and a save keeps not.
     #[serde(skip)]
     taking_up: u8,
+    /// Whether its melee's last decision let a walk run on, of its sub-state 6 or its flight
+    /// ([`Self::pursue`]), whose end its melee decides after ([`Self::walk_goes_on`]); a save
+    /// keeps it not.
+    #[serde(skip)]
+    walks_on: bool,
+    /// Whether its walk is its flight ([`Pursues::Flees`]), whose end its melee decides a tick
+    /// later than a walk's of its sub-state 6 ([`Self::walk_goes_on`]); a save keeps it not.
+    #[serde(skip)]
+    in_flight: bool,
     /// Its sides turned over, it found none of the hero's hostiles at its last thought, and so
     /// waits for one in the AI's state 2, whose behaviour sends it at one in the tick it finds
     /// it (`0x544303`, `0x4EFE3F`), which a save keeps not.
@@ -1319,6 +1328,8 @@ impl Mind {
             period: if woken { PERIOD_HOSTILE } else { PERIOD },
             held: false,
             taking_up: 0,
+            walks_on: false,
+            in_flight: false,
             waits_turned: false,
             decided: false,
             shot_woken: false,
@@ -1900,7 +1911,8 @@ impl Mind {
     /// range shoots at its next (`0x4DBFC0`; docs/re/ai.md, "The two steps after its end", "The
     /// ticks before a fight acts", #4289, #4300). So after a strike in melee that does not chain
     /// ([`Self::ends_strike`]) and after a switch from its bow ([`Self::goes_to_melee`]), whose
-    /// melee decides at its next update too (#4308). The decision acts in its own tick, so that a
+    /// melee decides at its next update too (#4308), and after a walk that its melee let run on
+    /// ended ([`Self::walk_goes_on`], #4361). The decision acts in its own tick, so that a
     /// flight comes a tick after the original's (docs/decisions/fight.md, "The melee decides and
     /// acts in one tick").
     pub fn takes_up(&mut self) -> TakeUp {
@@ -1912,6 +1924,24 @@ impl Mind {
             TakeUp::Decides
         } else {
             TakeUp::Waits
+        }
+    }
+
+    /// Whether its walk goes on at this tick (`walking`), told before [`Self::takes_up`]: where
+    /// a walk that its melee's decision let run on ([`Self::pursue`]) has ended, its melee
+    /// decides at this tick, standing, and walks or strikes at the next, as the original's
+    /// decides at the update after the one that ends a walk of the sub-state 6 (`0x4E09D7`);
+    /// where that walk was its flight, it stands this tick too, as the original's writes the
+    /// sub-state 0 at the update after the flight's end and decides at the next (`0x4E14FE`–
+    /// `0x4E151D`; docs/re/fight.md, "The decision's tick").
+    pub fn walk_goes_on(&mut self, walking: bool) {
+        if walking {
+            return;
+        }
+        let flight = std::mem::take(&mut self.in_flight);
+        if std::mem::take(&mut self.walks_on) && self.fighting && !self.ranged {
+            let ticks = if flight { DECIDES_IN } else { DECIDES_IN - 1 };
+            self.taking_up = self.taking_up.max(ticks);
         }
     }
 
@@ -2342,6 +2372,8 @@ impl Mind {
     fn leaves_fight(&mut self) {
         self.fighting = false;
         self.taking_up = 0;
+        self.walks_on = false;
+        self.in_flight = false;
         self.fled = false;
         self.swoop = Swoop::Pass;
         self.dashing = false;
@@ -3085,6 +3117,7 @@ impl Mind {
             && !sight.target_makes;
         if (may_flee && rng.below(2) == 1) || self.creature == casts::SHARIFO {
             self.fled = true;
+            self.in_flight = true;
             return Pursues::Flees(here + (here - target).unit() * FLEES_FOR);
         }
         let lo = reach_f32(self.size(), sight.hero_size) - BAND;
@@ -3131,6 +3164,7 @@ impl Mind {
         }
         // Every decision in melee sets its shots' chain back (`0x4E1443`, `0x4E0E45`).
         self.shots.reset();
+        self.walks_on = false;
         // In melee a flyer is no flyer at each decision, but in its flight from the fight (its
         // sub-state 3: a fled one walking) and its swoop (the sub-states 7 and 8), and the
         // hornets take it again at once (`0x4E05DE`–`0x4E062F`, #2577); it comes down from where
@@ -3305,6 +3339,7 @@ impl Mind {
             if outdoors && FLY_LOOP.contains(&self.creature) {
                 self.flying = true;
             }
+            self.in_flight = true;
             return Some(Pursues::Flees(here + (here - hero).unit() * FLEES_FOR));
         }
         // Deciding, near the hero's nearest hostile, it takes its place (`0x4E1404`, `0x4E224E`).
@@ -3357,8 +3392,11 @@ impl Mind {
                 Some(Pursues::Strikes((!striking).then(|| rng.below(5))))
             }
             Some(_) if stepped => Some(self.mirrored(here, hero)),
-            Some(_) => {
+            // Any other walk runs on, of its sub-state 6 or its flight, and it decides after its
+            // end ([`Self::walk_goes_on`], #4361); a come-on's end leaves it in the sub-state 2.
+            Some(walk) => {
                 self.stepped = stepped;
+                self.walks_on = !walk.comes_on;
                 None
             }
             // Its target on another level it does not strike, in its band or not: it comes on,
