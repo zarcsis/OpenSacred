@@ -1,6 +1,7 @@
 //! The butterflies over a head (#3023; docs/re/effects.md, "The butterflies over a head";
 //! docs/re/arts.md, "The effects"): the effect 31, which a `SetNPCState`'s `0x8C` and the potions
-//! 6081 and 6094 give for 10 s ([`KnockOut`]), added or renewed as `0x582D50` does
+//! 6081 and 6094 give for 10 s, cut to two world ticks (`effects::Effects::wear`; [`KnockOut`]),
+//! added or renewed as `0x582D50` does
 //! (`effects::Effects::knock_out`), each time with an object 874 that circles its bearer's head
 //! with five blue butterflies for 150 ms a unit of the effect's art; a knock-down's, white for
 //! 6 s (`knock_down`); those of a hero's follower that falls unconscious, white for its 20 s
