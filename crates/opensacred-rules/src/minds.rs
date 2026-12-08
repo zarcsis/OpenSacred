@@ -2405,9 +2405,10 @@ impl Mind {
     /// stands facing it after ([`casts::big_demon_runs`]); none of the three keeps a deadline.
     /// A magician of the mark 8 (`0x4D5F33`, #1854) decides at every tick: the plant cage at the
     /// hero from 400 to 1,500 ([`casts::cages`]); its band ([`casts::mage_leaves_band`],
-    /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or where its
-    /// target fights it ([`casts::mage_casts`]), the spell its type's ([`casts::mage_spell`]); else
-    /// it stays facing its target ([`casts::mage_stays`]) or, standing, runs about it.
+    /// [`casts::band_walks`]); its cast by a roll with a way and its deadline passed, or else by a
+    /// second where its target fights it ([`casts::mage_casts`]), the spell its type's
+    /// ([`casts::mage_spell`]); else it stays facing its target ([`casts::mage_stays`]) or,
+    /// standing, runs about it.
     /// A caster of a mark of its own decides by its mark ([`casts::own_mark`], #1855). The spiders
     /// 75 and 55 and the crab queen make their own as they come on, and a dragon breathes its fire
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
@@ -2945,7 +2946,7 @@ impl Mind {
                 })
             }
             OwnMark::AnducarsGuard => {
-                if casts::mage_casts(rng.below(3), clear(), passed, sight.targeted) {
+                if casts::guard_casts(rng.below(3), clear(), passed, sight.targeted) {
                     renew(self, rng.below(3));
                     return casts(casts::GUARDS_FIRE);
                 }
@@ -3023,7 +3024,8 @@ impl Mind {
                 level: self.level,
             };
         }
-        if casts::mage_casts(rng.below(3), clear(), passed, sight.targeted) {
+        let roll = rng.below(3);
+        if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
             self.cast_ordered = true;
             renew(self, rng.below(3));
             let spell = casts::mage_spell(
