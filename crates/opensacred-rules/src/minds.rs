@@ -4650,10 +4650,17 @@ pub fn rides_through(door: u32) -> bool {
 }
 
 /// Whether a creature that went for a door, standing at `here` on `layer`, opens it, at `door`
-/// on `door_layer` (`0x53A170`): within 300 of it, on its layer or the ground and the first floor
-/// either way.
+/// on `door_layer` (`0x53A170`): within 300 of it ([`opens_within`]), on its layer or the ground
+/// and the first floor either way.
 pub fn opens(here: Spot, layer: i32, door: Spot, door_layer: i32) -> bool {
-    (door - here).length() <= OPENS_WITHIN && meets(layer, door_layer)
+    opens_within((door - here).length()) && meets(layer, door_layer)
+}
+
+/// Whether one that went for a door or a container turns it from `distance` on the ground: that
+/// distance rounded to the nearest (`0x4B2710`) at most [`OPENS_WITHIN`], so below 300.5
+/// (`0x53BE70`–`0x53BE92`, #4424).
+pub fn opens_within(distance: f32) -> bool {
+    distance.round() <= OPENS_WITHIN
 }
 
 /// The switch to melee of an archer of type `creature` and class `class` whose target attacks it

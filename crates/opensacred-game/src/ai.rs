@@ -2748,9 +2748,10 @@ fn pursue(
                 }
                 commands.entity(entity).remove::<(Walk, Strikes)>();
             }
-            // Its dash reaches its target: a plain strike with no clip, the knock-back of 60 from
-            // where it stands and the 842's green sparks at its target, hit or miss
-            // (`0x4E166B`–`0x4E1716`, [`PASS_SPARKS`], #4133).
+            // Its dash reaches its target: a plain strike, whose reaction plays the target's hit
+            // clip as any blow's, then the knock-back of 60 from where it stands ([`DashKnock`]),
+            // and the 842's green sparks at its target, hit or miss (`0x4E166B`–`0x4E1716`,
+            // [`PASS_SPARKS`], #4133).
             Pursues::DashStrikes => {
                 transform.rotation = crate::hero::facing(hero - here);
                 debug!("ai: {entity} dashes into {aimed}");
@@ -2775,17 +2776,17 @@ fn pursue(
                         });
                     });
                 } else {
-                    crate::making::hit_clip(&mut commands, aimed, minds::DASH_KNOCKBACK);
-                    commands.entity(aimed).remove::<(Walk, Strikes)>().insert(
-                        crate::making::Knocked {
+                    commands
+                        .entity(aimed)
+                        .remove::<(Walk, Strikes)>()
+                        .insert(DashKnock(crate::making::Knocked {
                             by: entity,
                             from: here,
                             left: minds::DASH_KNOCKBACK,
                             held: 0.0,
                             throw: None,
                             unheld: false,
-                        },
-                    );
+                        }));
                 }
                 commands.queue(move |world: &mut World| {
                     world.write_message(crate::hit_sparks::Spark {
@@ -4462,6 +4463,23 @@ fn sight(
     }
 }
 
+/// The knock-back of a creature that a dash reached, waiting in its frame for the dash's strike's
+/// reaction ([`crate::hit_clips`]): the strike's event 5 is handled before the knock's event 3
+/// (`0x4E15BA`, `0x4E15BF`; docs/re/fight.md, "The struck creature's hit clip").
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DashKnock(pub(crate) crate::making::Knocked);
+
+/// Knocks back each creature that a dash reached, once its strike's reaction has played: the event
+/// 3 of the strength 60 holds it and plays no clip (`0x4E15BF`–`0x4E165B`).
+pub(crate) fn dash_knocks(mut commands: Commands, dashed: Query<(Entity, &DashKnock)>) {
+    for (entity, knock) in &dashed {
+        commands
+            .entity(entity)
+            .remove::<DashKnock>()
+            .insert(knock.0);
+    }
+}
+
 impl Plugin for AiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Minds>()
@@ -4494,7 +4512,8 @@ impl Plugin for AiPlugin {
                     .in_set(Step::Crowd)
                     .run_if(crate::frame::ticked),
             )
-            .add_systems(Update, face_shooed.in_set(Step::Crowd).after(behave));
+            .add_systems(Update, face_shooed.in_set(Step::Crowd).after(behave))
+            .add_systems(Update, dash_knocks.after(crate::hit_clips::ask));
     }
 }
 

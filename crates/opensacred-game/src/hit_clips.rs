@@ -134,7 +134,7 @@ fn blow_does(struck: Struckee) -> Option<Reaction> {
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
 )]
-fn ask(
+pub(crate) fn ask(
     mut commands: Commands,
     mut blows: MessageReader<Struck>,
     creatures: Query<(

@@ -1411,6 +1411,10 @@ fn weigh(
         blow.share = rules.multi_shot_share(share, multi.whole);
     }
     blow.weapons = factor;
+    // The Daemon's call of death multiplies the sum held at 1 (`Blow::doom`).
+    if let Some(doom) = around.timed(hit.attacker, opensacred_rules::spells::DOOMED) {
+        blow.doom = doom;
+    }
     // The second big demon strikes with half its words (`0x56C386`).
     blow.words =
         opensacred_rules::fight::words_factor(striker.mind.map_or(0, |mind| mind.creature));
@@ -1673,8 +1677,7 @@ fn carry(
 }
 
 /// The landed strike's damage as its attacker's effects make it, of the struck one of `most`
-/// health: the Daemon's call of death, his strike's damage times its value while above 1
-/// (`0x56D1EC`); Shaddar's ward, no damage from an attacker that holds no slave's mark
+/// health: Shaddar's ward, no damage from an attacker that holds no slave's mark
 /// (`0x56DAD2`, #2919), its poison still passing; the Vampiress's strike in her night form,
 /// which raises her bloodlust, by day sets it to 0 but in a dungeon's sector, where it rises as by
 /// night (`0x63D180`), and draws more health by it (`0x56DB08`). Then the hero's comment on a
@@ -1689,13 +1692,6 @@ fn damage_of(
 ) -> u32 {
     let hit = strike.hit;
     let damage = landed.damage;
-    let damage = match around
-        .timed(hit.attacker, opensacred_rules::spells::DOOMED)
-        .filter(|&value| value > 1.0)
-    {
-        Some(value) => whole_damage(damage, value),
-        None => damage,
-    };
     let damage = if strike.struck.mind.is_some_and(|victim| {
         opensacred_rules::shaddar::wards(
             victim.creature,
@@ -2739,16 +2735,6 @@ fn exorcist(
 )]
 fn whole(damage: f32) -> u32 {
     damage.max(0.0) as u32
-}
-
-/// `damage` times `factor`, taken whole.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "a strike's damage, whole and not negative, far below the integers' range"
-)]
-fn whole_damage(damage: u32, factor: f32) -> u32 {
-    (f64::from(damage) * f64::from(factor)).max(0.0) as u32
 }
 
 /// What a kill is worth to its earner: the victim's worth, its rank, and the earner's bonus and

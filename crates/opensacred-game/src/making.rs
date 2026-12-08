@@ -4631,7 +4631,7 @@ fn ordered(made: On<Insert<Making>>, mut commands: Commands) {
 
 /// A creature knocked back leaves its fight and is held until its timer fires with its slide
 /// over (`0x531AF7`, `opensacred_rules::minds::Mind::knocked`), at each knockback.
-fn held(knocked: On<Insert<Knocked>>, mut minds: Query<(&mut Mind, &Knocked)>) {
+pub(crate) fn held(knocked: On<Insert<Knocked>>, mut minds: Query<(&mut Mind, &Knocked)>) {
     if let Ok((mut mind, knock)) = minds.get_mut(knocked.entity) {
         if knock.throw.is_some() {
             mind.stunned(knock.held);

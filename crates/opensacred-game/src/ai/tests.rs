@@ -1249,3 +1249,56 @@ fn a_refused_cast_or_art_stops_its_maker_and_leaves_its_fight() {
         assert!(!mind.fighting() && mind.foe().is_none());
     }
 }
+
+#[test]
+fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Struck>()
+        .add_systems(Update, (crate::hit_clips::ask, dash_knocks).chain())
+        .add_observer(crate::making::held);
+    let dasher = app.world_mut().spawn_empty().id();
+    let dashed = |app: &mut App, class| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x4000,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        mind.thinks.class = class;
+        let knock = crate::making::Knocked {
+            by: dasher,
+            from: Vec3::ZERO,
+            left: minds::DASH_KNOCKBACK,
+            held: 0.0,
+            throw: None,
+            unheld: false,
+        };
+        let target = app.world_mut().spawn((mind, DashKnock(knock))).id();
+        app.world_mut().write_message(crate::fight::Struck {
+            target,
+            damage: 5,
+            most: 100,
+            shooter: None,
+        });
+        app.update();
+        let world = app.world();
+        let asked = world.get::<crate::hit_clips::HitClipAsked>(target);
+        assert!(world.get::<DashKnock>(target).is_none());
+        assert!(world.get::<crate::making::Knocked>(target).is_some());
+        assert!(world.get::<Mind>(target).unwrap().held());
+        asked.map(|asked| (asked.weight, asked.layers))
+    };
+    // A goblin warrior plays the strike's clip at 0.25 alone, the knock playing none; one of the
+    // heroes' class at 0.1.
+    assert_eq!(
+        dashed(&mut app, 0),
+        Some((opensacred_rules::arts::HIT_CLIP_WEIGHT, 1))
+    );
+    assert_eq!(
+        dashed(&mut app, opensacred_rules::minds::HEROES_CLASS),
+        Some((opensacred_rules::arts::HEROES_HIT_CLIP_WEIGHT, 1))
+    );
+}
