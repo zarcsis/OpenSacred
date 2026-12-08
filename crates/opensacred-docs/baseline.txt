@@ -196,7 +196,7 @@ phrasing crates/opensacred-rules/src/arts.rs 1
 phrasing crates/opensacred-rules/src/arts/tests.rs 1
 phrasing crates/opensacred-rules/src/combos.rs 2
 phrasing crates/opensacred-rules/src/equipment.rs 1
-phrasing crates/opensacred-rules/src/fight.rs 6
+phrasing crates/opensacred-rules/src/fight.rs 5
 phrasing crates/opensacred-rules/src/fight/tests.rs 1
 phrasing crates/opensacred-rules/src/minds.rs 4
 phrasing crates/opensacred-rules/src/particles.rs 2
