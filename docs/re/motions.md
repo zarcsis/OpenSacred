@@ -200,7 +200,8 @@ Each clip of a model is a Granny control of its own start, speed, loops and weig
 - otherwise the kind (`Weapon.pak +0x1E`) of the right hand's weapon, else of the left's, else 0 for bare hands; a weapon without a `Weapon.pak` record has kind 0;
 - a kind of 14 counts as 12 (unless its caller asks otherwise; `0x5467A0` does not).
 
-A creature whose flag `+0x14` has bit `0x2000` takes class 0 whatever it holds.
+The slot function `0x5467A0` takes class 0 for a creature whose flag `+0x14` has bit `0x2000`, whatever `0x546F80` gives (`0x5467C9`–`0x5467D1`), so that the Vampiress's night form asks the slots of bare hands.
+`0x546F80` itself does not test the bit, so that its other callers, the weapon skills and their item-above-level rule among them, take her night form's class from her hands (**seen**: the class 1 with her sword, docs/re/fight.md, "The weapon skills").
 A soldier with a sword and a kite shield is of class 1, one with a crossbow 12, a thief with a dagger 5, a dark elf with two blades 8.
 
 ## The arts' slots
