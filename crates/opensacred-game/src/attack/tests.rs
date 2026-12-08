@@ -311,10 +311,10 @@ fn striking_at(distance: f32, held: bool) -> (App, Entity, Entity, Entity) {
 }
 
 #[test]
-fn a_strike_hits_once_at_the_first_tick_past_its_fraction_within_1_5_times_the_reach() {
+fn a_strike_hits_once_at_the_first_tick_past_its_fraction_within_1_5_times_its_band() {
     // docs/re/fight.md, "Melee: the AI's state 4" and "The hero's attack": its hit at the
-    // action's step past the clip's fraction, landing on the target within 1.5 times the reach,
-    // the attack action's plain hit of its share.
+    // action's step past the clip's fraction, landing on the target within 1.5 times its band's
+    // upper bound, the reach and 45, the attack action's plain hit of its share.
     let (mut app, hero, foe, player) = striking_at(reach(), false);
     seek(&mut app, player, 0.4);
     assert!(frame::<fight::Hit>(&mut app, true).is_empty());
@@ -340,12 +340,12 @@ fn a_strike_hits_once_at_the_first_tick_past_its_fraction_within_1_5_times_the_r
     // One hit a swing of one weapon.
     seek(&mut app, player, 0.7);
     assert!(frame::<fight::Hit>(&mut app, true).is_empty());
-    // A target beyond 1.5 times the reach at the hit's step: nothing lands.
+    // A target beyond 1.5 times the band's upper bound at the hit's step: nothing lands.
     let (mut app, _, foe, player) = striking_at(reach(), false);
     app.world_mut()
         .entity_mut(foe)
         .insert(GlobalTransform::from_translation(
-            Vec3::X * (1.5 * reach() + 1.0),
+            Vec3::X * (minds::HERO_HITS_WITHIN * (reach() + 45.0) + 1.0),
         ));
     seek(&mut app, player, 0.6);
     assert!(frame::<fight::Hit>(&mut app, true).is_empty());

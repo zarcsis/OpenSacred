@@ -5525,13 +5525,17 @@ fn behaviour(
 /// hero and its target ([`reach`]).
 const HERO_BAND: f32 = 45.0;
 
-/// How far a creature's hit lands, times the reach of the striker and its target ([`reach`])
-/// (`0x4EA1F0`; **hypothesis** that the base is the reach).
+/// How far a creature's hit lands, times its band's upper bound: the reach of the striker and
+/// its target ([`reach`]) and [`BAND`] (the float at `0x890768`).
 pub const CREATURE_HITS_WITHIN: f32 = 3.0;
 
-/// How far a player's hit lands, times the reach of the hero and its target ([`reach`])
-/// (`0x4EA1F0`; **hypothesis** that the base is the reach).
+/// How far a player's hit lands, times its band's upper bound: the reach of the hero and its
+/// target ([`reach`]) and the hero's band (the float at `0x8909A8`).
 pub const HERO_HITS_WITHIN: f32 = 1.5;
+
+/// The share of its distance within which a striker of a big type lands a hit (the float at
+/// `0x890F68`, `0x4EA277`–`0x4EA29B`).
+pub const BIG_HITS_WITHIN: f32 = 0.357;
 
 /// The slot above which a defending slot is played as a parry (`0x4E4ECF`–`0x4E4F85`;
 /// docs/re/fight.md, "Melee: the AI's state 4"): one at or below it is a standing slot that the
@@ -5910,16 +5914,24 @@ pub fn strike_ends(shot: bool, after: u8, finished: bool) -> bool {
     }
 }
 
-/// Whether a hit lands on a target `distance` away on the ground (`0x4EA1F0`): within
-/// [`HERO_HITS_WITHIN`] times the reach `reach` of a `hero`'s, else [`CREATURE_HITS_WITHIN`]
-/// times.
-pub fn hit_lands(distance: f32, reach: u32, hero: bool) -> bool {
+/// Whether a hit lands on a target `distance` away on the ground (`0x4EA1F0`, called at
+/// `0x4E6706`–`0x4E6726` and `0x4E7407`–`0x4E7421`): within the whole part of
+/// [`HERO_HITS_WITHIN`] times a `hero`'s band's upper bound over the reach `reach`, else of
+/// [`CREATURE_HITS_WITHIN`] times a creature's, a `big` striker's within the whole part of
+/// [`BIG_HITS_WITHIN`] of that.
+pub fn hit_lands(distance: f32, reach: u32, hero: bool, big: bool) -> bool {
     let within = if hero {
-        HERO_HITS_WITHIN
+        HERO_HITS_WITHIN * (units(reach) + HERO_BAND)
     } else {
-        CREATURE_HITS_WITHIN
+        CREATURE_HITS_WITHIN * (units(reach) + BAND)
+    }
+    .trunc();
+    let within = if big {
+        (BIG_HITS_WITHIN * within).trunc()
+    } else {
+        within
     };
-    distance <= within * units(reach)
+    distance <= within
 }
 
 /// The parry at the start of a creature's strike (`0x4E4ECF`–`0x4E4F85`; docs/re/fight.md,

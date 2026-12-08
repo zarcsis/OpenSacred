@@ -4508,26 +4508,33 @@ fn the_reach_is_the_mean_of_the_two_types_sizes() {
     assert!(hero_comes_on(false, 100.0, 115, false));
     assert!(!hero_comes_on(true, 100.0, 115, false));
     assert!(!hero_comes_on(true, 161.0, 115, true));
-    assert!(hit_lands(172.0, 115, true));
-    assert!(!hit_lands(173.0, 115, true));
-    // A creature's at three times the reach.
-    assert!(hit_lands(345.0, 115, false));
-    assert!(!hit_lands(346.0, 115, false));
+    // Its hit at one and a half times its band's upper bound, the whole part.
+    assert!(hit_lands(240.0, 115, true, false));
+    assert!(!hit_lands(240.5, 115, true, false));
+    assert!(hit_lands(241.0, 116, true, false));
+    assert!(!hit_lands(241.5, 116, true, false));
+    // A creature's at three times its band's upper bound.
+    assert!(hit_lands(390.0, 115, false, false));
+    assert!(!hit_lands(390.5, 115, false, false));
+    // A big striker's at the whole part of its share of that.
+    assert!(hit_lands(139.0, 115, false, true));
+    assert!(!hit_lands(139.5, 115, false, true));
 }
 
 #[test]
-fn a_creatures_strike_reaches_three_times_its_reach_with_its_target() {
+fn a_creatures_strike_reaches_three_times_its_band_with_its_target() {
     // A goblin warrior (76) against the Seraphim (100) and the Gladiator (120), and a great
-    // beast (52, 480) against the Seraphim (#677).
+    // beast (52, 480) against the Seraphim (#677), small and big.
     let goblin = size(76, false);
-    let lands_within = |size, other, distance: f32| {
-        hit_lands(distance, reach(size, other), false)
-            && !hit_lands(distance + 0.5, reach(size, other), false)
+    let lands_within = |size, other, big, distance: f32| {
+        hit_lands(distance, reach(size, other), false, big)
+            && !hit_lands(distance + 0.5, reach(size, other), false, big)
     };
-    assert!(lands_within(goblin, size(1, true), 345.0));
-    assert!(lands_within(goblin, size(2, true), 375.0));
-    assert!(lands_within(size(52, false), size(1, true), 870.0));
-    assert!(lands_within(goblin, goblin, 390.0));
+    assert!(lands_within(goblin, size(1, true), false, 390.0));
+    assert!(lands_within(goblin, size(2, true), false, 420.0));
+    assert!(lands_within(size(52, false), size(1, true), false, 915.0));
+    assert!(lands_within(size(52, false), size(1, true), true, 326.0));
+    assert!(lands_within(goblin, goblin, false, 435.0));
 }
 
 #[test]
