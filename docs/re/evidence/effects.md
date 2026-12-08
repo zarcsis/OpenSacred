@@ -1564,3 +1564,45 @@ The claims it bears: docs/re/effects.md, "The breath of fire".
 - The game's helix was about 1.4 times as bright at its brightest.
 
 The claims it bears: docs/re/effects.md, "The `Hardhit`'s ray".
+
+## The breath's hop on a hill probed
+
+**Seen** 2026-12-08 for #4717 in the running original under the driver of #448.
+- The setup: `load all-arts-daemon` under the god mode at 12:00, the clock stopped, his form 1098, 1102 made by `arts make` on held goblins and by the right button on the ground.
+- First on open grass at the ground's height 0, then on a hill at 3726,2196, whose ground stands 47.5 high (its cells' second corner heights read from the sector's data).
+- Probed: the maker's event `0x51AD15`, the handler `0x5A5641` and `0x5A5689`, the start's reach `0x7AE5C2` and the hop's step `0x5A701C`.
+- On open grass the Daemon's frame position stood at the height 0, `H` 80, `+0xB4` 0, and the first step 79.76 over the ground.
+- On the hill his frame position stood at 47.5, `H` 127.5 and `+0xB4` 47.5 in each of six makings.
+- Toward a point 8 cells off along the hill: the reach 338.15; the first step 174.6 in the frame's height, the peaks 161.7 at 1.05 s and 148.4 at 2.08 s, the lows 48.8 to 50.0 at 0.52 and 1.57 s, `+0xB4` 47.5 throughout, while the ground under the way fell to some 30; the breath stopped at 2.60 s, 339 units off in the frame's plane, 52.5 high.
+- Toward goblins held beside him: the reach 0, a first step 127 straight up over the start, and no step after it; the wall's six pairs of fires rose on the ground there within 0.9 s.
+
+The claims it bears: docs/re/effects.md, "The breath (1006)".
+
+## The lightning timed again beside the game's
+
+**Seen** 2026-12-08 for #4722 by `tools/game/arts.py capture` (`--from-order`) in the running original under the driver of #448 and in `opensacred-game`, the game's window at 1024 × 768.
+- The setup of "The lightning timed beside the game's", frames at 1.9, 2.0, 2.1, 2.2, 2.3, 2.4, 2.6 and 2.8 s after the order in one run and every 0.1 s from 1.6 to 2.3 s in another.
+- The original's bolts: at 1.92, 2.00 and 2.10 s, gone at 2.20 s, its cast's sub-state 4 polled first at 1.92 s, its last poll before at 1.78 s; then at 1.93 and 2.01 s, none at 1.82 s and gone at 2.10 s.
+- The game's bolts at 2.0 and 2.1 s, none at 1.9 s and gone at 2.2 s, in the second run's times.
+- The shower about the goblin after the bolts in both, alike in place and size.
+
+The claims it bears: docs/re/effects.md, "The lightning".
+
+## The purgatory on a goblin and on the Mage beside the game's
+
+**Seen** 2026-12-08 for #4722 by `tools/game/arts.py capture` (`--from-order`) in the running original under the driver of #448 and in `opensacred-game`, the game's window at 1024 × 768.
+- The setup: `all-arts-mage` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 held at −2,+2, the purgatory 23 made on it; frames from 1.0 to 4.0 s after the order in one run and from 4.0 to 7.5 s in another.
+- In both games the fire stood on the goblin until its death, the goblin's body drawn over its flames and tinted yellow, the white foot of the flames over its feet; the fire then went on to the Mage and stood on her from about 5 s, her body over its flames as the goblin's.
+- In both games, with the fire on her, a pale grey wash lay over her right side and her feet, the grass dim through it; the original's flames rose on her left alone at 5, 6 and 7 s, the game's on both sides at 6 s.
+
+The claims it bears: docs/re/effects.md, "The purgatory".
+
+## The emperor's flare beside the game's
+
+**Seen** 2026-12-08 for #4722 by `tools/game/arts.py capture` (`--from-order`) in the running original under the driver of #448 and in `opensacred-game`, the game's window at 1024 × 768.
+- The setup of docs/re/evidence/arts.md, "The emperor's bolts beside the game's", 1100 made on himself first (`--setup`), frames at 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1 and 4.3 s after the order; the pixels counted in the box from (200, 220) to (450, 500) of the frames, about the struck goblin and left of the Daemon.
+- The original's flare on the goblin standing: its near-white pixels (each channel above 170) 3,662 to 5,372 to 4.0 s, of the mean (239, 243, 231) at 3.5 s, its pale ones (the least channel 121 to 170, the channels within 90 of each other) of the mean (166, 177, 145); 598 near-white at 4.1 s and 103 at 4.3 s.
+- The game's flare on the goblin's corpse, the goblin killed by the two hits: 4,379 to 4,656 near-white to 3.8 s, of the mean (238, 246, 230), the pale of the mean (167, 184, 144); 2,613 at 3.9 s and 105 at 4.0 s.
+- The rays' look alike in both, forked white bolts with a faint tint; the game's flare ended some 0.2 s before the original's in this pair.
+
+The claims it bears: docs/re/effects.md, "The emperor (1159)".
