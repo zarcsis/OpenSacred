@@ -2946,7 +2946,8 @@ impl Mind {
                 })
             }
             OwnMark::AnducarsGuard => {
-                if casts::guard_casts(rng.below(3), clear(), passed, sight.targeted) {
+                let roll = rng.below(3);
+                if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
                     renew(self, rng.below(3));
                     return casts(casts::GUARDS_FIRE);
                 }
