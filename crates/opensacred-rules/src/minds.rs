@@ -1115,7 +1115,9 @@ pub struct Mind {
     /// A caster's (`crate::casts`, #1852): the second of the real clock from which it may cast
     /// again (`+0x24D`), the decisions it stands facing its target (`+0x129`), its decisions on
     /// its casting path (`+0x12A`), whether it was ordered a cast in this fight (`+0x12B` 2) and
-    /// whether it walks into its band (the melee's sub-state 1 in the special mode).
+    /// whether it walks into its band (the melee's sub-state 1 in the special mode). The stand
+    /// runs whatever the sub-state of the decision that set it (docs/decisions/ai.md, "The
+    /// specials' walks run their counts whatever the sub-state").
     cast_deadline: f64,
     stands: u8,
     band_moves: u8,
@@ -2515,6 +2517,8 @@ impl Mind {
         if sight.walk.is_some_and(|walk| walk.comes_on) {
             return None;
         }
+        // The count runs whatever the sub-state of the decision that set it (docs/decisions/ai.md,
+        // "The specials' walks run their counts whatever the sub-state").
         if self.stands > 0 {
             // A magician of the mark 8 whose target fights it ends its stand at once
             // (`0x4E0A73`–`0x4E0AC6`).
