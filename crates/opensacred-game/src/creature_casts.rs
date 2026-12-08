@@ -109,7 +109,8 @@ const EYES_HIGH: f32 = 165.0;
 /// for its charge, then flying at [`casts::HOMING_SPEED`] toward its target's neck in the effects'
 /// frame, turning by at most [`casts::HOMING_TURN`] radians a second, for [`casts::HOMING_FLIGHT`] seconds; at its first
 /// contact with the hero, on its level and within its size and the hero's, it bursts and strikes
-/// it once with its damages.
+/// it once with its damages. The big demons' flies too
+/// (docs/decisions/arts.md, "Big demons' fire flies to its target").
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HomingFire {
     #[serde(with = "crate::names::required")]
