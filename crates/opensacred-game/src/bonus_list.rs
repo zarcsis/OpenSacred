@@ -13,8 +13,7 @@
 //! A rare effect's per cent is the share of its rolls that hold, as its code rolls them
 //! (`opensacred_rules::fight::rare_odds`, #1796), where the original's list truncates the chance
 //! of the item's whole value, which tells 4 % for a stun that holds in 5 % of the strikes; the
-//! magic defence's (858) has none, its chance being the caster's, and the stonewall's (861) keeps
-//! the original's.
+//! magic defence's (858) has none, its chance being the caster's.
 
 use opensacred_data::tables::EffectChance;
 use opensacred_rules::fight::{self, Listed};
@@ -142,18 +141,6 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         let odds = fight::rare_odds(listed.value, params, faces);
         format!("{name}: {v:+} ({})", per_cent(odds))
     };
-    // The original's share, of an effect whose roll is not read (`0x55E5E0`).
-    let share = |name: String| {
-        let [a, b, most] = params;
-        let value = f64::from(stored(v));
-        let share = if value <= f64::from(f32::EPSILON) {
-            0.0
-        } else {
-            (1.0 - f64::from(a) / (f64::from(b) + value)) * 100.0 + 0.5
-        };
-        let share = ftol(share.min(f64::from(most)).max(0.0));
-        format!("{name}: {v:+} ({share:+}%)")
-    };
     let body = match e {
         0..200 | 1000.. => format!("{}: {v:+}", (words.art)(e)?),
         600..=798 => named(e + 8800),
@@ -224,7 +211,7 @@ fn line(listed: &Listed, words: &Words, chances: &[EffectChance]) -> Option<Stri
         858 => format!("{}: {v:+}", words.of("UI_RARE_MAGIEABWEHR")),
         859 => odds(words.n(1132), fight::CRITICAL_FACES),
         860 => format!("{}: {v:+}%", words.of("UI_RARE_SCHADEN")),
-        861 => share(words.of("UI_RARE_STONEWALL")),
+        861 => odds(words.of("UI_RARE_STONEWALL"), fight::STONEWALL_FACES),
         862 => odds(words.of("UI_RARE_SCHOCK"), fight::STUN_FACES),
         863 => odds(
             words.of("UI_RARE_EXORZIST"),
@@ -292,15 +279,6 @@ fn per_cent(x: f64) -> String {
     } else {
         format!("{tenths:+.1}%")
     }
-}
-
-/// A whole value as a float.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "a bonus's whole value, far below 2^23"
-)]
-fn stored(v: i64) -> f32 {
-    v as f32
 }
 
 #[cfg(test)]

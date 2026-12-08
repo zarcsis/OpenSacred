@@ -11,9 +11,6 @@
 //!
 //! The price's place factor is 1.0 offline, which a network game's message alone changes (#1728).
 //! The extra text of the item's `+0xFC` after a weapon's name is never written but 0 (#1819).
-//!
-//! Not followed: the quest's line (the quest items' page's), and the hands of the types that the
-//! list of `0x5CECD0` names.
 
 use opensacred_rules::equipment::Takers;
 use opensacred_rules::equipment::{Asks, CLASSES, NO_CLASS};

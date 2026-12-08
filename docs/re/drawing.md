@@ -92,6 +92,7 @@ The addresses and the numbers below are the code's; what they make on the screen
   The ripples' frames are faint: their alphas reach 136 to 238 and average 6 to 19 over a frame.
 - The bytes `+0xF7` and `+0xF8` of the sector's record choose no picture: the step reads the cell's liquid material only to leave the ripple out on a drained cell (the material 13, docs/re/sound.md, "Footprints"; "The liquid cells" above).
 - On a bridge over the water the step still lays the ripple, at the deck's height: the bridge's test changes the nature of the sound alone (docs/re/sound.md, "Footsteps by the ground").
+- On a building's floor the nature is still the ground's: the step takes the cell of the sector's own grid (`+0x6C`) by the place's `x` and `y` (`0x6390AE`–`0x6390F2`), never a floor's grid, and reads the floor's byte only for the height the print lies at (`0x639853`–`0x639913`: the floor's `+0x33` times 28 over the floor's layer).
 - Where a creature can step on them (**confirmed** on the sector files, the cells whose low nibble is neither 1 nor 2, docs/02 §5.2): 948,560 cells of `DESERT` in 583 sectors, 66,399 of `ARCTIC` in 106, 186,090 of `WATERA` in 866 and 8,891 of `WATERB` in 50, of which 9,812 and 368 pass the bridge's test, and 494 of `SUMPF` in 9.
 
 **The slots.**
