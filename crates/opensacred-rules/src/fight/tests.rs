@@ -4196,13 +4196,14 @@ fn the_items_light_grows_the_light_by_its_per_cent() {
 #[test]
 fn a_stonewall_refuses_a_knock_back_below_its_chance() {
     // 861 of (100, 100, 98) (`0x55DB4D`–`0x55DBD9`): a value of 50 holds below
-    // 100·50/150 + 0.5 = 33.8, the rolls 0 to 33; at most 98; no roll at a value of 0.
+    // 100·50/150 + 0.5 = 33.8, the rolls 0 to 33; at most 98; no roll at a value of 0 nor of
+    // `2⁻²³`, a roll of 0 just above it.
     let params = [100.0, 100.0, 98.0];
     assert!(stands_firm(50.0, params, || 33) && !stands_firm(50.0, params, || 34));
     assert!(stands_firm(1e6, params, || 97) && !stands_firm(1e6, params, || 98));
-    assert!(!stands_firm(0.0, params, || panic!(
-        "no roll at a value of 0"
-    )));
+    let least = 2f32.powi(-23);
+    assert!(!stands_firm(0.0, params, || 0) && !stands_firm(least, params, || 0));
+    assert!(stands_firm(least.next_up(), params, || 0));
 }
 
 #[test]
