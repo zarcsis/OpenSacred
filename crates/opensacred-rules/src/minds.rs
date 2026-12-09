@@ -4842,7 +4842,8 @@ pub struct Walking {
 /// What a creature fighting the hero does next ([`Mind::pursue`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pursues {
-    /// Too far from the hero, or a larva with no straight way to it, it leaves the fight.
+    /// Too far from the hero, a larva with no straight way to it, or a prince's guard far from
+    /// its target that fights nothing, it leaves the fight.
     GivesUp,
     /// Wounded, it runs to the point.
     Flees(Spot),

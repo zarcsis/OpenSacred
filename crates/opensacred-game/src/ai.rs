@@ -89,6 +89,7 @@ pub struct Daemon(pub bool);
 
 /// A creature's mind (`opensacred_rules::minds::Mind`), and the creatures it goes to.
 #[derive(Component, Clone, Debug, Deref, DerefMut)]
+#[require(crate::groups::Listed)]
 pub struct Mind {
     /// Its home, its flags word, its kind and speeds, its level, and its thought and its fight.
     #[deref]
@@ -293,6 +294,12 @@ impl Mind {
             self.foe = attacker;
         }
         turns
+    }
+
+    /// It fights the hero rather than its foe, as Anducar's guard after its fire at a follower of
+    /// the hero (`minds::Mind::turns_to_hero`).
+    pub(crate) fn takes_hero(&mut self) {
+        self.foe = None;
     }
 
     /// A creature sent at the hero (the event `0x100` of a script's `Attack`, #1830); whether it
@@ -1601,10 +1608,11 @@ fn pursue(
     mut commands: Commands,
     mut lines: MessageWriter<crate::voices::Speak>,
     mut minds: ResMut<Minds>,
-    (heights, dungeons, crowd): (
+    (heights, dungeons, crowd, groups): (
         Res<Heights>,
         Option<Res<crate::daynight::Dungeons>>,
         Res<Crowd>,
+        Option<Res<crate::groups::Sights>>,
     ),
     nearest: Res<Nearest>,
     hero: Query<
@@ -2177,6 +2185,17 @@ fn pursue(
                             rules.weighing_terms(),
                         )
                     }),
+                group: groups
+                    .as_deref()
+                    .map(|groups| groups.of(entity))
+                    .unwrap_or_default(),
+                // Its foe a follower of the hero; its target fighting nothing (`0x4EB890`).
+                target_led: foe
+                    .and_then(|foe| foes.get(&foe))
+                    .is_some_and(|&(.., (_, led), _, _)| led),
+                target_idle: foe.map_or(attacked.is_none() && making.is_none(), |foe| {
+                    foes.get(&foe).is_some_and(|&(.., fights, _)| !fights)
+                }),
             };
             let line = || {
                 if stares {
@@ -2813,6 +2832,9 @@ fn pursue(
                 if walk.is_none() {
                     transform.rotation = crate::hero::facing(hero - here);
                 }
+            }
+            Pursues::TurnsAs(facing) => {
+                transform.rotation = crate::hero::facing(Vec3::new(facing.x, 0.0, facing.y));
             }
             // At a run near its target, else as it comes on (#2489).
             Pursues::KeepsBand(to) => {

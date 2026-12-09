@@ -130,6 +130,7 @@ mod glitter;
 mod goblin_impacts;
 mod grenade_impacts;
 mod group_looks;
+mod groups;
 mod gun_fires;
 mod guns;
 mod hard_rays;
@@ -679,6 +680,7 @@ fn run(cli: Cli) -> Result<AppExit> {
     ))
     .add_plugins((
         group_looks::GroupLooksPlugin,
+        groups::GroupsPlugin,
         gun_fires::GunFiresPlugin,
         guns::GunsPlugin,
         hard_rays::HardRaysPlugin,
