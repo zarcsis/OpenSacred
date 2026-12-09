@@ -895,6 +895,11 @@ pub fn swoop_falls(roll: u32, chance: u32) -> bool {
 /// its timer set 3 s on, the float at `0x890768`).
 pub const SWOOP_FALL_HOLD: f32 = 3.0;
 
+/// The throw that hops a felled swooping flyer from where it is, with no spin: its velocity on
+/// the ground and its rise (`0x44DED0`'s first three arguments in `0x535C89`–`0x535D89`).
+pub const SWOOP_FALL_HOP: [f32; 2] = [1.0, 1.0];
+pub const SWOOP_FALL_RISE: f32 = 50.0;
+
 /// How far beyond its reach its target stands for a creature that went to melee from its bow to
 /// take one again (`0x4D4A80`, the archers' switch above).
 const TAKES_BOW_BEYOND: f32 = 100.0;
@@ -2943,8 +2948,8 @@ impl Mind {
             // throws a trap as a lich throws it, its deadline renewed as the casters'
             // (`0x4D4670(1)`), the art's end taking its melee up again from its start
             // (`0x4D7FBA`). Neither its order nor 701's below gives the flyer's bit.
-            // Not followed (#4699): the original aims the art at the local hero where the two are
-            // hostile, and 701's at him always, not at its target.
+            // Both aim the art at the creature's own target, not at the local hero
+            // (docs/decisions/fight.md, "The dark elves' and 701's arts at their own target").
             OwnMark::DarkElves => {
                 if d > reach + casts::SPECIAL_ARTS_REACH
                     || rng.below(3) != 0
