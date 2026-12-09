@@ -219,7 +219,6 @@ fn spread(
                     .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                     .insert(crate::making::Knocked {
                         by: blasting.caster,
-                        from,
                         left: blasting.blast.strength,
                         held: 0.0,
                         throw: None,

@@ -89,6 +89,7 @@ pub struct Daemon(pub bool);
 
 /// A creature's mind (`opensacred_rules::minds::Mind`), and the creatures it goes to.
 #[derive(Component, Clone, Debug, Deref, DerefMut)]
+#[require(crate::groups::Listed)]
 pub struct Mind {
     /// Its home, its flags word, its kind and speeds, its level, and its thought and its fight.
     #[deref]
@@ -293,6 +294,12 @@ impl Mind {
             self.foe = attacker;
         }
         turns
+    }
+
+    /// It fights the hero rather than its foe, as Anducar's guard after its fire at a follower of
+    /// the hero (`minds::Mind::turns_to_hero`).
+    pub(crate) fn takes_hero(&mut self) {
+        self.foe = None;
     }
 
     /// A creature sent at the hero (the event `0x100` of a script's `Attack`, #1830); whether it
@@ -1609,10 +1616,11 @@ fn pursue(
     mut commands: Commands,
     mut lines: MessageWriter<crate::voices::Speak>,
     mut minds: ResMut<Minds>,
-    (heights, dungeons, crowd): (
+    (heights, dungeons, crowd, groups): (
         Res<Heights>,
         Option<Res<crate::daynight::Dungeons>>,
         Res<Crowd>,
+        Option<Res<crate::groups::Sights>>,
     ),
     nearest: Res<Nearest>,
     hero: Query<
@@ -1654,6 +1662,7 @@ fn pursue(
                 Option<&crate::followers::Follower>,
                 Option<&mut crate::npcs::ShotEnded>,
                 Option<&crate::bolt_hands::BoltHands>,
+                Option<&crate::spider_leaps::Hops>,
             ),
         ),
         (
@@ -1882,10 +1891,14 @@ fn pursue(
         health,
         ended,
         effects,
-        (rank, casting, _, follower, shot_ended, hands),
+        (rank, casting, _, follower, shot_ended, hands, hops),
     ) in &mut creatures
     {
         mind.begins_update();
+        // A spider in its leap decides nothing until it strikes (`spider_leaps`).
+        if hops.is_some_and(crate::spider_leaps::Hops::waits) {
+            continue;
+        }
         // Its own timer's or the hero's look's wake at its thought of this tick, as it stood
         // dormant after its shot, which a wake while the shot still plays loses.
         let woken = mind.woken_after_shot();
@@ -2185,6 +2198,17 @@ fn pursue(
                             rules.weighing_terms(),
                         )
                     }),
+                group: groups
+                    .as_deref()
+                    .map(|groups| groups.of(entity))
+                    .unwrap_or_default(),
+                // Its foe a follower of the hero; its target fighting nothing (`0x4EB890`).
+                target_led: foe
+                    .and_then(|foe| foes.get(&foe))
+                    .is_some_and(|&(.., (_, led), _, _)| led),
+                target_idle: foe.map_or(attacked.is_none() && making.is_none(), |foe| {
+                    foes.get(&foe).is_some_and(|&(.., fights, _)| !fights)
+                }),
             };
             let line = || {
                 if stares {
@@ -2801,7 +2825,6 @@ fn pursue(
                         .remove::<(Walk, Strikes)>()
                         .insert(DashKnock(crate::making::Knocked {
                             by: entity,
-                            from: here,
                             left: minds::DASH_KNOCKBACK,
                             held: 0.0,
                             throw: None,
@@ -2821,6 +2844,9 @@ fn pursue(
                 if walk.is_none() {
                     transform.rotation = crate::hero::facing(hero - here);
                 }
+            }
+            Pursues::TurnsAs(facing) => {
+                transform.rotation = crate::hero::facing(Vec3::new(facing.x, 0.0, facing.y));
             }
             // At a run near its target, else as it comes on (#2489).
             Pursues::KeepsBand(to) => {
@@ -2874,6 +2900,10 @@ fn pursue(
                     .entity(entity)
                     .remove::<(Walk, Strikes)>()
                     .insert(crate::creature_arts::Leaps::start(here, to));
+            }
+            Pursues::Hops { velocity, spin } => {
+                debug!("ai: {entity} leaps at {aimed}");
+                crate::spider_leaps::leap(&mut commands, entity, foe, (velocity, spin));
             }
             Pursues::TakesDagger => {
                 debug!("ai: {entity} takes a dagger");

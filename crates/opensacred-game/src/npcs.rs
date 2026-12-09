@@ -13642,6 +13642,7 @@ pub(crate) fn script_records(
             if let Some(mut mind) = mind {
                 if state.group.is_some() {
                     mind.group = state.group;
+                    commands.trigger(crate::groups::Joins(entity));
                 }
                 if state.stocked {
                     mind.dialogue = false;

@@ -130,6 +130,7 @@ mod glitter;
 mod goblin_impacts;
 mod grenade_impacts;
 mod group_looks;
+mod groups;
 mod gun_fires;
 mod guns;
 mod hard_rays;
@@ -269,6 +270,7 @@ mod sparkles;
 mod speed_sights;
 mod spells;
 mod spells_page;
+mod spider_leaps;
 mod spikes;
 mod spits;
 mod splits;
@@ -679,6 +681,7 @@ fn run(cli: Cli) -> Result<AppExit> {
     ))
     .add_plugins((
         group_looks::GroupLooksPlugin,
+        groups::GroupsPlugin,
         gun_fires::GunFiresPlugin,
         guns::GunsPlugin,
         hard_rays::HardRaysPlugin,
@@ -829,6 +832,7 @@ fn run(cli: Cli) -> Result<AppExit> {
     .add_plugins((
         spells::SpellsPlugin,
         spells_page::SpellsPagePlugin,
+        spider_leaps::SpiderLeapsPlugin,
         srgb::SrgbPlugin,
         stables::StablesPlugin,
     ))
