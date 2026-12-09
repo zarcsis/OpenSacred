@@ -1049,7 +1049,7 @@ fn refused(commands: &mut Commands, entity: Entity, mind: &mut Mind, cast: bool)
     commands.entity(entity).remove::<Walk>();
 }
 
-/// A creature that its blink moved (`sdk_ENGINE_TP`, [`Mind::teleported`]) stops and leaves its
+/// A creature that its blink moved (`sdk_ENGINE_TP`, [`minds::Mind::teleported`]) stops and leaves its
 /// fight, dormant, its target taken up again by its idle handler.
 fn teleported(commands: &mut Commands, entity: Entity, mind: &mut Mind) {
     mind.teleported();
