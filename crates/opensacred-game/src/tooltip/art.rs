@@ -11,9 +11,8 @@
 //! The statistics window's line of the selected art's damage takes its ends from the same values
 //! (`window_damage`, #1545).
 //!
-//! Not followed (#4776): the time of a class's own `Rundum` with a bow in hand, whose shot starts
-//! 1061's, where the hero holds no entry of it (docs/re/arts.md, "The art's block"). The
-//! difficulty's scaling of the levels of 66,
+//! The times of the arts with a bow in hand (docs/decisions/arts.md, "Bow arts' tooltips tell the
+//! times they start"), the difficulty's scaling of the levels of 66,
 //! 1003 and 1091 (docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), the stats'
 //! flag `0x400000` of 1022 and 1023 (docs/decisions/arts.md, "Vampiress's form's time with set 42
 //! told as applied") and 1011's value (docs/decisions/interface.md, "Art tooltip's 1011 value
@@ -450,19 +449,28 @@ pub(crate) fn lines(
         lines.extend(wrapped(&level, CODE, LEVEL));
     }
     // The regeneration time over its kind's speed: the entry's, else its record's at 0, or with
-    // `next` at 1, the level its block shows (`0x582A20`).
+    // `next` at 1, the level its block shows (`0x582A20`). A class's own `Rundum` with a bow tells
+    // 1061's, its entry's else its record's at 0, which its shot starts whatever the class's own
+    // art's level, and the `Hardhit` with a bow its class's own (docs/decisions/arts.md, "Bow
+    // arts' tooltips tell the times they start").
     let speed = if id < 999 || id == 1019 {
         hero.speeds.spells
     } else {
         hero.speeds.weapon_arts
     };
+    let bow_shot = id == arts::BOW_RUNDUM && art != arts::BOW_RUNDUM;
+    let (timed, at) = if bow_shot {
+        (arts::BOW_RUNDUM, 0)
+    } else {
+        (art, u32::from(next))
+    };
     let time = hero
         .arts
         .entries
         .iter()
-        .find(|entry| entry.art == art)
+        .find(|entry| entry.art == timed)
         .map(|entry| f64::from(entry.time))
-        .or_else(|| opensacred_rules::arts::time(tables, id, u32::from(next)))
+        .or_else(|| opensacred_rules::arts::time(tables, timed, at))
         .unwrap_or(0.0)
         / f64::from(speed).max(f64::EPSILON);
     // The block of the level `level`, its time `time`.
@@ -492,10 +500,12 @@ pub(crate) fn lines(
     // The spells page's next level of a held art (the flags 1): its line, then its block, its time
     // the entry's scaled by the record's growth.
     if next && held != 0 {
+        // The bow's `Rundum` starts 1061's time at any level of the class's own.
         let growth = match (
-            opensacred_rules::arts::time(tables, id, held),
-            opensacred_rules::arts::time(tables, id, held + 1),
+            opensacred_rules::arts::time(tables, timed, held),
+            opensacred_rules::arts::time(tables, timed, held + 1),
         ) {
+            _ if bow_shot => 1.0,
             (Some(now), Some(then)) if now > f64::from(f32::EPSILON) => then / now,
             _ => 1.0,
         };
@@ -1377,6 +1387,17 @@ mod tests {
         next: bool,
         halved: bool,
     ) -> Vec<String> {
+        shown_by(art, arts, tables, next, halved, false)
+    }
+
+    fn shown_by(
+        art: u16,
+        arts: &Arts,
+        tables: &Tables,
+        next: bool,
+        halved: bool,
+        ranged: bool,
+    ) -> Vec<String> {
         let rules = opensacred_rules::fight::Rules::default();
         let hero = Hero {
             kind: 1,
@@ -1391,7 +1412,7 @@ mod tests {
             attributes: [10.0; 6],
             spent: [0; 6],
             skills: &[],
-            ranged: false,
+            ranged,
             day: true,
             rules: &rules,
             halved,
@@ -1441,6 +1462,37 @@ mod tests {
         let not_held = shown_next(5, &Arts::default(), &tables, true);
         assert_eq!((not_held.len(), not_held[5].as_str()), (7, "<1107>: 6.0s"));
         assert_eq!(shown(5, &Arts::default(), &tables)[5], "<1107>: 5.0s");
+    }
+
+    #[test]
+    fn a_bow_arts_times_are_those_its_shot_starts() {
+        let mut bow_rundum = weapon_art(arts::BOW_RUNDUM);
+        bow_rundum.regeneration = [7.0, 1.0];
+        let mut bow_hardhit = weapon_art(arts::BOW_HARDHIT);
+        bow_hardhit.regeneration = [20.0, 3.0];
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![weapon_art(1057), bow_rundum, weapon_art(1058), bow_hardhit],
+        };
+        let arts = Arts {
+            entries: vec![
+                entry(Table::WeaponArts, 1057, 2, 9.0),
+                entry(Table::WeaponArts, 1058, 2, 6.0),
+            ],
+        };
+        let times = |art| {
+            shown_by(art, &arts, &tables, true, false, true)
+                .into_iter()
+                .filter(|line| line.starts_with("<1107>"))
+                .collect::<Vec<_>>()
+        };
+        // The `Rundum` tells 1061's record at 0, as its next level does, the class's own entry not.
+        assert_eq!(times(1057), ["<1107>: 7.0s", "<1107>: 7.0s"]);
+        // The `Hardhit` tells its own entry's time, grown by its own record's 5 s to 5.5 s.
+        assert_eq!(times(1058), ["<1107>: 6.0s", "<1107>: 6.6s"]);
+        // In melee the `Rundum` tells its own entry's.
+        let melee = shown_by(1057, &arts, &tables, false, false, false);
+        assert!(melee.contains(&"<1107>: 9.0s".to_owned()));
     }
 
     #[test]

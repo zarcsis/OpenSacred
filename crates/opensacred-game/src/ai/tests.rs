@@ -156,6 +156,19 @@ fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
     // Its whole health in one blow: a chance of 100 in 101.
     assert!(clip(swooping));
     assert!(!clip(landed) && !clip(missed));
+    // The felled one hops from where it is.
+    let hop = |entity| {
+        app.world()
+            .get::<crate::backbreaker::Flung>(entity)
+            .copied()
+    };
+    assert_eq!(
+        hop(swooping),
+        Some(crate::backbreaker::Flung::new(
+            opensacred_rules::arts::Flight::new(minds::SWOOP_FALL_HOP, minds::SWOOP_FALL_RISE)
+        ))
+    );
+    assert!(hop(landed).is_none() && hop(missed).is_none());
 }
 
 #[test]
@@ -832,6 +845,8 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
                 hero_held: false,
                 takes_on: true,
                 walking: false,
+                striking: false,
+                hero_down: false,
                 sliding: false,
                 flight: false,
                 hero_size: 20,

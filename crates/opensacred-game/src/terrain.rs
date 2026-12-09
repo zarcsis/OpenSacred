@@ -684,8 +684,9 @@ impl Heights {
     /// the building's floor 1, on floor 1 an exit onto the ground, on any floor a stair of its
     /// level to the floor and the cell it leads to; `None` for any other cell. The place it
     /// leads to is the one that the step onto the cell takes a walker to (`0x5FCCB0`,
-    /// [`Self::transition`], [`Self::climb`]), and its floor number that level's. Not followed
-    /// (#4786): the teleports' statics, which the original also takes.
+    /// [`Self::transition`], [`Self::climb`]), and its floor number that level's. The original's
+    /// search takes a teleport's static too, of which none exists (docs/re/movement.md, "Changing
+    /// layers").
     pub fn floor_change(&self, cell: (i32, i32), floor: usize) -> Option<((i32, i32), Level)> {
         let level = self.on_floor(cell, floor);
         match floor {
