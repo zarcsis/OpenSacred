@@ -58,11 +58,24 @@ impl crate::doings::Saves for TakenUp {
     }
 }
 
-/// A creature that the backbreaker has let go, in its flight: it neither walks nor strikes nor
-/// pursues its foe meanwhile (`ai`, `npcs`), as one thrown by the Dwarf's 1083
-/// (`making::Knocked`).
+/// A creature that the backbreaker has let go, or a felled swooping flyer's hop (`ai`), in its
+/// flight: it neither walks nor strikes nor pursues its foe meanwhile (`ai`, `npcs`), as one
+/// thrown by the Dwarf's 1083 (`making::Knocked`). A flyer aloft hops over its height aloft
+/// (`flight::Aloft`), which the two systems that set its height add.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Flung(arts::Flight);
+
+impl Flung {
+    /// A creature flung along `flight`.
+    pub(crate) fn new(flight: arts::Flight) -> Self {
+        Self(flight)
+    }
+
+    /// Its height over the ground in world units, its flight's.
+    pub(crate) fn raised(&self) -> f32 {
+        crate::iso::height(self.0.height.max(0.0) * crate::iso::PIXELS_PER_MODEL_HEIGHT)
+    }
+}
 
 impl bevy::ecs::entity::MapEntities for Flung {
     fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, _: &mut E) {}
@@ -212,14 +225,21 @@ fn put_away(
     }
 }
 
-/// Flies each creature let go along its flight until it lands, put on the ground then.
+/// Flies each creature let go along its flight until it lands, put on the ground then, a flyer
+/// aloft kept at its height over it.
 fn fling(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
-    mut flung: Query<(Entity, &mut Transform, &mut Flung, &InTheWay)>,
+    mut flung: Query<(
+        Entity,
+        &mut Transform,
+        &mut Flung,
+        &InTheWay,
+        Option<&crate::flight::Aloft>,
+    )>,
 ) {
-    for (entity, mut transform, mut flung, way) in &mut flung {
+    for (entity, mut transform, mut flung, way, aloft) in &mut flung {
         let ground = fly(
             &mut transform,
             &mut flung.0,
@@ -227,9 +247,12 @@ fn fling(
             way.level,
             time.delta_secs(),
         );
+        let aloft = aloft.map_or(0.0, crate::flight::Aloft::raised);
         if flung.0.landed() {
-            transform.translation.y = ground;
+            transform.translation.y = ground + aloft;
             commands.entity(entity).remove::<Flung>();
+        } else {
+            transform.translation.y += aloft;
         }
     }
 }
@@ -335,5 +358,53 @@ mod tests {
     #[test]
     fn a_point_under_the_ground_is_no_height() {
         assert_eq!(model_height(1.0, 3.0), 0.0);
+    }
+
+    #[test]
+    fn a_felled_flyer_hops_about_4_units_over_its_height_aloft_and_lands_back_on_it() {
+        use std::time::Duration;
+
+        use bevy::time::TimeUpdateStrategy;
+        use opensacred_rules::minds::{SWOOP_FALL_HOP, SWOOP_FALL_RISE};
+
+        // Some 4 units high and a third of a second long (docs/re/ai.md, "Foes among the
+        // creatures").
+        let hop = arts::Flight::new(SWOOP_FALL_HOP, SWOOP_FALL_RISE);
+        let (mut flight, mut seconds, mut highest) = (hop, 0.0_f32, 0.0_f32);
+        while !flight.landed() {
+            flight.step(1.0 / 600.0);
+            seconds += 1.0 / 600.0;
+            highest = highest.max(flight.height);
+        }
+        assert!((4.0..4.5).contains(&highest), "{highest}");
+        assert!((0.33..0.36).contains(&seconds), "{seconds}");
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(ground())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .add_systems(Update, fling);
+        let from = crate::iso::ground(5.5, 5.5);
+        let aloft = crate::flight::Aloft { height: 50.0 };
+        let bat = app
+            .world_mut()
+            .spawn((
+                Transform::from_translation(from),
+                Flung::new(hop),
+                InTheWay::of(0, 0, None),
+                aloft,
+            ))
+            .id();
+        let y = |app: &App| app.world().get::<Transform>(bat).unwrap().translation.y;
+        app.update();
+        app.update();
+        app.update();
+        assert!(y(&app) > from.y + aloft.raised() + 1e-3, "{}", y(&app));
+        for _ in 0..20 {
+            app.update();
+        }
+        assert!(app.world().get::<Flung>(bat).is_none());
+        assert!((y(&app) - from.y - aloft.raised()).abs() < 1e-3);
     }
 }
