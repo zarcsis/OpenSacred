@@ -3330,6 +3330,7 @@ const NUMBER_SIZE: f32 = 16.0;
 const NUMBER_CAP: f32 = 11.0;
 
 /// A damage's number over the place of its target, rising and fading until its time is out.
+// Not followed (#4797): a blow of an element's set flag shows a tenth of its damage apart.
 #[derive(Component)]
 struct Number {
     at: Vec3,

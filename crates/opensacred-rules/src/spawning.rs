@@ -707,8 +707,8 @@ pub fn general_kind(creature: u32, has: impl Fn(u16) -> bool, dice: &mut impl Di
 
 /// Whether the general maker gives a weapon of the kind 1 a shield too: where `rand() & 3` is 1
 /// (`0x5C7FA0` of the category 13).
-// Not followed (#4767): the original's other way, the level below the call's other level
-// (`param_6`) and an odd draw.
+// Not followed (#4799): the other way, the call's level below the hero's and an odd draw, by
+// which `CreateNPC`'s creatures take a shield five times in eight.
 pub fn general_shield(dice: &mut impl Dice) -> bool {
     dice.below(4) == 1
 }

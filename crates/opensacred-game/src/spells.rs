@@ -2428,6 +2428,7 @@ fn act(
             spells::TELEPORT => {
                 // Along the line to the point, the last point where he may stand, some 3.35 s
                 // over the cast's rate later (`0x522742`).
+                // Not followed (#4790): set 46's bearer sends a creature that he targets away.
                 let level = body.level();
                 let passes = |[x, z]: [f32; 2]| {
                     let cell = crate::paths::cell_of(x, z);
@@ -2489,7 +2490,8 @@ fn act(
                     crate::stones::stone(&mut commands, act.target, seconds);
                 } else {
                     // The cages about it (849, `plant_cages`), which hold it as they have grown
-                    // (#3166).
+                    // (#3166). Not followed (#4792): set 60's own cage at a third of its bearer's
+                    // level.
                     let cages = spells::count(record, act.level);
                     crate::plant_cages::cage(&mut commands, act.target, cages, (true, seconds));
                 }

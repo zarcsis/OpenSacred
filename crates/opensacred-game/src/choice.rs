@@ -700,6 +700,8 @@ fn step(chosen: Option<usize>, step: isize) -> usize {
 /// the Underworld's level, or of any level for the import, its name its own and the difficulties
 /// offered by those it won (`0x70CA30`). A free pedestal, or a hero below that level in the
 /// Underworld campaign's choice, is not chosen; the export takes any pedestal.
+// Not followed (#4798): a double click, whose second press starts the chosen figure's game or
+// runs the saved hero's action.
 fn choose(choice: &mut Choice, words: &Words, pedestal: usize) {
     let Some(stand) = choice.stand(pedestal).cloned() else {
         // The export takes a free pedestal too (seen).
