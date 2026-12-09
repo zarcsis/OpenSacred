@@ -239,7 +239,7 @@ phrasing docs/re/questbook.md 34
 phrasing docs/re/saves.md 112
 phrasing docs/re/sets.md 58
 phrasing docs/re/sound.md 228
-phrasing docs/re/spawning.md 58
+phrasing docs/re/spawning.md 57
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 12
 phrasing docs/re/underworld.md 33
@@ -367,7 +367,7 @@ line docs/re/containers.md 31
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
-line docs/re/effects.md 383
+line docs/re/effects.md 382
 line docs/re/equipment.md 14
 line docs/re/fight.md 211
 line docs/re/horses.md 48
@@ -386,7 +386,7 @@ line docs/re/questbook.md 39
 line docs/re/saves.md 78
 line docs/re/sets.md 40
 line docs/re/sound.md 165
-line docs/re/spawning.md 41
+line docs/re/spawning.md 40
 line docs/re/traces.md 1
 line docs/re/trade.md 9
 line docs/re/underworld.md 15
