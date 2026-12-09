@@ -149,6 +149,23 @@ fn halt(
     }
 }
 
+/// Stops the game's time at the end of the frame that asks for the pause, wherever it is asked
+/// from: Bevy advances the virtual time at a frame's start, before the pause's state is entered,
+/// so that the pause's first frame would advance the clips by a frame that the world, standing
+/// from it (`frame::Unpaused`), never runs. A pause asked as the game ends is left to its end.
+fn stop_now(
+    (next, leaving): (Res<NextState<Play>>, Res<NextState<AppState>>),
+    mut time: ResMut<Time<Virtual>>,
+) {
+    let asked = matches!(
+        *next,
+        NextState::Pending(Play::Paused) | NextState::PendingIfDifferent(Play::Paused)
+    );
+    if asked && matches!(*leaving, NextState::Unchanged) {
+        time.pause();
+    }
+}
+
 fn pause(mut time: ResMut<Time<Virtual>>, channels: Channels) {
     time.pause();
     hold_all(&channels, true);
@@ -178,6 +195,7 @@ impl Plugin for PausePlugin {
                 )
                     .run_if(in_state(AppState::InGame)),
             )
+            .add_systems(Last, stop_now.run_if(in_state(AppState::InGame)))
             .add_systems(OnEnter(Play::Paused), pause)
             .add_systems(
                 OnExit(Play::Paused),
@@ -240,6 +258,59 @@ mod tests {
         assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Running);
         assert!(!app.world().resource::<Time<Virtual>>().is_paused());
         assert!(app.world().resource::<Steered>().0 > paused);
+    }
+
+    #[test]
+    fn the_pauses_first_frame_advances_the_games_time_no_more_than_the_world() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(16),
+            ));
+        app.update();
+        app.update();
+        let elapsed = |app: &App| app.world().resource::<Time<Virtual>>().elapsed();
+        // Esc asks for the pause in one frame; the next, the pause's first, stands its time.
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::Escape);
+        app.update();
+        let asked = elapsed(&app);
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release(KeyCode::Escape);
+        keys.clear();
+        app.update();
+        assert_eq!(*app.world().resource::<State<Play>>().get(), Play::Paused);
+        assert_eq!(elapsed(&app), asked);
+    }
+
+    #[test]
+    fn a_pause_asked_as_the_game_ends_leaves_its_time_running() {
+        #[derive(Resource, Default)]
+        struct Leave(bool);
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .insert_state(AppState::InGame)
+            .add_plugins(PausePlugin)
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Leave>()
+            .add_systems(
+                Update,
+                |leave: Res<Leave>,
+                 mut play: ResMut<NextState<Play>>,
+                 mut state: ResMut<NextState<AppState>>| {
+                    if leave.0 {
+                        play.set(Play::Paused);
+                        state.set(AppState::Menu);
+                    }
+                },
+            );
+        app.update();
+        app.world_mut().resource_mut::<Leave>().0 = true;
+        app.update();
+        assert!(!app.world().resource::<Time<Virtual>>().is_paused());
     }
 
     #[test]
