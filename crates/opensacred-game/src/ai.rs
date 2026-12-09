@@ -1662,6 +1662,7 @@ fn pursue(
                 Option<&crate::followers::Follower>,
                 Option<&mut crate::npcs::ShotEnded>,
                 Option<&crate::bolt_hands::BoltHands>,
+                Option<&crate::spider_leaps::Hops>,
             ),
         ),
         (
@@ -1890,10 +1891,14 @@ fn pursue(
         health,
         ended,
         effects,
-        (rank, casting, _, follower, shot_ended, hands),
+        (rank, casting, _, follower, shot_ended, hands, hops),
     ) in &mut creatures
     {
         mind.begins_update();
+        // A spider in its leap decides nothing until it strikes (`spider_leaps`).
+        if hops.is_some_and(crate::spider_leaps::Hops::waits) {
+            continue;
+        }
         // Its own timer's or the hero's look's wake at its thought of this tick, as it stood
         // dormant after its shot, which a wake while the shot still plays loses.
         let woken = mind.woken_after_shot();
@@ -2896,6 +2901,10 @@ fn pursue(
                     .entity(entity)
                     .remove::<(Walk, Strikes)>()
                     .insert(crate::creature_arts::Leaps::start(here, to));
+            }
+            Pursues::Hops { velocity, spin } => {
+                debug!("ai: {entity} leaps at {aimed}");
+                crate::spider_leaps::leap(&mut commands, entity, foe, (velocity, spin));
             }
             Pursues::TakesDagger => {
                 debug!("ai: {entity} takes a dagger");

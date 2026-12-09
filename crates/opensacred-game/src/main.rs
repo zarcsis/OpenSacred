@@ -270,6 +270,7 @@ mod sparkles;
 mod speed_sights;
 mod spells;
 mod spells_page;
+mod spider_leaps;
 mod spikes;
 mod spits;
 mod splits;
@@ -831,6 +832,7 @@ fn run(cli: Cli) -> Result<AppExit> {
     .add_plugins((
         spells::SpellsPlugin,
         spells_page::SpellsPagePlugin,
+        spider_leaps::SpiderLeapsPlugin,
         srgb::SrgbPlugin,
         stables::StablesPlugin,
     ))

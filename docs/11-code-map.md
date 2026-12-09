@@ -407,6 +407,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/speed_sights.rs`: The Wood Elf's speed's sight
 - `crates/opensacred-game/src/spells.rs`: What the hero's spells do as they act
 - `crates/opensacred-game/src/spells_page.rs`: The inventory's spells page
+- `crates/opensacred-game/src/spider_leaps.rs`: The spider 71's leap at its target
 - `crates/opensacred-game/src/spikes.rs`: The looks of Anducar's demon's rings (1163, `FX_ANDUCAR_DEMON`) and the demon prince's fan (1166, `FX_DAEMONENFUERST`)
 - `crates/opensacred-game/src/spits.rs`: The creatures' spit
 - `crates/opensacred-game/src/splits.rs`: The split's new creature

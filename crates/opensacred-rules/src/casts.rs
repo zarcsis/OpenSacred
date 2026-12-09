@@ -938,6 +938,9 @@ pub enum OwnMark {
     /// The type 701 of `0x1FE`: near its target, by a coin, the generic `Hardhit` or `Attacke`
     /// ([`generic_art`], `0x4D78E7`, #4450).
     GenericArts,
+    /// The spider 71 of `0x40`, the Wood Elf's spider arrow's: within twice its reach it leaps at
+    /// its target ([`spider_leap`], `0x4D7660`, #4686).
+    Spider,
 }
 
 /// The caster's mark of its own of a creature of type `creature`, if any.
@@ -964,8 +967,53 @@ pub fn own_mark(creature: u32) -> Option<OwnMark> {
         34 | 81 => OwnMark::Trapper,
         133 | 319..=321 | 326 => OwnMark::DarkElves,
         701 => OwnMark::GenericArts,
+        crate::arts::SPIDER => OwnMark::Spider,
         _ => return None,
     })
+}
+
+/// The times the reach of the spider and its target within which it leaps (`0x4D76AB`).
+pub const SPIDER_LEAPS_WITHIN: f32 = 2.0;
+/// The world's height its model is set at as it leaps, not over the ground (`0x44D520(0, 15.0)`).
+pub const SPIDER_LEAP_HEIGHT: f32 = 15.0;
+/// Its throw's rise (`0x44DED0` from `0x4D76C8`–`0x4D78E2`).
+pub const SPIDER_LEAP_RISE: f32 = 150.0;
+/// The factor of the line to its target in its throw's velocity on the ground (the 10.0 of the
+/// double `0x890C78` and the float `0x89076C`).
+const SPIDER_LEAP_FACTOR: f32 = 10.0;
+/// A part of that line shorter than this along an axis is a roll instead (the other 10.0).
+const SPIDER_LEAP_SHORT: f32 = 10.0;
+/// That roll, `R(0, 100) − 50` (the float `0x8907D0`).
+const SPIDER_LEAP_SPREAD: u32 = 101;
+const SPIDER_LEAP_HALF: f32 = 50.0;
+/// Its spin's roll about each of the three axes, `R(0, 30) − 15`.
+const SPIDER_SPIN_SPREAD: u32 = 31;
+const SPIDER_SPIN_HALF: f32 = 15.0;
+/// The height over the ground above which, in its leap, it strikes its target and itself (the
+/// float `0x890F18`, `0x4E3F78`).
+pub const SPIDER_STRIKES_ABOVE: f32 = 30.0;
+
+/// The spider's throw at its target from `here` to `target` (`0x4D76C8`–`0x4D78E2`): its velocity
+/// on the ground, [`SPIDER_LEAP_FACTOR`] times the line to its target along each axis, a part
+/// shorter than [`SPIDER_LEAP_SHORT`] rolled `R(0, 100) − 50` before; and its spin about the
+/// world's three axes, `R(0, 30) − 15` each (**hypothesis**: radians a second).
+pub fn spider_leap(here: Spot, target: Spot, rng: &mut impl Dice) -> ([f32; 2], [f32; 3]) {
+    let mut part = |along: f32| {
+        let along = if along.abs() < SPIDER_LEAP_SHORT {
+            rolled(rng.below(SPIDER_LEAP_SPREAD)) - SPIDER_LEAP_HALF
+        } else {
+            along
+        };
+        SPIDER_LEAP_FACTOR * along
+    };
+    let velocity = [part(target.x - here.x), part(target.y - here.y)];
+    let spin = [(); 3].map(|()| rolled(rng.below(SPIDER_SPIN_SPREAD)) - SPIDER_SPIN_HALF);
+    (velocity, spin)
+}
+
+/// A roll as a float.
+fn rolled(roll: u32) -> f32 {
+    f32::from(u16::try_from(roll).unwrap_or(u16::MAX))
 }
 
 /// The Dark Elf's traps that the casters of `0x1000` throw (`0x4DB710`, #2731): the venom's
@@ -2004,6 +2052,25 @@ mod tests {
         assert!(refused_while_keyed(17) && refused_while_keyed(40) && !refused_while_keyed(13));
         assert!(refused_while_keyed(3) && refused_while_keyed(72) && !refused_while_keyed(73));
         assert!(on_itself(BLADES) && !on_itself(CHAIN));
+    }
+
+    #[test]
+    fn the_spiders_throw_is_ten_times_the_line_to_its_target_or_a_roll_where_short() {
+        assert_eq!(own_mark(crate::arts::SPIDER), Some(OwnMark::Spider));
+        // Both parts long: no roll for them, then the spin's three.
+        let mut rolls = Rolls(vec![0, 30, 15]);
+        let (velocity, spin) = spider_leap(Spot::new(5.0, 5.0), Spot::new(25.0, -15.0), &mut rolls);
+        assert_eq!(velocity, [200.0, -200.0]);
+        assert_eq!(spin, [-15.0, 15.0, 0.0]);
+        assert!(rolls.0.is_empty());
+        // Shorter than 10 along an axis, by a hair either way: that part rolled 0 to 100, less 50.
+        let mut rolls = Rolls(vec![100, 0, 7, 7, 7]);
+        let (velocity, spin) = spider_leap(Spot::new(0.0, 0.0), Spot::new(9.9, -9.9), &mut rolls);
+        assert_eq!(velocity, [500.0, -500.0]);
+        assert_eq!(spin, [-8.0; 3]);
+        let mut rolls = Rolls(vec![7, 7, 7]);
+        let (velocity, _) = spider_leap(Spot::new(0.0, 0.0), Spot::new(10.0, -10.0), &mut rolls);
+        assert_eq!(velocity, [100.0, -100.0]);
     }
 
     #[test]
