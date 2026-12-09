@@ -897,6 +897,7 @@ pub fn bounce_sparks(dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 200.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1250,6 +1251,10 @@ pub struct Burst {
     pub light: f32,
     /// Whether the light at it tints it (the draw's flag `0x40`), so that it darkens by night.
     pub tinted: bool,
+    /// Whether its draw takes its layer as the trail's too (`0x761B00`'s fourth argument), each
+    /// particle drawn again as shrinking copies back along its way ([`spark_trail`]).
+    #[serde(default)]
+    pub trail: bool,
     /// Particles it emits on from its start, where it does ([`Stream`]).
     pub stream: Option<Stream>,
 }
@@ -1337,6 +1342,7 @@ pub fn burst_cloud(colour: u32) -> Burst {
         ground: None,
         light: 0.0,
         tinted: true,
+        trail: false,
         stream: Some(Stream {
             block: Block {
                 buoyancy: spread(40.0, 0.0),
@@ -1588,6 +1594,7 @@ pub fn rise_ring() -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1630,6 +1637,7 @@ pub fn change_ring() -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1797,6 +1805,7 @@ pub fn body_end(end: BodyEnd, points: &[[f32; 3]], wind: [f32; 3], dice: &mut im
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1976,6 +1985,7 @@ pub fn changeling_sparks(points: &[[f32; 3]], back: bool, dice: &mut impl Dice) 
         ground: Some(0.0),
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2018,6 +2028,7 @@ pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> 
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2066,6 +2077,7 @@ pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) ->
         ground: Some(0.0),
         light: 100.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2132,6 +2144,7 @@ pub fn poison_glows(points: &[[f32; 3]], size: f32) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2200,6 +2213,7 @@ pub fn generic_ring(variant: u8, colour: u32, dice: &mut impl Dice) -> Option<Bu
         ground: Some(0.0),
         light,
         tinted: false,
+        trail: false,
         stream: None,
     })
 }
@@ -2244,6 +2258,7 @@ pub fn generic_smoke(colour: u32, dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: true,
+        trail: false,
         stream: None,
     }
 }
@@ -3138,6 +3153,7 @@ fn sparks_burst(middle: [f32; 3], dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -3433,6 +3449,7 @@ pub fn lightning_sparks(colour: [f32; 4], dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -7781,6 +7798,7 @@ pub fn arrow_trail((from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) -> Bu
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -7841,6 +7859,7 @@ pub fn spider_smoke(dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -7887,6 +7906,7 @@ pub fn hit_sparks(sparks: Sparks, dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -8227,6 +8247,7 @@ pub fn shoot_impact(direction: [f32; 3], dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: true,
+        trail: false,
         stream: None,
     }
 }
@@ -12702,7 +12723,8 @@ pub const LASER_IMPACT_D3D: [f32; 3] = [1.0, 0.8, 0.2];
 /// within 5 of its place, of the size 4 shrinking by 7 a second (gone within 0.57 s), flying
 /// (0, 0, 50) ± (80, 80, 40) and falling at the buoyancy 100 ± 40, from a pale yellow
 /// (199, 199, 39) to an orange (159, 99, 19) over 200 entries and to black, added whole and not
-/// turned, untinted, lighting the world by 200.
+/// turned, untinted, each trailing shrinking copies back along its way (its draw's own layer as
+/// the trail's), lighting the world by 200.
 pub fn laser_impact(dice: &mut impl Dice) -> Burst {
     let block = Block {
         buoyancy: spread(100.0, 40.0),
@@ -12736,6 +12758,7 @@ pub fn laser_impact(dice: &mut impl Dice) -> Burst {
         ground: None,
         light: LASER_IMPACT_LIGHT,
         tinted: false,
+        trail: true,
         stream: None,
     }
 }
