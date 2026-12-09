@@ -5094,6 +5094,85 @@ fn the_steps_counters_strike_nearer_than_the_band_is_refused_unless_of_the_heroe
 }
 
 #[test]
+fn an_unmarked_strike_at_a_target_on_another_layer_is_refused() {
+    // docs/re/fight.md, "Stepping off its target": on another layer than its target's the
+    // attack's start passes a strike marked a near one alone, a creature of the heroes' class too.
+    let mut rng = Rng::of(7, 0, 1);
+    let apart = |sight: Pursuit| Pursuit {
+        levels_meet: false,
+        ..sight
+    };
+    // The counters' strike, which carries no mark, at any distance and of any class.
+    for class in [goblin().class, HEROES_CLASS] {
+        for x in [50.0, 130.0, 200.0] {
+            let mut counted = Mind {
+                comes: 4,
+                mirrors: 4,
+                class,
+                ..goblin()
+            };
+            let next = counted.pursue(&apart(walking(at(x, 0.0), true)), || true, &mut rng);
+            assert_eq!(next, Some(Pursues::Refused), "{class} {x}");
+            assert_eq!((counted.comes, counted.mirrors), (0, 0), "{class} {x}");
+        }
+    }
+    // Standing after its step back, marked only nearer than the band's lower bound, 115: refused
+    // there and farther, and struck nearer.
+    for (x, refused) in [(114.4, false), (114.6, true), (140.0, true)] {
+        let mut standing = Mind {
+            stepped: true,
+            ..goblin()
+        };
+        let stands = apart(listed(at(x, 0.0), 0, at(x, 0.0)));
+        let next = standing.pursue(&stands, || true, &mut rng);
+        if refused {
+            assert_eq!(next, Some(Pursues::Refused), "{x}");
+        } else {
+            assert!(matches!(next, Some(Pursues::Strikes(Some(_)))), "{x}");
+        }
+    }
+    // A strike under way is not refused.
+    let mut striking = Mind {
+        stepped: true,
+        ..goblin()
+    };
+    let sight = Pursuit {
+        striking: true,
+        ..apart(listed(at(140.0, 0.0), 0, at(140.0, 0.0)))
+    };
+    assert_eq!(
+        striking.pursue(&sight, || true, &mut rng),
+        Some(Pursues::Strikes(None))
+    );
+    // Its place held, the hero on another layer within its band, it comes on rather than strikes.
+    let mut placing = Mind {
+        placing: Some(true),
+        ..goblin()
+    };
+    assert!(matches!(
+        placing.pursue(
+            &apart(listed(at(130.0, 0.0), 0, at(130.0, 0.0))),
+            || true,
+            &mut rng
+        ),
+        Some(Pursues::ComesOn { runs: true, .. })
+    ));
+    // On its own layer it strikes at its band's upper bound, 145, and comes on beyond it.
+    for (x, comes_on) in [(145.0, false), (145.5, true)] {
+        let mut placing = Mind {
+            placing: Some(true),
+            ..goblin()
+        };
+        let next = placing.pursue(&listed(at(x, 0.0), 0, at(x, 0.0)), || true, &mut rng);
+        assert_eq!(
+            matches!(next, Some(Pursues::ComesOn { runs: true, .. })),
+            comes_on,
+            "{x}"
+        );
+    }
+}
+
+#[test]
 fn the_steps_counters_steer_only_a_creature_that_moves_with_both_above_0() {
     let mut rng = Rng::of(7, 0, 1);
     let steered = |mind: &mut Mind, sight: &Pursuit, rng: &mut Rng| {

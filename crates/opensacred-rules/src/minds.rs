@@ -3591,8 +3591,9 @@ impl Mind {
         // both above [`STEERS_FOR`] it strikes at once wherever its target stands, both set to 0.
         // Beyond the band, or its target on another level, it counts a tick of its come-on
         // (`0x4E478E`). That strike carries no mark of a near one, so that the attack's start
-        // refuses it nearer than the band's lower bound to one not of the heroes' class
-        // ([`Pursues::Refused`]).
+        // refuses it nearer than the band's lower bound to one not of the heroes' class, and on
+        // another layer than its target's to every class (`0x4E51E3`–`0x4E51FB`,
+        // [`Pursues::Refused`]).
         if let Some(moves) = walk.filter(|walk| walk.comes_on || stepped || self.placing.is_some())
         {
             if self.comes > 0 && self.mirrors > 0 {
@@ -3600,7 +3601,7 @@ impl Mind {
                 if self.comes > STEERS_FOR && self.mirrors > STEERS_FOR {
                     self.comes = 0;
                     self.mirrors = 0;
-                    if !heroes && !striking && d.round() < lo {
+                    if !striking && (!levels_meet || (!heroes && d.round() < lo)) {
                         return Some(Pursues::Refused);
                     }
                     return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
@@ -3619,9 +3620,10 @@ impl Mind {
             }
         }
         // Its place held for a tick, it is steered by the hero alone, as the sub-state 2 steers
-        // a creature that moves (`0x4E23A4`).
+        // a creature that moves (`0x4E23A4`): beyond its band, or the hero on another level, it
+        // comes on (`0x4E4709`).
         if let Some(runs) = self.placing.take() {
-            return Some(if d > hi {
+            return Some(if d > hi || !levels_meet {
                 Pursues::ComesOn { runs, within }
             } else if d < lo && !heroes {
                 self.mirrored(here, hero)
@@ -3632,8 +3634,13 @@ impl Mind {
         // Stopped after its step back, still in the sub-state 2 (`0x4E43C5`), it decides nothing
         // anew: the hero not beyond its band, it strikes where it stands, nearer than the band's
         // lower bound too, its strike marked so (`0x4E499F`); one that stood on the hero's own
-        // point stepped off it in a direction rolled ([`step_off`]).
+        // point stepped off it in a direction rolled ([`step_off`]). On another layer than the
+        // hero's the attack's start passes the mark alone, so that it refuses that strike at the
+        // band's lower bound or farther (`0x4E51E3`–`0x4E51FB`).
         if stepped && walk.is_none() && d <= hi {
+            if !striking && !levels_meet && d.round() >= lo {
+                return Some(Pursues::Refused);
+            }
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
         }
         let roll = rng.below(FLEES_ONE_IN);

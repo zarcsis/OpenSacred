@@ -51,7 +51,7 @@ One original runs on the machine, whichever worktree starts it. `--holder` takes
 | `wait-state menu\|loading\|game\|paused`, `wait-ready` | poll until then |
 | `key NAME` (`--hold N`) | press and release a key, held N frames (Alt over the labels), as opensacred-game names them: `Escape` (the menu over a game), `Enter`, `Space`, `L` (the log book), `F1`…`F12`, `NumpadAdd`, `Control+…`; a key with a character sends it too, as a keyboard does |
 | `type "TEXT"` | characters, as into a name's field |
-| `click X Y` (`--button left\|right\|middle`, `--hold`) | a click on a pixel of the window, 1024 × 768: a menu's item, an item of the inventory, the ground to walk there, an item on it to take it up; the move before it is posted twice, so that the mouse's point before is the click's too (#1340, docs/re/window.md, "The mouse's two points") |
+| `click X Y` (`--button left\|right\|middle`, `--hold`, `--double`) | a click on a pixel of the window, 1024 × 768: a menu's item, an item of the inventory, the ground to walk there, an item on it to take it up; the move before it is posted twice, so that the mouse's point before is the click's too (#1340, docs/re/window.md, "The mouse's two points"); `--double` presses again a frame after the release, that press the button's double click message (`WM_LBUTTONDBLCLK` for the left), as Windows sends it to a window whose class has `CS_DBLCLKS` (#4801) |
 | `move X Y`, `wheel N` | the cursor (moved twice, as `click`), the wheel |
 | `screenshot FILE` | the next frame, as the original's own screenshot (`captureScreenshot`) converted to PNG |
 | `logs --after N` | the host's records (`host`), the agent's (`agent`: each guard's refusal) and the game's own log (`game`) |

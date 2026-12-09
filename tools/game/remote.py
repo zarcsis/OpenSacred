@@ -264,6 +264,8 @@ def add_commands(sub):
     p.add_argument('y', type=float)
     p.add_argument('--button', choices=['left', 'right', 'middle'], default='left')
     p.add_argument('--hold', type=int, default=2, help='frames the button is held')
+    p.add_argument('--double', action='store_true',
+                   help="a double click, the second press the double click's message (the original's driver alone)")
     p = sub.add_parser('wheel', help='turn the wheel by lines, up positive')
     p.add_argument('lines', type=float)
     p = sub.add_parser('screenshot', help='save the next frame to a PNG and wait for it')
@@ -309,7 +311,10 @@ def run(port, args, after=0, waited=None):
     elif args.what == 'move':
         call(port, 'opensacred/input', {'move': [args.x, args.y]})
     elif args.what == 'click':
-        call(port, 'opensacred/input', {'click': [args.x, args.y], 'button': args.button, 'hold': args.hold})
+        params = {'click': [args.x, args.y], 'button': args.button, 'hold': args.hold}
+        if args.double:
+            params['double'] = True
+        call(port, 'opensacred/input', params)
     elif args.what == 'wheel':
         call(port, 'opensacred/input', {'wheel': args.lines})
     elif args.what == 'screenshot':
