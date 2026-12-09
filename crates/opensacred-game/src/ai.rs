@@ -1173,7 +1173,11 @@ fn think(
             Option<&crate::attack::Attack>,
             Option<&crate::fight::Holding>,
         ),
-        (Has<crate::knock_down::KnockHeld>, Has<crate::fight::Downed>),
+        (
+            Has<crate::knock_down::KnockHeld>,
+            Has<crate::fight::Downed>,
+            Has<crate::hero::Fallen>,
+        ),
     )>,
     kind: Option<Res<crate::hero::Hero>>,
     mut creatures: Query<
@@ -1213,7 +1217,7 @@ fn think(
         Query<&mut crate::npcs::ShotEnded>,
     ),
 ) {
-    let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed))) =
+    let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed, fallen))) =
         hero.iter().next()
     else {
         return;
@@ -1383,6 +1387,9 @@ fn think(
             ),
             // Its strike or its shot playing, it stands not, as when it walks (the action not 0).
             walking: walking || shots.contains(entity),
+            striking: shots.contains(entity),
+            // The hero fallen, dead until it rises.
+            hero_down: fallen,
             sliding,
             flight,
             hero_size,

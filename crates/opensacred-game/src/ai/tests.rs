@@ -832,6 +832,8 @@ fn an_archer_after_its_shot_takes_its_wake_and_not_the_looks_alone() {
                 hero_held: false,
                 takes_on: true,
                 walking: false,
+                striking: false,
+                hero_down: false,
                 sliding: false,
                 flight: false,
                 hero_size: 20,
