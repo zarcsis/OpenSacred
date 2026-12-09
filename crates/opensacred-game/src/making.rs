@@ -3226,10 +3226,15 @@ fn make(
                             seconds: to_f32(arts::daemon_ratio(record, playing.level)),
                         };
                         info!("making: {} breathes {fire:?}", making.art);
+                        // From his place to the point, each at its ground's height, his
+                        // height in the frame his ground's (`0x51AA29` to `0x51AB59`).
+                        let grounded = |at: Vec3| {
+                            at.with_y(heights.standing(at.x, at.z, body.level()).unwrap_or(at.y))
+                        };
                         commands.spawn(crate::breath::Breath::new(
                             fire,
-                            here.xz(),
-                            playing.point.xz(),
+                            grounded(here),
+                            grounded(playing.point),
                             body.level(),
                         ));
                     } else if playing.style == Style::Ring {
