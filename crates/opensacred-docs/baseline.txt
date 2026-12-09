@@ -4,7 +4,6 @@ path crates/opensacred-game/src/remote.rs 1
 path crates/opensacred-game/src/sfx.rs 1
 path docs/10-game-tools.md 1
 path docs/re/ai.md 1
-path docs/re/effects.md 1
 path docs/re/interface.md 1
 path docs/re/sets.md 1
 row docs/decisions/ai.md 4
@@ -367,7 +366,7 @@ line docs/re/containers.md 31
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
-line docs/re/effects.md 382
+line docs/re/effects.md 381
 line docs/re/equipment.md 14
 line docs/re/fight.md 211
 line docs/re/horses.md 48
