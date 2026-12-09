@@ -227,12 +227,12 @@ fn show(
         let shown = if object.kind == DOOR_SPIKES {
             let models = DoorSpikes::spikes()
                 .iter()
-                .filter_map(|_| model(&mut commands, DOOR_SPIKE_MODEL))
-                .map(|model| {
+                .filter_map(|_| {
+                    let model = model(&mut commands, DOOR_SPIKE_MODEL)?;
                     if shadowed {
                         commands.entity(model).insert(crate::shadows::Casts);
                     }
-                    (model, false)
+                    Some((model, false))
                 })
                 .collect();
             // Its bark in place of the model's own, lit, its depth written (`0x401BD0`,
