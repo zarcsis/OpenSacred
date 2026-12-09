@@ -26,7 +26,7 @@ address crates/opensacred-formats/src/bin_tables.rs 1
 address crates/opensacred-formats/src/netscript/vectoren.rs 2
 address crates/opensacred-game/src/ai.rs 18
 address crates/opensacred-game/src/ambience.rs 1
-address crates/opensacred-game/src/arrows.rs 3
+address crates/opensacred-game/src/arrows.rs 1
 address crates/opensacred-game/src/attack.rs 2
 address crates/opensacred-game/src/bar.rs 7
 address crates/opensacred-game/src/blast.rs 1
