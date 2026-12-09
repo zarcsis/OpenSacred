@@ -125,7 +125,7 @@ A description stands in a box of 390 × 150 pixels from the column 316 and the r
 A word stays on its line while it ends short of the box's width, and each line but a paragraph's last spreads its gaps evenly to the width, the last keeping spaces of 5 pixels (**confirmed**, #1221: the Gladiator's and the Dwarf's line breaks reproduced by these rules).
 The chosen hero's own figure shows no description under the cursor; the others' do (**seen**).
 The draw lights the figure of the pedestal chosen (`+0x1D6`) in every mode (`0x70F760`), and the description (`0x70F5C0`) shows for a figure under the cursor other than that one (**confirmed**).
-Start Game starts a game of the chosen class, name and difficulty (`cUI_Character::executeAction(SINGLE_GO) difficulty[%d] hardcore=%d`), through the loading screen; it opens no template of `Templates/` (docs/02 §9), whose one reader is the network's new hero (docs/re/saves.md, "The hero's quest bits").
+Start Game starts a game of the chosen class, name and difficulty (`cUI_Character::executeAction(SINGLE_GO) difficulty[%d] hardcore=%d`), through the loading screen; it opens no template of `Templates/` (docs/02 §9), whose one reader is the network's new hero (docs/re/saves.md, "The hero's quest bits"), and makes its hero as docs/re/saves.md, "A new game's hero" tells.
 In the mode 0 Start Game starts nothing: its press reaches the accept (`0x70EC50`) whatever its flag 4, and the accept's action 1 (`SINGLE_GO`) returns at once outside the mode 1 (**confirmed**; **seen**, docs/re/evidence/menus.md, "The import's Back: the figure left lit and Start Game inert").
 Back returns to the main menu.
 

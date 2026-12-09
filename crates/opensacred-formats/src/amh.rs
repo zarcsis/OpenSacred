@@ -188,8 +188,8 @@ pub struct Art {
     pub level: u8,
     /// `+0x07`: a bonus to the level, of the items and the sets.
     pub bonus: u8,
-    /// `+0x08`: bit 0 set on an art a rune taught (`0x580750`, `0x581F80`), the high byte the
-    /// shortcut's slot.
+    /// `+0x08`: bit 0 set on an art new to the spells page (`0x580750`, `0x581F80`), the high byte
+    /// the shortcut's slot.
     pub flags: u16,
     /// `+0x0A`: its regeneration time, in seconds.
     pub time: f32,

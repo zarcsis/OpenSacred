@@ -150,7 +150,7 @@ pub struct HeroArt {
     pub level: u8,
     /// A bonus to the level, of the items and the sets.
     pub bonus: u8,
-    /// Bit 0 set on an art a rune taught, the high byte the shortcut's slot.
+    /// Bit 0 set on an art new to the spells page, the high byte the shortcut's slot.
     pub flags: u16,
     /// Its regeneration time, in seconds.
     pub time: f32,
