@@ -445,7 +445,21 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x200` | `0xFFF0F0F0`, near white | 20 |
 | `0x400` | `0xFF808080`, grey | 19 |
 
-- What the overlay's draw (`0x44A9D0`) does with the states 16 to 21 is not read.
+- The overlay's draw (`0x44A9D0`, its table `0x44B1B8` indexed by the state) draws in each of the states 16 to 21 the model as ever (`0x44A8C0`), then again by `0x40CA20` in a texture of the state's own (**confirmed** by code; not seen).
+  That second pass is the stone skin's (docs/re/effects.md, "The light strikes", the state 7): by the model's own coordinates scrolled by 0.05 a second, unlit, its depth tested and not written, added whole.
+- The clock (`0x44A520`) counts each of the six down by the update's time and sets the state 0 once its timer is below 0, so that each look lasts 0.3 s, with no blink.
+- The items the creature holds wear its state with it (docs/re/effects.md, "The overlay on what a creature holds").
+
+| State | Its case | Texture | Its look (the converted texture, 128 × 128 texels but the noise's 256 × 256; **confirmed** by the data) |
+|---|---|---|---|
+| 16 | `0x44AC76` | `fx_multiTexBase02.TGA` | blue cells edged in bright cyan |
+| 17 | `0x44AC42` | `fx_multiTexBase03.tga` | dark red cells edged in bright red |
+| 18 | `0x44AC0E` | `fx_multiTexBase06.tga` | amber cells edged in bright yellow |
+| 19 | `0x44AB72` | `fx_multiTexGlow01.tga`, the stone skin's | black cells edged in white |
+| 20 | `0x44ABA6` | `fx_multiTexGlow02.tga` | grey blots on white |
+| 21 | `0x44ABDA` | `Fx_Noise.tga` | a grey speckle of noise |
+
+- So a blow of such a flag lights its struck creature for 0.3 s with a web of light added over its body, blue, red, yellow or white, or a pale wash; the green flag's (`0x100`, the state 21) is a grey speckle, not green.
 
 **Set 43's 1015** (**confirmed** by code; not seen):
 
