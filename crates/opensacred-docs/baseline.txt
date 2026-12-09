@@ -348,7 +348,6 @@ header crates/opensacred-game/src/vertices.rs 1
 header crates/opensacred-game/src/voices.rs 1
 header crates/opensacred-game/src/volumes.rs 1
 header crates/opensacred-game/src/weapon_effects.rs 1
-header crates/opensacred-game/src/weapon_streaks.rs 1
 header crates/opensacred-game/src/world_map.rs 1
 header crates/opensacred-rules/src/arrows.rs 1
 header crates/opensacred-rules/src/drops.rs 1
