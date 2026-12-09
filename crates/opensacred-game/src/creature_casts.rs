@@ -40,8 +40,9 @@ use crate::terrain::{Heights, Level};
 
 /// The spells of the casts that the game follows: the mark 1's, the magicians', the creatures'
 /// own and their pseudo-spells (the shot, the spit, the leap, the traps, the dragons' fire, the
-/// ghoul's fireball).
-const FOLLOWED: [u16; 34] = [
+/// ghoul's fireball); among them every spell that the fills' `MakeGroup` and the scripts'
+/// `CreateNPC` give a magician of the mark 8 (docs/re/ai.md, "The creatures' spells").
+const FOLLOWED: [u16; 36] = [
     casts::SPIDER_SHOT,
     casts::GHOUL_FIREBALL,
     casts::SPIT,
@@ -76,15 +77,16 @@ const FOLLOWED: [u16; 34] = [
     casts::CAGE,
     FIRE_BOLT,
     BALL,
+    spells::TELEPORT,
+    spells::SPIRAL,
 ];
 
 /// The creatures' own fire bolt (52) and the goblin mages' ball (53).
 const FIRE_BOLT: u16 = 52;
 const BALL: u16 = 53;
 
-/// Whether the game follows a creature's cast of the spell `spell`.
-// Not followed (#4760): the original casts every spell of its creatures; one outside `FOLLOWED`
-// leaves its caster standing facing its target.
+/// Whether the game follows a creature's cast of the spell `spell`: a spell that no creature of
+/// the data casts is not, its caster standing facing its target (`ai`).
 pub fn follows(spell: u16) -> bool {
     FOLLOWED.contains(&spell)
 }
@@ -913,6 +915,28 @@ fn act(
                     (record, level),
                     (entity, cast.target, way.level),
                     rate,
+                    damages,
+                );
+            }
+            spells::TELEPORT => {
+                // Along the line to its target as far as the spell's value at its level, to the
+                // last point where it may stand, as the hero's and a script's (`0x522742`).
+                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast)
+                    / 100.0;
+                crate::script_attacks::cast_teleport(
+                    &mut commands,
+                    &heights,
+                    entity,
+                    (here, toward, way.level),
+                    (spells::value(record, 0, level), rate),
+                );
+            }
+            spells::SPIRAL => {
+                // Its flames about its place, striking the hero alone (`spells::spiral_flames`).
+                crate::spells::spiral_flames(
+                    &mut commands,
+                    (record, level),
+                    (entity, here, way.level),
                     damages,
                 );
             }
