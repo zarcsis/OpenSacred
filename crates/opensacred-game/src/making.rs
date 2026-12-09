@@ -1512,6 +1512,32 @@ fn make(
                 end(&mut commands);
                 continue;
             }
+            // The Seraphim's 1013, 1020 and 1054 with a bow or a crossbow in hand end at once,
+            // without their clips and their regeneration, their streaks laid on the clip in play.
+            if holding.is_some_and(|holding| {
+                arts::refused_with_bow(
+                    arts.kind,
+                    making.art,
+                    arts::executors_class(holding.0.class, holding.0.gun),
+                )
+            }) {
+                info!("making: {} is refused with a bow in hand", making.art);
+                let in_play = in_play(
+                    (&player, &transitions),
+                    graphs.get(clips.graph_id()),
+                    &animations,
+                );
+                crate::weapon_streaks::lay(
+                    &mut commands,
+                    hero,
+                    (making.art, arts.kind, true),
+                    crate::weapon_streaks::Lasts::Seconds(
+                        opensacred_rules::particles::streak_seconds(in_play.unwrap_or(0.0)),
+                    ),
+                );
+                end(&mut commands);
+                continue;
+            }
             // The hurled weapon wants a weapon in the right hand, else in the left where the
             // right is empty, and without one ends at once, without its clip and its
             // regeneration (`0x5031C6`, `0x4FF82E`; seen 2026-12-01, #4029).

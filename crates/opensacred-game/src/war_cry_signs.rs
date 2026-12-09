@@ -97,17 +97,19 @@ pub(crate) fn show(commands: &mut Commands, bearer: Entity, seconds: f32) {
 /// How far from the Dwarf a follower takes his war cry's sign too (`0x5165E4`).
 const SIGN_WITHIN: f32 = 500.0;
 
-/// The war cry's `effects` at half their values, for as long and keyed alike (`0x5163BC` to
-/// `0x5165E4`; docs/re/arts.md, "The Dwarf's", #3431).
+/// The war cry's `effects` as a follower takes them anew: each at half the second's value, for
+/// as long and keyed alike (`0x5163BC` to `0x5165E4`, the values `0x516582`–`0x5165C7`;
+/// docs/re/arts.md, "The Dwarf's", #3431).
 pub(crate) fn halved(
     effects: &[(opensacred_rules::fight::Effect, f32)],
 ) -> Vec<(opensacred_rules::fight::Effect, f32)> {
+    let half = effects.get(1).map_or(0.0, |(second, _)| second.value * 0.5);
     effects
         .iter()
         .map(|&(effect, seconds)| {
             (
                 opensacred_rules::fight::Effect {
-                    value: effect.value * 0.5,
+                    value: half,
                     ..effect
                 },
                 seconds,
@@ -117,8 +119,10 @@ pub(crate) fn halved(
 }
 
 /// Shares the war cry of the Dwarf `hero` standing at `at` with each of his followers, whatever
-/// its distance: its `effects` at half their values, renewed where one holds, and the sign on one
-/// within [`SIGN_WITHIN`] of him; `0x426610` admits every creature (#3431).
+/// its distance: its `effects` [`halved`], or where an effect keyed by the war cry
+/// holds on it, those it holds raised to the cry's whole values (`Effects::raise_keyed`,
+/// `0x516579`); and the sign on one within [`SIGN_WITHIN`] of him; `0x426610` admits every
+/// creature (#3431).
 pub(crate) fn share(
     world: &mut World,
     (hero, at): (Entity, Vec3),
@@ -137,9 +141,15 @@ pub(crate) fn share(
         .collect();
     for (follower, near) in shared {
         if let Ok(mut entity) = world.get_entity_mut(follower) {
-            let mut held = entity.entry::<crate::effects::Effects>().or_default();
-            for &(effect, seconds) in &halved {
-                held.get_mut().add(effect, seconds);
+            let mut entry = entity.entry::<crate::effects::Effects>().or_default();
+            let mut held = entry.get_mut();
+            if held.holds_any(&[WAR_CRY]) {
+                let whole: Vec<_> = effects.iter().map(|&(effect, _)| effect).collect();
+                held.raise_keyed(&whole);
+            } else {
+                for &(effect, seconds) in &halved {
+                    held.add(effect, seconds);
+                }
             }
         }
         if near {
@@ -281,6 +291,9 @@ fn run(
     }
 }
 
+/// The Dwarf's war cry, whose effects' key the followers' renewal seeks.
+const WAR_CRY: u16 = 1089;
+
 /// The Dwarf's war cry's signs.
 pub struct WarCrySignsPlugin;
 
@@ -294,5 +307,53 @@ impl Plugin for WarCrySignsPlugin {
                 .in_set(Unpaused)
                 .run_if(in_state(AppState::InGame)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use opensacred_rules::fight::Effect;
+
+    use super::*;
+    use crate::effects::Effects;
+
+    #[test]
+    fn a_follower_takes_the_war_cry_at_half_its_second_value_and_one_that_holds_it_raised() {
+        let mut world = World::new();
+        let hero = world.spawn(GlobalTransform::default()).id();
+        let follower = world
+            .spawn((
+                crate::followers::Follower::of(hero),
+                GlobalTransform::from_translation(Vec3::new(2_000.0, 0.0, 0.0)),
+            ))
+            .id();
+        let keyed = |id, value| Effect {
+            art: u32::from(WAR_CRY),
+            ..Effect::new(id, value)
+        };
+        let cry = [(keyed(1, 0.5), 30.0), (keyed(2, 0.6), 30.0)];
+        let held = |world: &World| {
+            let effects = world.get::<Effects>(follower).expect("its effects");
+            effects
+                .timed()
+                .iter()
+                .map(|timed| (timed.effect.id, timed.effect.value, timed.left))
+                .collect::<Vec<_>>()
+        };
+        // Both at half the second's value.
+        share(&mut world, (hero, Vec3::ZERO), &cry);
+        assert_eq!(held(&world), [(1, 0.3, 30.0), (2, 0.3, 30.0)]);
+        // A second cry while they hold adds none and renews no time: it raises them to its whole
+        // values, a lower one left as it is.
+        world
+            .get_mut::<Effects>(follower)
+            .expect("its effects")
+            .change(2, |effect| effect.value = 0.9);
+        share(
+            &mut world,
+            (hero, Vec3::ZERO),
+            &[(keyed(1, 0.5), 40.0), (keyed(2, 0.6), 40.0)],
+        );
+        assert_eq!(held(&world), [(1, 0.5, 30.0), (2, 0.9, 30.0)]);
     }
 }
