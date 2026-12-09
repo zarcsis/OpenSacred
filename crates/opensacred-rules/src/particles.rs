@@ -14156,6 +14156,23 @@ pub fn streak_hands(executor: u32, art: u16) -> Option<StreakHands> {
     }
 }
 
+/// The longest seconds of the clip in play that a streak takes as its own, and the seconds it
+/// takes where the clip's start lies after its end or more than those before it (`0x4E4D80`).
+const STREAK_LONGEST: f32 = 10.0;
+const STREAK_ELSE: f32 = 1.0;
+
+/// The seconds that the streaks of an art last whose executor lays them on the clip in play, of
+/// `in_play` seconds at its speed: the clip's seconds truncated to the millisecond, or
+/// [`STREAK_ELSE`] where they are not from 0 to [`STREAK_LONGEST`] (`0x4E4D80`, times 1000.0 at
+/// `0x890818`; docs/re/effects.md, "The arts' streaks").
+pub fn streak_seconds(in_play: f32) -> f32 {
+    if (0.0..=STREAK_LONGEST).contains(&in_play) {
+        (in_play * 1000.0).trunc() / 1000.0
+    } else {
+        STREAK_ELSE
+    }
+}
+
 /// Whether an item of the category `category` lays a streak: a `cWeapon3D` alone, the weapons
 /// (5) and the cannons (33); a shield's, an armour's and a plain item's virtual `+0x34` does
 /// nothing (`0x451300`, `0x5BA9A0`).

@@ -6345,3 +6345,15 @@ fn an_explosion_tells_whether_a_traps() {
     assert!(Explosion::new(true, &mut dice).trap());
     assert!(!Explosion::new(false, &mut dice).trap());
 }
+
+#[test]
+fn a_streak_laid_on_the_clip_in_play_takes_its_seconds_truncated_or_one() {
+    // The clip's seconds to the millisecond, from 0 to 10 s.
+    assert_eq!(streak_seconds(0.5), 0.5);
+    assert_eq!(streak_seconds(1.2348), 1.234);
+    assert_eq!(streak_seconds(0.0), 0.0);
+    assert_eq!(streak_seconds(10.0), 10.0);
+    // Out of order or longer than 10 s: one second.
+    assert_eq!(streak_seconds(-0.25), 1.0);
+    assert_eq!(streak_seconds(10.5), 1.0);
+}

@@ -528,3 +528,23 @@ fn a_slide_goes_from_its_kickers_place_and_ends_where_its_kicker_is_gone_or_itse
         assert!(app.world().get::<Knocked>(entity).is_none());
     }
 }
+
+#[test]
+fn the_clip_in_play_lasts_its_seconds_at_its_speed() {
+    let mut animations = Assets::<AnimationClip>::default();
+    let mut clip = AnimationClip::default();
+    clip.set_duration(3.0);
+    let clip = animations.add(clip);
+    let (graph, node) = AnimationGraph::from_clip(clip);
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions
+        .play(&mut player, node, Duration::ZERO)
+        .set_speed(1.5);
+    let seconds = in_play((&player, &transitions), Some(&graph), &animations);
+    assert_eq!(seconds, Some(2.0));
+    // No graph, or nothing playing: none.
+    assert_eq!(in_play((&player, &transitions), None, &animations), None);
+    let idle = AnimationTransitions::new();
+    assert_eq!(in_play((&player, &idle), Some(&graph), &animations), None);
+}

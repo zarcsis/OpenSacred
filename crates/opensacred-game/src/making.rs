@@ -1009,11 +1009,12 @@ fn make(
     clips: Option<Res<Clips>>,
     mut arts: Option<ResMut<HeroArts>>,
     mut dice: ResMut<Dice>,
-    (animations, factors, sets, tables): (
+    (animations, factors, sets, tables, graphs): (
         Res<Assets<AnimationClip>>,
         Res<crate::motions::Factors>,
         Option<Res<crate::sets::WeaponSets>>,
         Option<Res<crate::drops::Tables>>,
+        Res<Assets<AnimationGraph>>,
     ),
     mut heroes: Query<
         (
@@ -1799,6 +1800,21 @@ fn make(
                 let flown = |cell| heights.flown_onto(cell, level);
                 if !point_reached((here, level), (point, level), (flown, walkable)) {
                     info!("making: no straight way for the jump or the charge to its target");
+                    // Ended, it still reaches its executor's switch, which streaks its weapons
+                    // for the clip in play (docs/re/effects.md, "The arts' streaks").
+                    let in_play = in_play(
+                        (&player, &transitions),
+                        graphs.get(clips.graph_id()),
+                        &animations,
+                    );
+                    crate::weapon_streaks::lay(
+                        &mut commands,
+                        hero,
+                        (making.art, arts.kind, true),
+                        crate::weapon_streaks::Lasts::Seconds(
+                            opensacred_rules::particles::streak_seconds(in_play.unwrap_or(0.0)),
+                        ),
+                    );
                     end(&mut commands);
                     continue;
                 }
@@ -4246,6 +4262,21 @@ fn gathers(
         .into_iter()
         .filter_map(|id| of(id).map(|&(entity, ..)| entity))
         .collect()
+}
+
+/// The seconds that the clip in play, the main one of `transitions`, lasts at its speed in
+/// `player`, its node's clip in `graph`; none where it is not found.
+fn in_play(
+    (player, transitions): (&AnimationPlayer, &AnimationTransitions),
+    graph: Option<&AnimationGraph>,
+    animations: &Assets<AnimationClip>,
+) -> Option<f32> {
+    let node = transitions.get_main_animation()?;
+    let speed = player.animation(node)?.speed().abs();
+    let bevy::animation::graph::AnimationNodeType::Clip(clip) = &graph?.get(node)?.node_type else {
+        return None;
+    };
+    Some(animations.get(clip)?.duration() / speed.max(f32::EPSILON))
 }
 
 /// The points about which a `Rundum` looks for a creature in turn, and whether the radius of each
