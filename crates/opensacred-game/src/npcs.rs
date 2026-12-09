@@ -1752,7 +1752,9 @@ impl Kept {
         }
     }
 
-    /// Notes that a placed creature goes, `stood` where it stood if it lives.
+    /// Notes that a placed creature goes, `stood` where it stood if it lives: a fill's living
+    /// creature is kept whatever its class and its health, the undead and one at 1 health among
+    /// them (docs/decisions/spawning.md, "Undead fills kept").
     fn gone(&mut self, placed: &Placed, stood: Option<Stood>) {
         match &placed.source {
             Source::Kept(index) => {
