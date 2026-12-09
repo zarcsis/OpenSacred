@@ -145,8 +145,8 @@ const STAMPED: u8 = 0x64;
 const RISES: u8 = 0x6B;
 /// The tag of `CreateNPC` that makes its creature peaceful whatever comes before and plays its
 /// clip of [`EMERGING`] once (`0x4827EA`, `0x4833CE`: the standing action's sub-state `0x65`, and
-/// the event `0x109` of the state 13, its glow; #2461). Not followed (#4780): its `+0x200` bit
-/// `0x10`.
+/// the event `0x109` of the state 13, its glow; #2461), and gives it `+0x200` bit `0x10`
+/// (`opensacred_rules::minds::Mind::emerges`).
 const EMERGES: u8 = 0x8D;
 /// The tag of `CreateNPC` and `SetNPCState` that marks its creature a vision, as the creature
 /// maker marks the types of `opensacred_rules::spells::VISIONS` (the object's `+0x14` bit
@@ -8910,6 +8910,7 @@ fn spawn(
             entity.insert(crate::ai::Woken);
         }
         if placement.emerges {
+            mind.thinks.emerges();
             // In its glow as it emerges (`0x483311`, the event `0x109` of the state 13, #3074).
             entity.insert((
                 ScriptClip::emerging(),

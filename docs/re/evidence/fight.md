@@ -1030,6 +1030,22 @@ Made at the time 18508.563, it was hostile at 18515.892, 7.17 s on: at level 30 
 
 The claims it bears: docs/re/fight.md, "Sides".
 
+## Sides: quest 74's demon's emerging bit through its fight
+
+**Seen** 2026-12-09 for #4780 under the driver of #448, four runs.
+- The setup: the Seraphim's new game, saved in the throne room at 6059,2509 after the fill's undead about it were killed; at each run the save loaded, `god on`, the undead killed again, `level 30` and `script HornTot74`, which made the big demon 53 at 6063,2514.
+- In the first run the hero stood at 6059,2509 and struck nothing; in the others she stood at 6061,2511, and from the clip's end on she was clicked onto the demon's body about once a second, in the fourth under `effect 1 20` (her `A` times 21).
+- The probes, the demon's `+0x200` read at each: `CreateNPC`'s store `0x4833C3`; the clip's end of the type 53 `0x544ECF`; the entries of the melee `0x4E0300` and of the AI's state 6 `0x51CFD0`, with the sub-states and the action; the stop's clear `0x54E77B` with its caller; `0x4FC8E4` in the clear `0x4FC8E0`, with the mask and the caller; the event `0x100`'s test `0x52FA63`; the struck one's test `0x534FAB`; the preset `strike`.
+- The store wrote `0x10`, and the clip's end found it set 7.31, 7.35, 7.28 and 7.36 s after the store; the demon then stood at level 32 with 36,117 health.
+- The melee's entry came 0.32, 0.35, 0.33 and 0.43 s after the clip's end with the bit set, and every sample of the melee and of the state 6 after it showed the bit until the first clear.
+- The first clear was `0x4FC8E0` with the mask `0x10` from `0x5293E9` (its call at `0x5293E4`), in the AI's state 6 with the action 4, 1.25, 5.47, 2.78 and 2.82 s after the clip's end in the four runs; the sample after it showed the bit clear.
+- That cast was ordered at the melee's first decision (its sub-state 0) in the first run, and at a later one (its sub-state 6) in the others; the stop's clear and the event `0x100` did not reach the demon before it.
+- Before that clear the demon's strikes at the hero resolved seven times in the second run, and once in the third and the fourth.
+- In the fourth run the hero's strike hit the demon for 2 (36,117 to 36,115) while its `+0x200` was `0x10`, its AI's state 0 and its action 3, and `0x534FAB` was reached with the bit set; in the third a miss reached it so.
+- Each later cast showed the bit set in its action 4 and the same clear from `0x5293E9` at its act; at the state 6's end `0x52FA63` was reached with the bit clear, and the melee followed at the next tick.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
 ## Melee: the start's outlaws coming on
 
 **Seen** 2026-11-10 for #2489 under the driver of #448, beside the game: the first group of the start's outlaws, three thieves 313, three thieves 308 and the black magician 267, coming at the hero.

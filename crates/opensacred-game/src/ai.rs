@@ -401,7 +401,8 @@ pub(crate) fn hit_entry(hit: &crate::fight::Hit, gun: bool) -> Entry {
 /// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures", #3470, #3590), a follower
 /// by a creature alone, as the hero is no foe of its own: it takes the AI's
 /// state 4 or 8 against it, unless it is held or in a throw's flight (#3622), a script's order
-/// waits for it, it casts or makes a weapon art, or its own strike or shot plays and the
+/// waits for it, it casts or makes a weapon art, a script's wait or its emergence holds its
+/// `+0x200` bit `0x10` (`0x534FB2`, `minds::Mind::deaf`), or its own strike or shot plays and the
 /// attacker's mark has no bit `0x80`. A Fetzer that it
 /// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
 /// else `0x217` (`0x535C4B`–`0x535C7F`, #3499); one that fights already keeps its choosing. One
@@ -480,7 +481,11 @@ fn turn_on_attackers(
         if !hostile_to_it {
             continue;
         }
-        let busy = casting || ordered || makes || queue.is_some_and(|queue| !queue.is_empty());
+        let busy = casting
+            || ordered
+            || makes
+            || queue.is_some_and(|queue| !queue.is_empty())
+            || mind.thinks.deaf();
         let breaks = attacker
             .as_ref()
             .is_some_and(|(_, mark)| mark & TURNS_STRIKERS != 0);

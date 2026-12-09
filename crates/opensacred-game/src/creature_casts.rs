@@ -625,19 +625,20 @@ fn begin(
 /// was ordered, the stone the effect 15 on the hero for 3 s, as a creature casts it (`0x52494F`,
 /// `0x5B5CC8`), refused on a hero that an effect of the stone holds already (`0x582B00`), or on the
 /// creature that the hero's set 52 turned it onto (#3437), which it stuns as long; and each
-/// other spell that the game follows as its arm tells.
+/// other spell that the game follows as its arm tells. The act clears the caster's `+0x200` bit
+/// `0x10` (`opensacred_rules::minds::Mind::cast_acts`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
 )]
 fn act(
     mut commands: Commands,
-    acting: Query<
+    mut acting: Query<
         (
             Entity,
             &Casting,
             &Transform,
-            (&Mind, &InTheWay),
+            (&mut Mind, &InTheWay),
             Option<&crate::fight::Ranked>,
             (Option<&crate::fight::Combat>, Option<&crate::npcs::Arms>),
             Option<&ScriptClip>,
@@ -671,8 +672,9 @@ fn act(
         MessageWriter<crate::fx::SmallFire>,
     ),
 ) {
-    for (entity, cast, at, (mind, way), rank, (combat, arms), clip) in &acting {
+    for (entity, cast, at, (mut mind, way), rank, (combat, arms), clip) in &mut acting {
         commands.entity(entity).remove::<ClipActs>();
+        mind.thinks.cast_acts();
         if cast.spell == casts::FLOWER_LEAP {
             // The flowers' panther's leap (`0x506770` at `0x507DC9`; #2231): to the target's
             // place, held to its reach at the creature's level of the art, where it may stand,

@@ -6,8 +6,9 @@
 //! from 0.25, 0.1 for a creature of the heroes' class struck by a blow, rising toward 1 over 10 s
 //! (`opensacred_rules::arts::hit_clip_weight`), the pose moved by it toward the hit clip's, the
 //! clip in play going on beneath it with its time and its hits; a clip started after it hides it
-//! as its blend rises. A blow plays none while the creature casts (`creature_casts::Casting`), is
-//! held by a knock or rides, nor on the hero but standing idle; else an NPC walking that a
+//! as its blend rises. A blow plays none while the creature holds `+0x200` bit `0x10`, casting
+//! (`creature_casts::Casting`) or deaf (`opensacred_rules::minds::Mind::deaf`), is held by a
+//! knock or rides, nor on the hero but standing idle; else an NPC walking that a
 //! ranged weapon's shot strikes from farther than 300 stops instead (`0x5358E0`–`0x53594E`,
 //! **seen**, #3708, #4387). Two clips asked of a creature in one frame, the cannon's and the
 //! Daemon's blast's (`0x5178C9`, `0x5B1F6C`), are laid one over the other, the pose moved by
@@ -84,7 +85,9 @@ fn layered_share(weight: f32, layers: u8) -> f32 {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Struckee {
     alive: bool,
-    casting: bool,
+    /// Whether it holds `+0x200` bit `0x10`: it casts, or a script's wait or its emergence holds
+    /// the bit (`opensacred_rules::minds::Mind::deaf`).
+    spared: bool,
     held: bool,
     rides: bool,
     /// Whether it is the hero, and whether the hero stands idle (the AI's state 0, its action 0).
@@ -105,13 +108,13 @@ enum Reaction {
 }
 
 /// What a blow does to its struck creature, none where it does nothing (the event 5's handler,
-/// `0x534FAB`–`0x535986`), in the handler's order: nothing where the blow left it dead, it casts
-/// (`0x534FB2`), is held or rides, or is the hero not standing idle (`0x53588F`–`0x5358DA`);
+/// `0x534FAB`–`0x535986`), in the handler's order: nothing where the blow left it dead, it holds
+/// `+0x200` bit `0x10` (`0x534FB2`), is held or rides, or is the hero not standing idle (`0x53588F`–`0x5358DA`);
 /// else, walking and shot from afar, it stops (`0x5358E0`–`0x53594E`); else its hit clip, of the
 /// weight 0.1 for the heroes' class.
 fn blow_does(struck: Struckee) -> Option<Reaction> {
     let free = struck.alive
-        && !struck.casting
+        && !struck.spared
         && !struck.held
         && !struck.rides
         && struck.hero.is_none_or(|idle| idle);
@@ -191,7 +194,7 @@ pub(crate) fn ask(
         });
         let struck = Struckee {
             alive: !dies && health.is_none_or(|health| health.current > 0),
-            casting,
+            spared: casting || mind.is_some_and(|mind| mind.thinks.deaf()),
             // The hero held by a knock-back as a creature held (`0x53588F`, #4147).
             held: mind.is_some_and(|mind| mind.held()) || knock_held.contains(blow.target),
             rides: mind.is_some_and(|mind| mind.rides),
@@ -394,14 +397,14 @@ mod tests {
             ..npc
         };
         assert_eq!(blow_does(shot), Some(Reaction::Stops));
-        // Dead, casting, held or riding: none.
+        // Dead, casting or deaf, held or riding: none.
         for none in [
             Struckee {
                 alive: false,
                 ..npc
             },
             Struckee {
-                casting: true,
+                spared: true,
                 ..npc
             },
             Struckee { held: true, ..npc },
@@ -410,7 +413,7 @@ mod tests {
             assert_eq!(blow_does(none), None, "{none:?}");
         }
         // Those tests come before the stop: one held, walking and shot from afar keeps its walk
-        // (#4387), and so does one dead, casting or riding.
+        // (#4387), and so does one dead, casting or deaf, or riding.
         for kept in [
             Struckee { held: true, ..shot },
             Struckee {
@@ -418,7 +421,7 @@ mod tests {
                 ..shot
             },
             Struckee {
-                casting: true,
+                spared: true,
                 ..shot
             },
             Struckee {

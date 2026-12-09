@@ -8113,6 +8113,37 @@ fn a_creature_waiting_in_its_queue_is_deaf_to_its_foes() {
 }
 
 #[test]
+fn an_emerged_creature_is_deaf_until_its_cast_acts_or_a_stop_in_its_fight() {
+    // docs/re/fight.md, "Sides": `CreateNPC`'s tag `0x8D` gives `+0x200` bit `0x10`, kept in its
+    // fight, which its cast's act or a stop of its fight clears.
+    let here = Spot::default();
+    let mut demon = on_guard();
+    demon.group = Some(7);
+    demon.emerges();
+    assert!(demon.deaf() && !demon.sent_at() && !demon.joins(7) && !demon.hears_alarm(7));
+    assert!(!demon.guards(here, at(100.0, 0.0)));
+    demon.cast_acts();
+    assert!(!demon.deaf() && demon.sent_at());
+    // Struck while it stands, a knock-back leaves the bit.
+    let mut standing = on_guard();
+    standing.emerges();
+    standing.knocked(0.0);
+    assert!(standing.deaf());
+    // One knocked back, stunned or shot back by the cannon in its fight loses it.
+    for stop in [
+        Mind::knocked as fn(&mut Mind, f32),
+        Mind::stunned,
+        |mind: &mut Mind, _| mind.knocked_unheld(),
+    ] {
+        let mut fighting = on_guard();
+        assert!(fighting.guards(here, at(100.0, 0.0)));
+        fighting.emerges();
+        stop(&mut fighting, 0.0);
+        assert!(!fighting.deaf() && !fighting.fighting());
+    }
+}
+
+#[test]
 fn the_groups_alarm_sends_its_hostile_idle_members_at_the_hero() {
     let member = || {
         Mind::new(
