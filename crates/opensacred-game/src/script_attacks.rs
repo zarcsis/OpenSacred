@@ -381,8 +381,13 @@ pub(crate) fn send_teleport(
 ) {
     let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
     let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
-    let [x, z] =
-        spells::teleport_through([from.x, from.z], [toward.x, toward.z], points, passes, stands);
+    let [x, z] = spells::teleport_through(
+        [from.x, from.z],
+        [toward.x, toward.z],
+        points,
+        passes,
+        stands,
+    );
     let to = Vec3::new(x, heights.standing(x, z, on).unwrap_or(here.y), z);
     let rate = rate.max(f32::EPSILON);
     commands.entity(entity).insert(Phase {
@@ -489,6 +494,35 @@ mod tests {
         let now = app.world().get::<Transform>(priest).unwrap().translation;
         assert!((now - to).length() < 1e-3, "{now}");
         assert!(app.world().get::<Phase>(priest).is_none());
+    }
+
+    #[test]
+    fn set_46s_teleport_sends_a_creature_from_its_bearers_place_on_past_the_point() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        // Its bearer on the open ground beside the house, the point 20 from him along a world
+        // axis, the creature 50 off him: as far as 4 points from him, past the point.
+        let from = iso::ground(1.5, 1.5);
+        let toward = from + Vec3::Z * 20.0;
+        let here = from + Vec3::X * 50.0;
+        let goblin = app
+            .world_mut()
+            .spawn(Transform::from_translation(here))
+            .id();
+        let heights = Heights::house();
+        let mut commands = app.world_mut().commands();
+        send_teleport(
+            &mut commands,
+            &heights,
+            goblin,
+            (from, here, toward, None),
+            (4, 1.2),
+        );
+        app.world_mut().flush();
+        let phase = *app.world().get::<Phase>(goblin).unwrap();
+        let to = from + Vec3::Z * 30.0;
+        assert!((phase.to - to).length() < 1e-3, "{}", phase.to);
+        assert!((phase.left.unwrap() - spells::TELEPORT_TIME / 1.2).abs() < 1e-5);
     }
 
     #[test]

@@ -2484,10 +2484,11 @@ fn act(
                     let points = spells::value(
                         record,
                         0,
-                        rules.0.creature_spell_level(mind.level, fight::Rank::Common),
+                        rules
+                            .0
+                            .creature_spell_level(mind.level, fight::Rank::Common),
                     );
-                    let rate =
-                        its.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                    let rate = its.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
                     info!("spells: the teleport sends {} away", act.target);
                     crate::script_attacks::send_teleport(
                         &mut commands,

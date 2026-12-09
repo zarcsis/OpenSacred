@@ -5,7 +5,7 @@ Read 2026-11-01 for #1727 by code: the disassembly of `0x5711F0`, `0x571710` (it
 **Confirmed** by code and the emulation unless marked otherwise; nothing here is seen in the running original yet, but set 3's flag at four pieces (docs/re/interface.md, "The labels on Alt").
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
-Implemented in `opensacred-game` (`knock_down`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`knock_down`, `script_attacks`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## 1. Counting the pieces: the recomputation and `0x5711F0`
 
@@ -531,7 +531,8 @@ The flags `+0x148` are cleared at the start of each recomputation for the local 
 
 ## 7. Not read
 
-- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`); of section 5's readers, the place that set 64's bolts aim at, the effects that set 55's loss goes through and whether set 46's teleport, which starts the creature's regeneration of the spell 1, delays that creature's own spells (section 5, "Set 46's teleport").
+- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`); of section 5's readers, the place that set 64's bolts aim at and the effects that set 55's loss goes through.
+- Whether set 46's teleport, which starts the creature's regeneration of the spell 1, delays that creature's own spells (section 5, "Set 46's teleport").
 - `0x426550` (an item skipped in the slots), `0x427E80` (M11), the inventory behind `0x5DEBC0`.
 - Whether the floors of `+0x3C`/`+0x40` (80 or 100) apply after the sets' pace (sets 46, 51) in every case.
 
