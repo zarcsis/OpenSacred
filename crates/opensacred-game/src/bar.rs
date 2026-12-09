@@ -21,6 +21,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use bevy::asset::RenderAssetUsages;
@@ -133,6 +134,31 @@ fn damage_icons(
     }
 }
 
+/// The Collect button held down by its click: the real time from which the first world tick lets
+/// it up, whether or not the hero takes the order (docs/re/items.md, "The Collect button";
+/// docs/decisions/interface.md, "Collect button let up after each click").
+#[derive(Resource, Default)]
+pub(crate) struct CollectDown(Option<Duration>);
+
+impl CollectDown {
+    /// Presses the button at the real time `now`, to be let up [`COLLECT_UP`] later.
+    pub(crate) fn press(&mut self, now: Duration) {
+        self.0 = Some(now + COLLECT_UP);
+    }
+}
+
+/// The least time the Collect button stays down after its click: the kernel's delay of the
+/// message that lets it up, in milliseconds of the real clock (`0x530D27`).
+const COLLECT_UP: Duration = Duration::from_millis(150);
+
+/// Lets the Collect button up at a world tick once its time has come, as the original's kernel
+/// hands its messages on at the world's tick alone (`0x809170`).
+fn let_up(time: Res<Time<Real>>, mut down: ResMut<CollectDown>) {
+    if down.0.is_some_and(|due| time.elapsed() >= due) {
+        down.0 = None;
+    }
+}
+
 /// A button of the bar, its index in [`BUTTONS`] (#2924).
 #[derive(Component)]
 struct BarButton(usize);
@@ -147,10 +173,8 @@ fn button_image(button: usize, pressed: bool) -> Option<u32> {
 /// The bar's buttons drawn as the original's toggles (`cUI_Button2`'s flag `0x10`; docs/re/
 /// interface.md, "The buttons", #2924): a button pressed while its window shows, opened by its
 /// click or its key and closed by either or by Esc (**seen**): the inventory's, the menu over the
-/// game's (the pause but a still one's), the world map's and the quest book's; the collecting's,
-/// which opens no window, lit.
-// Not followed (#4763): the original's Collect button shows its pressed image 135 at its click
-// (the UI event `0x12` with 1 and 150).
+/// game's (the pause but a still one's), the world map's and the quest book's; the collecting's
+/// while its click holds it down ([`CollectDown`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's optional resources, grouped"
@@ -162,9 +186,10 @@ fn press(
         Option<Res<crate::quest_book::Book>>,
         Option<Res<crate::world_map::Map>>,
     ),
-    (play, still): (
+    (play, still, collect): (
         Option<Res<State<crate::pause::Play>>>,
         Option<Res<crate::pause::Still>>,
+        Option<Res<CollectDown>>,
     ),
     mut buttons: Query<(&BarButton, &mut ImageNode)>,
 ) {
@@ -175,7 +200,7 @@ fn press(
         menu,
         map.is_some_and(|map| map.shown),
         book.is_some_and(|book| book.shown),
-        false,
+        collect.is_some_and(|down| down.0.is_some()),
     ];
     for (button, mut picture) in &mut buttons {
         let pressed = shows.get(button.0).copied().unwrap_or(false);
@@ -1480,6 +1505,7 @@ pub struct BarPlugin;
 impl Plugin for BarPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<UiImages>()
+            .init_resource::<CollectDown>()
             .hold_clicks(off_the_bar)
             .add_systems(OnEnter(AppState::InGame), spawn)
             .add_systems(
@@ -1494,6 +1520,7 @@ impl Plugin for BarPlugin {
                     entries.after(crate::followers::keep_list),
                     entry_rings,
                     damage_icons,
+                    let_up.run_if(crate::frame::ticked),
                     press,
                 )
                     .chain()
@@ -1566,6 +1593,43 @@ mod tests {
         app.insert_resource(crate::inventory::Shown(false));
         app.update();
         assert_eq!(left(&app, 0), Some(87.0));
+        // The Collect button held down by its click.
+        app.insert_resource(CollectDown(Some(Duration::ZERO)));
+        app.update();
+        assert_eq!(left(&app, 4), Some(135.0));
+    }
+
+    #[test]
+    fn the_collect_button_is_let_up_at_the_first_world_tick_150_ms_after_its_click() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(100),
+            ))
+            .init_resource::<crate::frame::WorldTick>()
+            .init_resource::<CollectDown>()
+            .add_systems(Update, let_up.run_if(crate::frame::ticked));
+        app.update();
+        let now = app.world().resource::<Time<Real>>().elapsed();
+        app.world_mut().resource_mut::<CollectDown>().press(now);
+        let down = |app: &App| app.world().resource::<CollectDown>().0.is_some();
+        let step = |app: &mut App, tick: bool| {
+            let mut world = app.world_mut().resource_mut::<crate::frame::WorldTick>();
+            if tick {
+                world.gather(0.2);
+            } else {
+                world.stand();
+            }
+            app.update();
+        };
+        // 100 ms on, a tick: still down; 200 ms on, no tick: still down.
+        step(&mut app, true);
+        assert!(down(&app));
+        step(&mut app, false);
+        assert!(down(&app));
+        // 300 ms on, the first tick past its time: up.
+        step(&mut app, true);
+        assert!(!down(&app));
     }
 
     #[test]

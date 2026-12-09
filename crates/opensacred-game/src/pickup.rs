@@ -1346,8 +1346,9 @@ type Busy = Or<(
 
 /// A left click on the bar's Collect button (`UI_TB_COLLECT`), or the key A (`cEngine_receiveEvent`,
 /// `0x618090`, #1591), sends the hero collecting: the creature event `0x113`, which the hero takes
-/// as the AI's state 12 without a target (`0x530C9F`), unless it is [`Busy`]. The key works over
-/// the interface too, so it is not of `frame::Control`; the open console takes it (#1554).
+/// as the AI's state 12 without a target (`0x530C9F`), unless it is [`Busy`]. The click holds the
+/// button down (`bar::CollectDown`), the key leaves it be. The key works over the interface too,
+/// so it is not of `frame::Control`; the open console takes it (#1554).
 fn send_collecting(
     mut commands: Commands,
     (buttons, keys, console): (
@@ -1356,7 +1357,11 @@ fn send_collecting(
         Option<Res<crate::console::Console>>,
     ),
     (pointer, ui_scale, windows): (Res<Pointer>, Res<UiScale>, Query<&Window>),
-    images: Res<crate::bar::UiImages>,
+    (images, real, down): (
+        Res<crate::bar::UiImages>,
+        Res<Time<Real>>,
+        Option<ResMut<crate::bar::CollectDown>>,
+    ),
     heroes: Query<Entity, With<Body>>,
     busy: Query<(), Busy>,
     mut sounds: MessageWriter<crate::sfx::Play>,
@@ -1369,6 +1374,9 @@ fn send_collecting(
     if clicked {
         // The button's click (seen, #1767).
         crate::inventory::play(&mut sounds, crate::inventory::CLICK);
+        if let Some(mut down) = down {
+            down.press(real.elapsed());
+        }
     }
     let keyed = keys.just_pressed(crate::controls::Action::Collect)
         && !console.is_some_and(|console| console.is_open());

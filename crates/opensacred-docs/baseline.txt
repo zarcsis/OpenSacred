@@ -371,7 +371,7 @@ line docs/re/fight.md 211
 line docs/re/horses.md 48
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
-line docs/re/items.md 97
+line docs/re/items.md 96
 line docs/re/liquids.md 1
 line docs/re/maps.md 37
 line docs/re/menus.md 45
@@ -409,7 +409,7 @@ seen docs/re/drawing.md 79
 seen docs/re/effects.md 40
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 25
-seen docs/re/interface.md 79
+seen docs/re/interface.md 78
 seen docs/re/inventory.md 43
 seen docs/re/items.md 34
 seen docs/re/maps.md 24
