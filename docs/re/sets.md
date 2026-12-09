@@ -242,7 +242,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 46 | 3 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
 | 46 | 4 | the four resistance factors (+0xD6…+0xE2) | +curve(R…Ph/Fe/Ma/Gi, L)/100 (0.12 each at L 1) | {T9410}: +1 ; {T9410}: +1 | The Resistance skill's (11) curves at L = max(1, ⌊level/4⌋): each resistance factor += curve(R…k)/100, pace = ⌊pace + curve(R…SP)⌋ (0x565D70 with RoffPh/R__sPh/R__wPh … RoffSP/R_s_SP/R_w_SP). Values shown at level 0 (L 1); at level 40 (L 10): +0.8461, +0.69356 ×3, pace +3. |
 | 46 | 4 | pace (+0x40) | = ⌊pace + curve(R…SP, L)⌋ (+1 at L 1) | 〃 |  |
-| 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1: the bearer's teleport at a creature teleports that creature away from him instead (0x52278F, §5, "Set 46's teleport"). |
+| 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1: the bearer's teleport at a creature teleports that creature along the line from him instead (0x52278F, §5, "Set 46's teleport"). |
 | 47 | 2 | skill 26's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9425}: +5 ; {T9425}: +11 |  |
 | 47 | 3 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
 | 47 | 4 | every art the creature holds: bonus byte | +⌊3·D⌋ (3/4/5/6/7) | {T1137}: +3 ; {T1137}: +7 | Every art the creature holds. |
@@ -381,7 +381,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 | bit | sets ≥ pieces | key of the line | readers found (by scans of `test`/`and` on `+0x148`/`+0x4F0`) |
 |---|---|---|---|
-| `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F`, the teleport's act: the bearer's teleport at a creature teleports that creature away from him instead (below, "Set 46's teleport") |
+| `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F`, the teleport's act: the bearer's teleport at a creature teleports that creature along the line from him instead (below, "Set 46's teleport") |
 | `0x2` | 39 ≥ 6 | `SET_SNOWEVER`, `FROSTSCHADEN` | the 0x7C2 group: the strike's whole damage × D (`0x56D0C9`) and the damage's two numbers (`0x5321AD`), the second blue (`0x532237`; below, "The damage's two numbers"); the weather event on change (`0x57D21B`) |
 | `0x10` | 56 ≥ 7 | `NOPOISEN` | `0x582DA6`, the effects' adder `0x582D50`: the effect 30, the poison, is refused unless its whole value and its value are both 0, its clear (docs/re/arts.md, "The effects"), so that the bearer is never poisoned |
 | `0x40` | 44 ≥ 5 | `BLUTSCHADEN` | 0x7C2 group; the second number red (`0x5322C1`) |
@@ -417,11 +417,18 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 **Set 46's teleport** (**confirmed** by code; not seen):
 
-- The teleport's act (the spell 1, `0x522742`; docs/re/arts.md, "The Mage's other spells") looks at its bearer's order's target: an object of an id above 16 (`0x522784`), a creature that is no boss (`+0x1F4` bit `0x80000`), no champion (`+0x2B8` bit `0x40`) and of no big type (`0x426CB0`).
-  For such a target it gives the order to that creature: the order's `+0x10` the bearer's id, its target 0, and the act run again with that creature as its caster (`0x5227F9` to `0x522808`); the bearer does not move.
-- The creature's steps run from its own place along the line from the bearer to the order's point (`0x522858` to `0x522892`: a caster that is no player and an order's `+0x10` of a player's hero), and, its caster no player, they do not stop at the point.
-  So it lands up to `10·(v₀ − 1)` from its place, away from the bearer, on the last point of the line it may stand on, with the act's two sights; `v₀` is the act's at the level it reads for that creature (not read further).
-- An order with no target, or at a player's hero or at a creature refused, teleports the bearer as ever.
+- The teleport's act (the spell 1, `0x522742`; docs/re/arts.md, "The Mage's other spells") looks at its bearer's order's target where it is an object of an id above 16 (`0x522784`) and his stats' `+0x148` bit `0x1` is set (`0x52278F`).
+- Such a target must be a creature (`0x5227B3`, a cast to `cCreature`), no boss (`+0x1F4` bit `0x80000`), no champion (`+0x2B8` bit `0x40`) and of no big type (`0x426CB0`).
+  A target that fails ends the act at once (`0x522CC1`): nothing moves and no sight is made, and the bearer's regeneration of the spell, started at the act's head (`0x5225E0`–`0x5225F5`), runs on.
+- For an admitted creature the act gives the order to that creature, its `+0x10` the bearer's id and its target 0, and runs again as that creature's (`0x5227F9` to `0x522808`); the bearer does not move.
+- That run reads the creature's level of the spell 1 (`0x580A10` at `0x5225DB`): its entry's level and bonus where it holds the spell, else `⌊level/5⌋ + 1` (docs/re/arts.md, "A creature's arts"); so `v₀` is `80 + 10·L` at most 200 of that `L`.
+  It starts the creature's own regeneration of the spell (`0x582850`, `0x562470` on its stats), and its sights' clocks run at the creature's cast rate (its `+0x3E6` times 0.01).
+- Its steps start at the bearer's place (`0x5228F0` to `0x522929`), along the line from the bearer to the order's point (`0x522868` to `0x522892`), for a caster above 16 whose order's `+0x10` is a player's hero.
+  The order's point is the cell under the cursor near the creature (docs/re/arts.md, "The right button"); a caster that is no player is not stopped there (`0x522A7E`).
+  So the creature lands on the last point, of at most `v₀` points 10 apart that pass `0x636A60`, on which it may stand (`0x636DB0` with its id): up to `10·(v₀ − 1)` from the bearer, whatever its own distance from him, so that one beyond that reach is drawn toward him.
+- Its sights are the teleport's: 775 at the destination and 774 at the creature, following it, whose event 8 puts it there some 3.35 s over the rate after the act (docs/re/arts.md, "The Mage's other spells"); the run sets no action and plays no clip on the creature.
+- The local player's triggers' message `0x45` goes out at each point only for a caster that is the local player (`0x5229B2`), never for such a creature.
+- An order with no target or at a player's hero, or a bearer without the bit, teleports the bearer as ever.
 
 **The damage's two numbers** (the handler's number of a blow, `0x5321AD` to `0x532571`; **confirmed** by code; not seen):
 
@@ -524,7 +531,7 @@ The flags `+0x148` are cleared at the start of each recomputation for the local 
 
 ## 7. Not read
 
-- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`); of section 5's readers, the place that set 64's bolts aim at, the effects that set 55's loss goes through and the level of set 46's teleported creature.
+- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`); of section 5's readers, the place that set 64's bolts aim at, the effects that set 55's loss goes through and whether set 46's teleport, which starts the creature's regeneration of the spell 1, delays that creature's own spells (section 5, "Set 46's teleport").
 - `0x426550` (an item skipped in the slots), `0x427E80` (M11), the inventory behind `0x5DEBC0`.
 - Whether the floors of `+0x3C`/`+0x40` (80 or 100) apply after the sets' pace (sets 46, 51) in every case.
 

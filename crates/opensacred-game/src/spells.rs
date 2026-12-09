@@ -2183,8 +2183,9 @@ fn act(
         Res<crate::fight::Rules>,
         Res<fight::Experience>,
     ),
-    casters: Query<(&Transform, &Body, Option<&Combat>)>,
+    casters: Query<(&Transform, &Body, Option<&Combat>, Option<&fight::Holding>)>,
     places: Query<&GlobalTransform>,
+    sent: Query<(&GlobalTransform, &crate::crowd::InTheWay, Option<&Combat>)>,
     mut targets: Query<(&mut Health, Option<&ai::Mind>, Option<&fight::Ranked>)>,
     (mut launches, mut sounds, mut points): (
         MessageWriter<crate::bolts::Launch>,
@@ -2217,7 +2218,7 @@ fn act(
             warn!("spells: no record {} of the first table", act.spell);
             continue;
         };
-        let Ok((at, body, combat)) = casters.get(act.caster) else {
+        let Ok((at, body, combat, holding)) = casters.get(act.caster) else {
             continue;
         };
         let here = at.translation;
@@ -2462,9 +2463,43 @@ fn act(
                 }
             }
             spells::TELEPORT => {
+                // Set 46's bearer, at a creature of no big type that is no boss nor champion,
+                // sends it along the line from him instead and stays, at the creature's level of
+                // the spell and its cast's rate (`0x52278F`; docs/re/sets.md, "Set 46's
+                // teleport").
+                // Not followed (#4859): at a creature refused, the original's teleport moves
+                // nobody.
+                let sends = holding.is_some_and(|holding| {
+                    holding.0.sets.flags & opensacred_rules::set_bonuses::SENDS_AWAY != 0
+                });
+                if sends
+                    && act.target != act.caster
+                    && let Ok((_, Some(mind), ranked)) = targets.get(act.target)
+                    && !mind.big
+                    && !ranked.is_some_and(|ranked| {
+                        matches!(ranked.0, fight::Rank::Boss | fight::Rank::Champion)
+                    })
+                    && let Ok((place, way, its)) = sent.get(act.target)
+                {
+                    let points = spells::value(
+                        record,
+                        0,
+                        rules.0.creature_spell_level(mind.level, fight::Rank::Common),
+                    );
+                    let rate =
+                        its.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                    info!("spells: the teleport sends {} away", act.target);
+                    crate::script_attacks::send_teleport(
+                        &mut commands,
+                        &heights,
+                        act.target,
+                        (here, place.translation(), act.point, way.level),
+                        (points, rate),
+                    );
+                    continue;
+                }
                 // Along the line to the point, the last point where he may stand, some 3.35 s
                 // over the cast's rate later (`0x522742`).
-                // Not followed (#4790): set 46's bearer sends a creature that he targets away.
                 let level = body.level();
                 let passes = |[x, z]: [f32; 2]| {
                     let cell = crate::paths::cell_of(x, z);

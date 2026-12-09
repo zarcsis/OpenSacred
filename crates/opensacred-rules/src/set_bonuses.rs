@@ -543,6 +543,9 @@ pub fn dominance<'a>(items: impl IntoIterator<Item = &'a ItemValues>) -> [bool; 
 /// The flags of `+0x148` under which a strike's whole damage is times the difficulty's factor:
 /// the last bonuses of the sets 39, 41, 44, 45, 47 and 49.
 pub const WHOLE_DAMAGE: u32 = 0x7C2;
+/// The stats' flag `+0x148` bit `0x1` (set 46): the bearer's teleport at a creature sends that
+/// creature along the line from him instead (`0x52278F`; docs/re/sets.md, "Set 46's teleport").
+pub const SENDS_AWAY: u32 = 0x1;
 /// The stats' flag `+0x148` bit `0x200000` (sets 42, 49, 50 and 64), by which the strike grows the
 /// stun's value (M18, `0x56D4D6`; [`Stats::stun`]).
 pub const STUNS: u32 = 0x20_0000;

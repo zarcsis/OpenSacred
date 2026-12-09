@@ -29,7 +29,8 @@ use crate::{buildings, crowd, iso};
 const PHASE_SOUND: u32 = 2023;
 
 /// A creature's teleport that a script's `Attack` of `ECS_TELEPORT` orders (`0x4A2B40`, `PHASEN`;
-/// #1831), or its own cast of the spell ([`cast_teleport`], #4760): where to, on which level,
+/// #1831), or its own cast of the spell ([`cast_teleport`], #4760), or set 46's bearer's
+/// ([`send_teleport`]): where to, on which level,
 /// whether it goes there with no test of the way (a cell of negative numbers), and the seconds
 /// left until it is there once it casts.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -357,11 +358,40 @@ fn phase(
 /// The end of a creature's teleport from `here` toward `to` on its level `on`: along the line as
 /// far as `points` steps, the last point where it may stand, at its ground's height there, else
 /// at `here`'s (`spells::teleport`, `0x522742`).
+// Not followed (#4860): a caster that is no player is not stopped at its point.
 fn teleport_end(heights: &Heights, here: Vec3, to: Vec3, on: Level, points: u32) -> Vec3 {
     let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
     let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
     let [x, z] = spells::teleport([here.x, here.z], [to.x, to.z], points, passes, stands);
     Vec3::new(x, heights.standing(x, z, on).unwrap_or(here.y), z)
+}
+
+/// Sends the creature `entity`, standing at `here` on its level `on`, on the teleport of set 46's
+/// bearer standing at `from` (`0x52278F`; docs/re/sets.md, "Set 46's teleport"): from `from`
+/// along the line toward `toward` and past it as far as `points` steps
+/// (`spells::teleport_through`), the last point where it may stand; the sights at the creature
+/// and at its end (`teleports`), and it stands there [`spells::TELEPORT_TIME`] over its own cast's
+/// `rate` later, or as its departure's sight's hold ends ([`phase`]).
+pub(crate) fn send_teleport(
+    commands: &mut Commands,
+    heights: &Heights,
+    entity: Entity,
+    (from, here, toward, on): (Vec3, Vec3, Vec3, Level),
+    (points, rate): (u32, f32),
+) {
+    let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
+    let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
+    let [x, z] =
+        spells::teleport_through([from.x, from.z], [toward.x, toward.z], points, passes, stands);
+    let to = Vec3::new(x, heights.standing(x, z, on).unwrap_or(here.y), z);
+    let rate = rate.max(f32::EPSILON);
+    commands.entity(entity).insert(Phase {
+        to,
+        level: on,
+        direct: false,
+        left: Some(spells::TELEPORT_TIME / rate),
+    });
+    crate::teleports::spawn(commands, entity, (here, to), rate);
 }
 
 /// Sends the creature `entity` on its own cast of the teleport, its clip already playing
