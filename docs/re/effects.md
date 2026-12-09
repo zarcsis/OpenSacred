@@ -806,7 +806,9 @@ Read 2026-11-04 for #1092 in Ghidra and with capstone (**confirmed** by code unl
 The fireball is 778 (`sdk_CREATE(0x30A)` at `0x523834`): 776, the catalogue's `fireball`, is a weapon's glow that `cWeapon3D` makes (`0x5CDDAD`, below), not the spell's.
 The Daemon's 1103 makes 1159 by the FX event `0x91` (`0x51B0EF`).
 801 at `0x4E369E` is the medium spider's shot.
-Other makers of these types, not read: 801 at `0x4D3FA8`; 778 at `0x4D4315`, `0x4E3A84` (the fire ghoul's fireball), `0x5354AA` and `0x57865F`; 1159 at `0x5357B6`, `0x57529B` and `0x6AAEB6`.
+778 at `0x4E3A84` is the fire ghoul's (73) fireball; 801 at `0x4D3FA8` and 778 at `0x4D4315` are the medium spider's and the fire ghoul's again, in a creature's handler of its event 9 (`0x4D3CD0`); 778 at `0x5354AA` is a creature's own in its events' handler.
+`0x57865F` makes nothing: it hands the type 778 to `0x672C90` (not read).
+Other makers, not read: 1159 at `0x5357B6`, `0x57529B` and `0x6AAEB6`.
 
 ### Their flight
 
@@ -819,7 +821,14 @@ Other makers of these types, not read: 801 at `0x4D3FA8`; 778 at `0x4D4315`, `0x
 - The flag `0x40` puts the system once at its followed object's (`+0x68`) bone (`+0x70`), with the bone's turn, in the object's draw (`0x5A9CAF` to `0x5A9D5C`), and clears itself; so a bolt leaves from its bone and keeps its height (**seen**: the railgun flies at her hand's height over the goblin's head).
 - `+0x74`, a word written whole (`0x7CBA10`): 1 ends the system at once, 2 tells its update that it hit or stopped.
 - The FX handler's cases (the table `0x5A5EC4`, `0x5A3B02`): the railgun's kind `0x21` follows the event's caster at its bone 2 (`Bip01 R Hand`, the event's `+0x38`); the BFG's `0x63` the event's target, the staff 3809 (`0x556F50(13)`), at its bone 15 (`weapon_fx01`); the fireball's 1 its caster at the bone 1 (`Bip01 L Hand`, the event's `+0x3C`); the emperor's `0x91` its caster at the bone 2; each takes the event's direction, none the event's point.
-- `+0xA9`, written by the handler (`0x5A3A4A` to `0x5A3A7B`): 0 for a caster of an id up to 16 (a hero), else 1 where the caster's object is gone and 2 where it is there, 0 again where the event's `+0x28` is 1.0.
+- `+0xA9`, written by the handler (`0x5A3A4A` to `0x5A3A7B`, through `0x7CBCB0`), by the event's caster (`+0x8`, kept at the system's `+0x54`):
+  - 0 for a caster of an id up to 16, a hero;
+  - else the id looked up in the object manager's table (`0x5FE000`): 1 where its slot holds no object, 2 where it holds one and the event's `+0x28` is not 1.0, and 0 where it is 1.0.
+- The slot of a caster's id holds no object only while it is empty: a dead creature's object stays in it, and a destroyed one (`sdk_DESTROY`, `0x5FBDB0`, its `+0x14` bit `0x10`) too, until a new object takes its id (`0x600AA0` empties the slot and deletes the old object, and the new one goes in).
+  So "gone" is an id that finds nothing, not a caster dead or destroyed, whose id still finds its object or the one that took its slot.
+- Each creature's bolt of the makers read (801 at `0x4D3FA8` and `0x4E369E`, 778 at `0x4D4315`, `0x4E3A84`, `0x523834` and `0x5354AA`) is made in the caster's own code, which hands the new object its FX event at once by the object's handler (`0x5A3840`, `cObjectFX`'s virtual table's `+0x18`), the caster's id its own (`+0xC`), with no queue between.
+  Nothing runs between the making and the handler, so the caster is found, and a creature's bolt of a game of one player takes 2, or 0 at an event's `+0x28` of 1.0.
+  **Hypothesis**: the 1 serves a game of the network, where an event's caster may have no object on the machine that makes the bolt (the network's FX events of `0x7DC260`, not read).
 - The base's `+0xB4` is a Direct3D 7 light (`0x642880`, `0x642B90`), moved at each draw (`0x642EF0`), taken off by the base's destructor (`0x761A67`).
 
 #### The frames of the offsets about a point
@@ -914,7 +923,7 @@ The speeds so seen: the souls' 148 to 150, the hell disk's 247 to 250 (355 to 36
 - Its body (`0x77E7A0`): twelve white vertices of two crossed quads, one flat and one upright, 40 along it and 30 across (`±20`, `±15`), of `FX_PLASMA_CENTER` (128 × 64, a cyan comet whose head lies a quarter along the texture), its `u` 0 at the front and 1 at the back; turned once at its start so that its length lies along the flight (`0x642690` about the axis `x × d`, `0x77EF50`).
   Drawn laid over by its alpha (`SRCALPHA`, `INVSRCALPHA`), the depth tested and not written, both faces, untinted (`0x77EBC0`).
 - Before it, for a hero's bolt (`+0xA9` 0), a line of eight glows of `PARTICLE_GLOW01` facing the camera (`0x40DA80`), each of a half side of 15 and the colour (32, 32, 64), added, the first 20 behind its centre and each 5 on.
-- Where `+0xA9` is 1, its caster gone, the draw (`0x77EBC0`) writes its twelve vertices opaque black (`0xFF000000`) before it draws them, so that the bolt is a black streak.
+- Where `+0xA9` is 1, its caster's id finding no object, the draw (`0x77EBC0`) writes its twelve vertices opaque black (`0xFF000000`) before it draws them, so that the bolt is a black streak; no creature's railgun of a game of one player is so ("Their flight").
 - It flies at 400 for 2 s at most and ends at its hit or a cell that stops it, with no burst; its light 100; the shot plays `SERA_PLASMASHOT` (2072) with the first bolt (its id pushed at `0x4DDE02`, `playSFX` at `0x4DDE12`, docs/re/sound.md).
 - **Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width, leaving her right hand; a shot's two bolts close together; nothing stays at the hit.
 
@@ -933,7 +942,7 @@ The speeds so seen: the souls' 148 to 150, the hell disk's 247 to 250 (355 to 36
   **Seen** 2026-11-21 in the running original (#2902, a probe at `0x76BEA2`): the magic skeletons 48 and 80 of level 10 cast it at `L` 3, the event's variant 0 and `+0xA9` 2, so at 154 a second.
 - At its hit (`0x5AC015`) or a cell that stops it: `MAGE_FEUERBALL_HIT` (2001), its flight stopped, one flame more of its burst's block (a half side of 10, a drift of up to 20, within 15 of its place), and no more; at its time's end no more and no burst; the system ends with its last flame.
 - Its light is 200, and a Direct3D point light (`0x642B90`) of (1, 0.8, 0.4), a range of 200 and the attenuation (1, 0, 0.000125) follows it.
-- `PARTICLE_FIRE04` (a cyan green) takes the place of `FIRE01` where `+0xA9` is 1, its caster gone, and its variant not 1.
+- `PARTICLE_FIRE04` (a cyan green) takes the place of `FIRE01` where `+0xA9` is 1, its caster's id finding no object, and its variant not 1; no creature's fireball of a game of one player is so ("Their flight").
 - **Seen**: a white and yellow head with a broad orange plume back to the Mage's hand; at the goblin it stops and blooms into an orange ball with dark red edges, gone within about a second.
 
 ### The emperor (1159)
