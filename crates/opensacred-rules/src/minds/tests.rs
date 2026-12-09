@@ -8290,3 +8290,38 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
     assert_eq!(mage.band_moves, 0);
     assert!(rolls.taken() > 0);
 }
+
+#[test]
+fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
+    // docs/re/ai.md, "The dispatch and the common ground" (#4687): the teleport sets the AI's
+    // state 0, its sub-state 0, so that the creature leaves its fight until a look or its timer
+    // wakes it and its idle handler takes its target up again.
+    let senses = |seen| Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen,
+        here: Spot::default(),
+        hero: at(300.0, 0.0),
+        hero_moves: false,
+        hero_held: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+        fellow_fights: false,
+    };
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    assert!(mind.sent_at());
+    assert!(mind.fighting());
+    let mut rng = Rng::of(50, 40, 8);
+    mind.teleported();
+    assert!(!mind.fighting());
+    let thought = mind.think(&senses(false), |_| true, || false, |_| true, &mut rng);
+    assert!(!thought.attacks && !mind.fighting());
+    let thought = mind.think(&senses(true), |_| true, || false, |_| true, &mut rng);
+    assert!(thought.attacks && mind.fighting());
+}
