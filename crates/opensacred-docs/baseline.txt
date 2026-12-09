@@ -365,7 +365,7 @@ line docs/re/containers.md 31
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
-line docs/re/effects.md 381
+line docs/re/effects.md 380
 line docs/re/equipment.md 14
 line docs/re/fight.md 211
 line docs/re/horses.md 48

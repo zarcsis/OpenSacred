@@ -3083,7 +3083,8 @@ fn script_group(ops: &[opensacred_data::netscript::Operand]) -> Option<u32> {
 }
 
 /// The trader of a stable's horse named by `name` (`0x63`, `SetOwner:`; `0x4624FC`): none for
-/// an empty name, nor for `hero`. Not followed (#4781): `hero` gives the horse to the player.
+/// an empty name, nor for `hero`, whose case of the original's no record takes
+/// (docs/re/horses.md, "The stables and the horse traders").
 fn trader_of(name: &str) -> Option<String> {
     (!name.is_empty() && !name.eq_ignore_ascii_case("hero")).then(|| name.to_owned())
 }
