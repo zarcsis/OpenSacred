@@ -28,6 +28,13 @@ pub struct Aloft {
     pub height: f32,
 }
 
+impl Aloft {
+    /// Its height over the ground in world units.
+    pub(crate) fn raised(&self) -> f32 {
+        world(self.height)
+    }
+}
+
 impl bevy::ecs::entity::MapEntities for Aloft {
     fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, _: &mut E) {}
 }
@@ -107,13 +114,16 @@ fn fly(
             Option<&mut Plane>,
             Option<&InTheWay>,
             Has<Dies>,
+            Option<&crate::backbreaker::Flung>,
         ),
         Or<(With<Aloft>, With<Walk>)>,
     >,
 ) {
     let seconds = time.delta_secs() * speed.0;
     let hero = heroes.iter().next();
-    for (entity, mut transform, mut mind, walk, aloft, plane, way, dies) in &mut flyers {
+    for (entity, mut transform, mut mind, walk, aloft, plane, way, dies, flung) in &mut flyers {
+        // A hop flung over its height aloft (`backbreaker::Flung`).
+        let hops = flung.map_or(0.0, crate::backbreaker::Flung::raised);
         let height = aloft.as_deref().map(|aloft| aloft.height);
         if height.is_none() && !walk.is_some_and(Walk::flies) {
             continue;
@@ -165,7 +175,7 @@ fn fly(
                         commands.entity(entity).insert(Plane(ground));
                     }
                 }
-                transform.translation.y = ground + world(height);
+                transform.translation.y = ground + world(height) + hops;
             }
             None => {
                 let keeps = flying && !minds::lands(creature);
@@ -186,7 +196,7 @@ fn fly(
                 if plane.is_some() {
                     commands.entity(entity).remove::<Plane>();
                 }
-                transform.translation.y = ground;
+                transform.translation.y = ground + hops;
             }
         }
     }
