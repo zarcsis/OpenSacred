@@ -891,7 +891,7 @@ class Host:
         """The player's input, as opensacred-game's `opensacred/input` takes it (the window's pixels, 1024 x 768)."""
         if self.ended.is_set():
             raise RuntimeError('the game has ended')
-        allowed = {'key', 'text', 'move', 'click', 'button', 'hold', 'wheel'}
+        allowed = {'key', 'text', 'move', 'click', 'button', 'hold', 'double', 'wheel'}
         unknown = set(params or {}) - allowed
         if unknown:
             raise ValueError(f"unknown fields: {', '.join(sorted(unknown))}")

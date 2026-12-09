@@ -604,10 +604,12 @@ for (let d = 0; d < 10; d += 1) {
 const MAPVK_VK_TO_VSC = 0;
 const mapVirtualKey = new NativeFunction(user32.getExportByName('MapVirtualKeyA'), 'uint', ['uint', 'uint'], 'stdcall');
 
+// Each button's press, release and double click (`WM_LBUTTONDBLCLK` and its kin, which the window's class `Sacred`
+// takes by its style `CS_DBLCLKS`, docs/re/window.md, "The start"), its virtual key and its flag of `wParam`.
 const BUTTONS = {
-  left: { down: 0x201, up: 0x202, key: 0x01, flag: 0x0001 },
-  right: { down: 0x204, up: 0x205, key: 0x02, flag: 0x0002 },
-  middle: { down: 0x207, up: 0x208, key: 0x04, flag: 0x0010 },
+  left: { down: 0x201, up: 0x202, double: 0x203, key: 0x01, flag: 0x0001 },
+  right: { down: 0x204, up: 0x205, double: 0x206, key: 0x02, flag: 0x0002 },
+  middle: { down: 0x207, up: 0x208, double: 0x209, key: 0x04, flag: 0x0010 },
 };
 
 const input = {
@@ -656,7 +658,7 @@ function applyInput(entry) {
   } else if (message >= 0x200 && message <= 0x209) {
     virtualInput.cursor = { x: lParam << 16 >> 16, y: lParam >> 16 };
     for (const button of Object.values(BUTTONS)) {
-      if (message === button.down) {
+      if (message === button.down || message === button.double) {
         virtualInput.keys[button.key] |= 0x80;
         virtualInput.pressed[button.key] = 1;
       } else if (message === button.up) {
@@ -707,7 +709,7 @@ function moveTo(lParam) {
 }
 
 // The player's input of `opensacred/input`, as opensacred-game takes it: a key (or keys held together), text, a
-// move, a click held `hold` frames, the wheel by lines.
+// move, a click held `hold` frames, the wheel by lines; and a double click (`double`), which opensacred-game takes not.
 function sendInput(params) {
   if (params.key !== undefined) {
     const chord = params.key.split('+').map((name) => {
@@ -747,11 +749,22 @@ function sendInput(params) {
       throw new Error(`no button ${params.button}`);
     }
     const [, , lParam] = point(params.click[0], params.click[1]);
+    const hold = Math.max(1, params.hold ?? 2);
+    // A press held `hold` frames, then its release; a double click's second press is the double click's message,
+    // a frame after the first release, as Windows sends it within its double click's time.
+    const press = (message, then) => {
+      post(message, buttonsHeld() | button.flag, lParam);
+      later(hold, () => {
+        post(button.up, buttonsHeld() & ~button.flag, lParam);
+        then();
+      });
+    };
     moveTo(lParam);
-    later(1, () => {
-      post(button.down, buttonsHeld() | button.flag, lParam);
-      later(Math.max(1, params.hold ?? 2), () => post(button.up, buttonsHeld() & ~button.flag, lParam));
-    });
+    later(1, () => press(button.down, () => {
+      if (params.double === true) {
+        later(1, () => press(button.double, () => {}));
+      }
+    }));
   } else if (params.wheel !== undefined) {
     const delta = Math.round(params.wheel * 120);
     const screen = Memory.alloc(8);
