@@ -352,6 +352,30 @@ pub fn teleport(
     passes: impl Fn([f32; 2]) -> bool,
     stands: impl Fn([f32; 2]) -> bool,
 ) -> [f32; 2] {
+    teleport_steps(from, to, (points, true), passes, stands)
+}
+
+/// The point that the teleport takes a caster that is no player to, which the point `to` does
+/// not stop (`0x522A7E`): as [`teleport`], on past `to` along its line as far as its `points`.
+pub fn teleport_through(
+    from: [f32; 2],
+    to: [f32; 2],
+    points: u32,
+    passes: impl Fn([f32; 2]) -> bool,
+    stands: impl Fn([f32; 2]) -> bool,
+) -> [f32; 2] {
+    teleport_steps(from, to, (points, false), passes, stands)
+}
+
+/// The teleport's steps from `from` toward `to`, at most `points`, stopped before passing `to`
+/// where `stops`.
+fn teleport_steps(
+    from: [f32; 2],
+    to: [f32; 2],
+    (points, stops): (u32, bool),
+    passes: impl Fn([f32; 2]) -> bool,
+    stands: impl Fn([f32; 2]) -> bool,
+) -> [f32; 2] {
     let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
     let length = dx.hypot(dy);
     if length < 1e-7 {
@@ -366,7 +390,7 @@ pub fn teleport(
         let k = to_f32(i);
         let point = [from[0] + step[0] * k, from[1] + step[1] * k];
         let along = (point[0] - from[0]).hypot(point[1] - from[1]);
-        if along > length || !passes(point) {
+        if (stops && along > length) || !passes(point) {
             break;
         }
         if stands(point) {
@@ -1831,6 +1855,20 @@ mod tests {
             [140.0, 0.0]
         );
         assert_eq!(teleport([5.0, 5.0], [5.0, 5.0], 90, open, open), [5.0, 5.0]);
+        // From elsewhere than the origin, the point stops it alike.
+        assert_eq!(
+            teleport([100.0, 100.0], [400.0, 100.0], 90, open, open),
+            [400.0, 100.0]
+        );
+        // A caster that is no player passes the point, as far as its points.
+        assert_eq!(
+            teleport_through([0.0, 0.0], [300.0, 0.0], 90, open, open),
+            [890.0, 0.0]
+        );
+        assert_eq!(
+            teleport_through([0.0, 0.0], [300.0, 0.0], 90, wall, ground),
+            [140.0, 0.0]
+        );
     }
 
     #[test]

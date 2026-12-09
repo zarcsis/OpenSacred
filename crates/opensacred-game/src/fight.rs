@@ -2159,16 +2159,39 @@ fn show(
             health.most,
         ));
     }
-    commands.spawn((
-        Number {
-            at: strike.struck.at + Vec3::Y * NUMBER_ABOVE,
-            left: NUMBER_SHOWS,
-            text: damage.to_string(),
-            color: number_color(strike.at_hero(), strike.struck.followed),
-            label: None,
-        },
-        DespawnOnExit(AppState::InGame),
-    ));
+    let at = strike.struck.at + Vec3::Y * NUMBER_ABOVE;
+    let number = |text: u32, color| {
+        (
+            Number {
+                at,
+                left: NUMBER_SHOWS,
+                text: text.to_string(),
+                color,
+                label: None,
+            },
+            DespawnOnExit(AppState::InGame),
+        )
+    };
+    // An attacker of an element set's flag splits a damage of 10 or more into two numbers, the
+    // first yellow whoever is struck and the second in the flag's colour (`0x5321AD`–`0x532571`).
+    // Not followed (#4857): the struck one's overlay of the flag's texture for 0.3 s.
+    let flags = strike
+        .striker
+        .holding
+        .map_or(0, |holding| holding.0.sets.flags);
+    match opensacred_rules::set_bonuses::split_number(flags, damage) {
+        Some(([most, tenth], bit)) => {
+            commands.spawn(number(most, NUMBER_COLOR));
+            let color = SPLIT_COLORS.get(bit).copied().unwrap_or(NUMBER_COLOR);
+            commands.spawn(number(tenth, color));
+        }
+        None => {
+            commands.spawn(number(
+                damage,
+                number_color(strike.at_hero(), strike.struck.followed),
+            ));
+        }
+    }
 }
 
 /// The struck one's death of the strike of `damage`, its health 0 (the AI's state 9,
@@ -3329,6 +3352,17 @@ const NUMBER_RISES: f32 = 25.0;
 const NUMBER_COLOR: Color = Color::srgb(1.0, 1.0, 0.0);
 const HERO_HIT: Color = Color::srgb(1.0, 0.0, 0.0);
 const FOLLOWER_HIT: Color = Color::srgb(1.0, 0.0, 1.0);
+/// The colours of a split number's second part by its bit of
+/// `opensacred_rules::set_bonuses::SPLIT_BITS`: blue, red, pale yellow, green, near white and
+/// grey (`0x532237`, `0x5322C1`, `0x53234B`, `0x5323D5`, `0x532460`, `0x5324EB`).
+const SPLIT_COLORS: [Color; 6] = [
+    Color::srgb_u8(0x30, 0x30, 0xFF),
+    Color::srgb_u8(0xFF, 0x30, 0x30),
+    Color::srgb_u8(0xF0, 0xF0, 0x80),
+    Color::srgb_u8(0x80, 0xFF, 0x80),
+    Color::srgb_u8(0xF0, 0xF0, 0xF0),
+    Color::srgb_u8(0x80, 0x80, 0x80),
+];
 /// How far right of its place a number's box is centred, in the interface's pixels at the zoom
 /// 1, which the zoom divides (`0x41E7D0`, `0x41E590`).
 const NUMBER_RIGHT: f32 = 20.0;
@@ -3338,7 +3372,6 @@ const NUMBER_SIZE: f32 = 16.0;
 const NUMBER_CAP: f32 = 11.0;
 
 /// A damage's number over the place of its target, rising and fading until its time is out.
-// Not followed (#4797): a blow of an element's set flag shows a tenth of its damage apart.
 #[derive(Component)]
 struct Number {
     at: Vec3,

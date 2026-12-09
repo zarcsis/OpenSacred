@@ -1880,10 +1880,20 @@ fn a_fills_creature_that_walked_out_is_kept_by_the_sector_it_stood_in() {
     assert!(!stood_in.fill);
     assert_eq!(stood_in.back.len(), 1);
     assert_eq!(stood_in.back[0].1, stood);
+    // A dryad ghost's dummy is kept by no sector, which fills anew.
+    let dummy = Placed {
+        at: (49, 39),
+        source: Source::Filled(Box::new(Placement {
+            creature: (opensacred_rules::particles::DRYAD_GHOST_DUMMY, 0, 0),
+            ..Placement::default()
+        })),
+    };
+    assert_eq!(stood_kept(&rabbit, Some(stood)), Some(stood));
+    assert_eq!(stood_kept(&dummy, Some(stood)), None);
 }
 
 #[test]
-fn a_sector_fills_anew_once_another_region_filled() {
+fn a_sector_fills_anew_once_another_area_filled() {
     let stood = |x| Stood {
         marked: false,
         cell: (x, 2518),
@@ -1902,38 +1912,38 @@ fn a_sector_fills_anew_once_another_region_filled() {
             ..Placement::default()
         })),
     };
-    // The sectors of x 49 and more are of the region 2, the others of the region 3.
-    let region_of = |(x, _): (u32, u32)| if x >= 49 { 2 } else { 3 };
+    // The sectors of x 49 and more are of the area 2, the others of the area 3.
+    let area_of = |(x, _): (u32, u32)| if x >= 49 { 2 } else { 3 };
     // How many creatures come back, and whether the sector fills anew.
     let enter = |kept: &mut Kept, at: (u32, u32)| {
-        let entered = kept.enter(at, Some(region_of(at)), 0.0, region_of);
+        let entered = kept.enter(at, Some(area_of(at)), 0.0, area_of);
         (entered.back.len(), entered.fill)
     };
     let (here, there) = ((49, 39), (47, 39));
     let mut kept = Kept::default();
     // Filled at first; a sector of no fills fills nothing.
     assert_eq!(enter(&mut kept, here), (0, true));
-    assert!(!kept.enter((50, 39), None, 0.0, region_of).fill);
+    assert!(!kept.enter((50, 39), None, 0.0, area_of).fill);
     // One of its fills went living: it comes back where it stood, and the sector fills
     // nothing.
     kept.gone(&rabbit(here), Some(stood(3150)));
-    let entered = kept.enter(here, Some(2), 0.0, region_of);
+    let entered = kept.enter(here, Some(2), 0.0, area_of);
     assert!(!entered.fill);
     assert_eq!(entered.back.len(), 1);
     assert_eq!(entered.back[0].1, stood(3150));
-    // Killed: the sector stays without its fills while its region filled last.
+    // Killed: the sector stays without its fills while its area filled last.
     kept.gone(&rabbit(here), None);
     assert_eq!(enter(&mut kept, here), (0, false));
     assert_eq!(enter(&mut kept, here), (0, false));
-    // Another region's sector fills, dropping what the region 2 kept and its time; back in
-    // the region 2, the sector fills anew, and so does one whose creature had been kept.
+    // Another area's sector fills, dropping what the area 2 kept and its time; back in
+    // the area 2, the sector fills anew, and so does one whose creature had been kept.
     let near = (50, 39);
     kept.gone(&rabbit(near), Some(stood(3205)));
     assert_eq!(enter(&mut kept, there), (0, true));
     assert_eq!(enter(&mut kept, here), (0, true));
     assert_eq!(enter(&mut kept, near), (0, true));
-    // A sector of the region filled last that never kept a time fills anew at each coming;
-    // one of the region 3 that kept a creature while the region 2 filled last fills anew as
+    // A sector of the area filled last that never kept a time fills anew at each coming;
+    // one of the area 3 that kept a creature while the area 2 filled last fills anew as
     // it comes back, dropping it.
     kept.gone(&rabbit(there), Some(stood(3010)));
     assert_eq!(enter(&mut kept, (49, 41)), (0, true));
@@ -2382,7 +2392,7 @@ fn a_walk_goes_on_to_its_target_after_a_load_its_course_found_anew() {
 
 #[test]
 fn a_sector_fills_anew_no_sooner_than_its_respawns_bound_after_its_gate_passed() {
-    let region_of = |(x, _): (u32, u32)| if x < 60 { 1 } else { 2 };
+    let area_of = |(x, _): (u32, u32)| if x < 60 { 1 } else { 2 };
     let wolf = Placed {
         at: (50, 39),
         source: Source::Filled(Box::default()),
@@ -2400,31 +2410,31 @@ fn a_sector_fills_anew_no_sooner_than_its_respawns_bound_after_its_gate_passed()
     };
     let mut kept = Kept::default();
     // Its first coming fills it, its gate passing at 0.
-    assert!(kept.enter((50, 39), Some(1), 300.0, region_of).fill);
+    assert!(kept.enter((50, 39), Some(1), 300.0, area_of).fill);
     // Cleared and back within the bound: nothing made, nothing kept.
     kept.clock = 120.0;
-    let early = kept.enter((50, 39), Some(1), 300.0, region_of);
+    let early = kept.enter((50, 39), Some(1), 300.0, area_of);
     assert!(!early.fill && early.back.is_empty());
     // A living one kept comes back within the bound, its gate left as it was.
     kept.gone(&wolf, Some(stood));
     kept.clock = 250.0;
-    let back = kept.enter((50, 39), Some(1), 300.0, region_of);
+    let back = kept.enter((50, 39), Some(1), 300.0, area_of);
     assert_eq!((back.fill, back.back.len()), (false, 1));
     // A sector that stood in the world at a save puts back what it kept at its first coming
-    // after the load, whatever the gate and the region, and is as any after.
+    // after the load, whatever the gate and the area, and is as any after.
     kept.standing.insert((50, 39));
     kept.gone(&wolf, Some(stood));
-    let first = kept.enter((50, 39), Some(1), 300.0, region_of);
+    let first = kept.enter((50, 39), Some(1), 300.0, area_of);
     assert_eq!((first.fill, first.back.len()), (false, 1));
     assert!(kept.standing.is_empty());
-    // Past the bound it passes: kept a time, its region the last, nothing anew.
+    // Past the bound it passes: kept a time, its area the last, nothing anew.
     kept.clock = 301.0;
-    assert!(!kept.enter((50, 39), Some(1), 300.0, region_of).fill);
-    // Another region's fill drops this region's passes too: back at once, it fills anew.
+    assert!(!kept.enter((50, 39), Some(1), 300.0, area_of).fill);
+    // Another area's fill drops this area's passes too: back at once, it fills anew.
     kept.clock = 320.0;
-    assert!(kept.enter((70, 39), Some(2), 300.0, region_of).fill);
+    assert!(kept.enter((70, 39), Some(2), 300.0, area_of).fill);
     kept.clock = 330.0;
-    assert!(kept.enter((50, 39), Some(1), 300.0, region_of).fill);
+    assert!(kept.enter((50, 39), Some(1), 300.0, area_of).fill);
     // A save keeps the passes and the clock.
     let text = crate::saves::text_of(&kept).unwrap();
     let loaded: Kept = ron::from_str(&text).unwrap();

@@ -673,9 +673,8 @@ fn run_off(
 /// `⌊100·d/(h + d)⌋` of the blow's damage `d` and its health left `h` (the event 5's handler's
 /// tail, `0x535C89`–`0x535D89`; docs/re/ai.md, "Foes among the creatures", #3589): it is held 3
 /// s as a knock-back holds, stops and plays its slot 173 once, its swoop starting again from its
-/// pass, its flyer's bit kept.
-// Not followed (#4757): the original's felled flyer also hops from where it is, some 4 units
-// high (`0x44DED0(1, 1, 50)`).
+/// pass, its flyer's bit kept; and it hops from where it is, thrown by
+/// [`minds::SWOOP_FALL_HOP`] and [`minds::SWOOP_FALL_RISE`] (`backbreaker::Flung`).
 fn swoop_falls(
     mut commands: Commands,
     mut blows: MessageReader<crate::fight::Struck>,
@@ -703,7 +702,13 @@ fn swoop_falls(
         commands
             .entity(blow.target)
             .remove::<(Walk, Strikes)>()
-            .insert(crate::npcs::ScriptClip::fidget(SWOOP_FALL_SLOT));
+            .insert((
+                crate::npcs::ScriptClip::fidget(SWOOP_FALL_SLOT),
+                crate::backbreaker::Flung::new(opensacred_rules::arts::Flight::new(
+                    minds::SWOOP_FALL_HOP,
+                    minds::SWOOP_FALL_RISE,
+                )),
+            ));
     }
 }
 
@@ -1178,7 +1183,11 @@ fn think(
             Option<&crate::attack::Attack>,
             Option<&crate::fight::Holding>,
         ),
-        (Has<crate::knock_down::KnockHeld>, Has<crate::fight::Downed>),
+        (
+            Has<crate::knock_down::KnockHeld>,
+            Has<crate::fight::Downed>,
+            Has<crate::hero::Fallen>,
+        ),
     )>,
     kind: Option<Res<crate::hero::Hero>>,
     mut creatures: Query<
@@ -1218,7 +1227,7 @@ fn think(
         Query<&mut crate::npcs::ShotEnded>,
     ),
 ) {
-    let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed))) =
+    let Some((hero, body, size, unseen, (striking, attack, holding), (knock_held, downed, fallen))) =
         hero.iter().next()
     else {
         return;
@@ -1388,6 +1397,9 @@ fn think(
             ),
             // Its strike or its shot playing, it stands not, as when it walks (the action not 0).
             walking: walking || shots.contains(entity),
+            striking: shots.contains(entity),
+            // The hero fallen, dead until it rises.
+            hero_down: fallen,
             sliding,
             flight,
             hero_size,

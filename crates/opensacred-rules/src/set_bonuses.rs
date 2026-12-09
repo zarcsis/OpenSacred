@@ -543,6 +543,26 @@ pub fn dominance<'a>(items: impl IntoIterator<Item = &'a ItemValues>) -> [bool; 
 /// The flags of `+0x148` under which a strike's whole damage is times the difficulty's factor:
 /// the last bonuses of the sets 39, 41, 44, 45, 47 and 49.
 pub const WHOLE_DAMAGE: u32 = 0x7C2;
+/// The stats' flag `+0x148` bit `0x1` (set 46): the bearer's teleport at a creature sends that
+/// creature along the line from him instead (`0x52278F`; docs/re/sets.md, "Set 46's teleport").
+pub const SENDS_AWAY: u32 = 0x1;
+/// The bits of [`WHOLE_DAMAGE`] in the order in which the handler of a blow's number seeks the
+/// one that colours its second number (`0x5321AD`–`0x532571`; docs/re/sets.md, "The damage's two
+/// numbers").
+pub const SPLIT_BITS: [u32; 6] = [0x2, 0x40, 0x80, 0x100, 0x200, 0x400];
+/// The least damage whose number such a bit splits (`0x5321AD`).
+pub const SPLIT_FROM: u32 = 10;
+
+/// The two numbers of a blow's damage `damage` from an attacker of the stats' flags `flags`:
+/// `⌊9x/10⌋` and `⌊x/10⌋`, and the index in [`SPLIT_BITS`] of the first bit it holds; none below
+/// [`SPLIT_FROM`] or without one, its number then the damage alone (`0x5321AD`–`0x532571`).
+pub fn split_number(flags: u32, damage: u32) -> Option<([u32; 2], usize)> {
+    if damage < SPLIT_FROM {
+        return None;
+    }
+    let bit = SPLIT_BITS.iter().position(|&bit| flags & bit != 0)?;
+    Some(([damage * 9 / 10, damage / 10], bit))
+}
 /// The stats' flag `+0x148` bit `0x200000` (sets 42, 49, 50 and 64), by which the strike grows the
 /// stun's value (M18, `0x56D4D6`; [`Stats::stun`]).
 pub const STUNS: u32 = 0x20_0000;

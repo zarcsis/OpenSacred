@@ -26,7 +26,7 @@ address crates/opensacred-formats/src/bin_tables.rs 1
 address crates/opensacred-formats/src/netscript/vectoren.rs 2
 address crates/opensacred-game/src/ai.rs 18
 address crates/opensacred-game/src/ambience.rs 1
-address crates/opensacred-game/src/arrows.rs 3
+address crates/opensacred-game/src/arrows.rs 1
 address crates/opensacred-game/src/attack.rs 2
 address crates/opensacred-game/src/bar.rs 7
 address crates/opensacred-game/src/blast.rs 1
@@ -135,7 +135,7 @@ address crates/opensacred-rules/src/script_traps.rs 15
 address crates/opensacred-rules/src/set_bonuses.rs 4
 address crates/opensacred-rules/src/smith.rs 2
 address crates/opensacred-rules/src/spawning.rs 4
-address crates/opensacred-rules/src/spells.rs 21
+address crates/opensacred-rules/src/spells.rs 20
 address crates/opensacred-rules/src/trade/stock.rs 10
 address crates/opensacred-rules/src/trade/worth.rs 6
 address crates/opensacred-rules/src/undead.rs 6
@@ -365,13 +365,13 @@ line docs/re/containers.md 31
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
-line docs/re/effects.md 381
+line docs/re/effects.md 380
 line docs/re/equipment.md 14
 line docs/re/fight.md 210
 line docs/re/horses.md 48
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
-line docs/re/items.md 97
+line docs/re/items.md 96
 line docs/re/liquids.md 1
 line docs/re/maps.md 37
 line docs/re/menus.md 45
@@ -384,7 +384,7 @@ line docs/re/questbook.md 39
 line docs/re/saves.md 78
 line docs/re/sets.md 40
 line docs/re/sound.md 165
-line docs/re/spawning.md 40
+line docs/re/spawning.md 39
 line docs/re/traces.md 1
 line docs/re/trade.md 9
 line docs/re/underworld.md 15
@@ -409,7 +409,7 @@ seen docs/re/drawing.md 79
 seen docs/re/effects.md 40
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 25
-seen docs/re/interface.md 79
+seen docs/re/interface.md 78
 seen docs/re/inventory.md 43
 seen docs/re/items.md 34
 seen docs/re/maps.md 24

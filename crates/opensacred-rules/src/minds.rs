@@ -895,6 +895,11 @@ pub fn swoop_falls(roll: u32, chance: u32) -> bool {
 /// its timer set 3 s on, the float at `0x890768`).
 pub const SWOOP_FALL_HOLD: f32 = 3.0;
 
+/// The throw that hops a felled swooping flyer from where it is, with no spin: its velocity on
+/// the ground and its rise (`0x44DED0`'s first three arguments in `0x535C89`–`0x535D89`).
+pub const SWOOP_FALL_HOP: [f32; 2] = [1.0, 1.0];
+pub const SWOOP_FALL_RISE: f32 = 50.0;
+
 /// How far beyond its reach its target stands for a creature that went to melee from its bow to
 /// take one again (`0x4D4A80`, the archers' switch above).
 const TAKES_BOW_BEYOND: f32 = 100.0;
@@ -1771,8 +1776,10 @@ impl Mind {
     ///   (asked with the target's point, `0x4F7710`): dormant, always taking its idle action, but
     ///   before a target of [`FOUGHT_WITH_NO_WAY`], which it comes at.
     ///
-    /// A peaceful creature of a behaviour takes its behaviour while it stands. While it goes for a
-    /// door it thinks nothing.
+    /// A peaceful creature of a behaviour takes its behaviour while it stands. Woken while its
+    /// strike or its shot plays, a creature takes its behaviour, one of no behaviour doing nothing;
+    /// and a creature of bit 0 and of a behaviour loses its bit 0 at a wake before a hero dead or
+    /// to whom it is no foe ([`Senses::hero_down`]). While it goes for a door it thinks nothing.
     pub fn think(
         &mut self,
         senses: &Senses,
@@ -1793,6 +1800,8 @@ impl Mind {
             hero_held,
             takes_on,
             walking,
+            striking,
+            hero_down,
             sliding,
             flight,
             foes,
@@ -1808,9 +1817,9 @@ impl Mind {
         // The hero's look, of the hero's update before the creature's (`0x53918C`), which reaches
         // neither a held creature (`0x59F580`'s test of `+0x200` bit `0x40000`) nor a hostile one
         // on guard (the AI's state 2, which the look, the idle action and its group's alarm, all
-        // of the state 0, do not reach; #3073); its wake restarts the timer's period, whose
-        // firing below wakes nothing (#4561).
-        if seen && distance < RANGE && !self.held && !self.on_guard() {
+        // of the state 0, do not reach; #3073), nor one whose strike or shot plays (`0x54782F`);
+        // its wake restarts the timer's period, whose firing below wakes nothing (#4561).
+        if seen && distance < RANGE && !self.held && !self.on_guard() && !striking {
             if !self.hostile()
                 || (self.flags & 0x1 != 0 && passes_gate(distance, hero_moves, hero_held))
             {
@@ -1830,13 +1839,35 @@ impl Mind {
         if self.awake {
             self.awake = false;
             let away = (here - hero).abs();
-            if away.x > FAR_X || away.y > FAR_Y {
+            let far = away.x > FAR_X || away.y > FAR_Y;
+            // A creature of bit 0 and of a behaviour, a fill's hostile guard of the word `0x4001`,
+            // keeps the hostile creatures' way only while the hero is there alive and it is
+            // hostile to him; else it loses its bit 0 for good and takes its behaviour below
+            // (`0x543091`–`0x5430F6`; docs/re/ai.md, "The guards' mode on a hostile creature").
+            // One without the bit loses nothing.
+            if !far
+                && !self.after_shot()
+                && !striking
+                && !self.fighting
+                && self.flags & BEHAVIOURS != 0
+                && (hero_down || !self.hostile())
+            {
+                self.flags &= !0x1;
+            }
+            if far {
                 self.clock = -JITTER;
             } else if self.after_shot() {
                 // Dormant after its shot, the AI's state 0, it takes its target up in its fight's
                 // update, which has the shot's end (`0x542B20`; docs/re/fight.md, "At range: the
                 // AI's state 8").
                 self.shot_woken = true;
+            } else if striking && !self.fighting {
+                // Woken while its strike or its shot plays, it takes its behaviour whatever its
+                // bit 0, and a creature of no behaviour does nothing (`0x543076`–`0x54308B`,
+                // `0x54440F`).
+                if self.flags & BEHAVIOURS != 0 {
+                    self.active = true;
+                }
             } else if self.hostile()
                 && !self.fighting
                 && (self.flags & 0x1 != 0 || self.flags & BEHAVIOURS == 0)
@@ -2064,9 +2095,6 @@ impl Mind {
     /// step, its own or its group fellow's, which takes it: an order to walk sets its AI's state 2
     /// (`0x52F142`), whose behaviour runs for the mode whatever its bit 0 (`0x4EE030` at
     /// `0x4EE1A4`; docs/re/ai.md, "The guards' mode on a hostile creature", #3073).
-    // Not followed (#4758): the original's guard woken in mid-strike takes its behaviour, and one
-    // before a dead or absent hero, or no longer hostile to it, loses its bit 0 (`0x543076`,
-    // `0x5430F6`).
     pub fn guards_instead(&mut self) -> bool {
         if self.hostile() && self.is_guard() && !self.fighting {
             self.active = true;
@@ -2968,8 +2996,8 @@ impl Mind {
             // throws a trap as a lich throws it, its deadline renewed as the casters'
             // (`0x4D4670(1)`), the art's end taking its melee up again from its start
             // (`0x4D7FBA`). Neither its order nor 701's below gives the flyer's bit.
-            // Not followed (#4699): the original aims the art at the local hero where the two are
-            // hostile, and 701's at him always, not at its target.
+            // Both aim the art at the creature's own target, not at the local hero
+            // (docs/decisions/fight.md, "The dark elves' and 701's arts at their own target").
             OwnMark::DarkElves => {
                 if d > reach + casts::SPECIAL_ARTS_REACH
                     || rng.below(3) != 0
@@ -4445,6 +4473,13 @@ pub struct Senses<'a> {
     /// Whether it walks or its strike or its shot plays, its action not 0: it takes no idle
     /// action then (`0x54EAA3`–`0x54EAC5`), nor a walk home.
     pub walking: bool,
+    /// Whether its strike or its shot plays (the action 3 or 5): the hero's look wakes it not
+    /// (`0x54782F`), and woken so it takes its behaviour or does nothing ([`Mind::think`]).
+    pub striking: bool,
+    /// Whether the local hero is no more there alive (its health `+0x4D8` 0, its AI's state 9
+    /// or its action 6): a creature of bit 0 and of a behaviour loses its bit 0 at its wake
+    /// ([`Mind::think`]).
+    pub hero_down: bool,
     /// Whether it slides from a knockback (`+0x200` bit `0x20000`), which holds it on
     /// ([`Mind::knocked`]).
     pub sliding: bool,
