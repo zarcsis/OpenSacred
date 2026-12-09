@@ -1550,11 +1550,86 @@ pub fn gods_child_casts(distance: f32, reach: f32, (roll, choice): (u32, u32)) -
     })
 }
 
-/// Whether the demon prince casts its fan of flames (mark `0x20C`): beyond its reach and 30, in one
-/// decision of two (`roll`).
-pub fn prince_casts(distance: f32, reach: f32, roll: u32) -> bool {
-    distance > reach + 30.0 && roll.is_multiple_of(2)
+/// Whether the demon prince stands beyond its reach and 30 of its target (mark `0x20C`,
+/// `0x4D8578`), where it casts its fan of flames by a coin.
+pub fn prince_far(distance: f32, reach: f32) -> bool {
+    distance > reach + SPECIAL_ARTS_REACH
 }
+
+/// How far from the demon prince it calls and counts its group's members (`0x4D8385`–`0x4D8656`).
+pub const PRINCE_CALLS: f32 = 1000.0;
+
+/// How far about its target the demon prince runs within its reach and 30 (the float
+/// `0x890EC0`), and the decisions it stands after (`0x4D85B5`).
+pub const PRINCE_RUN: f32 = 280.0;
+pub const PRINCE_RUN_STANDS: u8 = 3;
+
+/// How far about its target Anducar's guard runs (the float `0x890E88`), the distance from its
+/// point within which it orders no walk (`0x4B2350`), and the faces of its last roll, whose 0
+/// answers 0 (`0x443B20(0, 10)` at `0x4DB4A0`).
+pub const GUARD_RUN: f32 = 300.0;
+pub const GUARD_RUN_NEAR: f32 = 80.0;
+pub const GUARD_ANSWERS: u32 = 11;
+
+/// How far ahead Anducar's guard's deadline may stand, in seconds, past which its decision sets
+/// it to 0 (`0x4DAF56`–`0x4DAFF3`).
+pub const GUARD_DEADLINE_RESET: f64 = 100.0;
+
+/// The angle in whole degrees of the point that Anducar's guard runs to about its target
+/// (`0x4DB2FB`–`0x4DB37F`): at its index `i` in its group's list `120·i` below 3 and `120·i + 60`
+/// from 3, else its roll `rolled`.
+pub fn guard_run_degrees(index: Option<usize>, rolled: u32) -> u32 {
+    match index.and_then(|index| u32::try_from(index).ok()) {
+        Some(i) if i < 3 => 120 * i,
+        Some(i) => i.saturating_mul(120).saturating_add(60),
+        None => rolled,
+    }
+}
+
+/// The prince's guards' distances in their reach (`0x4DA3CE`–`0x4DA908`): beyond 7 of them from
+/// a target that fights nothing, nearly whole ([`nearly_whole`]), they leave their fight; beyond
+/// 2 they take their place by their group's first member ([`princes_guard_place`]).
+pub const PRINCES_GUARD_LEAVES: f32 = 7.0;
+pub const PRINCES_GUARD_PLACES: f32 = 2.0;
+
+/// Whether `current` health of `most` is more than nine tenths of it (`0x4DA4A4`).
+pub fn nearly_whole(current: u32, most: u32) -> bool {
+    u64::from(current) * 10 > u64::from(most) * 9
+}
+
+/// The floats of a prince's guard's angle about its group's first member (`0x890E18`,
+/// `0x890E14`, `0x890E90`): π as the original writes it, the degrees of a half turn and a quarter
+/// turn in radians.
+#[expect(
+    clippy::approx_constant,
+    reason = "the original's own π, which the place keeps"
+)]
+const PLACE_PI: f32 = 3.1415;
+const HALF_TURN: f32 = 180.0;
+const QUARTER_TURN: f32 = 1.57075;
+
+/// The place of a prince's guard of size `size` at the index `index` of its group's list by the
+/// list's first member at `first` facing `facing` along the grid (`0x4DA70B`–`0x4DA7E1`):
+/// `⌊2·i·s/3⌋` from it at the angle `h·π/180 + π/2` on the grid's axes, `h` that member's heading
+/// on the screen ([`crate::fight::split::screen_heading`]).
+pub fn princes_guard_place(first: Spot, facing: Spot, index: usize, size: u32) -> Spot {
+    let far = u64::try_from(index)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(2 * u64::from(size))
+        / 3;
+    let far = u16::try_from(far).map_or(f32::from(u16::MAX), f32::from);
+    let heading = crate::fight::split::screen_heading(facing);
+    let heading = i16::try_from(heading).map_or(0.0, f32::from);
+    let angle = heading * PLACE_PI / HALF_TURN + QUARTER_TURN;
+    first + Spot::new(angle.cos(), angle.sin()) * far
+}
+
+/// How near its place a prince's guard turns as its group's first member faces, the rounded root
+/// of the squares, and the decisions it stands after that turn and after its walk there
+/// (`0x4DA88C`–`0x4DA908`).
+pub const PLACE_NEAR: f32 = 10.0;
+pub const PLACE_TURN_STANDS: u8 = 10;
+pub const PLACE_WALK_STANDS: u8 = 25;
 
 /// The heal and the shields a magician casts on a friend (`0x4D31C0`): `HEILKRAFT` (7), the fire
 /// skin (24) and the stone skin (2).
@@ -1973,7 +2048,7 @@ mod tests {
             gods_child_casts(100.0, 90.0, (0, 3)),
             Some(crate::spells::LIGHTNING)
         );
-        assert!(prince_casts(200.0, 90.0, 0) && !prince_casts(100.0, 90.0, 0));
+        assert!(prince_far(120.1, 90.0) && !prince_far(120.0, 90.0));
         assert!(refused_while_keyed(17) && refused_while_keyed(40) && !refused_while_keyed(13));
         assert!(refused_while_keyed(3) && refused_while_keyed(72) && !refused_while_keyed(73));
         assert!(on_itself(BLADES) && !on_itself(CHAIN));
@@ -1996,6 +2071,24 @@ mod tests {
         let mut rolls = Rolls(vec![7, 7, 7]);
         let (velocity, _) = spider_leap(Spot::new(0.0, 0.0), Spot::new(10.0, -10.0), &mut rolls);
         assert_eq!(velocity, [100.0, -100.0]);
+    }
+
+    #[test]
+    fn the_group_specials_take_their_points_by_the_list() {
+        // Anducar's guard: 0°, 120°, 240°, then 60°, 180° and 300° on; none listed, its roll.
+        let degrees: Vec<u32> = (0..7).map(|i| guard_run_degrees(Some(i), 7)).collect();
+        assert_eq!(degrees, [0, 120, 240, 420, 540, 660, 780]);
+        assert_eq!(guard_run_degrees(None, 7), 7);
+        // More than nine tenths of its health.
+        assert!(nearly_whole(91, 100) && !nearly_whole(90, 100) && !nearly_whole(0, 0));
+        // The third of the list of size 100, by a first member facing along the grid's x: its
+        // screen heading −26°, the angle 1.117, 133 off.
+        let place = princes_guard_place(Spot::new(10.0, 20.0), Spot::new(1.0, 0.0), 2, 100);
+        assert!((place.x - 68.307).abs() < 0.01 && (place.y - 139.538).abs() < 0.01);
+        assert_eq!(
+            princes_guard_place(Spot::new(10.0, 20.0), Spot::new(1.0, 0.0), 0, 100),
+            Spot::new(10.0, 20.0)
+        );
     }
 
     #[test]

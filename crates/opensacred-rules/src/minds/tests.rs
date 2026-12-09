@@ -563,6 +563,9 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     // In its band: no stone (its roll 0), its casting path (1), its cast (2), its deadline's
     // roll (0): five seconds from the clock's whole second.
@@ -739,6 +742,9 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     let far = reach_f32(dragon.size(), SIZE) + casts::DRAGON_BEYOND + 1.0;
     // Far, by its roll of 0: its meteors, with no deadline and no test of the way.
@@ -852,6 +858,9 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     let shot = Some(Pursues::Casts {
         spell: casts::SPIDER_SHOT,
@@ -941,6 +950,9 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     let spit = Some(Pursues::Casts {
         spell: casts::SPIT,
@@ -1031,6 +1043,9 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     // Coming on from 600, by its roll below 5: the eye lasers.
     let mut rolls = Script::new(vec![4, 0]);
@@ -1118,6 +1133,9 @@ fn hornets_cast(id: u32, hornets: (u32, bool), hornet_lives: bool) -> CastSight 
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     }
 }
 
@@ -1164,7 +1182,7 @@ fn the_ice_druid_and_the_guards_hold_the_hero_and_set_52_turns_the_cage() {
     // prince's guards' cage, Anducar's guards' fire.
     assert_eq!(decide(141, false, vec![2, 0]), casts(casts::CAGE));
     assert_eq!(decide(205, false, vec![2, 0]), casts(casts::CAGE));
-    assert_eq!(decide(184, false, vec![2, 0]), casts(casts::GUARDS_FIRE));
+    assert_eq!(decide(184, false, vec![2, 0, 1]), casts(casts::GUARDS_FIRE));
     // At a hero of set 52 a roll of 0 of 3 turns the cage, an odd coin onto the caster, an
     // even one onto the hero's nearest hostile; a roll of 1 leaves it; the fire never turns.
     let turned = |onto| {
@@ -1182,22 +1200,31 @@ fn the_ice_druid_and_the_guards_hold_the_hero_and_set_52_turns_the_cage() {
         turned(casts::Turned::Nearest)
     );
     assert_eq!(decide(141, true, vec![2, 0, 1]), casts(casts::CAGE));
-    assert_eq!(
-        decide(184, true, vec![2, 0, 0, 1]),
-        casts(casts::GUARDS_FIRE)
-    );
+    assert_eq!(decide(184, true, vec![2, 0, 1]), casts(casts::GUARDS_FIRE));
+}
+
+/// Anducar's guard of a group or none, fighting, of level 10.
+fn anducars_guard(group: Option<u32>) -> Mind {
+    let mut guard = Mind::new(at(0.0, 0.0), 0x1, (true, false), group, SPEEDS, (184, 2));
+    guard.fighting = true;
+    guard.level = 10;
+    guard
+}
+
+/// Whether `decided` is a walk to `to`, within a hundredth, at a run or not.
+fn strolls_to(decided: Option<Pursues>, to: Spot, runs: bool) -> bool {
+    matches!(decided, Some(Pursues::Strolls(point, run))
+        if (point - to).length() < 0.01 && run == runs)
 }
 
 #[test]
 fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fights_it() {
     use crate::spawning::Script;
-    let decide = |targeted: bool, rolls: Vec<u32>| {
-        let mut guard = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (184, 2));
-        guard.fighting = true;
-        guard.level = 10;
+    let plain = hornets_cast(0, (0, false), false);
+    let decide = |guard: &mut Mind, targeted: bool, cast: &CastSight, rolls: Vec<u32>| {
         guard.cast(
             &hornets_sight(600.0, targeted),
-            &hornets_cast(0, (0, false), false),
+            cast,
             || true,
             &mut Script::new(rolls),
         )
@@ -1207,12 +1234,228 @@ fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fight
         variant: 0,
     });
     // No hold (a roll of 0 of 4), then a roll of 1 of 3 with its way: its fire, the deadline's
-    // roll after it.
-    assert_eq!(decide(false, vec![0, 1, 0]), fire);
-    assert_eq!(decide(false, vec![0, 0]), None);
-    // Its target fighting it, a second roll of 0 of 3 casts it too, and no other (#4619).
-    assert_eq!(decide(true, vec![0, 0, 0, 0]), fire);
-    assert_eq!(decide(true, vec![0, 2, 1]), None);
+    // roll after it, then its last roll of 5 of 11.
+    let mut guard = anducars_guard(None);
+    assert_eq!(decide(&mut guard, false, &plain, vec![0, 1, 0, 5]), fire);
+    assert!(!guard.turns_to_hero());
+    // Its target fighting it, a second roll of 0 of 3 casts it too (#4619).
+    let mut guard = anducars_guard(None);
+    assert_eq!(decide(&mut guard, true, &plain, vec![0, 0, 0, 0, 5]), fire);
+    // At a follower of the hero, it takes the hero for its target as its cast ends, once.
+    let led = CastSight {
+        target_led: true,
+        ..plain
+    };
+    let mut guard = anducars_guard(None);
+    assert_eq!(decide(&mut guard, false, &led, vec![0, 1, 0, 5]), fire);
+    assert!(guard.turns_to_hero() && !guard.turns_to_hero());
+    // The last roll of 0 drops its fire: it stands two ticks more beyond its band, its deadline
+    // renewed, and takes the hero at once.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, false, &led, vec![0, 1, 0, 0]),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(guard.band_waits, 2);
+    assert!(guard.cast_ordered && guard.cast_deadline > 50.0 && guard.turns_to_hero());
+}
+
+#[test]
+fn anducars_guard_runs_about_its_target_by_its_index_and_clears_its_groups_marks() {
+    use crate::spawning::Script;
+    let plain = hornets_cast(0, (0, false), false);
+    let decide = |guard: &mut Mind, targeted: bool, cast: &CastSight, rolls: Vec<u32>| {
+        guard.cast(
+            &hornets_sight(600.0, targeted),
+            cast,
+            || true,
+            &mut Script::new(rolls),
+        )
+    };
+    // Not casting, a roll of 0 of 2 stays: it turns to its target.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, false, &plain, vec![0, 0, 0, 5]),
+        Some(Pursues::Faces)
+    );
+    // A roll of 1 runs 300 about its target at the angle of its roll, to stand 3 decisions.
+    let mut guard = anducars_guard(None);
+    let run = decide(&mut guard, false, &plain, vec![0, 0, 1, 90, 5]);
+    assert!(strolls_to(run, at(600.0, 300.0), true), "{run:?}");
+    assert_eq!(guard.stands, casts::MAGE_RUN_STANDS);
+    // The second of its group's list, at 120° whatever its roll.
+    let listed = CastSight {
+        group: GroupSight {
+            index: Some(1),
+            members: 3,
+            ..GroupSight::default()
+        },
+        ..plain
+    };
+    let mut guard = anducars_guard(Some(7));
+    let run = decide(&mut guard, false, &listed, vec![0, 0, 1, 90, 5]);
+    assert!(strolls_to(run, at(450.0, 259.808), true), "{run:?}");
+    // The last roll of 0 beyond the band's far bound takes the band's walk instead.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, false, &plain, vec![0, 0, 1, 90, 0]),
+        Some(Pursues::KeepsBand(at(330.0, 0.0)))
+    );
+    // Its target fighting it and no cast (a second roll of 1), a third roll of 2: its group's
+    // marks set to 0 and the band's walk, with no last roll; with no group, the walk alone.
+    let mut guard = anducars_guard(Some(7));
+    assert_eq!(
+        decide(&mut guard, true, &plain, vec![0, 0, 1, 2]),
+        Some(Pursues::KeepsBand(at(330.0, 0.0)))
+    );
+    assert_eq!(guard.takes_call(), Some(Call::Unmarks));
+    assert_eq!(guard.takes_call(), None);
+    let mut guard = anducars_guard(None);
+    decide(&mut guard, true, &plain, vec![0, 0, 1, 2]);
+    assert_eq!(guard.takes_call(), None);
+    // A mark set to 0 runs no specials: it fights hand to hand.
+    let mut guard = anducars_guard(Some(7));
+    guard.unmark();
+    assert_eq!(guard.mark(), 0);
+    assert_eq!(decide(&mut guard, false, &plain, vec![0, 1, 0, 5]), None);
+}
+
+#[test]
+fn the_demon_prince_calls_its_group_and_runs_about_its_target_where_a_member_is_near() {
+    use crate::spawning::Script;
+    let prince = |group| {
+        let mut prince = Mind::new(at(0.0, 0.0), 0x1, (true, false), group, SPEEDS, (185, 2));
+        prince.fighting = true;
+        prince.level = 10;
+        prince
+    };
+    let reach = reach_f32(prince(None).size(), SIZE);
+    let counted = |near| CastSight {
+        group: GroupSight {
+            near,
+            ..GroupSight::default()
+        },
+        ..hornets_cast(0, (0, false), false)
+    };
+    let decide = |prince: &mut Mind, d: f32, near: u32, rolls: Vec<u32>| {
+        prince.cast(
+            &hornets_sight(d, false),
+            &counted(near),
+            || true,
+            &mut Script::new(rolls),
+        )
+    };
+    let fan = Some(Pursues::Casts {
+        spell: casts::FAN_OF_FLAMES,
+        variant: 0,
+    });
+    // Beyond its reach and 30: its fan by a coin of 0, calling its group's members.
+    let far = reach + 31.0;
+    let mut grouped = prince(Some(3));
+    assert_eq!(decide(&mut grouped, far, 1, vec![0]), fan);
+    assert_eq!(grouped.takes_call(), Some(Call::Members));
+    // A coin of 1: it stands where it counted a member, and fights hand to hand where none.
+    assert_eq!(
+        decide(&mut prince(Some(3)), far, 1, vec![1]),
+        Some(Pursues::Faces)
+    );
+    let mut alone = prince(None);
+    assert_eq!(decide(&mut alone, far, 0, vec![1]), None);
+    assert_eq!(alone.takes_call(), None);
+    // Within them, none counted, hand to hand; one counted, a run 280 about its target, to stand
+    // 3 decisions.
+    assert_eq!(decide(&mut prince(None), reach, 0, vec![]), None);
+    let mut grouped = prince(Some(3));
+    let run = decide(&mut grouped, reach, 2, vec![180]);
+    assert!(strolls_to(run, at(reach - 280.0, 0.0), true), "{run:?}");
+    assert_eq!(grouped.stands, casts::PRINCE_RUN_STANDS);
+}
+
+#[test]
+fn the_princes_guards_leave_far_off_and_take_their_place_by_the_first_member() {
+    use crate::spawning::Script;
+    let guard = || {
+        let mut guard = Mind::new(at(0.0, 0.0), 0x1, (true, false), Some(4), SPEEDS, (205, 2));
+        guard.fighting = true;
+        guard.level = 10;
+        guard
+    };
+    let reach = reach_f32(guard().size(), SIZE);
+    let plain = hornets_cast(0, (0, false), false);
+    let decide = |guard: &mut Mind, sight: Pursuit, cast: &CastSight| {
+        guard.cast(&sight, cast, || true, &mut Script::new(vec![0]))
+    };
+    // Beyond seven reaches from a target that fights nothing, more than nine tenths whole, it
+    // leaves its fight; whole to nine tenths, or its target fighting, it fights on.
+    let far = |health| Pursuit {
+        health: Some(health),
+        ..hornets_sight(7.0 * reach + 1.0, false)
+    };
+    let idle = CastSight {
+        target_idle: true,
+        ..plain
+    };
+    let mut leaving = guard();
+    assert_eq!(
+        decide(&mut leaving, far((95, 100)), &idle),
+        Some(Pursues::GivesUp)
+    );
+    assert!(!leaving.fighting);
+    assert_eq!(decide(&mut guard(), far((90, 100)), &idle), None);
+    assert_eq!(decide(&mut guard(), far((95, 100)), &plain), None);
+    // Farther than twice its reach, the third of its group's list: to its place by the first
+    // member at that member's gait, to stand 25 decisions.
+    let first = Member {
+        at: at(-500.0, 0.0),
+        facing: at(1.0, 0.0),
+        runs: false,
+    };
+    let placed = |index| CastSight {
+        group: GroupSight {
+            index,
+            members: 3,
+            first: Some(first),
+            near: 0,
+        },
+        ..plain
+    };
+    let place = casts::princes_guard_place(first.at, first.facing, 2, guard().size());
+    let beyond = 2.0 * reach + 1.0;
+    let mut walking = guard();
+    assert_eq!(
+        decide(&mut walking, hornets_sight(beyond, false), &placed(Some(2))),
+        Some(Pursues::Strolls(place, false))
+    );
+    assert_eq!(walking.stands, casts::PLACE_WALK_STANDS);
+    // At its place it turns as that member faces, to stand 10.
+    let there = Pursuit {
+        here: place,
+        hero: place + at(beyond, 0.0),
+        ..hornets_sight(beyond, false)
+    };
+    let mut turning = guard();
+    assert_eq!(
+        decide(&mut turning, there, &placed(Some(2))),
+        Some(Pursues::TurnsAs(first.facing))
+    );
+    assert_eq!(turning.stands, casts::PLACE_TURN_STANDS);
+    // Not in its list, the first itself, alone, or within twice its reach: hand to hand.
+    assert_eq!(
+        decide(&mut guard(), hornets_sight(beyond, false), &placed(None)),
+        None
+    );
+    assert_eq!(
+        decide(&mut guard(), hornets_sight(beyond, false), &plain),
+        None
+    );
+    assert_eq!(
+        decide(
+            &mut guard(),
+            hornets_sight(2.0 * reach, false),
+            &placed(Some(2))
+        ),
+        None
+    );
 }
 
 #[test]
@@ -2041,6 +2284,9 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
     let found = CastSight {
         ranged_target: false,
         leap: Some(to),
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
         ..hornets_cast(0, (0, false), false)
     };
     let none = hornets_cast(0, (0, false), false);
@@ -2347,6 +2593,9 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     // At 500: no cage (0), its cast (1), its deadline's roll (0), the fireball (1 of 3).
     let mut rolls = Script::new(vec![0, 1, 0, 1]);
@@ -2426,6 +2675,9 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     // At 500 with no deadline, no cast (0) and staying (0 of 2), each turns, then by a roll of
     // four the god faces its target on 0 alone and Anducar's copy on all but 0; a black
@@ -2517,6 +2769,9 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     let decide = |mage: &mut Mind, sight: &Pursuit, level, rolls: Vec<u32>| {
         mage.cast(sight, &cast(level), || true, &mut Script::new(rolls))
@@ -2656,6 +2911,9 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         striker: None,
         armed: false,
         leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
     };
     // No cage (0), no cast (0), no stay by its roll (1), its stay beyond 400 (0 of 3).
     let mut rolls = Script::new(vec![0, 0, 1, 0]);
@@ -8400,4 +8658,230 @@ fn the_spider_leaps_at_its_target_within_twice_its_reach_and_else_fights_hand_to
     );
     // Farther, the melee decides.
     assert_eq!(decide(2.0 * reach + 1.0, vec![]), None);
+}
+
+/// A target `d` along the grid's x from a creature at (1000, 700), the two away from the origin.
+fn shifted(d: f32, targeted: bool) -> Pursuit {
+    Pursuit {
+        here: at(1000.0, 700.0),
+        hero: at(1000.0 - d, 700.0),
+        ..hornets_sight(d, targeted)
+    }
+}
+
+#[test]
+fn anducars_guard_measures_from_where_it_stands_and_renews_or_clears_its_deadline() {
+    use crate::spawning::Script;
+    let plain = hornets_cast(0, (0, false), false);
+    let decide = |guard: &mut Mind, sight: &Pursuit, cast: &CastSight, rolls: Vec<u32>| {
+        guard.cast(sight, cast, || true, &mut Script::new(rolls))
+    };
+    let fire = Some(Pursues::Casts {
+        spell: casts::GUARDS_FIRE,
+        variant: 0,
+    });
+    // Its fire renews its deadline from the moment's whole second, 50, by the roll 0.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(
+            &mut guard,
+            &hornets_sight(600.0, false),
+            &plain,
+            vec![0, 1, 0, 5]
+        ),
+        fire
+    );
+    let renewed = 50.0 + f64::from(casts::deadline(10, false, 0, 0));
+    assert!(
+        (guard.cast_deadline - renewed).abs() < 1e-9,
+        "{}",
+        guard.cast_deadline
+    );
+    // Two hostiles listed: its cage's roll is of six, 8 a 2 there.
+    let crowded = CastSight {
+        hostiles: 2,
+        ..plain
+    };
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(
+            &mut guard,
+            &hornets_sight(600.0, false),
+            &crowded,
+            vec![8, 0, 5]
+        ),
+        fire
+    );
+    // A deadline more than 100 s ahead of the moment goes to 0; 100 s or less stays.
+    for (deadline, kept) in [(200.0, 0.0), (150.0, 150.0), (120.0, 120.0)] {
+        let mut guard = anducars_guard(None);
+        guard.cast_deadline = deadline;
+        assert_eq!(
+            decide(
+                &mut guard,
+                &hornets_sight(600.0, false),
+                &plain,
+                vec![0, 0, 0, 5]
+            ),
+            Some(Pursues::Faces)
+        );
+        assert_eq!(guard.cast_deadline, kept, "{deadline}");
+    }
+    // 300 from its target off the origin: its run's point at 0 degrees is its own place, so it
+    // turns; at 90 degrees it runs, and the last roll of 0 keeps that walk within the band's
+    // far bound.
+    let near = shifted(300.0, false);
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, &near, &plain, vec![0, 0, 0, 0, 5]),
+        Some(Pursues::Faces)
+    );
+    let mut guard = anducars_guard(None);
+    let run = decide(&mut guard, &near, &plain, vec![0, 0, 0, 90, 0]);
+    assert!(strolls_to(run, at(700.0, 1000.0), true), "{run:?}");
+    // Its third roll there takes the band's wait, as 300 lies within the band.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, &shifted(300.0, true), &plain, vec![0, 0, 1, 2]),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(guard.band_waits, casts::BAND_WAITS);
+    // The 547th of its list: 65,580 degrees, 60 once whole turns are taken off.
+    let far_listed = CastSight {
+        group: GroupSight {
+            index: Some(546),
+            members: 547,
+            ..GroupSight::default()
+        },
+        ..plain
+    };
+    let mut guard = anducars_guard(Some(7));
+    let run = decide(
+        &mut guard,
+        &hornets_sight(600.0, false),
+        &far_listed,
+        vec![0, 0, 1, 90, 5],
+    );
+    assert!(strolls_to(run, at(750.0, 259.808), true), "{run:?}");
+}
+
+#[test]
+fn the_prince_and_its_guards_measure_from_where_they_stand_to_their_bounds() {
+    use crate::spawning::Script;
+    let creature = |kind, group| {
+        let mut mind = Mind::new(at(0.0, 0.0), 0x1, (true, false), group, SPEEDS, (kind, 2));
+        mind.fighting = true;
+        mind.level = 10;
+        mind
+    };
+    let plain = hornets_cast(0, (0, false), false);
+    // The prince within its reach and 30 of its target off the origin, a member counted: a run
+    // 280 about its target.
+    let mut prince = creature(185, Some(3));
+    let reach = reach_f32(prince.size(), SIZE);
+    let counted = CastSight {
+        group: GroupSight {
+            near: 1,
+            ..GroupSight::default()
+        },
+        ..plain
+    };
+    let run = prince.cast(
+        &shifted(reach, false),
+        &counted,
+        || true,
+        &mut Script::new(vec![180]),
+    );
+    assert!(
+        strolls_to(run, at(1000.0 - reach - 280.0, 700.0), true),
+        "{run:?}"
+    );
+    // A prince's guard: off the origin within twice its reach it fights hand to hand.
+    let guard = || creature(205, Some(4));
+    let reach = reach_f32(guard().size(), SIZE);
+    let decide = |guard: &mut Mind, sight: Pursuit, cast: &CastSight| {
+        guard.cast(&sight, cast, || true, &mut Script::new(vec![0]))
+    };
+    let first = Member {
+        at: at(-500.0, 0.0),
+        facing: at(1.0, 0.0),
+        runs: false,
+    };
+    let placed = |members| CastSight {
+        group: GroupSight {
+            index: Some(2),
+            members,
+            first: Some(first),
+            near: 0,
+        },
+        ..plain
+    };
+    assert_eq!(
+        decide(&mut guard(), shifted(2.0 * reach, false), &placed(3)),
+        None
+    );
+    // Nearly whole at a target that fights nothing, it leaves its fight beyond seven reaches only.
+    let idle = CastSight {
+        target_idle: true,
+        ..plain
+    };
+    for d in [6.0 * reach, 7.0 * reach] {
+        let sight = Pursuit {
+            health: Some((95, 100)),
+            ..hornets_sight(d, false)
+        };
+        assert_eq!(decide(&mut guard(), sight, &idle), None, "{d}");
+    }
+    // A list of two takes its place.
+    let place = casts::princes_guard_place(first.at, first.facing, 2, guard().size());
+    let beyond = 2.0 * reach + 1.0;
+    assert_eq!(
+        decide(&mut guard(), hornets_sight(beyond, false), &placed(2)),
+        Some(Pursues::Strolls(place, false))
+    );
+    // 10 from its place, as rounded, it walks there still.
+    let ten = Pursuit {
+        here: place + at(10.0, 0.0),
+        hero: place + at(10.0 + beyond, 0.0),
+        ..hornets_sight(beyond, false)
+    };
+    assert_eq!(
+        decide(&mut guard(), ten, &placed(3)),
+        Some(Pursues::Strolls(place, false))
+    );
+}
+
+#[test]
+fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
+    // docs/re/ai.md, "The dispatch and the common ground" (#4687): the teleport sets the AI's
+    // state 0, its sub-state 0, so that the creature leaves its fight until a look or its timer
+    // wakes it and its idle handler takes its target up again.
+    let senses = |seen| Senses {
+        hero_size: SIZE,
+        dt: 0.01,
+        seen,
+        here: Spot::default(),
+        hero: at(300.0, 0.0),
+        hero_moves: false,
+        hero_held: false,
+        takes_on: true,
+        walking: false,
+        sliding: false,
+        flight: false,
+        foes: &[],
+        listed: &[],
+        own: 0.0,
+        ranked: false,
+        fellow_fights: false,
+    };
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, false), None, SPEEDS, (76, 8));
+    assert!(mind.sent_at());
+    assert!(mind.fighting());
+    let mut rng = Rng::of(50, 40, 8);
+    mind.teleported();
+    assert!(!mind.fighting());
+    let thought = mind.think(&senses(false), |_| true, || false, |_| true, &mut rng);
+    assert!(!thought.attacks && !mind.fighting());
+    let thought = mind.think(&senses(true), |_| true, || false, |_| true, &mut rng);
+    assert!(thought.attacks && mind.fighting());
 }

@@ -1559,6 +1559,14 @@ fn the_arts_spark_by_their_classes() {
     assert_eq!(sparks_of(1017), Some((Sparks::Sera, SparksAt::Root)));
     assert_eq!(sparks_of(1074), Some((Sparks::Vamp, SparksAt::Neck)));
     assert_eq!(sparks_of(1068), Some((Sparks::Dark, SparksAt::Neck)));
+    // The Dark Elf's kick lights the night under its target, every other under its striker
+    // (#4708).
+    assert!(sparks_lit_at_struck(1068));
+    assert!(
+        ![1067, 1060, 1072, 1059]
+            .into_iter()
+            .any(sparks_lit_at_struck)
+    );
     // The jumps of the Gladiator and the Vampiress, the throw and the spells, none.
     assert_eq!(sparks_of(1003), None);
     assert_eq!(sparks_of(1032), None);
