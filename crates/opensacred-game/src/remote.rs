@@ -141,9 +141,12 @@ fn logs(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
     ))
 }
 
-/// `world.mutate_components`, Bevy's own once its entity is found: `bevy_remote` 0.20.0 takes the
+/// `world.mutate_components`, Bevy's own once its entity is found: `bevy_remote` 0.20 takes the
 /// entity with `World::entity_mut`, which panics on one despawned (a sector unloaded under the
 /// client), where its other methods answer `ENTITY_NOT_FOUND`, as this does.
+/// Bevy's fix, bevyengine/bevy#26438, makes this redundant: the test
+/// `bevys_own_mutate_components_still_panics_on_an_entity_that_is_gone` fails once a release
+/// carries it.
 fn mutate_components(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
     let BrpMutateComponentsParams { entity, .. } = parse_some(params.clone())?;
     if world.get_entity(entity).is_err() {
@@ -621,6 +624,42 @@ mod tests {
 
     use super::*;
     use crate::game::AppState;
+
+    /// The reason for the game's own [`mutate_components`]: Bevy's panics on an entity that is
+    /// gone. This fails once the Bevy in use carries bevyengine/bevy#26438 and answers an error.
+    #[test]
+    fn bevys_own_mutate_components_still_panics_on_an_entity_that_is_gone() {
+        let mut world = World::new();
+        world.init_resource::<AppTypeRegistry>();
+        world
+            .resource::<AppTypeRegistry>()
+            .write()
+            .register::<Transform>();
+        let gone = world.spawn(Transform::default()).id();
+        world.despawn(gone);
+        let params = json!({
+            "entity": gone,
+            "component": "bevy_transform::components::transform::Transform",
+            "path": ".translation",
+            "value": [1.0, 2.0, 3.0],
+        });
+        let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            process_remote_mutate_components_request(In(Some(params)), &mut world)
+        }));
+        let panic = match answer {
+            Ok(answer) => panic!(
+                "Bevy's world.mutate_components answers an entity that is gone itself \
+                 ({answer:?}): remove the game's own `mutate_components`, its registration in \
+                 `RemoteControlPlugin`, this test and docs/10 §8's paragraph on it (#4843)"
+            ),
+            Err(panic) => panic,
+        };
+        let message = panic.downcast_ref::<String>().map(String::as_str);
+        assert!(
+            message.is_some_and(|message| message.contains("despawned")),
+            "not the panic of a despawned entity: {message:?}"
+        );
+    }
 
     #[test]
     fn the_mouse_reaches_the_window_events_that_the_picking_reads() {
