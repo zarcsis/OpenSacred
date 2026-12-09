@@ -2151,6 +2151,9 @@ fn end(
         if cast.begun {
             commands.entity(entity).remove::<Casting>();
             mind.cast_ends();
+            if mind.thinks.turns_to_hero() {
+                mind.takes_hero();
+            }
         }
     }
 }

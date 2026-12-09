@@ -1128,6 +1128,13 @@ pub struct Mind {
     /// ([`Self::keeps_mages_band`]).
     #[serde(default)]
     band_waits: u8,
+    /// What its last decision asks of its group's list ([`Self::takes_call`]).
+    #[serde(skip)]
+    call: Option<Call>,
+    /// Whether it takes the hero for its target as its cast ends, or at once where its decision
+    /// dropped the cast's order ([`Self::turns_to_hero`]; Anducar's guard's `+0x110`).
+    #[serde(default)]
+    hero_after_cast: bool,
     /// In melee: whether it walks to its place about the hero for this tick (the sub-state 5),
     /// and then at a run.
     placing: Option<bool>,
@@ -1306,6 +1313,8 @@ impl Mind {
             cast_ordered: false,
             banding: false,
             band_waits: 0,
+            call: None,
+            hero_after_cast: false,
             placing: None,
             stepped: false,
             comes: 0,
@@ -2435,6 +2444,25 @@ impl Mind {
         self.mirrors = 0;
     }
 
+    /// What its last decision asks of its group's list, taken once ([`Call`]).
+    pub fn takes_call(&mut self) -> Option<Call> {
+        self.call.take()
+    }
+
+    /// Whether it takes the hero for its target now, as its cast ends or at once where its
+    /// decision dropped the cast's order (Anducar's guard's `+0x110`, `0x4DB0B4`–`0x4DB10C`,
+    /// `0x51D041`–`0x51D076`); taken once.
+    pub fn turns_to_hero(&mut self) -> bool {
+        std::mem::take(&mut self.hero_after_cast)
+    }
+
+    /// Its mark set to 0 by Anducar's guard's third roll (`0x4DB1AB`–`0x4DB24C`): it runs no
+    /// specials from then on but a boss's or a champion's keep-back, until its type is set again
+    /// (docs/re/ai.md, "The other marks").
+    pub fn unmark(&mut self) {
+        self.phase = Some(0);
+    }
+
     /// Stopped as the player's hero falls knocked down, as each of the hero's near hostiles is
     /// (`0x54E6D0(1, 0)` on each of `0xAD3CE0`, `0x56E366`–`0x56E8CC`; docs/re/fight.md, "A
     /// knock-down"): it leaves its fight and stands, the AI's state 0, until its timer or the
@@ -2511,7 +2539,9 @@ impl Mind {
         let mage = casts::mark_8(self.creature);
         let own = casts::own_mark(self.creature);
         let shot = casts::coming_on(self.creature);
-        let caster = mark_1.is_some() || dragon || demon || mage || own.is_some() || shot.is_some();
+        // A mark set to 0 takes the default, the keep-back aside (`0x4D51D8`–`0x4D51E0`).
+        let caster = self.phase != Some(0)
+            && (mark_1.is_some() || dragon || demon || mage || own.is_some() || shot.is_some());
         let goblin = self.mark() == casts::GOBLINS_MARK;
         // A boss or a champion that casts nothing may keep back ([`Self::keeps_back`], #2563).
         if !caster && !goblin && !cast.elite {
@@ -2978,12 +3008,11 @@ impl Mind {
             mind.cast_deadline = cast.now.floor()
                 + f64::from(casts::deadline(mind.level, cast.elite, cast.hostiles, roll));
         };
-        // The plant cage of the mark 8, or the guard's fire on the same path.
-        if matches!(
-            own,
-            OwnMark::IceDruid | OwnMark::PrincesGuard | OwnMark::AnducarsGuard
-        ) && cast.at_hero
-        {
+        if own == OwnMark::AnducarsGuard {
+            return self.anducars_guard(sight, cast, clear, rng);
+        }
+        // The plant cage of the mark 8 (Anducar's guard's fire on the same path, below).
+        if matches!(own, OwnMark::IceDruid | OwnMark::PrincesGuard) && cast.at_hero {
             let roll = rng.below(4 + cast.hostiles);
             if casts::cages(
                 self.creature,
@@ -2993,9 +3022,6 @@ impl Mind {
                 (cast.held, clear()),
             ) {
                 renew(self, rng.below(3));
-                if own == OwnMark::AnducarsGuard {
-                    return casts(casts::GUARDS_FIRE);
-                }
                 return Some(hold(casts::CAGE, cast.uncaged, rng));
             }
         }
@@ -3013,7 +3039,8 @@ impl Mind {
             | OwnMark::Dryad
             | OwnMark::Trapper
             | OwnMark::DarkElves
-            | OwnMark::GenericArts => None,
+            | OwnMark::GenericArts
+            | OwnMark::AnducarsGuard => None,
             // A flower spits, leaps or stands beyond its melee, and fights in it (#2226).
             OwnMark::Flower => {
                 if casts::flower_melee(d, reach) {
@@ -3082,22 +3109,193 @@ impl Mind {
                 let roll = rng.below(3);
                 casts::gods_child_casts(d, reach, (roll, rng.below(4))).and_then(casts)
             }
-            OwnMark::Prince => {
-                casts::prince_casts(d, reach, rng.below(2)).then_some(Pursues::Casts {
+            OwnMark::Prince => self.prince(sight, cast, rng),
+            OwnMark::PrincesGuard => self.princes_guard(sight, cast),
+        }
+    }
+
+    /// The demon prince's decision (`0x4D8385`–`0x4D8656`): in a group it calls its members
+    /// ([`Call::Members`]); beyond its reach and 30 it casts its fan of flames by a coin, else
+    /// stands where it counted a member near ([`GroupSight::near`]) and fights hand to hand where
+    /// none; within them it fights hand to hand where none, and else runs about its target, to
+    /// stand [`casts::PRINCE_RUN_STANDS`] decisions. Its mode is 0 at each decision, so that its
+    /// answer 0 is the plain melee's.
+    fn prince(
+        &mut self,
+        sight: &Pursuit,
+        cast: &CastSight,
+        rng: &mut impl Dice,
+    ) -> Option<Pursues> {
+        let (here, target) = (sight.here, sight.hero);
+        let d = (target - here).length();
+        let reach = reach_f32(self.size(), sight.hero_size);
+        if self.group.is_some() {
+            self.call = Some(Call::Members);
+        }
+        let counted = cast.group.near > 0;
+        if casts::prince_far(d, reach) {
+            if rng.below(2) == 0 {
+                return Some(Pursues::Casts {
                     spell: casts::FAN_OF_FLAMES,
                     variant: 0,
-                })
+                });
             }
-            OwnMark::AnducarsGuard => {
-                let roll = rng.below(3);
-                if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
-                    renew(self, rng.below(3));
-                    return casts(casts::GUARDS_FIRE);
-                }
-                None
-            }
-            OwnMark::PrincesGuard => None,
+            return counted.then_some(Pursues::Faces);
         }
+        if !counted {
+            return None;
+        }
+        self.stands = casts::PRINCE_RUN_STANDS;
+        Some(Self::runs(target, casts::PRINCE_RUN, rng))
+    }
+
+    /// Anducar's guard's decision (`0x4DAD41`–`0x4DB4B2`), a copy of the mark 8's whose spell is
+    /// its fire: a move counted; its fire at its plant cage's path; its band's entry and its walk;
+    /// its fire by the mark 8's rolls, after which it fights the hero where its target follows
+    /// the hero ([`Self::turns_to_hero`]); where its target fights it, by a third roll, its
+    /// group's marks set to 0 ([`Call::Unmarks`]) and the band's walk; else a run about its
+    /// target, at its index's angle in its group's list ([`casts::guard_run_degrees`]), or a turn.
+    /// Each of these ends in a roll of [`casts::GUARD_ANSWERS`] whose 0 answers 0: the band's walk,
+    /// its run's walk going on near its target, or its fire's order dropped, the guard standing a
+    /// tick or two before it decides again.
+    fn anducars_guard(
+        &mut self,
+        sight: &Pursuit,
+        cast: &CastSight,
+        mut clear: impl FnMut() -> bool,
+        rng: &mut impl Dice,
+    ) -> Option<Pursues> {
+        let (here, target) = (sight.here, sight.hero);
+        let d = (target - here).length();
+        let passed = cast.now >= self.cast_deadline;
+        let renew = |mind: &mut Self, roll: u32| {
+            mind.cast_deadline = cast.now.floor()
+                + f64::from(casts::deadline(mind.level, cast.elite, cast.hostiles, roll));
+        };
+        let fire = Pursues::Casts {
+            spell: casts::GUARDS_FIRE,
+            variant: 0,
+        };
+        // It counts a move under the special mode (`0x4DAD4D`–`0x4DAD64`).
+        self.band_moves = self.band_moves.saturating_add(1);
+        let decided = 'decided: {
+            if cast.at_hero {
+                let roll = rng.below(4 + cast.hostiles);
+                if casts::cages(
+                    self.creature,
+                    d,
+                    (roll, cast.hostiles),
+                    (self.level, cast.target_level),
+                    (cast.held, clear()),
+                ) {
+                    renew(self, rng.below(3));
+                    break 'decided fire;
+                }
+            }
+            if casts::mage_leaves_band(d, self.cast_ordered, self.band_moves) {
+                break 'decided self.band_answer(sight);
+            }
+            if sight.walk.is_some() {
+                break 'decided Pursues::Faces;
+            }
+            // Its moves go back to 0, and a deadline more than 100 s ahead to 0
+            // (`0x4DAF56`–`0x4DAFF3`).
+            self.band_moves = 0;
+            if self.cast_deadline > cast.now + casts::GUARD_DEADLINE_RESET {
+                self.cast_deadline = 0.0;
+            }
+            let roll = rng.below(3);
+            if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
+                self.cast_ordered = true;
+                renew(self, rng.below(3));
+                self.hero_after_cast = cast.target_led;
+                break 'decided fire;
+            }
+            if sight.targeted && rng.below(3) == 2 {
+                if self.group.is_some() {
+                    self.call = Some(Call::Unmarks);
+                }
+                return Some(self.band_answer(sight));
+            }
+            let bound = casts::mage_stays_bound(passed);
+            if casts::mage_stays(rng.below(bound), d, clear()) {
+                break 'decided Pursues::Faces;
+            }
+            self.stands = casts::MAGE_RUN_STANDS;
+            let degrees = casts::guard_run_degrees(cast.group.index, rng.below(360));
+            let angle = f32::from(u16::try_from(degrees % 360).unwrap_or(0)).to_radians();
+            let point = target + Spot::new(angle.cos(), angle.sin()) * casts::GUARD_RUN;
+            if (point - here).length() <= casts::GUARD_RUN_NEAR {
+                break 'decided Pursues::Faces;
+            }
+            break 'decided Pursues::Strolls(point, self.class != 5);
+        };
+        if rng.below(casts::GUARD_ANSWERS) != 0 {
+            return Some(decided);
+        }
+        Some(match decided {
+            // The fire's order dropped: it stands its state 6 out, a tick within its band and two
+            // beyond, and then fights again (`0x51CFD0`).
+            Pursues::Casts { .. } => {
+                self.band_waits = if casts::band_walks(d, self.creature) {
+                    2
+                } else {
+                    1
+                };
+                Pursues::Faces
+            }
+            // Its run's walk goes on nearer than the band's far bound (`0x4E1CC6`–`0x4E1DC2`).
+            Pursues::Strolls(..) if d <= casts::BAND_FAR => decided,
+            _ => self.band_answer(sight),
+        })
+    }
+
+    /// A prince's guard's decision beyond its cage (`0x4DA3CE`–`0x4DA908`): far from a target that
+    /// fights nothing and nearly whole, it leaves its fight; farther than twice its reach, in a
+    /// group of more than one whose first member is another, it walks to its place by that member
+    /// ([`casts::princes_guard_place`]) at that member's gait, or nearer than
+    /// [`casts::PLACE_NEAR`] to it turns as that member faces; else it fights hand to hand.
+    fn princes_guard(&mut self, sight: &Pursuit, cast: &CastSight) -> Option<Pursues> {
+        let (here, target) = (sight.here, sight.hero);
+        let d = (target - here).length();
+        let reach = reach_f32(self.size(), sight.hero_size);
+        let whole = sight
+            .health
+            .is_some_and(|(current, most)| casts::nearly_whole(current, most));
+        if d > casts::PRINCES_GUARD_LEAVES * reach && cast.target_idle && whole {
+            self.leaves_fight();
+            return Some(Pursues::GivesUp);
+        }
+        let group = cast.group;
+        if d <= casts::PRINCES_GUARD_PLACES * reach || group.members < 2 {
+            return None;
+        }
+        let (first, index) = (group.first?, group.index?);
+        let place = casts::princes_guard_place(first.at, first.facing, index, self.size());
+        if (place - here).length().round() < casts::PLACE_NEAR {
+            self.stands = casts::PLACE_TURN_STANDS;
+            return Some(Pursues::TurnsAs(first.facing));
+        }
+        self.stands = casts::PLACE_WALK_STANDS;
+        Some(Pursues::Strolls(place, first.runs))
+    }
+
+    /// The band's walk that an answer 0 under the special mode takes (`0x4E1393`–`0x4E14F9`, the
+    /// sub-states 1 and 2): walking, it faces its target as it goes; where [`casts::band_walks`],
+    /// it walks to [`casts::BAND_POINT`] from its target; else it stands [`casts::BAND_WAITS`]
+    /// ticks more before its next decision.
+    fn band_answer(&mut self, sight: &Pursuit) -> Pursues {
+        let (here, target) = (sight.here, sight.hero);
+        let d = (target - here).length();
+        if sight.walk.is_some() {
+            return Pursues::Faces;
+        }
+        if !casts::band_walks(d, self.creature) {
+            self.band_waits = casts::BAND_WAITS;
+            return Pursues::Faces;
+        }
+        self.banding = true;
+        Pursues::KeepsBand(target + (here - target).unit() * casts::BAND_POINT)
     }
 
     /// A magician's band (the mark 8's at `0x4D6203`, the ice druid's alike at `0x4D7C3C`), this
@@ -3113,17 +3311,7 @@ impl Mind {
         if !casts::mage_leaves_band(d, self.cast_ordered, self.band_moves) {
             return None;
         }
-        if sight.walk.is_some() {
-            return Some(Pursues::Faces);
-        }
-        if !casts::band_walks(d, self.creature) {
-            self.band_waits = casts::BAND_WAITS;
-            return Some(Pursues::Faces);
-        }
-        self.banding = true;
-        Some(Pursues::KeepsBand(
-            target + (here - target).unit() * casts::BAND_POINT,
-        ))
+        Some(self.band_answer(sight))
     }
 
     /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), its stands counted down
@@ -4404,6 +4592,47 @@ fn hold(spell: u16, uncaged: bool, rng: &mut impl Dice) -> Pursues {
     }
 }
 
+/// A member of a caster's group as the caster sees it: where it stands, its facing along the
+/// grid, a unit, and whether its gait is a run (`+0x1F8`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Member {
+    /// Where it stands.
+    pub at: Spot,
+    /// Its facing along the grid, a unit.
+    pub facing: Spot,
+    /// Whether its gait is a run.
+    pub runs: bool,
+}
+
+/// What a caster sees of its group's list (the script manager's map `0xAB4490`; docs/re/ai.md,
+/// "The group's list"), which Anducar's guard, the demon prince and the prince's guards read
+/// (#4650, #4667, #4668).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GroupSight {
+    /// Its index in its group's list, from 0, none where the list holds it not.
+    pub index: Option<usize>,
+    /// The members of its list, itself among them.
+    pub members: usize,
+    /// The list's first member where that is another, alive or not.
+    pub first: Option<Member>,
+    /// Its list's members within [`casts::PRINCE_CALLS`] of it that live and are hostile to the
+    /// hero, itself among them.
+    pub near: u32,
+}
+
+/// What a caster's decision asks of its group's list ([`Mind::takes_call`]), which the game
+/// carries out once the tick's decisions are made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// The demon prince's event `0x100` at the local hero to each member within
+    /// [`casts::PRINCE_CALLS`] of it that lives, is hostile to the hero and fights nothing
+    /// (`0x4D8385`–`0x4D8656`).
+    Members,
+    /// Anducar's guard's third roll: the mark of each member of its list, its own among them,
+    /// set to 0 ([`Mind::unmark`], `0x4DB1AB`–`0x4DB24C`).
+    Unmarks,
+}
+
 /// What a caster sees beyond its [`Pursuit`] ([`Mind::cast`], #1852).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CastSight {
@@ -4470,6 +4699,12 @@ pub struct CastSight {
     /// A dryad's point to leap to near its target, of the search a decision makes
     /// ([`casts::leap_point`], #2566), none where none fits or it is no dryad of `0x20E` near.
     pub leap: Option<Spot>,
+    /// Its group's list as it sees it.
+    pub group: GroupSight,
+    /// Whether its target is a creature that follows the local hero (`+0x251`), not the hero.
+    pub target_led: bool,
+    /// Whether its target fights nothing (`0x4EB890` of 0).
+    pub target_idle: bool,
 }
 
 /// A hornet's flank (`0x4D89F2`, #2562): the point `50·((id & 3) + 8)` from the hero at `hero`
@@ -4622,7 +4857,8 @@ pub struct Walking {
 /// What a creature fighting the hero does next ([`Mind::pursue`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Pursues {
-    /// Too far from the hero, or a larva with no straight way to it, it leaves the fight.
+    /// Too far from the hero, a larva with no straight way to it, or a prince's guard far from
+    /// its target that fights nothing, it leaves the fight.
     GivesUp,
     /// Wounded, it runs to the point.
     Flees(Spot),
@@ -4670,6 +4906,9 @@ pub enum Pursues {
     HoldsTurned { spell: u16, onto: casts::Turned },
     /// A caster stands facing its target, or walks on.
     Faces,
+    /// A prince's guard at its place turns at once to face along the grid's direction, its group's
+    /// first member's facing (`0x44DBF0`, #4668).
+    TurnsAs(Spot),
     /// A caster walks to the point of its band.
     KeepsBand(Spot),
     /// A caster goes to the point about its target, at a run or not.
