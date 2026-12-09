@@ -8290,3 +8290,35 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
     assert_eq!(mage.band_moves, 0);
     assert!(rolls.taken() > 0);
 }
+
+#[test]
+fn the_spider_leaps_at_its_target_within_twice_its_reach_and_else_fights_hand_to_hand() {
+    // docs/re/ai.md, "The other marks": the spider 71 of the mark `0x40`.
+    use crate::spawning::Script;
+    let spider = || {
+        let mut spider = Mind::new(at(0.0, 0.0), 0x1, (true, false), None, SPEEDS, (71, 2));
+        spider.fighting = true;
+        spider.level = 5;
+        spider
+    };
+    let reach = reach_f32(spider().size(), SIZE);
+    let decide = |d: f32, rolls: Vec<u32>| {
+        spider().cast(
+            &hornets_sight(d, false),
+            &hornets_cast(0, (0, false), false),
+            || true,
+            &mut Script::new(rolls),
+        )
+    };
+    // At twice its reach: ten times the line along x, the y's part of 0 a roll of 70 less 50,
+    // then its spin.
+    assert_eq!(
+        decide(2.0 * reach, vec![70, 0, 30, 15]),
+        Some(Pursues::Hops {
+            velocity: [20.0 * reach, 200.0],
+            spin: [-15.0, 15.0, 0.0],
+        })
+    );
+    // Farther, the melee decides.
+    assert_eq!(decide(2.0 * reach + 1.0, vec![]), None);
+}

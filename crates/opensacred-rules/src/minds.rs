@@ -2938,6 +2938,15 @@ impl Mind {
                 let art = casts::generic_art(self.creature, rng.below(2));
                 return Some(self.ordered_art(art));
             }
+            // Within twice the reach of the two the spider leaps at its target; farther, the
+            // melee decides (`0x4D7660`–`0x4D78E2`).
+            OwnMark::Spider => {
+                if d > casts::SPIDER_LEAPS_WITHIN * reach {
+                    return None;
+                }
+                let (velocity, spin) = casts::spider_leap(here, target, rng);
+                return Some(Pursues::Hops { velocity, spin });
+            }
             // It walks on or stands in one decision of three, leaves its fight where it has no
             // straight line to the hero, and within twice its reach hides by a coin or while the
             // hero attacks it (`0x4D9789`). Each decides again at its next tick, its count set under
@@ -3005,7 +3014,8 @@ impl Mind {
             | OwnMark::Dryad
             | OwnMark::Trapper
             | OwnMark::DarkElves
-            | OwnMark::GenericArts => None,
+            | OwnMark::GenericArts
+            | OwnMark::Spider => None,
             // A flower spits, leaps or stands beyond its melee, and fights in it (#2226).
             OwnMark::Flower => {
                 if casts::flower_melee(d, reach) {
@@ -4689,6 +4699,10 @@ pub enum Pursues {
     ThrowsDaggers { more: u8 },
     /// A dryad leaps to the point by the art 1003 (#2566).
     Leaps(Spot),
+    /// The spider 71 leaps at its target, thrown from the world's height
+    /// [`casts::SPIDER_LEAP_HEIGHT`] at the velocity on the ground `velocity` and the rise
+    /// [`casts::SPIDER_LEAP_RISE`], spinning by `spin` (#4686).
+    Hops { velocity: [f32; 2], spin: [f32; 3] },
     /// A larva hides from its target (#2562): it runs to the first of [`casts::HIDE_TRIES`] points
     /// [`casts::HIDES_AT`] from it, from the angle `from` in degrees by [`casts::HIDE_STEP`], that
     /// it may stand on, with no straight line from its target and a path to it; with none it

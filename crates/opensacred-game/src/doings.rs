@@ -169,6 +169,9 @@ pub struct Doing {
     leaps: Option<crate::creature_arts::Leaps>,
     #[entities]
     volley: Option<crate::creature_arts::Volley>,
+    /// The spider's leap (#4686).
+    #[entities]
+    hops: Option<crate::spider_leaps::Hops>,
     /// The spells' states (#3767): a creature changed into an animal, an animal's change, the
     /// hero's water form and teleport, a spell's shield waiting, and the Dwarf's frenzy, the
     /// Vampiress's bloodlust and a levelling that waits for its first fight.
@@ -241,6 +244,7 @@ impl Doing {
             ordered: saved::<crate::creature_arts::Ordered>(world, entity, &at),
             makes: saved::<crate::creature_arts::Makes>(world, entity, &at),
             leaps: saved::<crate::creature_arts::Leaps>(world, entity, &at),
+            hops: saved::<crate::spider_leaps::Hops>(world, entity, &at),
             volley: saved::<crate::creature_arts::Volley>(world, entity, &at),
             changed: crate::spells::saved_changed(world, entity, &at),
             changeling: saved::<crate::spells::Changeling>(world, entity, &at),
@@ -312,6 +316,7 @@ impl Doing {
         put::<crate::creature_arts::Ordered>(&mut creature, self.ordered, &at);
         put::<crate::creature_arts::Makes>(&mut creature, self.makes, &at);
         put::<crate::creature_arts::Leaps>(&mut creature, self.leaps, &at);
+        put::<crate::spider_leaps::Hops>(&mut creature, self.hops, &at);
         put::<crate::creature_arts::Volley>(&mut creature, self.volley, &at);
         put::<crate::spells::Changeling>(&mut creature, self.changeling, &at);
         put::<crate::spells::Unseen>(&mut creature, self.unseen, &at);
@@ -562,6 +567,7 @@ pub const SAVED: &[&str] = &[
     "opensacred_game::creature_arts::Ordered",
     "opensacred_game::creature_arts::Makes",
     "opensacred_game::creature_arts::Leaps",
+    "opensacred_game::spider_leaps::Hops",
     "opensacred_game::creature_arts::Volley",
     "opensacred_game::spells::Changed",
     "opensacred_game::spells::Changeling",
