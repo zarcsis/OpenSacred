@@ -1303,7 +1303,9 @@ The turn comes before the first run reads the class of what she holds (`0x546F80
   A creature's tick runs its AI's state (`0x5375C0`, the table at `0x539DE4`) and then the executor of its action whatever that state is (the table at `0x539E20`, the action 9 calling `0x5038F0` at `0x539988`), so that the refused art's sub-state 1 runs at the next tick.
   That run with no clip queued (`+0x214` 0) sets the sub-state 2 (`0x503B52`), or with a combo running goes to the combo's next step (`0x4FE870`), and the run after ends the action (`0x503AA4`–`0x503B04`, its heading set for 1020 as above): nothing struck and no regeneration started.
   The refusal plays and queues no clip, so `+0x214` holds what was queued before it; `0x593320`, which plays a clip, clears it.
-  With a clip queued from before and no blend under way (`+0x241` 0), the run instead measures the clip in play (`+0x48`) and goes to the art's case of the sub-state 1 (the switch at `0x503CF6`): 1020's (`0x504F37`) starts its regeneration and strikes about her, 1013's and 1054's (`0x504D29`) strike by her hand's socket, run after run until the queued clip begins (**hypothesis** for the play: the path is read, but whether an order reaches it, her stance queued behind a shot's clip still playing, is not seen).
+  With a clip queued from before and no blend under way (`+0x241` 0), the run instead measures the clip in play (`+0x48`) and goes to the art's case of the sub-state 1 (the switch at `0x503CF6`).
+  There 1020's case (`0x504F37`) starts its regeneration and strikes about her, and 1013's and 1054's (`0x504D29`) strike by her hand's socket, run after run until the queued clip begins.
+  That path is a **hypothesis** for the play: it is read, but whether an order reaches it, her stance queued behind a shot's clip still playing, is not seen.
 - **1021 (`GUI_MOVE_DOPPELGAENGER`)**, of no class, only ends and starts its regeneration here.
 
 ### The Gladiator's
