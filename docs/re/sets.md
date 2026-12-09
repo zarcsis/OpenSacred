@@ -2,7 +2,7 @@
 
 What wearing pieces of an item set gives the hero in Sacred Gold 2.28, and what its tooltip says of it.
 Read 2026-11-01 for #1727 by code: the disassembly of `0x5711F0`, `0x571710` (its 65 cases, jump table `0x578DC0`) and the recomputation `0x5796A0`, and an emulation of `0x571710` in Unicorn (the PE image at its base, `bin/Balance.bin` at `0xAD4490`, a fake stats block and creature, every set 1 to 70 at every count 0 to 10 and every difficulty 0 to 4, in both modes; the callees that write the stats or the text stubbed and recorded, the arithmetic run natively).
-**Confirmed** by code and the emulation unless marked otherwise; nothing here is seen in the running original yet, but set 3's flag at four pieces (docs/re/interface.md, "The labels on Alt").
+**Confirmed** by code and the emulation unless marked otherwise; a claim seen in the running original says so.
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
 Implemented in `opensacred-game` (`knock_down`, `script_attacks`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
@@ -415,13 +415,20 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 `0x4E1058` and `0x519A64`, which the scans took for readers of `0x40` and `0x80`, test the word's second byte (`test ch, 0x40`, `test ah, 0x80`): they read `0x4000` and `0x8000`, the rows of sets 58 and 59 (**confirmed** by code).
 
-**Set 46's teleport** (**confirmed** by code; not seen):
+**Set 46's teleport** (**confirmed** by code; **seen** where marked):
 
 - The teleport's act (the spell 1, `0x522742`; docs/re/arts.md, "The Mage's other spells") looks at its bearer's order's target where it is an object of an id above 16 (`0x522784`) and his stats' `+0x148` bit `0x1` is set (`0x52278F`).
+  **Seen**: the five pieces (the types 7664 to 7668) set the bit, read at the act (docs/re/evidence/sets.md, "Set 46's teleport at a champion, a boss and an ogre").
 - Such a target must be a creature (`0x5227B3`, a cast to `cCreature`), no boss (`+0x1F4` bit `0x80000`), no champion (`+0x2B8` bit `0x40`) and of no big type (`0x426CB0`).
   A target that fails ends the act at once (`0x522CC1`): nothing moves and no sight is made, and the bearer's regeneration of the spell, started at the act's head (`0x5225E0`–`0x5225F5`), runs on.
+  **Seen** at a champion and a boss of the goblin warriors (76) and at an ogre (39): the act went from `0x5227C5` to `0x522CC1` in its frame, neither the bearer nor the target moved, no sight of the teleport showed, and the spell had 19.3 to 19.5 s of its 20 s to run 0.6 s after the order, then ran down (docs/re/evidence/sets.md, "Set 46's teleport at a champion, a boss and an ogre").
+- What a refused order shows is the cast's alone, which comes before the act: the bearer's clip, the ring at his feet and the sound `MAGE_TELEPORT` 2023 at him (the cast `0x51E110`; docs/re/sound.md, "Spells and arts").
+  **Seen**: 2023 played 0.2 s before the act, as at a teleport to a point of the ground, and nothing more of the bearer's or of the act's in the next 5 s (docs/re/evidence/sets.md, "Set 46's teleport at a champion, a boss and an ogre").
+- The act's head adds the spell's time to every spell of the bearer, each held to its own time (docs/re/arts.md, "The regeneration"), so that his other spells wait as after any cast.
+  **Seen**: the fireball (5) had 4.3 to 4.5 s of its 5 s to run 0.6 s after a refused order (docs/re/evidence/sets.md, "Set 46's teleport at a champion, a boss and an ogre").
 - For an admitted creature the act gives the order to that creature, its `+0x10` the bearer's id and its target 0, and runs again as that creature's (`0x5227F9` to `0x522808`); the bearer does not move.
 - That run reads the creature's level of the spell 1 (`0x580A10` at `0x5225DB`): its entry's level and bonus where it holds the spell, else `⌊level/5⌋ + 1` (docs/re/arts.md, "A creature's arts"); so `v₀` is `80 + 10·L` at most 200 of that `L`.
+  **Seen**: two goblin warriors of level 5 holding no art (`L` 2, so at most 990 units, 18.4 cells), 6 cells from the bearer, landed 17 and 18 cells from him along the line, short of the 20.3 cells that the bearer's level 3 of the spell would give even without its bonus; he did not move (docs/re/evidence/sets.md, "Set 46's teleport at a champion, a boss and an ogre").
   It starts the creature's own regeneration of the spell (`0x582850`, `0x562470` on its stats), and its sights' clocks run at the creature's cast rate (its `+0x3E6` times 0.01).
 - Its steps start at the bearer's place (`0x5228F0` to `0x522929`), along the line from the bearer to the order's point (`0x522868` to `0x522892`), for a caster above 16 whose order's `+0x10` is a player's hero.
   The order's point is the cell under the cursor near the creature (docs/re/arts.md, "The right button"); a caster that is no player is not stopped there (`0x522A7E`).
