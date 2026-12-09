@@ -1507,17 +1507,16 @@ impl Placed {
 }
 
 /// The sector whose first coming after a load brings the creature `entity` back, where that is
-/// not the sector it stands in (#4061): a fill's creature comes back with the sector that filled
-/// it, which keeps it as it goes ([`Kept::gone`]), and an `Enter`'s with its own sector, which
-/// makes it again where it stood ([`entered_again`]), wherever either walked; none for a kept one,
-/// which comes back with the sector it stood in ([`Npcs::remember`], #2453), and for one of no
-/// placement.
+/// not the sector it stands in (#4061): an `Enter`'s comes back with its own sector, which makes it
+/// again where it stood ([`entered_again`]), wherever it walked; none for a placed one, kept or a
+/// fill's, which comes back with the sector it stood in ([`Npcs::remember`], #2453;
+/// [`Kept::gone`]), and for one of no placement.
 pub(crate) fn brought_back_with(
     world: &bevy::prelude::World,
     entity: Entity,
 ) -> Option<(u32, u32)> {
-    if let Some(placed) = world.get::<Placed>(entity) {
-        return matches!(placed.source, Source::Filled(_)).then_some(placed.at);
+    if world.get::<Placed>(entity).is_some() {
+        return None;
     }
     let Remakes(placement) = world.get::<Remakes>(entity)?;
     let side = u32::try_from(SIDE).ok()?;
@@ -1545,9 +1544,9 @@ enum Source {
     /// A `CreateNPC` of the start script or of a sector's `Init`, the placement of that index:
     /// placed once, it keeps where it stands and its health, and a killed one does not come back.
     Kept(usize),
-    /// A creature that a sector's fill made: the sector keeps it while it lives, and puts it back
-    /// at its next coming in while the region that filled last is its own (`0x4954C0`,
-    /// `0x4939F0`, [`Kept::enter`]).
+    /// A creature that a sector's fill made: the sector it stands in keeps it as that goes, while
+    /// it lives, and puts it back at its next coming in while the region that filled last is its
+    /// own (`0x4954C0`, `0x4939F0`, [`Kept::enter`]).
     Filled(Box<Placement>),
 }
 
@@ -1570,6 +1569,12 @@ impl Stood {
     fn lies(&self) -> bool {
         self.health.current == 0
     }
+
+    /// The sector of its cell.
+    fn sector(&self) -> (u32, u32) {
+        let side = u32::try_from(SIDE).unwrap_or(64);
+        (self.cell.0 / side, self.cell.1 / side)
+    }
 }
 
 /// What became of the placed creatures ([`Placed`]) that went with their sectors.
@@ -1585,7 +1590,7 @@ struct Kept {
     /// The kept placements spawned, living somewhere: not placed again while they are.
     #[serde(serialize_with = "crate::saves::sorted::set")]
     out: HashSet<usize>,
-    /// The living creatures of each sector's fills that went with it.
+    /// The living creatures of the fills that stood in each sector as it went.
     #[serde(serialize_with = "crate::saves::sorted::map")]
     filled: HashMap<(u32, u32), Vec<(Placement, Stood)>>,
     /// The sectors that kept a time, keeping a fill's living creature as they went (`+0x59C`).
@@ -1755,13 +1760,15 @@ impl Kept {
                 self.went.insert(*index, stood);
             }
             Source::Filled(placement) => {
-                // Kept with its sector while it lives, which keeps a time then (`0x4954C0`).
+                // Kept while it lives with the sector it stood in, not the one that filled it,
+                // which keeps a time then (`0x4954C0`, `0x495664`).
                 if let Some(stood) = stood.filter(|stood| !stood.lies()) {
+                    let sector = stood.sector();
                     self.filled
-                        .entry(placed.at)
+                        .entry(sector)
                         .or_default()
                         .push(((**placement).clone(), stood));
-                    self.times.insert(placed.at);
+                    self.times.insert(sector);
                 }
             }
         }
@@ -7633,8 +7640,7 @@ fn keep(
     // One that stood in another sector's cell, walked or teleported there, comes back with that
     // sector (#2453): the prince's company of quest 55 in the catacombs' hideout.
     if let (Source::Kept(index), Some(stood)) = (&placed.source, stood) {
-        let side = u32::try_from(SIDE).unwrap_or(64);
-        let sector = (stood.cell.0 / side, stood.cell.1 / side);
+        let sector = stood.sector();
         let filed = npcs
             .by_sector
             .get(&sector)

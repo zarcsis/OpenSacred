@@ -1849,6 +1849,40 @@ fn a_body_that_its_dialogue_holds_lies_again_where_it_fell() {
 }
 
 #[test]
+fn a_fills_creature_that_walked_out_is_kept_by_the_sector_it_stood_in() {
+    let rabbit = Placed {
+        at: (49, 39),
+        source: Source::Filled(Box::new(Placement {
+            model: "rabbit".to_owned(),
+            ..Placement::default()
+        })),
+    };
+    // It walked from 49,39 into 50,39, and went with that one.
+    let stood = Stood {
+        marked: false,
+        cell: (3205, 2518),
+        layer: 0,
+        heading: 0.0,
+        health: fight::Health {
+            current: 30,
+            most: 30,
+            level: 2,
+        },
+    };
+    let mut kept = Kept::default();
+    assert!(kept.enter((49, 39), Some(2), 0.0, |_| 2).fill);
+    kept.gone(&rabbit, Some(stood));
+    // The sector that filled it kept no time, and fills anew; the one it stood in puts it back
+    // and fills nothing.
+    let filled = kept.enter((49, 39), Some(2), 0.0, |_| 2);
+    assert!(filled.fill && filled.back.is_empty());
+    let stood_in = kept.enter((50, 39), Some(2), 0.0, |_| 2);
+    assert!(!stood_in.fill);
+    assert_eq!(stood_in.back.len(), 1);
+    assert_eq!(stood_in.back[0].1, stood);
+}
+
+#[test]
 fn a_sector_fills_anew_once_another_region_filled() {
     let stood = |x| Stood {
         marked: false,
@@ -1893,7 +1927,7 @@ fn a_sector_fills_anew_once_another_region_filled() {
     assert_eq!(enter(&mut kept, here), (0, false));
     // Another region's sector fills, dropping what the region 2 kept and its time; back in
     // the region 2, the sector fills anew, and so does one whose creature had been kept.
-    let near = (50, 40);
+    let near = (50, 39);
     kept.gone(&rabbit(near), Some(stood(3205)));
     assert_eq!(enter(&mut kept, there), (0, true));
     assert_eq!(enter(&mut kept, here), (0, true));
@@ -4947,8 +4981,8 @@ fn a_save_keeps_the_doings_of_the_creatures_that_the_loads_sectors_bring_back() 
         at,
         source: Source::Filled(Box::default()),
     };
-    // A fill's creature and an `Enter`'s, each come near from a sector beyond the load's,
-    // which brings them back as it comes in.
+    // A fill's creature come near from a sector beyond the load's, which comes back with the
+    // sector it stands in, and an `Enter`'s, which its own sector brings back as it comes in.
     world.spawn((Named(Id::Born(1)), mind(), filled((5, 5)), near));
     let entered = Placement {
         cell: (5 * 64 + 3, 7),
@@ -4960,8 +4994,8 @@ fn a_save_keeps_the_doings_of_the_creatures_that_the_loads_sectors_bring_back() 
         Remakes(Box::new(entered)),
         near,
     ));
-    // A kept one, which comes back where it stood, and a fill's of the hero's sector beyond
-    // the load's sectors, which comes back with its sector.
+    // A kept one, which comes back where it stood, and a fill's of the hero's sector that walked
+    // beyond the load's sectors, which comes back with the sector it stands in there.
     world.spawn((
         Named(Id::Placed(3)),
         mind(),
@@ -4976,7 +5010,7 @@ fn a_save_keeps_the_doings_of_the_creatures_that_the_loads_sectors_bring_back() 
     let doings = crate::doings::gather(&mut world, &mut Refs::default());
     assert_eq!(
         doings.owners().collect::<Vec<_>>(),
-        [Id::Hero, Id::Placed(3), Id::Born(4)]
+        [Id::Hero, Id::Placed(3), Id::Born(1)]
     );
 }
 
