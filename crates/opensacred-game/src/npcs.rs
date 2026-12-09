@@ -1225,9 +1225,6 @@ fn hands(items: &[(u8, Option<u8>)]) -> Vec<Option<Hand>> {
 
 /// The items of `worn` that a weapon set's halves hold, each of its `gear`, in its half's hand:
 /// the half 0 the left, the half 1 the right (`0x6E1690`, #3964).
-// Not followed (#4762): the original moves a left hand's item whose model lacks
-// `Bone_weapon_02` into an empty right hand (`0x5555F3`) and writes the kind 1 into its type's
-// record (`0x555611`).
 fn in_halves(worn: &[Worn], gear: &HashMap<u32, Gear>) -> Vec<InHand> {
     worn.iter()
         .filter_map(|worn| {
@@ -5360,6 +5357,19 @@ struct Arming {
 }
 
 impl Npcs {
+    /// Whether the item `item` put in a left hand goes into an empty right hand where its model
+    /// lacks the left hand's socket ([`moves_right`]).
+    pub(crate) fn moves_right(&self, item: u32) -> bool {
+        self.gear
+            .get(&item)
+            .is_some_and(|gear| moves_right(gear.kind))
+    }
+
+    /// The model of the item `item`'s type.
+    pub(crate) fn model_of(&self, item: u32) -> Option<&str> {
+        self.gear.get(&item)?.model.as_deref()
+    }
+
     /// Whether the model of `npc` has a clip of the slot `slot`.
     pub(crate) fn has_slot(&self, npc: &Npc, slot: u16) -> bool {
         self.slots
@@ -9298,9 +9308,26 @@ pub struct Equip {
 /// spawn of an item's scene still queued then panics on its despawned root (#488).
 const SETTLES: u8 = 4;
 
+/// The left hand's socket of an item's model, whose lack moves a weapon put in the left hand into
+/// an empty right hand (`0x5555D7`; [`moves_right`]).
+const LEFT_SOCKET: &str = "Bone_weapon_02";
+
 /// The models' bone 0, the skeleton's root (docs/02 §4.2), which the join takes for a bone that
 /// a model lacks (`0x44C670`; docs/re/equipment.md, "The bones").
 const ROOT_BONE: &str = "__Root";
+
+/// Whether a type of the weapon kind `kind` goes into an empty right hand from the left where its
+/// model lacks [`LEFT_SOCKET`] (`0x555300` at `0x5555D7`–`0x55560B`): one of a `Weapon.pak`
+/// record, of no ranged kind ([`RANGED`], `0x427ED0`), its kind left as its record gives it
+/// (docs/decisions/items.md, "Left hand's weapon moved without the kind's write").
+fn moves_right(kind: Option<u8>) -> bool {
+    kind.is_some_and(|kind| !RANGED.contains(&kind))
+}
+
+/// Whether the model `gltf` has the left hand's socket ([`LEFT_SOCKET`]).
+pub(crate) fn has_left_socket(gltf: &Gltf, nodes: &Assets<GltfNode>) -> bool {
+    pose(gltf, nodes, LEFT_SOCKET).is_some()
+}
 
 /// The bones that join an item to its holder (`0x555300`, `0x401AE0`): the item's socket for its
 /// hand, the holder's own socket of that name if its skeleton has one, else its hand, and for a
@@ -9415,19 +9442,34 @@ fn own_bone(
 
 /// Attaches each NPC's equipment, once its scene is ready and the item's glTF and its scene are
 /// loaded: the item's socket bone (see [`bones`]) goes onto the NPC's own bone that holds it
-/// ([`own_bone`]). An item whose model lacks its socket is not drawn. The item's scene is spawned
+/// ([`own_bone`]), a weapon in the left hand whose model lacks [`LEFT_SOCKET`] in the right where
+/// the holder holds nothing there ([`moves_right`]), still on the left hand's bone where its
+/// skeleton has no `Bone_weapon_01` (`0x5555F3`–`0x55571A`). The item's scene is spawned
 /// only once it is loaded, so that it spawns at once: a spawn put off to a later frame panics in
 /// Bevy's spawner when its holder is despawned meanwhile, as a hero's is by a new game started at
 /// once (#488).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, grouped"
+)]
 pub fn equip(
     mut commands: Commands,
     mut npcs: Query<(Entity, &mut Equipment)>,
-    gltfs: Res<Assets<Gltf>>,
-    worlds: Res<Assets<WorldAsset>>,
-    nodes: Res<Assets<GltfNode>>,
+    (gltfs, worlds, nodes, data): (
+        Res<Assets<Gltf>>,
+        Res<Assets<WorldAsset>>,
+        Res<Assets<GltfNode>>,
+        Option<Res<Npcs>>,
+    ),
     (children, names, pieces): (Query<&Children>, Query<&Name>, Query<(), With<Piece>>),
+    held: Query<(&Piece, &models::OrderedWith)>,
 ) {
+    let in_right = |piece: &Piece| piece.hand == Hand::Right && piece.mount == Mount::Hand;
     for (npc, mut equipment) in &mut npcs {
+        let right_held = equipment.0.iter().any(|item| in_right(&item.piece))
+            || held
+                .iter()
+                .any(|(piece, with)| with.0 == npc && in_right(piece));
         equipment.0.retain_mut(|item| {
             if !item.ready {
                 return true;
@@ -9463,7 +9505,30 @@ pub fn equip(
                 bevy::log::debug!("npcs: {npc} wears {}", piece.id());
                 return false;
             }
+            // A weapon in the left hand whose model lacks its socket goes into an empty right hand
+            // (`0x5555F3`–`0x55560B`): it hangs by its `Bone_weapon_01` on the holder's own, else
+            // on the left hand's bone, as the original's attach goes on with the bone the left
+            // hand gave (docs/decisions/items.md, "Left hand's weapon moved without the kind's write").
+            let moved = item.piece.hand == Hand::Left
+                && item.piece.mount == Mount::Hand
+                && !right_held
+                && data
+                    .as_deref()
+                    .is_some_and(|data| data.moves_right(item.piece.item))
+                && !has_left_socket(gltf, &nodes);
+            if moved {
+                bevy::log::debug!(
+                    "npcs: {npc}'s {} lacks {LEFT_SOCKET} and goes into its empty right hand",
+                    item.piece.item
+                );
+                item.piece.hand = Hand::Right;
+            }
             let (socket, own, holder) = bones(item.piece.hand, item.piece.mount);
+            let holder = if moved {
+                bones(Hand::Left, Mount::Hand).2
+            } else {
+                holder
+            };
             // A bone that a model lacks is its bone 0, its root, which the join takes as it takes
             // a socket (`0x44C670`, Granny's search of a name; #3964): a great axe or a hammer
             // whose model has no `Bone_weapon_01` hangs by its root from a right hand.

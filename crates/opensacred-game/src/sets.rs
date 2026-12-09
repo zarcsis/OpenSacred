@@ -704,26 +704,67 @@ fn put_sound() -> crate::sfx::Play {
 
 /// Puts the selected set's items into the hero's hands as they change (`sdk_EQUIP`): its arms
 /// made anew with them, the hero stopped where the class of what it holds changes (`0x54E6D0`),
-/// but by its hurled weapon ([`Hurled`]).
+/// but by its hurled weapon ([`Hurled`]). A set chosen puts its half 0 in first, its right hand
+/// empty, so that a weapon there whose model lacks the left hand's socket goes into the right and
+/// the half 1's into the left, and the bar's draw writes the hands back, the set's halves swapped
+/// (`0x6E1690`, `0x5555D7`; docs/decisions/items.md, "Left hand's weapon moved without the kind's
+/// write"); its model loads first where it is not in.
 #[expect(
     clippy::too_many_arguments,
+    clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
 )]
 fn arm(
-    sets: Option<Res<WeaponSets>>,
+    sets: Option<ResMut<WeaponSets>>,
     maker: Option<Res<crate::arsenal::Maker>>,
     npcs: Option<Res<crate::npcs::Npcs>>,
     tables: Option<Res<Tables>>,
     mut rearms: MessageWriter<crate::arsenal::Rearm>,
     mut hurled: MessageReader<Hurled>,
     mut bodies: Query<&mut crate::hero::Body>,
-    mut held: Local<Option<([Option<Dropped>; HALVES], u8)>>,
+    mut held: Local<Option<([Option<Dropped>; HALVES], u8, usize)>>,
+    (assets, gltfs, nodes, mut loading): (
+        Res<AssetServer>,
+        Res<Assets<bevy::gltf::Gltf>>,
+        Res<Assets<bevy::gltf::GltfNode>>,
+        Local<Option<(u32, Handle<bevy::gltf::Gltf>)>>,
+    ),
 ) {
     let thrown = hurled.read().count() > 0;
-    let (Some(sets), Some(maker), Some(npcs)) = (sets, maker, npcs) else {
+    let (Some(mut sets), Some(maker), Some(npcs)) = (sets, maker, npcs) else {
         return;
     };
-    let hands = sets.halves[sets.selected].clone();
+    let selected = sets.selected;
+    let chosen = held
+        .as_ref()
+        .is_some_and(|(_, _, before)| *before != selected);
+    if let Some(left) = sets.halves[selected][0].as_ref().map(|left| left.item)
+        && chosen
+        && npcs.moves_right(left)
+        && let Some(model) = npcs.model_of(left)
+    {
+        if loading.as_ref().is_none_or(|(item, _)| *item != left) {
+            *loading = Some((left, assets.load(model.to_owned())));
+        }
+        let Some((_, handle)) = loading.as_ref() else {
+            return;
+        };
+        match gltfs.get(handle) {
+            Some(gltf) => {
+                if !crate::npcs::has_left_socket(gltf, &nodes) {
+                    info!("sets: the half 0's {left} lacks its socket; the set's halves swap");
+                    sets.halves[selected].swap(0, 1);
+                }
+            }
+            // Its model still loading, the set waits for it.
+            None if !matches!(assets.load_state(handle), bevy::asset::LoadState::Failed(_)) => {
+                return;
+            }
+            None => {}
+        }
+    }
+    *loading = None;
+    let hands = sets.halves[selected].clone();
     // An item with its sockets filled holds its values with theirs (#1661); each in its half's
     // hand (#3964).
     let items: Vec<(u8, u32, Option<fight::ItemValues>)> = hands
@@ -737,13 +778,14 @@ fn arm(
             _ => (half, item.item, item.values),
         })
         .collect();
-    let Some((before, class)) = held.clone() else {
+    let Some((before, class, _)) = held.clone() else {
         // The game's start: the hero holds its first set's items as its template does.
         let (class, _) = maker.arms(&npcs, &items);
-        *held = Some((hands, class));
+        *held = Some((hands, class, selected));
         return;
     };
     if before == hands {
+        *held = Some((hands, class, selected));
         return;
     }
     let (now, mut arms) = maker.arms(&npcs, &items);
@@ -764,7 +806,7 @@ fn arm(
             body.stop();
         }
     }
-    *held = Some((hands, now));
+    *held = Some((hands, now, selected));
 }
 
 /// The taskbar's weapon sets.
