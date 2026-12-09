@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-20 (#215).
 The record formats are in [docs/02 §7.3](../02-data-formats.md#73-the-opcode-space-141-and-113); the record walker in [docs/re/netscript.md](netscript.md).
 Status: **confirmed** on the code and on the trees' listings unless marked otherwise.
-Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `scripts`) and `opensacred-rules` (`fight`, `spawning`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `scripts`, `sectors`) and `opensacred-rules` (`fight`, `spawning`) (generated from the code's citations of this note).
 
 ## The sectors' functions
 
@@ -28,9 +28,23 @@ What they hold:
 - `Enter`: the sector's `SpawnValues`, its villagers and animals (1,764 `CreateNPC` records and `CreateObj` records), made again at every `Enter`, its `MakeGroup` rules and its `FillSector` records.
 
 `FillSector`'s creature maker `0x480D40` (its one caller is `0x47E6A8`) marks a creature made during an `Enter` with `+0x2B8` bit `0x80` and `+0x14` bit `0x80000000` (`0x4811B7`), and `CreateNPC` (`0x482510`) marks its own with `+0x14` bit `0x80000000` alone (`0x485022`); the objects made during an `Enter` carry `+0x14` bit `0x10000000` too (seen in the original, #1103).
-The exit handler (`0x4954C0`) first empties the sector record's list of kept creatures (`+0x5A0`), then destroys each object of the sector (its `+0x18`, `0x495664`) that carries one of these marks, keeping first, as a record of `0x30` bytes in the list, each living creature of `+0x2B8` bit `0x80` (its type, `+0x1F4`, `+0x200`, `+0x249`, `+0x2B7`, its three items, its place, side, level and `+0x2B6`) and the time at `+0x59C`; the objects of no mark, an `Init`'s and the start script's, stay (all **confirmed** by code 2026-10-26, #1103).
+The maker's object takes that bit from `sdk_CREATE`'s last argument, which the maker gives the interpreter's `Enter` byte (`0x480DE1`; the bit set at `0x5FB695`).
+For a dryad ghost (the type 1162, docs/re/effects.md, "The dryad ghost") the maker returns the ghost's dummy at `0x4812FD`, past the marks of `0x4811AE`–`0x4811BE`, and the ghost's event `0xA6` makes that dummy with the argument 0 (`0x5A597F`): the dummy carries none of the three marks, the ghost object the bit `0x10000000` alone.
+
+The exit handler (`0x4954C0`) first empties the list of kept creatures (`+0x5A0`) of the leaving sector's record (`0x634970` at the sector's first cell), then walks every object of the object manager from the id 17 on (`0x5FE6D0`, `0x5FE000`), the players' heroes below it left out.
+An object is the leaving sector's by where it stands as the sector leaves: in the world (`+0x14` bit 2 clear), its own `+0x18`, the sector's word of the object's position, is the leaving sector's (`0x495664`, against `0x6342C0` at the sector's first cell, `0x4955C9`).
+Every move of an object (`0x5FCCB0`) writes that word for its new place (`sdk_SECTOR_RESOLVE`, `0x635C40`), so that an object that walks, or is carried, out of the sector that made it belongs to the sector it stands in from its first step there.
+No trace of the sector that made an object counts: the exit reads neither a creature's home (`+0x2B9`, a position with its sector's word, which its maker sets, docs/re/ai.md) nor the object manager's lists of each sector's objects (its `+0x10`), which each move keeps by the place too (`0x5FCB70`).
+An object out of the world (`+0x14` bit 2) counts as the leaving sector's at every sector's exit, whatever its word, where its query `0x52` answers other than 0: a creature's `+0x200` bit 1 (`0x55D260`), every other class 0 (what sets that bit is not read).
+Of its objects the exit destroys (`0x5FC8B0`, `sdk_DESTROY` at `0x495E7B`) each that carries one of the three marks, each creature's body that has no dialogue and lacks `+0x1F4` bit `0x2000` (`0x4956D2`–`0x4956F1`; docs/re/ai.md, "The kept body's bit"), and each object of the types 771, 787, 810 to 813, 876 to 879, 881, 882 and 884 to 886 (`0x495711`).
+It spares a creature whose master is a player (`+0x251` 1 to 16, `0x4956AE`), an object of `+0x14` bit 1 (`0x495687`; `CreateObj`'s `Take:`, docs/re/containers.md, "The contents (`FillChest`)"), a player's horse or boat (`0x4266F0`, the type 1879, `0x55C630` 1 to 16; `0x4957E6`–`0x49582D`), whose marks it clears, and an effect whose system has a flag of `0x1200` (`0x5B69D0`).
+Before it destroys a living creature of `+0x2B8` bit `0x80` it keeps it, in a game of one player (`0x182EBEC` 0), as a record of `0x30` bytes in the leaving sector's list (its type, `+0x1F4`, `+0x200`, `+0x249`, `+0x2B7`, its three items, its place, side, level and `+0x2B6`) and writes the time at `+0x59C`; a horse's rider (`+0x1EC`) is kept and destroyed with it.
+That creature is one of a health (`+0x4D8`) above 1 (`0x495848`) and alive (`0x549080`), with a further test of `+0x4D4` and the type (`0x426A80`, `0x49585A`) not read.
 The time is the real clock in milliseconds that the respawn's gate reads too (below, "The respawn's gate"), written as each creature is kept (`0x495A12`, the one store of `+0x59C` in the exit handler by a scan of the stores at that displacement), so that an exit that keeps none leaves the time of an earlier one as it was (**confirmed** by code 2026-11-25, #3786).
-So an `Enter`'s `CreateNPC`s are destroyed as their sector leaves and made again by its next `Enter`, and only the fills' living creatures come back.
+The other objects of the sector stay: an `Init`'s and the start script's living creatures and objects, and a dryad ghost's living dummy, among them.
+At any sector's exit it also destroys each object of the types above that lies in a sector not about the hero (the sector record's `+0x30` bit `0x800` clear, `0x634840`; `0x495D7F`–`0x495DC4`), whatever sector leaves.
+So a fill's creature that has walked from the sector that filled it into a neighbour is the neighbour's: the neighbour's exit keeps it in the neighbour's list with the neighbour's time, and the neighbour's next `Enter` makes it again at its place; the exit of the sector that filled it neither keeps nor destroys it.
+So an `Enter`'s `CreateNPC`s are destroyed as the sector they stand in leaves and made again by their own sector's next `Enter`, and only the fills' living creatures come back, each with the sector it stood in.
 Past its gate of the respawn (below, "The respawn's gate"), `FillSector` returns at once where its sector kept a time (`+0x59C` not 0) and the sector's region (`0x622D50`) is the region last filled (`0x94E080`, `0x47CCEC`…`0x47CDEF`); else it empties the sector's list, and where the region is another, the lists and the times of every sector of another region too, takes the region for the last filled, and fills (**confirmed** by code, #1103).
 At the next `Enter`, after the sector's function, `0x4939F0` makes the list's creatures again (below, "The waters' crabs and fish", for a sector of none).
 So a sector whose fills were all killed after one of them had been kept stays without them, its waters' crabs and fish made instead, until a sector of another region is filled.
@@ -41,7 +55,8 @@ Through a save (read 2026-11-25 for #3750, **confirmed** by code and **seen**; d
 So a save made within 300 s of a sector's exit keeps its living fills, which its next `Enter` puts back where they stood, as new objects; a later save drops them, and the sector fills anew at its next `Enter`, with whatever the rolls give.
 The load reads the sectors' information again, which clears the respawn gate's times (below, "The respawn's gate", **seen**).
 The `Init`s' and the start script's creatures are objects that stay as their sectors leave, so a killed one stays dead through a save and a load, as its object does.
-**Seen**: a fill's creature killed by the driver's effect 55 just before its sector left lay dead where it fell after a save and a load in a new run, its object kept (**hypothesis**: a corpse is not among the sector's objects that its exit destroys).
+**Seen**: a fill's creature killed by the driver's effect 55 just before its sector left lay dead where it fell after a save and a load in a new run, its object kept.
+The exit destroys a fill's body that lies in the leaving sector (above), so that body lay in another sector as its own left, or died after the exit (**hypothesis**).
 
 The region last filled (`0x94E080`, 0xFFFF as the program starts, read and written by `FillSector` alone) is no part of the save, so that a load in a new run empties, at its first fill, the lists of every sector of another region than the one filled (**confirmed** by code; not seen: after the first load above, which put the hero in 53,38, the list of 50,38 came back, as it would were the two of one region, which was not read).
 
