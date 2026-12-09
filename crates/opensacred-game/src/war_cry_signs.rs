@@ -97,17 +97,19 @@ pub(crate) fn show(commands: &mut Commands, bearer: Entity, seconds: f32) {
 /// How far from the Dwarf a follower takes his war cry's sign too (`0x5165E4`).
 const SIGN_WITHIN: f32 = 500.0;
 
-/// The war cry's `effects` at half their values, for as long and keyed alike (`0x5163BC` to
-/// `0x5165E4`; docs/re/arts.md, "The Dwarf's", #3431).
+/// The war cry's `effects` as a follower takes them anew: each at half the second's value, for
+/// as long and keyed alike (`0x5163BC` to `0x5165E4`, the values `0x516582`–`0x5165C7`;
+/// docs/re/arts.md, "The Dwarf's", #3431).
 pub(crate) fn halved(
     effects: &[(opensacred_rules::fight::Effect, f32)],
 ) -> Vec<(opensacred_rules::fight::Effect, f32)> {
+    let half = effects.get(1).map_or(0.0, |(second, _)| second.value * 0.5);
     effects
         .iter()
         .map(|&(effect, seconds)| {
             (
                 opensacred_rules::fight::Effect {
-                    value: effect.value * 0.5,
+                    value: half,
                     ..effect
                 },
                 seconds,
@@ -117,7 +119,7 @@ pub(crate) fn halved(
 }
 
 /// Shares the war cry of the Dwarf `hero` standing at `at` with each of his followers, whatever
-/// its distance: its `effects` at half their values, or where an effect keyed by the war cry
+/// its distance: its `effects` [`halved`], or where an effect keyed by the war cry
 /// holds on it, those it holds raised to the cry's whole values (`Effects::raise_keyed`,
 /// `0x516579`); and the sign on one within [`SIGN_WITHIN`] of him; `0x426610` admits every
 /// creature (#3431).
@@ -316,7 +318,7 @@ mod tests {
     use crate::effects::Effects;
 
     #[test]
-    fn a_follower_takes_the_war_cry_at_half_and_one_that_holds_it_raised_to_its_whole_values() {
+    fn a_follower_takes_the_war_cry_at_half_its_second_value_and_one_that_holds_it_raised() {
         let mut world = World::new();
         let hero = world.spawn(GlobalTransform::default()).id();
         let follower = world
@@ -338,8 +340,9 @@ mod tests {
                 .map(|timed| (timed.effect.id, timed.effect.value, timed.left))
                 .collect::<Vec<_>>()
         };
+        // Both at half the second's value.
         share(&mut world, (hero, Vec3::ZERO), &cry);
-        assert_eq!(held(&world), [(1, 0.25, 30.0), (2, 0.3, 30.0)]);
+        assert_eq!(held(&world), [(1, 0.3, 30.0), (2, 0.3, 30.0)]);
         // A second cry while they hold adds none and renews no time: it raises them to its whole
         // values, a lower one left as it is.
         world
