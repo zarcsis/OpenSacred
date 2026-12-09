@@ -7,10 +7,9 @@
 //! glows (`GlyphFire`); the spikes six spikes standing across the temple door, leaning in over its
 //! middle, which grow from the ground in a second and sink back in a second once the scripts
 //! signal them (`DoorSpikes`). None of them lights the world, sounds or darkens by night but the
-//! spikes, lit models as the world's. The start's own spikes end at once, as the original's, and
-//! are never placed (`npcs`, #3049).
-//!
-//! Not followed (#4742): the spikes' shadows.
+//! spikes, lit models as the world's, which cast their shadows at the highest detail alone
+//! (`shadows::Casts`). The start's own spikes end at once, as the original's, and are never placed
+//! (`npcs`, #3049).
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling, RenderLayers};
 use bevy::math::Affine2;
@@ -180,7 +179,10 @@ fn show(
         ResMut<Assets<ModelMaterial>>,
         ResMut<Dice>,
     ),
+    settings: Option<Res<crate::settings::Settings>>,
 ) {
+    // The spikes' shadows at the highest detail alone (`DETAILLEVEL` 2, `0x7C46FD`).
+    let shadowed = crate::settings::detail(settings.as_deref()) == 2;
     for (entity, object) in &objects {
         if !looks.made {
             let Some(data) = data.as_deref() else {
@@ -225,8 +227,13 @@ fn show(
         let shown = if object.kind == DOOR_SPIKES {
             let models = DoorSpikes::spikes()
                 .iter()
-                .filter_map(|_| model(&mut commands, DOOR_SPIKE_MODEL))
-                .map(|model| (model, false))
+                .filter_map(|_| {
+                    let model = model(&mut commands, DOOR_SPIKE_MODEL)?;
+                    if shadowed {
+                        commands.entity(model).insert(crate::shadows::Casts);
+                    }
+                    Some((model, false))
+                })
                 .collect();
             // Its bark in place of the model's own, lit, its depth written (`0x401BD0`,
             // `0x405C90`).
