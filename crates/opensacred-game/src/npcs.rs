@@ -1545,7 +1545,7 @@ enum Source {
     /// placed once, it keeps where it stands and its health, and a killed one does not come back.
     Kept(usize),
     /// A creature that a sector's fill made: the sector it stands in keeps it as that goes, while
-    /// it lives, and puts it back at its next coming in while the region that filled last is its
+    /// it lives, and puts it back at its next coming in while the area that filled last is its
     /// own (`0x4954C0`, `0x4939F0`, [`Kept::enter`]).
     Filled(Box<Placement>),
 }
@@ -1596,7 +1596,7 @@ struct Kept {
     /// The sectors that kept a time, keeping a fill's living creature as they went (`+0x59C`).
     #[serde(serialize_with = "crate::saves::sorted::set")]
     times: HashSet<(u32, u32)>,
-    /// The region whose sector filled last (`0x94E080`).
+    /// The area whose sector filled last (`0x94E080`).
     last: Option<u16>,
     /// The next serial of a creature made in play (`names::Id::Born`, #3755).
     born: u32,
@@ -1607,7 +1607,7 @@ struct Kept {
     /// the respawn's gate's clock, in place of the original's real clock.
     clock: f64,
     /// The sectors that were in the world at a save, whose first coming after its load puts back
-    /// what they kept whatever the gate and the region, as their creatures stood in the world
+    /// what they kept whatever the gate and the area, as their creatures stood in the world
     /// (#3761), as the original's sectors of the bit `0x800` run no `Enter` at a load.
     #[serde(serialize_with = "crate::saves::sorted::set")]
     standing: HashSet<(u32, u32)>,
@@ -1669,27 +1669,27 @@ impl Kept {
         }
     }
 
-    /// What sector `at` does with its fills as it comes in, `filling` its region where it has
-    /// fills, `region_of` another sector's (`FillSector`, `0x47CCEC`…`0x47CDEF`, docs/re/
-    /// spawning.md): within `bound` seconds of its respawn's gate's last pass it fills nothing,
-    /// the creatures it kept coming back and all else as it is (docs/decisions/spawning.md,
-    /// "Respawn's gate as meant"); else the gate passes, and where it kept a time and its region
-    /// filled last, the creatures it kept come back, none where it kept none, and it fills
-    /// nothing; else it fills anew, dropping what it kept, and a region other than the last drops
-    /// what every sector of another region kept, its time and its gate's pass. A sector of no
-    /// fills puts back what it kept (`0x4939F0`).
+    /// What sector `at` does with its fills as it comes in, `filling` its area where it has fills,
+    /// `area_of` another sector's (`FillSector`, `0x47CCEC`…`0x47CDEF`, the sector's information's
+    /// byte `+0xD7`; docs/re/spawning.md, "The sectors' functions"): within `bound` seconds of
+    /// its respawn's gate's last pass it fills nothing, the creatures it kept coming back and all
+    /// else as it is (docs/decisions/spawning.md, "Respawn's gate as meant"); else the gate
+    /// passes, and where it kept a time and its area filled last, the creatures it kept come
+    /// back, none where it kept none, and it fills nothing; else it fills anew, dropping what it
+    /// kept, and an area other than the last drops what every sector of another area kept, its
+    /// time and its gate's pass. A sector of no fills puts back what it kept (`0x4939F0`).
     fn enter(
         &mut self,
         at: (u32, u32),
         filling: Option<u16>,
         bound: f64,
-        region_of: impl Fn((u32, u32)) -> u16,
+        area_of: impl Fn((u32, u32)) -> u16,
     ) -> Entered {
         let back = self.filled.remove(&at).unwrap_or_default();
         if self.standing.remove(&at) {
             return Entered { back, fill: false };
         }
-        let Some(region) = filling else {
+        let Some(area) = filling else {
             return Entered { back, fill: false };
         };
         if self
@@ -1701,15 +1701,15 @@ impl Kept {
             return Entered { back, fill: false };
         }
         self.passed.insert(at, self.clock);
-        if self.times.contains(&at) && self.last == Some(region) {
+        if self.times.contains(&at) && self.last == Some(area) {
             return Entered { back, fill: false };
         }
-        if self.last != Some(region) {
-            bevy::log::debug!("npcs: the region {region} fills after {:?}", self.last);
-            self.filled.retain(|&sector, _| region_of(sector) == region);
-            self.times.retain(|&sector| region_of(sector) == region);
-            self.passed.retain(|&sector, _| region_of(sector) == region);
-            self.last = Some(region);
+        if self.last != Some(area) {
+            bevy::log::debug!("npcs: the area {area} fills after {:?}", self.last);
+            self.filled.retain(|&sector, _| area_of(sector) == area);
+            self.times.retain(|&sector| area_of(sector) == area);
+            self.passed.retain(|&sector, _| area_of(sector) == area);
+            self.last = Some(area);
         }
         Entered {
             back: Vec::new(),
@@ -6951,20 +6951,19 @@ pub fn place(
             );
         }
         // The fills' creatures that went with the sector come back where they stood, or it fills
-        // anew, by the region that filled last (#1107).
+        // anew, by the area that filled last (#1107).
+        let area_of = |sector| u16::from(streamer.area(sector).unwrap_or(0));
         let filling = npcs
             .fills
             .get(&at)
             .is_some_and(|fills| !fills.is_empty())
-            .then(|| quests::region(streamer.area(at).unwrap_or(0)));
+            .then(|| area_of(at));
         let bound = if dungeons.sector(at) {
             npcs.respawns.dungeon
         } else {
             npcs.respawns.open
         };
-        let entered = npcs.kept.enter(at, filling, f64::from(bound), |sector| {
-            quests::region(streamer.area(sector).unwrap_or(0))
-        });
+        let entered = npcs.kept.enter(at, filling, f64::from(bound), area_of);
         bevy::log::debug!(
             "npcs: {at:?} comes in, {} of its fills back, filling {}",
             entered.back.len(),
