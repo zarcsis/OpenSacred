@@ -276,6 +276,8 @@ impl Skin {
     }
 
     /// Takes its bearer's own meshes out of every layer (`out`) or puts them back into theirs.
+    /// They leave by their render layers, not by their visibility, which `models::follow_detail`
+    /// sets again at every frame on the effect's copies (`models::WithEffect`).
     fn unseen(&mut self, commands: &mut Commands, out: bool) {
         if self.unseen == out {
             return;
@@ -677,7 +679,9 @@ fn run(
             skin.dressed = false;
             continue;
         }
-        // The emerging glow's bearer unseen while it rises (`0x44ADA7`, #3074).
+        // The emerging glow's bearer unseen while it rises (`0x44ADA7`, #3074), and drawn by the
+        // options' detail while it falls (docs/decisions/drawing.md, "Emerging glow's fall by the
+        // options' detail").
         if skin.overlay == Overlay::Emerging && skin.dressed {
             let rises = emerging_glow(EMERGING_SECONDS - skin.left).1;
             skin.unseen(&mut commands, rises);
