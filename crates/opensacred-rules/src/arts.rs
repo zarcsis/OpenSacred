@@ -689,6 +689,10 @@ pub fn rundum_starts_late(art: u16) -> Option<f32> {
     }
 }
 pub const DWARF_HARDHIT: u16 = 1079;
+/// The Dwarf's 1083, which throws its target ([`Style::Hurl`]).
+pub const HURL: u16 = 1083;
+/// The Dwarf's 1084, which strikes its target and those about it ([`Style::Sweep`]).
+pub const SWEEP: u16 = 1084;
 pub const DWARF_ATTACKE: u16 = 1080;
 
 /// The Dwarf's guns' classes of what he holds (`0x546F80` with the flag 1; docs/re/arts.md, "The
@@ -1023,10 +1027,10 @@ pub fn style(art: u16) -> Option<Style> {
     if art == 1102 {
         return Some(Style::Breath);
     }
-    if art == 1084 {
+    if art == SWEEP {
         return Some(Style::Sweep);
     }
-    if art == 1083 {
+    if art == HURL {
         return Some(Style::Hurl);
     }
     if art == 1012 {
@@ -1690,12 +1694,26 @@ pub fn attacke_ends_with_target_gone(kind: u32) -> bool {
     matches!(kind, 1 | 9)
 }
 
-/// The blend of the standing clip that a `Hardhit` of the art `art` plays over its own at its
-/// strike, ending at the next tick, if it does: the Dwarf's 1079, at 0.15 (`0x515500`,
-/// `0x515507`); every other plays on to its stance's end (docs/re/arts.md, "Which arts end at
-/// their act", #4264).
-pub fn hardhit_cut(art: u16) -> Option<f32> {
-    (art == DWARF_HARDHIT).then_some(JUMP_BLEND)
+/// The blend of the standing clip that the art `art` plays over its own at its act, ending at
+/// the next tick ([`stance_at_act`]), if it does: the Dwarf's `Hardhit` 1079 at its strike
+/// (`0x515500`, `0x515507`) and his 1083 at its throw (`0x5183B4`, `0x5183C8`), at 0.15; every
+/// other plays its clip on (docs/re/arts.md, "Which arts end at their act", #4264).
+pub fn act_cut(art: u16) -> Option<f32> {
+    matches!(art, DWARF_HARDHIT | HURL).then_some(JUMP_BLEND)
+}
+
+/// The ticks counted toward the art's end ([`ends_after_stance`]) that the art `art` takes at its
+/// act where it ends before its stance (docs/re/arts.md, "Which arts end at their act"): 1, so
+/// that it ends at the next tick, for the sub-state 2 set at the act, the Dwarf's `Hardhit` 1079,
+/// 1083 and 1084 (`0x515507`, `0x5183C8`, `0x517BE4`); 0, so that it ends two ticks after, for a
+/// clip played at the act that empties the queued stance, the Daemon's 1094 at its point
+/// (`0x519B6B`–`0x519BBE`); none for every other, which plays on to its stance.
+pub fn stance_at_act(art: u16) -> Option<u8> {
+    match art {
+        DWARF_HARDHIT | HURL | SWEEP => Some(1),
+        FORM => Some(0),
+        _ => None,
+    }
 }
 
 /// What a boon art gives its maker ([`Style::Boon`]): the part of its clip at which it gives
