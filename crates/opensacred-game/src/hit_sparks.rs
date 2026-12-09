@@ -7,7 +7,8 @@
 //! and the Mage's `Attacke`, `FX_VAMP_SM_HIT` (862) red for the Vampiress, `FX_DARK_SM_HIT` (864)
 //! yellow for the Dark Elf (`particles::hit_sparks`, drawn by `puffs` over the creature they
 //! burst at, depth tested against its model, untinted by the night, #4205); and its object lights
-//! the night by 200 at the striker's place on the ground while it lives. A hero's flight that a
+//! the night by 200 at the striker's place on the ground while it lives, the Dark Elf's kick's at
+//! its target's (`particles::sparks_lit_at_struck`). A hero's flight that a
 //! cell stops bursts the Dark Elf's at the hero's own neck, whatever the class (`making::leap`,
 //! #3203). The Gladiator's hurled weapon 1013 bursts the Dark Elf's at the
 //! creature it strikes (`hurled`, `0x44E570`), and the Wood Elf's explosive arrow 1004 the Wood
@@ -32,7 +33,8 @@
 use bevy::prelude::*;
 use opensacred_rules::arts::{DWARF_ATTACKE, DWARF_HARDHIT, DWARF_RUNDUM};
 use opensacred_rules::particles::{
-    SPARKS_LIFE, SPARKS_LIGHT, Sparks, SparksAt, hit_sparks, sparks_if_alive, sparks_of,
+    SPARKS_LIFE, SPARKS_LIGHT, Sparks, SparksAt, hit_sparks, sparks_if_alive, sparks_lit_at_struck,
+    sparks_of,
 };
 use opensacred_rules::spawning::Rng;
 
@@ -157,18 +159,26 @@ fn burst(
         waits.frames += 1;
         waits.frames <= WAITS
     });
-    // Each burst's class, its place, its striker and its struck creature.
-    let mut bursts: Vec<(Sparks, SparksAt, Entity, Entity)> = due
+    // Each burst's class, its place, its striker, its struck creature and the one its light lies
+    // under.
+    let mut bursts: Vec<(Sparks, SparksAt, Entity, Entity, Entity)> = due
         .into_iter()
         .filter(|spark| !(gun && matches!(spark.art, DWARF_ATTACKE | DWARF_HARDHIT | DWARF_RUNDUM)))
-        .filter_map(|spark| sparks_of(spark.art).map(|(kind, at)| (kind, at, spark.by, spark.on)))
+        .filter_map(|spark| {
+            let lit = if sparks_lit_at_struck(spark.art) {
+                spark.on
+            } else {
+                spark.by
+            };
+            sparks_of(spark.art).map(|(kind, at)| (kind, at, spark.by, spark.on, lit))
+        })
         .collect();
     bursts.extend(
         guarded
             .read()
-            .map(|&Guarded(bat)| (Sparks::Vamp, SparksAt::Root, bat, bat)),
+            .map(|&Guarded(bat)| (Sparks::Vamp, SparksAt::Root, bat, bat, bat)),
     );
-    for (kind, at, by, on) in bursts {
+    for (kind, at, by, on, lit) in bursts {
         let (whom, names): (Entity, &[&str]) = match at {
             SparksAt::Neck => (on, &NECK),
             SparksAt::Root => (on, &[]),
@@ -184,11 +194,11 @@ fn burst(
         // Over the creature it bursts at, depth tested against its model as the original's
         // (docs/re/effects.md, "The Gladiator's 842 measured").
         crate::puffs::spawn_over(&mut commands, hit_sparks(kind, &mut rolls.0), point, whom);
-        if let Ok(by) = places.get(by) {
+        if let Ok(lit) = places.get(lit) {
             commands.spawn((
                 Lamp(SPARKS_LIFE),
                 crate::daynight::Light(SPARKS_LIGHT),
-                Transform::from_translation(by.translation().with_y(0.0)),
+                Transform::from_translation(lit.translation().with_y(0.0)),
                 DespawnOnExit(AppState::InGame),
             ));
         }
@@ -379,6 +389,26 @@ mod tests {
         let mut lamps = app.world_mut().query::<(&Lamp, &Transform)>();
         let (_, lamp) = lamps.single(app.world()).unwrap();
         assert_eq!(lamp.translation, Vec3::new(3.0, 0.0, 5.0));
+    }
+
+    #[test]
+    fn the_dark_elfs_kick_lights_under_its_target_and_her_other_strikes_under_her() {
+        // docs/re/arts.md, "The kicks" (#4708).
+        for (art, lit) in [(1068, Vec3::new(30.0, 0.0, 50.0)), (1067, Vec3::ZERO)] {
+            let mut app = app();
+            let by = creature(&mut app, 50);
+            let on = creature(&mut app, 50);
+            let at = Vec3::new(30.0, 40.0, 50.0);
+            app.world_mut().entity_mut(on).insert((
+                Transform::from_translation(at),
+                GlobalTransform::from_translation(at),
+            ));
+            app.world_mut().write_message(Spark { art, by, on });
+            app.update();
+            let mut lamps = app.world_mut().query::<(&Lamp, &Transform)>();
+            let (_, lamp) = lamps.single(app.world()).unwrap();
+            assert_eq!(lamp.translation, lit, "{art}");
+        }
     }
 
     #[test]

@@ -2769,13 +2769,14 @@ fn make(
             Style::Hurl => {
                 // Once what is left of its clip is below its first hit point, once: its target
                 // thrown along the line from the hero, held where it lives and struck; then its
-                // regeneration starts, with a target or without, and it ends (`0x514790` at
-                // `0x517EE2`).
+                // regeneration starts, with a target or without, the standing clip comes over its
+                // own and it ends at the next tick (`0x514790` at `0x517EE2`, `0x5183B4`,
+                // `0x5183C8`; `arts::act_cut`, `arts::stance_at_act`).
                 let Some(&point) = playing.points.first() else {
                     end(&mut commands);
                     continue;
                 };
-                if !due(point, done) {
+                if playing.struck > 0 || !due(point, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -2821,7 +2822,19 @@ fn make(
                     });
                 }
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
+                if let Some(blend) = arts::act_cut(making.art) {
+                    transitions
+                        .play(
+                            &mut player,
+                            standing,
+                            Duration::from_secs_f32(arts::clip_blend(blend, 1.0)),
+                        )
+                        .repeat()
+                        .set_speed(speed.0);
+                }
+                playing.stance = arts::stance_at_act(making.art);
             }
             Style::Throw => {
                 // Once what is left of its clip is below 0.6, once: the weapon leaves the hero's
@@ -2852,13 +2865,14 @@ fn make(
             Style::Sweep => {
                 // Once what is left of its clip is below its first hit point: its target alive and
                 // every hostile creature alive about it, those at a part of its factor; then its
-                // regeneration starts, with a target or without, and it ends (`0x514790` at
-                // `0x517BB5`).
+                // regeneration starts, with a target or without, and it ends at the next tick, its
+                // clip playing on until the stance comes over it (`0x514790` at `0x517BB5`,
+                // `0x517BDD`, `0x517BE4`; `arts::stance_at_act`).
                 let Some(&point) = playing.points.first() else {
                     end(&mut commands);
                     continue;
                 };
-                if !due(point, done) {
+                if playing.struck > 0 || !due(point, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -2909,7 +2923,9 @@ fn make(
                     }
                 }
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
+                playing.stance = arts::stance_at_act(making.art);
             }
             Style::Flamer | Style::Mortar | Style::Cannon => {
                 // The Dwarf's guns (`0x514790`), their damages by his multipliers and his gun's
@@ -3207,10 +3223,15 @@ fn make(
                             seconds: to_f32(arts::daemon_ratio(record, playing.level)),
                         };
                         info!("making: {} breathes {fire:?}", making.art);
+                        // From his place to the point, each at its ground's height, his
+                        // height in the frame his ground's (`0x51AA29` to `0x51AB59`).
+                        let grounded = |at: Vec3| {
+                            at.with_y(heights.standing(at.x, at.z, body.level()).unwrap_or(at.y))
+                        };
                         commands.spawn(crate::breath::Breath::new(
                             fire,
-                            here.xz(),
-                            playing.point.xz(),
+                            grounded(here),
+                            grounded(playing.point),
                             body.level(),
                         ));
                     } else if playing.style == Style::Ring {
@@ -3640,7 +3661,7 @@ fn make(
                             );
                             boon_of(arts, record, playing.level, (glance, flight_times))
                         });
-                    // The Daemon's 1094 ends as it gives its effects.
+                    // The Daemon's 1094 cuts its clip as it gives its effects.
                     let ends = boon.as_ref().is_some_and(|boon| boon.ends);
                     // An art of the launch type 2 made on a friend gives it its effects and its
                     // sights there (`0x5490B0`; 1015's target, the wards' objects at it; #3124).
@@ -3790,7 +3811,8 @@ fn make(
                     if ends {
                         // The Daemon's 1094 cuts its clip at its point with his form's stance,
                         // blended in over its blend at the rate 1.0, so 0.2 s (its second run's
-                        // `0x593320`; seen, #3907).
+                        // `0x593320`; seen, #3907), and ends two ticks after
+                        // (`arts::stance_at_act`).
                         if making.art == arts::FORM
                             && let Some(node) = clips.soaring_stand()
                         {
@@ -3800,7 +3822,7 @@ fn make(
                                 .repeat()
                                 .set_speed(speed.0);
                         }
-                        end(&mut commands);
+                        playing.stance = arts::stance_at_act(making.art).or(Some(0));
                     }
                 }
                 if finished {
@@ -3989,7 +4011,7 @@ fn make(
                     playing.act();
                     // The Dwarf's cuts its clip with the standing clip and ends at the next tick
                     // (`0x515500`, `0x515507`, #4264).
-                    if let Some(blend) = arts::hardhit_cut(making.art) {
+                    if let Some(blend) = arts::act_cut(making.art) {
                         transitions
                             .play(
                                 &mut player,
@@ -3998,7 +4020,7 @@ fn make(
                             )
                             .repeat()
                             .set_speed(speed.0);
-                        playing.stance = Some(1);
+                        playing.stance = arts::stance_at_act(making.art);
                     }
                 } else if finished {
                     end(&mut commands);
