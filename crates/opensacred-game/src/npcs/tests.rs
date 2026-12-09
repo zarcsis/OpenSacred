@@ -1880,6 +1880,16 @@ fn a_fills_creature_that_walked_out_is_kept_by_the_sector_it_stood_in() {
     assert!(!stood_in.fill);
     assert_eq!(stood_in.back.len(), 1);
     assert_eq!(stood_in.back[0].1, stood);
+    // A dryad ghost's dummy is kept by no sector, which fills anew.
+    let dummy = Placed {
+        at: (49, 39),
+        source: Source::Filled(Box::new(Placement {
+            creature: (opensacred_rules::particles::DRYAD_GHOST_DUMMY, 0, 0),
+            ..Placement::default()
+        })),
+    };
+    assert_eq!(stood_kept(&rabbit, Some(stood)), Some(stood));
+    assert_eq!(stood_kept(&dummy, Some(stood)), None);
 }
 
 #[test]

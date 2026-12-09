@@ -14,7 +14,8 @@
 //! every such creature within its size and theirs (`0x5B17AB`,
 //! `opensacred_rules::fight::Rules::dryad_ghost_damages`). It looks as a lost soul with blue dots
 //! (`lost_souls`) and loops `HELF_AHNEN_LOOP` (2058); it ends at once with its dummy, destroyed or
-//! dead (`0x5A9B87`, `0x5ABDF0`).
+//! dead (`0x5A9B87`, `0x5ABDF0`), and the dummy with the sector it stands in, kept by none
+//! (`npcs`; docs/decisions/ai.md, "Dryad ghost and dummy end with their sector").
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{

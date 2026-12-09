@@ -7573,6 +7573,21 @@ fn respawn(
     entity
 }
 
+/// Where the placed creature `placed` that goes with its sector stood, `stood`, to be kept: none
+/// for a dryad ghost's dummy, which ends with its ghost as the sector goes, so that the sector
+/// fills anew at a later coming (docs/decisions/ai.md, "Dryad ghost and dummy end with their
+/// sector").
+fn stood_kept(placed: &Placed, stood: Option<Stood>) -> Option<Stood> {
+    match &placed.source {
+        Source::Filled(placement)
+            if placement.creature.0 == opensacred_rules::particles::DRYAD_GHOST_DUMMY =>
+        {
+            None
+        }
+        _ => stood,
+    }
+}
+
 /// Notes what a placed creature leaves as it goes with its sector, or with the game (#329): a
 /// kept one's place, floor and health, or where its body lies that its dialogue holds (#2457),
 /// or that it was killed, and the death's functions it still has (#656); a fill's living one,
@@ -7631,8 +7646,11 @@ fn keep(
             .map(|on_death| on_death.0.clone())
             .unwrap_or_default();
     }
-    let stood = stood_of((transform, level), health, dying, heights.as_deref())
-        .map(|stood| Stood { marked, ..stood });
+    let stood = stood_kept(
+        placed,
+        stood_of((transform, level), health, dying, heights.as_deref())
+            .map(|stood| Stood { marked, ..stood }),
+    );
     bevy::log::debug!(
         "npcs: {} of {:?} goes, {stood:?}",
         removed.entity,
