@@ -257,8 +257,9 @@ impl Breath {
             from: from.xz(),
             direction: line.xz().normalize_or(Vec2::X),
             // The line's length in three dimensions of the frame, its height's part too, as its
-            // flight's (`0x51AA29` to `0x51AB59`).
-            // Not followed (#4818): the 65 the original takes off its height under a flag.
+            // flight's (`0x51AA29` to `0x51AB59`), on foot: the breath takes no saddle, so the 65
+            // that the original takes off a rider's is never taken (docs/re/effects.md, "The
+            // breath (1006)").
             distance: Vec3::from(iso::in_flight_3d(line))
                 .length()
                 .min(BREATH_MOST),

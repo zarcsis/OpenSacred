@@ -3653,6 +3653,8 @@ fn sensing<'a>(d: f32, dt: f32, (seen, moves, held): (bool, bool, bool)) -> Sens
         hero_held: held,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -5868,6 +5870,8 @@ fn a_creature_going_for_its_door_thinks_nothing_and_looks_for_the_hero_at_the_do
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -5904,6 +5908,8 @@ fn a_rider_got_off_for_a_door_thinks_again_at_its_next_decision() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -6178,6 +6184,8 @@ fn a_creature_that_takes_its_target_up_stands_two_ticks_in_melee_and_one_at_rang
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -6268,6 +6276,8 @@ fn a_knocked_creature_is_held_until_its_timer_fires_with_its_slide_over() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding,
         flight: false,
         foes: &[],
@@ -6389,6 +6399,8 @@ fn an_idle_creature_without_a_straight_line_goes_for_the_door_in_its_way() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -6448,6 +6460,8 @@ fn an_idle_creature_steps_about_by_chance_where_its_levels_spare_the_hero_and_al
             hero_held: false,
             takes_on,
             walking: false,
+            striking: false,
+            hero_down: false,
             sliding: false,
             flight: false,
             foes,
@@ -6561,6 +6575,8 @@ fn a_lone_boss_or_champion_and_one_of_a_sight_pending_take_on_a_hero_above_them(
         hero_held: false,
         takes_on: false,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -7834,6 +7850,8 @@ fn a_creature_turned_over_takes_the_nearest_of_the_heros_hostiles_within_1000() 
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -7902,6 +7920,8 @@ fn a_goblin_changed_into_a_chicken_stays_hostile_and_fights_not() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -7934,6 +7954,8 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -8022,6 +8044,8 @@ fn a_hostile_guard_without_the_flags_bit_0_takes_its_behaviour_and_wakes_at_its_
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -8156,6 +8180,8 @@ fn an_idle_hostile_creature_takes_a_creature_that_fights_near_it_in_a_tick_of_th
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -8320,6 +8346,8 @@ fn an_idle_hunter_of_the_underworld_takes_its_hunted_for_its_foe() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         hero_size: SIZE,
@@ -8390,6 +8418,8 @@ fn a_refused_art_leaves_its_maker_dormant_and_a_refused_cast_awake() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -8866,6 +8896,8 @@ fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
         hero_held: false,
         takes_on: true,
         walking: false,
+        striking: false,
+        hero_down: false,
         sliding: false,
         flight: false,
         foes: &[],
@@ -8884,4 +8916,76 @@ fn a_blink_that_moves_its_creature_leaves_it_dormant_until_a_look_wakes_it() {
     assert!(!thought.attacks && !mind.fighting());
     let thought = mind.think(&senses(true), |_| true, || false, |_| true, &mut rng);
     assert!(thought.attacks && mind.fighting());
+}
+
+#[test]
+fn a_hostile_guard_of_bit_0_woken_before_a_fallen_hero_loses_the_bit_for_good_and_stands_on_guard()
+{
+    // docs/re/ai.md, "The guards' mode on a hostile creature".
+    let senses = |down| Senses {
+        hero_down: down,
+        ..sensing(300.0, 0.0, (false, false, false))
+    };
+    // `CreateNPC` wakes it as it makes it: before the hero alive it comes at him.
+    let mut rng = Rng::of(4, 7, 9);
+    let mut guard = Mind::new(at(0.0, 0.0), 0x4001, (false, true), None, SPEEDS, (32, 2));
+    let thought = guard.think(&senses(false), |_| true, || true, |_| true, &mut rng);
+    assert!(thought.attacks && guard.flags & 0x1 != 0 && !guard.on_guard());
+    // Before the hero fallen it loses its bit 0 and takes its guards' behaviour.
+    let mut guard = Mind::new(at(0.0, 0.0), 0x4001, (false, true), None, SPEEDS, (32, 2));
+    let thought = guard.think(&senses(true), |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && guard.flags == 0x4000 && guard.on_guard());
+    // A plain hostile one keeps its bit and its way.
+    let mut plain = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (32, 2));
+    let thought = plain.think(&senses(true), |_| true, || true, |_| true, &mut rng);
+    assert!(thought.attacks && plain.flags == 0x1);
+    // Beyond the hero's bounds along either axis it goes dormant, its bit kept; at them it loses
+    // the bit.
+    for (hero, kept) in [
+        (at(FAR_X + 1.0, 0.0), true),
+        (at(0.0, FAR_Y + 1.0), true),
+        (at(FAR_X, 0.0), false),
+        (at(0.0, FAR_Y), false),
+    ] {
+        let mut guard = Mind::new(at(0.0, 0.0), 0x4001, (false, true), None, SPEEDS, (32, 2));
+        let far = Senses {
+            hero,
+            ..senses(true)
+        };
+        guard.think(&far, |_| true, || true, |_| true, &mut rng);
+        assert_eq!(guard.flags & 0x1 != 0, kept, "{hero:?}");
+    }
+}
+
+#[test]
+fn a_creature_woken_while_its_strike_plays_takes_its_behaviour_or_does_nothing_and_the_look_wakes_it_not()
+ {
+    // docs/re/ai.md, "The guards' mode on a hostile creature".
+    let striking = Senses {
+        striking: true,
+        walking: true,
+        ..sensing(300.0, 0.0, (true, false, false))
+    };
+    // Woken by `CreateNPC`, its strike playing: the guard takes its behaviour, its bit kept.
+    let mut rng = Rng::of(5, 8, 13);
+    let mut guard = Mind::new(at(0.0, 0.0), 0x4001, (false, true), None, SPEEDS, (32, 2));
+    let thought = guard.think(&striking, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks && guard.flags == 0x4001 && guard.on_guard());
+    // A hostile one of no behaviour does nothing.
+    let mut plain = Mind::new(at(0.0, 0.0), 0x1, (false, true), None, SPEEDS, (32, 2));
+    let thought = plain.think(&striking, |_| true, || true, |_| true, &mut rng);
+    assert_eq!(thought, Thought::default());
+    assert!(!plain.fighting() && !plain.on_guard());
+    // Dormant, the hero's look within its reach wakes it not while its strike plays, and does
+    // once it ends.
+    let thought = plain.think(&striking, |_| true, || true, |_| true, &mut rng);
+    assert!(!thought.attacks);
+    let thought = plain.think(
+        &sensing(300.0, 0.0, (true, false, false)),
+        |_| true,
+        || true,
+        |_| true,
+        &mut rng,
+    );
+    assert!(thought.attacks);
 }
