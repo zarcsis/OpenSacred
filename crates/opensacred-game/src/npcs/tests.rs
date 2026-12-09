@@ -8,6 +8,19 @@ use opensacred_data::netscript::{Function, Operand};
 use super::*;
 
 #[test]
+fn a_left_hands_weapon_of_no_ranged_kind_moves_right_where_its_model_lacks_the_socket() {
+    // docs/re/equipment.md, "The move into the right hand": a `Weapon.pak` record's type of no
+    // ranged kind; a bow, a crossbow, a gun or a type of no record stays.
+    for kind in [0, 1, 3, 4, 10] {
+        assert!(moves_right(Some(kind)), "{kind}");
+    }
+    for kind in [BOW, CROSSBOW, GUNS[0], GUNS[1]] {
+        assert!(!moves_right(Some(kind)), "{kind}");
+    }
+    assert!(!moves_right(None));
+}
+
+#[test]
 fn a_states_butterflies_are_its_last_0x7f_above_0() {
     use opensacred_data::netscript::Operand;
     let op = |tag, value| Operand { tag, value };

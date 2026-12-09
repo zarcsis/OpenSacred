@@ -38,14 +38,14 @@ The start script's soldiers carry a sword and a kite shield, or a crossbow; its 
 
 - **The item's socket**: `Bone_weapon_02` in the left hand, `Bone_weapon_01` in the right and in the other slots, `Bone_spine` on the back (slot 17), `Bip01` on a horse (slot 18).
   The names come from a table of 32-byte strings at `0x8E7200` (`0x401000`).
-- **The creature's bone** (`0x401AE0`, by the slot and the item's category): a weapon's is the hand, `Bip01 L Hand` or `Bip01 R Hand`, but the creature's own `Bone_weapon_02` or `Bone_weapon_01` when its skeleton has one (the heroes' skeletons do, under their hands; on the right, not for a creature whose model's name holds `_OGRE`); a shield's is the forearm, `Bip01 L Forearm` or `Bip01 R Forearm` (`0x44C670` tries the spelling `Bip01 L ForeArm` when the first is missing); a ring's (category 8) is `Bip01 L Finger31` or `Bip01 R Finger31`; an amulet's (category 20) `Bip01 Neck`; the back's (category 25, the Seraphim's wings) `Bip01 Spine2`; a horse's `horse_bone`.
-- A left-hand item that is not a ranged weapon and whose model lacks `Bone_weapon_02` goes to the right hand when that is empty.
+- **The creature's bone** (`0x401AE0`, by the slot and the item's category): a weapon's is the hand, `Bip01 L Hand` or `Bip01 R Hand`, but the creature's own `Bone_weapon_02` or `Bone_weapon_01` when its skeleton has one (`0x555300`, below; on the right, not for an item whose type's name holds `_OGRE`); a shield's is the forearm, `Bip01 L Forearm` or `Bip01 R Forearm` (`0x44C670` tries the spelling `Bip01 L ForeArm` when the first is missing); a ring's (category 8) is `Bip01 L Finger31` or `Bip01 R Finger31`; an amulet's (category 20) `Bip01 Neck`; the back's (category 25, the Seraphim's wings) `Bip01 Spine2`; a horse's `horse_bone`.
+- A left-hand item that is not a ranged weapon and whose model lacks `Bone_weapon_02` goes to the right hand when that is empty ("The move into the right hand" below).
+- Of the heroes' skeletons, the Gladiator's, the Wood Elf's, the Dwarf's and the Daemon's have both sockets, the Seraphim's `Bone_weapon_01` alone, and the Battle Mage's, the Dark Elf's and the Vampiress's neither (**confirmed** on the data: docs/re/evidence/equipment.md, "The weapons whose model lacks the left hand's socket").
 - The dwarf (creature 8) holds its left-hand item by its own `Shildbone` when its skeleton has one.
 - Read again 2026-11-28 for #3964 (**confirmed** by code), `0x555300` by the slot:
-  - the right hand (13, `0x55571A`): the item's socket `Bone_weapon_01`; the creature's bone `0x401AE0`'s, but for a weapon (category 5) the creature's own `Bone_weapon_01` where its skeleton has one and its model's name holds no `_OGRE`, and for the types 3651, 3652 and 3655 to 3657 (`0xE43` … `0xE49`) its `Bone_weapon_01` too unless it is the creature 207; the item's own socket is not sought, and no other is tried;
-  - the left hand (12): the dwarf's `Shildbone` first, where his skeleton has it; the item's socket `Bone_weapon_02`; for an item that is neither a ranged weapon (`0x427ED0`) nor a crossbow or a musket (`0x427E80`), its model loaded where it is not, its `Bone_weapon_02` sought in it (`0x44CA30` at `0x5555D7`), and without one, for an item of a `Weapon.pak` record, the left hand holding it and the right empty, the item moved into the right hand (`+0x1D8` takes it, `+0x1D4` 0, `0x5555F3`–`0x55560B`) and the right hand's choices above taken;
-    that move also writes 1 into the kind (`+0x1E`) of the type's record in the loaded weapons' table (`0x555611`), which every item of the type shares for the rest of the run, so that its hands, its clips and its hand by `0x54ACC0` become a sword's (**hypothesis** for the meaning: a slip, the kind meant for a local copy);
-    so a weapon set's half 0 of such a weapon, as the second blade of two, goes into the right hand, the set's change equipping the half 0 first while the right is empty, and its half 1's then into the left;
+  - the right hand (13, `0x55571A`): the item's socket `Bone_weapon_01`; the creature's bone `0x401AE0`'s, but for a weapon (category 5) the creature's own `Bone_weapon_01` where its skeleton has one and the item's type's name holds no `_OGRE`, and for the types 3651, 3652 and 3655 to 3657 (`0xE43` … `0xE49`) its `Bone_weapon_01` too unless it is the creature 207; the item's own socket is not sought, and no other is tried;
+    the name is the item's type's (`0x43CED0` at `0x555843`, docs/02 §6.9), so that the ogres' weapons 1800 to 1804 alone hang from the hand itself;
+  - the left hand (12): the dwarf's `Shildbone` first, where his skeleton has it; the item's socket `Bone_weapon_02`; then an item whose model lacks that socket goes into an empty right hand, and its attach on as the right hand's ("The move into the right hand" below);
   - for a weapon in the left hand, the creature's own `Bone_weapon_02` where its skeleton has one, taking the place of the dwarf's `Shildbone`, which so holds his shields alone.
 - `0x44C670` looks both names up through `GrannyGetBoneIndexFromName` (`0x403600`, `0x1002C450` of `granny.dll`) and tests neither answer, but for the forearm's second spelling: the skeleton's search (`0x10007CF0`) writes 0 into the index before it looks and leaves it so where no bone has the name, so that a missing name gives the bone 0, the skeleton's `__Root` (docs/02 §4.2), and the attach goes on with it.
   Granny's compare is asked with the flag 1 (`0x10022910`, `0x1003EF60`; **hypothesis**: case aside).
@@ -57,6 +57,7 @@ The start script's soldiers carry a sword and a kite shield, or a crossbow; its 
 - So the seven weapon models among the converted ones that lack `Bone_weapon_01`, `axe_bright`, `axe_dark`, `axe_heavy`, `greataxe`, `greataxe_1blade`, `hammer_eckig` and `hammer_heavy`, are all of the kind 3 (the types 1821 to 1832, 1843 to 1845, 1847 and 1848, by `tables/items.ron` and `tables/weapons.ron`), and have `Bone_weapon_02`: a hero's set holds them in the left hand by it, and an NPC that `0x54B130` equips holds them in the right by their roots.
   The weapon 3113 (`serashield03`, the category 5, the kind 0) lacks `Bone_weapon_01` too and goes in the right hand, by its root.
 - `opensacred-game` follows it since #3964: a weapon set's items go in their halves' hands, the half 0 the left and the half 1 the right (`arsenal::Maker::arms`, `npcs::in_halves`), a template's items by their kinds as an NPC's (`npcs::hands`); and the join takes the model's root, `__Root`, for an item's socket or a holder's bone that is missing (`npcs::equip`), where it dropped the item before.
+  A left hand's weapon whose model lacks `Bone_weapon_02` goes into an empty right hand, a chosen set's halves swapped (`sets::arm`, `npcs::equip`; docs/decisions/items.md, "Left hand's weapon moved without the kind's write").
   So the shipped Dwarf's set 0 holds the heavy hammer 1848 in his left hand by its `Bone_weapon_02` (**seen** 2026-11-28), and an NPC's great axe or hammer hangs by its root from its right hand.
 
 `0x44C670` then looks both bones up by name and calls Granny's `AttachSequence` with the item's socket, the creature's bone, a mask of `0x3F` (0 for a horse) and `0x1FF`.
@@ -64,6 +65,65 @@ The start script's soldiers carry a sword and a kite shield, or a crossbow; its 
 **Hypothesis**: the mask `0x3F` attaches the socket's position and orientation, not its scale.
 The dark elves' blades (`weapon_Dunkelelf_*.grn`) have sockets of scale 0.23 and meshes as long as a sword's; attached with the scale, they stood four times too long.
 The scales of the nodes above a socket still place it: eleven items' sockets lie under a scaled node (docs/02 §4.2), and the daggers placed without that scale were held a hand's width off their grip, where the original's are in the fist (#814).
+
+### The move into the right hand
+
+`0x555300` tests each item that it attaches in the slot 12 by a bone, whatever its category, after it looks for the Dwarf's `Shildbone` and before the creature's own `Bone_weapon_02`; a fist weapon, worn (`0x43EE30`), is not tested.
+The test reads nothing of the creature, so that it holds for the hero, a follower and an NPC alike.
+
+- The item moves where all of these hold, tested in this order:
+  - its type is no ranged weapon (`0x427ED0`: the kinds 7, 12, 13 and 14) and no crossbow or musket (`0x427E80`: 12 and 14);
+  - its model, loaded where it is not, has no bone `Bone_weapon_02` (`0x44CA30` at `0x5555D7`, which answers no where Granny's lookup fails);
+  - its type has a `Weapon.pak` record (`0x434030` at `0x5555EA`);
+  - the slot 12 holds an item and the slot 13 none (`0x5555F3` to `0x555603`).
+- The move: the slot 13 takes the item and the slot 12 empties (`0x555605`, `0x55560B`), 1 is written into the kind (`+0x1E`) of the type's record (`0x555611`), and the attach goes on as the right hand's (`0x55571A`).
+- So the item hangs by its `Bone_weapon_01`, a weapon on the creature's own `Bone_weapon_01` by the right hand's choices above, else on the bone that the left hand gave: `Bip01 L Hand`, the Dwarf's `Shildbone` where he has one, a shield's `Bip01 L Forearm`.
+  A hero without `Bone_weapon_01`, the Battle Mage, the Dark Elf or the Vampiress, so holds the moved weapon in the slot 13 but at the left hand.
+- The record written is the type's own (docs/02 §6.2), which every item of the type reads: `0x434030` answers the table's record itself, and the store is that answer's only use.
+- The table is read once, at the program's start (`0x434100` from `0x4257A0`, which `initApp` alone calls), so the kind stays 1 through new games and loads until the program ends.
+- No other code stores a record's kind (**confirmed**: docs/re/evidence/equipment.md, "The weapons whose model lacks the left hand's socket").
+- The kind 1 is the one-handed class (docs/02 §6.2).
+- **Hypothesis**: the store is meant, not a slip: the kind lives in the type's record alone, no item keeps one of its own, and 1 is the one-handed class, which `0x54ACC0` puts in the right hand and the grips' rule (`0x5CEC00`) in either, so that it makes the type a one-handed weapon once its model shows that the left hand cannot hold it by its socket.
+  Its other effects on a type of another kind, below, read as not weighed.
+
+The readers of the kind, and what the store changes for a type of the kinds that the move admits (0 to 6, 8 to 11; the data hold 0 to 6 and 10):
+
+| Reader | What the kind decides | Changed by the store |
+|---|---|---|
+| `0x54ACC0` | an item's hand where `0x54B130` equips it: 7 and 12 the left, any other the right | nothing |
+| `0x5CEC00` | a weapon's grip for the sets' rule and a follower's (docs/re/inventory.md §5): 1 the left for 3, 7 and 12, 3 either hand for 0, 1, 5, 6 and 10, 2 the right for the rest | the grip 2 of the kinds 2 and 4 becomes 3 |
+| `0x5CECD0` | two hands, the kinds 2, 3, 4, 7 and 12: the sets' rule, a follower's, `EquipNPC` (`0x481D80`) and the weapon's line of two hands in its description (`0x5CF066`) | the kinds 2 and 4 lose it |
+| `0x5CEBE0` | the class of what a creature holds (`0x546F80`: its clips and its arts' slots, docs/re/motions.md), and a follower's test of its kind's first attack's slot (`0x6D6B90`) | the class becomes a one-handed weapon's |
+| `0x578ED0` | the skill of what is held: 6 for the kind 8, 24 (unarmed) for the kind 0 (docs/re/fight.md, "The attack speed") | 0 no longer names the skill 24 |
+| `0x5BF810` | who may use: the Dwarf not the kinds 4, 7 and 12, the Daemon not 7, the kind 3 the Gladiator's and the Dwarf's alone (docs/re/inventory.md, "Who may use an item (`0x54ABE0`, `0x5BF810`)") | the Dwarf may use a type of the kind 4 |
+| `0x47F8E0` at `0x4807F7` | the general maker's second item, only after a first of a kind other than 2, 3, 4, 7 and 12 (docs/re/spawning.md, "`MakeGroup`") | a type of the kind 2 or 4 takes a second item |
+| `0x5C3080`, `0x5C3130` | the made item's name's class (docs/re/items.md, "The made item's name (`0x5C3130`)") | an item made of the type takes a sword's or an axe's |
+| `0x43EFC0` | the equipment window's slot 12, which takes the kinds 12 and 14 | nothing |
+| `0x6F3E90` at `0x6F4C55` | the motion of a figure of the choice of the hero, by its right hand's kind | the Battle Mage's figure's staff 1716 is one of the kind 4 below |
+| `0x427E30`, `0x427E80`, `0x427ED0`, `0x428000`, and the tests at `0x427F9A` and `0x427FEA` | the ranged kinds 7, 12, 13 and 14 | nothing |
+| `0x42A160`, `0x42B5C0` | listings of the types, which no code calls | nothing |
+
+Which items of the data reach the move (**confirmed** on the data: docs/re/evidence/equipment.md, "The weapons whose model lacks the left hand's socket"):
+
+- Every shield with a `Weapon.pak` record (170 types) and the torches 5632 and 5633 have `Bone_weapon_02`, so that no shield and no torch moves.
+- Of the weapons, 186 types of 24 models lack it and are not ranged: 41 fist weapons of the kind 0, worn and never tested; 140 staves and polearms of the kind 4; the Medusa's weapon 1777 of the kind 0; and four of the kind 1, 1711 and 1846 (`DWARF_WARHAMMER.GRN`), 3175 and 7087 (`WOODGOD_WEAPON.GRN`).
+  13 ranged weapons lack it too, 7 pistols and 6 muskets, which the test leaves in the left hand.
+- 1777's record has the flag `0x40`: no hero may use it and no drop makes it (docs/re/inventory.md, "Who may use an item (`0x54ABE0`, `0x5BF810`)"; docs/re/items.md, "Drops").
+- The hero holds one of them in the left hand only by a weapon set: the half 0 takes a one-handed weapon of the grip 3 beside another in the half 1, with the skill 6 (docs/re/inventory.md §5), so the four of the kind 1 alone; a staff's grip is 2, its hands two.
+  The set's change equips the half 0 first, while the right hand is empty (`0x6E1690`), so such a weapon goes into the right hand and the half 1's into the left; the bar's draw then writes the hands back into the set, its two halves swapped (docs/re/inventory.md §5).
+- A follower with the skill 6 takes a weapon of the grip 3 into the left hand only beside the right hand's item (docs/re/ai.md, "A hireling's hands"); the player's press with the cursor empty then takes the right hand's item first, which may leave one of the four in the left with the right empty, to move at its next attach.
+- An NPC holds a weapon in the left hand only beside a right hand's (`0x54B130`): in the scripts, the skeleton warrior 32's `CreateNPC` of the axe 1722 (the kind 1) and the staff 1775 (11 records), and no `MakeGroup` rule's second item from a pool that holds one of these types; the general maker's pair of the kind 1 may be two of the four.
+- So wherever the move happens in play, the type is of the kind 1 already and the store changes nothing; the staves and the polearms would change only on an NPC whose right hand empties while its left holds one (**hypothesis**: no path of the game empties it so and attaches the left again).
+
+The move is tested at each attach of the slot 12:
+
+| Caller | When |
+|---|---|
+| `sdk_EQUIP` (`0x5560F3`) | an item equipped into the slot 12, by the set's change (`0x6E1690`), `0x54B130` and a follower's press among others |
+| `0x5559E0` | a creature's model loaded, every slot attached in the order 0 to 18, so the slot 12 before the slot 13 |
+| `0x555C50` | a creature's slots' models made anew, in the same order: the hero's load (`0x606D01`) and the let-go of the Gladiator's hold among others (docs/re/arts.md, "The Gladiator's") |
+| `0x6058A0` (`0x606E4B`) | the hero's load, slot by slot |
+| `cCreature_render` (`0x59A2EB`) | a frame drawn, for a slot's item whose `+0x14` bit `0x1000` is clear, not attached |
 
 ## The item's model
 
@@ -124,3 +184,8 @@ The hero wears its template's items that it does not hold and that go on no bone
 Since #1307 the hero wears the items put on in the equipment window (`equipment::dress`, `hero::Hero::dress`): those of the slots 0 to 7 and 14 to 16 on its skeleton as its template's are, the amulets of 6 and 7 among them since #1334, the wings of the slot 17 on its back; each takes off its template's item worn in its slot, the first slot that takes that item's category, so that a helmet takes off the Seraphim's hair and a belt the Gladiator's, and the default comes back as the slot empties, as `0x556A30` makes it anew (**seen** 2026-10-28: the Seraphim's black helmet 3005, armour 3003 and wings 3111 worn in both games alike, her hair under the helmet in neither); the rings (the slots 8 to 11) are not drawn, the original's showing nothing of them either (**seen** 2026-10-28, #1334: the Seraphim's brooch 4776 on her chest in both games, and the rings 4876 in her slots 8 and 9, on `Bip01 L Finger31` and `Bip01 R Finger31` by `0x401AE0`, nothing on her hands at the closest zoom); the wings' glow of the original is drawn since #1309 (`model_effects`; docs/re/drawing.md, "The models' effects").
 The choice of the hero's figures stand, wear and move as the original's since #1130: `opensacred-convert tables` writes the table of `0x9E3248` into `tables/figures.ron`, and `choice` stands each figure at its place and turn under the original's camera, in its items by their slots and its class's default (`npcs::figure_gear`; the Seraphim's wings on her back), playing the motion of its slot, and lights it while the cursor is in its window.
 An item is attached four frames after its holder's scene is ready (`npcs::SETTLES`): Bevy's spawner may spawn a scene's instance anew within its first two frames, despawning the holder's bones with the items on them, and an item's scene whose spawn is still queued then panics on its despawned root; a new game started at once after the last one was ready did so in about a third of the runs once the hero held a weapon, and in none of 16 with the wait (#488).
+
+## Open
+
+- Whether an NPC's right hand ever empties while its left holds a staff or a polearm without `Bone_weapon_02`, and the left is attached again, so that the store changes a type's kind in play: no path is known, none read.
+- The hero's weapon set of one of the four types of the kind 1 in its half 0, its hands and its bar's halves swapped at the set's change: read in the code, not seen.
