@@ -35,19 +35,40 @@ The exit handler (`0x4954C0`) first empties the list of kept creatures (`+0x5A0`
 An object is the leaving sector's by where it stands as the sector leaves: in the world (`+0x14` bit 2 clear), its own `+0x18`, the sector's word of the object's position, is the leaving sector's (`0x495664`, against `0x6342C0` at the sector's first cell, `0x4955C9`).
 Every move of an object (`0x5FCCB0`) writes that word for its new place (`sdk_SECTOR_RESOLVE`, `0x635C40`), so that an object that walks, or is carried, out of the sector that made it belongs to the sector it stands in from its first step there.
 No trace of the sector that made an object counts: the exit reads neither a creature's home (`+0x2B9`, a position with its sector's word, which its maker sets, docs/re/ai.md) nor the object manager's lists of each sector's objects (its `+0x10`), which each move keeps by the place too (`0x5FCB70`).
-An object out of the world (`+0x14` bit 2) counts as the leaving sector's at every sector's exit, whatever its word, where its query `0x52` answers other than 0: a creature's `+0x200` bit 1 (`0x55D260`), every other class 0 (what sets that bit is not read).
+An object out of the world (`+0x14` bit 2) counts as the leaving sector's at every sector's exit, whatever its word, where its query `0x52` answers other than 0 (`0x49567C`): a creature's `+0x200` bit 1 (`0x55D260`'s case at `0x55DEA9`, of the virtual table `0x891184` that every creature takes), every other class 0.
+Nothing in `Sacred.exe` sets that bit: the creature's constructor clears the word (`0x52DE40`), and of the 315 stores at the displacement `0x200` none sets it (a scan of the executable, each store of a register traced to its value).
+The word is otherwise only copied whole from a creature's own: from a sector's kept record (`0x493C87`, `0x493EFD`) and from a creature's stream as it is read (`0x54B6F1`, and `0x54C06F`, `0x54C9EC`, which take every bit but those of `0xE2009C` from the stream).
+So the query answers 0 for every creature, and no creature out of the world is ever the leaving sector's by it: a rider in the saddle, out of the world (docs/re/horses.md, "The types and the links"), goes with his mount alone (below).
 Of its objects the exit destroys (`0x5FC8B0`, `sdk_DESTROY` at `0x495E7B`) each that carries one of the three marks, each creature's body that has no dialogue and lacks `+0x1F4` bit `0x2000` (`0x4956D2`–`0x4956F1`; docs/re/ai.md, "The kept body's bit"), and each object of the types 771, 787, 810 to 813, 876 to 879, 881, 882 and 884 to 886 (`0x495711`).
 It spares a creature whose master is a player (`+0x251` 1 to 16, `0x4956AE`), an object of `+0x14` bit 1 (`0x495687`; `CreateObj`'s `Take:`, docs/re/containers.md, "The contents (`FillChest`)"), a player's horse or boat (`0x4266F0`, the type 1879, `0x55C630` 1 to 16; `0x4957E6`–`0x49582D`), whose marks it clears, and an effect whose system has a flag of `0x1200` (`0x5B69D0`).
 Before it destroys a living creature of `+0x2B8` bit `0x80` it keeps it, in a game of one player (`0x182EBEC` 0), as a record of `0x30` bytes in the leaving sector's list (its type, `+0x1F4`, `+0x200`, `+0x249`, `+0x2B7`, its three items, its place, side, level and `+0x2B6`) and writes the time at `+0x59C`; a horse's rider (`+0x1EC`) is kept and destroyed with it.
-That creature is one of a health (`+0x4D8`) above 1 (`0x495848`) and alive (`0x549080`), with a further test of `+0x4D4` and the type (`0x426A80`, `0x49585A`) not read.
+That creature is one of a health (`+0x4D8`) above 1 (`0x495848`), not of the `Creature.pak` class 5 with its most health (`+0x4D4`, `0x549460(1)`) above 0 (`0x426A80` of its type, `0x49585A`–`0x49586F`), and alive (`0x549080`).
+A creature of the class 5, the undead, keeps its most health above 0 for as long as it lives, its last death alone setting it to 0 (docs/re/fight.md, "The undead that rise again"), so that the exit keeps none of the fills' living undead: it destroys each unkept, as it does the dead (`0x49586F` to `0x495C25`).
+The class 5 holds 49 types (`Creature.pak`'s class byte, docs/02 §6.2):
+
+| Types | Of the class 5 |
+|---|---|
+| 32, 48, 80, 81, 112 to 117, 131, 355, 709, 710, 713, 714 | the skeletons, the dwarves' among them |
+| 33, 34, 119 to 123, 170, 711, 712 | the zombies |
+| 36, 50 | the ghouls |
+| 44, 64 to 66; 192, 329, 342, 343, 363 | the mummies; the small mummies |
+| 142, 143 | the undead goblins |
+| 178 to 181, 356 | the undead pirates and their captain |
+| 256 | the black rider |
+| 325 | a female vampire |
+| 524, 526, 528 | three of the six cows |
+
+A rider, out of the world and no fill's creature himself (`FillSector` sets `+0x2B8` bit `0x80` at the maker alone, `0x4811B7`, by a scan of the stores at that displacement), is kept with his horse whatever his class: the black rider 256 on a fill's horse 261, of the class 4, comes back with it (docs/re/horses.md, "The black riders").
 The time is the real clock in milliseconds that the respawn's gate reads too (below, "The respawn's gate"), written as each creature is kept (`0x495A12`, the one store of `+0x59C` in the exit handler by a scan of the stores at that displacement), so that an exit that keeps none leaves the time of an earlier one as it was (**confirmed** by code 2026-11-25, #3786).
 The other objects of the sector stay: an `Init`'s and the start script's living creatures and objects, and a dryad ghost's living dummy, among them.
 At any sector's exit it also destroys each object of the types above that lies in a sector not about the hero (the sector record's `+0x30` bit `0x800` clear, `0x634840`; `0x495D7F`–`0x495DC4`), whatever sector leaves.
 So a fill's creature that has walked from the sector that filled it into a neighbour is the neighbour's: the neighbour's exit keeps it in the neighbour's list with the neighbour's time, and the neighbour's next `Enter` makes it again at its place; the exit of the sector that filled it neither keeps nor destroys it.
-So an `Enter`'s `CreateNPC`s are destroyed as the sector they stand in leaves and made again by their own sector's next `Enter`, and only the fills' living creatures come back, each with the sector it stood in.
+So an `Enter`'s `CreateNPC`s are destroyed as the sector they stand in leaves and made again by their own sector's next `Enter`, and only the fills' living creatures but the undead come back, each with the sector it stood in.
 Past its gate of the respawn (below, "The respawn's gate"), `FillSector` returns at once where its sector kept a time (`+0x59C` not 0) and the sector's region (`0x622D50`) is the region last filled (`0x94E080`, `0x47CCEC`…`0x47CDEF`); else it empties the sector's list, and where the region is another, the lists and the times of every sector of another region too, takes the region for the last filled, and fills (**confirmed** by code, #1103).
 At the next `Enter`, after the sector's function, `0x4939F0` makes the list's creatures again (below, "The waters' crabs and fish", for a sector of none).
 So a sector whose fills were all killed after one of them had been kept stays without them, its waters' crabs and fish made instead, until a sector of another region is filled.
+So too a sector whose living fills were all undead as it left keeps none and no new time: one that never kept a creature fills anew at its next coming, with new rolls, and one that kept a time at an earlier exit, its region still the last filled, comes back without them.
+A sector of the undead and of other fills comes back with the others alone, until a sector of another region is filled.
 Seen in the original with the driver (#1103): at 37,32, the same 15 creatures within 40 cells at each of three comings from 52,39, all of them `CreateNPC`s' of the `Enter`s, made anew each time, while the exits of the 3 × 3 about it kept three rabbits (516) of the fills alone; what the driver had listed as two of each was the destroyed objects of the coming before, which stay in the object manager's table until new objects take their slots (`cObjectManager::destroy`, `0x5FBDB0`, sets `+0x14` bit `0x10`; #1105).
 A sector entered without such a list gets crabs and fish (the types 163 to 165) in its waters (below, "The waters' crabs and fish").
 
