@@ -86,9 +86,9 @@ pub const MASK_LAYER: usize = 21;
 /// The root of a model that casts a shadow: the hero, an NPC whose creature has no flag `0x10`
 /// (`NOSHADOW`, `0x426D30`), a script's object (a `CreateObj` record) of category 4, which the
 /// client makes a `cChest3D` (`0x451300`, whose draw `0x5C97B0` draws the shadow), an arrow
-/// (`cArrow3D`, `0x5BAF00`), and the models of four effects: the demon fire's inner sphere, the
-/// hell disk, the bubble's bush and the spikes, these at the highest detail alone (#3162;
-/// docs/re/effects.md, "The effects' models' shadows").
+/// (`cArrow3D`, `0x5BAF00`), and the models of five effects: the demon fire's inner sphere, the
+/// hell disk, the bubble's bush, the rings' and the fan's spikes and the temple door's, the spikes
+/// at the highest detail alone (#3162; docs/re/effects.md, "The effects' models' shadows").
 #[derive(Component)]
 pub struct Casts;
 
