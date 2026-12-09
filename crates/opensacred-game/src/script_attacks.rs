@@ -8,7 +8,8 @@
 //! friendly fights not. The target is sent nothing: it fights back by its own mind.
 //!
 //! A creature's teleport that an `Attack` of `ECS_TELEPORT` orders ([`Phase`], #1831) is carried
-//! out here too: its cast where it is drawn on the screen, its place at once where it is not.
+//! out here too: its cast where it is drawn on the screen, its place at once where it is not; and
+//! its own cast of the spell (`creature_casts`, [`cast_teleport`], #4760).
 
 use bevy::prelude::*;
 use opensacred_rules::minds::{self, AGAINST_EVERY_SIDE, Sided};
@@ -27,9 +28,10 @@ use crate::{buildings, crowd, iso};
 /// The sound of the teleport's cast at its caster (`0x7E7`).
 const PHASE_SOUND: u32 = 2023;
 
-/// A creature's teleport that a script's `Attack` of `ECS_TELEPORT` orders (`0x4A2B40`,
-/// `PHASEN`; #1831): where to, on which level, whether it goes there with no test of the way
-/// (a cell of negative numbers), and the seconds left until it is there once it casts.
+/// A creature's teleport that a script's `Attack` of `ECS_TELEPORT` orders (`0x4A2B40`, `PHASEN`;
+/// #1831), or its own cast of the spell ([`cast_teleport`], #4760): where to, on which level,
+/// whether it goes there with no test of the way (a cell of negative numbers), and the seconds
+/// left until it is there once it casts.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the hero's attack's phase, which the saves' layout test traces by name
 // (#2306); postcard writes no names.
@@ -305,19 +307,7 @@ fn phase(
                                 arts.tables.spells.iter().find(|s| s.id == spells::TELEPORT)
                             })
                             .map_or(0, |record| spells::value(record, 0, spell_level));
-                        let passes = |[x, z]: [f32; 2]| {
-                            heights.walkable_on(crate::paths::cell_of(x, z), level)
-                        };
-                        let stands = |[x, z]: [f32; 2]| heights.standing(x, z, level).is_some();
-                        let to = phase.to;
-                        let [x, z] = spells::teleport(
-                            [here.x, here.z],
-                            [to.x, to.z],
-                            points,
-                            passes,
-                            stands,
-                        );
-                        phase.to = Vec3::new(x, here.y, z);
+                        phase.to = teleport_end(&heights, here, phase.to, level, points);
                         phase.level = level;
                     }
                     if let Some(y) = heights.standing(phase.to.x, phase.to.z, phase.level) {
@@ -364,6 +354,39 @@ fn phase(
     }
 }
 
+/// The end of a creature's teleport from `here` toward `to` on its level `on`: along the line as
+/// far as `points` steps, the last point where it may stand, at its ground's height there, else
+/// at `here`'s (`spells::teleport`, `0x522742`).
+fn teleport_end(heights: &Heights, here: Vec3, to: Vec3, on: Level, points: u32) -> Vec3 {
+    let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
+    let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
+    let [x, z] = spells::teleport([here.x, here.z], [to.x, to.z], points, passes, stands);
+    Vec3::new(x, heights.standing(x, z, on).unwrap_or(here.y), z)
+}
+
+/// Sends the creature `entity` on its own cast of the teleport, its clip already playing
+/// (`creature_casts`, #4760): from `here` toward `toward` on its level `on` as far as `points`
+/// ([`teleport_end`]), the sights at both ends (`teleports`), and stands there
+/// [`spells::TELEPORT_TIME`] over its cast's `rate` later, or as its departure's sight's hold
+/// ends ([`phase`]).
+pub(crate) fn cast_teleport(
+    commands: &mut Commands,
+    heights: &Heights,
+    entity: Entity,
+    (here, toward, on): (Vec3, Vec3, Level),
+    (points, rate): (u32, f32),
+) {
+    let to = teleport_end(heights, here, toward, on, points);
+    let rate = rate.max(f32::EPSILON);
+    commands.entity(entity).insert(Phase {
+        to,
+        level: on,
+        direct: false,
+        left: Some(spells::TELEPORT_TIME / rate),
+    });
+    crate::teleports::spawn(commands, entity, (here, to), rate);
+}
+
 /// The scripts' `Attack`s.
 pub struct ScriptAttacksPlugin;
 
@@ -380,7 +403,63 @@ impl Plugin for ScriptAttacksPlugin {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
     use super::*;
+
+    #[test]
+    fn a_creatures_own_teleport_goes_its_steps_toward_its_target_and_stands_there_as_its_sight_ends()
+     {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::house())
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+                0.5,
+            )))
+            .add_message::<Play>()
+            .add_message::<crate::teleports::Arrives>()
+            .add_systems(Update, phase);
+        // On the open ground beside the house, toward a target 100 away along a world axis, as
+        // far as 4 points: 3 steps of 10 from its own place.
+        let here = iso::ground(1.5, 1.5);
+        let toward = here + Vec3::Z * 100.0;
+        let priest = app
+            .world_mut()
+            .spawn(Transform::from_translation(here))
+            .id();
+        let heights = Heights::house();
+        let mut commands = app.world_mut().commands();
+        cast_teleport(
+            &mut commands,
+            &heights,
+            priest,
+            (here, toward, None),
+            (4, 1.2),
+        );
+        app.world_mut().flush();
+        let to = here + Vec3::Z * 30.0;
+        let phase = *app.world().get::<Phase>(priest).unwrap();
+        assert!((phase.to - to).length() < 1e-3, "{}", phase.to);
+        let left = phase.left.unwrap();
+        assert!((left - spells::TELEPORT_TIME / 1.2).abs() < 1e-5);
+        // It stands where it was until its departure's sight's hold ends (`teleports`), then at
+        // its end.
+        for _ in 0..5 {
+            app.update();
+        }
+        assert_eq!(
+            app.world().get::<Transform>(priest).unwrap().translation,
+            here
+        );
+        app.world_mut()
+            .write_message(crate::teleports::Arrives(priest));
+        app.update();
+        let now = app.world().get::<Transform>(priest).unwrap().translation;
+        assert!((now - to).length() < 1e-3, "{now}");
+        assert!(app.world().get::<Phase>(priest).is_none());
+    }
 
     #[test]
     fn a_teleport_to_a_cell_of_negative_numbers_lands_a_cell_short_with_no_test() {
