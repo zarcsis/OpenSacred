@@ -1560,6 +1560,8 @@ struct Stood {
     /// The heading it faced, in a placement's degrees ([`degrees`]), as the original's creature
     /// keeps its direction `+0x70` in its record (`0x44FC50`, #3744).
     heading: f32,
+    /// Its health as it went, which it comes back with, wounded where it was wounded
+    /// (docs/decisions/spawning.md, "Kept fills come back as they left").
     health: fight::Health,
     marked: bool,
 }
@@ -1754,7 +1756,8 @@ impl Kept {
 
     /// Notes that a placed creature goes, `stood` where it stood if it lives: a fill's living
     /// creature is kept whatever its class and its health, the undead and one at 1 health among
-    /// them (docs/decisions/spawning.md, "Undead fills kept").
+    /// them (docs/decisions/spawning.md, "Undead fills kept"), and comes back with the health it
+    /// went with ("Kept fills come back as they left").
     fn gone(&mut self, placed: &Placed, stood: Option<Stood>) {
         match &placed.source {
             Source::Kept(index) => {
