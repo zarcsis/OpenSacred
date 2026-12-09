@@ -2262,11 +2262,20 @@ fn the_daemons_ring_burns_and_his_emperor_fans_out() {
     );
     assert_eq!(fan_magic(&emperor, 1, 1.0), 20.0);
     // Three bolts at 100: 75/100 radians over them, the middle along the aim.
-    let bolts = fan([100.0, 0.0], 1);
+    let bolts = fan([100.0, 0.0, 0.0], 1);
     assert_eq!(bolts.len(), 3);
     assert!((bolts[1][0] - 1.0).abs() < 1e-6 && bolts[1][1].abs() < 1e-6);
     assert!((bolts[2][1].atan2(bolts[2][0]) - 0.375).abs() < 1e-5);
     assert!((bolts[0][1].atan2(bolts[0][0]) + 0.375).abs() < 1e-5);
+    // Its height counts in `d` (#4718): 60 along the ground and 80 up is 100, 75/100 radians
+    // over the three about the line on the ground.
+    let raised = fan([0.0, 60.0, 80.0], 1);
+    let turn = |bolt: [f32; 2]| bolt[1].atan2(bolt[0]) - std::f32::consts::FRAC_PI_2;
+    assert!(turn(raised[1]).abs() < 1e-6);
+    assert!((turn(raised[2]) - 0.375).abs() < 1e-5 && (turn(raised[0]) + 0.375).abs() < 1e-5);
+    // Held to 50 to 300 with it: 290 along and 100 up is 300 and more.
+    let far = fan([290.0, 0.0, 100.0], 1);
+    assert!((far[2][1].atan2(far[2][0]) - 0.125).abs() < 1e-5);
     // The burn: a blow at once, then one a second for its seconds.
     let mut burn = Burn::new(20.0, 3, 3.0);
     let mut blows = 0;
