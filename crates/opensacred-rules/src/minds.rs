@@ -1703,6 +1703,12 @@ impl Mind {
         !self.awake && (self.idle() || self.after_shot())
     }
 
+    /// Woken by `sdk_WAKE` as a foe strikes its master, a follower of the flag 4
+    /// ([`escort_woken`]): as [`Self::called`].
+    pub fn wake(&mut self) {
+        self.called();
+    }
+
     /// Woken by `sdk_WAKE` (`0x59F580`) where it is dormant ([`Self::dormant`]), its timer's
     /// count set to its period (`0x59F5AC`–`0x59F5CF`), so that its timer's next firing wakes
     /// nothing and starts its period again (#4561).
@@ -5377,6 +5383,19 @@ pub fn heals_master(spell: u8, here: Spot, master: Spot, (current, most): (u32, 
         && (master - here).length() < HEALS_WITHIN
         && keeps(here, master) != Keeps::Stands
         && current <= most.saturating_mul(2) / 3
+}
+
+/// How near its struck master a follower of the flag 4 is stopped and woken, and the script's
+/// spells (`+0x2B6`) that take it (`0x535FAD`).
+const ESCORT_WOKEN_WITHIN: f32 = 350.0;
+const ESCORT_WOKEN_SPELLS: std::ops::RangeInclusive<u8> = 1..=72;
+
+/// Whether a follower of the flag 4 at `here` whose script's spell is `spell` (`+0x2B6`, its
+/// `CreateNPC`'s `0x67`) is stopped and woken as a foe strikes its master at `master`, a player's
+/// hero (`0x535FAD`; docs/re/ai.md, "Dormant and awake"): a spell of 1 to 72, within 350 of
+/// the master. Its sight then runs, a healer's heal among it ([`heals_master`]).
+pub fn escort_woken(spell: u8, here: Spot, master: Spot) -> bool {
+    ESCORT_WOKEN_SPELLS.contains(&spell) && (master - here).length() < ESCORT_WOKEN_WITHIN
 }
 
 /// Whether a follower of the flag 4 at `here` stands rather than keeps by its master at

@@ -8119,6 +8119,26 @@ fn a_split_creature_is_marked_split_and_fled_a_levelled_one_fled_alone() {
     assert!(!levelled.split() && levelled.fled());
 }
 
+/// A follower of the flag 4 of a script's spell from 1 to 72 within 350 of its struck master is
+/// stopped and woken, and its wake makes a dormant mind awake (`0x535FAD`, #4756).
+#[test]
+fn an_escort_of_a_scripts_spell_near_its_struck_master_is_woken() {
+    let master = Spot::new(1_000.0, 2_000.0);
+    let near = Spot::new(1_000.0, 2_349.0);
+    assert!(escort_woken(
+        u8::try_from(casts::HEAL).unwrap(),
+        near,
+        master
+    ));
+    assert!(escort_woken(1, near, master) && escort_woken(72, near, master));
+    assert!(!escort_woken(0, near, master) && !escort_woken(73, near, master));
+    assert!(!escort_woken(7, Spot::new(1_000.0, 2_350.0), master));
+    let mut escort = Mind::new(at(0.0, 0.0), 0x1, (false, false), None, SPEEDS, (313, 14));
+    assert!(!escort.awake());
+    escort.wake();
+    assert!(escort.awake());
+}
+
 /// The black magician 10 stands its count after its turn and its blink, and its splinters' end
 /// clears it (`0x4D71BF`, #4665).
 #[test]
