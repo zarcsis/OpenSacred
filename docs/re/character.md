@@ -46,8 +46,21 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
 ## The skills
 
 The name of the skill n is text 9399 + n and its description 9499 + n, for 1 to 33.
-The classes' lists at `Creature.pak +0x16` begin with their two starting skills; the first eight offered, with only those two held (**hypothesis**: the templates hold no others): the Seraphim 12, 25, 1, 3, 4, 10, 9, 22; the Gladiator 5, 6, 24, 7, 4, 10, 11, 8; the Mage 15, 17, 16, 18, 2, 4, 3, 22; the Dark Elf 13, 27, 26, 6, 10, 8, 23, 22; the Wood Elf 14, 12, 19, 7, 25, 10, 22, 3; the Vampiress 10, 28, 25, 4, 5, 11, 9, 23; the Dwarf 29, 31, 5, 21, 11, 7, 25, 9; the Daemon 32, 12, 4, 5, 6, 3, 25, 10.
-The templates' creature section `0xC7` holds their skills and points (docs/02 §9, read for #2361; `heroes.ron`'s `HeroStats`): a template starts with its two skills at the base 1, as `opensacred-convert`'s test `every_hero_converts` asserts of the first on the game files.
+A new game's hero holds two skills, its type's record's `skills` (`Creature.pak +0x14`, `+0x15`), each at the base 1, and no other (`0x586C00`; docs/re/saves.md, "A new game's hero").
+The classes' lists at `Creature.pak +0x16` begin with those two again; the first eight offered, with only those two held:
+
+| Class | The first eight skills offered |
+|---|---|
+| the Seraphim | 12, 25, 1, 3, 4, 10, 9, 22 |
+| the Gladiator | 5, 6, 24, 7, 4, 10, 11, 8 |
+| the Mage | 15, 17, 16, 18, 2, 4, 3, 22 |
+| the Dark Elf | 13, 27, 26, 6, 10, 8, 23, 22 |
+| the Wood Elf | 14, 12, 19, 7, 25, 10, 22, 3 |
+| the Vampiress | 10, 28, 25, 4, 5, 11, 9, 23 |
+| the Dwarf | 29, 31, 5, 21, 11, 7, 25, 9 |
+| the Daemon | 32, 12, 4, 5, 6, 3, 25, 10 |
+
+The templates' creature section `0xC7` holds their skills and points (docs/02 §9): a template holds the same two skills at the base 1 and no point, which a new game does not read.
 The slots' order matters: the list shows them in order, a new skill takes the first empty one, and the stats take the skills in that order (`0x5823E0`, `0x582450` the first slot that holds a skill).
 
 ## The hovered lines and their panels

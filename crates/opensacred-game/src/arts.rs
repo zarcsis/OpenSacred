@@ -174,8 +174,8 @@ impl HeroArts {
     }
 
     /// A line for each art, as the original's driver prints them: its table, id, level and
-    /// bonus, whether a rune taught it, its shortcut's slot, its time, its factor and what is
-    /// still to run.
+    /// bonus, whether it is new to the spells page, its shortcut's slot, its time, its factor and
+    /// what is still to run.
     pub fn lines(&self) -> Vec<String> {
         if self.arts.entries.is_empty() {
             return vec!["no combat arts".into()];

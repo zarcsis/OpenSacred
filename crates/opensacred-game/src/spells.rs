@@ -1944,6 +1944,42 @@ const FIRE_CIRCLE_LOOP: u32 = 2019;
 /// 784, `0x774330`), besides the cast's `SPELL_HEALING`.
 const HEALING_SOUND: u32 = 2020;
 
+/// Makes the fire spiral's [`spells::SPIRAL_FLAMES`] flames about `centre` on the level `on`
+/// (`0x523EDA`), the Mage's or a creature's (#4760), for the record's value 0 at `level` in
+/// seconds, each striking with `damages` (`spiral`), the first with its loop
+/// ([`FIRE_CIRCLE_LOOP`]).
+pub(crate) fn spiral_flames(
+    commands: &mut Commands,
+    (record, level): (&opensacred_data::tables::Spell, u32),
+    (caster, centre, on): (Entity, Vec3, Level),
+    damages: [f32; 4],
+) {
+    for index in 0..spells::SPIRAL_FLAMES {
+        let mut made = commands.spawn((
+            Flame {
+                caster,
+                centre,
+                index,
+                angle: 0.0,
+                grows: 0.0,
+                damages,
+                level: on,
+                left: fight_seconds(spells::value(record, 0, level)),
+                cooldown: 0.0,
+            },
+            // At the height of the caster's place as it goes (`0x5A6B1E`), its flames as its
+            // system's (`fire_skins`).
+            Transform::from_translation(centre),
+            Visibility::Inherited,
+            crate::fire_skins::Look::Spiral,
+            DespawnOnExit(AppState::InGame),
+        ));
+        if index == 0 {
+            made.insert(crate::hums::Hum(FIRE_CIRCLE_LOOP));
+        }
+    }
+}
+
 /// Makes the purgatory's disk at `point`, the Mage's (`hero`) or a creature's (#1854): it flies
 /// among what is hostile to its caster on the level `on` for the record's value 0 in seconds,
 /// striking all it touches once a second, its loop at it ([`HELLFIRE_LOOP`]), its look its system's
@@ -2683,31 +2719,12 @@ fn act(
                 );
             }
             spells::SPIRAL => {
-                let damages = bolt_damages(record, level, multipliers);
-                for index in 0..spells::SPIRAL_FLAMES {
-                    let mut made = commands.spawn((
-                        Flame {
-                            caster: act.caster,
-                            centre: here,
-                            index,
-                            angle: 0.0,
-                            grows: 0.0,
-                            damages,
-                            level: body.level(),
-                            left: fight_seconds(spells::value(record, 0, act.level)),
-                            cooldown: 0.0,
-                        },
-                        // At the height of the caster's place as it goes (`0x5A6B1E`), its
-                        // flames as its system's (`fire_skins`).
-                        Transform::from_translation(here),
-                        Visibility::Inherited,
-                        crate::fire_skins::Look::Spiral,
-                        DespawnOnExit(AppState::InGame),
-                    ));
-                    if index == 0 {
-                        made.insert(crate::hums::Hum(FIRE_CIRCLE_LOOP));
-                    }
-                }
+                spiral_flames(
+                    &mut commands,
+                    (record, act.level),
+                    (act.caster, here, body.level()),
+                    bolt_damages(record, level, multipliers),
+                );
             }
             spells::PURGATORY => {
                 purgatory(
@@ -4291,8 +4308,9 @@ fn chain(
     }
 }
 
-/// Turns each flame of the fire spiral about its centre, its radius growing, and strikes the
-/// creatures it touches once a second (`0x5A6B1E`, `0x5ACB9C`).
+/// Turns each flame of the fire spiral about its centre, its radius growing, and strikes what it
+/// touches once a second (`0x5A6B1E`, `0x5ACB9C`): the hero's the creatures hostile to him, a
+/// creature's the hero alone, as a creature's bolt (`bolts`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -4312,6 +4330,7 @@ fn spiral(
         ),
         (Without<Body>, Without<Flame>, Without<Dies>),
     >,
+    heroes: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
     mut hits: MessageWriter<fight::Hit>,
 ) {
     let dt = time.delta_secs();
@@ -4335,31 +4354,45 @@ fn spiral(
         if flame.cooldown > 0.0 {
             continue;
         }
-        let mut struck = false;
-        for (target, at, way, mind, health, size) in &creatures {
-            if way.creature
-                && way.level == flame.level
-                && mind.hostile()
-                && health.current > 0
-                && (at.translation() - place).xz().length()
-                    < spells::SPIRAL_REACH + size.map_or(arrows::size(0), |size| size.0)
-            {
-                hits.write(fight::Hit {
-                    attacker: flame.caster,
-                    target,
-                    share: 1.0,
-                    ranged: false,
-                    art: None,
-                    fixed: Some(flame.damages),
-                    kind: fight::Kind::Plain,
-                    word: fight::Word::None,
-                    ward: true,
-                    object: true,
-                });
-                struck = true;
-            }
+        let near = |at: &GlobalTransform, size: f32| {
+            (at.translation() - place).xz().length() < spells::SPIRAL_REACH + size
+        };
+        let struck: Vec<Entity> = if heroes.contains(flame.caster) {
+            creatures
+                .iter()
+                .filter(|(_, at, way, mind, health, size)| {
+                    way.creature
+                        && way.level == flame.level
+                        && mind.hostile()
+                        && health.current > 0
+                        && near(at, size.map_or(arrows::size(0), |size| size.0))
+                })
+                .map(|(target, ..)| target)
+                .collect()
+        } else {
+            heroes
+                .iter()
+                .filter(|(_, at, body, health)| {
+                    body.level() == flame.level && health.current > 0 && near(at, arrows::size(0))
+                })
+                .map(|(target, ..)| target)
+                .collect()
+        };
+        for &target in &struck {
+            hits.write(fight::Hit {
+                attacker: flame.caster,
+                target,
+                share: 1.0,
+                ranged: false,
+                art: None,
+                fixed: Some(flame.damages),
+                kind: fight::Kind::Plain,
+                word: fight::Word::None,
+                ward: true,
+                object: true,
+            });
         }
-        if struck {
+        if !struck.is_empty() {
             flame.cooldown = BEAT;
         }
     }

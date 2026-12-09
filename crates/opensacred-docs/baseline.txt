@@ -191,7 +191,6 @@ phrasing crates/opensacred-game/src/tooltip/lines.rs 2
 phrasing crates/opensacred-game/src/tooltip/set.rs 2
 phrasing crates/opensacred-game/src/ui_layers.rs 1
 phrasing crates/opensacred-game/src/under_cursor.rs 1
-phrasing crates/opensacred-rules/src/arts.rs 1
 phrasing crates/opensacred-rules/src/arts/tests.rs 1
 phrasing crates/opensacred-rules/src/combos.rs 2
 phrasing crates/opensacred-rules/src/equipment.rs 1
@@ -363,7 +362,7 @@ header crates/opensacred-scripts/src/lib.rs 1
 line docs/re/ai.md 255
 line docs/re/arts.md 437
 line docs/re/blacksmith.md 19
-line docs/re/character.md 31
+line docs/re/character.md 30
 line docs/re/containers.md 31
 line docs/re/cursor.md 21
 line docs/re/daynight.md 8

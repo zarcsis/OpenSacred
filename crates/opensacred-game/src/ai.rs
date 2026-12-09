@@ -2605,7 +2605,8 @@ fn pursue(
                     .remove::<Walk>()
                     .insert(Rearms::to_melee(weapon));
             }
-            // A spell the game does not follow yet: it stands facing its target.
+            // A spell that no creature of the data casts (`creature_casts::follows`): it stands
+            // facing its target.
             Pursues::Casts { spell, .. } if !crate::creature_casts::follows(spell) => {
                 debug!("ai: {entity} would cast {spell}, not followed");
                 transform.rotation = crate::hero::facing(hero - here);

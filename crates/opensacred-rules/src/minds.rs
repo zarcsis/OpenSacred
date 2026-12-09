@@ -3306,9 +3306,9 @@ impl Mind {
         Some(self.band_answer(sight))
     }
 
-    /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), standing or on its own
-    /// walk, its stands counted down before; none where it fights hand to hand
-    /// ([`casts::mage_turns`]).
+    /// A magician's decision of the mark 8 (`0x4D5F33`; [`Self::cast`]), its stands counted down
+    /// before: on its own walk, its plant cage and its band's entry alone; none where it fights
+    /// hand to hand ([`casts::mage_turns`]).
     fn mage_casts(
         &mut self,
         sight: &Pursuit,
@@ -3341,12 +3341,14 @@ impl Mind {
         if let Some(band) = self.keeps_mages_band(sight) {
             return Some(band);
         }
-        // Not walking, its moves go back to 0 (`0x4D625C`).
-        // Not followed (#4775): walking, the original's answers 1 here (`0x4D6234`) and takes the
-        // band's sub-state 1, casting nothing until its walk ends.
-        if sight.walk.is_none() {
-            self.band_moves = 0;
+        // Walking, it answers here and takes the band's sub-state 1 (Anducar's copy keeps its
+        // own), its walk going on: it casts nothing until its walk ends (`0x4D6234`,
+        // `0x4D6C82`–`0x4D6C9C`, `0x4D6D0A`).
+        if sight.walk.is_some() {
+            return Some(Pursues::Faces);
         }
+        // Its moves go back to 0 (`0x4D625C`).
+        self.band_moves = 0;
         // The dryad druid blinks about its target where it fights it, and sets thorns there
         // (`0x4D6350`): it decides again 2 s after.
         if creature == casts::DRYAD_DRUID
@@ -3390,8 +3392,8 @@ impl Mind {
                 spell.map_or(Pursues::Faces, |spell| Pursues::Casts { spell, variant: 0 }),
             );
         }
-        // It turns to its target, staying or walking, and the god and Anducar's copy may fight
-        // hand to hand after the turn (`0x4D6C22`–`0x4D6C7D`, `0x4D6B17`, `0x4D7152`–`0x4D71A0`).
+        // It turns to its target, and the god and Anducar's copy may fight hand to hand after the
+        // turn (`0x4D6C22`–`0x4D6C7D`, `0x4D6B17`, `0x4D7152`–`0x4D71A0`).
         let turns = |rng: &mut _| {
             casts::mage_turns(creature, || Dice::below(rng, 4)).then_some(Pursues::Faces)
         };
@@ -3399,12 +3401,9 @@ impl Mind {
         if casts::mage_stays(rng.below(bound), d, clear()) {
             return turns(rng);
         }
-        // Anducar's copy sets its count first, walking too (`0x4D7057`).
+        // Anducar's copy sets its count first (`0x4D7057`).
         if matches!(creature, casts::ANDUCAR | casts::ANDUCARS_DEMON) {
             self.stands = casts::MAGE_RUN_STANDS;
-        }
-        if sight.walk.is_some() {
-            return turns(rng);
         }
         // Anducar's demon beyond 400 stays in two cases of three, its count set
         // (`0x4D706A`–`0x4D7097`).

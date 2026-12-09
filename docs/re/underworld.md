@@ -84,7 +84,7 @@ In this order (**confirmed** by code):
 
 ### The engine's start
 
-- `initGame` (`0x60DB60`) runs as for a new game: outside a network game and with a class of 1 to 12 it makes the hero of the class's template (the table at `0xAD47B0`, the index class − 1, class − 2 for 8 and 9) and equips its weapon (**confirmed**; **seen**).
+- `initGame` (`0x60DB60`) runs as for a new game: outside a network game and with a class of 1 to 12 it makes the hero of its class and puts on it the items of the class's rows of the balance's image (`0xAD47B0` and `0xAD4A30`, the index class − 1, class − 2 for 8 and 9; docs/re/saves.md, "A new game's hero") (**confirmed**; **seen**).
 - Then, the command's slot + 1 not 0, it formats `Save\Hero%.2d.pax` with the slot (`0x60BE76`) and loads the whole file over that hero (`0x61D0F0` → `0x6058A0`) (**confirmed**; **seen**: every item kept its id).
 - The script tree loads after the hero (`0x46F9B0`): in the campaign 1 outside a network game `bin\Addon\%s` of the hero type's name (`0x43CED0`; the type 7 taken as 6), so `bin\Addon\TYPE_NPC_ZWERG` for the Dwarf; in a network game `Bin\Addon\NetScript` (**confirmed**).
   The nine Underworld trees are alike (docs/02 §7.2), so the class changes nothing but the start script's own tests of the class.
@@ -101,10 +101,10 @@ From `bin/Addon/TYPE_NPC_ZWERG/StartCode.bin` and the run's log:
 
 ### What the hero's file carries
 
-The loader `0x6058A0` reads every section onto the hero made from the template (**confirmed** by code), and the Dwarf's start matched `save/hero06.pax` (**seen**):
+The loader `0x6058A0` reads every section onto the hero that `initGame` made of its class (**confirmed** by code), and the Dwarf's start matched `save/hero06.pax` (**seen**):
 
 - **The creature `0xC7`**, through the hero's own load (its virtual table's `+0x1C`, `0x54B3D0`): the level 29, the experience 1,800,000 and the gold 977,384, the health full, the attributes and their bases, the skills with their points and the skills to learn, the combat arts and the spells at the file's levels, bonuses and times, the combos, and the equipment's slots by the items' ids (**seen**; the layout in docs/02 §9, "The creature", #2361).
-- **The inventory `0xC8` and the containers `0xCA`, `0xCB`**: the file's 52 items with their ids, 15 worn, the weapon sets and the backpack's 33 in its grid (**seen**; the sets a **hypothesis**), a healing potion in the belt (**seen**); the template's own weapon is gone (**hypothesis**: the load replaces it).
+- **The inventory `0xC8` and the containers `0xCA`, `0xCB`**: the file's 52 items with their ids, 15 worn, the weapon sets and the backpack's 33 in its grid (**seen**; the sets a **hypothesis**), a healing potion in the belt (**seen**); the weapon of the class's equipment's row is gone (**hypothesis**: the load replaces it).
 - **The summary `0xC3`**: the hero's wins of each difficulty, set into the player's statistics (`0x425290`, `0x424D30`; docs/re/fight.md, "What opens the levels"), and the hardcore flag.
 - **`0xC4`** (64 bytes) is read only for the profile's own hero, into the player's statistics (`0xAA5598`) by their setters, its bytes as docs/02 §9, "The statistics", lays them out (**confirmed** by code and on the files; a new game of a class reads no template's, docs/re/saves.md, "The hero's quest bits"):
   - the resurrections `+0x56F4` (`0x424C50` at `0x60684A`), which only `0x4246D0` raises as it puts the survival counter to 0 (docs/re/questbook.md, "The statistics' book"), and the kills `+0x56F0` (`0x424C40` at `0x60685D`);

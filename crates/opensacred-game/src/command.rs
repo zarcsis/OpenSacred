@@ -401,12 +401,12 @@ enum Command {
     /// teleport it; then list the quest's flags and the scripts' timers
     Quest { action: QuestAction, quest: u32 },
     /// The hero's combat arts, as the original's driver lists them: each one's table, id, level and
-    /// bonus, whether a rune taught it, its time, its factor and what is still to run, which runs
-    /// down as they regenerate
+    /// bonus, whether it is new to the spells page, its time, its factor and what is still to run,
+    /// which runs down as they regenerate
     ///
-    /// Each prints its table, `spell` or `art`, `learnt` where a rune taught it, and its shortcut's
-    /// slot; what is still to run runs down in steps of the world's tick, about 0.1 s, as the
-    /// original's.
+    /// Each prints its table, `spell` or `art`, `learnt` where it is new to the spells page, and
+    /// its shortcut's slot; what is still to run runs down in steps of the world's tick, about
+    /// 0.1 s, as the original's.
     Arts {
         #[command(subcommand)]
         action: Option<ArtsAction>,
