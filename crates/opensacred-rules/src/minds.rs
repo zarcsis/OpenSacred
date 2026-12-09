@@ -2943,8 +2943,8 @@ impl Mind {
             // throws a trap as a lich throws it, its deadline renewed as the casters'
             // (`0x4D4670(1)`), the art's end taking its melee up again from its start
             // (`0x4D7FBA`). Neither its order nor 701's below gives the flyer's bit.
-            // Not followed (#4699): the original aims the art at the local hero where the two are
-            // hostile, and 701's at him always, not at its target.
+            // Both aim the art at the creature's own target, not at the local hero
+            // (docs/decisions/fight.md, "The dark elves' and 701's arts at their own target").
             OwnMark::DarkElves => {
                 if d > reach + casts::SPECIAL_ARTS_REACH
                     || rng.below(3) != 0
