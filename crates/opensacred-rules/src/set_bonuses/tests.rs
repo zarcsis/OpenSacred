@@ -683,3 +683,19 @@ fn set_62s_flag_cuts_the_physical_resistance_that_a_strike_meets() {
     let plain = sure_landed(&attacker, &defender, Blow::default(), &mut rng);
     assert!(close(plain.through[0], 22.5), "{plain:?}");
 }
+
+#[test]
+fn a_blow_of_an_elements_flag_splits_its_number_from_10_by_the_first_bit_held() {
+    // docs/re/sets.md, "The damage's two numbers".
+    assert_eq!(split_number(0x2, 10), Some(([9, 1], 0)));
+    // The two need not sum to the damage.
+    assert_eq!(split_number(0x40, 15), Some(([13, 1], 1)));
+    // The first bit in the handler's order colours it.
+    assert_eq!(split_number(0x400 | 0x80, 123), Some(([110, 12], 2)));
+    assert_eq!(split_number(0x100 | 0x200, 20), Some(([18, 2], 3)));
+    assert_eq!(split_number(0x200, 20), Some(([18, 2], 4)));
+    assert_eq!(split_number(0x400, 20), Some(([18, 2], 5)));
+    // Below 10, or of no such bit, one number.
+    assert_eq!(split_number(0x2, 9), None);
+    assert_eq!(split_number(0x10 | 0x800, 100), None);
+}
