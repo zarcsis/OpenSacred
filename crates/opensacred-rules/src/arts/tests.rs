@@ -3043,10 +3043,27 @@ fn few_arts_end_at_their_act_the_rest_play_on_to_their_stance() {
     for kind in [2, 3, 4, 5, 6, 7, 8] {
         assert!(!attacke_ends_with_target_gone(kind));
     }
-    // The Dwarf's Hardhit cuts its clip at 0.15 and ends; the others' play on.
-    assert_eq!(hardhit_cut(DWARF_HARDHIT), Some(0.15));
-    assert_eq!(hardhit_cut(1058), None);
-    assert_eq!(hardhit_cut(DWARF_HARDHIT + 1), None);
+    // The Dwarf's Hardhit and his 1083 cut their clips at 0.15 and end; the others' play on.
+    assert_eq!(act_cut(DWARF_HARDHIT), Some(0.15));
+    assert_eq!(act_cut(1083), Some(0.15));
+    assert_eq!(act_cut(1058), None);
+    assert_eq!(act_cut(1084), None);
+    assert_eq!(act_cut(DWARF_HARDHIT + 1), None);
+}
+
+#[test]
+fn the_arts_that_end_at_their_act_end_a_tick_or_two_after_it() {
+    // docs/re/arts.md, "Which arts end at their act" (#4710): the Dwarf's 1079, 1083 and 1084 at
+    // the next tick, the Daemon's 1094 at the second; the others play on to their stance.
+    for art in [1079, 1083, 1084] {
+        assert_eq!(stance_at_act(art), Some(1), "{art}");
+        assert!(!ends_after_stance(stance_at_act(art)));
+        assert!(ends_after_stance(stance_at_act(art).map(|ticks| ticks + 1)));
+    }
+    assert_eq!(stance_at_act(1094), Some(0));
+    for art in [1058, 1080, 1082, 1085, 1093, 1097] {
+        assert_eq!(stance_at_act(art), None, "{art}");
+    }
 }
 
 #[test]
