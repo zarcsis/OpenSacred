@@ -895,6 +895,11 @@ pub fn swoop_falls(roll: u32, chance: u32) -> bool {
 /// its timer set 3 s on, the float at `0x890768`).
 pub const SWOOP_FALL_HOLD: f32 = 3.0;
 
+/// The throw that hops a felled swooping flyer from where it is, with no spin: its velocity on
+/// the ground and its rise (`0x44DED0`'s first three arguments in `0x535C89`–`0x535D89`).
+pub const SWOOP_FALL_HOP: [f32; 2] = [1.0, 1.0];
+pub const SWOOP_FALL_RISE: f32 = 50.0;
+
 /// How far beyond its reach its target stands for a creature that went to melee from its bow to
 /// take one again (`0x4D4A80`, the archers' switch above).
 const TAKES_BOW_BEYOND: f32 = 100.0;
