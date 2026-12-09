@@ -1036,7 +1036,7 @@ fn fly(
                     .iter()
                     .find(|a| a.id == special.art)
             })
-            && let Ok(from) = places.get(arrow.shooter)
+            && places.contains(arrow.shooter)
         {
             let left = opensacred_rules::arts::club_knockback(record, special.level);
             debug!(
@@ -1048,7 +1048,6 @@ fn fly(
                 .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                 .insert(crate::making::Knocked {
                     by: arrow.shooter,
-                    from: from.translation(),
                     left: f32::from(u16::try_from(left).unwrap_or(u16::MAX)),
                     held: 0.0,
                     throw: None,

@@ -949,7 +949,6 @@ fn fly(
                         .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                         .insert(crate::making::Knocked {
                             by: bolt.shooter,
-                            from: kicker,
                             left,
                             held: 0.0,
                             throw: None,

@@ -2825,7 +2825,6 @@ fn pursue(
                         .remove::<(Walk, Strikes)>()
                         .insert(DashKnock(crate::making::Knocked {
                             by: entity,
-                            from: here,
                             left: minds::DASH_KNOCKBACK,
                             held: 0.0,
                             throw: None,
