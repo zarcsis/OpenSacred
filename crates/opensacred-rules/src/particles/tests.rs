@@ -1644,6 +1644,16 @@ fn the_eye_lasers_impact_bursts_fifty_yellow_sparks_that_fall_away() {
         (Blend::Whole, 200.0, false)
     );
     assert_eq!((impact.layer.life, impact.layer.size), (-350.0, -7.0));
+    // Its draw takes its own layer as the trail's: each spark trails copies back along its way,
+    // none at its birth.
+    assert!(impact.trail);
+    let spark = &impact.particles[0];
+    assert!(spark_trail(spark, &impact.layer).is_empty());
+    let aged = Particle {
+        life: 220.0,
+        ..*spark
+    };
+    assert!(!spark_trail(&aged, &impact.layer).is_empty());
     for spark in &impact.particles {
         assert_eq!((spark.size, spark.angle), (4.0, 0.0));
         assert!(spark.place.iter().all(|p| p.abs() <= 5.0));
@@ -6267,6 +6277,7 @@ fn a_burst_kept_reads_back_whole() {
         ground: Some(5.0),
         light: 100.0,
         tinted: true,
+        trail: false,
         stream: Some(Stream {
             block: Block {
                 size: Spread {

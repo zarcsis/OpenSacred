@@ -179,8 +179,9 @@ use crate::{arts, drops, making};
 /// creature's clip is a fidget's (#4562); the version 103 a magician's ticks still to stand in its
 /// band (#4496); the version 104 whether Anducar's guard takes the hero as its cast ends (#4650);
 /// the version 105 a spider's leap (#4686); the version 106 a knocked creature's slide without
-/// its kicker's place (#4707); the version 107 a homing fire's rise (#4715).
-pub const VERSION: u32 = 107;
+/// its kicker's place (#4707); the version 107 a homing fire's rise (#4715); the version 108
+/// whether a burst's sparks trail copies (#4739).
+pub const VERSION: u32 = 108;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

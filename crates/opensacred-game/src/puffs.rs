@@ -5,16 +5,16 @@
 //! quad of each particle facing the camera, of its ramp's colour at its life, not tinted by the
 //! night unless the light at it tints it (a script's smoke, `Burst::tinted`). A ring follows the
 //! creature it rises about; the dust stays where the corpse lay. A burst that streams emits on
-//! from its start for its time (`Burst::stream`, the cloud of a creature's burst, #1264). A
-//! burst whose layer pulls draws its particles back to its place (`Layer::pull`, a shot's
-//! impact, `gun_fires`). A burst made at a creature's model is drawn over it, depth tested against
-//! it ([`spawn_over`], the level-up's sparks, #2762). The other modules' bursts are made here too
+//! from its start for its time (`Burst::stream`, #1264); one whose layer pulls draws its particles
+//! back to its place (`Layer::pull`, `gun_fires`); one that trails draws shrinking copies of each
+//! back along its way (`Burst::trail`). A burst made at a creature's model is drawn over it, depth
+//! tested against it ([`spawn_over`], #2762). The other modules' bursts are made here too
 //! (`hit_sparks`, `change_sparks`, `poison_rings`, `lightning_strikes`, `script_particles`).
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use opensacred_rules::particles::{Blend, Burst, System};
+use opensacred_rules::particles::{Blend, Burst, System, spark_trail};
 
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{Quads, empty, particle_material, particle_texture};
@@ -308,22 +308,7 @@ fn run(
         let Some(mut mesh) = meshes.get_mut(mesh) else {
             continue;
         };
-        let side = burst.grid.max(1);
-        let grid = f32::from(side);
-        let mut quads = Quads::default();
-        for particle in &system.particles {
-            let frame = Vec2::new(
-                f32::from(particle.frame % side),
-                f32::from(particle.frame / side % side),
-            );
-            quads.push(
-                crate::bolt_looks::world(particle.place),
-                particle.size * iso::MODEL_SCALE,
-                particle.angle,
-                (frame / grid, 1.0 / grid),
-                own(burst.ramp.at(particle.life), particle.colour),
-            );
-        }
+        let mut quads = lay(burst, system);
         // Over the creature it was made at, as the original draws the system after it (#2762),
         // while that creature's model stands in the order.
         if let Some(order) = (*over).and_then(|over| orders.over(over)) {
@@ -346,6 +331,41 @@ fn run(
 /// coordinate up.
 pub fn local(at: Vec3, origin: Vec3) -> [f32; 3] {
     crate::bolt_looks::models(at - origin)
+}
+
+/// A burst's quads in its frame: each particle facing the camera in its ramp's colour, and its
+/// copies back along its way where its draw takes its layer as the trail's ([`Burst::trail`]).
+fn lay(burst: &Burst, system: &System) -> Quads {
+    let side = burst.grid.max(1);
+    let grid = f32::from(side);
+    let mut quads = Quads::default();
+    for particle in &system.particles {
+        let frame = Vec2::new(
+            f32::from(particle.frame % side),
+            f32::from(particle.frame / side % side),
+        );
+        let colour = own(burst.ramp.at(particle.life), particle.colour);
+        quads.push(
+            crate::bolt_looks::world(particle.place),
+            particle.size * iso::MODEL_SCALE,
+            particle.angle,
+            (frame / grid, 1.0 / grid),
+            colour,
+        );
+        // Its copies back along its way, where its draw takes its layer as the trail's.
+        if burst.trail {
+            for (place, half) in spark_trail(particle, &burst.layer) {
+                quads.push(
+                    crate::bolt_looks::world(place),
+                    half * iso::MODEL_SCALE,
+                    particle.angle,
+                    (frame / grid, 1.0 / grid),
+                    colour,
+                );
+            }
+        }
+    }
+    quads
 }
 
 /// A particle's colour of its ramp's `ramp`, times its own `colour` where its block rolled one
@@ -381,6 +401,34 @@ mod tests {
         let at = origin + crate::bolt_looks::world([2.0, -1.0, 3.0]);
         let [x, y, z] = local(at, origin);
         assert!((x - 2.0).abs() < 1e-3 && (y + 1.0).abs() < 1e-3 && (z - 3.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_eye_lasers_sparks_trail_copies_back_along_their_way() {
+        let impact = opensacred_rules::particles::laser_impact(&mut crate::seed::dice(SEED));
+        // A tenth of a second on.
+        let mut system = System::new(impact.particles.len());
+        system.particles.clone_from(&impact.particles);
+        system.update(0.1, std::slice::from_ref(&impact.layer));
+        let vertices = |burst: &Burst| {
+            let mut mesh = empty();
+            lay(burst, &system).into_mesh(&mut mesh);
+            mesh.count_vertices()
+        };
+        let plain = Burst {
+            trail: false,
+            ..impact.clone()
+        };
+        // Four corners a spark, and four more for each of its copies.
+        let sparks = system.particles.len();
+        assert_eq!(vertices(&plain), 4 * sparks);
+        let copies: usize = system
+            .particles
+            .iter()
+            .map(|spark| spark_trail(spark, &impact.layer).len())
+            .sum();
+        assert!(copies > 0);
+        assert_eq!(vertices(&impact), 4 * (sparks + copies));
     }
 
     #[test]
