@@ -399,6 +399,18 @@ Whether another member of a group fights (`0x46B370`, a `__thiscall` on the scri
 - A list of more than 1,000 members is emptied and the answer is 0 (`0x46B3C1`–`0x46B3DC`).
 - Its callers are the idle action (`0x54EAFF`, "The idle action" above), which reads the answer only as not 0, and the awake idle handler of a creature in the action 3 or 5 (`0x544329`; docs/re/fight.md, "At range: the AI's state 8").
 
+**The group's list.**
+The groups' map is the script manager's `+0x7510` (`0xAB4490`, the manager at `0xAACF80`), which gives a group's list of creatures' ids by its number (`0x4C4E40`).
+
+- `0x4A9EF0` (a `__thiscall` on the manager: the number, the id and a flag on the stack) makes the list where the number has none and appends the id at its end unless the list holds it already (`0x4AA088`–`0x4AA197`), so a list holds its members in the order they joined.
+- Its callers are a fill's creature at its making (`0x47EFD0`), `CreateNPC` (`0x483A46`) and `SetNPCState` (`0x461540` at `0x4629EF`), each writing `+0x249` with it, the making again of a sector's kept creatures (`0x4939F0` at `0x493CB2` and `0x493F28`), and the network (`0x8079D0` at `0x807A0A`).
+- The same map holds the sectors' lists under keys of the high word `0xFFFF` (`0x4A9E90`), which are not groups.
+- `SetNPCState` takes the creature out of no list before it joins another group, so a creature so moved stays in its old group's list too.
+- `0x4AA1D0` (the same arguments) takes an id out by moving the list's last id into its place and shortening the list by one (`0x4AA3A0`–`0x4AA3D0`), so after a removal the last member takes the removed one's index.
+- A creature leaves its group's list as its object is destroyed (`0x463A70` at `0x463E6C`, by its `+0x249`), or by two of the scripts' records (`0x48C860` at `0x48CAE8`, and `0x49E760` at `0x49ED0A` over the members whose objects are destroyed, `+0x14` bit `0x10`), or the network (`0x8079F3`).
+- Death takes no one out: a dead member stays in the list while its body lies, until the body's end destroys it (docs/re/fight.md, "The bodies' end").
+- **Hypothesis**: a fill makes its entries in their order, so that the first of a pack made is its list's first member.
+
 ## Foes among the creatures
 
 Read 2026-10-23 (#630); **confirmed** by code unless marked otherwise.
@@ -892,7 +904,7 @@ Read 2026-11-02 for #1844 in `Sacred.exe`, code only (Ghidra and byte scans of `
   Every writer of the state 6 (a byte scan): 16 in `0x4D4E50`, one in the melee's approach (`0x4E1FDE`, the big demons) and the followers' healer (`0x4EF4E3`, `0x4F3F0F`).
 - The order block: `+0x100` the target, `+0x104` its sector's word, `+0x108`/`+0x10C` its place, `+0x114` its floor, `+0x110` whom it fights after the cast, `+0x120` the spell, `+0x13C` a variant (the magic skeletons' fireball); the state 6 (`0x51CFD0`) copies it into the action 4 (the spell, `0x51D150`), waits while that runs, and, as the action ends, sets the state 0, its sub-state 0, and sends the creature the event `0x100` against `+0x110` where that lives and is hostile and the caster is no player's hero (`+0x200` bit `0x40`, docs/re/motions.md, "The fight stance"; `0x51D041`–`0x51D076`); a refused cast ends the state 6 otherwise (docs/re/fight.md, "Across a building's levels").
 - The specials run from the melee (`0x4E0300`) alone, at each of its decisions (the sub-states 0 and 6) while the creature stands or walks; the ranged state 8 calls them for marks that cast nothing.
-  Their answer 0 sends the creature to fight hand to hand, 1 is handled, 2 leaves the melee.
+  Their answer 0 has the melee write its sub-state 2 or 1 at once: the strike or the come-on under the special mode 0, the band's walk below under the mode 1 ("The dispatch and the common ground" below); 1 is handled; 2 leaves the melee.
   A caster keeps a band from its target (the special mode, `+0x128` bit 0; its entry and its walk below), and stands facing it for `+0x129` decisions of the melee's sub-state 6 (docs/re/fight.md, "The stand under the special mode").
   It casts by a roll where a straight way (`0x4FCC80`) leads to the target and its own deadline `+0x24D` has passed; else it runs to a point 280 (300) about the target or stands.
   - **The band's entry** (the mark 1's, `0x4D54FD`–`0x4D5543`): nearer its target than 240 with an order given (`+0x12B` 2), or farther than 300, while its moves `+0x12A` stay below 25 and its clips' factor `+0x2C9` is above the float 0.1 (`0x8907DC`), it takes the melee's sub-state 1 (`+0xFE` 1), and the specials answer 1.
@@ -1029,6 +1041,14 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
 - `0x4D4E50` first runs the keep-back of the bosses and champions (below), then switches on the mark `+0x25F`.
   The marks above `0x20` go to `0x4D74AD`: `0x20A` to `0x4D8133`; `0x20B` to `0x210` by the table `0x4DB808` (`0x20D` `0x4D8C4F`, `0x20E` `0x4D8657`, `0x20F` `0x4D89F2`, `0x210` `0x4D8980`); `0x211` to `0x4D9674`; those above by the table `0x4DB820` at `0x4D9763` (`0x212` `0x4DAD41`, `0x213` `0x4DB7B6`, `0x214` `0x4DAB44`, `0x215` `0x4D9789`, `0x216` the default, `0x217` `0x4DA90D`, `0x218` `0x4DA3CE`, `0x219` `0x4D9C2F`, `0x21A` `0x4D9A62`, `0x21B` `0x4DA9EC`, `0x21C` `0x4DAA8A`).
   The default `0x4D5F33` clears the special mode (`+0x128` bit 0) and answers 0, so the melee decides; `0x4D5F37` answers 0 keeping it.
+  A mark of none of the cases, 0 among them, takes the default (`0x4D51D8`–`0x4D51E0`), after the keep-back of the bosses and champions, which counts the mark 0 among its own (below).
+- The melee's decision calls the specials only while the action is 0 or 1 (`0x4E1351`–`0x4E1361`) and takes their answer 0 the same way whatever they wrote before it (`0x4E1393`–`0x4E14F9`):
+  - it writes the sub-state 2 where its target stands within its band (`0x4E139C`), else the sub-state 1 and the gait `+0x1F8`, a run where `rand() % 11` is above 3 and a walk else (`0x4E13C4`–`0x4E13E3`);
+  - under the special mode 0 it may then take the sub-state 5 of the hero's list (docs/re/fight.md, "Melee: the AI's state 4"); it sets `+0x210` to 1.0 and returns, writing no AI's state and reading no order.
+  - Under the special mode 1 those sub-states are the casters' band, its walk and its sub-state 2 ("The creatures' spells" above), which strike nothing; under the mode 0 they are the strike and the come-on.
+  - A walk ordered before the answer goes on under the band's walk while the creature stands nearer than 300 to its target, and beyond 300 is turned to the band's own point 270 from the target (`0x4E1CC6`–`0x4E1DC2`, `0x4E4291`–`0x4E436A`); under the mode 0 the come-on points it at the target.
+  - An order of a cast before the answer keeps the AI's state 6, its sub-state now 1 or 2, which the state 6 (`0x51CFD0`) reads as its own: at the sub-state 1 it finds no action 4 and takes the sub-state 2, and at the sub-state 2 it ends, the AI's state 0, its sub-state 0 and the event `0x100` against `+0x110` (`0x51D041`–`0x51D076`).
+  - So the action 4 never starts and the cast is dropped: the creature spends one update in the state 6 where it stood within its band and two where it stood outside it, then takes its fight up again from the sub-state 0 by that event, or idles where `+0x110` is dead or not hostile; the deadline and `+0x12B` 2 that the order wrote stay.
 - The ranged state 8 calls the specials only for the marks `0xA`, `0x20E` and `0x210` (`0x4DC441`).
 - `+0x129` is the count of the updates that the creature stands under the special mode, `+0x12A` its moves, `+0x12B` 2 an order given; a walk's order sets `+0x150` 1, its point `+0x158`/`+0x15C`, its floor `+0x160`, its stop `+0x174`, `+0x176` 20 and its gait `+0x1F8` (2 a run, 1 a walk).
   Which of its stores stand the creature: "The stand count's stores" below.
@@ -1085,7 +1105,7 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
 | `0x4D7F72` | `0x208`, the ice elf; `0x20C`, the demon prince | 10 | the tail of their casts (the state 6; `0x4D8573` the prince's) | never |
 | `0x4D810B` | `0x1FF`, `0x20A`, `0x20B` | 10 | the tail of the dark elves' and the ice elf champion's arts (the state 11) and of the god's child's casts (the state 6, `0x4D82A8`) | never |
 | `0x4D82CD` | `0x20B`, the god's child | 3 | beyond its reach and 30, a run about its target with the sub-state 6, on into the default (`0x4D5F2D`) as the big demons' | never |
-| `0x4D85B5` | `0x20C`, the demon prince | 3 | within its reach and 30, where a member of its group is near (below), a run about its target, the sub-state 6, no mode | never |
+| `0x4D85B5` | `0x20C`, the demon prince | 3 | within its reach and 30, a member of its group counted (below), a run about its target, the sub-state 6, no mode | never |
 | `0x4D896F` | `0x20E`, the dryads | 5 | the leap 1003 or the far arts (the state 11) | never |
 | `0x4D8E7C` | `0x20D`, a plain minimummy | 10 | 1059 (the state 11) | never |
 | `0x4D8EB6` | `0x20D`, a plain minimummy | 15 | its run round, the mode set, at a run, its sub-state kept (`0x4DB628`) | decided in the sub-state 6 |
@@ -1106,21 +1126,36 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
 | `0x4DB73F` | `0x1000` | 10 | the trap's order (the state 11) | never |
 
 - The count 100 is the greatest stored, so that the branch's bound (`0x4E0BA2`) changes none.
-- Anducar's guard decides as the mark 8's magicians do, by a copy of their decision (`0x4DAD41`–`0x4DB4B2`): the cast of its fire 70 at the cage's path or by its roll (the state 6, `0x4DAEBD`, `0x4DB103`), the band's entry (`0x4DAF56`–`0x4DAF99`) and the run (`0x4DB2D9`–`0x4DB43D`).
-  - Its run's point lies 300 from its target (the float `0x890E88`), at `R(0, 359)` degrees, or, where it is in its group's list, at `120·i` degrees for its place `i` below 3 and `120·i + 60` from 3 on (`0x4DB34F`–`0x4DB37F`); nearer than 80 to itself it orders no walk.
-  - Each of these paths ends in `0x4DB4A0`, which answers 1 where `rand() % 11` is not 0 and 0 where it is, where the mark 8's run answers 1 always (`0x4D6C18`).
-  - Under the answer 0 the melee writes the sub-state 1 or 2 with the mode 1, the band's walk, at whose end the count 3 stands it.
+- Anducar's guard decides as the mark 8's magicians do, by a copy of their decision (`0x4DAD41`–`0x4DB4B2`): the cast of its fire 70 at the cage's path or by its roll (the state 6, `0x4DAEBD`, `0x4DB103`), the band's entry (`0x4DAF56`–`0x4DAF99`) and the run (`0x4DB2D9`–`0x4DB43D`); its whole decision under "The other marks" below.
+  - Its run's point lies 300 from its target at `R(0, 359)` degrees, or at its group's place (below); nearer than 80 to itself it orders no walk.
+  - Each of its paths but its target gone and the third roll ends in `0x4DB4A0`, which answers 1 where `rand() % 11` is not 0 and 0 where it is, where the mark 8's run answers 1 always (`0x4D6C18`).
+  - Under that answer 0, its mode 1 kept, the melee writes the sub-state 1 or 2, the band's walk ("The dispatch and the common ground" above), whose end in the sub-state 6 stands the count: 3 after its run, 0 after its other paths, which set it to 0 at the decision's start.
+  - After an order of its fire the same answer drops the cast ("The dispatch and the common ground" above).
 - The goblins of `0x400` in a group (`0x4DB4B7`–`0x4DB65A`) count the other members whose action is the strike (3), along the group's list (`0x4EB8E0` on `0xAACF80`, `+0x249`); at the second, they run to a point at `R(0, 360)` degrees about that member, at `⌊3·r/2⌋`, `r` the reach of the goblin and that member (`0x4DBC60`); with fewer they fight hand to hand (`0x4D5F33`).
   - The point is laid about the striking member's place (`+0x1C`, `+0x20`), on the goblin's own floor (`+0x24`), the angle's degrees times π/180 (the double `0x890EC8`; `0x4DB594`–`0x4DB622`).
   - The walk's order is the common tail `0x4DB628`: `+0x150` 1, `+0x152` 0, `+0x164` 0, the stop mode 1 (`+0x174`) within 20 (`+0x176`), at a run (`+0x1F8` 2); it answers 1, the sub-state kept.
   - A creature of the type 75 that took this path would change its mark to 4 at a member not striking, or with no group (`0x4DB55C`–`0x4DB570`, `0x4DB65F`–`0x4DB672`); the maker gives the type 75 the mark 4 (`0x43C540`), so that none does.
 - The demon prince (`0x4D8385`–`0x4D8656`) sends the event `0x100` at the local hero to each member of its group within 1,000 of it that lives, is hostile to the hero and fights nothing (`0x4EB890` of 0), and counts each member within 1,000 that lives and is hostile to the hero, fighting or not.
-  - Beyond its reach and 30 it casts its fan of flames by a coin (`rand() % 2` of 0), else answers 1 where it counted a member and 0 where none.
+  - The members are its group's list (`0xAB4490`, "Groups" above), the prince itself among them: it lies 0 from itself (`0x5370B0` of its own id), and where it lives, is hostile to the hero and fights it counts itself and sends itself nothing.
+  - Beyond its reach and 30 it casts its fan of flames by a coin (`rand() % 2` of 0), with no test of a deadline or a way, else answers 1 where it counted a member and 0 where none (`0x4D8578`–`0x4D8583`).
   - Within its reach and 30, with no member counted, it answers 0 keeping the mode (`0x4D5F37`); with one, it runs about its target, 280 off at `R(0, 359)` degrees (the float `0x890EC0`).
+  - Its run has no test of a walk: a decision that finds it still within its reach and 30 orders a new point at a new angle.
+  - It writes the special mode only in its cast's tail (`0x4D7F68`), whose end takes the melee up again in the sub-state 0, which clears it, so that the mode is 0 at each of its decisions and its answer 0 is the plain melee's: the strike within its band, else the come-on.
+  - It answers 0 only before writing any order: for a target that is no creature (`0x4D5F33`) and at the two answers above.
+  - So a prince in its group's list and hostile to the local hero never answers 0: beyond its reach and 30 it casts or stands at each decision, and within it it runs about its target; its answer 0 is that of a prince of no group.
+  - The add-on's scripts make the princes 185, 250 and 251 in three quests' groups, one of them with two of the guard's champions 249, and others with no group (`CreateNPC`'s tag `0x11`; **confirmed** on the converted scripts).
+- A member that the prince's event `0x100` reaches takes the local hero for its target, unless it casts (`+0x200` bit `0x10`) or stands in the AI's state 4 or 8 in its sub-state 0 (the events' handler, `0x52FA63`–`0x52FB2B`).
+  - It takes the AI's state 8 where it has a ranged weapon (`0x54A2A0`) or `+0x200` bits `0x600000`, else 4, its sub-state 0 and the hero at `+0x104`, whatever its AI's state before: a dormant member too, with no `sdk_WAKE` and so no sight run ("Dormant and awake" above).
+  - At its next update the melee's sub-state 0 decides: it comes on, casts or runs its own specials as at any take-up of a target.
 - The prince's guards (`0x4DA3CE`–`0x4DA908`) beyond seven times their reach from a target that fights nothing, with more than nine tenths of their health, stop (`0x54E6D0(1, 0)`, the AI's state 0 and the action 0) and answer 1 (`0x4DA4A4`).
-  - Farther than twice their reach, in a group of more than one whose first member is another, they take a place by that first member: `⌊2·i·s/3⌋` from it, `i` their place in the list and `s` their size (`0x4DBC60` of themselves), at its heading turned by a quarter turn (`0x450680`, the floats `0x890E18`, `0x890E14`, `0x890E90`).
-  - They walk there at the first member's gait, stopping within 20, and within 10 of it turn as it faces (`0x44DEC0`, `0x44DBF0`; **hypothesis** for the two calls, not read).
-  - Else they answer 0 (`0x4D5F37`) or take the default.
+  - Farther than twice their reach (`0x4DBC60` of the two), in a group whose list (`0xAB4490`) holds more than one member and whose first member, the index 0, is another, they take a place by that first member (`0x4DA70B`–`0x4DA7E1`).
+  - `i` is their own index in the list, from 0 over every member, so that the second member stands nearest; the first member answers 0 there (`0x4DA765`–`0x4DA76C`), and one not found in the list takes the default.
+  - The place lies `⌊2·i·s/3⌋` from the first member's place, `s` their own size (`0x4DBC60` of themselves with themselves), at the angle `θ = h·3.1415/180 + 1.57075` along the world's axes, `h` that member's heading in degrees on the screen (`0x450680`; docs/re/drawing.md, "The step"; the floats `0x890E18`, `0x890E14`, `0x890E90`).
+  - So they stand in one file from the first member, each some `2s/3` beyond the one before, a quarter turn from its heading as far as the screen's angle and the world's agree (**hypothesis** for the look in play).
+  - Nearer than 10 to that place, the rounded root of the squares, they take the first member's facing: `0x44DEC0` gives its direction (`+0x70`), and `0x44DBF0` with the flag 1 writes it as their own direction and their model's at once, with no clip (docs/re/drawing.md, "The models' turn"); they take the count 10 and answer 1 (`0x4DA88C`–`0x4DA8A6`).
+  - Else they walk there on the first member's floor at its gait (`+0x1F8`), the walk's sub-state 0 unless walking already, the stop mode 1 within 20, their target's id at `+0x259`, the count 25, and answer 1 (`0x4DA8AB`–`0x4DA908`).
+  - The first member need not live: its body counts while it lies, until its destruction takes it out of the list ("Groups" above), and then the member that takes its index is the first.
+  - Else they answer 0 (`0x4D5F37`) or take the default; no path of theirs sets the mode, so that both are the plain melee's decision.
 
 ### The keep-back of the bosses and champions (`0x4D4EF6`–`0x4D51AC`)
 
@@ -1230,13 +1265,27 @@ Read 2026-11-11 for #2548 (**confirmed** by code over `0x4D4E50`…`0x4DB8A0` an
   - Its band's entry, its walk and its target gone are the mark 8's, its moves then set to 0 and a deadline more than 100 s ahead to 0 (`0x4DAF56`–`0x4DAFF3`).
   - It casts its fire where a roll `0x443B20(0, 2)` gives 1 with a straight way (`0x4FCC80`) and its deadline passed, or else, its target fighting it (`0x4D3140`, the test of `0x4EB890` on the target's id), where a second roll `0x443B20(0, 2)` gives 0 (`0x4DB020`–`0x4DB0AE`).
     These are the mark 8's two rolls: 5 decisions of 9 with the way and the deadline passed, 3 of 9 without them, where its target fights it.
-  - Where its target is a creature that follows the local hero (its `+0x251`), it takes the hero for whom it fights after the cast (`+0x110`), with no test of the distance, its fire still at that creature and its place (`0x4DB0B4`–`0x4DB195`); the order renews its deadline (`0x4D4670(1)`) and sets `+0x12B` 2.
-  - Not casting, where its target fights it and a third roll `0x443B20(0, 2)` gives 2, it sets the mark `+0x25F` of each member of its group (`+0x249`, the script manager's map `0xAB4490`) to 0 and answers 0 keeping the mode (`0x4DB1AB`–`0x4DB24C`).
-    So it fights hand to hand at that decision, and its group's members fight with no specials from then on; without a group it answers 0 alone.
+  - Where its target is a creature that follows the local hero (its `+0x251` the hero's id) and is not the hero, it writes the hero's id over its target `+0x104` before the order, so that `+0x110`, whom it fights after the cast, is the hero, with no test of the distance (`0x4DB0B4`–`0x4DB10C`).
+    The order's own target and point stay that creature's (`+0x100`, `+0x108`, `+0x10C`, `+0x114`), and `+0x104` then takes its sector's word (`0x4DB150`–`0x4DB195`); the order renews its deadline (`0x4D4670(1)`) and sets `+0x12B` 2.
+    The fire of its plant cage's path takes its target for `+0x110`, with no such turn (`0x4DAEBD`–`0x4DAEC6`).
+  - As the cast ends, the AI's state 6 sends it the event `0x100` against `+0x110` where that lives and is hostile to it (`0x51D041`–`0x51D076`, "The creatures' spells" above).
+    The cast's act has cleared its `+0x200` bit `0x10` before the action 4 ends (`0x5293E4` in `0x522480`, from the action's sub-states 1 to 3, `0x51D150`), so that the handler takes the event (`0x52FA63`–`0x52FB2B`): the AI's state 4, or 8 with a ranged weapon, its sub-state 0 and the hero at `+0x104`.
+    So it leaves the follower it burnt and fights the hero from then on, wherever the hero stands.
+  - Not casting, where its target fights it and a third roll `0x443B20(0, 2)` gives 2, it sets to 0 the mark `+0x25F` of each creature in its group's list (`+0x249`, the script manager's map `0xAB4490`), its own among them, and answers 0 keeping the mode 1 (`0x4DB1AB`–`0x4DB24C`); with no group, or an empty list, it answers 0 alone, the mode kept.
+    So that decision takes the band's walk ("The dispatch and the common ground" above), and at their next decisions it and every member of the mark 0 take the default, hand to hand, after the keep-back where they are bosses or champions (`0x4D51D8`–`0x4D51E0`).
+    The mark 0 also lets their strikes chain whenever the chain's other tests hold, and takes from the guard the mark's bit `0x10`, the dodge's (docs/re/fight.md, "The strike's end and its chain", "Melee: the AI's state 4").
+    The list holds whatever types joined it: one quest's group of the add-on puts two of the guard's champions 249 with four demon princes, whose marks the roll clears too (**confirmed** on the converted scripts).
+  - Nothing of the fight gives the mark back (a scan of the stores to `+0x25F`, and to `+0x6F` of the block `+0x1F0`):
+    - the one code that writes `0x212` over a group's marks, in one case of four at a strike of the types 184 and 249 (`0x4E683B`–`0x4E6931`), lies in the strike's branch of the heroes' class alone (`0x4E675E`; docs/re/fight.md, "Stepping off its target"), which neither type takes, and is never reached;
+    - a save keeps the 0, the creature's record holding its bytes from `+0x1F0` (`0x54B7DC`; docs/re/saves.md, "A creature's record"), and the undead's rise writes no mark;
+    - the type's mark comes back only where the type is set or the creature made anew: `Morph` (`0x4642F8`, `0x43C540` of the new type), `SetNPCState`'s tag `0x73` (`0x461F32`), and the maker of a creature made again, a fill's kept creature at its sector's next `Enter` (`0x4939F0`, docs/re/spawning.md, "The sectors' functions") or an `Enter`'s `CreateNPC`.
   - Else it runs about its target where a roll `0x443B20(0, k)` gives 1, `k` 9 while its deadline runs and 1 once it passed, where it stands nearer than 400, or where no straight way leads to its target; else, or walking, it turns to it (`0x4DB251`–`0x4DB46B`).
-  - Its run takes the count 3 (`0x4DB2EE`) and a point 300 from its target (`0x890E88`) at `0x443B20(0, 359)` degrees, or, at the index `i` of its group's list, at `120·i` degrees for `i` below 3 and `120·i + 60` from 3 (`0x4DB2FB`–`0x4DB37F`).
-    Farther than 80 from that point (`0x4B2350`) it walks there with the stop mode 1 within 20, its target's id at `+0x259` and the sub-state 6, at a walk for class 5 and a run for any other (`0x4DB3E7`–`0x4DB437`); nearer, it orders no walk.
-  - Every way but its target gone and the third roll ends in a roll `0x443B20(0, 10)`: it answers 1, but 0 in one case of eleven, the mode kept, so that the melee decides after the specials' order too (`0x4DB4A0`–`0x4DB4B2`).
+  - Its run takes the count 3 (`0x4DB2EE`) and a point 300 from its target (`0x890E88`) at `0x443B20(0, 359)` degrees, or, at the index `i` of its group's list, at `120·i` degrees for `i` below 3 and `120·i + 60` from 3, the degrees times the float `0x890DC4` (`0x4DB2FB`–`0x4DB37F`).
+    `i` counts from 0 over the whole list, itself at its own index, members of other types and dead ones not yet destroyed among the others ("Groups" above): the first member takes 0°, the second 120° and the third 240°, and from the fourth on 60°, 180° and 300° over and over.
+    The roll of the angle is drawn whether the list replaces it or not; a guard not found in its list keeps it.
+    It writes the point into the action's block (`+0x158`, `+0x15C`, its floor `+0x160`) before its test of 80, walking there farther than 80 (`0x4B2350`) with the stop mode 1 within 20, its target's id at `+0x259` and the sub-state 6, at a walk for class 5 and a run for any other (`0x4DB3E7`–`0x4DB437`); nearer, it orders no walk.
+  - Every way but its target gone and the third roll ends in a roll `0x443B20(0, 10)`: it answers 1, but 0 in one case of eleven, the mode 1 kept (`0x4DB4A0`–`0x4DB4B2`).
+    That answer takes the band's walk after the run, the turn, the walk and the band's entry, and drops the order of its fire ("The dispatch and the common ground" above).
 - **`0x219`, the brain-footers 203, 351 and 352** (`0x4D9C2F`, #2567): by its roll (`b` 30), with a straight line to the hero and its casters' deadline passed, it beams from its bone 24 to a bone of the hero (the beam's variants 10, 11 and 12), lengthens the regeneration of the hero's arts of its kinds by `10·w` seconds, `w` its strength by the levels' weighing (`0x551530`: 0.1 to 1), gives the hero the effect 57 (its regeneration frozen as long), stops and burns the hero's sight (816 `FX_BURNINGLIGHT`); 203 sounds 2074.
   Its stare's tail renews its deadline and answers 1 with the count 15 under no mode, so that it decides again at its next update and stands none (`0x4DA352`–`0x4DA3C9`; "The stand count's stores" above).
   Since #2567 `opensacred-game` follows it (`casts::OwnMark::BrainFooter`, `casts::stare_strength`, `casts::stare`, `Pursues::Stares`, `creature_arts::stare`): the beam from its bone 24 to a bone of the hero's of the bones' table (`beams`), the hero's arts' and combos' regeneration lengthened (`Arts::start`, `combos::used`) and frozen while the effect 57 holds (`arts`, `combos`); the sight's seconds an **estimate** of 2, its AI timer's whole seconds not read.
