@@ -9303,9 +9303,10 @@ const SETTLES: u8 = 4;
 const ROOT_BONE: &str = "__Root";
 
 /// The bones that join an item to its holder (`0x555300`, `0x401AE0`): the item's socket for its
-/// hand, the holder's own socket of that name if its skeleton has one (the heroes' do, under
-/// their hands), else its hand, and for a shield always its forearm; for the back, the item's
-/// `Bone_spine` on the holder's `Bip01 Spine2` (`0x6F3E90`).
+/// hand, the holder's own socket of that name if its skeleton has one, else its hand, and for a
+/// shield always its forearm; for the back, the item's `Bone_spine` on the holder's
+/// `Bip01 Spine2` (`0x6F3E90`). Not followed (#4873): the right hand's exceptions by the item's
+/// type and the creature.
 fn bones(hand: Hand, mount: Mount) -> (&'static str, Option<&'static str>, &'static str) {
     match (hand, mount) {
         (_, Mount::Back) => ("Bone_spine", None, "Bip01 Spine2"),
