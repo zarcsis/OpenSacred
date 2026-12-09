@@ -11,6 +11,7 @@
 // of the snow's grid with the flakes that cover it.
 
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
+import package::light;
 
 struct Params {
     /// The original's screen across and down in its pixels, the camera's zoom (the fog's span)
@@ -22,7 +23,7 @@ struct Params {
     fog: vec4<f32>,
     /// The fog's second layer's offset.
     fog2: vec4<f32>,
-    /// The light's colour, and the grey the lightning's flash adds.
+    /// The fog's colour by the night, and the grey the lightning's flash adds.
     tint: vec4<f32>,
     /// The snow's grid: its cells across and down, a cell's side, and 1 while flakes are drawn.
     snow: vec4<f32>,
@@ -38,6 +39,9 @@ struct Params {
 @group(1) @binding(5) var<storage, read> flakes: array<vec4<f32>>;
 /// Each cell's first flake and its count, row by row.
 @group(1) @binding(6) var<storage, read> cells: array<vec2<u32>>;
+/// The world's light, the night's pass's (`daynight::Night`), of which the drops and the flakes
+/// are where they fall.
+@group(1) @binding(7) var<uniform> night: light::Night;
 
 /// The side of a cell of the rain, in the original's pixels: longer than a drop and its slant.
 const CELL: f32 = 32.0;
@@ -96,9 +100,9 @@ fn rain(p: vec2<f32>) -> f32 {
     return alpha;
 }
 
-/// The snow's light at the pixel `p`: the sparks of the flakes that cover it, added, of the
-/// light's colour.
-fn snow(p: vec2<f32>) -> vec3<f32> {
+/// The snow's light at the pixel `p`: the sparks of the flakes that cover it, added, times the
+/// world's light there, `lit`.
+fn snow(p: vec2<f32>, lit: vec3<f32>) -> vec3<f32> {
     if (params.snow.w <= 0.0) {
         return vec3(0.0);
     }
@@ -118,16 +122,22 @@ fn snow(p: vec2<f32>) -> vec3<f32> {
             sum += textureSampleLevel(spark_texture, spark_sampler, uv, 0.0).rgb;
         }
     }
-    return sum * params.tint.rgb;
+    return sum * lit;
 }
 
 @fragment
 fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
     let p = in.uv * params.screen.xy;
+    // The world's light where a drop or a flake falls (`0x41B510`), the world camera's view
+    // spanning the screen as this layer does.
+    var lit = vec3(1.0);
+    if (params.rain.x > 0.0 || params.snow.w > 0.0) {
+        lit = light::colour(night, in.uv);
+    }
     // The rain's drops, of the light's colour.
-    var colour = vec4(params.tint.rgb, rain(p));
+    var colour = vec4(lit, rain(p));
     // The fog over them: two layers of its texture, the screen spanning the zoom of it, each
-    // moved by the camera and its drift, of the fog's alpha and the light's colour.
+    // moved by the camera and its drift, of the fog's alpha and its colour by the night.
     if (params.fog.x > 0.0) {
         for (var layer = 0; layer < 2; layer++) {
             let offset = select(params.fog2.xy, params.fog.yz, layer == 0);
@@ -136,5 +146,5 @@ fn fragment(in: UiVertexOutput) -> @location(0) vec4<f32> {
         }
     }
     // Premultiplied, and the lightning's flash and the flakes added over all.
-    return vec4(colour.rgb * colour.a + vec3(params.tint.a) + snow(p), colour.a);
+    return vec4(colour.rgb * colour.a + vec3(params.tint.a) + snow(p, lit), colour.a);
 }

@@ -299,6 +299,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/layer.wesl`: A band of the interface
 - `crates/opensacred-game/src/lens_creatures.rs`: The creatures in the lens of the world map and of the overview
 - `crates/opensacred-game/src/level_sparks.rs`: The sparks of a level-up
+- `crates/opensacred-game/src/light.wesl`: The world's light at a point of the screen
 - `crates/opensacred-game/src/light_blades.rs`: The look of the Seraphim's blades of light
 - `crates/opensacred-game/src/light_strikes.rs`: The light strikes
 - `crates/opensacred-game/src/lightning_strikes.rs`: The look of the lightning 13
