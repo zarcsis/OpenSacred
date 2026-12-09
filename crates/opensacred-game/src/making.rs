@@ -2751,7 +2751,6 @@ fn make(
                                     .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                     .insert(Knocked {
                                         by: hero,
-                                        from: here,
                                         left,
                                         held,
                                         throw: None,
@@ -2809,7 +2808,6 @@ fn make(
                         .insert((
                             Knocked {
                                 by: hero,
-                                from: here,
                                 left: 0.0,
                                 held: hold,
                                 throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
@@ -3171,7 +3169,6 @@ fn make(
                                     .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                     .insert(Knocked {
                                         by: hero,
-                                        from: here,
                                         left: arts::CANNON_KNOCK,
                                         held: 0.0,
                                         throw: None,
@@ -3957,7 +3954,6 @@ fn make(
                                 .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                 .insert(Knocked {
                                     by: hero,
-                                    from: here,
                                     left: to_f32(left),
                                     held: 0.0,
                                     throw: None,
@@ -4162,7 +4158,6 @@ fn make(
                                 .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                 .insert(Knocked {
                                     by: hero,
-                                    from: here,
                                     left,
                                     held: 0.0,
                                     throw: None,
@@ -4450,15 +4445,16 @@ pub(crate) fn leap(
 }
 
 /// A creature that a kick knocks back (`0x594D12`, the flag `0x20000` of `+0x200`): it slides
-/// away from its kicker `by`, from its place `from` where it is gone, at
-/// `arts::KNOCKBACK_SPEED` until it has gone `left` (`+0x24D`), doing nothing else; its walk
-/// and strike are ended as it is knocked. One thrown (`throw`, the Dwarf's 1083) flies its flight
-/// instead, striking what it meets, and is held as a stunned creature is.
+/// away from its kicker `by`'s place of each step at `arts::KNOCKBACK_SPEED` until it has gone
+/// `left` (`+0x24D`), its kicker is gone or is itself, doing nothing else; its walk and strike
+/// are ended as it is knocked. One thrown (`throw`, the Dwarf's 1083) flies its flight instead,
+/// striking what it meets, and is held as a stunned creature is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Knocked {
+    /// Its kicker, from whose place it slides.
     #[serde(with = "crate::names::required")]
     pub by: Entity,
-    pub from: Vec3,
+    /// How far it has still to slide, in world units.
     pub left: f32,
     /// How long it is held at least beyond the event's own 3 s (the roar's,
     /// `opensacred_rules::minds::Mind::knocked`), 0 for the others; a thrown one's whole hold.
@@ -4596,7 +4592,6 @@ fn knock(
                     .insert((
                         Knocked {
                             by: knock.by,
-                            from: knock.from,
                             left: 0.0,
                             held: arts::BOWL_HOLD,
                             throw: Some(arts::bowled(flight.velocity, to_it)),
@@ -4616,13 +4611,15 @@ fn knock(
             }
             continue;
         }
-        if knock.left <= 0.0 {
-            commands.entity(entity).remove::<Knocked>();
-            continue;
-        }
+        // Its count run out, its kicker gone or itself, the slide ends (`0x594D12`–`0x594F12`).
         let from = places
             .get(knock.by)
-            .map_or(knock.from, GlobalTransform::translation);
+            .ok()
+            .filter(|_| knock.left > 0.0 && knock.by != entity);
+        let Some(from) = from.map(GlobalTransform::translation) else {
+            commands.entity(entity).remove::<Knocked>();
+            continue;
+        };
         let away = (transform.translation - from)
             .with_y(0.0)
             .normalize_or_zero();
