@@ -8228,3 +8228,40 @@ fn the_bands_walk_near_its_target_draws_the_run_s_roll_but_for_class_5() {
     assert!(!undead.keeps_band_runs(200.0, &mut rolls));
     assert_eq!(rolls.taken(), 0);
 }
+
+/// A magician of the mark 8 on its own walk decides no more than its plant cage and its band's
+/// entry: it answers with its walk going on, drawing no roll and keeping its moves, and casts
+/// nothing until its walk ends (`0x4D6234`, #4775).
+#[test]
+fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let near = hornets_sight(400.0, false);
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: at(100.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..near
+    };
+    let mut mage = fighting(266);
+    mage.band_moves = 5;
+    let mut rolls = Script::new(vec![0; 8]);
+    assert_eq!(
+        mage.cast(&walking, &cast, || true, &mut rolls),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(
+        (rolls.taken(), mage.band_moves, mage.cast_ordered, mage.stands),
+        (0, 6, false, 0)
+    );
+    // Standing, it decides on: its moves back to 0, its rolls drawn.
+    let mut rolls = Script::new(vec![0; 8]);
+    mage.cast(&near, &cast, || true, &mut rolls);
+    assert_eq!(mage.band_moves, 0);
+    assert!(rolls.taken() > 0);
+}
