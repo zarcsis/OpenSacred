@@ -409,7 +409,7 @@ seen docs/re/drawing.md 79
 seen docs/re/effects.md 40
 seen docs/re/equipment.md 9
 seen docs/re/horses.md 25
-seen docs/re/interface.md 79
+seen docs/re/interface.md 78
 seen docs/re/inventory.md 43
 seen docs/re/items.md 34
 seen docs/re/maps.md 24
