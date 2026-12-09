@@ -117,16 +117,44 @@ const EYES_HIGH: f32 = 165.0;
 /// (docs/decisions/arts.md, "Big demons' fire flies to its target").
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HomingFire {
+    /// Its caster, at whose hand it charges.
     #[serde(with = "crate::names::required")]
     caster: Entity,
+    /// The creature it homes on.
     #[serde(with = "crate::names::required")]
     target: Entity,
+    /// Its charge's seconds left.
     charge: f32,
+    /// Its flight's seconds left.
     left: f32,
+    /// Its heading's part along the ground, a unit.
     direction: Vec2,
+    /// Its heading's rise, the world heading's upward part, which its flight keeps from one move
+    /// to the next as the original's keeps its heading in three dimensions (`0x5A7DBF` to
+    /// `0x5A853E`; docs/re/effects.md, "The homing fires"); 0 in a save made before it was kept.
+    #[serde(default)]
+    rise: f32,
+    /// Its size, within which and the hero's it strikes.
     size: f32,
     damages: [f32; 4],
     level: Level,
+}
+
+impl HomingFire {
+    /// Its heading in the world, a unit: its part along the ground and its rise.
+    fn heading(&self) -> Vec3 {
+        let rise = self.rise.clamp(-1.0, 1.0);
+        let along = self.direction.normalize_or(Vec2::X) * (1.0 - rise * rise).sqrt();
+        Vec3::new(along.x, rise, along.y)
+    }
+
+    /// Keeps the heading `heading` of the world for its next move: its part along the ground,
+    /// the one before where it points straight up or down, and its rise.
+    fn keep(&mut self, heading: Vec3) {
+        let heading = heading.normalize_or(self.heading());
+        self.direction = heading.xz().normalize_or(self.direction);
+        self.rise = heading.y;
+    }
 }
 
 /// A creature's cast's object as a save keeps it (#3769), as the original's save keeps its FX
@@ -1036,6 +1064,7 @@ fn act(
                         charge: GUARDS_FIRE_CHARGE,
                         left: casts::HOMING_FLIGHT,
                         direction,
+                        rise: 0.0,
                         size: GUARDS_FIRE_SIZE,
                         damages,
                         level: way.level,
@@ -1348,6 +1377,7 @@ fn act(
                         charge: casts::DEMON_FIRE_CHARGE,
                         left: casts::HOMING_FLIGHT,
                         direction,
+                        rise: 0.0,
                         size: casts::DEMON_FIRE_SIZE,
                         damages,
                         level: way.level,
@@ -2017,8 +2047,8 @@ fn home(
         fire.left -= dt;
         let here = transform.translation;
         // Toward its target's neck, else its root, in three dimensions of the effects' frame
-        // (`0x44CBB0` of the kind 3 with no jitter; #4229): its heading's rise is not kept from
-        // one move to the next, but turned toward the neck's height again at each.
+        // (`0x44CBB0` of the kind 3 with no jitter; #4229), its heading's rise kept from one move
+        // to the next (`HomingFire::heading`).
         let aim = crate::making::bone(
             fire.target,
             &[crate::arrows::NECK],
@@ -2031,7 +2061,7 @@ fn home(
                 .ok()
                 .map(GlobalTransform::translation)
         });
-        let heading = fire.direction.extend(0.0).xzy();
+        let heading = fire.heading();
         let (turned, step) = match aim {
             Some(aim) => crate::spells::homing(
                 heading,
@@ -2049,7 +2079,7 @@ fn home(
                 ),
             ),
         };
-        fire.direction = turned.xz().normalize_or(fire.direction);
+        fire.keep(turned);
         let next = here + step;
         let ground = next.xz();
         let cell = crate::paths::cell_of(ground.x, ground.y);
@@ -2268,6 +2298,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_homing_fire_keeps_its_headings_rise_and_flies_down_at_its_target() {
+        // docs/re/effects.md, "The homing fires" (#4715).
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        use std::time::Duration;
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(33),
+            ))
+            .insert_resource(heights)
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::homing_fires::Bursts>()
+            .add_systems(Update, home);
+        let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, 10.5) + Vec3::Y * y;
+        let caster = app.world_mut().spawn_empty().id();
+        let target = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
+            .id();
+        let fire = app
+            .world_mut()
+            .spawn((
+                HomingFire {
+                    caster,
+                    target,
+                    charge: 0.0,
+                    left: casts::HOMING_FLIGHT,
+                    direction: (at(16.0, 0.0) - at(4.0, 0.0)).xz().normalize(),
+                    rise: 0.0,
+                    size: 30.0,
+                    damages: [1.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(at(4.0, 120.0)),
+            ))
+            .id();
+        for _ in 0..12 {
+            app.update();
+        }
+        let world = app.world();
+        let (fire, place) = (
+            world.get::<HomingFire>(fire).unwrap(),
+            world.get::<Transform>(fire).unwrap().translation,
+        );
+        // Turned down across its moves, its heading points at its target, and it has come down.
+        let toward = (at(16.0, 0.0) - place).normalize();
+        assert!(fire.rise < -0.05, "{}", fire.rise);
+        assert!(fire.heading().angle_between(toward) < 0.05, "{place}");
+        assert!(place.y < 100.0, "{place}");
+    }
+
+    #[test]
     fn a_rings_summoned_gods_child_is_common_with_its_wand() {
         let summoning = |creature, hired| Summoning {
             caster: Entity::PLACEHOLDER,
@@ -2438,6 +2541,7 @@ mod tests {
             charge: 0.2,
             left: 3.0,
             direction: Vec2::X,
+            rise: 0.0,
             size: 30.0,
             damages: [1.0, 2.0, 0.0, 0.0],
             level: None,
