@@ -229,6 +229,21 @@ impl Effects {
             .any(|timed| arts.iter().any(|&art| timed.effect.art == u32::from(art)))
     }
 
+    /// Raises the value of the first effect of each of `given`'s ids and keys to the one given
+    /// where it is the lower, adding none and renewing no seconds, so that each ends when it
+    /// would have (`0x5904E0`; docs/re/arts.md, "The Dwarf's").
+    pub fn raise_keyed(&mut self, given: &[Effect]) {
+        for effect in given {
+            if let Some(timed) = self
+                .0
+                .iter_mut()
+                .find(|timed| timed.effect.id == effect.id && timed.effect.art == effect.art)
+            {
+                timed.effect.value = timed.effect.value.max(effect.value);
+            }
+        }
+    }
+
     /// The first effect of `id` that holds, changed by `change`; whether one holds.
     pub fn change(&mut self, id: u32, change: impl FnOnce(&mut Effect)) -> bool {
         match self.0.iter_mut().find(|timed| timed.effect.id == id) {
