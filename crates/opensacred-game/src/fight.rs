@@ -1418,6 +1418,14 @@ fn weigh(
     // The second big demon strikes with half its words (`0x56C386`).
     blow.words =
         opensacred_rules::fight::words_factor(striker.mind.map_or(0, |mind| mind.creature));
+    // While the attacker's effect 31 lasts, its words take a per cent by the struck one's
+    // (`Blow::knockout`).
+    let knockout = opensacred_rules::fight::effects::KNOCKOUT;
+    if around.listed(hit.attacker, knockout).is_some() {
+        blow.knockout = Some(opensacred_rules::fight::knockout_value(
+            around.listed(hit.target, knockout).as_ref(),
+        ));
+    }
     // The six sets' last bonuses: the strike's whole damage times the difficulty's factor
     // (`0x56D0C9`, `set_bonuses::WHOLE_DAMAGE`; #1727).
     if let Some(times) = striker
@@ -3330,6 +3338,7 @@ const NUMBER_SIZE: f32 = 16.0;
 const NUMBER_CAP: f32 = 11.0;
 
 /// A damage's number over the place of its target, rising and fading until its time is out.
+// Not followed (#4797): a blow of an element's set flag shows a tenth of its damage apart.
 #[derive(Component)]
 struct Number {
     at: Vec3,

@@ -1,7 +1,8 @@
 //! The Daemon's breath of fire 1102 (#760; docs/re/arts.md, "The Daemon's"): it leaves him toward
-//! his point at `150·(1 − t/10)` units a second, bouncing over the ground, turning back from a cell
-//! that may not be walked on, and burns each hostile creature it meets once
-//! (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point, at most 650, it
+//! his point at `150·(1 − t/10)` units a second, bouncing over its start's ground, turning back
+//! from a cell that may not be walked on, and burns each hostile creature it meets once
+//! (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point in three
+//! dimensions, its hop's height counted, at most 650, it
 //! stops, lays a pair of fires every 0.15 s across its line in the effects' frame (`wall_spreads`,
 //! `iso::flight`), and goes; each fire burns for 10 s each creature it meets once. At each bounce
 //! of its hop while it flies, one every 1.05 s, it leaves a small fire of the variant 1 on the
@@ -39,9 +40,9 @@ use crate::npcs::Dies;
 use crate::terrain::{Heights, Level};
 use crate::{arrows, daynight, iso, paths};
 
-/// How high the breath rises over the ground at its start (`+0xAC`, its maker's height and 80):
-/// 80 of the effects' frame's height, the models' units (`iso::flight_3d`, #4229; **estimate**
-/// that its height is the models').
+/// What the breath's hop adds to its maker's height to rise over the ground under its start
+/// (`+0xAC`, `0x89078C`): 80 of the effects' frame's height, the models' units (`iso::flight_3d`,
+/// #4229; **estimate** that its height is the models').
 const RISE: f32 = 80.0 * iso::MODEL_SCALE;
 
 /// What a breath and its fires burn with: its maker, its fire a blow and its seconds.
@@ -248,15 +249,19 @@ fn wall_fire(
 }
 
 impl Breath {
-    /// A breath of `fire` from `from` toward `to`, on `level`.
-    pub fn new(fire: Fire, from: Vec2, to: Vec2, level: Level) -> Self {
+    /// A breath of `fire` from `from` toward `to`, each at the height of its ground, on `level`.
+    pub fn new(fire: Fire, from: Vec3, to: Vec3, level: Level) -> Self {
         let line = to - from;
         Self {
             fire,
-            from,
-            direction: line.normalize_or(Vec2::X),
-            // The frame's, as its flight's (`0x51AB17` to `0x51AB59`; its height's part left out).
-            distance: crate::spells::in_frame(line).length().min(BREATH_MOST),
+            from: from.xz(),
+            direction: line.xz().normalize_or(Vec2::X),
+            // The line's length in three dimensions of the frame, its height's part too, as its
+            // flight's (`0x51AA29` to `0x51AB59`).
+            // Not followed (#4818): the 65 the original takes off its height under a flag.
+            distance: Vec3::from(iso::in_flight_3d(line))
+                .length()
+                .min(BREATH_MOST),
             time: 0.0,
             level,
             touched: Vec::new(),
@@ -437,12 +442,14 @@ fn show(
     ),
 ) {
     for (entity, breath, resumed) in &breaths {
-        let ground = heights
-            .standing(breath.from.x, breath.from.y, breath.level)
-            .unwrap_or(0.0);
+        let start = start_ground(breath, &heights);
         // A loaded breath goes on from where it was (#3772).
         let place = resumed.map_or(
-            Vec3::new(breath.from.x, ground + RISE, breath.from.y),
+            Vec3::new(
+                breath.from.x,
+                start + breath_height(0.0, start + RISE),
+                breath.from.y,
+            ),
             |Resumed(at)| *at,
         );
         commands.entity(entity).remove::<Resumed>().insert((
@@ -663,8 +670,10 @@ fn breathe(
             breath.direction = -breath.direction;
             at = here;
         }
+        let start = start_ground(&breath, &heights);
+        let hop = breath_height(breath.time, start + RISE);
+        transform.translation = Vec3::new(at.x, start + hop, at.y);
         let ground = heights.standing(at.x, at.y, breath.level).unwrap_or(0.0);
-        transform.translation = Vec3::new(at.x, ground + breath_height(breath.time, RISE), at.y);
         if particles::breath_bounced(breath.time - dt, breath.time) {
             // Where it touches the ground, its small fire of the breath's caster, then its
             // sparks of no caster.
@@ -688,7 +697,10 @@ fn breathe(
         let burned = met(creatures.iter(), at, breath.level, &breath.touched);
         breath.touched.extend(&burned);
         burn(&mut commands, breath.fire, burned);
-        if crate::spells::in_frame(at - breath.from).length() >= breath.distance
+        // Its way from its start in three dimensions of the frame, its hop's height too
+        // (`0x7AE290`).
+        let way = at - breath.from;
+        if Vec3::from(iso::in_flight_3d(Vec3::new(way.x, hop, way.y))).length() >= breath.distance
             || breath_speed(breath.time) <= 0.0
         {
             debug!("breath: {entity} stops at {:.0},{:.0}", at.x, at.y);
@@ -696,6 +708,15 @@ fn breathe(
             breath.time = 0.0;
         }
     }
+}
+
+/// The height of the ground under the breath's start, which its hop keeps for its whole flight
+/// and adds to its rise, its maker's height in the frame being his ground's (`0x5A5631`,
+/// `0x51AD15` to `0x51AD3A`, `0x5A6FCA` to `0x5A6FF0`; docs/re/effects.md, "The breath (1006)").
+fn start_ground(breath: &Breath, heights: &Heights) -> f32 {
+    heights
+        .standing(breath.from.x, breath.from.y, breath.level)
+        .unwrap_or(0.0)
 }
 
 /// The breath's step on the ground of `travel` along its way `direction` in the effects' frame
@@ -836,7 +857,7 @@ mod tests {
             seconds: 1.0,
         };
         let reach = |way: Vec3, far: f32| {
-            let breath = Breath::new(fire, Vec2::ZERO, way.xz() * far, None);
+            let breath = Breath::new(fire, Vec3::ZERO, way.with_y(0.0) * far, None);
             breath.distance
         };
         assert!((reach(right, 500.0) - 500.0 / iso::MODEL_SCALE).abs() < 0.1);
@@ -846,8 +867,96 @@ mod tests {
             "{}",
             reach(down, 881.0)
         );
-        // It rises 80 of the models' units, 121 world units.
+        // Its reach counts the point's height over his: 300 of the frame across the screen and
+        // 400 up, 500 (#4716).
+        let up =
+            right.with_y(0.0) * (300.0 * iso::MODEL_SCALE) + Vec3::Y * (400.0 * iso::MODEL_SCALE);
+        let breath = Breath::new(fire, Vec3::ZERO, up, None);
+        assert!((breath.distance - 500.0).abs() < 0.1, "{}", breath.distance);
+        assert!(breath.direction.dot(right.xz()) > 0.9999);
+        // It rises 80 of the models' units, 121 world units, over his height.
         assert!((RISE - 121.3).abs() < 0.1);
+    }
+
+    /// Two sectors of walkable cells, those of the columns before `edge` at the second corner
+    /// height `high`, the others at 0.
+    fn hill(high: i8, edge: usize) -> Heights {
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let cell = |column: usize| Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [if column < edge { high } else { 0 }; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut heights = Heights::default();
+        for x in 0..2 {
+            heights.add(&Sector {
+                x,
+                y: 0,
+                id: x,
+                liquids: [0; 2],
+                cells: (0..SIDE * SIDE)
+                    .map(|index| cell(if x == 0 { index % SIDE } else { SIDE }))
+                    .collect(),
+                statics: Vec::new(),
+                layers: Vec::new(),
+                buildings: Vec::new(),
+            });
+        }
+        heights
+    }
+
+    #[test]
+    fn a_breath_hops_over_the_ground_under_its_start_and_its_reach_counts_its_height() {
+        let mut app = App::new();
+        // A hill of 47.5 of the models' height, as the one the original's was seen on.
+        app.init_resource::<Assets<Mesh>>()
+            .insert_resource(hill(19, 3))
+            .init_resource::<Looks>()
+            .insert_resource(Time::<()>::default())
+            .add_message::<crate::fx::SmallFire>()
+            .add_systems(Update, breathe);
+        let fire = Fire {
+            by: Entity::PLACEHOLDER,
+            damage: 1.0,
+            seconds: 1.0,
+        };
+        let heights = app.world().resource::<Heights>();
+        let grounded = |at: Vec3| at.with_y(heights.standing(at.x, at.z, None).unwrap());
+        let from = grounded(iso::ground(1.5, 10.5));
+        let start = from.y;
+        assert!((start / iso::MODEL_SCALE - 47.5).abs() < 2.0, "{start}");
+        let far = Breath::new(fire, from, grounded(iso::ground(40.5, 10.5)), None);
+        // A point a cell off on the hill: a reach under his height and 80.
+        let near = Breath::new(fire, from, grounded(iso::ground(2.5, 10.5)), None);
+        assert!(near.distance < (start + RISE) / iso::MODEL_SCALE);
+        let place = Transform::from_translation(from);
+        let far = app.world_mut().spawn((far, place)).id();
+        let near = app.world_mut().spawn((near, place)).id();
+        let hops = |app: &App, breath: Entity| {
+            let at = app.world().get::<Transform>(breath).unwrap().translation;
+            let time = app.world().get::<Breath>(breath).unwrap().time;
+            (at, at.y - (start + breath_height(time, start + RISE)))
+        };
+        // Its first step rises his height and 80 over the ground under its start, and stops the
+        // near one, though it has gone less than its reach along the ground.
+        run(&mut app, 1);
+        assert_eq!(app.world().get::<Breath>(near).unwrap().laid, Some(0));
+        assert_eq!(app.world().get::<Breath>(far).unwrap().laid, None);
+        let (at, off) = hops(&app, far);
+        assert!(off.abs() < 1e-3, "{off}");
+        assert!(at.y - start > 0.98 * (start + RISE), "{at}");
+        // Off the hill its hop keeps the ground under its start.
+        run(&mut app, 30);
+        let (at, off) = hops(&app, far);
+        let heights = app.world().resource::<Heights>();
+        assert_eq!(heights.standing(at.x, at.z, None), Some(0.0), "{at}");
+        assert!(off.abs() < 1e-3, "{off}");
+        assert_eq!(app.world().get::<Breath>(far).unwrap().laid, None);
     }
 
     #[test]
@@ -866,7 +975,7 @@ mod tests {
             damage: 10.0,
             seconds: 5.0,
         };
-        let breath = Breath::new(fire, Vec2::ZERO, Vec2::new(600.0, 0.0), None);
+        let breath = Breath::new(fire, Vec3::ZERO, Vec3::new(600.0, 0.0, 0.0), None);
         app.world_mut().spawn((breath, Transform::default()));
         // The first bounce at π/6 s, 0.52; none before it.
         run(&mut app, 10);
@@ -897,7 +1006,7 @@ mod tests {
             damage: 12.0,
             seconds: 3.0,
         };
-        let mut breath = Breath::new(fire, Vec2::ZERO, Vec2::new(600.0, 0.0), None);
+        let mut breath = Breath::new(fire, Vec3::ZERO, Vec3::new(600.0, 0.0, 0.0), None);
         breath.time = 0.4;
         breath.touched = vec![goblin];
         let at = Vec3::new(150.0, 90.0, 0.0);

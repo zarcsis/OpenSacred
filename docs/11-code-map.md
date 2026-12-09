@@ -253,6 +253,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/grenade_impacts.rs`: The mortar shells' impacts
 - `crates/opensacred-game/src/ground.wesl`: The ground's fragment shader
 - `crates/opensacred-game/src/group_looks.rs`: The sights of a script's `SetGroupState`
+- `crates/opensacred-game/src/groups.rs`: The groups' lists of their members
 - `crates/opensacred-game/src/gun_fires.rs`: The guns' sights
 - `crates/opensacred-game/src/guns.rs`: The Dwarf's mortar shells
 - `crates/opensacred-game/src/hard_rays.rs`: The `Hardhit`'s ray's sight with a bow
@@ -298,6 +299,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/layer.wesl`: A band of the interface
 - `crates/opensacred-game/src/lens_creatures.rs`: The creatures in the lens of the world map and of the overview
 - `crates/opensacred-game/src/level_sparks.rs`: The sparks of a level-up
+- `crates/opensacred-game/src/light.wesl`: The world's light at a point of the screen
 - `crates/opensacred-game/src/light_blades.rs`: The look of the Seraphim's blades of light
 - `crates/opensacred-game/src/light_strikes.rs`: The light strikes
 - `crates/opensacred-game/src/lightning_strikes.rs`: The look of the lightning 13
@@ -406,6 +408,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/speed_sights.rs`: The Wood Elf's speed's sight
 - `crates/opensacred-game/src/spells.rs`: What the hero's spells do as they act
 - `crates/opensacred-game/src/spells_page.rs`: The inventory's spells page
+- `crates/opensacred-game/src/spider_leaps.rs`: The spider 71's leap at its target
 - `crates/opensacred-game/src/spikes.rs`: The looks of Anducar's demon's rings (1163, `FX_ANDUCAR_DEMON`) and the demon prince's fan (1166, `FX_DAEMONENFUERST`)
 - `crates/opensacred-game/src/spits.rs`: The creatures' spit
 - `crates/opensacred-game/src/splits.rs`: The split's new creature

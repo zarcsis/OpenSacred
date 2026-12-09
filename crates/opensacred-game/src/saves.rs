@@ -176,8 +176,12 @@ use crate::{arts, drops, making};
 /// version 99 the hero's quest bits of each difficulty in its character (#4417); the version 100
 /// the art that a creature makes, by which its kick knocks and sparks (#4600); the version 101
 /// the weapon whose strikes alone a script's creature takes (#4626); the version 102 whether a
-/// creature's clip is a fidget's (#4562).
-pub const VERSION: u32 = 102;
+/// creature's clip is a fidget's (#4562); the version 103 a magician's ticks still to stand in its
+/// band (#4496); the version 104 whether Anducar's guard takes the hero as its cast ends (#4650);
+/// the version 105 a spider's leap (#4686); the version 106 a knocked creature's slide without
+/// its kicker's place (#4707); the version 107 a homing fire's rise (#4715); the version 108
+/// whether a burst's sparks trail copies (#4739).
+pub const VERSION: u32 = 108;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -1336,6 +1340,8 @@ pub fn saving(world: &bevy::prelude::World) -> bool {
 
 /// Saves the game as `name` in the file `stem` of the saves' directory, as the original's save
 /// keeps its name inside its slot's file (`GAME%.2d.PAK`, docs/re/saves.md).
+// Not followed (#4768): the original's save takes away the hero's values that differ from
+// its write-protected copy, marking the hero a cheater.
 pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) -> Result<PathBuf> {
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
     let path = file(&dir, stem)?;

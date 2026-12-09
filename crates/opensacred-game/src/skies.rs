@@ -11,12 +11,9 @@
 //! and the flakes add to what lies below. A quake of the screen moves the camera by a random
 //! offset within its amplitude at each frame, with the earthquake's sound, and a jolt, a big
 //! demon's step's (`steps`, #1171) or its fire's (`creature_casts`), moves it down by its pixels
-//! as it falls, in a dungeon too.
-//!
-//! Not followed (#4740): the drops' and the flakes' light is the night's tint over the whole
-//! screen, not the light where each falls (`0x41B510`). The butterflies and the birds over the
-//! camera are
-//! `butterflies`' and `fliers`'.
+//! as it falls, in a dungeon too. The drops and the flakes are of the world's light where each
+//! falls, the night's pass's (`daynight::Night`, `light.wesl`). The butterflies and the birds
+//! over the camera are `butterflies`' and `fliers`'.
 
 use crate::sfx::PlayMiles;
 use bevy::asset::{RenderAssetUsages, embedded_asset};
@@ -108,6 +105,10 @@ struct Skies {
     flakes: Handle<ShaderBuffer>,
     #[storage(6, read_only)]
     cells: Handle<ShaderBuffer>,
+    /// The world's light, the world camera's, of which the drops and the flakes are where they
+    /// fall (`0x41B510`).
+    #[uniform(7)]
+    night: daynight::Night,
 }
 
 impl UiMaterial for Skies {
@@ -277,6 +278,7 @@ fn spawn(
             vec![UVec2::ZERO],
             RenderAssetUsages::default(),
         )),
+        night: daynight::Night::default(),
     });
     commands.insert_resource(Flakes::new(Vec2::new(1_024.0, iso::SCREEN_HEIGHT), 1073));
     commands.spawn((
@@ -308,7 +310,7 @@ fn slant(minutes: f32) -> f32 {
     lean * (minutes / 1440.0 * std::f32::consts::TAU).cos()
 }
 
-/// The light's colour at the night's level `night` of 255: white by day; red and green lowered by
+/// The fog's colour at the night's level `night` of 255: white by day; red and green lowered by
 /// 0.508 of it and blue by 0.273 by night.
 fn tint(night: f32) -> Vec3 {
     let (red_green, blue) = NIGHT_TINT;
@@ -332,6 +334,7 @@ fn draw(
     time: Res<Time<Real>>,
     weather: Option<ResMut<Weather>>,
     (clock, dungeons): (Option<Res<Clock>>, Option<Res<Dungeons>>),
+    nights: Query<&daynight::Night, Without<iso::Untinted>>,
     window: Option<Single<&Window, With<PrimaryWindow>>>,
     cameras: Query<(&GlobalTransform, &Projection), crate::iso::Eye<With<crate::srgb::Frame>>>,
     heroes: Query<&Transform, With<hero::Body>>,
@@ -422,7 +425,7 @@ fn draw(
     let minutes = clock.as_ref().map_or(480.0, |clock| clock.minutes());
     let night = narrow(daynight::level(minutes));
     let minutes = narrow(minutes);
-    let light = tint(night);
+    let fog_tint = tint(night);
     // The snow's flakes fall, those of the weather's count, and lie in the grid the shader reads.
     let count = usize::try_from(snow).unwrap_or(0).min(MOST_FLAKES);
     let mut grid = Vec4::new(1.0, 1.0, SNOW_CELL, 0.0);
@@ -465,9 +468,10 @@ fn draw(
                 0.0,
                 0.0,
             ),
-            tint: light.extend(flash),
+            tint: fog_tint.extend(flash),
             snow: grid,
         };
+        material.night = nights.iter().next().copied().unwrap_or_default();
     }
 }
 
@@ -584,7 +588,8 @@ impl Plugin for SkiesPlugin {
             .add_systems(OnExit(AppState::InGame), hush)
             .add_systems(
                 Update,
-                (draw, rain_loop)
+                // The world's light of this frame (`daynight::light`).
+                (draw.after(daynight::light), rain_loop)
                     .run_if(in_state(AppState::InGame))
                     .run_if(resource_exists::<Sfx>),
             )

@@ -229,7 +229,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 43 | 2 | skill 2's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9401}: +5 ; {T9401}: +11 |  |
 | 43 | 4 | — (text only in 0x571710) | — | {T1137}: +3 ; {T1137}: +7 | Text only (all arts +3): nothing applied. |
 | 43 | 5 | flags +0x148 bit(s) | or 0x800000 | {T1128}: +6% ; {T1128}: +14% | Bit 0x800000: a kill's experience gains 0.06·D of its base (0x57DC05, docs/re/fight.md, "The hero's levels"), as the line tells. |
-| 43 | 6 | flags +0x148 bit(s) | or 0x20000 | {T8220} ; {T8220} | New bit 0x20000: the Gladiator's effect 40 with the art 1015 (0x57B025; docs/re/arts.md). |
+| 43 | 6 | flags +0x148 bit(s) | or 0x20000 | {T8220} ; {T8220} | New bit 0x20000: the Gladiator's effect 40 with the art 1015 (0x57B025; docs/re/arts.md), 1015's bonus to A and D for good (§5, "Set 43's 1015"). |
 | 44 | 2 | skill 5's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9404}: +5 ; {T9404}: +11 |  |
 | 44 | 3 | flags +0x148 bit(s) | or 0x100000 | 10% {K:MAGIEABWEHR} ; 23% {K:MAGIEABWEHR} | Magic defence: effect 858 + 10·D (M17). |
 | 44 | 4 | — (text only in 0x571710) | — | +9% {T1132} ; +21% {T1132} | Text only here; effect 859 + 9·D (M3). |
@@ -242,7 +242,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 46 | 3 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
 | 46 | 4 | the four resistance factors (+0xD6…+0xE2) | +curve(R…Ph/Fe/Ma/Gi, L)/100 (0.12 each at L 1) | {T9410}: +1 ; {T9410}: +1 | The Resistance skill's (11) curves at L = max(1, ⌊level/4⌋): each resistance factor += curve(R…k)/100, pace = ⌊pace + curve(R…SP)⌋ (0x565D70 with RoffPh/R__sPh/R__wPh … RoffSP/R_s_SP/R_w_SP). Values shown at level 0 (L 1); at level 40 (L 10): +0.8461, +0.69356 ×3, pace +3. |
 | 46 | 4 | pace (+0x40) | = ⌊pace + curve(R…SP, L)⌋ (+1 at L 1) | 〃 |  |
-| 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1 (reader 0x52278F, not read). |
+| 46 | 5 | flags +0x148 bit(s) | or 0x1 | {K:GEGNERTELEPORT} ; {K:GEGNERTELEPORT} | Bit 0x1: the bearer's teleport at a creature teleports that creature away from him instead (0x52278F, §5, "Set 46's teleport"). |
 | 47 | 2 | skill 26's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9425}: +5 ; {T9425}: +11 |  |
 | 47 | 3 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
 | 47 | 4 | every art the creature holds: bonus byte | +⌊3·D⌋ (3/4/5/6/7) | {T1137}: +3 ; {T1137}: +7 | Every art the creature holds. |
@@ -283,12 +283,12 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 55 | 4 | A multiplier (+0xE6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15% {T1074} ; +35% {T1074} |  |
 | 55 | 6 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
 | 55 | 8 | flags +0x148 bit(s) | or 0x1000 | 66% {K:NOSTUNN} ; 66% {K:NOSTUNN} | Bit 0x1000: two knockbacks of three refused (the query 0x50, §5). |
-| 55 | 10 | flags +0x148 bit(s) | or 0x40000000 | {T8299} ; {T8299} | New bit 0x40000000 (0x563C29; its clearing removes the effects keyed 0x449 at 0x57C1B3). |
+| 55 | 10 | flags +0x148 bit(s) | or 0x40000000 | {T8299} ; {T8299} | New bit 0x40000000: the Daemon's form 1097 for good (0x563C29, §5, "Set 55's form"); its clearing goes through the effects keyed 0x449 at 0x57C1B3. |
 | 56 | 2 | skill 25's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9424}: +5 ; {T9424}: +11 |  |
 | 56 | 4 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
 | 56 | 5 | — (text only in 0x571710) | — | +9% {T1132} ; +21% {T1132} | Text only here; effect 859 + 9·D (M3). |
 | 56 | 6 | poison resistance factor (+0xE2) | +0.25·D (0.25/0.335/0.4175/0.5/0.585) | {K:INVENTAR_RES_POISON}: 25.0% ; {K:INVENTAR_RES_POISON}: 58.5% | The line's format is %3.1f. |
-| 56 | 7 | flags +0x148 bit(s) | or 0x10 | {K:NOPOISEN} ; {K:NOPOISEN} | Bit 0x10 (0x582DA6 in the effects' adder; not read). |
+| 56 | 7 | flags +0x148 bit(s) | or 0x10 | {K:NOPOISEN} ; {K:NOPOISEN} | Bit 0x10: the poison refused (0x582DA6 in the effects' adder, §5). |
 | 57 | 2 | skill 11's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9410}: +5 ; {T9410}: +11 |  |
 | 57 | 3 | D multiplier (+0xEA) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | {T1075}: +15.0% ; {T1075}: +35.1% |  |
 | 57 | 4 | a1 (+0x12) | +⌊10·D⌋ (10/13/16/20/23) | {T1091}: +10 ; {T1091}: +23 |  |
@@ -306,10 +306,10 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 59 | 8 | — (text only in 0x571710) | — | {T1138}: +3 ; {T1138}: +7 | Text only; no reader of set 59 at 8. |
 | 60 | 2 | skill 4's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9403}: +5 ; {T9403}: +11 |  |
 | 60 | 3 | — (text only in 0x571710) | — | {T1151}: 9% ; {T1151}: 21% | Text only here; open wounds ⌊10·D⌋ % (M15), not 9 %. |
-| 60 | 4 | flags +0x148 bit(s) | or 0x1000000 | 5% {K:TOOLTIP_LEBEN_ABSAUGUNG2} ; 11% {K:TOOLTIP_LEBEN_ABSAUGUNG2}<br>30% {K:UI_SET_ROOTEN} ; 70% {K:UI_SET_ROOTEN} | The bit and the second line only while stats +0x154+60 (+0x190) is 7; the leech line always (text only, no reader). |
+| 60 | 4 | flags +0x148 bit(s) | or 0x1000000 | 5% {K:TOOLTIP_LEBEN_ABSAUGUNG2} ; 11% {K:TOOLTIP_LEBEN_ABSAUGUNG2}<br>30% {K:UI_SET_ROOTEN} ; 70% {K:UI_SET_ROOTEN} | The bit and the second line only while stats +0x154+60 (+0x190) is 7; the leech line always (text only, no reader); the bit's readers are the melee's cages (0x4E0713) and the level of the bearer's own plant cage (0x526367), §5. |
 | 61 | 2 | skill 5's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9404}: +5 ; {T9404}: +11 |  |
 | 61 | 3 | — (text only in 0x571710) | — | +6% {T1132} ; +14% {T1132} | Text only here; effect 859 + 6·D (M3). |
-| 61 | 4 | flags +0x148 bit(s) | or 0x6000000 | +15% {K:UI_RARE_EXORZIST} ; +35% {K:UI_RARE_EXORZIST}<br>15% {T778} ; 35% {T778} | 0x2000000 always (effect 863 + 0.15·D, M20); 0x4000000 and its line only while +0x154+61 is 7 (reader 0x53533D, not read). |
+| 61 | 4 | flags +0x148 bit(s) | or 0x6000000 | +15% {K:UI_RARE_EXORZIST} ; +35% {K:UI_RARE_EXORZIST}<br>15% {T778} ; 35% {T778} | 0x2000000 always (effect 863 + 0.15·D, M20); 0x4000000 and its line only while +0x154+61 is 7 (0x53533D: a fireball at the struck creature, §5, "The blows' fireball and bolts"). |
 | 62 | 2 | a2 (+0x14) | +⌊6·D⌋ (6/8/10/12/14) | {T1092}: +6 ; {T1092}: +14 |  |
 | 62 | 3 | phys. weapon mult. m′ (+0xA6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15 {T1078} ; +35 {T1078} | The text calls it +⌊15·D⌋ T1078. |
 | 62 | 4 | flags +0x148 bit(s) | or 0x8000000 | +20% {T1135} ; +46% {T1135}<br>-40% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} ; -93% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} | The first line is applied by M10 (effect 867 + 0.2·D); the bit 0x8000000 and its line only while +0x154+62 is 7 (0x56C825: the defender's physical resistance × max(0, 1 − 0.4·D)). |
@@ -319,7 +319,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 63 | 4 | flags +0x148 bit(s) | or 0x10000000 | 〃 |  |
 | 64 | 2 | skill 3's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9402}: +5 ; {T9402}: +11 |  |
 | 64 | 3 | flags +0x148 bit(s) | or 0x200000 | +9 {K:UI_RARE_SCHOCK} ; +21 {K:UI_RARE_SCHOCK} | Stun +0.9·D (M18). |
-| 64 | 4 | flags +0x148 bit(s) | or 0x20800000 | {T1128}: +6% ; {T1128}: +14%<br>15% {T861} ; 35% {T861} | 0x800000 always; 0x20000000 and its line only while +0x154+64 is 7 (reader 0x535560, not read). |
+| 64 | 4 | flags +0x148 bit(s) | or 0x20800000 | {T1128}: +6% ; {T1128}: +14%<br>15% {T861} ; 35% {T861} | 0x800000 always; 0x20000000 and its line only while +0x154+64 is 7 (0x535560: 1103's bolts at the struck creature, §5, "The blows' fireball and bolts"). |
 | 65 | 2 | skill 14's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9413}: +5 ; {T9413}: +11 |  |
 | 65 | 3 | flags +0x148 bit(s) | or 0x100000 | 10% {K:MAGIEABWEHR} ; 23% {K:MAGIEABWEHR} | Magic defence: effect 858 + 10·D (M17). |
 | 65 | 4 | phys. spell mult. n (+0xB6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | {T1154}: +15 ; {T1154}: +35<br>{T1148}: +15 ; {T1148}: +35 | The four spell multipliers always; the spells' regeneration speed and its line only while +0x154+65 is 7. |
@@ -381,37 +381,86 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 | bit | sets ≥ pieces | key of the line | readers found (by scans of `test`/`and` on `+0x148`/`+0x4F0`) |
 |---|---|---|---|
-| `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F` (not read) |
-| `0x2` | 39 ≥ 6 | `SET_SNOWEVER`, `FROSTSCHADEN` | the 0x7C2 group: the strike's whole damage × D (`0x5321AD`, `0x56D0C9`); `0x532237`; the weather event on change (`0x57D21B`) |
-| `0x10` | 56 ≥ 7 | `NOPOISEN` | `0x582DA6` (in the effects' adder `0x582D50`; not read) |
-| `0x40` | 44 ≥ 5 | `BLUTSCHADEN` | 0x7C2 group; `0x4E1058` |
-| `0x80` | 49 ≥ 6 | `GOTTSCHADEN` | 0x7C2 group; `0x519A64` |
-| `0x100` | 47 ≥ 5 | `SEELESCHADEN` | 0x7C2 group |
-| `0x200` | 45 ≥ 5 | `GEHEIMSCHADEN` | 0x7C2 group |
-| `0x400` | 41 ≥ 6 | `DUNKELSCHADEN` | 0x7C2 group |
+| `0x1` | 46 ≥ 5 | `GEGNERTELEPORT` | `0x52278F`, the teleport's act: the bearer's teleport at a creature teleports that creature away from him instead (below, "Set 46's teleport") |
+| `0x2` | 39 ≥ 6 | `SET_SNOWEVER`, `FROSTSCHADEN` | the 0x7C2 group: the strike's whole damage × D (`0x56D0C9`) and the damage's two numbers (`0x5321AD`), the second blue (`0x532237`; below, "The damage's two numbers"); the weather event on change (`0x57D21B`) |
+| `0x10` | 56 ≥ 7 | `NOPOISEN` | `0x582DA6`, the effects' adder `0x582D50`: the effect 30, the poison, is refused unless its whole value and its value are both 0, its clear (docs/re/arts.md, "The effects"), so that the bearer is never poisoned |
+| `0x40` | 44 ≥ 5 | `BLUTSCHADEN` | 0x7C2 group; the second number red (`0x5322C1`) |
+| `0x80` | 49 ≥ 6 | `GOTTSCHADEN` | 0x7C2 group; the second number pale yellow (`0x53234B`) |
+| `0x100` | 47 ≥ 5 | `SEELESCHADEN` | 0x7C2 group; the second number green (`0x5323D5`) |
+| `0x200` | 45 ≥ 5 | `GEHEIMSCHADEN` | 0x7C2 group; the second number near white (`0x532460`) |
+| `0x400` | 41 ≥ 6 | `DUNKELSCHADEN` | 0x7C2 group; the second number grey (`0x5324EB`) |
 | `0x800` | 52 ≥ 6 | `NOROOT` | the creature's query `0x4F` (`0x55D260` at `0x55DADC`), which five of the creatures' orders of a hold ask of their target (`0x4D53F9`, `0x4D619C`, `0x4D7BD5`, `0x4DA6AF`, `0x4D3536`): four of them turn the stone 25 or the plant cage 40, in one cast of three, onto the caster itself or onto the first creature of the hero's list of hostiles (`0xAD3CE0`) by a coin, and the mark 8's chooser's turn is lost (below, "The holds turned by set 52") |
 | `0x1000` | 55 ≥ 8 | `NOSTUNN` | the creature's query `0x50` (`0x55D260` at `0x55DB27`), which the knockback's event 3 asks (`0x531AE8`): with the bit, two knockbacks of three are refused (`rand() % 3` not 0; docs/re/arts.md, "The kicks") |
 | `0x2000` | 40 ≥ 4 | `TIERSCHRECK` | `0x543E4D`, the idle take-up, on the creature that weighs a Wood Elf, not on her (docs/re/fight.md, "Who fights: the test of the levels") |
 | `0x4000` | 58 ≥ 6 | `UI_SET_FLUCHT` | `0x4E1052` (the melee's flight, docs/re/fight.md) |
 | `0x8000` | 59 ≥ 6 | `UI_SET_FLIEGEN` | `0x519A5E` (the Daemon's 1094: its time `min(29 + L, 180)` times `1 + 0.4·D`, docs/re/arts.md, "The Daemon's"; its tooltip leaves the factor out), the one test of the bit that a scan of the loads and tests of `+0x4F0` and `+0x148` finds (read 2026-11-23 for #3136) |
 | `0x10000` | 51 ≥ 6 | T1098 | `0x57D153` (the recomputation's caps of the three speeds, docs/re/fight.md, "The speeds' bounds") |
-| `0x20000` | 43 ≥ 6 | T8220 | `0x57B025` (the Gladiator's effect 40 with 1015), `0x57C48F`, `0x586EC5` |
+| `0x20000` | 43 ≥ 6 | T8220 | `0x57B025` (the Gladiator's effect 40 with 1015), `0x57C48F`, `0x586EC5`: 1015's bonus to `A` and `D` for good (below, "Set 43's 1015") |
 | `0x80000` | 40 ≥ 6 | T1073 | `0x565B51` (the most health `⌊104·m/100⌋` after the boss's or champion's factor, docs/re/fight.md, "Health") |
 | `0x100000` | 41 ≥ 5, 44 ≥ 3, 59 ≥ 3, 65 ≥ 3 | `MAGIEABWEHR` | `0x5618A1` (M17) |
 | `0x200000` | 42 ≥ 5, 49 ≥ 4, 50 ≥ 6, 64 ≥ 3 | `UI_RARE_SCHOCK` | `0x56D4D6` (M18) |
 | `0x400000` | 42 ≥ 6 | T8225 | `0x5128D6` (1022's effect 22, its seconds times `1.4·D`, the float 1.4 at `0x8910AC` and `D` of `0x51CEF0`), `0x58DE2B` (1022's tooltip, its time times `1 + 0.4·D`, as the set's line tells: a text that disagrees with the code above bronze; read 2026-11-23 for #3136, docs/re/arts.md, "The Vampiress's") |
 | `0x800000` | 43 ≥ 5, 64 ≥ 4 | T1128 | `0x57DC05` (a kill's experience: the base times `0.06·D` among the killer's bonuses, docs/re/fight.md, "The hero's levels") |
-| `0x1000000` | 60 ≥ 4 with `+0x190` = 7 | `UI_SET_ROOTEN` | `0x4E0713` (the melee's sub-state 0's cages, docs/re/fight.md), `0x526367` (not read) |
+| `0x1000000` | 60 ≥ 4 with `+0x190` = 7 | `UI_SET_ROOTEN` | `0x4E0713` (the melee's sub-state 0's cages, docs/re/fight.md); `0x526367`, the plant cage's act (the spell 40, `0x52634B`): the bearer's own cage takes the level `max(1, ⌊ℓ/3⌋)`, `ℓ` its level (the stats' `+0x56`), in place of its level of the spell (`0x526373` to `0x5263A9`), for its cages' count and seconds |
 | `0x2000000` | 61 ≥ 4 | `UI_RARE_EXORZIST` | `0x532D77` (M20) |
-| `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D` (not read) |
+| `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D`: a fireball at the struck creature on `⌊15·D⌋` of 100 of the bearer's blows (below, "The blows' fireball and bolts") |
 | `0x8000000` | 62 ≥ 4 with `+0x192` = 7 | `UI_STAT_REDUCE_ENEMY_PHY_RES` | `0x56C825` (the defender's physical resistance × max(0, 1 − 0.4·D), docs/re/fight.md, "What the difficulty changes") |
 | `0x10000000` | 63 ≥ 4 | `UI_SET_DURCHBOHREN` | `0x5BBD87` (the arrows pass through, #2276) |
-| `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560` (not read) |
-| `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`; its loss removes the effects keyed 1097 (`0x57C1B3`) |
+| `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560`: 1103's bolts at the struck creature on `⌊15·D⌋` of 100 of the bearer's blows (below, "The blows' fireball and bolts") |
+| `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`: the Daemon's form 1097 for good (below, "Set 55's form"); its loss at a recomputation goes through the effects keyed 1097 (`0x57C1B3`; **hypothesis**: it removes them) |
 | `0x80000000` | 3 ≥ 4 | `UI_KNOW_ENEMY` | `0x62737F`, `0x62759D`, `0x6279E8`: the values of the foe that the mouse picks on its label while Alt is held (docs/re/interface.md, "The labels on Alt"; #1425) |
 | creature `+0x1FC` 1 | 23 = 6 | — | `0x63918C`, the step's small fires (M8); `0x57AEE4` is the writer's own test |
 | creature `+0x1FC` 4 | 27 ≥ 6, 31 ≥ 5 | T788 | `0x56E0A4`, in the strike's resolution: a strike of the bearer's, of a hit's kind other than 17 and 18, where the bearer's fire damage passes the struck one's fire resistance (`0x56E0B1`), gives the struck creature the effect 38 (`0x26`), keyed by the bearer's id, its values by a share of the strike's held at 20 (`0x56E0B1` to `0x56E158`, not read further; **seen** 2026-11-23 for #3480, docs/re/arts.md, "The Daemon's"); the one giver of that effect, which the Daemon's breath's fires test (docs/re/arts.md, "The Daemon's", 1102) |
 | creature `+0x1FC` 8 | 32 ≥ 7 | T835 | `0x57AF1E` (the Mage's effect 40), `0x586EBC` (read 2026-11-23 for #3136, below) |
+
+`0x4E1058` and `0x519A64`, which the scans took for readers of `0x40` and `0x80`, test the word's second byte (`test ch, 0x40`, `test ah, 0x80`): they read `0x4000` and `0x8000`, the rows of sets 58 and 59 (**confirmed** by code).
+
+**Set 46's teleport** (**confirmed** by code; not seen):
+
+- The teleport's act (the spell 1, `0x522742`; docs/re/arts.md, "The Mage's other spells") looks at its bearer's order's target: an object of an id above 16 (`0x522784`), a creature that is no boss (`+0x1F4` bit `0x80000`), no champion (`+0x2B8` bit `0x40`) and of no big type (`0x426CB0`).
+  For such a target it gives the order to that creature: the order's `+0x10` the bearer's id, its target 0, and the act run again with that creature as its caster (`0x5227F9` to `0x522808`); the bearer does not move.
+- The creature's steps run from its own place along the line from the bearer to the order's point (`0x522858` to `0x522892`: a caster that is no player and an order's `+0x10` of a player's hero), and, its caster no player, they do not stop at the point.
+  So it lands up to `10·(v₀ − 1)` from its place, away from the bearer, on the last point of the line it may stand on, with the act's two sights; `v₀` is the act's at the level it reads for that creature (not read further).
+- An order with no target, or at a player's hero or at a creature refused, teleports the bearer as ever.
+
+**The damage's two numbers** (the handler's number of a blow, `0x5321AD` to `0x532571`; **confirmed** by code; not seen):
+
+- Where the attacker holds a bit of `0x7C2` and the damage `x` is 10 or more, the handler sends two numbers in place of the one of docs/re/fight.md, "A strike's resolution": `⌊9x/10⌋` in `0xFFFFFF00`, yellow whoever is struck, then `⌊x/10⌋` in the colour of the first bit held in the order `0x2`, `0x40`, `0x80`, `0x100`, `0x200`, `0x400`, both at the struck creature's place.
+- Below 10, or without the bits, the one number of that section.
+- The second number's colours and the struck creature's overlay state (`+0x60`) that it sets with the timer 0.3 (`+0x68`) where that state is 0:
+
+| Bit | Colour | Overlay state |
+|---|---|---|
+| `0x2` | `0xFF3030FF`, blue | 16 |
+| `0x40` | `0xFFFF3030`, red | 17 |
+| `0x80` | `0xFFF0F080`, pale yellow | 18 |
+| `0x100` | `0xFF80FF80`, green | 21 |
+| `0x200` | `0xFFF0F0F0`, near white | 20 |
+| `0x400` | `0xFF808080`, grey | 19 |
+
+- What the overlay's draw (`0x44A9D0`) does with the states 16 to 21 is not read.
+
+**Set 43's 1015** (**confirmed** by code; not seen):
+
+- At each recomputation of a Gladiator's stats (the type 2, `0x57B010` to `0x57B085`): with the bit and no effect 40 he takes `0x582D50(40, 0, 0, 1.5, 1015, …)`; without it, holding an effect 40, `0x582D50(40, 0, 0, 0, 1015, …)`, which ends it.
+- The recomputation's case 40 (`0x57C481` to `0x57C522`) adds 1015's `[+0x50] + [+0x54]·L` to `A`'s and `D`'s multipliers (`+0xE6`, `+0xEA`), `L` his level of 1015 (`0x580A10`) held from 1 to 100, 1 where he has not learnt it.
+- The effects' taker renews that effect 40 every second while the bit holds (`0x586EC5`, "Set 32's spring" below), so the six pieces give him 1015's bonus for as long as he wears them, whether he uses 1015 or not.
+
+**Set 55's form** (**confirmed** by code; not seen):
+
+- At each update of the bearer's stats (`0x562730`, `0x563C29` to `0x563E95`), where it is not in the AI's state 11 and holds no effect keyed `0x4321`: an object 1014 (`FX_DEMONFORM`) at its place, started by the FX event `0x8F`, and the effects of the form 1097 at its level of 1097 (`0x580A10`, 1 where it lacks it) for 1,000,000 s.
+- They are the effect 3 of `([+0x60] + [+0x64]·L)·0.01` and the effect 1 of `([+0x68] + [+0x6C]·L)·0.01`, keyed by `0x4321`, and the effect 7 of `[+0x58] + [+0x5C]·L`, keyed by 1097, its whole value the object's id, as his cast of 1097 gives them (docs/re/arts.md, "The Daemon's").
+- So the ten pieces keep the Daemon in the form 1097 whenever he holds no other: a form he casts takes its effects off (`0x5888F0`) and holds for its time, and 1097 comes back at the first update after it ends.
+
+**The blows' fireball and bolts**, sets 61 and 64 (**confirmed** by code; not seen):
+
+- Both are in the struck creature's handler of a blow that it lives through (the event 5's, `0x534FAB` on; docs/re/fight.md, "The struck creature's hit clip"), after M15's blocks, for an attacker that is a creature holding the bit.
+- Each rolls `R(0, 99)` (`0x443B20(0, 99)`) of its own against `⌊15·D⌋` (the float 15.0 at `0x890948`), and acts where the roll is below it: `⌊15·D⌋` blows of 100.
+- Both make their objects at the struck creature's place, its `+0x18`, which the handler keeps at `[esp+0x2C]` from the blow's start (`0x53207D`), and take its level `ℓ` (its stats' `+0x56`) for theirs: `max(1, ⌊ℓ/3⌋)`.
+- Set 61 (`0x53533D` to `0x535555`): an object 778 (`FX_FIRESTRIKE`) there, started by the FX event of kind 1 with the attacker as its caster and the line from the attacker's position to the struck one's as its direction, with a record of the spell 5 at that level and the damage's multipliers summed from the struck one's stats (`+0x96` to `+0xA2` with `+0xB6` to `+0xC2`).
+  So a fireball of the spell 5 (docs/re/arts.md, "The Mage's spells") starts inside the struck creature and bursts on it at its first contact.
+- Set 64 (`0x535560` to `0x535883`): `2n + 1` objects 1159 (`FX_EMPEROR`) there, each started by the FX event `0x91` with the attacker as its caster, `n` 1103's count at that level (`0x5537B0`), their damages 1103's at that level times the struck one's magic multiplier (`0x4D22B0`, 1.0 but for the Daemon's type).
+  They are fanned as the Daemon's 1103 (docs/re/arts.md, "The Daemon's") about the line from the struck one's position to that place on the ground, `d` its length held from 50 to 300 (**hypothesis**: a line of about nothing, so that the bolts leave in any direction and each meets the struck creature first).
 
 The bits 4 and 8, which the arts' regeneration reads (`0x562470`: the time an art's use adds taken down to 0.8 of it, docs/re/arts.md, "The regeneration"), no case of `0x571710` sets, and nothing else either (read 2026-11-22 for #3112, **confirmed** by a byte scan of the code for every instruction that writes at the displacement `+0x148` or `+0x4F0`: on the stats only the stats' maker `0x55E29E`, the recomputation's clearing `0x57978C`, the serialiser `0x586695`, `0x586878` and `0x586A1C`, and the cases' `or`s of the bits above; **seen** 2026-11-23 for #3480 with set 27's six pieces, the word 0 at each art's start and its time whole, docs/re/arts.md, "The regeneration").
 **Set 32's spring** (read 2026-11-23 for #3136 in the Ghidra project, **confirmed** by code where an address is named; read again and **seen** 2026-11-25 for #3634 in the running original, below): the Mage's seventh piece gives no regeneration of its own, but holds the mana's spring's (the spell 31, `AUE`, docs/re/arts.md, "The Mage's spells"; its effect 11 of `(95 + 5·L)/100` to both regeneration speeds for `70 + 2·L` s, at most 180).
@@ -463,7 +512,7 @@ The five askers of the query `0x4F` are all in the fight's specials (`0x4D4E50`,
   The cage it chooses therefore goes at its first target whatever the coin gave, and the turn costs only its `rand()`s; the four other paths write their order before the query and leave the turn standing.
 - The bit comes from the sets alone (the scan of the writers of `+0x4F0`, above), so that the turned holds are those at a hero wearing set 52's six pieces (**hypothesis**: no creature but a hero wears a set).
 
-The flags `+0x148` are cleared at the start of each recomputation for the local hero only; another player's are not (not followed: a network game's).
+The flags `+0x148` are cleared at the start of each recomputation for the local hero only; another player's are not (a network game's).
 
 ## 6. Where the text and the code disagree
 
@@ -475,7 +524,7 @@ The flags `+0x148` are cleared at the start of each recomputation for the local 
 
 ## 7. Not read
 
-- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`), the readers of the flags marked "not found" or "not read".
+- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`); of section 5's readers, the place that set 64's bolts aim at, the effects that set 55's loss goes through and the level of set 46's teleported creature.
 - `0x426550` (an item skipped in the slots), `0x427E80` (M11), the inventory behind `0x5DEBC0`.
 - Whether the floors of `+0x3C`/`+0x40` (80 or 100) apply after the sets' pace (sets 46, 51) in every case.
 
@@ -496,7 +545,6 @@ Since #1727's third step the hero takes them: `equipment::refit` counts the set'
 Since #1727's fourth step the hero's strikes take the six sets' whole damage times `D` (`set_bonuses::WHOLE_DAMAGE`, `Stats::whole_damage`, the strike's `Blow::weapons`).
 Since #1670 the equipment window's set icon lists the sets worn (`tooltip::set`), each by its number: its name (`SetName<n>`) in `0xFFFFD070`, its pieces in its record's order green (`0xFF15FF25`) where worn and red where not, and the lines of `set_bonuses::told`, an empty line between two sets.
 The lines tell the bonuses that the stats take, valued by the same `set_bonuses::valued` as `stats`, in the table's order and worded as the items' bonuses are: an attribute's, a skill's and an art's `+n` (each art its line), a kind's damage multiplier as its share of the kind's `Damage`, `Weapon` or `Spell` (1076, 1087, 1088) and the four kinds' as the array's damage, a resistance's factor's share and a resistance's `+n` by their keys, the attack speed (1100), `A`'s and `D`'s shares (1074, 1075), the spells' regeneration's (1148), set 51's pace as its share more (1098), sets 33 to 38's damages and resistances of the wearer's `a0` and `a1` in the kinds' colours, set 24's part of the strength as an item's effect 801 of an attribute is worded, set 46's resistances' shares and pace and set 48's attack's share and speed at the wearer's level, those of set 48 named for the ranged combat (`EWT_FERNKAMPF`), whose weapon alone takes them; the six sets' whole damage as its share more of `Damage` (1076), none on bronze; set 28's survival bonus's part (1159); set 53's `UI_SET_VERSILBERN` from its seven pieces, which the game follows since (M19: Shift with a left click on a backpack's item turns it into its record's price in gold, `set_bonuses::into_gold`, `held`).
-No line tells a flag whose readers the game does not follow yet (section 5), nor a bonus that another reader of the counts applies (section 4), until the game follows it.
 Since #2931 the list begins with the dominance bonus's lines, as `0x5711F0` writes them: each kind reached, its resistance's key and the share its factor gains, an empty line after them.
 Whether the original's text's first line break shows an empty line over the first set is not seen.
 Since #1727's fifth step the game follows the readers M2, M5 and M6 too (`set_bonuses::READERS`, with M12 and M19): the hero's luck of its drops raised by sets 3, 9, 21 and 53 in turn (`Stats::luck`, `drops`), the undead's rising chance cut by sets 1 and 18 where the hero kills (`Stats::rising`, `undead::rolls`), and a kill's experience by set 19 after the levels' weighing (`Stats::experience`, `fight::experience_with`); their lines in the list are the luck's share (1124), the exorcism's (`UI_RARE_EXORZIST`) and the experience's (1071), each at its count, sets 21's and 18's never, their counts out of reach.
@@ -526,4 +574,3 @@ Since #2931 the dominance bonus of section 1 (`opensacred_rules::set_bonuses::do
 **Seen** in the game beside the original's frames (#2931): the Seraphim's eighth item of the physical kind, a ring, raised her physical resistance's factor by 0.15 (the game's `stats`), and the icon's list began with the same line, an empty line after it.
 And since #3437 set 55's `0x1000` and set 52's `0x800` (section 5): a whirlwind's knock-back of the hero is refused in two cases of three (`Stats::refuses_knock`, `bolts`), its slide under way going on, and a creature's hold at the hero, the stone or the plant cage, is turned in one case of three onto the caster or the hero's nearest hostile (`Stats::turns_holds`, `opensacred_rules::casts::turned_hold`, `minds`, `ai`, `creature_casts`), the mark 8's chooser's cage not ("The holds turned by set 52").
 And since #3438 the creature's `+0x1FC` bit 4 of sets 27 and 31 (section 5): the strikes of its wearer give the effect 38 where their fire passes the struck one's resistance (`Stats::marks_for_fire`, `opensacred_rules::fight::spared_by_fire`, `fight::resolve`), which the Daemon's breath's fires spare (`breath`).
-Not followed yet: the other flags' readers (section 5).

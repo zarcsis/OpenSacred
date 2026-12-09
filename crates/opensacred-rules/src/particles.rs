@@ -897,6 +897,7 @@ pub fn bounce_sparks(dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 200.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1250,6 +1251,10 @@ pub struct Burst {
     pub light: f32,
     /// Whether the light at it tints it (the draw's flag `0x40`), so that it darkens by night.
     pub tinted: bool,
+    /// Whether its draw takes its layer as the trail's too (`0x761B00`'s fourth argument), each
+    /// particle drawn again as shrinking copies back along its way ([`spark_trail`]).
+    #[serde(default)]
+    pub trail: bool,
     /// Particles it emits on from its start, where it does ([`Stream`]).
     pub stream: Option<Stream>,
 }
@@ -1337,6 +1342,7 @@ pub fn burst_cloud(colour: u32) -> Burst {
         ground: None,
         light: 0.0,
         tinted: true,
+        trail: false,
         stream: Some(Stream {
             block: Block {
                 buoyancy: spread(40.0, 0.0),
@@ -1588,6 +1594,7 @@ pub fn rise_ring() -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1630,6 +1637,7 @@ pub fn change_ring() -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1797,6 +1805,7 @@ pub fn body_end(end: BodyEnd, points: &[[f32; 3]], wind: [f32; 3], dice: &mut im
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -1976,6 +1985,7 @@ pub fn changeling_sparks(points: &[[f32; 3]], back: bool, dice: &mut impl Dice) 
         ground: Some(0.0),
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2018,6 +2028,7 @@ pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> 
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2066,6 +2077,7 @@ pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) ->
         ground: Some(0.0),
         light: 100.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2132,6 +2144,7 @@ pub fn poison_glows(points: &[[f32; 3]], size: f32) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -2200,6 +2213,7 @@ pub fn generic_ring(variant: u8, colour: u32, dice: &mut impl Dice) -> Option<Bu
         ground: Some(0.0),
         light,
         tinted: false,
+        trail: false,
         stream: None,
     })
 }
@@ -2244,6 +2258,7 @@ pub fn generic_smoke(colour: u32, dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: true,
+        trail: false,
         stream: None,
     }
 }
@@ -3138,6 +3153,7 @@ fn sparks_burst(middle: [f32; 3], dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -3433,6 +3449,7 @@ pub fn lightning_sparks(colour: [f32; 4], dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -7624,6 +7641,14 @@ pub fn sparks_of(art: u16) -> Option<(Sparks, SparksAt)> {
     Some((sparks, at))
 }
 
+/// Whether the sparks of a strike of the art `art` light the night under the struck creature
+/// rather than under the striker: the Dark Elf's kick, whose object its FX event makes at its
+/// target's place (`0x507CD7`; docs/re/arts.md, "The kicks"), where every other hero's strike
+/// makes it at the striker's (docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`").
+pub fn sparks_lit_at_struck(art: u16) -> bool {
+    art == crate::casts::DARK_ELFS_KICK
+}
+
 /// Whether the sparks of the art `art` burst only at a creature that its strike leaves alive, the
 /// strike resolved first: the explosive arrow 1004's (`0x5BC8FE` to `0x5BC958`), whose dead burst
 /// instead.
@@ -7773,6 +7798,7 @@ pub fn arrow_trail((from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) -> Bu
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -7833,6 +7859,7 @@ pub fn spider_smoke(dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -7879,6 +7906,7 @@ pub fn hit_sparks(sparks: Sparks, dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: false,
+        trail: false,
         stream: None,
     }
 }
@@ -8219,6 +8247,7 @@ pub fn shoot_impact(direction: [f32; 3], dice: &mut impl Dice) -> Burst {
         ground: None,
         light: 0.0,
         tinted: true,
+        trail: false,
         stream: None,
     }
 }
@@ -9166,8 +9195,9 @@ pub const VAMP_RUNES: [&str; 2] = ["FX_TRIBALS2_VAMP", "FX_TRIBALS2_VAMP_G"];
 
 /// The Vampiress's change's ribbons (the case 0 of 863, her 1022 and 1023): their particles'
 /// texture of a 2 × 2 grid, the head's glow and spark, the model whose bone they follow and that
-/// bone, its clip's length where the model gives none (**hypothesis**: the control's span is the
-/// clip's), their four angles about the upright, and the night's light of the first.
+/// bone, the span in which they are made, its control's on the clip, the clip's length whatever
+/// the game's speed (`0x7927B2`–`0x7927E4`; **hypothesis**: Granny's length the last key's
+/// time), their four angles about the upright, and the night's light of the first.
 pub const VAMP_RIBBON_TEXTURE: &str = "PARTICLE_MULTI01";
 pub const VAMP_HEAD_GLOW: &str = "PARTICLE_GLOW03";
 pub const VAMP_HEAD_SPARK: &str = "PARTICLE_SPARK06";
@@ -12693,7 +12723,8 @@ pub const LASER_IMPACT_D3D: [f32; 3] = [1.0, 0.8, 0.2];
 /// within 5 of its place, of the size 4 shrinking by 7 a second (gone within 0.57 s), flying
 /// (0, 0, 50) ± (80, 80, 40) and falling at the buoyancy 100 ± 40, from a pale yellow
 /// (199, 199, 39) to an orange (159, 99, 19) over 200 entries and to black, added whole and not
-/// turned, untinted, lighting the world by 200.
+/// turned, untinted, each trailing shrinking copies back along its way (its draw's own layer as
+/// the trail's), lighting the world by 200.
 pub fn laser_impact(dice: &mut impl Dice) -> Burst {
     let block = Block {
         buoyancy: spread(100.0, 40.0),
@@ -12727,6 +12758,7 @@ pub fn laser_impact(dice: &mut impl Dice) -> Burst {
         ground: None,
         light: LASER_IMPACT_LIGHT,
         tinted: false,
+        trail: true,
         stream: None,
     }
 }
@@ -14121,6 +14153,23 @@ pub fn streak_hands(executor: u32, art: u16) -> Option<StreakHands> {
         (false, _) => None,
         (true, 2) => Some(StreakHands::One),
         (true, _) => Some(StreakHands::Both),
+    }
+}
+
+/// The longest seconds of the clip in play that a streak takes as its own, and the seconds it
+/// takes where the clip's start lies after its end or more than those before it (`0x4E4D80`).
+const STREAK_LONGEST: f32 = 10.0;
+const STREAK_ELSE: f32 = 1.0;
+
+/// The seconds that the streaks of an art last whose executor lays them on the clip in play, of
+/// `in_play` seconds at its speed: the clip's seconds truncated to the millisecond, or
+/// [`STREAK_ELSE`] where they are not from 0 to [`STREAK_LONGEST`] (`0x4E4D80`, times 1000.0 at
+/// `0x890818`; docs/re/effects.md, "The arts' streaks").
+pub fn streak_seconds(in_play: f32) -> f32 {
+    if (0.0..=STREAK_LONGEST).contains(&in_play) {
+        (in_play * 1000.0).trunc() / 1000.0
+    } else {
+        STREAK_ELSE
     }
 }
 

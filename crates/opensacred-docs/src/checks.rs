@@ -45,6 +45,9 @@ const READ_AGAIN: &str = "read again";
 /// The words of a gap's marker, which [`crate::gaps::MARKER`] goes on to the issues it names.
 const GAP: &str = "Not followed";
 
+/// The words of a note's line that tell what our game does not do, beside [`GAP`]'s.
+const GAME_GAP: &str = "the game does not";
+
 /// The marks of a claim seen in the running original.
 const SEEN: [&str; 2] = ["**seen**", "**Seen**"];
 
@@ -80,14 +83,17 @@ pub enum Check {
     /// A line of a note of `docs/re/`, but for its evidence, that marks a claim **seen** and
     /// cites no run after the mark ([`uncited_seen`]).
     Seen,
-    /// A gap told in a comment of `crates/` that names no issue: a [`GAP`] that is no marker of
-    /// [`crate::gaps::MARKER`] and an issue's number ([`unnumbered_gaps`]).
+    /// A gap told in a comment of `crates/` that names no issue: a [`GAP`] in any case that is no
+    /// marker of [`crate::gaps::MARKER`] and an issue's number ([`unnumbered_gaps`]).
     Gap,
+    /// A line of a note of `docs/re/`, but for its evidence, that tells a gap of our game, which
+    /// its issue and its code's marker tell alone ([`tells_a_gap`]).
+    NoteGap,
 }
 
 impl Check {
     /// Every kind, in the baseline's order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Path,
         Self::Row,
         Self::Address,
@@ -97,6 +103,7 @@ impl Check {
         Self::Size,
         Self::Seen,
         Self::Gap,
+        Self::NoteGap,
     ];
 
     /// The kind's word in [`BASELINE`].
@@ -112,6 +119,7 @@ impl Check {
             Self::Size => "size",
             Self::Seen => "seen",
             Self::Gap => "gap",
+            Self::NoteGap => "note-gap",
         }
     }
 
@@ -159,6 +167,37 @@ fn comment_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
             .find_map(|marker| line.strip_prefix(marker))
             .map(|body| (at + 1, body))
     })
+}
+
+/// The runs of consecutive comment lines of a source's `text` ([`comment_lines`]), each joined
+/// into one text, its lines' bodies trimmed and parted by a space, so that a phrase broken over
+/// two lines reads whole; with each line's number from 1 and the offset where its body starts.
+pub(crate) fn comment_runs(text: &str) -> Vec<(String, Vec<(usize, usize)>)> {
+    let mut runs: Vec<(String, Vec<(usize, usize)>)> = Vec::new();
+    let mut last = 0;
+    for (number, body) in comment_lines(text) {
+        let body = body.trim();
+        match runs.last_mut() {
+            Some((joined, starts)) if number == last + 1 => {
+                joined.push(' ');
+                starts.push((number, joined.len()));
+                joined.push_str(body);
+            }
+            _ => runs.push((body.to_owned(), vec![(number, 0)])),
+        }
+        last = number;
+    }
+    runs
+}
+
+/// The number of the line of a run of [`comment_runs`], given its `starts`, that holds the
+/// offset `at` of its joined text.
+pub(crate) fn line_at(starts: &[(usize, usize)], at: usize) -> usize {
+    starts
+        .iter()
+        .rev()
+        .find(|&&(_, start)| start <= at)
+        .map_or(0, |&(number, _)| number)
 }
 
 /// Whether `c` may stand in a word, so that a number beside it is part of the word.
@@ -244,18 +283,31 @@ fn uncited_seen(line: &str) -> bool {
     })
 }
 
-/// The gaps that a comment's `line` tells without an issue: each [`GAP`] not followed by
-/// [`crate::gaps::MARKER`]'s rest and a `#` before a digit.
-fn unnumbered_gaps(line: &str) -> usize {
-    let marked = &crate::gaps::MARKER[GAP.len()..];
-    line.match_indices(GAP)
-        .filter(|(at, _)| {
-            !line[at + GAP.len()..]
-                .strip_prefix(marked)
+/// The gaps that a comment's `text` tells without an issue, each as its offset in `text`: each
+/// [`GAP`] in any case that is not [`crate::gaps::MARKER`] followed by a `#` before a digit.
+fn unnumbered_gaps(text: &str) -> Vec<usize> {
+    text.to_ascii_lowercase()
+        .match_indices(&GAP.to_ascii_lowercase())
+        .map(|(at, _)| at)
+        .filter(|&at| {
+            !text[at..]
+                .strip_prefix(crate::gaps::MARKER)
                 .and_then(|rest| rest.strip_prefix('#'))
                 .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()))
         })
-        .count()
+        .collect()
+}
+
+/// Whether `line` of a note tells a gap of our game: [`GAP`] or [`GAME_GAP`], in any case,
+/// outside its code spans.
+fn tells_a_gap(line: &str) -> bool {
+    let prose = line
+        .split('`')
+        .step_by(2)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_ascii_lowercase();
+    prose.contains(&GAP.to_ascii_lowercase()) || prose.contains(GAME_GAP)
 }
 
 /// Whether `text` cites a journal's entry or a note's heading or section.
@@ -397,9 +449,12 @@ pub fn findings(root: &Path) -> io::Result<Findings> {
                         format!("line {number}: `{phrasing}`"),
                     );
                 }
-                // This crate's comments name the marker itself, `Not followed (#N):`.
-                if !path.starts_with("crates/opensacred-docs/") {
-                    for _ in 0..unnumbered_gaps(line) {
+            }
+            // This crate's comments name the marker itself, `Not followed (#N):`.
+            if !path.starts_with("crates/opensacred-docs/") {
+                for (joined, starts) in comment_runs(&text) {
+                    for at in unnumbered_gaps(&joined) {
+                        let number = line_at(&starts, at);
                         found.add(
                             Check::Gap,
                             path,
@@ -444,6 +499,13 @@ pub fn findings(root: &Path) -> io::Result<Findings> {
                         Check::Seen,
                         path,
                         format!("line {}: a claim marked seen cites no run", at + 1),
+                    );
+                }
+                if note && tells_a_gap(line) {
+                    found.add(
+                        Check::NoteGap,
+                        path,
+                        format!("line {}: tells a gap of the game", at + 1),
                     );
                 }
             }
@@ -602,18 +664,75 @@ mod tests {
 
     #[test]
     fn a_gap_names_its_issue() {
-        assert_eq!(unnumbered_gaps(" Not followed (#12): the hop."), 0);
-        assert_eq!(
-            unnumbered_gaps(" Not followed (#12, #14): the hop and the fall."),
-            0
-        );
+        assert!(unnumbered_gaps(" Not followed (#12): the hop.").is_empty());
+        assert!(unnumbered_gaps(" Not followed (#12, #14): the hop and the fall.").is_empty());
         assert_eq!(
             unnumbered_gaps(" Not followed: the hop. Not followed yet: the fall."),
-            2
+            [1, 24]
         );
-        assert_eq!(unnumbered_gaps(" Not followed (#N): a placeholder."), 1);
-        assert_eq!(unnumbered_gaps(" Not followed (by choice): the hop."), 1);
-        assert_eq!(unnumbered_gaps(" The hop, followed."), 0);
+        assert_eq!(
+            unnumbered_gaps(" Not followed (#N): a placeholder.").len(),
+            1
+        );
+        assert_eq!(
+            unnumbered_gaps(" Not followed (by choice): the hop.").len(),
+            1
+        );
+        assert!(unnumbered_gaps(" The hop, followed.").is_empty());
+        assert_eq!(
+            unnumbered_gaps(" The hop is not followed; NOT FOLLOWED: the fall."),
+            [12, 26]
+        );
+        assert_eq!(unnumbered_gaps(" not followed (#12): the hop.").len(), 1);
+    }
+
+    #[test]
+    fn a_notes_line_tells_a_gap_of_the_game_in_any_case_outside_its_code() {
+        for told in [
+            "- The hop (`0x401000`), not followed.",
+            "Not followed (#12): the hop.",
+            "The game does not hop.",
+            "- Where the game does not hop, it falls.",
+        ] {
+            assert!(tells_a_gap(told), "{told}");
+        }
+        for not_told in [
+            "- The hop (`0x401000`), not traced further.",
+            "- The hop's `not followed` flag.",
+            "- The hop, followed by the fall.",
+        ] {
+            assert!(!tells_a_gap(not_told), "{not_told}");
+        }
+    }
+
+    #[test]
+    fn a_gap_broken_over_two_comment_lines_is_read_whole() {
+        let text = "fn a() {}\n    // The hop. Not\n    // followed: the fall.\n/// Not followed\n\
+            /// (#12): the leap.\n\n// Not followed: the rest.\n";
+        let gaps: Vec<_> = comment_runs(text)
+            .iter()
+            .flat_map(|(joined, starts)| {
+                unnumbered_gaps(joined)
+                    .into_iter()
+                    .map(|at| line_at(starts, at))
+            })
+            .collect();
+        assert_eq!(gaps, [2, 7]);
+    }
+
+    #[test]
+    fn a_run_of_comment_lines_is_joined_with_its_lines_starts() {
+        let runs = comment_runs("//! A\n//! b.\nfn a() {}\n    // c\n");
+        assert_eq!(
+            runs,
+            [
+                ("A b.".to_owned(), vec![(1, 0), (2, 2)]),
+                ("c".to_owned(), vec![(4, 0)]),
+            ]
+        );
+        assert_eq!(line_at(&runs[0].1, 0), 1);
+        assert_eq!(line_at(&runs[0].1, 1), 1);
+        assert_eq!(line_at(&runs[0].1, 2), 2);
     }
 
     #[test]

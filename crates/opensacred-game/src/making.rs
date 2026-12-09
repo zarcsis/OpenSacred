@@ -1009,11 +1009,12 @@ fn make(
     clips: Option<Res<Clips>>,
     mut arts: Option<ResMut<HeroArts>>,
     mut dice: ResMut<Dice>,
-    (animations, factors, sets, tables): (
+    (animations, factors, sets, tables, graphs): (
         Res<Assets<AnimationClip>>,
         Res<crate::motions::Factors>,
         Option<Res<crate::sets::WeaponSets>>,
         Option<Res<crate::drops::Tables>>,
+        Res<Assets<AnimationGraph>>,
     ),
     mut heroes: Query<
         (
@@ -1799,6 +1800,21 @@ fn make(
                 let flown = |cell| heights.flown_onto(cell, level);
                 if !point_reached((here, level), (point, level), (flown, walkable)) {
                     info!("making: no straight way for the jump or the charge to its target");
+                    // Ended, it still reaches its executor's switch, which streaks its weapons
+                    // for the clip in play (docs/re/effects.md, "The arts' streaks").
+                    let in_play = in_play(
+                        (&player, &transitions),
+                        graphs.get(clips.graph_id()),
+                        &animations,
+                    );
+                    crate::weapon_streaks::lay(
+                        &mut commands,
+                        hero,
+                        (making.art, arts.kind, true),
+                        crate::weapon_streaks::Lasts::Seconds(
+                            opensacred_rules::particles::streak_seconds(in_play.unwrap_or(0.0)),
+                        ),
+                    );
                     end(&mut commands);
                     continue;
                 }
@@ -1952,9 +1968,12 @@ fn make(
         // A walk ordered while it plays takes the action from it at the next tick of the
         // world, before its act or after it, and the hero walks off (`0x4EE030`); while the
         // maker's `+0x200` bit `0x10` holds, and while a flight carries the hero, the walk is
-        // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123).
+        // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123), but in the
+        // Dark Elf's leap, which sets no bit: there it walks on from the landing (`hero::run`;
+        // docs/re/arts.md, "The click after the act").
         if body.ordered() {
-            if arts::walk_lost(making.art, playing.struck) || leaps.contains(hero) {
+            let flight_holds = leaps.contains(hero) && playing.style != Style::Panther;
+            if arts::walk_lost(making.art, playing.struck) || flight_holds {
                 body.stop();
             } else if tick.seconds.is_some() {
                 info!("making: a walk takes the action from {}", making.art);
@@ -1973,7 +1992,8 @@ fn make(
         }
         // The clip the hero stands in after the art, of what it holds now.
         let standing = clips.standing(&nearest, holding, (riding, effects));
-        // A loaded save's art plays its clip again from its start (#3764).
+        // A loaded save's art plays its clip again from its start at its own rate
+        // (docs/decisions/fight.md, "Clips at their own rate after a load").
         if std::mem::take(&mut playing.resume) {
             transitions
                 .play(&mut player, playing.node, Duration::ZERO)
@@ -2614,12 +2634,12 @@ fn make(
                 // Below 0.7 left of its clip it leaps to its point in half its clip's time and
                 // starts its regeneration (`0x506770` at `0x507DAA`); its executor ends there, but
                 // the hero's action stays the art's while its clip plays on through the flight and
-                // the landing, and the making ends with the clip.
-                // Not followed (#4746): the original marks its act at its leap, so that a click in
-                // its flight is taken, the strike starting in the air (docs/re/arts.md, "Which
-                // arts end at their act").
+                // the landing, and the making ends with the clip. Its act is its leap
+                // (`0x507E75`), so that a click in its flight is taken, the flight going on under
+                // the strike (docs/re/arts.md, "The click after the act").
                 if playing.struck == 0 && due(1.0 - arts::PANTHER_LEAPS, done) {
                     playing.struck = 1;
+                    playing.act();
                     let to = Vec3::new(playing.point.x, here.y, playing.point.z);
                     commands.entity(hero).insert(Leap {
                         from: here,
@@ -2747,7 +2767,6 @@ fn make(
                                     .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                     .insert(Knocked {
                                         by: hero,
-                                        from: here,
                                         left,
                                         held,
                                         throw: None,
@@ -2766,13 +2785,14 @@ fn make(
             Style::Hurl => {
                 // Once what is left of its clip is below its first hit point, once: its target
                 // thrown along the line from the hero, held where it lives and struck; then its
-                // regeneration starts, with a target or without, and it ends (`0x514790` at
-                // `0x517EE2`).
+                // regeneration starts, with a target or without, the standing clip comes over its
+                // own and it ends at the next tick (`0x514790` at `0x517EE2`, `0x5183B4`,
+                // `0x5183C8`; `arts::act_cut`, `arts::stance_at_act`).
                 let Some(&point) = playing.points.first() else {
                     end(&mut commands);
                     continue;
                 };
-                if !due(point, done) {
+                if playing.struck > 0 || !due(point, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -2805,7 +2825,6 @@ fn make(
                         .insert((
                             Knocked {
                                 by: hero,
-                                from: here,
                                 left: 0.0,
                                 held: hold,
                                 throw: Some(arts::Flight::new(along.into(), arts::THROW_RISE)),
@@ -2819,7 +2838,19 @@ fn make(
                     });
                 }
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
+                if let Some(blend) = arts::act_cut(making.art) {
+                    transitions
+                        .play(
+                            &mut player,
+                            standing,
+                            Duration::from_secs_f32(arts::clip_blend(blend, 1.0)),
+                        )
+                        .repeat()
+                        .set_speed(speed.0);
+                }
+                playing.stance = arts::stance_at_act(making.art);
             }
             Style::Throw => {
                 // Once what is left of its clip is below 0.6, once: the weapon leaves the hero's
@@ -2850,13 +2881,14 @@ fn make(
             Style::Sweep => {
                 // Once what is left of its clip is below its first hit point: its target alive and
                 // every hostile creature alive about it, those at a part of its factor; then its
-                // regeneration starts, with a target or without, and it ends (`0x514790` at
-                // `0x517BB5`).
+                // regeneration starts, with a target or without, and it ends at the next tick, its
+                // clip playing on until the stance comes over it (`0x514790` at `0x517BB5`,
+                // `0x517BDD`, `0x517BE4`; `arts::stance_at_act`).
                 let Some(&point) = playing.points.first() else {
                     end(&mut commands);
                     continue;
                 };
-                if !due(point, done) {
+                if playing.struck > 0 || !due(point, done) {
                     if finished {
                         end(&mut commands);
                     }
@@ -2907,7 +2939,9 @@ fn make(
                     }
                 }
                 arts.start(making.art);
-                end(&mut commands);
+                playing.struck = 1;
+                playing.act();
+                playing.stance = arts::stance_at_act(making.art);
             }
             Style::Flamer | Style::Mortar | Style::Cannon => {
                 // The Dwarf's guns (`0x514790`), their damages by his multipliers and his gun's
@@ -3167,7 +3201,6 @@ fn make(
                                     .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                     .insert(Knocked {
                                         by: hero,
-                                        from: here,
                                         left: arts::CANNON_KNOCK,
                                         held: 0.0,
                                         throw: None,
@@ -3206,10 +3239,15 @@ fn make(
                             seconds: to_f32(arts::daemon_ratio(record, playing.level)),
                         };
                         info!("making: {} breathes {fire:?}", making.art);
+                        // From his place to the point, each at its ground's height, his
+                        // height in the frame his ground's (`0x51AA29` to `0x51AB59`).
+                        let grounded = |at: Vec3| {
+                            at.with_y(heights.standing(at.x, at.z, body.level()).unwrap_or(at.y))
+                        };
                         commands.spawn(crate::breath::Breath::new(
                             fire,
-                            here.xz(),
-                            playing.point.xz(),
+                            grounded(here),
+                            grounded(playing.point),
                             body.level(),
                         ));
                     } else if playing.style == Style::Ring {
@@ -3255,10 +3293,11 @@ fn make(
                         let n = arts::daemon_ratio(record, playing.level);
                         let physical = arts::ring_poison(record, playing.level, multipliers[0]);
                         let magic = arts::fan_magic(record, playing.level, multipliers[2]);
-                        // The line, its length and its turns in the effects' frame, the bolts'
-                        // directions brought to the ground (`0x51AF2B`; #4228).
-                        let line = (aim - here).xz();
-                        let fan = arts::fan(crate::spells::in_frame(line).into(), n);
+                        // The line, its length with its height and its turns in the effects'
+                        // frame, the bolts' directions brought to the ground (`0x51AF2B`; #4228).
+                        let line = aim - here;
+                        let fan = arts::fan(crate::iso::in_flight_3d(line), n);
+                        let line = line.xz();
                         info!(
                             "making: {} fans out {} bolts of {magic} magic",
                             making.art,
@@ -3639,7 +3678,7 @@ fn make(
                             );
                             boon_of(arts, record, playing.level, (glance, flight_times))
                         });
-                    // The Daemon's 1094 ends as it gives its effects.
+                    // The Daemon's 1094 cuts its clip as it gives its effects.
                     let ends = boon.as_ref().is_some_and(|boon| boon.ends);
                     // An art of the launch type 2 made on a friend gives it its effects and its
                     // sights there (`0x5490B0`; 1015's target, the wards' objects at it; #3124).
@@ -3789,7 +3828,8 @@ fn make(
                     if ends {
                         // The Daemon's 1094 cuts its clip at its point with his form's stance,
                         // blended in over its blend at the rate 1.0, so 0.2 s (its second run's
-                        // `0x593320`; seen, #3907).
+                        // `0x593320`; seen, #3907), and ends two ticks after
+                        // (`arts::stance_at_act`).
                         if making.art == arts::FORM
                             && let Some(node) = clips.soaring_stand()
                         {
@@ -3799,7 +3839,7 @@ fn make(
                                 .repeat()
                                 .set_speed(speed.0);
                         }
-                        end(&mut commands);
+                        playing.stance = arts::stance_at_act(making.art).or(Some(0));
                     }
                 }
                 if finished {
@@ -3953,7 +3993,6 @@ fn make(
                                 .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                 .insert(Knocked {
                                     by: hero,
-                                    from: here,
                                     left: to_f32(left),
                                     held: 0.0,
                                     throw: None,
@@ -3989,7 +4028,7 @@ fn make(
                     playing.act();
                     // The Dwarf's cuts its clip with the standing clip and ends at the next tick
                     // (`0x515500`, `0x515507`, #4264).
-                    if let Some(blend) = arts::hardhit_cut(making.art) {
+                    if let Some(blend) = arts::act_cut(making.art) {
                         transitions
                             .play(
                                 &mut player,
@@ -3998,7 +4037,7 @@ fn make(
                             )
                             .repeat()
                             .set_speed(speed.0);
-                        playing.stance = Some(1);
+                        playing.stance = arts::stance_at_act(making.art);
                     }
                 } else if finished {
                     end(&mut commands);
@@ -4158,7 +4197,6 @@ fn make(
                                 .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
                                 .insert(Knocked {
                                     by: hero,
-                                    from: here,
                                     left,
                                     held: 0.0,
                                     throw: None,
@@ -4224,6 +4262,21 @@ fn gathers(
         .into_iter()
         .filter_map(|id| of(id).map(|&(entity, ..)| entity))
         .collect()
+}
+
+/// The seconds that the clip in play, the main one of `transitions`, lasts at its speed in
+/// `player`, its node's clip in `graph`; none where it is not found.
+fn in_play(
+    (player, transitions): (&AnimationPlayer, &AnimationTransitions),
+    graph: Option<&AnimationGraph>,
+    animations: &Assets<AnimationClip>,
+) -> Option<f32> {
+    let node = transitions.get_main_animation()?;
+    let speed = player.animation(node)?.speed().abs();
+    let bevy::animation::graph::AnimationNodeType::Clip(clip) = &graph?.get(node)?.node_type else {
+        return None;
+    };
+    Some(animations.get(clip)?.duration() / speed.max(f32::EPSILON))
 }
 
 /// The points about which a `Rundum` looks for a creature in turn, and whether the radius of each
@@ -4440,20 +4493,22 @@ pub(crate) fn leap(
         transform.translation = Vec3::new(ground.x, y + up, ground.z);
         if t >= 1.0 {
             commands.entity(hero).remove::<Leap>();
+            debug!("making: {hero}'s flight lands");
         }
     }
 }
 
 /// A creature that a kick knocks back (`0x594D12`, the flag `0x20000` of `+0x200`): it slides
-/// away from its kicker `by`, from its place `from` where it is gone, at
-/// `arts::KNOCKBACK_SPEED` until it has gone `left` (`+0x24D`), doing nothing else; its walk
-/// and strike are ended as it is knocked. One thrown (`throw`, the Dwarf's 1083) flies its flight
-/// instead, striking what it meets, and is held as a stunned creature is.
+/// away from its kicker `by`'s place of each step at `arts::KNOCKBACK_SPEED` until it has gone
+/// `left` (`+0x24D`), its kicker is gone or is itself, doing nothing else; its walk and strike
+/// are ended as it is knocked. One thrown (`throw`, the Dwarf's 1083) flies its flight instead,
+/// striking what it meets, and is held as a stunned creature is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Knocked {
+    /// Its kicker, from whose place it slides.
     #[serde(with = "crate::names::required")]
     pub by: Entity,
-    pub from: Vec3,
+    /// How far it has still to slide, in world units.
     pub left: f32,
     /// How long it is held at least beyond the event's own 3 s (the roar's,
     /// `opensacred_rules::minds::Mind::knocked`), 0 for the others; a thrown one's whole hold.
@@ -4591,7 +4646,6 @@ fn knock(
                     .insert((
                         Knocked {
                             by: knock.by,
-                            from: knock.from,
                             left: 0.0,
                             held: arts::BOWL_HOLD,
                             throw: Some(arts::bowled(flight.velocity, to_it)),
@@ -4611,13 +4665,15 @@ fn knock(
             }
             continue;
         }
-        if knock.left <= 0.0 {
-            commands.entity(entity).remove::<Knocked>();
-            continue;
-        }
+        // Its count run out, its kicker gone or itself, the slide ends (`0x594D12`–`0x594F12`).
         let from = places
             .get(knock.by)
-            .map_or(knock.from, GlobalTransform::translation);
+            .ok()
+            .filter(|_| knock.left > 0.0 && knock.by != entity);
+        let Some(from) = from.map(GlobalTransform::translation) else {
+            commands.entity(entity).remove::<Knocked>();
+            continue;
+        };
         let away = (transform.translation - from)
             .with_y(0.0)
             .normalize_or_zero();

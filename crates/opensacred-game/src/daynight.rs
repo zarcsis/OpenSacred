@@ -439,7 +439,7 @@ pub fn tick(time: Res<Time>, mut clock: ResMut<Clock>, rates: Res<Rates>) {
 
 /// The frame's colour by the night: the ramp of the light's level, and the part of the day's
 /// white that the night's level leaves, added to it.
-#[derive(Component, ExtractComponent, Clone, Copy, ShaderType, Default)]
+#[derive(Component, ExtractComponent, Clone, Copy, Debug, ShaderType, Default)]
 #[extract_app(RenderApp)]
 pub struct Night {
     /// The darkness (`NIGHT_DARKNESS` as a fraction), the dark's level, the day's part out of 1,

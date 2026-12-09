@@ -46,8 +46,21 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
 ## The skills
 
 The name of the skill n is text 9399 + n and its description 9499 + n, for 1 to 33.
-The classes' lists at `Creature.pak +0x16` begin with their two starting skills; the first eight offered, with only those two held (**hypothesis**: the templates hold no others): the Seraphim 12, 25, 1, 3, 4, 10, 9, 22; the Gladiator 5, 6, 24, 7, 4, 10, 11, 8; the Mage 15, 17, 16, 18, 2, 4, 3, 22; the Dark Elf 13, 27, 26, 6, 10, 8, 23, 22; the Wood Elf 14, 12, 19, 7, 25, 10, 22, 3; the Vampiress 10, 28, 25, 4, 5, 11, 9, 23; the Dwarf 29, 31, 5, 21, 11, 7, 25, 9; the Daemon 32, 12, 4, 5, 6, 3, 25, 10.
-The templates' creature section `0xC7` holds their skills and points (docs/02 §9, read for #2361; `heroes.ron`'s `HeroStats`): a template starts with its two skills at the base 1, as `opensacred-convert`'s test `every_hero_converts` asserts of the first on the game files.
+A new game's hero holds two skills, its type's record's `skills` (`Creature.pak +0x14`, `+0x15`), each at the base 1, and no other (`0x586C00`; docs/re/saves.md, "A new game's hero").
+The classes' lists at `Creature.pak +0x16` begin with those two again; the first eight offered, with only those two held:
+
+| Class | The first eight skills offered |
+|---|---|
+| the Seraphim | 12, 25, 1, 3, 4, 10, 9, 22 |
+| the Gladiator | 5, 6, 24, 7, 4, 10, 11, 8 |
+| the Mage | 15, 17, 16, 18, 2, 4, 3, 22 |
+| the Dark Elf | 13, 27, 26, 6, 10, 8, 23, 22 |
+| the Wood Elf | 14, 12, 19, 7, 25, 10, 22, 3 |
+| the Vampiress | 10, 28, 25, 4, 5, 11, 9, 23 |
+| the Dwarf | 29, 31, 5, 21, 11, 7, 25, 9 |
+| the Daemon | 32, 12, 4, 5, 6, 3, 25, 10 |
+
+The templates' creature section `0xC7` holds their skills and points (docs/02 §9): a template holds the same two skills at the base 1 and no point, which a new game does not read.
 The slots' order matters: the list shows them in order, a new skill takes the first empty one, and the stats take the skills in that order (`0x5823E0`, `0x582450` the first slot that holds a skill).
 
 ## The hovered lines and their panels
@@ -102,7 +115,7 @@ Since #1522 the window's "+" spend the points as above (`statistics::spend`, `op
 The taskbar's points "+" (`points`) shows and glows as the hero rises a level, its glow stopped by a point spent and hidden once none remain, and a click on it opens the inventory; it keeps beside the portraits' column on a wider window.
 **Seen** in the game beside the original's driver, the Seraphim at level 3 and 5: the two skills, the "New Skill" row and its count, the learning mode's eight skills of the list above, Magic Lore raised to 3 and refused at the hero's level, Long-handled Weapons learnt into the third slot; two points on `a0` making `A` 34, `D` 31.6 and the most health 161 (the current kept), and at level 5 a point each on `a1` and `a3` making the most health 204 and the resistances' factors 1.2299, 1.2299, 1.2012 and 1.2476 times their sums, as the original's `stats`; the "+" and its pulse beside the original's.
 
-Since #1521 the window shows with the inventory, read only (`statistics`): its backgrounds, frame, close button and header bar as above, the name (the class's; the player's own, which the choice of the hero and a save keep, is not shown yet), the level, the skills with their levels and the points (the base alone then, with their items' bonuses since #1717, below) or the attributes (the hero's with its items' bonuses, `fight::Combat`, blue above its own grown by the level) with the experience and the next level's, the lower panel's lines with `A`, `D` and the hit chance against the foe the hero struck last (`statistics::LastFoe`, **hypothesis** of the original's last foe) and its portrait, the weapon's damage raised by the survival bonus of the minutes played, the resistances, the gold, the icons, and the "+" while points wait; a click on the header bar turns the upper panel.
+Since #1521 the window shows with the inventory, read only (`statistics`): its backgrounds, frame, close button and header bar as above, the name (the player's own, which the choice of the hero and a save keep, else the class's), the level, the skills with their levels and the points (the base alone then, with their items' bonuses since #1717, below) or the attributes (the hero's with its items' bonuses, `fight::Combat`, blue above its own grown by the level) with the experience and the next level's, the lower panel's lines with `A`, `D` and the hit chance against the foe the hero struck last (`statistics::LastFoe`, **hypothesis** of the original's last foe) and its portrait, the weapon's damage raised by the survival bonus of the minutes played, the resistances, the gold, the icons, and the "+" while points wait; a click on the header bar turns the upper panel.
 **Seen** in the game beside the original at the Seraphim's start: the name, the level, the two skills of level 1 in tomato red, the health 119/119, 300 to the next level, `A` 28, `D` 26, 0 %, the weapon's 30-33 with its icon, the resistances' 8 with their four icons and the gold, as the original's.
 Since #1665 a left click on the gold's line drops gold as above (`statistics::drop_gold`, `opensacred_rules::inventory::gold_to_drop`, `opensacred_rules::drops::gold_pile`).
 Since #1525 the window's hovered lines (`statistics`): the zones and their fills, the attributes' list under the health's line, the last foe's panel (its record kept as the hero kills a creature, its type's name and portrait, its most health, the two hit chances, its damage and resistances with their kinds' icons, labels and zeros before any), the weapon's kinds' and the resistances' panels with the four more lines (the bonuses by `fight::Combat::multipliers` and `resistance_factors`), the resistances' rows after their factors, as their sum takes them (docs/decisions/interface.md, "Resistances' rows after their factors"), the rows' fills, and the close button, which hides the inventory's windows with their sound.
@@ -116,6 +129,5 @@ Since #1720 the close button sparkles a second as the hero rises a level while t
 Since #1545 the line at y 325 and its panel show the selected art's damage as above (`tooltip::art::window_damage`, `statistics::art_values`), the list's "+" hidden under a panel as the original's lists draw them; **seen** in the game at the Seraphim's level 15 with 1071 at 1 (`f` 0.8): the panel's 52-72 and 57-72 of her weapon's damages, the line's 111-146, by the same formula that gives the original's numbers.
 Since #1725 the items' bonuses raise the arts' levels (`opensacred_rules::fight::art_bonuses`, `opensacred_rules::arts::Arts::set_bonuses`), which the line and its panel take (the original's 1071 at 1 and 2).
 Since #3279 the windows show a hit's damages with two weapons, a half of the strike's, as the strike deals them (`opensacred_rules::fight::Holds::share`: the statistics window, the history's records, the foes' labels).
-Not followed yet: the player's own name (#2934); the half of a right hand's item of the class 0 alone, which the strike does not take, is not followed by choice (docs/decisions/interface.md, "Damage whole where a strike deals it whole").
 A follower's points of its levels are not shown, as nothing can spend them (docs/decisions/interface.md, "A follower's points not shown").
 Since #1546 the portraits' hover as above (`statistics`, `bar::entry_under`): a follower's own values (`opensacred_rules::fight::listed_skills`, `Experience::of_creature`, its `fight::Points`), its damage unraised by the player's survival bonus (docs/decisions/interface.md, "A follower's damage unraised") and its art line `0-0`; the hero's own portrait its values with the other list; and C's list the other one too.

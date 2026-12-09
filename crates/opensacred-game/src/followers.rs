@@ -21,8 +21,8 @@
 //! The scripts hire too (#657, docs/re/ai.md, "The scripts' hired followers"): a `CreateNPC` or
 //! a `SetNPCState` of the tag `0x4B` a follower as above, of `0x37` or `0x71` one of the flag 4,
 //! which never fights, runs from a creature that comes at its master and stands while the hero is
-//! in danger far from it (#1061), and `0x39` and `0x65` let it go. The hire's levels, `0x71`'s
-//! mark in its quest and the quests' hook of the letting go are not followed.
+//! in danger far from it (#1061), and `0x39` and `0x65` let it go; `0x71`'s mark in its quest
+//! and the quests' hook of the letting go serve the dynamic quests alone, which never run.
 //!
 //! A follower that its `CreateNPC`'s `0x67` marks as a healer (`ECS_HEALING`, the spell 7), as the
 //! Vampiress's novice of her first main quests, casts the heal at its master standing nearer than
@@ -1343,7 +1343,9 @@ pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
 /// hostiles where it stands within 300 of the master, else the attacker
 /// (`opensacred_rules::minds::answers_strike`). It sends none of the flag 4, not being of the flag
 /// `0x100`, nor the Vampiress's guarding bat, which takes her strikes on itself instead (`+0x260`
-/// bit 2, #4103).
+/// bit 2, #4103). One of the flag 4 of a script's spell near its master it stops and wakes
+/// instead (`opensacred_rules::minds::escort_woken`), so that a healer walking by its master
+/// heals it at once.
 fn answer_strikes(
     mut commands: Commands,
     mut hits: MessageReader<crate::fight::Hit>,
@@ -1366,8 +1368,25 @@ fn answer_strikes(
             .and_then(|&second| Some((second, spot(places.get(second).ok()?.translation()))));
         let foe = minds::answers_strike(spot(master), hit.attacker, second);
         for (entity, mut mind, mut follower) in &mut followers {
+            if follower.master != hit.target {
+                continue;
+            }
+            if follower.escorted {
+                let here = places.get(entity).map(GlobalTransform::translation);
+                if here.is_ok_and(|here| minds::escort_woken(mind.spell, spot(here), spot(master)))
+                {
+                    debug!(
+                        "followers: {entity} stops and wakes, as {} struck {}",
+                        hit.attacker, hit.target
+                    );
+                    mind.wake();
+                    follower.stepping_off = false;
+                    commands.entity(entity).remove::<Walk>();
+                }
+                continue;
+            }
             let guards = mind.mark() & opensacred_rules::arts::BAT_GUARDS != 0;
-            if follower.master != hit.target || follower.escorted || guards || !mind.send_at(foe) {
+            if guards || !mind.send_at(foe) {
                 continue;
             }
             // In the update of its master's striker, or between two ticks for a missile, after

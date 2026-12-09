@@ -1,12 +1,10 @@
 //! The eye lasers' impact (909, `FX_LASERBEAM_IMPACT`, #3152; docs/re/effects.md, "The eye
 //! lasers' impact (909)"): where a big demon's beam reaches its target (`creature_casts`, the
 //! data 49), a spray of fifty yellow sparks bursts at the target's neck, else its root, placed
-//! there once (the FX event `0x79`, the flags `0x40`), and falls within half a second
-//! (`opensacred_rules::particles::laser_impact`, drawn by `puffs`), lighting the world by 200 and
-//! the models about it by its Direct3D light of (1, 0.8, 0.2), the priority 2 (`fx_lights`).
-//!
-//! Not followed (#4739): the sparks' copies drawn back along their way, its draw's own trail
-//! layer.
+//! there once (the FX event `0x79`, the flags `0x40`), each trailing shrinking copies back along
+//! its way, and falls within half a second (`opensacred_rules::particles::laser_impact`, drawn by
+//! `puffs`), lighting the world by 200 and the models about it by its Direct3D light of
+//! (1, 0.8, 0.2), the priority 2 (`fx_lights`).
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{LASER_IMPACT_D3D, laser_impact};

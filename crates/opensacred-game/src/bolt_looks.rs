@@ -16,8 +16,7 @@
 //! sizes in the models' units are drawn at the world's scale (`iso::MODEL_SCALE`). The railgun's,
 //! the BFG's and the fireball's light the night by their systems' radii while they live, at their
 //! places on the ground at height 0 (`0x5AA26E`, `0x41B200`; #61), and the fireball's Direct3D
-//! point light lights the models about it (`fx_lights`, #2106). Not followed (#4737): the looks
-//! of a caster gone (`+0xA9` 1: a black railgun, a green fireball).
+//! point light lights the models about it (`fx_lights`, #2106).
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;

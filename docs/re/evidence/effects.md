@@ -1210,6 +1210,37 @@ The claims it bears: docs/re/effects.md, "The big demon's illusion".
 
 The claims it bears: docs/re/effects.md, "The big demon's illusion".
 
+## The big demon's illusion beside the game's, its mesh drawn once
+
+**Seen** 2026-12-09 for #4713 in the running original under the driver of #448, beside `opensacred-game` built from `main` at 1bfba6af, which draws the illusion's mesh once: in each the hero at 2146,2930 at the zoom 2 at 12:00, `take402` run by the driver's or the game's `script`, and frames asked 3, 6, 9.2, 12, 16, 21 and 24 s after it.
+- The original: the Seraphim of a loaded save, the day's clock stopped (`day-speed 0`); its system's four bytes at `+0x20A8` read 0 at its start (`0x7A8A40`), where a second Frida session set the first to 1, and it lived.
+- The game: a Seraphim's new game; its frame of 1920 by 1080 holds the original's of 1024 by 768 at 1.40625 times, 240 pixels in from its left and none from its top, where the two illusions' added light correlates best (0.91).
+- The light added is a frame less the frame at 24 s, after the illusion's end; the ground of every run was the same from 9.2 s on, and in the original's and the first game's also in a frame before `take402`.
+- The box of 65 by 34 of the original's pixels from 455 to 520 across and from 146 to 180 down, on the upper part of the still net of the hooves, and the same ground of the game's (880 to 971 across, 205 to 253 down), at 9.2 s:
+
+| | Mean | Ninth decile | Full in red |
+|---|---|---|---|
+| The original | (25.0, 13.4, 3.7) | (97, 48, 16) | 2.7 in 100 |
+| The game | (28.5, 15.2, 4.0) | (105, 54, 16) | 3.3 in 100 |
+| The game to the original | 1.14, 1.14, 1.07 | 1.08, 1.12, 1.00 | |
+
+- At 16 s the game's mean was 1.16, 1.17 and 1.10 times the original's in the box; the frames at 3 and 6 s held the quest's line of text across the box's lowest rows in both.
+- Over the whole net (445 to 535 across, 140 to 210 down) the game's mean was 1.07, 1.07 and 1.02 times the original's at 9.2 s; by bands of 6 rows, the game's frame brought to the original's pixels by area, 0.97 to 1.03 times in red over the hooves (182 to 200 down) and 1.11 to 1.30 times over the rows above them (146 to 182).
+- The game's log named one mesh under the illusion's model at each second of its life, in the illusion's material; the texture it samples, in BC7, is the converter's master within 0.05 of 255 on the mean of each channel.
+- A scratch build of the game, never committed, each run a new game set up alike, gave at 9.2 s:
+
+| The scratch build's illusion | Mean in the box | To the original's | Whole net to the original's |
+|---|---|---|---|
+| As `main` draws it | (28.5, 15.2, 4.0) | 1.14, 1.14, 1.07 | 1.07, 1.07, 1.02 |
+| Its texture filtered by its stored values, decoded after the filter | (25.4, 13.6, 3.8) | 1.02, 1.02, 1.03 | 1.00, 1.00, 0.99 |
+| Its texture taken at the nearest texel | (23.8, 13.3, 3.8) | 0.95, 0.99, 1.01 | 0.87, 0.92, 0.97 |
+| The faces turned to the viewer culled in place of the others | (33.3, 17.8, 5.1) | 1.33, 1.33, 1.36 | 0.92, 0.93, 0.94 |
+| No face culled | (52.2, 32.4, 9.1) | 2.09, 2.43, 2.43 | 1.67, 1.97, 1.97 |
+
+- Its texture filtered by its stored values gave the ninth decile (95, 49, 15) in the box, 0.98, 1.02 and 0.94 times the original's, and 0.94 to 1.10 times the original's in red by the bands from 146 to 200 down.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion"; docs/re/drawing.md, "Blending".
+
 ## The Daemon's crest probed
 
 **Seen** 2026-11-30 for #3164 in the running original under the driver of #448: the Daemon of a new game in the Underworld under the god mode, his physical form 1097 cast; a probe at `0x7B23A7`; frames from behind, from the side running and standing.
@@ -1606,3 +1637,30 @@ The claims it bears: docs/re/effects.md, "The purgatory".
 - The rays' look alike in both, forked white bolts with a faint tint; the game's flare ended some 0.2 s before the original's in this pair.
 
 The claims it bears: docs/re/effects.md, "The emperor (1159)".
+
+## The multi-shot's burst probed and paced
+
+**Seen** 2026-12-09 for #4714 in the running original under the driver of #448, with a second Frida session, and in `opensacred-game`: the Wood Elf's all-arts save at 4133,2657 at 12:00, a goblin warrior 76 of level 1 spawned hostile at −2,+2, the art 1005 at its level 1 ordered on it, she standing.
+- A probe at the run `0x795140` and the draw `0x7952C0` of the art 1005's system read at each frame its clock, its place and its sparks: 200 at its first draw at her hand, of the life 255 and the half side 2.5, one life for all of them at every frame.
+- Their mean distance from its place was about 7.4 at the clock 0.27 to 0.30 (the farthest about 17) and about 3.6 at 0.58; the last was drawn at 0.616 at the life 15, none at 0.655; its place was the same at every frame, its clock keeping the wall's time.
+- `tools/game/arts.py`'s frames of the original, its world running, 0.065 to 1.01 s after the order: no flash at 0.065 s and the flash at 0.112 s.
+- In them the green light added in a box of 120 by 100 pixels about her hand was at its most at 0.32 to 0.35 s, some three fifths of that at 0.50 s and two fifths at 0.60 s; a compact blob at 0.50 s, a small star at 0.60 s, the comets alone at 0.70 s.
+- The game recorded at every frame from the same order (`record` into an MKV with its frames' times): its burst's first frame 0.11 s after the order.
+- Each of the game's frames 0.04 to 0.73 s after that was alike to the original's at the same time after its flash's first frame, in the cloud's size and shape and its fading, the blob at 0.5 s and the star at 0.6 s in both.
+- The game's frames taken by `tools/game/arts.py`, which pauses it between frames, showed the burst later than its running recording, still there at 0.95 s of its virtual time against 0.65 s running.
+
+The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
+
+## The hail of meteors' smoke probed
+
+**Seen** 2026-12-09 for #4719 in the running original under the driver of #448, with a second Frida session, and in `opensacred-game`: the Mage's all-arts save at 4133,2657 at 12:00, a goblin warrior 76 spawned hostile at −2,+2, the hail of meteors at its level 1 ordered on it, frames 1.3 to 8.0 s after the order by `tools/game/arts.py`, and again at its level 5, frames 1.5 to 9.0 s.
+- A probe at the billboards `0x761B00` of the type 823 read each frame's particles by layer with their lives and sizes and the byte `+0xA8` (2).
+- A probe at the device's `DrawPrimitive` read its render and stage states and the vertices' diffuse and specular: the fire `SRCALPHA` to `ONE`, the smoke `SRCALPHA` to `INVSRCALPHA`, the stage 0 `MODULATE` of the texture and the diffuse for the colour and the alpha, the stage 1 off.
+- There specular, fog, alpha test and lighting were off, the depth tested and not written, the filters linear and no mip filter, the specular 0.
+- The smoke's diffuse was (68, 71, 71) at the alpha 254 just after a birth, (107, 113, 113) at 243, (62, 62, 62) at 204, (49, 49, 49) at 168; the draws of one system alternated between the two blends.
+- Some 400 fire and 100 smoke particles lived per meteor as it fell; at its landing fire of half sides up to about 19; its smoke lived some 1.7 s after the landing, its half sides growing from about 10 to 19.
+- The frames at both levels: dark grey columns of smoke along the streaks, gone by some 4.5 s; no light grey haze at any time.
+- Across a column over the stone path the darkest run of 15 pixels of a row came to 0.71 to 0.73 of the same with no smoke at the level 1 (3.1 and 3.5 s) and 0.87 at the level 5 (3.5 s).
+- The game's frames at the same times: grey columns alike along its streaks, its meteors at other places of their roll, the same measure 0.80 to 0.86 at the level 1 and 0.76 at the level 5.
+
+The claims it bears: docs/re/effects.md, "The hail of meteors".

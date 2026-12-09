@@ -1,7 +1,8 @@
 //! The library of the game's shaders: what the materials' shaders import (`post.wesl`, the
 //! last steps of Bevy's own materials and the frame's encoding, `order.wesl`, the models'
-//! place among the sprites, `nearest.wesl`, the models' true depths among themselves, and
-//! `veil.wesl`, the veil's measure of depth, `veil`), loaded once so that the imports find it;
+//! place among the sprites, `nearest.wesl`, the models' true depths among themselves,
+//! `veil.wesl`, the veil's measure of depth, `veil`, and `light.wesl`, the world's light at a
+//! point of the screen), loaded once so that the imports find it;
 //! and the fragment stage of the extensions of Bevy's own material (`standard.wesl`).
 
 use bevy::asset::embedded_asset;
@@ -18,6 +19,7 @@ impl Plugin for ShaderLibrary {
         bevy::shader::load_shader_library!(app, "order.wesl");
         bevy::shader::load_shader_library!(app, "nearest.wesl");
         bevy::shader::load_shader_library!(app, "veil.wesl");
+        bevy::shader::load_shader_library!(app, "light.wesl");
     }
 }
 

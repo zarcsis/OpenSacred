@@ -11,8 +11,9 @@
 //! The statistics window's line of the selected art's damage takes its ends from the same values
 //! (`window_damage`, #1545).
 //!
-//! Not followed (#4741): the first block's time of the flags 1 by the last entry's level and
-//! bonus (the entry's own taken, as the bar's). The difficulty's scaling of the levels of 66,
+//! Not followed (#4776): the time of a class's own `Rundum` with a bow in hand, whose shot starts
+//! 1061's, where the hero holds no entry of it (docs/re/arts.md, "The art's block"). The
+//! difficulty's scaling of the levels of 66,
 //! 1003 and 1091 (docs/decisions/arts.md, "Arts' tooltips' numbers from their code"), the stats'
 //! flag `0x400000` of 1022 and 1023 (docs/decisions/arts.md, "Vampiress's form's time with set 42
 //! told as applied") and 1011's value (docs/decisions/interface.md, "Art tooltip's 1011 value

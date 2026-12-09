@@ -203,6 +203,43 @@ impl Streamer {
         }
     }
 
+    /// Takes sector `at` out as it goes, as the original's exit takes what stands in its sector,
+    /// whatever made it (`0x4954C0`; docs/re/spawning.md, "The sectors' functions"): answers what
+    /// goes with it, what it adopted and each of the creatures `adopted` by another sector that
+    /// stands in it, and the creatures it adopted that stand in a sector of `near` in place, each
+    /// with that sector, which takes it (#329). `stands` tells the sector a placed creature stands
+    /// in, none for any other entity.
+    fn going(
+        &mut self,
+        at: (u32, u32),
+        near: &HashSet<(u32, u32)>,
+        stands: impl Fn(Entity) -> Option<(u32, u32)>,
+        adopted: &[(Entity, (u32, u32))],
+    ) -> Going {
+        let mut gone = Vec::new();
+        let mut taken = Vec::new();
+        for entity in self.loaded.remove(&at).unwrap_or_default() {
+            match stands(entity) {
+                Some(to) if to != at && near.contains(&to) && self.loaded.contains_key(&to) => {
+                    taken.push((to, entity));
+                }
+                _ => gone.push(entity),
+            }
+        }
+        for &(entity, by) in adopted {
+            if by == at || stands(entity) != Some(at) {
+                continue;
+            }
+            if let Some(entities) = self.loaded.get_mut(&by)
+                && let Some(index) = entities.iter().position(|&kept| kept == entity)
+            {
+                entities.remove(index);
+                gone.push(entity);
+            }
+        }
+        Going { gone, taken }
+    }
+
     /// Whether every sector near world point `hero` is in place, spawned or known to be missing,
     /// and nothing more is building. Right after a teleport the sectors of the new place are not
     /// asked for yet, so empty queues alone do not tell (#202).
@@ -312,6 +349,16 @@ impl Streamer {
         }
         wanted.len()
     }
+}
+
+/// What goes with a sector that leaves, and what the sectors that stay take of it
+/// ([`Streamer::going`]).
+#[derive(Debug, PartialEq)]
+struct Going {
+    /// The entities that go.
+    gone: Vec<Entity>,
+    /// The creatures that another sector takes, each with that sector.
+    taken: Vec<((u32, u32), Entity)>,
 }
 
 /// The sector that adopted an entity ([`Streamer::adopt`]).
@@ -467,8 +514,8 @@ fn in_view(
 }
 
 /// Spawns the sectors that are ready, starts building those that come near the hero, and
-/// despawns those far from it; the sectors in view of a hero that arrives somewhere, or of one
-/// near a sector not in yet, come in within the frame.
+/// despawns those far from it with what stands in them ([`Streamer::going`]); the sectors in view
+/// of a hero that arrives somewhere, or of one near a sector not in yet, come in within the frame.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources one by one"
@@ -477,7 +524,7 @@ pub fn stream(
     mut commands: Commands,
     mut streamer: ResMut<Streamer>,
     (bodies, hero): (Query<(&Transform, &Body)>, Option<Res<Hero>>),
-    roaming: Query<&Transform, With<crate::npcs::Placed>>,
+    roaming: Query<(Entity, &Transform, Option<&InSector>), With<crate::npcs::Placed>>,
     mut heights: ResMut<Heights>,
     mut liquids: ResMut<Liquids>,
     assets: Res<AssetServer>,
@@ -657,18 +704,22 @@ pub fn stream(
         .filter(|at| !near.contains(at))
         .copied()
         .collect();
+    let stands = |entity| {
+        roaming
+            .get(entity)
+            .ok()
+            .and_then(|(_, at, _)| around(sector_of(at.translation), 0).next())
+    };
+    let adopted: Vec<(Entity, (u32, u32))> = roaming
+        .iter()
+        .filter_map(|(entity, _, sector)| Some((entity, sector?.0)))
+        .collect();
     for at in far {
-        for entity in streamer.loaded.remove(&at).unwrap_or_default() {
-            // A creature that walked into a sector that stays goes with that one (#329).
-            if let Ok(transform) = roaming.get(entity)
-                && let Some(to) = around(sector_of(transform.translation), 0).next()
-                && to != at
-                && near.contains(&to)
-                && streamer.loaded.contains_key(&to)
-            {
-                streamer.adopt(&mut commands, to, entity);
-                continue;
-            }
+        let Going { gone, taken } = streamer.going(at, &near, stands, &adopted);
+        for (to, entity) in taken {
+            streamer.adopt(&mut commands, to, entity);
+        }
+        for entity in gone {
             commands.entity(entity).despawn();
         }
     }
@@ -762,6 +813,45 @@ mod tests {
         app.world_mut().flush();
         app.world_mut().despawn(npc);
         assert!(app.world().resource::<Streamer>().loaded[&(51, 39)].is_empty());
+    }
+
+    #[test]
+    fn a_going_sector_takes_what_stands_in_it_and_gives_a_creature_beside_it_to_its_sector() {
+        let mut world = bevy::ecs::world::World::new();
+        let [ground, walked, stayed, strayed, home] = [(); 5].map(|()| world.spawn_empty().id());
+        let (going, staying) = ((50, 39), (51, 39));
+        let mut streamer = Streamer::empty(shared());
+        streamer.loaded.insert(going, vec![ground, walked, stayed]);
+        streamer.loaded.insert(staying, vec![strayed, home]);
+        // Where each placed creature stands: one of the going sector's walked into the one that
+        // stays, and one of the staying sector's into the one that goes.
+        let stands = |entity| match entity {
+            e if e == walked || e == home => Some(staying),
+            e if e == stayed || e == strayed => Some(going),
+            _ => None,
+        };
+        let adopted = [
+            (walked, going),
+            (stayed, going),
+            (strayed, staying),
+            (home, staying),
+        ];
+        let near = HashSet::from([staying]);
+        let Going { gone, taken } = streamer.going(going, &near, stands, &adopted);
+        assert_eq!(gone, [ground, stayed, strayed]);
+        assert_eq!(taken, [(staying, walked)]);
+        assert!(!streamer.loaded.contains_key(&going));
+        assert_eq!(streamer.loaded[&staying], [home]);
+        // Where the one beside it is not near, the creature that walked there goes too.
+        streamer.loaded.insert(going, vec![walked]);
+        let gone = streamer.going(going, &HashSet::new(), stands, &[]);
+        assert_eq!(
+            gone,
+            Going {
+                gone: vec![walked],
+                taken: Vec::new()
+            }
+        );
     }
 
     #[test]

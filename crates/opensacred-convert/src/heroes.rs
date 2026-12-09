@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use opensacred_data::heroes::{
-    Carried, Hero, HeroArt, HeroEntry, HeroStats, Heroes, INDEX, SavedHero, Section, Socketed, Worn,
+    Carried, Hero, HeroArt, HeroEntry, HeroStats, Heroes, INDEX, SavedHero, SavedStatistics,
+    Section, Socketed, Worn,
 };
-use opensacred_formats::amh::{Amh, Item, Summary};
+use opensacred_formats::amh::{Amh, Item, Statistics, Summary};
 use sha2::{Digest, Sha256};
 
 use crate::verify::{GOG_MANIFEST, parse_manifest, read_game_file};
@@ -180,7 +181,7 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<usize> {
         if found != sha {
             continue;
         }
-        let (hero, summary) = convert_one(&dir, source.to_owned(), &data)?;
+        let (hero, summary, statistics) = convert_one(&dir, source.to_owned(), &data)?;
         saved.push(SavedHero {
             slot,
             name: summary.name,
@@ -190,6 +191,7 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<usize> {
                 .filter(|&(_, item)| item != 0)
                 .collect(),
             won: summary.won.to_vec(),
+            statistics: saved_statistics(statistics),
         });
     }
     let count = heroes.len() + saved.len();
@@ -200,12 +202,34 @@ pub fn convert(game_dir: &Path, out: &Path) -> Result<usize> {
     Ok(count)
 }
 
+/// A saved hero's statistics of its file's `statistics`, the time played in whole seconds: the
+/// file's seconds kept, which the original's loader reads as milliseconds (`0x6066CC`;
+/// docs/decisions/interface.md, "The installation's heroes' seconds played").
+fn saved_statistics(statistics: Statistics) -> SavedStatistics {
+    let [hours, minutes, seconds] = statistics.played;
+    SavedStatistics {
+        rises: statistics.rises,
+        kills: statistics.kills,
+        survival: statistics.survival,
+        runes_given: statistics.runes_given,
+        played: hours
+            .saturating_mul(3600)
+            .saturating_add(minutes.saturating_mul(60))
+            .saturating_add(seconds),
+    }
+}
+
 /// Converts the hero file `source` of the bytes `data` into its hero file under `dir`; returns
-/// its index's entry and its summary.
-fn convert_one(dir: &Path, source: String, data: &[u8]) -> Result<(HeroEntry, Summary)> {
+/// its index's entry, its summary and its statistics.
+fn convert_one(
+    dir: &Path,
+    source: String,
+    data: &[u8],
+) -> Result<(HeroEntry, Summary, Statistics)> {
     {
         let amh = Amh::parse(data).with_context(|| source.clone())?;
         let info = amh.summary().with_context(|| source.clone())?;
+        let statistics = amh.statistics().with_context(|| source.clone())?;
         let worn = worn(&amh).with_context(|| source.clone())?;
         let backpack = backpack(&amh).with_context(|| source.clone())?;
         let arts = arts(&amh).with_context(|| source.clone())?;
@@ -268,6 +292,7 @@ fn convert_one(dir: &Path, source: String, data: &[u8]) -> Result<(HeroEntry, Su
                 selected,
             },
             info,
+            statistics,
         ))
     }
 }
@@ -313,6 +338,23 @@ mod tests {
             .map(|s| (s.slot, s.hero.class, s.hero.level, s.name.is_empty()))
             .collect();
         assert_eq!(saved, [(6, 8, 29, false), (7, 9, 29, false)]);
+        // Their statistics (docs/02 §9, "The statistics"): the Dwarf's survival counter
+        // of 2 s and 46 minutes 37 seconds played, the Daemon's 1 hour 20 minutes 38 seconds.
+        let statistics: Vec<_> = index.saved.iter().map(|s| s.statistics).collect();
+        let played = |seconds| SavedStatistics {
+            played: seconds,
+            ..SavedStatistics::default()
+        };
+        assert_eq!(
+            statistics,
+            [
+                SavedStatistics {
+                    survival: 2,
+                    ..played(46 * 60 + 37)
+                },
+                played(3600 + 20 * 60 + 38)
+            ]
+        );
         // What their figures wear, by their summaries' slots: the Dwarf's 15 items, his musket
         // in the right hand, and the Daemon's 14, her sword in it and her shield in the left; no
         // difficulty won, so bronze and silver are offered.

@@ -656,7 +656,8 @@ fn engage(
             // `0x53AACE`), so that a swing of the effect 16's staff whose target dies or steps
             // beyond 200 looses no arrow and goes on as no shot (#4325).
             let ranged = holding.is_some_and(|holding| holding.0.ranged) || striking.bolt.is_some();
-            // A loaded save's strike plays its clip again from its start (#3759).
+            // A loaded save's strike plays its clip again from its start at its own rate
+            // (docs/decisions/fight.md, "Clips at their own rate after a load").
             if std::mem::take(&mut striking.resume) {
                 transitions
                     .play(&mut player, striking.node, Duration::ZERO)
@@ -1086,6 +1087,7 @@ fn engage(
             .set_speed(played);
         // Over the clip of an art that has let it go, which ends with it.
         if playing.is_some() {
+            debug!("attack: the hero's strike takes the action from its art");
             crate::making::end_art(&mut commands, hero);
         }
         attack.asked = false;

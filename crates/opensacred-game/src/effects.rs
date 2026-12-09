@@ -80,8 +80,8 @@ impl Effects {
     /// the longer time and the source the larger dose's, its whole value as it was
     /// (`opensacred_rules::fight::poison_added`); else at the list's end, slowing by its whole
     /// value and gathering from its key (`Effect::art`, `+0x1C`). Whether it changed the list.
-    /// A bearer immune to poison (the stats' `+0x148` bit `0x10`, which set 56 sets at seven
-    /// pieces, `opensacred_rules::set_bonuses`) is not followed: nothing reads the flag.
+    /// Not followed (#4791): a bearer immune to poison (the stats' `+0x148` bit `0x10`, which set
+    /// 56 sets at seven pieces, `opensacred_rules::set_bonuses`), whose flag nothing reads.
     pub fn poison(&mut self, poison: opensacred_rules::fight::Poison, source: Entity) -> bool {
         let held = self
             .0
@@ -363,14 +363,21 @@ impl Effects {
         strikes
     }
 
-    /// Takes `seconds` off each effect's time, and those whose time is out off the list: whether
-    /// one went.
+    /// Takes `seconds` off each effect's time and those whose time is out off the list, then
+    /// passes over each effect 31 as the stats' update does
+    /// (`opensacred_rules::fight::knockout_pass`): whether one went.
     fn wear(&mut self, seconds: f32) -> bool {
         let before = self.0.len();
         for timed in &mut self.0 {
             timed.left -= seconds;
         }
         self.0.retain(|timed| timed.left > 0.0);
+        // The stats' update's pass over each effect 31, after its taker (`0x562E84`).
+        for timed in &mut self.0 {
+            if timed.effect.id == opensacred_rules::fight::effects::KNOCKOUT {
+                timed.left = opensacred_rules::fight::knockout_pass(&mut timed.effect);
+            }
+        }
         self.0.len() != before
     }
 }
@@ -911,6 +918,30 @@ mod tests {
         assert_eq!(effects.0[0].left, 10.0);
         assert_eq!(effects.knock_out(of(600), 10.0), 1100);
         assert_eq!(effects.0.len(), 1);
+    }
+
+    #[test]
+    fn the_butterflies_effect_ends_at_the_second_tick_after_its_adding() {
+        let of = |art| Effect {
+            art,
+            ..Effect::new(opensacred_rules::fight::effects::KNOCKOUT, 0.0)
+        };
+        let mut effects = Effects::default();
+        effects.knock_out(of(500), 10.0);
+        assert_eq!(effects.0[0].effect.whole, 0);
+        // The first tick leaves it its whole value 1 for a moment; the second takes it off.
+        assert!(!effects.wear(0.1));
+        assert_eq!(effects.0[0].effect.whole, 1);
+        assert!(effects.wear(0.1));
+        assert!(!effects.holds(opensacred_rules::fight::effects::KNOCKOUT));
+        // A renewal between the two gives it one tick more.
+        effects.knock_out(of(500), 10.0);
+        effects.wear(0.1);
+        effects.knock_out(of(500), 10.0);
+        effects.wear(0.1);
+        assert!(effects.holds(opensacred_rules::fight::effects::KNOCKOUT));
+        effects.wear(0.1);
+        assert!(!effects.holds(opensacred_rules::fight::effects::KNOCKOUT));
     }
 
     #[test]

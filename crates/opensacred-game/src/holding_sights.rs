@@ -428,7 +428,6 @@ mod tests {
         let by = app.world_mut().spawn_empty().id();
         let knock = |throw| Knocked {
             by,
-            from: Vec3::ZERO,
             left: 1_000.0,
             held: 0.0,
             throw,

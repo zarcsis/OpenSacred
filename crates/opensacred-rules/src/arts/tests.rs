@@ -418,8 +418,8 @@ fn game_skills() -> Vec<(u32, Vec<(u8, u32)>)> {
         .collect()
 }
 
-/// Each class's hero at level 1 holds its template's arts that no rune taught (#506), with the
-/// times its template holds: the records' times shortened by its skills, as the original's
+/// Each class's hero at level 1 holds its template's arts not marked new to the spells page
+/// (#506), with the times its template holds: the records' times shortened by its skills, as the original's
 /// recomputation left them (the Seraphim's 1071 15.0 s; the Gladiator's 1059 15/1.12 by his skill
 /// 25, #507); every entry of the templates, taught or not, recomputes to its time.
 #[test]
@@ -2262,11 +2262,20 @@ fn the_daemons_ring_burns_and_his_emperor_fans_out() {
     );
     assert_eq!(fan_magic(&emperor, 1, 1.0), 20.0);
     // Three bolts at 100: 75/100 radians over them, the middle along the aim.
-    let bolts = fan([100.0, 0.0], 1);
+    let bolts = fan([100.0, 0.0, 0.0], 1);
     assert_eq!(bolts.len(), 3);
     assert!((bolts[1][0] - 1.0).abs() < 1e-6 && bolts[1][1].abs() < 1e-6);
     assert!((bolts[2][1].atan2(bolts[2][0]) - 0.375).abs() < 1e-5);
     assert!((bolts[0][1].atan2(bolts[0][0]) + 0.375).abs() < 1e-5);
+    // Its height counts in `d` (#4718): 60 along the ground and 80 up is 100, 75/100 radians
+    // over the three about the line on the ground.
+    let raised = fan([0.0, 60.0, 80.0], 1);
+    let turn = |bolt: [f32; 2]| bolt[1].atan2(bolt[0]) - std::f32::consts::FRAC_PI_2;
+    assert!(turn(raised[1]).abs() < 1e-6);
+    assert!((turn(raised[2]) - 0.375).abs() < 1e-5 && (turn(raised[0]) + 0.375).abs() < 1e-5);
+    // Held to 50 to 300 with it: 290 along and 100 up is 300 and more.
+    let far = fan([290.0, 0.0, 100.0], 1);
+    assert!((far[2][1].atan2(far[2][0]) - 0.125).abs() < 1e-5);
     // The burn: a blow at once, then one a second for its seconds.
     let mut burn = Burn::new(20.0, 3, 3.0);
     let mut blows = 0;
@@ -3043,10 +3052,27 @@ fn few_arts_end_at_their_act_the_rest_play_on_to_their_stance() {
     for kind in [2, 3, 4, 5, 6, 7, 8] {
         assert!(!attacke_ends_with_target_gone(kind));
     }
-    // The Dwarf's Hardhit cuts its clip at 0.15 and ends; the others' play on.
-    assert_eq!(hardhit_cut(DWARF_HARDHIT), Some(0.15));
-    assert_eq!(hardhit_cut(1058), None);
-    assert_eq!(hardhit_cut(DWARF_HARDHIT + 1), None);
+    // The Dwarf's Hardhit and his 1083 cut their clips at 0.15 and end; the others' play on.
+    assert_eq!(act_cut(DWARF_HARDHIT), Some(0.15));
+    assert_eq!(act_cut(1083), Some(0.15));
+    assert_eq!(act_cut(1058), None);
+    assert_eq!(act_cut(1084), None);
+    assert_eq!(act_cut(DWARF_HARDHIT + 1), None);
+}
+
+#[test]
+fn the_arts_that_end_at_their_act_end_a_tick_or_two_after_it() {
+    // docs/re/arts.md, "Which arts end at their act" (#4710): the Dwarf's 1079, 1083 and 1084 at
+    // the next tick, the Daemon's 1094 at the second; the others play on to their stance.
+    for art in [1079, 1083, 1084] {
+        assert_eq!(stance_at_act(art), Some(1), "{art}");
+        assert!(!ends_after_stance(stance_at_act(art)));
+        assert!(ends_after_stance(stance_at_act(art).map(|ticks| ticks + 1)));
+    }
+    assert_eq!(stance_at_act(1094), Some(0));
+    for art in [1058, 1080, 1082, 1085, 1093, 1097] {
+        assert_eq!(stance_at_act(art), None, "{art}");
+    }
 }
 
 #[test]

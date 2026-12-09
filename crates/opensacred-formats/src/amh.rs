@@ -5,8 +5,9 @@
 //! of the creature section, by `tools/analysis/formats/amh_dump.py`.
 //!
 //! Of the sections' contents the module decodes the summary (level, class, name, the equipment's
-//! types, the difficulties won), the creature's stats, equipment and combat arts, the inventory's
-//! items with their socketed items' records, and the backpack's grid, weapon sets and art slots.
+//! types, the difficulties won), the player's statistics, the creature's stats, equipment and
+//! combat arts, the inventory's items with their socketed items' records, and the backpack's grid,
+//! weapon sets and art slots.
 
 use crate::error::{ErrorKind, Result, field, to_usize};
 use crate::reader::Reader;
@@ -33,7 +34,8 @@ pub const WON_COUNT: usize = 6;
 pub const INVENTORY: u32 = 0xC8;
 /// The backpack's section: an inventory container whose grid names its items by their ids.
 pub const BACKPACK: u32 = 0xCA;
-/// A stored section whose 64 bytes on disk stand for a table size of 556.
+/// A stored section whose 64 bytes on disk stand for a table size of 556: the player's statistics
+/// (docs/02 §9, "The statistics").
 const MINI: u32 = 0xC4;
 /// The marker of an item's block in the inventory section, after the item's type, and how far
 /// from it the block holds the object's id (`u16`), the type again and the item's record.
@@ -126,6 +128,22 @@ pub struct Summary {
     pub won: [bool; WON_COUNT],
 }
 
+/// The player's statistics of the section `0xC4` (docs/02 §9, "The statistics"), as the
+/// hero's writer takes them (`0x605240`) and its loader sets them back (`0x6066CC`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Statistics {
+    /// `+0`: the resurrections.
+    pub rises: u32,
+    /// `+4`: the kills.
+    pub kills: u32,
+    /// `+8`: the survival counter's whole seconds.
+    pub survival: u32,
+    /// `+12`: the runes of the hero's class that the quests gave, whose low word the loader reads.
+    pub runes_given: u32,
+    /// `+16`, `+20`, `+24`: the hours, the minutes and the seconds played.
+    pub played: [u32; 3],
+}
+
 /// The stats of the creature section (docs/02 §9, "The creature"): the stats' `+0x08`…`+0x56`
 /// that a hero's values are made of again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,8 +188,8 @@ pub struct Art {
     pub level: u8,
     /// `+0x07`: a bonus to the level, of the items and the sets.
     pub bonus: u8,
-    /// `+0x08`: bit 0 set on an art a rune taught (`0x580750`, `0x581F80`), the high byte the
-    /// shortcut's slot.
+    /// `+0x08`: bit 0 set on an art new to the spells page (`0x580750`, `0x581F80`), the high byte
+    /// the shortcut's slot.
     pub flags: u16,
     /// `+0x0A`: its regeneration time, in seconds.
     pub time: f32,
@@ -517,6 +535,24 @@ impl Amh {
     }
 
     /// The decoded summary section.
+    /// The player's statistics of the section `0xC4`.
+    pub fn statistics(&self) -> Result<Statistics> {
+        let section = self.section(MINI, "AMH statistics section")?;
+        let mut r = Reader::new(&section.data);
+        let rises = r.u32()?;
+        let kills = r.u32()?;
+        let survival = r.u32()?;
+        let runes_given = r.u32()?;
+        let played = [r.u32()?, r.u32()?, r.u32()?];
+        Ok(Statistics {
+            rises,
+            kills,
+            survival,
+            runes_given,
+            played,
+        })
+    }
+
     pub fn summary(&self) -> Result<Summary> {
         let section = self.section(SUMMARY, "AMH summary section")?;
         let mut r = Reader::new(&section.data);
@@ -626,6 +662,25 @@ mod tests {
                 won: [false, true, false, false, false, false],
             }
         );
+    }
+
+    #[test]
+    fn the_statistics_decode_in_their_order() {
+        let mut amh = Amh::parse(&file()).unwrap();
+        let section = amh.sections.iter_mut().find(|s| s.tag == MINI).unwrap();
+        section.data = (1u32..=16).flat_map(u32::to_le_bytes).collect();
+        assert_eq!(
+            amh.statistics().unwrap(),
+            Statistics {
+                rises: 1,
+                kills: 2,
+                survival: 3,
+                runes_given: 4,
+                played: [5, 6, 7],
+            }
+        );
+        amh.sections.retain(|s| s.tag != MINI);
+        assert!(amh.statistics().is_err());
     }
 
     /// An inventory of three items' blocks, a backpack holding the second, as the templates

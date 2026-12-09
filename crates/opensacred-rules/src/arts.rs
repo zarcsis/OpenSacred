@@ -14,9 +14,9 @@ use opensacred_data::tables::{Arts as Tables, Balance, Spell, WeaponArt};
 use crate::fight::{Effect, curve};
 use crate::spawning::Dice;
 
-/// The bit of an entry's flags that a rune sets: on every art it adds (`0x580750`) and on every
-/// art it raises for good (`0x581F80`); the spells page's hide clears it on every art
-/// (`0x5809B0`), a mark of the arts new to the page.
+/// The bit of an entry's flags that marks an art new to the spells page: the adder sets it on
+/// every art it adds (`0x580750`), a rune's and a new game's first alike, and a rune on every art
+/// it raises for good (`0x581F80`); the spells page's hide clears it on every art (`0x5809B0`).
 pub const TAUGHT: u16 = 1;
 /// The Vampiress's arts by day and by night, in pairs (`0x580750`, `0x552370`).
 const VAMPIRESS: [(u16, u16); 8] = [
@@ -689,6 +689,10 @@ pub fn rundum_starts_late(art: u16) -> Option<f32> {
     }
 }
 pub const DWARF_HARDHIT: u16 = 1079;
+/// The Dwarf's 1083, which throws its target ([`Style::Hurl`]).
+pub const HURL: u16 = 1083;
+/// The Dwarf's 1084, which strikes its target and those about it ([`Style::Sweep`]).
+pub const SWEEP: u16 = 1084;
 pub const DWARF_ATTACKE: u16 = 1080;
 
 /// The Dwarf's guns' classes of what he holds (`0x546F80` with the flag 1; docs/re/arts.md, "The
@@ -1023,10 +1027,10 @@ pub fn style(art: u16) -> Option<Style> {
     if art == 1102 {
         return Some(Style::Breath);
     }
-    if art == 1084 {
+    if art == SWEEP {
         return Some(Style::Sweep);
     }
-    if art == 1083 {
+    if art == HURL {
         return Some(Style::Hurl);
     }
     if art == 1012 {
@@ -1424,7 +1428,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         })),
         (6, Style::Hardhit) => Some(attack),
         // The boons, on foot, at the blend 0.5 and the rate 1.0: the Dark Elf's the slot 180
-        // (`0x506770` at `0x50A09F`; mounted, 194 at 0.2, not followed), the Dwarf's 1089 the
+        // (`0x506770` at `0x50A09F`; mounted, 194 at 0.2, `saddle_clip`'s), the Dwarf's 1089 the
         // slot 154 (`0x514790`).
         (4, Style::Boon) => Some(plain(180)),
         // The Gladiator's 1012 the slot 146 at the blend 0.5 and the rate 1.0 (`0x4FF0B0` at
@@ -1535,7 +1539,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         // His 1102 the slot 157 so (197 mounted).
         (9, Style::Breath) => Some(plain(157)),
         // The Daemon's forms the slot 160 at the blend 0.2 and the rate 1.0 on himself
-        // (`0x5192E0` at `0x51BEF5`; 197 at the attack's rate otherwise, not followed).
+        // (`0x5192E0` at `0x51BEF5`; from the saddle 197, `saddle_clip`'s).
         (9, Style::Form) => Some(ArtAction {
             blend: RIDER_BLEND,
             ..plain(160)
@@ -1690,12 +1694,26 @@ pub fn attacke_ends_with_target_gone(kind: u32) -> bool {
     matches!(kind, 1 | 9)
 }
 
-/// The blend of the standing clip that a `Hardhit` of the art `art` plays over its own at its
-/// strike, ending at the next tick, if it does: the Dwarf's 1079, at 0.15 (`0x515500`,
-/// `0x515507`); every other plays on to its stance's end (docs/re/arts.md, "Which arts end at
-/// their act", #4264).
-pub fn hardhit_cut(art: u16) -> Option<f32> {
-    (art == DWARF_HARDHIT).then_some(JUMP_BLEND)
+/// The blend of the standing clip that the art `art` plays over its own at its act, ending at
+/// the next tick ([`stance_at_act`]), if it does: the Dwarf's `Hardhit` 1079 at its strike
+/// (`0x515500`, `0x515507`) and his 1083 at its throw (`0x5183B4`, `0x5183C8`), at 0.15; every
+/// other plays its clip on (docs/re/arts.md, "Which arts end at their act", #4264).
+pub fn act_cut(art: u16) -> Option<f32> {
+    matches!(art, DWARF_HARDHIT | HURL).then_some(JUMP_BLEND)
+}
+
+/// The ticks counted toward the art's end ([`ends_after_stance`]) that the art `art` takes at its
+/// act where it ends before its stance (docs/re/arts.md, "Which arts end at their act"): 1, so
+/// that it ends at the next tick, for the sub-state 2 set at the act, the Dwarf's `Hardhit` 1079,
+/// 1083 and 1084 (`0x515507`, `0x5183C8`, `0x517BE4`); 0, so that it ends two ticks after, for a
+/// clip played at the act that empties the queued stance, the Daemon's 1094 at its point
+/// (`0x519B6B`–`0x519BBE`); none for every other, which plays on to its stance.
+pub fn stance_at_act(art: u16) -> Option<u8> {
+    match art {
+        DWARF_HARDHIT | HURL | SWEEP => Some(1),
+        FORM => Some(0),
+        _ => None,
+    }
 }
 
 /// What a boon art gives its maker ([`Style::Boon`]): the part of its clip at which it gives
@@ -1727,7 +1745,7 @@ pub struct Boon {
 ///   and her 1019 below 0.35 the effect [`RAILGUN`] so (its object 844 left out);
 /// - the Dwarf's 1089 below 0.2 the effects 1 of `a` and 2 of `b` for `L·[+0x64] + [+0x60]`
 ///   hundredths of a second (`0x514790`; to the hero, whom `0x51D840` refuses it while they
-///   hold; a friend's effects of it raised by `0x5904E0`, not followed);
+///   hold). Not followed (#4787): a friend's effects of it raised by `0x5904E0`;
 /// - the Dwarf's 1082 below 0.9 the effect [`FRENZY`] of the whole value `b` and the value
 ///   `[+0x60]` for `a` seconds (`0x514790` at `0x516040`);
 /// - the Daemon's 1094 (`0x5192E0`): as it starts, the effects keyed by 1094, 1097 to 1100 and
@@ -3284,9 +3302,10 @@ pub fn fan_magic(record: &WeaponArt, level: u32, multiplier: f32) -> f32 {
 /// length held to 50 to 300, in even steps, so that neighbours lie about 25 apart at `d`. The
 /// original takes the line, `d` and the turns in the effects' frame, which the bolts' flight
 /// brings to the ground (docs/re/effects.md, "The frames of the offsets about a point"): `aim`
-/// and the directions are the frame's.
-pub fn fan(aim: [f32; 2], n: u32) -> Vec<[f32; 2]> {
-    let length = aim[0].hypot(aim[1]);
+/// and the directions are the frame's, `aim` with its height, which counts in `d` and not in the
+/// turns about the line on the ground.
+pub fn fan(aim: [f32; 3], n: u32) -> Vec<[f32; 2]> {
+    let length = aim[0].hypot(aim[1]).hypot(aim[2]);
     let d = f64::from(length.clamp(50.0, 300.0));
     let base = f64::from(aim[1]).atan2(f64::from(aim[0]));
     let count = 2 * n + 1;
@@ -3740,7 +3759,7 @@ impl Entry {
         })
     }
 
-    /// Whether a rune taught it ([`TAUGHT`]).
+    /// Whether it is new to the spells page ([`TAUGHT`]).
     pub fn taught(&self) -> bool {
         self.flags & TAUGHT != 0
     }
@@ -4069,11 +4088,10 @@ pub struct Arts {
 const CONCENTRATION_SPARED: u16 = 1019;
 
 impl Arts {
-    /// The hero's arts at a new game, of its template's: the entries that no rune taught, their
-    /// times recomputed ([`Self::recompute`]); a new game drops the arts its template marks
-    /// [`TAUGHT`] (seen in the original 2026-10-23, #506: the Seraphim starts with 1071 alone,
-    /// the Gladiator with 1059 alone, the Daemon with 1097 and 1092, the Vampiress with 1022 and
-    /// 1023).
+    /// The hero's arts at a new game, of its template's: the entries not marked [`TAUGHT`], which
+    /// are those the original's new game adds of its code's table (`0x55FE20`), their times
+    /// recomputed ([`Self::recompute`]) (docs/re/saves.md, "A new game's hero";
+    /// docs/decisions/interface.md, "A new game's hero of its class's template").
     pub fn new_game(template: &[HeroArt], context: &Context<'_>) -> Self {
         let mut arts = Self {
             entries: template

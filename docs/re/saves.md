@@ -1,9 +1,8 @@
 # Saves
 
 What the original's save holds, and when it saves and loads (read 2026-11-03 for #1956, a part of #1095; **confirmed** by code unless marked otherwise).
-The game does not load the original's saves (PLAN.md §1.1, ADR-08): this is what its own saves must give back.
 The saves' window is in docs/re/menus.md, "The saves' window"; the driver's view of it and the keys are in docs/re/window.md ("The menus that the driver clicks", the keys of `cEngine_receiveEvent`); the exported heroes `save/hero*.pax` are not saves (docs/02 §9, docs/re/menus.md).
-Implemented in `opensacred-game` (`ai`, `arrows`, `attack`, `bolts`, `doings`, `names`, `npcs`, `pickup`, `puffs`, `riding`, `save_picture`, `saves`, `scripts`, `shaddar_slaves`, `shipped_heroes`, `spells`) and `opensacred-rules` (`minds`, `quests`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `arrows`, `attack`, `bolts`, `doings`, `names`, `npcs`, `pickup`, `puffs`, `riding`, `save_picture`, `saves`, `scripts`, `shaddar_slaves`, `shipped_heroes`, `spells`) and `opensacred-rules` (`arts`, `minds`, `quests`) (generated from the code's citations of this note).
 
 ## The file
 
@@ -11,7 +10,7 @@ Implemented in `opensacred-game` (`ai`, `arrows`, `attack`, `bolts`, `doings`, `
 It builds the whole file in memory (a `cFile_ram` of 8 MiB) and writes it at once; a save that cannot have the memory logs `---SAVING FAILED` and writes nothing.
 While it saves, the game's timer stands (`0x6413E0`), and a loading screen shows `PAK\SAVEGAME.BMP` with a line for each part as it is written.
 
-Before it saves, it compares a few of the hero's values (three numbers at its `+0x3B4`, `+0x3EE` and `+0x3FE`, its attributes' bases and bonuses, its skills' levels) with a copy kept in a write-protected page, and where they differ it marks the hero a cheater and takes those values away (`Cheater detected`); the game has no such check (its console and its commands change the hero openly).
+Before it saves, it compares a few of the hero's values (three numbers at its `+0x3B4`, `+0x3EE` and `+0x3FE`, its attributes' bases and bonuses, its skills' levels) with a copy kept in a write-protected page, and where they differ it marks the hero a cheater and takes those values away (`Cheater detected`).
 
 The file begins with a header of 256 bytes, then a table of its parts, 64 entries of 12 bytes (the part's id, its offset and its size; the header's `+4` holds 64), then the parts (corrected 2026-11-04 for #1990 and #1991, **confirmed** by code and seen in the original's files):
 
@@ -217,13 +216,78 @@ The scripts' quest bits of the hero (`HeroQBit` and the `IF` tags `0x9B` and `0x
 - The hero's file keeps them as its section `0xCE` (docs/02 §9): its save copies them from the statistics (`0x6054B2`–`0x6054E8`), and its load copies the section whole into them where the loader's player is the local client's (`0x606AE9`–`0x606B4C`).
 - The Ancaria campaign's import loads its hero's file from the engine's constructor through the loader `0x61D0F0` with the player 1 (`0x60BE8C`), which the test at `0x606AF8` finds the local client's, so that the copy runs (**seen**: docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
 - So a hero carried by its file into a game, by the Underworld's or the Ancaria campaign's import (docs/re/underworld.md, "The engine's start"), brings its five sets over the statistics' cleared ones (below); the shipped heroes' and the templates' sets are zeros.
-- A new game of a class (`SINGLE_GO`) loads no hero's file, the command's slot being 0 (`0x60BE52`).
+- A new game of a class (`SINGLE_GO`) loads no hero's file (**confirmed** by code): the engine's constructor calls the file's loader `0x61D0F0` only for a command's slot other than 0 (`0x60BE52`).
+  It runs the hero's loader on the profile's stream (`0x60B97C` to `0x60B9C0`) only where the profile's `+0x49` is set, which only the network's two loads set (`0x7DFDE8`, a hero received from the server; `0x7F0997`, a hero of `Save\Hero%02d.pax`).
+  - Nor does it open its class's template: the name `Templates\Hero%.2d.ptx` (`0x9E37B0`) has one reader, the choice's action 3 (`0x70DF36` to `0x70E002`), the network's new hero on a LAN or the open internet (docs/re/menus.md, "The network's modes"); what it makes the hero of is "A new game's hero" below.
+    That action copies the template into `Save\Hero%.2d.pax` of its slot and writes the name and the hardcore flag into the copy (`0x605640`); the program's bytes hold the name in no other spelling (**confirmed**).
+  - So a template's sections come into play only as a network hero's file, and a new game of a class reads none of its `0xC4` (docs/02 §9, "The statistics"): the Wood Elf's 91 s of survival and her minute played never count (**confirmed** by code).
+    **seen** for the Gladiator and the Dwarf: their templates hold 18 and 27 ms played, and their games' first ticks read 0 (docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
 - The statistics are made anew for each game: the engine's destructor (`0x60D540`) destroys their manager (`0x4252F0` at `0x60D605`), which clears its marker (`0xAAAD20`), and the next engine's first access (`0x425290`) makes it again and clears the statistics whole (`0x423E60` at `0x4252DD`).
   The program's start clears them too (`0x423C75`).
 - So a new game of a class starts with no quest bits and the time played (`+0x56F8` hours, `+0x56FC` minutes, `+0x5700` milliseconds) 0, whatever the game before it in the same run set (**seen**: docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
 - An import's game starts from the cleared statistics too, and its file's sections set them: `0xCE` the quest bits, `0xC4` the time played, the survival counter and the other fields of docs/re/underworld.md, "What the hero's file carries".
   **Seen**: the shipped Dwarf's import started with the bits 0, the time played 46 minutes and the survival counter 2 s (docs/re/evidence/saves.md, "The quest bits: new games after another, and an import").
 - The other stores to `+0x5724` are those above and the copy of a whole statistics message of `0x26D4` bytes (`0x425080`; **hypothesis**: a network client's of the server's), by a scan of the code for the field's offset.
+
+## A new game's hero
+
+A new game of a class (`SINGLE_GO`) makes its hero of four things, none of them a file of the hero: the class's `Creature.pak` record, a table of arts in the code, the class's default items, and two rows of the balance's image (**confirmed** by code).
+`initGame` (`0x60DB60`) makes it outside a network game (`0x182EBEC` clear) for a class of 1 to 12: `0x60D9F0` makes the creature of the class's type at the start's place (`sdk_CREATE`), and then the class's rows are made and put on it.
+
+- **The stats**: the stats' constructor (`0x55E1B0` at `0x52DEB3`, the stats at the creature's `+0x3A8`) clears their `+0x08` to `+0xF5` and `+0x128` to `+0x13F`, so that the hero starts with no experience, no gold, no attribute or skill points and no skill to learn (docs/02 §9, "The creature").
+- Their set-up by the type (`0x586C00` at `0x55E2A7`) takes the type's record (`0x43AD80`; docs/02 §6.2): its `base` (`+0x0C` to `+0x11`) for the six base attributes (`+0x4A` to `+0x54`), and its two `skills` (`+0x14`, `+0x15`) into the first two slots, each at the base 1.
+  - A type of no hero's class (`0x426650` false) takes the first six of its `skills_extra` into the slots 2 to 7 too; a hero holds no skill but the two.
+  - The level is 1 (`0x564D60(1, 0, 0)`, and `+0x56` set to 1 where it is 0), and the experience of the level 1 is 0 (`0x564D60` sets `+0x0C` only from the level 2).
+- **The arts** (`0x55FE20` at `0x586D48`): the list is emptied, then the type's art is added at the level 1 through `0x580750`, by the jump table at `0x560090`:
+
+  | Type | Art |
+  |---|---|
+  | 1 the Seraphim | 1071 |
+  | 2 the Gladiator | 1059 |
+  | 3 the Battle Mage | the spell 5 |
+  | 4 the Dark Elf | 1066 |
+  | 5 the Wood Elf | 1062 |
+  | 6 and 7 the Vampiress | 1022, then 1023 |
+  | 8 the Dwarf | 1080 |
+  | 9 the Daemon | 1097 |
+
+  - `0x580750` adds with an art its counterpart (docs/re/arts.md, "A creature's arts"): the Daemon's 1092 with her 1097 (`0x552370`, the table at `0x891154`), and the Vampiress's 1023 with her 1022, so that her second add finds it held and does nothing.
+  - **Seen**: the Seraphim had 1071 alone, the Gladiator 1059 alone, the Daemon 1097 and 1092 and the Vampiress 1022 and 1023, each at the level 1 (docs/re/evidence/arts.md, "The heroes' starting arts").
+  - `0x580750` marks each art it adds new to the spells page (`+0x08` bit 0), which the page's hide clears (`0x5809B0`; docs/re/arts.md, "The spells page"); the Seraphim's 1071 is **seen** without the mark in play (docs/re/arts.md, "A creature's arts"; **hypothesis**: a hide of the page as the game's windows are set up clears it).
+- **The bar**: once the creature is made, `0x55FC00(0, −1)` (at `0x60DB2E`) puts the list's first art into the bar's first art slot, of the kind 2 for a spell and 3 for a weapon art (`0x5D94C0`), and selects that slot (`0x5D9860`; docs/re/inventory.md, "The entry").
+- **The class's defaults**: the creature's constructor (`0x52DE40`) empties each of a hero's 19 slots (`0x556A30`), which puts in each the class's default item where it has one (`0x426580`; docs/re/equipment.md, "Worn items and the classes' defaults").
+  Each is made of its type's record (`sdk_OBJ_CREATE_NPOS`): the Seraphim's 4007, the Gladiator's 4054, the Battle Mage's 3219, the Vampiress's 4028 and the Dwarf's 3018.
+- **The equipment's row**: of the balance's image at `0xAD47B0` (`+0x320`, docs/02 §6.3), 20 words a class, the first 19 by the slots (`0x60DC5E` to `0x60DC8A`).
+  - Each type not 0 is made without the item maker and put into its slot (`0x611560`, `cEngine::creature_equipItem`: `sdk_OBJ_CREATE_NPOS`, `sdk_EQUIP`).
+  - A hero's item of the slot 13 goes into the weapon set 0's half 1 and one of the slot 12 into its half 0 (`0x5D8730`; docs/re/inventory.md, §5).
+- **The inventory's row**: of the image at `0xAD4A30` (`+0x5A0`), 8 words a class (`0x60DC8F` to `0x60DCF0`).
+  - Each type not 0 goes into the backpack at the first place where it fits, column by column from the left, each from the top (`0x549260`, `cCreature::inventory_putItem`; `0x5DABA0` in its mode 0, docs/re/inventory.md, "Finding, testing and placing").
+- A class takes the rows of the index class − 1, class − 2 for 8 and 9; the type 7, the Vampiress's night, would take the Dwarf's (the index 6), which no new game asks.
+- The rows in `Balance.bin` (**confirmed** on the file):
+
+  | Class | Equipment's row: slot and type | Inventory's row |
+  |---|---|---|
+  | the Seraphim (1) | 13: 7901 | 5171, 5171, 5171, 5633 |
+  | the Gladiator (2) | 13: 7900 | the same |
+  | the Battle Mage (3) | 13: 7904 | the same |
+  | the Dark Elf (4) | 13: 7903 | the same |
+  | the Wood Elf (5) | 12: 7902 | the same |
+  | the Vampiress (6) | 12: 7905, 13: 7906 | the same |
+  | the Dwarf (8) | 13: 7909 | the same |
+  | the Daemon (9) | 13: 7908 | the same |
+
+  So every hero starts with three healing potions 5171 in the backpack's first column's cells 0 to 2 and the large torch 5633 of 1 × 2 below them from the row 3.
+
+### What a template holds beside it
+
+- Each of the 8 templates (docs/02 §9) holds what a new game of its class makes: the same weapon in the same slot and half of the set 0, the same default item, the same four items in the same cells, its type's attributes, its two skills at the base 1, the level 1, no experience and its first art in the bar's first slot (**confirmed** on the files against the code and `Balance.bin` above).
+- Its arts that a new game makes too are those whose `+0x08` bit 0 is clear (docs/re/arts.md, "The heroes' starting arts"), at the level 1 and the times that the stats' recomputation gives them.
+- It holds more than a new game gives, none of which a new game reads (**confirmed**):
+  - 5,000 gold, where the new game's hero has none;
+  - an art more, the Vampiress's two more, each marked new to the spells page (docs/re/arts.md, "The heroes' starting arts");
+  - its statistics `0xC4`: a few seconds played, and the Wood Elf's survival counter of 91 s and her minute played (docs/02 §9, "The statistics");
+  - the Gladiator's belt 4054 of a record that differs from its type's (the level 27, docs/02 §9), where the new game makes the default of its type's record; the default counts for nothing worn and the equipment window shows it not (docs/re/items.md), so that the difference does not show.
+- In a network game `initGame` makes no hero (the test of `0x182EBEC`), which comes from its file, a new one's the template that the choice's action 3 copied ("The hero's quest bits" above), so that a new network hero starts with its template's gold, arts and statistics (**hypothesis**: the network's way from the copy to the game is unread).
 
 ## When it saves
 
@@ -250,7 +314,7 @@ Read 2026-11-04 for #1991 (**confirmed** by code; the pictures of three saves de
 
 ## For `opensacred-game`
 
-The game saves its own format (ADR-08), and keeps what the original's save keeps, by its own means: the hero (its values, items, arts, combos, skills, effects, place), the world (the creatures alive and dead by their sectors, the items on the ground, the doors, the containers and the hidden stashes, the followers, the town stash, the explored map), the scripts' state, the calendar and the weather, the difficulty and the campaign; what it does not keep yet is listed below ("What the original keeps that the game does not").
+The game saves its own format (ADR-08), and keeps what the original's save keeps, by its own means: the hero (its values, items, arts, combos, skills, effects, place), the world (the creatures alive and dead by their sectors, the items on the ground, the doors, the containers and the hidden stashes, the followers, the town stash, the explored map), the scripts' state, the calendar and the weather, the difficulty and the campaign.
 #1095, closed, was split into its pull requests on its issue.
 
 Since #1957 the game saves the hero (`saves`): a save is a file of `saves/` beside the settings' file, its header first (the version, the save's name, the hero's class, name, difficulty and level, the calendar, the computer's time), which the list reads alone; it was postcard, of which a save of another version was refused, as the original's load refuses one, and is a ZIP of RON parts since #4095 (below).
@@ -327,7 +391,7 @@ Since #3809 the things keep the Dark Elf's souls on their way, with the health e
 Since #3812 the looks keep the marks and the puddles on the ground, the blood fountains at their creatures' bones, the body parts hopping on, the blows' bleeds and parades, the summonings' sights in their colours and runes, the big demon's summonings on their objects by their names (their growls not made again), the lightnings at their creatures' necks, the poison rings and the hit sparks' lights; the saves' version 80.
 Since #3805 the steady systems that the sectors, the scripts and the worn items make anew as they come in run on for 6 s at a load's first frame played before they are drawn (`fx::Preroll`), so that a fire in view comes back burning rather than building up (docs/decisions/drawing.md, "The sectors' fixed systems come back burning, not particle for particle").
 Since #3820 a save keeps the doings of the creatures in the sectors that a load brings in about the hero and of its followers, so that the load gives them back as soon as those sectors are in (docs/decisions/ai.md, "Doings kept within the sectors a load brings in").
-Since #4061 it tells each creature's sector as the load brings it back: a fill's creature with the sector that filled it and an `Enter`'s with its own sector, wherever either walked, a kept one with the sector it stands in; before, an `Enter`'s creature that had walked into those sectors from one beyond them kept its doing, and the load waited its whole bound of 300 frames for it.
+Since #4061 it tells each creature's sector as the load brings it back: an `Enter`'s with its own sector, wherever it walked, a kept one and a fill's with the sector it stands in; before, an `Enter`'s creature that had walked into those sectors from one beyond them kept its doing, and the load waited its whole bound of 300 frames for it.
 Since #3822 a load gives the knockouts' stars, the dwarves' guns' sights and the teleports' sights their places and their visibility as their making does, a teleport's sight its light too; the saves' version 81.
 Since #3780 a creature's health ring keeps its timer with its doing, and the command `unsaved` names no component that neither a save keeps nor a load makes again in a town, a fight and a follower's fight; the saves' version 82.
 
@@ -350,20 +414,3 @@ A load takes the class and the name of its character; the header keeps them for 
 A postcard save of before, of the version 91 or older, stands in the saves' window as a row that does not load, as a save of another version did (#3171), and so does a ZIP whose header does not read, named by its file.
 An exported hero is a character alone (`exports`, #4192): `heroes/heroNN.ron`, written as a save's `character.ron` is, so that a save's `character.ron` copied there under a slot's name is a hero of that slot; from #4095 to #4192 it was a ZIP of `summary.ron` and `hero.ron`, which the folder's read writes again as its `.ron` (docs/re/underworld.md, "When the original writes one").
 Measured on eight saves of the eight classes with every art: 229 to 341 KB a file, a quarter to a third smaller than their postcard, of which the picture's PNG is 160 to 254 KB and stored, and 1.2 to 2.3 MB of RON before the deflate; a save is written in 12 to 18 ms and read in 8 to 14 ms, its header and picture alone in 0.2 ms.
-
-## What the original keeps that the game does not
-
-Compared 2026-11-25 for #3739 with `opensacred-game`'s save of the version 46 (`saves`: its `Header`, `Hero`, `Scripts` and `World`), by the game's code; each item tells where the original keeps it, how sure that is, and what the game does; those that the game has kept since (#3740 to #3744, and the doings and the effects of #3753) are among what both keep, below.
-
-- **The clips' phase.**
-  The original: each model's clip's start, speed and loops (`0x44FC50`), which the load sets on no control before it plays the slot in play anew from its start, `GameSpeed` times the slot's own factor faster than it played, a corpse's dying clip among them (**confirmed** by code and **seen**, "What a load gives back of the doings").
-  The game: every clip begins anew as its creature comes back, a strike's clip with its doing's counters kept (#3759), and a body lies in its last pose (docs/decisions/fight.md, "Bodies lie at a load as they lay").
-- **The models' tints.**
-  The original: the renderer's 32 slots of vertex colours and their mask (`0x94`; **confirmed** by code, **hypothesis** that they are the tints of the creatures' effects).
-  The game: none of the renderer's slots; a model's looks come of its effects and forms, which a save keeps (`effects::Effects`).
-
-Kept by both, each by its own means: the quest book and the inventory shown (`0x9C`; `saves::Windows`, #3741), the ride (the two creatures' records, their link and the engine's controlled object; `saves::World`'s `horse` and `ridden`, #3743), the hero's walk under way (its action with its target's point and floor in `0x8E`; `saves::Hero`'s `walk`, #3742, its way found anew, docs/decisions/movement.md, "Way found anew at a load"), the camera's zoom (`0x82`; `saves::Hero`'s `zoom`, #3740), the hero's and the creatures' facing (the direction `+0x70` of each creature's record in `0x8E`; `saves::Hero`'s `heading` and `npcs::Kept`'s, #3744), the right button's art (the engine's `+0x58`, `+0x5A`; `making::Selected`), the item on the cursor (`0x98`; #2822), the areas pacified and the regions run (`0x99`; `quests::Scripts`), the statistics, the wins, the class's runes given and the quest bits (`0x9B`; `saves::Character`'s `tally`, `kills`, `history`, `wins`, `runes_given` and `quest_bits`), the sides' relation that the horse theft changes (`0x9A`; the effect 19 on the hero, which the save keeps, `stables`), the explored land (`0x81`; `saves::World`'s `land`), the calendar, the weather, the scripts and the world's creatures and items.
-Kept by both since #3753, each by its own means: the hero's orders and actions under way (#3763, #3764), the creatures' doings, their minds, ways, strikes, casts, arts, spells and followers (`doings::Doing`, #3756 to #3768), and the things thrown and shot (`saves::Things`, #3769).
-Kept by the game alone: the effects in flight, the spells' and the arts' objects and the passing sights with every particle (`saves::Things`, `saves::Looks`, #3770 to #3779, #3809, #3812, #3814), which the original's save writes and its load drops, by a defect, wherever they check a creature's stamp ("The effects of a fight"; docs/decisions/drawing.md, "Effects in flight kept through a load"); the sectors' fixed systems come back burning instead (#3805; docs/decisions/drawing.md, "The sectors' fixed systems come back burning, not particle for particle").
-Not kept by the original and so by neither: the view's offset, which its load sets to (0, 0) ("What a load puts back"), the regions' kills, and the engine's flags word, which its load leaves as it runs.
-The survival counter is kept by both: the original's statistics' `+0x570C` counts the time that the hero stands in its fight stance since its last death, and its save's header keeps its whole seconds (docs/re/questbook.md, "The statistics' book", read and **seen** 2026-11-25 for #3749); since #3785 the game's `drops::Survival` counts the same, a save keeping it as `saves::Hero`'s `survival` (docs/decisions/fight.md, "Survival counter by the world's time").

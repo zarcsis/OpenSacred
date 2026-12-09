@@ -145,7 +145,8 @@ const STAMPED: u8 = 0x64;
 const RISES: u8 = 0x6B;
 /// The tag of `CreateNPC` that makes its creature peaceful whatever comes before and plays its
 /// clip of [`EMERGING`] once (`0x4827EA`, `0x4833CE`: the standing action's sub-state `0x65`, and
-/// the event `0x109` of the state 13, its glow; #2461); its `+0x200` bit `0x10` is not followed.
+/// the event `0x109` of the state 13, its glow; #2461). Not followed (#4780): its `+0x200` bit
+/// `0x10`.
 const EMERGES: u8 = 0x8D;
 /// The tag of `CreateNPC` and `SetNPCState` that marks its creature a vision, as the creature
 /// maker marks the types of `opensacred_rules::spells::VISIONS` (the object's `+0x14` bit
@@ -1224,6 +1225,9 @@ fn hands(items: &[(u8, Option<u8>)]) -> Vec<Option<Hand>> {
 
 /// The items of `worn` that a weapon set's halves hold, each of its `gear`, in its half's hand:
 /// the half 0 the left, the half 1 the right (`0x6E1690`, #3964).
+// Not followed (#4762): the original moves a left hand's item whose model lacks
+// `Bone_weapon_02` into an empty right hand (`0x5555F3`) and writes the kind 1 into its type's
+// record (`0x555611`).
 fn in_halves(worn: &[Worn], gear: &HashMap<u32, Gear>) -> Vec<InHand> {
     worn.iter()
         .filter_map(|worn| {
@@ -1503,17 +1507,16 @@ impl Placed {
 }
 
 /// The sector whose first coming after a load brings the creature `entity` back, where that is
-/// not the sector it stands in (#4061): a fill's creature comes back with the sector that filled
-/// it, which keeps it as it goes ([`Kept::gone`]), and an `Enter`'s with its own sector, which
-/// makes it again where it stood ([`entered_again`]), wherever either walked; none for a kept one,
-/// which comes back with the sector it stood in ([`Npcs::remember`], #2453), and for one of no
-/// placement.
+/// not the sector it stands in (#4061): an `Enter`'s comes back with its own sector, which makes it
+/// again where it stood ([`entered_again`]), wherever it walked; none for a placed one, kept or a
+/// fill's, which comes back with the sector it stood in ([`Npcs::remember`], #2453;
+/// [`Kept::gone`]), and for one of no placement.
 pub(crate) fn brought_back_with(
     world: &bevy::prelude::World,
     entity: Entity,
 ) -> Option<(u32, u32)> {
-    if let Some(placed) = world.get::<Placed>(entity) {
-        return matches!(placed.source, Source::Filled(_)).then_some(placed.at);
+    if world.get::<Placed>(entity).is_some() {
+        return None;
     }
     let Remakes(placement) = world.get::<Remakes>(entity)?;
     let side = u32::try_from(SIDE).ok()?;
@@ -1541,9 +1544,9 @@ enum Source {
     /// A `CreateNPC` of the start script or of a sector's `Init`, the placement of that index:
     /// placed once, it keeps where it stands and its health, and a killed one does not come back.
     Kept(usize),
-    /// A creature that a sector's fill made: the sector keeps it while it lives, and puts it back
-    /// at its next coming in while the region that filled last is its own (`0x4954C0`,
-    /// `0x4939F0`, [`Kept::enter`]).
+    /// A creature that a sector's fill made: the sector it stands in keeps it as that goes, while
+    /// it lives, and puts it back at its next coming in while the region that filled last is its
+    /// own (`0x4954C0`, `0x4939F0`, [`Kept::enter`]).
     Filled(Box<Placement>),
 }
 
@@ -1566,6 +1569,12 @@ impl Stood {
     fn lies(&self) -> bool {
         self.health.current == 0
     }
+
+    /// The sector of its cell.
+    fn sector(&self) -> (u32, u32) {
+        let side = u32::try_from(SIDE).unwrap_or(64);
+        (self.cell.0 / side, self.cell.1 / side)
+    }
 }
 
 /// What became of the placed creatures ([`Placed`]) that went with their sectors.
@@ -1581,7 +1590,7 @@ struct Kept {
     /// The kept placements spawned, living somewhere: not placed again while they are.
     #[serde(serialize_with = "crate::saves::sorted::set")]
     out: HashSet<usize>,
-    /// The living creatures of each sector's fills that went with it.
+    /// The living creatures of the fills that stood in each sector as it went.
     #[serde(serialize_with = "crate::saves::sorted::map")]
     filled: HashMap<(u32, u32), Vec<(Placement, Stood)>>,
     /// The sectors that kept a time, keeping a fill's living creature as they went (`+0x59C`).
@@ -1751,13 +1760,15 @@ impl Kept {
                 self.went.insert(*index, stood);
             }
             Source::Filled(placement) => {
-                // Kept with its sector while it lives, which keeps a time then (`0x4954C0`).
+                // Kept while it lives with the sector it stood in, not the one that filled it,
+                // which keeps a time then (`0x4954C0`, `0x495664`).
                 if let Some(stood) = stood.filter(|stood| !stood.lies()) {
+                    let sector = stood.sector();
                     self.filled
-                        .entry(placed.at)
+                        .entry(sector)
                         .or_default()
                         .push(((**placement).clone(), stood));
-                    self.times.insert(placed.at);
+                    self.times.insert(sector);
                 }
             }
         }
@@ -3072,7 +3083,7 @@ fn script_group(ops: &[opensacred_data::netscript::Operand]) -> Option<u32> {
 }
 
 /// The trader of a stable's horse named by `name` (`0x63`, `SetOwner:`; `0x4624FC`): none for
-/// an empty name, nor for `hero`, which gives the horse to the player (not followed).
+/// an empty name, nor for `hero`. Not followed (#4781): `hero` gives the horse to the player.
 fn trader_of(name: &str) -> Option<String> {
     (!name.is_empty() && !name.eq_ignore_ascii_case("hero")).then(|| name.to_owned())
 }
@@ -7629,8 +7640,7 @@ fn keep(
     // One that stood in another sector's cell, walked or teleported there, comes back with that
     // sector (#2453): the prince's company of quest 55 in the catacombs' hideout.
     if let (Source::Kept(index), Some(stood)) = (&placed.source, stood) {
-        let side = u32::try_from(SIDE).unwrap_or(64);
-        let sector = (stood.cell.0 / side, stood.cell.1 / side);
+        let sector = stood.sector();
         let filed = npcs
             .by_sector
             .get(&sector)
@@ -9783,6 +9793,8 @@ pub fn animate(
 /// clips by their nodes, which the new graph gives to others, and they go first: a stale stance
 /// looping on at what is now the dying clip's node made a corpse replay its death on and on, as
 /// `AnimationPlayer::start` keeps an active clip's repeat (#1538).
+// Not followed (#4764): the original starts a first looped clip played without a blend up
+// to 0.5 s into its loop (`0x593229`).
 fn first_clip(
     player: &mut AnimationPlayer,
     node: AnimationNodeIndex,
@@ -12016,7 +12028,7 @@ enum Until {
     Idle,
     /// `0x5C`: until it stands idle, while it is busy.
     Busy,
-    /// `0x5D`, `0x5E`: a variable's bit (not followed: done at once).
+    /// `0x5D`, `0x5E`: a variable's bit, done at once: no tree's `Wait` carries either.
     Bit,
     /// `0x5F`: a number of seconds of the real clock, of hundredths where negative, counted from
     /// the record's whole second or hundredth; the deadline in seconds once the record ran.
@@ -13096,7 +13108,8 @@ fn morph(
 /// What an `ActObj` does to the trigger of the object `object`'s door, as a `SetObjState` would
 /// (`0x4A4310`, the step `0x59E9D5`; #1827): opening, the trigger's bar (`0x8000`) cleared and its
 /// open bit set, the door swinging open (the object's slot 170); closing, the open bit cleared, the
-/// door swinging shut (171). A mount mounted or left (`0x4266F0`) is not followed.
+/// door swinging shut (171). A mount mounted or left (`0x4266F0`) is left out: no
+/// record of the trees names one.
 fn act_on(object: &str, open: bool) -> crate::scripts::ObjState {
     crate::scripts::ObjState {
         name: object.to_owned(),
@@ -13635,6 +13648,7 @@ pub(crate) fn script_records(
             if let Some(mut mind) = mind {
                 if state.group.is_some() {
                     mind.group = state.group;
+                    commands.trigger(crate::groups::Joins(entity));
                 }
                 if state.stocked {
                     mind.dialogue = false;
@@ -14793,8 +14807,8 @@ pub struct Strikes {
 }
 
 /// An NPC's strike as a save keeps it (#3759): its target by its name, the hits it has struck and
-/// its shot's state; a load plays its clip again from its start, as the original's load plays the
-/// slot in play anew, so that a strike saved before its hit hits once and one saved after it hits
+/// its shot's state; a load plays its clip again from its start at its own rate, as the original's
+/// load plays the slot in play anew (docs/decisions/fight.md, "Clips at their own rate after a load"), so that a strike saved before its hit hits once and one saved after it hits
 /// no more (docs/re/saves.md, "What a load gives back of the doings").
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedStrikes {

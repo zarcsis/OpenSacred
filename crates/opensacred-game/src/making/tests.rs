@@ -471,3 +471,80 @@ fn a_boss_by_its_rank_is_knocked_back_at_a_lower_chance() {
     assert!((3_600..4_200).contains(&knocks(true)));
     assert!(may_knock(1, &mind, true));
 }
+
+#[test]
+fn a_slide_goes_from_its_kickers_place_and_ends_where_its_kicker_is_gone_or_itself() {
+    use std::time::Duration;
+    // docs/re/arts.md, "The slide" (#4707).
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(50),
+        ))
+        .insert_resource(column_walled(None))
+        .add_message::<fight::Hit>()
+        .add_systems(Update, knock);
+    let at = |x: f32| crate::iso::ground(x + 0.5, 10.5);
+    let kicker = app
+        .world_mut()
+        .spawn(GlobalTransform::from_translation(at(5.0)))
+        .id();
+    let knocked = |app: &mut App, by: Option<Entity>| {
+        let world = app.world_mut();
+        let entity = world
+            .spawn((
+                Transform::from_translation(at(6.0)),
+                crate::crowd::InTheWay::object(None),
+            ))
+            .id();
+        world.entity_mut(entity).insert(Knocked {
+            by: by.unwrap_or(entity),
+            left: 1_000.0,
+            held: 0.0,
+            throw: None,
+            unheld: false,
+        });
+        entity
+    };
+    let sliding = knocked(&mut app, Some(kicker));
+    let alone = knocked(&mut app, None);
+    let gone = app.world_mut().spawn_empty().id();
+    let orphan = knocked(&mut app, Some(gone));
+    app.world_mut().despawn(gone);
+    for _ in 0..3 {
+        app.update();
+    }
+    let x = |app: &App, entity| {
+        app.world()
+            .get::<Transform>(entity)
+            .map(|t| t.translation.x)
+    };
+    // Away from its kicker, sliding on.
+    assert!(x(&app, sliding).is_some_and(|x| x > at(6.0).x + 1.0));
+    assert!(app.world().get::<Knocked>(sliding).is_some());
+    // Knocked by itself or by one gone, it stands, its slide over.
+    for entity in [alone, orphan] {
+        assert_eq!(x(&app, entity), Some(at(6.0).x));
+        assert!(app.world().get::<Knocked>(entity).is_none());
+    }
+}
+
+#[test]
+fn the_clip_in_play_lasts_its_seconds_at_its_speed() {
+    let mut animations = Assets::<AnimationClip>::default();
+    let mut clip = AnimationClip::default();
+    clip.set_duration(3.0);
+    let clip = animations.add(clip);
+    let (graph, node) = AnimationGraph::from_clip(clip);
+    let mut player = AnimationPlayer::default();
+    let mut transitions = AnimationTransitions::new();
+    transitions
+        .play(&mut player, node, Duration::ZERO)
+        .set_speed(1.5);
+    let seconds = in_play((&player, &transitions), Some(&graph), &animations);
+    assert_eq!(seconds, Some(2.0));
+    // No graph, or nothing playing: none.
+    assert_eq!(in_play((&player, &transitions), None, &animations), None);
+    let idle = AnimationTransitions::new();
+    assert_eq!(in_play((&player, &idle), Some(&graph), &animations), None);
+}

@@ -172,6 +172,19 @@ pub fn frost_place(here: [f32; 2], k: u8) -> [f32; 2] {
         (here[1] + FROST_FROM * angle.cos()).trunc(),
     ]
 }
+
+/// The place on the ground of the banishing circle's `index`th rune about its caster's `centre`
+/// (`0x522DE3`; docs/re/effects.md, "The banishing circle's runes"): [`RUNES_FROM`] off along the
+/// world's sin and cos of its angle (`crate::particles::RUNES_START`, `RUNES_APART`), the sum
+/// truncated as `_ftol` truncates it, as [`frost_place`]'s.
+pub fn rune_place(centre: [f32; 2], index: u8) -> [f32; 2] {
+    let angle = crate::particles::RUNES_START + crate::particles::RUNES_APART * f32::from(index);
+    [
+        (centre[0] + RUNES_FROM * angle.sin()).trunc(),
+        (centre[1] + RUNES_FROM * angle.cos()).trunc(),
+    ]
+}
+
 /// How long the ring of frost's zone slows a creature that stands in it, given again while it
 /// stays (`0x59F960`, `0x5941A0`).
 pub const FROST_SLOWS_FOR: f32 = 1.0;
@@ -1833,6 +1846,25 @@ mod tests {
         assert!(!changes(2, true, 1, false, 1, 1));
         assert!(!changes(10, false, 1, false, 1, 1));
         assert_eq!(ANIMALS.len(), 14);
+    }
+
+    #[test]
+    fn the_banishing_circles_runes_lie_at_whole_places_200_about_the_caster() {
+        // docs/re/effects.md, "The banishing circle's runes" (#4712).
+        let places: Vec<[f32; 2]> = (0..8).map(|i| rune_place([1_000.5, 2_000.5], i)).collect();
+        assert_eq!(
+            places,
+            [
+                [1_096.0, 1_824.0],
+                [944.0, 1_808.0],
+                [824.0, 1_904.0],
+                [808.0, 2_056.0],
+                [904.0, 2_176.0],
+                [1_056.0, 2_192.0],
+                [1_176.0, 2_096.0],
+                [1_192.0, 1_944.0],
+            ]
+        );
     }
 
     #[test]

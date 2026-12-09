@@ -661,11 +661,16 @@ pub fn mage_leaves_band(distance: f32, ordered: bool, moves: u8) -> bool {
 
 /// Whether the band's walk (`0x4E0300`'s sub-state 1 in the special mode) walks a caster of type
 /// `creature` at `distance` to [`BAND_POINT`] from its target: nearer than [`BAND_NEAR`], or
-/// farther than [`BAND_FAR`] (800 for Anducar's demon, 183); between them it decides again.
+/// farther than [`BAND_FAR`] (800 for Anducar's demon, 183); between them it orders none.
 pub fn band_walks(distance: f32, creature: u32) -> bool {
     let far = if creature == 183 { 800.0 } else { BAND_FAR };
     distance < BAND_NEAR || distance > far
 }
+
+/// The world's ticks a magician stands after the decision whose band's walk ordered none, before
+/// it decides at the next: the sub-state 1's end writes the sub-state 2 (`0x4E1DC7`, `0x4E210A`),
+/// which writes the sub-state 6 at once between the band's bounds (`0x4E436F`), whose tick decides.
+pub const BAND_WAITS: u8 = 2;
 
 /// Whether a magician of the mark 8 casts at a decision (`0x4D6834`–`0x4D68F3`; Anducar's copy
 /// `0x4D6D93`–`0x4D6E48`), and Anducar's guard its fire (`0x212`, `0x4DB020`–`0x4DB0AE`): a roll
@@ -933,6 +938,9 @@ pub enum OwnMark {
     /// The type 701 of `0x1FE`: near its target, by a coin, the generic `Hardhit` or `Attacke`
     /// ([`generic_art`], `0x4D78E7`, #4450).
     GenericArts,
+    /// The spider 71 of `0x40`, the Wood Elf's spider arrow's: within twice its reach it leaps at
+    /// its target ([`spider_leap`], `0x4D7660`, #4686).
+    Spider,
 }
 
 /// The caster's mark of its own of a creature of type `creature`, if any.
@@ -959,8 +967,53 @@ pub fn own_mark(creature: u32) -> Option<OwnMark> {
         34 | 81 => OwnMark::Trapper,
         133 | 319..=321 | 326 => OwnMark::DarkElves,
         701 => OwnMark::GenericArts,
+        crate::arts::SPIDER => OwnMark::Spider,
         _ => return None,
     })
+}
+
+/// The times the reach of the spider and its target within which it leaps (`0x4D76AB`).
+pub const SPIDER_LEAPS_WITHIN: f32 = 2.0;
+/// The world's height its model is set at as it leaps, not over the ground (`0x44D520(0, 15.0)`).
+pub const SPIDER_LEAP_HEIGHT: f32 = 15.0;
+/// Its throw's rise (`0x44DED0` from `0x4D76C8`–`0x4D78E2`).
+pub const SPIDER_LEAP_RISE: f32 = 150.0;
+/// The factor of the line to its target in its throw's velocity on the ground (the 10.0 of the
+/// double `0x890C78` and the float `0x89076C`).
+const SPIDER_LEAP_FACTOR: f32 = 10.0;
+/// A part of that line shorter than this along an axis is a roll instead (the other 10.0).
+const SPIDER_LEAP_SHORT: f32 = 10.0;
+/// That roll, `R(0, 100) − 50` (the float `0x8907D0`).
+const SPIDER_LEAP_SPREAD: u32 = 101;
+const SPIDER_LEAP_HALF: f32 = 50.0;
+/// Its spin's roll about each of the three axes, `R(0, 30) − 15`.
+const SPIDER_SPIN_SPREAD: u32 = 31;
+const SPIDER_SPIN_HALF: f32 = 15.0;
+/// The height over the ground above which, in its leap, it strikes its target and itself (the
+/// float `0x890F18`, `0x4E3F78`).
+pub const SPIDER_STRIKES_ABOVE: f32 = 30.0;
+
+/// The spider's throw at its target from `here` to `target` (`0x4D76C8`–`0x4D78E2`): its velocity
+/// on the ground, [`SPIDER_LEAP_FACTOR`] times the line to its target along each axis, a part
+/// shorter than [`SPIDER_LEAP_SHORT`] rolled `R(0, 100) − 50` before; and its spin about the
+/// world's three axes, `R(0, 30) − 15` each (**hypothesis**: radians a second).
+pub fn spider_leap(here: Spot, target: Spot, rng: &mut impl Dice) -> ([f32; 2], [f32; 3]) {
+    let mut part = |along: f32| {
+        let along = if along.abs() < SPIDER_LEAP_SHORT {
+            rolled(rng.below(SPIDER_LEAP_SPREAD)) - SPIDER_LEAP_HALF
+        } else {
+            along
+        };
+        SPIDER_LEAP_FACTOR * along
+    };
+    let velocity = [part(target.x - here.x), part(target.y - here.y)];
+    let spin = [(); 3].map(|()| rolled(rng.below(SPIDER_SPIN_SPREAD)) - SPIDER_SPIN_HALF);
+    (velocity, spin)
+}
+
+/// A roll as a float.
+fn rolled(roll: u32) -> f32 {
+    f32::from(u16::try_from(roll).unwrap_or(u16::MAX))
 }
 
 /// The Dark Elf's traps that the casters of `0x1000` throw (`0x4DB710`, #2731): the venom's
@@ -1117,13 +1170,11 @@ pub const DAGGER_THROWN_AFTER: f32 = 0.6;
 
 /// The dryads' terms (`0x4D8657`, `0x4D8980`, #2566): the mark a leap leaves them of, whose
 /// bow they take from twice their reach off; the leap's one decision in three near the hero
-/// and the arts' one in six far from it; the decisions each order stands (`+0x129` 5); the leap's
-/// art 1003, its clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip
+/// and the arts' one in six far from it; the leap's art 1003, its clip's slot (84, by the Wood Elf's executor `0x50AC00`), the shares of its clip
 /// played at which it flies (less than 0.8 left) and ends (less than 0.6).
 pub const DRYAD_LANDED: u16 = 0x210;
 pub const DRYADS_LEAP_ONE_IN: u32 = 3;
 pub const DRYADS_ART_ONE_IN: u32 = 6;
-pub const DRYAD_STANDS: u8 = 5;
 pub const LEAP: u16 = 1003;
 pub const LEAP_SLOT: u16 = 84;
 pub const LEAP_FLIES: f32 = 0.2;
@@ -1171,11 +1222,10 @@ pub fn blink_fog_seconds(level: u32) -> f32 {
     f32::from(u16::try_from(value).unwrap_or(60)) * 0.1
 }
 
-/// The brain-footers' stare (`0x4D9C2F`, #2567): its roll's `b`, the decisions it stands after
-/// it or its failure, how far ahead of the real clock a deadline it waits for may stand, and the
-/// seconds of its drain and its freeze by its strength `w`, `10·w`.
+/// The brain-footers' stare (`0x4D9C2F`, #2567): its roll's `b`, how far ahead of the real clock a
+/// deadline it waits for may stand, and the seconds of its drain and its freeze by its strength
+/// `w`, `10·w`.
 pub const STARE_B: u32 = 30;
-pub const STARE_STANDS: u8 = 15;
 pub const STARE_AHEAD: f64 = 100.0;
 pub const STARE_SECONDS: f32 = 10.0;
 /// The bone it stares from (24) and the bones of its target it takes one of (`rand() % 50`),
@@ -1289,16 +1339,13 @@ pub const FLANK_TURN: f32 = 45.0;
 
 /// The queen's circle (`0x4DAB44`): 480 from the hero, at its own angle from the hero turned by
 /// 0.4 rad, one way for an odd id and the other for an even one; its walk kept while it is 100 or
-/// more from its point, and the decisions it then stands, 10.
+/// more from its point.
 pub const QUEEN_CIRCLE: f32 = 480.0;
 pub const QUEEN_TURN: f32 = 0.4;
 pub const QUEEN_KEEPS: f32 = 100.0;
-pub const QUEEN_STANDS: u8 = 10;
 
-/// The larva's dithering and its hiding (`0x4D9789`): the decisions it stands, 10; it hides 800
-/// from itself, the first of 18 points 20° apart from an angle at random that it may stand on,
-/// out of the hero's straight line, with a path to it.
-pub const LARVA_STANDS: u8 = 10;
+/// The larva's hiding (`0x4D9789`): 800 from itself, the first of 18 points 20° apart from an
+/// angle at random that it may stand on, out of the hero's straight line, with a path to it.
 pub const HIDES_AT: f32 = 800.0;
 pub const HIDE_TRIES: u32 = 18;
 pub const HIDE_STEP: f32 = 20.0;
@@ -1318,6 +1365,9 @@ pub const FAN_OF_FLAMES: u16 = 71;
 pub const BLINKER_FAR: f32 = 350.0;
 pub const BLINKER_NEAR: f32 = 200.0;
 pub const BLINK_TRIES: u32 = 15;
+/// The ticks the black magician 10 stands after a decision, its count stored with the special
+/// mode (`0x4D71BF`).
+pub const BLINKER_STANDS: u8 = 10;
 /// The colour of the sight it leaves where it stood (856, its event's `+0x38`).
 pub const BLINK_COLOUR: u32 = 0xFF80_FF80;
 
@@ -1500,11 +1550,86 @@ pub fn gods_child_casts(distance: f32, reach: f32, (roll, choice): (u32, u32)) -
     })
 }
 
-/// Whether the demon prince casts its fan of flames (mark `0x20C`): beyond its reach and 30, in one
-/// decision of two (`roll`).
-pub fn prince_casts(distance: f32, reach: f32, roll: u32) -> bool {
-    distance > reach + 30.0 && roll.is_multiple_of(2)
+/// Whether the demon prince stands beyond its reach and 30 of its target (mark `0x20C`,
+/// `0x4D8578`), where it casts its fan of flames by a coin.
+pub fn prince_far(distance: f32, reach: f32) -> bool {
+    distance > reach + SPECIAL_ARTS_REACH
 }
+
+/// How far from the demon prince it calls and counts its group's members (`0x4D8385`–`0x4D8656`).
+pub const PRINCE_CALLS: f32 = 1000.0;
+
+/// How far about its target the demon prince runs within its reach and 30 (the float
+/// `0x890EC0`), and the decisions it stands after (`0x4D85B5`).
+pub const PRINCE_RUN: f32 = 280.0;
+pub const PRINCE_RUN_STANDS: u8 = 3;
+
+/// How far about its target Anducar's guard runs (the float `0x890E88`), the distance from its
+/// point within which it orders no walk (`0x4B2350`), and the faces of its last roll, whose 0
+/// answers 0 (`0x443B20(0, 10)` at `0x4DB4A0`).
+pub const GUARD_RUN: f32 = 300.0;
+pub const GUARD_RUN_NEAR: f32 = 80.0;
+pub const GUARD_ANSWERS: u32 = 11;
+
+/// How far ahead Anducar's guard's deadline may stand, in seconds, past which its decision sets
+/// it to 0 (`0x4DAF56`–`0x4DAFF3`).
+pub const GUARD_DEADLINE_RESET: f64 = 100.0;
+
+/// The angle in whole degrees of the point that Anducar's guard runs to about its target
+/// (`0x4DB2FB`–`0x4DB37F`): at its index `i` in its group's list `120·i` below 3 and `120·i + 60`
+/// from 3, else its roll `rolled`.
+pub fn guard_run_degrees(index: Option<usize>, rolled: u32) -> u32 {
+    match index.and_then(|index| u32::try_from(index).ok()) {
+        Some(i) if i < 3 => 120 * i,
+        Some(i) => i.saturating_mul(120).saturating_add(60),
+        None => rolled,
+    }
+}
+
+/// The prince's guards' distances in their reach (`0x4DA3CE`–`0x4DA908`): beyond 7 of them from
+/// a target that fights nothing, nearly whole ([`nearly_whole`]), they leave their fight; beyond
+/// 2 they take their place by their group's first member ([`princes_guard_place`]).
+pub const PRINCES_GUARD_LEAVES: f32 = 7.0;
+pub const PRINCES_GUARD_PLACES: f32 = 2.0;
+
+/// Whether `current` health of `most` is more than nine tenths of it (`0x4DA4A4`).
+pub fn nearly_whole(current: u32, most: u32) -> bool {
+    u64::from(current) * 10 > u64::from(most) * 9
+}
+
+/// The floats of a prince's guard's angle about its group's first member (`0x890E18`,
+/// `0x890E14`, `0x890E90`): π as the original writes it, the degrees of a half turn and a quarter
+/// turn in radians.
+#[expect(
+    clippy::approx_constant,
+    reason = "the original's own π, which the place keeps"
+)]
+const PLACE_PI: f32 = 3.1415;
+const HALF_TURN: f32 = 180.0;
+const QUARTER_TURN: f32 = 1.57075;
+
+/// The place of a prince's guard of size `size` at the index `index` of its group's list by the
+/// list's first member at `first` facing `facing` along the grid (`0x4DA70B`–`0x4DA7E1`):
+/// `⌊2·i·s/3⌋` from it at the angle `h·π/180 + π/2` on the grid's axes, `h` that member's heading
+/// on the screen ([`crate::fight::split::screen_heading`]).
+pub fn princes_guard_place(first: Spot, facing: Spot, index: usize, size: u32) -> Spot {
+    let far = u64::try_from(index)
+        .unwrap_or(u64::MAX)
+        .saturating_mul(2 * u64::from(size))
+        / 3;
+    let far = u16::try_from(far).map_or(f32::from(u16::MAX), f32::from);
+    let heading = crate::fight::split::screen_heading(facing);
+    let heading = i16::try_from(heading).map_or(0.0, f32::from);
+    let angle = heading * PLACE_PI / HALF_TURN + QUARTER_TURN;
+    first + Spot::new(angle.cos(), angle.sin()) * far
+}
+
+/// How near its place a prince's guard turns as its group's first member faces, the rounded root
+/// of the squares, and the decisions it stands after that turn and after its walk there
+/// (`0x4DA88C`–`0x4DA908`).
+pub const PLACE_NEAR: f32 = 10.0;
+pub const PLACE_TURN_STANDS: u8 = 10;
+pub const PLACE_WALK_STANDS: u8 = 25;
 
 /// The heal and the shields a magician casts on a friend (`0x4D31C0`): `HEILKRAFT` (7), the fire
 /// skin (24) and the stone skin (2).
@@ -1923,10 +2048,47 @@ mod tests {
             gods_child_casts(100.0, 90.0, (0, 3)),
             Some(crate::spells::LIGHTNING)
         );
-        assert!(prince_casts(200.0, 90.0, 0) && !prince_casts(100.0, 90.0, 0));
+        assert!(prince_far(120.1, 90.0) && !prince_far(120.0, 90.0));
         assert!(refused_while_keyed(17) && refused_while_keyed(40) && !refused_while_keyed(13));
         assert!(refused_while_keyed(3) && refused_while_keyed(72) && !refused_while_keyed(73));
         assert!(on_itself(BLADES) && !on_itself(CHAIN));
+    }
+
+    #[test]
+    fn the_spiders_throw_is_ten_times_the_line_to_its_target_or_a_roll_where_short() {
+        assert_eq!(own_mark(crate::arts::SPIDER), Some(OwnMark::Spider));
+        // Both parts long: no roll for them, then the spin's three.
+        let mut rolls = Rolls(vec![0, 30, 15]);
+        let (velocity, spin) = spider_leap(Spot::new(5.0, 5.0), Spot::new(25.0, -15.0), &mut rolls);
+        assert_eq!(velocity, [200.0, -200.0]);
+        assert_eq!(spin, [-15.0, 15.0, 0.0]);
+        assert!(rolls.0.is_empty());
+        // Shorter than 10 along an axis, by a hair either way: that part rolled 0 to 100, less 50.
+        let mut rolls = Rolls(vec![100, 0, 7, 7, 7]);
+        let (velocity, spin) = spider_leap(Spot::new(0.0, 0.0), Spot::new(9.9, -9.9), &mut rolls);
+        assert_eq!(velocity, [500.0, -500.0]);
+        assert_eq!(spin, [-8.0; 3]);
+        let mut rolls = Rolls(vec![7, 7, 7]);
+        let (velocity, _) = spider_leap(Spot::new(0.0, 0.0), Spot::new(10.0, -10.0), &mut rolls);
+        assert_eq!(velocity, [100.0, -100.0]);
+    }
+
+    #[test]
+    fn the_group_specials_take_their_points_by_the_list() {
+        // Anducar's guard: 0°, 120°, 240°, then 60°, 180° and 300° on; none listed, its roll.
+        let degrees: Vec<u32> = (0..7).map(|i| guard_run_degrees(Some(i), 7)).collect();
+        assert_eq!(degrees, [0, 120, 240, 420, 540, 660, 780]);
+        assert_eq!(guard_run_degrees(None, 7), 7);
+        // More than nine tenths of its health.
+        assert!(nearly_whole(91, 100) && !nearly_whole(90, 100) && !nearly_whole(0, 0));
+        // The third of the list of size 100, by a first member facing along the grid's x: its
+        // screen heading −26°, the angle 1.117, 133 off.
+        let place = princes_guard_place(Spot::new(10.0, 20.0), Spot::new(1.0, 0.0), 2, 100);
+        assert!((place.x - 68.307).abs() < 0.01 && (place.y - 139.538).abs() < 0.01);
+        assert_eq!(
+            princes_guard_place(Spot::new(10.0, 20.0), Spot::new(1.0, 0.0), 0, 100),
+            Spot::new(10.0, 20.0)
+        );
     }
 
     #[test]

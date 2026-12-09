@@ -461,7 +461,7 @@ struct KickDice(crate::spawning::Rng);
 )]
 fn kick(
     mut commands: Commands,
-    makers: Query<(Entity, &Makes, &GlobalTransform), With<npcs::ClipActs>>,
+    makers: Query<(Entity, &Makes), With<npcs::ClipActs>>,
     targets: Query<(&Health, Option<&Mind>, Has<crate::fight::Pushed>)>,
     ranks: Query<&fight::Ranked>,
     (arts_tables, hero, npcs, rules): (
@@ -476,7 +476,7 @@ fn kick(
         MessageWriter<crate::hit_sparks::Spark>,
     ),
 ) {
-    for (entity, makes, at) in &makers {
+    for (entity, makes) in &makers {
         if makes.style != Style::Kick {
             continue;
         }
@@ -528,7 +528,6 @@ fn kick(
                         .remove::<(npcs::Walk, npcs::Strikes)>()
                         .insert(crate::making::Knocked {
                             by: entity,
-                            from: at.translation(),
                             left,
                             held: 0.0,
                             throw: None,

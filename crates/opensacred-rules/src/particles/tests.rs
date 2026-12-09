@@ -1559,6 +1559,14 @@ fn the_arts_spark_by_their_classes() {
     assert_eq!(sparks_of(1017), Some((Sparks::Sera, SparksAt::Root)));
     assert_eq!(sparks_of(1074), Some((Sparks::Vamp, SparksAt::Neck)));
     assert_eq!(sparks_of(1068), Some((Sparks::Dark, SparksAt::Neck)));
+    // The Dark Elf's kick lights the night under its target, every other under its striker
+    // (#4708).
+    assert!(sparks_lit_at_struck(1068));
+    assert!(
+        ![1067, 1060, 1072, 1059]
+            .into_iter()
+            .any(sparks_lit_at_struck)
+    );
     // The jumps of the Gladiator and the Vampiress, the throw and the spells, none.
     assert_eq!(sparks_of(1003), None);
     assert_eq!(sparks_of(1032), None);
@@ -1636,6 +1644,16 @@ fn the_eye_lasers_impact_bursts_fifty_yellow_sparks_that_fall_away() {
         (Blend::Whole, 200.0, false)
     );
     assert_eq!((impact.layer.life, impact.layer.size), (-350.0, -7.0));
+    // Its draw takes its own layer as the trail's: each spark trails copies back along its way,
+    // none at its birth.
+    assert!(impact.trail);
+    let spark = &impact.particles[0];
+    assert!(spark_trail(spark, &impact.layer).is_empty());
+    let aged = Particle {
+        life: 220.0,
+        ..*spark
+    };
+    assert!(!spark_trail(&aged, &impact.layer).is_empty());
     for spark in &impact.particles {
         assert_eq!((spark.size, spark.angle), (4.0, 0.0));
         assert!(spark.place.iter().all(|p| p.abs() <= 5.0));
@@ -6259,6 +6277,7 @@ fn a_burst_kept_reads_back_whole() {
         ground: Some(5.0),
         light: 100.0,
         tinted: true,
+        trail: false,
         stream: Some(Stream {
             block: Block {
                 size: Spread {
@@ -6325,4 +6344,16 @@ fn an_explosion_tells_whether_a_traps() {
     let mut dice = crate::spawning::Rng::of(1, 2, 3);
     assert!(Explosion::new(true, &mut dice).trap());
     assert!(!Explosion::new(false, &mut dice).trap());
+}
+
+#[test]
+fn a_streak_laid_on_the_clip_in_play_takes_its_seconds_truncated_or_one() {
+    // The clip's seconds to the millisecond, from 0 to 10 s.
+    assert_eq!(streak_seconds(0.5), 0.5);
+    assert_eq!(streak_seconds(1.2348), 1.234);
+    assert_eq!(streak_seconds(0.0), 0.0);
+    assert_eq!(streak_seconds(10.0), 10.0);
+    // Out of order or longer than 10 s: one second.
+    assert_eq!(streak_seconds(-0.25), 1.0);
+    assert_eq!(streak_seconds(10.5), 1.0);
 }

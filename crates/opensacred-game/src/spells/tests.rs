@@ -1090,3 +1090,83 @@ fn the_mines_sign_locks_its_spell_on_its_caster_until_it_goes() {
     assert!(!left.holds_any(&[spells::MINES]));
     assert!(left.holds(opensacred_rules::fight::TIME));
 }
+
+#[test]
+fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
+    let record = opensacred_data::tables::Spell {
+        id: spells::SPIRAL,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 5,
+        regeneration: [0, 0],
+        effects: [[0, 0]; 13],
+        values: [[25, 0], [0, 0], [0, 0]],
+        caps: [0; 3],
+        element: 0,
+        classes: 0,
+        flags: 0,
+    };
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    for hero_casts in [false, true] {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<fight::Hit>()
+            .init_resource::<Struck>()
+            .add_systems(Update, (spiral, collect).chain());
+        // A priest of the monsters' side between the hero and another monster, each within the
+        // flames' reach as they start at the centre.
+        let mut mind = ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (312, 10),
+        );
+        mind.side = 2;
+        let priest = app
+            .world_mut()
+            .spawn((at(0.0), mind.clone(), way, health))
+            .id();
+        let hero = app
+            .world_mut()
+            .spawn((at(-20.0), crate::hero::Body::standing(), health))
+            .id();
+        let monster = app.world_mut().spawn((at(20.0), mind, way, health)).id();
+        let caster = if hero_casts { hero } else { priest };
+        let mut commands = app.world_mut().commands();
+        spiral_flames(
+            &mut commands,
+            (&record, 1),
+            (caster, Vec3::ZERO, None),
+            [1.0; 4],
+        );
+        app.world_mut().flush();
+        app.update();
+        let struck = &app.world().resource::<Struck>().0;
+        // Each of the five flames strikes once, the hero's the two monsters, a creature's the
+        // hero alone.
+        if hero_casts {
+            assert_eq!(struck.len(), 2 * usize::from(spells::SPIRAL_FLAMES));
+            assert!(struck.iter().all(|&t| t == priest || t == monster));
+        } else {
+            assert_eq!(*struck, vec![hero; usize::from(spells::SPIRAL_FLAMES)]);
+        }
+    }
+}

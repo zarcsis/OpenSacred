@@ -366,7 +366,6 @@ fn pass(
                     .insert((
                         crate::making::Knocked {
                             by: horse,
-                            from: here,
                             left: horses::TRAMPLE_KNOCK,
                             held: 0.0,
                             throw: None,

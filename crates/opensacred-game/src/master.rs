@@ -565,6 +565,20 @@ fn select_tab(
     };
 }
 
+/// Marks the master's tab of the page shown the selected one, whose label is white
+/// (`inventory::tint_tabs`).
+fn choose_tab(
+    master: Option<Res<Master>>,
+    mut tabs: Query<(&MasterTab, &mut crate::inventory::SheetTab)>,
+) {
+    let Some(master) = master else {
+        return;
+    };
+    for (tab, mut sheet) in &mut tabs {
+        sheet.set_if_neq(crate::inventory::SheetTab::of(tab.0 == master.page));
+    }
+}
+
 /// The presses on the EXCHANGE page (`0x6D5760`): a slot's swaps its rune with a rune on the
 /// cursor, or gives it onto the empty cursor; an arrow's chooses the next or the rune before of
 /// the hero's class's list; the button's, with no rune made yet and the gold for the count's
@@ -1256,7 +1270,15 @@ impl Plugin for MasterPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (follow, select_tab, press, press_exchange, show, tooltip)
+            (
+                follow,
+                select_tab,
+                choose_tab,
+                press,
+                press_exchange,
+                show,
+                tooltip,
+            )
                 .chain()
                 .after(crate::inventory::Opened)
                 .run_if(in_state(AppState::InGame)),
