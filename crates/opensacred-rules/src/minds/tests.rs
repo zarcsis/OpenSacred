@@ -8548,3 +8548,194 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
     assert_eq!(mage.band_moves, 0);
     assert!(rolls.taken() > 0);
 }
+
+/// A target `d` along the grid's x from a creature at (1000, 700), the two away from the origin.
+fn shifted(d: f32, targeted: bool) -> Pursuit {
+    Pursuit {
+        here: at(1000.0, 700.0),
+        hero: at(1000.0 - d, 700.0),
+        ..hornets_sight(d, targeted)
+    }
+}
+
+#[test]
+fn anducars_guard_measures_from_where_it_stands_and_renews_or_clears_its_deadline() {
+    use crate::spawning::Script;
+    let plain = hornets_cast(0, (0, false), false);
+    let decide = |guard: &mut Mind, sight: &Pursuit, cast: &CastSight, rolls: Vec<u32>| {
+        guard.cast(sight, cast, || true, &mut Script::new(rolls))
+    };
+    let fire = Some(Pursues::Casts {
+        spell: casts::GUARDS_FIRE,
+        variant: 0,
+    });
+    // Its fire renews its deadline from the moment's whole second, 50, by the roll 0.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(
+            &mut guard,
+            &hornets_sight(600.0, false),
+            &plain,
+            vec![0, 1, 0, 5]
+        ),
+        fire
+    );
+    let renewed = 50.0 + f64::from(casts::deadline(10, false, 0, 0));
+    assert!(
+        (guard.cast_deadline - renewed).abs() < 1e-9,
+        "{}",
+        guard.cast_deadline
+    );
+    // Two hostiles listed: its cage's roll is of six, 8 a 2 there.
+    let crowded = CastSight {
+        hostiles: 2,
+        ..plain
+    };
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(
+            &mut guard,
+            &hornets_sight(600.0, false),
+            &crowded,
+            vec![8, 0, 5]
+        ),
+        fire
+    );
+    // A deadline more than 100 s ahead of the moment goes to 0; 100 s or less stays.
+    for (deadline, kept) in [(200.0, 0.0), (150.0, 150.0), (120.0, 120.0)] {
+        let mut guard = anducars_guard(None);
+        guard.cast_deadline = deadline;
+        assert_eq!(
+            decide(
+                &mut guard,
+                &hornets_sight(600.0, false),
+                &plain,
+                vec![0, 0, 0, 5]
+            ),
+            Some(Pursues::Faces)
+        );
+        assert_eq!(guard.cast_deadline, kept, "{deadline}");
+    }
+    // 300 from its target off the origin: its run's point at 0 degrees is its own place, so it
+    // turns; at 90 degrees it runs, and the last roll of 0 keeps that walk within the band's
+    // far bound.
+    let near = shifted(300.0, false);
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, &near, &plain, vec![0, 0, 0, 0, 5]),
+        Some(Pursues::Faces)
+    );
+    let mut guard = anducars_guard(None);
+    let run = decide(&mut guard, &near, &plain, vec![0, 0, 0, 90, 0]);
+    assert!(strolls_to(run, at(700.0, 1000.0), true), "{run:?}");
+    // Its third roll there takes the band's wait, as 300 lies within the band.
+    let mut guard = anducars_guard(None);
+    assert_eq!(
+        decide(&mut guard, &shifted(300.0, true), &plain, vec![0, 0, 1, 2]),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(guard.band_waits, casts::BAND_WAITS);
+    // The 547th of its list: 65,580 degrees, 60 once whole turns are taken off.
+    let far_listed = CastSight {
+        group: GroupSight {
+            index: Some(546),
+            members: 547,
+            ..GroupSight::default()
+        },
+        ..plain
+    };
+    let mut guard = anducars_guard(Some(7));
+    let run = decide(
+        &mut guard,
+        &hornets_sight(600.0, false),
+        &far_listed,
+        vec![0, 0, 1, 90, 5],
+    );
+    assert!(strolls_to(run, at(750.0, 259.808), true), "{run:?}");
+}
+
+#[test]
+fn the_prince_and_its_guards_measure_from_where_they_stand_to_their_bounds() {
+    use crate::spawning::Script;
+    let creature = |kind, group| {
+        let mut mind = Mind::new(at(0.0, 0.0), 0x1, (true, false), group, SPEEDS, (kind, 2));
+        mind.fighting = true;
+        mind.level = 10;
+        mind
+    };
+    let plain = hornets_cast(0, (0, false), false);
+    // The prince within its reach and 30 of its target off the origin, a member counted: a run
+    // 280 about its target.
+    let mut prince = creature(185, Some(3));
+    let reach = reach_f32(prince.size(), SIZE);
+    let counted = CastSight {
+        group: GroupSight {
+            near: 1,
+            ..GroupSight::default()
+        },
+        ..plain
+    };
+    let run = prince.cast(
+        &shifted(reach, false),
+        &counted,
+        || true,
+        &mut Script::new(vec![180]),
+    );
+    assert!(
+        strolls_to(run, at(1000.0 - reach - 280.0, 700.0), true),
+        "{run:?}"
+    );
+    // A prince's guard: off the origin within twice its reach it fights hand to hand.
+    let guard = || creature(205, Some(4));
+    let reach = reach_f32(guard().size(), SIZE);
+    let decide = |guard: &mut Mind, sight: Pursuit, cast: &CastSight| {
+        guard.cast(&sight, cast, || true, &mut Script::new(vec![0]))
+    };
+    let first = Member {
+        at: at(-500.0, 0.0),
+        facing: at(1.0, 0.0),
+        runs: false,
+    };
+    let placed = |members| CastSight {
+        group: GroupSight {
+            index: Some(2),
+            members,
+            first: Some(first),
+            near: 0,
+        },
+        ..plain
+    };
+    assert_eq!(
+        decide(&mut guard(), shifted(2.0 * reach, false), &placed(3)),
+        None
+    );
+    // Nearly whole at a target that fights nothing, it leaves its fight beyond seven reaches only.
+    let idle = CastSight {
+        target_idle: true,
+        ..plain
+    };
+    for d in [6.0 * reach, 7.0 * reach] {
+        let sight = Pursuit {
+            health: Some((95, 100)),
+            ..hornets_sight(d, false)
+        };
+        assert_eq!(decide(&mut guard(), sight, &idle), None, "{d}");
+    }
+    // A list of two takes its place.
+    let place = casts::princes_guard_place(first.at, first.facing, 2, guard().size());
+    let beyond = 2.0 * reach + 1.0;
+    assert_eq!(
+        decide(&mut guard(), hornets_sight(beyond, false), &placed(2)),
+        Some(Pursues::Strolls(place, false))
+    );
+    // 10 from its place, as rounded, it walks there still.
+    let ten = Pursuit {
+        here: place + at(10.0, 0.0),
+        hero: place + at(10.0 + beyond, 0.0),
+        ..hornets_sight(beyond, false)
+    };
+    assert_eq!(
+        decide(&mut guard(), ten, &placed(3)),
+        Some(Pursues::Strolls(place, false))
+    );
+}
