@@ -2467,8 +2467,9 @@ fn act(
                 // sends it along the line from him instead and stays, at the creature's level of
                 // the spell and its cast's rate (`0x52278F`; docs/re/sets.md, "Set 46's
                 // teleport").
-                // Not followed (#4859): at a creature refused, the original's teleport moves
-                // nobody.
+                // At a creature refused, the bearer teleports as without the set
+                // (docs/decisions/arts.md, "Set 46's teleport at a refused creature moves its
+                // bearer").
                 let sends = holding.is_some_and(|holding| {
                     holding.0.sets.flags & opensacred_rules::set_bonuses::SENDS_AWAY != 0
                 });
