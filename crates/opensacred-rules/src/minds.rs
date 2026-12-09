@@ -2478,6 +2478,14 @@ impl Mind {
         self.leaves_fight();
     }
 
+    /// Moved by its blink's teleport, which sets its AI's state, its sub-state, its action and
+    /// the action's sub-state 0 (`sdk_ENGINE_TP` `0x54D9D0`; docs/re/ai.md, "The dispatch and
+    /// the common ground"): it leaves its fight, dormant, until a look or its timer wakes it and
+    /// its idle handler takes its target up again by that handler's tests.
+    pub fn teleported(&mut self) {
+        self.leaves_fight();
+    }
+
     /// Its cast refused at its start (`0x51D23E`, the action 4's sub-state 5 at `0x51D6C9`, the
     /// action 0 and the AI's state 0 at `0x51D705`–`0x51D713`; docs/re/ai.md, "The creatures'
     /// spells"): it stops and leaves its fight awake, so that its next thought takes its target

@@ -7624,6 +7624,14 @@ pub fn sparks_of(art: u16) -> Option<(Sparks, SparksAt)> {
     Some((sparks, at))
 }
 
+/// Whether the sparks of a strike of the art `art` light the night under the struck creature
+/// rather than under the striker: the Dark Elf's kick, whose object its FX event makes at its
+/// target's place (`0x507CD7`; docs/re/arts.md, "The kicks"), where every other hero's strike
+/// makes it at the striker's (docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`").
+pub fn sparks_lit_at_struck(art: u16) -> bool {
+    art == crate::casts::DARK_ELFS_KICK
+}
+
 /// Whether the sparks of the art `art` burst only at a creature that its strike leaves alive, the
 /// strike resolved first: the explosive arrow 1004's (`0x5BC8FE` to `0x5BC958`), whose dead burst
 /// instead.
