@@ -3302,9 +3302,10 @@ pub fn fan_magic(record: &WeaponArt, level: u32, multiplier: f32) -> f32 {
 /// length held to 50 to 300, in even steps, so that neighbours lie about 25 apart at `d`. The
 /// original takes the line, `d` and the turns in the effects' frame, which the bolts' flight
 /// brings to the ground (docs/re/effects.md, "The frames of the offsets about a point"): `aim`
-/// and the directions are the frame's.
-pub fn fan(aim: [f32; 2], n: u32) -> Vec<[f32; 2]> {
-    let length = aim[0].hypot(aim[1]);
+/// and the directions are the frame's, `aim` with its height, which counts in `d` and not in the
+/// turns about the line on the ground.
+pub fn fan(aim: [f32; 3], n: u32) -> Vec<[f32; 2]> {
+    let length = aim[0].hypot(aim[1]).hypot(aim[2]);
     let d = f64::from(length.clamp(50.0, 300.0));
     let base = f64::from(aim[1]).atan2(f64::from(aim[0]));
     let count = 2 * n + 1;
