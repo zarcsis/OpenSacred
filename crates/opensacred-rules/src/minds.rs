@@ -1114,8 +1114,9 @@ pub struct Mind {
     /// [`Mind::split_off`]), which splits it no more.
     #[serde(default)]
     split: bool,
-    /// Whether it waits in its queue on a `Wait` of the conditions `0x58` to `0x5C` (`+0x200` bit
-    /// `0x10`, #3253): it takes no event `0x100` and does not part ([`Self::waits`]).
+    /// Whether it holds `+0x200` bit `0x10`, waiting in its queue on a `Wait` of the conditions
+    /// `0x58` to `0x5C` ([`Self::waits`], #3253) or emerged ([`Self::emerges`]): it takes no event
+    /// `0x100` and does not part.
     deaf: bool,
     /// A caster's (`crate::casts`, #1852): the second of the real clock from which it may cast
     /// again (`+0x24D`), the decisions it stands facing its target (`+0x129`), its decisions on
@@ -1413,9 +1414,25 @@ impl Mind {
         }
     }
 
-    /// Whether it waits deaf to its foes ([`Self::waits`]).
+    /// Whether it holds `+0x200` bit `0x10`, deaf to its foes ([`Self::waits`],
+    /// [`Self::emerges`]).
     pub fn deaf(&self) -> bool {
         self.deaf
+    }
+
+    /// It emerges by `CreateNPC`'s tag `0x8D` (`0x4833B1`; docs/re/fight.md, "Sides"): it takes
+    /// `+0x200` bit `0x10` without a wait's stop, and keeps it through its clip and its fight until
+    /// its cast acts ([`Self::cast_acts`]) or a knock-back or a stun stops it in its fight
+    /// ([`Self::knocked`], [`Self::knocked_unheld`], [`Self::stunned`]). Not followed (#4865): the
+    /// bit's other events and idle behaviours, and its other clears.
+    pub fn emerges(&mut self) {
+        self.deaf = true;
+    }
+
+    /// Its cast acts: the spells' executor clears `+0x200` bit `0x10` (`0x5293E4` calling
+    /// `0x4FC8E0`), which one that emerged held ([`Self::emerges`]).
+    pub fn cast_acts(&mut self) {
+        self.deaf = false;
     }
 
     /// Whether a guard awake attacks the nearest creature hostile to it, standing at `foe`
@@ -2172,7 +2189,7 @@ impl Mind {
     /// its fight and stands as a knocked creature does, but is not held, and thinks again as its
     /// slide ends.
     pub fn knocked_unheld(&mut self) {
-        self.leaves_fight();
+        self.stops();
         self.to_door = false;
     }
 
@@ -2393,7 +2410,7 @@ impl Mind {
 
     /// It leaves its fight and is held, its timer set to fire in `seconds`.
     fn held_for(&mut self, seconds: f32) {
-        self.leaves_fight();
+        self.stops();
         self.to_door = false;
         self.held = true;
         self.clock = self.period - seconds;
@@ -2445,6 +2462,15 @@ impl Mind {
     }
 
     /// It leaves its fight, with the hero or a creature.
+    /// Stopped by a knock-back or a stun (`0x54E6D0`): it leaves its fight, and where it fought, the
+    /// stop clears `+0x200` bit `0x10` too.
+    fn stops(&mut self) {
+        if self.fighting {
+            self.deaf = false;
+        }
+        self.leaves_fight();
+    }
+
     fn leaves_fight(&mut self) {
         self.fighting = false;
         self.taking_up = 0;
