@@ -1423,7 +1423,8 @@ impl Mind {
     /// It emerges by `CreateNPC`'s tag `0x8D` (`0x4833B1`; docs/re/fight.md, "Sides"): it takes
     /// `+0x200` bit `0x10` without a wait's stop, and keeps it through its clip and its fight until
     /// its cast acts ([`Self::cast_acts`]) or a knock-back or a stun stops it in its fight
-    /// ([`Self::knocked`], [`Self::knocked_unheld`], [`Self::stunned`]).
+    /// ([`Self::knocked`], [`Self::knocked_unheld`], [`Self::stunned`]). Not followed (#4865): the
+    /// bit's other events and idle behaviours, and its other clears.
     pub fn emerges(&mut self) {
         self.deaf = true;
     }
