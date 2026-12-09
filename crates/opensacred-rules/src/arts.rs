@@ -1745,7 +1745,8 @@ pub struct Boon {
 ///   and her 1019 below 0.35 the effect [`RAILGUN`] so (its object 844 left out);
 /// - the Dwarf's 1089 below 0.2 the effects 1 of `a` and 2 of `b` for `L·[+0x64] + [+0x60]`
 ///   hundredths of a second (`0x514790`; to the hero, whom `0x51D840` refuses it while they
-///   hold). Not followed (#4787): a friend's effects of it raised by `0x5904E0`;
+///   hold, and to each of his followers at half, its own of them raised by `0x5904E0` where they
+///   hold: `war_cry_signs::share` of the game);
 /// - the Dwarf's 1082 below 0.9 the effect [`FRENZY`] of the whole value `b` and the value
 ///   `[+0x60]` for `a` seconds (`0x514790` at `0x516040`);
 /// - the Daemon's 1094 (`0x5192E0`): as it starts, the effects keyed by 1094, 1097 to 1100 and
