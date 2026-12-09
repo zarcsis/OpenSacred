@@ -1049,6 +1049,14 @@ fn refused(commands: &mut Commands, entity: Entity, mind: &mut Mind, cast: bool)
     commands.entity(entity).remove::<Walk>();
 }
 
+/// A creature that its blink moved (`sdk_ENGINE_TP`, [`minds::Mind::teleported`]) stops and leaves its
+/// fight, dormant, its target taken up again by its idle handler.
+fn teleported(commands: &mut Commands, entity: Entity, mind: &mut Mind) {
+    mind.teleported();
+    mind.foe = None;
+    commands.entity(entity).remove::<Walk>();
+}
+
 /// Whether the launch test refuses a creature's spell or art of the launch type `launch` made from
 /// the level `maker` at its decision's target on the level `target`
 /// (`opensacred_rules::arts::launch_refused`): one on a friend (2) is tested once the cast chooses
@@ -2856,7 +2864,7 @@ fn pursue(
                         crate::battle_fogs::Variant::Lands,
                     );
                     transform.translation = to;
-                    commands.entity(entity).remove::<Walk>();
+                    teleported(&mut commands, entity, &mut mind);
                 }
             }
             Pursues::Leaps(to) => {
@@ -2966,7 +2974,7 @@ fn pursue(
                         );
                     });
                     transform.translation = to;
-                    commands.entity(entity).remove::<Walk>();
+                    teleported(&mut commands, entity, &mut mind);
                 }
             }
             Pursues::DruidBlinks { to, level } => {
@@ -2979,14 +2987,15 @@ fn pursue(
                 debug!("ai: {entity} blinks from {here} to {to} and sets thorns at {hero}");
                 transform.translation = to;
                 transform.rotation = crate::hero::facing(hero - to);
-                commands.entity(entity).remove::<Walk>().insert(
-                    crate::creature_casts::DruidThorns {
+                teleported(&mut commands, entity, &mut mind);
+                commands
+                    .entity(entity)
+                    .insert(crate::creature_casts::DruidThorns {
                         from: here,
                         to,
                         target: hero,
                         level,
-                    },
-                );
+                    });
             }
             Pursues::TakesBow(bow) => {
                 let d = (hero - here).xz().length();
