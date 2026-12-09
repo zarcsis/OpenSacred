@@ -9,7 +9,8 @@
 //! game's materials encode their colour last (`post.wesl`, `standard.wesl`; the effects' before
 //! their alpha premultiplies an added colour, `fx::Effect`), the night's pass multiplies the
 //! values as they are (`night.wesl`), and the HUD gives Bevy's interface its colours and images in
-//! those values (`hud`).
+//! those values (`hud`). The textures stay sRGB images, filtered in linear light
+//! (docs/decisions/drawing.md, "Textures filtered in linear light").
 
 use bevy::camera::CompositingSpace;
 use bevy::prelude::{App, Component, IntoScheduleConfigs, Plugin, Query, With};

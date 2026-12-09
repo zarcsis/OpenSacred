@@ -249,6 +249,8 @@ So the original drops a sprite's texels of alpha 64 or less, the atlases' 4-bit 
 A miniature (`0x630F2C`…) is blended by its alpha too, without the test, which the sprite's path leaves off; it is filtered linearly while the zoom is over 1.2, else by point (`0x630F5B`, and `0x62F321` for one of a liquid cell, `0x62E410`).
 The zoom is the world view's float at `+0xB60`, which the two setters of the zoom (`0x628130` and `0x628310`) keep within 0.5 to 2 and which scales the projection, 2 the widest view (docs/02 §5.3, docs/re/ai.md); so the miniatures are filtered linearly in the wider views, where a texel of the art covers less than 5/6 of a pixel, and by point at 1.2 and closer (read again 2026-10-20, #343).
 The ground takes the same switch: `0x62AE90` sets the state `0x800` by the same test against 1.2 at the head of each row, before the row's quads (`0x62AF32`; docs/02 §5.4).
+Direct3D 7 has no sRGB formats or states (Direct3D 9 brought `SRGBTEXTURE` and `SRGBWRITEENABLE`): so the original's linear filter mixes the texels' stored values, and its stages' `MODULATE` and its blending take them and the frame's values as they are.
+**Seen** in the big demon's illusion, whose added light is that of its texture filtered by the stored values within 3 in 100 on the mean, and not that of its texture filtered by the texels' light (docs/re/effects.md, "The big demon's illusion").
 
 ## The statics' shadows
 
