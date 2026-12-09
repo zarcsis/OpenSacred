@@ -1339,9 +1339,8 @@ pub fn saving(world: &bevy::prelude::World) -> bool {
 }
 
 /// Saves the game as `name` in the file `stem` of the saves' directory, as the original's save
-/// keeps its name inside its slot's file (`GAME%.2d.PAK`, docs/re/saves.md).
-// Not followed (#4768): the original's save takes away the hero's values that differ from
-// its write-protected copy, marking the hero a cheater.
+/// keeps its name inside its slot's file (`GAME%.2d.PAK`, docs/re/saves.md), the hero's values
+/// as they stand (docs/decisions/saves.md, "Cheater check left out").
 pub(crate) fn save_in(world: &mut bevy::prelude::World, stem: &str, name: &str) -> Result<PathBuf> {
     let dir = directory(world.get_resource::<SettingsFile>()).context("no directory for saves")?;
     let path = file(&dir, stem)?;

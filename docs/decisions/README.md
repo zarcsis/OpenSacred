@@ -18,6 +18,7 @@ The log is a file per subsystem, named as `docs/re/` names its notes where one e
 - [items.md](items.md): the drops and the items on the ground;
 - [spawning.md](spawning.md): the sectors' creatures as they come and go;
 - [netscript.md](netscript.md): the scripts' runtime and the converter's repairs of the script trees;
+- [saves.md](saves.md): the saves and their loads;
 - [movement.md](movement.md): walking and the way;
 - [weather.md](weather.md): the rain, the fog and the snow.
 
