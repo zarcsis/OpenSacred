@@ -8276,7 +8276,12 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
         Some(Pursues::Faces)
     );
     assert_eq!(
-        (rolls.taken(), mage.band_moves, mage.cast_ordered, mage.stands),
+        (
+            rolls.taken(),
+            mage.band_moves,
+            mage.cast_ordered,
+            mage.stands
+        ),
         (0, 6, false, 0)
     );
     // Standing, it decides on: its moves back to 0, its rolls drawn.
