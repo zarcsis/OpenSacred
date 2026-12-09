@@ -4858,3 +4858,63 @@ fn the_type_94_strikes_with_half_its_damage_words() {
     let whole = sure_landed(&attacker, &defender, Blow::default(), &mut rng);
     assert_eq!(whole.rolled, [20.0, 0.0, 8.0, 0.0]);
 }
+
+#[test]
+fn a_knocked_out_attacker_s_words_take_a_per_cent_by_the_struck_one_s_effect_31() {
+    use crate::spawning::Script;
+    let of = |whole| Effect {
+        whole,
+        ..Effect::new(effects::KNOCKOUT, 0.0)
+    };
+    // `0x56C3F4`: the struck one's first effect 31's whole value, held to 1 to 120; 0 without.
+    assert_eq!(knockout_value(None), 0);
+    assert_eq!(knockout_value(Some(&of(0))), 1);
+    assert_eq!(knockout_value(Some(&of(50))), 50);
+    assert_eq!(knockout_value(Some(&of(500))), 120);
+    let rules = Rules::default();
+    let mut attacker = combat(&a_wolf(), 1, Holds::default(), &[], &rules);
+    attacker.damage = [[20.0; 2], [0.0; 2], [8.0; 2], [50.0; 2]];
+    let defender = combat(&a_goblin(), 1, Holds::default(), &[], &rules);
+    let knocked = |value| Blow {
+        knockout: Some(value),
+        ..Blow::default()
+    };
+    // Against none, every word comes to 0.
+    let landed = sure_landed(&attacker, &defender, knocked(0), &mut Script::new(vec![]));
+    assert_eq!(landed.rolled, [0.0; KINDS]);
+    // Against the whole value 10, a roll a word in 5 to 20 per cent.
+    let mut rolls = Script::new(vec![0, 15, 3, 15]);
+    let landed = sure_landed(&attacker, &defender, knocked(10), &mut rolls);
+    let share = |per_cent: f64| per_cent * HUNDREDTH;
+    assert_eq!(
+        landed.rolled,
+        [
+            stored(20.0 * share(5.0)),
+            0.0,
+            stored(8.0 * share(8.0)),
+            stored(50.0 * share(20.0)),
+        ]
+    );
+    assert_eq!(rolls.taken(), 4);
+}
+
+#[test]
+fn the_effect_31_moves_its_whole_value_toward_its_art_at_each_pass() {
+    // `0x562E84`: one toward the art, the art one less, 0.005 s left while the whole value is 1
+    // or more.
+    let mut effect = Effect {
+        art: 500,
+        ..Effect::new(effects::KNOCKOUT, 0.0)
+    };
+    assert_eq!(knockout_pass(&mut effect), KNOCKOUT_PASS_SECONDS);
+    assert_eq!((effect.whole, effect.art), (1, 499));
+    assert_eq!(knockout_pass(&mut effect), KNOCKOUT_PASS_SECONDS);
+    assert_eq!((effect.whole, effect.art), (2, 498));
+    // Above its art it comes down; of no art it stays at 0 and ends.
+    effect.whole = 600;
+    knockout_pass(&mut effect);
+    assert_eq!((effect.whole, effect.art), (599, 497));
+    let mut none = Effect::new(effects::KNOCKOUT, 0.0);
+    assert_eq!(knockout_pass(&mut none), 0.0);
+    assert_eq!((none.whole, none.art), (0, 0));
+}

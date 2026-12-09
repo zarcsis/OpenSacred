@@ -4246,11 +4246,58 @@ pub mod effects {
     pub const TURNS: u32 = 53;
     /// The butterflies' effect (`+0x2B8` bit `0x20`), which a `SetNPCState`'s `0x8C`, the potions
     /// 6081 and 6094 and their kin give for 10 s, its art a number that their object 874 lasts
-    /// 150 ms for each unit of (`0x582D50` at `0x58437C`; docs/re/arts.md, "The effects"). It
-    /// changes none of the fight's values here.
+    /// 150 ms for each unit of (`0x582D50` at `0x58437C`; docs/re/arts.md, "The effects"). Its
+    /// whole value starts at 0 (`0x58439D`), and the stats' update ends it at its second pass
+    /// ([`super::knockout_pass`]); while it lasts, its bearer's strikes take a per cent of their
+    /// words ([`super::Blow::knockout`]).
     pub const KNOCKOUT: u32 = 31;
-    /// How long the effect [`KNOCKOUT`] holds as a `SetNPCState`'s `0x8C` and the potions give it.
+    /// How long the effect [`KNOCKOUT`] holds as a `SetNPCState`'s `0x8C` and the potions give it,
+    /// before the stats' update's passes cut it ([`super::knockout_pass`]).
     pub const KNOCKOUT_SECONDS: f32 = 10.0;
+}
+
+/// The seconds that each pass of the stats' update leaves an effect [`effects::KNOCKOUT`]
+/// (`0x562E84`–`0x562EE9`).
+const KNOCKOUT_PASS_SECONDS: f32 = 0.005;
+
+/// A pass of the stats' update over an effect [`effects::KNOCKOUT`], after its taker
+/// (`0x562E84`–`0x562EE9`; docs/re/fight.md, "A strike's resolution"): its whole value one
+/// toward its art, its art one less; the seconds it then holds, [`KNOCKOUT_PASS_SECONDS`], or
+/// none where its whole value is below 1. So it ends at the second pass after its adding.
+pub fn knockout_pass(effect: &mut Effect) -> f32 {
+    let art = i64::from(effect.art);
+    let whole = i64::from(effect.whole);
+    let toward = whole + (art - whole).signum();
+    effect.whole = i32::try_from(toward).unwrap_or(effect.whole);
+    effect.art = effect.art.saturating_sub(1);
+    if effect.whole < 1 {
+        0.0
+    } else {
+        KNOCKOUT_PASS_SECONDS
+    }
+}
+
+/// The least and the most whole value of a struck one's effect [`effects::KNOCKOUT`] that
+/// [`knockout_value`] takes (`0x56C3F4`–`0x56C611`).
+const KNOCKOUT_VALUES: std::ops::RangeInclusive<i32> = 1..=120;
+
+/// The value by which a strike's words take their per cent while its attacker's effect
+/// [`effects::KNOCKOUT`] lasts (`0x56C3F4`–`0x56C611`): the whole value of the struck one's
+/// first effect 31 `struck`, held within [`KNOCKOUT_VALUES`], 0 where it holds none.
+pub fn knockout_value(struck: Option<&Effect>) -> u32 {
+    struck.map_or(0, |effect| {
+        let held = effect
+            .whole
+            .clamp(*KNOCKOUT_VALUES.start(), *KNOCKOUT_VALUES.end());
+        u32::try_from(held).unwrap_or(0)
+    })
+}
+
+/// The share of a word of a strike at the [`knockout_value`] `value`: a whole per cent rolled in
+/// `[⌊value/2⌋, 2·value]`, a roll a word (`0x56C3F4`–`0x56C611`).
+fn knockout_share(value: u32, rng: &mut impl Dice) -> f64 {
+    let per_cent = drops::between(i64::from(value / 2), 2 * i64::from(value), rng);
+    f64::from(i32::try_from(per_cent).unwrap_or(i32::MAX)) * HUNDREDTH
 }
 
 /// The least multiplier of `D` that the effect 2 leaves (the float `0x3C23D70A`).
@@ -5029,6 +5076,10 @@ pub struct Blow {
     /// The factor of each of the four damage words after the attack record and the fixed
     /// branch's raise ([`words_factor`]).
     pub words: f64,
+    /// While the attacker's effect [`effects::KNOCKOUT`] lasts (its `+0x2B8` bit `0x20`), the
+    /// [`knockout_value`] of the struck one, by which each word then takes a per cent; none
+    /// otherwise.
+    pub knockout: Option<u32>,
     /// The factor of the defender's physical resistance: the attacker's sets' flag
     /// `set_bonuses::CUTS_PHYSICAL` (`set_bonuses::Stats::physical_cut`, `0x56C825`), else 1.
     pub physical_cut: f64,
@@ -5054,6 +5105,7 @@ impl Default for Blow {
             balance: [1.0; 2],
             kinds: [1.0; KINDS],
             words: 1.0,
+            knockout: None,
             physical_cut: 1.0,
             gold: None,
             stun: None,
@@ -5483,8 +5535,6 @@ const HALVED_WORDS: f32 = 50.0;
 /// tail that the fixed branch and the attack record's branch share (`0x56C30A`): [`HALVED_WORDS`]
 /// times the float 0.01 for [`HALVED_WORDS_TYPE`], at 53 bits (`0x56C386`–`0x56C3ED`), else 1.
 pub fn words_factor(creature: u32) -> f64 {
-    // Not followed (#4627): while its effect 31 lasts, the attacker's words times a per cent
-    // rolled by the struck one's effect 31 (`0x56C3F4`–`0x56C611`).
     if creature == HALVED_WORDS_TYPE {
         f64::from(HALVED_WORDS) * HUNDREDTH
     } else {
@@ -5511,6 +5561,10 @@ fn damage(attacker: &Combat, defender: &Combat, blow: Blow, rng: &mut impl Dice)
     let mut rolled = roll_damage(&attacker.damage, blow.rolled, rng);
     if blow.words != 1.0 {
         rolled = rolled.map(|d| stored(f64::from(d) * blow.words));
+    }
+    // Then, while the attacker's effect 31 lasts, each word its per cent (`0x56C3F4`).
+    if let Some(value) = blow.knockout {
+        rolled = rolled.map(|d| stored(f64::from(d) * knockout_share(value, rng)));
     }
     // The attacker's flag cuts the physical resistance after the difficulty's damping and
     // before the kinds' damages (`0x56C825`–`0x56C89A`), the product stored as a float.
