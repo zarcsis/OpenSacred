@@ -4899,6 +4899,19 @@ fn an_unmarked_strike_at_a_target_on_another_layer_is_refused() {
         ),
         Some(Pursues::ComesOn { runs: true, .. })
     ));
+    // On its own layer it strikes at its band's upper bound, 145, and comes on beyond it.
+    for (x, comes_on) in [(145.0, false), (145.5, true)] {
+        let mut placing = Mind {
+            placing: Some(true),
+            ..goblin()
+        };
+        let next = placing.pursue(&listed(at(x, 0.0), 0, at(x, 0.0)), || true, &mut rng);
+        assert_eq!(
+            matches!(next, Some(Pursues::ComesOn { runs: true, .. })),
+            comes_on,
+            "{x}"
+        );
+    }
 }
 
 #[test]
