@@ -2170,6 +2170,17 @@ const MADE_WHERE_IT_STANDS: [u16; 3] = [1003, 1017, 1032];
 /// striking by 1061's own factor at the class's own art's level.
 pub const BOW_RUNDUM: u16 = 1061;
 
+/// Whether the art `art`, made through the executor of the hero's type `executor`
+/// (`crate::casts::executor`) with what is of the executor's class `class` in hand
+/// ([`executors_class`]), is refused at its first run: the Seraphim's (1) hurled weapon 1013,
+/// whirling blow 1020 and hurled blades 1054 with a bow or a crossbow (the classes 7 and 12),
+/// which play no clip and start no regeneration, their streaks laid on the clip in play all the
+/// same (`0x50619A`–`0x5061A4`, `0x5061F1`; docs/re/arts.md, "The hurled blades, 1054
+/// (`GUI_MOVE_SCHLEUDERKLINGEN`) and 1013 here", "A refused art's later runs").
+pub fn refused_with_bow(executor: u32, art: u16, class: u8) -> bool {
+    executor == 1 && matches!(art, 1013 | 1020 | 1054) && matches!(class, 7 | 12)
+}
+
 /// Whether the art `art` is a class's own `Rundum`, which a bow makes [`BOW_RUNDUM`].
 pub fn bow_rundum(art: u16) -> bool {
     matches!(art, 1057 | 1061 | 1065 | 1069 | 1073 | 1078)

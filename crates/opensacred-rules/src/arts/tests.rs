@@ -3093,3 +3093,15 @@ fn the_launch_test_refuses_a_target_or_a_point_on_another_level_by_the_launch_ty
         assert!(!launch_refused(launch, Some(2), Some(None)), "{launch}");
     }
 }
+
+#[test]
+fn the_seraphims_hurls_and_whirl_are_refused_with_a_bow_or_a_crossbow_alone() {
+    // docs/re/arts.md, "A refused art's later runs".
+    for art in [1013, 1020, 1054] {
+        assert!(refused_with_bow(1, art, 7) && refused_with_bow(1, art, 12));
+        // A blade, a musket, or another's executor: made.
+        assert!(!refused_with_bow(1, art, 1) && !refused_with_bow(1, art, MUSKET));
+        assert!(!refused_with_bow(2, art, 7));
+    }
+    assert!(!refused_with_bow(1, 1069, 7) && !refused_with_bow(1, 1017, 12));
+}
