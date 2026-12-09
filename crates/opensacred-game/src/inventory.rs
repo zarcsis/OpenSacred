@@ -17,9 +17,9 @@
 //!
 //! The grid's cells and the items are `backpack`'s (#1268), the slots `equipment`'s (#1288), the
 //! spells' and the combos' pages `spells_page`'s (#1528) and `combos_page`'s (#1530), and the
-//! statistics window beside them `statistics`' (#1521). Not followed (#4738): the tabs' labels'
-//! shadow and their colours of the selected page and of the pointer. The camera does not shift
-//! as the equipment shows (docs/decisions/drawing.md, "Camera without the view's lag and
+//! statistics window beside them `statistics`' (#1521). A tab's label lies on its shadow, white on
+//! the selected page's tab and paler under the pointer than elsewhere ([`tint_tabs`]), the
+//! master's and the merchant's too. The camera does not shift as the equipment shows (docs/decisions/drawing.md, "Camera without the view's lag and
 //! offset").
 
 use bevy::input::InputSystems;
@@ -90,6 +90,14 @@ const TAB_TOP: f32 = -43.0;
 const TAB_BAR: f32 = 24.0;
 const TAB_GAP: f32 = 18.0;
 const TAB_FONT: f32 = 15.0;
+/// A tab's label's colours (the tab control's draw `0x728800`, `0x728D2A`–`0x728DDD`): on the
+/// selected page's tab, under the pointer, and otherwise.
+const TAB_CHOSEN: Color = Color::WHITE;
+const TAB_POINTED: Color = Color::srgb_u8(0xF6, 0xE6, 0xBA);
+const TAB_PLAIN: Color = Color::srgb_u8(0xE6, 0xD6, 0xAA);
+/// The shadow a tab's label lies on (`0x728D2A`): black at the alpha 128, 2 right of it and 3
+/// below.
+const TAB_SHADOW: (Vec2, Color) = (Vec2::new(2.0, 3.0), Color::srgba_u8(0, 0, 0, 128));
 /// The sort's button (`cUI_Button2` at `+0x158`), at (−2, 254) of the window, its picture with
 /// its state clear (the image 71, two arrows to the right), and its picture with its state set,
 /// of the sort by rows (73, an arrow down; seen, #1669).
@@ -149,6 +157,21 @@ pub struct Opening(pub Option<u8>);
 /// A tab of the tab sheet, by its page.
 #[derive(Component)]
 pub(crate) struct Tab(u8);
+
+/// A tab of a tab sheet, the selected page's where it holds ([`tint_tabs`]).
+#[derive(Component, Default, PartialEq, Eq)]
+pub(crate) struct SheetTab(bool);
+
+impl SheetTab {
+    /// A tab, the selected page's where `chosen` holds.
+    pub(crate) fn of(chosen: bool) -> Self {
+        Self(chosen)
+    }
+}
+
+/// A tab's label, of its tab.
+#[derive(Component)]
+struct TabLabel(Entity);
 
 impl Tab {
     /// The page whose tab it is.
@@ -558,6 +581,8 @@ pub(crate) fn spawn_tabs(
                 Pickable::IGNORE,
             ))
             .with_children(|tab| {
+                // The label knows its tab, whose state and place colour it.
+                let id = tab.target_entity();
                 tab.spawn((
                     Node {
                         height: Val::Px(TAB_BAR),
@@ -574,15 +599,58 @@ pub(crate) fn spawn_tabs(
                         font_size: FontSize::Px(TAB_FONT),
                         ..default()
                     },
-                    TextColor(Color::srgb(0.85, 0.82, 0.7)),
+                    TextColor(TAB_PLAIN),
+                    TextShadow {
+                        offset: TAB_SHADOW.0,
+                        color: TAB_SHADOW.1,
+                    },
+                    TabLabel(id),
                     Pickable::IGNORE,
                 ));
             })
+            .insert(SheetTab::default())
             .id();
         commands.entity(tabs).add_child(tab);
         each.push(tab);
     }
     (tabs, each)
+}
+
+/// Colours each tab's label as the tab control's draw does (`0x728800`): white on the selected
+/// page's tab, else paler under the pointer than elsewhere ([`tab_colour`]).
+fn tint_tabs(
+    (pointer, windows): (Res<Pointer>, Query<&Window>),
+    tabs: Query<(&SheetTab, &ComputedNode, &UiGlobalTransform)>,
+    mut labels: Query<(&TabLabel, &mut TextColor)>,
+) {
+    // The pointer in the window's physical pixels, as the interface's nodes lie.
+    let point = pointer
+        .0
+        .zip(windows.single().ok())
+        .map(|(at, window)| at * window.scale_factor());
+    for (label, mut colour) in &mut labels {
+        let Ok((tab, node, transform)) = tabs.get(label.0) else {
+            continue;
+        };
+        let over = point.is_some_and(|point| node.contains_point(*transform, point));
+        colour.set_if_neq(TextColor(tab_colour(tab.0, over)));
+    }
+}
+
+/// A tab's label's colour: on the selected page's tab, `chosen`, else under the pointer, `over`.
+fn tab_colour(chosen: bool, over: bool) -> Color {
+    match (chosen, over) {
+        (true, _) => TAB_CHOSEN,
+        (false, true) => TAB_POINTED,
+        (false, false) => TAB_PLAIN,
+    }
+}
+
+/// Marks the inventory's tab of the page shown the selected one.
+fn choose_tab(page: Res<Page>, mut tabs: Query<(&Tab, &mut SheetTab)>) {
+    for (tab, mut sheet) in &mut tabs {
+        sheet.set_if_neq(SheetTab::of(tab.0 == page.0));
+    }
 }
 
 /// A left click on a tab shows its page (`cUI_TabSheet`, `0x729980`).
@@ -721,6 +789,7 @@ impl Plugin for InventoryPlugin {
                     show.in_set(Opened),
                     select.in_set(Opened).after(show),
                     page_sounds.after(Opened),
+                    (choose_tab, tint_tabs).chain().after(Opened),
                     (sort, sort_picture).chain().after(Opened),
                     sort_tip.after(Opened),
                 )
@@ -855,5 +924,26 @@ mod tests {
             close
         ));
         assert!(!over_windows(Vec2::new(935.0, 26.0), close));
+    }
+
+    #[test]
+    fn a_tabs_label_is_white_on_the_page_shown_and_paler_under_the_pointer() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Page(1));
+        let tabs: Vec<Entity> = (0_u8..3)
+            .map(|page| world.spawn((Tab(page), SheetTab::default())).id())
+            .collect();
+        world.run_system_once(choose_tab).unwrap();
+        let chosen: Vec<bool> = tabs
+            .iter()
+            .map(|&tab| world.get::<SheetTab>(tab).unwrap().0)
+            .collect();
+        assert_eq!(chosen, [false, true, false]);
+        // White on the page shown, pointed at or not; else paler under the pointer.
+        assert_eq!(tab_colour(true, false), TAB_CHOSEN);
+        assert_eq!(tab_colour(true, true), TAB_CHOSEN);
+        assert_eq!(tab_colour(false, true), TAB_POINTED);
+        assert_eq!(tab_colour(false, false), TAB_PLAIN);
     }
 }

@@ -479,6 +479,14 @@ fn select(
     }
 }
 
+/// Marks the tab of the page shown the selected one, whose label is white
+/// (`inventory::tint_tabs`).
+fn choose_tab(showing: Res<Showing>, mut tabs: Query<(&Tab, &mut crate::inventory::SheetTab)>) {
+    for (tab, mut sheet) in &mut tabs {
+        sheet.set_if_neq(crate::inventory::SheetTab::of(tab.0 == showing.0));
+    }
+}
+
 /// The item of the page that the window shows under the pointer: its key, its place and its
 /// item, for the tooltip, which sets it from where the grid starts ([`GRID`]).
 pub(crate) fn hovered(
@@ -785,7 +793,8 @@ impl Plugin for MerchantPlugin {
             .add_systems(
                 Update,
                 (
-                    visit, follow, show, select, answer, press_page, forget, lay_out, tint,
+                    visit, follow, show, select, choose_tab, answer, press_page, forget, lay_out,
+                    tint,
                 )
                     .chain()
                     .after(crate::inventory::Opened)
