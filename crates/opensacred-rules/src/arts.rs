@@ -14,9 +14,9 @@ use opensacred_data::tables::{Arts as Tables, Balance, Spell, WeaponArt};
 use crate::fight::{Effect, curve};
 use crate::spawning::Dice;
 
-/// The bit of an entry's flags that a rune sets: on every art it adds (`0x580750`) and on every
-/// art it raises for good (`0x581F80`); the spells page's hide clears it on every art
-/// (`0x5809B0`), a mark of the arts new to the page.
+/// The bit of an entry's flags that marks an art new to the spells page: the adder sets it on
+/// every art it adds (`0x580750`), a rune's and a new game's first alike, and a rune on every art
+/// it raises for good (`0x581F80`); the spells page's hide clears it on every art (`0x5809B0`).
 pub const TAUGHT: u16 = 1;
 /// The Vampiress's arts by day and by night, in pairs (`0x580750`, `0x552370`).
 const VAMPIRESS: [(u16, u16); 8] = [
@@ -3740,7 +3740,7 @@ impl Entry {
         })
     }
 
-    /// Whether a rune taught it ([`TAUGHT`]).
+    /// Whether it is new to the spells page ([`TAUGHT`]).
     pub fn taught(&self) -> bool {
         self.flags & TAUGHT != 0
     }
@@ -4069,11 +4069,10 @@ pub struct Arts {
 const CONCENTRATION_SPARED: u16 = 1019;
 
 impl Arts {
-    /// The hero's arts at a new game, of its template's: the entries that no rune taught, their
-    /// times recomputed ([`Self::recompute`]); a new game drops the arts its template marks
-    /// [`TAUGHT`] (seen in the original 2026-10-23, #506: the Seraphim starts with 1071 alone,
-    /// the Gladiator with 1059 alone, the Daemon with 1097 and 1092, the Vampiress with 1022 and
-    /// 1023).
+    /// The hero's arts at a new game, of its template's: the entries not marked [`TAUGHT`], which
+    /// are those the original's new game adds of its code's table (`0x55FE20`), their times
+    /// recomputed ([`Self::recompute`]) (docs/re/saves.md, "A new game's hero";
+    /// docs/decisions/interface.md, "A new game's hero of its class's template").
     pub fn new_game(template: &[HeroArt], context: &Context<'_>) -> Self {
         let mut arts = Self {
             entries: template

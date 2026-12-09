@@ -418,8 +418,8 @@ fn game_skills() -> Vec<(u32, Vec<(u8, u32)>)> {
         .collect()
 }
 
-/// Each class's hero at level 1 holds its template's arts that no rune taught (#506), with the
-/// times its template holds: the records' times shortened by its skills, as the original's
+/// Each class's hero at level 1 holds its template's arts not marked new to the spells page
+/// (#506), with the times its template holds: the records' times shortened by its skills, as the original's
 /// recomputation left them (the Seraphim's 1071 15.0 s; the Gladiator's 1059 15/1.12 by his skill
 /// 25, #507); every entry of the templates, taught or not, recomputes to its time.
 #[test]

@@ -413,7 +413,8 @@ fn creature_types(tables: &Tables) -> Result<std::collections::HashSet<u32>> {
 }
 
 /// The template of the hero of `class` (`heroes.ron`, docs/02 §9): the items it wears and holds
-/// at the start and its combat arts; none where the index or the class's template is lacking.
+/// at the start and its combat arts; none where the index or the class's template is lacking
+/// (docs/decisions/interface.md, "A new game's hero of its class's template").
 fn template(assets: &Path, class: Class) -> Option<opensacred_data::heroes::HeroEntry> {
     files::read_to_string(assets.join("heroes").join(opensacred_data::heroes::INDEX))
         .ok()
@@ -706,8 +707,8 @@ fn load(
     hero.held = held;
     let base = fight::Base::of(&record);
     let skills = fight::hero_skills(&base, fight::HERO_LEVEL, &holding.0);
-    // Its template's combat arts that no rune taught, with their records' times shortened by its
-    // skills (#506, #507).
+    // Its template's combat arts not marked new to the spells page, with their records' times
+    // shortened by its skills (#506, #507).
     let arts = arts::HeroArts::new_game(
         assets,
         class.creature(),

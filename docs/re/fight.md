@@ -1463,7 +1463,7 @@ The items a creature holds above its level lower its speeds (**confirmed** by co
 
 For example, a wolf (512) of level 1, base 8, 10, 18, 13, 0, 1, has `A` 13, `D` 16, a physical damage of 3.33 to 4.43 (the bonus (1, 1) of 50, then 1.109) and a physical resistance of 4.48 (the bonus (2, 5) of 30); a goblin warrior (76) of level 1, unarmed, `A` 18.5, `D` 20.6, a physical damage of 12.04 to 21.67 and a physical resistance of 6.62.
 
-**Seen**: the Seraphim of level 1 of a new game, with her template's items, has `A` 28.50, `D` 26.40, the resistances 2.24, 1.77, 1.52 and 1.75, the attack speed 154 and a physical damage of about 30 against a goblin, which lands 29 % of its strikes on her (docs/re/evidence/fight.md, "The heroes of level 1: their values in new games").
+**Seen**: the Seraphim of level 1 of a new game, with her start's items (docs/re/saves.md, "A new game's hero"), has `A` 28.50, `D` 26.40, the resistances 2.24, 1.77, 1.52 and 1.75, the attack speed 154 and a physical damage of about 30 against a goblin, which lands 29 % of its strikes on her (docs/re/evidence/fight.md, "The heroes of level 1: their values in new games").
 **Seen**: the Gladiator of level 1 has `A` 28.50, `D` 22.60, the physical damage 40.19 to 49.60 and the resistances 2.41, 1.41, 0 and 1.46, and the Wood Elf's physical multiplier with her bow is 1.514 (docs/re/evidence/fight.md, "The heroes of level 1: their values in new games").
 **Seen**: the Seraphim of the level 14 holding the shield 3186 has the physical resistance 25.6, the shield's 11 and her own 4.2 times 1.68, and the shield's tooltip tells the protection 18 (docs/re/evidence/fight.md, "The heroes of level 1: their values in new games").
 
