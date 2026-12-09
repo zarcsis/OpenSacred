@@ -844,9 +844,8 @@ pub fn fight(
     }
 }
 
-/// Stops the music of the game left, at once.
-// Not followed (#4766): the original's load leaves the stream and its track's id, so that the
-// next play keeps its place.
+/// Stops the music of the game left, at once, so that a load starts it anew
+/// (docs/decisions/sound.md, "Music started anew at a load").
 pub fn leave(audio: Res<AudioChannel<Channel>>, once: Res<AudioChannel<Once>>) {
     audio.stop();
     once.stop();
