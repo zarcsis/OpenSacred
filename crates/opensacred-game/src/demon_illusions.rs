@@ -37,14 +37,13 @@ struct Looks {
     texture: Option<Handle<Image>>,
 }
 
-/// An illusion that shows: its model and its lamp, its material, whether its meshes wear it, its
-/// clip once it plays and its life then, and its clock.
+/// An illusion that shows: its model and its lamp, its material, its clip once it plays and its
+/// life then, and its clock.
 #[derive(Component)]
 struct Shown {
     model: Option<Entity>,
     lamp: Entity,
     material: Handle<ModelMaterial>,
-    dressed: bool,
     life: Option<f32>,
     clock: f32,
 }
@@ -184,15 +183,14 @@ fn show(
             model,
             lamp,
             material,
-            dressed: false,
             life: None,
             clock: resumed.map_or(0.0, |Resumed(clock)| *clock),
         });
     }
 }
 
-/// Dresses each illusion's model in its material, untinted by the night, once its meshes are
-/// there, and plays its clip once at [`ILLUSION_RATE`] once its player is there, its life then
+/// Dresses each illusion's model in its material, untinted by the night, whenever its meshes come,
+/// and plays its clip once at [`ILLUSION_RATE`] once its player is there, its life then
 /// twice the clip's length (`0x7A8550`). Its mesh is drawn once, as the original's (`0x40D310`,
 /// seen, #3318): the copies that the models give a mesh of a translucent texture
 /// ([`model_looks::Fringe`]) and of the big demon's effect ([`model_looks::WithEffect`]) go at
@@ -206,10 +204,11 @@ fn dress(
     mut shown: Query<&mut Shown>,
     (children, meshes, sources): (
         Query<&Children>,
-        Query<
-            (Has<model_looks::Fringe>, Has<model_looks::WithEffect>),
-            With<MeshMaterial3d<ModelMaterial>>,
-        >,
+        Query<(
+            Has<model_looks::Fringe>,
+            Has<model_looks::WithEffect>,
+            &MeshMaterial3d<ModelMaterial>,
+        )>,
         Query<&model_looks::Source>,
     ),
     (mut players, gltfs, clips, mut graphs): (
@@ -224,32 +223,25 @@ fn dress(
         let Some(model) = look.model else {
             continue;
         };
-        // The copies go, whenever they come.
+        // The copies go and its own meshes wear its material, whenever they come: a mesh may go
+        // with the frame that the commands dressing it are applied in.
+        let mut dressed = 0;
         for entity in children.iter_descendants(model) {
-            if let Ok((fringe, with_effect)) = meshes.get(entity)
-                && (fringe || with_effect)
-            {
+            let Ok((fringe, with_effect, worn)) = meshes.get(entity) else {
+                continue;
+            };
+            if fringe || with_effect {
                 commands.entity(entity).try_despawn();
+            } else if worn.0 != look.material {
+                commands.entity(entity).try_insert((
+                    MeshMaterial3d(look.material.clone()),
+                    RenderLayers::layer(iso::UNTINTED),
+                ));
+                dressed += 1;
             }
         }
-        if !look.dressed {
-            let own: Vec<Entity> = children
-                .iter_descendants(model)
-                .filter(|&entity| {
-                    meshes
-                        .get(entity)
-                        .is_ok_and(|(fringe, with_effect)| !fringe && !with_effect)
-                })
-                .collect();
-            if !own.is_empty() {
-                look.dressed = true;
-                for entity in own {
-                    commands.entity(entity).insert((
-                        MeshMaterial3d(look.material.clone()),
-                        RenderLayers::layer(iso::UNTINTED),
-                    ));
-                }
-            }
+        if dressed > 0 {
+            debug!("demon illusions: {dressed} meshes dressed");
         }
         if look.life.is_some() {
             continue;
@@ -335,6 +327,63 @@ impl Plugin for DemonIllusionsPlugin {
                 .in_set(Playing)
                 .in_set(Unpaused)
                 .run_if(in_state(AppState::InGame)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The mesh that [`doom`] takes away, as another system's commands may take one in the
+    /// frame that [`dress`] queues its own.
+    #[derive(Resource)]
+    struct Doomed(Option<Entity>);
+
+    fn doom(mut commands: Commands, doomed: Res<Doomed>) {
+        if let Some(entity) = doomed.0 {
+            commands.entity(entity).despawn();
+        }
+    }
+
+    #[test]
+    fn its_meshes_wear_its_material_whenever_they_come_and_one_gone_meanwhile_breaks_nothing() {
+        let mut app = App::new();
+        let materials = Assets::<ModelMaterial>::default();
+        let (plain, own) = (materials.reserve_handle(), materials.reserve_handle());
+        app.insert_resource(materials)
+            .init_resource::<Assets<Gltf>>()
+            .init_resource::<Assets<AnimationClip>>()
+            .init_resource::<Assets<AnimationGraph>>()
+            .init_resource::<Looks>()
+            .add_systems(Update, (doom, dress).chain_ignore_deferred());
+        let mesh = |world: &mut World| world.spawn(MeshMaterial3d(plain.clone())).id();
+        let world = app.world_mut();
+        let first = mesh(world);
+        let model = world.spawn_empty().add_children(&[first]).id();
+        let lamp = world.spawn_empty().id();
+        world.spawn(Shown {
+            model: Some(model),
+            lamp,
+            material: own.clone(),
+            life: None,
+            clock: 0.0,
+        });
+        world.insert_resource(Doomed(Some(first)));
+        // Its mesh goes in the frame whose commands dress it.
+        app.update();
+        assert!(app.world().get_entity(first).is_err());
+        // A mesh made again wears its material, untinted by the night.
+        let world = app.world_mut();
+        world.insert_resource(Doomed(None));
+        let again = mesh(world);
+        world.entity_mut(model).add_child(again);
+        app.update();
+        let worn = app.world().get::<MeshMaterial3d<ModelMaterial>>(again);
+        assert_eq!(worn.map(|worn| worn.0.id()), Some(own.id()));
+        assert_eq!(
+            app.world().get::<RenderLayers>(again),
+            Some(&RenderLayers::layer(iso::UNTINTED))
         );
     }
 }
