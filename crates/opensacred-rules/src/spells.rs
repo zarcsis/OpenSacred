@@ -1855,6 +1855,11 @@ mod tests {
             [140.0, 0.0]
         );
         assert_eq!(teleport([5.0, 5.0], [5.0, 5.0], 90, open, open), [5.0, 5.0]);
+        // From elsewhere than the origin, the point stops it alike.
+        assert_eq!(
+            teleport([100.0, 100.0], [400.0, 100.0], 90, open, open),
+            [400.0, 100.0]
+        );
         // A caster that is no player passes the point, as far as its points.
         assert_eq!(
             teleport_through([0.0, 0.0], [300.0, 0.0], 90, open, open),
