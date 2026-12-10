@@ -4917,23 +4917,40 @@ fn shield(time: Res<Time>, mut commands: Commands, mut shields: Query<(Entity, &
     }
 }
 
+/// The hero under whom set 43's boon keeps 1015's rings ([`set_boon`]); not saved, so that a load
+/// makes them again.
+#[derive(Component)]
+struct RingsKept;
+
 /// Set 43 at six pieces keeps the Gladiator's 1015's bonus to `A`'s and `D`'s multipliers for as
 /// long as he wears them (`+0x148` bit `0x20000`; `0x57B010`–`0x57B085`, `0x586EC5`;
 /// docs/re/sets.md, "Set 43's 1015"): an effect 40 keyed by 1015 whose value is the bonus at his
 /// level of the art in play (`opensacred_rules::set_bonuses::kept_boon`), held and kept to that
-/// level at every frame; taking a piece off ends it. Not followed (#4888): the object that the
-/// original's effects' taker makes at him for it.
+/// level at every frame; 1015's rings under him while it holds (`glad_rings::keep`), made again
+/// after a load ([`RingsKept`]); taking a piece off ends both.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
 fn set_boon(
     mut commands: Commands,
     (arts, experience): (Option<Res<crate::arts::HeroArts>>, Res<fight::Experience>),
-    mut heroes: Query<(Entity, &fight::Holding, Option<&mut Effects>), With<Body>>,
+    mut heroes: Query<
+        (
+            Entity,
+            &fight::Holding,
+            Option<&mut Effects>,
+            Has<RingsKept>,
+        ),
+        With<Body>,
+    >,
 ) {
     use opensacred_rules::fight::effects::KEPT;
     use opensacred_rules::set_bonuses::{KEPT_ART, KEPT_HELD, keeps_boon, kept_boon};
     let Some(arts) = arts else {
         return;
     };
-    for (entity, holding, mut effects) in &mut heroes {
+    for (entity, holding, mut effects, ringed) in &mut heroes {
         if !keeps_boon(arts.kind, holding.0.sets.flags) {
             if let Some(effects) = effects.as_deref_mut()
                 && effects.holds_keyed(KEPT, KEPT_ART)
@@ -4941,7 +4958,14 @@ fn set_boon(
                 info!("spells: set 43's boon ends with a piece taken off");
                 effects.remove_last(KEPT, KEPT_ART);
             }
+            if ringed {
+                commands.entity(entity).remove::<RingsKept>();
+            }
             continue;
+        }
+        if !ringed {
+            crate::glad_rings::keep(&mut commands, entity);
+            commands.entity(entity).insert(RingsKept);
         }
         let Some(record) = arts
             .tables
