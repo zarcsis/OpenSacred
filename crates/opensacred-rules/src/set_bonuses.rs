@@ -553,6 +553,21 @@ pub const SENDS_AWAY: u32 = 0x1;
 pub const SPLIT_BITS: [u32; 6] = [0x2, 0x40, 0x80, 0x100, 0x200, 0x400];
 /// The least damage whose number such a bit splits (`0x5321AD`).
 pub const SPLIT_FROM: u32 = 10;
+/// The textures of the overlay that a split lights its struck creature with, by the bits of
+/// [`SPLIT_BITS`]: the states 16, 17, 18, 21, 20 and 19, in each its model drawn again as the stone
+/// skin's glow (`0x44AC76`, `0x44AC42`, `0x44AC0E`, `0x44ABDA`, `0x44ABA6`, `0x44AB72`;
+/// docs/re/sets.md, "The damage's two numbers").
+pub const SPLIT_SKINS: [&str; 6] = [
+    "FX_MULTITEXBASE02",
+    "FX_MULTITEXBASE03",
+    "FX_MULTITEXBASE06",
+    "FX_NOISE",
+    "FX_MULTITEXGLOW02",
+    "FX_MULTITEXGLOW01",
+];
+/// The seconds of a split's overlay, its timer `+0x68`, which the handler sets only where the
+/// struck creature's overlay state is 0 (`0x5321AD`–`0x532571`).
+pub const SPLIT_SKIN_SECONDS: f32 = 0.3;
 
 /// The two numbers of a blow's damage `damage` from an attacker of the stats' flags `flags`:
 /// `⌊9x/10⌋` and `⌊x/10⌋`, and the index in [`SPLIT_BITS`] of the first bit it holds; none below
