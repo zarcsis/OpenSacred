@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with capstone on 2026-10-17 (`tools/analysis/scripts/netscript_dump.py` checks the dispatch tables and reads the keyword resolvers; the handler widths below were read off their code).
 The record format is in [docs/02 §7](../02-data-formats.md#7-netscript-scripts); this document describes how the client reads it.
 Status: **confirmed** on the code and on all 2,203,278 records of the 20 trees, unless marked otherwise.
-Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repairs`, `ui`), `opensacred-data` (`netscript`, `tables`, `text`), `opensacred-formats` (`netscript`), `opensacred-game` (`carried`, `cinema`, `fades`, `frame`, `group_looks`, `icons`, `mercenaries`, `npcs`, `pictures`, `rewards`, `script_attacks`, `script_particles`, `scripts`, `talk`) and `opensacred-rules` (`drops`, `fight`, `minds`, `quests`, `rewards`, `shaddar`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repairs`, `ui`), `opensacred-data` (`netscript`, `tables`, `text`), `opensacred-formats` (`netscript`), `opensacred-game` (`carried`, `cinema`, `fades`, `fight`, `frame`, `group_looks`, `icons`, `mercenaries`, `npcs`, `pictures`, `rewards`, `script_attacks`, `script_particles`, `scripts`, `talk`) and `opensacred-rules` (`drops`, `fight`, `minds`, `quests`, `rewards`, `shaddar`, `ways`) (generated from the code's citations of this note).
 
 ## Record walker `FUN_00475680`
 

@@ -1417,7 +1417,7 @@ impl Mind {
     }
 
     /// Whether it holds `+0x200` bit `0x10`, deaf to its foes ([`Self::waits`],
-    /// [`Self::emerges`]).
+    /// [`Self::emerges`], [`Self::talks`]).
     pub fn deaf(&self) -> bool {
         self.deaf
     }
@@ -1429,6 +1429,13 @@ impl Mind {
     /// never meeting it (docs/re/fight.md, "Sides").
     pub fn emerges(&mut self) {
         self.deaf = true;
+    }
+
+    /// It talks with a hero, `on`, or its talk ends: the one talked to holds `+0x200` bit `0x10`
+    /// while the dialogue's window stands, from the talk's handler (`0x52AB70`; docs/re/netscript.md,
+    /// "The talk's start").
+    pub fn talks(&mut self, on: bool) {
+        self.deaf = on;
     }
 
     /// Its cast acts: the spells' executor clears `+0x200` bit `0x10` (`0x5293E4` calling
