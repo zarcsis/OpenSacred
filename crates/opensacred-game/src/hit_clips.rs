@@ -1,18 +1,13 @@
 //! The struck creature's hit clip over the clip in play (#3637; docs/re/fight.md, "The struck
 //! creature's hit clip"; docs/re/motions.md, "A clip over the clip in play"): a blow that leaves
-//! a creature alive, a hit or a miss (`fight::Struck`, the event 5's handler `0x534FAB`), and a
-//! knock above 10 (`making::hit_clip`, #3141) play its slot 175 once at three times the rate over
-//! the clip in play, as `0x593770` adds a Granny control after the creature's own: its weight
-//! from 0.25, 0.1 for a creature of the heroes' class struck by a blow, rising toward 1 over 10 s
-//! (`opensacred_rules::arts::hit_clip_weight`), the pose moved by it toward the hit clip's, the
-//! clip in play going on beneath it with its time and its hits; a clip started after it hides it
-//! as its blend rises. A blow plays none while the creature holds `+0x200` bit `0x10`, casting
-//! (`creature_casts::Casting`) or deaf (`opensacred_rules::minds::Mind::deaf`), is held by a
-//! knock or rides, nor on the hero but standing idle; else an NPC walking that a
-//! ranged weapon's shot strikes from farther than 300 stops instead (`0x5358E0`–`0x53594E`,
-//! **seen**, #3708, #4387). Two clips asked of a creature in one frame, the cannon's and the
-//! Daemon's blast's (`0x5178C9`, `0x5B1F6C`), are laid one over the other, the pose moved by
-//! `1 − (1 − w)²` (#3708).
+//! a creature alive (`fight::Struck`, `0x534FAB`) and a knock above 10 (`making::hit_clip`)
+//! play its slot 175 once at three times the rate, a Granny control of its own laid over the
+//! clip in play and the controls before it (`0x593770`, [`Control`], #4415), its weight rising
+//! from 0.25, 0.1 for the heroes' class (`opensacred_rules::arts::hit_clip_weight`); a clip
+//! started after it hides it by its own blend. None plays on a creature casting or deaf, held or
+//! riding, nor on the hero but standing idle; an NPC walking that a shot strikes from farther
+//! than 300 stops instead (`0x5358E0`–`0x53594E`, **seen**, #4387). Two asked in one frame, the
+//! cannon's and the Daemon's blast's (`0x5178C9`, `0x5B1F6C`), move the pose by `1 − (1 − w)²`.
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{HEROES_HIT_CLIP_WEIGHT, HIT_CLIP_RATE, HIT_CLIP_WEIGHT};
@@ -21,9 +16,6 @@ use opensacred_rules::minds::HEROES_CLASS;
 use crate::fight::Struck;
 use crate::frame::{Playing, Unpaused};
 use crate::game::AppState;
-
-/// How long a clip started after a hit clip takes to hide it, the creatures' clips' blend in.
-const HIDDEN_OVER: f32 = 0.25;
 
 /// A creature's hit clip asked this frame, with its weight at its start
 /// ([`opensacred_rules::arts::HIT_CLIP_WEIGHT`]) and how many were asked, each a control laid over
@@ -49,30 +41,96 @@ pub(crate) fn ask_clip(commands: &mut Commands, creature: Entity, weight: f32) {
 /// rather than play its hit clip (`0x5358E0`).
 const STOPS_FROM: f32 = 300.0;
 
-/// A hit clip playing over a creature's clip in play: its animation player and node, its weight
-/// at its start, the seconds since its start, the clip in play as it started, and the seconds
-/// since a clip started after it, which hides it.
-#[derive(Component, Debug)]
-struct Layered {
-    player: Entity,
-    node: AnimationNodeIndex,
-    start: f32,
-    layers: u8,
-    seconds: f32,
-    over: Option<AnimationNodeIndex>,
-    hidden: Option<f32>,
+/// A creature's hit clip's nodes in its animation graph, one for each control that plays at once
+/// ([`Control`]), and its clip.
+#[derive(Clone, Debug)]
+pub(crate) struct HitNodes {
+    /// The nodes, each of the clip, as many as have played at once.
+    nodes: Vec<AnimationNodeIndex>,
+    /// The hit clip, of the model's slot 175.
+    clip: Handle<AnimationClip>,
 }
 
-/// The weight a clip node takes in an animation graph whose other clips weigh `others` in all, so
-/// that the pose is theirs moved by the share `share` toward its own, as Granny lays a control of
-/// a weight below 1 over the pose so far (`0x10007420`): the graph normalises its clips' weights,
-/// so `share · others / (1 − share)`.
-fn layered_weight(share: f32, others: f32) -> f32 {
-    if share >= 1.0 {
-        f32::MAX
-    } else {
-        share.max(0.0) * others / (1.0 - share)
+impl HitNodes {
+    /// The nodes of `clip`, the first `first`, which the graph holds already.
+    pub(crate) fn new(first: AnimationNodeIndex, clip: Handle<AnimationClip>) -> Self {
+        Self {
+            nodes: vec![first],
+            clip,
+        }
     }
+
+    /// A node that none of the controls `busy` plays, one added to `graph` where all do, as each
+    /// call of `0x593770` adds a control however many play.
+    fn free(
+        &mut self,
+        busy: &[Control],
+        graph: &Handle<AnimationGraph>,
+        graphs: &mut Assets<AnimationGraph>,
+    ) -> Option<AnimationNodeIndex> {
+        if let Some(&node) = self
+            .nodes
+            .iter()
+            .find(|&&node| busy.iter().all(|control| control.node != node))
+        {
+            return Some(node);
+        }
+        let mut graph = graphs.get_mut(graph)?;
+        let root = graph.root;
+        let node = graph.add_clip(self.clip.clone(), 1.0, root);
+        self.nodes.push(node);
+        Some(node)
+    }
+}
+
+/// A hit clip's control playing over a creature's clip in play (`0x593770`).
+#[derive(Debug)]
+struct Control {
+    /// The node of the hit clip it plays.
+    node: AnimationNodeIndex,
+    /// Its weight at its start ([`HitClipAsked::weight`]).
+    start: f32,
+    /// The asks of one frame it lays ([`HitClipAsked::layers`]).
+    layers: u8,
+    /// The seconds since its start.
+    seconds: f32,
+    /// The clip in play as it started.
+    over: Option<AnimationNodeIndex>,
+    /// The last clip started after it, once its blend has begun to weigh.
+    hider: Option<AnimationNodeIndex>,
+    /// The share of it that the blends of the clips started after it leave shown, from 1.
+    shown: f32,
+}
+
+/// The hit clips' controls playing over a creature's clip in play, each laid over those started
+/// before it.
+#[derive(Component, Debug)]
+struct Layered {
+    /// The entity of the creature's animation player.
+    player: Entity,
+    /// The controls, the earliest first.
+    controls: Vec<Control>,
+}
+
+/// The weights of clip nodes laid in order over the pose of the graph's other clips, which weigh
+/// `others` in all, each moving the pose so far by its share of `shares` toward its own, as Granny
+/// lays each control of a weight below 1 over the pose so far (`0x10007420`): the graph
+/// normalises its clips' weights, so the node `i` weighs `T · s_i · ∏_{j>i} (1 − s_j)` and the
+/// others `T · ∏ (1 − s_j)`, `T = others / ∏ (1 − s_j)`; one share `s` weighs `s · others /
+/// (1 − s)`.
+fn laid_weights(shares: &[f32], others: f32) -> Vec<f32> {
+    let shares: Vec<f32> = shares
+        .iter()
+        .map(|share| share.clamp(0.0, 1.0 - f32::EPSILON))
+        .collect();
+    let rest: f32 = shares.iter().map(|share| 1.0 - share).product();
+    let whole = others / rest;
+    (0..shares.len())
+        .map(|i| {
+            let over: f32 = shares[i + 1..].iter().map(|share| 1.0 - share).product();
+            whole * shares[i] * over
+        })
+        .collect()
 }
 
 /// The share of the pose that `layers` controls of the weight `weight` each take, laid one over
@@ -163,9 +221,6 @@ pub(crate) fn ask(
     knock_held: Query<(), With<crate::knock_down::KnockHeld>>,
     arts: Query<&crate::making::Making, With<crate::making::Playing>>,
 ) {
-    // Not followed (#4415): in the original a second blow lays a second control over the first,
-    // the stop is at once, the casting counts from the action 4's start, and a later clip hides
-    // the hit clip by its own blend, not by [`HIDDEN_OVER`].
     for blow in blows.read() {
         let Ok((health, mind, casting, dies, body, walks)) = creatures.get(blow.target) else {
             continue;
@@ -211,7 +266,10 @@ pub(crate) fn ask(
         match blow_does(struck) {
             Some(Reaction::Stops) => {
                 debug!("hit clips: {} stops, shot from afar", blow.target);
-                commands.entity(blow.target).remove::<crate::npcs::Walk>();
+                commands
+                    .entity(blow.target)
+                    .remove::<crate::npcs::Walk>()
+                    .insert(crate::npcs::Halted);
             }
             Some(Reaction::Plays(weight)) => ask_clip(&mut commands, blow.target, weight),
             None => {}
@@ -219,19 +277,25 @@ pub(crate) fn ask(
     }
 }
 
-/// Starts each hit clip asked: its node's clip once from its start at three times the rate by the
-/// game's speed and its motion's own factor (`0x593770`), the hero's of its own clips and an NPC's
-/// of its graph, none where the model lacks the slot 175.
+/// Starts each hit clip asked as a control of its own over those playing: its node's clip once
+/// from its start at three times the rate by the game's speed and its motion's own factor
+/// (`0x593770`), the hero's of its own clips and an NPC's of its graph, a node added to the graph
+/// where every node plays ([`HitNodes::free`]); none where the model lacks the slot 175.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
 )]
 fn start(
     mut commands: Commands,
-    mut asked: Query<(Entity, &HitClipAsked, Option<&mut crate::npcs::Npc>)>,
+    mut asked: Query<(
+        Entity,
+        &HitClipAsked,
+        Option<&mut crate::npcs::Npc>,
+        Option<&mut Layered>,
+    )>,
     heroes: Query<(), With<crate::hero::Body>>,
-    (hero_clips, data, speed, factors): (
-        Option<Res<crate::hero::Clips>>,
+    (mut hero_clips, data, speed, factors): (
+        Option<ResMut<crate::hero::Clips>>,
         Option<Res<crate::npcs::Npcs>>,
         Res<crate::hero::GameSpeed>,
         Res<crate::motions::Factors>,
@@ -242,28 +306,37 @@ fn start(
     ),
     mut players: Query<(&mut AnimationPlayer, &AnimationTransitions)>,
 ) {
-    for (entity, asked, npc) in &mut asked {
+    for (entity, asked, npc, mut layered) in &mut asked {
         commands.entity(entity).remove::<HitClipAsked>();
         let layer = if heroes.contains(entity) {
             hero_clips
-                .as_deref()
-                .and_then(|clips| Some((clips.player?, clips.hit.clone()?)))
+                .as_deref_mut()
+                .and_then(crate::hero::Clips::hit_layer)
         } else {
-            npc.zip(data.as_deref()).and_then(|(mut npc, data)| {
-                crate::npcs::hit_layer(&mut npc, data, (&gltfs, &mut graphs))
+            npc.zip(data.as_deref()).and_then(|(npc, data)| {
+                crate::npcs::hit_layer(npc.into_inner(), data, (&gltfs, &mut graphs))
             })
         };
-        let Some((player_entity, (node, clip))) = layer else {
+        let Some((player_entity, graph, hit)) = layer else {
             continue;
         };
         let Ok((mut player, transitions)) = players.get_mut(player_entity) else {
             continue;
         };
-        let rate = speed.0 * HIT_CLIP_RATE * factors.of(&clip);
+        let playing = layered
+            .as_deref()
+            .filter(|layered| layered.player == player_entity)
+            .map_or(&[][..], |layered| layered.controls.as_slice());
+        let Some(node) = hit.free(playing, &graph, &mut graphs) else {
+            continue;
+        };
+        let rate = speed.0 * HIT_CLIP_RATE * factors.of(&hit.clip);
         debug!(
             "hit clips: {entity}'s hit clip over its clip in play from the weight {} at the rate \
-             {rate}, {} laid",
-            asked.weight, asked.layers
+             {rate}, {} laid, over {} playing",
+            asked.weight,
+            asked.layers,
+            playing.len()
         );
         player
             .start(node)
@@ -271,21 +344,32 @@ fn start(
             .set_speed(rate)
             .set_weight(0.0)
             .replay();
-        commands.entity(entity).insert(Layered {
-            player: player_entity,
+        let control = Control {
             node,
             start: asked.weight,
             layers: asked.layers,
             seconds: 0.0,
             over: transitions.get_main_animation(),
-            hidden: None,
-        });
+            hider: None,
+            shown: 1.0,
+        };
+        match layered.as_deref_mut() {
+            Some(layered) if layered.player == player_entity => layered.controls.push(control),
+            _ => {
+                commands.entity(entity).insert(Layered {
+                    player: player_entity,
+                    controls: vec![control],
+                });
+            }
+        }
     }
 }
 
-/// Lays each hit clip over its creature's clip in play at each frame, its share of the pose
-/// rising from its weight at its start ([`opensacred_rules::arts::hit_clip_weight`]) and hidden
-/// as a clip started after it blends in; it ends with its clip, or once hidden.
+/// Lays each hit clip's control over its creature's clip in play at each frame, over those started
+/// before it, its share of the pose rising from its weight at its start
+/// ([`opensacred_rules::arts::hit_clip_weight`]); a clip started after it hides it as that clip
+/// blends in, its weight rising from 0 to 1 over its own blend. A control ends with its clip, or
+/// once hidden.
 fn lay(
     mut commands: Commands,
     time: Res<Time>,
@@ -293,35 +377,56 @@ fn lay(
     mut players: Query<(&mut AnimationPlayer, &AnimationTransitions)>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut layer) in &mut layered {
-        let Ok((mut player, transitions)) = players.get_mut(layer.player) else {
+    for (entity, mut layered) in &mut layered {
+        let Ok((mut player, transitions)) = players.get_mut(layered.player) else {
             commands.entity(entity).remove::<Layered>();
             continue;
         };
-        layer.seconds += dt;
-        if transitions.get_main_animation() != layer.over {
-            layer.hidden = Some(layer.hidden.map_or(0.0, |hidden| hidden + dt));
-        }
-        let shown = layer
-            .hidden
-            .map_or(1.0, |hidden| (1.0 - hidden / HIDDEN_OVER).max(0.0));
-        let finished = player
-            .animation(layer.node)
-            .is_none_or(bevy::animation::ActiveAnimation::is_finished);
-        if finished || shown <= 0.0 {
-            player.stop(layer.node);
+        let main = transitions.get_main_animation();
+        let main_weight = main
+            .and_then(|main| player.animation(main))
+            .map_or(0.0, bevy::animation::ActiveAnimation::weight);
+        layered.controls.retain_mut(|control| {
+            control.seconds += dt;
+            if main != control.over {
+                if control.hider == main {
+                    control.shown = control.shown.min(1.0 - main_weight);
+                } else {
+                    // A clip started this frame weighs 1 until `advance_transitions` gives it its
+                    // blend's share, from the next frame on.
+                    control.hider = main;
+                }
+            }
+            let finished = player
+                .animation(control.node)
+                .is_none_or(bevy::animation::ActiveAnimation::is_finished);
+            let ends = finished || control.shown <= 0.0;
+            if ends {
+                player.stop(control.node);
+            }
+            !ends
+        });
+        if layered.controls.is_empty() {
             commands.entity(entity).remove::<Layered>();
             continue;
         }
         let others: f32 = player
             .playing_animations()
-            .filter(|&(&node, _)| node != layer.node)
+            .filter(|&(&node, _)| layered.controls.iter().all(|control| control.node != node))
             .map(|(_, active)| active.weight())
             .sum();
-        let one = opensacred_rules::arts::hit_clip_weight(layer.start, layer.seconds);
-        let share = layered_share(one, layer.layers) * shown;
-        if let Some(active) = player.animation_mut(layer.node) {
-            active.set_weight(layered_weight(share, others));
+        let shares: Vec<f32> = layered
+            .controls
+            .iter()
+            .map(|control| {
+                let one = opensacred_rules::arts::hit_clip_weight(control.start, control.seconds);
+                layered_share(one, control.layers) * control.shown
+            })
+            .collect();
+        for (control, weight) in layered.controls.iter().zip(laid_weights(&shares, others)) {
+            if let Some(active) = player.animation_mut(control.node) {
+                active.set_weight(weight);
+            }
         }
     }
 }
@@ -349,14 +454,123 @@ mod tests {
     fn a_layered_clip_moves_the_pose_by_its_share() {
         // Against others of 1 in all, a share of 0.25 weighs a third, so that a value of the
         // others' 0 and its 1 blends to 0.25, as the graph's normalised blend gives it.
-        let weight = layered_weight(0.25, 1.0);
+        let weight = laid_weights(&[0.25], 1.0)[0];
         assert!((weight - 1.0 / 3.0).abs() < 1e-6);
         assert!((weight / (1.0 + weight) - 0.25).abs() < 1e-6);
         // Two others fading across each other weigh 1.5 in all.
-        let weight = layered_weight(0.1, 1.5);
+        let weight = laid_weights(&[0.1], 1.5)[0];
         assert!((weight / (1.5 + weight) - 0.1).abs() < 1e-6);
-        assert_eq!(layered_weight(0.0, 1.0), 0.0);
-        assert_eq!(layered_weight(1.0, 1.0), f32::MAX);
+        assert_eq!(laid_weights(&[0.0], 1.0), [0.0]);
+        assert!(laid_weights(&[1.0], 1.0)[0] > 1e6);
+        assert!(laid_weights(&[], 1.0).is_empty());
+    }
+
+    #[test]
+    fn a_later_control_is_laid_over_the_pose_an_earlier_one_moved() {
+        // The first moves the others' pose by 0.3, the second that pose by 0.2: the first keeps
+        // 0.3 · 0.8 of the pose, the second 0.2, the others 0.7 · 0.8.
+        let weights = laid_weights(&[0.3, 0.2], 1.5);
+        let whole = 1.5 + weights[0] + weights[1];
+        assert!((weights[0] / whole - 0.3 * 0.8).abs() < 1e-6);
+        assert!((weights[1] / whole - 0.2).abs() < 1e-6);
+        assert!((1.5 / whole - 0.7 * 0.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_clip_started_after_a_control_hides_it_by_its_own_blend() {
+        use bevy::animation::transition::advance_transitions;
+        use bevy::ecs::system::RunSystemOnce;
+        use std::time::Duration;
+        let node = AnimationNodeIndex::new;
+        let hit = node(5);
+        let mut world = World::new();
+        world.insert_resource(Time::<()>::default());
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions.play(&mut player, node(0), Duration::ZERO);
+        player.start(hit).set_weight(0.0);
+        let player = world.spawn((player, transitions)).id();
+        let creature = world
+            .spawn(Layered {
+                player,
+                controls: vec![Control {
+                    node: hit,
+                    start: 0.25,
+                    layers: 1,
+                    seconds: 0.0,
+                    over: Some(node(0)),
+                    hider: None,
+                    shown: 1.0,
+                }],
+            })
+            .id();
+        let frame = |world: &mut World, seconds: f32| {
+            world
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_secs_f32(seconds));
+            world.run_system_once(advance_transitions).ok();
+            world.run_system_once(lay).ok();
+        };
+        let shown = |world: &World| {
+            world
+                .get::<Layered>(creature)
+                .and_then(|layered| layered.controls.first())
+                .map(|control| control.shown)
+        };
+        frame(&mut world, 0.0);
+        let weight = world
+            .get::<AnimationPlayer>(player)
+            .and_then(|player| player.animation(hit))
+            .map(bevy::animation::ActiveAnimation::weight);
+        assert!(weight.is_some_and(|weight| (weight - 1.0 / 3.0).abs() < 1e-6));
+        // The idle gives way to another clip over a second: the hit clip is shown as the other
+        // is not yet, and hidden once it is.
+        let mut players = world.query::<(&mut AnimationPlayer, &mut AnimationTransitions)>();
+        if let Ok((mut animations, mut transitions)) = players.get_mut(&mut world, player) {
+            transitions.play(&mut animations, node(1), Duration::from_secs(1));
+        }
+        frame(&mut world, 0.0);
+        assert_eq!(shown(&world), Some(1.0));
+        frame(&mut world, 0.25);
+        assert!(shown(&world).is_some_and(|shown| (shown - 0.75).abs() < 1e-4));
+        frame(&mut world, 0.25);
+        assert!(shown(&world).is_some_and(|shown| (shown - 0.5).abs() < 1e-4));
+        frame(&mut world, 0.6);
+        assert!(world.get::<Layered>(creature).is_none());
+        assert!(
+            world
+                .get::<AnimationPlayer>(player)
+                .is_some_and(|player| player.animation(hit).is_none())
+        );
+    }
+
+    #[test]
+    fn a_blow_takes_a_node_no_control_plays_and_adds_one_where_all_do() {
+        let mut graphs = Assets::<AnimationGraph>::default();
+        let (graph, first) = AnimationGraph::from_clip(Handle::default());
+        let graph = graphs.add(graph);
+        let mut hit = HitNodes::new(first, Handle::default());
+        let control = |node| Control {
+            node,
+            start: 0.25,
+            layers: 1,
+            seconds: 0.0,
+            over: None,
+            hider: None,
+            shown: 1.0,
+        };
+        assert_eq!(hit.free(&[], &graph, &mut graphs), Some(first));
+        let second = hit.free(&[control(first)], &graph, &mut graphs);
+        assert!(second.is_some_and(|second| second != first));
+        let Some(second) = second else { return };
+        // The first's control ended: its node plays the next.
+        assert_eq!(
+            hit.free(&[control(second)], &graph, &mut graphs),
+            Some(first)
+        );
+        let third = hit.free(&[control(first), control(second)], &graph, &mut graphs);
+        assert!(third.is_some_and(|third| third != first && third != second));
+        assert_eq!(hit.nodes.len(), 3);
     }
 
     #[test]
