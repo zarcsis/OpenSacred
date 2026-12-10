@@ -8,6 +8,7 @@ use opensacred_data::netscript::{Function, Operand};
 use super::*;
 
 mod arming;
+mod posing;
 
 #[test]
 fn a_left_hands_weapon_of_no_ranged_kind_moves_right_where_its_model_lacks_the_socket() {

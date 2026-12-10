@@ -9237,6 +9237,7 @@ fn spawn(
             crowd::InTheWay::of(record_flags, word, level),
             mind,
             arrows::Size(placement.size),
+            models::Unposed,
         ));
         // A horse, of its class (`+0x400`, 1 where none, #2299).
         if placement.class == HORSES_CLASS {
@@ -9947,6 +9948,27 @@ pub fn retexture(
             }
         };
         material.0 = handle;
+    }
+}
+
+/// Takes [`models::Unposed`] off each NPC whose animation player [`animate`] gave its graph in an
+/// earlier frame, as Bevy animates a graph from the frame after the one it is added in, and off
+/// one whose model spawned with no animation player.
+pub fn posed(
+    mut commands: Commands,
+    npcs: Query<(Entity, &Npc, Has<models::Spawned>), With<models::Unposed>>,
+    children: Query<&Children>,
+    players: Query<(), With<AnimationPlayer>>,
+) {
+    for (entity, npc, spawned) in &npcs {
+        let still = || {
+            !children
+                .iter_descendants(entity)
+                .any(|entity| players.contains(entity))
+        };
+        if npc.player.is_some() || spawned && still() {
+            commands.entity(entity).remove::<models::Unposed>();
+        }
     }
 }
 
@@ -11937,6 +11959,15 @@ struct Remakes(Box<Placement>);
 #[derive(Component)]
 struct Remade;
 
+/// Takes `old` away as `made` is made again in its place ([`Remade`]), its look lingering until
+/// `made`'s model shows (`models::linger`).
+fn made_again(commands: &mut Commands, old: Entity, made: Entity) {
+    commands.entity(old).insert(Remade);
+    commands.queue(move |world: &mut bevy::prelude::World| {
+        models::linger(world, old, Some(made));
+    });
+}
+
 /// The play's `RegionChange`s, in order, that the creatures in the world take
 /// ([`region_changes`]).
 #[derive(Resource, Default)]
@@ -12067,7 +12098,7 @@ fn region_changes(
                 commands.entity(made).insert(Remakes(Box::new(placement)));
             }
         }
-        commands.entity(entity).insert(Remade).despawn();
+        made_again(&mut commands, entity, made);
         streamer.disown(entity);
         streamer.adopt(&mut commands, sector, made);
     }
@@ -13486,7 +13517,7 @@ fn morph(
                     commands.entity(made).insert(Remakes(Box::new(placement)));
                 }
             }
-            commands.entity(entity).insert(Remade).despawn();
+            made_again(&mut commands, entity, made);
             streamer.disown(entity);
             streamer.adopt(&mut commands, sector, made);
         }
@@ -17594,7 +17625,7 @@ impl Plugin for NpcsPlugin {
                     script_healths,
                     (hero_riding, place).chain(),
                     rearm,
-                    animate,
+                    (posed, animate).chain(),
                     door_clips,
                     (take_steps, take_hero_steps, cinema_holds).chain(),
                     (walk, carry_riders).chain(),

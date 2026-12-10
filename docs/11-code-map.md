@@ -333,6 +333,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/npc_time.rs`: An NPC's clips at its time's factor
 - `crates/opensacred-game/src/npcs.rs`: The NPCs and objects that the scripts place
 - `crates/opensacred-game/src/npcs/tests/arming.rs`: Tests of how a creature is armed by the `MakeGroup` rules and by the general maker
+- `crates/opensacred-game/src/npcs/tests/posing.rs`: Tests of how an NPC's model waits
 - `crates/opensacred-game/src/options.rs`: The options window
 - `crates/opensacred-game/src/opus.rs`: The game's sound
 - `crates/opensacred-game/src/order.wesl`: The original's order of drawing as depth
