@@ -7869,6 +7869,21 @@ fn a_call_to_fight_in_mid_shot_raises_the_chain_once_until_the_next_update() {
 }
 
 #[test]
+fn a_strike_of_a_marks_bit_0x80_in_mid_shot_raises_the_chain_once_until_the_next_update() {
+    // No group needed: the bat's strike at an archer alone.
+    let mut mind = Mind::new(Spot::default(), 0x1, (false, true), None, SPEEDS, (75, 2));
+    assert!(mind.struck_mid_shot());
+    assert!(!mind.struck_mid_shot());
+    assert!((mind.chain() - 1.1).abs() < 1e-6);
+    // A group's call in the same update finds it raised already.
+    mind.group = Some(4);
+    assert!(!mind.called_mid_shot(4));
+    mind.begins_update();
+    assert!(mind.struck_mid_shot());
+    assert!((mind.chain() - 1.2).abs() < 1e-6);
+}
+
+#[test]
 fn the_sides_make_two_creatures_hostile_by_the_table_and_the_spider() {
     // A peaceful creature of a side friendly to the heroes, 3 or 7, and a hostile one of 2 are
     // hostile both ways; two of a side are friends, as are the sides 0 and 6 of every side but

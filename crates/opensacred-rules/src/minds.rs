@@ -1616,7 +1616,15 @@ impl Mind {
     /// shots' chain 0.1 faster while below 1.7, at most once until its next update; whether it
     /// took the call, whose foe its playing shot then aims at.
     pub fn called_mid_shot(&mut self, group: u32) -> bool {
-        if self.group != Some(group) || self.called {
+        self.group == Some(group) && self.struck_mid_shot()
+    }
+
+    /// Struck while its shot plays by an attacker whose mark has the bit `0x80`, which sends it to
+    /// the AI's state 8 (`0x535AC6`–`0x535B36`): its decision raises its shots' chain as a call
+    /// does ([`Self::called_mid_shot`]), at most once until its next update (`0x4DC51A`;
+    /// docs/re/fight.md, "The shots' chain"); whether it rose.
+    pub fn struck_mid_shot(&mut self) -> bool {
+        if self.called {
             return false;
         }
         self.called = true;
@@ -6563,14 +6571,16 @@ pub fn attack_ends(at_once: bool, ends: bool, alive: bool, asked: bool) -> bool 
     at_once || ends || !alive || !asked
 }
 
-// Not followed (#4404): the original raises the chain also by the awake idle handler of a creature
-// of flags bit 2, by a strike from an attacker of mark bit `0x80` and by a shot's start beyond
-// 1,000, and sets it back at a decision in another action (`0x4DC5B5`).
+// Not followed (#4921): the original sets the chain back at a decision of the AI's state 8 in the
+// walk's end (`0x4DC5B5`).
+// Not followed (#4922): a dryad's far art whose shot starts beyond 1,000 may raise it (`0x4DCE48`).
 /// The chain of an archer's shots (`+0x210`; docs/re/fight.md, "The shots' chain"): the factor
 /// of a shot's speed as the shot starts (`0x4DCCFD`), 1 as the creature is made (`0x52DFB6`),
-/// raised by a call to fight that reaches it in mid-shot and set back by its melee, never by a
-/// shot itself (#3313). The hero's strikes keep its attack speed: its `+0x210` stays 1 in the
-/// original, its button held or clicked (#704).
+/// raised by a call to fight or a strike of a mark's bit `0x80` that reaches it in mid-shot and
+/// set back by its melee, never by a shot itself (#3313). The awake idle handler's join raises it
+/// too (`0x544303`), which reaches no archer of the campaign; the shot's start beyond 1,000
+/// (`0x4DCE48`) no shot of the game but a dryad's art (#4922). The hero's strikes keep its attack
+/// speed: its `+0x210` stays 1 in the original, its button held or clicked (#704).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Chain {
     factor: f32,
