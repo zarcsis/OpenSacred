@@ -5424,13 +5424,21 @@ fn a_right_hand_holds_a_weapon_by_its_own_socket_but_the_ogres_and_the_guards_by
 }
 
 #[test]
-fn an_emerging_clip_starts_and_ends_at_the_worlds_ticks_alone() {
+fn a_standing_actions_clip_starts_and_ends_at_the_worlds_ticks_alone() {
+    // The emerging clip, a script's `PlayAnim`, a parry and a fidget, in the standing action's
+    // sub-states `0x65` and `0x66`; a creature's art's clip in any frame.
     let mut tick = WorldTick::default();
     let emerging = ScriptClip::emerging();
-    let scripts = ScriptClip::new(EMERGING, 1);
-    assert!(!emerging.turns(&tick) && scripts.turns(&tick));
+    let standing = [
+        ScriptClip::emerging(),
+        ScriptClip::played(150, 2),
+        ScriptClip::parry(53),
+        ScriptClip::fidget(80),
+    ];
+    let art = ScriptClip::art(84, false, None);
+    assert!(standing.iter().all(|clip| !clip.turns(&tick)) && art.turns(&tick));
     tick.seconds = Some(0.1);
-    assert!(emerging.turns(&tick) && scripts.turns(&tick));
+    assert!(standing.iter().all(|clip| clip.turns(&tick)) && art.turns(&tick));
     // A save keeps it to the ticks; an older save's clip has none.
     let moment = crate::doings::Moment::default();
     let saved = crate::doings::Saves::saved(&emerging, &moment).expect("its saved form");
