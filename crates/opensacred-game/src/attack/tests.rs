@@ -474,6 +474,28 @@ fn a_left_click_on_a_hostile_creature_sends_the_hero_at_it_while_the_button_is_h
 }
 
 #[test]
+fn a_hero_holding_the_bit_0x10_loses_its_click_on_a_foe() {
+    // docs/re/ai.md, "The bit `0x10` of `+0x200`": the event 7 is dropped, not kept.
+    let (mut app, hero, foe) = aiming(true);
+    app.world_mut().entity_mut(hero).insert(crate::hero::Deaf);
+    click(&mut app, true, true);
+    assert!(app.world().get::<Attack>(hero).is_none());
+    // The press went to no walk either.
+    assert!(app.world().resource::<Aim>().0);
+    // An attack under way keeps on, its target the same: a press on the ground ends it no more.
+    app.world_mut()
+        .entity_mut(hero)
+        .remove::<crate::hero::Deaf>();
+    click(&mut app, true, true);
+    app.world_mut().entity_mut(hero).insert(crate::hero::Deaf);
+    app.world_mut()
+        .insert_resource(crate::under_cursor::UnderCursor(None));
+    click(&mut app, true, true);
+    let attack = app.world().get::<Attack>(hero).expect("its attack");
+    assert_eq!((attack.target, attack.ends), (Some(foe), false));
+}
+
+#[test]
 fn the_heros_melee_comes_on_at_a_foe_on_another_level_and_strikes_on_its_level() {
     // docs/re/fight.md, "Across a building's levels": the melee strikes on its target's layer and
     // floor alone, else it comes on, its walk onto the target's level, through the door (#4379).

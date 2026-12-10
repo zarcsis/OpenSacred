@@ -790,13 +790,14 @@ fn unmark_moved(mut pack: ResMut<Pack>) {
 /// hero's to take, and the hero walks to it; any press ends the last such order. An item still in
 /// flight is picked where it flies, as the original picks among the rectangles drawn in the frame
 /// (#1647).
+/// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 pub(crate) fn pick(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
     aim: Res<Aim>,
     items: Query<&GlobalTransform, With<Lying>>,
-    mut heroes: Query<(Entity, &mut Body)>,
+    mut heroes: Query<(Entity, &mut Body), Without<crate::hero::Deaf>>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;

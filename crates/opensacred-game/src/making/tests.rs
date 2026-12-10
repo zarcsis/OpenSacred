@@ -548,3 +548,20 @@ fn the_clip_in_play_lasts_its_seconds_at_its_speed() {
     let idle = AnimationTransitions::new();
     assert_eq!(in_play((&player, &idle), Some(&graph), &animations), None);
 }
+
+#[test]
+fn a_spell_holds_the_bit_0x10_until_its_act_and_an_art_by_its_own_runs() {
+    // docs/re/arts.md, "A click during the cast" and "A walk while an art plays".
+    let target = Entity::PLACEHOLDER;
+    let mut cast = Playing {
+        style: Style::Cast(154),
+        ..Playing::stand_in(target)
+    };
+    assert!(cast.holds_bit(2));
+    cast.struck = 1;
+    assert!(!cast.holds_bit(2));
+    let mut bite = Playing::stand_in(target);
+    assert!(!bite.holds_bit(1030) && bite.holds_bit(1010));
+    bite.struck = 1;
+    assert!(bite.holds_bit(1030));
+}

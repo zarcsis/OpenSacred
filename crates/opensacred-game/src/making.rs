@@ -310,6 +310,17 @@ impl Playing {
         arts::click_taken(self.acted)
     }
 
+    /// Whether its maker, making `art`, holds `+0x200` bit `0x10` now: an art's by
+    /// [`arts::walk_lost`], a spell's from its cast's start to its act (`0x51D3CD`–`0x51D3E9`;
+    /// docs/re/arts.md, "A click during the cast"; **estimate**: the original's clears it within a
+    /// tick or two of the act, at a place not read).
+    pub(crate) fn holds_bit(&self, art: u16) -> bool {
+        match self.style {
+            Style::Cast(_) => self.struck == 0,
+            _ => arts::walk_lost(art, self.struck),
+        }
+    }
+
     /// Its clip, none for a loaded save's art until its clip plays again.
     pub(crate) fn clip(&self) -> Option<&Handle<AnimationClip>> {
         self.clip.as_ref()
@@ -2028,7 +2039,7 @@ fn make(
         // docs/re/arts.md, "The click after the act").
         if body.ordered() {
             let flight_holds = leaps.contains(hero) && playing.style != Style::Panther;
-            if arts::walk_lost(making.art, playing.struck) || flight_holds {
+            if playing.holds_bit(making.art) || flight_holds {
                 body.stop();
             } else if tick.seconds.is_some() {
                 info!("making: a walk takes the action from {}", making.art);
