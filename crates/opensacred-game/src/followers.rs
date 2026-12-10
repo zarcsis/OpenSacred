@@ -1345,7 +1345,8 @@ pub(crate) fn rise_with(world: &mut World, hero: Entity, level: u32) {
 /// `0x100`, nor the Vampiress's guarding bat, which takes her strikes on itself instead (`+0x260`
 /// bit 2, #4103). One of the flag 4 of a script's spell near its master it stops and wakes
 /// instead (`opensacred_rules::minds::escort_woken`), so that a healer walking by its master
-/// heals it at once.
+/// heals it at once. None while the master makes an art that sets its `+0x200` bit `0x10`
+/// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
 fn answer_strikes(
     mut commands: Commands,
     mut hits: MessageReader<crate::fight::Hit>,
@@ -1353,9 +1354,16 @@ fn answer_strikes(
     places: Query<&GlobalTransform>,
     foes: Query<(), (With<Mind>, Without<Dies>)>,
     mut followers: Query<(Entity, &mut Mind, &mut Follower), Without<Dies>>,
+    arts: Query<&crate::making::Making, With<crate::making::Playing>>,
 ) {
     for hit in hits.read() {
         if hit.attacker == hit.target || !foes.contains(hit.attacker) {
+            continue;
+        }
+        if arts
+            .get(hit.target)
+            .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
+        {
             continue;
         }
         let Ok(master) = places.get(hit.target).map(GlobalTransform::translation) else {
@@ -1576,6 +1584,20 @@ mod tests {
         assert_eq!(foe(busy), Some(hero));
         assert_eq!(foe(escort), None);
         assert_eq!(foe(bat), None);
+        // Struck while she makes the Seraphim's 1018, which sets her bit `0x10`, they answer not.
+        world.get_mut::<Mind>(free).unwrap().called_off();
+        world.entity_mut(hero).insert((
+            crate::making::Making {
+                art: 1018,
+                target: goblin,
+                point: None,
+                level: None,
+            },
+            crate::making::Playing::stand_in(goblin),
+        ));
+        world.write_message(hit(goblin, hero));
+        world.run_system_once(answer_strikes).unwrap();
+        assert_eq!(world.get::<Mind>(free).unwrap().foe(), None);
     }
 
     #[test]
