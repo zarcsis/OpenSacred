@@ -393,8 +393,9 @@ pub struct Struck {
     pub shooter: Option<Entity>,
 }
 
-/// A blow of the hero's that its struck one lives through, a miss too, after the open wound's
-/// rolls, where the hero holds a set's flag that acts on such blows (the event 5's handler, from
+/// A hit of the hero's of any kind that its struck one lives through, a miss, an arrow, an art's
+/// strike, an effect's object's and an effect's tick among them, after the open wound's rolls,
+/// where the hero holds a set's flag that acts on such hits (the event 5's handler, from
 /// `0x53533D`; docs/re/sets.md, "The blows' fireball and bolts"): the hero, the struck one, its
 /// level, its spells' damage multipliers, which the blow's objects take, and whether it is the
 /// strike of an effect's object ([`Hit::object`]).
