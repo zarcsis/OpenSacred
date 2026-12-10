@@ -22,3 +22,59 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
   the goblin at 0,−6 landed at 4133,2640 and the one at +6,0 at 4151,2657, 17 and 18 cells from the hero, who did not move, the teleport's sight showing at the goblin; neither goblin held a combat art.
 
 The claims it bears: docs/re/sets.md, "Set 46's teleport".
+
+## Set 55's form on a Daemon
+
+**Seen** 2026-12-10 for #4794 under the driver of #448:
+- the setup: a Daemon's new game on bronze under the god mode, at 4125,2655 at 12:00 with the clock stopped; his 1097 at the level 1;
+  the ten pieces 7744 to 7753 put on by the driver's `wear` (the slots 0, 15, 1, 5, 4, 2, 16, 3, 12 and 13);
+  from a second Frida session his effects' list and the objects 1014 read every 50 to 200 ms, and a slot emptied through the original's equip `0x555E00`, called at the end of his stats' update `0x562730`;
+- the traces: the recomputation `0x5796A0`, the adder `0x582D50`, the maker `0x5FBA40`, the take-off `0x5888F0`, the form's block at `0x563C78` and the loss's at `0x57C251`;
+- at nine pieces the stats' `+0x148` read `0x1000`, at ten `0x40001000`;
+- after the tenth piece's recomputation the next update reached `0x563C78`: one 1014 made by `0x5FBA40(1014, his place, 0, 0, 0)`, then the effects 3 and 1 of 0.35 keyed by `0x4321` and the effect 7 of 90 keyed by 1097, its whole value the 1014's id and its values' first word `0x1234`, each for 1,000,000 s; no effect 60;
+  his `arts` gave 1097 the level 1 and the bonus 3;
+- his stats at nine and at ten pieces: `A`'s multiplier 1.74 and 2.09, `D`'s 1.55 both times, the physical resistance 44.05 and 134.05;
+- the frames showed a white crest of rays over his head and white ribbons winding about his body;
+- the slot 3 emptied: in that frame the recomputation reached `0x57C251` and took off the keys 1097 and `0x4321`; the 1014's `+0x14` read `0x12` within 0.15 s, the list was empty 0.3 s after, the bit clear and the count 9; the frames showed him plain;
+- the piece put back by `wear`: the form came again within a second, with a new 1014;
+- 1098 learnt (`arts learn 1098 1`, `arts ready`) and made on himself (`arts make 1098 1`), the ten pieces worn: at the cast's first run, with its two objects 791, the take-off of the keys 1100, 1099, 1098, 1097, 1094 and `0x4321` in turn, and the set's 1014 ended;
+  2.3 s later, with no take-off at the act, the act's 1014, orange, the effect 53 (its whole value 4, its value 0.871, the kind `0x100`) and the effect 60 (its whole value the new 1014's id) keyed by `0x4321`, and the effect 8 of 90 keyed by 1098, each for 48 s;
+  `0x563C78` was not reached during the cast; 48.1 s after the act, 0.2 s after the cast's effects and its 1014 ended, it was, with a new 1014 and the set's three effects.
+
+The claims it bears: docs/re/sets.md, "Set 55's form"; docs/re/arts.md, "The Daemon's" (the forms' take-off).
+
+## Set 64's bolts and set 61's fireball at a held goblin
+
+**Seen** 2026-12-10 for #4796 under the driver of #448, with the Daemon of the entry above, set 55's pieces taken off:
+- four goblin warriors 76 of level 1 made hostile and immortal at +2,0, +5,+4, −4,+3 and +1,−5 of 4125,2655 and held still by the driver's `hold` for 150 s; the hero's blows by left clicks on the goblin at 4128,2655, three cells off;
+- each set's weapon and its three rings made by the original's maker `0x5FB530` from the second session, the rings put into the weapon's three sockets by `0x5BFF60` and the weapon into the slot 13 by `0x555E00`;
+- set 64, the weapon 7704 and the rings 7705 to 7707: the count 4, `+0x154 + 64` 7, the stats' `+0x148` `0x20A00000`;
+  the probes: `0x53559C` (the roll passed), `0x5356F9` with the length `d`, `0x5357A5` with the direction, the fan's step and the bolts left, `0x53583D` with the caster's id, the bolt's hit block `0x5B097E`, and the driver's `strike`; the 1159s and the creatures sampled every 50 ms;
+- in 41 strikes logged the roll passed 7 times; each time `d` read 0 and the direction (0, 0, 0), and three 1159 were made by `0x5FBA40(1159, the goblin's place, 0, 0, 0)`, their caster the hero;
+- each 1159 lived some 1.32 s, its place within some 18 of the hero's; `0x5B097E` was never reached, and every strike logged was a blow of the hero's;
+- the frames showed a large white crackling ball of lightning at the hero's right hand, following the swing, gone within a second and a half;
+- set 61, the weapon 7692 and the rings 7693 to 7695: the count 4, `+0x154 + 61` 7, the stats' `+0x148` `0x6000000`;
+  the probes: `0x53537A` (the roll passed), `0x53549D` with the direction, `0x535528` with the caster's id, the fireball's hit `0x5AC015` with its id and type, the maker and the driver's `strike`; the 778s sampled every 50 ms;
+- in two series of 56 and 44 strikes logged the roll passed 3 times each; each made a 778 by `0x5FBA40(778, the goblin's place, 0, 1, 0)`, the direction (0.667, 0.745, −0.012), the unit line from the hero to the goblin, its caster the hero;
+- in the second series the hit `0x5AC015` came 0.235, 0.235 and 0.385 s after the makings, each with a strike of the hero's on the goblin in the same frame;
+- the frames showed a fireball leaving the hero's raised hand, flying to the goblin and bursting on it.
+
+The claims it bears: docs/re/sets.md, "The blows' fireball and bolts".
+
+## Set 43's rings on a Gladiator
+
+**Seen** 2026-12-10 for #4888 under the driver of #448:
+- the setup: a Gladiator's new game on bronze under the god mode, at 4125,2655 at 12:00 with the clock stopped; his arts 1059 alone, 1015 not learnt;
+  the six pieces 7648 to 7653 put on by the driver's `wear` (the slots 0, 15, 1, 2, 16 and 3); from a second Frida session his effects' list and the objects 835, 836 and 842 read every 50 to 100 ms, and the slot 3 emptied through `0x555E00` as above;
+- the traces: the adder `0x582D50`, the maker `0x5FBA40`, the take-off `0x5888F0`, the taker's case 40 at `0x586EAF` and its 1015 branch at `0x5871A1`, and 842's start at `0x78F192` with the object's value and seconds and the event's `+0x2C`, `+0x30` and `+0x3C`, and past its renewal at `0x78F1BD`;
+- his stats by the driver's `stats`: without the set `A`'s and `D`'s multipliers 1 and 1; at five pieces 1 and 1.15, the stats' `+0x148` `0x800000`; at six `0x820000`, and 1.7 and 1.85;
+- the sixth piece's recomputation: one 842 made by `0x5FBA40(842, his place, 0, 1, 0)`, its start taking the event's `+0x2C` 2.5, `+0x30` 0 and `+0x3C` 1015, and the effect 40 of 1.5 s keyed by 1015, its whole value the 842's id;
+- then every 0.9 to 1.02 s the taker's case 40 and its 1015 branch, and 842's start with `+0x2C` 2.5, `+0x30` 1 and `+0x3C` 1015, the 842's seconds read 2.5, 5, 7.5 and on to 177.5 at the seventieth renewal, 68 s after the making; no other 842 was made and no other effect added meanwhile;
+- the frames showed a pale blue and white disc of rings flat under him, its rings pulsing outward; walking, the disc went with him, the 842's place his at every sample;
+- `arts learn 1015 1` gave 1015 the level 1 and the bonus 8 from his items, and the multipliers became 3.3 and 3.45;
+- `arts ready`, then `arts make 1015 1` with the six pieces: in the next 10 s no effect added, no object made, the effect 40 alone in his list;
+- the slot 3 emptied: the recomputation's `0x582D50(40, 0, 0, 0, 1015, …)` in that frame, the taker's case 40 0.12 s later, the 842's `+0x14` `0x12` within 0.35 s, his list empty; the count 5, `+0x148` `0x800000`, the multipliers 1 and 1.15;
+- `arts ready`, then `arts make 1015 1` with five pieces: an 803 at the order, and 1.0 s after it the effects 1 and 2 of 2.3, an 842 whose event's `+0x2C` was 44, `+0x30` 0 and `+0x3C` 1015, and the effect 34, all keyed by 1015 for 44 s; the multipliers 3.3 and 3.45;
+- the sixth piece put on again 17 s later, the cast's effects holding: the recomputation added the effect 40 of 1.5 s keyed by 1015 and made a second 842; the multipliers 5.6 and 5.75.
+
+The claims it bears: docs/re/sets.md, "Set 43's 1015".
