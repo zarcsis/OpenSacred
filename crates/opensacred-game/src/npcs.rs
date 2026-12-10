@@ -2808,7 +2808,7 @@ fn switched<'a>(
 /// model of the clips' slots `slots` and the shots `shots` (`0x47F8E0` from `0x47FD20`;
 /// docs/re/spawning.md, "The general maker", #3185): a weapon of the kind that its slots' draws
 /// choose (`spawning::general_kind`) by `weapon`, the kind 1 with a shield by `shield` at its
-/// draw (`spawning::general_shield`), two weapons as a weapon of the kind 1 in both hands; then
+/// draw (`spawning::general_shield`) by the items' level and the hero's, `levels`, two weapons as a weapon of the kind 1 in both hands; then
 /// as the rules' path joins them ([`joined`]); and a worn piece of its type's own list
 /// (`spawning::general_worn`) through the armour switch ([`switched`]).
 #[expect(
@@ -2823,6 +2823,7 @@ fn general_of<'a>(
         impl FnMut(u8, &mut spawning::Rng) -> Option<u32>,
         impl FnMut(&mut spawning::Rng) -> Option<u32>,
     ),
+    (items, hero): (u32, u32),
     rng: &mut spawning::Rng,
 ) -> (Vec<(u32, &'a Gear)>, Option<(u32, &'a Gear)>) {
     let has = |slot| slots.is_some_and(|slots| slots.slot(slot).is_some());
@@ -2834,7 +2835,7 @@ fn general_of<'a>(
         Some(spawning::BLADE) => {
             let first = weapon(spawning::BLADE, rng);
             let second = first
-                .filter(|_| spawning::general_shield(rng))
+                .filter(|_| spawning::general_shield(items, hero, rng))
                 .and_then(|_| shield(rng));
             (first, second)
         }
@@ -2861,7 +2862,7 @@ type Armouries<'a> = (
 /// and its clips by what it holds, a crossbow its model cannot shoot another weapon by `weapon`
 /// where `chooses` (#1217), and its third, a worn piece ([`worn_of`], #2286); a type that no rule
 /// names by the general maker ([`general_of`], #3185), its weapons by `weapon` and its shield by
-/// `shield`. It returns the items in its hands.
+/// `shield`, the items' level and the hero's `levels`. It returns the items in its hands.
 fn arm_by_rules(
     placement: &mut Placement,
     (rules, creature): (&[Rule], u32),
@@ -2871,6 +2872,7 @@ fn arm_by_rules(
         impl FnMut(u8, &mut spawning::Rng) -> Option<u32>,
         impl FnMut(&mut spawning::Rng) -> Option<u32>,
     ),
+    levels: (u32, u32),
     rng: &mut spawning::Rng,
 ) -> Vec<u32> {
     let model_slots = slots.get(&placement.model);
@@ -2892,6 +2894,7 @@ fn arm_by_rules(
             (model_slots, shots),
             (gear, switches),
             (weapon, shield),
+            levels,
             rng,
         )
     };
@@ -6557,8 +6560,9 @@ fn place_index(
         return;
     }
     // A `CreateNPC` of the operand `54` armed once, by the rules of the `Enter` that ran last as
-    // it ran; a crossbow its model cannot shoot another weapon at the hero's level
-    // (**hypothesis**: `sdk_CREATENPC` passes a level held by the hero's, `0x4848AB`; #3072).
+    // it ran; a crossbow its model cannot shoot another weapon (#3072).
+    // Not followed (#4892): its items at the items' level that `sdk_CREATENPC` passes
+    // (`spawning::CREATE_NPC_ITEMS_LEVEL`), not at the hero's.
     if let Some(sector) = npcs.placements[index].by_rules.take() {
         let mut placement = npcs.placements[index].clone();
         let creature = placement.creature.0;
@@ -6578,6 +6582,7 @@ fn place_index(
             (rules, creature),
             (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
             (armoury.is_some(), weapon, shield),
+            (spawning::CREATE_NPC_ITEMS_LEVEL, hero),
             &mut rng,
         );
         bevy::log::debug!(
@@ -7098,6 +7103,7 @@ pub fn place(
                     (rules, made.creature),
                     (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
                     (armoury.is_some(), weapon, shield),
+                    (shared, hero),
                     &mut rng,
                 );
                 if !held.is_empty() {

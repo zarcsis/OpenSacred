@@ -518,6 +518,39 @@ fn sets_27_and_31_mark_for_the_fires() {
 }
 
 #[test]
+fn set_43_keeps_the_gladiators_1015_at_his_level_of_it() {
+    assert!(keeps_boon(2, KEEPS_BOON));
+    assert!(!keeps_boon(3, KEEPS_BOON));
+    assert!(!keeps_boon(2, !KEEPS_BOON));
+    assert!(stats(&wearing(43, 6), Difficulty::Bronze, false).flags & KEEPS_BOON != 0);
+    assert!(stats(&wearing(43, 5), Difficulty::Bronze, false).flags & KEEPS_BOON == 0);
+    let record = WeaponArt {
+        id: 1015,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [0.0; 2],
+        distance: 0,
+        launch: 0,
+        factor: [0.25, 0.5],
+        value_58: [0.0; 2],
+        value_60: [0; 2],
+        value_68: [0; 2],
+        classes: 2,
+        flags: 0,
+    };
+    // Not learnt or of the level 0: the level 1's; above 100: the level 100's.
+    assert_eq!(kept_boon(&record, None), 0.75);
+    assert_eq!(kept_boon(&record, Some(0)), 0.75);
+    assert_eq!(kept_boon(&record, Some(4)), 2.25);
+    assert_eq!(kept_boon(&record, Some(100)), 50.25);
+    assert_eq!(kept_boon(&record, Some(150)), 50.25);
+}
+
+#[test]
 fn set_60_gives_its_wearers_own_cage_a_third_of_its_level() {
     let binds = Stats {
         flags: BINDS,

@@ -4237,6 +4237,12 @@ pub mod effects {
     pub const SLOWS: u32 = 30;
     /// `D`'s multiplier times 100 over the value, a value above `f32::EPSILON`.
     pub const SHIELDS: u32 = 42;
+    /// An effect that a set keeps (set 32's spring's marker, set 43's boon): `A`'s and `D`'s
+    /// multipliers plus its value where it is keyed by set 43's art
+    /// ([`crate::set_bonuses::KEPT_ART`]), nothing else (`0x57C481`–`0x57C522`). Its value is
+    /// the boon that its keeper gives it ([`crate::set_bonuses::kept_boon`]), where the original's
+    /// case reads the art's record at each recomputation.
+    pub const KEPT: u32 = 40;
     /// The fire damage's most and least (`+0x7A`, `+0x8A`), plus the whole value.
     pub const FIRE: u32 = 59;
     /// A part of one kind's damage turned into another's, the first of them alone (`0x5796A0` at
@@ -4360,8 +4366,7 @@ pub fn combat(
 /// the items and before the skills, each in its turn by its id ([`effects`]): to `A`'s and `D`'s
 /// multipliers, `D`'s held at 0.01 at least, and `D`'s times 100 over a value; to the kinds'
 /// damage multipliers and to their resistances; the attack speed and the pace times a value or
-/// less a whole one, truncated; the fire damage's ends. The effect 40, by the art 1015's level,
-/// is left out.
+/// less a whole one, truncated; the fire damage's ends; set 43's kept boon ([`effects::KEPT`]).
 pub fn combat_with(
     base: &Base,
     level: u32,
@@ -4658,6 +4663,10 @@ pub fn combat_with(
             }
             effects::SHIELDS if effect.value > f32::EPSILON => {
                 defence_times = stored(100.0 / f64::from(effect.value) * f64::from(defence_times));
+            }
+            effects::KEPT if effect.art == crate::set_bonuses::KEPT_ART => {
+                attack_times += effect.value;
+                defence_times += effect.value;
             }
             effects::FIRE => {
                 let whole = effect.whole as f32;
