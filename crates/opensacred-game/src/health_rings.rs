@@ -92,7 +92,7 @@ struct Look {
 }
 
 /// Despawns the look of a ring that its creature loses, loses with it, or has replaced: one
-/// despawned while its ring shows, as an undead that falls and rises again is made anew
+/// that goes while its ring shows, as an undead that falls and rises again is made anew
 /// (`undead::remake`, #2540), and one whose ring a load puts back over the ring it had got in the
 /// meantime (`doings`, #3833), leave no ring on the ground.
 fn gone(replaced: On<Discard<Ring>>, rings: Query<&Ring>, mut commands: Commands) {
