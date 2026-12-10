@@ -9882,9 +9882,9 @@ pub fn animate(
 /// that change its clips from there. A player whose graph [`rearm`] took keeps the old graph's
 /// clips by their nodes, which the new graph gives to others, and they go first: a stale stance
 /// looping on at what is now the dying clip's node made a corpse replay its death on and on, as
-/// `AnimationPlayer::start` keeps an active clip's repeat (#1538).
-// Not followed (#4764): the original starts a first looped clip played without a blend up
-// to 0.5 s into its loop (`0x593229`).
+/// `AnimationPlayer::start` keeps an active clip's repeat (#1538). At its beginning, as the
+/// original's standing action and moving order start it (docs/decisions/ai.md, "A creature's
+/// first clip at its beginning").
 fn first_clip(
     player: &mut AnimationPlayer,
     node: AnimationNodeIndex,
