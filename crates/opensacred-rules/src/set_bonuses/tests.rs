@@ -790,6 +790,26 @@ fn set_61_makes_a_fireball_on_15_d_blows_of_100_at_a_third_of_the_struck_ones_le
 }
 
 #[test]
+fn set_64_makes_its_bolts_on_15_d_blows_of_100_and_tells_no_line_of_them() {
+    let filled = stats(&wearing(64, 4).filled(64), Difficulty::Bronze, false);
+    assert!(filled.flags & BOLTS != 0);
+    assert!(stats(&wearing(64, 4), Difficulty::Bronze, false).flags & BOLTS == 0);
+    assert!(filled.bolts_on_blow(14) && !filled.bolts_on_blow(15));
+    assert!(!filled.fireball_on_blow(0));
+    let unflagged = Stats {
+        factor: 1.0,
+        ..Stats::default()
+    };
+    assert!(!unflagged.bolts_on_blow(0));
+    let niobium = stats(&wearing(64, 4).filled(64), Difficulty::Niobium, false);
+    assert!(niobium.bolts_on_blow(34) && !niobium.bolts_on_blow(35));
+    // The bolts strike nothing: the filled sockets add no line.
+    let lines = told(64, &wearing(64, 4).filled(64), Difficulty::Bronze, false);
+    let unfilled = told(64, &wearing(64, 4), Difficulty::Bronze, false);
+    assert_eq!(lines, unfilled);
+}
+
+#[test]
 fn set_55_keeps_the_daemons_1097_but_its_effect_60_keyed_and_marked_as_its_own() {
     use crate::arts::DAEMON_FORM;
     assert!(stats(&wearing(55, 10), Difficulty::Bronze, false).keeps_form());

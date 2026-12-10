@@ -5056,6 +5056,53 @@ fn set_fireballs(
     }
 }
 
+/// Set 64's bolts (`0x535560`–`0x535883`; docs/re/sets.md, "The blows' fireball and bolts"): on
+/// [`Stats::bolts_on_blow`](opensacred_rules::set_bonuses::Stats::bolts_on_blow), a roll of its
+/// own after the fireball's, for a blow of the hero's that its struck one lives through
+/// ([`fight::SetBlow`]), `2n + 1` bolts of the Daemon's 1103 at his right hand, `n` its count on
+/// each side at the level that the struck one's gives ([`opensacred_rules::arts::daemon_ratio`],
+/// [`opensacred_rules::set_bonuses::blows_level`]), which stay there and strike nothing
+/// ([`crate::bolts::Course::at_hand`]).
+fn set_bolts(
+    mut blows: MessageReader<fight::SetBlow>,
+    heroes: Query<&fight::Holding>,
+    (arts, mut dice): (Option<Res<crate::arts::HeroArts>>, ResMut<Dice>),
+    mut launches: MessageWriter<crate::bolts::Launch>,
+) {
+    use opensacred_rules::set_bonuses::{BOLTS, BOLTS_ART, blows_level};
+    for blow in blows.read() {
+        let Ok(holding) = heroes.get(blow.attacker) else {
+            continue;
+        };
+        let sets = &holding.0.sets;
+        if sets.flags & BOLTS == 0 || !sets.bolts_on_blow(dice.0.below(100)) {
+            continue;
+        }
+        let Some(record) = arts
+            .as_ref()
+            .and_then(|arts| arts.tables.weapon_arts.iter().find(|a| a.id == BOLTS_ART))
+        else {
+            continue;
+        };
+        let n = opensacred_rules::arts::daemon_ratio(record, blows_level(blow.level));
+        info!(
+            "spells: set 64's {} bolts at the hand of {}",
+            2 * n + 1,
+            blow.attacker
+        );
+        for _ in 0..=2 * n {
+            launches.write(crate::bolts::Launch {
+                shooter: blow.attacker,
+                direction: Vec2::ZERO,
+                course: crate::bolts::Course::at_hand(),
+                // The original's carry 1103's damages, which they never deal.
+                damages: [0.0; 4],
+                wait: 0.0,
+            });
+        }
+    }
+}
+
 /// Set 43's kept boon of the value `value` ([`set_boon`]).
 fn boon(value: f32) -> Effect {
     Effect {
@@ -5210,7 +5257,12 @@ impl Plugin for SpellsPlugin {
                     skulls,
                     teleport,
                     doom,
-                    (fade, set_spring, set_boon, set_fireballs),
+                    (
+                        fade,
+                        set_spring,
+                        set_boon,
+                        (set_fireballs, set_bolts).chain(),
+                    ),
                 )
                     .chain()
                     .after(Step::Npcs)
