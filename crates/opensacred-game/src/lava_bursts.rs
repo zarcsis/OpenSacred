@@ -3,7 +3,8 @@
 //! rock of lava in an arc (`opensacred_rules::particles::LavaBurst`, `GIBS01.GRN` in `C_LAVA00`,
 //! lit as the world's models are) with `LAVABURST` there, a glow at it and a trail of glows, and a
 //! small fire where it leaves and where it lands (`opensacred_rules::particles::LavaFlames`); the
-//! glows and the flames are added and untinted by the night, and the flames light it.
+//! glows and the flames are added and untinted by the night, and the flames light it. A fire skin
+//! throws an arrow off so ([`Thrown`]; docs/re/effects.md, "The fire skin's arrow").
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -39,24 +40,38 @@ impl Default for Dice {
     }
 }
 
-/// The rock's model and texture, relative to the asset directory, and the materials of the trail,
-/// the glow and the flames; made at the first burst, none where a texture is missing.
+/// An arrow that a fire skin ends thrown off in an arc (the object 877 of the variant 1,
+/// `0x561751`; docs/re/effects.md, "The fire skin's arrow"): from its bearer's place toward its
+/// shooter's feet.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Thrown {
+    /// Where its bearer stands.
+    pub bearer: Vec3,
+    /// Where its shooter stands.
+    pub shooter: Vec3,
+}
+
+/// The rock's and the thrown arrow's models and their texture, relative to the asset directory,
+/// and the materials of the trail, the glow and the flames; made at the first burst, none where a
+/// texture is missing.
 #[derive(Resource, Default)]
 struct Looks {
     made: bool,
     model: Option<String>,
+    arrow: Option<String>,
     texture: Option<String>,
     trail: Option<Handle<Effect>>,
     glow: Option<Handle<Effect>>,
     flames: Option<Handle<Effect>>,
 }
 
-/// A burst in flight: its system in the frame of its vent, its rock, and the meshes of its trail
-/// and its glow.
+/// A burst in flight: its system in the frame of its vent, its rock and the rock's scale, and the
+/// meshes of its trail and its glow.
 #[derive(Component)]
 struct Burst {
     burst: LavaBurst,
     rock: Option<Entity>,
+    scale: f32,
     trail: Handle<Mesh>,
     glow: Handle<Mesh>,
 }
@@ -111,6 +126,131 @@ fn flames(
     });
 }
 
+/// Makes the bursts' looks ([`Looks`]) at the first burst.
+fn make_looks(
+    looks: &mut Looks,
+    data: &Data,
+    (assets, materials, npcs): (&AssetServer, &mut Assets<Effect>, Option<&npcs::Npcs>),
+) {
+    if looks.made {
+        return;
+    }
+    let shared = &data.0;
+    looks.made = true;
+    looks.model = npcs::model_files(&shared.assets)
+        .ok()
+        .and_then(|files| files.get(particles::METEOR_MODEL).cloned());
+    // The long arrow's, `ARROW_LONG.GRN`.
+    looks.arrow = npcs
+        .and_then(|npcs| npcs.arrow(opensacred_rules::arrows::ARROW))
+        .map(|(model, _, _)| model.to_owned());
+    looks.texture = texture_path(&shared.assets, particles::METEOR_TEXTURE);
+    let load = |name: &str| {
+        let image = particle_texture(&shared.assets, assets, name);
+        if image.is_none() {
+            warn!("lava bursts: no texture {name}; its part is not drawn");
+        }
+        image
+    };
+    let glow = load(particles::METEOR_GLOW_TEXTURE);
+    let fire = load(particles::LAVA_FLAMES_TEXTURE);
+    looks.trail = glow
+        .clone()
+        .map(|image| materials.add(particle_material(image, AlphaMode::Add)));
+    looks.glow = glow.map(|image| materials.add(whole_material(image)));
+    looks.flames = fire.map(|image| materials.add(particle_material(image, AlphaMode::Add)));
+}
+
+/// Throws `burst` from `point` with its trail and its glow, its rock the model `model` at `scale`
+/// times its size, textured as the rock ([`Looks`]).
+fn launch(
+    commands: &mut Commands,
+    point: Vec3,
+    (burst, model, scale): (LavaBurst, Option<&str>, f32),
+    looks: &Looks,
+    (assets, meshes): (&AssetServer, &mut Assets<Mesh>),
+) {
+    let shown = commands
+        .spawn((
+            Transform::from_translation(point),
+            Visibility::default(),
+            DespawnOnExit(AppState::InGame),
+        ))
+        .id();
+    let trail = part(commands, shown, meshes, looks.trail.as_ref());
+    let glow = part(commands, shown, meshes, looks.glow.as_ref());
+    let rock = model.map(|model| {
+        let mut rock = commands.spawn((
+            models::scene(assets, model),
+            Transform::from_scale(Vec3::ZERO),
+            models::Ordered::default(),
+            DespawnOnExit(AppState::InGame),
+        ));
+        if let Some(texture) = &looks.texture {
+            rock.insert(Retexture::load(assets, texture));
+        }
+        rock.id()
+    });
+    commands.entity(shown).insert(Burst {
+        burst,
+        rock,
+        scale,
+        trail,
+        glow,
+    });
+}
+
+/// A burst's `LAVABURST` at `point` ([`particles::LAVA_BURST_SOUND`]), at a rate's factor of 0.4
+/// to 0.6.
+fn sound(point: Vec3) -> PlayAt {
+    PlayAt {
+        sound: Of::Id(particles::LAVA_BURST_SOUND),
+        point,
+        rate: (0.4, Roll::Share(0.2)),
+        factor: 1.0,
+    }
+}
+
+/// Throws each arrow that a fire skin throws off ([`Thrown`]) from [`particles::THROWN_FROM`]
+/// above the ground's zero at its bearer's place to its shooter's feet, its arrow
+/// [`particles::THROWN_ARROW_SCALE`] times its size, with `LAVABURST` there (`0x561751`,
+/// `0x5A3DD7`; docs/re/effects.md, "The fire skin's arrow").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources in groups"
+)]
+fn throw(
+    mut commands: Commands,
+    mut thrown: MessageReader<Thrown>,
+    (data, assets, npcs): (Option<Res<Data>>, Res<AssetServer>, Option<Res<npcs::Npcs>>),
+    (mut dice, mut looks, mut materials, mut meshes, mut sounds): (
+        ResMut<Dice>,
+        ResMut<Looks>,
+        ResMut<Assets<Effect>>,
+        ResMut<Assets<Mesh>>,
+        MessageWriter<PlayAt>,
+    ),
+) {
+    for &Thrown { bearer, shooter } in thrown.read() {
+        let Some(data) = data.as_deref() else {
+            continue;
+        };
+        make_looks(&mut looks, data, (&assets, &mut materials, npcs.as_deref()));
+        let point = bearer.with_y(0.0) + bolt_looks::world([0.0, 0.0, particles::THROWN_FROM]);
+        debug!("lava bursts: an arrow thrown off from {point} toward {shooter}");
+        let burst = LavaBurst::thrown(bolt_looks::models(shooter - point), &mut dice.0);
+        let arrow = looks.arrow.clone();
+        launch(
+            &mut commands,
+            point,
+            (burst, arrow.as_deref(), particles::THROWN_ARROW_SCALE),
+            &looks,
+            (&assets, &mut meshes),
+        );
+        sounds.write(sound(point));
+    }
+}
+
 /// Rolls a burst at each vent in view while none has come for a second (`0x62B7FA`, `0x41AF60`):
 /// each vent's roll in turn, the first that wins throws a rock from it, with its sound and a small
 /// fire there.
@@ -123,7 +263,7 @@ fn vent(
     time: Res<Time>,
     vents: Query<&Vents>,
     cameras: Query<(&Camera, &GlobalTransform), (With<daynight::Night>, Without<iso::Untinted>)>,
-    (data, assets): (Option<Res<Data>>, Res<AssetServer>),
+    (data, assets, npcs): (Option<Res<Data>>, Res<AssetServer>, Option<Res<npcs::Npcs>>),
     (mut cooldown, mut dice, mut looks, mut materials, mut meshes, mut sounds): (
         ResMut<Cooldown>,
         ResMut<Dice>,
@@ -160,65 +300,23 @@ fn vent(
     let Some(data) = data.as_deref() else {
         return;
     };
-    if !looks.made {
-        let shared = &data.0;
-        looks.made = true;
-        looks.model = npcs::model_files(&shared.assets)
-            .ok()
-            .and_then(|files| files.get(particles::METEOR_MODEL).cloned());
-        looks.texture = texture_path(&shared.assets, particles::METEOR_TEXTURE);
-        let load = |name: &str| {
-            let image = particle_texture(&shared.assets, &assets, name);
-            if image.is_none() {
-                warn!("lava bursts: no texture {name}; its part is not drawn");
-            }
-            image
-        };
-        let glow = load(particles::METEOR_GLOW_TEXTURE);
-        let fire = load(particles::LAVA_FLAMES_TEXTURE);
-        looks.trail = glow
-            .clone()
-            .map(|image| materials.add(particle_material(image, AlphaMode::Add)));
-        looks.glow = glow.map(|image| materials.add(whole_material(image)));
-        looks.flames = fire.map(|image| materials.add(particle_material(image, AlphaMode::Add)));
-    }
+    make_looks(&mut looks, data, (&assets, &mut materials, npcs.as_deref()));
     debug!("lava bursts: a burst at {point}");
-    let shown = commands
-        .spawn((
-            Transform::from_translation(point),
-            Visibility::default(),
-            DespawnOnExit(AppState::InGame),
-        ))
-        .id();
-    let trail = part(&mut commands, shown, &mut meshes, looks.trail.as_ref());
-    let glow = part(&mut commands, shown, &mut meshes, looks.glow.as_ref());
-    let rock = looks.model.as_ref().map(|model| {
-        let mut rock = commands.spawn((
-            models::scene(&assets, model),
-            Transform::from_scale(Vec3::ZERO),
-            models::Ordered::default(),
-            DespawnOnExit(AppState::InGame),
-        ));
-        if let Some(texture) = &looks.texture {
-            rock.insert(Retexture::load(&assets, texture));
-        }
-        rock.id()
-    });
-    commands.entity(shown).insert(Burst {
-        burst: LavaBurst::new(&mut dice.0),
-        rock,
-        trail,
-        glow,
-    });
-    sounds.write(PlayAt {
-        sound: Of::Id(particles::LAVA_BURST_SOUND),
+    let burst = LavaBurst::new(&mut dice.0);
+    let rock = looks.model.clone();
+    launch(
+        &mut commands,
         point,
-        rate: (0.4, Roll::Share(0.2)),
-        factor: 1.0,
-    });
+        (burst, rock.as_deref(), particles::METEOR_SCALE),
+        &looks,
+        (&assets, &mut meshes),
+    );
+    sounds.write(sound(point));
     flames(&mut commands, point, &looks, (&mut meshes, &mut dice.0));
 }
 
+// Not followed (#4925): the arc ends at once at a cell on its way that bars both walks and arrows,
+// with no small fire (`0x636D20`, `0x5A7162`).
 /// Flies each burst a frame on (`0x79EEE0`, `0x5A6680`'s flag 8): its rock and its glow along the
 /// arc, its trail behind; landed, a small fire on the ground there, and it goes with its trail.
 fn fly(
@@ -237,6 +335,7 @@ fn fly(
         let Burst {
             burst,
             rock,
+            scale,
             trail,
             glow,
         } = &mut *shown;
@@ -264,11 +363,7 @@ fn fly(
             let [a, b] = burst.turns;
             *transform = Transform::from_translation(origin + head)
                 .with_rotation(Quat::from_rotation_z(b) * Quat::from_rotation_x(a))
-                .with_scale(Vec3::splat(if burst.flies() {
-                    particles::METEOR_SCALE * s
-                } else {
-                    0.0
-                }));
+                .with_scale(Vec3::splat(if burst.flies() { *scale * s } else { 0.0 }));
         }
         let mut quads = Quads::default();
         for particle in &burst.system.particles {
@@ -350,9 +445,10 @@ impl Plugin for LavaBurstsPlugin {
         app.init_resource::<Cooldown>()
             .init_resource::<Dice>()
             .init_resource::<Looks>()
+            .add_message::<Thrown>()
             .add_systems(
                 Update,
-                (vent, fly, burn)
+                (throw, vent, fly, burn)
                     .chain()
                     .in_set(Playing)
                     .in_set(Unpaused)

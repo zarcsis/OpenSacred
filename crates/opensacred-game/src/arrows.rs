@@ -762,10 +762,11 @@ fn fly(
         MessageWriter<crate::sfx::Play>,
         Query<&fight::Holding>,
     ),
-    (bubbles, mut pops, mut flashes): (
+    (bubbles, mut pops, mut flashes, mut thrown): (
         Query<(Entity, &Transform), (With<crate::bolts::Bubble>, Without<Arrow>)>,
         MessageWriter<crate::bolts::Pops>,
         MessageWriter<crate::shields::Flash>,
+        MessageWriter<crate::lava_bursts::Thrown>,
     ),
     (mut sparks, mut sights, mut trail_dice): (
         MessageWriter<crate::hit_sparks::Spark>,
@@ -778,8 +779,9 @@ fn fly(
         Query<&fight::Ranked>,
     ),
 ) {
-    // Not followed (#4407): the effects' objects 776 and 778 of `+0x68` 0 stop the arrows 3069 to
-    // 3071, and the spell 24's deflection makes an object 877 in one case of five.
+    // The effects' objects 776 and 778 that stop the arrows 3069 to 3071 where they follow no
+    // object (`+0x68` 0) always follow one in a game of one player, so none stops an arrow here
+    // (`0x5BD182`; docs/re/fight.md, "The archers").
     let dt = time.delta_secs();
     let hero = hero.iter().next();
     for (entity, mut arrow, mut transform, elemental) in &mut flying {
@@ -908,6 +910,8 @@ fn fly(
             continue;
         }
         // A hero with the effect of deflection may turn it aside by its chance (`0x561090`).
+        // Not followed (#4924): any other creature under the effect turns it aside too
+        // (`0x561090` at `0x5BBD63`).
         if hero_hit
             && let Some((hero_entity, at, _, _, Some(effects))) = hero
             && let Some(ward) = effects
@@ -957,10 +961,20 @@ fn fly(
                         arrow.shooter = hero_entity;
                         transform.rotation = pointing(arrow.flight.velocity());
                     }
-                    // Ended, and the shield of its effect's spell lit (`0x5B6620(8)`).
+                    // Ended, and the shield of its effect's spell lit (`0x5B6620(8)`); a fire
+                    // skin throws one in five off toward its shooter (`0x561751`).
                     arrows::Deflected::Gone => {
                         commands.entity(entity).despawn();
                         flashes.write(crate::shields::Flash(hero_entity, ward.art));
+                        let roll = dice.0.below(arrows::FIRE_SKIN_THROWS_ONE_IN);
+                        if arrows::thrown_off(ward.art, roll)
+                            && let Ok(shooter) = places.get(arrow.shooter)
+                        {
+                            thrown.write(crate::lava_bursts::Thrown {
+                                bearer: at.translation,
+                                shooter: shooter.translation(),
+                            });
+                        }
                     }
                     arrows::Deflected::Passes => {}
                 }

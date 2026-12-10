@@ -170,6 +170,18 @@ pub fn deflection_chance(level: u16, art: u32, shooter: u32) -> f32 {
     (c / (shooter + 9.0 + c)).min(1.0)
 }
 
+/// One in how many arrows that the fire skin ends it throws off in an arc
+/// (`0x56162E`–`0x5617EF`, `rand() % 5`).
+pub const FIRE_SKIN_THROWS_ONE_IN: u32 = 5;
+
+/// Whether an arrow that the effect [`DEFLECTION`] keyed by `art` ends is thrown off in an arc
+/// toward its shooter by a `roll` of `0..FIRE_SKIN_THROWS_ONE_IN` (the object 877 of the variant
+/// 1, `0x561751`; docs/re/effects.md, "The fire skin's arrow"): the fire skin's alone, on a roll
+/// of 0.
+pub fn thrown_off(art: u32, roll: u32) -> bool {
+    art == u32::from(crate::spells::FIRE_SKIN) && roll == 0
+}
+
 /// What becomes of an arrow that the effect [`DEFLECTION`] keyed by `art` turns aside
 /// (`0x561090`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1032,6 +1044,11 @@ mod tests {
         assert_eq!(deflected(0x16), Deflected::Gone);
         assert_eq!(deflected(0x18), Deflected::Gone);
         assert_eq!(deflected(0x1E), Deflected::Gone);
+        // The fire skin's alone throws one off, on a roll of 0 of five.
+        assert_eq!(FIRE_SKIN_THROWS_ONE_IN, 5);
+        assert!(thrown_off(0x18, 0));
+        assert!(!thrown_off(0x18, 1) && !thrown_off(0x18, 4));
+        assert!(!thrown_off(0x16, 0) && !thrown_off(0x1E, 0) && !thrown_off(0x415, 0));
         assert_eq!(deflected(7), Deflected::Passes);
         // Sent back along a new direction at its speed, where it is.
         let mut arrow = Arrow::new(
