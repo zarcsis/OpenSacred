@@ -5329,9 +5329,11 @@ pub enum Decision<T> {
 }
 
 /// A townsperson's doings (`+0x261`; docs/re/interface.md, "The labels on Alt"), written by the
-/// townsfolk's behaviour (`0x4EF150`) and the meetings (`0x4FC490`) as they take one up. Not
-/// followed (#4784): the animals' (22 to 25), the fields' (28, 29), a visit's barbecue (19) and
-/// the doors' retries (20, 21, 27).
+/// townsfolk's behaviour (`0x4EF150`) and the meetings (`0x4FC490`) as they take one up. None
+/// takes a visit's barbecue, 19 (docs/decisions/ai.md, "A visit's barbecue left out"), or the
+/// doors' retries, 20 and 21 (docs/decisions/ai.md, "Townsfolk's traders, doors and danger");
+/// the fields' 28 and 29 the original writes only once its fields' branch finds a field, which it
+/// never does (docs/re/interface.md, "The labels on Alt").
 pub mod activity {
     /// None: its roll stopped (`0x4F31E5`), or a meeting starts (`0x4FC4DA`).
     pub const NONE: u16 = 0;

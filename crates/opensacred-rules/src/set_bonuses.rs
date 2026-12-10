@@ -755,8 +755,9 @@ pub enum Reader {
     /// `0x570721`–`0x57076A`; `fight::painkiller`).
     Painkiller(f32),
     /// The Dark Elf goes unseen by the creatures while it stands, walks or runs out of a fight
-    /// (M9, the query `0x54A6D0`). Not followed (#4785): the effect 63 that the update
-    /// `0x5396DB` gives it.
+    /// (M9, the query `0x54A6D0`), and is drawn then in the water form's look, the one effect of
+    /// the effect 63 that the update `0x5396DB` gives it (docs/re/sets.md, "The effect 63"; the
+    /// game's `skins`).
     Unseen,
     /// The wearer's steps leave small fires (M8, the creature's `+0x1FC` bit 1, `0x63918C`;
     /// [`Stats::fiery_steps`]), which no text of the original's list tells.
