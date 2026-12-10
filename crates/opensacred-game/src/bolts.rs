@@ -110,6 +110,8 @@ pub enum Strikes {
     /// Every creature it touches, once a beat ([`Course::beat`]), flying on through them (the
     /// Mage's whirlwinds and splinters, once a second, and the Wood Elf's bubble).
     Passing,
+    /// None: it stays at its shooter's bone for its time (set 64's bolts, [`Course::at_hand`]).
+    Nothing,
 }
 
 /// How a bolt flies and strikes, and its look: its speed in units a second, how much slower it
@@ -239,6 +241,18 @@ impl Course {
             bursts: None,
             knocks: None,
             sounds: Sounds::default(),
+        }
+    }
+
+    /// The course of a bolt of set 64, the Daemon's 1103's made with the direction nought
+    /// (`0x5357B6`; docs/re/sets.md, "The blows' fireball and bolts"): at its shooter's right
+    /// hand for the emperor's time, following it, and striking nothing.
+    pub fn at_hand() -> Self {
+        Self {
+            speed: 0.0,
+            slows: 0.0,
+            strikes: Strikes::Nothing,
+            ..Self::emperor()
         }
     }
 
@@ -774,6 +788,31 @@ fn fly(
             }
             continue;
         }
+        // One that strikes nothing rides its shooter's bone until its time is out.
+        if bolt.course.strikes == Strikes::Nothing {
+            bolt.flown += dt;
+            if let Ok(shooter) = shooters.get(bolt.shooter) {
+                let (start, level_at) = leaving(
+                    bolt.shooter,
+                    shooter.translation,
+                    bolt.course.look,
+                    (&children, &bones, &worn),
+                );
+                transform.translation = start;
+                bolt.level_at = level_at;
+            }
+            if bolt.flown >= bolt.course.life {
+                ends.write(crate::bolt_looks::Ended {
+                    bolt: entity,
+                    at: transform.translation,
+                    hit: None,
+                    timed: true,
+                    at_once: false,
+                });
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
         let course = bolt.course;
         let speed =
             (course.speed - course.slows * bolt.flown).max(0.0) * flight_scale(bolt.direction);
@@ -1007,6 +1046,7 @@ fn fly(
         match course.strikes {
             Strikes::FirstContact => bolt.spent = true,
             Strikes::Passing => bolt.cooldown = course.beat,
+            Strikes::Nothing => {}
             Strikes::All | Strikes::First => {
                 ends.write(crate::bolt_looks::Ended {
                     bolt: entity,
@@ -1074,6 +1114,95 @@ mod tests {
         // The flag 0x01: the fireball's and the Daemon's end under the ground.
         assert!(ends_underground(Kind::Fireball) && ends_underground(Kind::Emperor));
         assert!(!ends_underground(Kind::Railgun) && !ends_underground(Kind::Bfg));
+    }
+
+    #[test]
+    fn a_bolt_at_the_hand_rides_its_shooter_strikes_nothing_and_ends_at_its_time() {
+        use bevy::ecs::message::Messages;
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Heights>();
+        world.init_resource::<Dice>();
+        world.init_resource::<Time>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<Messages<crate::bolt_looks::Ended>>();
+        world.init_resource::<Messages<Pops>>();
+        let place = Vec3::new(100.0, 0.0, 100.0);
+        let hero = world
+            .spawn((Transform::from_translation(place), Body::standing()))
+            .id();
+        // A hostile goblin at his place, which a bolt that strikes would hit.
+        world.spawn((
+            Transform::from_translation(place),
+            InTheWay {
+                stands: opensacred_rules::ways::InTheWay {
+                    stops: true,
+                    hostile: true,
+                    creature: true,
+                },
+                level: None,
+            },
+            ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10)),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ));
+        let course = Course::at_hand();
+        let bolt = world
+            .spawn((
+                Transform::default(),
+                Visibility::Inherited,
+                Flying {
+                    course,
+                    shooter: hero,
+                    direction: Vec2::Y,
+                    level: None,
+                    damages: [10.0; 4],
+                    wait: 0.0,
+                    flown: 0.0,
+                    spent: false,
+                    cooldown: 0.0,
+                    kind: look_of(course.look),
+                    level_at: None,
+                },
+            ))
+            .id();
+        let step = |world: &mut World, seconds: f32| {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_secs_f32(seconds));
+            world.run_system_once(fly).unwrap();
+        };
+        // His model has no hand here: at `HEIGHT` over him, following him as he goes.
+        step(&mut world, 0.5);
+        let at = |world: &World| world.get::<Transform>(bolt).map(|at| at.translation);
+        assert_eq!(at(&world), Some(place + Vec3::Y * HEIGHT));
+        let moved = place + Vec3::X * 30.0;
+        world.get_mut::<Transform>(hero).unwrap().translation = moved;
+        step(&mut world, 0.5);
+        assert_eq!(at(&world), Some(moved + Vec3::Y * HEIGHT));
+        assert!(world.resource::<Messages<fight::Hit>>().is_empty());
+        // Past the emperor's time it ends, timed, unflared, the goblin never struck.
+        step(&mut world, 0.2);
+        assert!(world.get_entity(bolt).is_err());
+        assert!(world.resource::<Messages<fight::Hit>>().is_empty());
+        let ended: Vec<_> = world
+            .resource_mut::<Messages<crate::bolt_looks::Ended>>()
+            .drain()
+            .collect();
+        assert_eq!(
+            ended,
+            [crate::bolt_looks::Ended {
+                bolt,
+                at: moved + Vec3::Y * HEIGHT,
+                hit: None,
+                timed: true,
+                at_once: false,
+            }]
+        );
     }
 
     #[test]

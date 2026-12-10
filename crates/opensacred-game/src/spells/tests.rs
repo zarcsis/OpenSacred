@@ -1324,3 +1324,83 @@ fn set_61_shoots_a_fireball_from_the_hero_at_the_struck_one() {
     // Without the flag, none.
     assert!(shoot(0).1.is_empty());
 }
+
+#[test]
+fn set_64_makes_the_daemons_bolts_at_the_heros_hand_by_1103s_count_at_the_blows_level() {
+    use bevy::ecs::message::Messages;
+    use bevy::ecs::system::RunSystemOnce;
+    use opensacred_rules::set_bonuses::{BOLTS, BOLTS_ART, FIREBALLS};
+    // `n = ⌊L/3⌋` on each side.
+    let record = opensacred_data::tables::WeaponArt {
+        id: BOLTS_ART,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [0.0; 2],
+        distance: 0,
+        launch: 0,
+        factor: [0.0; 2],
+        value_58: [0.0; 2],
+        value_60: [0, 1],
+        value_68: [3, 0],
+        classes: 0,
+        flags: 0,
+    };
+    let make = |flags, level| {
+        let mut world = World::new();
+        world.insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![record.clone()],
+            }),
+            ..default()
+        });
+        world.insert_resource(Dice(crate::spawning::Rng::of(0, 0, 0)));
+        world.init_resource::<Messages<fight::SetBlow>>();
+        world.init_resource::<Messages<crate::bolts::Launch>>();
+        // A factor past any roll, so that every blow makes them.
+        let holding = fight::Holding(opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::Stats {
+                flags,
+                factor: 7.0,
+                ..default()
+            },
+            ..default()
+        });
+        let hero = world.spawn(holding).id();
+        let target = world.spawn_empty().id();
+        world
+            .resource_mut::<Messages<fight::SetBlow>>()
+            .write(fight::SetBlow {
+                attacker: hero,
+                target,
+                level,
+                multipliers: [1.0; 4],
+            });
+        world.run_system_once(set_bolts).unwrap();
+        let launched: Vec<crate::bolts::Launch> = world
+            .resource_mut::<Messages<crate::bolts::Launch>>()
+            .drain()
+            .collect();
+        (hero, launched)
+    };
+    let at_hand = |hero| crate::bolts::Launch {
+        shooter: hero,
+        direction: Vec2::ZERO,
+        course: crate::bolts::Course::at_hand(),
+        damages: [0.0; 4],
+        wait: 0.0,
+    };
+    // The struck one's level 10 gives the level 3: one on each side and the middle one.
+    let (hero, launched) = make(BOLTS, 10);
+    assert_eq!(launched, [at_hand(hero); 3]);
+    // Its level 31 the level 10: three on each side.
+    let (hero, launched) = make(BOLTS, 31);
+    assert_eq!(launched, [at_hand(hero); 7]);
+    // Set 61's flag alone, or none, makes none.
+    assert!(make(FIREBALLS, 10).1.is_empty());
+    assert!(make(0, 10).1.is_empty());
+}
