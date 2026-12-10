@@ -522,6 +522,38 @@ fn the_type_of_a_drop_is_of_its_level_class_and_quality() {
 }
 
 #[test]
+fn at_createnpcs_items_level_0_no_type_of_the_level_1_is_chosen() {
+    // The jitter 1 wants a record's levels below 1, and every weapon's and shield's on file are
+    // 1 or more: `CreateNPC`'s general maker finds none (#4892).
+    let catalogue = catalogue(&[
+        (1000, 5, record(ANY, [1, 1], [1, 0, 0])),
+        (1100, 13, record(ANY, [1, 1], [1, 0, 0])),
+    ]);
+    let wanted = |category, level| Wanted {
+        category,
+        level,
+        class: 0,
+        loose: false,
+        quality: 14,
+        kind: None,
+    };
+    let level = crate::spawning::CREATE_NPC_ITEMS_LEVEL;
+    for category in [5, 13] {
+        let mut dice = script(&[]);
+        assert_eq!(
+            catalogue.choose(wanted(category, level), &hero(20), &mut dice),
+            None
+        );
+    }
+    // At the level 1 the weapon fits.
+    let mut dice = script(&[1, 0]);
+    assert_eq!(
+        catalogue.choose(wanted(5, 1), &hero(20), &mut dice),
+        Some(1000)
+    );
+}
+
+#[test]
 fn above_level_5_the_jitter_lets_a_type_of_higher_levels_drop() {
     let catalogue = catalogue(&[(2000, 6, record(ANY, [7, 7], [1, 0, 0]))]);
     let wanted = Wanted {
