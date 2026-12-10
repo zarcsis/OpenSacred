@@ -764,6 +764,32 @@ fn a_blow_of_an_elements_flag_splits_its_number_from_10_by_the_first_bit_held() 
 }
 
 #[test]
+fn set_61_makes_a_fireball_on_15_d_blows_of_100_at_a_third_of_the_struck_ones_level() {
+    let filled = stats(&wearing(61, 4).filled(61), Difficulty::Bronze, false);
+    assert!(filled.flags & FIREBALLS != 0);
+    assert!(stats(&wearing(61, 4), Difficulty::Bronze, false).flags & FIREBALLS == 0);
+    // `⌊15·D⌋` of 100: 15 on bronze, 35 on niobium, the set's line too.
+    assert_eq!(filled.blows_chance(), 15);
+    assert!(filled.fireball_on_blow(14) && !filled.fireball_on_blow(15));
+    let unflagged = Stats {
+        factor: 1.0,
+        ..Stats::default()
+    };
+    assert!(!unflagged.fireball_on_blow(0));
+    let niobium = stats(&wearing(61, 4).filled(61), Difficulty::Niobium, false);
+    assert_eq!(niobium.blows_chance(), 35);
+    assert!(
+        told(61, &wearing(61, 4).filled(61), Difficulty::Bronze, false)
+            .contains(&Told::Fireballs(15))
+    );
+    // At `max(1, ⌊ℓ/3⌋)` of the struck one's level `ℓ`.
+    assert_eq!(blows_level(0), 1);
+    assert_eq!(blows_level(5), 1);
+    assert_eq!(blows_level(6), 2);
+    assert_eq!(blows_level(31), 10);
+}
+
+#[test]
 fn set_55_keeps_the_daemons_1097_but_its_effect_60_keyed_and_marked_as_its_own() {
     use crate::arts::DAEMON_FORM;
     assert!(stats(&wearing(55, 10), Difficulty::Bronze, false).keeps_form());

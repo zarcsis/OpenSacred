@@ -393,6 +393,34 @@ pub struct Struck {
     pub shooter: Option<Entity>,
 }
 
+/// A blow of the hero's that its struck one lives through, a miss too, after the open wound's
+/// rolls, where the hero holds a set's flag that acts on such blows (the event 5's handler, from
+/// `0x53533D`; docs/re/sets.md, "The blows' fireball and bolts"): the hero, the struck one, its
+/// level, and its spells' damage multipliers, which the blow's objects take.
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct SetBlow {
+    pub attacker: Entity,
+    pub target: Entity,
+    pub level: u32,
+    pub multipliers: [f32; 4],
+}
+
+/// The [`SetBlow`] of `strike`, which its struck one lives through: none where the hero holds no
+/// set's flag that acts on blows, or where the struck one holds `+0x200` bit `0x10`, whose handler
+/// returns before (`0x534FB2`).
+fn set_blow(strike: &Strike, around: &Around) -> Option<SetBlow> {
+    let sets = &strike.striker.holding?.0.sets;
+    if sets.flags & opensacred_rules::set_bonuses::FIREBALLS == 0 || spared(strike, around) {
+        return None;
+    }
+    Some(SetBlow {
+        attacker: strike.hit.attacker,
+        target: strike.hit.target,
+        level: strike.struck.level,
+        multipliers: strike.struck.combat.0.spells,
+    })
+}
+
 /// The shooter of a hit where it is a shot of a ranged weapon ([`Struck::shooter`]): an arrow's or a
 /// gun's, of no fixed damages, where a spit's carries its own.
 fn shooter(hit: &Hit) -> Option<Entity> {
@@ -678,6 +706,8 @@ pub(crate) struct Signs<'w> {
     sounds: MessageWriter<'w, crate::sfx::Play>,
     /// The gold piles that the hits make fall.
     piles: MessageWriter<'w, crate::drops::PileFromHit>,
+    /// The blows that the sets' flags act on.
+    set_blows: MessageWriter<'w, SetBlow>,
 }
 
 /// The player's statistics that the hero's and its followers' kills make.
@@ -936,6 +966,9 @@ pub(crate) fn resolve(
                 rolls,
                 &mut dice.0,
             );
+            if let Some(blow) = set_blow(&strike, &around) {
+                signs.set_blows.write(blow);
+            }
             continue;
         };
         carry(
@@ -1589,12 +1622,7 @@ fn refuses(
 /// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
 fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) -> WoundRolls {
     let (striker, struck) = (&strike.striker, &strike.struck);
-    let spared = around
-        .spared
-        .get(strike.hit.target)
-        .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
-        || struck.mind.is_some_and(|mind| mind.thinks.deaf());
-    if spared {
+    if spared(strike, around) {
         return ((0.0, false), ([None; 2], 1.0), false);
     }
     (
@@ -1617,6 +1645,16 @@ fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) ->
             .get(strike.hit.target)
             .is_ok_and(crate::effects::Effects::bleeds),
     )
+}
+
+/// Whether the struck one of `strike` holds `+0x200` bit `0x10`, by an art that sets it or as a
+/// mind deaf to its foes, by which the event 5's handler returns before its extras (`0x534FB2`).
+fn spared(strike: &Strike, around: &Around) -> bool {
+    around
+        .spared
+        .get(strike.hit.target)
+        .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
+        || strike.struck.mind.is_some_and(|mind| mind.thinks.deaf())
 }
 
 /// What a landed strike carries besides its damage: the gold that paid it, through the gold
@@ -2109,6 +2147,9 @@ fn show(
     let hit = strike.hit;
     if health.current > 0 {
         wound(commands, (hit.target, hit.attacker), damage, rolls, dice);
+        if let Some(blow) = set_blow(strike, around) {
+            signs.set_blows.write(blow);
+        }
     }
     if landed.stunned && health.current > 0 && strike.struck.mind.is_some() {
         debug!("fight: {} stuns {}", hit.attacker, hit.target);
@@ -3726,6 +3767,7 @@ impl Plugin for FightPlugin {
             .add_message::<SuddenDeath>()
             .add_message::<Kill>()
             .add_message::<Struck>()
+            .add_message::<SetBlow>()
             .insert_resource(Dice(crate::seed::dice(0)))
             .init_resource::<Experience>()
             .init_resource::<Rules>()

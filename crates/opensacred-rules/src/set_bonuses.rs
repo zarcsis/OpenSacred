@@ -76,7 +76,7 @@ pub enum Give {
     /// The pace (`+0x40`) times `c·D`, truncated (`0x55E0F0(1.15)`).
     PaceTimes(f32),
     /// A bit of the stats' flags `+0x148`, which other code reads (docs/re/sets.md §5).
-    // Not followed (#4795, #4796): the readers of the flags of the sets 61 and 64.
+    // Not followed (#4796): the readers of the flag of set 64.
     Flag(u32),
     /// A bit of the creature's `+0x1FC`.
     CreatureFlag(u32),
@@ -311,7 +311,7 @@ pub const TABLE: &[Entry] = &[
     at(60, 4, FlagWhenFilled(BINDS)),
     at(61, 2, Skill(5, 5.0)),
     at(61, 4, Flag(0x200_0000)),
-    at(61, 4, FlagWhenFilled(0x400_0000)),
+    at(61, 4, FlagWhenFilled(FIREBALLS)),
     at(62, 2, Attribute(2, 6.0)),
     at(62, 3, Multiplier(Weapon, &[PHYSICAL], 0.15)),
     at(62, 4, FlagWhenFilled(0x800_0000)),
@@ -710,6 +710,20 @@ pub fn night_times(d: f32) -> f32 {
 /// `1 + 0.4·d` (`0x519A5E`).
 pub fn flight_times(d: f32) -> f32 {
     0.4_f32.mul_add(d, 1.0)
+}
+
+/// The stats' flag `+0x148` bit `0x4000000` (set 61 at 4, its sockets filled), by which a blow
+/// that its struck one lives through makes a fireball at it in [`Stats::blows_chance`] of 100
+/// (`0x53533D`–`0x535555`; docs/re/sets.md, "The blows' fireball and bolts";
+/// [`Stats::fireball_on_blow`]).
+pub const FIREBALLS: u32 = 0x400_0000;
+/// The per cent of the blows by which sets 61 and 64 act, times `D` (`0x890948`).
+const BLOWS_SHARE: f32 = 15.0;
+
+/// The level of the fireball or the bolts that a blow at a struck one of the level `level` makes
+/// (`0x53533D`, `0x535560`): `max(1, ⌊level/3⌋)`.
+pub fn blows_level(level: u32) -> u32 {
+    (level / 3).max(1)
 }
 
 /// The stats' flag `+0x148` bit `0x40000000` (set 55 at 10), by which the Daemon is kept in his
@@ -1114,6 +1128,18 @@ impl Stats {
         self.flags & FASTER != 0
     }
 
+    /// The blows of 100 by which sets 61 and 64 act on the wearer's factor `D`: `⌊15·D⌋`.
+    pub fn blows_chance(&self) -> u32 {
+        count(whole(BLOWS_SHARE, self.factor))
+    }
+
+    /// Whether a blow of the wearer's that its struck one lives through makes a fireball at it,
+    /// at the roll `roll` (`R(0, 99)`): its flag [`FIREBALLS`] and the roll below
+    /// [`Stats::blows_chance`].
+    pub fn fireball_on_blow(&self, roll: u32) -> bool {
+        self.flags & FIREBALLS != 0 && roll < self.blows_chance()
+    }
+
     /// Whether the wearer's flag [`BINDS`] holds, by which its attack may cage its target.
     pub fn binds(&self) -> bool {
         self.flags & BINDS != 0
@@ -1471,6 +1497,9 @@ pub enum Told {
     /// The per cent of the wearer's attacks in melee that cage a ranged fighter or a mage
     /// ([`BINDS`], `crate::minds::bind_chance`).
     Binds(u32),
+    /// The per cent of the blows that make a fireball at the struck one ([`FIREBALLS`],
+    /// [`Stats::blows_chance`]).
+    Fireballs(u32),
     /// The Dark Elf unseen out of a fight ([`Reader::Unseen`]).
     Unseen,
     /// The values of a foe on its label ([`KNOW_ENEMY`]).
@@ -1506,6 +1535,7 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(WARDS) => Told::MagicDefence(ward_term(entry.set) * d),
                 Bonus::Flag(PIERCES) => Told::Pierces,
                 Bonus::Flag(BINDS) => Told::Binds(crate::minds::bind_chance(difficulty)),
+                Bonus::Flag(FIREBALLS) => Told::Fireballs(count(whole(BLOWS_SHARE, d))),
                 Bonus::Flag(KNOW_ENEMY) => Told::KnowEnemy,
                 Bonus::Flag(STRIKES_FLEEING) => Told::StrikesFleeing,
                 Bonus::Flag(KEEPS_FORM) => Told::KeptForm,

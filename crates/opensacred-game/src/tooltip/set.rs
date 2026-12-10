@@ -182,6 +182,9 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
         // Set 60's line at 4 with its sockets filled (`0x571710`'s `%d%% {K:UI_SET_ROOTEN}`), the
         // per cent of the melee attacks that cage a ranged fighter or a mage (#2547).
         Told::Binds(per_cent) => white(format!("{per_cent}% {}", words.of("UI_SET_ROOTEN"))),
+        // Set 61's line at 4 with its sockets filled (`0x571710`'s `%d%% {T778}`), the per cent of
+        // the blows that make a fireball at the struck one.
+        Told::Fireballs(per_cent) => white(format!("{per_cent}% {}", n(778))),
         // Set 22's potions at 5, which no text of the game tells: the project's own words that
         // the converter adds (the maintainer's decision of 2026-11-02, #1727; #1823).
         Told::Potions(per_cent) => white(format!(
@@ -489,6 +492,7 @@ mod tests {
         );
         assert_eq!(told(Told::Unseen), ["<783>"]);
         assert_eq!(told(Told::Pierces), ["<UI_SET_DURCHBOHREN>"]);
+        assert_eq!(told(Told::Fireballs(15)), ["15% <778>"]);
         assert_eq!(told(Told::KeptForm), ["<8299>"]);
         assert_eq!(told(Told::StrikesFleeing), ["<UI_SET_FLUCHT>"]);
         // Sets 42's and 59's at 6 on silver: 1.4·1.34 − 1 and 0.4·1.34, cut (#3136).

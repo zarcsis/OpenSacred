@@ -272,13 +272,14 @@ impl Plugin for HitSparksPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fight::{Health, Struck};
+    use crate::fight::{Health, SetBlow, Struck};
 
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_message::<Spark>()
             .add_message::<Struck>()
+            .add_message::<SetBlow>()
             .add_message::<Guarded>()
             .init_resource::<Rolls>()
             .init_resource::<Waiting>()
