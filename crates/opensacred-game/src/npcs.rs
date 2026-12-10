@@ -7407,9 +7407,10 @@ pub(crate) fn seat_rider(world: &mut bevy::prelude::World, rider: Entity, horse:
 
 /// Carries each NPC's horse under its rider (the rider's moves handed to its horse, `0x4F4770`),
 /// its walk or its run playing as the rider moves; a rider that dies lets its horse go, and one
-/// whose horse dies or is gone is thrown off at once (`0x53ECA0`, #2288): at the point by the
-/// horse, made again on foot with its health, its clips its feet's and its speeds its own, its
-/// record no rider's.
+/// whose horse dies or is gone is thrown off at once (`0x53ECA0`, #2288): beside the horse, made
+/// again on foot with its health, its clips its feet's and its speeds its own, its record no
+/// rider's. One that a door gets off ([`GetsOff`]) is made again so at its dismount's point by
+/// the horse, playing its dismount ([`throw_rider`], #4405).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -7423,6 +7424,7 @@ fn carry_riders(
         Res<buildings::Buildings>,
         Res<AssetServer>,
     ),
+    settings: Option<Res<crate::settings::Settings>>,
     riders: Query<
         (
             Entity,
@@ -7464,6 +7466,11 @@ fn carry_riders(
         // Dead or lost, it throws its rider; a door in the rider's way gets it off, its horse
         // left standing (#2293).
         if !alive || gets_off {
+            let off = horses
+                .get(horse)
+                .ok()
+                .filter(|_| alive && gets_off)
+                .map(|(transform, ..)| (*transform, crate::pickup::animated(settings.as_deref())));
             throw_rider(
                 &mut commands,
                 (&npcs, &mut streamer),
@@ -7473,6 +7480,7 @@ fn carry_riders(
                     horses.get(horse).ok().and_then(|(_, _, ridden, _)| {
                         ridden.and_then(crate::riding::Ridden::way).copied()
                     }),
+                    off,
                 ),
                 (&heights, &states, &assets),
             );
@@ -7507,7 +7515,13 @@ fn clip_rate(
 const THROWN_BESIDE: f32 = 60.0;
 
 /// Throws the rider `rider` off its dead or lost horse (`0x53ECA0`, #2288): its horse back in the
-/// way where it lives, the rider made again on foot beside it with its health.
+/// way where it lives, the rider made again on foot beside it with its health. One that a door
+/// gets `off` its horse, standing at the place the pair gives, gets off as a rider's click on its
+/// own horse gets it off (the AI's state 1, `0x53A170`, its sub-state 5, `0x551E40`;
+/// docs/re/horses.md, "Getting off and being thrown off"): made again at its dismount's point by the
+/// horse, turned across it (`0x59A3E0`, [`dismount_spot`]), it plays its dismount
+/// ([`opensacred_rules::horses::DISMOUNT`]) where the pair's flag holds (the options' atmospheric animation,
+/// `PICKUPANIM`), its new self thinking nothing while it plays.
 fn throw_rider(
     commands: &mut Commands,
     (npcs, streamer): (&Npcs, &mut Streamer),
@@ -7518,7 +7532,7 @@ fn throw_rider(
         Option<&fight::Health>,
         &crowd::InTheWay,
     ),
-    (horse, back): (Entity, Option<crowd::InTheWay>),
+    (horse, back, off): (Entity, Option<crowd::InTheWay>, Option<(Transform, bool)>),
     (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
 ) {
     if let Ok(mut entity) = commands.get_entity(horse) {
@@ -7533,8 +7547,10 @@ fn throw_rider(
     };
     let mut placement = (**placement).clone();
     on_foot(&mut placement, &npcs.slots);
-    let beside = at.translation + at.rotation * Vec3::Z * THROWN_BESIDE;
-    let spot = Transform::from_translation(beside);
+    let spot = match off {
+        Some((horse_at, _)) => dismount_spot(&horse_at, placement.creature.0, &placement.model),
+        None => Transform::from_translation(at.translation + at.rotation * Vec3::Z * THROWN_BESIDE),
+    };
     let Some(stood) = health.and_then(|health| {
         stood_of(
             (&spot, way.level),
@@ -7558,9 +7574,30 @@ fn throw_rider(
         source: Source::Filled(Box::new(placement)),
     });
     streamer.adopt(commands, placed.at, entity);
+    if off.is_some_and(|(_, clip)| clip) {
+        commands.entity(entity).insert(ScriptClip::dismount());
+    }
     // The rider made again leaves its place to its new self, as a `RegionChange`'s does.
     commands.entity(rider).insert(Remade).despawn();
-    bevy::log::info!("npcs: {rider} is thrown off {horse}, on foot as {entity}");
+    if off.is_some() {
+        bevy::log::info!("npcs: {rider} gets off {horse} at a door, on foot as {entity}");
+    } else {
+        bevy::log::info!("npcs: {rider} is thrown off {horse}, on foot as {entity}");
+    }
+}
+
+/// Where a rider of the type `rider` and the model `model` gets off the horse at `horse`: the
+/// point by it that [`opensacred_rules::horses::point_by`] gives its dismount ([`opensacred_rules::horses::place_by`]), turned across
+/// the horse (`0x59A3E0`), as the hero gets off a horse that takes no start bone.
+fn dismount_spot(horse: &Transform, rider: u32, model: &str) -> Transform {
+    let facing = (horse.rotation * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
+    let ([x, z], [hx, hz]) = opensacred_rules::horses::point_by(
+        [horse.translation.x, horse.translation.z],
+        [facing.x, facing.z],
+        opensacred_rules::horses::place_by(rider, &crate::riding::grn_name(model), true),
+    );
+    Transform::from_xyz(x, horse.translation.y, z)
+        .with_rotation(hero::facing(Vec3::new(hx, 0.0, hz)))
 }
 
 /// The level of the crabs and fish, which no level's setter raises (`Placement::plain`).
@@ -12460,6 +12497,15 @@ impl ScriptClip {
             passed: 0,
             fidget: false,
             ticks: false,
+        }
+    }
+
+    /// An NPC rider's dismount as a door gets it off its horse, once at its own rate
+    /// ([`opensacred_rules::horses::DISMOUNT`], `0x551E40`, #4405).
+    pub(crate) fn dismount() -> Self {
+        Self {
+            rate: Some(1.0),
+            ..Self::new(opensacred_rules::horses::DISMOUNT, 1)
         }
     }
 
