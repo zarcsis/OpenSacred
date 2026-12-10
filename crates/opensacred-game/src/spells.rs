@@ -4917,6 +4917,75 @@ fn shield(time: Res<Time>, mut commands: Commands, mut shields: Query<(Entity, &
     }
 }
 
+/// Set 43 at six pieces keeps the Gladiator's 1015's bonus to `A`'s and `D`'s multipliers for as
+/// long as he wears them (`+0x148` bit `0x20000`; `0x57B010`–`0x57B085`, `0x586EC5`;
+/// docs/re/sets.md, "Set 43's 1015"): an effect 40 keyed by 1015 whose value is the bonus at his
+/// level of the art in play (`opensacred_rules::set_bonuses::kept_boon`), held and kept to that
+/// level at every frame; taking a piece off ends it. Not followed (#4888): the object that the
+/// original's effects' taker makes at him for it.
+fn set_boon(
+    mut commands: Commands,
+    (arts, experience): (Option<Res<crate::arts::HeroArts>>, Res<fight::Experience>),
+    mut heroes: Query<(Entity, &fight::Holding, Option<&mut Effects>), With<Body>>,
+) {
+    use opensacred_rules::fight::effects::KEPT;
+    use opensacred_rules::set_bonuses::{KEPT_ART, KEPT_HELD, keeps_boon, kept_boon};
+    let Some(arts) = arts else {
+        return;
+    };
+    for (entity, holding, mut effects) in &mut heroes {
+        if !keeps_boon(arts.kind, holding.0.sets.flags) {
+            if let Some(effects) = effects.as_deref_mut()
+                && effects.holds_keyed(KEPT, KEPT_ART)
+            {
+                info!("spells: set 43's boon ends with a piece taken off");
+                effects.remove_last(KEPT, KEPT_ART);
+            }
+            continue;
+        }
+        let Some(record) = arts
+            .tables
+            .weapon_arts
+            .iter()
+            .find(|record| u32::from(record.id) == KEPT_ART)
+        else {
+            continue;
+        };
+        let level = u16::try_from(KEPT_ART).ok().and_then(|art| {
+            arts.arts.level_in_play(
+                art,
+                opensacred_rules::arts::Creature {
+                    kind: arts.kind,
+                    level: experience.level,
+                    player: true,
+                },
+            )
+        });
+        let value = kept_boon(record, level);
+        match effects.as_deref_mut() {
+            Some(effects) => {
+                if !effects.keep_last(KEPT, KEPT_ART, value, KEPT_HELD) {
+                    info!("spells: set 43 keeps the Gladiator's 1015 at {value}");
+                    effects.add(boon(value), KEPT_HELD);
+                }
+            }
+            None => {
+                let mut given = Effects::default();
+                given.add(boon(value), KEPT_HELD);
+                commands.entity(entity).insert(given);
+            }
+        }
+    }
+}
+
+/// Set 43's kept boon of the value `value` ([`set_boon`]).
+fn boon(value: f32) -> Effect {
+    Effect {
+        art: opensacred_rules::set_bonuses::KEPT_ART,
+        ..Effect::new(opensacred_rules::fight::effects::KEPT, value)
+    }
+}
+
 /// The spells' acts.
 pub struct SpellsPlugin;
 
@@ -5063,7 +5132,7 @@ impl Plugin for SpellsPlugin {
                     skulls,
                     teleport,
                     doom,
-                    (fade, set_spring),
+                    (fade, set_spring, set_boon),
                 )
                     .chain()
                     .after(Step::Npcs)
