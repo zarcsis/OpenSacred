@@ -1170,3 +1170,67 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
         }
     }
 }
+
+#[test]
+fn set_43_keeps_the_gladiators_1015_until_a_piece_is_taken_off() {
+    use bevy::ecs::system::RunSystemOnce;
+    use opensacred_rules::set_bonuses::KEEPS_BOON;
+    let record = opensacred_data::tables::WeaponArt {
+        id: 1015,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [0.0; 2],
+        distance: 0,
+        launch: 0,
+        factor: [0.25, 0.5],
+        value_58: [0.0; 2],
+        value_60: [0; 2],
+        value_68: [0; 2],
+        classes: 2,
+        flags: 0,
+    };
+    let world_of = |kind| {
+        let mut world = World::new();
+        world.insert_resource(crate::arts::HeroArts {
+            kind,
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![record.clone()],
+            }),
+            ..default()
+        });
+        world.init_resource::<fight::Experience>();
+        let holding = fight::Holding(opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::Stats {
+                flags: KEEPS_BOON,
+                ..default()
+            },
+            ..default()
+        });
+        let hero = world.spawn((Body::standing(), holding)).id();
+        (world, hero)
+    };
+    let (mut world, hero) = world_of(2);
+    world.run_system_once(set_boon).unwrap();
+    // Not learnt: the level 1's bonus, held for a second.
+    assert_eq!(springs(&world, hero), [(40, 1015, 0.75, 1.0)]);
+    // Held at every frame, given no second time.
+    world
+        .get_mut::<Effects>(hero)
+        .unwrap()
+        .hold_last(40, 1015, 0.2);
+    world.run_system_once(set_boon).unwrap();
+    assert_eq!(springs(&world, hero), [(40, 1015, 0.75, 1.0)]);
+    // A piece taken off ends it.
+    world.get_mut::<fight::Holding>(hero).unwrap().0.sets.flags = 0;
+    world.run_system_once(set_boon).unwrap();
+    assert_eq!(springs(&world, hero), []);
+    // Another class keeps none.
+    let (mut world, hero) = world_of(3);
+    world.run_system_once(set_boon).unwrap();
+    assert_eq!(springs(&world, hero), []);
+}

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use crate::drops::Difficulty;
 use crate::fight::{ItemValues, KINDS};
+use opensacred_data::tables::WeaponArt;
 
 /// The kinds of damage and resistance, in the stats' order.
 const PHYSICAL: usize = 0;
@@ -73,8 +74,7 @@ pub enum Give {
     /// The pace (`+0x40`) times `c·D`, truncated (`0x55E0F0(1.15)`).
     PaceTimes(f32),
     /// A bit of the stats' flags `+0x148`, which other code reads (docs/re/sets.md §5).
-    // Not followed (#4793, #4794, #4795, #4796): the readers of the flags of the sets 43, 55, 61
-    // and 64.
+    // Not followed (#4794, #4795, #4796): the readers of the flags of the sets 55, 61 and 64.
     Flag(u32),
     /// A bit of the creature's `+0x1FC`.
     CreatureFlag(u32),
@@ -247,7 +247,7 @@ pub const TABLE: &[Entry] = &[
     at(42, 6, Flag(0x40_0000)),
     at(43, 2, Skill(2, 5.0)),
     at(43, 5, Flag(0x80_0000)),
-    at(43, 6, Flag(0x2_0000)),
+    at(43, 6, Flag(KEEPS_BOON)),
     at(44, 2, Skill(5, 5.0)),
     at(44, 3, Flag(0x10_0000)),
     at(44, 5, Flag(0x40)),
@@ -653,6 +653,33 @@ pub const SPRING_HELD: f32 = 10.0;
 /// piece put on gave the spring with no cast, which held 170 s, #3634).
 pub fn keeps_spring(creature: u32, flags: u32) -> bool {
     creature == MAGE && flags & SPRING_FLAG != 0
+}
+/// The stats' flag `+0x148` bit `0x20000` (set 43 at 6), by which a Gladiator keeps his 1015's
+/// bonus to `A`'s and `D`'s multipliers for as long as he wears the set, whether he makes the
+/// art or not ([`keeps_boon`]; docs/re/sets.md, "Set 43's 1015").
+pub const KEEPS_BOON: u32 = 0x2_0000;
+/// The Gladiator's type, the one whose 1015 set 43 keeps (`0x57B010`).
+const GLADIATOR: u32 = 2;
+/// The art whose bonus set 43 keeps, by which the effect 40 that keeps it is keyed
+/// (`0x582D50(40, 0, 0, 1.5, 1015, …)` at `0x57B025`; `crate::fight::effects::KEPT`).
+pub const KEPT_ART: u32 = 1015;
+/// The most level of [`KEPT_ART`] that the kept boon takes (`0x57C481`–`0x57C522`).
+const KEPT_LEVEL_MOST: u32 = 100;
+/// The seconds at which the effects' taker holds the kept boon's effect at every second while
+/// the set is worn (`0x587378`).
+pub const KEPT_HELD: f32 = 1.0;
+
+/// Whether a creature of type `creature`, whose items' sets give its stats the flags `flags`,
+/// keeps its [`KEPT_ART`]'s bonus: a Gladiator of [`KEEPS_BOON`] (`0x57B010`–`0x57B085`).
+pub fn keeps_boon(creature: u32, flags: u32) -> bool {
+    creature == GLADIATOR && flags & KEEPS_BOON != 0
+}
+
+/// The kept boon's value, which the recomputation adds to `A`'s and `D`'s multipliers: the art
+/// `record`'s factor `L·[+0x54] + [+0x50]` at the wearer's level of it `level`, held from 1 to
+/// [`KEPT_LEVEL_MOST`], 1 where it has not learnt it (`0x57C481`–`0x57C522`, `0x580A10`).
+pub fn kept_boon(record: &WeaponArt, level: Option<u32>) -> f32 {
+    crate::arts::factor(record, level.unwrap_or(1).clamp(1, KEPT_LEVEL_MOST))
 }
 /// The stats' flag `+0x4F0` bit `0x1000` (set 55 at 8), by which its wearer refuses a knock-back
 /// in two cases of three (`0x55D260`'s query `0x50`; docs/re/sets.md §5, #3437).

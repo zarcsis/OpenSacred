@@ -278,6 +278,19 @@ impl Effects {
         }
     }
 
+    /// The last effect of `id` keyed by `art` given the value `value` and held at `seconds` left;
+    /// whether one holds.
+    pub fn keep_last(&mut self, id: u32, art: u32, value: f32, seconds: f32) -> bool {
+        match self.last_keyed(id, art) {
+            Some(at) => {
+                self.0[at].effect.value = value;
+                self.0[at].left = seconds;
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Takes off the last effect of `id` keyed by `art`.
     pub fn remove_last(&mut self, id: u32, art: u32) {
         if let Some(at) = self.last_keyed(id, art) {

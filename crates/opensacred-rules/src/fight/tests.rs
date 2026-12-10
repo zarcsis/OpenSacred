@@ -551,6 +551,24 @@ fn the_effects_change_the_stats_after_the_items_and_before_the_skills() {
         low.defence,
         whole(f64::from(plain.defence) * f64::from(0.01_f32))
     );
+    // Set 43's kept boon to both multipliers; another set's effect 40, set 32's marker, nothing.
+    let kept = with(
+        &[Effect {
+            art: crate::set_bonuses::KEPT_ART,
+            ..Effect::new(effects::KEPT, 0.5)
+        }],
+        &[],
+    );
+    assert_eq!(kept.attack, whole(f64::from(plain.attack) * 1.5));
+    assert_eq!(kept.defence, whole(f64::from(plain.defence) * 1.5));
+    let marked = with(
+        &[Effect {
+            art: crate::set_bonuses::SPRING,
+            ..Effect::new(effects::KEPT, 0.5)
+        }],
+        &[],
+    );
+    assert_eq!(marked, plain);
     let shielded = with(&[Effect::new(effects::SHIELDS, 50.0)], &[]);
     assert_eq!(shielded.defence, whole(f64::from(plain.defence) * 2.0));
     assert_eq!(with(&[Effect::new(effects::SHIELDS, 0.0)], &[]), plain);
