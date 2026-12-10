@@ -449,8 +449,9 @@ struct Placement {
     /// Whether its `CreateNPC` carries `0x8D` ([`EMERGES`]): its creature plays its clip of the
     /// slot 154 once as it is made, a big demon turning hostile as it ends (#2461); a big demon
     /// turned keeps it no more ([`turn_emerged`]). A save keeps it, so that a creature saved in
-    /// its clip plays it again as it comes back and turns as it ends (#3075; **hypothesis** for
-    /// what the original's load makes of the clip).
+    /// its clip plays it again from its start as it comes back and turns as it ends, as the
+    /// original's load replays it (docs/re/fight.md, "Sides"), at its own rate
+    /// (docs/decisions/fight.md, "Clips at their own rate after a load").
     emerges: bool,
     /// Whether it is drawn under a liquid's surface while it stands in a liquid cell
     /// ([`models::Sinks`]): a `CreateObj`'s object of a type that `0x434070` passes, an item of a

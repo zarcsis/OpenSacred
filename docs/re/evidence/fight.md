@@ -1255,6 +1255,45 @@ The claims it bears: docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.
 
 The claims it bears: docs/re/fight.md, "What opens the levels".
 
+## Sides: when quest 74's demon starts and ends its clip
+
+**Seen** 2026-12-09 for #4866 under the driver of #448, three runs.
+- The setup: the Seraphim's save in the throne room at 6059,2509 of "Sides: quest 74's demon's emerging bit through its fight", loaded at each run, `god on`, the undead about her killed, then `script HornTot74`.
+- The probes, each reading the demon's slot in play `+0x64` and its `+0x200`: `CreateNPC`'s store `0x4833C3`; the standing action's sub-state `0x65` at `0x544B7B`; its sub-state `0x66` at `0x544DC3`, with Granny's clock and the clip's start and end as the action had read them (`ESP+0x3C`, `+0x4C`, `+0x1C`); the type 53's turn `0x544ECF`; the creature's play of a slot `0x5930B0`.
+- In each run the demon had no slot in play at its making, and its sub-state `0x65` came at the next world's tick, 42, 61 and 128 ms after the store, playing the slot 154 through `0x5930B0` with one loop at the rate 1.0.
+- The clip's start and end, read at every tick after, lay 7.1733 s apart on Granny's clock in each run, the start the clock's value at the tick of the sub-state `0x65`.
+- Granny's clock ran as the performance counter did, 7.1837 s against 7.1836 s across the first run's ticks, and stood under the menu: the second run's save through it, 14.2 s long, moved the clock on by 0.117 s.
+- The ticks came every 0.083 to 0.133 s, and the demon turned at the first tick that found the clock at or past the clip's end, 127, 93 and 44 ms after it.
+- From its making to its turn, by the performance counter: 7.342 s in the first run and 7.344 s in the third; the second run's save stood the time in between.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
+## Sides: quest 74's demon saved in its clip and loaded
+
+**Seen** 2026-12-09 for #4867 under the driver of #448.
+- The setup: the second run of "Sides: when quest 74's demon starts and ends its clip", saved through the menu 2.83 s into the demon's clip on Granny's clock, then loaded twice through the menu, the probes of that entry set; at the second load the probe of the sub-state `0x66` read the glow's state, level and phase (`+0x60`, `+0x68`, `+0x6C`) too.
+- At each load the creature's play of a slot `0x5930B0` asked the slot 154 for the demon with one loop at the rate 1.25, before the load's end.
+- From the load's end on, the sub-state `0x66` read the clip's start and end 5.7387 s apart on Granny's clock, the start the clock's value at the first tick, the demon's `+0x200` `0x10`, its side 3 and its flags word `0x80001`, at the level 1 with 2,748 health.
+- It turned hostile at the first tick at or past that end, 5 and 22 ms after it, its side 2 and its flags word `0x80201` after.
+- At the second load's end its glow stood in the state 13 at the level 1.0 in its falling phase; it fell by about 0.2 a second and ended 5.0 s after the load's end, 0.7 s before the clip's.
+- A frame 1.2 s after the first load's end showed the demon's model whole and white over the summoning's pentagram.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
+## Sides: the add-on's demon 185 through its emergence
+
+**Seen** 2026-12-09 for #4868 under the driver of #448, two runs.
+- The setup: the Underworld campaign's start with the shipped Dwarf (`hero06.pax`) on bronze, saved at once and loaded for the second run, `god on`; Vilya's dialogue opened by a click on her and its OK pressed, so that the ritual, `tor_beschworen1`, `tor_beschworen2` and `demon_erscheint` ran as their timers run them.
+- The probes: those of "Sides: when quest 74's demon starts and ends its clip", the end of another type's clip `0x544F1F`, the clear `0x4FC8E0` at `0x4FC8E4` with its mask and its caller, and in the second run the stop's clear `0x54E77B` and the AI's state 6 `0x51CFD0` with `+0x200`, the sub-states and the action; the driver's `creatures` about every 0.8 s.
+- The type 185 was made at 6259,3870 with `+0x200` `0x10` and no slot in play, at the level 1, a boss of 760 health, peaceful on the side 3 with the flags word `0x80000`.
+- Its sub-state `0x65` came 130 and 113 ms after its making and played the slot 154 with one loop at the rate 1.0, its start and end 4.464 s apart on Granny's clock.
+- `demon_handelt` ran 2.50 s after the making; at the next tick its `+0x200` read 0 while it still stood in the sub-state `0x66`, the stop's clear and `0x4FC8E0` not reached for it.
+- At the tick after that the AI's state 6 began with the bit clear, 2.60 s after the clip's start in the second run; at the next the cast's action 4 showed the bit set, and `0x4FC8E0` from `0x5293E9` took it off in that tick, 2.63 and 2.72 s after the clip's start; the sub-state `0x66` of the slot 154 was not reached again, nor its end.
+- The cast's state lasted about 1.8 s; then it walked toward Vilya (the AI's state 2 of the sub-state 100, the action 1), played its slots 79 and 80 through the sub-state `0x65` at the rate 1.4, its `+0x200` `0x10` again while the 79 played, and `hq_dlg_anzeigen` deleted it 12.5 s after its making.
+- It stood peaceful on the side 3 with the flags word `0x80000` at every reading.
+
+The claims it bears: docs/re/fight.md, "Sides".
+
 ## The bit `0x10`: the hero struck through 1003, 1010, 1017, 1018 and 1019
 
 **Seen** 2026-12-09 for #4869 under the driver of #448, on bronze, one hold of the original.
