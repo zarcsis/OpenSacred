@@ -274,7 +274,8 @@ fn rise(
 
 /// Makes a creature of the type `kind` and the level `level`, hostile as `hostile`, on the cell
 /// of `old` on the level `on`, with `old`'s names, dialogue, trades and death's functions, and
-/// takes `old` away: the creatures made, none where `old` is gone. Where it is the `same` object
+/// takes `old` away, its look lingering until the one made shows (`models::linger`): the
+/// creatures made, none where `old` is gone. Where it is the `same` object
 /// as `old`, an undead that rises or changes its type (`0x541E8D`, `0x532E3C`), it keeps `old`'s
 /// rank, most health, flags word and mark ([`Marked`]) too, as the original's object keeps its
 /// own (#3386, #3385).
@@ -305,7 +306,7 @@ pub(crate) fn remake(
     // What it holds and wears, kept as its object is in the original, given back to the one made
     // in place of its type's (#3402, #3477).
     let carried = same.then(|| crate::npcs::KeptItems::of(world, old));
-    world.entity_mut(old).despawn();
+    crate::models::keep_look(world, old);
     let request = crate::npcs::Spawn {
         creature: kind,
         cells: vec![(x, y)],
@@ -320,13 +321,16 @@ pub(crate) fn remake(
         Ok(Ok(made)) => made,
         Ok(Err(e)) => {
             warn!("undead: no {kind} in the place of {old}: {e}");
+            crate::models::linger(world, old, None);
             return Vec::new();
         }
         Err(e) => {
             warn!("undead: no {kind} in the place of {old}: {e}");
+            crate::models::linger(world, old, None);
             return Vec::new();
         }
     };
+    crate::models::linger(world, old, made.first().copied());
     for &entity in &made {
         if let Some(carried) = &carried {
             carried.give(world, entity);

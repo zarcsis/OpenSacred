@@ -51,7 +51,7 @@ use bevy::render::render_resource::{
 };
 use bevy::render::storage::ShaderBuffer;
 use bevy::shader::{ShaderDefVal, ShaderRef};
-use bevy::world_serialization::WorldInstanceReady;
+use bevy::world_serialization::{WorldInstance, WorldInstanceReady};
 
 use crate::blended::Layer;
 use crate::buildings::{self, Layered};
@@ -752,6 +752,63 @@ pub struct Spawned;
 #[derive(Component)]
 pub struct Veiled;
 
+/// A model's root whose skeleton has no pose yet: an NPC's, until Bevy animates the graph that
+/// `npcs::animate` gave its player, a frame after it is given (`npcs::posed`). [`convert`] leaves
+/// its models veiled, those it holds and wears too, which would show their rest pose for a frame.
+#[derive(Component)]
+pub struct Unposed;
+
+/// The look of a model's root taken away where another is made in its place ([`keep_look`]),
+/// which lingers until the model of the one made shows ([`convert`]), or goes with it.
+#[derive(Component)]
+#[relationship(relationship_target = Lingering)]
+pub struct Lingers(pub Entity);
+
+/// The looks that linger where this model's root was made ([`Lingers`]).
+#[derive(Component)]
+#[relationship_target(relationship = Lingers, linked_spawn)]
+pub struct Lingering(Vec<Entity>);
+
+/// What of a model's root its look is made of, which [`keep_look`] keeps: where it stands and
+/// whether it shows, its scene and what it holds and wears, its slot, its layer and its shadow,
+/// and how liquids and highlights take it.
+type Look = (
+    (Transform, Visibility, Children),
+    (WorldAssetRoot, WorldInstance, Source, Ordered, Spawned),
+    (
+        Layered,
+        Sinks,
+        Sunk,
+        Specular,
+        crate::shadows::Casts,
+        crate::sectors::InSector,
+    ),
+);
+
+/// Strips `old` to its model's look ([`Look`]), that a creature made in its place takes its place
+/// with no frame of nothing between them: what it was, its creature and its mind, goes at once,
+/// its look with the one made there ([`linger`]).
+pub(crate) fn keep_look(world: &mut World, old: Entity) {
+    if let Ok(mut old) = world.get_entity_mut(old) {
+        old.retain::<Look>();
+    }
+}
+
+/// Has the look of `old` ([`keep_look`]) linger until the model of `new`, made in its place,
+/// shows ([`Lingers`]); takes it away at once where none is made.
+pub(crate) fn linger(world: &mut World, old: Entity, new: Option<Entity>) {
+    keep_look(world, old);
+    let Ok(mut old) = world.get_entity_mut(old) else {
+        return;
+    };
+    match new {
+        Some(new) => {
+            old.insert(Lingers(new));
+        }
+        None => old.despawn(),
+    }
+}
+
 /// The copy of a model's mesh that draws the translucent texels of its material
 /// ([`Pass::Fringe`]), a child of the mesh: its material in the objects' layer, and in the layer
 /// under the liquids, which it takes while its model is [`Sunk`].
@@ -924,6 +981,21 @@ fn unveil(
     }
 }
 
+/// What [`convert`] reads of what hides a model: its veiled meshes ([`Veiled`]), the roots with no
+/// pose yet ([`Unposed`]) and the looks that linger in their place ([`Lingering`]).
+type Veils<'w, 's> = (
+    Query<'w, 's, (), With<Veiled>>,
+    Query<'w, 's, (), With<Unposed>>,
+    Query<'w, 's, &'static Lingering>,
+);
+
+/// Takes away the looks that lingered in the place of `model` ([`Lingers`]), which shows now.
+fn go_lingering(commands: &mut Commands, lingering: &Query<&Lingering>, model: Entity) {
+    for &old in lingering.get(model).into_iter().flat_map(|looks| &looks.0) {
+        commands.entity(old).try_despawn();
+    }
+}
+
 /// A mesh of a model as [`convert`] reads it: its glTF material, and what its [`Fringe`] copy
 /// takes of it.
 type ModelMesh = (
@@ -1018,8 +1090,9 @@ fn copy_of(
 /// materials (after `npcs::retexture` has given them their item's texture) and their root's
 /// slot of the anchors for a tag; and each mesh whose material has translucent texels a
 /// [`Fringe`] copy, the same mesh skinned to the same joints, tagged with the same slot, in its
-/// root's layer; then shows its veiled meshes ([`Veiled`]). A model waits, veiled, for the images
-/// of its materials, whose alpha says which have them. A material added to the frame, an effect's
+/// root's layer; then shows its veiled meshes ([`Veiled`]) and takes away the looks that lingered
+/// in its place ([`Lingers`]). A model waits, veiled, for the images of its materials, whose
+/// alpha says which have them, and while its root has no pose ([`Unposed`]). A material added to the frame, an effect's
 /// (`model_effects`), is drawn so in the objects' layer ([`Pass::Added`]). A mesh of an effect
 /// takes its plain material and its effect's ([`Dressed`]), and its pulse's copy ([`WithEffect`]),
 /// the options' detail choosing which it is drawn with (#2943). Its commands pass over a model
@@ -1035,7 +1108,7 @@ pub fn convert(
     roots: Query<(&Ordered, Has<Sunk>, Has<Specular>)>,
     children: Query<&Children>,
     meshes: Query<ModelMesh>,
-    veiled: Query<(), With<Veiled>>,
+    (veiled, unposed, lingering): Veils,
     (standard, images, server): (
         Res<Assets<StandardMaterial>>,
         Res<Assets<Image>>,
@@ -1048,9 +1121,13 @@ pub fn convert(
     let shown = crate::model_effects::shown(settings.as_deref());
     'models: for (model, with) in &models {
         let root = with.map_or(model, |with| with.0);
+        if unposed.contains(root) {
+            continue;
+        }
         let Ok((Ordered(Some(slot)), sunk, glossy)) = roots.get(root) else {
             commands.entity(model).try_remove::<Unplaced>();
             unveil(&mut commands, &children, &veiled, model);
+            go_lingering(&mut commands, &lingering, model);
             continue;
         };
         let mut made_of = Vec::new();
@@ -1149,6 +1226,7 @@ pub fn convert(
         }
         commands.entity(model).try_remove::<Unplaced>();
         unveil(&mut commands, &children, &veiled, model);
+        go_lingering(&mut commands, &lingering, model);
         // The pulse's copies draw after the night's pass, which leaves them as they are: the
         // original adds its two passes unlit in their own colours, which no night's light
         // darkens (`0x40D310`; #2172).
@@ -1516,6 +1594,91 @@ mod tests {
                 .is_some()
         );
         assert!(app.world().get::<Veiled>(mesh).is_none());
+    }
+
+    /// What a creature is besides its look, which [`keep_look`] takes away.
+    #[derive(Component)]
+    struct Alive;
+
+    #[test]
+    fn a_model_made_in_place_of_another_shows_posed_as_the_others_look_goes() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ))
+        .register_type::<ChildOf>()
+        .register_type::<Children>()
+        .init_asset::<Image>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<ModelMaterial>()
+        .init_asset::<ShaderBuffer>()
+        .init_resource::<Anchors>()
+        .init_resource::<Converted>()
+        .init_resource::<EffectMaterials>()
+        .add_observer(hold)
+        .add_observer(ready)
+        .add_systems(Update, convert);
+        let mut empty = World::new();
+        empty.spawn_empty();
+        let world = app.world_mut();
+        let scene = world
+            .resource_mut::<Assets<bevy::world_serialization::WorldAsset>>()
+            .add(bevy::world_serialization::WorldAsset::new(empty));
+        let material = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let model_of = |world: &mut World, posed: bool| {
+            let model = world
+                .spawn((WorldAssetRoot(scene.clone()), Ordered::default(), Alive))
+                .id();
+            if !posed {
+                world.entity_mut(model).insert(Unposed);
+            }
+            let mesh = world
+                .spawn((
+                    Mesh3d(Handle::default()),
+                    MeshMaterial3d(material.clone()),
+                    Visibility::default(),
+                    ChildOf(model),
+                ))
+                .id();
+            (model, mesh)
+        };
+        let visibility = |app: &App, entity| app.world().get::<Visibility>(entity).copied();
+        let (old, old_mesh) = model_of(app.world_mut(), true);
+        app.update();
+        app.update();
+        assert_eq!(visibility(&app, old_mesh), Some(Visibility::Inherited));
+        // A creature made in its place, whose skeleton has no pose yet: the old one's look stays,
+        // what it was besides goes.
+        let (new, new_mesh) = model_of(app.world_mut(), false);
+        linger(app.world_mut(), old, Some(new));
+        assert!(app.world().get::<Alive>(old).is_none());
+        assert!(app.world().get::<Ordered>(old).is_some());
+        for _ in 0..3 {
+            app.update();
+            assert_eq!(visibility(&app, new_mesh), Some(Visibility::Hidden));
+            assert_eq!(visibility(&app, old_mesh), Some(Visibility::Inherited));
+        }
+        // Posed, it shows, and the old look goes in the same frame.
+        app.world_mut().entity_mut(new).remove::<Unposed>();
+        app.update();
+        assert_eq!(visibility(&app, new_mesh), Some(Visibility::Inherited));
+        assert!(app.world().get_entity(old).is_err());
+        assert!(app.world().get_entity(old_mesh).is_err());
+        // A look lingering for a model that goes before it shows goes with it, and one for none
+        // goes at once.
+        let (again, _) = model_of(app.world_mut(), true);
+        let (newer, _) = model_of(app.world_mut(), false);
+        linger(app.world_mut(), again, Some(newer));
+        app.update();
+        app.world_mut().entity_mut(newer).despawn();
+        assert!(app.world().get_entity(again).is_err());
+        let (alone, _) = model_of(app.world_mut(), true);
+        linger(app.world_mut(), alone, None);
+        assert!(app.world().get_entity(alone).is_err());
     }
 
     #[test]
