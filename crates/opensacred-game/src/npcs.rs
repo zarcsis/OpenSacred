@@ -10336,8 +10336,9 @@ const DEFENDING_BACK: f32 = 0.2;
 /// its graph the first time, blended in over 0.25 s at its own rate, else its attack speed's
 /// hundredth (`0x584FE0`; 1.0 for a creature of none), looped its count of times; it ends at the
 /// clip's end, or 0.2 s before it for the slots 53 to 65 (`0x545204`), and the creature stands
-/// again (`stance`). As the clip passes their shares, a cast's act is marked ([`ClipActs`]) and
-/// an art's hits are sent ([`ArtHit`]). A slot its model lacks plays nothing, a cast of one
+/// again (`stance`); an emerging creature's starts and ends at the world's ticks alone
+/// ([`ScriptClip::turns`]). As the clip passes their shares, a cast's act is marked
+/// ([`ClipActs`]) and an art's hits are sent ([`ArtHit`]). A slot its model lacks plays nothing, a cast of one
 /// acting at once. Shaddar's clip of the slot 163 never ends: at each world's tick past its blend
 /// in where the share of its span left is below 0.35 or above 0.85 it leaps back to its half,
 /// with no blend, so that his body holds one stretch of it (`0x544C58`–`0x544DC3`,
@@ -10438,12 +10439,15 @@ fn script_clips(
                 clip.passed += 1;
             }
             let kept = mind.is_some_and(|mind| mind.held()) || flung || knocked;
-            if ended && !kept {
+            if ended && !kept && clip.turns(&tick) {
                 commands.entity(entity).remove::<ScriptClip>();
                 if clip.slot == EMERGING {
                     commands.entity(entity).insert(Emerged);
                 }
             }
+            continue;
+        }
+        if !clip.turns(&tick) {
             continue;
         }
         let name = data
@@ -12190,6 +12194,8 @@ pub struct SavedScriptClip {
     passed: usize,
     #[serde(default)]
     fidget: bool,
+    #[serde(default)]
+    ticks: bool,
 }
 
 impl MapEntities for SavedScriptClip {
@@ -12210,6 +12216,7 @@ impl crate::doings::Saves for ScriptClip {
             half: self.half,
             passed: self.passed,
             fidget: self.fidget,
+            ticks: self.ticks,
         })
     }
 
@@ -12225,6 +12232,7 @@ impl crate::doings::Saves for ScriptClip {
             half: saved.half,
             passed: saved.passed,
             fidget: saved.fidget,
+            ticks: saved.ticks,
         })
     }
 }
@@ -12248,6 +12256,8 @@ pub struct ScriptClip {
     passed: usize,
     /// Whether it is a fidget's ([`ScriptClip::fidget`]), in which a wake is lost.
     fidget: bool,
+    /// Whether it starts and ends at the world's ticks alone ([`ScriptClip::emerging`]).
+    ticks: bool,
 }
 
 /// A hit point of a creature's art's clip that its clip passed, the `n`-th from 0
@@ -12311,6 +12321,7 @@ impl ScriptClip {
             half: false,
             passed: 0,
             fidget: false,
+            ticks: false,
         }
     }
 
@@ -12380,12 +12391,23 @@ impl ScriptClip {
         clips.get(clip).map(AnimationClip::duration)
     }
 
-    /// The clip that a `CreateNPC`'s [`EMERGES`] plays once, at the rate 1.0 (`0x544B6A`).
+    /// The clip that a `CreateNPC`'s [`EMERGES`] plays once, at the rate 1.0 (`0x544B6A`),
+    /// started and ended at the world's ticks ([`Self::turns`]).
     fn emerging() -> Self {
         Self {
             rate: Some(1.0),
+            ticks: true,
             ..Self::new(EMERGING, 1)
         }
+    }
+
+    /// Whether it may start or end in a frame of the world's tick `tick`: one of
+    /// [`Self::emerging`] only at a tick, as the standing action starts it at the world's first
+    /// tick after its creature's making (`0x544B6A`) and ends it at the first that finds Granny's
+    /// clock at or past its end (`0x544E36`–`0x544E43`; docs/re/fight.md, "Sides"); another in
+    /// any frame.
+    fn turns(&self, tick: &WorldTick) -> bool {
+        !self.ticks || tick.seconds.is_some()
     }
 
     /// A dryad's leap's clip of the slot `slot`, once at `rate`, its flight starting at the share
