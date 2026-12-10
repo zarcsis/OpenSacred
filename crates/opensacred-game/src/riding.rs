@@ -819,7 +819,7 @@ fn pick(
 
 /// The point by the horse `horse` at `at` that the hero mounts from, or gets `off` at, and the
 /// heading it turns to there (`0x59A3E0`): its start bone's for the riders of
-/// [`horses::by_start_bone`], else by the hero's model (`horses::place_by`), the heading the
+/// [`horses::by_start_bone`], else by the hero's model (`opensacred_rules::horses::place_by`), the heading the
 /// horse's facing turned by 90°.
 fn place_by(
     hero: &Hero,
@@ -1433,7 +1433,12 @@ fn bone_of(world: &World, root: Entity, wanted: &str) -> Option<Vec3> {
 
 /// The hero's model's name as the original's file: `0661-seraphim.glb` is `seraphim.grn`.
 fn model_name(hero: &Hero) -> String {
-    let file = hero.model.rsplit('/').next().unwrap_or(&hero.model);
+    grn_name(&hero.model)
+}
+
+/// The original's file name of the converted model `model`, its `.grn` (`opensacred_rules::horses::place_by`).
+pub(crate) fn grn_name(model: &str) -> String {
+    let file = model.rsplit('/').next().unwrap_or(model);
     let name = file.split_once('-').map_or(file, |(_, name)| name);
     name.replace(".glb", ".grn")
 }

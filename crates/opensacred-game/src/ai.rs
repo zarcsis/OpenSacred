@@ -870,9 +870,8 @@ fn go_for_door(
     heights: &Heights,
 ) {
     // A rider goes for a gate alone; another door gets it off its horse, its mount its target
-    // (`0x53A170`, #2293), and on foot it goes for the door at its next decision.
-    // Not followed (#4405): the original's rider gets off as a rider's click on its own horse does,
-    // its dismount clip played.
+    // (`0x53A170`, #2293), as a rider's click on its own horse gets it off, its dismount played
+    // (`crate::npcs::GetsOff`, #4405); on foot it goes for the door at its next decision.
     if rides && !opensacred_rules::minds::rides_through(kind) {
         debug!("ai: {entity} rides to {door} in its way and gets off its horse");
         // A rider that is not made again on foot (a script's, of no fill) keeps its mind.
