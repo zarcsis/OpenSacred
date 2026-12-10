@@ -1,7 +1,8 @@
 //! The look of a meteor of the hail of meteors (#1092; docs/re/effects.md, "The hail of
 //! meteors"): where it lands (`spells`), `cParticleSystem_meteor` (823, `0x786AC0`) waits, then
 //! its rock (`GIBS01.GRN` in `C_LAVA00`, lit as the world's models are) falls from the side with
-//! a glow at it and a trail of fire added by its alpha and smoke laid over by its alpha
+//! a glow at it and a trail of fire added by its alpha and smoke laid over by its alpha, drawn as
+//! one mesh in their particles' slots' order (`fx::mixed_material`, `0x761B00`)
 //! (`opensacred_rules::particles::Meteor`); at the ground a quake and a burst of fire and smoke,
 //! and its crater laid over the ground, darkened by the night as the ground is, which lies and
 //! fades. The fire, the smoke and the glow are untinted by the night.
@@ -13,7 +14,8 @@ use opensacred_rules::spawning::Rng;
 
 use crate::frame::Playing;
 use crate::fx::{
-    Effect, Quads, empty, particle_material, particle_texture, texture_path, whole_material,
+    Effect, Quads, empty, mixed_material, particle_material, particle_texture, texture_path,
+    whole_material,
 };
 use crate::game::{AppState, Data};
 use crate::npcs::Retexture;
@@ -97,18 +99,18 @@ struct Shown {
     meteor: Meteor,
     dice: Rng,
     rock: Option<Entity>,
-    parts: [Handle<Mesh>; 4],
+    parts: [Handle<Mesh>; 3],
 }
 
-/// The rock's model and texture, relative to the asset directory, and the materials: the fire's,
-/// the smoke's, the glow's and the two craters'; made as the first meteor shows, none where a
-/// texture is missing.
+/// The rock's model and texture, relative to the asset directory, and the materials: the trail's,
+/// its fire and smoke in one ([`mixed_material`]), the glow's and the two craters'; made as the
+/// first meteor shows, none where a texture is missing.
 #[derive(Resource, Default)]
 struct Looks {
     made: bool,
     model: Option<String>,
     texture: Option<String>,
-    materials: [Option<Handle<Effect>>; 5],
+    materials: [Option<Handle<Effect>>; 4],
 }
 
 /// The seed of the meteors' `rand()` (**estimate**: any).
@@ -166,10 +168,7 @@ fn make(
             let glow = load(particles::METEOR_GLOW_TEXTURE);
             let [even, odd] = particles::METEOR_CRATERS.map(&mut load);
             looks.materials = [
-                smoke
-                    .clone()
-                    .map(|image| materials.add(particle_material(image, AlphaMode::Add))),
-                smoke.map(|image| materials.add(particle_material(image, AlphaMode::Blend))),
+                smoke.map(|image| materials.add(mixed_material(image))),
                 glow.map(|image| materials.add(whole_material(image))),
                 even.map(|image| materials.add(particle_material(image, AlphaMode::Blend))),
                 odd.map(|image| materials.add(particle_material(image, AlphaMode::Blend))),
@@ -194,10 +193,10 @@ fn make(
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
-        let parts: [Handle<Mesh>; 4] = std::array::from_fn(|_| meshes.add(empty()));
-        let [fire, smoke, glow, even, odd] = looks.materials.clone();
+        let parts: [Handle<Mesh>; 3] = std::array::from_fn(|_| meshes.add(empty()));
+        let [trail, glow, even, odd] = looks.materials.clone();
         let crater = if meteor.crater == 0 { even } else { odd };
-        for (k, (mesh, material)) in parts.iter().zip([fire, smoke, glow, crater]).enumerate() {
+        for (k, (mesh, material)) in parts.iter().zip([trail, glow, crater]).enumerate() {
             let Some(material) = material else {
                 continue;
             };
@@ -209,7 +208,7 @@ fn make(
                 ChildOf(shown),
             ));
             // The crater takes the light at it (`+0xA0`), as the ground does; the rest is untinted.
-            if k < 3 {
+            if k < 2 {
                 part.insert(RenderLayers::layer(iso::UNTINTED));
             }
         }
@@ -239,6 +238,31 @@ fn make(
 fn frame([x, y, z]: [f32; 3]) -> Vec3 {
     let (across, depth) = iso::fx_axes();
     (across * x + depth * y + Vec3::Y * z) * iso::MODEL_SCALE
+}
+
+/// The quads of a meteor's trail in its particles' slots' order, as the original sends its fire
+/// and smoke to the device mixed (`0x761B00`; docs/re/effects.md, "The billboards"): each in its
+/// layer's ramp's colour at its life, the fire's alpha negative as an added layer's
+/// ([`mixed_material`]).
+fn trail_quads(meteor: &Meteor) -> Quads {
+    let [ramp_fire, ramp_smoke] = Meteor::ramps();
+    let mut quads = Quads::default();
+    for particle in &meteor.system.particles {
+        let [r, g, b, a] = if particle.layer == 0 {
+            let [r, g, b, a] = ramp_fire.at(particle.life);
+            [r, g, b, -a]
+        } else {
+            ramp_smoke.at(particle.life)
+        };
+        quads.push(
+            frame(particle.place),
+            particle.size * iso::MODEL_SCALE,
+            particle.angle,
+            (Vec2::ZERO, 1.0),
+            [r, g, b, a],
+        );
+    }
+    quads
 }
 
 /// Runs each meteor a frame on (`0x7866C0`, `0x786AC0`): its rock and its glow at its head while
@@ -284,24 +308,13 @@ fn run(
                     0.0
                 }));
         }
-        let [ramp_fire, ramp_smoke] = Meteor::ramps();
-        let mut quads: [Quads; 4] = std::array::from_fn(|_| Quads::default());
-        for particle in &look.meteor.system.particles {
-            let (part, ramp) = if particle.layer == 0 {
-                (0, &ramp_fire)
-            } else {
-                (1, &ramp_smoke)
-            };
-            quads[part].push(
-                frame(particle.place),
-                particle.size * s,
-                particle.angle,
-                (Vec2::ZERO, 1.0),
-                ramp.at(particle.life),
-            );
-        }
+        let mut quads: [Quads; 3] = [
+            trail_quads(&look.meteor),
+            Quads::default(),
+            Quads::default(),
+        ];
         if falling {
-            quads[2].push(
+            quads[1].push(
                 head,
                 particles::METEOR_GLOW_HALF * s,
                 0.0,
@@ -313,7 +326,7 @@ fn run(
             let (across, depth) = iso::fx_axes();
             let half = particles::METEOR_CRATER_HALF * s;
             let ground = Vec3::Y * GROUND_LIFT;
-            quads[3].push_corners(
+            quads[2].push_corners(
                 [
                     ground + (-across - depth) * half,
                     ground + (across - depth) * half,
@@ -346,6 +359,44 @@ impl Plugin for MeteorsPlugin {
                 .chain()
                 .in_set(Playing)
                 .run_if(in_state(AppState::InGame)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_meteors_fire_and_smoke_draw_as_one_mesh_in_their_slots_order() {
+        let mut dice = crate::seed::dice(SEED);
+        let mut meteor = Meteor::new(0.0, &mut dice);
+        let particle = |layer, life| particles::Particle {
+            place: [0.0; 3],
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: 10.0,
+            life,
+            angle: 0.0,
+            spin: 0.0,
+            layer,
+            frame: 0,
+            colour: [1.0; 3],
+        };
+        meteor.system.particles = vec![particle(1, 200.0), particle(0, 200.0), particle(1, 150.0)];
+        let [fire, smoke] = Meteor::ramps();
+        assert!(fire.at(200.0)[3] > 0.0 && smoke.at(200.0)[3] > 0.0);
+        // Four corners a particle, in the slots' order: the smoke laid by its alpha, the fire's
+        // alpha negative as an added one's.
+        let alphas: Vec<f32> = trail_quads(&meteor)
+            .colours()
+            .iter()
+            .step_by(4)
+            .map(|colour| colour[3])
+            .collect();
+        assert_eq!(
+            alphas,
+            [smoke.at(200.0)[3], -fire.at(200.0)[3], smoke.at(150.0)[3]]
         );
     }
 }
