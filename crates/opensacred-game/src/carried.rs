@@ -8,9 +8,9 @@
 //! carrier's place, its heading as it was taken up. The add-on's `nimm_vilya_1` alone asks it: the
 //! demon carries Vilya to the gate at the Underworld's start.
 //!
-//! The original's take-up drops the item of the carrier's right hand and spares the carrier the
-//! strikes; the carrier keeps both here (docs/decisions/netscript.md, "Carrying keeps the
-//! carrier's hand and its strikes").
+//! The original's take-up drops the item of the carrier's right hand and spares the carrier what
+//! follows a strike's damage; the carrier keeps both here (docs/decisions/netscript.md, "Carrying
+//! keeps the carrier's hand and its strikes").
 
 use bevy::prelude::*;
 
@@ -22,8 +22,8 @@ use crate::npcs::ScriptClip;
 const CARRIED_BY: [&str; 1] = ["Bip01 Pelvis"];
 /// The carrier's bone that holds it.
 const HELD_AT: [&str; 1] = ["Bip01 R Hand"];
-/// The carried's first hit clip (`HIT_A`), which it plays as it hangs, looping (`0x5930B0`).
-// Not followed (#4764): the original starts it up to 0.5 s into its loop (`0x593229`).
+/// The carried's first hit clip (`HIT_A`), which it plays as it hangs, looping (`0x5930B0`), from
+/// its beginning (docs/decisions/ai.md, "A creature's first clip at its beginning").
 const HANGS: u16 = 175;
 
 /// A creature that another carries: its carrier, and its heading as it was taken up, which it

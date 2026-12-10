@@ -811,14 +811,16 @@ pub fn refused_where(art: u16, (town, walkable): (bool, bool), wading: bool) -> 
     }
 }
 
-/// The arts while whose clips their maker holds the mark `+0x200` bit `0x10`, by which a strike's
-/// event 5 and the event `0x100` pass it by (`0x56B130`; docs/re/arts.md, "The Seraphim's", "The
-/// Gladiator's"; #3126): the jumps 1003 and 1017 from their first run to their end, the
+/// The arts while whose clips their maker holds the mark `+0x200` bit `0x10`, which spares it what
+/// follows a strike's damage that it lives through, and the event `0x100` (`0x534FB2`;
+/// docs/re/fight.md, "A strike at a holder of the bit `0x10`"; docs/re/arts.md, "The Seraphim's",
+/// "The Gladiator's"): the jumps 1003 and 1017 from their first run to their landing, the
 /// Seraphim's 1018 and 1019 through their clips, the Gladiator's backbreaker 1010 until it lets
 /// its target go.
 const SPARES: [u16; 5] = [1003, 1010, 1017, 1018, 1019];
 
-/// Whether its maker takes no strike while `art` plays ([`SPARES`]).
+/// Whether its maker holds the mark that spares it what follows a strike while `art` plays
+/// ([`SPARES`]).
 pub fn spares(art: u16) -> bool {
     SPARES.contains(&art)
 }

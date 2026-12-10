@@ -133,7 +133,7 @@ So the emerged creature keeps the bit after its clip until a clear that comes of
 - the walk's state 2 where the creature has no model (`0x4EE030`'s last reset), or the talk's start (`0x54CBB0` with its third argument 1);
 - the end of a script's `Wait` queued on it, of any condition but `0x58`, whatever set the bit (docs/re/netscript.md, "The other kinds, the waits and the cinema"), as the add-on's demon 185 loses it (above).
 Meanwhile it has what the bit gives (docs/re/arts.md, "A walk while an art plays"; docs/re/netscript.md, "The take-up"): among it, it ignores the event `0x100` (docs/re/ai.md, "Foes among the creatures").
-A strike at it is resolved as ever and takes its health, the resolution (`0x56B130`) reading no bit `0x10`, while its handler of the strike returns at its test of the bit (`0x534FB2`), with no reaction and no tail ("The struck creature's hit clip").
+A strike at it is resolved as ever and takes its health, the resolution (`0x56B130`) reading no bit `0x10`, while its handler of the strike returns at its test of the bit (`0x534FB2`), with no reaction and no tail ("A strike at a holder of the bit `0x10`").
 **Seen** for quest 74's demon in four runs, the hero beside it (docs/re/evidence/fight.md, "Sides: quest 74's demon's emerging bit through its fight"):
 - it held the bit through its clip and into its fight: the melee's state (the AI's state 4), which it took at a tick 0.32 to 0.43 s after the clip's end, ran with the bit set, and it came on and struck the hero with it, seven of its strikes resolved at her in one run;
 - the bit went at the act of its first cast and at nothing before it, by the store of `0x4FC8E0` called from `0x5293E4`, 1.25, 2.78, 2.82 and 5.47 s after the clip's end;
@@ -1278,7 +1278,7 @@ The `+0x2B7` bit 8 is set by the scripts' tag `0x6B` (docs/re/netscript.md, "`Se
 The event 5's handler (`0x534FAB`–`0x535986`; **seen** where marked).
 A creature that a blow leaves alive (its health `0x549460(2)` above 0, `0x532AA9`) reacts whether the blow did damage or not, the parade's way (`0x532731`) joining the hit's at `0x532A9E`, and before the handler's tail turns it on its attacker (docs/re/ai.md, "Foes among the creatures"):
 
-- **Not at all** while its `+0x200` holds the bit `0x10`, which a creature's cast sets as its action 4 starts and the spells' executor clears at the cast's end (docs/re/ai.md, "The creatures' spells"): the handler returns at once (`0x534FB2`), with no reaction, no tail and no flags' bit 0.
+- **Not at all** while its `+0x200` holds the bit `0x10`, which a creature's cast sets as its action 4 starts and the spells' executor clears at the cast's end (docs/re/ai.md, "The creatures' spells"), as some arts do ("A strike at a holder of the bit `0x10`" below): the handler returns at once (`0x534FB2`), with no reaction, no tail and no flags' bit 0.
 - **Nothing** where it is held (`+0x200` bit `0x40000`, `0x53588F`; docs/re/ai.md, "A held creature"), where it rides (`+0x14` bit 2, `0x5358DA`), or where it is of `+0x200` bit `0x40`, the hero in a game of one player (docs/re/motions.md, "The fight stance"), and does not stand idle: its AI's state (`+0xFC`), its action (`+0x150`) and the action's sub-state (`+0x152`) must be 0, 0 and 1 (`0x5358A1`–`0x5358C9`).
 - **A stop** for one walking (the action 1) struck from farther than 300 (`0x5370B0` with the record's attacker, `+8`) with a weapon of a ranged kind: the record's weapon object (`+4`; an arrow's record carries the bow that shot it, "A strike's resolution" above), whose type `0x427ED0` admits by its `Weapon.pak +0x1E`, the kinds 7, 12, 13 and 14 (`0x5358E0`–`0x535923`); it plays its standing slot (`0x5467A0(0)`) through `0x593320` at the blend 0.2, the loops 10,000 and the rate 1.0 and stops (`0x54E6D0(1, 1)`), and plays no hit clip (**seen**: it stands two ticks and comes on again, docs/re/evidence/fight.md, "The hit clip: a walk's stop and the Daemon's blast").
 - **The hit clip** otherwise (`0x535950`–`0x535981`): `0x593770` with the slot 175 (`*_HIT_A`), the rate 3.0 and the weight 0.1 for a creature of the heroes' class (`0x426650`: the hero), 0.25 for any other (the doubles at `0x890D50` and `0x890F00`).
@@ -1311,6 +1311,32 @@ Two controls of the slot 175 so laid, each at the weight 0.25 ("How it plays" ab
 **Seen**: the hero standing idle played the slot 175 at 3.0 and 0.1 at each blow, and none striking, shooting or walking; goblins played it at 3.0 and 0.25 at each blow, in their strikes and walks too, their strikes going on; misses played it as hits did; a goblin mage in its cast played none; the clip's control lasted to the first step past its end (docs/re/evidence/fight.md, "The hit clip: the Seraphim and goblins struck").
 
 **Seen**: goblins coming on, struck by arrows from 762 to 966, stopped with no hit clip, stood two ticks and walked on; each goblin that the Daemon's blast struck played the clip twice in the frame of its strike (docs/re/evidence/fight.md, "The hit clip: a walk's stop and the Daemon's blast").
+
+### A strike at a holder of the bit `0x10`
+
+Status: **confirmed** by code, and **seen** where marked.
+A creature holds `+0x200` bit `0x10` through a cast's action 4 (docs/re/ai.md, "The creatures' spells"), through `CreateNPC`'s `0x8D` clip and after it ("Sides"), and through the arts that set it (docs/re/arts.md, "A walk while an art plays").
+Among those arts, the jumps 1003 and 1017 hold it until they land, the Seraphim's 1018 and 1019 through their clips, and the Gladiator's backbreaker 1010 until it lets its target go (docs/re/arts.md, "The Seraphim's", "The Gladiator's").
+Nothing on a strike's way to such a creature reads the bit, nor the throw's flight (`+0x14` bit `0x100000`) of a jump's arc:
+- the striker's hit step (`0x4EA1F0`) measures its reach by `0x5370B0`, the straight distance of the two places on the ground (`+0x1C`, `+0x20`), with no height, so that a flier is struck where its arc passes over the ground;
+- the tests of the target's life and side, `0x548F60` and `0x549000`, read its AI's state 9, its action 6, its `+0x4D8` and the two sides;
+- the event 5's case reads, before the resolution, the struck one's health, its AI's states 9 and 10, its actions 6 and 7, its sender's distance and side (`0x531DD3`–`0x531E62`), its `+0x200` bit 8 for a horse's strike handed to its rider (`0x531FC0`) and its `+0x60` (`0x54A780`);
+- the resolution (`0x56B130`) tests of `+0x200` the mask `0x4007000` and the bits `0x40`, `0x10000` and `0x40000` alone (`0x56B18D`, `0x56B604`, `0x56B98A`, `0x56C311`, `0x56C6C1`, `0x56E38D`);
+- a scan of the creatures' fight code (`0x4D0000`–`0x4F0000`) and of the objects' code, the spells' objects' and the arrows' among it (`0x5A0000`–`0x5C0000`), finds no test of either bit.
+So the strike is resolved as at any creature, and takes the holder's health: its hit chance, its damage, its stun and a player's knock-down in the resolution.
+Then the handler plays the hit's sound (`0x5320B2`–`0x532146`; docs/re/sound.md, "The fight's sounds"), sends its number (the event 6, `0x5325BD`), makes the burst 772 of a blow of a fiftieth of the most health or more (`0x532635`), and kills where the health is gone.
+The stop (`0x54E6D0`) of a stun or a knock-down clears the bit, and so ends the art that set it ("The rare effects", "A knock-down").
+The bit tells only where the blow leaves the struck one alive (`0x532AA9`): the handler then returns at its test (`0x534FAB`–`0x534FB2`), and the struck one is spared what follows to the case's end (`0x534FB8`–`0x536C4F`):
+- what the striker's items and sets add to the blow: the open wounds of the struck one's own 857 at a blow of the local hero and those of the striker's sets, set 61's fireball and set 64's bolts (`0x534FB8`–`0x535883`; docs/re/sets.md §5);
+- the reaction ("The struck creature's hit clip" above), which a player's hero in a game of one player plays only standing idle, so that the bit takes no clip from a hero in an art;
+- an NPC's turn on its striker, its flags' bit 0 and its group's alarm (`0x535A72`–`0x535DD3`; docs/re/ai.md, "Foes among the creatures");
+- a player's hero's calls (`0x5359CF`–`0x535FDE`; docs/re/ai.md, "Followers"): its followers' alert against the striker (`0x4E0010` at `0x535A08`), its own horse within 350 sent running while it is on foot (`0x535A0D`–`0x535A6D`), its followers' event `0x100` (`0x535E8F`–`0x535F5C`), and the stop and the wake of those of the flag 4 within 350 (`0x535FA6`, `0x535FAD`);
+- in a network game, the strike's message (from `0x535FE4`).
+**Seen** for the hero in a game of one player, struck by thieves, goblin warriors and a goblin mage's spell (docs/re/evidence/fight.md, "The bit `0x10`: the hero struck through 1003, 1010, 1017, 1018 and 1019"):
+- through each of the five arts the strikes that landed while the bit stood took the hero's health, 33 in all: 21 through the Seraphim's 1018, 4 through 1019 and 2 through 1017, 3 through the Gladiator's 1010 and 3 through 1003;
+- the hero lived through 32 of them, each reaching `0x534FAB` with the bit set, and the Seraphim of level 1 died of the 33rd, in 1018's clip before its act;
+- each made its number in red, each of a weapon its sound, and each of a fiftieth of the most health or more its burst; the frames showed the red numbers rising over the Seraphim in 1018's clip;
+- a hit through each jump came while the hero flew (`+0x14` bit `0x100000`), the Seraphim's 12 and the Gladiator's 7.
 
 ## An NPC's attack, defence and damage
 

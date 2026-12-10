@@ -21,7 +21,9 @@
 //! ([`Course::fire_bolt`]). The railgun's, the BFG's, the fireball's and the Daemon's look as the
 //! original's systems (`bolt_looks`, #1092), told of each one's end, the whirlwind's and the fire
 //! bolt's as their trails (`bolt_trails`), the splinters' as their icicles (`ice_splinters`), the
-//! bubble's as its bush (`bubble_traps`).
+//! bubble's as its bush (`bubble_traps`). A bolt lies on its shooter's floor of a building, and
+//! its looks hide with that floor, until it flies off the building's cells onto the ground's layer
+//! (`buildings::OnLayer`; docs/re/effects.md, "Where in the frame").
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, bolt_damages};
@@ -380,11 +382,20 @@ pub fn saved(world: &mut World) -> Vec<SavedBolt> {
 }
 
 /// Makes a loaded save's bolts again where they flew, their shooters mapped to the loaded world's
-/// entities already, one whose shooter is not back flying on from none.
+/// entities already, one whose shooter is not back flying on from none; each on its level's floor
+/// over a building's cells, else on the ground's layer.
 pub fn again(world: &mut World, bolts: Vec<SavedBolt>) {
     let count = bolts.len();
+    let layers: Vec<Option<crate::buildings::Layered>> = bolts
+        .iter()
+        .map(|saved| {
+            world
+                .get_resource::<Heights>()
+                .and_then(|heights| crate::buildings::layer_at(heights, saved.at, saved.level))
+        })
+        .collect();
     let mut commands = world.commands();
-    for saved in bolts {
+    for (saved, layered) in bolts.into_iter().zip(layers) {
         let mut bolt = commands.spawn((
             Transform::from_translation(saved.at),
             if saved.wait > 0.0 {
@@ -405,6 +416,7 @@ pub fn again(world: &mut World, bolts: Vec<SavedBolt>) {
                 kind: look_of(saved.course.look),
                 level_at: saved.level_at,
             },
+            crate::buildings::OnLayer { of: None, layered },
             DespawnOnExit(AppState::InGame),
         ));
         if let Some(bubble) = saved.bubble {
@@ -583,11 +595,10 @@ fn fire(
 /// Makes the bolt of each launch where its shooter stands, on its level, at its bone or at
 /// [`HEIGHT`] ([`leaving`]): the hero's, or a creature's that casts (#1852); its system's start's
 /// sound at it, where it has one.
-// Not followed (#4761): the original's bolt and its burst take their caster's floor's layer and
-// hide with that floor.
 fn launch(
     mut commands: Commands,
     mut launches: MessageReader<Launch>,
+    heights: Res<Heights>,
     shooters: Query<(&Transform, Option<&Body>, Option<&InTheWay>)>,
     (children, bones, worn): (
         Query<&Children>,
@@ -643,6 +654,11 @@ fn launch(
                 cooldown: 0.0,
                 kind: system,
                 level_at,
+            },
+            // Made at its shooter's place on the shooter's floor (`0x5FBA40`).
+            crate::buildings::OnLayer {
+                of: None,
+                layered: crate::buildings::layer_at(&heights, at.translation, level),
             },
             DespawnOnExit(AppState::InGame),
         ));
@@ -711,7 +727,13 @@ fn fly(
             Option<Res<fight::Rules>>,
         ),
     ),
-    mut flying: Query<(Entity, &mut Flying, &mut Transform, &mut Visibility)>,
+    mut flying: Query<(
+        Entity,
+        &mut Flying,
+        &mut Transform,
+        &mut Visibility,
+        Option<&mut crate::buildings::OnLayer>,
+    )>,
     (shooters, heroes, children, bones, worn): (
         Query<&Transform, (With<Body>, Without<Flying>)>,
         Query<(Entity, &Transform, &Body, &Health), (Without<Flying>, Without<Dies>)>,
@@ -733,7 +755,7 @@ fn fly(
 ) {
     let dt = time.delta_secs();
     let popped: Vec<Entity> = pops.read().map(|pops| pops.0).collect();
-    for (entity, mut bolt, mut transform, mut visibility) in &mut flying {
+    for (entity, mut bolt, mut transform, mut visibility, on) in &mut flying {
         // A bolt that waits leaves its shooter's place as its time comes.
         if bolt.wait > 0.0 {
             bolt.wait -= dt;
@@ -845,6 +867,13 @@ fn fly(
             .level_at
             .unwrap_or_else(|| standing.unwrap_or(transform.translation.y - HEIGHT) + HEIGHT);
         transform.translation = Vec3::new(ground.x, height, ground.y);
+        // Off the building's cells it comes onto the ground's layer for good.
+        if let Some(mut on) = on {
+            let layered = crate::buildings::moved(&heights, on.layered, ground.x, ground.y);
+            if on.layered != layered {
+                on.layered = layered;
+            }
+        }
         bolt.cooldown = (bolt.cooldown - dt).max(0.0);
         if bolt.spent || bolt.cooldown > 0.0 {
             continue;
