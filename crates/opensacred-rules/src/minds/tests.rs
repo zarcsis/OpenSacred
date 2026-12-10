@@ -4896,7 +4896,8 @@ fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
     assert_eq!(beyond, None);
     let elsewhere = goblin.pursue(&coming(at(-88.0, 88.0), false), || true, &mut rng);
     assert!(!matches!(elsewhere, Some(Pursues::Strikes(_))));
-    // Coming on from afar, its walk stops at the band's near edge at the latest.
+    // Coming on from afar, its walk stops nearer than its reach, the band's middle, at the
+    // latest.
     assert_eq!(
         goblin.pursue(
             &listed(at(600.0, 0.0), 0, at(600.0, 0.0)),
@@ -4905,7 +4906,7 @@ fn a_creature_coming_on_strikes_at_the_first_tick_that_finds_it_in_the_band() {
         ),
         Some(Pursues::ComesOn {
             runs: false,
-            within: 115.0
+            within: 130.0
         })
     );
 }
@@ -5666,7 +5667,7 @@ fn the_second_to_fourth_of_the_heros_hostiles_take_their_places_about_it() {
         second.pursue(&listed(far, 1, first), || true, &mut rng),
         Some(Pursues::ComesOn {
             runs,
-            within: 115.0
+            within: 130.0
         })
     );
     let close = at(-60.0, 60.0);

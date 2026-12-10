@@ -329,6 +329,22 @@ Put on the ground at 3256,2583 with a goblin held on the floor 1 at 3254,2575 in
 
 The claims it bears: docs/re/fight.md, "Across a building's levels".
 
+## Across a building's levels: a goblin at the Seraphim on the chapel's porch
+
+**Seen** 2026-12-10 for #4402 under the driver (docs/03 §3.8): the save `start-seraphim-4780`, the Seraphim of level 2 under the god mode; `cell 3224,2517`, a goblin warrior 76 of level 2 made hostile and immortal by `spawn` at 3224,2521 and clicked on, so that it fought her; then `cell 3226,2519` and later `cell 3225,2518`, each putting her at 3225,2518 on the chapel's floor 1 (her floor byte 1, the layer `0xB9302`), the goblin on the ground (its floor byte 0, the layer 0) at 3223,2518, two cells west.
+Probes read the goblin's distance, its place and hers, both floor bytes and layers at the sub-state 1's come-on (`0x4E20A5`) and the sub-state 2's steer (`0x4E4753`, with its four bytes from `+0x128`, its action, the action's sub-state and `+0x200`), and the reaches of the two mirrors (`0x4E20DE`, `0x4E476A`), of the standing creature's branch (`0x4E4796`), of the attack start's mark test, pass and refusal (`0x4E521C`, `0x4E5229`, `0x4E6303`); the preset `strike`; for a while the way's search (`0x4F7710`) and the moving action (`0x4F4770`); about 100 s in two runs.
+Its `R` against her is 115, its `R − 15` 100.
+
+- The sub-state 1 mirrored it 37 times and the sub-state 2 39 times, each at 95 to 99 off; at 100 or more each steered it to her place.
+- The mirror's point was its place mirrored about hers on her floor: from (172999, 135156), hers (173098, 135156), the way searched to (172900, 135156) on the floor 1, the search answering −1.
+- At the tick after a mirror of the sub-state 1 it stood 116 to 121 off, its bit `0x800` set, its action 1 in its sub-state 2, and the action 2 at the tick after: its walk backwards had ended within the tick.
+- Each come-on from 116 to 121 had ended at the next tick at 109 to 114 off, the action's sub-state 2 again; each from below 115 had moved 2 to 6 units; once, in the first run, a come-on went on from 117 to 97 in one tick and was still walking (the sub-state 1).
+- Standing below 100 it struck 37 times, each start passing by the mark `0x6F`; none reached the strike's resolution (`0x56B130`). Standing at 100 to 121 its strike was refused 147 times, and it came on again 0.2 s later.
+- So it went round a cycle of some 3 s: a strike, the sub-state 1's mirror and a walk backwards to 116 to 121, then come-ons a few units each, refused between, to below 100 and the next strike.
+- Its `+0x12A` was 1 at the tick after a mirror of the sub-state 1, and its `+0x12B` 0 throughout; its searches toward her place answered 1, and it never came to her floor.
+
+The claims it bears: docs/re/fight.md, "Stepping off its target", "Where a creature that comes on stops", "Across a building's levels".
+
 ## The hero's held shot: the pointer moved onto another foe
 
 **Seen** 2026-11-23 for #3578 (#3601; the Seraphim with a long bow 1733 as above, the button held 8 s on one of two immortal goblins striking her from two cells off, the pointer moved onto the other 2.4 s in, the arrows' starts probed at `0x5BD41B`): the three arrows before the move flew to the first goblin, the third leaving 0.8 s after the move from a going on that came just before it; from the next going on every arrow, four of them, flew to the second goblin and struck it, the shot going on without a new clip, so the turn comes at the first going on after the pointer reaches the other foe.
