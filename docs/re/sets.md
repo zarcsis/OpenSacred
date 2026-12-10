@@ -5,7 +5,7 @@ Read 2026-11-01 for #1727 by code: the disassembly of `0x5711F0`, `0x571710` (it
 **Confirmed** by code and the emulation unless marked otherwise; a claim seen in the running original says so.
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
-Implemented in `opensacred-game` (`bolts`, `daemon`, `fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`daemon`, `fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## 1. Counting the pieces: the recomputation and `0x5711F0`
 
@@ -403,10 +403,10 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x800000` | 43 ≥ 5, 64 ≥ 4 | T1128 | `0x57DC05` (a kill's experience: the base times `0.06·D` among the killer's bonuses, docs/re/fight.md, "The hero's levels") |
 | `0x1000000` | 60 ≥ 4 with `+0x190` = 7 | `UI_SET_ROOTEN` | `0x4E0713` (the melee's sub-state 0's cages, docs/re/fight.md); `0x526367`, the plant cage's act (the spell 40, `0x52634B`): the bearer's own cage takes the level `max(1, ⌊ℓ/3⌋)`, `ℓ` its level (the stats' `+0x56`), in place of its level of the spell (`0x526373` to `0x5263A9`), for its cages' count and seconds |
 | `0x2000000` | 61 ≥ 4 | `UI_RARE_EXORZIST` | `0x532D77` (M20) |
-| `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D`: a fireball from the bearer's hand at the struck creature on `⌊15·D⌋` of 100 of the bearer's blows (below, "The blows' fireball and bolts") |
+| `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D`: a fireball from the bearer's hand at the struck creature on `⌊15·D⌋` of 100 of the bearer's hits, his blows, arts, objects and effects' ticks alike, the set's own fireballs among them (below, "The blows' fireball and bolts") |
 | `0x8000000` | 62 ≥ 4 with `+0x192` = 7 | `UI_STAT_REDUCE_ENEMY_PHY_RES` | `0x56C825` (the defender's physical resistance × max(0, 1 − 0.4·D), docs/re/fight.md, "What the difficulty changes") |
 | `0x10000000` | 63 ≥ 4 | `UI_SET_DURCHBOHREN` | `0x5BBD87` (the arrows pass through, #2276) |
-| `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560`: 1103's bolts at the bearer's right hand on `⌊15·D⌋` of 100 of the bearer's blows, which neither fly nor strike (below, "The blows' fireball and bolts") |
+| `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560`: 1103's bolts at the bearer's right hand on `⌊15·D⌋` of 100 of the bearer's hits of every kind, which neither fly nor strike (below, "The blows' fireball and bolts") |
 | `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`: the Daemon's form 1097 for good (below, "Set 55's form"); the recomputation that clears the bit takes the form's effects and its 1014 off (`0x57C1B3` to `0x57C265`) |
 | `0x80000000` | 3 ≥ 4 | `UI_KNOW_ENEMY` | `0x62737F`, `0x62759D`, `0x6279E8`: the values of the foe that the mouse picks on its label while Alt is held (docs/re/interface.md, "The labels on Alt"; #1425) |
 | creature `+0x1FC` 1 | 23 = 6 | — | `0x63918C`, the step's small fires (M8); `0x57AEE4` is the writer's own test |
@@ -509,15 +509,24 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 **The blows' fireball and bolts**, sets 61 and 64 (**confirmed** by code; **seen** where marked):
 
-- Both are in the struck creature's handler of a blow that it lives through (the event 5's, `0x534FAB` on; docs/re/fight.md, "The struck creature's hit clip"), after M15's blocks, for an attacker that is a creature holding the bit.
-- Each rolls `R(0, 99)` (`0x443B20(0, 99)`) of its own against `⌊15·D⌋` (the float 15.0 at `0x890948`), and acts where the roll is below it: `⌊15·D⌋` blows of 100.
+- Both are in the struck creature's handler of an event 5 that leaves it alive (`0x534FAB` on; docs/re/fight.md, "The struck creature's hit clip"), after M15's blocks, for a sender that is a creature holding the bit.
+- The sender is the event's `+0x08`, which the part looks up (`0x5FE000`) and casts to `cCreature` (`0x53514F`–`0x53517B`); a sender that is no creature skips M15's blocks and these two.
+- Nothing from `0x534FB8` to `0x535883` reads the strike's record, its weapon, the weapon's category, its kind or its second word, nor whether the strike did damage: every event 5 that a holder of the bit sends rolls.
+- So his blows roll, those that miss or are parried among them, and so do his arts' strikes, his arrows, his objects' strikes and the ticks of the effects whose source he is.
+- An object's strike names its caster (`+0x54`) as the sender: the fireball 778's event, built at `0x5AC09F`–`0x5AC0FD`, and the bolt 1159's, by `0x51CB00` at `0x5B0AB0` with a record of the type 1103 and the caster (`0x5B79A0`).
+- An effect's tick names the entry's first source, else the bearer (the bleeding's at `0x5604F5`–`0x5605A2`; docs/re/fight.md, "The strikes' kinds").
+- **Seen** with set 61 at a held goblin: 134 hits of 1103's bolts, 35 bursts of the set's own fireballs, 114 of the bearer's blows and 29 ticks of open wounds of his source each reached the set's roll with the bearer as the sender, the record telling which (docs/re/evidence/sets.md, "Set 61's roll at every kind of the bearer's hit").
+  Each roll was drawn against 15, and each of the 35 that passed made a 778 in its hit's frame, 4 of them at blows that took nothing of the goblin's health.
+- Each rolls `R(0, 99)` (`0x443B20(0, 99)`) of its own against `⌊15·D⌋` (the float 15.0 at `0x890948`), and acts where the roll is below it: `⌊15·D⌋` hits of 100.
 - Both make their objects at the struck creature's place, its `+0x18`, which the handler keeps at `[esp+0x2C]` from the blow's start (`0x53207D`), and take its level `ℓ` (its stats' `+0x56`) for theirs: `max(1, ⌊ℓ/3⌋)`.
 - Their FX events name the attacker as the caster, and the FX handler starts each system at his hand: the fireball's (the kind 1) at his bone 1, the left, the emperor's (`0x91`) at his bone 2, the right (docs/re/effects.md, "Their flight").
 - Set 61 (`0x53533D` to `0x535555`): an object 778 (`FX_FIRESTRIKE`, `0x5FBA40(778, place, 0, 1, 0)`), started by the FX event of kind 1 with the attacker as its caster and the unit line from the attacker's position to the struck one's as its direction.
   The event carries a record of the spell 5 at that level and the damage's multipliers summed from the struck one's stats (`+0x96` to `+0xA2` with `+0xB6` to `+0xC2`).
   So a fireball of the spell 5 (docs/re/arts.md, "The Mage's spells") leaves the bearer's hand toward the creature he struck and bursts on it.
   **Seen**: six fireballs in some hundred blows at a goblin three cells off, each made in its blow's frame with the direction from the bearer to the goblin; each left the bearer's raised hand, flew to the goblin and burst on it (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
-  **Seen**: the fireball's hit (`0x5AC015`) came 0.235 to 0.385 s after its making, with the bearer's strike on the goblin in the same frame (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
+  **Seen**: the fireball's hit (`0x5AC015`) came 0.235 to 0.385 s after its making, with its own strike on the goblin, its sender the bearer, in the same frame (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin"; "Set 61's roll at every kind of the bearer's hit").
+- So the set's fireball, bursting on a creature that it leaves alive, rolls the set again, and on `⌊15·D⌋` of 100 of its bursts makes another, which rolls in turn as it bursts: a chain that each roll may end.
+  **Seen**: a bolt's hit made a fireball whose burst made a second, whose burst made a third, each burst some 0.27 s after its making, the third's roll ending it; a blow's fireball made one more, which ended it; 3 of 33 bursts' rolls passed (docs/re/evidence/sets.md, "Set 61's roll at every kind of the bearer's hit").
 - Set 64 (`0x535560` to `0x535883`): `2n + 1` objects 1159 (`FX_EMPEROR`), each started by the FX event `0x91` with the attacker as its caster, `n` 1103's count at that level (`0x5537B0`), their damages 1103's at that level times the struck one's magic multiplier (`0x4D22B0`, 1.0 but for the Daemon's type).
 - They are fanned as the Daemon's 1103 (docs/re/arts.md, "The Daemon's") about the line from the struck one's position to its place on the ground, its length `d` held from 50 to 300 (`0x5356F9`).
   For a creature on the ground that line is of length 0, and the normalise (`0x529660`) leaves it (0, 0, 0), so that every bolt's direction is nought.
@@ -526,6 +535,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
   **Seen**: the bolts lived some 1.3 s about the bearer's place, the bolt's hit `0x5B097E` was never reached and nothing struck the goblin but the bearer's blows (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
   **Seen**: the frames show a large white crackling ball of lightning at the bearer's right hand that follows the swing and is gone within the second and a half (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
 - A struck creature whose position stands off its ground place, a flyer, gives a line up or down, so that its bolts would fly upright from the hand (**hypothesis**, not seen).
+- A bolt of the set's that struck a creature would send the event 5 with the bearer as its sender, as 1103's do, and so roll both sets again; whether any such bolt strikes is the hypothesis above.
 
 The bits 4 and 8, which the arts' regeneration reads (`0x562470`: the time an art's use adds taken down to 0.8 of it, docs/re/arts.md, "The regeneration"), no case of `0x571710` sets, and nothing else either (read 2026-11-22 for #3112, **confirmed** by a byte scan of the code for every instruction that writes at the displacement `+0x148` or `+0x4F0`: on the stats only the stats' maker `0x55E29E`, the recomputation's clearing `0x57978C`, the serialiser `0x586695`, `0x586878` and `0x586A1C`, and the cases' `or`s of the bits above; **seen** 2026-11-23 for #3480 with set 27's six pieces, the word 0 at each art's start and its time whole, docs/re/arts.md, "The regeneration").
 **Set 32's spring** (read 2026-11-23 for #3136 in the Ghidra project, **confirmed** by code where an address is named; read again and **seen** 2026-11-25 for #3634 in the running original, below): the Mage's seventh piece gives no regeneration of its own, but holds the mana's spring's (the spell 31, `AUE`, docs/re/arts.md, "The Mage's spells"; its effect 11 of `(95 + 5·L)/100` to both regeneration speeds for `70 + 2·L` s, at most 180).

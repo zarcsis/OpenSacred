@@ -1301,6 +1301,7 @@ fn set_61_shoots_a_fireball_from_the_hero_at_the_struck_one() {
                 target,
                 level: 10,
                 multipliers: [1.0, 2.0, 1.0, 1.0],
+                object: false,
             });
         world.run_system_once(set_fireballs).unwrap();
         let launched: Vec<crate::bolts::Launch> = world
@@ -1326,11 +1327,11 @@ fn set_61_shoots_a_fireball_from_the_hero_at_the_struck_one() {
 }
 
 #[test]
-fn set_64_makes_the_daemons_bolts_at_the_heros_hand_by_1103s_count_at_the_blows_level() {
+fn set_64_fans_the_daemons_bolts_at_the_struck_one_by_1103s_count_and_damages_at_the_blows_level() {
     use bevy::ecs::message::Messages;
     use bevy::ecs::system::RunSystemOnce;
     use opensacred_rules::set_bonuses::{BOLTS, BOLTS_ART, FIREBALLS};
-    // `n = ⌊L/3⌋` on each side.
+    // `n = ⌊L/3⌋` on each side; the magic `10 + 10·L`, the physical 0.
     let record = opensacred_data::tables::WeaponArt {
         id: BOLTS_ART,
         name: 0,
@@ -1343,13 +1344,15 @@ fn set_64_makes_the_daemons_bolts_at_the_heros_hand_by_1103s_count_at_the_blows_
         distance: 0,
         launch: 0,
         factor: [0.0; 2],
-        value_58: [0.0; 2],
+        value_58: [10.0, 10.0],
         value_60: [0, 1],
         value_68: [3, 0],
         classes: 0,
         flags: 0,
     };
-    let make = |flags, level| {
+    // The struck one along the world's x from the hero.
+    let toward = Vec3::new(200.0, 0.0, 0.0);
+    let make = |flags, level, object| {
         let mut world = World::new();
         world.insert_resource(crate::arts::HeroArts {
             tables: std::sync::Arc::new(opensacred_data::tables::Arts {
@@ -1370,8 +1373,8 @@ fn set_64_makes_the_daemons_bolts_at_the_heros_hand_by_1103s_count_at_the_blows_
             },
             ..default()
         });
-        let hero = world.spawn(holding).id();
-        let target = world.spawn_empty().id();
+        let hero = world.spawn((holding, GlobalTransform::IDENTITY)).id();
+        let target = world.spawn(GlobalTransform::from_translation(toward)).id();
         world
             .resource_mut::<Messages<fight::SetBlow>>()
             .write(fight::SetBlow {
@@ -1379,6 +1382,7 @@ fn set_64_makes_the_daemons_bolts_at_the_heros_hand_by_1103s_count_at_the_blows_
                 target,
                 level,
                 multipliers: [1.0; 4],
+                object,
             });
         world.run_system_once(set_bolts).unwrap();
         let launched: Vec<crate::bolts::Launch> = world
@@ -1387,20 +1391,37 @@ fn set_64_makes_the_daemons_bolts_at_the_heros_hand_by_1103s_count_at_the_blows_
             .collect();
         (hero, launched)
     };
-    let at_hand = |hero| crate::bolts::Launch {
-        shooter: hero,
-        direction: Vec2::ZERO,
-        course: crate::bolts::Course::at_hand(),
-        damages: [0.0; 4],
-        wait: 0.0,
+    let along = toward.xz().normalize();
+    let fanned = |hero, launched: &[crate::bolts::Launch], magic| {
+        let middle = launched.len() / 2;
+        for (i, launch) in launched.iter().enumerate() {
+            assert_eq!(launch.shooter, hero);
+            assert_eq!(launch.course, crate::bolts::Course::emperor());
+            assert_eq!(launch.damages, [0.0, 0.0, magic, 0.0]);
+            assert!((launch.direction.length() - 1.0).abs() < 1e-4);
+            // About the line to the struck one, the middle bolt along it, its neighbours turned
+            // aside each way, evenly in the effects' frame and in their order on the ground.
+            let turn = along.angle_to(launch.direction);
+            let mirror = along.angle_to(launched[launched.len() - 1 - i].direction);
+            assert_eq!(turn.abs() < 1e-3, i == middle, "{i}: {turn}");
+            if i != middle {
+                assert!(turn * mirror < 0.0, "{turn} against {mirror}");
+            }
+            if let Some(next) = launched.get(i + 1) {
+                assert!(along.angle_to(next.direction) > turn, "{i}: {turn}");
+            }
+        }
     };
-    // The struck one's level 10 gives the level 3: one on each side and the middle one.
-    let (hero, launched) = make(BOLTS, 10);
-    assert_eq!(launched, [at_hand(hero); 3]);
-    // Its level 31 the level 10: three on each side.
-    let (hero, launched) = make(BOLTS, 31);
-    assert_eq!(launched, [at_hand(hero); 7]);
-    // Set 61's flag alone, or none, makes none.
-    assert!(make(FIREBALLS, 10).1.is_empty());
-    assert!(make(0, 10).1.is_empty());
+    // The struck one's level 10 gives the level 3: one on each side and the middle one, 40 magic.
+    let (hero, launched) = make(BOLTS, 10, false);
+    assert_eq!(launched.len(), 3);
+    fanned(hero, &launched, 40.0);
+    // Its level 31 the level 10: three on each side, 110 magic.
+    let (hero, launched) = make(BOLTS, 31, false);
+    assert_eq!(launched.len(), 7);
+    fanned(hero, &launched, 110.0);
+    // An effect's object's strike, the bolts' own, makes none, nor set 61's flag alone, nor none.
+    assert!(make(BOLTS, 10, true).1.is_empty());
+    assert!(make(FIREBALLS, 10, false).1.is_empty());
+    assert!(make(0, 10, false).1.is_empty());
 }

@@ -732,9 +732,10 @@ pub fn flight_times(d: f32) -> f32 {
 /// [`Stats::fireball_on_blow`]).
 pub const FIREBALLS: u32 = 0x400_0000;
 /// The stats' flag `+0x148` bit `0x20000000` (set 64 at 4, its sockets filled), by which a blow
-/// that its struck one lives through makes the Daemon's 1103's bolts at the bearer's right hand in
-/// [`Stats::blows_chance`] of 100, which strike nothing (`0x535560`–`0x535883`; docs/re/sets.md,
-/// "The blows' fireball and bolts"; [`Stats::bolts_on_blow`]).
+/// that its struck one lives through makes the Daemon's 1103's bolts from the bearer's right hand
+/// in [`Stats::blows_chance`] of 100 (`0x535560`–`0x535883`; docs/re/sets.md, "The blows'
+/// fireball and bolts"; [`Stats::bolts_on_blow`]), fanned at the struck one where the original's
+/// stay at the hand (docs/decisions/arts.md, "Set 64's bolts fly at the struck creature").
 pub const BOLTS: u32 = 0x2000_0000;
 /// The Daemon's art whose record gives set 64's bolts their count on each side
 /// (`0x5537B0` at `0x535560`; `crate::arts::daemon_ratio`).
@@ -1162,8 +1163,8 @@ impl Stats {
         self.flags & FIREBALLS != 0 && roll < self.blows_chance()
     }
 
-    /// Whether a blow of the wearer's that its struck one lives through makes the bolts at his
-    /// hand, at the roll `roll` (`R(0, 99)`), a roll of its own after the fireball's: its flag
+    /// Whether a blow of the wearer's that its struck one lives through makes the bolts at it,
+    /// at the roll `roll` (`R(0, 99)`), a roll of its own after the fireball's: its flag
     /// [`BOLTS`] and the roll below [`Stats::blows_chance`].
     pub fn bolts_on_blow(&self, roll: u32) -> bool {
         self.flags & BOLTS != 0 && roll < self.blows_chance()
@@ -1529,6 +1530,9 @@ pub enum Told {
     /// The per cent of the blows that make a fireball at the struck one ([`FIREBALLS`],
     /// [`Stats::blows_chance`]).
     Fireballs(u32),
+    /// The per cent of the blows that make the Daemon's bolts at the struck one ([`BOLTS`],
+    /// [`Stats::blows_chance`]).
+    Bolts(u32),
     /// The Dark Elf unseen out of a fight ([`Reader::Unseen`]).
     Unseen,
     /// The values of a foe on its label ([`KNOW_ENEMY`]).
@@ -1549,7 +1553,8 @@ pub enum Told {
 /// they ask, a count's bonuses before its readers': each bonus of [`TABLE`] reached, valued as
 /// [`stats`] values it; the six sets' flag of the whole damage as its share more, none on bronze,
 /// where `D` changes nothing; no line of a flag whose readers the game does not follow, or whose
-/// reader changes nothing ([`BOLTS`]); and each reader of [`READERS`] reached; to a wearer in its night form or not (`night`).
+/// reader changes nothing; and each reader of [`READERS`] reached; to a wearer in its night form
+/// or not (`night`).
 pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<Told> {
     let d = factor(difficulty);
     let bonuses = worn
@@ -1565,6 +1570,7 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(PIERCES) => Told::Pierces,
                 Bonus::Flag(BINDS) => Told::Binds(crate::minds::bind_chance(difficulty)),
                 Bonus::Flag(FIREBALLS) => Told::Fireballs(count(whole(BLOWS_SHARE, d))),
+                Bonus::Flag(BOLTS) => Told::Bolts(count(whole(BLOWS_SHARE, d))),
                 Bonus::Flag(KNOW_ENEMY) => Told::KnowEnemy,
                 Bonus::Flag(STRIKES_FLEEING) => Told::StrikesFleeing,
                 Bonus::Flag(KEEPS_FORM) => Told::KeptForm,
@@ -1578,8 +1584,8 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(FASTER) => {
                     Told::FasterCap(crate::fight::SPEED_MOST_FASTER - crate::fight::SPEED_MOST)
                 }
-                // A flag whose readers the game does not follow, or whose reader changes nothing
-                // (set 64's bolts at the hand, which strike nothing), has no line (#1737's rule).
+                // A flag whose readers the game does not follow, or whose reader changes
+                // nothing, has no line (#1737's rule).
                 Bonus::Flag(_) | Bonus::CreatureFlag(_) => return None,
                 bonus => Told::Bonus(bonus),
             };

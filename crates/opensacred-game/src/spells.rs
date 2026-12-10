@@ -5059,23 +5059,31 @@ fn set_fireballs(
 /// Set 64's bolts (`0x535560`–`0x535883`; docs/re/sets.md, "The blows' fireball and bolts"): on
 /// [`Stats::bolts_on_blow`](opensacred_rules::set_bonuses::Stats::bolts_on_blow), a roll of its
 /// own after the fireball's, for a blow of the hero's that its struck one lives through
-/// ([`fight::SetBlow`]), `2n + 1` bolts of the Daemon's 1103 at his right hand, `n` its count on
-/// each side at the level that the struck one's gives ([`opensacred_rules::arts::daemon_ratio`],
-/// [`opensacred_rules::set_bonuses::blows_level`]), which stay there and strike nothing
-/// ([`crate::bolts::Course::at_hand`]).
+/// ([`fight::SetBlow`]), `2n + 1` bolts of the Daemon's 1103 from his right hand fanned at the
+/// struck one as his 1103 fans them at its target ([`opensacred_rules::arts::fan`]), `n` its
+/// count on each side at the level that the struck one's gives
+/// ([`opensacred_rules::arts::daemon_ratio`], [`opensacred_rules::set_bonuses::blows_level`]),
+/// each striking the first creature it finds with 1103's damages at that level. The original's
+/// stay at the hand, and the strike of an effect's object, these bolts' own among them, makes
+/// none, by which bolts that strike would make bolts without end (docs/decisions/arts.md, "Set
+/// 64's bolts fly at the struck creature").
 fn set_bolts(
     mut blows: MessageReader<fight::SetBlow>,
-    heroes: Query<&fight::Holding>,
+    (heroes, places): (
+        Query<(&fight::Holding, &GlobalTransform)>,
+        Query<&GlobalTransform>,
+    ),
     (arts, mut dice): (Option<Res<crate::arts::HeroArts>>, ResMut<Dice>),
     mut launches: MessageWriter<crate::bolts::Launch>,
 ) {
+    use opensacred_rules::arts::{daemon_ratio, fan, fan_magic, ring_poison};
     use opensacred_rules::set_bonuses::{BOLTS, BOLTS_ART, blows_level};
     for blow in blows.read() {
-        let Ok(holding) = heroes.get(blow.attacker) else {
+        let Ok((holding, at)) = heroes.get(blow.attacker) else {
             continue;
         };
         let sets = &holding.0.sets;
-        if sets.flags & BOLTS == 0 || !sets.bolts_on_blow(dice.0.below(100)) {
+        if blow.object || sets.flags & BOLTS == 0 || !sets.bolts_on_blow(dice.0.below(100)) {
             continue;
         }
         let Some(record) = arts
@@ -5084,19 +5092,37 @@ fn set_bolts(
         else {
             continue;
         };
-        let n = opensacred_rules::arts::daemon_ratio(record, blows_level(blow.level));
+        let level = blows_level(blow.level);
+        let n = daemon_ratio(record, level);
+        // The struck one's multipliers, 1.0 for any creature but the Daemon's type (`0x4D22B0`,
+        // `0x4D22E0`).
+        let physical = ring_poison(record, level, 1.0);
+        let magic = fan_magic(record, level, 1.0);
+        // The line to the struck one with its height, the bolts' directions brought to the
+        // ground, as 1103's (`0x51AF2B`); along the hero's facing where it stands on his place.
+        let here = at.translation();
+        let line = places
+            .get(blow.target)
+            .map(|to| to.translation() - here)
+            .ok()
+            .filter(|line| line.xz() != Vec2::ZERO)
+            .unwrap_or_else(|| {
+                let facing = (at.rotation() * Vec3::X).xz().normalize_or(Vec2::X);
+                Vec3::new(facing.x, 0.0, facing.y)
+            });
+        let ground = line.xz().normalize_or(Vec2::X);
+        let directions = fan(crate::iso::in_flight_3d(line), n);
         info!(
-            "spells: set 64's {} bolts at the hand of {}",
-            2 * n + 1,
-            blow.attacker
+            "spells: set 64's {} bolts at {} of {magic} magic",
+            directions.len(),
+            blow.target
         );
-        for _ in 0..=2 * n {
+        for direction in directions {
             launches.write(crate::bolts::Launch {
                 shooter: blow.attacker,
-                direction: Vec2::ZERO,
-                course: crate::bolts::Course::at_hand(),
-                // The original's carry 1103's damages, which they never deal.
-                damages: [0.0; 4],
+                direction: crate::iso::flight(direction).xz().normalize_or(ground),
+                course: crate::bolts::Course::emperor(),
+                damages: [physical, 0.0, magic, 0.0],
                 wait: 0.0,
             });
         }

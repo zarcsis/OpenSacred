@@ -185,6 +185,9 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
         // Set 61's line at 4 with its sockets filled (`0x571710`'s `%d%% {T778}`), the per cent of
         // the blows that make a fireball at the struck one.
         Told::Fireballs(per_cent) => white(format!("{per_cent}% {}", n(778))),
+        // Set 64's line at 4 with its sockets filled (`0x571710`'s `%d%% {T861}`), the per cent of
+        // the blows that make the Daemon's bolts at the struck one (#4898).
+        Told::Bolts(per_cent) => white(format!("{per_cent}% {}", n(861))),
         // Set 22's potions at 5, which no text of the game tells: the project's own words that
         // the converter adds (the maintainer's decision of 2026-11-02, #1727; #1823).
         Told::Potions(per_cent) => white(format!(
@@ -493,6 +496,7 @@ mod tests {
         assert_eq!(told(Told::Unseen), ["<783>"]);
         assert_eq!(told(Told::Pierces), ["<UI_SET_DURCHBOHREN>"]);
         assert_eq!(told(Told::Fireballs(15)), ["15% <778>"]);
+        assert_eq!(told(Told::Bolts(35)), ["35% <861>"]);
         assert_eq!(told(Told::KeptForm), ["<8299>"]);
         assert_eq!(told(Told::StrikesFleeing), ["<UI_SET_FLUCHT>"]);
         // Sets 42's and 59's at 6 on silver: 1.4·1.34 − 1 and 0.4·1.34, cut (#3136).
