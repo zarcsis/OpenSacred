@@ -1971,6 +1971,16 @@ impl Npc {
         self.names.defend
     }
 
+    /// The slot of its dying clip `choice`, as [`die`] plays it, where its model has dying
+    /// clips and they are made.
+    pub(crate) fn dying_slot(&self, choice: u32) -> Option<u16> {
+        let graph = self.graph.as_ref()?;
+        graph
+            .dying
+            .get(usize::try_from(choice).ok()? % graph.dying.len().max(1))
+            .map(|&(slot, _)| slot)
+    }
+
     /// Whether its dying clip `choice`, as [`die`] plays it, has played to its end: at once for
     /// a model of none, never before its clips are made.
     pub(crate) fn died(&self, choice: u32, players: &Query<&AnimationPlayer>) -> bool {
@@ -9913,8 +9923,8 @@ pub fn retexture(
 pub fn animate(
     mut commands: Commands,
     data: Res<Npcs>,
-    mut npcs: Query<(&mut Npc, Option<&Walk>)>,
-    gltfs: Res<Assets<Gltf>>,
+    mut npcs: Query<(&mut Npc, Option<&Walk>, Option<&Lay>)>,
+    (gltfs, clip_assets): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut players: Query<(Entity, &mut AnimationPlayer), Without<AnimationGraphHandle>>,
     parents: Query<&ChildOf>,
@@ -9932,9 +9942,10 @@ pub fn animate(
                 Err(_) => break None,
             }
         };
-        let Some((mut npc, walk)) = npc else {
+        let Some((mut npc, walk, lay)) = npc else {
             continue;
         };
+        let lay = lay.copied();
         if npc.graph.is_none() {
             let Some(gltf) = gltfs.get(&npc.gltf) else {
                 continue;
@@ -10015,13 +10026,60 @@ pub fn animate(
             // The clips change through transitions, which blend them (`stance`); a walk's and a
             // run's play at its pace too (`0x413610`, #599).
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
-            let transitions = first_clip(&mut player, node, speed.0 * rate);
+            // A risen undead starts from the last pose of the dying clip it lay by ([`rise_from`]).
+            let lying = lay.and_then(|Lay(slot)| {
+                let node = clips.dying.iter().find(|&&(s, _)| s == slot)?.1;
+                let name = npc.names.dying.iter().find(|(s, _)| *s == slot)?.1.as_str();
+                let length = gltfs
+                    .get(&npc.gltf)
+                    .and_then(|gltf| gltf.named_animations.get(name))
+                    .and_then(|handle| clip_assets.get(handle))
+                    .map(AnimationClip::duration)?;
+                Some((node, length))
+            });
+            let transitions = match lying {
+                Some(lying) => rise_from(&mut player, lying, node, speed.0 * rate),
+                None => first_clip(&mut player, node, speed.0 * rate),
+            };
+            if lay.is_some() {
+                commands.entity(ancestor).remove::<Lay>();
+            }
             commands
                 .entity(entity)
                 .insert((AnimationGraphHandle(clips.graph), transitions));
             npc.player = Some(entity);
         }
     }
+}
+
+/// An undead risen from its body (`undead`): the slot of the dying clip it lay by, from whose
+/// last pose its first clip fades in ([`rise_from`], #4411).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Lay(pub(crate) u16);
+
+/// How long a risen undead's lying pose fades into its stance (`0x541E8D`, `0x541A0D`;
+/// docs/re/fight.md, "The undead that rise again").
+const RISE_FADE: Duration = Duration::from_millis(200);
+
+/// Starts `player` as [`first_clip`] does, on the clip `node` at `speed`, from the last pose of
+/// the dying clip `lying` of its length in seconds, which fades out over [`RISE_FADE`].
+fn rise_from(
+    player: &mut AnimationPlayer,
+    (lying, length): (AnimationNodeIndex, f32),
+    node: AnimationNodeIndex,
+    speed: f32,
+) -> AnimationTransitions {
+    player.stop_all();
+    let mut transitions = AnimationTransitions::new();
+    // Played on past its end, a clip that plays once holds its last pose.
+    transitions
+        .play(player, lying, Duration::ZERO)
+        .seek_to(length);
+    transitions
+        .play(player, node, RISE_FADE)
+        .repeat()
+        .set_speed(speed);
+    transitions
 }
 
 /// Starts `player` on the clip `node` of its new graph, on and on at `speed`, and the transitions
