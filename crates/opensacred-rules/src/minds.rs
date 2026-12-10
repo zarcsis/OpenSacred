@@ -2218,6 +2218,18 @@ impl Mind {
         self.held_for(seconds.max(STUNNED));
     }
 
+    /// Whether, deciding at `sight`, it is the second, third or fourth of the hero's list of
+    /// hostiles nearer than `R − 15` to the first ([`place`]), by which its specials' answer 1,
+    /// given with the special mode clear as the mark 4's shot and spit leave it, turns into its
+    /// place about the hero (`0x4E13F4`–`0x4E1435`; docs/re/ai.md, "The giant spider's and the
+    /// crab queen's spit at their decisions"): the melee then decides ([`Self::pursue`]).
+    fn placed(&self, sight: &Pursuit) -> bool {
+        let reach = reach_f32(self.size(), sight.hero_size);
+        sight
+            .listed
+            .is_some_and(|listed| place(sight.here, sight.hero, listed, reach).is_some())
+    }
+
     /// The keep-back of a boss or a champion of a mark of [`casts::KEEPS_BACK`] that misses less
     /// than a twelfth of its most health, before any mark's special (`0x4D4EF6`–`0x4D51AC`,
     /// #2563): none where it does not keep back; the melee's decision (`Some(None)`) where it is
@@ -2577,9 +2589,8 @@ impl Mind {
     /// 75 and 55 and the crab queen make their own as they come on, and a dragon breathes its fire
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
     /// champion of a mark of [`casts::KEEPS_BACK`], of a type of no cast too, may keep back
-    /// (#2563).
-    // Not followed (#4759): the original turns a spitter's answer 1 into the places' sub-state 5
-    // where it is the hero's second to fourth hostile nearer than its band (`0x4E13F4`).
+    /// (#2563). A shot or a spit of the mark 4 at a decision is none where the creature takes its
+    /// place about the hero instead ([`Self::placed`]).
     pub fn cast(
         &mut self,
         sight: &Pursuit,
@@ -2627,20 +2638,19 @@ impl Mind {
                 && self.creature == crate::undead::MEDIUM_SPIDER
                 && (self.group.is_none() || rng.below(3) == casts::SPIDER_SHOOTS_ON)
             {
-                return Some(Pursues::Casts { spell, variant: 0 });
+                return (!self.placed(sight)).then_some(Pursues::Casts { spell, variant: 0 });
             }
             // The giant spider and the crab queen spit at each decision of their melee by a roll
             // `rand() % 3` of 2 whatever the distance, else within their special's band as a dragon
             // breathes, and fight hand to hand otherwise (`0x4D5BB6`, `0x4D5C23`; docs/re/ai.md,
             // "The giant spider's and the crab queen's spit at their decisions", #3706).
             if !comes_on && casts::spits_at_decisions(self.creature) {
-                if rng.below(3) == casts::SPIT_ON {
-                    return Some(Pursues::Casts { spell, variant: 0 });
-                }
                 let reach = reach_f32(self.size(), sight.hero_size);
-                let special = casts::in_special_band(d, reach)
-                    && casts::mark_4_special(rng.below(3), cast.ranged_target);
-                return special.then_some(Pursues::Casts { spell, variant: 0 });
+                let special = rng.below(3) == casts::SPIT_ON
+                    || (casts::in_special_band(d, reach)
+                        && casts::mark_4_special(rng.below(3), cast.ranged_target));
+                return (special && !self.placed(sight))
+                    .then_some(Pursues::Casts { spell, variant: 0 });
             }
             if !dragon && self.creature != casts::FIRE_GHOUL {
                 return None;
@@ -2708,7 +2718,8 @@ impl Mind {
             let reach = reach_f32(self.size(), sight.hero_size);
             if casts::in_special_band(d, reach) {
                 let special = casts::mark_4_special(rng.below(3), cast.ranged_target);
-                return special.then_some(Pursues::Casts { spell, variant: 0 });
+                return (special && !self.placed(sight))
+                    .then_some(Pursues::Casts { spell, variant: 0 });
             }
         }
         if dragon {

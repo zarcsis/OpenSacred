@@ -355,14 +355,14 @@ fn phase(
     }
 }
 
-/// The end of a creature's teleport from `here` toward `to` on its level `on`: along the line as
-/// far as `points` steps, the last point where it may stand, at its ground's height there, else
-/// at `here`'s (`spells::teleport`, `0x522742`).
-// Not followed (#4860): a caster that is no player is not stopped at its point.
+/// The end of a creature's teleport from `here` toward `to` on its level `on`: along the line and
+/// past `to`, which stops a player's alone, as far as `points` steps, the last point where it may
+/// stand, at its ground's height there, else at `here`'s (`spells::teleport_through`,
+/// `0x522742`).
 fn teleport_end(heights: &Heights, here: Vec3, to: Vec3, on: Level, points: u32) -> Vec3 {
     let passes = |[x, z]: [f32; 2]| heights.walkable_on(crate::paths::cell_of(x, z), on);
     let stands = |[x, z]: [f32; 2]| heights.standing(x, z, on).is_some();
-    let [x, z] = spells::teleport([here.x, here.z], [to.x, to.z], points, passes, stands);
+    let [x, z] = spells::teleport_through([here.x, here.z], [to.x, to.z], points, passes, stands);
     Vec3::new(x, heights.standing(x, z, on).unwrap_or(here.y), z)
 }
 
@@ -494,6 +494,32 @@ mod tests {
         let now = app.world().get::<Transform>(priest).unwrap().translation;
         assert!((now - to).length() < 1e-3, "{now}");
         assert!(app.world().get::<Phase>(priest).is_none());
+    }
+
+    #[test]
+    fn a_creatures_own_teleport_passes_a_target_nearer_than_its_reach() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        // Its target 15 away along a world axis, as far as 4 points: past it, 3 steps of 10.
+        let here = iso::ground(1.5, 1.5);
+        let toward = here + Vec3::Z * 15.0;
+        let priest = app
+            .world_mut()
+            .spawn(Transform::from_translation(here))
+            .id();
+        let heights = Heights::house();
+        let mut commands = app.world_mut().commands();
+        cast_teleport(
+            &mut commands,
+            &heights,
+            priest,
+            (here, toward, None),
+            (4, 1.2),
+        );
+        app.world_mut().flush();
+        let phase = *app.world().get::<Phase>(priest).unwrap();
+        let to = here + Vec3::Z * 30.0;
+        assert!((phase.to - to).length() < 1e-3, "{}", phase.to);
     }
 
     #[test]
