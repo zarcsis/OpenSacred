@@ -409,8 +409,9 @@ pub struct SetBlow {
 /// set's flag that acts on blows, or where the struck one holds `+0x200` bit `0x10`, whose handler
 /// returns before (`0x534FB2`).
 fn set_blow(strike: &Strike, around: &Around) -> Option<SetBlow> {
+    use opensacred_rules::set_bonuses::{BOLTS, FIREBALLS};
     let sets = &strike.striker.holding?.0.sets;
-    if sets.flags & opensacred_rules::set_bonuses::FIREBALLS == 0 || spared(strike, around) {
+    if sets.flags & (FIREBALLS | BOLTS) == 0 || spared(strike, around) {
         return None;
     }
     Some(SetBlow {

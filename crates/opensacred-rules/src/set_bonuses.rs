@@ -76,7 +76,6 @@ pub enum Give {
     /// The pace (`+0x40`) times `c·D`, truncated (`0x55E0F0(1.15)`).
     PaceTimes(f32),
     /// A bit of the stats' flags `+0x148`, which other code reads (docs/re/sets.md §5).
-    // Not followed (#4796): the readers of the flag of set 64.
     Flag(u32),
     /// A bit of the creature's `+0x1FC`.
     CreatureFlag(u32),
@@ -321,7 +320,7 @@ pub const TABLE: &[Entry] = &[
     at(64, 2, Skill(3, 5.0)),
     at(64, 3, Flag(0x20_0000)),
     at(64, 4, Flag(0x80_0000)),
-    at(64, 4, FlagWhenFilled(0x2000_0000)),
+    at(64, 4, FlagWhenFilled(BOLTS)),
     at(65, 2, Skill(14, 5.0)),
     at(65, 3, Flag(0x10_0000)),
     at(65, 4, Multiplier(Spells, ALL_KINDS, 0.15)),
@@ -717,6 +716,14 @@ pub fn flight_times(d: f32) -> f32 {
 /// (`0x53533D`–`0x535555`; docs/re/sets.md, "The blows' fireball and bolts";
 /// [`Stats::fireball_on_blow`]).
 pub const FIREBALLS: u32 = 0x400_0000;
+/// The stats' flag `+0x148` bit `0x20000000` (set 64 at 4, its sockets filled), by which a blow
+/// that its struck one lives through makes the Daemon's 1103's bolts at the bearer's right hand in
+/// [`Stats::blows_chance`] of 100, which strike nothing (`0x535560`–`0x535883`; docs/re/sets.md,
+/// "The blows' fireball and bolts"; [`Stats::bolts_on_blow`]).
+pub const BOLTS: u32 = 0x2000_0000;
+/// The Daemon's art whose record gives set 64's bolts their count on each side
+/// (`0x5537B0` at `0x535560`; `crate::arts::daemon_ratio`).
+pub const BOLTS_ART: u16 = 1103;
 /// The per cent of the blows by which sets 61 and 64 act, times `D` (`0x890948`).
 const BLOWS_SHARE: f32 = 15.0;
 
@@ -1140,6 +1147,13 @@ impl Stats {
         self.flags & FIREBALLS != 0 && roll < self.blows_chance()
     }
 
+    /// Whether a blow of the wearer's that its struck one lives through makes the bolts at his
+    /// hand, at the roll `roll` (`R(0, 99)`), a roll of its own after the fireball's: its flag
+    /// [`BOLTS`] and the roll below [`Stats::blows_chance`].
+    pub fn bolts_on_blow(&self, roll: u32) -> bool {
+        self.flags & BOLTS != 0 && roll < self.blows_chance()
+    }
+
     /// Whether the wearer's flag [`BINDS`] holds, by which its attack may cage its target.
     pub fn binds(&self) -> bool {
         self.flags & BINDS != 0
@@ -1519,8 +1533,8 @@ pub enum Told {
 /// The lines of the set `set` of `worn` on the difficulty `difficulty`, in the order of the pieces
 /// they ask, a count's bonuses before its readers': each bonus of [`TABLE`] reached, valued as
 /// [`stats`] values it; the six sets' flag of the whole damage as its share more, none on bronze,
-/// where `D` changes nothing; no line of a flag whose readers the game does not follow; and each
-/// reader of [`READERS`] reached; to a wearer in its night form or not (`night`).
+/// where `D` changes nothing; no line of a flag whose readers the game does not follow, or whose
+/// reader changes nothing ([`BOLTS`]); and each reader of [`READERS`] reached; to a wearer in its night form or not (`night`).
 pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<Told> {
     let d = factor(difficulty);
     let bonuses = worn
@@ -1549,6 +1563,8 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(FASTER) => {
                     Told::FasterCap(crate::fight::SPEED_MOST_FASTER - crate::fight::SPEED_MOST)
                 }
+                // A flag whose readers the game does not follow, or whose reader changes nothing
+                // (set 64's bolts at the hand, which strike nothing), has no line (#1737's rule).
                 Bonus::Flag(_) | Bonus::CreatureFlag(_) => return None,
                 bonus => Told::Bonus(bonus),
             };

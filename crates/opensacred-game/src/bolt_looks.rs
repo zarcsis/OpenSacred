@@ -241,7 +241,8 @@ fn make(
 
 /// Answers each bolt's end: the railgun's and the BFG's looks go with it; the fireball bursts at
 /// a hit or a stop and burns out, or burns out at its time's end; the Daemon's flares on the
-/// creature it hit, or where it stopped.
+/// creature it hit, or where it stopped, and at its time's end lives its rays out unflared
+/// (`0x7BDA50`; docs/re/effects.md, "The emperor (1159)").
 fn end(
     mut commands: Commands,
     mut ended: MessageReader<Ended>,
@@ -262,6 +263,7 @@ fn end(
                 System::Railgun | System::Bfg => commands.entity(entity).despawn(),
                 System::Fireball(fireball) if ended.timed => fireball.out(),
                 System::Fireball(fireball) => fireball.hit(),
+                System::Emperor(_) if ended.timed => {}
                 System::Emperor(emperor) => {
                     emperor.flare();
                     look.follows = ended.hit;
