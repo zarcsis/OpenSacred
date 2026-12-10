@@ -2163,14 +2163,15 @@ fn hero_in(world: &mut World) -> Entity {
 }
 
 #[test]
-fn a_hit_at_a_hero_in_a_talk_or_at_the_one_it_talks_with_takes_nothing() {
+fn a_hit_at_a_hero_in_a_talk_or_at_the_one_it_talks_with_in_its_first_tick_takes_nothing() {
+    // docs/re/netscript.md, "The talk's start".
     let mut app = resolving();
     let world = app.world_mut();
     let hero = hero_in(world);
     let creatures = creatures_of(world, 5, 2);
     let (monster, listener) = (creatures[0], creatures[1]);
     // The hero talks from its talk's start (the AI's state 10), on its way to the one it talks
-    // with, which talks once the talk opens.
+    // with, which talks once the talk opens, in its first tick alone.
     world
         .entity_mut(hero)
         .insert(crate::talk::Talking::with(listener, false));
@@ -2181,6 +2182,11 @@ fn a_hit_at_a_hero_in_a_talk_or_at_the_one_it_talks_with_takes_nothing() {
         .insert(crate::talk::Talking::with(listener, true));
     assert!(!takes(&mut app, hit_of(monster, hero, BLOW)));
     assert!(!takes(&mut app, hit_of(hero, listener, BLOW)));
+    let mut later = crate::talk::Talking::with(listener, true);
+    later.first_ends();
+    app.world_mut().entity_mut(hero).insert(later);
+    assert!(!takes(&mut app, hit_of(monster, hero, BLOW)));
+    assert!(takes(&mut app, hit_of(hero, listener, BLOW)));
     app.world_mut()
         .entity_mut(hero)
         .remove::<crate::talk::Talking>();
