@@ -986,7 +986,39 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         // Else hand to hand: within its reach, or beyond the band.
         assert_eq!(decide(1.0, false, vec![0, 1]), None);
         assert_eq!(decide(reach + 500.0, false, vec![0, 1]), None);
+        // The second of the hero's list beside the first takes its place about the hero instead,
+        // by the roll of 2 and within the band alike; the fifth spits.
+        let listed = |index, first: Spot| Pursuit {
+            listed: Some((index, first)),
+            ..sight(reach + 100.0)
+        };
+        let mut decide = |sight: Pursuit, rolls: Vec<u32>| {
+            spitter.cast(&sight, &cast(false), || true, &mut Script::new(rolls))
+        };
+        assert_eq!(decide(listed(1, at(10.0, 0.0)), vec![2]), None);
+        assert_eq!(decide(listed(1, at(10.0, 0.0)), vec![0, 1]), None);
+        assert_eq!(decide(listed(4, at(10.0, 0.0)), vec![2]), spit);
+        // Far from the first, it spits.
+        assert_eq!(decide(listed(1, at(0.0, reach)), vec![2]), spit);
     }
+    // The medium spider's shot alike.
+    let mut spider = Mind::new(
+        at(0.0, 0.0),
+        0x1,
+        (true, false),
+        None,
+        SPEEDS,
+        (crate::undead::MEDIUM_SPIDER, 0),
+    );
+    assert!(spider.sent_at());
+    let second = Pursuit {
+        listed: Some((1, at(10.0, 0.0))),
+        ..sight(60.0)
+    };
+    assert_eq!(
+        spider.cast(&second, &cast(false), || true, &mut Script::new(vec![0])),
+        None
+    );
 }
 
 #[test]
