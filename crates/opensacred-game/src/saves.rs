@@ -238,8 +238,11 @@ pub struct Character {
     pub sets: WeaponSets,
     #[serde(default)]
     pub tally: Tally,
+    /// The hero's latest foes and kills by type, which a load puts back and an import does not
+    /// ([`put_character`]).
     #[serde(default)]
     pub kills: Kills,
+    /// The records of the levels the hero passed, which a load puts back and an import does not.
     #[serde(default)]
     pub history: History,
     /// The hero's wins of each difficulty (#2464).
@@ -1885,11 +1888,12 @@ fn resume(world: &mut bevy::prelude::World) {
 
 /// Puts `character` on the hero `entity` (#1095, #2552, #4192): its values at its level, its
 /// experience and points, combat arts and their slots, combos, pack and weapon sets, its
-/// statistics and wins, the survival counter and the quest bits, which the scripts take, its
-/// values made anew with them, and its health,
+/// statistics' counters and wins, the survival counter and the quest bits, which the scripts
+/// take, its values made anew with them, and its health,
 /// a save's as saved (`health`), else full once its items' values are in it, as the original's
 /// loader gives a hero of its file (`0x6058A0`, [`Filling`]); not where it stands, its home, its
-/// effects or the clock, which a save puts back and an import does not.
+/// effects or the clock, which a save puts back and an import does not, nor at an import its
+/// kills by type and its levels' records, which a save's load puts back.
 fn put_character(
     world: &mut bevy::prelude::World,
     entity: Entity,
@@ -1925,8 +1929,15 @@ fn put_character(
     }
     world.insert_resource(hero.sets.clone());
     world.insert_resource(hero.tally);
-    world.insert_resource(hero.kills.clone());
-    world.insert_resource(hero.history.clone());
+    // An import's game keeps no kills by type and no levels' records: the original's new game
+    // clears its statistics record, and its hero's file carries neither (docs/re/underworld.md,
+    // "What the hero's file carries").
+    let (kills, history) = match health {
+        Some(_) => (hero.kills.clone(), hero.history.clone()),
+        None => (Kills::default(), History::default()),
+    };
+    world.insert_resource(kills);
+    world.insert_resource(history);
     world.insert_resource(hero.wins);
     world.insert_resource(crate::rewards::RunesGiven(hero.runes_given));
     world.insert_resource(crate::rewards::QuestCounts(hero.quests));
@@ -2607,6 +2618,37 @@ pub(crate) mod tests {
             (slots.arts, slots.selected),
             ([Some(1022), None, None, None, None], 1)
         );
+    }
+
+    #[test]
+    fn an_import_starts_with_no_kills_by_type_and_no_levels_records_which_a_load_puts_back() {
+        let mut kills = Kills::default();
+        kills.record(
+            crate::statistics::Foe {
+                creature: 76,
+                level: 3,
+                ..Default::default()
+            },
+            (80, 20),
+        );
+        let mut history = History::default();
+        history.rise(1, 4, crate::statistics::LevelRecord::default());
+        let saved = Character {
+            kills: kills.clone(),
+            history: history.clone(),
+            ..character()
+        };
+        let put = |health| {
+            let mut world = bevy::prelude::World::new();
+            let entity = world.spawn_empty().id();
+            put_character(&mut world, entity, &saved, health);
+            (
+                world.resource::<Kills>().clone(),
+                world.resource::<History>().clone(),
+            )
+        };
+        assert_eq!(put(Some(99)), (kills, history));
+        assert_eq!(put(None), (Kills::default(), History::default()));
     }
 
     #[test]
