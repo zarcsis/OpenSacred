@@ -306,6 +306,51 @@ fn a_creature_of_either_standing_flag_stands_by_its_flags() {
     assert!(!of(0x400).stands_by_flags());
 }
 
+/// An archer of the heroes' class decides as any, and then shoots from wherever it stands,
+/// walking or not, with no line, near or beyond 2,000 (`0x4DC5FC`, #4403).
+#[test]
+fn an_archer_of_the_heroes_class_shoots_from_anywhere_after_its_decision() {
+    let mut rng = Rng::of(34, 3, 1);
+    let hero_kind = || {
+        let mut archer = archer();
+        archer.class = HEROES_CLASS;
+        archer
+    };
+    let mut deciding = hero_kind();
+    assert_eq!(
+        deciding.pursue(&at_range(705.0, None), || false, &mut rng),
+        None
+    );
+    let walking = Some(Walking {
+        target: at(-900.0, 0.0),
+        comes_on: true,
+        runs: true,
+    });
+    for (d, walk) in [
+        (705.0, None),
+        (120.0, None),
+        (120.0, walking),
+        (1080.0, None),
+        (2500.0, None),
+    ] {
+        let mut archer = hero_kind();
+        archer.deciding = false;
+        let next = archer.pursue(&at_range(d, walk), || false, &mut rng);
+        assert!(
+            matches!(next, Some(Pursues::Shoots { .. })),
+            "{d}: {next:?}"
+        );
+    }
+    // While its shot plays it waits.
+    let mut archer = hero_kind();
+    archer.deciding = false;
+    let striking = Pursuit {
+        striking: true,
+        ..at_range(705.0, None)
+    };
+    assert_eq!(archer.pursue(&striking, || false, &mut rng), None);
+}
+
 #[test]
 fn a_riding_archer_decides_as_any_and_shoots_nearer_than_800_whatever_its_walk_and_line() {
     let mut rng = Rng::of(48, 22, 1);
