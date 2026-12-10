@@ -691,6 +691,12 @@ pub(crate) struct Quads {
 }
 
 impl Quads {
+    /// Its vertices' colours, four a quad, for the tests of the looks that make them.
+    #[cfg(test)]
+    pub(crate) fn colours(&self) -> &[[f32; 4]] {
+        &self.colours
+    }
+
     pub(crate) fn push(
         &mut self,
         centre: Vec3,
