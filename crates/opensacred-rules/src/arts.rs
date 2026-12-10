@@ -2765,9 +2765,10 @@ pub fn jump_landing(from: [f32; 2], to: [f32; 2], reach: Option<u32>) -> [f32; 2
 }
 
 /// What a form of the Daemon's `record` gives at the level in play `level` ([`Style::Form`],
-/// `0x5192E0`), as a [`Boon`]: below 0.3 left of its clip, on its target of a hero's class, else on
-/// him, the effects keyed by 1094, 1097 to 1100 and [`DAEMON_FORM`] taken off (`0x5888F0`), then
-/// for `[+0x50] + [+0x54]·L` seconds (44 + L) at most 180:
+/// `0x5192E0`), as a [`Boon`]: as it starts, the effects keyed by 1094, 1097 to 1100 and
+/// [`DAEMON_FORM`] taken off him (`0x51C5F0`, `0x5888F0`), and again below 0.3 left of its clip on
+/// its target of a hero's class, else on him (`0x51A3D8`); then for `[+0x50] + [+0x54]·L` seconds
+/// (44 + L) at most 180:
 ///
 /// - 1097: the effects 3 (the physical damage's multiplier) of `([+0x60] + [+0x64]·L) / 100`
 ///   and 1 (`A`'s) of `([+0x68] + [+0x6C]·L) / 100`, 0.15 + 0.05·L each, and 7 (the first
@@ -2813,15 +2814,16 @@ pub fn form(record: &WeaponArt, level: u32) -> Option<Boon> {
         _ => return None,
     };
     effects.push(keyed(60, 0, 0.0, DAEMON_FORM));
+    let off = vec![1094, 1097, 1098, 1099, 1100, DAEMON_FORM];
     Some(Boon {
         point: 0.7,
         effects: effects
             .into_iter()
             .map(|effect| (effect, seconds))
             .collect(),
-        clears: Vec::new(),
+        clears: off.clone(),
         starts: Vec::new(),
-        replaces: vec![1094, 1097, 1098, 1099, 1100, DAEMON_FORM],
+        replaces: off,
         ends: false,
     })
 }

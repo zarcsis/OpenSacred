@@ -5,7 +5,7 @@ Read 2026-11-01 for #1727 by code: the disassembly of `0x5711F0`, `0x571710` (it
 **Confirmed** by code and the emulation unless marked otherwise; a claim seen in the running original says so.
 `D` is the difficulty's factor (`0x51CEF0`, `0x55E070`, `0x55E0F0`): 1.0, 1.34, 1.67, 2.0, 2.34 for `0x182EE44` 0 to 4; `⌊c·D⌋` is `0x55E070(c)`, the float product truncated (`__ftol`); `c·D` a float added as it is.
 The stats block is the creature's `+0x3A8` (so the stats' `+0x148` is the creature's `+0x4F0`, `+0x14C`/`+0x150` its `+0x4F4`/`+0x4F8`).
-Implemented in `opensacred-game` (`fight`, `glad_rings`, `knock_down`, `script_attacks`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`daemon`, `fight`, `knock_down`, `script_attacks`, `skins`, `spells`, `tooltip/set`) and `opensacred-rules` (`casts`, `fight`, `set_bonuses`) (generated from the code's citations of this note).
 
 ## 1. Counting the pieces: the recomputation and `0x5711F0`
 
@@ -283,7 +283,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 55 | 4 | A multiplier (+0xE6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15% {T1074} ; +35% {T1074} |  |
 | 55 | 6 | a0 (+0x10) | +⌊10·D⌋ (10/13/16/20/23) | {T1090}: +10 ; {T1090}: +23 |  |
 | 55 | 8 | flags +0x148 bit(s) | or 0x1000 | 66% {K:NOSTUNN} ; 66% {K:NOSTUNN} | Bit 0x1000: two knockbacks of three refused (the query 0x50, §5). |
-| 55 | 10 | flags +0x148 bit(s) | or 0x40000000 | {T8299} ; {T8299} | New bit 0x40000000: the Daemon's form 1097 for good (0x563C29, §5, "Set 55's form"); its clearing goes through the effects keyed 0x449 at 0x57C1B3. |
+| 55 | 10 | flags +0x148 bit(s) | or 0x40000000 | {T8299} ; {T8299} | New bit 0x40000000: the Daemon's form 1097 for good (0x563C29, §5, "Set 55's form"); the recomputation that clears it takes the form off (0x57C1B3). |
 | 56 | 2 | skill 25's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9424}: +5 ; {T9424}: +11 |  |
 | 56 | 4 | a3 (+0x16) | +⌊10·D⌋ (10/13/16/20/23) | {T1093}: +10 ; {T1093}: +23 |  |
 | 56 | 5 | — (text only in 0x571710) | — | +9% {T1132} ; +21% {T1132} | Text only here; effect 859 + 9·D (M3). |
@@ -309,7 +309,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 60 | 4 | flags +0x148 bit(s) | or 0x1000000 | 5% {K:TOOLTIP_LEBEN_ABSAUGUNG2} ; 11% {K:TOOLTIP_LEBEN_ABSAUGUNG2}<br>30% {K:UI_SET_ROOTEN} ; 70% {K:UI_SET_ROOTEN} | The bit and the second line only while stats +0x154+60 (+0x190) is 7; the leech line always (text only, no reader); the bit's readers are the melee's cages (0x4E0713) and the level of the bearer's own plant cage (0x526367), §5. |
 | 61 | 2 | skill 5's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9404}: +5 ; {T9404}: +11 |  |
 | 61 | 3 | — (text only in 0x571710) | — | +6% {T1132} ; +14% {T1132} | Text only here; effect 859 + 6·D (M3). |
-| 61 | 4 | flags +0x148 bit(s) | or 0x6000000 | +15% {K:UI_RARE_EXORZIST} ; +35% {K:UI_RARE_EXORZIST}<br>15% {T778} ; 35% {T778} | 0x2000000 always (effect 863 + 0.15·D, M20); 0x4000000 and its line only while +0x154+61 is 7 (0x53533D: a fireball at the struck creature, §5, "The blows' fireball and bolts"). |
+| 61 | 4 | flags +0x148 bit(s) | or 0x6000000 | +15% {K:UI_RARE_EXORZIST} ; +35% {K:UI_RARE_EXORZIST}<br>15% {T778} ; 35% {T778} | 0x2000000 always (effect 863 + 0.15·D, M20); 0x4000000 and its line only while +0x154+61 is 7 (0x53533D: a fireball from the bearer at the struck creature, §5, "The blows' fireball and bolts"). |
 | 62 | 2 | a2 (+0x14) | +⌊6·D⌋ (6/8/10/12/14) | {T1092}: +6 ; {T1092}: +14 |  |
 | 62 | 3 | phys. weapon mult. m′ (+0xA6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | +15 {T1078} ; +35 {T1078} | The text calls it +⌊15·D⌋ T1078. |
 | 62 | 4 | flags +0x148 bit(s) | or 0x8000000 | +20% {T1135} ; +46% {T1135}<br>-40% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} ; -93% {K:UI_STAT_REDUCE_ENEMY_PHY_RES} | The first line is applied by M10 (effect 867 + 0.2·D); the bit 0x8000000 and its line only while +0x154+62 is 7 (0x56C825: the defender's physical resistance × max(0, 1 − 0.4·D)). |
@@ -319,7 +319,7 @@ Field names: a0…a5 the attributes `+0x10…+0x1A` (texts 1090–1095); m, m′
 | 63 | 4 | flags +0x148 bit(s) | or 0x10000000 | 〃 |  |
 | 64 | 2 | skill 3's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9402}: +5 ; {T9402}: +11 |  |
 | 64 | 3 | flags +0x148 bit(s) | or 0x200000 | +9 {K:UI_RARE_SCHOCK} ; +21 {K:UI_RARE_SCHOCK} | Stun +0.9·D (M18). |
-| 64 | 4 | flags +0x148 bit(s) | or 0x20800000 | {T1128}: +6% ; {T1128}: +14%<br>15% {T861} ; 35% {T861} | 0x800000 always; 0x20000000 and its line only while +0x154+64 is 7 (0x535560: 1103's bolts at the struck creature, §5, "The blows' fireball and bolts"). |
+| 64 | 4 | flags +0x148 bit(s) | or 0x20800000 | {T1128}: +6% ; {T1128}: +14%<br>15% {T861} ; 35% {T861} | 0x800000 always; 0x20000000 and its line only while +0x154+64 is 7 (0x535560: 1103's bolts at the bearer's hand, which strike nothing, §5, "The blows' fireball and bolts"). |
 | 65 | 2 | skill 14's bonus | +⌊5·D⌋ (5/6/8/10/11) | {T9413}: +5 ; {T9413}: +11 |  |
 | 65 | 3 | flags +0x148 bit(s) | or 0x100000 | 10% {K:MAGIEABWEHR} ; 23% {K:MAGIEABWEHR} | Magic defence: effect 858 + 10·D (M17). |
 | 65 | 4 | phys. spell mult. n (+0xB6) | +0.15·D (0.15/0.201/0.2505/0.3/0.351) | {T1154}: +15 ; {T1154}: +35<br>{T1148}: +15 ; {T1148}: +35 | The four spell multipliers always; the spells' regeneration speed and its line only while +0x154+65 is 7. |
@@ -395,7 +395,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x4000` | 58 ≥ 6 | `UI_SET_FLUCHT` | `0x4E1052` (the melee's flight, docs/re/fight.md) |
 | `0x8000` | 59 ≥ 6 | `UI_SET_FLIEGEN` | `0x519A5E` (the Daemon's 1094: its time `min(29 + L, 180)` times `1 + 0.4·D`, docs/re/arts.md, "The Daemon's"; its tooltip leaves the factor out), the one test of the bit that a scan of the loads and tests of `+0x4F0` and `+0x148` finds (read 2026-11-23 for #3136) |
 | `0x10000` | 51 ≥ 6 | T1098 | `0x57D153` (the recomputation's caps of the three speeds, docs/re/fight.md, "The speeds' bounds") |
-| `0x20000` | 43 ≥ 6 | T8220 | `0x57B025` (the Gladiator's effect 40 with 1015), `0x57C48F`, `0x586EC5`: 1015's bonus to `A` and `D` for good (below, "Set 43's 1015") |
+| `0x20000` | 43 ≥ 6 | T8220 | `0x57B025` (the Gladiator's effect 40 with 1015 and its rings 842), `0x57C48F`, `0x586EC5`: 1015's bonus to `A` and `D` and its rings for good (below, "Set 43's 1015") |
 | `0x80000` | 40 ≥ 6 | T1073 | `0x565B51` (the most health `⌊104·m/100⌋` after the boss's or champion's factor, docs/re/fight.md, "Health") |
 | `0x100000` | 41 ≥ 5, 44 ≥ 3, 59 ≥ 3, 65 ≥ 3 | `MAGIEABWEHR` | `0x5618A1` (M17) |
 | `0x200000` | 42 ≥ 5, 49 ≥ 4, 50 ≥ 6, 64 ≥ 3 | `UI_RARE_SCHOCK` | `0x56D4D6` (M18) |
@@ -403,11 +403,11 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 | `0x800000` | 43 ≥ 5, 64 ≥ 4 | T1128 | `0x57DC05` (a kill's experience: the base times `0.06·D` among the killer's bonuses, docs/re/fight.md, "The hero's levels") |
 | `0x1000000` | 60 ≥ 4 with `+0x190` = 7 | `UI_SET_ROOTEN` | `0x4E0713` (the melee's sub-state 0's cages, docs/re/fight.md); `0x526367`, the plant cage's act (the spell 40, `0x52634B`): the bearer's own cage takes the level `max(1, ⌊ℓ/3⌋)`, `ℓ` its level (the stats' `+0x56`), in place of its level of the spell (`0x526373` to `0x5263A9`), for its cages' count and seconds |
 | `0x2000000` | 61 ≥ 4 | `UI_RARE_EXORZIST` | `0x532D77` (M20) |
-| `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D`: a fireball at the struck creature on `⌊15·D⌋` of 100 of the bearer's blows (below, "The blows' fireball and bolts") |
+| `0x4000000` | 61 ≥ 4 with `+0x191` = 7 | T778 | `0x53533D`: a fireball from the bearer's hand at the struck creature on `⌊15·D⌋` of 100 of the bearer's blows (below, "The blows' fireball and bolts") |
 | `0x8000000` | 62 ≥ 4 with `+0x192` = 7 | `UI_STAT_REDUCE_ENEMY_PHY_RES` | `0x56C825` (the defender's physical resistance × max(0, 1 − 0.4·D), docs/re/fight.md, "What the difficulty changes") |
 | `0x10000000` | 63 ≥ 4 | `UI_SET_DURCHBOHREN` | `0x5BBD87` (the arrows pass through, #2276) |
-| `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560`: 1103's bolts at the struck creature on `⌊15·D⌋` of 100 of the bearer's blows (below, "The blows' fireball and bolts") |
-| `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`: the Daemon's form 1097 for good (below, "Set 55's form"); its loss at a recomputation goes through the effects keyed 1097 (`0x57C1B3`; **hypothesis**: it removes them) |
+| `0x20000000` | 64 ≥ 4 with `+0x194` = 7 | T861 | `0x535560`: 1103's bolts at the bearer's right hand on `⌊15·D⌋` of 100 of the bearer's blows, which neither fly nor strike (below, "The blows' fireball and bolts") |
+| `0x40000000` | 55 ≥ 10 | T8299 | `0x563C29`: the Daemon's form 1097 for good (below, "Set 55's form"); the recomputation that clears the bit takes the form's effects and its 1014 off (`0x57C1B3` to `0x57C265`) |
 | `0x80000000` | 3 ≥ 4 | `UI_KNOW_ENEMY` | `0x62737F`, `0x62759D`, `0x6279E8`: the values of the foe that the mouse picks on its label while Alt is held (docs/re/interface.md, "The labels on Alt"; #1425) |
 | creature `+0x1FC` 1 | 23 = 6 | — | `0x63918C`, the step's small fires (M8); `0x57AEE4` is the writer's own test |
 | creature `+0x1FC` 4 | 27 ≥ 6, 31 ≥ 5 | T788 | `0x56E0A4`, in the strike's resolution: a strike of the bearer's, of a hit's kind other than 17 and 18, where the bearer's fire damage passes the struck one's fire resistance (`0x56E0B1`), gives the struck creature the effect 38 (`0x26`), keyed by the bearer's id, its values by a share of the strike's held at 20 (`0x56E0B1` to `0x56E158`, not read further; **seen** 2026-11-23 for #3480, docs/re/arts.md, "The Daemon's"); the one giver of that effect, which the Daemon's breath's fires test (docs/re/arts.md, "The Daemon's", 1102) |
@@ -468,27 +468,64 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 - So a blow of such a flag lights its struck creature for 0.3 s with a web of light added over its body, blue, red, yellow or white, or a pale wash; the green flag's (`0x100`, the state 21) is a grey speckle, not green.
 
-**Set 43's 1015** (**confirmed** by code; not seen):
+**Set 43's 1015** (**confirmed** by code; **seen** where marked):
 
-- At each recomputation of a Gladiator's stats (the type 2, `0x57B010` to `0x57B085`): with the bit and no effect 40 he takes `0x582D50(40, 0, 0, 1.5, 1015, …)`; without it, holding an effect 40, `0x582D50(40, 0, 0, 0, 1015, …)`, which ends it.
-- The recomputation's case 40 (`0x57C481` to `0x57C522`) adds 1015's `[+0x50] + [+0x54]·L` to `A`'s and `D`'s multipliers (`+0xE6`, `+0xEA`), `L` his level of 1015 (`0x580A10`) held from 1 to 100, 1 where he has not learnt it.
-- The effects' taker renews that effect 40 every second while the bit holds (`0x586EC5`, "Set 32's spring" below), so the six pieces give him 1015's bonus for as long as he wears them, whether he uses 1015 or not.
+- At each recomputation of a Gladiator's stats (the type 2, `0x57B010` to `0x57B085`): with the bit and no effect 40 he takes `0x582D50(40, 0, 0, 1.5, 1015, …)`; without it, holding an effect 40, `0x582D50(40, 0, 0, 0, 1015, …)`, which sets that entry's seconds to 0 (`0x583636`).
+- The adder's case 40 (`0x58353B` to `0x5836F7`), where he holds no effect 40 and the seconds are 1.0 or more, makes an object at his place (`0x5FBA40(type, +0x18, 0, 1, 0)`), its id the entry's whole value: 842 for the art 1015 (`0x5835B1`), else 835, or 836 for the art 32.
+- It sends that 842 the FX event `0x42` with his id, the direction (2.5, 0, 0), the art 1015 at `+0x3C` and the bone 0: 1015's rings under him for 2.5 s (docs/re/effects.md, "The hit sparks").
+- The effects' taker's case 40, as that entry runs out with the bit held, makes no new object for 1015 (`0x586FB4`), puts the 842 at his place (`0x5FCCB0`) and sends it the event `0x42` with the direction (2.5, 1.0, 0) (`0x5871A1` to `0x5872A0`).
+  It leaves his effect 11 alone for 1015, sets the entry's seconds to 1.0 and answers 2 ("Set 32's spring" below).
+- An 842 of the value 1015 that takes an event whose `+0x30` is 1.0 adds the event's `+0x2C` to its seconds (`0x78F192` to `0x78F1B7`): each renewal adds 2.5 s to the rings' time, while their clock runs on by 1 s.
+  **Seen**: the sixth piece's recomputation made one 842 and the effect 40 of 1.5 s keyed by 1015, its whole value the 842's id; the taker renewed it every second, and the 842's seconds read 2.5, 5, 7.5 and on to 177.5 over 68 s (docs/re/evidence/sets.md, "Set 43's rings on a Gladiator").
+- **Seen**: the rings are a pale blue and white disc of rings flat under him, pulsing outward, which follows him as he walks, at his place at every sample a tenth of a second apart (docs/re/evidence/sets.md, "Set 43's rings on a Gladiator").
+- Without the bit the taker destroys the entry's object and sets his first effect 11's seconds to 0 ("Set 32's spring" below).
+  **Seen**: taking the sixth piece off, the recomputation's `0x582D50(40, 0, 0, 0, 1015, …)` came in the same frame, the taker 0.12 s later, and the 842 and the effect 40 were gone within 0.35 s (docs/re/evidence/sets.md, "Set 43's rings on a Gladiator").
+- The recomputation's case 40 (`0x57C481` to `0x57C522`) adds 1015's `[+0x50] + [+0x54]·L`, `0.5 + 0.2·L`, to `A`'s and `D`'s multipliers (`+0xE6`, `+0xEA`), `L` his level of 1015 (`0x580A10`) held from 1 to 100; `D`'s is then held at 0.01 or more (the float 0.01 at `0x890C08`).
+  A hero who has not learnt 1015 holds no entry of it, whose bonus the items could raise (docs/re/arts.md, "A creature's arts"), so that `L` is then 1 whatever his items give.
+  **Seen**: before 1015 was learnt the sixth piece raised `A`'s multiplier from 1 to 1.7 and `D`'s from 1.15 to 1.85 (`L` 1); with 1015 learnt at the level 1 and the items' bonus of 8 (`L` 9), to 3.3 and 3.45 (docs/re/evidence/sets.md, "Set 43's rings on a Gladiator").
+- So the six pieces give a Gladiator 1015's bonus to `A` and `D` and its rings under him for as long as he wears them, whether he uses 1015 or not.
+- The order's test refuses 1015 while an effect keyed by 1015 holds (`0x51D9F5` to `0x51DA7D`, `0x582B00`), the set's effect 40 among them.
+  **Seen**: with the six pieces his order of 1015 on himself made nothing, neither an effect nor an object; with five it cast 1015, an 803 and then the effects 1 and 2 of 2.3, the effect 34 and an 842, for 44 s (docs/re/evidence/sets.md, "Set 43's rings on a Gladiator").
+- A cast of 1015 made before the set is whole is not refused, and the set's effect 40 comes beside it with its own 842.
+  **Seen**: the sixth piece put on while that cast held added the effect 40 and a second 842, and both bonuses counted, `A`'s multiplier 5.6 and `D`'s 5.75 (docs/re/evidence/sets.md, "Set 43's rings on a Gladiator").
 
-**Set 55's form** (**confirmed** by code; not seen):
+**Set 55's form** (**confirmed** by code; **seen** where marked):
 
-- At each update of the bearer's stats (`0x562730`, `0x563C29` to `0x563E95`), where it is not in the AI's state 11 and holds no effect keyed `0x4321`: an object 1014 (`FX_DEMONFORM`) at its place, started by the FX event `0x8F`, and the effects of the form 1097 at its level of 1097 (`0x580A10`, 1 where it lacks it) for 1,000,000 s.
-- They are the effect 3 of `([+0x60] + [+0x64]·L)·0.01` and the effect 1 of `([+0x68] + [+0x6C]·L)·0.01`, keyed by `0x4321`, and the effect 7 of `[+0x58] + [+0x5C]·L`, keyed by 1097, its whole value the object's id, as his cast of 1097 gives them (docs/re/arts.md, "The Daemon's").
-- So the ten pieces keep the Daemon in the form 1097 whenever he holds no other: a form he casts takes its effects off (`0x5888F0`) and holds for its time, and 1097 comes back at the first update after it ends.
+- At each update of the bearer's stats (`0x562730`, `0x563C29` to `0x563E95`), where it is not in the AI's state 11 and holds no effect keyed `0x4321`: an object 1014 (`FX_DEMONFORM`) at its place (`0x563CC2`), started by the FX event `0x8F` of the variant 3 and the seconds 1,000,000, and the effects of the form 1097 at its level of 1097 (`0x580A10`, 1 where it lacks it) for 1,000,000 s.
+- They are the effect 3 of `([+0x60] + [+0x64]·L)·0.01` and the effect 1 of `([+0x68] + [+0x6C]·L)·0.01`, keyed by `0x4321`, and the effect 7 of `[+0x58] + [+0x5C]·L`, keyed by 1097, its whole value the object's id and its values' first word `0x1234`; a cast of 1097 gives the same and the effect 60 besides (docs/re/arts.md, "The Daemon's").
+  **Seen**: the tenth piece's next update made one 1014 and gave the effects 3 and 1 of 0.35 and the effect 7 of 90 for 1,000,000 s, at his level 1 of 1097 and the items' bonus of 3 (`L` 4), and no effect 60 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+  His `A` multiplier rose from 1.74 to 2.09 and his physical resistance by 90.
+- **Seen**: the 1014 is the form 1097's look, a white crest of rays over his head and white ribbons winding about him (docs/re/evidence/sets.md, "Set 55's form on a Daemon"; docs/re/effects.md, "The Daemon's forms").
+- The recomputation that clears the bit (`0x57C1B3` to `0x57C265`) looks for the effect keyed by 1097 whose values' first word is `0x1234` (`0x57C237`); where it finds one it takes off every effect keyed by 1097 and by `0x4321` (`0x5888F0`), which destroys the 1014 whose id that entry keeps.
+  So taking a piece off ends the set's form at once, and a cast form, whose entry lacks that word, is left to run its time.
+  **Seen**: emptying a slot of the ten took off the effects keyed by 1097 and `0x4321` in the same frame; the 1014 had its `+0x14` bit `0x10` within 0.15 s, and he showed plain (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+  **Seen**: the piece put back gave the form again within a second, with a new 1014 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+- A form that he casts takes off the set's effects, and with them its 1014, at its first run, where each form's clip block goes on to the take-off of the keys 1100, 1099, 1098, 1097, 1094 and `0x4321` (`0x51C5F0` to `0x51C639`), and gives its own at its act (docs/re/arts.md, "The Daemon's").
+  While its effects keyed by `0x4321` hold the set's form does not come back, and at the first update after they end it does.
+  **Seen**: his cast of 1098 (`L` 4) took the set's effects and its 1014 off at the order, 2.3 s before its act gave its orange 1014, the effects 53 and 60 keyed by `0x4321` and the effect 8 of 90 keyed by 1098, for 48 s (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+  **Seen**: the set's form was not given during the cast, and came back 0.2 s after the cast's effects ended, with a new 1014 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+- While the set's effect keyed by 1097 holds, `0x552370` gives his right button's 1097 as 1092, as for a cast form (docs/re/arts.md, "The right button"; not seen).
+- So the ten pieces keep the Daemon in the form 1097 whenever he holds no other, from the update after the tenth piece until a piece comes off.
 
-**The blows' fireball and bolts**, sets 61 and 64 (**confirmed** by code; not seen):
+**The blows' fireball and bolts**, sets 61 and 64 (**confirmed** by code; **seen** where marked):
 
 - Both are in the struck creature's handler of a blow that it lives through (the event 5's, `0x534FAB` on; docs/re/fight.md, "The struck creature's hit clip"), after M15's blocks, for an attacker that is a creature holding the bit.
 - Each rolls `R(0, 99)` (`0x443B20(0, 99)`) of its own against `⌊15·D⌋` (the float 15.0 at `0x890948`), and acts where the roll is below it: `⌊15·D⌋` blows of 100.
 - Both make their objects at the struck creature's place, its `+0x18`, which the handler keeps at `[esp+0x2C]` from the blow's start (`0x53207D`), and take its level `ℓ` (its stats' `+0x56`) for theirs: `max(1, ⌊ℓ/3⌋)`.
-- Set 61 (`0x53533D` to `0x535555`): an object 778 (`FX_FIRESTRIKE`) there, started by the FX event of kind 1 with the attacker as its caster and the line from the attacker's position to the struck one's as its direction, with a record of the spell 5 at that level and the damage's multipliers summed from the struck one's stats (`+0x96` to `+0xA2` with `+0xB6` to `+0xC2`).
-  So a fireball of the spell 5 (docs/re/arts.md, "The Mage's spells") starts inside the struck creature and bursts on it at its first contact.
-- Set 64 (`0x535560` to `0x535883`): `2n + 1` objects 1159 (`FX_EMPEROR`) there, each started by the FX event `0x91` with the attacker as its caster, `n` 1103's count at that level (`0x5537B0`), their damages 1103's at that level times the struck one's magic multiplier (`0x4D22B0`, 1.0 but for the Daemon's type).
-  They are fanned as the Daemon's 1103 (docs/re/arts.md, "The Daemon's") about the line from the struck one's position to that place on the ground, `d` its length held from 50 to 300 (**hypothesis**: a line of about nothing, so that the bolts leave in any direction and each meets the struck creature first).
+- Their FX events name the attacker as the caster, and the FX handler starts each system at his hand: the fireball's (the kind 1) at his bone 1, the left, the emperor's (`0x91`) at his bone 2, the right (docs/re/effects.md, "Their flight").
+- Set 61 (`0x53533D` to `0x535555`): an object 778 (`FX_FIRESTRIKE`, `0x5FBA40(778, place, 0, 1, 0)`), started by the FX event of kind 1 with the attacker as its caster and the unit line from the attacker's position to the struck one's as its direction.
+  The event carries a record of the spell 5 at that level and the damage's multipliers summed from the struck one's stats (`+0x96` to `+0xA2` with `+0xB6` to `+0xC2`).
+  So a fireball of the spell 5 (docs/re/arts.md, "The Mage's spells") leaves the bearer's hand toward the creature he struck and bursts on it.
+  **Seen**: six fireballs in some hundred blows at a goblin three cells off, each made in its blow's frame with the direction from the bearer to the goblin; each left the bearer's raised hand, flew to the goblin and burst on it (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
+  **Seen**: the fireball's hit (`0x5AC015`) came 0.235 to 0.385 s after its making, with the bearer's strike on the goblin in the same frame (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
+- Set 64 (`0x535560` to `0x535883`): `2n + 1` objects 1159 (`FX_EMPEROR`), each started by the FX event `0x91` with the attacker as its caster, `n` 1103's count at that level (`0x5537B0`), their damages 1103's at that level times the struck one's magic multiplier (`0x4D22B0`, 1.0 but for the Daemon's type).
+- They are fanned as the Daemon's 1103 (docs/re/arts.md, "The Daemon's") about the line from the struck one's position to its place on the ground, its length `d` held from 50 to 300 (`0x5356F9`).
+  For a creature on the ground that line is of length 0, and the normalise (`0x529660`) leaves it (0, 0, 0), so that every bolt's direction is nought.
+  **Seen**: seven makings in 41 blows at a goblin three cells off, three bolts each, the length 0 and the direction (0, 0, 0) at each (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
+- So the bolts do not fly: each stays where the FX handler started it, at the bearer's right hand, and ends after its 1.14 s of rays and their 0.21 s, striking nothing (docs/re/effects.md, "The emperor (1159)").
+  **Seen**: the bolts lived some 1.3 s about the bearer's place, the bolt's hit `0x5B097E` was never reached and nothing struck the goblin but the bearer's blows (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
+  **Seen**: the frames show a large white crackling ball of lightning at the bearer's right hand that follows the swing and is gone within the second and a half (docs/re/evidence/sets.md, "Set 64's bolts and set 61's fireball at a held goblin").
+- A struck creature whose position stands off its ground place, a flyer, gives a line up or down, so that its bolts would fly upright from the hand (**hypothesis**, not seen).
 
 The bits 4 and 8, which the arts' regeneration reads (`0x562470`: the time an art's use adds taken down to 0.8 of it, docs/re/arts.md, "The regeneration"), no case of `0x571710` sets, and nothing else either (read 2026-11-22 for #3112, **confirmed** by a byte scan of the code for every instruction that writes at the displacement `+0x148` or `+0x4F0`: on the stats only the stats' maker `0x55E29E`, the recomputation's clearing `0x57978C`, the serialiser `0x586695`, `0x586878` and `0x586A1C`, and the cases' `or`s of the bits above; **seen** 2026-11-23 for #3480 with set 27's six pieces, the word 0 at each art's start and its time whole, docs/re/arts.md, "The regeneration").
 **Set 32's spring** (read 2026-11-23 for #3136 in the Ghidra project, **confirmed** by code where an address is named; read again and **seen** 2026-11-25 for #3634 in the running original, below): the Mage's seventh piece gives no regeneration of its own, but holds the mana's spring's (the spell 31, `AUE`, docs/re/arts.md, "The Mage's spells"; its effect 11 of `(95 + 5·L)/100` to both regeneration speeds for `70 + 2·L` s, at most 180).
@@ -498,8 +535,10 @@ The bits 4 and 8, which the arts' regeneration reads (`0x562470`: the time an ar
 - Without the bit, a Mage holding the effect 40 takes `0x582D50(40, 0, 0, 0, 31, …)` (`0x57AFCC`) and his first effect 11's seconds are set to 0 (`0x57B009`): taking a piece off ends a running spring at once.
 - The effect 40 keyed by 31 adds nothing to his stats: the recomputation's case 40 reads only the art 1015 with the set 43's bit (`0x57C481` to `0x57C522`, docs/re/arts.md, "The effects").
 - The effects' taker's case 40 (`0x586EAF`), as an effect 40 runs out: where neither the bit 8 (set 32) nor the stats' `+0x148` bit `0x20000` (set 43) holds, the object whose id the entry keeps (its whole value) is taken out of the world and destroyed, and the first effect 11's seconds set to 0 (`0x586F37`); the taker answers 0 and the stats' update removes the entry (`0x562DEF`).
-- Where one holds: an entry whose id names no object has its seconds set to 0 and is removed, the answer 0 (`0x58738A`); where the object is not a live 835, 836 or 842 of the local player (another type or owner, or its `+0x14` bit `0x10`), an object 835 (836 for the art 32, the regeneration) is made at him and its id kept in the entry (`0x586F3F` to `0x587161`).
-  The object is then put at his place (`0x5FCCB0`) and sent the event `0x3A` (`0x3B` for the art 32; `0x42` for the art 1015 of set 43) with his id (**hypothesis**: what keeps the sight going), the first effect 11's seconds are set to 10.0 (`0x58736A`, but for 1015), the entry's own to 1.0 (`0x587378`), and the taker answers 2 (`0x587380`), by which the stats' update keeps the entry and recomputes nothing (`0x562DE9`); any other answer removes the entry, 1 also asking for a recomputation.
+- Where one holds: an entry whose id names no object has its seconds set to 0 and is removed, the answer 0 (`0x58738A`).
+  Where the object is not a live 835, 836 or 842 of the local player (another type or owner, or its `+0x14` bit `0x10`), an object 835 (836 for the art 32, the regeneration) is made at him and its id kept in the entry (`0x586F3F` to `0x587161`), but for the art 1015, for which nothing is made (`0x586FB4`).
+  The object is then put at his place (`0x5FCCB0`) and sent the event `0x3A` (`0x3B` for the art 32) with his id (**hypothesis**: what keeps the sight going), or for the art 1015 the event `0x42` that adds 2.5 s to the rings' time (above, "Set 43's 1015").
+  Then the first effect 11's seconds are set to 10.0 (`0x58736A`, but for 1015), the entry's own to 1.0 (`0x587378`), and the taker answers 2 (`0x587380`), by which the stats' update keeps the entry and recomputes nothing (`0x562DE9`); any other answer removes the entry, 1 also asking for a recomputation.
 - So the whole set keeps the spring going for good, whatever the recomputations: the effect 40 runs out a second after each renewal and is renewed, and each renewal sets the first effect 11 back to 10 s.
 - **Seen** 2026-11-25 with the driver of #448 (the Mage's new game under the god mode, the set's seven pieces 7619 to 7625 put into his slots 1, 0, 5, 2, 16, 3 and 6 through the original's own object maker and equip, `0x5FB530` and `0x555E00`, from a second Frida session, which also read his effects' list and counted the objects 835 four times a second; the driver's trace of the recomputation `0x5796A0`):
   - The seventh piece set the bit, and the same recomputation made one 835 and the effect 40 of 1.5 s keyed by 31, its whole value the 835's id, and then an effect 11 of 1.2 keyed by 31 at 10 s: the spring at his level 1 of the spell plus the set's +4 (`(95 + 5·5)/100`), with no cast.
@@ -552,7 +591,9 @@ The flags `+0x148` are cleared at the start of each recomputation for the local 
 
 ## 7. Not read
 
-- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`); of section 5's readers, the place that set 64's bolts aim at and the effects that set 55's loss goes through.
+- The consequences of the effect 859's rolls (855's, the cages of a swooping flyer's pass, docs/re/ai.md, "The flyers", 858's, 862's and 863's are read), the effect 23's values (`x`).
+- Set 64's bolts at a struck flyer, whose line to its ground place is not nought (section 5, "The blows' fireball and bolts").
+- Set 43's rings where their 842 ends by another way than the set's loss (a change of the world, a load): the taker makes none anew for 1015 while the entry's object is a dead one (section 5, "Set 43's 1015").
 - Whether set 46's teleport, which starts the creature's regeneration of the spell 1, delays that creature's own spells (section 5, "Set 46's teleport").
 - `0x426550` (an item skipped in the slots), `0x427E80` (M11), the inventory behind `0x5DEBC0`.
 - Whether the floors of `+0x3C`/`+0x40` (80 or 100) apply after the sets' pace (sets 46, 51) in every case.

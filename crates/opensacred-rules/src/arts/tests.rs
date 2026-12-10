@@ -1718,6 +1718,8 @@ fn the_daemons_forms_replace_each_other() {
     );
     assert!((fierce.effects[0].0.value - 0.2).abs() < 1e-6);
     assert_eq!(fierce.replaces, [1094, 1097, 1098, 1099, 1100, DAEMON_FORM]);
+    // Taken off as it starts too (`0x51C5F0`).
+    assert_eq!(fierce.clears, fierce.replaces);
     let fire = form(&record(1098, [0, 0], [0, 871]), 1).unwrap();
     let (aura, resistance) = (fire.effects[0].0, fire.effects[1].0);
     assert_eq!(
