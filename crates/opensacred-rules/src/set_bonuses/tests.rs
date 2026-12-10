@@ -518,6 +518,18 @@ fn sets_27_and_31_mark_for_the_fires() {
 }
 
 #[test]
+fn set_60_gives_its_wearers_own_cage_a_third_of_its_level() {
+    let binds = Stats {
+        flags: BINDS,
+        ..Stats::default()
+    };
+    assert_eq!(binds.own_cage_level(12, 30), 10);
+    assert_eq!(binds.own_cage_level(12, 32), 10);
+    assert_eq!(binds.own_cage_level(12, 2), 1);
+    assert_eq!(Stats::default().own_cage_level(12, 30), 12);
+}
+
+#[test]
 fn set_56_refuses_every_poison_but_a_cure() {
     let poison = |whole, value| crate::fight::Poison {
         whole,
