@@ -4492,6 +4492,7 @@ fn a_weapon_sets_halves_hold_their_items_in_their_hands() {
         sound: 0,
         size: 50.0,
         group: 0,
+        ogre: false,
     };
     // The Dwarf's heavy hammer of the kind 3, a sword of the kind 1 and a shield.
     let gear: HashMap<u32, Gear> = [
@@ -4550,6 +4551,7 @@ fn a_hero_wears_what_it_neither_holds_nor_carries_on_a_bone() {
         sound: 0,
         size: 50.0,
         group: 0,
+        ogre: false,
     };
     // A sword in the hand, a hood, a ring and wings for the back.
     let gear: HashMap<u32, Gear> = [
@@ -4595,6 +4597,7 @@ fn a_figure_shows_its_items_by_their_slots() {
         sound: 0,
         size: 50.0,
         group: 0,
+        ogre: false,
     };
     let gear: HashMap<u32, Gear> = [
         (1242, gear(WEAPON, Some(1), "sword.glb")),
@@ -4705,6 +4708,7 @@ fn the_spawned_creatures_take_their_items_by_the_first_rule_that_names_them() {
         sound: 0,
         size: 50.0,
         group: 0,
+        ogre: false,
     };
     let gear: HashMap<u32, Gear> = [
         (1811, gear(WEAPON, Some(BOW))),
@@ -5362,6 +5366,61 @@ fn a_shot_of_bolts_plays_at_its_bolts_rate_by_its_chained_attack_speed() {
     // The railgun's at 1.0 whatever its chain; an arrow's at the attack speed, chain and share.
     assert!(near(clip_rate(1.4, 1.3, 1.0, Some(Bolt::Railgun)), 1.0));
     assert!(near(clip_rate(1.4, 1.3, 0.5, None), 0.91));
+}
+
+#[test]
+fn a_right_hand_holds_a_weapon_by_its_own_socket_but_the_ogres_and_the_guards_by_theirs() {
+    // A weapon by its holder's own socket, an ogres' weapon by the hand, as a Fetzer holds them.
+    assert_eq!(
+        right_bone(1824, Some(WEAPON), false, Some(202)),
+        Some(RightBone::Own)
+    );
+    assert_eq!(
+        right_bone(1800, Some(WEAPON), true, Some(202)),
+        Some(RightBone::Hand)
+    );
+    // The princes' guards' weapons by its own socket whatever it has, but on the creature 207.
+    assert_eq!(
+        right_bone(3651, Some(WEAPON), false, Some(187)),
+        Some(RightBone::Forced)
+    );
+    assert_eq!(
+        right_bone(3657, Some(WEAPON), false, None),
+        Some(RightBone::Forced)
+    );
+    assert_eq!(
+        right_bone(3655, Some(WEAPON), false, Some(GUARDS_BY_HAND)),
+        Some(RightBone::Own)
+    );
+    // An instrument by the hand; an item of another category not at all.
+    assert_eq!(right_bone(0, None, false, Some(82)), Some(RightBone::Hand));
+    assert_eq!(
+        right_bone(5110, Some(HELD), false, None),
+        Some(RightBone::Hand)
+    );
+    assert_eq!(right_bone(42, Some(8), false, None), None);
+    // The bones of each.
+    let right = |bone| bones(Hand::Right, Mount::Hand, bone);
+    assert_eq!(
+        right(Some(RightBone::Hand)),
+        Some(("Bone_weapon_01", None, "Bip01 R Hand"))
+    );
+    assert_eq!(
+        right(Some(RightBone::Own)),
+        Some(("Bone_weapon_01", Some("Bone_weapon_01"), "Bip01 R Hand"))
+    );
+    assert_eq!(
+        right(Some(RightBone::Forced)),
+        Some(("Bone_weapon_01", Some("Bone_weapon_01"), ROOT_BONE))
+    );
+    assert_eq!(right(None), None);
+    // The forearm, the left hand and the back know no such rule.
+    assert_eq!(
+        bones(Hand::Right, Mount::Forearm, None),
+        Some(("Bone_weapon_01", None, "Bip01 R Forearm"))
+    );
+    assert!(bones(Hand::Left, Mount::Hand, None).is_some());
+    assert!(bones(Hand::Left, Mount::Back, None).is_some());
 }
 
 #[test]
