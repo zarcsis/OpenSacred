@@ -156,13 +156,14 @@ fn opening_sound(kind: u32, heads: bool) -> Option<sfx::Of> {
 /// (`under_cursor`), where the hero may open it, becomes the hero's to open, and the hero goes to its own point (`0x53A170`) on its level, as from a building's floor
 /// out to a chest behind its wall (#1978), or stands where it is within 100 of it (`0x53A856`), in
 /// place of the click's ground (`hero::steer`); any press ends the last such order.
+/// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 pub(crate) fn pick(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
     aim: Res<Aim>,
     containers: Query<(&Container, &Object)>,
-    mut heroes: Query<(Entity, &Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &Transform, &mut Body), Without<crate::hero::Deaf>>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;

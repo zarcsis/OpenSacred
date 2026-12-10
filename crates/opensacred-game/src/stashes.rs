@@ -266,6 +266,11 @@ fn place(
 /// floor ([`event_point`]), or stands where it is with its cell less than 2 from the event's
 /// ([`walks_to`]), in place of the click's cell (`hero::steer`; `0x53B7A6`–`0x53B945`); any press
 /// ends the last such order.
+/// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
+)]
 fn pick(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
@@ -273,7 +278,10 @@ fn pick(
     aim: Res<Aim>,
     camera: Single<(&Camera, &GlobalTransform), crate::iso::Eye<With<Camera>>>,
     stashes: Query<(Entity, &Stash)>,
-    (mut heroes, heights): (Query<(Entity, &Transform, &mut Body)>, Res<Heights>),
+    (mut heroes, heights): (
+        Query<(Entity, &Transform, &mut Body), Without<crate::hero::Deaf>>,
+        Res<Heights>,
+    ),
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;

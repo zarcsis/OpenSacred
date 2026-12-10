@@ -465,6 +465,7 @@ impl Lines<'_, '_> {
 /// (`under_cursor`) becomes the hero's to speak to, the hero walking to it (`0x53A170`): one
 /// alive, or a dead one whose body its dialogue holds ([`corpse_speech`]); any other press ends a
 /// talk not open yet.
+/// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -493,7 +494,7 @@ pub(crate) fn pick(
         Without<Dies>,
     >,
     corpses: Query<(Entity, &GlobalTransform, &Talk, &Corpse), With<Dies>>,
-    mut heroes: Query<(Entity, &mut Body, Option<&Talking>)>,
+    mut heroes: Query<(Entity, &mut Body, Option<&Talking>), Without<crate::hero::Deaf>>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
         return;

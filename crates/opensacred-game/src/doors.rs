@@ -67,6 +67,7 @@ impl crate::doings::Saves for Opens {
 /// within 25 of it along each axis, in place of the click's ground (`hero::steer`), as near as its
 /// way goes where none reaches the point (docs/decisions/fight.md, "The hero's walk to a door with
 /// no way"); any press ends the last such order.
+/// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -77,7 +78,7 @@ pub(crate) fn pick(
     (pointer, under): (Res<Pointer>, Res<crate::under_cursor::UnderCursor>),
     aim: Res<Aim>,
     doors: Query<(&Door, &Object)>,
-    mut heroes: Query<(Entity, &Transform, &mut Body)>,
+    mut heroes: Query<(Entity, &Transform, &mut Body), Without<crate::hero::Deaf>>,
     npcs: Option<Res<crate::npcs::Npcs>>,
     heights: Option<Res<crate::terrain::Heights>>,
 ) {

@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-20 (#232; the townsfolk #241).
 Distances are in world units, 53.66563 a cell.
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-game` (`ai`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-game` (`ai`, `attack`, `backbreaker`, `bolts`, `command`, `creature_arts`, `creature_casts`, `debug`, `fight`, `flight`, `followers`, `groups`, `hero`, `hero_held`, `knock_down`, `lines`, `mercenaries`, `npcs`, `spider_leaps`) and `opensacred-rules` (`arts`, `casts`, `fight`, `minds`, `quests`, `ways`) (generated from the code's citations of this note).
 
 ## Two states
 
