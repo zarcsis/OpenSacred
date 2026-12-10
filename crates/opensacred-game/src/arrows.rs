@@ -16,10 +16,11 @@
 //! spiders with no strike and the blades homing on their foes for a time (docs/re/arts.md, "The
 //! Wood Elf's", #756), the explosive arrow and the blades leaving their trails every 40 of their
 //! way (`lay_trail`, #3131); its `Rundum`, `Hardhit` and `Attacke` with a bow loose theirs (#2238,
-//! #2275), and a shooter with the multi-shot as many arrows as its value, fanned. A hero with the
-//! effect of deflection may turn an arrow aside (`0x561090`), and the plain arrow, the `Rundum`'s
-//! and the `Attacke`'s pass through a ghost (#2276). The explosive arrow and the homing blades
-//! leave a trail of green glows, a piece every 40 of their way (`0x5BB7FA`–`0x5BBA6B`, #3131).
+//! #2275), and a shooter with the multi-shot as many arrows as its value, fanned. A creature with
+//! the effect of deflection, the hero or any other, may turn an arrow aside (`0x561090`), and the
+//! plain arrow, the `Rundum`'s and the `Attacke`'s pass through a ghost (#2276). The explosive
+//! arrow and the homing blades leave a trail of green glows, a piece every 40 of their way
+//! (`0x5BB7FA`–`0x5BBA6B`, #3131).
 
 use bevy::prelude::*;
 use opensacred_rules::arrows::{self, Point};
@@ -715,10 +716,10 @@ fn loose(
 /// Flies each arrow a frame on (`0x5BB010`): it ends where it may not fly on and is gone when its
 /// time is out; it comes on the hero, its target or the first creature near the part of its way it
 /// flew, and hits it when it is alive and hostile to the shooter, alive too (the hero to a shooter
-/// hostile to it, a creature to one of a hostile side or type), and is no follower of the hero,
-/// sending the fight's hit at range
-/// with the shooter's values (`fight::Hit`, the event 5 with the bow), and is gone, or sticks in a
-/// creature of a size above 20; else it flies on. A special arrow's hit is of its art at its
+/// hostile to it, a creature to one of a hostile side or type), is no follower of the hero and
+/// does not turn it aside by its effect of deflection (`0x561090`), sending the fight's hit at
+/// range with the shooter's values (`fight::Hit`, the event 5 with the bow), and is gone, or
+/// sticks in a creature of a size above 20; else it flies on. A special arrow's hit is of its art at its
 /// level, and the club arrow's may first knock its creature back (the event 3). A homing blade
 /// turns toward its target first and ends when the target is gone or dead; it passes through
 /// what it hits, striking at most every 0.5 s, and after each strike takes the nearest other
@@ -741,16 +742,7 @@ fn fly(
         Option<&crate::arrow_elements::Elemental>,
     )>,
     shooters: Query<(&ai::Mind, &Health), Without<Dies>>,
-    hero: Query<
-        (
-            Entity,
-            &Transform,
-            &Body,
-            &Health,
-            Option<&crate::effects::Effects>,
-        ),
-        (Without<Arrow>, Without<Dies>),
-    >,
+    hero: Query<(Entity, &Transform, &Body, &Health), (Without<Arrow>, Without<Dies>)>,
     creatures: Query<
         (Entity, &Transform, &InTheWay, Option<&Size>),
         (Without<Body>, Without<Arrow>),
@@ -773,10 +765,11 @@ fn fly(
         MessageWriter<crate::arrow_sights::Sight>,
         ResMut<TrailDice>,
     ),
-    (followers, masters, ranks): (
+    (followers, masters, ranks, wards): (
         Query<&crate::followers::Follower>,
         Query<(), With<Body>>,
         Query<&fight::Ranked>,
+        Query<&crate::effects::Effects>,
     ),
 ) {
     // The effects' objects 776 and 778 that stop the arrows 3069 to 3071 where they follow no
@@ -897,7 +890,7 @@ fn fly(
             (false, Some(shooter)) => {
                 let the_hero = hero
                     .filter(|_| hero_hit)
-                    .map(|(_, _, _, health, _)| health.current > 0);
+                    .map(|(_, _, _, health)| health.current > 0);
                 lands(&shooter.thinks, the_hero, other, follows_hero)
             }
             (false, None) => false,
@@ -909,17 +902,18 @@ fn fly(
         if arrow.homing.is_some_and(|homing| homing.wait > 0.0) {
             continue;
         }
-        // A hero with the effect of deflection may turn it aside by its chance (`0x561090`).
-        // Not followed (#4924): any other creature under the effect turns it aside too
-        // (`0x561090` at `0x5BBD63`).
-        if hero_hit
-            && let Some((hero_entity, at, _, _, Some(effects))) = hero
-            && let Some(ward) = effects
-                .list()
-                .into_iter()
-                .find(|e| e.id == arrows::DEFLECTION)
+        // A creature with the effect of deflection, the hero or any other, may turn it aside by its
+        // chance, the shooter's level against it (`0x561090` at `0x5BBD63`).
+        if let Ok(held) = wards.get(on)
+            && let Some(ward) = held.list().into_iter().find(|e| e.id == arrows::DEFLECTION)
+            && let Ok(bearer) = places.get(on)
         {
-            let shooter_level = shooter.map_or(0, |shooter| shooter.thinks.level);
+            let bearer = bearer.translation();
+            let shooter_level = if hero_shot {
+                experience.level
+            } else {
+                shooter.map_or(0, |shooter| shooter.thinks.level)
+            };
             let chance = arrows::deflection_chance(ward.level, ward.art, shooter_level);
             let roll = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_767.0;
             if roll <= chance {
@@ -932,7 +926,7 @@ fn fly(
                 };
                 let deflected = arrows::deflected(ward.art);
                 debug!(
-                    "arrows: {entity} of {} turned aside by the hero ({deflected:?}, {:.0} %)",
+                    "arrows: {entity} of {} turned aside by {on} ({deflected:?}, {:.0} %)",
                     arrow.shooter,
                     chance * 100.0
                 );
@@ -941,37 +935,37 @@ fn fly(
                         let old = arrow.shooter;
                         let direction = match places.get(old) {
                             Ok(to) => {
-                                let d = to.translation() - at.translation;
+                                let d = to.translation() - bearer;
                                 Point::new(Spot::new(d.x, d.z), d.y)
                             }
                             Err(_) => random(&mut dice),
                         };
                         arrow.flight.turn(direction, frame());
-                        arrow.shooter = hero_entity;
-                        // Its target the hero that sent it back (`+0x204`): it strikes nothing
-                        // while it meets the hero, and then the first creature hostile to the hero
-                        // on its way, its old shooter of no preference (#3397, #4382).
-                        arrow.target = hero_entity;
+                        arrow.shooter = on;
+                        // Its target the creature that sent it back (`+0x204`): it strikes nothing
+                        // while it meets that one, and then the first creature hostile to it on
+                        // its way, its old shooter of no preference (#3397, #4382).
+                        arrow.target = on;
                         arrow.share = ward.value;
                         transform.rotation = pointing(arrow.flight.velocity());
                     }
                     arrows::Deflected::Away => {
                         let direction = random(&mut dice);
                         arrow.flight.turn(direction, frame());
-                        arrow.shooter = hero_entity;
+                        arrow.shooter = on;
                         transform.rotation = pointing(arrow.flight.velocity());
                     }
                     // Ended, and the shield of its effect's spell lit (`0x5B6620(8)`); a fire
                     // skin throws one in five off toward its shooter (`0x561751`).
                     arrows::Deflected::Gone => {
                         commands.entity(entity).despawn();
-                        flashes.write(crate::shields::Flash(hero_entity, ward.art));
+                        flashes.write(crate::shields::Flash(on, ward.art));
                         let roll = dice.0.below(arrows::FIRE_SKIN_THROWS_ONE_IN);
                         if arrows::thrown_off(ward.art, roll)
                             && let Ok(shooter) = places.get(arrow.shooter)
                         {
                             thrown.write(crate::lava_bursts::Thrown {
-                                bearer: at.translation,
+                                bearer,
                                 shooter: shooter.translation(),
                             });
                         }
@@ -1591,6 +1585,154 @@ mod tests {
             Some(Found::Creature(other))
         );
         assert_eq!(finds(way, 50.0, [goblin_at], [], goblin), None);
+    }
+
+    /// Flies an arrow of `shooter` 0.05 s from the centre of the tests' built house's cell (5, 10)
+    /// toward (5, 8), a bear standing where it starts holding `held`, the hero beside: the bear,
+    /// the arrow and the world after the frame.
+    fn shot_at_a_bear(
+        shooter: impl FnOnce(&mut World, Entity) -> Entity,
+        held: Option<crate::effects::Effects>,
+    ) -> (Entity, Entity, World) {
+        use bevy::ecs::message::Messages;
+        use bevy::ecs::system::RunSystemOnce;
+        let centre = |y: f32| Point::new(Spot::new(5.5, y + 0.5) * crate::iso::CELL, 40.0);
+        let (from, to) = (centre(10.0), centre(8.0));
+        let (start, hero_at) = (world(from), world(from) + Vec3::Z * 300.0);
+        let mut world = World::new();
+        world.insert_resource(Heights::built_house());
+        world.insert_resource(Dice(crate::seed::dice(3)));
+        world.init_resource::<TrailDice>();
+        world.init_resource::<Time>();
+        world.init_resource::<fight::Experience>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<Messages<crate::bolts::Pops>>();
+        world.init_resource::<Messages<crate::shields::Flash>>();
+        world.init_resource::<Messages<crate::lava_bursts::Thrown>>();
+        world.init_resource::<Messages<crate::hit_sparks::Spark>>();
+        world.init_resource::<Messages<crate::arrow_sights::Sight>>();
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        };
+        let mut bear = ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [10.0, 20.0], (537, 0));
+        bear.side = 2;
+        let bear = world
+            .spawn((
+                Transform::from_translation(start),
+                GlobalTransform::from_translation(start),
+                InTheWay {
+                    stands: opensacred_rules::ways::InTheWay {
+                        stops: true,
+                        hostile: true,
+                        creature: true,
+                    },
+                    level: None,
+                },
+                bear,
+                health,
+            ))
+            .id();
+        if let Some(held) = held {
+            world.entity_mut(bear).insert(held);
+        }
+        world.spawn((
+            Transform::from_translation(hero_at),
+            GlobalTransform::from_translation(hero_at),
+            Body::standing(),
+            health,
+        ));
+        let shooter = shooter(&mut world, bear);
+        let arrow = world
+            .spawn((
+                Arrow {
+                    flight: arrows::Arrow::new(from, to, frame()),
+                    shooter,
+                    target: bear,
+                    level: None,
+                    size: 50.0,
+                    share: 1.0,
+                    special: None,
+                    homing: None,
+                    wait: 0.0,
+                    trail: None,
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.05));
+        world.run_system_once(fly).unwrap();
+        (bear, arrow, world)
+    }
+
+    /// The boss of the start, of the side 3, hostile to the bear's side 2, 300 behind it.
+    fn boss(world: &mut World, bear: Entity) -> Entity {
+        let at = world.get::<Transform>(bear).unwrap().translation + Vec3::Z * 300.0;
+        let mut boss = ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [10.0, 20.0], (689, 0));
+        boss.side = 3;
+        world
+            .spawn((
+                Transform::from_translation(at),
+                GlobalTransform::from_translation(at),
+                boss,
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id()
+    }
+
+    /// Effects of deflection keyed by `art`, of the arrowproof's level `level` and value 1.2.
+    fn deflection(art: u32, level: u16) -> crate::effects::Effects {
+        let mut held = crate::effects::Effects::default();
+        held.add(
+            opensacred_rules::fight::Effect {
+                id: arrows::DEFLECTION,
+                whole: 0,
+                value: 1.2,
+                art,
+                level,
+            },
+            48.0,
+        );
+        held
+    }
+
+    #[test]
+    fn a_creature_under_the_effect_of_deflection_turns_an_arrow_aside() {
+        use bevy::ecs::message::Messages;
+        let hits = |world: &World| world.resource::<Messages<fight::Hit>>().len();
+        // Unwarded, the bear takes the boss's arrow.
+        let (_, _, world) = shot_at_a_bear(boss, None);
+        assert_eq!(hits(&world), 1);
+        // Under a holy shield it ends the arrow, unstruck, the shield lit (#4924).
+        let (bear, arrow, world) = shot_at_a_bear(boss, Some(deflection(0x16, 1000)));
+        assert_eq!(hits(&world), 0);
+        assert!(world.get_entity(arrow).is_err());
+        let flashes: Vec<_> = world
+            .resource::<Messages<crate::shields::Flash>>()
+            .iter_current_update_messages()
+            .map(|&crate::shields::Flash(bearer, art)| (bearer, art))
+            .collect();
+        assert_eq!(flashes, [(bear, 0x16)]);
+        // Under an arrowproof it sends the hero's arrow back as its own, its share the effect's
+        // value.
+        let hero = |world: &mut World, _| {
+            world
+                .query_filtered::<Entity, With<Body>>()
+                .single(world)
+                .unwrap()
+        };
+        let (bear, arrow, world) = shot_at_a_bear(hero, Some(deflection(0x415, 1000)));
+        assert_eq!(hits(&world), 0);
+        let sent = world.get::<Arrow>(arrow).unwrap();
+        assert_eq!((sent.shooter, sent.target, sent.share), (bear, bear, 1.2));
     }
 
     #[test]

@@ -7,8 +7,8 @@
 //! for 5 s, but not in the local player's hero (`0x5BAB40`).
 //! Here too are a shot's count of arrows and their fan (the multi-shot's, the bow arts'), the
 //! Wood Elf's special arrows (their types, her homing blades, her club arrow's knock), the
-//! `Hardhit`'s ray with a bow, the arrows that pass through what they hit, a hero's deflection of
-//! an arrow, and the element that an arrow or a weapon in hand shows ([`Element`]).
+//! `Hardhit`'s ray with a bow, the arrows that pass through what they hit, a creature's deflection
+//! of an arrow, and the element that an arrow or a weapon in hand shows ([`Element`]).
 //! The arrows fly in the effects' frame ([`Frame`]): their speed, their reach, their fans' turns,
 //! the ray's steps and the blades' turns are the frame's, their points and their hits the world's.
 //! `opensacred-game` (`arrows`) makes the arrows, draws them, finds the creatures near them and
@@ -156,10 +156,10 @@ pub fn club_knocks(target: u32, hero: u32, level: u32) -> bool {
     f64::from(target) < bound
 }
 
-/// The effect by which a hero turns arrows aside (`0x19`, `0x561090`).
+/// The effect by which a creature, the hero or any other, turns arrows aside (`0x19`, `0x561090`).
 pub const DEFLECTION: u32 = 0x19;
 
-/// The chance that a hero with the effect [`DEFLECTION`] keyed by `art`, of the level `level`
+/// The chance that a creature with the effect [`DEFLECTION`] keyed by `art`, of the level `level`
 /// (its entry's first word at `+0x08`), turns an arrow of a shooter of the level `shooter` aside
 /// (`0x561090`): `c / (L + 9 + c)`, `c = (5·level + 9)·k`, `k` 2 for the effect of the spell 22
 /// and 1 for the others, at most 1; a roll of `rand() / 32767` not above it turns the arrow.
