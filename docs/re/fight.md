@@ -1236,7 +1236,32 @@ So, against the death of a strike's resolution (above):
 - the end of the Vampiress's night form, the creature's event `0x115` without its night's flag (`0x5307A6`–`0x530C9A`, docs/re/arts.md, "Her change's event"): each follower of hers with the flags' bits `0x100` and `0x2000000`, her raised dead of 1034, takes an object 781 at it, is dismissed (`0x54D380`) and is sent the event 9 from nobody (`0x530C6C`: `+0x14` 1, `+0x18` 2);
 - the local hero's death, at its body's vanishing time, 5 s on (`0x54101B`–`0x541082`, "The bodies' end"), unless the byte `0x182EE50` is set: the same for each raised dead follower of the hero (`0x541150`–`0x54137A`, the event at `0x54134E`);
   the byte is the hardcore mode's flag: a new game's `SINGLE_GO` writes it with its neighbour `0x182EE51` from the choice of the hero (`0x70DA7F`) and logs it as its hardcore (the format at `0x9E3820`, docs/re/menus.md), a load writes it (`sdk_SAVELOAD_SERIAL`, `0x465BCE`), and several of the stats' setters set it to 1 (the level's at `0x5651CA`, which then bursts the creature, the experience's at `0x57E668`, the gold's at `0x57FE3D`, and `0x538FE3`; **hypothesis**: the checks of a cheat, which make the hero a hardcore one); set, the dead hero's body takes the branch `0x541079` to `0x5429F8` (not read), which neither brings him home nor sends his raised dead the event;
-- the burst (`0x4E8DA0`, "The burst" below) of a creature still alive (`0x549080`: not in the AI's state 9 nor the action 6, its health not 0): the event 9 from nobody with `+0x14` 0, sent through the kernel (`0x808E50` with 2 and 50, `0x4E9780`–`0x4E97E7`); of one already dead it makes the same end itself, the state 9 where a dialogue or a script holds it and else the destruction (`0x4E97F1`–`0x4E98A2`); its many callers are not each read.
+- the burst (`0x4E8DA0`, "The burst" below) of a creature still alive (`0x549080`: not in the AI's state 9 nor the action 6, its health not 0): the event 9 from nobody with `+0x14` 0, sent through the kernel (`0x808E50` with 2 and 50, `0x4E9780`–`0x4E97E7`); of one already dead it makes the same end itself, the state 9 where a dialogue or a script holds it and else the destruction (`0x4E97F1`–`0x4E98A2`).
+  Its first argument asks for its network message, sent only in a network game (`0x182EBEC`), and its second is the parts' count of "The burst".
+  Its 26 calls, by what makes them (**confirmed** by code; `0x533077` and one of the protection's lie in code that Ghidra's analysis leaves out):
+
+  | Calls | What makes them | Its creature at the call, in a game of one player |
+  |---|---|---|
+  | `0x49809C` | `DelNPC` (55, `0x497F80`) with the tag `0x51`, `(1, 2)` (below) | alive or dead |
+  | `0x5AEE4E` | the rune 890's hit (`0x5ABD80`'s case `0x37A`), each of its targets with `(1, 2)` | alive, but nothing makes the grid 889 that lays the runes (below) |
+  | `0x5B60B0` | the objects' action 10 (`0x5B2600`'s case at `0x5B606A`): the object's target `+0x60` where its stamp `+0x64` still holds, `(1, 2)` | alive or dead, but no object asks it (below) |
+  | `0x533077` | the last death of a skeleton warrior of the type 32 (the strike's switch, its case 0; "The other deaths of class 5") | dying, its health 0 |
+  | `0x5337FF` | the victim of the type 188 or 245 of a killer of the type 189 or 334 ("The hero's levels") | dying |
+  | `0x533835` | a kill under the tentacles 65 (docs/re/arts.md, "The Daemon's spells") | dying |
+  | `0x5416D3`, `0x5424B6` | the dying action's lying sub-mode, its cases 2 and 0 ("The other deaths of class 5") | dead |
+  | `0x5887E8` | the effects' taker at the end of the effect 55 (`0x586D80`, its case at `0x58867C`), where the bearer's health (`+0x130` of its stats) is 0 | dead |
+  | `0x5BC94E` | the hit of 1004's arrow 3078 (docs/re/arts.md, "The Wood Elf's") | dead: `0x549080` is asked first |
+  | `0x601AE7` | the client's handling of a destruction that the server sends (`0x6019E0`, whose one caller is `0x7DC260`), `(0, 2)` | none: a network game's alone |
+  | `0x615855` | the developer console's cheat of the hero's own death (`0x615550`, from the console's `0x615F30`), which answers only while `0x182EE38` has the bit `0x2000000` | the creature it names (**hypothesis**: the local hero) |
+  | 14 calls, not listed | the checks against a cheat in the stats' setters, the save and the load (a protection) | a player's hero |
+
+  - `DelNPC`'s tag `0x51` sets a flag for the `0x01` names that follow it in the record (`0x497FC7`): each that names a creature (`0x426610`) then bursts (`0x498021`–`0x4980A1`), living or not, in place of the removal of docs/re/netscript.md, "`SetGroupState`, `DelNPC`, `SetOnKill` and `SetOnCollect`".
+  - The scripts hold one such record, `51 01` and the name `QNPC_TBAUR`, in quest 11110's function `KillBaur` of the ten Underworld trees and of the network's tree (`bin/NetScript`) (**confirmed** on the scripts' files).
+  - `QNPC_TBAUR` is the quest's NPC of the type 131 (`SKEL_WARRIOR.GRN`, the gib set 3), made peaceful; `KillBaur` is the button of its last dialogue (`Dialog:EndeVomLied`), whose function takes the dialogue away (`0A:0`) before the button is pressed.
+  - So the burst finds it alive and with no dialogue, and its event 9 destroys it: the set 3's brown cloud and `CHAR_SPLASH` where it stood, no dying clip, body, killer, experience, drop or record of the kill; with `VIOLENCE` on, the bones' parts too and no blood (**confirmed** by code and on the scripts, not seen).
+  - `KillBaur` then plays its sound and runs `11110_ok`, the quest's end.
+  - The action 10 is asked by the choir's object 1011 alone (`0x7B00EE`, the one store of 10 into a system's action `+0x80`), every 2 s where its FX event's `+0x3C` was set (docs/re/effects.md, "The choir"); its one maker, the spell 66's executor (`0x527DA9`), sets it 0.
+  - No script makes the types 889, 890 or 1011 (**confirmed** on the scripts' files: no `CreateObj` of them in the 20 trees), and no code makes 889, so neither the rune nor the action 10 bursts anything in a game of one player.
 So the pentagram is the one sender that names a killer: the Vampiress's raised dead vanish so as her night form ends and 5 s after her death, and give no one experience.
 
 **Seen**: the Vampiress's raised goblins went in black smoke as her night form ended, by her 1023 or as the effect 22 ran out, and 5.13 s after her death, each in one frame with the event 9 and the destruction, and no experience was given (docs/re/evidence/fight.md, "The raised dead's end: the Vampiress's raised goblins").
@@ -1994,6 +2019,8 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 ## Open
 
 - What becomes of a hero that the sudden death reaches, whom `sdk_DESTROY` refuses ("The sudden death").
+- Quest 11110's burst of `QNPC_TBAUR` by `DelNPC`'s `0x51`, not seen in the running original ("The senders of the event 9").
+- Whether a game sold can set the bit `0x2000000` of `0x182EE38` that the console's cheats ask, and which creature its cheat of the hero's own death bursts (`0x615855`; "The senders of the event 9").
 - `FernAll` and `RuestAll`, which no code found uses.
 - Which call raised the thieves' chain ("The shots' chain").
 - What the AI's state 11 does with a dryad's far art ordered while it walks, the walk to the hero or the art's loss, and with 1062 ordered by the melee's decision ("The shots' chain"; docs/re/ai.md, "The other marks").
