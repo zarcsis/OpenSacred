@@ -621,7 +621,8 @@ pub const STRIKES_FLEEING: u32 = 0x4000;
 pub const SNOWS: u32 = 0x2;
 /// The stats' flag `+0x148` bit `0x1000000` (set 60 at 4 with its sockets filled,
 /// `UI_SET_ROOTEN`), by which its wearer's attack may cage a ranged fighter or a mage
-/// (`0x4E0713`; [`Stats::binds`], `crate::minds::binds`).
+/// (`0x4E0713`; [`Stats::binds`], `crate::minds::binds`), and its own plant cage takes a level of
+/// its own (`0x526367`; [`Stats::own_cage_level`]).
 pub const BINDS: u32 = 0x100_0000;
 /// The stats' flag `+0x148` bit `0x10000000` (set 63 at 4, `UI_SET_DURCHBOHREN`), by which its
 /// wearer's arrows pass through what they hit (`0x5BBD87`; [`Stats::pierces`],
@@ -1035,6 +1036,18 @@ impl Stats {
     /// Whether the wearer's flag [`BINDS`] holds, by which its attack may cage its target.
     pub fn binds(&self) -> bool {
         self.flags & BINDS != 0
+    }
+
+    /// The level at which the wearer's own plant cage of the spell's level `spell` takes its
+    /// cages' count and seconds, the wearer of the level `level`: where its flag [`BINDS`] holds,
+    /// `max(1, ⌊level/3⌋)` in place of the spell's (`0x526373`–`0x5263A9` in the cage's act
+    /// `0x52634B`; docs/re/sets.md §5).
+    pub fn own_cage_level(&self, spell: u32, level: u32) -> u32 {
+        if self.binds() {
+            (level / 3).max(1)
+        } else {
+            spell
+        }
     }
 
     /// The effect 858's value `value` of the target's own items, the magic defence, grown while
