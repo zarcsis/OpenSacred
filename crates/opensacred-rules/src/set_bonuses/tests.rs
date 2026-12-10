@@ -729,3 +729,53 @@ fn a_blow_of_an_elements_flag_splits_its_number_from_10_by_the_first_bit_held() 
     assert_eq!(split_number(0x2, 9), None);
     assert_eq!(split_number(0x10 | 0x800, 100), None);
 }
+
+#[test]
+fn set_55_keeps_the_daemons_1097_but_its_effect_60_keyed_and_marked_as_its_own() {
+    use crate::arts::DAEMON_FORM;
+    assert!(stats(&wearing(55, 10), Difficulty::Bronze, false).keeps_form());
+    assert!(told(55, &wearing(55, 10), Difficulty::Bronze, false).contains(&Told::KeptForm));
+    assert!(!told(55, &wearing(55, 9), Difficulty::Bronze, false).contains(&Told::KeptForm));
+    assert!(!stats(&wearing(55, 9), Difficulty::Bronze, false).keeps_form());
+    let record = |id| WeaponArt {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [0.0; 2],
+        distance: 0,
+        launch: 2,
+        factor: [44.0, 1.0],
+        value_58: [10.0, 20.0],
+        value_60: [15, 5],
+        value_68: [15, 5],
+        classes: 0,
+        flags: 0,
+    };
+    // Seen at `L` 4: the effects 3 and 1 of 0.35 keyed by `0x4321`, the effect 7 of 90 keyed by
+    // 1097 and marked, for 1,000,000 s, and no effect 60.
+    let kept: Vec<(u32, u32, f32, u16, f32)> = kept_form(&record(KEPT_FORM), 4)
+        .into_iter()
+        .map(|(e, seconds)| (e.id, e.art, e.value, e.level, seconds))
+        .collect();
+    assert_eq!(
+        kept,
+        [
+            (3, DAEMON_FORM, 0.35, 0, KEPT_FORM_HELD),
+            (1, DAEMON_FORM, 0.35, 0, KEPT_FORM_HELD),
+            (7, 1097, 90.0, KEPT_FORM_MARK, KEPT_FORM_HELD),
+        ]
+    );
+    assert!(kept_form(&record(1098), 4).is_empty());
+    let marked = |art, level| crate::fight::Effect {
+        art,
+        level,
+        ..crate::fight::Effect::new(7, 90.0)
+    };
+    assert!(kept_form_mark(&marked(1097, KEPT_FORM_MARK)));
+    assert!(!kept_form_mark(&marked(1097, 0)));
+    assert!(!kept_form_mark(&marked(1098, KEPT_FORM_MARK)));
+}

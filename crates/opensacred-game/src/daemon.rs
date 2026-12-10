@@ -2,11 +2,13 @@
 //! 50): in it he wades where the ground is low (`hero::run`), and his steps sound as wings
 //! (`sound`); a building's or a settlement's cell takes it off him; a number counts its last
 //! seconds down over him; and as it ends where he may not stand he is put on the ground he may
-//! about him, or, with none, drowns until he stands where he may or dies.
+//! about him, or, with none, drowns until he stands where he may or dies. Set 55 keeps him in his
+//! form 1097 ([`set_form`]).
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{self as rules, DAEMON_FORM, DROWNS, FORM, FORMED};
 use opensacred_rules::fight::Effect;
+use opensacred_rules::set_bonuses::{self, KEPT_FORM, KEPT_FORM_HELD};
 use opensacred_rules::spawning::Rng;
 
 use crate::effects::{Effects, Wears};
@@ -43,6 +45,95 @@ fn towns(
             debug!("daemon: the cell {cell:?} takes his form off");
             effects.end(&[u32::from(FORM), DAEMON_FORM]);
         }
+    }
+}
+
+/// Set 55 at ten pieces keeps the Daemon in his form [`KEPT_FORM`] while he holds no other
+/// (`0x563C29` to `0x563E95`; docs/re/sets.md, "Set 55's form"): at a tick that he makes no art
+/// and holds no effect keyed by [`DAEMON_FORM`], the form's effects at his level of it in play, 1
+/// where he lacks it ([`set_bonuses::kept_form`]), and its look ([`crate::demon_forms::Form`]); a
+/// piece taken off takes the set's form off at once, a cast one left to run its time
+/// (`0x57C1B3` to `0x57C265`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+fn set_form(
+    mut commands: Commands,
+    (arts, experience): (
+        Option<Res<crate::arts::HeroArts>>,
+        Res<crate::fight::Experience>,
+    ),
+    mut heroes: Query<
+        (
+            Entity,
+            &crate::fight::Holding,
+            Option<&mut Effects>,
+            Has<crate::making::Playing>,
+        ),
+        With<Body>,
+    >,
+) {
+    let Some(arts) = arts else {
+        return;
+    };
+    for (hero, holding, mut effects, making) in &mut heroes {
+        if !holding.0.sets.keeps_form() {
+            if let Some(effects) = effects.as_deref_mut()
+                && effects
+                    .timed()
+                    .iter()
+                    .any(|timed| set_bonuses::kept_form_mark(&timed.effect))
+            {
+                info!("daemon: set 55's form ends with a piece taken off");
+                effects.take_off(&[u32::from(KEPT_FORM), DAEMON_FORM]);
+            }
+            continue;
+        }
+        let formed = effects.as_deref().is_some_and(|effects| {
+            effects
+                .timed()
+                .iter()
+                .any(|timed| timed.effect.art == DAEMON_FORM)
+        });
+        let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == KEPT_FORM) else {
+            continue;
+        };
+        if making || formed {
+            continue;
+        }
+        let level = arts
+            .arts
+            .level_in_play(
+                KEPT_FORM,
+                opensacred_rules::arts::Creature {
+                    kind: arts.kind,
+                    level: experience.level,
+                    player: true,
+                },
+            )
+            .unwrap_or(0)
+            .max(1);
+        info!("daemon: set 55 keeps him in the form {KEPT_FORM} at the level {level}");
+        let mut given = Effects::default();
+        let to = match effects.as_deref_mut() {
+            Some(effects) => effects,
+            None => &mut given,
+        };
+        for (effect, seconds) in set_bonuses::kept_form(record, level) {
+            to.add(effect, seconds);
+        }
+        if effects.is_none() {
+            commands.entity(hero).insert(given);
+        }
+        commands.spawn((
+            crate::demon_forms::Form {
+                bearer: hero,
+                art: KEPT_FORM,
+                seconds: KEPT_FORM_HELD,
+            },
+            DespawnOnExit(crate::game::AppState::InGame),
+        ));
     }
 }
 
@@ -202,7 +293,7 @@ impl Plugin for DaemonPlugin {
         app.insert_resource(Dice(crate::seed::dice(11)))
             .add_systems(
                 Update,
-                (towns, ends, drown)
+                (set_form, towns, ends, drown)
                     .chain()
                     .run_if(crate::frame::ticked)
                     .before(Wears)
@@ -225,5 +316,110 @@ mod tests {
         // The second word 17: it meets no resistance and leeches nothing (`Hit::ticks`).
         assert_eq!(hit.word, crate::fight::Word::Tick);
         assert!(hit.ticks());
+    }
+
+    /// A Daemon of the level 1 who has not learnt 1097, wearing the pieces of set 55's flag
+    /// `flags`, with `effects`.
+    fn wearer(flags: u32, effects: Effects) -> (World, Entity) {
+        let form = opensacred_data::tables::WeaponArt {
+            id: KEPT_FORM,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [0.0; 2],
+            distance: 0,
+            launch: 2,
+            factor: [44.0, 1.0],
+            value_58: [10.0, 20.0],
+            value_60: [15, 5],
+            value_68: [15, 5],
+            classes: 0,
+            flags: 0,
+        };
+        let mut world = World::new();
+        world.insert_resource(crate::arts::HeroArts {
+            kind: 9,
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: Vec::new(),
+                weapon_arts: vec![form],
+            }),
+            ..default()
+        });
+        world.init_resource::<crate::fight::Experience>();
+        let holding = crate::fight::Holding(opensacred_rules::fight::Holds {
+            sets: set_bonuses::Stats { flags, ..default() },
+            ..default()
+        });
+        let hero = world.spawn((Body::standing(), holding, effects)).id();
+        (world, hero)
+    }
+
+    fn held(world: &World, hero: Entity) -> Vec<(u32, u32, f32)> {
+        world.get::<Effects>(hero).map_or_else(Vec::new, |effects| {
+            effects
+                .timed()
+                .iter()
+                .map(|timed| (timed.effect.id, timed.effect.art, timed.left))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn set_55_keeps_the_daemon_in_his_form_1097_until_a_piece_is_taken_off() {
+        use bevy::ecs::system::RunSystemOnce;
+        let (mut world, hero) = wearer(set_bonuses::KEEPS_FORM, Effects::default());
+        world.run_system_once(set_form).unwrap();
+        // At the level 1, lacking it: its effects 3 and 1 keyed by `0x4321` and 7 keyed by 1097.
+        let kept = vec![
+            (3, DAEMON_FORM, KEPT_FORM_HELD),
+            (1, DAEMON_FORM, KEPT_FORM_HELD),
+            (7, 1097, KEPT_FORM_HELD),
+        ];
+        assert_eq!(held(&world, hero), kept);
+        let mut looks = world.query::<&crate::demon_forms::Form>();
+        let look = looks.single(&world).unwrap();
+        assert_eq!((look.bearer, look.art), (hero, KEPT_FORM));
+        // Given no second time while it holds.
+        world.run_system_once(set_form).unwrap();
+        assert_eq!(held(&world, hero), kept);
+        assert_eq!(looks.iter(&world).count(), 1);
+        // A piece taken off takes it off at once.
+        world
+            .get_mut::<crate::fight::Holding>(hero)
+            .unwrap()
+            .0
+            .sets
+            .flags = 0;
+        world.run_system_once(set_form).unwrap();
+        assert_eq!(held(&world, hero), []);
+    }
+
+    #[test]
+    fn set_55_gives_no_form_beside_a_cast_one_and_leaves_it_as_a_piece_is_taken_off() {
+        use bevy::ecs::system::RunSystemOnce;
+        let fire = |id, art| Effect {
+            art,
+            ..Effect::new(id, 90.0)
+        };
+        let mut cast = Effects::default();
+        cast.add(fire(8, 1098), 48.0);
+        cast.add(fire(60, DAEMON_FORM), 48.0);
+        let (mut world, hero) = wearer(set_bonuses::KEEPS_FORM, cast);
+        world.run_system_once(set_form).unwrap();
+        let held_cast = vec![(8, 1098, 48.0), (60, DAEMON_FORM, 48.0)];
+        assert_eq!(held(&world, hero), held_cast);
+        // A cast 1097, unmarked, outlives the set.
+        let mut cast = Effects::default();
+        cast.add(fire(7, 1097), 45.0);
+        cast.add(fire(60, DAEMON_FORM), 45.0);
+        let (mut world, hero) = wearer(0, cast);
+        world.run_system_once(set_form).unwrap();
+        assert_eq!(
+            held(&world, hero),
+            [(7, 1097, 45.0), (60, DAEMON_FORM, 45.0)]
+        );
     }
 }
