@@ -5504,3 +5504,21 @@ fn a_risen_undeads_lying_pose_fades_into_its_stance_over_a_fifth_of_a_second() {
     step(&mut world, 60);
     assert_eq!(weights(&world), (None, Some(1.0)));
 }
+
+/// A rider that a door gets off its horse stands at its dismount's point by the horse, turned
+/// across it, and plays its dismount once at its own rate (`0x59A3E0`, `0x551E40`, #4405).
+#[test]
+fn a_rider_that_a_door_gets_off_stands_at_its_dismounts_point_and_plays_it() {
+    let horse = Transform::from_xyz(100.0, 3.0, 200.0);
+    let spot = dismount_spot(&horse, 256, "models/6651-blackrider.glb");
+    assert!((spot.translation - Vec3::new(95.0, 3.0, 200.0)).length() < 1e-4);
+    assert!((spot.rotation * Vec3::X - hero::facing(Vec3::Z) * Vec3::X).length() < 1e-4);
+    // Turned by the horse's heading, the point turns with it.
+    let turned = Transform::from_xyz(0.0, 0.0, 0.0).with_rotation(Quat::from_rotation_y(FRAC_PI_2));
+    let spot = dismount_spot(&turned, 256, "models/6651-blackrider.glb");
+    let facing = turned.rotation * Vec3::X;
+    assert!((spot.translation - facing * -5.0).length() < 1e-4);
+    let clip = ScriptClip::dismount();
+    assert_eq!(clip.slot, opensacred_rules::horses::DISMOUNT);
+    assert_eq!((clip.loops, clip.rate), (1, Some(1.0)));
+}
