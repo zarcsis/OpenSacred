@@ -790,7 +790,7 @@ fn set_61_makes_a_fireball_on_15_d_blows_of_100_at_a_third_of_the_struck_ones_le
 }
 
 #[test]
-fn set_64_makes_its_bolts_on_15_d_blows_of_100_and_tells_no_line_of_them() {
+fn set_64_makes_its_bolts_on_15_d_blows_of_100_and_tells_their_line() {
     let filled = stats(&wearing(64, 4).filled(64), Difficulty::Bronze, false);
     assert!(filled.flags & BOLTS != 0);
     assert!(stats(&wearing(64, 4), Difficulty::Bronze, false).flags & BOLTS == 0);
@@ -803,10 +803,13 @@ fn set_64_makes_its_bolts_on_15_d_blows_of_100_and_tells_no_line_of_them() {
     assert!(!unflagged.bolts_on_blow(0));
     let niobium = stats(&wearing(64, 4).filled(64), Difficulty::Niobium, false);
     assert!(niobium.bolts_on_blow(34) && !niobium.bolts_on_blow(35));
-    // The bolts strike nothing: the filled sockets add no line.
+    // The filled sockets add the bolts' line, `⌊15·D⌋` per cent, as the fireballs' (#4898).
     let lines = told(64, &wearing(64, 4).filled(64), Difficulty::Bronze, false);
     let unfilled = told(64, &wearing(64, 4), Difficulty::Bronze, false);
-    assert_eq!(lines, unfilled);
+    assert!(lines.contains(&Told::Bolts(15)) && !unfilled.contains(&Told::Bolts(15)));
+    assert_eq!(lines.len(), unfilled.len() + 1);
+    let niobium = told(64, &wearing(64, 4).filled(64), Difficulty::Niobium, false);
+    assert!(niobium.contains(&Told::Bolts(35)));
 }
 
 #[test]

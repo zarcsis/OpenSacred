@@ -396,13 +396,15 @@ pub struct Struck {
 /// A blow of the hero's that its struck one lives through, a miss too, after the open wound's
 /// rolls, where the hero holds a set's flag that acts on such blows (the event 5's handler, from
 /// `0x53533D`; docs/re/sets.md, "The blows' fireball and bolts"): the hero, the struck one, its
-/// level, and its spells' damage multipliers, which the blow's objects take.
+/// level, its spells' damage multipliers, which the blow's objects take, and whether it is the
+/// strike of an effect's object ([`Hit::object`]).
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct SetBlow {
     pub attacker: Entity,
     pub target: Entity,
     pub level: u32,
     pub multipliers: [f32; 4],
+    pub object: bool,
 }
 
 /// The [`SetBlow`] of `strike`, which its struck one lives through: none where the hero holds no
@@ -419,6 +421,7 @@ fn set_blow(strike: &Strike, around: &Around) -> Option<SetBlow> {
         target: strike.hit.target,
         level: strike.struck.level,
         multipliers: strike.struck.combat.0.spells,
+        object: strike.hit.object,
     })
 }
 

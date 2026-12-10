@@ -61,6 +61,25 @@ The claims it bears: docs/re/sets.md, "Set 55's form"; docs/re/arts.md, "The Dae
 
 The claims it bears: docs/re/sets.md, "The blows' fireball and bolts".
 
+## Set 61's roll at every kind of the bearer's hit
+
+**Seen** 2026-12-10 for #4898 under the driver of #448:
+- the setup: `load all-arts-daemon` on bronze under the god mode, the hero put at 4133,2657 at 12:00 with the clock stopped;
+  set 61's weapon 7692 and rings 7693 to 7695 made by `0x5FB530` from a second Frida session, the rings put into the weapon's three sockets by `0x5BFF60` and the weapon into the slot 13 by `0x555E00`: the count 4, `+0x154 + 61` 7, the stats' `+0x148` `0x6000000`;
+  a goblin warrior 76 of level 1 made hostile and immortal at +2,0 and held still by the driver's `hold`;
+- the probes: `0x53534D`, past the set's test of the bit, with the event's sender `+0x08`, the record's weapon type and id (the event's `+0x14` and `+0x18`) and the struck one's id; `0x53536F` with the roll and its bound; `0x53537A`, the roll passed;
+  the bolt's hit `0x5B097E` and the fireball's `0x5AC015` with the object's id, type and caster `+0x54`; the maker `0x5FBA40`; the driver's `strike`;
+- 81 rounds, each the hero's 1103 ordered on the goblin by `arts make 1103` after `arts ready` (an order outside the form 1100 cast the form instead), in the last 65 two left clicks on the goblin after it;
+  then the goblin given the effect 23 of the value 3 for 30 s by `0x582D50(23, 0, 3.0, 30.0, 0, 1, 1, 0)` from the second session, the hero its source;
+- 67 makings of three 1159s: 134 bolts struck the goblin, and each hit reached `0x53534D` in its frame with the sender 1, the hero, and the record of the type 1103 and the id 1;
+- each of the 35 fireballs made struck the goblin, and each burst reached `0x53534D` in its frame with the sender 1 and the record of the type 778 and the fireball's id;
+- 114 blows reached it with the record of the weapon 7692 and its id, 17 of them taking nothing of the goblin's health; 29 ticks of the wounds, about a second apart, with the record of the type 0 and the id 0;
+- every roll's bound read 15; the rolls passed at 17 of the bolts' hits, 12 of the blows (4 of them of no damage), 3 of the fireballs' 33 rolls read and 3 of the ticks, and each pass made a 778 by `0x5FBA40(778, the goblin's place, 0, 1, 0)` in the same frame, with no blow of the hero's in the frames of the bolts', the fireballs' and the ticks';
+- a bolt's hit rolled 14 and made a fireball; its burst 0.27 s later rolled 7 and made a second; that one's burst 0.28 s later rolled 14 and made a third; the third's burst 0.27 s later rolled 91;
+  a blow's roll of 5 made a fireball whose burst rolled 0 and made another, whose burst rolled 73.
+
+The claims it bears: docs/re/sets.md, "The blows' fireball and bolts".
+
 ## Set 43's rings on a Gladiator
 
 **Seen** 2026-12-10 for #4888 under the driver of #448:
