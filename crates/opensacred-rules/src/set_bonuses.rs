@@ -9,9 +9,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::drops::Difficulty;
-use crate::fight::{ItemValues, KINDS};
 use opensacred_data::tables::WeaponArt;
+
+use crate::arts::DAEMON_FORM;
+use crate::drops::Difficulty;
+use crate::fight::{Effect, ItemValues, KINDS};
 
 /// The kinds of damage and resistance, in the stats' order.
 const PHYSICAL: usize = 0;
@@ -74,7 +76,7 @@ pub enum Give {
     /// The pace (`+0x40`) times `c·D`, truncated (`0x55E0F0(1.15)`).
     PaceTimes(f32),
     /// A bit of the stats' flags `+0x148`, which other code reads (docs/re/sets.md §5).
-    // Not followed (#4794, #4796): the readers of the flags of the sets 55 and 64.
+    // Not followed (#4796): the readers of the flag of set 64.
     Flag(u32),
     /// A bit of the creature's `+0x1FC`.
     CreatureFlag(u32),
@@ -289,7 +291,7 @@ pub const TABLE: &[Entry] = &[
     at(55, 4, AttackTimes(0.15)),
     at(55, 6, Attribute(0, 10.0)),
     at(55, 8, Flag(STEADY)),
-    at(55, 10, Flag(0x4000_0000)),
+    at(55, 10, Flag(KEEPS_FORM)),
     at(56, 2, Skill(25, 5.0)),
     at(56, 4, Attribute(3, 10.0)),
     at(56, 6, ResistanceFactor(POISON, 0.25)),
@@ -724,6 +726,53 @@ pub fn blows_level(level: u32) -> u32 {
     (level / 3).max(1)
 }
 
+/// The stats' flag `+0x148` bit `0x40000000` (set 55 at 10), by which the Daemon is kept in his
+/// form [`KEPT_FORM`] while he holds no other (`0x563C29`; docs/re/sets.md, "Set 55's form";
+/// [`Stats::keeps_form`]).
+pub const KEEPS_FORM: u32 = 0x4000_0000;
+/// The form that set 55 keeps its wearer in (`0x563C29`).
+pub const KEPT_FORM: u16 = 1097;
+/// The seconds of the kept form's effects and of its look (`0x563C29`).
+pub const KEPT_FORM_HELD: f32 = 1_000_000.0;
+/// The mark, in its level, of the kept form's effect keyed by [`KEPT_FORM`], by which a piece
+/// taken off finds the set's form and leaves a cast one (`0x57C237`).
+pub const KEPT_FORM_MARK: u16 = 0x1234;
+
+/// The effects of the form that set 55 keeps, of its `record` at the level `level`
+/// (`0x563C29`–`0x563E95`): the form's own ([`crate::arts::form`]) but the effect 60, its effects
+/// 3 and 1 keyed by [`DAEMON_FORM`] and its effect 7 marked by [`KEPT_FORM_MARK`], each for
+/// [`KEPT_FORM_HELD`]; none for a record of another form.
+pub fn kept_form(record: &WeaponArt, level: u32) -> Vec<(Effect, f32)> {
+    if record.id != KEPT_FORM {
+        return Vec::new();
+    }
+    let Some(boon) = crate::arts::form(record, level) else {
+        return Vec::new();
+    };
+    boon.effects
+        .into_iter()
+        .filter_map(|(effect, _)| {
+            let kept = match effect.id {
+                1 | 3 => Effect {
+                    art: DAEMON_FORM,
+                    ..effect
+                },
+                7 => Effect {
+                    level: KEPT_FORM_MARK,
+                    ..effect
+                },
+                _ => return None,
+            };
+            Some((kept, KEPT_FORM_HELD))
+        })
+        .collect()
+}
+
+/// Whether `effect` is the marked one of the form that set 55 keeps ([`kept_form`], `0x57C237`).
+pub fn kept_form_mark(effect: &Effect) -> bool {
+    effect.art == u32::from(KEPT_FORM) && effect.level == KEPT_FORM_MARK
+}
+
 /// The stats' flag `+0x4F0` bit `0x800` (set 52 at 6), by which a creature's hold ordered at its
 /// wearer, the stone or the plant cage, is turned one cast in three (`0x55D260`'s query `0x4F`,
 /// [`crate::casts::turned_hold`], #3437).
@@ -1062,6 +1111,11 @@ impl Stats {
         } else {
             flight_times(self.factor)
         }
+    }
+
+    /// Whether the wearer's flag [`KEEPS_FORM`] holds, by which the Daemon is kept in his form.
+    pub fn keeps_form(&self) -> bool {
+        self.flags & KEEPS_FORM != 0
     }
 
     /// Whether the wearer's flag [`SNOWS`] holds, by which the weather snows.
@@ -1452,6 +1506,8 @@ pub enum Told {
     KnowEnemy,
     /// A wounded creature that would flee the wearer struck down ([`STRIKES_FLEEING`]).
     StrikesFleeing,
+    /// The Daemon kept in his form [`KEPT_FORM`] ([`KEEPS_FORM`]).
+    KeptForm,
     /// The Vampiress's night form's time's share more ([`LONGER_NIGHT`], [`night_times`]).
     NightForm(f32),
     /// The Daemon's 1094's time's share more ([`LONGER_FLIGHT`], [`flight_times`]).
@@ -1482,6 +1538,7 @@ pub fn told(set: u8, worn: &Worn, difficulty: Difficulty, night: bool) -> Vec<To
                 Bonus::Flag(FIREBALLS) => Told::Fireballs(count(whole(BLOWS_SHARE, d))),
                 Bonus::Flag(KNOW_ENEMY) => Told::KnowEnemy,
                 Bonus::Flag(STRIKES_FLEEING) => Told::StrikesFleeing,
+                Bonus::Flag(KEEPS_FORM) => Told::KeptForm,
                 Bonus::Flag(LONGER_NIGHT) => Told::NightForm(night_times(d) - 1.0),
                 Bonus::Flag(LONGER_FLIGHT) => Told::Flight(flight_times(d) - 1.0),
                 Bonus::Flag(HEALTHIER) => Told::Health(crate::fight::SET_HEALTH - 100),
