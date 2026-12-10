@@ -6,7 +6,8 @@
 //! 2.56 s; the dagger stare's three rings of rays swell out from the bearer to the radius 90 every
 //! second, orange-yellow. All added whole, untinted by the night, drawn at the bearer's place in
 //! the order (`fx::Orders::borne_by`), with a light of 200 where the bearer stood at the making
-//! (**hypothesis**, as the hits' light lies at the striker's).
+//! (**hypothesis**, as the hits' light lies at the striker's). Set 43's boon keeps the heroic
+//! courage's rings under its wearer for as long as it holds ([`keep`]).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -15,6 +16,7 @@ use opensacred_rules::particles::{
     GladRings,
 };
 
+use crate::effects::Effects;
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{Effect, Orders, Quads, Resumes, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
@@ -27,26 +29,58 @@ const GROUND_LIFT: f32 = 0.5;
 /// The parts of a look: the heroic courage's six squares, then the dagger stare's rays.
 const PARTS: usize = 7;
 
+/// The seconds of set 43's rings ([`keep`]), which go with its boon before their end.
+const KEPT_SECONDS: f32 = 1.0e6;
+
 /// Rings to show under their bearer, made with the art's effects (`making`): their bearer, the
-/// art and the effects' seconds.
+/// art and the effects' seconds, and whether set 43's boon keeps them ([`keep`]).
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Rings {
     pub bearer: Entity,
     pub art: u16,
     pub seconds: f32,
+    pub kept: bool,
+}
+
+/// Set 43's rings under `bearer`, the heroic courage's, for as long as he holds the set's boon
+/// (`opensacred_rules::fight::effects::KEPT` keyed by 1015): the effects' adder's case 40 makes
+/// an 842 with the boon, and its taker renews it every second until a piece comes off
+/// (`0x5835B1`, `0x5871A1`–`0x5872A0`; docs/re/sets.md, "Set 43's 1015").
+pub(crate) fn keep(commands: &mut Commands, bearer: Entity) {
+    commands.spawn((
+        Rings {
+            bearer,
+            art: u16::try_from(opensacred_rules::set_bonuses::KEPT_ART).unwrap_or_default(),
+            seconds: KEPT_SECONDS,
+            kept: true,
+        },
+        DespawnOnExit(AppState::InGame),
+    ));
+}
+
+/// Whether `effects` hold set 43's boon, which its rings go with ([`keep`]).
+fn kept_by(effects: Option<&Effects>) -> bool {
+    effects.is_some_and(|effects| {
+        effects.holds_keyed(
+            opensacred_rules::fight::effects::KEPT,
+            opensacred_rules::set_bonuses::KEPT_ART,
+        )
+    })
 }
 
 /// The parts' materials, made at the first rings, none where a texture is missing.
 #[derive(Resource, Default)]
 struct Looks(Option<[Option<Handle<Effect>>; PARTS]>);
 
-/// Rings that show: their bearer, their look, their lamp and their parts' meshes.
+/// Rings that show: their bearer, their look, their lamp and their parts' meshes, and whether set
+/// 43's boon keeps them.
 #[derive(Component)]
 struct Shown {
     bearer: Entity,
     look: GladRings,
     lamp: Entity,
     meshes: [Handle<Mesh>; PARTS],
+    kept: bool,
 }
 
 /// A loaded look and its lamp's place, which [`show`] takes in place of new ones.
@@ -110,6 +144,7 @@ fn show(
                 look,
                 lamp,
                 meshes: parts.clone(),
+                kept: rings.kept,
             },
             Transform::IDENTITY,
             Visibility::default(),
@@ -131,12 +166,13 @@ fn show(
 
 /// Runs each rings a frame on (`0x78EA70`) and draws them at their bearer's root (`0x78ED70`):
 /// the heroic courage's squares flat and unturned in their ramp's colours, the dagger stare's
-/// rings of rays about it; they go, their lamp with them, past their seconds or with their bearer.
+/// rings of rays about it; they go, their lamp with them, past their seconds, with their bearer,
+/// or, set 43's, as he holds its boon no more.
 fn run(
     mut commands: Commands,
     time: Res<Time>,
     mut rings: Query<(Entity, &mut Shown)>,
-    places: Query<&GlobalTransform>,
+    (places, effects): (Query<&GlobalTransform>, Query<&Effects>),
     mut meshes: ResMut<Assets<Mesh>>,
     orders: Orders,
 ) {
@@ -145,7 +181,8 @@ fn run(
     let (across, depth) = iso::fx_axes();
     for (entity, mut shown) in &mut rings {
         let root = places.get(shown.bearer).map(GlobalTransform::translation);
-        let (Ok(root), true) = (root, shown.look.update(dt)) else {
+        let held = !shown.kept || kept_by(effects.get(shown.bearer).ok());
+        let (Ok(root), true, true) = (root, shown.look.update(dt), held) else {
             commands.entity(shown.lamp).try_despawn();
             commands.entity(entity).despawn();
             continue;
@@ -197,11 +234,13 @@ impl bevy::ecs::entity::MapEntities for SavedRings {
     }
 }
 
-/// The rings in `world` as a save keeps them (#4074).
+/// The rings in `world` as a save keeps them (#4074), but set 43's, which its boon makes again
+/// after a load (`spells::set_boon`).
 pub(crate) fn saved(world: &mut World) -> Vec<SavedRings> {
     let mut shown = world.query::<&Shown>();
     let kept: Vec<(Entity, GladRings, Entity)> = shown
         .iter(world)
+        .filter(|shown| !shown.kept)
         .map(|shown| (shown.bearer, shown.look, shown.lamp))
         .collect();
     kept.into_iter()
@@ -226,6 +265,7 @@ pub(crate) fn again(world: &mut World, rings: Vec<SavedRings>) {
                 bearer: saved.bearer,
                 art: saved.look.art,
                 seconds: saved.look.seconds,
+                kept: false,
             },
             Resumes((saved.look, saved.lamp)),
             DespawnOnExit(AppState::InGame),
@@ -246,5 +286,33 @@ impl Plugin for GladRingsPlugin {
                 .in_set(Unpaused)
                 .run_if(in_state(AppState::InGame)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use opensacred_rules::fight::Effect;
+    use opensacred_rules::fight::effects::KEPT;
+
+    use super::*;
+
+    #[test]
+    fn set_43s_rings_go_with_its_boon() {
+        let held = |id, art| {
+            let mut effects = Effects::default();
+            effects.add(
+                Effect {
+                    art,
+                    ..Effect::new(id, 0.7)
+                },
+                1.0,
+            );
+            effects
+        };
+        assert!(kept_by(Some(&held(KEPT, 1015))));
+        // A cast 1015's effects and another key's 40 keep none, nor no effects.
+        assert!(!kept_by(Some(&held(1, 1015))));
+        assert!(!kept_by(Some(&held(KEPT, 1016))));
+        assert!(!kept_by(None));
     }
 }
