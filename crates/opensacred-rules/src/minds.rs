@@ -2971,9 +2971,9 @@ impl Mind {
             }
             // A dryad of `0x20E` near its target, in one decision of three, leaps to the point
             // that its search found; far, in one of six, orders an art, which a dryad with a bow
-            // shoots over (the state 8's own shot, `0x4DC465`). Of `0x210` far, it takes its bow
-            // where it has no ranged weapon; near, it is of `0x20E` again (`0x4D8657`,
-            // `0x4D8980`).
+            // shoots over within its plain shot's band (the state 8's own shot, `0x4DC465`).
+            // Of `0x210` far, it takes its bow where it has no ranged weapon; near, it is of
+            // `0x20E` again (`0x4D8657`, `0x4D8980`).
             OwnMark::Dryad => {
                 let reaches = d.floor() < 2.0 * reach.floor();
                 if self.mark() == casts::DRYAD_LANDED {
@@ -2993,6 +2993,8 @@ impl Mind {
                     self.cast_ends();
                     return Some(Pursues::Leaps(to));
                 }
+                // Not followed (#4930): a dryad with a bow orders its far arts too, which give way
+                // to its plain shot inside that shot's band alone (`0x4D88EA`, `0x4DCB31`).
                 if rng.below(casts::DRYADS_ART_ONE_IN) != 1 || self.ranged {
                     return None;
                 }
@@ -6573,13 +6575,13 @@ pub fn attack_ends(at_once: bool, ends: bool, alive: bool, asked: bool) -> bool 
 
 // Not followed (#4921): the original sets the chain back at a decision of the AI's state 8 in the
 // walk's end (`0x4DC5B5`).
-// Not followed (#4922): a dryad's far art whose shot starts beyond 1,000 may raise it (`0x4DCE48`).
+// Not followed (#4930): a shot that starts with its target beyond 1,000, a dryad's far art with a
+// bow, raises it at the next decision (`0x4DCE48`).
 /// The chain of an archer's shots (`+0x210`; docs/re/fight.md, "The shots' chain"): the factor
 /// of a shot's speed as the shot starts (`0x4DCCFD`), 1 as the creature is made (`0x52DFB6`),
 /// raised by a call to fight or a strike of a mark's bit `0x80` that reaches it in mid-shot and
 /// set back by its melee, never by a shot itself (#3313). The awake idle handler's join raises it
-/// too (`0x544303`), which reaches no archer of the campaign; the shot's start beyond 1,000
-/// (`0x4DCE48`) no shot of the game but a dryad's art (#4922). The hero's strikes keep its attack
+/// too (`0x544303`), which reaches no archer of the campaign. The hero's strikes keep its attack
 /// speed: its `+0x210` stays 1 in the original, its button held or clicked (#704).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Chain {

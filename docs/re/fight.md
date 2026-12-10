@@ -607,13 +607,31 @@ The factor is a float that the creature's maker sets to 1.0 (`0x52DFB6` in `0x52
     so in play this way is the bat 595's above all: each of its strikes at a hostile archer whose shot plays, a hit or a miss alike, sends that archer to the state 8 with the bat its target, and the archer's next decision raises the factor and turns the shot to the bat;
     a second strike before that decision finds the state 8 and changes the target alone, so the factor rises once an update at most;
     a bolt shooter of the effects 16 or 17 so struck takes the state 4, the state 8 at its next decision (`0x4E03A5`) and the raise at the one after;
-  - the shot's own start, where the target of a creature not of a hero's type stands farther than 1,000 (`0x4DCE48`, "The archers" below): the state 8 decides at the next tick, the shot playing; no order of the state 8 itself gives such a shot, which shoots within 800.
+  - the shot's own start, where the target of a creature not of a hero's type stands farther than 1,000 (`0x4DCE48`, "The archers" below): the state 8 decides at the next tick, the shot playing; no order of the state 8 itself gives such a shot, which shoots within 800, but the specials that it calls do (the dryads', below).
     The test (`0x4DCDE7`–`0x4DCE51`) measures from the shooter's own place (`0x4B2710`) and passes over a shot with no target object and a type of the heroes' class (`0x426650`) alone.
     So a player's follower takes it, whose sub-state 1 shoots at a target beyond 1,000 ("How far its shots go" above; **seen**: docs/re/evidence/fight.md, "A player's follower at range: how far its shots went").
     A rider's order and its shot's start measure from the same place of its own, so that its shot, ordered within 800, starts within it.
-    **Hypothesis** by code: the dryads 218 and 219 (the mark `0x20E`) order at the local hero, in one decision of six where it stands beyond twice their reach, the art 1062, 1004 or 1008 (the AI's state 11, `+0x120` `0x426`, `0x3EC` or `0x3F0`; `0x4D88EA`–`0x4D8976`).
-    That art's shot is the action 5 (docs/re/arts.md, "The Wood Elf's"), so tested at its start, with no bound but the melee's give-up at 2,000.
+    A dryad 218 or 219 of the mark `0x20E` takes it by its far arts.
+    Its specials (`0x4D4E50`, called at `0x4DC465` before the band's test) order at the local hero, in one decision of six where it stands beyond twice their reach, the art 1062, 1004 or 1008 (the AI's state 11, `+0x120` `0x426`, `0x3EC` or `0x3F0`; `0x4D88EA`–`0x4D8976`); a landed dryad, of the mark `0x210`, orders none (docs/re/ai.md, "The other marks").
+    With a bow each art is a shot, the action 5 with `+0x184` 1 and the projectile `+0x18E` `0x3E`, `0x04` or `0x08` (docs/re/arts.md, "The Wood Elf's"), at the attack speed times the chain.
+    In the state 8 such an order from 250 to 650 gives way in the same update to the band's plain shot, the `+0x120` left at the art.
+    Outside that band the decision leaves the specials' state 11 with its own sub-state 1 (`0x4DCB31`), and a dryad standing makes the art from where it stands.
+    A decision beyond 1,000 comes of an event alone, since the take-up wants 800 ("Who fights" above).
+    So the art's shot starts beyond 1,000 and goes back to the state 8, and the decision at the next update raises the chain, the shot playing (`0x4DC51A`); the raised shot ends as any other.
+    A far art that the raise's own decision rolls is lost to the raise's state 0.
+    The chain then stays from shot to shot, the dryad's arts and plain shots alike.
+    **Seen** for a dryad 218 standing, the hero 300 to 1,333 off (docs/re/evidence/fight.md, "The shots' chain: a dryad's far arts from beyond 1,000"):
+    - the executor's action 5 (`0x50C7B9`) at the update after the order, and the shot's start at the one after that;
+    - four orders from 302 to 578 gave plain arrows, and the 62 arts made started from 671 to 1,333;
+    - 33 of 36 decisions beyond 1,000 came within 0.12 s of a strike of the hero's art, and 8 of the 36 ordered a far art;
+    - each of 10 starts beyond 1,000, from 1,042 to 1,333, was raised at the next update: seven raises from 1.0 to 1.7000001, then three at 1.7000001 that left it;
+    - the three arts that started from 952 to 991 did not go back to the state 8, nor did any plain shot, which started within 800;
+    - a 1008 rolled at a raise's decision, at 1,145, was never made;
+    - over 417 shots the chain never fell;
+    - at the rate 2.38 (the speed 1.4 times 1.7) the arrow left within 250 ms of the start in 17 of 39 shots, against 7 of 104 at 2.1 and 3 of 88 at 1.82, and none of 70 of a dryad of the mark `0x210` at its chain 1 and the rate 1.6, whose arrows left 300 to 400 ms after;
+    - a far art ordered while the dryad walked (the action 1, at 778) was not made: it decided in the state 8 again 0.47 s later, a cell nearer.
 - **So** an archer alone keeps its factor but for the strikes of a mark's bit `0x80` (the bat 595's in play), and the members of a group raise their archers': each member's take-up of a target calls the others by a coin, each strike that reaches a member that fights calls them, and of those called each whose shot plays takes 0.1, once between two of its updates at most.
+  Its own shots that start beyond 1,000 raise it too: a player's follower's and a dryad's far arts (above).
   Called between two shots, standing, it decides at its next update and shoots without the wait for the hero's look, its factor as it was.
   That fits what was **seen** (docs/re/evidence/fight.md, "The shots' chain: thieves of a fill, a soldier and druids"): the four thieves of one fill, shooting together, rose to 1.7, and the soldier 279 and the three druids of the driver's `spawn`, which writes no group `+0x249`, never (**hypothesis** as to the path: the alarm was not traced, nor the soldier's and the thieves' `+0x249` read).
   The arrow's flight is no part of it, though it fits by chance: the next shot starts some 0.4 to 0.7 s after an arrow left (above), while an arrow flies 1.3 s over 15 cells and 0.5 s over 6.
@@ -814,6 +832,7 @@ So only a creature that was an archer and went to melee takes a bow again; one m
 It shoots when its target is between 250 and 650, else it moves to the band of 300 to 800 (above); its chain `+0x210` stays as it is from shot to shot, and rises by 0.1 up to 1.7 where it is sent to its fight while its shot plays ("The shots' chain" above).
 The shot is the action 5 (`0x4DCB80`): the attack clip of what it holds at the attack speed times `+0x210`, turned to the target.
 A creature not of the heroes' class whose target stands farther than 1,000 at the shot's start, a player's follower among them, goes back to the state 8 (`0x4DCE48`), whose decision at the next tick, the shot playing, raises the chain ("The shots' chain" above).
+A dryad's far art with a bow (1062, 1004 or 1008) is such a shot, and its start beyond 1,000 raised the dryad's chain each time (**seen**: docs/re/evidence/fight.md, "The shots' chain: a dryad's far arts from beyond 1,000").
 
 The shot's steps, its sub-states `+0x152` (**seen** where marked; the clip's player and what it does where the model lacks the slot are docs/re/motions.md, "Where the model lacks the slot"):
 
@@ -1936,6 +1955,7 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - What becomes of a hero that the sudden death reaches, whom `sdk_DESTROY` refuses ("The sudden death").
 - `FernAll` and `RuestAll`, which no code found uses.
 - Which call raised the thieves' chain ("The shots' chain").
+- What the AI's state 11 does with a dryad's far art ordered while it walks, the walk to the hero or the art's loss, and with 1062 ordered by the melee's decision ("The shots' chain"; docs/re/ai.md, "The other marks").
 - Whether a block copy into `0x182EE3C` through another base, a network message's settings, sets its bit `0x20`, which no instruction of the image sets ("Melee: the AI's state 4").
 - Whether the melee's decision reaches the dodge for the specials' marks before an earlier branch takes them (the bow's test at `0x4E0C63` comes first), and the dodge in play, not seen ("Melee: the AI's state 4").
 - Why a walk that the step's counters point anew within 20 of the creature, a tick after the mirror's, goes on a tick's step past its point before it ends, where the mode 1's test (`0x4F5B05`) would end it ("Stepping off its target").
