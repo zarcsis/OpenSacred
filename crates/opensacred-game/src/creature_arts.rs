@@ -121,8 +121,9 @@ impl crate::doings::Saves for Makes {
     }
 }
 
-/// Starts each order: the class's slot of the art for what the creature holds, played once; an
-/// art the game cannot make so (a shot with a bow, a type of no executor, a boon that takes
+/// Starts each order: the class's slot of the art for what the creature holds, played once; a
+/// bow art with a ranged weapon in hand its shot of the art's own arrows ([`bow_shot`]); an art
+/// the game cannot make so (another art with a bow, a type of no executor, a boon that takes
 /// effects off or gives them as it starts) is dropped. A boon's clip plays at its action's rate
 /// where that is fixed, the BFG's charge showing at the creature's hand as it starts.
 #[expect(
@@ -134,24 +135,77 @@ fn start(
     mut ordered: Query<(
         Entity,
         &Ordered,
-        &Mind,
+        &mut Mind,
         Option<&fight::Ranked>,
         Option<&npcs::Arms>,
         Option<&mut Transform>,
     )>,
     places: Query<&GlobalTransform>,
-    (arts_tables, rules, mut dice): (
+    (arts_tables, rules, mut dice, mut lines): (
         Option<Res<crate::arts::HeroArts>>,
         Res<fight::Rules>,
         ResMut<ClipDice>,
+        MessageWriter<crate::voices::Speak>,
     ),
 ) {
-    for (entity, order, mind, rank, arms, transform) in &mut ordered {
+    for (entity, order, mut mind, rank, arms, transform) in &mut ordered {
         commands.entity(entity).remove::<Ordered>();
         let (Some(kind), Some(style)) = (casts::executor(mind.creature), arts::style(order.art))
         else {
             continue;
         };
+        // With a ranged weapon in hand a bow art is a shot of the art's own arrows, the
+        // action 5 with the projectile `+0x18E` (`0x4DCB80`): a dryad's far art
+        // (docs/re/fight.md, "The shots' chain", #4930).
+        if arms.is_some_and(npcs::Arms::ranged)
+            && let Some(record) = arts_tables.as_deref().and_then(|tables| {
+                tables
+                    .tables
+                    .weapon_arts
+                    .iter()
+                    .find(|record| record.id == order.art)
+            })
+        {
+            let rank = rank.map_or(fight::Rank::Common, |rank| rank.0);
+            let level = rules.creature_spell_level(mind.level, rank);
+            if let Some(special) = bow_shot(record, level) {
+                let (here, there) = (places.get(entity), places.get(order.target));
+                let d = match (here, there) {
+                    (Ok(here), Ok(there)) => {
+                        (there.translation() - here.translation()).xz().length()
+                    }
+                    _ => 0.0,
+                };
+                if let (Some(mut transform), Ok(here), Ok(there)) = (transform, here, there) {
+                    transform.rotation =
+                        crate::hero::facing(there.translation() - here.translation());
+                }
+                // Its clip's rate is its chain's as it starts; a start far from its target
+                // raises the next shot's.
+                let chain = mind.chain();
+                let raised = mind.starts_shot(d);
+                debug!(
+                    "creature_arts: {entity} shoots {} at {} from {d:.0} (the level {level}), its \
+                     chain {chain:.1}{}",
+                    order.art,
+                    order.target,
+                    if raised { ", raised" } else { "" }
+                );
+                // A shot speaks (`0x4DF06C`, #711).
+                lines.write(crate::voices::Speak {
+                    speaker: entity,
+                    group: crate::voices::ATTACK,
+                });
+                commands
+                    .entity(entity)
+                    .remove::<(npcs::Walk, npcs::Strikes)>()
+                    .insert(
+                        npcs::Strikes::shot(order.target, dice.0.below(SHOT_CLIPS), chain)
+                            .special(special),
+                    );
+                continue;
+            }
+        }
         let class = arms.map_or(0, npcs::Arms::class);
         let Some(action) = arts::action(kind, style, class) else {
             continue;
@@ -252,6 +306,38 @@ fn start(
         );
     }
 }
+
+/// How many of its attack's clips a creature's shot chooses among, as its plain shot does
+/// (`minds::Pursues::Shoots`).
+const SHOT_CLIPS: u32 = 5;
+
+/// The shot of the bow art `record` at the level in play `level`, with a ranged weapon in hand
+/// (`0x50AC00`; docs/re/arts.md, "The Wood Elf's"): the `Hardhit`'s ray 1062 or a special arrow
+/// of the art's factor at that level, the blades 1008 of their own factor and flying their time
+/// (`0x5BD2D0`), one arrow each; none for another art.
+fn bow_shot(
+    record: &opensacred_data::tables::WeaponArt,
+    level: u32,
+) -> Option<crate::arrows::Special> {
+    let (seconds, factor) = match (record.id, arts::style(record.id)?) {
+        (BLADES, Style::Arrow) => {
+            let (seconds, factor) = arts::blades(record, level);
+            (Some(seconds), factor)
+        }
+        (arts::BOW_HARDHIT, _) | (_, Style::Arrow) => (None, arts::factor(record, level)),
+        _ => return None,
+    };
+    Some(crate::arrows::Special {
+        art: record.id,
+        level,
+        factor,
+        seconds,
+        count: 1,
+    })
+}
+
+/// The Wood Elf's blades (1008), which fly for a time.
+const BLADES: u16 = 1008;
 
 /// Gives each creature whose boon's clip has passed its point the boon's effects, on itself
 /// (`0x582D50`), the energy bolts' sights at its hands with 1019's; the art ends with them where
@@ -1544,6 +1630,7 @@ mod tests {
             .init_resource::<Struck>()
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
+            .add_message::<crate::voices::Speak>()
             .add_systems(Update, (start, strike, collect).chain());
         let target = |x| {
             (
@@ -1622,6 +1709,108 @@ mod tests {
         );
     }
 
+    /// A dryad with a bow makes its far art as its shot of the art's own arrows at its chain,
+    /// a start beyond 1,000 raising the next shot's (#4930).
+    #[test]
+    fn a_dryad_with_a_bow_shoots_its_far_art_and_a_start_beyond_1000_raises_its_chain() {
+        let record = |id| opensacred_data::tables::WeaponArt {
+            id,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            value_3c: 0,
+            regeneration: [4.0, 0.5],
+            distance: 0,
+            launch: 1,
+            factor: [0.75, 0.05],
+            value_58: [0.7, 0.05],
+            value_60: [0, 0],
+            value_68: [0, 0],
+            classes: 16,
+            flags: 0,
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(crate::arts::HeroArts {
+                tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                    spells: Vec::new(),
+                    weapon_arts: [1004, 1008, 1062].map(record).to_vec(),
+                }),
+                ..default()
+            })
+            .init_resource::<fight::Rules>()
+            .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
+            .add_message::<crate::voices::Speak>()
+            .add_systems(Update, start);
+        let mut target = |x| {
+            app.world_mut()
+                .spawn(GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0)))
+                .id()
+        };
+        let (near, far) = (target(700.0), target(1_200.0));
+        let mut dryad = |art, target, bow: bool| {
+            let mut mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (218, 2),
+            );
+            mind.level = 12;
+            let mut dryad = app.world_mut().spawn((
+                Ordered { art, target },
+                mind,
+                GlobalTransform::default(),
+                Transform::default(),
+            ));
+            if bow {
+                dryad.insert(npcs::Arms::holding_bow(1732));
+            }
+            dryad.id()
+        };
+        let explosive = dryad(1004, near, true);
+        let hardhit = dryad(1062, near, true);
+        let blades = dryad(1008, far, true);
+        let bare = dryad(1004, near, false);
+        app.update();
+        let level = app
+            .world()
+            .resource::<fight::Rules>()
+            .creature_spell_level(12, fight::Rank::Common);
+        let special = |art, seconds, factor| crate::arrows::Special {
+            art,
+            level,
+            factor,
+            seconds,
+            count: 1,
+        };
+        let (seconds, factor) = arts::blades(&record(1008), level);
+        let factor_of = |art| arts::factor(&record(art), level);
+        for (maker, shot, chain) in [
+            (explosive, special(1004, None, factor_of(1004)), 1.0),
+            (hardhit, special(1062, None, factor_of(1062)), 1.0),
+            (blades, special(1008, Some(seconds), factor), 1.1),
+        ] {
+            let strikes = app.world().get::<npcs::Strikes>(maker).unwrap();
+            assert_eq!(strikes.shot_of(), Some((1.0, Some(shot))), "{}", shot.art);
+            assert_eq!(strikes.target(), if maker == blades { far } else { near });
+            let mind = app.world().get::<Mind>(maker).unwrap();
+            assert!((mind.chain() - chain).abs() < 1e-6, "{}", shot.art);
+        }
+        // Turned to its target as it shoots; without a bow it makes no such shot.
+        let turned = app.world().get::<Transform>(blades).unwrap().rotation;
+        assert_eq!(turned, crate::hero::facing(Vec3::X * 1_200.0));
+        assert!(app.world().get::<npcs::Strikes>(bare).is_none());
+        let spoken = app
+            .world()
+            .resource::<Messages<crate::voices::Speak>>()
+            .len();
+        assert_eq!(spoken, 3);
+    }
+
     #[test]
     fn a_creatures_art_turns_it_to_its_target_and_its_attacke_to_a_new_one() {
         let mut app = App::new();
@@ -1631,6 +1820,7 @@ mod tests {
             .init_resource::<Struck>()
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
+            .add_message::<crate::voices::Speak>()
             .add_systems(Update, (start, strike, collect).chain());
         let health = Health {
             current: 50,

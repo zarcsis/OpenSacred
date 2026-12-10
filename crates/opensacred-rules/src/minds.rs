@@ -1632,6 +1632,15 @@ impl Mind {
         true
     }
 
+    /// Its shot starts with its target `d` from it, which sends one not of the heroes' class with
+    /// a target farther than [`FAR_SHOT`] back to the AI's state 8, whose next decision finds the
+    /// shot playing (`0x4DCDE7`–`0x4DCE51`; docs/re/fight.md, "The shots' chain"): its shots'
+    /// chain rises as a call's raises it ([`Self::struck_mid_shot`]), the dryads' far arts'
+    /// alone in play; whether it rose.
+    pub fn starts_shot(&mut self, d: f32) -> bool {
+        self.class != HEROES_CLASS && d > FAR_SHOT && self.struck_mid_shot()
+    }
+
     /// Its shots' chain (`+0x210`).
     pub fn chain(&self) -> f32 {
         self.shots.factor
@@ -2970,8 +2979,7 @@ impl Mind {
                 return Some(self.ordered_art(casts::GLADIATORS_ATTACKE));
             }
             // A dryad of `0x20E` near its target, in one decision of three, leaps to the point
-            // that its search found; far, in one of six, orders an art, which a dryad with a bow
-            // shoots over within its plain shot's band (the state 8's own shot, `0x4DC465`).
+            // that its search found; far, in one of six, orders an art ([`dryads_far_art`]).
             // Of `0x210` far, it takes its bow where it has no ranged weapon; near, it is of
             // `0x20E` again (`0x4D8657`, `0x4D8980`).
             OwnMark::Dryad => {
@@ -2993,17 +3001,12 @@ impl Mind {
                     self.cast_ends();
                     return Some(Pursues::Leaps(to));
                 }
-                // Not followed (#4930): a dryad with a bow orders its far arts too, which give way
-                // to its plain shot inside that shot's band alone (`0x4D88EA`, `0x4DCB31`).
-                if rng.below(casts::DRYADS_ART_ONE_IN) != 1 || self.ranged {
+                // One with a bow orders it at its decision at range, before the band's test
+                // ([`Self::at_range`]).
+                if self.ranged {
                     return None;
                 }
-                let art = if rng.below(3) == 0 {
-                    casts::DRYADS_ARTS[0]
-                } else {
-                    casts::DRYADS_ARTS[1 + usize::from(rng.below(2) != 0)]
-                };
-                return Some(self.ordered_art(art));
+                return dryads_far_art(rng).map(|art| self.ordered_art(art));
             }
             // A lich or an animated conjurer, by a roll of three of 1 and its deadline below the
             // clock, throws its trap at the hero's place wherever it stands, its deadline renewed
@@ -4007,8 +4010,9 @@ impl Mind {
     /// What a creature with a ranged weapon that fights the hero does next, by what it sees and
     /// whether it has a line of sight to the hero with the flyer's flag (`clear`), as `0x4DBFC0`
     /// keeps it 300 to 800
-    /// from the hero: while its shot plays it waits; deciding, it shoots from 250 to 650, else it
-    /// orders nothing in that tick, a walk going on, and moves to its band from the next (docs/re/
+    /// from the hero: while its shot plays it waits; deciding, it shoots from 250 to 650, else
+    /// makes the far art that a dryad's specials ordered before ([`Self::orders_far_art`], #4930),
+    /// else it orders nothing in that tick, a walk going on, and moves to its band from the next (docs/re/
     /// fight.md, "The tick between the decision and the move", #4306); moving, it gives up farther
     /// than 2,000; nearer than 300, up to ten times
     /// since it last decided and not fled, it backs off once it stands, as far again from the
@@ -4073,8 +4077,21 @@ impl Mind {
                 return Some(Pursues::GivesUp);
             }
             self.decided = true;
+            // A dryad's specials before the band's test (`0x4DC465`): its far art, which gives
+            // way to the band's plain shot in the same update, and outside the band is made
+            // from where it stands, its bow's shot (`0x4D88EA`–`0x4D8976`, `0x4DCB31`;
+            // docs/re/fight.md, "The shots' chain").
+            let art = self
+                .orders_far_art(d, hero_size)
+                .then(|| dryads_far_art(rng))
+                .flatten();
             if (SHOOTS.0..=SHOOTS.1).contains(&d) {
                 return Some(self.shoot(rng));
+            }
+            if let Some(art) = art {
+                // Its art's end leaves it idle, as a shot's does.
+                self.shot = true;
+                return Some(self.ordered_art(art));
             }
             if let Some(switch) = self.switches(d, targeted, within, rng) {
                 return Some(switch);
@@ -4146,6 +4163,16 @@ impl Mind {
     /// docs/re/fight.md, "Bosses and champions"). Taken, so that it tells each decision once.
     pub fn decided_at_range(&mut self) -> bool {
         std::mem::take(&mut self.decided)
+    }
+
+    /// Whether its specials at its decision at range, `d` from its target of the size
+    /// `hero_size`, may order a far art: a dryad of the mark `0x20E`, its mark not set to 0,
+    /// its target no nearer than twice their reach (`0x4D8657`, `0x4D88EA`).
+    fn orders_far_art(&self, d: f32, hero_size: u32) -> bool {
+        casts::own_mark(self.creature) == Some(casts::OwnMark::Dryad)
+            && self.phase != Some(0)
+            && self.mark() != casts::DRYAD_LANDED
+            && d.floor() >= 2.0 * reach_f32(self.size(), hero_size).floor()
     }
 
     /// A shot (the action 5, `0x4DCB80`): the choice of its attack's clip and the factor of its
@@ -6252,6 +6279,24 @@ pub fn held_shot_chain(chain: f32) -> f32 {
 /// chain"; seen, #3568, #3577).
 pub const GROUND_SHOT_CHAIN: f32 = 1.7;
 
+/// How far a shot's target stands, beyond which the shot's start sends its shooter back to its
+/// decision at range (`0x4DCDE7`–`0x4DCE51`, [`Mind::starts_shot`]).
+pub const FAR_SHOT: f32 = 1_000.0;
+
+/// The art that a dryad of the mark `0x20E` far from its target orders at a decision, at a
+/// roll of 1 of [`casts::DRYADS_ART_ONE_IN`]: the first of [`casts::DRYADS_ARTS`] in one case of
+/// three, else the second or the third by a coin (`0x4D88EA`–`0x4D8976`); none at another roll.
+fn dryads_far_art(rng: &mut impl Dice) -> Option<u16> {
+    if rng.below(casts::DRYADS_ART_ONE_IN) != 1 {
+        return None;
+    }
+    Some(if rng.below(3) == 0 {
+        casts::DRYADS_ARTS[0]
+    } else {
+        casts::DRYADS_ARTS[1 + usize::from(rng.below(2) != 0)]
+    })
+}
+
 /// The chain after a Ctrl click on the ground in mid-shot raises `chain`: 0.1 more while it is
 /// below [`GROUND_SHOT_CHAIN`], in single precision, so that 1.6000001 rises to 1.7000001, which
 /// is not below it (`0x4DC51A`; seen, #3568).
@@ -6572,12 +6617,11 @@ pub fn attack_ends(at_once: bool, ends: bool, alive: bool, asked: bool) -> bool 
 
 // Not followed (#4921): the original sets the chain back at a decision of the AI's state 8 in the
 // walk's end (`0x4DC5B5`).
-// Not followed (#4930): a shot that starts with its target beyond 1,000, a dryad's far art with a
-// bow, raises it at the next decision (`0x4DCE48`).
 /// The chain of an archer's shots (`+0x210`; docs/re/fight.md, "The shots' chain"): the factor
 /// of a shot's speed as the shot starts (`0x4DCCFD`), 1 as the creature is made (`0x52DFB6`),
-/// raised by a call to fight or a strike of a mark's bit `0x80` that reaches it in mid-shot and
-/// set back by its melee, never by a shot itself (#3313). The awake idle handler's join raises it
+/// raised by a call to fight or a strike of a mark's bit `0x80` that reaches it in mid-shot, and
+/// by a shot that starts with its target farther than [`FAR_SHOT`] ([`Mind::starts_shot`]), and
+/// set back by its melee, never by a shot's own decision (#3313). The awake idle handler's join raises it
 /// too (`0x544303`), which reaches no archer of the campaign. The hero's strikes keep its attack
 /// speed: its `+0x210` stays 1 in the original, its button held or clicked (#704).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
