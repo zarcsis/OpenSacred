@@ -705,12 +705,16 @@ pub fn general_kind(creature: u32, has: impl Fn(u16) -> bool, dice: &mut impl Di
     None
 }
 
-/// Whether the general maker gives a weapon of the kind 1 a shield too: where `rand() & 3` is 1
-/// (`0x5C7FA0` of the category 13).
-// Not followed (#4799): the other way, the call's level below the hero's and an odd draw, by
-// which `CreateNPC`'s creatures take a shield five times in eight.
-pub fn general_shield(dice: &mut impl Dice) -> bool {
-    dice.below(4) == 1
+/// The items' level that `CreateNPC` passes the rules' maker (`0x4848AB`–`0x4848E9`): its tag
+/// `0x33`'s pair at its default (`0x4825F3`), which no record of the trees changes, gives it
+/// against any hero's level.
+pub const CREATE_NPC_ITEMS_LEVEL: u32 = 0;
+
+/// Whether the general maker gives a weapon of the kind 1 a shield too (`0x5C7FA0` of the
+/// category 13), its items' level `level` and the hero's `hero`: where `rand() % 4` is 1, else
+/// where `level` is below `hero` and a second `rand()` is odd (`0x47FFDF`–`0x480017`).
+pub fn general_shield(level: u32, hero: u32, dice: &mut impl Dice) -> bool {
+    dice.below(4) == 1 || (level < hero && dice.below(2) == 1)
 }
 
 /// A type's own list of worn pieces: its types, its pieces' first range and a second one.
@@ -885,9 +889,12 @@ mod tests {
         assert_eq!(kind(1, &only(&[GENERAL_ONE_HANDED]), vec![2]), (Some(1), 1));
         assert_eq!(kind(1, &only(&[GENERAL_BOW]), vec![2]), (Some(7), 1));
         assert_eq!(kind(1, &|_| false, vec![]), (None, 0));
-        // A shield at a draw & 3 of 1.
-        assert!(general_shield(&mut Script::new(vec![1])));
-        assert!(!general_shield(&mut Script::new(vec![2])));
+        // A shield at a draw % 4 of 1; else, the items' level below the hero's, at an odd second.
+        assert!(general_shield(300, 40, &mut Script::new(vec![1])));
+        assert!(!general_shield(300, 40, &mut Script::new(vec![2, 1])));
+        assert!(!general_shield(40, 40, &mut Script::new(vec![2, 1])));
+        assert!(general_shield(0, 40, &mut Script::new(vec![2, 1])));
+        assert!(!general_shield(0, 40, &mut Script::new(vec![2, 2])));
         // A worn piece of its type's list, none past it, none for another type.
         assert_eq!(general_worn(305, &mut Script::new(vec![15])), Some(3825));
         assert_eq!(general_worn(305, &mut Script::new(vec![16])), None);
