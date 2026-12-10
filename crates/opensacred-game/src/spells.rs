@@ -2548,7 +2548,15 @@ fn act(
                 if mind.big || health.current == 0 {
                     continue;
                 }
-                let seconds = fight_seconds(spells::value(record, 0, act.level));
+                // The Wood Elf's own cage at a level of her set 60's where it binds.
+                let held_at = if act.spell == spells::CAGE {
+                    holding.map_or(act.level, |holding| {
+                        holding.0.sets.own_cage_level(act.level, experience.level)
+                    })
+                } else {
+                    act.level
+                };
+                let seconds = fight_seconds(spells::value(record, 0, held_at));
                 if act.spell == spells::STONE {
                     let effect = Effect {
                         id: spells::HELD,
@@ -2563,9 +2571,8 @@ fn act(
                     crate::stones::stone(&mut commands, act.target, seconds);
                 } else {
                     // The cages about it (849, `plant_cages`), which hold it as they have grown
-                    // (#3166). Not followed (#4792): set 60's own cage at a third of its bearer's
-                    // level.
-                    let cages = spells::count(record, act.level);
+                    // (#3166).
+                    let cages = spells::count(record, held_at);
                     crate::plant_cages::cage(&mut commands, act.target, cages, (true, seconds));
                 }
             }
