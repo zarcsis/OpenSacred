@@ -1648,6 +1648,7 @@ fn carry(
     }
     if !hit.ticks()
         && let Some(poison) = poisons(landed, dice)
+        && !refuses_poison(strike.struck.holding, &poison, hit.target)
     {
         let source = hit.attacker;
         debug!(
@@ -2607,6 +2608,20 @@ fn vanish(mut commands: Commands, mut vanishing: Query<(Entity, &mut Vanishes, H
     }
 }
 
+/// Whether the sets that `holding` wears refuse `poison` to `target`, which then takes none
+/// (`opensacred_rules::set_bonuses::Stats::refuses_poison`, set 56's).
+fn refuses_poison(
+    holding: Option<&Holding>,
+    poison: &opensacred_rules::fight::Poison,
+    target: Entity,
+) -> bool {
+    let refuses = holding.is_some_and(|holding| holding.0.sets.refuses_poison(poison));
+    if refuses {
+        debug!("fight: {target}'s sets refuse its poison");
+    }
+    refuses
+}
+
 /// Takes each strike from nobody ([`Burn`], `0x56B130` for the attacker's id 0;
 /// `opensacred_rules::fight::nobodys_strike`): its damage, through the target's resistances, takes
 /// its health down, shows over it and makes it speak, its poison poisons it, and at 0 it dies at
@@ -2634,6 +2649,7 @@ fn burn(
                 Has<Downed>,
                 Has<crate::knock_down::KnockHeld>,
                 Has<crate::followers::Follower>,
+                Option<&Holding>,
             ),
         ),
         Without<Dies>,
@@ -2641,8 +2657,15 @@ fn burn(
     mut struck: MessageWriter<Struck>,
 ) {
     for burn in burns.read() {
-        let Ok((mut health, defender, at, hero_hit, immortal, mind, (downed, knock_held, follows))) =
-            targets.get_mut(burn.target)
+        let Ok((
+            mut health,
+            defender,
+            at,
+            hero_hit,
+            immortal,
+            mind,
+            (downed, knock_held, follows, holding),
+        )) = targets.get_mut(burn.target)
         else {
             continue;
         };
@@ -2670,7 +2693,9 @@ fn burn(
         );
         // Its poison, as any strike's (`0x56DFB3`): nobody's, by which the poisons it gives add
         // up as one source's, and whose strikes the poisoned one takes from itself.
-        if let Some(poison) = poisons(&landed, &mut dice.0) {
+        if let Some(poison) = poisons(&landed, &mut dice.0)
+            && !refuses_poison(holding, &poison, burn.target)
+        {
             debug!(
                 "fight: nobody poisons {}: {:.2} for {:.2} s",
                 burn.target, poison.value, poison.seconds
