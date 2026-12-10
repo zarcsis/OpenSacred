@@ -1254,3 +1254,20 @@ The claims it bears: docs/re/fight.md, "At range: the AI's state 8"; docs/re/ai.
 - The exported `save/Hero00.pax` was removed after the run.
 
 The claims it bears: docs/re/fight.md, "What opens the levels".
+
+## The bit `0x10`: the hero struck through 1003, 1010, 1017, 1018 and 1019
+
+**Seen** 2026-12-09 for #4869 under the driver of #448, on bronze, one hold of the original.
+- The setup: the saves `all-arts-seraphim` and `all-arts-gladiator` (each art at level 1), the hero raised to level 10 by `level 10` (the Seraphim 317 health, the Gladiator 381) but in the first run, the Seraphim's at level 1 (119), and moved to 3250,2511 or 3250,2500 on the ground.
+- The attackers: the fill's thieves 313 of level 2 about 3249,2511, goblin warriors 76 of level 1 made hostile beside the hero by `spawn`, and a goblin mage 127 of level 1 made hostile 5 cells off and woken.
+- Each run: `god off`, `heal`, `arts ready`, `arts make ART TARGET` on a goblin beside the hero, then `god on` once the art was over.
+- The probes: the preset `strike`; `0x534FAB` with the struck one's id, `+0x200`, `+0xFC`, `+0x150`, `+0x152` and `+0x14`; the executor's entry with the same fields, the Seraphim's `0x5038F0` and the Gladiator's `0x4FF0B0`; `0x53213F` with the sound's id and the struck one; `0x5325BD` with the number's colour and value; `0x532635` with the struck one.
+- 1018, five runs: the bit stood from the art's first run to its end's run (the sub-state 2), 6.9 to 7.1 s later in the three runs traced to it; 21 strikes that landed in it took her health, 6 to 14 each, among them the mage's spell of 8 (its number and burst, no sound); at level 1 the seventh, of 13 at her last 2, killed her 3.3 s into the clip, before the art's act.
+- 1019, one run: the bit stood 2.0 s, to its end's run; 4 strikes of 9 to 11 took her health, the last in that end's run before its clear.
+- 1017, three runs: the bit stood from the first run to the landing, 0.62 to 0.70 s, and the art's end came 0.43 to 0.55 s later; a thief's strike of 12 took her health in her flight (`+0x14` `0x44108000`) and another's of 12 before it; the other strikes in the bit missed.
+- 1010, six runs: the bit stood 0.8 s, from the take-up to the let-go; goblins' strikes of 7 and 10 in one run and of 7 in another took his health; the others in it missed.
+- 1003, six runs: the bit stood from the first run to the landing, 0.23 to 0.32 s, and the art's end came 0.4 to 0.55 s later; three goblins' strikes of 6, 7 and 7 took his health, the last in his flight (`+0x14` `0x4108008`), one in the tick of the first run.
+- Each of the 32 strikes that left the hero alive reached `0x534FAB` with `+0x200` bit `0x10` set; each made its number, of the colour `0xFFFF0000` and the damage's value; each but the spell's reached the sound's call, with the ids 535 to 540 for the thieves and 550 to 552 for the goblins; each of a fiftieth of the most health or more made its burst, and the Gladiator's 6 none.
+- Frames every 0.6 s through 1018 showed the red numbers rising over the Seraphim's head while she charged the art, her blood on her.
+
+The claims it bears: docs/re/fight.md, "A strike at a holder of the bit `0x10`"; docs/re/arts.md, "The Seraphim's", "The Gladiator's".

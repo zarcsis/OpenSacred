@@ -2045,6 +2045,28 @@ fn a_hit_at_a_hero_in_a_talk_or_at_the_one_it_talks_with_takes_nothing() {
 }
 
 #[test]
+fn a_hit_at_a_hero_making_an_art_of_the_bit_0x10_takes_its_health() {
+    // docs/re/fight.md, "A strike at a holder of the bit `0x10`": the Seraphim's 1018 and the
+    // jumps spare their maker what follows the damage, not the damage.
+    let mut app = resolving();
+    let world = app.world_mut();
+    let hero = hero_in(world);
+    let monster = creatures_of(world, 5, 1)[0];
+    for art in [1003, 1010, 1017, 1018, 1019] {
+        app.world_mut().entity_mut(hero).insert((
+            crate::making::Making {
+                art,
+                target: monster,
+                point: None,
+                level: None,
+            },
+            crate::making::Playing::stand_in(monster),
+        ));
+        assert!(takes(&mut app, hit_of(monster, hero, BLOW)), "{art}");
+    }
+}
+
+#[test]
 fn a_poisons_tick_from_a_poisoner_beyond_1500_or_hired_takes_nothing() {
     let mut app = resolving();
     let world = app.world_mut();
