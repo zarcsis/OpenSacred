@@ -181,8 +181,8 @@ use crate::{arts, drops, making};
 /// the version 105 a spider's leap (#4686); the version 106 a knocked creature's slide without
 /// its kicker's place (#4707); the version 107 a homing fire's rise (#4715); the version 108
 /// whether a burst's sparks trail copies (#4739); the version 109 a bolt that strikes nothing
-/// (#4796).
-pub const VERSION: u32 = 109;
+/// (#4796); the version 110 a scripts' clip kept to the world's ticks (#4881).
+pub const VERSION: u32 = 110;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
