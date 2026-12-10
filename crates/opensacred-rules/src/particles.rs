@@ -9936,6 +9936,11 @@ impl GroundFire {
 /// The lava bursts' sound (`LAVABURST`, `0x79F2E5`), the chance in per cent that a cell of deep
 /// lava drawn makes one (`0x41AF60`), and the seconds after one before the next may come.
 pub const LAVA_BURST_SOUND: u32 = 206;
+/// The fire skin's thrown arrow ([`LavaBurst::thrown`]): its model's scale (`0x79F160`'s
+/// variant 1), and the height in the models' frame it is thrown from at its bearer's place, above
+/// the frame's zero rather than the bearer's ground (`0x56169F`–`0x5616C2`).
+pub const THROWN_ARROW_SCALE: f32 = 0.6;
+pub const THROWN_FROM: f32 = 50.0;
 const LAVA_BURST_CHANCE: f32 = 0.3;
 pub const LAVA_BURST_COOLDOWN: f32 = 1.0;
 /// A burst's glow at its rock (`0x79F12A`, the style 5): its half side and its colour, in
@@ -10004,6 +10009,32 @@ impl LavaBurst {
             rate,
             height,
             end: [cos * distance, sin * distance, 0.0],
+            place: [0.0; 3],
+            landing: false,
+            landed: false,
+        }
+    }
+
+    /// The fire skin's arrow thrown off (the variant 1, `0x5A3DD7`–`0x5A3E4B`, `0x79F160`;
+    /// docs/re/effects.md, "The fire skin's arrow"): a burst whose way ends at `end` in its frame,
+    /// as high as 50 to 60 at its middle, in 1.4 to 2 s (its share of the way rising by 0.5 to 0.7
+    /// a second), its arrow turned by two angles at random and not turning.
+    pub fn thrown(end: [f32; 3], dice: &mut impl Dice) -> Self {
+        let mut unit = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let height = unit() * 10.0 + 50.0;
+        let rate = unit() * 0.2 + 0.5;
+        let turns = [
+            unit() * std::f32::consts::TAU,
+            unit() * std::f32::consts::TAU,
+        ];
+        Self {
+            system: System::new(LAVA_BURST_COUNT),
+            turns,
+            spins: [0.0; 2],
+            share: 0.0,
+            rate,
+            height,
+            end,
             place: [0.0; 3],
             landing: false,
             landed: false,

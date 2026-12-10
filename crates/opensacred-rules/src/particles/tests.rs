@@ -3900,6 +3900,35 @@ fn the_breath_bounces_every_third_of_pi_and_leaves_a_narrower_fire_and_sparks() 
 }
 
 #[test]
+fn a_fire_skins_arrow_is_thrown_off_in_a_low_arc_to_its_end_turned_and_not_turning() {
+    let end = [120.0, -40.0, 0.0];
+    let tau = std::f32::consts::TAU;
+    // The lowest rolls: 50 high, its share rising by 0.5 a second; the highest: 60 and 0.7.
+    for (high, height, seconds, turns) in [(false, 50.0, 2.0, 0.0), (true, 60.0, 1.0 / 0.7, tau)] {
+        let mut dice = Ends(high);
+        let mut burst = LavaBurst::thrown(end, &mut dice);
+        assert_eq!(burst.turns, [turns; 2]);
+        let mut highest = 0.0_f32;
+        let mut gone = 0.0_f32;
+        while !burst.update(0.01, &mut dice) {
+            highest = highest.max(burst.place()[2]);
+            gone += 0.01;
+            assert!(gone < 3.0);
+        }
+        assert!((highest - height).abs() < 0.5, "{highest}");
+        assert!((gone - seconds).abs() < 0.03, "{gone}");
+        // Its arrow never turns, and it lands at the way's end.
+        assert_eq!(burst.turns, [turns; 2]);
+        let [x, y, _] = burst.place();
+        assert!(
+            (x - end[0]).abs() < 2.0 && (y - end[1]).abs() < 1.0,
+            "{x} {y}"
+        );
+    }
+    assert_eq!((THROWN_ARROW_SCALE, THROWN_FROM), (0.6, 50.0));
+}
+
+#[test]
 fn deep_lava_bursts_throw_a_rock_in_an_arc_that_lays_a_small_fire() {
     assert!(deep_lava(5, [-10, -5, -2, -30]));
     assert!(!deep_lava(5, [-10, -5, -1, -30]) && !deep_lava(1, [-10; 4]));
