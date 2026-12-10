@@ -319,6 +319,71 @@ fn a_burn_does_0_to_a_hero_knocked_down_or_held_by_a_knock_back() {
     assert!(current(free) < health.current, "{}", current(free));
 }
 
+#[test]
+fn a_bearer_of_set_56_takes_no_poison() {
+    // docs/re/sets.md §5: the effects' adder refuses an effect 30 to a bearer of the stats'
+    // `+0x148` bit `0x10`, which set 56 sets at seven pieces.
+    let combat = Combat(opensacred_rules::fight::Combat {
+        attack: 0.0,
+        defence: 0.0,
+        damage: [[0.0; 2]; 4],
+        resistance: [0.0, 0.0, 0.0, 10.0],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes: [0.0; 6],
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let health = Health {
+        current: 1_000,
+        most: 1_000,
+        level: 1,
+    };
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<Burn>()
+        .add_message::<Struck>()
+        .insert_resource(Dice(Rng::of(0, 0, 0)))
+        .init_resource::<Rules>()
+        .add_systems(Update, burn);
+    let world = app.world_mut();
+    let wearing = |flags| {
+        Holding(opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::Stats {
+                flags,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+    };
+    let spawn = |world: &mut World, flags| {
+        world
+            .spawn((combat, health, GlobalTransform::default(), wearing(flags)))
+            .id()
+    };
+    let immune = spawn(world, opensacred_rules::set_bonuses::NO_POISON);
+    let plain = spawn(world, 0);
+    for target in [immune, plain] {
+        world.write_message(Burn {
+            target,
+            damages: [0.0, 0.0, 0.0, 500.0],
+        });
+    }
+    app.update();
+    let poisoned = |entity| {
+        app.world()
+            .get::<crate::effects::Effects>(entity)
+            .is_some_and(|effects| effects.holds(opensacred_rules::fight::effects::SLOWS))
+    };
+    assert!(!poisoned(immune));
+    assert!(poisoned(plain));
+}
+
 /// A creature's arms wearing one item of the effect `effect` of the value `value`, against any
 /// opponent.
 fn wearing_effect(effect: u32, value: i16) -> crate::npcs::Arms {

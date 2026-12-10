@@ -518,6 +518,24 @@ fn sets_27_and_31_mark_for_the_fires() {
 }
 
 #[test]
+fn set_56_refuses_every_poison_but_a_cure() {
+    let poison = |whole, value| crate::fight::Poison {
+        whole,
+        value,
+        seconds: 5.0,
+        gathered: 0,
+    };
+    let worn = stats(&wearing(56, 7), Difficulty::Bronze, false);
+    assert!(worn.refuses_poison(&poison(4, 0.4)));
+    assert!(worn.refuses_poison(&poison(4, 0.0)));
+    assert!(worn.refuses_poison(&poison(0, 0.4)));
+    assert!(!worn.refuses_poison(&poison(0, 0.0)));
+    let short = stats(&wearing(56, 6), Difficulty::Bronze, false);
+    assert!(!short.refuses_poison(&poison(4, 0.4)));
+    assert!(!Stats::default().refuses_poison(&poison(4, 0.4)));
+}
+
+#[test]
 fn set_55_refuses_two_knocks_in_three_and_set_52_answers_the_holds() {
     let none = Stats::default();
     let steady = Stats {
