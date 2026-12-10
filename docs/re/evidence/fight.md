@@ -1310,3 +1310,31 @@ The claims it bears: docs/re/fight.md, "Sides".
 - Frames every 0.6 s through 1018 showed the red numbers rising over the Seraphim's head while she charged the art, her blood on her.
 
 The claims it bears: docs/re/fight.md, "A strike at a holder of the bit `0x10`"; docs/re/arts.md, "The Seraphim's", "The Gladiator's".
+
+## The shots' chain: a dryad's far arts from beyond 1,000
+
+**Seen** 2026-12-10 for #4922 under the driver of #448, on bronze, one hold of the original.
+- The setup: the Wood Elf's new game under the god mode; two dryads 218 of the level 5 made hostile and immortal 3 cells off her by `spawn 218 --count 2 --level 5 --hostile --immortal`, 1082 and 1083, each with a bow in hand at its traced shots; the strikes on them took no health.
+- The play, for about 12 minutes: the hero put by `cell` some 795 off the dryad 1082 and at times 1,040 to 1,630 off, and in cycles of about 10 s `arts ready` and `arts make 1008 1082`, her homing blade striking the dryad.
+- The probes, by `trace ADDR --stack`: the state 8's decision `0x4DC4B5` (the distance, the mark, the AI's state and sub-state, the action and its sub-state, the chain, `+0x120`); its raise `0x4DC51A`; the specials' cases `0x4D86A0` (`0x20E`) and `0x4D89C5` (`0x210`); the far order `0x4D8960` (the art); the executor's action 5 `0x50C7B9`.
+- The shot's probes: its start `0x4DCCFD` (the chain, the dword `+0x18C` with the projectile byte `+0x18E`, `+0x184`), its rate `0x4DCD0D`, its distance's test `0x4DCE2E`, the state 8 there `0x4DCE48`, and from the run's middle on the arrow's release (the sub-state 2, `0x4DF099`) and the end `0x4DFD47`; the preset `strike`.
+- 1082 decided 461 times in the state 8, its specials running the `0x20E` case 467 times and the `0x210` case 11 times, and ordered 69 far arts: 29 of 1062, 20 of 1004, 20 of 1008.
+- Its `0x20E` decisions standing or moving, by the distance, with the far orders among them: 250 to 650, 4 of 27; 651 to 800, 52 of 357; 801 to 1,000, 3 of 21; beyond 1,000, 8 of 36, all standing.
+- 33 of those 36 came 17 to 117 ms after a strike of the blade on 1082; the other three were each the first decision after a shot's end, the hero having been moved off by `cell` since that shot's start.
+- The orders at 302, 310, 317 and 578 were each followed in the same update by a plain shot, `+0x184` 0 and no projectile, `+0x120` left at the art.
+- Farther, standing, the executor wrote the action 5 an update after the order (some 0.1 s) and the shot started an update later; 62 arts started so, from 671 to 1,333, each with `+0x184` 1 and the projectile `0x3E` (26), `0x04` (19) or `0x08` (17).
+- 1082's 355 plain shots started from 299 to 798.
+- `0x4DCE48` was reached 10 times, each at an art's start from 1,042 to 1,333, the AI's state and sub-state 0 there.
+- Two of the ten were ordered at 795 and 792 and started at 1,182 and 1,147, the driver having moved the hero between.
+- The three arts that started from 952 to 991 did not reach it, nor any plain shot.
+- At the update after each, 17 to 133 ms later, the decision found the action 5 in its sub-state 1 and reached `0x4DC51A` with the chain 1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6000001, then 1.7000001 three times; each next shot started at 0.1 more, up to 1.7000001.
+- The raised shots traced to their end released the arrow 250 to 333 ms after the start and ended 350 to 450 ms after it, as unraised ones did.
+- One raise's decision, at 1,145, rolled 1008: no executor followed, and the next decision, 0.88 s later, found the state 8 standing, `+0x120` 1008.
+- One order at 778, the dryad walking (the action 1), was not made: 0.47 s later the dryad decided again in the state 8, a cell nearer, and shot a plain arrow.
+- The chain at 1082's shots' starts never fell: 124 at 1.0, 9 at 1.1, 10 at 1.2, 129 at 1.3, 1 at 1.4, 104 at 1.5, 1 at 1.6000001, 39 at 1.7000001.
+- Its rates there: 1.82 at 1.3, 2.1 at 1.5, 2.38 at 1.7000001.
+- The release, from the start, rounded to 50 ms: within 250 ms in 3 of 88 shots at 1.82, 7 of 104 at 2.1 and 17 of 39 at 2.38; the median 333, 317 and 300 ms; the end's median 434, 433 and 417 ms.
+- 1083 decided 210 times in the state 8, its specials running the `0x210` case 211 times and the `0x20E` case 39 times, and ordered no far art in the state 8, 12 of its decisions beyond 1,000; its one far order, of the mark `0x20E` at 371, came outside the state 8's decision.
+- Its 201 plain shots started from 305 to 800 at the chain 1 and the rate 1.6, the release 300 to 400 ms after the start in all 70 traced.
+
+The claims it bears: docs/re/fight.md, "The shots' chain", "The archers"; docs/re/ai.md, "The other marks".
