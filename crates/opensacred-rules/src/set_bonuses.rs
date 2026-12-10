@@ -293,7 +293,7 @@ pub const TABLE: &[Entry] = &[
     at(56, 2, Skill(25, 5.0)),
     at(56, 4, Attribute(3, 10.0)),
     at(56, 6, ResistanceFactor(POISON, 0.25)),
-    at(56, 7, Flag(0x10)),
+    at(56, 7, Flag(NO_POISON)),
     at(57, 2, Skill(11, 5.0)),
     at(57, 3, DefenceTimes(0.15)),
     at(57, 4, Attribute(1, 10.0)),
@@ -621,7 +621,8 @@ pub const STRIKES_FLEEING: u32 = 0x4000;
 pub const SNOWS: u32 = 0x2;
 /// The stats' flag `+0x148` bit `0x1000000` (set 60 at 4 with its sockets filled,
 /// `UI_SET_ROOTEN`), by which its wearer's attack may cage a ranged fighter or a mage
-/// (`0x4E0713`; [`Stats::binds`], `crate::minds::binds`).
+/// (`0x4E0713`; [`Stats::binds`], `crate::minds::binds`), and its own plant cage takes a level of
+/// its own (`0x526367`; [`Stats::own_cage_level`]).
 pub const BINDS: u32 = 0x100_0000;
 /// The stats' flag `+0x148` bit `0x10000000` (set 63 at 4, `UI_SET_DURCHBOHREN`), by which its
 /// wearer's arrows pass through what they hit (`0x5BBD87`; [`Stats::pierces`],
@@ -654,6 +655,10 @@ pub const SPRING_HELD: f32 = 10.0;
 pub fn keeps_spring(creature: u32, flags: u32) -> bool {
     creature == MAGE && flags & SPRING_FLAG != 0
 }
+/// The stats' flag `+0x148` bit `0x10` (set 56 at 7), by which the effects' adder refuses its
+/// wearer an effect 30, a poison, but a cure (`0x582DA6` in `0x582D50`; docs/re/sets.md §5;
+/// [`Stats::refuses_poison`]).
+pub const NO_POISON: u32 = 0x10;
 /// The stats' flag `+0x4F0` bit `0x1000` (set 55 at 8), by which its wearer refuses a knock-back
 /// in two cases of three (`0x55D260`'s query `0x50`; docs/re/sets.md §5, #3437).
 pub const STEADY: u32 = 0x1000;
@@ -974,6 +979,12 @@ impl Stats {
         self.flags & STRIKES_FLEEING != 0
     }
 
+    /// Whether the wearer refuses `poison`, an effect 30: its flag [`NO_POISON`], unless the
+    /// poison's whole value and its value are both 0, a cure.
+    pub fn refuses_poison(&self, poison: &crate::fight::Poison) -> bool {
+        self.flags & NO_POISON != 0 && (poison.whole != 0 || poison.value != 0.0)
+    }
+
     /// Whether the wearer refuses a knock-back of the roll `roll` (`rand()`): its flag [`STEADY`]
     /// and the roll's rest of 3 not 0.
     pub fn refuses_knock(&self, roll: u32) -> bool {
@@ -1025,6 +1036,18 @@ impl Stats {
     /// Whether the wearer's flag [`BINDS`] holds, by which its attack may cage its target.
     pub fn binds(&self) -> bool {
         self.flags & BINDS != 0
+    }
+
+    /// The level at which the wearer's own plant cage of the spell's level `spell` takes its
+    /// cages' count and seconds, the wearer of the level `level`: where its flag [`BINDS`] holds,
+    /// `max(1, ⌊level/3⌋)` in place of the spell's (`0x526373`–`0x5263A9` in the cage's act
+    /// `0x52634B`; docs/re/sets.md §5).
+    pub fn own_cage_level(&self, spell: u32, level: u32) -> u32 {
+        if self.binds() {
+            (level / 3).max(1)
+        } else {
+            spell
+        }
     }
 
     /// The effect 858's value `value` of the target's own items, the magic defence, grown while
