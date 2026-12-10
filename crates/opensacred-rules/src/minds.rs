@@ -4018,7 +4018,8 @@ impl Mind {
     /// keeps the archers' band"). A rider
     /// decides as any archer; moving, it gives up farther than 2,000, shoots nearer than 800
     /// whatever its walk and its line, and comes on at a run beyond, its horse standing between
-    /// its shots (docs/re/fight.md, "A rider at range", #4310).
+    /// its shots (docs/re/fight.md, "A rider at range", #4310). One of the heroes' class decides
+    /// as any archer, and then shoots wherever it and its target stand (#4403).
     ///
     /// It goes to melee (`0x4D4B70`, [`melee_switch`]) when the hero attacks it (`targeted`) from
     /// within 1.5 times the reach, in one case of two, as it decides not to shoot and as it would
@@ -4043,8 +4044,6 @@ impl Mind {
             hired,
             ..
         } = *sight;
-        // Not followed (#4403): a creature of the heroes' class, or whose target is no object,
-        // shoots from anywhere, skipping the hostility, the 2,000, the rider's test and the moves.
         let within = SWITCHES_WITHIN * reach_f32(self.size(), hero_size);
         // A player's follower goes to no melee from its bow (`0x4D4BFC`–`0x4D4C06`, #4309).
         let targeted = targeted && !hired;
@@ -4077,6 +4076,12 @@ impl Mind {
             // shot beyond 650, comes at its next, a walk going on meanwhile (`0x4DCB31`, #4306).
             self.deciding = false;
             return None;
+        }
+        // One of the heroes' class shoots from wherever it stands, walking or not, wherever its
+        // target stands, with no give-up, no rider's test and no move (`0x4DC5FC`–`0x4DC627`,
+        // #4403); a target of no object, the original's other case, no creature of the game takes.
+        if self.class == HEROES_CLASS {
+            return Some(self.shoot(rng));
         }
         if d > GIVES_UP {
             self.leaves_fight();
