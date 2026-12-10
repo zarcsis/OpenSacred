@@ -193,11 +193,18 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
         .insert(Walk::run(Vec3::ZERO, level, 180.0));
     let near = goblin(world);
     let far = goblin(world);
+    let deaf = goblin(world);
+    world
+        .get_mut::<Mind>(deaf)
+        .unwrap()
+        .thinks
+        .waits(true, false);
     let hero = world.spawn(Body::standing()).id();
     for (creature, to) in [
         (moving, Vec3::new(110.0, 0.0, 0.0)),
         (near, Vec3::new(110.0, 0.0, -30.0)),
         (far, Vec3::new(131.0, 0.0, 0.0)),
+        (deaf, Vec3::new(131.0, 0.0, 0.0)),
         (hero, Vec3::new(131.0, 0.0, 0.0)),
     ] {
         world.write_message(Push { creature, to });
@@ -214,7 +221,12 @@ fn a_pushed_creature_walks_back_moving_or_far_and_turns_standing_near() {
     assert!(turned.angle_between(crate::hero::facing(Vec3::new(10.0, 0.0, -30.0))) < 1e-4);
     let walk = world.get::<Walk>(far).unwrap();
     assert!(!walk.runs() && walk.is_backwards());
-    // The player's hero takes none.
+    // A deaf one, as a waiting one, and the player's hero take none.
+    assert!(world.get::<Walk>(deaf).is_none());
+    assert_eq!(
+        world.get::<Transform>(deaf).unwrap().rotation,
+        Quat::IDENTITY
+    );
     assert!(world.get::<Walk>(hero).is_none());
 }
 

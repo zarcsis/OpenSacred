@@ -533,7 +533,7 @@ pub struct Push {
 
 /// Each creature pushed ([`Push`]) takes its order to walk as the creatures' handler takes the
 /// event 4 (`0x52EE60`–`0x52F201`; docs/re/ai.md, "An order to walk: the event 4", #4156): one
-/// making an art that bars walks drops it (`0x52EE6B`); one that moves, or whose point lies
+/// making an art that bars walks, or deaf (`+0x200` bit `0x10`), drops it (`0x52EE6B`); one that moves, or whose point lies
 /// farther than 30 from it along an axis, its strike or its art cut off, walks there backwards
 /// (the walk's mode `0x11`, `0x4F4F88`) at the gait it had, its fight given up until its walk
 /// ends and its fight takes its target again ([`pursue`]); a nearer one that stands or strikes
@@ -567,8 +567,8 @@ fn take_pushes(
             );
             continue;
         };
-        if makes.is_some_and(crate::creature_arts::Makes::bars_walks) {
-            debug!("ai: {}'s art drops its push", push.creature);
+        if makes.is_some_and(crate::creature_arts::Makes::bars_walks) || mind.thinks.deaf() {
+            debug!("ai: {} drops its push", push.creature);
             continue;
         }
         let here = transform.translation;
@@ -1530,8 +1530,14 @@ fn think(
                 .insert(crate::npcs::ScriptClip::fidget(slot));
         }
     }
+    // A step or a walk home is the event 4, which a deaf one drops, its home moved all the same
+    // (`0x52EE6B`, `0x54F772`–`0x54F7F4`; docs/re/ai.md, "The bit `0x10` of `+0x200`").
     for (entity, target) in steps {
         if let Ok((_, _, way, mind, ..)) = creatures.get(entity) {
+            if mind.thinks.deaf() {
+                debug!("ai: {entity} is deaf to its step");
+                continue;
+            }
             commands
                 .entity(entity)
                 .insert(walk(target, mind.speed, way));
@@ -3251,7 +3257,8 @@ fn danger(here: Vec3, hostiles: &[Vec3], rng: &mut Rng) -> Option<Vec3> {
 /// state 0 (`Walk::is_idle`). A script's walk, the original's `NPC_Goto`, stops at the hero
 /// instead, whom the step's test does not let it pass (#977). The original's look stops such a
 /// creature and uses its point for nothing (docs/decisions/ai.md, "Creature walking by the
-/// standing hero steps aside").
+/// standing hero steps aside"); a deaf one drops that stop, the event 4 (`0x52EE6B`), and walks
+/// on.
 fn aside(
     mut commands: Commands,
     mut minds: ResMut<Minds>,
@@ -3266,7 +3273,7 @@ fn aside(
     };
     let hero = hero.translation;
     for (entity, transform, way, mind, walk) in &creatures {
-        if walk.is_idle() {
+        if walk.is_idle() || mind.thinks.deaf() {
             continue;
         }
         let here = transform.translation;
@@ -3430,15 +3437,21 @@ fn behave(
     } else {
         [Vec::new(), Vec::new(), Vec::new()]
     };
-    // The partners' places, whether they walk, and whether they are traders.
-    let followed: std::collections::HashMap<Entity, (Vec3, bool, bool)> = creatures
+    // The partners' places, whether they walk, whether they are traders, and whether they are
+    // deaf.
+    let followed: std::collections::HashMap<Entity, (Vec3, bool, bool, bool)> = creatures
         .iter()
         .filter_map(|(_, _, _, mind, _)| mind.partner)
         .filter_map(|partner| {
             let (_, transform, _, mind, walk) = creatures.get(partner).ok()?;
             Some((
                 partner,
-                (transform.translation, walk.is_some(), mind.trader),
+                (
+                    transform.translation,
+                    walk.is_some(),
+                    mind.trader,
+                    mind.thinks.deaf(),
+                ),
             ))
         })
         .collect();
@@ -3592,11 +3605,11 @@ fn behave(
             // A child follows the hero only while it stands on a settlement's ground.
             let after_hero = partner == the_hero;
             let found = if after_hero {
-                in_settlement.then_some((hero, false, false))
+                in_settlement.then_some((hero, false, false, false))
             } else {
                 followed.get(&partner).copied()
             };
-            let Some((at, partner_walks, partner_trades)) = found else {
+            let Some((at, partner_walks, partner_trades, partner_deaf)) = found else {
                 mind.partner = None;
                 continue;
             };
@@ -3633,9 +3646,13 @@ fn behave(
                         mind.activity = mind.talks_of(&mut minds.rng);
                         turns.push((entity, at));
                         if !partner_trades {
-                            turns.push((partner, here));
+                            // A deaf partner is neither turned nor stopped (`0x4FC5CB`, the
+                            // mask `0x490`).
+                            if !partner_deaf {
+                                turns.push((partner, here));
+                            }
                             doings.push((partner, activity::LISTENS));
-                            if partner_walks {
+                            if partner_walks && !partner_deaf {
                                 stops.push(partner);
                             }
                         }

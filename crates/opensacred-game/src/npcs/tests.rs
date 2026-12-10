@@ -3168,8 +3168,8 @@ fn a_queued_entry_done_with_more_waiting_ends_its_creatures_fight() {
     assert!(app.world().get::<ScriptQueue>(guard).is_none());
 }
 
-/// A creature waiting on a `Wait` while another lives (#3253): it leaves its fight and is
-/// deaf to its foes until the wait ends.
+/// A creature waiting on a `Wait` while another lives (#3253): it leaves its fight, and is deaf
+/// to its foes from its next tick until the wait ends.
 #[test]
 fn a_creature_waiting_in_its_queue_is_deaf_until_its_wait_ends() {
     let mut tick = WorldTick::default();
@@ -3207,6 +3207,9 @@ fn a_creature_waiting_in_its_queue_is_deaf_until_its_wait_ends() {
         .id();
     app.update();
     let thinks = |app: &App| app.world().get::<ai::Mind>(waiter).unwrap().thinks.clone();
+    // Its first tick stops its fight, the stop leaving it to hear; the next finds it idle.
+    assert!(!thinks(&app).deaf() && !thinks(&app).fighting());
+    app.update();
     assert!(thinks(&app).deaf() && !thinks(&app).fighting());
     // Mona gone, the wait ends, and it hears its foes again.
     app.world_mut().despawn(mona);

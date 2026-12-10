@@ -118,16 +118,18 @@ Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`)
   - the riding test above, and none of the horse's `+0x1F4` bits `0xF0`; a failure plays the sound (9, `0x26`) and stops;
   - the point to mount from, by the horse (`0x59A3E0`), on no cell of the nibbles 3 or 5 to 10 (teleports, stairs, entrances and exits).
 - The approach (the sub-state 4): the clicker walks to the point; a player whose point has not moved in more than 3 tries nudges the horse aside, the event 4 to a point within ±50 of it.
+  While the clicker is beyond the reach below or walks, a horse of `+0x200` bit `0x10` or bit 8, being mounted, left or ridden, stops it (`0x53D303`–`0x53D316`).
   Within 25 (a player) or 120 (an NPC): both take `+0x200` bit `0x10`, the clicker bit 4 too, is taken out of the world, put on the point, turned to its heading, and plays the slot 165 at the rate 1.0.
   With `Settings.cfg`'s `PICKUPANIM` off (`0x81A690`; on by default) there is no clip and the mount ends at once, as does the dismount.
   An NPC whose horse lies beyond 261, no living hero hostile to it, mounts at once.
 - At the clip's end, the horse alive and free: the owners linked both ways, the rider out of the world, `sdk_EQUIP(18)` each to the other, and the rider's bone `Bip01` attached to the horse's `horse_bone` (`0x555300(18)`, Granny's `AttachSequence`); the rider takes the horse's sector, place and floor and plays the slot 169 where his model has it, else 166, at once.
   For the local hero the engine's event of kind 1 with the horse's id passes the control to the horse (**hypothesis** for its handler); then the sound (9, `0x84`, 1, the horse), the stats made again (`0x5796A0`), the horse's bit 8 set.
+  The end clears both bits `0x10` (`0x53DC4F`, `0x53DC76`; an NPC's state 12 at `0x4ED3E8`, `0x4ED40F`), so that neither the rider nor the horse holds it while riding.
 - **Seen** 2026-11-08 in the original, beside the Seraphim in the starting chapel: a click on a horse that the driver spawned mounted her at once, on its floor too; the portraits' column showed the horse's button and the mount's bar.
 
 ## Getting off and being thrown off
 
-- Shift with a left click on one's own horse standing sends the rider the event `0x101` (taken as 7, `0x6172C0`), the dismount (the sub-state 5): the control back for the local player, the attachment undone, the rider put down by the horse (`0x59A3E0`) or at his own place where that cell may not be walked on, on the horse's floor; slot 18 emptied on both, the override ended, the bits cleared, the stats made again; with `PICKUPANIM` the rider plays 167, or 168 below 1 health, then the sound (9, `0x84`, 0, the horse).
+- Shift with a left click on one's own horse standing sends the rider the event `0x101` (taken as 7, `0x6172C0` at `0x6175C2`), which a rider of `+0x200` bit `0x10` drops (`0x52FB7B`), as in a cast before its act (docs/re/ai.md, "The bit `0x10` of `+0x200`"); else it is the dismount (the sub-state 5): the control back for the local player, the attachment undone, the rider put down by the horse (`0x59A3E0`) or at his own place where that cell may not be walked on, on the horse's floor; slot 18 emptied on both, the override ended, the bits cleared, the stats made again; with `PICKUPANIM` the rider plays 167, or 168 below 1 health, then the sound (9, `0x84`, 0, the horse).
 - Thrown off:
   - the horse's death, as it plays the slot 173, throws its rider down beside it, standing where alive (`0x53ECA0`, `0x551E40`);
   - the rider's death detaches him, slot 18 emptied on both, and he plays 168, else 173;
@@ -136,6 +138,8 @@ Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`)
   - a lethal blow on a rider (`0x56F8DB`) leaves him 1 health and kills his horse instead (**seen** 2026-11-23, below);
   - a script's `Morph` of a ridden horse.
 - The creatures' update (`0x5375C0`) puts a rider whose horse no longer exists back into the world, and one whose horse is dead on his feet, the owners unlinked (the horse lost), the local player's interface told.
+  The second is `0x52D610` (at `0x537C1C`), for a rider out of the world whose `+0x1EC` names a creature in the AI's state 9, in the action 6 or of the health 0, and not of `+0x14` bit `0x2000000`; it clears both bits `0x10` (`0x52D773`).
+  A creature in the world whose `+0x1EC` names a horse or the type 1879 is seated on it again by `0x52D7A0` (at `0x537DA9`): the horse takes bit 8 and loses `0x10`, the rider takes bit 4 and ends without `0x10` (`0x52D8B9`–`0x52D8EE`; the rest of it not read).
 
 ## The control and the gait
 
@@ -358,7 +362,7 @@ Read 2026-11-08 for #2288 in the code (**confirmed** where not marked), and seen
 ## Open
 
 - The engine event of kind 1's handler, and whether the camera follows the controlled horse.
-- `0x52D7A0` and `0x52D610`, which the creatures' update calls for a rider and his horse.
+- What else `0x52D7A0` and `0x52D610` do beyond their tests and bits ("Getting off and being thrown off").
 - The word `+0x94` and the table `0xAAD29C` that refuse a horse; `+0x263` and `+0x13C` 1234.
 - Where a horse stands after a load, and what becomes of an unregistered one.
 - A guard's choice of a ridden horse for its nearest foe, not seen ("Health, harm and death", "What strikes a ridden horse"); how much of its rider's experience a horse takes.

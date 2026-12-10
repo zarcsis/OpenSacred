@@ -212,7 +212,7 @@ phrasing docs/decisions/fight.md 1
 phrasing docs/decisions/interface.md 7
 phrasing docs/decisions/netscript.md 1
 phrasing docs/decisions/spawning.md 4
-phrasing docs/re/ai.md 329
+phrasing docs/re/ai.md 328
 phrasing docs/re/arts.md 408
 phrasing docs/re/blacksmith.md 19
 phrasing docs/re/character.md 29
@@ -399,7 +399,7 @@ size crates/opensacred-rules/src/minds/tests.rs 1
 size crates/opensacred-rules/src/particles.rs 1
 size crates/opensacred-rules/src/particles/tests.rs 1
 seen docs/re/ai.md 125
-seen docs/re/arts.md 203
+seen docs/re/arts.md 202
 seen docs/re/blacksmith.md 15
 seen docs/re/character.md 15
 seen docs/re/containers.md 33

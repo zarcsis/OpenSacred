@@ -125,14 +125,20 @@ Nothing of the emergence clears the tag's `+0x200` bit `0x10` again (**confirmed
 - the stop that the record calls right after its store (`0x54E6D0` at `0x4833C9`) does nothing to a creature in the action 0 and the AI's state 0, as a new one stands;
 - the clip's end in the standing action sets the type 53's side, flags' bit 0 and sub-state 0 (`0x544EAE` to `0x544EEA`), and another type's sub-state 1 and standing clip (the end at `0x54524C`), neither touching `+0x200`;
 - the standing action's clear at each tick where the AI's state is 0 and its own sub-state and the AI's are below 2 (`0x544917`–`0x544948`) takes off the bits `0x400` and `0x80` of a creature above the id 16, and `0x10` with them only for a player's hero or a creature that one leads (`+0x251` from 1 to 16);
-- the AI's state 0 (`0x542B20`), the melee's state 4 (`0x4E0300`) and its action 3 (`0x4E4CF0`) write no `0x10` off, but for the melee's reset of a creature found dead in the fight (`0x4E034D`), as the fight at range's (`0x4DC01F`).
-So the emerged creature keeps the bit after its clip until a clear that comes of something else:
+- the AI's state 0 (`0x542B20`), the melee's state 4 (`0x4E0300`) and its action 3 (`0x4E4CF0`) write no `0x10` off, but for the reset of a fighter found not alive, its action 6 or its health 0, at the melee's tick (`0x4E034D`) or the fight at range's (`0x4DC01F`).
+So the emerged creature keeps the bit after its clip until one of the clears of docs/re/ai.md, "The bit `0x10` of `+0x200`".
+The release's emerging creatures, the types 53 and 185 (20 and 9 `CreateNPC`s with `0x8D`), meet these of them:
 - the act of a cast of its own, whose action 4 sets the bit too and whose executor clears it (`0x5293E4` calling `0x4FC8E0` with the mask `0x10`, the store at `0x4FC8EE`; docs/re/ai.md, "The creatures' spells");
-- the stop `0x54E6D0` where it is in an action or an AI's state other than 0 (a knock-back's, a stun's, a script's);
-- the end of an art by its executor or the combos' runner (docs/re/arts.md, "Which arts end at their act");
-- the walk's state 2 where the creature has no model (`0x4EE030`'s last reset), or the talk's start (`0x54CBB0` with its third argument 1);
+- the stop `0x54E6D0` where it is in an action or an AI's state other than 0 and of a health of 2 or more, a knock-back's or a stun's in its fight (docs/re/arts.md, "The kicks"), and not in its clip, where it stands in the action 0 and the AI's state 0;
 - the end of a script's `Wait` queued on it, of any condition but `0x58`, whatever set the bit (docs/re/netscript.md, "The other kinds, the waits and the cinema"), as the add-on's demon 185 loses it (above).
-Meanwhile it has what the bit gives (docs/re/arts.md, "A walk while an art plays"; docs/re/netscript.md, "The take-up"): among it, it ignores the event `0x100` (docs/re/ai.md, "Foes among the creatures").
+They meet none of the others (**confirmed** by code and by the scripts):
+- an art's end and a combo's step: both types fight by their fight's specials' casts, the AI's state 6, and make no weapon art (docs/re/ai.md, "The creatures' spells");
+- the walk's state 2's reset, which wants a model not loaded or a type of the category `0x20`, where an emerging creature plays its clip by its model and takes the state 2 by no behaviour of its flags word (`0x80001`, `0x80000`) and by no event 4, which it drops (**hypothesis** for a model unloaded far from the hero);
+- the talk's start of the mode 1, which `NPC_TalkTo` gives its first creature: the release's one record of two names names quest 2002's giver (docs/re/netscript.md, "Other records");
+- the talk's end, the townsfolk's stop and the horses' ends, which want a dialogue, the townsfolk's flags or a mount;
+- the fights' resets, which come with its death (**hypothesis**: a death that sets the AI's state 9 first, as a strike's does, leaves no fighter for them).
+Meanwhile it takes none of the orders and reactions of docs/re/ai.md, "The bit `0x10` of `+0x200`".
+Among them it ignores the event `0x100` of an alarm or of a script's `Attack` without an art, drops a walk of the event 4 (`NPC_Goto` outside the anim mode, the idle step) and an order of the event `0x105` (a script's `Attack` with an art), and does not part.
 A strike at it is resolved as ever and takes its health, the resolution (`0x56B130`) reading no bit `0x10`, while its handler of the strike returns at its test of the bit (`0x534FB2`), with no reaction and no tail ("A strike at a holder of the bit `0x10`").
 **Seen** for quest 74's demon in four runs, the hero beside it (docs/re/evidence/fight.md, "Sides: quest 74's demon's emerging bit through its fight"):
 - it held the bit through its clip and into its fight: the melee's state (the AI's state 4), which it took at a tick 0.32 to 0.43 s after the clip's end, ran with the bit set, and it came on and struck the hero with it, seven of its strikes resolved at her in one run;

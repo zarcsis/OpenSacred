@@ -391,8 +391,8 @@ fn foe_look(holds: Option<&Holds>, by_night: bool) -> Look {
 }
 
 /// The cursor over a creature that is no foe, by its trades (`+0x200`) and whether it has a
-/// dialogue, in the original's order: the merchants, the combat masters, the smiths, the horse
-/// trader, then the speech bubble.
+/// dialogue it may be spoken to in now, in the original's order: the merchants, the combat
+/// masters, the smiths, the horse trader, then the speech bubble.
 fn creature_look(trades: u32, dialogue: bool) -> Option<Look> {
     [
         (quests::MERCHANT, Look::Merchant),
@@ -536,8 +536,11 @@ fn choose(
             };
             let creature_look =
                 |(entity, mind, talk, trades): (Entity, &Mind, Option<&Talk>, Option<&Trades>)| {
-                    let dialogue = crate::talk::dialogue_of(talk, mind, npcs.as_deref()).is_some()
-                        || (crate::talk::generic(talk, mind) && lines.line(entity, mind).is_some());
+                    // None over a deaf one (`+0x200` bit `0x10`, `0x612692`).
+                    let dialogue = !mind.thinks.deaf()
+                        && (crate::talk::dialogue_of(talk, mind, npcs.as_deref()).is_some()
+                            || (crate::talk::generic(talk, mind)
+                                && lines.line(entity, mind).is_some()));
                     creature_look(trades.map_or(0, |trades| trades.0), dialogue)
                 };
             let foe = foe_under.map(|_| foe_look(holding.map(|holding| &holding.0), by_night));

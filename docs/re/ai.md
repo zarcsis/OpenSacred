@@ -104,7 +104,7 @@ The event carries its sender (`+8`), a mode (`+0x14`), a point (`+0x18`, `+0x1C`
 Its senders: the hero's click on the ground (the sender 0, the mode 2 and the walk's mode 0, **seen**; docs/re/movement.md, "The hero's orders and its stop"), the idle action's steps ("The idle action"), the look's stop (the mode 0, "Dormant and awake"), the scripts' and the quests' walks, and the push of the heroes' class (the mode 1 and the walk's mode `0x11`, docs/re/fight.md, "Stepping off its target").
 The case takes it in this order:
 
-1. A creature of `+0x200` bit `0x10`, making an art that bars a walk, drops it (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays"); so does a player's hero (an id up to 16) in the AI's state 10, a talk, or in the action 7 (`0x52EE73`–`0x52EE8A`).
+1. A creature of `+0x200` bit `0x10`, whatever set it, drops it (`0x52EE6B`; "The bit `0x10` of `+0x200`"; docs/re/arts.md, "A walk while an art plays"); so does a player's hero (an id up to 16) in the AI's state 10, a talk, or in the action 7 (`0x52EE73`–`0x52EE8A`).
 2. With Ctrl held (the key's state read at `0x52EE92`, whoever sent the event), a player's hero takes the AI's state 4 at the point, or 8 with a ranged weapon in a hand or a bit of `+0x200` `0x600000` (`0x52EEA1`–`0x52EF16`; docs/re/fight.md, "The hero's attack"), and nothing more; another creature in the world (`+0x14` bit 2 clear) whose `+0x1EC` names a creature that is no horse (`0x4266F0`), a ridden horse its rider, hands the event on to that creature (`0x52EF1B`–`0x52EF82`).
    Without Ctrl, a rider (`+0x14` bit 2 set) whose `+0x1EC` names a horse or the type 1879 (`0x757`) hands it on to that one (`0x52EF87`–`0x52EFE9`), so that a click walks a ridden horse (docs/re/horses.md, "The control and the gait").
    An event handed on is the other creature's alone.
@@ -514,6 +514,95 @@ The creatures of hostile sides (docs/re/fight.md, "Sides") fight one another by 
   `sdk_WAKE`'s other callers are a dialogue's (`0x461DE6`), the hiring and the companions' (`0x54CFD6`, `0x54D0BB`, `0x52E7F8`, `0x53043B`), a partner's (`0x535FAD`), the risen dead's (`0x53ECA0`) and the giant spider's young (`0x4E58E4`).
   Their group's alarm wakes them (**confirmed** in the original 2026-10-23 by a probe of `sdk_WAKE` with backtraces: the bears all woken in one frame about 0.3 s after the hero's look woke the boss, from `0x46B336` in `0x46AE70`): the start script's `CreateNPC` puts them in one group by its tag `0x11` and its number (`0x483A46`, `0x4A9EF0`, the switch of its tags at `0x4826CA`), so the boss's first strike at one of them wakes the others, which take their guards' behaviour.
 
+## The bit `0x10` of `+0x200`
+
+**Confirmed** by code unless marked otherwise: a scan of `Sacred.exe` for every test, store and mask of the bit in `+0x200`, each place read.
+The bit marks a creature in a doing that orders and reactions must not cut: an art, a cast before its act, a talk, a script's `Wait`, the emergence of `CreateNPC`'s tag `0x8D` (docs/re/fight.md, "Sides"), a mount's or a dismount's clip, a script's carry.
+A creature that holds it is "a holder" below.
+
+### What a holder does not take
+
+| What | Its test | What the holder does not take |
+|---|---|---|
+| the event 4, an order to walk | `0x52EE6B` | any walk so ordered: the player's click, `NPC_Goto` outside the anim mode, the idle action's step, the look's stop of the mode 0, the heroes' push ("An order to walk: the event 4") |
+| the event 7, the left click's order | `0x52FB88`–`0x52FB9A` | the attack, talk, pick-up or mount that the click orders, and `ActObj`'s mount; one of `+0x1F4` bit `0x2000` takes it ("The kept body's bit") |
+| the event `0x100`, a foe | `0x52FA63` | a foe from a group's alarm, a guard's search, a cast's end, an art's end or a script's `Attack` without an art ("Foes among the creatures") |
+| the event `0x101`, the dismount | `0x52FB7B` | the dismount of Shift with a left click on its own horse (docs/re/horses.md, "Getting off and being thrown off") |
+| the event `0x105`, an art's or a spell's order | `0x52FDFE` | every such order, whoever sends it ("The orders of `0x105`" below) |
+| the strike's event 5 | `0x534FAB` | the reaction and the tail, the damage taken all the same (docs/re/fight.md, "A strike at a holder of the bit `0x10`") |
+| the parting | `0x545502` | the walk off a shared cell ("The peaceful creatures' behaviours") |
+| a townsperson's meeting | `0x4FC5CB`, the mask `0x490` | the stop and the turn toward the townsperson that meets it ("Partners") |
+| a mount's approach | `0x53D303` | a horse holding the bit, or ridden, stops the one that comes at it from beyond the mount's reach or walking (docs/re/horses.md, "Mounting") |
+| the dialogue's cursor | `0x612692` | the speech bubble over it (docs/re/cursor.md) |
+
+- The event 7's case is the event `0x101`'s too, which falls into it once its own test has passed (`0x52FB88`): with Ctrl the order's attack, without it the AI's state 1 toward the event's target (docs/re/netscript.md, "The talk's start").
+- The test of the bit in the walk's case for a rider (`0x52F004`) never holds, a holder having dropped the event at `0x52EE6B` before it.
+
+### What a holder does
+
+- Its AI's idle state (`0x542B20`) reads no bit: it looks, wakes, takes its target and comes at it by its fight's states, which write the AI's state and the moving action themselves (**seen** for quest 74's demon, docs/re/fight.md, "Sides").
+- The fight's specials write the AI's state 6 or 11 and the order block themselves ("The creatures' spells"), so a holder casts and makes its own arts.
+- Its idle action (`0x54EA30`) reads no bit: it raises its group's alarm and fidgets in one case of ten ("The idle action").
+- The idle action's step is the event 4, which it drops; an `Enter` function's creature has its home moved all the same, its home written before the send (`0x54F772`–`0x54F778`, the send at `0x54F7F4`; a group's at `0x54F415`–`0x54F430`, the sends at `0x54F712`).
+- `NPC_Goto` under the anim mode queues a walk (the kind 1, `0x59A885`) that writes the AI's state 2 and the moving action itself, with no event, so that a holder takes it (docs/re/netscript.md, "The anim mode and the creatures' queues").
+- The behaviours (`0x4EE030`, `0x4EF150`) read no bit but at the townsfolk's meeting above.
+- A player's horse whose rider (`+0x1EC`, an id from 1 to 16) holds no bit loses its own bits `0x490` at each tick that its standing action finds it idle (`0x544992`–`0x5449AA`).
+
+### The orders of `0x105`
+
+Every order of an art or a spell through the event `0x105` reaches the creatures' handler (`0x52E590`, the case `0x52FDE8`), which drops it alike for any holder:
+
+- the engine's right button (`0x6172C0` at `0x617C2C`; docs/re/arts.md, "The right button");
+- the engine's frame (`0x6105B0` at `0x610C27`, from `0x610380`; **hypothesis**: the right button held);
+- an interface window's (`0x6D60E0` at `0x6D63AF`, not read);
+- a hero's combo, its first step from the idle state (`0x542B61`) and its next ones from the combos' runner (`0x4FE870` at `0x4FEFF9`), which first clears the bit itself (`0x4FEF9E`; docs/re/arts.md, "A hero's combos");
+- the art chooser of a creature of `+0x200` bit `0x40` (`0x5481F0`, docs/re/arts.md, "An art in a strike"), called from the strike's handler past its test of the bit (`0x535B9C`) and from the hero's look (`0x548048`, `0x54805B`);
+- a script's `Attack` with an art, outside the anim mode at once (`0x4A3F9A`) and under it by its queue's step (`0x59E3D6`, the send at `0x59E66F`; docs/re/netscript.md, "The other kinds, the waits and the cinema").
+
+The step of a queued `Attack` sends once and ends at the next tick where the AI's state is neither 6 nor 11 and the action not 4 (`0x59E573`–`0x59F2AA`), so that under the bit the entry ends with nothing done.
+A player's hero (an id up to 16) also drops the event in the AI's state 6 or 11 (`0x52FDE8`–`0x52FDF8`).
+No creature's own fight sends it: the fight's specials (`0x4D4E50`), the melee's approach (`0x4E1FDE`), the followers' healer (`0x4EF4E3`, `0x4F3F0F`) and the Dwarf's end (`0x514958`, the state 11) write the AI's state 6 or 11 themselves ("The creatures' spells").
+
+### What sets it
+
+| Setter | Where | On whom |
+|---|---|---|
+| an art, at its first run or at its act | the classes' executors (docs/re/arts.md, "A walk while an art plays") | its maker |
+| a cast's action 4 | `0x51D3E9`, `0x51D420` | the caster, and the horse it rides |
+| `CreateNPC`'s tag `0x8D` | `0x4833B1` | the creature made (docs/re/fight.md, "Sides") |
+| a `Wait` of the conditions `0x58` to `0x5C` | `0x59CACE`, `0x59CC25`, `0x59CCB1`, at each tick that its condition holds | the waiting creature (docs/re/netscript.md, "The other kinds, the waits and the cinema") |
+| a talk's start (`0x54CBB0`) of the mode 2, or of a mode other than 1 and 2 | `0x54CC65`, `0x54CCA5` | the hero of a `Popup`, the second creature of `NPC_TalkTo` |
+| the talk's handler (`0x52AB70`) | `0x52BB18`, `0x52BD53`, `0x52BD94`, `0x52BEC4`, `0x52C711`, `0x52C74B` | the talker and the one talked to (docs/re/netscript.md, "The talk's start") |
+| a mount's clip | `0x53D1FE`, `0x53D20D` (the AI's state 1); `0x4ED740`, `0x4ED75A` (an NPC's state 12) | the rider and the horse |
+| a dismount's clip | `0x53AD4D`, `0x53AD5E` (the AI's state 1); `0x4EC6CB`, `0x4EC6DC` (the state 12) | the rider and the horse |
+| a script's carry, the slot 255 | `0x59E253` | the carrier (docs/re/netscript.md, "The other kinds, the waits and the cinema") |
+| the network's events `0x207` and `0x209` | `0x53658D`; `0x536677`, `0x536685` | **hypothesis**: another player's creature, its cast and its mount |
+
+The re-seat of a rider on its horse (`0x52D7A0`, called by the creatures' update at `0x537DA9`) sets it on the rider and clears it again at once (`0x52D8D1`–`0x52D8E9`).
+
+### What clears it
+
+| Clear | Where | When |
+|---|---|---|
+| the stop `0x54E6D0` | `0x54E788` | a creature in an action or an AI's state other than 0 and of a health of 2 or more: a knock-back, a stun, a `Wait`'s tick, a script's stop |
+| an art's end | the executors' sub-state 2 (`0x4FF257`, `0x50E8B9`, `0x51494D` through `0x4FC8E0`) and their own ends (`0x50072A`, `0x5019BD`, `0x503AF9`, `0x504886`, `0x506961`, `0x50ADE3`, `0x50B6E4`, `0x50CE92`, `0x512A06`, `0x517212`, `0x5194A8`, `0x519B78`, `0x519EC0`, `0x51A7C7`) | its maker, at the art's end or its act (docs/re/arts.md, "Which arts end at their act") |
+| a combo's next step | `0x4FEF9E` | its maker, before the step's order (docs/re/arts.md, "A hero's combos") |
+| a cast's act | `0x5293E4` (through `0x4FC8E0`), `0x529430` | the caster, and the horse it rides ("The creatures' spells") |
+| a `Wait`'s end | `0x59CB56` and the others of docs/re/netscript.md, "The other kinds, the waits and the cinema" | any condition but `0x58` |
+| a talk's start of the mode 1 | `0x54CC08` | the first creature of `NPC_TalkTo` |
+| a talk's end | `0x52C2E6`, with the bit `0x80` | the talker (docs/re/netscript.md, "The dialogue's run") |
+| the event `0x10C` of the value 1 | `0x53051B`; `0x52E949` in the AI's state 9 | a creature in the talk's action 7, its sub-state then 2 |
+| the walk's state 2 | `0x4EE2B6`–`0x4EE2EF` | a creature whose model is not loaded (`0x44C320`) or whose type is of the category `0x20`, outside the sub-state 100: it takes the action 0, the AI's state 0 and the sub-state 0 |
+| a townsperson's stop | `0x4F31FA` | the roll of 10 to 25 ("The roll"), with `+0x261` 0 and the AI's state 0 |
+| the standing action | `0x544917`–`0x544948` | a player's hero, or a creature that one leads (`+0x251` from 1 to 16), idle; a player's horse whose rider holds no bit (above) |
+| the melee's and the fight at range's reset | `0x4E034D`–`0x4E039A`, `0x4DC01F`–`0x4DC06C` | a fighter found not alive (`0x549080`: its action 6 or its health 0) at its fight's tick, which takes the action 0 and the AI's state 0; in a network game one simulated here alone |
+| a mount's end | `0x53DC4F`, `0x53DC76`; `0x4ED3E8`, `0x4ED40F`; `0x52D8BF`, `0x52D8E9` | the horse and the rider, so that neither holds it while riding (docs/re/horses.md, "Mounting") |
+| a dismount's end or a throw-off | `0x52D773`, `0x544F3C`–`0x545081`, `0x53DD6F`–`0x53E27E`, `0x4ED95A`, `0x4ED9B3`, `0x4E8F57`, `0x550455`, `0x55200E`, `0x552209`, `0x56E5BA`, `0x53F192`–`0x53FA2D`, `0x5FC07A`, `0x4A1792` | the rider (with bit 4) and the horse (with bit 8) |
+| the network's events `0x209` and `0x20A` | `0x536761`, `0x53676F`; `0x5367EA`, `0x53680D` | **hypothesis**: another player's mount and dismount |
+| a copy of the whole word | `0x493C87`, `0x493EFD` (a sector's kept record); `0x54B6F1` (a creature's stream) | the bit as the record or the stream holds it; the stream's other readers `0x54C06F` and `0x54C9EC` keep it as it stands (docs/re/spawning.md, "The sectors' functions") |
+
+A `Wait` of the conditions `0x58` to `0x5C` sets the bit and then stops its creature at a tick whose AI's state is not 0 (`0x59CCB8`), whose stop clears it again: between two ticks it holds the bit only from a tick that found it idle.
+
 ## A held creature
 
 Read 2026-11-24 for #3622 (**confirmed** by code, and **seen** where marked).
@@ -863,7 +952,7 @@ The flags word's `0x2000` is the tag `0x45` of `CreateNPC` and `SetNPCState` (do
 - the dead creature's state (`0x53ECA0`) tests it at each of its ticks of lying (`0x540081` to `0x54299D`), so that its body lies on, neither vanishing at its time nor taking any of the ends at once, and so makes no soul 780 as it would vanish (docs/re/fight.md, "The bodies' end");
 - the death of a creature of no most health does not burn it away (docs/re/fight.md, "Burning away");
 - the sector's exit (`0x4954C0` at `0x4956E8`) sends a creature that has neither a dialogue (`0x549920`) nor life (`0x549080`) to `0x4957AC` unless it holds the bit, with which it goes on to the tests of the marks that a living creature takes (docs/re/spawning.md, "The sectors' functions");
-- two cases of the creatures' events' handler branch on it (`0x52E64F`, past a dialogue's call where it holds the bit; `0x52FB91`, where a creature of `+0x200` bit `0x10` takes the case only with the bit; **hypothesis**: a kept body's talk and click, not read further);
+- two cases of the creatures' events' handler branch on it (`0x52E64F`, past a dialogue's call where it holds the bit, **hypothesis**: a kept body's talk, not read further; `0x52FB91`, where a creature of `+0x200` bit `0x10` takes the event 7, the left click's order, only with the bit, "The bit `0x10` of `+0x200`");
 - the scripts' writers of the word keep it as they write the rest (`0x4616A4`, `0x4AC2AF`: `(F & 0x2000) | new`), and so does the hire (`0x54D094`, `0xEFF62000`, above).
 So the bit is a body kept where it lies, its talk and its script with it, until a script lets it go; the quest 2101's five bodies are such (docs/re/netscript.md, its tags `0x45` and `0x80`).
 `opensacred-game` reads it as `opensacred_rules::undead::LIES_ON` (`bodies`, the held body; docs/re/fight.md); its hire (`followers::hire`) keeps it since #4279 with the other kept bits that the game reads (`minds::SIGHT`, `undead::RAISED_DEAD`, the parting's hold of `minds`; `opensacred_rules::minds::hired_flags`), as the original's hire; until #4279 it wrote `minds::FOLLOWS` alone and so dropped them, so that a hired creature made with `0x45`, as this master, would vanish dead in the game where no dialogue or script held its body, and lie on in the original (**hypothesis** for the master's death, which the probe did not see; the driver's `kill` takes hostile creatures alone).
@@ -900,7 +989,8 @@ Any other press with a potion held (the category 9) uses it (`0x54AA80`, the fol
 Read 2026-11-02 for #1844 in `Sacred.exe`, code only (Ghidra and byte scans of `.text`); **confirmed** by code unless marked otherwise.
 
 - A creature does not choose its spells from its arts' list, which `Creature.pak` leaves empty (docs/02 §6.2): the casters and their spells are compiled in by the creature's type.
-  `0x43C540` gives each type a mark, kept at `+0x25F` (the creature maker, `Morph`, the scripts' tag `0x73`; the whole table in `opensacred_rules::casts::mark`, #2547), and the fight's specials (`0x4D4E50`) switch on it, and inside it on the type, and order a cast by writing the AI's state 6 and its order block `+0x100`…`+0x13F` themselves; no code posts the event `0x105` to its own creature.
+  `0x43C540` gives each type a mark, kept at `+0x25F` (the creature maker, `Morph`, the scripts' tag `0x73`; the whole table in `opensacred_rules::casts::mark`, #2547), and the fight's specials (`0x4D4E50`) switch on it, and inside it on the type, and order a cast by writing the AI's state 6 and its order block `+0x100`…`+0x13F` themselves.
+  They never order it through the event `0x105` ("The orders of `0x105`").
   Every writer of the state 6 (a byte scan): 16 in `0x4D4E50`, one in the melee's approach (`0x4E1FDE`, the big demons) and the followers' healer (`0x4EF4E3`, `0x4F3F0F`).
 - The order block: `+0x100` the target, `+0x104` its sector's word, `+0x108`/`+0x10C` its place, `+0x114` its floor, `+0x110` whom it fights after the cast, `+0x120` the spell, `+0x13C` a variant (the magic skeletons' fireball); the state 6 (`0x51CFD0`) copies it into the action 4 (the spell, `0x51D150`), waits while that runs, and, as the action ends, sets the state 0, its sub-state 0, and sends the creature the event `0x100` against `+0x110` where that lives and is hostile and the caster is no player's hero (`+0x200` bit `0x40`, docs/re/motions.md, "The fight stance"; `0x51D041`–`0x51D076`); a refused cast ends the state 6 otherwise (docs/re/fight.md, "Across a building's levels").
 - The specials run from the melee (`0x4E0300`) alone, at each of its decisions (the sub-states 0 and 6) while the creature stands or walks; the ranged state 8 calls them for marks that cast nothing.
@@ -1026,8 +1116,8 @@ Read 2026-11-02 for #1844 in `Sacred.exe`, code only (Ghidra and byte scans of `
 - The cast is the hero's path: the action 4 (`0x51D150`), the cast `0x51E110`, whose launch-type test (`0x51D840`) runs for every creature in the single player's game, so that a creature's cast is refused as the hero's is (a hold not cast again on a held hero, the stone and the cage refused on a target above `0.4·caster's level + 5L`); the clip by spell and type (`0x522030`: 163 for 1, 2, 4, 16, 18, 27, 35; 160 for 3, 8, 14, 42; 155 for 5, 29, 33, 37, 41, 58, 59, 61, 64, 65; 164 for 6; 161 for 7, 12, 36; 156 for 11, 55; 158 for 13, 28, 40, 56, 66; 154 for 15, 23, 43, 52, 57, 60, 62, 63, 67, 69 to 72; 157 for 17, 20 to 22, 25, 26, 30 to 32, 34; 159 for 19, 39; 162 for 24, 38; 144 for 49, 145 for 50, 84 for 53; the ice elf and its champion (140, 146) 147 for 13, 15, 22, the ice druid 154 for 17, Anducar's demon 154 for 26, Anducar and his demon always 154, the dragons always 81), played at the creature's cast speed (stats `+0x3E`) times its time factor; the act at the spell's share of the clip (docs/re/arts.md, "The spells' cast").
 - The spell's level for a creature lacking it is `⌊level/5⌋ + 1`, ×1.4 for a boss and ×1.2 for a champion (`0x580A10`); its objects' damage is multiplied by `MagieAll` at `5L − 2` (`0x56A800`: 0.60 at L 1, 0.79 at L 5, toward 0.76 above), and they strike what is hostile to the caster.
   The spells 43 (a dead monster hostile to the hero raised whole), 49, 50, 52, 53 and 69 to 72 are the creatures' own (docs/re/arts.md, "The creatures' own spells").
-- The cast sets the caster's `+0x200` bit `0x10`, under which it takes no event `0x100`, and the state 6's own `0x100` after it is then ignored; what clears the bit for an ordinary creature is not read (**hypothesis**: it takes up its fight again by its idle state's next look, `0x54427A`).
-  Read 2026-11-10 (#2461, probes on the 253 stores to `+0x200`): the spells' executor clears it at the cast's end (`0x5293E4` calls `0x4FC8E0(0x10)`, the store at `0x4FC8EE`), and each cast sets it again in the action 4 (`0x51D3E9`); while it holds, the creature ignores the events `0x100` and `0x101` (`0x52FA63`, `0x52FB7B`) and still attacks by its idle look.
+- The cast's action 4 sets the caster's `+0x200` bit `0x10` (`0x51D3E9`), and the spells' executor clears it at the cast's act (`0x5293E4` calls `0x4FC8E0(0x10)`, the store at `0x4FC8EE`), before the state 6's own event `0x100` at the action's end, which the caster so takes.
+  While it holds, the caster takes none of the orders and reactions of "The bit `0x10` of `+0x200`", and still attacks by its idle look.
 - Which casters' models lack their spells' clips, and what their casts then play: docs/re/motions.md, "Where the model lacks the slot" (#3315).
 - Not read: the float parts of the boss's scaling in `0x51D840`.
   An ordinary creature's `+0x3E` starts at 120 (docs/re/movement.md, "The speed").
@@ -1352,6 +1442,7 @@ Of the spider's leap ("The other marks", `0x40`): whether a spider over a ground
 Of the dark elves' and 701's orders ("The other marks", `0x1FF`, `0x1FE`): who writes the order's point `+0x108`, `+0x10C` that a dark elf's trap flies to, seen on its own target's cell; what the melee strikes by after the art; and a 701 fighting another than the hero, which no run has shown.
 Of the ticks before a fight acts (#4300): the order of the creatures' updates in a tick, seen from the highest id down, which decides whether an alarm's member or a struck creature acts one tick or two after its sender.
 Of the stand count's stores: why the mark 1's first roll (`0x4D5462`–`0x4D5487`) took an orc shaman 118 off the hero hand to hand while an immortal goblin warrior struck her from 53, as though the hero's list held one creature or the shaman headed it (docs/re/evidence/ai.md, "The stands after a decision of the sub-state 0").
+Of the bit `0x10` ("The bit `0x10` of `+0x200`"): what the engine's frame (`0x610380`) and the interface window `0x6D60E0` send `0x105` for, whom the network's events `0x207`, `0x209` and `0x20A` reach, and whether anything leaves a fighter at the health 0 or in the action 6 outside the AI's state 9, for the fights' resets to clear it.
 What a hold's factor of 0 does to a wild animal's flight ("The peaceful creatures' behaviours"), the behaviours testing no factor: the moving action (`0x4F4770`) sets a clips' factor below 0.01 (`0x890F58`) back to 1 where the creature's list of effects holds no effect 15 (`0x4F4A44`–`0x4F4A80`), and multiplies a speed by the factor for its clips at `0x4F510F`, `0x4F551B`, `0x4F6DDC` and `0x4F761B`, so that an animal that a cage holds would flee at no pace while the hold lasts (**hypothesis**: what those products drive beyond the clips is not read, and a caged animal's flight has not been seen).
 
 ## In `opensacred-game`

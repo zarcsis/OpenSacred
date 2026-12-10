@@ -8149,7 +8149,10 @@ fn a_creature_waiting_in_its_queue_is_deaf_to_its_foes() {
     let mut guard = on_guard();
     guard.group = Some(7);
     assert!(guard.guards(here, at(100.0, 0.0)));
-    guard.waits(true);
+    // Its first tick stops its fight, the stop leaving it to hear; the next finds it idle.
+    guard.waits(true, false);
+    assert!(!guard.deaf() && !guard.fighting());
+    guard.waits(true, false);
     assert!(guard.deaf() && !guard.fighting());
     guard.active = true;
     assert!(!guard.guards(here, at(100.0, 0.0)));
@@ -8160,12 +8163,18 @@ fn a_creature_waiting_in_its_queue_is_deaf_to_its_foes() {
     for _ in 0..60 {
         assert!(guard.parts(here, (true, true), &mut rng).is_none());
     }
-    guard.waits(false);
+    guard.waits(false, false);
     assert!(!guard.deaf());
     assert!(guard.sent_at() && guard.fighting());
     // Hearing again leaves a fight it took up as it was.
-    guard.waits(false);
+    guard.waits(false, false);
     assert!(guard.fighting());
+    // One walking is stopped likewise, and deaf from its next tick.
+    let mut walker = on_guard();
+    walker.waits(true, true);
+    assert!(!walker.deaf());
+    walker.waits(true, false);
+    assert!(walker.deaf());
 }
 
 #[test]
@@ -8220,7 +8229,7 @@ fn the_groups_alarm_sends_its_hostile_idle_members_at_the_hero() {
     let mut to_door = member();
     to_door.to_door = true;
     let mut deaf = member();
-    deaf.waits(true);
+    deaf.waits(true, false);
     let mut friend = member();
     friend.turned = true;
     assert!(!friend.hostile());
