@@ -2055,9 +2055,9 @@ struct Clips {
     /// The clips of the slots that the scripts' `PlayAnim`s played, added to its graph as they
     /// come (#1277), each with its clip.
     scripted: HashMap<u16, (AnimationNodeIndex, Handle<AnimationClip>)>,
-    /// Its hit clip's node laid over the clip in play, added the first time it plays, apart
-    /// from the scripts' clips ([`hit_layer`], #3637), with its clip.
-    layered: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
+    /// Its hit clip's nodes laid over the clip in play, the first added the first time it plays,
+    /// apart from the scripts' clips ([`hit_layer`], #3637).
+    layered: Option<crate::hit_clips::HitNodes>,
 }
 
 impl Clips {
@@ -10461,8 +10461,16 @@ pub fn walk(
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Steered(pub Option<bool>);
 
+/// An NPC whose walk a far shot stopped (`hit_clips`), which stands blending over
+/// [`HALT_BLEND`].
+#[derive(Component)]
+pub(crate) struct Halted;
+
 /// How long a standing creature's clip blends into the next (`0x593320`).
 const BLEND: Duration = Duration::from_millis(150);
+/// How long the standing clip blends in where a far shot stops a walk, the blend that the stop
+/// asks of `0x593320` (`0x5358E0`–`0x53594E`).
+const HALT_BLEND: Duration = Duration::from_millis(200);
 
 /// The speed of a put back body's dying clip, which it runs through in a frame (#2457): a frame of
 /// 1/60 s runs 16 s of it, more than any dying clip lasts.
@@ -10474,9 +10482,10 @@ const STANCE_WITHIN: f32 = 550.0;
 /// Puts each walking NPC in its walk or run clip, and each standing NPC whose model has a fight
 /// stance into it while the hero's nearest hostile is within 550 units, wherever the NPC stands,
 /// and back into its idle otherwise, blending over 0.15 s (`0x5467A0`, which a standing creature
-/// asks at every update, `0x544890`; docs/re/motions.md, "The fight stance"). A standing one
-/// that talks ([`Talks`]) or plays its instrument ([`Plays`]) plays that clip first, a flyer
-/// aloft its flight's, and a horse under its rider its walk or its run as [`Steered`] tells.
+/// asks at every update, `0x544890`; docs/re/motions.md, "The fight stance"), over 0.2 s where a
+/// far shot stopped its walk ([`Halted`]). A standing one that talks ([`Talks`]) or plays its
+/// instrument ([`Plays`]) plays that clip first, a flyer aloft its flight's, and a horse under its
+/// rider its walk or its run as [`Steered`] tells.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -10491,7 +10500,7 @@ pub fn stance(
             Option<&Walk>,
             Has<Talks>,
             Option<&Plays>,
-            (Has<crate::flight::Aloft>, Option<&Steered>),
+            (Has<crate::flight::Aloft>, Option<&Steered>, Has<Halted>),
         ),
         (Without<Strikes>, Without<Dies>, Without<ScriptClip>),
     >,
@@ -10499,7 +10508,10 @@ pub fn stance(
     speed: Res<hero::GameSpeed>,
 ) {
     let fight = nearest.distance < STANCE_WITHIN;
-    for (entity, npc, walk, talks, plays, (aloft, steered)) in &npcs {
+    for (entity, npc, walk, talks, plays, (aloft, steered, halted)) in &npcs {
+        if halted {
+            commands.entity(entity).remove::<Halted>();
+        }
         let (Some(clips), Some(player)) = (&npc.graph, npc.player) else {
             continue;
         };
@@ -10573,8 +10585,9 @@ pub fn stance(
         if playing.is_none() {
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
             let rate = if reversed { -rate } else { rate };
+            let blend = if halted { HALT_BLEND } else { BLEND };
             transitions
-                .play(&mut player, wanted, BLEND)
+                .play(&mut player, wanted, blend)
                 .repeat()
                 .set_speed(speed.0 * rate);
         }
@@ -10773,33 +10786,37 @@ fn slot_clip(
     Some(added)
 }
 
-/// The entity of an NPC's animation player, and the node of its hit clip laid over its clip in
-/// play with its clip (`hit_clips`, #3637): its model's slot 175, added to its graph the first
-/// time as a node apart from its scripts' clips, none where its model lacks the slot or it has no
-/// player yet.
-pub(crate) fn hit_layer(
-    npc: &mut Npc,
+/// The entity of an NPC's animation player, its animation graph, and the nodes of its hit clip
+/// laid over its clip in play (`hit_clips`, #3637): its model's slot 175, the first node added to
+/// its graph the first time apart from its scripts' clips, none where its model lacks the slot or
+/// it has no player yet.
+pub(crate) fn hit_layer<'a>(
+    npc: &'a mut Npc,
     data: &Npcs,
     (gltfs, graphs): (&Assets<Gltf>, &mut Assets<AnimationGraph>),
-) -> Option<(Entity, (AnimationNodeIndex, Handle<AnimationClip>))> {
+) -> Option<(
+    Entity,
+    Handle<AnimationGraph>,
+    &'a mut crate::hit_clips::HitNodes,
+)> {
     let player = npc.player?;
     let Npc {
         graph, model, gltf, ..
     } = npc;
     let graph = graph.as_mut()?;
-    if let Some(layered) = graph.layered.clone() {
-        return Some((player, layered));
+    if graph.layered.is_none() {
+        let name = data
+            .slots
+            .get(model.as_str())?
+            .slot(opensacred_rules::arts::HIT_CLIP)?;
+        let handle = gltfs.get(&*gltf)?.named_animations.get(name)?.clone();
+        let mut graph_asset = graphs.get_mut(&graph.graph)?;
+        let root = graph_asset.root;
+        let node = graph_asset.add_clip(handle.clone(), 1.0, root);
+        graph.layered = Some(crate::hit_clips::HitNodes::new(node, handle));
     }
-    let name = data
-        .slots
-        .get(model.as_str())?
-        .slot(opensacred_rules::arts::HIT_CLIP)?;
-    let handle = gltfs.get(&*gltf)?.named_animations.get(name)?.clone();
-    let mut graph_asset = graphs.get_mut(&graph.graph)?;
-    let root = graph_asset.root;
-    let layered = (graph_asset.add_clip(handle.clone(), 1.0, root), handle);
-    graph.layered = Some(layered.clone());
-    Some((player, layered))
+    let handle = graph.graph.clone();
+    Some((player, handle, graph.layered.as_mut()?))
 }
 
 /// A creature whose clip of [`EMERGING`] has just ended ([`turn_emerged`]).

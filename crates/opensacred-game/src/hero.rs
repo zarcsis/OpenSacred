@@ -548,8 +548,8 @@ pub struct Clips {
     pub knocked: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
     /// The defending clip's node and clip under Shift, where the model has one (#3392).
     pub defend: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
-    /// The hit clip's node and clip, laid over the clip in play (`hit_clips`, #3637).
-    pub hit: Option<(AnimationNodeIndex, Handle<AnimationClip>)>,
+    /// The hit clip's nodes and clip, laid over the clip in play (`hit_clips`, #3637).
+    pub(crate) hit: Option<crate::hit_clips::HitNodes>,
     /// The Daemon's clips in the form of 1094, where the model has them (#3887).
     pub soaring: Option<Soaring>,
     /// The clip that an art played as the clips were made anew for the same model, where they
@@ -585,6 +585,19 @@ impl Clips {
             carried: None,
             player: Some(player),
         }
+    }
+
+    /// The entity of the model's animation player, its animation graph, and the hit clip's nodes
+    /// laid over the clip in play (`hit_clips`); none where the model lacks the clip or has no
+    /// player yet.
+    pub(crate) fn hit_layer(
+        &mut self,
+    ) -> Option<(
+        Entity,
+        Handle<AnimationGraph>,
+        &mut crate::hit_clips::HitNodes,
+    )> {
+        Some((self.player?, self.graph.clone(), self.hit.as_mut()?))
     }
 
     /// The idle clip's node.
@@ -914,7 +927,8 @@ pub fn spawn(
             .and_then(|(clip, fractions)| Some((*nodes.get(riding_attack_at)?, clip, fractions)));
         let knocked = knocked.and_then(|clip| Some((*nodes.get(knocked_at)?, clip)));
         let defend = defend.and_then(|clip| Some((*nodes.get(defend_at)?, clip)));
-        let hit = hit.and_then(|clip| Some((*nodes.get(hit_at)?, clip)));
+        let hit =
+            hit.and_then(|clip| Some(crate::hit_clips::HitNodes::new(*nodes.get(hit_at)?, clip)));
         let soaring = soaring.and_then(|(_, (moving, moving_name), strike, fractions)| {
             Some(Soaring {
                 stand: *nodes.get(soaring_at)?,
