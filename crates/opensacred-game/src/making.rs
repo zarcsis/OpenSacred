@@ -3806,6 +3806,7 @@ fn make(
                                     bearer,
                                     art: making.art,
                                     seconds,
+                                    kept: false,
                                 },
                                 DespawnOnExit(crate::game::AppState::InGame),
                             ));

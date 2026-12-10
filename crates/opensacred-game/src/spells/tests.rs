@@ -1216,8 +1216,14 @@ fn set_43_keeps_the_gladiators_1015_until_a_piece_is_taken_off() {
     };
     let (mut world, hero) = world_of(2);
     world.run_system_once(set_boon).unwrap();
-    // Not learnt: the level 1's bonus, held for a second.
+    // Not learnt: the level 1's bonus, held for a second, and 1015's rings kept under him.
     assert_eq!(springs(&world, hero), [(40, 1015, 0.75, 1.0)]);
+    let mut rings = world.query::<&crate::glad_rings::Rings>();
+    let kept: Vec<(Entity, u16, bool)> = rings
+        .iter(&world)
+        .map(|rings| (rings.bearer, rings.art, rings.kept))
+        .collect();
+    assert_eq!(kept, [(hero, 1015, true)]);
     // Held at every frame, given no second time.
     world
         .get_mut::<Effects>(hero)
@@ -1225,10 +1231,16 @@ fn set_43_keeps_the_gladiators_1015_until_a_piece_is_taken_off() {
         .hold_last(40, 1015, 0.2);
     world.run_system_once(set_boon).unwrap();
     assert_eq!(springs(&world, hero), [(40, 1015, 0.75, 1.0)]);
-    // A piece taken off ends it.
+    assert_eq!(rings.iter(&world).count(), 1);
+    // A load keeps no set's rings and no marker: they are made again (beside the first here).
+    world.entity_mut(hero).remove::<RingsKept>();
+    world.run_system_once(set_boon).unwrap();
+    assert_eq!(rings.iter(&world).count(), 2);
+    // A piece taken off ends it, and the rings go with it (`glad_rings`).
     world.get_mut::<fight::Holding>(hero).unwrap().0.sets.flags = 0;
     world.run_system_once(set_boon).unwrap();
     assert_eq!(springs(&world, hero), []);
+    assert!(world.get::<RingsKept>(hero).is_none());
     // Another class keeps none.
     let (mut world, hero) = world_of(3);
     world.run_system_once(set_boon).unwrap();
