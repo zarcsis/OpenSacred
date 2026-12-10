@@ -771,7 +771,11 @@ fn set_61_makes_a_fireball_on_15_d_blows_of_100_at_a_third_of_the_struck_ones_le
     // `⌊15·D⌋` of 100: 15 on bronze, 35 on niobium, the set's line too.
     assert_eq!(filled.blows_chance(), 15);
     assert!(filled.fireball_on_blow(14) && !filled.fireball_on_blow(15));
-    assert!(!Stats::default().fireball_on_blow(0));
+    let unflagged = Stats {
+        factor: 1.0,
+        ..Stats::default()
+    };
+    assert!(!unflagged.fireball_on_blow(0));
     let niobium = stats(&wearing(61, 4).filled(61), Difficulty::Niobium, false);
     assert_eq!(niobium.blows_chance(), 35);
     assert!(
