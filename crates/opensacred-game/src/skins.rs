@@ -345,6 +345,40 @@ type ModelMesh = (
 /// him (`ai::unseen_hero` of his set alone), as his effect 63 forces his overlay state to 1 for
 /// his draw at every tick (`0x5396DB`, `0x599952`–`0x59997B`; docs/re/sets.md §4, "The effect
 /// 63", #3396), in place of any other skin; plain at once as he strikes, shoots or casts.
+/// The seconds left of the emerging glow that `entity` bears or is asked, as a save keeps it with
+/// its model's overlay (`+0x60` to `+0x6C`; docs/re/fight.md, "Sides"); none where it bears none.
+pub(crate) fn emerging_left(world: &World, entity: Entity) -> Option<f32> {
+    if let Some(&Asked(Overlay::Emerging, left)) = world.get::<Asked>(entity) {
+        return Some(left);
+    }
+    world
+        .get::<Skin>(entity)
+        .filter(|skin| skin.overlay == Overlay::Emerging)
+        .map(|skin| skin.left)
+}
+
+/// Gives a loaded creature the emerging glow that its save kept ([`emerging_left`]) in place of
+/// the one its making asked anew: the glow going on from its seconds `left`, or, where none, the
+/// glow ending at its next frame.
+pub(crate) fn emerge_again(creature: &mut EntityWorldMut<'_>, left: Option<f32>) {
+    if creature
+        .get::<Asked>()
+        .is_some_and(|asked| asked.0 == Overlay::Emerging)
+    {
+        creature.remove::<Asked>();
+    }
+    match creature.get_mut::<Skin>() {
+        Some(mut skin) if skin.overlay == Overlay::Emerging => {
+            skin.left = left.unwrap_or(0.0);
+        }
+        _ => {
+            if let Some(left) = left {
+                creature.insert(Asked(Overlay::Emerging, left));
+            }
+        }
+    }
+}
+
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
