@@ -183,6 +183,9 @@ pub struct Talking {
     walks: Option<bool>,
     /// How many times the hero has stopped short of the creature.
     stops: u8,
+    /// Whether the world's first tick since the talk opened is still to pass, the creature
+    /// talked to holding the original's AI state 10 through that tick alone.
+    first: bool,
 }
 
 impl Talking {
@@ -193,7 +196,19 @@ impl Talking {
         self.open.then_some(self.creature)
     }
 
-    /// A talk with `creature` at a merchant, open where `open`.
+    /// The creature the hero talks with in its talk's first tick, the AI's state 10 and the
+    /// action 7, from the next tick its AI's state 0 with `+0x200` bit `0x10` while the dialogue
+    /// stands ([`listen`]; docs/re/netscript.md, "The talk's start").
+    pub(crate) fn first_listener(&self) -> Option<Entity> {
+        self.listener().filter(|_| self.first)
+    }
+
+    /// Its first tick passes ([`Self::first_listener`]).
+    pub(crate) fn first_ends(&mut self) {
+        self.first = false;
+    }
+
+    /// A talk with `creature` at a merchant, open where `open`, in its first tick.
     #[cfg(test)]
     pub(crate) fn with(creature: Entity, open: bool) -> Self {
         Self {
@@ -202,6 +217,7 @@ impl Talking {
             open,
             walks: None,
             stops: 0,
+            first: open,
         }
     }
 }
@@ -242,6 +258,7 @@ impl crate::doings::Saves for Talking {
             open: false,
             walks: saved.walks,
             stops: saved.stops,
+            first: false,
         })
     }
 }
@@ -531,6 +548,7 @@ pub(crate) fn pick(
                 open: false,
                 walks: None,
                 stops: 0,
+                first: false,
             });
     }
 }
@@ -640,6 +658,7 @@ fn approach(
         body.stop();
         transform.rotation = hero::facing(there - here);
         talking.open = true;
+        talking.first = true;
         let creature = talking.creature;
         // A living one stops, turns to the hero and plays its talk; a body lies as it fell.
         if let Some(theirs) = theirs.as_mut() {
@@ -1333,6 +1352,49 @@ fn close(world: &mut World) {
     }
 }
 
+/// A creature that the hero talks with, which holds `+0x200` bit `0x10` ([`listen`]).
+#[derive(Component, Debug)]
+pub struct Listens;
+
+/// Gives the creature that the hero talks with `+0x200` bit `0x10` while the talk is open, and
+/// takes it from one whose talk has ended however it ended ([`minds::Mind::talks`], `0x52AB70`;
+/// docs/re/netscript.md, "The talk's start"), so that a strike at it past the talk's first tick
+/// takes its health and spares it what follows (docs/re/fight.md, "A strike at a holder of the
+/// bit `0x10`").
+fn listen(
+    mut commands: Commands,
+    talkings: Query<&Talking>,
+    listening: Query<Entity, With<Listens>>,
+    mut minds: Query<&mut Mind>,
+) {
+    let listeners: Vec<Entity> = talkings.iter().filter_map(Talking::listener).collect();
+    for listener in &listeners {
+        if !listening.contains(*listener)
+            && let Ok(mut mind) = minds.get_mut(*listener)
+        {
+            mind.thinks.talks(true);
+            commands.entity(*listener).insert(Listens);
+        }
+    }
+    for creature in &listening {
+        if !listeners.contains(&creature) {
+            if let Ok(mut mind) = minds.get_mut(creature) {
+                mind.thinks.talks(false);
+            }
+            commands.entity(creature).remove::<Listens>();
+        }
+    }
+}
+
+/// Ends the first tick of each talk that opened before it ([`Talking::first_listener`]).
+fn first_tick(mut talkings: Query<&mut Talking>) {
+    for mut talking in &mut talkings {
+        if talking.first {
+            talking.first_ends();
+        }
+    }
+}
+
 /// Ends the talk of `hero` with `creature`: the creature free to go again.
 fn end(world: &mut World, hero: Entity, creature: Entity) {
     if let Ok(mut hero) = world.get_entity_mut(hero) {
@@ -1583,6 +1645,7 @@ pub fn talk_to(world: &mut World, creature: Option<Entity>) -> Result<String, St
             open: false,
             walks: None,
             stops: 0,
+            first: false,
         });
     Ok(format!("the hero goes to speak to {creature} ({dialogue})"))
 }
@@ -1691,6 +1754,17 @@ impl Plugin for TalkPlugin {
             .add_systems(
                 Update,
                 (
+                    listen.after(approach),
+                    first_tick
+                        .run_if(crate::frame::ticked)
+                        .after(approach)
+                        .after(crate::fight::resolve),
+                )
+                    .in_set(Unpaused),
+            )
+            .add_systems(
+                Update,
+                (
                     dismiss,
                     veil,
                     notices.after(popups),
@@ -1706,6 +1780,29 @@ impl Plugin for TalkPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_creature_talked_to_holds_the_bit_0x10_while_the_talk_is_open() {
+        // docs/re/netscript.md, "The talk's start".
+        let mut app = App::new();
+        app.add_systems(Update, listen);
+        let world = app.world_mut();
+        let mind = || Mind::new(Vec3::ZERO, 1, (false, false), None, [70.0, 180.0], (76, 2));
+        let listener = world.spawn(mind()).id();
+        let hero = world.spawn(Talking::with(listener, false)).id();
+        let deaf = |app: &App| app.world().get::<Mind>(listener).unwrap().thinks.deaf();
+        app.update();
+        assert!(!deaf(&app));
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Talking::with(listener, true));
+        app.update();
+        assert!(deaf(&app));
+        // However the talk ends, it hears again.
+        app.world_mut().entity_mut(hero).remove::<Talking>();
+        app.update();
+        assert!(!deaf(&app) && app.world().get::<Listens>(listener).is_none());
+    }
 
     #[test]
     fn an_infoplayer_of_the_mode_3_clicks_and_the_others_do_not() {

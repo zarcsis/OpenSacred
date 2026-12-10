@@ -657,11 +657,12 @@ pub(crate) struct Around<'w, 's> {
 
 impl Around<'_, '_> {
     /// Whether `entity` talks, the original's AI state 10: a hero from its talk's start, the
-    /// creature it talks with from the talk's opening ([`crate::talk::Talking::listener`]).
+    /// creature it talks with in its talk's first tick alone
+    /// ([`crate::talk::Talking::first_listener`]).
     fn talks(&self, entity: Entity) -> bool {
         self.talking
             .iter()
-            .any(|(hero, talking)| hero == entity || talking.listener() == Some(entity))
+            .any(|(hero, talking)| hero == entity || talking.first_listener() == Some(entity))
     }
 
     /// The game's difficulty, bronze where none is set.

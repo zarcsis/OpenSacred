@@ -9061,3 +9061,14 @@ fn a_creature_woken_while_its_strike_plays_takes_its_behaviour_or_does_nothing_a
     );
     assert!(thought.attacks);
 }
+
+#[test]
+fn a_creature_talked_to_is_deaf_until_its_talk_ends() {
+    // docs/re/netscript.md, "The talk's start": the one talked to holds `+0x200` bit `0x10` while
+    // the dialogue's window stands.
+    let mut listener = on_guard();
+    listener.talks(true);
+    assert!(listener.deaf() && !listener.sent_at());
+    listener.talks(false);
+    assert!(!listener.deaf() && listener.sent_at());
+}
