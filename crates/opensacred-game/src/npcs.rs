@@ -9614,8 +9614,10 @@ pub fn equip(
                 item.piece.hand = Hand::Right;
             }
             let creature = minds.get(npc).ok().map(|mind| mind.creature);
+            // Without the game's tables, a figure of the hero's choice holds its template's
+            // weapon, of the category [`WEAPON`].
             let right = data.as_deref().map_or_else(
-                || right_bone(item.piece.item, None, false, creature),
+                || right_bone(item.piece.item, Some(WEAPON), false, creature),
                 |data| data.right_bone(item.piece.item, creature),
             );
             let Some((socket, own, holder)) = bones(item.piece.hand, item.piece.mount, right)
