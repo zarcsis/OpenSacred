@@ -85,8 +85,8 @@ fn layered_share(weight: f32, layers: u8) -> f32 {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Struckee {
     alive: bool,
-    /// Whether it holds `+0x200` bit `0x10`: it casts, or a script's wait or its emergence holds
-    /// the bit (`opensacred_rules::minds::Mind::deaf`).
+    /// Whether it holds `+0x200` bit `0x10`: it casts, or a script's wait, its emergence or its
+    /// talk with the hero holds the bit (`opensacred_rules::minds::Mind::deaf`).
     spared: bool,
     held: bool,
     rides: bool,
