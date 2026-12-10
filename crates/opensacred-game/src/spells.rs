@@ -4978,6 +4978,60 @@ fn set_boon(
     }
 }
 
+/// Set 61's fireballs (`0x53533D`–`0x535555`; docs/re/sets.md, "The blows' fireball and bolts"):
+/// on [`Stats::blows_chance`](opensacred_rules::set_bonuses::Stats::blows_chance) of 100 blows of
+/// the hero's that their struck one lives through ([`fight::SetBlow`]), a fireball of the spell 5
+/// from his hand at it, at the level that the struck one's gives
+/// ([`opensacred_rules::set_bonuses::blows_level`]) and by the struck one's spells' damage
+/// multipliers.
+fn set_fireballs(
+    mut blows: MessageReader<fight::SetBlow>,
+    (heroes, places): (
+        Query<(&fight::Holding, &GlobalTransform)>,
+        Query<&GlobalTransform>,
+    ),
+    (arts, mut dice): (Option<Res<crate::arts::HeroArts>>, ResMut<Dice>),
+    mut launches: MessageWriter<crate::bolts::Launch>,
+) {
+    use opensacred_rules::set_bonuses::{FIREBALLS, blows_level};
+    for blow in blows.read() {
+        let Ok((holding, at)) = heroes.get(blow.attacker) else {
+            continue;
+        };
+        let sets = &holding.0.sets;
+        if sets.flags & FIREBALLS == 0 || !sets.fireball_on_blow(dice.0.below(100)) {
+            continue;
+        }
+        let Some(record) = arts
+            .as_ref()
+            .and_then(|arts| arts.tables.spells.iter().find(|s| s.id == FIREBALL))
+        else {
+            continue;
+        };
+        let level = blows_level(blow.level);
+        let damages = bolt_damages(record, i32::try_from(level).unwrap_or(1), blow.multipliers);
+        let here = at.translation();
+        let toward = places
+            .get(blow.target)
+            .map_or(here, GlobalTransform::translation);
+        let direction = (toward - here)
+            .xz()
+            .try_normalize()
+            .unwrap_or_else(|| (at.rotation() * Vec3::X).xz().normalize_or(Vec2::X));
+        info!(
+            "spells: set 61's fireball at {} with {damages:?}",
+            blow.target
+        );
+        launches.write(crate::bolts::Launch {
+            shooter: blow.attacker,
+            direction,
+            course: crate::bolts::Course::fireball(level, true),
+            damages,
+            wait: 0.0,
+        });
+    }
+}
+
 /// Set 43's kept boon of the value `value` ([`set_boon`]).
 fn boon(value: f32) -> Effect {
     Effect {
@@ -5132,7 +5186,7 @@ impl Plugin for SpellsPlugin {
                     skulls,
                     teleport,
                     doom,
-                    (fade, set_spring, set_boon),
+                    (fade, set_spring, set_boon, set_fireballs),
                 )
                     .chain()
                     .after(Step::Npcs)

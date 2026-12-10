@@ -119,6 +119,7 @@ fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<crate::fight::Struck>()
+        .add_message::<crate::fight::SetBlow>()
         .init_resource::<Minds>()
         .add_systems(Update, swoop_falls);
     let bat = |app: &mut App, swooping: bool| {
@@ -1274,6 +1275,7 @@ fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)
         .add_message::<crate::fight::Struck>()
+        .add_message::<crate::fight::SetBlow>()
         .add_systems(Update, (crate::hit_clips::ask, dash_knocks).chain())
         .add_observer(crate::making::held);
     let dasher = app.world_mut().spawn_empty().id();

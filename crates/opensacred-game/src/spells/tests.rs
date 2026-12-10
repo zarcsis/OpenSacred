@@ -1234,3 +1234,81 @@ fn set_43_keeps_the_gladiators_1015_until_a_piece_is_taken_off() {
     world.run_system_once(set_boon).unwrap();
     assert_eq!(springs(&world, hero), []);
 }
+
+#[test]
+fn set_61_shoots_a_fireball_from_the_hero_at_the_struck_one() {
+    use bevy::ecs::message::Messages;
+    use bevy::ecs::system::RunSystemOnce;
+    use opensacred_rules::set_bonuses::FIREBALLS;
+    let mut fireball = opensacred_data::tables::Spell {
+        id: FIREBALL,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        launch: 1,
+        regeneration: [10, 2],
+        effects: [[0, 0]; 13],
+        values: [[0, 0]; 3],
+        caps: [0; 3],
+        element: 1,
+        classes: 4,
+        flags: 0,
+    };
+    fireball.effects[1] = [10, 2];
+    let shoot = |flags| {
+        let mut world = World::new();
+        world.insert_resource(crate::arts::HeroArts {
+            tables: std::sync::Arc::new(opensacred_data::tables::Arts {
+                spells: vec![fireball.clone()],
+                weapon_arts: Vec::new(),
+            }),
+            ..default()
+        });
+        world.insert_resource(Dice(crate::spawning::Rng::of(0, 0, 0)));
+        world.init_resource::<Messages<fight::SetBlow>>();
+        world.init_resource::<Messages<crate::bolts::Launch>>();
+        // A factor past any roll, so that every blow makes one.
+        let holding = fight::Holding(opensacred_rules::fight::Holds {
+            sets: opensacred_rules::set_bonuses::Stats {
+                flags,
+                factor: 7.0,
+                ..default()
+            },
+            ..default()
+        });
+        let hero = world.spawn((holding, GlobalTransform::IDENTITY)).id();
+        let target = world
+            .spawn(GlobalTransform::from_translation(Vec3::new(0.0, 0.0, 30.0)))
+            .id();
+        world
+            .resource_mut::<Messages<fight::SetBlow>>()
+            .write(fight::SetBlow {
+                attacker: hero,
+                target,
+                level: 10,
+                multipliers: [1.0, 2.0, 1.0, 1.0],
+            });
+        world.run_system_once(set_fireballs).unwrap();
+        let launched: Vec<crate::bolts::Launch> = world
+            .resource_mut::<Messages<crate::bolts::Launch>>()
+            .drain()
+            .collect();
+        (hero, launched)
+    };
+    // At the level 3 of the struck one's 10, its fire `(10 + 2·3)·2` by its multiplier.
+    let (hero, launched) = shoot(FIREBALLS);
+    assert_eq!(
+        launched,
+        [crate::bolts::Launch {
+            shooter: hero,
+            direction: Vec2::new(0.0, 1.0),
+            course: crate::bolts::Course::fireball(3, true),
+            damages: [0.0, 32.0, 0.0, 0.0],
+            wait: 0.0,
+        }]
+    );
+    // Without the flag, none.
+    assert!(shoot(0).1.is_empty());
+}
