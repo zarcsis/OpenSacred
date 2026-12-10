@@ -2056,7 +2056,9 @@ pub fn fall(
             }
         }
         commands.entity(entity).remove::<(Dies, Fallen)>();
-        // Its raised dead go as it is brought home (`0x541150`–`0x54137A`, #4047).
+        // Its raised dead go as it is brought home (`0x541150`–`0x54137A`, #4047), the hardcore
+        // byte `0x182EE50` clear, as a new game of one player clears it and the game makes no
+        // hardcore hero.
         commands.trigger(crate::followers::RaisedEnd(entity));
         if let Some((mut player, mut transitions)) = player {
             transitions
