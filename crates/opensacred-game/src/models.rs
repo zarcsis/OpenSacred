@@ -891,19 +891,23 @@ fn ready(
     let Ok(with) = models.get(ready.entity) else {
         return;
     };
-    commands.entity(ready.entity).insert((Unplaced, Spawned));
+    commands
+        .entity(ready.entity)
+        .try_insert((Unplaced, Spawned));
     let root = with.map_or(ready.entity, |with| with.0);
     if !roots.get(root).is_ok_and(|ordered| ordered.0.is_some()) {
         return;
     }
     for entity in children.iter_descendants(ready.entity) {
         if raw.contains(entity) {
-            commands.entity(entity).insert((Veiled, Visibility::Hidden));
+            commands
+                .entity(entity)
+                .try_insert((Veiled, Visibility::Hidden));
         }
     }
 }
 
-/// Shows the meshes of `model` that [`ready`] veiled.
+/// Shows the meshes of `model` that [`ready`] veiled, where they have not gone.
 fn unveil(
     commands: &mut Commands,
     children: &Query<&Children>,
@@ -914,8 +918,8 @@ fn unveil(
         if veiled.contains(entity) {
             commands
                 .entity(entity)
-                .remove::<Veiled>()
-                .insert(Visibility::Inherited);
+                .try_remove::<Veiled>()
+                .try_insert(Visibility::Inherited);
         }
     }
 }
@@ -976,7 +980,8 @@ fn made(
 
 /// Spawns a copy of the mesh `entity` of a model as a child of it, the same mesh skinned to the
 /// same joints and bounded as it, of the material `material`, tagged with its model's slot
-/// `slot`, with `extra`.
+/// `slot`, with `extra`; none where the mesh has gone by the time the commands apply, a model
+/// despawned in the frame it is converted ([`convert`]).
 fn copy_of(
     commands: &mut Commands,
     entity: Entity,
@@ -984,22 +989,29 @@ fn copy_of(
     (material, slot): (Handle<ModelMaterial>, u32),
     extra: impl Bundle,
 ) {
-    let mut copy = commands.spawn((
-        Mesh3d(mesh.0.clone()),
-        MeshMaterial3d(material),
-        MeshTag::new(slot),
-        ChildOf(entity),
-        extra,
-    ));
-    if let Some(skinned) = skinned {
-        copy.insert(skinned.clone());
-    }
-    if dynamic {
-        copy.insert(DynamicSkinnedMeshBounds);
-    }
-    if unculled {
-        copy.insert(NoFrustumCulling);
-    }
+    let mesh = mesh.0.clone();
+    let skinned = skinned.cloned();
+    commands
+        .entity(entity)
+        .queue_silenced(move |parent: EntityWorldMut| {
+            let parent_id = parent.id();
+            let mut copy = parent.into_world_mut().spawn((
+                Mesh3d(mesh),
+                MeshMaterial3d(material),
+                MeshTag::new(slot),
+                ChildOf(parent_id),
+                extra,
+            ));
+            if let Some(skinned) = skinned {
+                copy.insert(skinned);
+            }
+            if dynamic {
+                copy.insert(DynamicSkinnedMeshBounds);
+            }
+            if unculled {
+                copy.insert(NoFrustumCulling);
+            }
+        });
 }
 
 /// Gives the meshes of each model that has just spawned the model materials of their glTF
@@ -1010,7 +1022,9 @@ fn copy_of(
 /// of its materials, whose alpha says which have them. A material added to the frame, an effect's
 /// (`model_effects`), is drawn so in the objects' layer ([`Pass::Added`]). A mesh of an effect
 /// takes its plain material and its effect's ([`Dressed`]), and its pulse's copy ([`WithEffect`]),
-/// the options' detail choosing which it is drawn with (#2943).
+/// the options' detail choosing which it is drawn with (#2943). Its commands pass over a model
+/// that goes in the same frame, one that a system unordered with it despawned before them (an
+/// arrow that sticks nowhere, `arrows::stick`).
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its queries and resources as arguments"
@@ -1035,7 +1049,7 @@ pub fn convert(
     'models: for (model, with) in &models {
         let root = with.map_or(model, |with| with.0);
         let Ok((Ordered(Some(slot)), sunk, glossy)) = roots.get(root) else {
-            commands.entity(model).remove::<Unplaced>();
+            commands.entity(model).try_remove::<Unplaced>();
             unveil(&mut commands, &children, &veiled, model);
             continue;
         };
@@ -1133,7 +1147,7 @@ pub fn convert(
             };
             made_of.push((entity, plain, over));
         }
-        commands.entity(model).remove::<Unplaced>();
+        commands.entity(model).try_remove::<Unplaced>();
         unveil(&mut commands, &children, &veiled, model);
         // The pulse's copies draw after the night's pass, which leaves them as they are: the
         // original adds its two passes unlit in their own colours, which no night's light
@@ -1160,23 +1174,23 @@ pub fn convert(
             let after = AfterNight(meshes.get(entity).ok().and_then(|mesh| mesh.8.cloned()));
             let mut mesh = commands.entity(entity);
             match after.layers(shown) {
-                Some(layers) => mesh.insert(layers),
-                None => mesh.remove::<RenderLayers>(),
+                Some(layers) => mesh.try_insert(layers),
+                None => mesh.try_remove::<RenderLayers>(),
             };
-            mesh.insert(after);
+            mesh.try_insert(after);
         }
         for (entity, Made { mesh: own, fringe }, over) in made_of {
             let dressed = over.is_some();
             let mut mesh = commands.entity(entity);
-            mesh.remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert(MeshTag::new(*slot));
+            mesh.try_remove::<MeshMaterial3d<StandardMaterial>>()
+                .try_insert(MeshTag::new(*slot));
             match over {
                 Some(effect) => {
                     let dressed = Dressed { plain: own, effect };
-                    mesh.insert((MeshMaterial3d(dressed.material(shown).clone()), dressed));
+                    mesh.try_insert((MeshMaterial3d(dressed.material(shown).clone()), dressed));
                 }
                 None => {
-                    mesh.insert(MeshMaterial3d(own));
+                    mesh.try_insert(MeshMaterial3d(own));
                 }
             }
             let (Some(fringe), Ok((_, mesh, skinned, dynamic, unculled, ..))) =
@@ -1219,8 +1233,8 @@ fn follow_detail(
         let wanted = after.layers(shown);
         if layers != wanted.as_ref() {
             match wanted {
-                Some(layers) => commands.entity(entity).insert(layers),
-                None => commands.entity(entity).remove::<RenderLayers>(),
+                Some(layers) => commands.entity(entity).try_insert(layers),
+                None => commands.entity(entity).try_remove::<RenderLayers>(),
             };
         }
     }
@@ -1325,9 +1339,9 @@ pub fn place(
         let under = sinks && sunk(&heights, root);
         if under != was {
             if under {
-                commands.entity(entity).insert(Sunk);
+                commands.entity(entity).try_insert(Sunk);
             } else {
-                commands.entity(entity).remove::<Sunk>();
+                commands.entity(entity).try_remove::<Sunk>();
             }
         }
         let on = if under {
@@ -1626,6 +1640,99 @@ mod tests {
             .insert(MeshMaterial3d(dressed.effect.clone()));
         app.update();
         assert_eq!(drawn(&app), dressed.plain);
+    }
+
+    /// A model despawned in the frame of its conversion by a system before it and unordered with
+    /// it, as `arrows::stick` despawns an arrow that sticks nowhere (#4934).
+    #[derive(Component)]
+    struct Goes;
+
+    fn goes(mut commands: Commands, going: Query<Entity, With<Goes>>) {
+        for entity in &going {
+            commands.entity(entity).despawn();
+        }
+    }
+
+    #[test]
+    fn a_model_that_goes_in_the_frame_of_its_conversion_is_passed_over() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::world_serialization::WorldSerializationPlugin,
+        ))
+        .register_type::<ChildOf>()
+        .register_type::<Children>()
+        .init_asset::<Image>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<ModelMaterial>()
+        .init_asset::<ShaderBuffer>()
+        .init_resource::<Anchors>()
+        .init_resource::<Converted>()
+        .init_resource::<EffectMaterials>()
+        .init_resource::<crate::settings::Settings>()
+        .add_observer(hold)
+        .add_observer(ready)
+        // No sync point between them: the despawn applies before the conversion's commands.
+        .add_systems(Update, (goes, convert).chain_ignore_deferred());
+        let mut empty = World::new();
+        empty.spawn_empty();
+        let world = app.world_mut();
+        let scene = world
+            .resource_mut::<Assets<bevy::world_serialization::WorldAsset>>()
+            .add(bevy::world_serialization::WorldAsset::new(empty));
+        // A mesh of translucent texels and an effect, which takes the fringe's and the pulse's
+        // copies, and a plain one, both veiled until converted.
+        let translucent = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial {
+                base_color: Color::srgba(1.0, 1.0, 1.0, 0.5),
+                ..default()
+            });
+        let plain = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .add(StandardMaterial::default());
+        let model = world
+            .spawn((WorldAssetRoot(scene), Ordered::default()))
+            .id();
+        let meshes = [
+            world
+                .spawn((
+                    Mesh3d(Handle::default()),
+                    MeshMaterial3d(translucent),
+                    Visibility::default(),
+                    ChildOf(model),
+                    Effect {
+                        kind: crate::model_effects::MULTITEX,
+                        effect: Handle::default(),
+                        glow: None,
+                    },
+                    Pulse(Handle::default()),
+                ))
+                .id(),
+            world
+                .spawn((
+                    Mesh3d(Handle::default()),
+                    MeshMaterial3d(plain),
+                    Visibility::default(),
+                    ChildOf(model),
+                ))
+                .id(),
+        ];
+        // The frame its scene spawns in, then the one that converts it and despawns it.
+        app.update();
+        assert!(app.world().get::<Unplaced>(model).is_some());
+        app.world_mut().entity_mut(model).insert(Goes);
+        app.update();
+        let world = app.world_mut();
+        assert!(world.get_entity(model).is_err());
+        assert!(meshes.iter().all(|&mesh| world.get_entity(mesh).is_err()));
+        // No copy was left behind without its mesh.
+        let copies = world
+            .query_filtered::<(), Or<(With<Fringe>, With<WithEffect>)>>()
+            .iter(world)
+            .count();
+        assert_eq!(copies, 0);
     }
 
     #[test]
