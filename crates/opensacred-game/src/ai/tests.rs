@@ -357,6 +357,85 @@ fn the_heros_follower_struck_by_a_goblin_turns_on_it_and_not_on_the_hero() {
 }
 
 #[test]
+fn an_archers_shot_struck_by_a_mark_of_the_bit_0x80_turns_at_its_attacker_and_raises_its_chain() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .add_message::<crate::fight::Hit>()
+        .init_resource::<Minds>()
+        .add_systems(Update, turn_on_attackers);
+    let hero = app.world_mut().spawn(Body::standing()).id();
+    let goblin = || {
+        Mind::new(
+            Vec3::ZERO,
+            0x4000,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        )
+    };
+    let archer = app
+        .world_mut()
+        .spawn((goblin(), crate::npcs::Strikes::shot(hero, 0, 1.0)))
+        .id();
+    // The Vampiress's distracting bat, of the hired side, and a goblin of that side, of no mark.
+    let hired = |app: &mut App, creature, bat| {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0,
+            (false, false),
+            None,
+            [70.0, 180.0],
+            (creature, 2),
+        );
+        mind.side = crate::followers::HIRED_SIDE;
+        if bat {
+            mind.distracts();
+        }
+        app.world_mut().spawn(mind).id()
+    };
+    let (bat, other_bat, plain) = (
+        hired(&mut app, 595, true),
+        hired(&mut app, 595, true),
+        hired(&mut app, 76, false),
+    );
+    let hit = |attacker| crate::fight::Hit {
+        attacker,
+        target: archer,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+    };
+    let state = |app: &App| {
+        (
+            app.world()
+                .get::<crate::npcs::Strikes>(archer)
+                .map(crate::npcs::Strikes::target),
+            app.world().get::<Mind>(archer).map(|mind| mind.chain()),
+        )
+    };
+    // A strike of no such mark leaves its shot as it is.
+    app.world_mut().write_message(hit(plain));
+    app.update();
+    assert_eq!(state(&app), (Some(hero), Some(1.0)));
+    // The bat's turns it, raised once until its next update, the second bat's taking it alone.
+    app.world_mut().write_message(hit(bat));
+    app.world_mut().write_message(hit(other_bat));
+    app.update();
+    let (target, chain) = state(&app);
+    assert_eq!(target, Some(other_bat));
+    assert!(
+        chain.is_some_and(|chain| (chain - 1.1).abs() < 1e-6),
+        "{chain:?}"
+    );
+}
+
+#[test]
 fn a_dormant_goblin_struck_by_the_hero_turns_on_it() {
     let mut app = App::new();
     app.add_plugins(MinimalPlugins)

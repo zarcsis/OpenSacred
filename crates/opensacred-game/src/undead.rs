@@ -393,15 +393,19 @@ fn itself(world: &World, old: Entity) -> Itself {
 /// Raises the undead `corpse` (`0x541E8D`, `0x541A0D`): the corpse goes and a creature of its
 /// type and level stands on its cell, hostile as it was, with its names, its dialogue, its trades
 /// and its death's functions, a half, a third or a quarter of its most health and the mark that
-/// its next death is its last; a ring rises about it (781's variant 3, `puffs`, #1261).
+/// its next death is its last; a ring rises about it (781's variant 3, `puffs`, #1261). It
+/// fades from the pose its body lay in into its standing clip ([`crate::npcs::Lay`], #4411).
 fn stand(world: &mut World, corpse: Entity, hostile: bool) {
-    // Not followed (#4411): the rise fades from the lying pose into its stance over 0.2 s.
     let (Some(dead), Some(level)) = (
         world.get::<Corpse>(corpse).copied(),
         world.get::<Health>(corpse).map(|health| health.level),
     ) else {
         return;
     };
+    let lay = world
+        .get::<Npc>(corpse)
+        .zip(world.get::<Dies>(corpse))
+        .and_then(|(npc, dies)| npc.dying_slot(dies.choice));
     for entity in remake(
         world,
         corpse,
@@ -419,6 +423,9 @@ fn stand(world: &mut World, corpse: Entity, hostile: bool) {
         }
         // Woken as it rises, its sight running where it sees the hero (`0x541A8F`, #3149).
         risen.insert(crate::ai::Woken);
+        if let Some(slot) = lay {
+            risen.insert(crate::npcs::Lay(slot));
+        }
         if let Some(mut health) = risen.get_mut::<Health>() {
             health.current = undead::risen_health(health.most, roll).max(1);
             info!(

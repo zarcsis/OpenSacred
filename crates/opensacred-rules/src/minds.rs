@@ -1616,7 +1616,15 @@ impl Mind {
     /// shots' chain 0.1 faster while below 1.7, at most once until its next update; whether it
     /// took the call, whose foe its playing shot then aims at.
     pub fn called_mid_shot(&mut self, group: u32) -> bool {
-        if self.group != Some(group) || self.called {
+        self.group == Some(group) && self.struck_mid_shot()
+    }
+
+    /// Struck while its shot plays by an attacker whose mark has the bit `0x80`, which sends it to
+    /// the AI's state 8 (`0x535AC6`–`0x535B36`): its decision raises its shots' chain as a call
+    /// does ([`Self::called_mid_shot`]), at most once until its next update (`0x4DC51A`;
+    /// docs/re/fight.md, "The shots' chain"); whether it rose.
+    pub fn struck_mid_shot(&mut self) -> bool {
+        if self.called {
             return false;
         }
         self.called = true;
@@ -2963,9 +2971,9 @@ impl Mind {
             }
             // A dryad of `0x20E` near its target, in one decision of three, leaps to the point
             // that its search found; far, in one of six, orders an art, which a dryad with a bow
-            // shoots over (the state 8's own shot, `0x4DC465`). Of `0x210` far, it takes its bow
-            // where it has no ranged weapon; near, it is of `0x20E` again (`0x4D8657`,
-            // `0x4D8980`).
+            // shoots over within its plain shot's band (the state 8's own shot, `0x4DC465`).
+            // Of `0x210` far, it takes its bow where it has no ranged weapon; near, it is of
+            // `0x20E` again (`0x4D8657`, `0x4D8980`).
             OwnMark::Dryad => {
                 let reaches = d.floor() < 2.0 * reach.floor();
                 if self.mark() == casts::DRYAD_LANDED {
@@ -2985,6 +2993,8 @@ impl Mind {
                     self.cast_ends();
                     return Some(Pursues::Leaps(to));
                 }
+                // Not followed (#4930): a dryad with a bow orders its far arts too, which give way
+                // to its plain shot inside that shot's band alone (`0x4D88EA`, `0x4DCB31`).
                 if rng.below(casts::DRYADS_ART_ONE_IN) != 1 || self.ranged {
                     return None;
                 }
@@ -4018,7 +4028,8 @@ impl Mind {
     /// keeps the archers' band"). A rider
     /// decides as any archer; moving, it gives up farther than 2,000, shoots nearer than 800
     /// whatever its walk and its line, and comes on at a run beyond, its horse standing between
-    /// its shots (docs/re/fight.md, "A rider at range", #4310).
+    /// its shots (docs/re/fight.md, "A rider at range", #4310). One of the heroes' class decides
+    /// as any archer, and then shoots wherever it and its target stand (#4403).
     ///
     /// It goes to melee (`0x4D4B70`, [`melee_switch`]) when the hero attacks it (`targeted`) from
     /// within 1.5 times the reach, in one case of two, as it decides not to shoot and as it would
@@ -4043,8 +4054,6 @@ impl Mind {
             hired,
             ..
         } = *sight;
-        // Not followed (#4403): a creature of the heroes' class, or whose target is no object,
-        // shoots from anywhere, skipping the hostility, the 2,000, the rider's test and the moves.
         let within = SWITCHES_WITHIN * reach_f32(self.size(), hero_size);
         // A player's follower goes to no melee from its bow (`0x4D4BFC`–`0x4D4C06`, #4309).
         let targeted = targeted && !hired;
@@ -4077,6 +4086,12 @@ impl Mind {
             // shot beyond 650, comes at its next, a walk going on meanwhile (`0x4DCB31`, #4306).
             self.deciding = false;
             return None;
+        }
+        // One of the heroes' class shoots from wherever it stands, walking or not, wherever its
+        // target stands, with no give-up, no rider's test and no move (`0x4DC5FC`–`0x4DC627`,
+        // #4403); a target of no object, the original's other case, no creature of the game takes.
+        if self.class == HEROES_CLASS {
+            return Some(self.shoot(rng));
         }
         if d > GIVES_UP {
             self.leaves_fight();
@@ -6558,14 +6573,16 @@ pub fn attack_ends(at_once: bool, ends: bool, alive: bool, asked: bool) -> bool 
     at_once || ends || !alive || !asked
 }
 
-// Not followed (#4404): the original raises the chain also by the awake idle handler of a creature
-// of flags bit 2, by a strike from an attacker of mark bit `0x80` and by a shot's start beyond
-// 1,000, and sets it back at a decision in another action (`0x4DC5B5`).
+// Not followed (#4921): the original sets the chain back at a decision of the AI's state 8 in the
+// walk's end (`0x4DC5B5`).
+// Not followed (#4930): a shot that starts with its target beyond 1,000, a dryad's far art with a
+// bow, raises it at the next decision (`0x4DCE48`).
 /// The chain of an archer's shots (`+0x210`; docs/re/fight.md, "The shots' chain"): the factor
 /// of a shot's speed as the shot starts (`0x4DCCFD`), 1 as the creature is made (`0x52DFB6`),
-/// raised by a call to fight that reaches it in mid-shot and set back by its melee, never by a
-/// shot itself (#3313). The hero's strikes keep its attack speed: its `+0x210` stays 1 in the
-/// original, its button held or clicked (#704).
+/// raised by a call to fight or a strike of a mark's bit `0x80` that reaches it in mid-shot and
+/// set back by its melee, never by a shot itself (#3313). The awake idle handler's join raises it
+/// too (`0x544303`), which reaches no archer of the campaign. The hero's strikes keep its attack
+/// speed: its `+0x210` stays 1 in the original, its button held or clicked (#704).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Chain {
     factor: f32,

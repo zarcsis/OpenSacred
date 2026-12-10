@@ -371,6 +371,10 @@ struct Placement {
     /// a script's creature is made again of its record.
     #[serde(skip)]
     by_rules: Option<(u32, u32)>,
+    /// Which of its items that `CreateNPC` took by those rules, made at the levels of its second
+    /// making ([`RuledItems`], #4901). Not saved, as the sector's.
+    #[serde(skip)]
+    ruled: RuledItems,
     /// The items of an NPC's `CreateNPC`, their types in its order (its `0x02`s after its type),
     /// and those it holds in its hands: their models, and the items themselves.
     items: Vec<u32>,
@@ -1352,6 +1356,7 @@ fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Placement {
         layer: 0,
         spread: 0,
         by_rules: None,
+        ruled: RuledItems::default(),
         items: Vec::new(),
         equipment: Vec::new(),
         holding: Vec::new(),
@@ -1964,6 +1969,16 @@ impl Npc {
     /// The slot of its parry, where its model has its defending clip (#2487).
     pub(crate) fn defend_slot(&self) -> Option<u16> {
         self.names.defend
+    }
+
+    /// The slot of its dying clip `choice`, as [`die`] plays it, where its model has dying
+    /// clips and they are made.
+    pub(crate) fn dying_slot(&self, choice: u32) -> Option<u16> {
+        let graph = self.graph.as_ref()?;
+        graph
+            .dying
+            .get(usize::try_from(choice).ok()? % graph.dying.len().max(1))
+            .map(|&(slot, _)| slot)
     }
 
     /// Whether its dying clip `choice`, as [`die`] plays it, has played to its end: at once for
@@ -2861,6 +2876,40 @@ fn general_of<'a>(
     (held, worn)
 }
 
+/// Which of a creature's items a `CreateNPC` of the operand [`BY_RULES`] took by the `MakeGroup`
+/// rules ([`arm_by_rules`]), whose levels its second making sets (`sdk_CREATENPC`,
+/// `0x484908`–`0x484C15`; docs/re/spawning.md, "`CreateNPC`'s second making").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RuledItems {
+    /// The items in its hands, the first of them first.
+    held: bool,
+    /// Its worn piece.
+    worn: bool,
+}
+
+impl RuledItems {
+    /// The level its item in a hand at `index` is made at, `held` where the rules gave none: the
+    /// first made anew at the creature's level on bronze's scale, `on_bronze`, the others kept at
+    /// the items' level [`spawning::CREATE_NPC_ITEMS_LEVEL`].
+    fn held_level(self, index: usize, (held, on_bronze): (u32, u32)) -> u32 {
+        match (self.held, index) {
+            (false, _) => held,
+            (true, 0) => on_bronze,
+            (true, _) => spawning::CREATE_NPC_ITEMS_LEVEL,
+        }
+    }
+
+    /// The level its worn piece is made at, `grade` where the rules gave none: the items' level
+    /// [`spawning::CREATE_NPC_ITEMS_LEVEL`], which nothing makes anew.
+    fn worn_level(self, grade: u32) -> u32 {
+        if self.worn {
+            spawning::CREATE_NPC_ITEMS_LEVEL
+        } else {
+            grade
+        }
+    }
+}
+
 /// What arms a creature by the `MakeGroup` rules ([`arm_by_rules`]): the weapon pools, the items'
 /// gear, the armour switch's groups and the models' clips' slots.
 type Armouries<'a> = (
@@ -2913,6 +2962,7 @@ fn arm_by_rules(
     };
     let worn_model = worn.and_then(|(item, worn)| {
         placement.worn = vec![(item, worn.category)];
+        placement.ruled.worn = true;
         (!ATTACHED.contains(&worn.category)).then_some(())?;
         Some(Held {
             item,
@@ -2927,6 +2977,7 @@ fn arm_by_rules(
         let categories: Vec<(u8, Option<u8>)> =
             held.iter().map(|(_, g)| (g.category, g.kind)).collect();
         placement.holding = InHand::of(held.iter().map(|&(item, g)| (item, g.category, g.kind)));
+        placement.ruled.held = true;
         placement.equipment = held
             .iter()
             .zip(hands(&categories))
@@ -4907,6 +4958,7 @@ impl Makers {
             layer,
             spread,
             by_rules: None,
+            ruled: RuledItems::default(),
             items,
             equipment: arming.equipment,
             holding: arming.holding,
@@ -5142,6 +5194,7 @@ impl Makers {
         remade.equipment = arming.equipment;
         remade.holding = arming.holding;
         remade.worn = arming.worn;
+        remade.ruled = RuledItems::default();
         remade.creature = (
             creature,
             self.record_flags
@@ -6595,9 +6648,8 @@ fn place_index(
     // A `CreateNPC` of the operand `54` armed once, by the rules of the `Enter` that ran last as
     // it ran; a crossbow its model cannot shoot another weapon (#3072); the weapons and the shield
     // that it takes anew chosen at the items' level that `sdk_CREATENPC` passes, which no type
-    // fits (docs/re/spawning.md, "At `CreateNPC`'s items' level 0").
-    // Not followed (#4901): its second item and worn piece made at that level with the key 0, its
-    // first made anew at its own level on bronze's scale with a key `rand() % 4`.
+    // fits (docs/re/spawning.md, "At `CreateNPC`'s items' level 0"); their values made as it is
+    // placed ([`RuledItems`]).
     if let Some(sector) = npcs.placements[index].by_rules.take() {
         let mut placement = npcs.placements[index].clone();
         let creature = placement.creature.0;
@@ -7365,9 +7417,10 @@ pub(crate) fn seat_rider(world: &mut bevy::prelude::World, rider: Entity, horse:
 
 /// Carries each NPC's horse under its rider (the rider's moves handed to its horse, `0x4F4770`),
 /// its walk or its run playing as the rider moves; a rider that dies lets its horse go, and one
-/// whose horse dies or is gone is thrown off at once (`0x53ECA0`, #2288): at the point by the
-/// horse, made again on foot with its health, its clips its feet's and its speeds its own, its
-/// record no rider's.
+/// whose horse dies or is gone is thrown off at once (`0x53ECA0`, #2288): beside the horse, made
+/// again on foot with its health, its clips its feet's and its speeds its own, its record no
+/// rider's. One that a door gets off ([`GetsOff`]) is made again so at its dismount's point by
+/// the horse, playing its dismount ([`throw_rider`], #4405).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -7381,6 +7434,7 @@ fn carry_riders(
         Res<buildings::Buildings>,
         Res<AssetServer>,
     ),
+    settings: Option<Res<crate::settings::Settings>>,
     riders: Query<
         (
             Entity,
@@ -7422,6 +7476,11 @@ fn carry_riders(
         // Dead or lost, it throws its rider; a door in the rider's way gets it off, its horse
         // left standing (#2293).
         if !alive || gets_off {
+            let off = horses
+                .get(horse)
+                .ok()
+                .filter(|_| alive && gets_off)
+                .map(|(transform, ..)| (*transform, crate::pickup::animated(settings.as_deref())));
             throw_rider(
                 &mut commands,
                 (&npcs, &mut streamer),
@@ -7431,6 +7490,7 @@ fn carry_riders(
                     horses.get(horse).ok().and_then(|(_, _, ridden, _)| {
                         ridden.and_then(crate::riding::Ridden::way).copied()
                     }),
+                    off,
                 ),
                 (&heights, &states, &assets),
             );
@@ -7465,7 +7525,13 @@ fn clip_rate(
 const THROWN_BESIDE: f32 = 60.0;
 
 /// Throws the rider `rider` off its dead or lost horse (`0x53ECA0`, #2288): its horse back in the
-/// way where it lives, the rider made again on foot beside it with its health.
+/// way where it lives, the rider made again on foot beside it with its health. One that a door
+/// gets `off` its horse, standing at the place the pair gives, gets off as a rider's click on its
+/// own horse gets it off (the AI's state 1, `0x53A170`, its sub-state 5, `0x551E40`;
+/// docs/re/horses.md, "Getting off and being thrown off"): made again at its dismount's point by the
+/// horse, turned across it (`0x59A3E0`, [`dismount_spot`]), it plays its dismount
+/// ([`opensacred_rules::horses::DISMOUNT`]) where the pair's flag holds (the options' atmospheric animation,
+/// `PICKUPANIM`), its new self thinking nothing while it plays.
 fn throw_rider(
     commands: &mut Commands,
     (npcs, streamer): (&Npcs, &mut Streamer),
@@ -7476,7 +7542,7 @@ fn throw_rider(
         Option<&fight::Health>,
         &crowd::InTheWay,
     ),
-    (horse, back): (Entity, Option<crowd::InTheWay>),
+    (horse, back, off): (Entity, Option<crowd::InTheWay>, Option<(Transform, bool)>),
     (heights, states, assets): (&Heights, &buildings::Buildings, &AssetServer),
 ) {
     if let Ok(mut entity) = commands.get_entity(horse) {
@@ -7491,8 +7557,10 @@ fn throw_rider(
     };
     let mut placement = (**placement).clone();
     on_foot(&mut placement, &npcs.slots);
-    let beside = at.translation + at.rotation * Vec3::Z * THROWN_BESIDE;
-    let spot = Transform::from_translation(beside);
+    let spot = match off {
+        Some((horse_at, _)) => dismount_spot(&horse_at, placement.creature.0, &placement.model),
+        None => Transform::from_translation(at.translation + at.rotation * Vec3::Z * THROWN_BESIDE),
+    };
     let Some(stood) = health.and_then(|health| {
         stood_of(
             (&spot, way.level),
@@ -7516,9 +7584,30 @@ fn throw_rider(
         source: Source::Filled(Box::new(placement)),
     });
     streamer.adopt(commands, placed.at, entity);
+    if off.is_some_and(|(_, clip)| clip) {
+        commands.entity(entity).insert(ScriptClip::dismount());
+    }
     // The rider made again leaves its place to its new self, as a `RegionChange`'s does.
     commands.entity(rider).insert(Remade).despawn();
-    bevy::log::info!("npcs: {rider} is thrown off {horse}, on foot as {entity}");
+    if off.is_some() {
+        bevy::log::info!("npcs: {rider} gets off {horse} at a door, on foot as {entity}");
+    } else {
+        bevy::log::info!("npcs: {rider} is thrown off {horse}, on foot as {entity}");
+    }
+}
+
+/// Where a rider of the type `rider` and the model `model` gets off the horse at `horse`: the
+/// point by it that [`opensacred_rules::horses::point_by`] gives its dismount ([`opensacred_rules::horses::place_by`]), turned across
+/// the horse (`0x59A3E0`), as the hero gets off a horse that takes no start bone.
+fn dismount_spot(horse: &Transform, rider: u32, model: &str) -> Transform {
+    let facing = (horse.rotation * Vec3::X).with_y(0.0).normalize_or(Vec3::X);
+    let ([x, z], [hx, hz]) = opensacred_rules::horses::point_by(
+        [horse.translation.x, horse.translation.z],
+        [facing.x, facing.z],
+        opensacred_rules::horses::place_by(rider, &crate::riding::grn_name(model), true),
+    );
+    Transform::from_xyz(x, horse.translation.y, z)
+        .with_rotation(hero::facing(Vec3::new(hx, 0.0, hz)))
 }
 
 /// The level of the crabs and fish, which no level's setter raises (`Placement::plain`).
@@ -9050,10 +9139,14 @@ fn spawn(
             holding: placement
                 .holding
                 .iter()
-                .map(|&held| {
+                .enumerate()
+                .map(|(index, &held)| {
+                    let level = placement
+                        .ruled
+                        .held_level(index, (held_grade, rules.on_bronze(grade)));
                     let values = templates.make_or_kept(
                         held.item,
-                        held_grade,
+                        level,
                         (rules.difficulty(), 0),
                         &mut dice,
                     );
@@ -9064,8 +9157,9 @@ fn spawn(
                 .worn
                 .iter()
                 .map(|&(item, category)| {
+                    let level = placement.ruled.worn_level(grade);
                     let values =
-                        templates.make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice);
+                        templates.make_or_kept(item, level, (rules.difficulty(), 0), &mut dice);
                     (item, category, values)
                 })
                 .collect(),
@@ -9866,8 +9960,8 @@ pub fn retexture(
 pub fn animate(
     mut commands: Commands,
     data: Res<Npcs>,
-    mut npcs: Query<(&mut Npc, Option<&Walk>)>,
-    gltfs: Res<Assets<Gltf>>,
+    mut npcs: Query<(&mut Npc, Option<&Walk>, Option<&Lay>)>,
+    (gltfs, clip_assets): (Res<Assets<Gltf>>, Res<Assets<AnimationClip>>),
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut players: Query<(Entity, &mut AnimationPlayer), Without<AnimationGraphHandle>>,
     parents: Query<&ChildOf>,
@@ -9885,9 +9979,10 @@ pub fn animate(
                 Err(_) => break None,
             }
         };
-        let Some((mut npc, walk)) = npc else {
+        let Some((mut npc, walk, lay)) = npc else {
             continue;
         };
+        let lay = lay.copied();
         if npc.graph.is_none() {
             let Some(gltf) = gltfs.get(&npc.gltf) else {
                 continue;
@@ -9968,13 +10063,60 @@ pub fn animate(
             // The clips change through transitions, which blend them (`stance`); a walk's and a
             // run's play at its pace too (`0x413610`, #599).
             let rate = if moving.is_some() { npc.pace } else { 1.0 };
-            let transitions = first_clip(&mut player, node, speed.0 * rate);
+            // A risen undead starts from the last pose of the dying clip it lay by ([`rise_from`]).
+            let lying = lay.and_then(|Lay(slot)| {
+                let node = clips.dying.iter().find(|&&(s, _)| s == slot)?.1;
+                let name = npc.names.dying.iter().find(|(s, _)| *s == slot)?.1.as_str();
+                let length = gltfs
+                    .get(&npc.gltf)
+                    .and_then(|gltf| gltf.named_animations.get(name))
+                    .and_then(|handle| clip_assets.get(handle))
+                    .map(AnimationClip::duration)?;
+                Some((node, length))
+            });
+            let transitions = match lying {
+                Some(lying) => rise_from(&mut player, lying, node, speed.0 * rate),
+                None => first_clip(&mut player, node, speed.0 * rate),
+            };
+            if lay.is_some() {
+                commands.entity(ancestor).remove::<Lay>();
+            }
             commands
                 .entity(entity)
                 .insert((AnimationGraphHandle(clips.graph), transitions));
             npc.player = Some(entity);
         }
     }
+}
+
+/// An undead risen from its body (`undead`): the slot of the dying clip it lay by, from whose
+/// last pose its first clip fades in ([`rise_from`], #4411).
+#[derive(Component, Clone, Copy, Debug)]
+pub(crate) struct Lay(pub(crate) u16);
+
+/// How long a risen undead's lying pose fades into its stance (`0x541E8D`, `0x541A0D`;
+/// docs/re/fight.md, "The undead that rise again").
+const RISE_FADE: Duration = Duration::from_millis(200);
+
+/// Starts `player` as [`first_clip`] does, on the clip `node` at `speed`, from the last pose of
+/// the dying clip `lying` of its length in seconds, which fades out over [`RISE_FADE`].
+fn rise_from(
+    player: &mut AnimationPlayer,
+    (lying, length): (AnimationNodeIndex, f32),
+    node: AnimationNodeIndex,
+    speed: f32,
+) -> AnimationTransitions {
+    player.stop_all();
+    let mut transitions = AnimationTransitions::new();
+    // Played on past its end, a clip that plays once holds its last pose.
+    transitions
+        .play(player, lying, Duration::ZERO)
+        .seek_to(length);
+    transitions
+        .play(player, node, RISE_FADE)
+        .repeat()
+        .set_speed(speed);
+    transitions
 }
 
 /// Starts `player` on the clip `node` of its new graph, on and on at `speed`, and the transitions
@@ -11721,8 +11863,9 @@ fn stand_open(
 /// Opens or closes the cells of `door`'s trigger as `swing` turns it (bit 0 of the trigger's
 /// state, docs/re/movement.md), and keeps a hero's mark on it (#372).
 fn turn_trigger(npcs: &mut Npcs, heights: &mut Heights, door: &Door, swing: &Swing) {
-    // Not followed (#4406): the events 1 and 2 from an id up to 16 set the door's mark `0x2000`
-    // too.
+    // A hero's swing alone marks it: the events 1 and 2 that would mark it too come with the
+    // sender 0 in a game of one player (`0x415F00`, `0x416280`; docs/re/fight.md, "Doors in the
+    // way").
     let Some(name) = door.trigger.as_ref() else {
         return;
     };
@@ -12413,6 +12556,15 @@ impl ScriptClip {
             passed: 0,
             fidget: false,
             ticks: false,
+        }
+    }
+
+    /// An NPC rider's dismount as a door gets it off its horse, once at its own rate
+    /// ([`opensacred_rules::horses::DISMOUNT`], `0x551E40`, #4405).
+    pub(crate) fn dismount() -> Self {
+        Self {
+            rate: Some(1.0),
+            ..Self::new(opensacred_rules::horses::DISMOUNT, 1)
         }
     }
 
@@ -15185,6 +15337,12 @@ impl Strikes {
     pub fn retarget(&mut self, target: Entity) {
         self.target = target;
     }
+
+    /// The creature it strikes or shoots at.
+    #[cfg(test)]
+    pub(crate) fn target(&self) -> Entity {
+        self.target
+    }
 }
 
 /// The name of `MOTIONS.PAK`'s record 0, whose fractions a slot that a model lacks takes
@@ -15338,7 +15496,7 @@ pub struct StrikeEnded;
 /// through its gate wakes it (`opensacred_rules::minds::Mind::woken_after_shot`), or a rider's
 /// horse, or its group's alarm, and its decisions take it up again (`ai::pursue`); its group's
 /// alarm that carries a target and a blow send it to its decision at once (`ai::think`,
-/// `ai::alarm`, `ai::turn_on_attackers`, #4370).
+/// `ai::alarm`, `ai::struck::turn_on_attackers`, #4370).
 #[derive(Component, Default)]
 pub struct ShotEnded {
     /// The world's ticks since its wake, none before it.

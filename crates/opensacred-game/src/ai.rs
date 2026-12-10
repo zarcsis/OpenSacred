@@ -56,6 +56,7 @@ use crate::npcs::{Door, Npcs, Object, Plays, PutAt, Rearms, Strikes, Swing, Talk
 use crate::paths;
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
+use struck::turn_on_attackers;
 
 /// The sparks of a flyer's swoop and a rider's pass at their target: the object 842 made there
 /// with the art 1002, whose start bursts its plain 600 green sparks at the target's neck and
@@ -380,10 +381,6 @@ fn odd(home: Spot) -> bool {
     (x + y).rem_euclid(2) == 1
 }
 
-/// The mark's bit of an attacker whose strike turns a creature that plays its own strike or
-/// shot (`0x535AC6`–`0x535B36`): no hero's.
-const TURNS_STRIKERS: u16 = 0x80;
-
 /// Where in the world's tick the hit `hit` sends its target into its fight (docs/re/ai.md, "The
 /// ticks before a fight acts", #4300): between two ticks for an arrow's, a bolt's, a hurled
 /// item's or an effect's object's, which land in no creature's update; in its attacker's update
@@ -393,132 +390,6 @@ pub(crate) fn hit_entry(hit: &crate::fight::Hit, gun: bool) -> Entry {
         Entry::Between
     } else {
         Entry::Sent
-    }
-}
-
-/// Turns each creature struck by an attacker hostile to it on that attacker, where it is hostile
-/// to the hero or the hero's follower, no horse ridden and alive (the event 5's handler's tail,
-/// `0x535A72`–`0x535C45`; docs/re/ai.md, "Foes among the creatures", #3470, #3590), a follower
-/// by a creature alone, as the hero is no foe of its own: it takes the AI's
-/// state 4 or 8 against it, unless it is held or in a throw's flight (#3622), a script's order
-/// waits for it, it casts or makes a weapon art, a script's wait, its emergence or its talk
-/// with the hero holds its `+0x200` bit `0x10` (`0x534FB2`, `minds::Mind::deaf`), or its own
-/// strike or shot plays and the
-/// attacker's mark has no bit `0x80`. A Fetzer that it
-/// turns so from another state while it chooses takes its phase, `0x21B` by a roll of 0 of 3,
-/// else `0x217` (`0x535C4B`–`0x535C7F`, #3499); one that fights already keeps its choosing. One
-/// turned from another state stands the ticks of the hit's entry ([`hit_entry`],
-/// `minds::Mind::enters`), as the hit's tick runs after its fight. A changeling's animal is turned
-/// on none: it strikes nothing (`spells::StandsIn`; docs/decisions/arts.md, "Changeling a
-/// stand-in for its creature").
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system's queries carry their components"
-)]
-fn turn_on_attackers(
-    mut commands: Commands,
-    mut hits: MessageReader<crate::fight::Hit>,
-    mut rolls: ResMut<Minds>,
-    heroes: Query<Option<&crate::fight::Holding>, With<Body>>,
-    mut minds: Query<
-        (
-            &mut Mind,
-            (
-                Has<crate::creature_casts::Casting>,
-                Has<crate::creature_arts::Ordered>,
-                Has<crate::creature_arts::Makes>,
-                Option<&crate::npcs::ScriptQueue>,
-            ),
-            Has<crate::npcs::Strikes>,
-            Option<&crate::followers::Follower>,
-            (
-                Option<&crate::making::Knocked>,
-                Has<crate::backbreaker::Flung>,
-                Has<crate::npcs::ShotEnded>,
-            ),
-        ),
-        (
-            Without<crate::npcs::Dies>,
-            Without<crate::riding::Ridden>,
-            Without<crate::carried::Carried>,
-            Without<crate::spells::Changeling>,
-        ),
-    >,
-) {
-    for hit in hits.read() {
-        if hit.attacker == hit.target {
-            continue;
-        }
-        let by_hero = heroes.contains(hit.attacker);
-        let gun = heroes
-            .get(hit.attacker)
-            .is_ok_and(|holding| holding.is_some_and(|holding| holding.0.gun));
-        let attacker = if by_hero {
-            None
-        } else {
-            match minds.get(hit.attacker) {
-                Ok((mind, ..)) => Some((mind.thinks.clone(), mind.mark())),
-                Err(_) => continue,
-            }
-        };
-        let Ok((
-            mut mind,
-            (casting, ordered, makes, queue),
-            striking,
-            follower,
-            (knocked, flung, shot_ended),
-        )) = minds.get_mut(hit.target)
-        else {
-            continue;
-        };
-        // The hero's follower (`+0x251` the local player), whom the hero's own blows turn not.
-        let follows_hero = follower.is_some_and(|follower| heroes.contains(follower.master));
-        if !mind.hostile() && !(follows_hero && !by_hero) {
-            continue;
-        }
-        let hostile_to_it = attacker
-            .as_ref()
-            .is_none_or(|(other, _)| mind.thinks.hostile_to(other));
-        if !hostile_to_it {
-            continue;
-        }
-        let busy = casting
-            || ordered
-            || makes
-            || queue.is_some_and(|queue| !queue.is_empty())
-            || mind.thinks.deaf();
-        let breaks = attacker
-            .as_ref()
-            .is_some_and(|(_, mark)| mark & TURNS_STRIKERS != 0);
-        let foe = (!by_hero).then_some(hit.attacker);
-        // One standing after its shot is dormant, in the AI's state 0, as one not fighting.
-        let calm = !mind.thinks.fighting() || mind.thinks.after_shot();
-        // In a throw's flight: the Dwarf's 1083's or the backbreaker's (`+0x14` bit `0x100000`).
-        let flying = flung || knocked.is_some_and(|knock| knock.throw.is_some());
-        if mind.turns_on(foe, busy, striking && !breaks, flying) {
-            debug!(
-                "ai: {} turns on {}, which struck it",
-                hit.target, hit.attacker
-            );
-            if calm {
-                mind.enters(hit_entry(hit, gun), false);
-            }
-            // Its wait after its shot over, it decides at its next update.
-            if shot_ended {
-                commands
-                    .entity(hit.target)
-                    .remove::<crate::npcs::ShotEnded>();
-            }
-            if calm && mind.mark() == opensacred_rules::casts::FETZER_CHOOSES {
-                let roll = rolls.rng.below(3);
-                mind.fetzer_struck(roll);
-                debug!(
-                    "ai: {} is struck and takes its phase {:#x}",
-                    hit.target,
-                    mind.mark()
-                );
-            }
-        }
     }
 }
 
@@ -999,9 +870,8 @@ fn go_for_door(
     heights: &Heights,
 ) {
     // A rider goes for a gate alone; another door gets it off its horse, its mount its target
-    // (`0x53A170`, #2293), and on foot it goes for the door at its next decision.
-    // Not followed (#4405): the original's rider gets off as a rider's click on its own horse does,
-    // its dismount clip played.
+    // (`0x53A170`, #2293), as a rider's click on its own horse gets it off, its dismount played
+    // (`crate::npcs::GetsOff`, #4405); on foot it goes for the door at its next decision.
     if rides && !opensacred_rules::minds::rides_through(kind) {
         debug!("ai: {entity} rides to {door} in its way and gets off its horse");
         // A rider that is not made again on foot (a script's, of no fill) keeps its mind.
@@ -4603,5 +4473,6 @@ impl Plugin for AiPlugin {
     }
 }
 
+mod struck;
 #[cfg(test)]
 mod tests;
