@@ -270,6 +270,35 @@ impl crate::doings::Saves for Playing {
 }
 
 impl Playing {
+    /// An art's action of no clip at `target`, for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn stand_in(target: Entity) -> Self {
+        Self {
+            style: Style::Attacke,
+            node: AnimationNodeIndex::new(0),
+            length: 1.0,
+            seconds: 1.0,
+            point: Vec3::ZERO,
+            points: Vec::new(),
+            struck: 0,
+            fired: 0,
+            gathered: Vec::new(),
+            regenerated: false,
+            target,
+            last: None,
+            level: 1,
+            factor: 1.0,
+            resume: false,
+            clip: None,
+            graph: AssetId::default(),
+            played: 0.0,
+            figures: Vec::new(),
+            acted: None,
+            stance: None,
+            blend: 0.0,
+        }
+    }
+
     /// Its target.
     pub fn target(&self) -> Entity {
         self.target

@@ -612,7 +612,7 @@ pub(crate) struct Around<'w, 's> {
     played: Option<Res<'w, crate::drops::Survival>>,
     /// The game's difficulty.
     difficulty: Option<Res<'w, crate::game::Difficulty>>,
-    /// The arts under way, some of which spare their maker.
+    /// The arts under way, some of which spare their maker what follows a strike.
     spared: Query<'w, 's, &'static crate::making::Making, With<crate::making::Playing>>,
     /// The heroes that talk, and what each talks with.
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
@@ -1082,26 +1082,14 @@ fn foe(
     }
 }
 
-/// Whether the hit of `strike` reaches its target: not where the target makes an art that spares
-/// it, a jump, the Seraphim's 1018 or 1019 or the backbreaker under way (`0x56B130`, `+0x200` bit
-/// `0x10`; #3126), nor where the target's magic defence turns a spell object's strike aside
-/// (`0x561860`, the sets' M17, #2277): the target's items' 858, the hero's grown by its sets'
-/// terms, against the caster's level raised by its magic lore. The ward then flashes its object
-/// (`0x562254`, #3172); the spellproof's shares the spell among the creatures hostile to its
-/// bearer too.
+/// Whether the hit of `strike` reaches its target: not where the target's magic defence turns a
+/// spell object's strike aside (`0x561860`, the sets' M17, #2277): the target's items' 858, the
+/// hero's grown by its sets' terms, against the caster's level raised by its magic lore. The ward
+/// then flashes its object (`0x562254`, #3172); the spellproof's shares the spell among the
+/// creatures hostile to its bearer too. A target that holds `+0x200` bit `0x10` is struck as any
+/// other (`0x56B130`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
 fn reaches(commands: &mut Commands, strike: &Strike, around: &Around, dice: &mut Dice) -> bool {
     let (hit, striker, struck) = (strike.hit, &strike.striker, &strike.struck);
-    if around
-        .spared
-        .get(hit.target)
-        .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
-    {
-        debug!(
-            "fight: {} hits {}, which its art spares",
-            hit.attacker, hit.target
-        );
-        return false;
-    }
     if !hit.ward {
         return true;
     }
@@ -1596,9 +1584,19 @@ fn refuses(
 
 /// The open wound's rolls of a strike that the struck one lives through, a miss's too (#1727,
 /// M15): the struck one's own items' effect 857 for the hero's strike, by its stored attributes
-/// `struck_attributes`, the attacker's sets' blocks, whether it bleeds already.
+/// `struck_attributes`, the attacker's sets' blocks, whether it bleeds already. None where the
+/// struck one holds `+0x200` bit `0x10`, by an art that sets it or as a mind deaf to its foes
+/// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
 fn wound_rolls(strike: &Strike, struck_attributes: [f32; 6], around: &Around) -> WoundRolls {
     let (striker, struck) = (&strike.striker, &strike.struck);
+    let spared = around
+        .spared
+        .get(strike.hit.target)
+        .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
+        || struck.mind.is_some_and(|mind| mind.thinks.deaf());
+    if spared {
+        return ((0.0, false), ([None; 2], 1.0), false);
+    }
     (
         (
             struck.arms.map_or(0.0, |arms| {

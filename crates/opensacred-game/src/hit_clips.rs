@@ -161,6 +161,7 @@ pub(crate) fn ask(
         With<crate::hero::Body>,
     >,
     knock_held: Query<(), With<crate::knock_down::KnockHeld>>,
+    arts: Query<&crate::making::Making, With<crate::making::Playing>>,
 ) {
     // Not followed (#4415): in the original a second blow lays a second control over the first,
     // the stop is at once, the casting counts from the action 4's start, and a later clip hides
@@ -194,7 +195,12 @@ pub(crate) fn ask(
         });
         let struck = Struckee {
             alive: !dies && health.is_none_or(|health| health.current > 0),
-            spared: casting || mind.is_some_and(|mind| mind.thinks.deaf()),
+            // `+0x200` bit `0x10`: a cast's, a deaf mind's, or an art's that sets it (`0x534FB2`).
+            spared: casting
+                || mind.is_some_and(|mind| mind.thinks.deaf())
+                || arts
+                    .get(blow.target)
+                    .is_ok_and(|making| opensacred_rules::arts::spares(making.art)),
             // The hero held by a knock-back as a creature held (`0x53588F`, #4147).
             held: mind.is_some_and(|mind| mind.held()) || knock_held.contains(blow.target),
             rides: mind.is_some_and(|mind| mind.rides),
