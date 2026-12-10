@@ -55,7 +55,7 @@ use crate::models::{Anchors, ModelMaterial, Pass, in_order};
 /// A skin over a creature's model: the fire skin's lava and the quickening's speed (the state
 /// 10), the crusader's strength's crosses (6), the stone skin's glow (7, then 8), the stone's (9),
 /// the water form's (1, then 3), a vision's look of its texture (the states 22 and 23), which the
-/// model wears in place of its own look, or the emerging glow (13).
+/// model wears in place of its own look, the emerging glow (13), or a split blow's (16 to 21).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Overlay {
     Lava,
@@ -68,6 +68,10 @@ pub(crate) enum Overlay {
     Emerging,
     /// The raised dead's blood lines (the state 11, `0x44AA8E`, #3447), for good.
     Bloodlines,
+    /// A split blow's look in its flag's texture (the states 16 to 21,
+    /// `opensacred_rules::set_bonuses::SPLIT_SKINS`), drawn as the stone skin's glow without its
+    /// blink, which comes only where its bearer wears no other skin ([`ask`]).
+    Split(&'static str),
 }
 
 /// The blood lines' texture, and their grey's middle and swing: `⌊192 + 64·sin(4t)⌋`, a pulse of
@@ -127,7 +131,8 @@ pub(crate) mod kept {
                 Overlay::Water => Kept::Water,
                 Overlay::Emerging => Kept::Emerging,
                 Overlay::Bloodlines => Kept::Bloodlines,
-                Overlay::Vision(_) => return None,
+                // A split's look, of 0.3 s, goes unsaved.
+                Overlay::Vision(_) | Overlay::Split(_) => return None,
             };
             Some((kept, seconds))
         })
@@ -164,7 +169,7 @@ impl Overlay {
             Self::Glow => GLOW_SKIN_TEXTURE,
             Self::Stone => STONED_TEXTURE,
             Self::Water => WATER_SKIN_TEXTURE,
-            Self::Vision(texture) => texture,
+            Self::Vision(texture) | Self::Split(texture) => texture,
             // `DUMMYA_16`, white whole, which the glow's grey alone stands for.
             Self::Emerging => "DUMMYA_16",
             Self::Bloodlines => BLOODLINES_TEXTURE,
@@ -228,7 +233,8 @@ fn bloodlines(
 /// The side that a script's `0x85` puts its creature on (`0x48BE22`, `0x46176A`).
 const SCRIPTS_RAISED_SIDE: u8 = 2;
 
-/// An ask for a bearer's skin, of its seconds (`spells`, `stones`; a vision's for good, `npcs`).
+/// An ask for a bearer's skin, of its seconds (`spells`, `stones`, a split blow's `fight`; a
+/// vision's for good, `npcs`).
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Asked(pub Overlay, pub f32);
 
@@ -390,11 +396,14 @@ fn hidden_by_set(
 }
 
 /// Gives each asking bearer its skin, or its skin its new seconds, as the event `0x109` sets the
-/// state and its timer anew: a skin of another overlay in place of the one it wore.
+/// state and its timer anew: a skin of another overlay in place of the one it wore; a split's look
+/// only to a bearer of none, as a blow's handler sets its state only where the state is 0
+/// (`0x5321AD`–`0x532571`).
 fn ask(mut commands: Commands, mut asked: Query<(Entity, &Asked, Option<&mut Skin>)>) {
     for (bearer, &Asked(overlay, seconds), skin) in &mut asked {
         commands.entity(bearer).remove::<Asked>();
         match skin {
+            Some(_) if matches!(overlay, Overlay::Split(_)) => {}
             Some(mut skin) if skin.overlay == overlay => {
                 skin.left = seconds;
                 skin.blinking = false;
@@ -600,7 +609,7 @@ fn dress(
 
 /// An added skin's grey at `left` seconds still to run and `real` seconds of the real clock: the
 /// lava's and the speed's by the seconds left, the crosses' and a vision's by the real clock, the
-/// glow white. A
+/// glow and a split's white. A
 /// grey of the frame's values in linear light, as the model's material takes it: its texels are
 /// decoded, multiplied by it and encoded again (`standard.wesl`), so that the frame takes the
 /// texels' values times the grey, as the original's device adds them (#2169).
@@ -612,17 +621,17 @@ fn grey(overlay: Overlay, left: f32, real: f64) -> Color {
         Overlay::Emerging => emerging_glow(EMERGING_SECONDS - left).0,
         // The skin's own timer counted by the real clock (**estimate**: its phase alone).
         Overlay::Bloodlines => bloodlines_grey(real),
-        Overlay::Glow | Overlay::Stone | Overlay::Water => 1.0,
+        Overlay::Glow | Overlay::Split(_) | Overlay::Stone | Overlay::Water => 1.0,
     };
     Color::srgb(grey, grey, grey)
 }
 
 /// An added skin's texture coordinates at `real` seconds of the real clock: the crosses' times 3,
-/// the glow's scrolled along both by 0.05 a second.
+/// the glow's and a split's scrolled along both by 0.05 a second.
 fn coordinates(overlay: Overlay, real: f64) -> Affine2 {
     match overlay {
         Overlay::Cross => Affine2::from_scale(Vec2::splat(CROSS_SKIN_SCALE)),
-        Overlay::Glow => {
+        Overlay::Glow | Overlay::Split(_) => {
             let scroll = (real * f64::from(GLOW_SKIN_SCROLL)).fract();
             #[expect(
                 clippy::cast_possible_truncation,
@@ -829,5 +838,38 @@ mod tests {
         assert!(Overlay::Glow.blinks() && Overlay::Water.blinks());
         assert!(!Overlay::Stone.blinks() && !Overlay::Speed.blinks());
         assert_eq!(Overlay::Water.texture(), "GRN_SHADETEXTURE02");
+    }
+
+    /// A split blow's look comes only to a bearer of no skin, white, scrolled as the glow, with no
+    /// blink, and goes unsaved.
+    #[test]
+    fn a_split_blows_look_comes_only_where_no_skin_is_worn() {
+        use bevy::ecs::system::RunSystemOnce;
+        let split = Overlay::Split("FX_MULTITEXBASE02");
+        let mut world = World::new();
+        let bare = world.spawn(Asked(split, 0.3)).id();
+        let glowing = world
+            .spawn((Skin::new(Overlay::Glow, 5.0), Asked(split, 0.3)))
+            .id();
+        world.run_system_once(ask).unwrap();
+        let worn = |world: &World, bearer| {
+            world
+                .get::<Skin>(bearer)
+                .map(|skin| (skin.overlay, skin.left))
+        };
+        assert_eq!(worn(&world, bare), Some((split, 0.3)));
+        assert_eq!(worn(&world, glowing), Some((Overlay::Glow, 5.0)));
+        assert!(world.get::<Asked>(glowing).is_none());
+        assert_eq!(split.texture(), "FX_MULTITEXBASE02");
+        assert!(!split.worn() && !split.blinks());
+        assert_eq!(grey(split, 0.3, 0.0).to_srgba().red, 1.0);
+        assert_eq!(coordinates(split, 2.0), coordinates(Overlay::Glow, 2.0));
+        let mut saved = String::new();
+        kept::serialize(
+            &Some((split, 0.3)),
+            &mut ron::Serializer::new(&mut saved, None).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved, "None");
     }
 }
