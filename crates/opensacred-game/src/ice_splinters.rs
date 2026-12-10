@@ -214,6 +214,7 @@ fn show(
                             model_looks::scene(&assets, model),
                             icicle_transform(at + world(offset), along, 0.0),
                             model_looks::Ordered::default(),
+                            crate::buildings::OnLayer::of(bolt),
                             DespawnOnExit(AppState::InGame),
                         ));
                         // Another caster's in its own texture (`0x401BD0`).
@@ -231,6 +232,8 @@ fn show(
         let mut shown = commands.spawn((
             Transform::IDENTITY,
             Visibility::default(),
+            // Its bolt's floor while it flies, and the last after.
+            crate::buildings::OnLayer::of(bolt),
             DespawnOnExit(AppState::InGame),
         ));
         // Unlit and untinted by the night, as the beams' quads.
