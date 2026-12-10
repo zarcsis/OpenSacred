@@ -4296,13 +4296,15 @@ fn alarm(
                 continue;
             }
             // A ridden horse in the world sends the event `0x100` on to its rider, a creature
-            // that is no horse (`0x52FA63`), which takes it as any creature does; the hero's horse
-            // and the hero hold `+0x200` bit `0x10` while it rides, and ignore it (#2401).
+            // that is no horse (`0x52FA63`), which takes it as any creature does; but to the
+            // player's hero (docs/decisions/ai.md, "A ridden horse's alarm passes the player's
+            // hero by").
             if let (Some(foe), Ok(ridden)) = (fights, ridden.get(entity))
                 && mind.group == Some(group)
                 && mind.idle()
             {
-                if ridden.rider != struck && foe != Some(ridden.rider) {
+                let hero = Some(ridden.rider) == the_hero;
+                if !hero && ridden.rider != struck && foe != Some(ridden.rider) {
                     forwarded.push((ridden.rider, foe));
                 }
                 continue;

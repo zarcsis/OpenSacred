@@ -590,6 +590,29 @@ fn a_ridden_horse_sends_its_groups_alarm_on_to_its_rider() {
     assert!(rider.fighting());
     assert_eq!(rider.foe(), Some(foe));
     assert!(!app.world().get::<Mind>(horse).unwrap().fighting());
+    // A horse of the group that the hero rides passes it nothing, whatever the hero would make
+    // of it (docs/decisions/ai.md, "A ridden horse's alarm passes the player's hero by").
+    let hero = app
+        .world_mut()
+        .spawn((crate::hero::Body::standing(), mind(None, (1, 5))))
+        .id();
+    app.world_mut()
+        .entity_mut(horse)
+        .insert(crate::riding::Ridden::by(hero, None));
+    app.world_mut().write_message(crate::fight::Hit {
+        attacker: foe,
+        target: skeleton,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: None,
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: false,
+    });
+    app.update();
+    assert!(!app.world().get::<Mind>(hero).unwrap().fighting());
 }
 
 /// A hostile archer of the group `group` at the origin, its shot at the hero 400 off along x
