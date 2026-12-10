@@ -2522,9 +2522,10 @@ fn slay(
 /// `sudden`); the hero that killed it earns its experience as a strike's kill gives it, raised or
 /// not, and its mount the same (`0x52F471`), another killer through its [`Kill`]; the scripts
 /// count it as a kill and run its death's function. Of no killer it gives no one experience and
-/// is no kill, its death's function still run (`0x52F6CC`). One with a dialogue dies in its dying clip
-/// and lies (`0x52F72A`); any other is gone at once, hidden and destroyed ([`Vanishes`]). An
-/// immortal one lives.
+/// is no kill, its death's function still run (`0x52F6CC`). Its death takes it off its mount or its
+/// rider (`0x551E40`), as any death's does (`npcs::carry_riders`, `riding::carry`). One with a
+/// dialogue dies in its dying clip and lies (`0x52F72A`); any other is gone at once, hidden and
+/// destroyed ([`Vanishes`]). An immortal one lives.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -2554,8 +2555,6 @@ pub(crate) fn die_suddenly(
     >,
     mut kills: MessageWriter<Kill>,
 ) {
-    // Not followed (#4413): the victim is taken off its mount or its rider (`0x551E40`); the
-    // burst's event 9 of a living creature; the hardcore byte.
     for death in deaths.read() {
         let Ok((mut health, worth, rank, immortal, talks, spared)) = targets.get_mut(death.target)
         else {
