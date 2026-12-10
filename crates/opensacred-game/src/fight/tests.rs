@@ -388,6 +388,69 @@ fn a_bearer_of_set_56_takes_no_poison() {
     assert!(poisoned(plain));
 }
 
+#[test]
+fn a_split_blow_asks_its_flags_overlay_of_its_struck_one_unless_another_is_asked() {
+    use crate::skins::{Asked, Overlay};
+    let combat = fighter(200.0, 10.0, 0.0);
+    let health = Health {
+        current: 1_000,
+        most: 1_000,
+        level: 1,
+    };
+    let blow = |flags, asked: Option<Asked>| {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let hero = world
+            .spawn((
+                combat,
+                health,
+                GlobalTransform::default(),
+                Holding(opensacred_rules::fight::Holds {
+                    sets: opensacred_rules::set_bonuses::Stats {
+                        flags,
+                        factor: 1.0,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
+            ))
+            .id();
+        let target = world
+            .spawn((combat, health, GlobalTransform::default()))
+            .id();
+        if let Some(asked) = asked {
+            world.entity_mut(target).insert(asked);
+        }
+        world.write_message(Hit {
+            attacker: hero,
+            target,
+            share: 1.0,
+            ranged: false,
+            art: None,
+            fixed: Some([100.0, 0.0, 0.0, 0.0]),
+            kind: Kind::Plain,
+            word: Word::None,
+            ward: false,
+            object: false,
+        });
+        app.update();
+        app.world()
+            .get::<Asked>(target)
+            .map(|&Asked(overlay, seconds)| (overlay, seconds))
+    };
+    let split = |texture| Some((Overlay::Split(texture), 0.3));
+    // The first bit held names it: 0x2's blue cells, 0x400's the stone skin's glow.
+    assert_eq!(blow(0x2, None), split("FX_MULTITEXBASE02"));
+    assert_eq!(blow(0x400 | 0x100, None), split("FX_NOISE"));
+    assert_eq!(blow(0x400, None), split("FX_MULTITEXGLOW01"));
+    // No flag, no split and no look; a skin asked this frame stands.
+    assert_eq!(blow(0, None), None);
+    assert_eq!(
+        blow(0x2, Some(Asked(Overlay::Glow, 5.0))),
+        Some((Overlay::Glow, 5.0))
+    );
+}
+
 /// A creature's arms wearing one item of the effect `effect` of the value `value`, against any
 /// opponent.
 fn wearing_effect(effect: u32, value: i16) -> crate::npcs::Arms {

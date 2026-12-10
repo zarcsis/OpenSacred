@@ -2214,8 +2214,8 @@ fn show(
         )
     };
     // An attacker of an element set's flag splits a damage of 10 or more into two numbers, the
-    // first yellow whoever is struck and the second in the flag's colour (`0x5321AD`–`0x532571`).
-    // Not followed (#4857): the struck one's overlay of the flag's texture for 0.3 s.
+    // first yellow whoever is struck and the second in the flag's colour, and lights the struck
+    // one with the flag's overlay where it wears no other (`0x5321AD`–`0x532571`).
     let flags = strike
         .striker
         .holding
@@ -2225,6 +2225,17 @@ fn show(
             commands.spawn(number(most, NUMBER_COLOR));
             let color = SPLIT_COLORS.get(bit).copied().unwrap_or(NUMBER_COLOR);
             commands.spawn(number(tenth, color));
+            if let Some(&texture) = opensacred_rules::set_bonuses::SPLIT_SKINS.get(bit)
+                && let Ok(mut struck) = commands.get_entity(hit.target)
+            {
+                // An ask of this frame's, a spell's, stands.
+                struck
+                    .entry::<crate::skins::Asked>()
+                    .or_insert(crate::skins::Asked(
+                        crate::skins::Overlay::Split(texture),
+                        opensacred_rules::set_bonuses::SPLIT_SKIN_SECONDS,
+                    ));
+            }
         }
         None => {
             commands.spawn(number(

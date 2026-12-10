@@ -5419,3 +5419,24 @@ fn a_right_hand_holds_a_weapon_by_its_own_socket_but_the_ogres_and_the_guards_by
     assert!(bones(Hand::Left, Mount::Hand, None).is_some());
     assert!(bones(Hand::Left, Mount::Back, None).is_some());
 }
+
+#[test]
+fn an_emerging_clip_starts_and_ends_at_the_worlds_ticks_alone() {
+    let mut tick = WorldTick::default();
+    let emerging = ScriptClip::emerging();
+    let scripts = ScriptClip::new(EMERGING, 1);
+    assert!(!emerging.turns(&tick) && scripts.turns(&tick));
+    tick.seconds = Some(0.1);
+    assert!(emerging.turns(&tick) && scripts.turns(&tick));
+    // A save keeps it to the ticks; an older save's clip has none.
+    let moment = crate::doings::Moment::default();
+    let saved = crate::doings::Saves::saved(&emerging, &moment).expect("its saved form");
+    let again = <ScriptClip as crate::doings::Saves>::again(saved, &moment);
+    assert!(again.is_some_and(|clip| clip.ticks));
+    let older: SavedScriptClip = ron::from_str(
+        "(slot: 154, loops: 1, acts_at: None, rate: Some(1.0), parry: false, hits: None, \
+         half: false, passed: 0)",
+    )
+    .expect("an older save's clip");
+    assert!(!older.ticks);
+}
