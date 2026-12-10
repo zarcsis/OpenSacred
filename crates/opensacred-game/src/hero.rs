@@ -1213,7 +1213,8 @@ fn deafen(
 /// longer than 0.4 s (`0x60F130`, #640). A [`Deaf`] hero takes none.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a Bevy system takes its resources and queries as arguments"
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
 )]
 pub fn steer(
     time: Res<Time>,

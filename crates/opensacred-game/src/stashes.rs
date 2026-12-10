@@ -267,6 +267,10 @@ fn place(
 /// ([`walks_to`]), in place of the click's cell (`hero::steer`; `0x53B7A6`–`0x53B945`); any press
 /// ends the last such order.
 /// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
+)]
 fn pick(
     mut commands: Commands,
     buttons: Res<ButtonInput<MouseButton>>,
