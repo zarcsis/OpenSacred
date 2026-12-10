@@ -1404,14 +1404,16 @@ impl Mind {
 
     /// It waits in its queue on a `Wait` of the conditions `0x58` to `0x5C`, `deaf`, or no more
     /// (`0x59CAA5`, docs/re/netscript.md, "`Wait`"): under `+0x200` bit `0x10` a creature takes no
-    /// event `0x100` (`0x52FA63`), the guards' and the alarms' call to fight, and does not part,
-    /// and the wait stops it at each tick it is not idle (`0x54E6D0(1, 0)`), so that it leaves a
-    /// fight it was in (#3253).
-    pub fn waits(&mut self, deaf: bool) {
-        self.deaf = deaf;
+    /// event `0x100` (`0x52FA63`), the guards' and the alarms' call to fight, and does not part;
+    /// the wait's tick sets the bit and stops one that fights or `walks` (`0x59CCB8`), which
+    /// leaves its fight, the stop clearing the bit again (`0x54E788`), so that it holds the bit
+    /// only from a tick that found it idle (#3253; docs/re/ai.md, "The bit `0x10` of `+0x200`").
+    pub fn waits(&mut self, deaf: bool, walks: bool) {
+        let stopped = deaf && (self.fighting || walks);
         if deaf && self.fighting {
             self.leaves_fight();
         }
+        self.deaf = deaf && !stopped;
     }
 
     /// Whether it holds `+0x200` bit `0x10`, deaf to its foes ([`Self::waits`],
@@ -1423,8 +1425,8 @@ impl Mind {
     /// It emerges by `CreateNPC`'s tag `0x8D` (`0x4833B1`; docs/re/fight.md, "Sides"): it takes
     /// `+0x200` bit `0x10` without a wait's stop, and keeps it through its clip and its fight until
     /// its cast acts ([`Self::cast_acts`]) or a knock-back or a stun stops it in its fight
-    /// ([`Self::knocked`], [`Self::knocked_unheld`], [`Self::stunned`]). Not followed (#4865): the
-    /// bit's other events and idle behaviours, and its other clears.
+    /// ([`Self::knocked`], [`Self::knocked_unheld`], [`Self::stunned`]), the bit's other clears
+    /// never meeting it (docs/re/fight.md, "Sides").
     pub fn emerges(&mut self) {
         self.deaf = true;
     }

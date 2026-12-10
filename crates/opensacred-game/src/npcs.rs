@@ -11915,7 +11915,7 @@ fn hear_again(gone: On<Remove<ScriptQueue>>, mut minds: Query<&mut ai::Mind>) {
     if let Ok(mut mind) = minds.get_mut(gone.entity)
         && mind.thinks.deaf()
     {
-        mind.thinks.waits(false);
+        mind.thinks.waits(false, false);
     }
 }
 
@@ -12525,6 +12525,7 @@ fn take_steps(
     ) in &mut creatures
     {
         let walking = walk.is_some();
+        let deaf = mind.is_some_and(|mind| mind.thinks.deaf());
         let here = transform.translation;
         let level = way.as_ref().and_then(|way| way.level);
         let done = match queue.0.front_mut() {
@@ -12630,22 +12631,29 @@ fn take_steps(
                 }
                 true
             }
-            // Ordered at its turn, and done once its cast ends (#1871).
+            // Ordered at its turn, and done once its cast ends (#1871); a deaf one drops the order,
+            // the event `0x105`, and its step ends at the next tick with nothing done
+            // (`0x52FDFE`, `0x59E573`–`0x59F2AA`).
             Some(Queued::Cast { cast, begun }) => {
                 if *begun {
                     !ordered && !casting
                 } else {
-                    commands.entity(entity).insert(*cast);
+                    if !deaf {
+                        commands.entity(entity).insert(*cast);
+                    }
                     *begun = true;
                     false
                 }
             }
-            // Begun at its turn, and done once the creature stands at its end.
+            // Begun at its turn, and done once the creature stands at its end; a deaf one's as a
+            // cast's.
             Some(Queued::Phase { phase, begun }) => {
                 if *begun {
                     !phasing
                 } else {
-                    commands.entity(entity).insert(*phase);
+                    if !deaf {
+                        commands.entity(entity).insert(*phase);
+                    }
                     *begun = true;
                     false
                 }
@@ -12711,14 +12719,16 @@ fn take_steps(
                 if deaf {
                     commands.entity(entity).remove::<Walk>();
                 }
-                // Held, it takes no foes' event, does not part and is stopped where it fights
-                // (`+0x200` bit `0x10`, `0x54E6D0`, #3253); done, it hears them again.
-                if mind.is_some_and(|mind| mind.thinks.deaf() != deaf || (deaf && mind.fighting()))
-                {
+                // Held, it takes no foes' event, does not part and is stopped where it fights or
+                // walks, the stop leaving it to hear them till the next tick (`+0x200` bit
+                // `0x10`, `0x54E6D0`, #3253); done, it hears them again.
+                if mind.is_some_and(|mind| {
+                    mind.thinks.deaf() != deaf || (deaf && (mind.fighting() || walking))
+                }) {
                     commands.entity(entity).queue(
                         move |mut creature: bevy::ecs::world::EntityWorldMut| {
                             if let Some(mut mind) = creature.get_mut::<ai::Mind>() {
-                                mind.thinks.waits(deaf);
+                                mind.thinks.waits(deaf, walking);
                             }
                         },
                     );
@@ -14111,7 +14121,7 @@ pub(crate) fn script_records(
                 let Some(phase) = to else {
                     continue;
                 };
-                if let Some((entity, ..)) = creatures
+                if let Some((entity, _, _, _, mind, ..)) = creatures
                     .iter()
                     .find(|(_, named, ..)| named.is_some_and(|named| named.0 == moved.name))
                 {
@@ -14124,6 +14134,10 @@ pub(crate) fn script_records(
                             Ok(mut queue) => queue.0.push_back(step),
                             Err(_) => queued.entry(entity).or_default().push(step),
                         }
+                    } else if mind.is_some_and(|mind| mind.thinks.deaf()) {
+                        // Its order, the event `0x105`, which a deaf one drops (`0x52FDFE`).
+                        bevy::log::info!("npcs: {} is deaf to the scripts' teleport", moved.name);
+                        continue;
                     } else {
                         commands.entity(entity).insert(phase);
                     }
@@ -14195,12 +14209,19 @@ pub(crate) fn script_records(
                     }
                     continue;
                 };
+                let deaf = creatures.get(caster).is_ok_and(|(_, _, _, _, mind, ..)| {
+                    mind.is_some_and(|mind| mind.thinks.deaf())
+                });
                 if moved.queued {
                     let step = Queued::Cast { cast, begun: false };
                     match queues.get_mut(caster) {
                         Ok(mut queue) => queue.0.push_back(step),
                         Err(_) => queued.entry(caster).or_default().push(step),
                     }
+                } else if deaf {
+                    // Its order, the event `0x105`, which a deaf one drops (`0x52FDFE`).
+                    bevy::log::info!("npcs: {} is deaf to the scripts' cast", moved.name);
+                    continue;
                 } else {
                     commands.entity(caster).insert(cast);
                 }
@@ -14358,6 +14379,12 @@ pub(crate) fn script_records(
                     Ok(mut queue) => queue.0.push_back(step),
                     Err(_) => queued.entry(entity).or_default().push(step),
                 }
+                continue;
+            }
+            // Outside the mode the walk is the event 4, which a deaf one drops (`0x52EE6B`;
+            // docs/re/ai.md, "The bit `0x10` of `+0x200`").
+            if walks && mind.as_ref().is_some_and(|mind| mind.thinks.deaf()) {
+                bevy::log::info!("npcs: {} is deaf to the scripts' walk", moved.name);
                 continue;
             }
             if walks {
