@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-20 (#215).
 The record formats are in [docs/02 §7.3](../02-data-formats.md#73-the-opcode-space-141-and-113); the record walker in [docs/re/netscript.md](netscript.md).
 Status: **confirmed** on the code and on the trees' listings unless marked otherwise.
-Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `scripts`, `sectors`) and `opensacred-rules` (`fight`, `spawning`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `npcs/tests/arming`, `scripts`, `sectors`) and `opensacred-rules` (`fight`, `spawning`) (generated from the code's citations of this note).
 
 ## The sectors' functions
 
