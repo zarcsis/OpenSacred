@@ -719,11 +719,12 @@ fn loose(
 /// hostile to it, a creature to one of a hostile side or type), is no follower of the hero and
 /// does not turn it aside by its effect of deflection (`0x561090`), sending the fight's hit at
 /// range with the shooter's values (`fight::Hit`, the event 5 with the bow), and is gone, or
-/// sticks in a creature of a size above 20; else it flies on. A special arrow's hit is of its art at its
-/// level, and the club arrow's may first knock its creature back (the event 3). A homing blade
-/// turns toward its target first and ends when the target is gone or dead; it passes through
-/// what it hits, striking at most every 0.5 s, and after each strike takes the nearest other
-/// creature hostile to the hero within 316 of the one it struck, else keeps its target.
+/// sticks in a creature of a size above 20; else it flies on. A special arrow's hit is of its art
+/// at its level, and the club arrow's may first knock its creature back (the event 3). A homing
+/// blade turns toward its target first, a creature or the hero, and ends when the target is gone
+/// or dead; it passes through what it hits, striking at most every 0.5 s, and after each strike
+/// takes the nearest other foe of its shooter within 316 of the one it struck, else keeps its
+/// target.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -783,12 +784,19 @@ fn fly(
         if let Some(homing) = arrow.homing.as_mut() {
             homing.wait = (homing.wait - dt).max(0.0);
         }
-        // A blade turns toward its target alive, and ends without one (`0x5BB010`).
+        // A blade turns toward its target alive, a creature or the hero, and ends without one
+        // (`0x5BB010`).
         if let Some(homing) = arrow.homing {
-            let target = shooters
+            let alive = shooters
                 .get(arrow.target)
+                .map(|(_, health)| health.current > 0)
                 .ok()
-                .filter(|(_, health)| health.current > 0)
+                .or_else(|| {
+                    hero.filter(|&(e, ..)| e == arrow.target)
+                        .map(|(.., health)| health.current > 0)
+                });
+            let target = alive
+                .filter(|&alive| alive)
                 .and_then(|_| places.get(arrow.target).ok());
             let Some(target) = target else {
                 debug!("arrows: {entity} of {} has no target", arrow.shooter);
@@ -1114,22 +1122,43 @@ fn fly(
             arrow.wait = arrows::PASSES_EVERY;
             continue;
         }
-        // A blade flies on, its next target the nearest other foe within its reach of the one it
-        // struck, else the one it had (`0x600570`).
+        // A blade flies on, its next target the nearest other foe of its shooter within its reach
+        // of the one it struck, else the one it had (`0x600570`): the hero's foes are the
+        // creatures hostile to it; a creature's those of a side or a type hostile to its own, and
+        // the hero where it is hostile to the hero.
         if let Some(homing) = arrow.homing.as_mut() {
             homing.wait = arrows::BLADE_STRIKES_EVERY;
             if let Ok(struck) = places.get(on) {
                 let struck = struck.translation();
                 let current = arrow.target;
-                let next = creatures
+                let shooter = shooters
+                    .get(arrow.shooter)
+                    .ok()
+                    .map(|(mind, _)| &mind.thinks);
+                let foes = creatures
                     .iter()
-                    .filter(|&(e, _, way, _)| e != current && way.creature && way.level == level)
+                    .filter(|&(_, _, way, _)| way.creature && way.level == level)
                     .filter(|&(e, ..)| {
-                        shooters
-                            .get(e)
-                            .is_ok_and(|(mind, health)| mind.hostile() && health.current > 0)
+                        shooters.get(e).is_ok_and(|(mind, health)| {
+                            health.current > 0
+                                && shooter.map_or_else(
+                                    || mind.hostile(),
+                                    |shooter| shooter.hostile_to(&mind.thinks),
+                                )
+                        })
                     })
-                    .map(|(e, at, ..)| (e, (at.translation - struck).xz().length()))
+                    .map(|(e, at, ..)| (e, at.translation))
+                    .chain(
+                        hero.filter(|&(_, _, body, health)| {
+                            body.level() == level
+                                && health.current > 0
+                                && shooter.is_some_and(minds::Mind::hostile)
+                        })
+                        .map(|(e, at, ..)| (e, at.translation)),
+                    );
+                let next = foes
+                    .filter(|&(e, _)| e != current)
+                    .map(|(e, at)| (e, (at - struck).xz().length()))
                     .filter(|&(_, distance)| distance < arrows::BLADE_NEXT_WITHIN)
                     .min_by(|a, b| a.1.total_cmp(&b.1))
                     .map(|(e, _)| e);
@@ -1594,24 +1623,11 @@ mod tests {
         shooter: impl FnOnce(&mut World, Entity) -> Entity,
         held: Option<crate::effects::Effects>,
     ) -> (Entity, Entity, World) {
-        use bevy::ecs::message::Messages;
         use bevy::ecs::system::RunSystemOnce;
         let centre = |y: f32| Point::new(Spot::new(5.5, y + 0.5) * crate::iso::CELL, 40.0);
         let (from, to) = (centre(10.0), centre(8.0));
         let (start, hero_at) = (world(from), world(from) + Vec3::Z * 300.0);
-        let mut world = World::new();
-        world.insert_resource(Heights::built_house());
-        world.insert_resource(Dice(crate::seed::dice(3)));
-        world.init_resource::<TrailDice>();
-        world.init_resource::<Time>();
-        world.init_resource::<fight::Experience>();
-        world.init_resource::<Messages<fight::Hit>>();
-        world.init_resource::<Messages<crate::sfx::Play>>();
-        world.init_resource::<Messages<crate::bolts::Pops>>();
-        world.init_resource::<Messages<crate::shields::Flash>>();
-        world.init_resource::<Messages<crate::lava_bursts::Thrown>>();
-        world.init_resource::<Messages<crate::hit_sparks::Spark>>();
-        world.init_resource::<Messages<crate::arrow_sights::Sight>>();
+        let mut world = flying_world();
         let health = Health {
             current: 50,
             most: 50,
@@ -1667,6 +1683,123 @@ mod tests {
             .advance_by(std::time::Duration::from_secs_f32(0.05));
         world.run_system_once(fly).unwrap();
         (bear, arrow, world)
+    }
+
+    /// A world over the tests' built house in which [`fly`] may run, its time 0.05 s on.
+    fn flying_world() -> World {
+        use bevy::ecs::message::Messages;
+        let mut world = World::new();
+        world.insert_resource(Heights::built_house());
+        world.insert_resource(Dice(crate::seed::dice(3)));
+        world.init_resource::<TrailDice>();
+        world.init_resource::<Time>();
+        world.init_resource::<fight::Experience>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<Messages<crate::bolts::Pops>>();
+        world.init_resource::<Messages<crate::shields::Flash>>();
+        world.init_resource::<Messages<crate::lava_bursts::Thrown>>();
+        world.init_resource::<Messages<crate::hit_sparks::Spark>>();
+        world.init_resource::<Messages<crate::arrow_sights::Sight>>();
+        world
+    }
+
+    /// A dryad's blades home on the hero, its target, and after their strike on the nearest
+    /// creature within their reach that the dryad may fight, not on its friend nearer (#4930).
+    #[test]
+    fn a_creatures_blade_homes_on_the_hero_and_then_on_its_shooters_nearest_foe() {
+        use bevy::ecs::message::Messages;
+        use bevy::ecs::system::RunSystemOnce;
+        let centre = |y: f32| Point::new(Spot::new(5.5, y + 0.5) * crate::iso::CELL, 40.0);
+        let (from, to) = (centre(10.0), centre(8.0));
+        let start = world(from);
+        let mut world = flying_world();
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        };
+        let mind = |creature, side| {
+            let mut mind = ai::Mind::new(
+                Vec3::ZERO,
+                0,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (creature, 0),
+            );
+            mind.side = side;
+            mind
+        };
+        let creature = |world: &mut World, at: Vec3, mind: ai::Mind| {
+            world
+                .spawn((
+                    Transform::from_translation(at),
+                    GlobalTransform::from_translation(at),
+                    InTheWay {
+                        stands: opensacred_rules::ways::InTheWay {
+                            stops: true,
+                            hostile: true,
+                            creature: true,
+                        },
+                        level: None,
+                    },
+                    mind,
+                    health,
+                ))
+                .id()
+        };
+        let hero = world
+            .spawn((
+                Transform::from_translation(start),
+                GlobalTransform::from_translation(start),
+                Body::standing(),
+                health,
+            ))
+            .id();
+        // A dryad of the side 2, hostile to the hero, 300 off; a bear of its side 100 from the
+        // hero, and the start's boss of the side 3, hostile to the side 2, 200 from it.
+        let dryad = creature(&mut world, start + Vec3::Z * 300.0, mind(218, 2));
+        creature(&mut world, start + Vec3::X * 100.0, mind(537, 2));
+        let boss = creature(&mut world, start - Vec3::X * 200.0, mind(689, 3));
+        let blade = world
+            .spawn((
+                Arrow {
+                    flight: arrows::Arrow::homing(from, to, 5.0, frame()),
+                    shooter: dryad,
+                    target: hero,
+                    level: None,
+                    size: 50.0,
+                    share: 1.0,
+                    special: Some(Special {
+                        art: BLADES,
+                        level: 3,
+                        factor: 0.85,
+                        seconds: Some(5.0),
+                        count: 1,
+                    }),
+                    homing: Some(Homing::default()),
+                    wait: 0.0,
+                    trail: None,
+                },
+                Transform::from_translation(start),
+            ))
+            .id();
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(0.05));
+        world.run_system_once(fly).unwrap();
+        // It struck the hero, flies on, and takes the boss next.
+        let hits: Vec<_> = world
+            .resource::<Messages<fight::Hit>>()
+            .iter_current_update_messages()
+            .map(|hit| (hit.attacker, hit.target))
+            .collect();
+        assert_eq!(hits, [(dryad, hero)]);
+        assert_eq!(
+            world.get::<Arrow>(blade).map(|arrow| arrow.target),
+            Some(boss)
+        );
     }
 
     /// The boss of the start, of the side 3, hostile to the bear's side 2, 300 behind it.
