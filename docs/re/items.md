@@ -290,7 +290,9 @@ The quality pass (`0x5D2E40`) writes the quality bits last, the sum of its map's
 
 A fill (`FillSector`, `0x47C610`) makes all its creatures' items at one level: the hero's within the sector's bounds and jittered, as the creatures' (docs/re/spawning.md), raised by a tenth of a curve of the survival counter's minutes (`0x424650` at `0x47D277`; docs/re/questbook.md, "The statistics' book") through `0x552230`, which is the level itself on bronze, at most 300; every item of its `MakeGroup` rule is made at it with the quality key 0.
 `CreateNPC` makes a record's items at the creature's level with a key at random of 0–3.
-Read 2026-11-27 for #3888 (**confirmed** by code): it calls the maker (`0x4849EA`, `0x484AED`, `0x484BF0`, `0x484DEE`) with the item's own record (`0x5BEB30` with −1) and the sixth argument 0, so that an item whose type has a template has its record cleared and made anew, the slots of its `Weapon.pak` record lost; it does so for a creature that is no hero (its id above 16), unless the record's tag `0x7B` sets the flag (`0x482A8C`) that `0x484943` tests, which none of the Seraphim tree's `CreateNPC` records carries.
+**Confirmed** by code: it calls the maker for each of the record's weapons (the category 5, `0x427A40`; `0x484DEE`) with the item's own record (`0x5BEB30` with −1) and the sixth argument 0, so that an item whose type has a template has its record cleared and made anew, the slots of its `Weapon.pak` record lost.
+It does so for a creature that is no hero (its id above 16), unless the record's tag `0x7B` sets the flag (`0x482A8C`) that `0x484D1F` tests, which none of the Seraphim tree's `CreateNPC` records carries.
+The items that `MakeGroup`'s rules give a `CreateNPC` of the operand `54` it makes again otherwise, the first of them alone (`0x4849EA`, `0x484AED`, `0x484BF0`; docs/re/spawning.md, "`MakeGroup`").
 A fixed item keeps its record when the maker stops (**hypothesis**: the copy of `Weapon.pak +0x80…+0x101`, whose words fit the record's layout).
 
 ## Example: a goblin's dagger
@@ -405,6 +407,22 @@ The type of a weapon, armour or jewel is `0x5C7FA0`'s (the client's `TypeManager
 - of the types with class bits (`+0x84` bits 0–5, 22 and 23), only those of the class asked: the bit 1 of the Seraphim (type 1), 2 of the Gladiator, 4 of the Battle Mage, 8 of the Dark Elf, `0x10` of the Wood Elf, `0x20` of the Vampiress (6 and 7), `0x400000` of the Dwarf and `0x800000` of the Daemon, and none of a record of the flag `0x40`;
 - not of the record's bit `0x100000`, no set piece (the record's `+0x23`, which the sets' loader writes), and no unique (the quality bits 16–19 of `+0x84` all set) of the word 38 29;
 - then one at random: with a class asked, in one case of two among those of its bit or of none, which the filter left all of (their indices kept as bytes, a quirk past 256 types; docs/decisions/items.md, "Drops' class choice drawn evenly"); else, in one case of two, the first of up to three draws that the local hero can wear (`0x54ABE0`: the item's own test of the hero's type, its classes, the weapons' kinds and the classes' variants, docs/re/inventory.md, "Who may use an item", followed since #3091 by `opensacred_rules::equipment::may_use` with the types' groups of `Catalogue::with_takers`; then the record's least level `+0x94`, four attributes `+0x95`–`+0x98`, 0 in every record of the lists on file, and a skill `+0x9A` at the level `+0x9B`), the third where none is.
+
+Its arguments on the stack, the items table in `ECX` (**confirmed** by code; the general maker's and the drops' calls, docs/re/spawning.md, "`MakeGroup`"):
+
+| Argument | What it does |
+|---|---|
+| The category | the list chosen from |
+| The level `L`, 16 bits | held at 28 for the jitter, the first test of word 39 and the records' levels (`0x5C813B`–`0x5C815D`); whole for the second test of word 39, at most `L` (`0x5C8591`–`0x5C85A4`) |
+| A word | read only by the log line of a choice that finds no type, beside the category, the held level and the kind; the drops pass 0, `MakeGroup`'s general maker 100, or its level below 3 |
+| The kind | a weapon's kind (`+0x1E`), 15 for any |
+| The class | the hero type asked, 0 for any |
+| The flags | bit 2 leaves the records' levels untested; bit 1 leaves out a type whose record has any of its eight words from `+0xEA` set; the drops pass 2 in two cases of three, else 0 |
+| A byte | not 0, set pieces are left out; every caller read passes 1 |
+| The quality `q` | word 40 at most it, compared unsigned |
+
+So the level held at 28 and the bound of word 39 are one argument, `L`.
+A choice that finds no type answers none, having drawn only the jitters' rolls, none at a held level up to 5.
 
 The items table (`0x4257A0`, read 2026-10-23, #596) holds an entry of 128 bytes for each type below 32,352: each slot's `items.pak` record, its `+0x18` the index of the type's `Weapon.pak` record (`0x434100`).
 The loader of `Weapon.pak` also sets the category of the type 4053, `gladarmor01.grn`, to 6, where `items.pak` has 21.
@@ -641,7 +659,7 @@ Read 2026-11-02 for #1746 by code (a capstone listing and Ghidra), **confirmed**
 
 ## Open
 
-The words 43, 46 and 49; the object's creation and the copy of a fixed item; `CreateNPC`'s second making of a rule's items; the thread that runs the scripts.
+The words 43, 46 and 49; the object's creation and the copy of a fixed item; the thread that runs the scripts.
 Of the drops: what the network events of a drop carry; whether an item in flight flies on where its sector has left the loaded ones; what took the two items lying under the thieves' fight at the Seraphim's start ("On the ground"); whether any NPC wears 857 or 868, and whether 2151 or 3016 reach the player.
 Of the picking up: the state 13 (`0x4EA890`), which hands its target to the state 12 at `0x4EAB07`, and the pick-up's caller at `0x536A3B`; the list at `0xAB45A0`, the order of a cell's chain, and what the state 12 does where its walk cannot reach the item; `0x43F3B0`'s classes by type, `0x4AAAE0` as a test; the item's `+0x14` bit `0x1000`, the creature's `+0x200` bits 2 and 6 and `+0x241`; the signposts' sub-state 8; the kernel message of kind 6; the network events `0x141`, `0x145` and `0x147` and the server's answer.
 

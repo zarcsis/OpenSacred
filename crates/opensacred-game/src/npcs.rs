@@ -6560,9 +6560,11 @@ fn place_index(
         return;
     }
     // A `CreateNPC` of the operand `54` armed once, by the rules of the `Enter` that ran last as
-    // it ran; a crossbow its model cannot shoot another weapon (#3072).
-    // Not followed (#4892): its items at the items' level that `sdk_CREATENPC` passes
-    // (`spawning::CREATE_NPC_ITEMS_LEVEL`), not at the hero's.
+    // it ran; a crossbow its model cannot shoot another weapon (#3072); the weapons and the shield
+    // that it takes anew chosen at the items' level that `sdk_CREATENPC` passes, which no type
+    // fits (docs/re/spawning.md, "At `CreateNPC`'s items' level 0").
+    // Not followed (#4901): its second item and worn piece made at that level with the key 0, its
+    // first made anew at its own level on bronze's scale with a key `rand() % 4`.
     if let Some(sector) = npcs.placements[index].by_rules.take() {
         let mut placement = npcs.placements[index].clone();
         let creature = placement.creature.0;
@@ -6572,17 +6574,18 @@ fn place_index(
             .map(Vec::as_slice)
             .unwrap_or_default();
         let mut rng = spawning::Rng::of(placement.cell.0, placement.cell.1, index);
+        let items = spawning::CREATE_NPC_ITEMS_LEVEL;
         let weapon = |kind, rng: &mut spawning::Rng| {
-            armoury.and_then(|armoury| armoury.weapon(kind, hero, rng))
+            armoury.and_then(|armoury| armoury.weapon(kind, items, rng))
         };
         let shield =
-            |rng: &mut spawning::Rng| armoury.and_then(|armoury| armoury.shield(hero, rng));
+            |rng: &mut spawning::Rng| armoury.and_then(|armoury| armoury.shield(items, rng));
         let held = arm_by_rules(
             &mut placement,
             (rules, creature),
             (&npcs.pools, &npcs.gear, &npcs.makers.switches, &npcs.slots),
             (armoury.is_some(), weapon, shield),
-            (spawning::CREATE_NPC_ITEMS_LEVEL, hero),
+            (items, hero),
             &mut rng,
         );
         bevy::log::debug!(

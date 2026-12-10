@@ -72,7 +72,7 @@ address crates/opensacred-game/src/model_effects.rs 5
 address crates/opensacred-game/src/models.rs 1
 address crates/opensacred-game/src/motions.rs 2
 address crates/opensacred-game/src/music.rs 2
-address crates/opensacred-game/src/npcs.rs 27
+address crates/opensacred-game/src/npcs.rs 26
 address crates/opensacred-game/src/overview.rs 1
 address crates/opensacred-game/src/paths.rs 2
 address crates/opensacred-game/src/pickup.rs 2
@@ -134,7 +134,7 @@ address crates/opensacred-rules/src/rewards.rs 8
 address crates/opensacred-rules/src/script_traps.rs 15
 address crates/opensacred-rules/src/set_bonuses.rs 4
 address crates/opensacred-rules/src/smith.rs 2
-address crates/opensacred-rules/src/spawning.rs 4
+address crates/opensacred-rules/src/spawning.rs 3
 address crates/opensacred-rules/src/spells.rs 20
 address crates/opensacred-rules/src/trade/stock.rs 10
 address crates/opensacred-rules/src/trade/worth.rs 6
@@ -225,7 +225,7 @@ phrasing docs/re/equipment.md 20
 phrasing docs/re/horses.md 86
 phrasing docs/re/interface.md 175
 phrasing docs/re/inventory.md 145
-phrasing docs/re/items.md 152
+phrasing docs/re/items.md 151
 phrasing docs/re/liquids.md 6
 phrasing docs/re/maps.md 37
 phrasing docs/re/menus.md 66
@@ -238,7 +238,7 @@ phrasing docs/re/questbook.md 34
 phrasing docs/re/saves.md 112
 phrasing docs/re/sets.md 58
 phrasing docs/re/sound.md 228
-phrasing docs/re/spawning.md 57
+phrasing docs/re/spawning.md 56
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 12
 phrasing docs/re/underworld.md 33
@@ -371,7 +371,7 @@ line docs/re/fight.md 210
 line docs/re/horses.md 48
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
-line docs/re/items.md 96
+line docs/re/items.md 95
 line docs/re/liquids.md 1
 line docs/re/maps.md 37
 line docs/re/menus.md 45
