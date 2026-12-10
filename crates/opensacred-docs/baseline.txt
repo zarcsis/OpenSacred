@@ -115,7 +115,7 @@ address crates/opensacred-oracle/src/machine.rs 13
 address crates/opensacred-rules/src/arts.rs 37
 address crates/opensacred-rules/src/casts.rs 15
 address crates/opensacred-rules/src/containers.rs 11
-address crates/opensacred-rules/src/drops.rs 15
+address crates/opensacred-rules/src/drops.rs 14
 address crates/opensacred-rules/src/drops/names.rs 2
 address crates/opensacred-rules/src/drops/quality.rs 6
 address crates/opensacred-rules/src/equipment.rs 2
@@ -221,7 +221,7 @@ phrasing docs/re/cursor.md 38
 phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 236
 phrasing docs/re/effects.md 91
-phrasing docs/re/equipment.md 20
+phrasing docs/re/equipment.md 18
 phrasing docs/re/horses.md 86
 phrasing docs/re/interface.md 175
 phrasing docs/re/inventory.md 145
@@ -366,7 +366,7 @@ line docs/re/cursor.md 21
 line docs/re/daynight.md 8
 line docs/re/drawing.md 127
 line docs/re/effects.md 380
-line docs/re/equipment.md 13
+line docs/re/equipment.md 11
 line docs/re/fight.md 210
 line docs/re/horses.md 48
 line docs/re/interface.md 94

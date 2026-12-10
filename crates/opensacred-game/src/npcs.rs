@@ -842,6 +842,16 @@ const FX_OPAQUE: u32 = 203;
 /// The item categories of `items.pak +0x2E` that go in a hand (docs/02 §6.1).
 const WEAPON: u8 = 5;
 const SHIELD: u8 = 13;
+/// The category of the other items a hand holds by its bone (`0x401AE0`): the jugglers'
+/// instruments.
+const HELD: u8 = 7;
+/// What a type's name holds for its weapon to hang by its holder's hand ([`Gear::ogre`]).
+const OGRE: &str = "_OGRE";
+/// The princes' guards' weapons, which a right hand holds by its holder's own `Bone_weapon_01`
+/// whatever its skeleton has (`0x555868`, [`right_bone`]).
+const GUARDS_WEAPONS: [u32; 5] = [3651, 3652, 3655, 3656, 3657];
+/// The creature type that holds [`GUARDS_WEAPONS`] as any weapon (`0x555868`'s test of `+0x10`).
+const GUARDS_BY_HAND: u32 = 207;
 /// The categories of the items that a creature does not wear on its skeleton but holds or carries
 /// on a bone of its own: the weapons and the shields, the rings, the amulets and the back's
 /// (docs/re/equipment.md, "The bones").
@@ -2525,6 +2535,9 @@ struct Gear {
     size: f32,
     /// Its group of the armour switch (`items.pak +0x74`, `0x43CA20`), 0 for none.
     group: u16,
+    /// Whether its type's name holds `_OGRE` (`0x43CED0` tested at `0x555843`, its case and all):
+    /// the ogres' weapons, which a right hand holds by the hand itself ([`right_bone`]).
+    ogre: bool,
 }
 
 /// A `MakeGroup` rule (`0x4AB940`): the creature types it equips, its three items' pools and
@@ -5372,6 +5385,18 @@ impl Npcs {
             .is_some_and(|gear| moves_right(gear.kind))
     }
 
+    /// How a holder of the creature type `creature` (none for a hero) holds the item `item` in
+    /// its right hand ([`right_bone`]).
+    fn right_bone(&self, item: u32, creature: Option<u32>) -> Option<RightBone> {
+        let gear = self.gear.get(&item);
+        right_bone(
+            item,
+            gear.map(|gear| gear.category),
+            gear.is_some_and(|gear| gear.ogre),
+            creature,
+        )
+    }
+
     /// The model of the item `item`'s type.
     pub(crate) fn model_of(&self, item: u32) -> Option<&str> {
         self.gear.get(&item)?.model.as_deref()
@@ -5672,7 +5697,7 @@ impl Npcs {
         // hero's (#486), and every type of a `Weapon.pak` record: the bows and the weapons of
         // kind 1 that a crossbow its holder cannot shoot becomes (#1217), and whatever weapon,
         // shield or piece the hero picks up and puts into its hands or on (#1416).
-        let gear = gear_table(
+        let mut gear = gear_table(
             &items,
             weapons,
             &kinds,
@@ -5684,6 +5709,13 @@ impl Npcs {
                 .chain(worn)
                 .chain(weapons.iter().map(|w| &w.id)),
         );
+        for name in tables.type_names()? {
+            if name.name.contains(OGRE)
+                && let Some(gear) = gear.get_mut(&name.kind)
+            {
+                gear.ogre = true;
+            }
+        }
         let side = u32::try_from(SIDE)?;
         let mut by_sector: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
         for (index, placement) in placements.iter().enumerate().filter(|(_, p)| !p.ended) {
@@ -6156,6 +6188,7 @@ fn gear_table<'a>(
                 },
                 size: arrows::size(item.words_14[0]),
                 group: switch_group(item),
+                ogre: false,
             };
             Some((slot, gear))
         })
@@ -9344,16 +9377,59 @@ pub(crate) fn has_left_socket(gltf: &Gltf, nodes: &Assets<GltfNode>) -> bool {
 
 /// The bones that join an item to its holder (`0x555300`, `0x401AE0`): the item's socket for its
 /// hand, the holder's own socket of that name if its skeleton has one, else its hand, and for a
-/// shield always its forearm; for the back, the item's `Bone_spine` on the holder's
-/// `Bip01 Spine2` (`0x6F3E90`). Not followed (#4873): the right hand's exceptions by the item's
-/// type and the creature.
-fn bones(hand: Hand, mount: Mount) -> (&'static str, Option<&'static str>, &'static str) {
-    match (hand, mount) {
+/// shield always its forearm; in the right hand as [`right_bone`] has it, none for an item it
+/// does not hold; for the back, the item's `Bone_spine` on the holder's `Bip01 Spine2`
+/// (`0x6F3E90`).
+fn bones(
+    hand: Hand,
+    mount: Mount,
+    right: Option<RightBone>,
+) -> Option<(&'static str, Option<&'static str>, &'static str)> {
+    let own = Some("Bone_weapon_01");
+    Some(match (hand, mount) {
         (_, Mount::Back) => ("Bone_spine", None, "Bip01 Spine2"),
         (Hand::Left, Mount::Forearm) => ("Bone_weapon_02", None, "Bip01 L Forearm"),
         (Hand::Right, Mount::Forearm) => ("Bone_weapon_01", None, "Bip01 R Forearm"),
         (Hand::Left, _) => ("Bone_weapon_02", Some("Bone_weapon_02"), "Bip01 L Hand"),
-        (Hand::Right, _) => ("Bone_weapon_01", Some("Bone_weapon_01"), "Bip01 R Hand"),
+        (Hand::Right, _) => match right? {
+            RightBone::Hand => ("Bone_weapon_01", None, "Bip01 R Hand"),
+            RightBone::Own => ("Bone_weapon_01", own, "Bip01 R Hand"),
+            RightBone::Forced => ("Bone_weapon_01", own, ROOT_BONE),
+        },
+    })
+}
+
+/// How a right hand holds an item ([`right_bone`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RightBone {
+    /// By the hand's bone (`0x401AE0`).
+    Hand,
+    /// By its holder's own `Bone_weapon_01` where its skeleton has one, else by the hand's.
+    Own,
+    /// By its holder's own `Bone_weapon_01`, else by its root, never by the hand's.
+    Forced,
+}
+
+/// How a holder of the creature type `creature` (none for a hero) holds in its right hand the
+/// item of the type `item`, of the category `category` (none for an instrument, of the
+/// category [`HELD`]), its type's name holding `_OGRE` or not (`ogre`): a weapon by its own
+/// socket but an ogres' weapon by the hand, an instrument by the hand, the princes' guards'
+/// weapons by its own socket whatever its skeleton has but on the creature [`GUARDS_BY_HAND`],
+/// and an item of another category not at all (`0x55571A`; docs/re/equipment.md, "The right
+/// hand's bone").
+fn right_bone(
+    item: u32,
+    category: Option<u8>,
+    ogre: bool,
+    creature: Option<u32>,
+) -> Option<RightBone> {
+    if GUARDS_WEAPONS.contains(&item) && creature != Some(GUARDS_BY_HAND) {
+        return Some(RightBone::Forced);
+    }
+    match category.unwrap_or(HELD) {
+        WEAPON if !ogre => Some(RightBone::Own),
+        WEAPON | HELD => Some(RightBone::Hand),
+        _ => None,
     }
 }
 
@@ -9476,6 +9552,7 @@ pub fn equip(
     ),
     (children, names, pieces): (Query<&Children>, Query<&Name>, Query<(), With<Piece>>),
     held: Query<(&Piece, &models::OrderedWith)>,
+    minds: Query<&ai::Mind>,
 ) {
     let in_right = |piece: &Piece| piece.hand == Hand::Right && piece.mount == Mount::Hand;
     for (npc, mut equipment) in &mut npcs {
@@ -9536,11 +9613,23 @@ pub fn equip(
                 );
                 item.piece.hand = Hand::Right;
             }
-            let (socket, own, holder) = bones(item.piece.hand, item.piece.mount);
-            let holder = if moved {
-                bones(Hand::Left, Mount::Hand).2
-            } else {
-                holder
+            let creature = minds.get(npc).ok().map(|mind| mind.creature);
+            // Without the game's tables, a figure of the hero's choice holds its template's
+            // weapon, of the category [`WEAPON`].
+            let right = data.as_deref().map_or_else(
+                || right_bone(item.piece.item, Some(WEAPON), false, creature),
+                |data| data.right_bone(item.piece.item, creature),
+            );
+            let Some((socket, own, holder)) = bones(item.piece.hand, item.piece.mount, right)
+            else {
+                // Its model is made, and joined to nothing (`0x44C670` refusing no bone).
+                bevy::log::debug!("npcs: {npc}'s right hand holds no {}", item.piece.item);
+                return false;
+            };
+            // A weapon moved keeps the left hand's bone where its own socket fails it.
+            let holder = match bones(Hand::Left, Mount::Hand, None) {
+                Some((_, _, left)) if moved && right != Some(RightBone::Forced) => left,
+                _ => holder,
             };
             // A bone that a model lacks is its bone 0, its root, which the join takes as it takes
             // a socket (`0x44C670`, Granny's search of a name; #3964): a great axe or a hammer
