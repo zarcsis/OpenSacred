@@ -6560,8 +6560,9 @@ fn place_index(
         return;
     }
     // A `CreateNPC` of the operand `54` armed once, by the rules of the `Enter` that ran last as
-    // it ran; a crossbow its model cannot shoot another weapon at the hero's level
-    // (**hypothesis**: `sdk_CREATENPC` passes a level held by the hero's, `0x4848AB`; #3072).
+    // it ran; a crossbow its model cannot shoot another weapon (#3072).
+    // Not followed (#4892): its items at the items' level that `sdk_CREATENPC` passes
+    // (`spawning::CREATE_NPC_ITEMS_LEVEL`), not at the hero's.
     if let Some(sector) = npcs.placements[index].by_rules.take() {
         let mut placement = npcs.placements[index].clone();
         let creature = placement.creature.0;
