@@ -15186,6 +15186,9 @@ pub struct Strikes {
     choice: u32,
     /// A shot's factor of its chain, none for a strike.
     shot: Option<f32>,
+    /// A shot's combat art, whose own arrows it looses (the projectile `+0x18E`), none for a
+    /// plain shot ([`Strikes::special`]).
+    special: Option<arrows::Special>,
     /// A shot's bolts in place of its arrow, by the effect 16 or 17 it holds (#2899): the bolt
     /// whose clip it plays, and the bolt it looses, none where it looses nothing (#3030).
     bolt: Option<opensacred_rules::arts::Bolt>,
@@ -15223,6 +15226,9 @@ pub struct SavedStrikes {
     target: Entity,
     choice: u32,
     shot: Option<f32>,
+    /// An older save's shot is a plain one.
+    #[serde(default)]
+    special: Option<arrows::Special>,
     bolt: Option<opensacred_rules::arts::Bolt>,
     fires: Option<opensacred_rules::arts::Bolt>,
     struck: u8,
@@ -15246,6 +15252,7 @@ impl crate::doings::Saves for Strikes {
             target: self.target,
             choice: self.choice,
             shot: self.shot,
+            special: self.special,
             bolt: self.bolt,
             fires: self.fires,
             struck: self.struck,
@@ -15261,6 +15268,7 @@ impl crate::doings::Saves for Strikes {
             target: crate::names::found(Some(saved.target))?,
             choice: saved.choice,
             shot: saved.shot,
+            special: saved.special,
             bolt: saved.bolt,
             fires: saved.fires,
             playing: None,
@@ -15282,6 +15290,7 @@ impl Strikes {
             target,
             choice,
             shot: None,
+            special: None,
             bolt: None,
             fires: None,
             playing: None,
@@ -15306,6 +15315,15 @@ impl Strikes {
         Self {
             shot: Some(chain),
             ..Self::at(target, choice)
+        }
+    }
+
+    /// The shot, of the combat art `special`, whose own arrows it looses (the action 5 with the
+    /// projectile `+0x18E`, `0x4DCB80`; docs/re/fight.md, "The shots' chain").
+    pub fn special(self, special: arrows::Special) -> Self {
+        Self {
+            special: Some(special),
+            ..self
         }
     }
 
@@ -15342,6 +15360,12 @@ impl Strikes {
     #[cfg(test)]
     pub(crate) fn target(&self) -> Entity {
         self.target
+    }
+
+    /// A shot's factor of its chain and its combat art, for the tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn shot_of(&self) -> Option<(f32, Option<arrows::Special>)> {
+        self.shot.map(|chain| (chain, self.special))
     }
 }
 
@@ -15760,7 +15784,7 @@ fn strike(
                 shooter: entity,
                 target: strikes.target,
                 at: None,
-                special: None,
+                special: strikes.special,
             });
         }
         if due && strikes.shot.is_some() {
@@ -16644,6 +16668,23 @@ impl Arms {
             model: String::new(),
             holding: Vec::new(),
             worn: vec![(0, 0, Some(values))],
+            mounted: false,
+        }
+    }
+
+    /// The arms of a creature that holds a bow of the type `item` and wears nothing, for the
+    /// tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn holding_bow(item: u32) -> Self {
+        Self {
+            base: fight::Base::default(),
+            plain: false,
+            model: String::new(),
+            holding: InHand::of([(item, WEAPON, Some(BOW))])
+                .into_iter()
+                .map(|held| (held, None))
+                .collect(),
+            worn: Vec::new(),
             mounted: false,
         }
     }

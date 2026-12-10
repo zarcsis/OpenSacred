@@ -2389,8 +2389,8 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         ..near
     };
     assert_eq!(decide(&mut fighting(218), &striking, &found, vec![0]), None);
-    // Far, in one of six: 1062 by a roll of 0 of 3, else 1004 or 1008 by a coin; none with a
-    // bow, which shoots over it.
+    // Far, in one of six: 1062 by a roll of 0 of 3, else 1004 or 1008 by a coin; none here
+    // with a bow, which orders it at its decision at range.
     for (rolls, art) in [
         (vec![1, 0], 1062),
         (vec![1, 1, 0], 1004),
@@ -2426,6 +2426,93 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
     assert_eq!(decide(&mut landed, &far, &none, vec![]), None);
     assert_eq!(decide(&mut landed, &near, &none, vec![]), None);
     assert_eq!(landed.mark(), 0x20E);
+}
+
+/// A dryad of `0x20E` with a bow orders its far art at its decision at range, its roll before
+/// the band's test: outside the band it makes it, inside it its plain shot (#4930).
+#[test]
+fn a_dryad_with_a_bow_orders_its_far_art_at_its_decision_outside_its_shots_band() {
+    use crate::spawning::Script;
+    let dryad = || {
+        let mut dryad = fighting(218);
+        dryad.ranged = true;
+        dryad
+    };
+    // At 700, at its roll, 1062, 1004 or 1008, its art's end leaving it to decide again as a
+    // shot's does.
+    for (rolls, art) in [
+        (vec![1, 0], 1062),
+        (vec![1, 1, 0], 1004),
+        (vec![1, 2, 1], 1008),
+    ] {
+        let mut shooter = dryad();
+        assert_eq!(
+            shooter.pursue(&at_range(700.0, None), || true, &mut Script::new(rolls)),
+            Some(Pursues::MakesArt { art }),
+            "{art}"
+        );
+        assert!(shooter.shot && shooter.deciding);
+    }
+    // At another roll it orders nothing in that tick, as any archer.
+    let mut shooter = dryad();
+    let next = shooter.pursue(&at_range(700.0, None), || true, &mut Script::new(vec![0]));
+    assert_eq!(next, None);
+    assert!(!shooter.shot && !shooter.deciding);
+    // At 400 the art rolled gives way to its plain shot, whose clip the next roll chooses.
+    let mut rolls = Script::new(vec![1, 0, 3]);
+    assert_eq!(
+        dryad().pursue(&at_range(400.0, None), || true, &mut rolls),
+        Some(Pursues::Shoots {
+            choice: 3,
+            chain: 1.0
+        })
+    );
+    // From twice its reach on, which lies in the band, its roll taken before its shot's; not
+    // nearer.
+    let reach = reach_f32(dryad().size(), SIZE).floor();
+    let rolls = || Script::new(vec![1, 0, 3, 0, 0]);
+    for (d, choice) in [(2.0 * reach, 3), (2.0 * reach - 1.0, 1)] {
+        assert!((250.0..=650.0).contains(&d), "{d}");
+        assert_eq!(
+            dryad().pursue(&at_range(d, None), || true, &mut rolls()),
+            Some(Pursues::Shoots { choice, chain: 1.0 }),
+            "{d}"
+        );
+    }
+    // None landed (`0x210`), of a mark set to 0, of another type, or between its decisions.
+    let mut landed = dryad();
+    landed.phase = Some(casts::DRYAD_LANDED);
+    let mut unmarked = dryad();
+    unmarked.phase = Some(0);
+    let mut moving = dryad();
+    moving.deciding = false;
+    for mut other in [landed, unmarked, archer(), moving] {
+        let next = other.pursue(&at_range(700.0, None), || true, &mut rolls());
+        assert!(!matches!(next, Some(Pursues::MakesArt { .. })), "{next:?}");
+    }
+}
+
+/// A shot that starts with its target beyond 1,000 sends its shooter back to its decision, which
+/// raises its chain as a call does, at most once until its next update (`0x4DCE48`, #4930).
+#[test]
+fn a_shot_started_beyond_1000_raises_the_chain_once_until_the_next_update() {
+    let mut dryad = fighting(218);
+    assert!(!dryad.starts_shot(FAR_SHOT));
+    assert_eq!(dryad.chain(), 1.0);
+    assert!(dryad.starts_shot(FAR_SHOT + 1.0));
+    assert!(!dryad.starts_shot(1_200.0));
+    assert!((dryad.chain() - 1.1).abs() < 1e-6);
+    // Up to 1.7.
+    for _ in 0..10 {
+        dryad.begins_update();
+        dryad.starts_shot(1_200.0);
+    }
+    assert!((dryad.chain() - 1.7).abs() < 1e-5, "{}", dryad.chain());
+    // One of the heroes' class goes back to no decision.
+    let mut hero_kind = fighting(218);
+    hero_kind.class = HEROES_CLASS;
+    assert!(!hero_kind.starts_shot(1_200.0));
+    assert_eq!(hero_kind.chain(), 1.0);
 }
 
 #[test]
