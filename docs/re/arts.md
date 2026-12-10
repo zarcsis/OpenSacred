@@ -1,7 +1,7 @@
 # The combat arts
 
 Status: **confirmed** by code where it gives an address, read 2026-10-22 (#500, Ghidra, in prose); the fields' meanings are **hypotheses** where marked.
-Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`, `amh/game_tests`, `arts`, `arts/game_tests`), `opensacred-game` (`arrows`, `arsenal`, `arts`, `attack`, `backbreaker`, `blast`, `bolt_hands`, `bolts`, `breath`, `burning_bones`, `burns`, `combos`, `combos_page`, `creature_arts`, `creature_casts`, `daemon`, `effects`, `fight`, `followers`, `forms`, `fx`, `glance`, `guns`, `hero`, `hit_sparks`, `hurled`, `knock_down`, `knockouts`, `making`, `master`, `npc_time`, `npcs`, `riding`, `souls`, `spells`, `spells_page`, `tooltip/art`, `war_cry_signs`) and `opensacred-rules` (`arts`, `casts`, `combos`, `exchange`, `fight`, `minds`, `particles`, `spells`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`heroes`), `opensacred-data` (`heroes`, `tables`), `opensacred-formats` (`amh`, `amh/game_tests`, `arts`, `arts/game_tests`), `opensacred-game` (`arrows`, `arsenal`, `arts`, `attack`, `backbreaker`, `blast`, `bolt_hands`, `bolts`, `breath`, `burning_bones`, `burns`, `combos`, `combos_page`, `creature_arts`, `creature_casts`, `daemon`, `effects`, `fight`, `followers`, `forms`, `fx`, `glance`, `guns`, `hero`, `hit_sparks`, `hurled`, `knock_down`, `knockouts`, `making`, `master`, `npc_time`, `npcs`, `riding`, `souls`, `spells`, `spells_page`, `tooltip/art`, `undead`, `war_cry_signs`) and `opensacred-rules` (`arts`, `casts`, `combos`, `exchange`, `fight`, `minds`, `particles`, `spells`) (generated from the code's citations of this note).
 
 ## Two tables
 
