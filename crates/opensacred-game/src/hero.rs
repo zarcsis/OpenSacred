@@ -1166,14 +1166,55 @@ pub(crate) fn clicked(
     (Vec3::new(centre.x, y, centre.y), level)
 }
 
+/// The hero holds `+0x200` bit `0x10`: while it makes an art that holds it
+/// (`making::Playing::holds_bit`), or plays its mount's or its dismount's clip (`0x53D1FE`,
+/// `0x53AD4D`; `riding::Seat::busy`). The original drops a left click's order then, an attack,
+/// a talk, a pick-up, a mount or an object's (the event 7, `0x52FB88`–`0x52FB9A`), and a
+/// click's walk (the event 4, `0x52EE6B`), which are lost, not kept for the bit's end
+/// (docs/re/ai.md, "The bit `0x10` of `+0x200`").
+#[derive(Component, Debug)]
+pub struct Deaf;
+
+/// Marks the hero that holds `+0x200` bit `0x10` ([`Deaf`]), and unmarks it.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's query carries its components"
+)]
+fn deafen(
+    mut commands: Commands,
+    heroes: Query<
+        (
+            Entity,
+            Option<&crate::making::Making>,
+            Option<&crate::making::Playing>,
+            Option<&crate::riding::Seat>,
+            Has<Deaf>,
+        ),
+        With<Body>,
+    >,
+) {
+    for (hero, making, playing, seat, was) in &heroes {
+        let deaf = making
+            .zip(playing)
+            .is_some_and(|(making, playing)| playing.holds_bit(making.art))
+            || seat.is_some_and(crate::riding::Seat::busy);
+        if deaf && !was {
+            commands.entity(hero).insert(Deaf);
+        } else if !deaf && was {
+            commands.entity(hero).remove::<Deaf>();
+        }
+    }
+}
+
 /// Points the hero where the left mouse button is pressed: the cell under the cursor, on its
 /// level, as the client picks it (`pick`), or the stair's or the teleport's cell that it stands
 /// for ([`clicked`]); where it picks none, the point of the cursor's line of sight at the hero's
 /// height. A press orders it once; held, it orders it again at every tick once it has been held
-/// longer than 0.4 s (`0x60F130`, #640).
+/// longer than 0.4 s (`0x60F130`, #640). A [`Deaf`] hero takes none.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a Bevy system takes its resources and queries as arguments"
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
 )]
 pub fn steer(
     time: Res<Time>,
@@ -1187,7 +1228,7 @@ pub fn steer(
         Option<Res<crate::game::Data>>,
     ),
     aim: Res<crate::attack::Aim>,
-    mut bodies: Query<(&Transform, &mut Body), Without<Dies>>,
+    mut bodies: Query<(&Transform, &mut Body), (Without<Dies>, Without<Deaf>)>,
 ) {
     // A press that went to an attack does not steer (`attack::aim`).
     if !buttons.pressed(MouseButton::Left) || aim.0 {
@@ -2067,7 +2108,7 @@ impl Plugin for HeroPlugin {
             .add_systems(
                 Update,
                 (
-                    (pace, steer.in_set(crate::frame::OnWorld))
+                    (pace, deafen, steer.in_set(crate::frame::OnWorld))
                         .in_set(Unpaused)
                         .in_set(Control),
                     take_orders.run_if(crate::frame::ticked),
@@ -2087,6 +2128,55 @@ impl Plugin for HeroPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hero_is_deaf_in_an_art_that_holds_the_bit_and_in_its_mounts_clip() {
+        // docs/re/ai.md, "The bit `0x10` of `+0x200`", what sets it and what clears it.
+        let mut app = App::new();
+        app.add_systems(Update, deafen);
+        let world = app.world_mut();
+        let foe = world.spawn_empty().id();
+        let making = |art| crate::making::Making {
+            art,
+            target: foe,
+            point: None,
+            level: None,
+        };
+        let playing = crate::making::Playing::stand_in(foe);
+        let backbreaker = world
+            .spawn((Body::standing(), making(1010), playing.clone()))
+            .id();
+        let thrown = world
+            .spawn((Body::standing(), making(1013), playing.clone()))
+            .id();
+        let ordered = world.spawn((Body::standing(), making(1010))).id();
+        let mounting = world
+            .spawn((
+                Body::standing(),
+                crate::riding::Seat::Mounting {
+                    horse: foe,
+                    left: 1.0,
+                },
+            ))
+            .id();
+        let getting_off = world
+            .spawn((
+                Body::standing(),
+                crate::riding::Seat::Dismounting { left: 1.0 },
+            ))
+            .id();
+        app.update();
+        let deaf = |app: &App, hero| app.world().get::<Deaf>(hero).is_some();
+        assert!(deaf(&app, backbreaker) && deaf(&app, mounting) && deaf(&app, getting_off));
+        // The Gladiator's throw sets no bit, nor an art not yet run.
+        assert!(!deaf(&app, thrown) && !deaf(&app, ordered));
+        // Its end hears again.
+        app.world_mut()
+            .entity_mut(backbreaker)
+            .remove::<crate::making::Playing>();
+        app.update();
+        assert!(!deaf(&app, backbreaker));
+    }
 
     #[test]
     fn the_view_stays_on_the_ground_under_a_leap() {
