@@ -5363,3 +5363,24 @@ fn a_shot_of_bolts_plays_at_its_bolts_rate_by_its_chained_attack_speed() {
     assert!(near(clip_rate(1.4, 1.3, 1.0, Some(Bolt::Railgun)), 1.0));
     assert!(near(clip_rate(1.4, 1.3, 0.5, None), 0.91));
 }
+
+#[test]
+fn an_emerging_clip_starts_and_ends_at_the_worlds_ticks_alone() {
+    let mut tick = WorldTick::default();
+    let emerging = ScriptClip::emerging();
+    let scripts = ScriptClip::new(EMERGING, 1);
+    assert!(!emerging.turns(&tick) && scripts.turns(&tick));
+    tick.seconds = Some(0.1);
+    assert!(emerging.turns(&tick) && scripts.turns(&tick));
+    // A save keeps it to the ticks; an older save's clip has none.
+    let moment = crate::doings::Moment::default();
+    let saved = crate::doings::Saves::saved(&emerging, &moment).expect("its saved form");
+    let again = <ScriptClip as crate::doings::Saves>::again(saved, &moment);
+    assert!(again.is_some_and(|clip| clip.ticks));
+    let older: SavedScriptClip = ron::from_str(
+        "(slot: 154, loops: 1, acts_at: None, rate: Some(1.0), parry: false, hits: None, \
+         half: false, passed: 0)",
+    )
+    .expect("an older save's clip");
+    assert!(!older.ticks);
+}

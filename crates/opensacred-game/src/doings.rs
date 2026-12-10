@@ -196,6 +196,9 @@ pub struct Doing {
     marks: Option<Marks>,
     /// Its health ring's timer while it shows (#3780).
     ring: Option<crate::health_rings::RingTimer>,
+    /// The seconds left of its emerging glow (`skins::emerging_left`, #4882).
+    #[serde(default)]
+    glow: Option<f32>,
 }
 
 impl Doing {
@@ -264,6 +267,7 @@ impl Doing {
             effects: saved::<Effects>(world, entity, &at),
             marks: saved::<KnockMarks>(world, entity, &at),
             ring: saved::<crate::health_rings::Ring>(world, entity, &at),
+            glow: crate::skins::emerging_left(world, entity),
         };
         (doing != Self::default()).then_some(doing)
     }
@@ -346,6 +350,7 @@ impl Doing {
         put::<Effects>(&mut creature, self.effects, &at);
         put::<KnockMarks>(&mut creature, self.marks, &at);
         put::<crate::health_rings::Ring>(&mut creature, self.ring, &at);
+        crate::skins::emerge_again(&mut creature, self.glow);
         if let Some(horse) = mounting {
             crate::riding::seat_again(world, entity, horse);
         }
