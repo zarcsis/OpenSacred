@@ -3610,12 +3610,10 @@ impl Mind {
         } = *sight;
         let reach = reach_f32(self.size(), hero_size);
         let (lo, hi) = (reach - BAND, reach + BAND);
-        // The original's come-on walks to the hero's place, its stop by distance untested in the
-        // AI's state 4 (the mode 15), and the band's test at each tick ends it (docs/re/fight.md,
-        // "Where a creature that comes on stops", #4138); its walk here stops at the band's near
-        // edge, where a tick's step longer than the band would carry it through
-        // (docs/decisions/fight.md, "Coming on stops at the band's near edge").
-        let within = lo;
+        // A come-on's walk to the hero's place ends at its first update nearer than the reach,
+        // the band's middle (`0x5987E8`–`0x5989C1`), where the band's test at a tick has not
+        // ended it before (docs/re/fight.md, "Where a creature that comes on stops").
+        let within = reach;
         let d = (hero - here).length();
         if d > GIVES_UP {
             self.leaves_fight();
@@ -3823,10 +3821,9 @@ impl Mind {
                 None
             }
             // Its target on another level it does not strike, in its band or not: it comes on,
-            // its way taking the door (`0x4E1DE8`–`0x4E1E12`, #3852).
-            // Not followed (#4402): its target on another floor or layer nearer than `R − 15`,
-            // the original walks to its own place mirrored about the target's
-            // (`0x4E20DC`–`0x4E20FF`).
+            // its way taking the door (`0x4E1DE8`–`0x4E1E12`, #3852), and not mirrored about its
+            // target as the original's (docs/decisions/fight.md, "A target on another floor is
+            // come at on its floor").
             None if d > hi || !levels_meet => Some(Pursues::ComesOn {
                 runs: self.comes_on_runs(rng),
                 within,
