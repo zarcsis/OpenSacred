@@ -414,6 +414,7 @@ Read 2026-10-26 (#1021) by the static reading of `Sacred.exe`; **confirmed** by 
   - last a network event in a network game; it wakes no member, adds none to a group, and runs no function.
 
 **`DelNPC`** (55, `0x497F80`): each `0x01`, its number or its name resolved, is looked up in the map of names, which gives at most one object; a creature in an art's action (`+0xFC` 10) is stopped and marked vanishing, an item held is taken out of the hero's slots or inventory, and any other object is destroyed where its name (the resource name of its key, `0x44A200`) equals the record's string case aside, or its key lies within 8,500 to 8,700 (**hypothesis** for which of the tree's 311 `DelNPC`s pass the test); then the name is erased from the map; it makes no effect object, and the destruction runs no function (`0x463A70`).
+With the tag `0x51` before them in the record (`0x497FC7`), the names of creatures (`0x426610`) burst instead (`0x4E8DA0(1, 2)` at `0x49809C`), living or not, and none of the above applies to them: quest 11110's `KillBaur` is the one such record (docs/re/fight.md, "The senders of the event 9").
 
 **`SetOnKill`** (135, `0x4AF190`) and **`SetOnCollect`** (136, `0x4AF8C0`):
 

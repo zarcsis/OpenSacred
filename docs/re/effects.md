@@ -1450,7 +1450,7 @@ The original's frames under the driver show the flames gathered in tall columns 
 - The executor (`0x527DA9`) makes one at each creature it holds, its FX event's `+0x38` the creature's size (`0x428CE0`, `items.pak +0x14`, 50 for 0).
 - Its constructor loads `PARTICLE_GLOW01` (`+0x2148`); 150 particles.
 - Its start (`0x7B0200`): its seconds `0x4D26B0(0, L) · [+0x70]` (`+0x20A4`); its base (`+0x20AC`) the size over 6; its fade (`+0x20B0`) 0; the action 9 (the effect 15 of its factor, docs/re/arts.md); one layer (the life −100 a second, the size −2) and one block (the buoyancy −20 ± 15, the size 6 ± 3, the place ± (base, base, 0), every 0.07 s, times 1.5 and 2.2 at the detail levels 1 and 0); its corners' colours black (`0xFF000000`); its flags `0x2200`.
-- Its run (`0x7B0040`): its fade rises by its time to 1, and only then its particles age and, while its seconds last, are emitted; with the event's `+0x3C` set, past 2 s the action 10 and its clock started anew (not read further).
+- Its run (`0x7B0040`): its fade rises by its time to 1, and only then its particles age and, while its seconds last, are emitted; with the event's `+0x3C` set, past 2 s the action 10, the burst of its target, and its clock started anew; its maker sets `+0x3C` 0 (docs/re/fight.md, "The senders of the event 9").
 - Its draw (`0x7B0110`): five flat quads (`0x7631E0`) of `PARTICLE_GLOW01`, the `k`-th `3 k` over its place, of the half side `(10 − k)(sin t + b) f`, `t` its clock, `b` its base and `f` its fade, black, laid over by their alpha (`SRCALPHA`, `INVSRCALPHA`), their depth tested; then its particles as billboards of the flags 2 (its corners' colour ORed with their life in its alpha, laid over by their alpha) of `PARTICLE_GLOW01`.
   Their corners' alpha byte is `0xFF`, so each wisp is opaque black at every life, the texture's own alpha alone shaping it, and thins by its size alone (6 ± 3 less 2 a second over its 2.55 s) (**confirmed** by code and **probed**: every quad of the type 1011 drawn `0xFF000000`; "The classes' alphas").
 
@@ -2372,7 +2372,7 @@ None of the five starts a sound, and their sound profiles are 0.
 - So ribbons of blue-white lightning, a glow at each end, sweep slowly across the corridor away from the door and fast back, and whatever stands in their way takes their strikes.
   **Seen**: a fence crossing the hero at the door, its glows at both ends, another sweeping farther along the corridor (docs/re/evidence/effects.md, "The scripts' traps in the cave").
 
-**889 and 890**, which no script makes: 889 lays a grid of 6 by 6 runes 890 at its place, and a cursor stepping over them every 0.5 s and turning at random every 1 to 3 s arms and disarms the rune under it; an armed rune bursts what touches it (`0x4E8DA0`, **hypothesis** for what that does).
+**889 and 890**, which no script makes: 889 lays a grid of 6 by 6 runes 890 at its place, and a cursor stepping over them every 0.5 s and turning at random every 1 to 3 s arms and disarms the rune under it; an armed rune bursts what touches it (`0x4E8DA0(1, 2)` at `0x5AEE4E`, docs/re/fight.md, "The senders of the event 9").
 
 **Seen**: the field's balls eaten for 10 experience each, the faces' strikes, and the fences' ribbons and glows crossing the hero at the door and striking it, the creatures that wandered into them killed (docs/re/evidence/effects.md, "The scripts' traps in the cave").
 **The save** (**confirmed** by code unless marked; docs/re/saves.md, "The file"):
