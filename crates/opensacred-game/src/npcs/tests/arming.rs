@@ -90,6 +90,13 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
     assert_eq!(held, [1729]);
     assert_eq!(placement.holding.len(), 1);
     assert_eq!(placement.equipment[0].item, 1729);
+    assert_eq!(
+        placement.ruled,
+        RuledItems {
+            held: true,
+            worn: false
+        }
+    );
     // A type of no rule, whose model has none of the general maker's slots and whose type
     // has no list of its own, takes nothing (#3185).
     let mut bare = Placement::default();
@@ -106,6 +113,7 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
         &mut spawning::Rng::of(0, 0, 0),
     );
     assert!(none.is_empty() && bare.equipment.is_empty());
+    assert_eq!(bare.ruled, RuledItems::default());
     // A type of no rule whose model strikes two weapons (`0x77`) takes them by the general
     // maker at an odd draw: a weapon of the kind 1 asked; at an even one nothing.
     let slots = HashMap::from([(
@@ -142,6 +150,26 @@ fn a_create_npc_of_the_operand_54_is_armed_by_the_rules_and_by_its_hands() {
     }
     assert!(armed > 0 && unarmed > 0, "{armed} {unarmed}");
     assert!(asked.iter().all(|&kind| kind == spawning::BLADE));
+}
+
+/// A `CreateNPC`'s creature armed by the rules makes its first item in a hand anew at its level
+/// on bronze's scale and keeps its second and its worn piece at the items' level; what the rules
+/// gave none of keeps its own level (#4901).
+#[test]
+fn a_create_npc_armed_by_the_rules_makes_its_first_item_on_bronze_and_the_rest_at_the_items_level()
+{
+    let items = spawning::CREATE_NPC_ITEMS_LEVEL;
+    let ruled = RuledItems {
+        held: true,
+        worn: true,
+    };
+    assert_eq!(ruled.held_level(0, (40, 25)), 25);
+    assert_eq!(ruled.held_level(1, (40, 25)), items);
+    assert_eq!(ruled.worn_level(40), items);
+    let own = RuledItems::default();
+    assert_eq!(own.held_level(0, (40, 25)), 40);
+    assert_eq!(own.held_level(1, (40, 25)), 40);
+    assert_eq!(own.worn_level(40), 40);
 }
 
 #[test]

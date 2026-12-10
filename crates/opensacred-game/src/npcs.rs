@@ -371,6 +371,10 @@ struct Placement {
     /// a script's creature is made again of its record.
     #[serde(skip)]
     by_rules: Option<(u32, u32)>,
+    /// Which of its items that `CreateNPC` took by those rules, made at the levels of its second
+    /// making ([`RuledItems`], #4901). Not saved, as the sector's.
+    #[serde(skip)]
+    ruled: RuledItems,
     /// The items of an NPC's `CreateNPC`, their types in its order (its `0x02`s after its type),
     /// and those it holds in its hands: their models, and the items themselves.
     items: Vec<u32>,
@@ -1352,6 +1356,7 @@ fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Placement {
         layer: 0,
         spread: 0,
         by_rules: None,
+        ruled: RuledItems::default(),
         items: Vec::new(),
         equipment: Vec::new(),
         holding: Vec::new(),
@@ -2861,6 +2866,40 @@ fn general_of<'a>(
     (held, worn)
 }
 
+/// Which of a creature's items a `CreateNPC` of the operand [`BY_RULES`] took by the `MakeGroup`
+/// rules ([`arm_by_rules`]), whose levels its second making sets (`sdk_CREATENPC`,
+/// `0x484908`–`0x484C15`; docs/re/spawning.md, "`CreateNPC`'s second making").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RuledItems {
+    /// The items in its hands, the first of them first.
+    held: bool,
+    /// Its worn piece.
+    worn: bool,
+}
+
+impl RuledItems {
+    /// The level its item in a hand at `index` is made at, `held` where the rules gave none: the
+    /// first made anew at the creature's level on bronze's scale, `on_bronze`, the others kept at
+    /// the items' level [`spawning::CREATE_NPC_ITEMS_LEVEL`].
+    fn held_level(self, index: usize, (held, on_bronze): (u32, u32)) -> u32 {
+        match (self.held, index) {
+            (false, _) => held,
+            (true, 0) => on_bronze,
+            (true, _) => spawning::CREATE_NPC_ITEMS_LEVEL,
+        }
+    }
+
+    /// The level its worn piece is made at, `grade` where the rules gave none: the items' level
+    /// [`spawning::CREATE_NPC_ITEMS_LEVEL`], which nothing makes anew.
+    fn worn_level(self, grade: u32) -> u32 {
+        if self.worn {
+            spawning::CREATE_NPC_ITEMS_LEVEL
+        } else {
+            grade
+        }
+    }
+}
+
 /// What arms a creature by the `MakeGroup` rules ([`arm_by_rules`]): the weapon pools, the items'
 /// gear, the armour switch's groups and the models' clips' slots.
 type Armouries<'a> = (
@@ -2913,6 +2952,7 @@ fn arm_by_rules(
     };
     let worn_model = worn.and_then(|(item, worn)| {
         placement.worn = vec![(item, worn.category)];
+        placement.ruled.worn = true;
         (!ATTACHED.contains(&worn.category)).then_some(())?;
         Some(Held {
             item,
@@ -2927,6 +2967,7 @@ fn arm_by_rules(
         let categories: Vec<(u8, Option<u8>)> =
             held.iter().map(|(_, g)| (g.category, g.kind)).collect();
         placement.holding = InHand::of(held.iter().map(|&(item, g)| (item, g.category, g.kind)));
+        placement.ruled.held = true;
         placement.equipment = held
             .iter()
             .zip(hands(&categories))
@@ -4907,6 +4948,7 @@ impl Makers {
             layer,
             spread,
             by_rules: None,
+            ruled: RuledItems::default(),
             items,
             equipment: arming.equipment,
             holding: arming.holding,
@@ -5142,6 +5184,7 @@ impl Makers {
         remade.equipment = arming.equipment;
         remade.holding = arming.holding;
         remade.worn = arming.worn;
+        remade.ruled = RuledItems::default();
         remade.creature = (
             creature,
             self.record_flags
@@ -6595,9 +6638,8 @@ fn place_index(
     // A `CreateNPC` of the operand `54` armed once, by the rules of the `Enter` that ran last as
     // it ran; a crossbow its model cannot shoot another weapon (#3072); the weapons and the shield
     // that it takes anew chosen at the items' level that `sdk_CREATENPC` passes, which no type
-    // fits (docs/re/spawning.md, "At `CreateNPC`'s items' level 0").
-    // Not followed (#4901): its second item and worn piece made at that level with the key 0, its
-    // first made anew at its own level on bronze's scale with a key `rand() % 4`.
+    // fits (docs/re/spawning.md, "At `CreateNPC`'s items' level 0"); their values made as it is
+    // placed ([`RuledItems`]).
     if let Some(sector) = npcs.placements[index].by_rules.take() {
         let mut placement = npcs.placements[index].clone();
         let creature = placement.creature.0;
@@ -9050,10 +9092,14 @@ fn spawn(
             holding: placement
                 .holding
                 .iter()
-                .map(|&held| {
+                .enumerate()
+                .map(|(index, &held)| {
+                    let level = placement
+                        .ruled
+                        .held_level(index, (held_grade, rules.on_bronze(grade)));
                     let values = templates.make_or_kept(
                         held.item,
-                        held_grade,
+                        level,
                         (rules.difficulty(), 0),
                         &mut dice,
                     );
@@ -9064,8 +9110,9 @@ fn spawn(
                 .worn
                 .iter()
                 .map(|&(item, category)| {
+                    let level = placement.ruled.worn_level(grade);
                     let values =
-                        templates.make_or_kept(item, grade, (rules.difficulty(), 0), &mut dice);
+                        templates.make_or_kept(item, level, (rules.difficulty(), 0), &mut dice);
                     (item, category, values)
                 })
                 .collect(),
