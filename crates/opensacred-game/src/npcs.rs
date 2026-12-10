@@ -15336,6 +15336,12 @@ impl Strikes {
     pub fn retarget(&mut self, target: Entity) {
         self.target = target;
     }
+
+    /// The creature it strikes or shoots at.
+    #[cfg(test)]
+    pub(crate) fn target(&self) -> Entity {
+        self.target
+    }
 }
 
 /// The name of `MOTIONS.PAK`'s record 0, whose fractions a slot that a model lacks takes
@@ -15489,7 +15495,7 @@ pub struct StrikeEnded;
 /// through its gate wakes it (`opensacred_rules::minds::Mind::woken_after_shot`), or a rider's
 /// horse, or its group's alarm, and its decisions take it up again (`ai::pursue`); its group's
 /// alarm that carries a target and a blow send it to its decision at once (`ai::think`,
-/// `ai::alarm`, `ai::turn_on_attackers`, #4370).
+/// `ai::alarm`, `ai::struck::turn_on_attackers`, #4370).
 #[derive(Component, Default)]
 pub struct ShotEnded {
     /// The world's ticks since its wake, none before it.
