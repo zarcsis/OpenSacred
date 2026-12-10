@@ -723,6 +723,7 @@ const WHISTLE_COUNT: u32 = 3;
 /// A click on a horse (`0x6172C0`, the creature event 7): on foot, the hero goes to mount it where
 /// it may ride it (`0x53A170`'s sub-state 0); riding, Shift with a click on its own horse gets it
 /// off (the event `0x101`). A horse of another rider, dead or lying beyond 1,879 takes no click.
+/// A [`crate::hero::Deaf`] hero loses the press, its last order kept.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -746,7 +747,10 @@ fn pick(
         (Without<Dies>, Without<crate::stables::Stabled>),
     >,
     bones: (Query<&Children>, Query<(&Name, &GlobalTransform)>),
-    mut heroes: Query<(Entity, &Transform, &mut Body, Option<&Seat>), Without<Dies>>,
+    mut heroes: Query<
+        (Entity, &Transform, &mut Body, Option<&Seat>),
+        (Without<Dies>, Without<crate::hero::Deaf>),
+    >,
     (sfx, mut sounds): (
         Option<Res<crate::sfx::Sfx>>,
         MessageWriter<crate::sfx::Play>,

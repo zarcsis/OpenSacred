@@ -276,7 +276,7 @@ struct Dice(Rng);
 /// cursor comes before; with Ctrl held it strikes at once, at the creature or in the air at the
 /// cursor; a press elsewhere ends the attack once
 /// its strike ends, and steers the hero. On the button's release the attack ends with its strike,
-/// unless a click still asks for one.
+/// unless a click still asks for one. A [`crate::hero::Deaf`] hero loses the press.
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -308,13 +308,14 @@ pub(crate) fn aim(
             &Transform,
             Option<&mut Attack>,
             Has<crate::making::Playing>,
+            Has<crate::hero::Deaf>,
         ),
         (With<Body>, Without<Dies>),
     >,
 ) {
     if !buttons.pressed(MouseButton::Left) {
         aim.0 = false;
-        for (_, _, attack, _) in &mut heroes {
+        for (_, _, attack, ..) in &mut heroes {
             if let Some(mut attack) = attack.filter(|attack| attack.held) {
                 attack.held = false;
             }
@@ -336,13 +337,18 @@ pub(crate) fn aim(
             .is_ok_and(|(mind, health)| mind.hostile() && health.current > 0)
     });
     let at_once = keys.pressed(crate::controls::Action::StrikeAtOnce);
-    for (hero, transform, attack, playing) in &mut heroes {
+    for (hero, transform, attack, playing, deaf) in &mut heroes {
         // Where the cursor's line of sight meets the hero's height: the air it strikes, Ctrl held
         // and no creature under the cursor, whatever it attacked before (docs/decisions/fight.md,
         // "Ctrl click on the ground strikes the air").
         let along = (transform.translation.y - ray.origin.y) / ray.direction.y;
         let point = ray.origin + ray.direction.as_vec3() * along;
         aim.0 = picked.is_some() || at_once;
+        // Holding `+0x200` bit `0x10`, it loses the click, the attack it orders and the walk
+        // that would end its attack alike (`0x52FB88`, `0x52EE6B`; `hero::Deaf`).
+        if deaf {
+            continue;
+        }
         let next = Attack {
             target: picked,
             point,
