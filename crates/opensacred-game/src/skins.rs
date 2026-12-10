@@ -784,6 +784,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_loaded_creature_takes_its_emerging_glow_as_saved_in_place_of_its_makings() {
+        let mut world = World::new();
+        let asked = world.spawn(Asked(Overlay::Emerging, EMERGING_SECONDS)).id();
+        let worn = world.spawn(Skin::new(Overlay::Emerging, 3.0)).id();
+        let other = world.spawn(Skin::new(Overlay::Glow, 3.0)).id();
+        assert_eq!(emerging_left(&world, asked), Some(EMERGING_SECONDS));
+        assert_eq!(emerging_left(&world, worn), Some(3.0));
+        assert_eq!(emerging_left(&world, other), None);
+        // Its making's ask gives way to the saved seconds, or goes where none was saved.
+        emerge_again(&mut world.entity_mut(asked), Some(5.0));
+        assert!(matches!(
+            world.get::<Asked>(asked),
+            Some(&Asked(Overlay::Emerging, left)) if left == 5.0
+        ));
+        emerge_again(&mut world.entity_mut(asked), None);
+        assert!(world.get::<Asked>(asked).is_none());
+        // A glow worn already goes on from the saved seconds, or ends at its next frame.
+        emerge_again(&mut world.entity_mut(worn), Some(1.5));
+        assert_eq!(emerging_left(&world, worn), Some(1.5));
+        emerge_again(&mut world.entity_mut(worn), None);
+        assert_eq!(emerging_left(&world, worn), Some(0.0));
+        // Another skin stays as it is where no glow was saved.
+        emerge_again(&mut world.entity_mut(other), None);
+        assert!(world.get::<Asked>(other).is_none());
+        assert_eq!(world.get::<Skin>(other).map(|skin| skin.left), Some(3.0));
+    }
+
+    #[test]
     fn a_raised_creature_wears_the_blood_lines_and_a_scripts_takes_the_side_2() {
         let mut app = App::new();
         app.add_systems(Update, bloodlines);
