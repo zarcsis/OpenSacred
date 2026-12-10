@@ -272,22 +272,25 @@ fn rise(
     }
 }
 
-/// Makes a creature of the type `kind` and the level `level`, hostile as `hostile`, on the cell
-/// of `old` on the level `on`, with `old`'s names, dialogue, trades and death's functions, and
-/// takes `old` away, its look lingering until the one made shows (`models::linger`): the
-/// creatures made, none where `old` is gone. Where it is the `same` object
-/// as `old`, an undead that rises or changes its type (`0x541E8D`, `0x532E3C`), it keeps `old`'s
-/// rank, most health, flags word and mark ([`Marked`]) too, as the original's object keeps its
-/// own (#3386, #3385).
+/// Makes a creature of the type `kind` and the level `level`, hostile as `hostile`, where `old`
+/// stands on the level `on`, facing its way, with `old`'s names, dialogue, trades and death's
+/// functions, and takes `old` away, its look lingering until the one made shows
+/// (`models::linger`): the creatures made, none where `old` is gone. Its place and facing are the
+/// original's object's, which rises, changes its type or is raised itself (docs/re/fight.md, "The
+/// undead that rise again"; docs/re/arts.md, "The creatures' own spells"; #4938). Where it is the
+/// `same` object as `old`, an undead that rises or changes its type (`0x541E8D`, `0x532E3C`), it
+/// keeps `old`'s rank, most health, flags word and mark ([`Marked`]) too, as the original's object
+/// keeps its own (#3386, #3385).
 pub(crate) fn remake(
     world: &mut World,
     old: Entity,
     (kind, level, hostile): (u32, u32, bool),
     (on, same): (Level, bool),
 ) -> Vec<Entity> {
-    let Some(at) = world.get::<Transform>(old).map(|at| at.translation) else {
+    let Some(stood) = world.get::<Transform>(old).copied() else {
         return Vec::new();
     };
+    let at = stood.translation;
     let Some(heights) = world.get_resource::<Heights>() else {
         return Vec::new();
     };
@@ -338,6 +341,12 @@ pub(crate) fn remake(
         let Ok(mut new) = world.get_entity_mut(entity) else {
             continue;
         };
+        // Where `old` stood in its cell and its way, from which it rose: the made one is made on
+        // its cell's centre, facing its placement's way.
+        if let Some(mut transform) = new.get_mut::<Transform>() {
+            transform.translation = stood.translation;
+            transform.rotation = stood.rotation;
+        }
         let (name, talk, trades, on_death) = kept.clone();
         if let Some(name) = name {
             new.insert(name);
