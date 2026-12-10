@@ -293,7 +293,7 @@ pub const TABLE: &[Entry] = &[
     at(56, 2, Skill(25, 5.0)),
     at(56, 4, Attribute(3, 10.0)),
     at(56, 6, ResistanceFactor(POISON, 0.25)),
-    at(56, 7, Flag(0x10)),
+    at(56, 7, Flag(NO_POISON)),
     at(57, 2, Skill(11, 5.0)),
     at(57, 3, DefenceTimes(0.15)),
     at(57, 4, Attribute(1, 10.0)),
@@ -681,6 +681,10 @@ pub fn keeps_boon(creature: u32, flags: u32) -> bool {
 pub fn kept_boon(record: &WeaponArt, level: Option<u32>) -> f32 {
     crate::arts::factor(record, level.unwrap_or(1).clamp(1, KEPT_LEVEL_MOST))
 }
+/// The stats' flag `+0x148` bit `0x10` (set 56 at 7), by which the effects' adder refuses its
+/// wearer an effect 30, a poison, but a cure (`0x582DA6` in `0x582D50`; docs/re/sets.md §5;
+/// [`Stats::refuses_poison`]).
+pub const NO_POISON: u32 = 0x10;
 /// The stats' flag `+0x4F0` bit `0x1000` (set 55 at 8), by which its wearer refuses a knock-back
 /// in two cases of three (`0x55D260`'s query `0x50`; docs/re/sets.md §5, #3437).
 pub const STEADY: u32 = 0x1000;
@@ -999,6 +1003,12 @@ impl Stats {
     /// it may be struck down instead.
     pub fn strikes_fleeing(&self) -> bool {
         self.flags & STRIKES_FLEEING != 0
+    }
+
+    /// Whether the wearer refuses `poison`, an effect 30: its flag [`NO_POISON`], unless the
+    /// poison's whole value and its value are both 0, a cure.
+    pub fn refuses_poison(&self, poison: &crate::fight::Poison) -> bool {
+        self.flags & NO_POISON != 0 && (poison.whole != 0 || poison.value != 0.0)
     }
 
     /// Whether the wearer refuses a knock-back of the roll `roll` (`rand()`): its flag [`STEADY`]
