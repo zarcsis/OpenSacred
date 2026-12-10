@@ -10425,8 +10425,8 @@ const DEFENDING_BACK: f32 = 0.2;
 /// its graph the first time, blended in over 0.25 s at its own rate, else its attack speed's
 /// hundredth (`0x584FE0`; 1.0 for a creature of none), looped its count of times; it ends at the
 /// clip's end, or 0.2 s before it for the slots 53 to 65 (`0x545204`), and the creature stands
-/// again (`stance`); an emerging creature's starts and ends at the world's ticks alone
-/// ([`ScriptClip::turns`]). As the clip passes their shares, a cast's act is marked
+/// again (`stance`); one of the standing action, a script's, a parry, a fidget or an emerging
+/// creature's, starts and ends at the world's ticks alone ([`ScriptClip::turns`]). As the clip passes their shares, a cast's act is marked
 /// ([`ClipActs`]) and an art's hits are sent ([`ArtHit`]). A slot its model lacks plays nothing, a cast of one
 /// acting at once. Shaddar's clip of the slot 163 never ends: at each world's tick past its blend
 /// in where the share of its span left is below 0.35 or above 0.85 it leaps back to its half,
