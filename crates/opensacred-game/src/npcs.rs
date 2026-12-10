@@ -12345,7 +12345,8 @@ pub struct ScriptClip {
     passed: usize,
     /// Whether it is a fidget's ([`ScriptClip::fidget`]), in which a wake is lost.
     fidget: bool,
-    /// Whether it starts and ends at the world's ticks alone ([`ScriptClip::emerging`]).
+    /// Whether it starts and ends at the world's ticks alone, a clip of the standing action
+    /// ([`ScriptClip::turns`]).
     ticks: bool,
 }
 
@@ -12371,6 +12372,7 @@ impl ScriptClip {
     pub(crate) fn fidget(slot: u16) -> Self {
         Self {
             fidget: true,
+            ticks: true,
             ..Self::new(slot, 1)
         }
     }
@@ -12448,7 +12450,18 @@ impl ScriptClip {
     pub(crate) fn parry(slot: u16) -> Self {
         Self {
             parry: true,
+            ticks: true,
             ..Self::new(slot, 1)
+        }
+    }
+
+    /// The clip of the slot `slot` that a script's `PlayAnim` plays `loops` times in the
+    /// standing action's sub-states `0x65` and `0x66` (`0x544B6A`), started and ended at the
+    /// world's ticks ([`Self::turns`]).
+    fn played(slot: u16, loops: u32) -> Self {
+        Self {
+            ticks: true,
+            ..Self::new(slot, loops)
         }
     }
 
@@ -12490,11 +12503,13 @@ impl ScriptClip {
         }
     }
 
-    /// Whether it may start or end in a frame of the world's tick `tick`: one of
-    /// [`Self::emerging`] only at a tick, as the standing action starts it at the world's first
-    /// tick after its creature's making (`0x544B6A`) and ends it at the first that finds Granny's
-    /// clock at or past its end (`0x544E36`–`0x544E43`; docs/re/fight.md, "Sides"); another in
-    /// any frame.
+    /// Whether it may start or end in a frame of the world's tick `tick`: a clip of the standing
+    /// action ([`Self::played`], [`Self::parry`], [`Self::fidget`], [`Self::emerging`]) only at a
+    /// tick, as the standing action, which runs once an update (`0x539931`), starts it at the
+    /// world's first tick after its order (`0x544B6A`) and ends it at the first that finds
+    /// Granny's clock at or past its end, or within [`DEFENDING_BACK`] of it for a defending
+    /// slot (`0x544E36`–`0x544E43`, `0x545204`–`0x545230`; docs/re/fight.md, "Sides"); another
+    /// in any frame.
     fn turns(&self, tick: &WorldTick) -> bool {
         !self.ticks || tick.seconds.is_some()
     }
@@ -12701,7 +12716,7 @@ fn take_steps(
             Some(&mut Queued::Clip { slot }) if dead => {
                 if let Some(stashed) = stashed {
                     lift(&mut commands, entity, stashed);
-                    commands.entity(entity).insert(ScriptClip::new(slot, 1));
+                    commands.entity(entity).insert(ScriptClip::played(slot, 1));
                 }
                 true
             }
@@ -12712,7 +12727,7 @@ fn take_steps(
                     commands
                         .entity(entity)
                         .remove::<Walk>()
-                        .insert(ScriptClip::new(slot, 1));
+                        .insert(ScriptClip::played(slot, 1));
                     true
                 }
             }
@@ -14056,7 +14071,7 @@ pub(crate) fn script_records(
                         commands
                             .entity(entity)
                             .remove::<Walk>()
-                            .insert(ScriptClip::new(slot, loops));
+                            .insert(ScriptClip::played(slot, loops));
                     }
                     for (entity, stashed) in
                         dying.iter().filter_map(|(entity, named, .., stashed)| {
@@ -14067,7 +14082,9 @@ pub(crate) fn script_records(
                         })
                     {
                         lift(&mut commands, entity, stashed);
-                        commands.entity(entity).insert(ScriptClip::new(slot, loops));
+                        commands
+                            .entity(entity)
+                            .insert(ScriptClip::played(slot, loops));
                     }
                     bevy::log::info!("npcs: the scripts play the slot {slot} of {}", moved.name);
                     continue;
