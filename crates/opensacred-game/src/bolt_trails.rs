@@ -151,6 +151,8 @@ fn show(
         let mut shown = commands.spawn((
             Transform::IDENTITY,
             Visibility::default(),
+            // Its bolt's floor while it flies, and the last after.
+            crate::buildings::OnLayer::of(entity),
             DespawnOnExit(AppState::InGame),
         ));
         if let Some(material) = material {

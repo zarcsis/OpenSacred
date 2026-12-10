@@ -139,6 +139,79 @@ pub fn take_layer(commands: &mut Commands, made: Entity, from: Vec<Entity>) {
     });
 }
 
+/// The layer of a world object of the effects made at `at` on `level` or moved there, as the
+/// object manager's move keeps it (`0x5FCCB0`; docs/re/effects.md, "Where in the frame"): its
+/// building's floor ([`Layered::at`]) while the place's ground cell is a building's, else none,
+/// the ground's.
+pub fn layer_at(heights: &Heights, at: Vec3, level: Level) -> Option<Layered> {
+    heights.building(at.x, at.z)?;
+    Some(Layered::at(heights, at.x, at.z, level)).filter(|layered| layered.layer != 0)
+}
+
+/// The layer `layered` of a world object of the effects after its move to world `(x, z)`: kept
+/// while the place's ground cell is a building's, else the ground's, none, for good
+/// (`0x5FCCB0`).
+pub fn moved(heights: &Heights, layered: Option<Layered>, x: f32, z: f32) -> Option<Layered> {
+    layered.filter(|_| heights.building(x, z).is_some())
+}
+
+/// The layer that a look of the effects lies on, its meshes (its children) shown while the
+/// buildings' states show it ([`show_on_layers`]): while `of` is there, that one's, and the last
+/// of it after; none on the ground's, shown on every cell.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct OnLayer {
+    /// What it takes its layer from while that is there: the bolt it follows.
+    pub of: Option<Entity>,
+    /// Its layer, none for the ground's.
+    pub layered: Option<Layered>,
+}
+
+impl OnLayer {
+    /// A look that takes its layer from `entity` while that is there.
+    pub fn of(entity: Entity) -> Self {
+        Self {
+            of: Some(entity),
+            layered: None,
+        }
+    }
+
+    /// Whether it shows while the buildings are in their states.
+    fn shown(&self, buildings: &Buildings) -> bool {
+        self.layered.is_none_or(|layered| layered.shown(buildings))
+    }
+}
+
+/// Gives each look the layer of the one it follows while that is there, and shows its meshes
+/// while the buildings' states show its layer, hiding them while not.
+fn show_on_layers(
+    buildings: Res<Buildings>,
+    mut looks: Query<(Entity, &mut OnLayer, Option<&Children>)>,
+    mut meshes: Query<&mut Visibility, Without<OnLayer>>,
+) {
+    let layers: HashMap<Entity, Option<Layered>> = looks
+        .iter()
+        .map(|(entity, on, _)| (entity, on.layered))
+        .collect();
+    for (_, mut on, children) in &mut looks {
+        if let Some(of) = on.of {
+            match layers.get(&of) {
+                Some(&layered) => {
+                    if on.layered != layered {
+                        on.layered = layered;
+                    }
+                }
+                None => on.of = None,
+            }
+        }
+        let shown = visibility(on.shown(&buildings));
+        for &child in children.into_iter().flatten() {
+            if let Ok(mut mesh) = meshes.get_mut(child) {
+                mesh.set_if_neq(shown);
+            }
+        }
+    }
+}
+
 fn visibility(shown: bool) -> Visibility {
     if shown {
         Visibility::Inherited
@@ -348,7 +421,12 @@ pub struct BuildingsPlugin;
 impl Plugin for BuildingsPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Buildings>()
-            .add_systems(Update, (scripted, enter).chain().in_set(Step::Buildings))
+            .add_systems(
+                Update,
+                (scripted, enter, show_on_layers)
+                    .chain()
+                    .in_set(Step::Buildings),
+            )
             .add_systems(OnExit(AppState::InGame), leave);
     }
 }
@@ -383,6 +461,47 @@ mod tests {
             ..layered
         });
         assert_eq!(world.get::<Layered>(sight), Some(&layered));
+    }
+
+    #[test]
+    fn a_bolts_look_hides_with_its_floor_until_the_bolt_leaves_the_buildings_cells() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        // The tests' house anchored at (4, 4), its layer `(0, 0, 1)` its floor 1.
+        let heights = Heights::built_house();
+        let place = |cell: f32| crate::iso::ground(cell + 0.5, cell + 0.5);
+        let floor = Layered::of(&heights, Some((4, 4)), 1);
+        // Made on the floor over the house's cells, its floor; on the ground there, or past
+        // them, the ground's.
+        assert_eq!(layer_at(&heights, place(5.0), Some((0, 0, 1))), Some(floor));
+        assert_eq!(layer_at(&heights, place(5.0), None), None);
+        assert_eq!(layer_at(&heights, place(2.0), Some((0, 0, 1))), None);
+        // Moved over the house's cells it keeps its floor; past them, the ground's for good.
+        let (over, past) = (place(6.0), place(9.0));
+        assert_eq!(moved(&heights, Some(floor), over.x, over.z), Some(floor));
+        assert_eq!(moved(&heights, Some(floor), past.x, past.z), None);
+        assert_eq!(moved(&heights, None, over.x, over.z), None);
+        // Its look takes its layer and hides its meshes while the hero is outside, shows them
+        // with the hero on that floor, and keeps the layer once the bolt is gone.
+        let mut world = World::new();
+        world.insert_resource(Buildings::default());
+        let bolt = world
+            .spawn(OnLayer {
+                of: None,
+                layered: Some(floor),
+            })
+            .id();
+        let look = world.spawn(OnLayer::of(bolt)).id();
+        let mesh = world.spawn((Visibility::Inherited, ChildOf(look))).id();
+        world.run_system_once(show_on_layers).unwrap();
+        assert_eq!(world.get::<OnLayer>(look).unwrap().layered, Some(floor));
+        assert_eq!(world.get::<Visibility>(mesh), Some(&Visibility::Hidden));
+        world.insert_resource(inside((4, 4), 1));
+        world.despawn(bolt);
+        world.run_system_once(show_on_layers).unwrap();
+        let on = *world.get::<OnLayer>(look).unwrap();
+        assert_eq!((on.of, on.layered), (None, Some(floor)));
+        assert_eq!(world.get::<Visibility>(mesh), Some(&Visibility::Inherited));
     }
 
     /// The buildings with the hero in `building` on `floor`.

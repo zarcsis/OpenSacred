@@ -212,7 +212,7 @@ fn rings_again(
     for saved in rings {
         sonar(
             &mut commands,
-            (saved.centre, saved.ring),
+            (saved.centre, saved.ring, None),
             looks.sonar.clone(),
             &mut meshes,
         );
@@ -266,6 +266,7 @@ fn show(
                 // Its shadow on the ground under it (`0x406FF0`).
                 crate::shadows::Casts,
                 crate::shadows::Plane(ground_of(&heights, at)),
+                crate::buildings::OnLayer::of(bolt),
                 DespawnOnExit(AppState::InGame),
             ));
             // The hero's bush in its texture, another caster's in its own (`0x401BD0`).
@@ -286,6 +287,8 @@ fn show(
         let mut shown = commands.spawn((
             Transform::IDENTITY,
             Visibility::default(),
+            // Its bolt's floor while it flies, and the last after.
+            crate::buildings::OnLayer::of(bolt),
             DespawnOnExit(AppState::InGame),
         ));
         shown.add_child(lamp);
@@ -444,6 +447,7 @@ fn fly(
                             (
                                 Vec3::new(look.place.x, ground + GROUND_LIFT, look.place.z),
                                 SonarRing::default(),
+                                Some(entity),
                             ),
                             looks.sonar.clone(),
                             &mut meshes,
@@ -495,10 +499,11 @@ fn fly(
     }
 }
 
-/// Makes the sonar ring `ring` at `centre` on the ground (`0x798460`).
+/// Makes the sonar ring `ring` at `centre` on the ground (`0x798460`), on the layer of the bubble's
+/// look `of` where it has one.
 fn sonar(
     commands: &mut Commands,
-    (centre, ring): (Vec3, SonarRing),
+    (centre, ring, of): (Vec3, SonarRing, Option<Entity>),
     material: Option<Handle<Effect>>,
     meshes: &mut Assets<Mesh>,
 ) {
@@ -511,6 +516,7 @@ fn sonar(
         },
         Transform::IDENTITY,
         Visibility::default(),
+        crate::buildings::OnLayer { of, layered: None },
         DespawnOnExit(AppState::InGame),
     ));
     // Its light of 200 on the ground at the height 0 under it, while it lasts.

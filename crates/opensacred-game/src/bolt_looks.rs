@@ -70,6 +70,8 @@ pub fn spawn(commands: &mut Commands, bolt: Entity, kind: Kind, direction: Vec2,
         },
         Transform::IDENTITY,
         Visibility::Hidden,
+        // Its bolt's floor while it flies, and where it ends (`0x5FBA40`).
+        crate::buildings::OnLayer::of(bolt),
         DespawnOnExit(AppState::InGame),
     ));
 }
