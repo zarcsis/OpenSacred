@@ -5452,6 +5452,59 @@ fn a_standing_actions_clip_starts_and_ends_at_the_worlds_ticks_alone() {
     assert!(!older.ticks);
 }
 
+/// A risen undead's lying pose, held at its dying clip's end, fades into its standing clip over
+/// [`RISE_FADE`] through its transitions, and then stops (`0x541E8D`, #4411).
+#[test]
+fn a_risen_undeads_lying_pose_fades_into_its_stance_over_a_fifth_of_a_second() {
+    use bevy::animation::transition::{advance_transitions, expire_completed_transitions};
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::prelude::World;
+    let (stance, lying) = (AnimationNodeIndex::new(1), AnimationNodeIndex::new(2));
+    let mut world = World::new();
+    world.insert_resource(Time::<()>::default());
+    let mut player = AnimationPlayer::default();
+    let transitions = rise_from(&mut player, (lying, 1.5), stance, 1.25);
+    assert_eq!(transitions.get_main_animation(), Some(stance));
+    let held = player.animation(lying);
+    assert_eq!(
+        held.map(|held| (held.seek_time(), held.is_paused(), held.is_finished())),
+        Some((1.5, false, false)),
+        "at its end, to play on past it"
+    );
+    assert_eq!(
+        player.animation(stance).map(ActiveAnimation::speed),
+        Some(1.25)
+    );
+    let player = world.spawn((player, transitions)).id();
+    let weights = |world: &World| {
+        let player = world.get::<AnimationPlayer>(player);
+        let weight = |node| {
+            player
+                .and_then(|player| player.animation(node))
+                .map(ActiveAnimation::weight)
+        };
+        (weight(lying), weight(stance))
+    };
+    let step = |world: &mut World, ms| {
+        world
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(ms));
+        world.run_system_once(advance_transitions).ok();
+        world.run_system_once(expire_completed_transitions).ok();
+    };
+    step(&mut world, 50);
+    let (Some(lay), Some(stand)) = weights(&world) else {
+        panic!("both clips play");
+    };
+    assert!(
+        (lay - 0.75).abs() < 1e-4 && (stand - 0.25).abs() < 1e-4,
+        "{lay} {stand}"
+    );
+    step(&mut world, 100);
+    step(&mut world, 60);
+    assert_eq!(weights(&world), (None, Some(1.0)));
+}
+
 /// A rider that a door gets off its horse stands at its dismount's point by the horse, turned
 /// across it, and plays its dismount once at its own rate (`0x59A3E0`, `0x551E40`, #4405).
 #[test]
