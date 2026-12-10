@@ -11768,8 +11768,9 @@ fn stand_open(
 /// Opens or closes the cells of `door`'s trigger as `swing` turns it (bit 0 of the trigger's
 /// state, docs/re/movement.md), and keeps a hero's mark on it (#372).
 fn turn_trigger(npcs: &mut Npcs, heights: &mut Heights, door: &Door, swing: &Swing) {
-    // Not followed (#4406): the events 1 and 2 from an id up to 16 set the door's mark `0x2000`
-    // too.
+    // A hero's swing alone marks it: the events 1 and 2 that would mark it too come with the
+    // sender 0 in a game of one player (`0x415F00`, `0x416280`; docs/re/fight.md, "Doors in the
+    // way").
     let Some(name) = door.trigger.as_ref() else {
         return;
     };
