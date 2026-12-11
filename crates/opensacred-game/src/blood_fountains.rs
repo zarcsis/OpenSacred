@@ -30,6 +30,12 @@ impl Gibs {
     pub(crate) fn of(&self, creature: u32) -> u8 {
         self.0.get(&creature).copied().unwrap_or(0)
     }
+
+    /// The gib sets `sets` by their creatures' types.
+    #[cfg(test)]
+    pub(crate) fn of_types(sets: impl IntoIterator<Item = (u32, u8)>) -> Self {
+        Self(sets.into_iter().collect())
+    }
 }
 
 /// The fountains' dice: the deaths' rolls, the parts, the sounds and the drops.
