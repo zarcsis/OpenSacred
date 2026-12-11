@@ -285,7 +285,6 @@ header crates/opensacred-game/src/health_rings.rs 1
 header crates/opensacred-game/src/held.rs 1
 header crates/opensacred-game/src/hell_gates.rs 1
 header crates/opensacred-game/src/help_boxes.rs 1
-header crates/opensacred-game/src/hit_clips.rs 1
 header crates/opensacred-game/src/hit_sparks.rs 1
 header crates/opensacred-game/src/hurled.rs 1
 header crates/opensacred-game/src/inventory.rs 1
