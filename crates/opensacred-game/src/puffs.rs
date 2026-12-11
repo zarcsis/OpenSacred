@@ -30,6 +30,14 @@ pub struct Unmade {
     over: Option<Entity>,
 }
 
+#[cfg(test)]
+impl Unmade {
+    /// The burst it makes.
+    pub(crate) fn burst(&self) -> &Burst {
+        &self.burst
+    }
+}
+
 /// Starts `burst` at `at`, following the entity `follows` where given: the burst's entity.
 pub fn spawn(commands: &mut Commands, burst: Burst, at: Vec3, follows: Option<Entity>) -> Entity {
     commands
