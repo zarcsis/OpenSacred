@@ -2012,13 +2012,13 @@ fn pursue(
         let special = crate::creature_casts::casts(mind.creature)
             || elite
             || mind.mark() == opensacred_rules::casts::GOBLINS_MARK;
-        // A dodger's decision of its melee's sub-state 6 dodges before the specials are asked.
-        let dodge = if casting {
+        // Its melee's decision dodges and flees before the specials are asked.
+        let first = if casting {
             None
         } else {
-            mind.dodges_first(&sight, &mut minds.rng)
+            mind.decides_first(&sight, &mut minds.rng)
         };
-        let cast = (!casting && special && dodge.is_none()).then(|| {
+        let cast = (!casting && special && first.is_none()).then(|| {
             let sight_of_cast = opensacred_rules::minds::CastSight {
                 now,
                 at_hero: foe.is_none(),
@@ -2137,7 +2137,7 @@ fn pursue(
                 .and_then(|&(_, _, _, _, (level, led), ..)| led.then_some(level)),
             None => Some(hero_level),
         };
-        let leashed = dodge.is_none()
+        let leashed = first.is_none()
             && !striking
             && led.is_some_and(|level| {
                 mind.leash(
@@ -2147,8 +2147,8 @@ fn pursue(
                     sight.health,
                 )
             });
-        let pursued = if dodge.is_some() {
-            dodge
+        let pursued = if first.is_some() {
+            first
         } else if leashed {
             Some(Pursues::GoesBack)
         } else if let Some(order) = cast.flatten() {

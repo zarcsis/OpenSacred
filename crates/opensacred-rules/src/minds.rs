@@ -1149,6 +1149,10 @@ pub struct Mind {
     /// ([`Self::cast`]), which flips not [`Self::dodge_bit`] and keeps [`Self::sixth`].
     #[serde(skip)]
     stood: bool,
+    /// Whether [`Self::decides_first`] made its melee's decision's dodge and flight, which
+    /// [`Self::pursue`] then makes not.
+    #[serde(skip)]
+    asked_first: bool,
     /// Whether a hero's bonus 846 split it, or it was made of a split (`+0x1FC` bit 2,
     /// [`Mind::split_off`]), which splits it no more.
     #[serde(default)]
@@ -1366,6 +1370,7 @@ impl Mind {
             dodge_bit: false,
             sixth: false,
             stood: false,
+            asked_first: false,
             split: false,
             cast_deadline: 0.0,
             stands: 0,
@@ -1667,7 +1672,7 @@ impl Mind {
     }
 
     /// Its special's order took its melee's decision in place of [`Self::pursue`]
-    /// ([`Self::cast`]): a decision of the sub-state 6 that [`Self::dodges_first`] left is spent,
+    /// ([`Self::cast`]): a decision of the sub-state 6 that [`Self::decides_first`] left is spent,
     /// its dodge's bit flipped as the decision flips it before it asks the specials (`0x4E0CB0`,
     /// `0x4E1393`). A decision of its stand under the special mode flips nothing and spends no
     /// decision of the sub-state 6, which the decision after the stand takes (`0x4E4C72`;
@@ -1681,15 +1686,18 @@ impl Mind {
         }
     }
 
-    /// A dodger's decision of its melee's sub-state 6, asked before its specials as the
-    /// original's decision dodges before it calls them (`0x4E0C93`–`0x4E0EF4`, `0x4E1393`): it
-    /// flips its dodge's bit and dodges where [`dodges`] lets it, the decision spent either way,
-    /// so that neither [`Self::decides_special`] nor [`Self::pursue`] flips it again. `None`, the
-    /// decision left to them, where it is no such decision, or where an answer that comes before
-    /// the dodge may take it: the stand under the special mode, and [`Self::pursue`]'s stand-off
-    /// from a held target, give-up, dash, swoop, bow taken again, charge or step's counters.
-    pub fn dodges_first(&mut self, sight: &Pursuit, rng: &mut impl Dice) -> Option<Pursues> {
-        if !self.fighting || self.ranged || sight.striking || !self.sixth || !self.flips_dodge() {
+    /// Its melee's decision asked before its specials, as the original's decision dodges and
+    /// flees before it calls them (`0x4E0C93`–`0x4E126E`, `0x4E1393`, `0x4E13BB`): a dodger's
+    /// decision of the sub-state 6 flips its dodge's bit and dodges where [`dodges`] lets it,
+    /// then a wounded one flees ([`Self::flight`]). Neither [`Self::decides_special`] nor
+    /// [`Self::pursue`] makes those tests again in that decision. `None`, the rest of the
+    /// decision left to them, where no test answered, where it is no decision of its melee, or
+    /// where an answer that comes before the dodge may take it, which leaves the tests to
+    /// [`Self::pursue`]: the stand under the special mode, and [`Self::pursue`]'s stand-off from a
+    /// held target, give-up, dash, swoop, bow taken again, charge or step's counters.
+    pub fn decides_first(&mut self, sight: &Pursuit, rng: &mut impl Dice) -> Option<Pursues> {
+        self.asked_first = false;
+        if !self.fighting || self.ranged || sight.striking {
             return None;
         }
         let d = (sight.hero - sight.here).length();
@@ -1710,13 +1718,40 @@ impl Mind {
         if earlier {
             return None;
         }
-        self.sixth = false;
-        self.dodge_bit = !self.dodge_bit;
-        if !dodges(self, (d, sight.target_level, sight.target_makes), rng) {
+        self.asked_first = true;
+        if self.sixth && self.flips_dodge() {
+            self.sixth = false;
+            self.dodge_bit = !self.dodge_bit;
+            if dodges(self, (d, sight.target_level, sight.target_makes), rng) {
+                self.decides_in_melee(sight);
+                return Some(self.dodging((sight.here, sight.hero), sight.outdoors, rng));
+            }
+        }
+        self.flight(sight, d, rng)
+    }
+
+    /// Its flight from its target `d` from it at its melee's decision, by a roll of
+    /// [`FLEES_ONE_IN`] drawn at each decision that comes so far, where [`flees`] lets it: the
+    /// hero of set 58 strikes it down instead, and it has not fled (`0x4E1052`); else it runs off
+    /// along the line from its target, or about itself on its target's place ([`runs_off`],
+    /// `0x4E115F`–`0x4E126E`), a crow on the ground outside a dungeon taking off (`0x4E1336`).
+    fn flight(&mut self, sight: &Pursuit, d: f32, rng: &mut impl Dice) -> Option<Pursues> {
+        let roll = rng.below(FLEES_ONE_IN);
+        let health = sight.health?;
+        if sight.striking || !flees(health, d, self, (sight.target_makes, sight.boss), roll) {
             return None;
         }
         self.decides_in_melee(sight);
-        Some(self.dodging((sight.here, sight.hero), sight.outdoors, rng))
+        if sight.strikes_down {
+            return Some(Pursues::StruckDown);
+        }
+        self.fled = true;
+        // Its type no ghost (`Creature.pak` flags `0x20`, #2291).
+        if sight.outdoors && FLY_LOOP.contains(&self.creature) {
+            self.flying = true;
+        }
+        self.in_flight = true;
+        Some(Pursues::Flees(runs_off(sight.here, sight.hero, rng)))
     }
 
     /// What every decision of its melee does first (`0x4E05DE`–`0x4E062F`, `0x4E0E45`,
@@ -3794,6 +3829,7 @@ impl Mind {
         clear: impl FnMut() -> bool,
         rng: &mut impl Dice,
     ) -> Option<Pursues> {
+        let asked = std::mem::take(&mut self.asked_first);
         if !self.fighting {
             return None;
         }
@@ -3807,16 +3843,13 @@ impl Mind {
             hero,
             walk,
             striking,
-            health,
             target_makes,
             listed,
             hero_size,
             outdoors,
-            strikes_down,
             levels_meet,
             way,
             held,
-            boss,
             ..
         } = *sight;
         let reach = reach_f32(self.size(), hero_size);
@@ -3954,33 +3987,18 @@ impl Mind {
             }
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
         }
-        // A decision of the sub-state 6 that [`Self::dodges_first`] left flips its dodge's bit,
-        // and may dodge (`0x4E0C93`–`0x4E0EF4`, #4423).
-        if sixth && !striking && self.flips_dodge() {
-            self.dodge_bit = !self.dodge_bit;
-            if dodges(self, (d, sight.target_level, target_makes), rng) {
-                return Some(self.dodging((here, hero), outdoors, rng));
+        // Where [`Self::decides_first`] did not ask them, a decision of the sub-state 6 flips its
+        // dodge's bit and may dodge (`0x4E0C93`–`0x4E0EF4`, #4423), and a wounded one may flee.
+        if !asked {
+            if sixth && !striking && self.flips_dodge() {
+                self.dodge_bit = !self.dodge_bit;
+                if dodges(self, (d, sight.target_level, target_makes), rng) {
+                    return Some(self.dodging((here, hero), outdoors, rng));
+                }
             }
-        }
-        let roll = rng.below(FLEES_ONE_IN);
-        if let Some(health) = health
-            && !striking
-            && flees(health, d, self, (target_makes, boss), roll)
-        {
-            // The hero of set 58 strikes it down instead, and it has not fled (`0x4E1052`).
-            if strikes_down {
-                return Some(Pursues::StruckDown);
+            if let Some(fled) = self.flight(sight, d, rng) {
+                return Some(fled);
             }
-            self.fled = true;
-            // A crow on the ground outside a dungeon takes off as it flees (`0x4E1336`, #2291),
-            // its type no ghost (`Creature.pak` flags `0x20`).
-            if outdoors && FLY_LOOP.contains(&self.creature) {
-                self.flying = true;
-            }
-            self.in_flight = true;
-            // Along the line from the hero, or about itself on the hero's place (`0x4E115F`–
-            // `0x4E126E`, #4422).
-            return Some(Pursues::Flees(runs_off(here, hero, rng)));
         }
         // Deciding, near the hero's nearest hostile, it takes its place (`0x4E1404`, `0x4E224E`).
         if walk.is_none()
