@@ -725,6 +725,7 @@ fn shot_archer(group: Option<u32>, rng: &mut Rng) -> Mind {
         held: None,
         hired: false,
         boss: false,
+        target_level: 1,
     };
     let shot = archer.thinks.pursue(&sight, || true, rng);
     assert!(matches!(shot, Some(Pursues::Shoots { .. })), "{shot:?}");

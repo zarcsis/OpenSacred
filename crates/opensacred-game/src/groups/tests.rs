@@ -124,6 +124,7 @@ fn sight(targeted: bool) -> (Pursuit, CastSight) {
         held: None,
         hired: false,
         boss: false,
+        target_level: 1,
     };
     let cast = CastSight {
         now: 0.0,
