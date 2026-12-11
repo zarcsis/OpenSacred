@@ -1664,3 +1664,13 @@ The claims it bears: docs/re/effects.md, "The Wood Elf's sights".
 - The game's frames at the same times: grey columns alike along its streaks, its meteors at other places of their roll, the same measure 0.80 to 0.86 at the level 1 and 0.76 at the level 5.
 
 The claims it bears: docs/re/effects.md, "The hail of meteors".
+
+## The variant 9's smoke at the Vampiress's burn
+
+**Seen** 2026-12-11 for #4634 in the running original under the driver of #448, in the run of docs/re/evidence/arts.md, "Her night form under the sun probed": her night form at 12:00 on the grass at 4126,2660, at the zoom 1.
+- Frames asked as the probe of `0x560CD9` came to the log, at three marks: the frames 2 or 3, 11, 18 to 20, 25 to 28, 35 or 36 and 51 or 52 after the frame of the making, some 0.02, 0.17, 0.3, 0.45, 0.6 and 0.9 s after it.
+- Against the frame at 0.9 s, those up to 0.45 s held a darker halo about her whole figure from her head to her feet, within some 10 pixels of her outline; it thinned at 0.6 s.
+- The grass beside her waist, in boxes of 10 × 30 pixels against her outline, came to 0.96 to 0.99 of its brightness at 0.02 s, 0.92 to 0.96 at 0.3 s and 1.0 at 0.6 s; nothing darkened farther off.
+- No puff showed apart from the halo, and no rise of it.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes".

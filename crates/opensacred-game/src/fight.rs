@@ -3484,6 +3484,22 @@ fn number_color(hero: bool, follows: bool) -> Color {
     }
 }
 
+/// A number of `value` over `at`, the place of one whose health something other than a strike
+/// takes, in a strike's colours ([`number_color`], the `hero`'s red): the sun's burn of the
+/// Vampiress's night form (the engine's event 6, `0x560BC4`–`0x560C8A`).
+pub(crate) fn number_over(commands: &mut Commands, at: Vec3, value: u32, hero: bool) {
+    commands.spawn((
+        Number {
+            at: at + Vec3::Y * NUMBER_ABOVE,
+            left: NUMBER_SHOWS,
+            text: value.to_string(),
+            color: number_color(hero, false),
+            label: None,
+        },
+        DespawnOnExit(AppState::InGame),
+    ));
+}
+
 /// The upper left corner of a number's box of `size`, its place at `point` in the interface's
 /// pixels, risen `risen` at the camera's `zoom`: centred [`NUMBER_RIGHT`] right of the point,
 /// divided by the zoom, its rise not.

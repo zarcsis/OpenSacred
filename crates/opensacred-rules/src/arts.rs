@@ -2870,6 +2870,9 @@ pub fn club_knockback(record: &WeaponArt, level: u32) -> u32 {
 pub const VAMPIRESS_BY_DAY: u32 = 6;
 pub const VAMPIRESS_BY_NIGHT: u32 = 7;
 pub const NIGHT_FORM: u32 = 22;
+/// The Vampiress's changeling into her night's form (`GUI_MOVE_CHANGELING_DAY`), whose level in
+/// play the sun's burn of that form takes ([`sunburn`]).
+pub const NIGHT_CHANGELING: u16 = 1022;
 
 /// What is left of its clip, as a part of it, below which a [`Style::Changeling`] changes its
 /// maker's form, and the rate of its clip (seen: the slot 144 at 0.7 in either form).
@@ -2885,6 +2888,51 @@ pub fn changeling_seconds(record: &WeaponArt, level: u32, day: bool, times: f32)
     let seconds = narrow(f64::from(level).mul_add(step, base));
     let seconds = if day { seconds } else { 2.0 * seconds };
     seconds * times
+}
+
+/// What the effect 22's gatherer gathers a second (the float at `0x8910D0`,
+/// `0x560A26`–`0x560A56`), and what it takes for a mark of the sun's test (`0x560D8B`–`0x560DA7`):
+/// a mark every 4 s of the world's ticks.
+const SUN_GATHERS: f64 = 500.0;
+const SUN_MARK: u32 = 2_000;
+/// The factor of the sun's burn at or below which her night form does not burn (the float at
+/// `0x891254`).
+const SUN_BURNS_ABOVE: f32 = 0.03;
+/// The skill whose level shrinks the sun's burn of her night form (`0x560A60`–`0x560B60`, the
+/// stats' `+0x24`, `+0x2C`, `+0x34`).
+pub const SUN_SKILL: u8 = 20;
+
+/// A step of `dt` seconds of the gatherer `gathered` of an effect 22 (its entry's `+0x1C`, 0 as
+/// 1022 adds it; `0x560340`, `dt` held at 0.3 s by its caller): `⌊500·dt + gathered⌋`, less 2,000
+/// and a mark of the sun's test where it reaches 2,000, whether she burns at it or not; the new
+/// gathered and whether it marked.
+pub fn sun_tick(gathered: u32, dt: f32) -> (u32, bool) {
+    let grown = whole_units(SUN_GATHERS.mul_add(f64::from(dt), f64::from(gathered)));
+    let grown = u32::try_from(grown).unwrap_or(0);
+    if grown >= SUN_MARK {
+        (grown - SUN_MARK, true)
+    } else {
+        (grown, false)
+    }
+}
+
+/// The health that the sun takes off her night form of the health `health` at a mark where she
+/// stands by day in the open (`0x560A60`–`0x560BBE`; docs/re/arts.md, "The Vampiress's", "Her
+/// night form under the sun"): `⌊⌊H/5⌋·f²⌋`, at least 1 and at most `H − 1`, taken straight off
+/// her health, `f = L/(L + S)` of her level in play `level` of 1022 and her skill
+/// [`SUN_SKILL`]'s `skill` (`0x43EEE0` of the exponent 1, [`crate::fight::hit_chance`]). None,
+/// neither the burn nor its smoke, where her health is 0 or `f` is at most 0.03.
+pub fn sunburn(health: u32, level: u32, skill: u32) -> Option<u32> {
+    if health == 0 || level == 0 {
+        return None;
+    }
+    let factor = crate::fight::hit_chance(1.0, narrow(f64::from(skill) / f64::from(level)));
+    if factor <= SUN_BURNS_ABOVE {
+        return None;
+    }
+    let burn = f64::from(health / 5) * f64::from(factor) * f64::from(factor);
+    let burn = u32::try_from(whole_units(burn)).unwrap_or(0);
+    Some(burn.max(1).min(health - 1))
 }
 
 /// What is left of its clip, as a part of it, below which the backbreaker lets its target go: 0.7

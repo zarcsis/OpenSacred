@@ -3687,7 +3687,18 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
   **Seen**: then a green cloud over the head at 0.45 s, and nothing at 0.53 s (docs/re/evidence/effects.md, "The flashes of the variants 0, 6 and 8").
   **Seen**: the body hides the glows behind it and stands dark within its halo (docs/re/evidence/effects.md, "The flashes of the variants 0, 6 and 8").
   **Seen**: of the 12,000 pixels that the hero's halo turned greener at 0.37 s, 7,000 held a green of 250 or more, its top climbing 93 pixels in 0.42 s, the goblin's 5,900 pixels and 40; at 00:00 as bright, 12,900 pixels with 6,800 of them whole: untinted by the night (docs/re/evidence/effects.md, "The flashes of the variants 0, 6 and 8").
-- **The variant 9**, a dark smoke (`0x796E10`'s case 9, read for its makers alone): 300 puffs at the creature's vertices, of the size 5 growing by 10 a second, the buoyancy −20, turned at random, living 0.73 s (the life's rate −350), in a ramp of the grey `0x222222` whose alpha alone changes, laid over by their alpha and turned (the flags `0x0C`); its alpha's course and its texture are not read.
+- **The variant 9**, a dark smoke (its start `0x7975AA`–`0x79767F`, its update `0x7640C0` alone, its draw `0x796B70`–`0x796BB3`): its target must be a creature, else the system is dead at its start (`+0x20A4` 0).
+  One burst of the least of 300 and the model's vertices `V`, a puff at every `⌊V/300⌋`th vertex of each mesh in turn, of the target's model as last drawn (`0x44FC30`, `0x767FB0`); the system's 500 slots never bound it.
+  Each puff: the size 5, still (no velocity and no spread of its place), the buoyancy −20, the angle `π ± π` (a whole turn at random), no turning, the layer 0, the life 255.
+  Its layer's rates: the life −350 a second (`0xC3AF0000`), the size +10, none of the buoyancy, the angle, the wind or the pull.
+  So each puff lives 0.729 s, its half side growing from 5 to 12.3, and rises `10·t²`, 5.3 units in its life; the system ends with its last puff.
+  Its ramp at the entry `k` is the grey `0x222222` with the alpha `⌊40·k/256⌋` (the floats 1/256 at `0x89208C` and 40 at `0x890974`): 39 of 255 at the birth, falling evenly to 0 at the death.
+  Its draw: billboards (`0x761B00`) of `PARTICLE_CLOUD01` (`+0x2594`), the flags `0x0C` (the ramp's colour, turned, laid over by its alpha: `SRCALPHA`, `INVSRCALPHA`), the grid 1, the factor 1.0, no trail; untinted by the night (no `0x40`).
+  `PARTICLE_CLOUD01` is 64 texels a side, white in every texel, its alpha from 0 to 119 (its mean 31, 850 texels of 0): a soft cloud (the converter's master).
+  The stage multiplies the texture by the diffuse, colour and alpha alike, so that a puff is the grey `0x222222` at most `119·39/255²`, 7 % opaque, at its birth (`MODULATE`, **seen** at the billboards of the hail of meteors: docs/re/evidence/effects.md, "The hail of meteors' smoke probed").
+  No light (`+0x9C` stays the constructor's 0), no sound; the system's flags `0x40`, placed once at its first draw and standing where it was made.
+  So a faint dark veil lies over the figure and a little beyond its outline, and thins away in three quarters of a second.
+  **Seen**: at the Vampiress's burn by day, a darker halo over her whole figure within some 10 pixels of her outline from 0.02 to 0.45 s after the making, the grass beside her waist at 0.92 to 0.96 of its brightness at 0.3 s, thinning at 0.6 s and gone at 0.9 s, at the zoom 1 (docs/re/evidence/effects.md, "The variant 9's smoke at the Vampiress's burn").
 - **The variant 0** (`0x796E86`) takes the colour of the event's `+0x38`: 500 sparks at its model's vertices (every `⌊V/500⌋`th), each falling at a buoyancy of 150 ± 30, shrinking from 5 ± 2 by 2 a second, moving at ± (3, 3, 0), bouncing at the ground of its frame without loss (`0x7645C0`, the mode 0).
   It draws `PARTICLE_SPARK06` added in the colour ("The variant 0's colour" above), with a light of 100 while one lives.
   **Seen**: in the critical hit's red, (255, 32, 32), sparks over the goblin's whole figure from 0.03 s, red at their rim and yellow-white where they crowd, staying where they were made as the goblin is knocked aside (docs/re/evidence/effects.md, "The flashes of the variants 0, 6 and 8").
@@ -3729,8 +3740,8 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 | A poison's strike (`0x560872`, `0x560968`) | 6 | 0 | the bearer, and its mount where it rides (docs/re/fight.md, "The poison") |
 | The effect 62's blow of the poison's kind (`0x563A4B`, `0x563B36`) | 6 | 0 | the burning target, and its mount (docs/re/arts.md) |
 | The effect 31 in the stats' update, where its whole value is a multiple of 10 (`0x562F0B`) | 6 | 0 | its bearer; not read further |
-| The effect 22's block of the effects' update (`0x560CD4`, the block `0x560A16`–`0x560DAD`) | 9 | 0 | its bearer; not read further (**hypothesis**: the night form's burn by day) |
-| The death of a player's hero that rides, in the creature's events' handler (`0x5336D2`) | 9 | 0 | its mount (docs/re/fight.md, "The undead that rise again") |
+| The Vampiress's night form burnt by the sun, the effect 22's block of the effects' update (`0x560CD4`, the block `0x560A16`–`0x560DAD`) | 9 | 0 | its bearer, at each burn, every 4 s by day outdoors (docs/re/arts.md, "The Vampiress's"; **seen**: docs/re/evidence/arts.md, "Her night form under the sun probed") |
+| The death of a player's hero that rides, in the creature's events' handler (`0x5336D2`) | 9 | 0 | its mount, which then dies in the rider's place (docs/re/fight.md, "The undead that rise again") |
 | A level's rise (`0x57F4FF`) | 2 | gold, dark gold or red | the creature (docs/re/fight.md, "The hero's levels") |
 | The Seraphim's energy bolts' effect 17 (`0x583B8E`, `0x583C46`) | 2 | `0xFF8080FF` | each weapon it takes out of her hands |
 | A statue's power-up (`0x4A958D`) | 2 | `0xFFD0A527` | the hero |
@@ -3744,7 +3755,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 | `0x545157`, in the standing action `0x544890` | 0 | `0xFF804020` | not read |
 | `0x483757` in `CreateNPC`, `0x487941` in `CreateObj`, `0x59DF56` and `0x59E054` in the queue's step `0x59A840` | not read | not read | not read |
 
-- Not seen in the running original: 846's white flash, the variant 9, the glows of the effects 62 and 31, and a rider's second flash at its mount.
+- Not seen in the running original: 846's white flash, the variant 9 at a rider's mount, the glows of the effects 62 and 31, and a rider's second flash at its mount.
 
 ## The level-up's sparks
 

@@ -1096,6 +1096,43 @@ fn the_changeling_changes_the_vampiress_for_the_night_forms_time() {
 }
 
 #[test]
+fn the_night_form_marks_every_four_seconds_and_the_sun_burns_a_twentieth_at_the_skill_of_her_level()
+{
+    // 150 gathered each 0.3 s: the fourteenth step reaches 2,000 and marks, keeping the rest.
+    let mut gathered = 0;
+    let mut marks = Vec::new();
+    for step in 1..=14 {
+        let (next, marked) = sun_tick(gathered, 0.3);
+        gathered = next;
+        if marked {
+            marks.push(step);
+        }
+    }
+    assert_eq!((gathered, marks), (100, vec![14]));
+    assert_eq!(sun_tick(1_875, 0.25), (0, true));
+    assert_eq!(sun_tick(1_999, 0.0), (1_999, false));
+    // Each step's gathering whole, the fraction lost: 1.95 gathers 1.
+    assert_eq!(sun_tick(0, 0.0039), (1, false));
+    // Seen: 1022 and the skill 20 at 1, `f` 0.5, her health of 133 burnt by 6.
+    assert_eq!(sunburn(133, 1, 1), Some(6));
+    // A higher skill shrinks it as `f²`: 0.25 of 400 takes ⌊80/16⌋.
+    assert_eq!(sunburn(400, 1, 3), Some(5));
+    // No skill: `f` 0.9999, 19 of 100.
+    assert_eq!(sunburn(100, 4, 0), Some(19));
+    // At least 1, at most all but 1: never her death.
+    assert_eq!(sunburn(3, 1, 1), Some(1));
+    assert_eq!(sunburn(1, 1, 1), Some(0));
+    // None of no health, of no level of 1022, or at `f` 0.03 and below: the skill 32 times her
+    // level burns, 33 times not.
+    assert_eq!(sunburn(0, 1, 1), None);
+    assert_eq!(sunburn(100, 0, 0), None);
+    assert_eq!(sunburn(100, 0, 5), None);
+    assert_eq!(sunburn(1_000, 2, 64), Some(1));
+    assert_eq!(sunburn(1_000, 2, 66), None);
+    assert_eq!(SUN_SKILL, 20);
+}
+
+#[test]
 fn the_backbreaker_takes_up_the_small_of_five_classes_alone() {
     // A goblin warrior (the class 8) and an undead (5), a hireling (7), an elf (12), the class 14.
     for class in [5, 7, 8, 12, 14] {
