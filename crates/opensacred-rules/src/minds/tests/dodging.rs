@@ -220,6 +220,26 @@ fn a_dodge_runs_off_along_its_line_from_the_target_and_a_crow_alone_takes_off() 
 }
 
 #[test]
+fn a_flyer_comes_down_at_its_melees_decision_walking_but_not_fled_or_fled_but_standing() {
+    let sight = hornets_sight(300.0, false);
+    let walking = Pursuit {
+        walk: Some(Walking {
+            target: Spot::new(10.0, 0.0),
+            comes_on: false,
+            runs: true,
+        }),
+        ..sight
+    };
+    for (fled, sight) in [(false, walking), (true, sight)] {
+        let mut crow = fighting(513);
+        crow.flying = true;
+        crow.fled = fled;
+        crow.pursue(&sight, || true, &mut crate::spawning::Rng::of(1, 2, 3));
+        assert!(!crow.flying && crow.descends, "{fled}");
+    }
+}
+
+#[test]
 fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
     let sight = target_at(at(150.0, 40.0), 5);
     let dodge = Some(Pursues::Dodges {
