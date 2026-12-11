@@ -315,10 +315,11 @@ fn vent(
     flames(&mut commands, point, &looks, (&mut meshes, &mut dice.0));
 }
 
-// Not followed (#4925): the arc ends at once at a cell on its way that bars both walks and arrows,
-// with no small fire (`0x636D20`, `0x5A7162`).
 /// Flies each burst a frame on (`0x79EEE0`, `0x5A6680`'s flag 8): its rock and its glow along the
 /// arc, its trail behind; landed, a small fire on the ground there, and it goes with its trail.
+/// Its rock over a cell that may neither be walked on nor be flown over by an arrow
+/// ([`Heights::passes`], `0x636D20`), it ends at once with its trail and lays no fire
+/// (`0x5A7162`–`0x5A7174`, `+0x74` 1).
 fn fly(
     mut commands: Commands,
     time: Res<Time>,
@@ -351,14 +352,19 @@ fn fly(
                 (&mut meshes, &mut dice.0),
             );
         }
-        if burst.done() {
+        let head = bolt_looks::world(burst.place());
+        let at = origin + head;
+        let barred = burst.flies() && !heights.passes(crate::paths::cell_of(at.x, at.z), None);
+        if barred {
+            debug!("lava bursts: an arc ends over a barred cell at {at}");
+        }
+        if barred || burst.done() {
             if let Some(rock) = *rock {
                 commands.entity(rock).despawn();
             }
             commands.entity(entity).despawn();
             continue;
         }
-        let head = bolt_looks::world(burst.place());
         if let Some(mut transform) = rock.and_then(|rock| rocks.get_mut(rock).ok()) {
             let [a, b] = burst.turns;
             *transform = Transform::from_translation(origin + head)
@@ -454,5 +460,112 @@ impl Plugin for LavaBurstsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+    use opensacred_data::world::{Cell, SIDE, Sector};
+
+    use super::*;
+
+    /// The cell whose middle the bursts are thrown from.
+    const VENT: (i32, i32) = (32, 32);
+
+    /// Sector (0, 0) of flat ground, each cell's ground byte that `ground` gives for it.
+    fn world(ground: impl Fn((i32, i32)) -> u8) -> Heights {
+        let cells = (0..SIDE * SIDE)
+            .map(|k| {
+                let x = i32::try_from(k % SIDE).unwrap_or(0);
+                let y = i32::try_from(k / SIDE).unwrap_or(0);
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: ground((x, y)),
+                }
+            })
+            .collect();
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    }
+
+    /// Flies a burst thrown from [`VENT`]'s middle with a rock over `heights` for 4 s, a tenth of
+    /// a second a frame: whether its burst and its rock are left, and how many fires it laid.
+    fn flown(heights: Heights) -> (bool, bool, usize) {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .insert_resource(heights)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, fly);
+        let rock = app.world_mut().spawn(Transform::default()).id();
+        let middle = crate::paths::centre(VENT);
+        let burst = app
+            .world_mut()
+            .spawn((
+                Transform::from_xyz(middle.x, 0.0, middle.y),
+                Burst {
+                    burst: LavaBurst::new(&mut crate::seed::dice(1)),
+                    rock: Some(rock),
+                    scale: particles::METEOR_SCALE,
+                    trail: Handle::default(),
+                    glow: Handle::default(),
+                },
+            ))
+            .id();
+        for _ in 0..40 {
+            app.update();
+        }
+        let fires = app.world_mut().query::<&Flames>().iter(app.world()).count();
+        let world = app.world();
+        (
+            world.get_entity(burst).is_ok(),
+            world.get_entity(rock).is_ok(),
+            fires,
+        )
+    }
+
+    #[test]
+    fn a_burst_over_ground_walked_on_or_flown_over_lands_and_lays_its_fire() {
+        // The ground byte's low nibble 0 walked on, 2 flown over by an arrow.
+        for ground in [0x40, 0x42] {
+            assert_eq!(flown(world(|_| ground)), (false, false, 1), "{ground:#x}");
+        }
+    }
+
+    #[test]
+    fn a_burst_over_a_cell_neither_walked_on_nor_flown_over_ends_with_no_fire() {
+        let barred = world(|(x, y)| {
+            if (x - VENT.0).abs().max((y - VENT.1).abs()) > 2 {
+                0x41
+            } else {
+                0x40
+            }
+        });
+        assert_eq!(flown(barred), (false, false, 0));
     }
 }
