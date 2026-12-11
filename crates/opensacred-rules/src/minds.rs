@@ -1246,6 +1246,20 @@ pub struct Mind {
     /// later than a walk's of its sub-state 6 ([`Self::walk_goes_on`]); a save keeps it not.
     #[serde(skip)]
     in_flight: bool,
+    /// Whether its walk went on at its last update ([`Self::begins_update`]); a save keeps it
+    /// not.
+    #[serde(skip)]
+    walked: bool,
+    /// Whether its walk ended between its last update and this one, the original's action 2 of
+    /// the walk's end until its next update's action switch (`0x4F7142`, `0x4F725D`,
+    /// `0x546690`), which [`Self::takes_up`] reads; a save keeps it not.
+    #[serde(skip)]
+    walk_ended: bool,
+    /// Whether it went into its fight ([`Self::enters`]) and its fight's first decision is still
+    /// to come, the state 8's in its sub-state 0 at range ([`Self::takes_up`]); a save keeps it
+    /// not.
+    #[serde(skip)]
+    entering: bool,
     /// Its sides turned over, it found none of the hero's hostiles at its last thought, and so
     /// waits for one in the AI's state 2, whose behaviour sends it at one in the tick it finds
     /// it (`0x544303`, `0x4EFE3F`), which a save keeps not.
@@ -1374,6 +1388,9 @@ impl Mind {
             taking_up: 0,
             walks_on: false,
             in_flight: false,
+            walked: false,
+            walk_ended: false,
+            entering: false,
             waits_turned: false,
             decided: false,
             shot_woken: false,
@@ -1648,9 +1665,12 @@ impl Mind {
         }
     }
 
-    /// At its update: it hears a call to fight again ([`Self::called_mid_shot`]).
-    pub fn begins_update(&mut self) {
+    /// At its update, its walk going on where `walking`: it hears a call to fight again
+    /// ([`Self::called_mid_shot`]), and keeps whether its walk ended since its last update for
+    /// [`Self::takes_up`].
+    pub fn begins_update(&mut self, walking: bool) {
         self.called = false;
+        self.walk_ended = std::mem::replace(&mut self.walked, walking) && !walking;
     }
 
     /// A call to fight of its group `group` that carries a foe (the event `0x100` of its group's
@@ -2055,6 +2075,7 @@ impl Mind {
     /// its fight's first walk, strike or shot ([`entry_ticks`]), counted from this tick's
     /// [`Self::takes_up`] where it is still to come (`before`), else from the next tick's.
     pub fn enters(&mut self, entry: Entry, before: bool) {
+        self.entering = true;
         let ticks = entry_ticks(entry, self.ranged);
         self.taking_up = if before {
             ticks
@@ -2073,9 +2094,16 @@ impl Mind {
     /// melee decides at its next update too (#4308), and after a walk that its melee let run on
     /// ended ([`Self::walk_goes_on`], #4361). The decision acts in its own tick, so that a
     /// flight comes a tick after the original's (docs/decisions/fight.md, "The melee decides and
-    /// acts in one tick").
+    /// acts in one tick"). At range its first decision after its entry, where its walk ended since
+    /// its last update ([`Self::begins_update`]), sets its shots' chain back to 1 and waits a tick
+    /// more, as the original's state 8 decides in the walk's end, the action 2 (`0x4DC5B5`;
+    /// docs/re/fight.md, "The shots' chain", "The walk's end").
     pub fn takes_up(&mut self) -> TakeUp {
         let Some(left) = self.taking_up.checked_sub(1) else {
+            if std::mem::take(&mut self.entering) && self.ranged && self.walk_ended {
+                self.shots.reset();
+                return TakeUp::Waits;
+            }
             return TakeUp::Acts;
         };
         self.taking_up = left;
@@ -6754,13 +6782,12 @@ pub fn attack_ends(at_once: bool, ends: bool, alive: bool, asked: bool) -> bool 
     at_once || ends || !alive || !asked
 }
 
-// Not followed (#4921): the original sets the chain back at a decision of the AI's state 8 in the
-// walk's end (`0x4DC5B5`).
 /// The chain of an archer's shots (`+0x210`; docs/re/fight.md, "The shots' chain"): the factor
 /// of a shot's speed as the shot starts (`0x4DCCFD`), 1 as the creature is made (`0x52DFB6`),
 /// raised by a call to fight or a strike of a mark's bit `0x80` that reaches it in mid-shot, and
 /// by a shot that starts with its target farther than [`FAR_SHOT`] ([`Mind::starts_shot`]), and
-/// set back by its melee, never by a shot's own decision (#3313). The awake idle handler's join raises it
+/// set back by its melee and by its first decision at range in the walk's end
+/// ([`Mind::takes_up`]), never by a shot's own decision (#3313). The awake idle handler's join raises it
 /// too (`0x544303`), which reaches no archer of the campaign. The hero's strikes keep its attack
 /// speed: its `+0x210` stays 1 in the original, its button held or clicked (#704).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]

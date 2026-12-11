@@ -1788,7 +1788,7 @@ fn pursue(
         (rank, casting, _, follower, shot_ended, hands, hops),
     ) in &mut creatures
     {
-        mind.begins_update();
+        mind.begins_update(walk.is_some());
         // A spider in its leap decides nothing until it strikes (`spider_leaps`).
         if hops.is_some_and(crate::spider_leaps::Hops::waits) {
             continue;
