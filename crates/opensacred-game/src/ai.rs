@@ -2012,7 +2012,13 @@ fn pursue(
         let special = crate::creature_casts::casts(mind.creature)
             || elite
             || mind.mark() == opensacred_rules::casts::GOBLINS_MARK;
-        let cast = (!casting && special).then(|| {
+        // A dodger's decision of its melee's sub-state 6 dodges before the specials are asked.
+        let dodge = if casting {
+            None
+        } else {
+            mind.dodges_first(&sight, &mut minds.rng)
+        };
+        let cast = (!casting && special && dodge.is_none()).then(|| {
             let sight_of_cast = opensacred_rules::minds::CastSight {
                 now,
                 at_hero: foe.is_none(),
@@ -2131,7 +2137,8 @@ fn pursue(
                 .and_then(|&(_, _, _, _, (level, led), ..)| led.then_some(level)),
             None => Some(hero_level),
         };
-        let leashed = !striking
+        let leashed = dodge.is_none()
+            && !striking
             && led.is_some_and(|level| {
                 mind.leash(
                     spot(here),
@@ -2140,7 +2147,9 @@ fn pursue(
                     sight.health,
                 )
             });
-        let pursued = if leashed {
+        let pursued = if dodge.is_some() {
+            dodge
+        } else if leashed {
             Some(Pursues::GoesBack)
         } else if let Some(order) = cast.flatten() {
             mind.decides_special();
@@ -2530,6 +2539,9 @@ fn pursue(
                 } else {
                     (bfg && staff).then_some(opensacred_rules::arts::Bolt::Bfg)
                 };
+                // Its start writes its arrows' or bolts' count into its dodge's word
+                // (`0x4DD097`–`0x4DD367`).
+                mind.counts(fires.map_or(1, opensacred_rules::arts::Bolt::count));
                 commands.entity(entity).remove::<Walk>().insert(
                     Strikes::shot(aimed, choice, chain)
                         .bolts(bolt)
@@ -2554,6 +2566,7 @@ fn pursue(
             Pursues::Casts { spell, .. } if !crate::creature_casts::follows(spell) => {
                 debug!("ai: {entity} would cast {spell}, not followed");
                 transform.rotation = crate::hero::facing(hero - here);
+                mind.orders(spell, true);
             }
             // The terror sprinter mage's aura while its key holds it, refused (`0x51D840`).
             // On itself, a spell refused while its key holds the caster (`0x51D840`); the stone
@@ -2587,9 +2600,14 @@ fn pursue(
                 // taking its target up again (#4381).
                 debug!("ai: {entity} would cast {spell}, refused");
                 transform.rotation = crate::hero::facing(hero - here);
+                // Its cast's start wrote its count before its launch test refused it.
+                mind.orders(spell, false);
                 refused(&mut commands, entity, &mut mind, true);
             }
             Pursues::Casts { spell, variant } => {
+                // Its cast's start writes its count, whether its launch test refuses it below, and
+                // an art of its marks' (the flowers' leap) as its order first runs.
+                mind.orders(spell, true);
                 // A heal or a shield on its friend (#1854), else at its target; Sharifa's heal on
                 // the friend of the least share of health within 700, herself first (#1883).
                 let friend = if spell == opensacred_rules::casts::HEAL
@@ -2663,6 +2681,7 @@ fn pursue(
             // test (**hypothesis**: the launch test lets the caster through).
             Pursues::HoldsTurned { spell, onto } => {
                 transform.rotation = crate::hero::facing(hero - here);
+                mind.orders(spell, true);
                 let aimed = match onto {
                     opensacred_rules::casts::Turned::Caster => Some(entity),
                     opensacred_rules::casts::Turned::Nearest => nearest.hostiles.first().copied(),
@@ -2861,6 +2880,7 @@ fn pursue(
             }
             Pursues::MakesArt { art } => {
                 debug!("ai: {entity} is ordered the art {art} at {aimed}");
+                mind.orders(art, true);
                 commands
                     .entity(entity)
                     .remove::<Walk>()

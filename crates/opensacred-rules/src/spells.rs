@@ -1086,6 +1086,28 @@ pub fn turns_at_act(spell: u16) -> bool {
     spell == FIREBALL
 }
 
+/// The most objects' ids that a spell reserves, the count of an id that no case of `0x4D2350`
+/// names, and the size of the list that holds them (`+0x263`).
+pub const MOST_OBJECTS: u32 = 20;
+
+/// The count of objects' ids that the spell or art `id` reserves as it starts, by its id alone
+/// (`0x4D2350`, its jump table `0x4D239C`; docs/re/arts.md, "The spells' cast"), which a creature
+/// keeps as its dodge's word ([`crate::minds::Mind::counts`]): of the arts of 1000 or more, 1 for
+/// the Seraphim's 1018 and 0 for the others; [`MOST_OBJECTS`] for 0, 73 to 999 and the spells
+/// that make many.
+pub fn objects(id: u16) -> u32 {
+    match id {
+        1018 => 1,
+        4 | 25 | 27 | 28 | 1000.. => 0,
+        2 | 3 | 6..=8 | 12 | 13 | 15 | 17..=24 | 30..=32 | 38 | 42 | 52 | 53 | 55..=60 | 64 => 1,
+        1 | 37 | 63 => 2,
+        5 => 3,
+        11 => 5,
+        16 | 35 => 9,
+        _ => MOST_OBJECTS,
+    }
+}
+
 /// The fireball's speed in units a second at its level `level` (its particle system's start,
 /// `0x76BE80`): 150 + 10·L for a `hero`'s cast (`+0xA9` 0, `0x76BEF0`), 130 + 8·L for any other
 /// caster's (`0x76BF05`, #3259), at most 500.
@@ -1462,6 +1484,35 @@ mod tests {
         assert!(turns_at_act(FIREBALL));
         assert!(!turns_at_act(29));
         assert!(!turns_at_act(33));
+    }
+
+    #[test]
+    fn a_spells_objects_count_follows_its_id_alone() {
+        let counts: [(&[u16], u32); 7] = [
+            (&[4, 25, 27, 28, 1000, 1017, 1019, 1059, 1067, 1999], 0),
+            (
+                &[
+                    2, 3, 6, 7, 8, 12, 13, 15, 17, 24, 30, 32, 38, 42, 52, 53, 55, 60, 64, 1018,
+                ],
+                1,
+            ),
+            (&[1, 37, 63], 2),
+            (&[5], 3),
+            (&[11], 5),
+            (&[16, 35], 9),
+            (
+                &[
+                    0, 9, 10, 14, 26, 29, 33, 34, 36, 39, 41, 43, 51, 54, 61, 62, 65, 70, 72, 73,
+                    999,
+                ],
+                MOST_OBJECTS,
+            ),
+        ];
+        for (ids, count) in counts {
+            for &id in ids {
+                assert_eq!(objects(id), count, "{id}");
+            }
+        }
     }
 
     #[test]

@@ -1132,7 +1132,8 @@ pub struct Mind {
     fighting: bool,
     fled: bool,
     /// The low bit of its word `+0x25D`, which each decision of its melee's sub-state 6 flips
-    /// and its dodge then reads ([`dodges`]), cleared as it is made (`0x52DE40`).
+    /// and its dodge then reads ([`dodges`]), cleared as it is made (`0x52DE40`) and written by
+    /// [`Self::counts`].
     #[serde(default)]
     dodge_bit: bool,
     /// Whether its melee's next decision is of the sub-state 6 (`+0xFE`), after a strike that
@@ -1140,6 +1141,10 @@ pub struct Mind {
     /// ([`Self::walk_goes_on`]), which alone flips [`Self::dodge_bit`]; a save keeps it not.
     #[serde(skip)]
     sixth: bool,
+    /// Whether its specials' last answer was a decision of its stand under the special mode
+    /// ([`Self::cast`]), which flips not [`Self::dodge_bit`] and keeps [`Self::sixth`].
+    #[serde(skip)]
+    stood: bool,
     /// Whether a hero's bonus 846 split it, or it was made of a split (`+0x1FC` bit 2,
     /// [`Mind::split_off`]), which splits it no more.
     #[serde(default)]
@@ -1238,8 +1243,8 @@ pub struct Mind {
     #[serde(skip)]
     taking_up: u8,
     /// Whether its melee's last decision let a walk run on, of its sub-state 6 or its flight
-    /// ([`Self::pursue`]), whose end its melee decides after ([`Self::walk_goes_on`]); a save
-    /// keeps it not.
+    /// ([`Self::pursue`]), or ordered Anducar's guard's run ([`Self::cast`]), whose end its melee
+    /// decides after ([`Self::walk_goes_on`]); a save keeps it not.
     #[serde(skip)]
     walks_on: bool,
     /// Whether its walk is its flight ([`Pursues::Flees`]), whose end its melee decides a tick
@@ -1356,6 +1361,7 @@ impl Mind {
             fled: false,
             dodge_bit: false,
             sixth: false,
+            stood: false,
             split: false,
             cast_deadline: 0.0,
             stands: 0,
@@ -1657,11 +1663,115 @@ impl Mind {
     }
 
     /// Its special's order took its melee's decision in place of [`Self::pursue`]
-    /// ([`Self::cast`]): a decision of the sub-state 6 is spent, its dodge's bit flipped as the
-    /// decision flips it before it asks the specials (`0x4E0CB0`, `0x4E1393`).
+    /// ([`Self::cast`]): a decision of the sub-state 6 that [`Self::dodges_first`] left is spent,
+    /// its dodge's bit flipped as the decision flips it before it asks the specials (`0x4E0CB0`,
+    /// `0x4E1393`). A decision of its stand under the special mode flips nothing and spends no
+    /// decision of the sub-state 6, which the decision after the stand takes (`0x4E4C72`;
+    /// docs/re/fight.md, "Melee: the AI's state 4", the guard's stand).
     pub fn decides_special(&mut self) {
+        if self.stood {
+            return;
+        }
         if std::mem::take(&mut self.sixth) && self.flips_dodge() {
             self.dodge_bit = !self.dodge_bit;
+        }
+    }
+
+    /// A dodger's decision of its melee's sub-state 6, asked before its specials as the
+    /// original's decision dodges before it calls them (`0x4E0C93`–`0x4E0EF4`, `0x4E1393`): it
+    /// flips its dodge's bit and dodges where [`dodges`] lets it, the decision spent either way,
+    /// so that neither [`Self::decides_special`] nor [`Self::pursue`] flips it again. `None`, the
+    /// decision left to them, where it is no such decision, or where an answer that comes before
+    /// the dodge may take it: the stand under the special mode, and [`Self::pursue`]'s stand-off
+    /// from a held target, give-up, dash, swoop, bow taken again, charge or step's counters.
+    pub fn dodges_first(&mut self, sight: &Pursuit, rng: &mut impl Dice) -> Option<Pursues> {
+        if !self.fighting || self.ranged || sight.striking || !self.sixth || !self.flips_dodge() {
+            return None;
+        }
+        let d = (sight.hero - sight.here).length();
+        let reach = reach_f32(self.size(), sight.hero_size);
+        let earlier = self.stands > 0
+            || sight.held.is_some()
+            || d > GIVES_UP
+            || self.dashing
+            || self.creature == DASHER
+            || self.swoops()
+            || self.swoops_by_roll()
+            || (self.takes_bow && d > reach + TAKES_BOW_BEYOND)
+            || (self.rides && self.creature == BLACK_RIDER)
+            || self.creature == casts::HUNTER
+            || self.stepped
+            || self.placing.is_some()
+            || sight.walk.is_some_and(|walk| walk.comes_on);
+        if earlier {
+            return None;
+        }
+        self.sixth = false;
+        self.dodge_bit = !self.dodge_bit;
+        if !dodges(self, (d, sight.target_level, sight.target_makes), rng) {
+            return None;
+        }
+        self.decides_in_melee(sight);
+        Some(self.dodging((sight.here, sight.hero), sight.outdoors, rng))
+    }
+
+    /// What every decision of its melee does first (`0x4E05DE`–`0x4E062F`, `0x4E0E45`,
+    /// `0x4E1443`): its shots' chain set back, and a flyer no flyer but in its flight from the
+    /// fight (its sub-state 3: a fled one walking) and its swoop (the sub-states 7 and 8), the
+    /// hornets taking it again at once (#2577), coming down from where it is.
+    fn decides_in_melee(&mut self, sight: &Pursuit) {
+        self.shots.reset();
+        self.walks_on = false;
+        if self.flying
+            && !casts::HORNETS.contains(&self.creature)
+            && !(self.fled && sight.walk.is_some())
+            && !self.swoops()
+        {
+            self.flying = false;
+            self.descends = true;
+        }
+    }
+
+    /// Its dodge from its target at `hero`, standing at `here` (`0x4E0DC2`–`0x4E0E58`): off along
+    /// its line from the target by 1 to [`DODGES_FOR`] times its distance along each axis, at a
+    /// run but for the class 5; a crow on the ground outside a dungeon takes off as it dodges
+    /// (`0x4E0E83`).
+    fn dodging(
+        &mut self,
+        (here, hero): (Spot, Spot),
+        outdoors: bool,
+        rng: &mut impl Dice,
+    ) -> Pursues {
+        self.in_flight = true;
+        if outdoors && FLY_LOOP.contains(&self.creature) {
+            self.flying = true;
+        }
+        // Its factor along x, then along y.
+        let mut k = || f32::from(u8::try_from(rng.below(DODGES_FOR) + 1).unwrap_or(u8::MAX));
+        let (kx, ky) = (k(), k());
+        let away = here - hero;
+        Pursues::Dodges {
+            to: here + Spot::new(away.x * kx, away.y * ky),
+            runs: self.class != 5,
+        }
+    }
+
+    /// Its word `+0x25D` written with the count `count` of a shot's arrows, an art's or a spell's
+    /// objects (docs/re/fight.md, "Melee: the AI's state 4", the dodge's word): its dodge's bit
+    /// is the count's low bit, so that an even count lets it dodge at its next decision of the
+    /// sub-state 6 and an odd one at the second.
+    pub fn counts(&mut self, count: u32) {
+        self.dodge_bit = count & 1 == 1;
+    }
+
+    /// Its order of the spell or art `id` written into its dodge's word ([`Self::counts`]) by
+    /// [`crate::spells::objects`]: a spell of 1 to 72 as its cast starts, refused there or not
+    /// (`0x51D1B4`–`0x51D1F3`); an art of 1000 or more as its order first runs, where its launch
+    /// test passed (`launched`, `0x4FE0EC`–`0x4FE118`); nothing for an id between, an object that
+    /// its melee makes itself (a spit, a shot as it comes on).
+    pub fn orders(&mut self, id: u16, launched: bool) {
+        if matches!(id, 1..=72) || (id >= 1000 && launched) {
+            self.counts(crate::spells::objects(id));
         }
     }
 
@@ -2711,6 +2821,7 @@ impl Mind {
         mut clear: impl FnMut() -> bool,
         rng: &mut impl Dice,
     ) -> Option<Pursues> {
+        self.stood = false;
         let mark_1 = casts::mark_1(self.creature);
         let dragon = casts::dragon(self.creature);
         let demon = casts::big_demon(self.creature);
@@ -2804,6 +2915,9 @@ impl Mind {
                 return Some(self.stand_ends(sight, cast, rng));
             }
             self.stands -= 1;
+            // It answers before the decision flips the dodge's bit (`0x4E4C72`), the sub-state 6
+            // kept for the decision after the stand ([`Self::decides_special`]).
+            self.stood = true;
             return Some(Pursues::Faces);
         }
         if let Some(decided) = self.keeps_back(sight, cast, rng) {
@@ -3426,9 +3540,14 @@ impl Mind {
             }
             break 'decided Pursues::Strolls(point, self.class != 5);
         };
+        // Its run writes its melee's sub-state 6 (`0x4DB412`), whose decision after the run's end
+        // stands out its count and then may dodge ([`Self::walk_goes_on`]).
+        let run = matches!(decided, Pursues::Strolls(..));
         if rng.below(casts::GUARD_ANSWERS) != 0 {
+            self.walks_on |= run;
             return Some(decided);
         }
+        self.walks_on |= run && d <= casts::BAND_FAR;
         Some(match decided {
             // The fire's order dropped: it stands its state 6 out, a tick within its band and two
             // beyond, and then fights again (`0x51CFD0`).
@@ -3678,21 +3797,7 @@ impl Mind {
         if self.ranged {
             return self.at_range(sight, clear, rng);
         }
-        // Every decision in melee sets its shots' chain back (`0x4E1443`, `0x4E0E45`).
-        self.shots.reset();
-        self.walks_on = false;
-        // In melee a flyer is no flyer at each decision, but in its flight from the fight (its
-        // sub-state 3: a fled one walking) and its swoop (the sub-states 7 and 8), and the
-        // hornets take it again at once (`0x4E05DE`–`0x4E062F`, #2577); it comes down from where
-        // it is.
-        if self.flying
-            && !casts::HORNETS.contains(&self.creature)
-            && !(self.fled && sight.walk.is_some())
-            && !self.swoops()
-        {
-            self.flying = false;
-            self.descends = true;
-        }
+        self.decides_in_melee(sight);
         let Pursuit {
             here,
             hero,
@@ -3845,28 +3950,12 @@ impl Mind {
             }
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
         }
-        // A decision of the sub-state 6 flips its dodge's bit, and may dodge (`0x4E0C93`–
-        // `0x4E0EF4`, #4423).
-        // Not followed (#4946): a shot's, an art's and a cast's start write their counts into the
-        // word `+0x25D`, Anducar's guard's stand flips it at each update, and the original tests
-        // the dodge before a special's order (`0x4E1393`).
+        // A decision of the sub-state 6 that [`Self::dodges_first`] left flips its dodge's bit,
+        // and may dodge (`0x4E0C93`–`0x4E0EF4`, #4423).
         if sixth && !striking && self.flips_dodge() {
             self.dodge_bit = !self.dodge_bit;
             if dodges(self, (d, sight.target_level, target_makes), rng) {
-                self.in_flight = true;
-                // A crow on the ground outside a dungeon takes off as it dodges (`0x4E0E83`).
-                if outdoors && FLY_LOOP.contains(&self.creature) {
-                    self.flying = true;
-                }
-                // Its factor along x, then along y.
-                let mut k =
-                    || f32::from(u8::try_from(rng.below(DODGES_FOR) + 1).unwrap_or(u8::MAX));
-                let (kx, ky) = (k(), k());
-                let away = here - hero;
-                return Some(Pursues::Dodges {
-                    to: here + Spot::new(away.x * kx, away.y * ky),
-                    runs: self.class != 5,
-                });
+                return Some(self.dodging((here, hero), outdoors, rng));
             }
         }
         let roll = rng.below(FLEES_ONE_IN);

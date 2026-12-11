@@ -171,15 +171,54 @@ Deciding (sub-state 0):
   - The decision has no give-up beyond 2,000, which the sub-states 1 and 2 have: the distance that it takes (`0x4E0BF8`–`0x4E0C5E`) goes first to the bow's test and the dodge's; and it calls the specials after the dodge and the flight (`0x4E1393`, `0x4E13BB`).
   - So every decision of the sub-state 6 of a dodger that fights hand to hand reaches the dodge, but those that stand.
     Of the dodgers' marks only Anducar's guard's `0x212` stands so, the decisions after its run (`0x4DB2EE`; docs/re/ai.md, "The stand count's stores").
-    The marks whose specials order an art or a cast (`0x1FF`, `0x1FE`, `0x211`, `0x217`, `0x21B`, `0x21C`, and the guard's fire) come back to the melee in its sub-state 0, the art's or the spell's count written into `+0x25D` (below).
+    The marks whose specials order an art or a cast (`0x1FF`, `0x1FE`, `0x211`, `0x217`, `0x218`, `0x21B`, `0x21C`, and the guard's fire) come back to the melee in its sub-state 0, the art's or the spell's count written into `+0x25D` (below).
+  - **The guard's stand** (`0x4DAD41`–`0x4DB4B2`, `0x4E0A4B`–`0x4E0BF3`; **confirmed** by code, not seen):
+    - Its decision sets the special mode and the count 0 at its start (`0x4DAD4D`–`0x4DAD64`).
+    - Its run, ordered where it does not walk already (its action 1 turns it to its target instead, `0x4DB2D9`), sets the count 3 (`0x4DB2EE`), and the sub-state 6 where it walks to a point farther than 80 (`0x4DB412`); nearer it writes no sub-state.
+    - The decision that orders the run has flipped the bit already where it was of the sub-state 6, and its dodge's test failed, the specials coming after both (`0x4E1393`).
+    - Each of the next three decisions of the sub-state 6 takes the stand's branch before the flip: the count falls by one (`0x4E0BAC`–`0x4E0BB9`), it turns to its target only where its action is 0, and it returns (`0x4E4C72`), flipping nothing and testing no dodge.
+    - The guard is not of the mark 8, so that it stands whether its target fights it or not.
+    - The fourth, the count 0, passes the branch, flips the bit and may dodge; where it does not dodge, its decision goes on to the guard's specials anew.
+    - So the run stands three updates of the sub-state 6, a tick each, whether its walk goes on or has ended; the stand's end stops no walk, a decision of the sub-state 6 stopping none ("The decision's tick" below).
+    - The stand ends sooner where the decision's first tests turn the sub-state 6 into 0 or stop the creature ("Before it" above), or where another path puts the melee in its sub-state 0, whose decision clears the count (`0x4E070F`–`0x4E0726`).
+    - A run nearer than 80 stands only where it was decided in the sub-state 6, the answer 1 keeping that sub-state; decided in the sub-state 0, the next update's decision clears its count.
+    - Its decision's answer 0, one in eleven (`0x4DB4A0`–`0x4DB4B2`), takes the band's walk under the mode 1 instead, whose end in the sub-state 6 keeps the count, so that a run's three updates stand after that walk (docs/re/ai.md, "The stand count's stores").
   - **The word.** The maker clears `+0x25D` with the block `+0x1F0` to `+0x2EC` (`0x52DE40`), so that a dodger's first decision of the sub-state 6 flips it to 1 and may dodge, its second flips it back and does not, and so on.
-  - Its other writers set it as the count of the list of 20 dwords at `+0x263`, or copy it, so that a creature that neither shoots, casts nor makes an art keeps that order for its life:
-    - a shot's start and its going on (`0x4DD0B4`–`0x4DD367`, `0x4DF674`–`0x4DF6DB`; "The archers" below);
-    - a weapon art's start in the AI's state 11 (`0x4FE118`), the count `0x4D2350` of the art `+0x120`: 1 for 1018, 0 for any other art of 1000 or more;
-    - a cast's start (`0x51D1C0`–`0x51D1F3`), the spell's count by `0x4D2350`, held to 20;
+  - Its other writers set it as the count of the list of 20 dwords at `+0x263`, or copy it, so that a creature that neither shoots, casts nor makes an art keeps that order for its life (a scan of the code's stores to `+0x25D`):
+    - a shot's start (`0x4DD097`–`0x4DD367`): 2 for a shooter of `+0x200` bit `0x400000` (the effect 17), else `+0x261` for the projectile byte `+0x18E` `0x3D` or `0x3F`, else 1, then times the effect `0x15`'s value for a shooter of `+0x2B7` bit 4, held from 1 to 20 ("The archers" below);
+    - a shot's going on (`0x4DF674`–`0x4DF6DB`), a hero's alone ("The shots' chain" below): 1, or the effect `0x15`'s value under `+0x2B7` bit 4, held so;
+    - a weapon art's order in the AI's state 11, at its first run (the sub-state 0) once its launch test passes (`0x51D840` at `0x4FD47F`), before any walk to its distance (`0x4FE0EC`–`0x4FE118`): the count `0x4D2350` of the art `+0x120`, 1 for 1018 and 0 for any other art of 1000 or more;
+    - an order that its launch test refuses writes nothing (`0x4FD488`–`0x4FD4AB`);
+    - a cast's start, the action 4's sub-state 0 for a spell of 1 to 72 (`0x51D1B4`–`0x51D1F3`): the spell's count by `0x4D2350` (docs/re/arts.md, "The spells' cast"), held to 20, which no count exceeds;
+    - the cast writes it before its own start (`0x51E110`), so that a cast refused there writes it too, and an order of a cast that its decision's answer 0 drops never starts the action 4 and writes nothing (docs/re/ai.md, "The dispatch and the common ground"), as Anducar's guard's fire in one decision of eleven;
     - the Daemon's breath (`0x51ABC4`, 1), a message of the network (`0x53625A`) and a save's load (`0x54B7D5`);
     - a sector's kept record holds no `+0x25D` (`0x493C69`–`0x493CC4`), so that a fill's creature made again starts from 0.
   - So a dodger whose art, cast or shot wrote an even count dodges at its next decision of the sub-state 6, and one whose count was odd at the second.
+  - **A creature's shot** writes 1 but in these (**confirmed** by code unless marked):
+    - the effect 17's 2, which among the creatures only the ice druid (141) takes, by its own 1019 (docs/re/arts.md, "The Seraphim's"), a type of no dodger's mark;
+    - the multi-shot's value, none: its effect `0x15` comes from 1005 alone, which no special orders (their stores to `+0x120`) and no type's arts' list holds;
+    - `+0x261`, where a class's own executor makes its `Rundum` or `Attacke` with a bow or a crossbow in hand (`0x546F80` 7 or 12) as a shot of the byte `0x3D` or `0x3F`, the executor of 1000 to 1002 (`0x50CD10`) never;
+    - of the creatures' orders, the Gladiator's `Attacke` 1059 (`0x502918`) and the Dark Elf's 1067 (`0x50A276`) so write `+0x261` = `min(L + 1, 5)`, `L` the art's level in play (`⌊level/5⌋ + 1` for a creature lacking it, docs/re/arts.md, "A creature's arts"), 2 to 5 by the level;
+    - the dodgers' marks that order them, `0x1FF`, `0x217`, `0x21B` and `0x21C`, order them from the melee's specials alone, the state 8 calling the specials for the marks `0xA`, `0x20E` and `0x210` only (`0x4DC441`);
+    - a creature with a ranged weapon in a hand takes the state 8, not the melee, at the ways into its fight that the notes read: the idle handler (`0x544285`), a strike taken (`0x535B3C`–`0x535C45`) and the event `0x100` (`0x52FA63`–`0x52FB2B`) (**hypothesis** that no other way brings one into the melee's specials with its bow).
+  - **The dodgers' writers** (**confirmed** by code): their marks' specials (`0x4D4E50`; docs/re/ai.md, "The other marks") order a cast through the AI's state 6 and an art through the state 11, the traps and the flowers' leap among the arts, so that each cast and art of a dodger writes an even count, and a shot 1.
+
+    | Types | Mark | What writes the word | The count |
+    |---|---|---|---|
+    | 184, 249, Anducar's guard | `0x212` | its fire, the spell 70 (`0x4DAEBD`, `0x4DB103`) | 20 |
+    | 187, 205 to 208, 253 to 255, 330 to 332, the prince's guards | `0x218` | the plant cage, the spell 40 (`0x4DA5E8`) | 20 |
+    | 186, 333, the flowers | `0x211` | the panther's leap 1043 (`0x4D972D`); their spit is the melee's sub-state 9 (`0x4D9674`), which writes nothing | 0 |
+    | 133, 319 to 321, 326, the dark elves and the elf magician | `0x1FF` | the Dark Elf's kick 1068, `Attacke` 1067, explosive charge 1049 or venom 1052 (`0x4D808D`) | 0 |
+    | 701 | `0x1FE` | the generic `Hardhit` 1001 or `Attacke` 1002 (`0x4D7977`) | 0 |
+    | 247, 354 | `0x217` | 1067 (`0x4DA9B6`) | 0 |
+    | 202, 344, the Fetzers | `0x21A`, then `0x217` or `0x21B` | 1067 (`0x4DA9B6`, through `0x4DAA85` for `0x21B`); the choice of a phase orders nothing | 0 |
+    | 204, 350, the hell golems | `0x21C` | the Gladiator's `Attacke` 1059 (`0x4DAB1D`) | 0 |
+    | 203, 351, 352, the brain-footers | `0x219` | nothing: the stare is made in the specials themselves (`0x4D9C2F`–`0x4DA3C9`) | none |
+    | 336, the hornet queen; 191, 248, the larvae | `0x214`; `0x215` | nothing: the circle and the hiding order no cast nor art | none |
+    | 335 | `0x213` | nothing: by a roll `0x443B20(0, 2)` of 2 the melee's sub-state 11, else the default (`0x4DB7B6`) | none |
+    | 195, 353; 46, 63, 125, 126, 130, 304 to 306, 569 | `0x216`; `0x10` | nothing: the default | none |
+    | 73, the fire ghoul | 4 | nothing: its fireball as it comes on is the melee's sub-state 9 (docs/re/effects.md, "The dragons' fire") | none |
+
   - **The tests**, in their order (`0x4E0CB8`–`0x4E0DBC`): for a creature of the bit `0x10`, its target nearer than 200 (the decision's distance, rounded to the nearest, compared unsigned), the bit set, the sub-state 6; for the type 73, its type, the same three, then a coin `rand() % 2` of 1.
   - Then for both: its target's level 2 or more above its own, and its target in neither the AI's state 11 nor 6 nor the action 4 or 8 to 15.
   - A creature of the bit `0x10` draws no coin; a type 73 that passes the first tests has spent its coin, whatever the levels and the target's states then give.
@@ -2069,6 +2108,7 @@ The magic skeletons (48, 80, 81) and the undead goblins (142, 143), all of `Crea
 - Whether a block copy into `0x182EE3C` through another base, a network message's settings, sets its bit `0x20`, which no instruction of the image sets ("Melee: the AI's state 4").
 - Why a walk that the step's counters point anew within 20 of the creature, a tick after the mirror's, goes on a tick's step past its point before it ends, where the mode 1's test (`0x4F5B05`) would end it ("Stepping off its target").
 - How far from its target a magician of the mark 8 strikes from its run (`0x4E0B5F`), whether the attack's start ever refuses that strike in play, and a magician's flight by the coin or Sharifo's, not seen ("The stand under the special mode").
+- Whether any way into the melee brings a creature of the marks `0x1FF`, `0x217`, `0x21B` or `0x21C` there with a bow or a crossbow in a hand, so that its `Attacke` shoots `min(L + 1, 5)` arrows and writes that count into the dodge's word ("Melee: the AI's state 4", a creature's shot).
 - What the byte `0xAB80BC` that the move sets as it ends its walk without a door measures and who reads it, and what its branch of a network game does (`0x4F56F0` on; "Doors in the way").
 - Whether any boss of the type 137 is made in play, whose specials give it the mark `0x1FE` ("At range: the AI's state 8").
 - Whether a save keeps the trigger's word `+0x04` and its mark ("Doors in the way").
