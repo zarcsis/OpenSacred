@@ -20,6 +20,22 @@ The claims it bears: docs/re/fight.md, "Sides".
 
 The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
 
+## The dodge: ghosts at the Seraphim
+
+**Seen** 2026-12-10 for #4423 in the running original under the driver of #448.
+The setup: the Seraphim's new game on bronze, `god on`, `level 5`, `cell 3190,2512` on open grass; ghosts 46 spawned hostile and immortal, one of the level 1 at +3,+0, then one of the level 3 at +0,+3 and one of the level 4 at +0,−3, which struck her for some 5 minutes as she stood.
+The probes: `0x4E0C93` with the creature's id, its sub-state `+0xFE`, its word `+0x25D` and the decision's distance; `0x4E0CB0`; `0x4E0D24` with the two levels; `0x4E0DC2` with the two places; `0x4E0E12` and `0x4E0E50` with each axis's offset and `k`; `0x4E1510`; the strike's end `0x4E81EB`.
+From the fourth minute also the stop `0x54E6D0` with its return, and the move's branch without a way `0x4F562E`.
+
+- each of the 283 strikes' ends was followed by a decision of the sub-state 6 at the next update, 0.1 s on, 100 to 129 from her; the flip ran at every one, the word reading 0 at each ghost's first and 1 and 0 in turn after, over 45, 82 and 156 decisions;
+- the ghosts of the levels 1 and 3 took the levels' test at each decision that read 0 and dodged at each, 23 and 41 dodges; the ghost of the level 4 took the test at its 78 and never dodged;
+- the 128 `k`s were 1 to 5 (32, 20, 25, 24 and 27 of each), and each point lay at `here + k·(here − target)` along each axis: from (171310, 134880), her place (171220, 134834), `k` 1 and 4 gave (171400, 135064);
+- 47 of the 49 walks that ended in the sub-state 3 ended on their points, walks of 106 to 532 units in 0.57 to 1.93 s; two of the level-3 ghost ended 84 and 52 short after 3.6 and 3.1 s; at each of the 49 the decision that came 0.1 s later was of the sub-state 0 and read the word 1;
+- of the 19 dodges after the stop's probe was set, 13 ended so and 6 by the walk's step, the stop returning to `0x5964B0` and the ghost in the AI's state 0; the level-3 ghost decided again from its sub-state 0 0.17 to 0.40 s after each of its five, the level-1 ghost not in the 47 s that followed its one; the move's branch without a way was not reached;
+- an earlier walk of the level-1 ghost, its point on a stone's cell that may not be walked (3201,2519), never ended in the sub-state 3: the ghost stood after in the AI's state 0 with no target, walking, and fought her again later.
+
+The claims it bears: docs/re/fight.md, "Melee: the AI's state 4".
+
 ## Stepping off its target: goblins under the Vampiress's dash
 
 **Seen** 2026-12-04 in the running original (the driver of #448; the Vampiress's new game, `arts learn 1028`, `cell 4133,2657`, `god on`, `time 12:00`, a goblin warrior 76 of level 1 spawned hostile at −2,+2, then from the same save one at +2,−2, `arts ready` and `arts make 1028` on it; its states polled every 0.1 s, and probes at `0x4E1EB5`, `0x4E1F09`, `0x4E4677`, `0x4E4474` and `0x4E46C0` reading the goblin's place and the target's in world units):

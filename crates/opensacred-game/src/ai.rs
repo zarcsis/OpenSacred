@@ -1944,6 +1944,9 @@ fn pursue(
             held: (foe.is_none() && (knock_held || downed)).then_some(stands_off),
             hired: follower.is_some(),
             boss: rank.is_some_and(|rank| rank.0 == crate::fight::Rank::Boss),
+            target_level: foe
+                .and_then(|foe| foes.get(&foe))
+                .map_or(hero_level, |&(_, _, _, _, (level, _), ..)| level),
         };
         // The hero itself, which a magician casts at in place of its follower (#1869).
         let heros_place = hero;
@@ -2139,9 +2142,11 @@ fn pursue(
             });
         let pursued = if leashed {
             Some(Pursues::GoesBack)
+        } else if let Some(order) = cast.flatten() {
+            mind.decides_special();
+            Some(order)
         } else {
-            cast.flatten()
-                .or_else(|| mind.pursue(&sight, sighted, &mut minds.rng))
+            mind.pursue(&sight, sighted, &mut minds.rng)
         };
         if !chain_goes_on(pursued.as_ref()) {
             mind.chains = false;
@@ -2209,6 +2214,19 @@ fn pursue(
                     Walk::fly(point(to, here.y), way.level, mind.fly)
                 } else {
                     Walk::run(point(to, here.y), way.level, mind.run)
+                };
+                commands.entity(entity).insert(walk);
+            }
+            Pursues::Dodges { to, runs } => {
+                debug!("ai: {entity} dodges its target, to {:.0},{:.0}", to.x, to.y);
+                // A crow that took off flies its dodge (`0x4E0E83`).
+                let to = point(to, here.y);
+                let walk = if mind.flying {
+                    Walk::fly(to, way.level, mind.fly)
+                } else if runs {
+                    Walk::run(to, way.level, mind.run)
+                } else {
+                    Walk::to(to, way.level, mind.speed)
                 };
                 commands.entity(entity).insert(walk);
             }

@@ -506,6 +506,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to
 - `crates/opensacred-rules/src/lib.rs`: `opensacred-rules`: the game's rules with no engine
 - `crates/opensacred-rules/src/minds.rs`: The creatures' decisions
+- `crates/opensacred-rules/src/minds/tests/dodging.rs`: Tests of a creature's dodge from a stronger target after its strikes
 - `crates/opensacred-rules/src/mouths.rs`: The ways across a dungeon's mouth that the compass's markers point at (#3419; docs/re/ interface.md, "The markers
 - `crates/opensacred-rules/src/music.rs`: The peace stream's alternation
 - `crates/opensacred-rules/src/particles.rs`: The particle systems' machinery
