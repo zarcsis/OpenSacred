@@ -288,6 +288,136 @@ fn a_dodgers_decision_that_takes_its_bow_again_or_stands_off_is_left_to_its_purs
 }
 
 #[test]
+fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_dodge() {
+    let near = target_at(at(150.0, 40.0), 5);
+    let reach = reach_f32(ghost().size(), near.hero_size);
+    let bow_at = |beyond: f32| target_at(at(reach + TAKES_BOW_BEYOND + beyond, 0.0), 5);
+    let walking = |comes_on| Pursuit {
+        walk: Some(Walking {
+            target: Spot::default(),
+            comes_on,
+            runs: true,
+        }),
+        ..near
+    };
+    let dodger = |creature: u32, mark: Option<u16>| {
+        let mut mind = ghost();
+        mind.creature = creature;
+        mind.phase = mark;
+        mind
+    };
+    let mut cases: Vec<(&str, Mind, Pursuit, bool)> = vec![
+        ("near", ghost(), near, false),
+        (
+            "held",
+            ghost(),
+            Pursuit {
+                held: Some(0),
+                ..near
+            },
+            true,
+        ),
+        (
+            "given up",
+            ghost(),
+            target_at(at(GIVES_UP + 1.0, 0.0), 5),
+            true,
+        ),
+        (
+            "at the give-up",
+            ghost(),
+            target_at(at(GIVES_UP, 0.0), 5),
+            false,
+        ),
+        (
+            "striking",
+            ghost(),
+            Pursuit {
+                striking: true,
+                ..near
+            },
+            true,
+        ),
+        ("the dasher", dodger(DASHER, Some(DODGES_MARK)), near, true),
+        (
+            "a swoop",
+            dodger(DODGES_BY_COIN, SWOOPS.first().copied()),
+            near,
+            true,
+        ),
+        (
+            "a swoop by a roll",
+            dodger(DODGES_BY_COIN, Some(SWOOPS_BY_ROLL)),
+            near,
+            true,
+        ),
+        ("the hunter", dodger(casts::HUNTER, None), near, true),
+        (
+            "no dodger",
+            dodger(DODGES_BY_COIN + 1, Some(0x20)),
+            near,
+            true,
+        ),
+        ("no bow to take beyond", ghost(), bow_at(1.0), false),
+        ("coming on", ghost(), walking(true), true),
+        ("walking", ghost(), walking(false), false),
+    ];
+    let mut set = |name, change: fn(&mut Mind), earlier| {
+        let mut mind = ghost();
+        change(&mut mind);
+        cases.push((name, mind, near, earlier));
+    };
+    set("not fighting", |m| m.fighting = false, true);
+    set("ranged", |m| m.ranged = true, true);
+    set("standing", |m| m.stands = 1, true);
+    set("dashing", |m| m.dashing = true, true);
+    set("stepped", |m| m.stepped = true, true);
+    set("placing", |m| m.placing = Some(true), true);
+    set("riding", |m| m.rides = true, false);
+    set(
+        "the black rider riding",
+        |m| {
+            m.rides = true;
+            m.creature = BLACK_RIDER;
+            m.phase = Some(DODGES_MARK);
+        },
+        true,
+    );
+    set(
+        "the black rider on foot",
+        |m| {
+            m.creature = BLACK_RIDER;
+            m.phase = Some(DODGES_MARK);
+        },
+        false,
+    );
+    let mut bowman = ghost();
+    bowman.takes_bow = true;
+    cases.push(("taking its bow beyond", bowman.clone(), bow_at(1.0), true));
+    cases.push(("taking its bow at", bowman, bow_at(0.0), false));
+    for (name, mut mind, sight, earlier) in cases {
+        assert!(!mind.ends_strike(1), "{name}");
+        let fighting = mind.fighting;
+        mind.dodges_first(&sight, &mut Script::new(vec![1, 0, 4]));
+        // Its sub-state kept and its bit left where an earlier answer may take the decision.
+        let left = earlier && fighting;
+        assert_eq!(mind.dodge_bit, !earlier, "{name}");
+        assert_eq!(mind.sixth, left, "{name}");
+    }
+    // Its distance is its target's from it: the target at 100,100, it 150 and 40 beyond.
+    let mut ghost = ghost();
+    assert!(!ghost.ends_strike(1));
+    let sight = Pursuit {
+        hero: at(100.0, 100.0),
+        ..target_at(at(250.0, 140.0), 5)
+    };
+    assert!(matches!(
+        ghost.dodges_first(&sight, &mut Script::new(vec![0, 0])),
+        Some(Pursues::Dodges { .. })
+    ));
+}
+
+#[test]
 fn an_odd_count_written_lets_a_dodger_dodge_at_its_second_decision_an_even_one_at_its_first() {
     let sight = target_at(at(150.0, 40.0), 5);
     let dodges = |ghost: &mut Mind| {
