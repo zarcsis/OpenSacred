@@ -2448,3 +2448,26 @@ fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_g
     assert_eq!(kill((35, 10)), [(true, Some(1_466))]);
     assert_eq!(kill((76, 2)), []);
 }
+
+#[test]
+fn an_underworld_hunters_hunted_one_bursts_as_it_dies_and_the_hunter_does_not() {
+    // docs/re/fight.md, "The hero's levels": `0x4E8DA0(1, 2)` at `0x5337FF`.
+    let dies_of = |killer: u32, victim: u32| {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let [striker, struck] = creatures_of(world, 2, 2)[..] else {
+            unreachable!()
+        };
+        world.get_mut::<crate::ai::Mind>(striker).unwrap().creature = killer;
+        world.get_mut::<crate::ai::Mind>(struck).unwrap().creature = victim;
+        world.get_mut::<Health>(struck).unwrap().current = 10;
+        world.write_message(hit_of(striker, struck, Some([100.0, 0.0, 0.0, 0.0])));
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Health>(struck).unwrap().current, 0);
+        world.get::<crate::undead::Bursts>(struck).is_some()
+    };
+    assert!(dies_of(189, 188));
+    assert!(dies_of(334, 245));
+    assert!(!dies_of(188, 189));
+}

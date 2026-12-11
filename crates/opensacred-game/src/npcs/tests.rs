@@ -8,6 +8,7 @@ use opensacred_data::netscript::{Function, Operand};
 use super::*;
 
 mod arming;
+mod hunting;
 mod posing;
 mod standing;
 

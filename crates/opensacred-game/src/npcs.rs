@@ -16064,7 +16064,8 @@ fn first_fight(
 /// kills ([`mount_earns`], #3393); a follower of the hero earns nothing by a strike's kill, which
 /// goes to the hero (`fight::resolve`, #3394), and its own by a sudden death's
 /// (`fight::die_suddenly`); a blue potion's effect adds to the kill's experience (#1353). A
-/// player's hero killed gives its fixed amount as it is (`Kill::fixed`, `0x533578`–`0x53359A`).
+/// player's hero killed gives its fixed amount as it is (`Kill::fixed`, `0x533578`–`0x53359A`), and
+/// an Underworld hunter's hunted one its own (`opensacred_rules::fight::hunters_experience`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -16073,9 +16074,10 @@ pub(crate) fn earn(
     mut commands: Commands,
     mut kills: MessageReader<fight::Kill>,
     (npcs, mut experience): (Option<Res<Npcs>>, Option<ResMut<fight::Experience>>),
-    (links, heroes): (
+    (links, heroes, followed): (
         Query<(Option<&crate::riding::Seat>, Option<&crate::riding::Ridden>)>,
         Query<(), With<hero::Body>>,
+        Query<(), With<crate::followers::Follower>>,
     ),
     mut takers: Query<Taker>,
 ) {
@@ -16084,10 +16086,29 @@ pub(crate) fn earn(
     };
     let rules = &npcs.fight;
     for kill in kills.read().filter(|kill| kill.earns) {
-        let Ok((.., health, _, _, _, effects, _)) = takers.get(kill.killer) else {
+        let victim = takers
+            .get(kill.victim)
+            .ok()
+            .map(|(_, _, _, mind, ..)| (mind.creature, mind.flags));
+        let Ok((_, _, _, mind, health, _, _, _, effects, _)) = takers.get(kill.killer) else {
             continue;
         };
-        let earned = kill.fixed.unwrap_or_else(|| {
+        // An Underworld hunter's kill of its hunted one, a fixed amount where both pass the
+        // gates; the pair are foes whatever their sides (`minds::hostile`), the killer alive.
+        let hunted = victim.and_then(|(creature, flags)| {
+            opensacred_rules::fight::hunters_experience(
+                (
+                    mind.creature,
+                    health.level,
+                    mind.flags,
+                    followed.contains(kill.killer),
+                ),
+                (creature, flags, followed.contains(kill.victim)),
+                health.current > 0,
+                rules.difficulty(),
+            )
+        });
+        let earned = kill.fixed.or(hunted).unwrap_or_else(|| {
             // A blue potion's effect adds to it (#1353).
             let bonus = effects.map_or(0.0, |effects| {
                 opensacred_rules::potions::mentored(&effects.list())

@@ -181,6 +181,12 @@ pub const UNDERWORLD_HUNTERS: [u32; 2] = [189, 334];
 pub const UNDERWORLD_HUNTED: [u32; 2] = [188, 245];
 pub const HUNTERS_LOOK: f32 = 500.0;
 
+/// Whether a creature of type `hunter` is of [`UNDERWORLD_HUNTERS`] and one of type `hunted` of
+/// [`UNDERWORLD_HUNTED`].
+pub fn hunts(hunter: u32, hunted: u32) -> bool {
+    UNDERWORLD_HUNTERS.contains(&hunter) && UNDERWORLD_HUNTED.contains(&hunted)
+}
+
 /// The classes of `Creature.pak` of which each takes one of the other for its foe in one case of
 /// two among the hero's hostiles ([`underworld_foe`]): the dryads' and the guards'; and the reach
 /// of the first's look.
@@ -210,7 +216,6 @@ pub fn hostile(side: u8, creature: u32, other_side: u8, other: u32) -> bool {
         u32::from(*row) & 1_u32.checked_shl(u32::from(other_side)).unwrap_or(0) != 0
     });
     let spider = |a: u32, b: u32| a == AGAINST_ALL && !SPIDERS_FRIENDS.contains(&b);
-    let hunts = |a: u32, b: u32| UNDERWORLD_HUNTERS.contains(&a) && UNDERWORLD_HUNTED.contains(&b);
     !friends
         || spider(creature, other)
         || spider(other, creature)
