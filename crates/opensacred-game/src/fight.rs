@@ -1438,6 +1438,8 @@ fn weigh(
         blow.share = rules.multi_shot_share(share, multi.whole);
     }
     blow.weapons = factor;
+    // Not followed (#4949): an Underworld hunter's strike at its hunted one times 1000
+    // (`0x56D06E`–`0x56D09F`).
     // The Daemon's call of death multiplies the sum held at 1 (`Blow::doom`).
     if let Some(doom) = around.timed(hit.attacker, opensacred_rules::spells::DOOMED) {
         blow.doom = doom;
@@ -2327,7 +2329,16 @@ fn death(
         }
         fate
     });
+    // An Underworld hunter's hunted one bursts as it dies (`0x5337FF`).
+    let hunted = striker
+        .mind
+        .zip(struck.mind)
+        .is_some_and(|(killer, victim)| {
+            opensacred_rules::minds::hunts(killer.creature, victim.creature)
+        });
     if let crate::undead::Fate::Bursts = fate {
+        commands.entity(hit.target).insert(crate::undead::Bursts);
+    } else if hunted && fate.rises().is_none() {
         commands.entity(hit.target).insert(crate::undead::Bursts);
     }
     let rises = fate.rises();
