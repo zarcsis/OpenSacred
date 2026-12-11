@@ -697,3 +697,15 @@ The claims it bears: docs/re/arts.md, "The click after the act".
 - An earlier run with a click every 0.1 s from 0.3 s on a goblin that could die: nothing taken before the sub-state 4 at 0.53 s; the goblin no longer the nearest creature from 0.65 s, and the click at 0.61 s taken as a walk on the ground, the action 1 at 0.65 s.
 
 The claims it bears: docs/re/arts.md, "The spells' cast".
+
+## Her night form under the sun probed
+
+**Seen** 2026-12-11 for #4634 in the running original under the driver of #448: the save `all-arts-vampiress` (her 1022 and 1023 at the level 1, the skills 2 and 20 at the base 1), the hero put on the grass at 4126,2660 (the sector 64,41, of no building), the clock at 12:00, the god mode off.
+- Probes: `0x560A60` (a mark's tests begin), `0x560B51` with the factor at `esp+0x18` and the level of 1022 at `esp+0x98`, `0x560BB9` with the burn in `eax` and the health in `edi`, `0x560CD9` (the object 856 made) and `0x7975AA` (the variant 9's start).
+- 1022 by the right button on the ground beside her, her night form lasting 30 s.
+- Seven marks, the first some 4.1 s after the game's log marked her change, the game's times 4,033, 4,033, 3,967, 4,050, 4,000 and 4,033 ms apart.
+- At each the factor 0.5 with the level 1, the burn 6 from her health of 133, 131, 130, 128, 127, 126 and 124, then the object 856 and the variant 9's start in the same frame.
+- The frames after each mark showed a red 6 rising from her chest over her head; her health rose again between the marks by her regeneration.
+- Then the clock at 23:00 and 1022 made again: from some 4.1 s after her change `0x560A60` was reached 4.03 and 3.97 s apart, and no other probe.
+
+The claims it bears: docs/re/arts.md, "The Vampiress's".

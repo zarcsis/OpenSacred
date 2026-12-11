@@ -3,7 +3,8 @@
 //! (the class 0, whatever she holds). Her changeling 1022 gives her the night's form for the
 //! effect 22's time, and 1023, or the effect's end, gives her the day's back (`0x50E6C0`, its
 //! event of her change; seen: her values the other record's, her health's most made anew and its
-//! current kept within it), and ends her raised dead (`followers::RaisedEnd`, #4047).
+//! current kept within it), and ends her raised dead (`followers::RaisedEnd`, #4047). By day in
+//! the open the sun burns her night form every 4 s in a dark smoke (`sunburn`, #4954).
 
 use std::collections::HashMap;
 
@@ -385,11 +386,177 @@ fn wear_off(
 /// her domination, her wolf, her dash and her four class arts.
 const DAY_ARTS: [u16; 8] = [1022, 1024, 1026, 1028, 1073, 1074, 1075, 1076];
 
+/// The sun's burn of her night form (`0x560A16`–`0x560DAD`; docs/re/arts.md, "The Vampiress's",
+/// "Her night form under the sun"): at each tick of the world each effect 22's gatherer gathers
+/// ([`Effects::sun_marks`]); at each mark where she stands on the ground's layer (`+0x24` 0), by
+/// day (`0x41BA60`), in no dungeon's sector (`0x63D260`), the health of [`rules::sunburn`] at her
+/// level in play of [`rules::NIGHT_CHANGELING`] and her skill [`rules::SUN_SKILL`] is taken
+/// straight off hers, no strike and never her death, shown over her as a strike's number
+/// ([`fight::number_over`]), in the generic system's dark smoke at her figure
+/// (`group_looks::dark_smoke`).
+fn sunburn(
+    mut commands: Commands,
+    tick: Res<crate::frame::WorldTick>,
+    (clock, dungeons): (
+        Option<Res<crate::daynight::Clock>>,
+        Option<Res<crate::daynight::Dungeons>>,
+    ),
+    (arts, experience): (Option<Res<HeroArts>>, Res<Experience>),
+    mut heroes: Query<(Entity, &GlobalTransform, &Body, &mut Effects, &mut Health)>,
+) {
+    let Some(seconds) = tick.seconds else {
+        return;
+    };
+    for (hero, place, body, mut effects, mut health) in &mut heroes {
+        if !effects.holds(rules::NIGHT_FORM) {
+            continue;
+        }
+        let marks = effects
+            .bypass_change_detection()
+            .sun_marks(seconds.min(crate::effects::STEP_AT_MOST));
+        let at = place.translation();
+        let by_day = clock
+            .as_ref()
+            .is_some_and(|clock| clock.phase() == crate::daynight::Phase::Day);
+        let dungeon = dungeons
+            .as_ref()
+            .is_some_and(|dungeons| dungeons.holds(at.x, at.z));
+        if marks == 0 || body.level().is_some() || !by_day || dungeon {
+            continue;
+        }
+        let level = arts.as_ref().and_then(|arts| {
+            let creature = rules::Creature {
+                kind: arts.kind,
+                level: experience.level,
+                player: true,
+            };
+            arts.arts.level_in_play(rules::NIGHT_CHANGELING, creature)
+        });
+        let skill = arts.as_ref().and_then(|arts| {
+            arts.skills
+                .iter()
+                .find(|&&(skill, _)| skill == rules::SUN_SKILL)
+                .map(|&(_, level)| level)
+        });
+        for _ in 0..marks {
+            let Some(burn) = rules::sunburn(health.current, level.unwrap_or(0), skill.unwrap_or(0))
+            else {
+                continue;
+            };
+            health.current -= burn;
+            debug!(
+                "forms: the sun burns the night form for {burn}, health {}/{}",
+                health.current, health.most
+            );
+            fight::number_over(&mut commands, at, burn, true);
+            commands.queue(move |world: &mut World| crate::group_looks::dark_smoke(world, hero));
+        }
+    }
+}
+
 pub struct FormsPlugin;
 
 impl Plugin for FormsPlugin {
     fn build(&self, app: &mut App) {
         app.add_observer(change)
-            .add_systems(Update, wear_off.in_set(crate::frame::Step::HeroSpawn));
+            .add_systems(Update, wear_off.in_set(crate::frame::Step::HeroSpawn))
+            .add_systems(
+                Update,
+                sunburn
+                    .run_if(crate::frame::ticked)
+                    .after(crate::effects::Wears)
+                    .in_set(crate::frame::Unpaused)
+                    .in_set(crate::frame::Step::Crowd),
+            );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn by_day_in_the_open_the_sun_burns_her_night_form_every_four_seconds_in_a_dark_smoke() {
+        let mut tick = crate::frame::WorldTick::default();
+        tick.seconds = Some(0.3);
+        // 1022 at the level 1 and the skill 20 at 1: `f` 0.5.
+        let changeling = rules::Entry {
+            table: rules::Table::WeaponArts,
+            art: rules::NIGHT_CHANGELING,
+            level: 1,
+            bonus: 0,
+            flags: 0,
+            time: 0.0,
+            factor: 1.0,
+            remaining: 0.0,
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::group_looks::GroupLooksPlugin))
+            .insert_resource(tick)
+            .insert_resource(crate::daynight::Clock::at(12, 0))
+            .init_resource::<crate::daynight::Dungeons>()
+            .insert_resource(HeroArts {
+                arts: rules::Arts {
+                    entries: vec![changeling],
+                },
+                kind: rules::VAMPIRESS_BY_NIGHT,
+                skills: vec![(rules::SUN_SKILL, 1)],
+                ..default()
+            })
+            .init_resource::<Experience>()
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_systems(Update, sunburn);
+        let mut effects = Effects::default();
+        effects.add(Effect::new(rules::NIGHT_FORM, 0.0), 600.0);
+        let health = Health {
+            current: 133,
+            most: 140,
+            level: 1,
+        };
+        let world = app.world_mut();
+        let hero = world
+            .spawn((
+                GlobalTransform::default(),
+                Body::standing(),
+                effects,
+                health,
+            ))
+            .id();
+        let health = |app: &App| app.world().get::<Health>(hero).unwrap().current;
+        let mut shown = app
+            .world_mut()
+            .query_filtered::<(), With<DespawnOnExit<crate::game::AppState>>>();
+        let ticks = |app: &mut App, count| {
+            for _ in 0..count {
+                app.update();
+            }
+        };
+        // 150 gathered a tick of 0.3 s: none at the thirteenth, the mark at the fourteenth, 6 of
+        // her 133 taken off, its number and its smoke made.
+        ticks(&mut app, 13);
+        assert_eq!(health(&app), 133);
+        ticks(&mut app, 1);
+        assert_eq!(health(&app), 127);
+        assert_eq!(shown.iter(app.world()).count(), 2);
+        let mut smokes = app.world_mut().query::<&crate::puffs::Unmade>();
+        let smoke = smokes.single(app.world()).unwrap().burst();
+        assert_eq!(smoke.texture, opensacred_rules::particles::PARTICLE_CLOUD);
+        // By night the marks come and burn nothing.
+        app.insert_resource(crate::daynight::Clock::at(23, 13));
+        ticks(&mut app, 14);
+        assert_eq!(health(&app), 127);
+        // Nor indoors by day.
+        app.insert_resource(crate::daynight::Clock::at(12, 0));
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Body::standing_on(Some((0, 0, 1))));
+        ticks(&mut app, 14);
+        assert_eq!(health(&app), 127);
+        // On the ground again the next mark burns 6 of her 127.
+        app.world_mut().entity_mut(hero).insert(Body::standing());
+        ticks(&mut app, 14);
+        assert_eq!(health(&app), 121);
+        assert_eq!(shown.iter(app.world()).count(), 4);
     }
 }
