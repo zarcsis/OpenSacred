@@ -2235,7 +2235,7 @@ fn pursue(
                 // (`0x4E48F1`, `0x4E4940`).
                 if !mind.ranged && !walked() {
                     let reaches = |to: Spot| way_to(here, way.level, to, &heights);
-                    match mind.blocked(spot(hero), reaches) {
+                    match mind.blocked(spot(hero), sight.walk.is_none(), reaches) {
                         Blocked::ComesOn => {}
                         Blocked::GivesUp => {
                             let (from, to) = (

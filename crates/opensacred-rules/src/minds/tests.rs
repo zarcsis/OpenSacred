@@ -237,6 +237,12 @@ fn a_riding_black_rider_charges_through_the_hero_and_rides_away() {
         mind.charges((near, hero), false, 130.0, &mut dice),
         Some(Pursues::RidesAway { .. })
     ));
+    // Its last leg ridden, its charge ends, the step's counter `+0x12B` that keeps its counts
+    // at 0 (#4583).
+    mind.charge = Charge::Away(CHARGE_LEGS);
+    mind.mirrors = 3;
+    assert_eq!(mind.charges((near, hero), false, 130.0, &mut dice), None);
+    assert_eq!((mind.charge, mind.mirrors), (Charge::None, 0));
 }
 
 #[test]
@@ -735,9 +741,9 @@ fn a_struck_creature_turns_on_its_attacker_unless_busy_or_striking() {
     archer.ranged = true;
     assert!(archer.turns_on(false, false, false));
     archer.deciding = false;
-    archer.backs = 4;
+    archer.mirrors = 4;
     assert!(archer.turns_on(false, false, false));
-    assert!(archer.fighting && !archer.deciding && archer.backs == 4);
+    assert!(archer.fighting && !archer.deciding && archer.mirrors == 4);
 }
 
 #[test]
@@ -1342,7 +1348,7 @@ fn anducars_guard_casts_its_fire_by_a_roll_or_by_a_second_where_its_target_fight
         Some(Pursues::Faces)
     );
     assert_eq!(guard.band_waits, 2);
-    assert!(guard.cast_ordered && guard.cast_deadline > 50.0 && guard.turns_to_hero());
+    assert!(guard.cast_ordered() && guard.cast_deadline > 50.0 && guard.turns_to_hero());
 }
 
 #[test]
@@ -1593,7 +1599,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
             variant: 0,
         })
     );
-    assert!(druid.cast_ordered && druid.stands == 0);
+    assert!(druid.cast_ordered() && druid.stands == 0);
     // Else the BFG by 1 to 5 of 6, the energy bolts by 0.
     let art = |art| Some(Pursues::MakesArt { art });
     let mut druid = fighting(141);
@@ -1601,7 +1607,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
         decide(&mut druid, &sight(499.0), vec![0, 0, 5]),
         art(casts::ICE_DRUIDS_BFG)
     );
-    assert!(!druid.cast_ordered && druid.stands == 0);
+    assert!(!druid.cast_ordered() && druid.stands == 0);
     assert_eq!(
         decide(&mut fighting(141), &sight(300.0), vec![0, 0, 0]),
         art(casts::ICE_DRUIDS_BOLTS)
@@ -1613,7 +1619,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     };
     assert!((to - at(300.0, casts::STROLL)).length() < 0.01, "{to:?}");
     assert_eq!(druid.stands, casts::ICE_DRUID_STROLL_STANDS);
-    assert!(!druid.cast_ordered);
+    assert!(!druid.cast_ordered());
     // From five times its reach it strolls without the order's roll.
     let Some(Pursues::Strolls(to, true)) = decide(&mut fighting(141), &sight(500.0), vec![0])
     else {
@@ -1625,7 +1631,7 @@ fn the_ice_druid_keeps_its_band_orders_itself_and_strolls_about_its_target() {
     );
     // Ordered before, nearer than its band, it walks to its band's point.
     let mut ordered = fighting(141);
-    ordered.cast_ordered = true;
+    ordered.mirrors = ORDER_GIVEN;
     assert_eq!(
         decide(&mut ordered, &sight(100.0), vec![]),
         Some(Pursues::KeepsBand(at(100.0 - casts::BAND_POINT, 0.0)))
@@ -1988,7 +1994,7 @@ fn a_whole_boss_keeps_back_unless_it_is_the_first_or_attacked() {
         Some(Pursues::Strolls(..))
     ));
     let mut goblin = fighting(76);
-    goblin.cast_ordered = true;
+    goblin.mirrors = ORDER_GIVEN;
     assert_eq!(
         decide(&mut goblin, &sight(239.0, 120), &boss(3), vec![2, 0]),
         None
@@ -2027,7 +2033,7 @@ fn a_lich_and_an_animated_conjurer_throw_their_traps_by_a_roll_of_three() {
     // The roll of three, and the deadline's.
     assert_eq!(dice.taken(), 2);
     assert_eq!(lich.stands, 0);
-    assert!(lich.cast_ordered);
+    assert!(lich.cast_ordered());
     let renewed = cast.now.floor() + f64::from(casts::deadline(lich.level, false, 0, 0));
     assert!((lich.cast_deadline - renewed).abs() < 1e-9);
     // Its deadline not below the clock: melee, whatever the roll.
@@ -2097,7 +2103,7 @@ fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
     assert!((elf.cast_deadline - renewed).abs() < 1e-9);
     // Its count reaches no stand: the order clears its counters.
     assert_eq!(elf.stands, 0);
-    assert!(!elf.cast_ordered);
+    assert!(!elf.cast_ordered());
     // A first roll not 0 takes a coin: 2 of it is 0, the `Attacke`.
     assert_eq!(
         decide(&mut fighting(320), &edge, vec![0, 2, 2, 0]),
@@ -2107,7 +2113,7 @@ fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
     // throws them.
     let mut elf = fighting(326);
     assert_eq!(decide(&mut elf, &edge, vec![0, 0, 2, 0]), trap(casts::BOMB));
-    assert!(elf.cast_ordered);
+    assert!(elf.cast_ordered());
     assert_eq!(
         decide(&mut fighting(319), &edge, vec![0, 0, 0, 0]),
         trap(casts::VENOM)
@@ -2219,15 +2225,14 @@ fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
     let edge = hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false);
     // The order clears its counters, as the art's end takes its melee up from its start
     // (docs/re/fight.md, "The stand under the special mode").
-    (champion.band_moves, champion.banding, champion.cast_ordered) = (2, true, true);
-    (champion.comes, champion.mirrors) = (1, 1);
+    (champion.comes, champion.banding, champion.mirrors) = (2, true, ORDER_GIVEN);
     assert_eq!(
         decide(&mut champion, &edge, &cast, vec![0, 0]),
         order(casts::DARK_ELFS_ATTACKE)
     );
-    assert_eq!((champion.stands, champion.band_moves), (0, 0));
+    assert_eq!((champion.stands, champion.comes), (0, 0));
     assert_eq!((champion.comes, champion.mirrors), (0, 0));
-    assert!(!champion.cast_ordered && !champion.banding);
+    assert!(!champion.cast_ordered() && !champion.banding);
     let mut champion = fighting(146);
     assert_eq!(
         decide(&mut champion, &near, &cast, vec![0, 1]),
@@ -2447,7 +2452,7 @@ fn a_dryad_leaps_near_shoots_far_and_takes_its_bow_once_landed() {
         Some(Pursues::Leaps(to))
     );
     // Its melee taken up from its start at the leap's end, it stands none after it (#4659).
-    assert!(!dryad.cast_ordered && dryad.stands == 0);
+    assert!(!dryad.cast_ordered() && dryad.stands == 0);
     assert_eq!(decide(&mut fighting(218), &near, &found, vec![1]), None);
     assert_eq!(decide(&mut fighting(218), &near, &none, vec![0]), None);
     // Nothing while it does not fight, or while it strikes.
@@ -2721,7 +2726,7 @@ fn a_minimummy_blinks_throws_runs_or_strikes() {
             decide(&mut thrower, &far, &armed, vec![0, roll]),
             Some(Pursues::ThrowsDaggers { more })
         );
-        assert!(!thrower.cast_ordered && thrower.stands == 0);
+        assert!(!thrower.cast_ordered() && thrower.stands == 0);
         assert!((thrower.cast_deadline - 52.0).abs() < 1e-9);
     }
     assert!(matches!(
@@ -2854,7 +2859,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         Some(Pursues::Faces)
     );
     // At 300 without a cast it runs to a point 300 about its target, then stands 3 ticks.
-    mage.cast_ordered = false;
+    mage.mirrors = 0;
     let mut rolls = Script::new(vec![0, 0, 0, 0]);
     assert_eq!(
         mage.cast(&sight(380.0), &cast, || true, &mut rolls),
@@ -4082,6 +4087,13 @@ fn an_archer_backs_off_ten_times_then_shoots_near() {
         bandit.pursue(&at_range(200.0, None), || true, &mut rng),
         Some(Pursues::BacksOff { .. })
     ));
+    // Past its decision, at the near end of its band itself, it shoots.
+    let mut bandit = archer();
+    bandit.deciding = false;
+    assert!(matches!(
+        bandit.pursue(&at_range(KEEPS.0, None), || true, &mut rng),
+        Some(Pursues::Shoots { .. })
+    ));
 }
 
 #[test]
@@ -5232,6 +5244,27 @@ fn walking(here: Spot, comes_on: bool) -> Pursuit {
 }
 
 #[test]
+fn a_casters_walk_into_its_band_leaves_both_steps_counters_to_its_melee() {
+    // docs/re/fight.md, "Stepping off its target": the casters' band shares the step's
+    // counters, its walk writing `+0x12B` 1 beside the moves counted in `+0x12A`; its special
+    // mode cleared alone, the creature takes the counters' branch at its next tick moving in
+    // the band's sub-state, the mirror's raise reaching an order given.
+    let mut rng = Rng::of(7, 0, 1);
+    let mut caster = goblin();
+    caster.comes = 1;
+    let to = at(-70.0, 0.0);
+    assert_eq!(caster.walks_into_band(to), Pursues::KeepsBand(to));
+    assert!(caster.banding && caster.mirrors == BAND_WALKED && !caster.cast_ordered());
+    caster.banding = false;
+    assert!(matches!(
+        caster.pursue(&walking(at(90.0, 120.0), true), || true, &mut rng),
+        Some(Pursues::Steers { .. })
+    ));
+    assert_eq!((caster.comes, caster.mirrors), (2, ORDER_GIVEN));
+    assert!(caster.cast_ordered());
+}
+
+#[test]
 fn the_steps_counters_steer_a_creature_to_its_bands_middle_then_strike_at_once() {
     // docs/re/fight.md, "Stepping off its target": a goblin's band 115 to 145 about its reach
     // of 130 from a hero of the size 130 at the origin.
@@ -6087,18 +6120,26 @@ fn a_melee_creature_without_a_line_to_the_hero_comes_on_along_a_way_or_gives_up(
     let hero = at(500.0, 0.0);
     // One search, of a way to the hero's own place: along one it comes on.
     let mut coming = goblin();
+    (coming.comes, coming.mirrors) = (3, 2);
     let mut tries = Vec::new();
-    let blocked = coming.blocked(hero, |to| {
+    let blocked = coming.blocked(hero, true, |to| {
         tries.push(to);
         true
     });
     assert_eq!(blocked, Blocked::ComesOn);
     assert!(coming.fighting && tries == [hero]);
+    // Standing, the way found takes the sub-state 0, which clears the step's counters
+    // (`0x4E4921`); moving, they stay.
+    assert_eq!((coming.comes, coming.mirrors), (0, 0));
+    let mut moving = goblin();
+    (moving.comes, moving.mirrors) = (3, 2);
+    assert_eq!(moving.blocked(hero, false, |_| true), Blocked::ComesOn);
+    assert_eq!((moving.comes, moving.mirrors), (3, 2));
     // No way to its own place, a cell beside it reached or not: it leaves the fight, a goblin
     // that goes for doors too, and seeks none.
     let mut stuck = goblin();
     assert!(stuck.seeks_doors());
-    assert_eq!(stuck.blocked(hero, |to| to != hero), Blocked::GivesUp);
+    assert_eq!(stuck.blocked(hero, true, |to| to != hero), Blocked::GivesUp);
     assert!(!stuck.fighting && !stuck.to_door());
 }
 
@@ -8848,6 +8889,54 @@ fn the_black_magician_10_stands_after_its_turn_and_its_blink() {
     assert_eq!(mage.stands, casts::BLINKER_STANDS);
 }
 
+/// The black magician 10 past its blink's far reach walks into its band, to the point at
+/// [`casts::BAND_POINT`] from its target towards it, marking the step's counter `+0x12B` a band's
+/// walk; at that reach, or at its last move, it decides as nearer (#4583).
+#[test]
+fn the_black_magician_10_past_its_far_reach_walks_into_its_band_until_its_last_move() {
+    use crate::spawning::Script;
+    let cast = CastSight {
+        at_hero: false,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let mut mage = fighting(271);
+    assert_eq!(
+        mage.cast(
+            &hornets_sight(400.0, false),
+            &cast,
+            || true,
+            &mut Script::new(vec![])
+        ),
+        Some(Pursues::KeepsBand(at(400.0 - casts::BAND_POINT, 0.0)))
+    );
+    assert_eq!((mage.comes, mage.mirrors), (1, BAND_WALKED));
+    assert!(mage.banding);
+    // At the far reach itself, its coin turns it.
+    let mut mage = fighting(271);
+    assert_eq!(
+        mage.cast(
+            &hornets_sight(casts::BLINKER_FAR, false),
+            &cast,
+            || true,
+            &mut Script::new(vec![1])
+        ),
+        Some(Pursues::Faces)
+    );
+    // Its last move walks no more.
+    let mut mage = fighting(271);
+    mage.comes = casts::BAND_MOVES - 1;
+    assert_eq!(
+        mage.cast(
+            &hornets_sight(400.0, false),
+            &cast,
+            || true,
+            &mut Script::new(vec![1])
+        ),
+        Some(Pursues::Faces)
+    );
+    assert_eq!(mage.mirrors, 0);
+}
+
 /// A magician whose band's walk orders none, Anducar's demon between 300 and 800 from its target,
 /// stands two ticks and decides at the third; a decision past its band puts its moves back to 0
 /// where it does not walk, and keeps them where it walks (#4496).
@@ -8865,7 +8954,7 @@ fn a_magician_whose_bands_walk_orders_none_stands_two_ticks_and_then_decides() {
         demon.cast(&far, &cast, || true, &mut rolls),
         Some(Pursues::Faces)
     );
-    assert_eq!((demon.band_waits, demon.band_moves), (casts::BAND_WAITS, 1));
+    assert_eq!((demon.band_waits, demon.comes), (casts::BAND_WAITS, 1));
     assert!(!demon.banding);
     for _ in 0..casts::BAND_WAITS {
         assert_eq!(
@@ -8874,18 +8963,15 @@ fn a_magician_whose_bands_walk_orders_none_stands_two_ticks_and_then_decides() {
         );
     }
     // The two ticks count no move and draw no roll; the third decides, its band again.
-    assert_eq!(
-        (demon.band_waits, demon.band_moves, rolls.taken()),
-        (0, 1, 0)
-    );
+    assert_eq!((demon.band_waits, demon.comes, rolls.taken()), (0, 1, 0));
     demon.cast(&far, &cast, || true, &mut rolls);
-    assert_eq!((demon.band_waits, demon.band_moves), (casts::BAND_WAITS, 2));
+    assert_eq!((demon.band_waits, demon.comes), (casts::BAND_WAITS, 2));
     // Out of its band's entry and standing, its moves go back to 0; walking, they stay.
     let near = hornets_sight(400.0, false);
     let mut mage = fighting(266);
-    mage.band_moves = 5;
+    mage.comes = 5;
     mage.cast(&near, &cast, || true, &mut Script::new(vec![2, 2, 2]));
-    assert_eq!(mage.band_moves, 0);
+    assert_eq!(mage.comes, 0);
     let walking = Pursuit {
         walk: Some(Walking {
             target: at(100.0, 0.0),
@@ -8894,9 +8980,9 @@ fn a_magician_whose_bands_walk_orders_none_stands_two_ticks_and_then_decides() {
         }),
         ..near
     };
-    mage.band_moves = 5;
+    mage.comes = 5;
     mage.cast(&walking, &cast, || true, &mut Script::new(vec![2, 2, 2]));
-    assert_eq!(mage.band_moves, 6);
+    assert_eq!(mage.comes, 6);
     // A cast's end clears the wait.
     demon.cast_ends();
     assert_eq!(demon.band_waits, 0);
@@ -8937,25 +9023,20 @@ fn a_walking_magician_of_the_mark_8_casts_nothing_until_its_walk_ends() {
         ..near
     };
     let mut mage = fighting(266);
-    mage.band_moves = 5;
+    mage.comes = 5;
     let mut rolls = Script::new(vec![0; 8]);
     assert_eq!(
         mage.cast(&walking, &cast, || true, &mut rolls),
         Some(Pursues::Faces)
     );
     assert_eq!(
-        (
-            rolls.taken(),
-            mage.band_moves,
-            mage.cast_ordered,
-            mage.stands
-        ),
+        (rolls.taken(), mage.comes, mage.cast_ordered(), mage.stands),
         (0, 6, false, 0)
     );
     // Standing, it decides on: its moves back to 0, its rolls drawn.
     let mut rolls = Script::new(vec![0; 8]);
     mage.cast(&near, &cast, || true, &mut rolls);
-    assert_eq!(mage.band_moves, 0);
+    assert_eq!(mage.comes, 0);
     assert!(rolls.taken() > 0);
 }
 
