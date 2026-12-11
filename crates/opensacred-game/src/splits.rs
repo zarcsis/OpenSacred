@@ -26,7 +26,7 @@ pub(crate) struct Split {
 /// cell of its point, at its level, of its side, split and fled, so that it neither splits nor
 /// flees nor is levelled at its first fight, with the struck one's items in their hands and
 /// worn with their values ([`Rearms::copying`]); the struck one marked split too; and the white
-/// sparks of both ([`opensacred_rules::particles::SPLIT_FLASH`]). Nothing where the struck one
+/// sparks of both ([`flash`]). Nothing where the struck one
 /// is gone or no creature is made.
 pub(crate) fn make(world: &mut World, split: Split) {
     let Some((creature, level, side, hostile, arms)) =
