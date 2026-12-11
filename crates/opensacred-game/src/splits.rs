@@ -26,7 +26,7 @@ pub(crate) struct Split {
 /// cell of its point, at its level, of its side, split and fled, so that it neither splits nor
 /// flees nor is levelled at its first fight, with the struck one's items in their hands and
 /// worn with their values ([`Rearms::copying`]); the struck one marked split too; and the white
-/// sparks of both ([`opensacred_rules::particles::SPLIT_FLASH`]). Nothing where the struck one
+/// sparks of both ([`flash`]). Nothing where the struck one
 /// is gone or no creature is made.
 pub(crate) fn make(world: &mut World, split: Split) {
     let Some((creature, level, side, hostile, arms)) =
@@ -94,7 +94,58 @@ pub(crate) fn make(world: &mut World, split: Split) {
     if let Some(mut mind) = world.get_mut::<Mind>(split.struck) {
         mind.split_off();
     }
-    for one in [split.struck, twin] {
-        crate::group_looks::flash(world, one, opensacred_rules::particles::SPLIT_FLASH);
+    flash(world, split.struck, split.at);
+}
+
+/// The split's white sparks at its two creatures (`0x56F530`, `0x56F5E1`): the struck one's
+/// figure where it stands, and that figure again at `at`, where its new one stands, which is of
+/// its type and has no place of its own until the frame's transforms are propagated.
+fn flash(world: &mut World, struck: Entity, at: Vec3) {
+    let colour = opensacred_rules::particles::SPLIT_FLASH;
+    crate::group_looks::flash(world, struck, colour);
+    crate::group_looks::figures_at(world, struck, &[[at.x, at.z]], colour);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_split_flashes_white_at_the_struck_creature_and_where_its_new_one_stands() {
+        let mut app = App::new();
+        app.add_plugins(crate::group_looks::GroupLooksPlugin);
+        let world = app.world_mut();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>();
+        // A creature just made stands at no place of its own yet.
+        let made = world.spawn(Transform::from_xyz(40.0, 2.0, 5.0)).id();
+        assert_eq!(
+            world.get::<GlobalTransform>(made),
+            Some(&GlobalTransform::IDENTITY)
+        );
+        let struck = world.spawn(GlobalTransform::from_xyz(10.0, 2.0, 5.0)).id();
+        flash(world, struck, Vec3::new(40.0, 2.0, 5.0));
+        let white = opensacred_rules::particles::generic_sparks(
+            &[],
+            opensacred_rules::particles::SPLIT_FLASH,
+            &mut opensacred_rules::spawning::Rng::of(0, 0, 0),
+        );
+        let mut bursts = world.query::<(&Transform, &crate::puffs::Unmade)>();
+        let mut places: Vec<Vec3> = bursts
+            .iter(world)
+            .map(|(at, unmade)| {
+                assert_eq!(unmade.burst().ramp, white.ramp);
+                assert_eq!(
+                    unmade.burst().particles.len(),
+                    opensacred_rules::particles::GENERIC_PARTICLES
+                );
+                at.translation
+            })
+            .collect();
+        places.sort_by(|a, b| a.x.total_cmp(&b.x));
+        assert_eq!(
+            places,
+            [Vec3::new(10.0, 2.0, 5.0), Vec3::new(40.0, 2.0, 5.0)]
+        );
     }
 }
