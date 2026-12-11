@@ -30,7 +30,7 @@ use crate::crowd::InTheWay;
 use crate::fight::{Health, Rank};
 use crate::frame::{Playing, Step};
 use crate::npcs::{Corpse, Dies, Npc, OnDeath, ScriptName, Talk, Trades};
-use crate::sfx::{DIES_IN_FLAMES, Of, Play, Roll, SPLASH};
+use crate::sfx::{DIES_IN_FLAMES, Of, Play, PlayAt, Roll, SPLASH};
 use crate::spawning::Rng;
 use crate::terrain::{Heights, Level};
 
@@ -650,6 +650,36 @@ fn burst(
     commands.entity(entity).insert(Destroyed(0.0));
 }
 
+/// Bursts a living creature of the type `creature` that stands at `at` on `level`, as a
+/// `DelNPC` of the tag `0x51` does (`0x4E8DA0(1, 2)` at `0x49809C`; docs/re/fight.md, "The
+/// senders of the event 9"): its cloud in its type's gib set's colour (809) and `CHAR_SPLASH`
+/// there, and under the violence its parts and its blood decal (`body_parts`). Its body is the
+/// caller's to take away, with no death.
+pub(crate) fn burst_living(world: &mut World, at: Vec3, creature: u32, level: Level) {
+    let set = world
+        .get_resource::<crate::blood_fountains::Gibs>()
+        .map_or(0, |gibs| gibs.of(creature));
+    debug!("undead: a {creature} bursts living at {at}");
+    world.write_message(crate::body_parts::Burst {
+        at,
+        level,
+        set,
+        parts: 2,
+    });
+    crate::puffs::spawn_in(
+        world,
+        particles::burst_cloud(particles::burst_colour(set)),
+        at,
+        None,
+    );
+    world.write_message(PlayAt {
+        sound: Of::Id(SPLASH),
+        point: at,
+        rate: (0.5, Roll::None),
+        factor: 1.0,
+    });
+}
+
 /// Hides the body of `entity` and leaves no corpse to raise (`+0x14` bit `0x10000000`, out of
 /// its sector's lists).
 pub(crate) fn gone(commands: &mut Commands, entity: Entity) {
@@ -817,6 +847,45 @@ impl Plugin for UndeadPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_living_creature_bursts_in_its_sets_cloud_with_its_parts_and_its_splash_where_it_stood() {
+        // Quest 11110's `QNPC_TBAUR`, of the type 131 and the gib set 3 (docs/re/fight.md, "The
+        // senders of the event 9").
+        let mut world = World::new();
+        world.init_resource::<Messages<crate::body_parts::Burst>>();
+        world.init_resource::<Messages<PlayAt>>();
+        world.insert_resource(crate::blood_fountains::Gibs::of_types([(131, 3)]));
+        let at = Vec3::new(10.0, 2.0, 30.0);
+        burst_living(&mut world, at, 131, None);
+        let parts: Vec<_> = world
+            .resource_mut::<Messages<crate::body_parts::Burst>>()
+            .drain()
+            .collect();
+        assert_eq!(
+            parts,
+            [crate::body_parts::Burst {
+                at,
+                level: None,
+                set: 3,
+                parts: 2,
+            }]
+        );
+        let sounds: Vec<_> = world.resource_mut::<Messages<PlayAt>>().drain().collect();
+        assert!(matches!(
+            sounds.as_slice(),
+            [PlayAt { sound: Of::Id(id), point, .. }] if *id == SPLASH && *point == at
+        ));
+        let clouds: Vec<_> = world
+            .query::<(&crate::puffs::Unmade, &Transform)>()
+            .iter(&world)
+            .map(|(cloud, place)| (cloud.burst().clone(), place.translation))
+            .collect();
+        assert_eq!(
+            clouds,
+            [(particles::burst_cloud(particles::burst_colour(3)), at)]
+        );
+    }
 
     #[test]
     fn a_skeletons_drain_takes_a_lower_killers_health_and_draws_its_beam_only_where_it_drains() {

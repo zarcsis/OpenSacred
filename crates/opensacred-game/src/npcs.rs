@@ -3139,6 +3139,18 @@ fn name_of(ops: &[opensacred_data::netscript::Operand]) -> Option<String> {
     })
 }
 
+/// The name that a `DelNPC` of the operands `ops` removes ([`name_of`]), and whether its tag
+/// [`REMOVES`] bursts its creature rather than removing it plainly (`0x497FC7`; docs/re/fight.md,
+/// "The senders of the event 9"). The original bursts the names after the tag; a script's call
+/// keeps no order between its markers and its names (`opensacred_data::luau::MARKS`), and the
+/// scripts' one such record has its tag before its one name.
+fn deleted(ops: &[opensacred_data::netscript::Operand]) -> Option<(String, bool)> {
+    let bursts = ops
+        .iter()
+        .any(|o| o.tag == REMOVES && o.value == Value::Marker);
+    name_of(ops).map(|name| (name, bursts))
+}
+
 /// The group of a `CreateNPC` of the operands `ops` (#669): its last tag [`GROUP`]'s number, if
 /// it is not 0, kept apart from the fills' packs, whose numbers stay below [`SCRIPT_GROUP`].
 fn script_group(ops: &[opensacred_data::netscript::Operand]) -> Option<u32> {
@@ -4133,8 +4145,14 @@ fn whither(
 enum Regrouped {
     /// A group's change ([`GroupState`]).
     Group(GroupState),
-    /// The creatures of a name removed (`DelNPC`, 55, `0x497F80`).
-    Removed(String),
+    /// The creatures of a name removed (`DelNPC`, 55, `0x497F80`), or burst where its tag
+    /// [`REMOVES`] says so ([`deleted`]).
+    Removed {
+        /// The name, lower case.
+        name: String,
+        /// Whether those in the world burst (`0x4E8DA0(1, 2)` at `0x49809C`).
+        bursts: bool,
+    },
 }
 
 /// The base attribute that a `SetCV` of the operands `ops` sets, and its value (`0x48DF30`;
@@ -11469,8 +11487,8 @@ impl Npcs {
                     }
                     Regrouped::Group(state)
                 }
-                DEL_NPC => match name_of(ops) {
-                    Some(name) => Regrouped::Removed(name),
+                DEL_NPC => match deleted(ops) {
+                    Some((name, bursts)) => Regrouped::Removed { name, bursts },
                     None => continue,
                 },
                 _ => continue,
@@ -11479,7 +11497,7 @@ impl Npcs {
                 let placement = &self.placements[index];
                 let member = match &change {
                     Regrouped::Group(state) => placement.group == state.group,
-                    Regrouped::Removed(name) => placement.name.as_ref() == Some(name),
+                    Regrouped::Removed { name, .. } => placement.name.as_ref() == Some(name),
                 };
                 if !member || later.contains(&index) {
                     continue;
@@ -11487,7 +11505,7 @@ impl Npcs {
                 // An object of the name is destroyed for good (`0x497F80`), its sector's later
                 // comings making it no more.
                 if placement.object {
-                    if matches!(change, Regrouped::Removed(_)) {
+                    if matches!(change, Regrouped::Removed { .. }) {
                         self.removed.insert(index);
                     }
                     continue;
@@ -14123,18 +14141,19 @@ pub(crate) fn script_records(
     let mut gone: HashSet<Entity> = HashSet::new();
     for change in npcs.regroup(&records, &born) {
         // A `DelNPC` takes an item of its name out of the hero's slots too (`0x497F80`, #3147).
-        if let Regrouped::Removed(name) = &change {
+        if let Regrouped::Removed { name, .. } = &change {
             let name = name.clone();
             commands.queue(move |world: &mut bevy::prelude::World| {
                 crate::pickup::take_named(world, &name);
             });
         }
-        for (entity, named, on_death, _, mind, way, health, _, _, called) in &mut creatures {
+        for (entity, named, on_death, transform, mind, way, health, _, _, called) in &mut creatures
+        {
             let member = match &change {
                 Regrouped::Group(state) => {
                     mind.as_ref().is_some_and(|mind| mind.group == state.group)
                 }
-                Regrouped::Removed(name) => named.is_some_and(|named| &named.0 == name),
+                Regrouped::Removed { name, .. } => named.is_some_and(|named| &named.0 == name),
             };
             if !member || gone.contains(&entity) {
                 continue;
@@ -14188,15 +14207,26 @@ pub(crate) fn script_records(
                 // Removed without a death, its function not run, nothing dropped: kept from
                 // coming back as it goes (`sdk_DESTROY(id, 1, 0, 1)`, `0x463A70`); a group's
                 // member in the soul's sparks, its figure taken before it goes (#2893), a
-                // `DelNPC`'s with none.
-                _ => {
+                // `DelNPC`'s with none, or burst where its tag says so.
+                (_, mind) => {
                     if let Some(mut health) = health {
                         health.current = 0;
                     }
-                    if matches!(&change, Regrouped::Group(state) if state.removes) {
-                        commands.queue(move |world: &mut bevy::prelude::World| {
-                            crate::group_looks::vanish(world, entity);
-                        });
+                    match &change {
+                        Regrouped::Group(state) if state.removes => {
+                            commands.queue(move |world: &mut bevy::prelude::World| {
+                                crate::group_looks::vanish(world, entity);
+                            });
+                        }
+                        Regrouped::Removed { bursts: true, .. } => {
+                            let at = transform.translation;
+                            let creature = mind.map_or(0, |mind| mind.creature);
+                            let level = way.and_then(|way| way.level);
+                            commands.queue(move |world: &mut bevy::prelude::World| {
+                                crate::undead::burst_living(world, at, creature, level);
+                            });
+                        }
+                        _ => {}
                     }
                     gone.insert(entity);
                     commands.entity(entity).despawn();
@@ -14223,14 +14253,17 @@ pub(crate) fn script_records(
                 if state.removes { "remove" } else { "set" },
                 state.group.map_or(0, |group| group & !SCRIPT_GROUP)
             ),
-            Regrouped::Removed(name) => {
+            Regrouped::Removed { name, bursts } => {
                 // The objects of the name too (`0x497F80`, #2758).
                 for (object, _) in objects.iter().filter(|(_, named)| named.0 == *name) {
                     if gone.insert(object) {
                         commands.entity(object).despawn();
                     }
                 }
-                bevy::log::info!("npcs: the scripts remove {name}");
+                bevy::log::info!(
+                    "npcs: the scripts {} {name}",
+                    if bursts { "burst" } else { "remove" }
+                );
             }
         }
     }
