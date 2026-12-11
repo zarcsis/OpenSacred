@@ -169,3 +169,52 @@ fn a_decision_of_the_sub_state_0_or_a_specials_order_spends_no_dodge() {
     );
     assert!(ghost.dodge_bit);
 }
+
+#[test]
+fn a_creature_of_no_dodgers_mark_neither_flips_nor_dodges() {
+    // A goblin, whose mark lacks the bit, two levels below its target.
+    assert_eq!(casts::mark(76) & DODGES_MARK, 0);
+    let sight = target_at(at(150.0, 40.0), 5);
+    let mut goblin = goblin();
+    goblin.level = 3;
+    let decided = after_strike(&mut goblin, &sight, vec![0; 8]);
+    assert!(
+        !matches!(decided, Some(Pursues::Dodges { .. })),
+        "{decided:?}"
+    );
+    assert!(!goblin.dodge_bit);
+    assert!(!goblin.ends_strike(1));
+    goblin.decides_special();
+    assert!(!goblin.dodge_bit);
+    // A dodger's special's order outside a decision of the sub-state 6 flips nothing.
+    let mut ghost = ghost();
+    ghost.decides_special();
+    assert!(!ghost.dodge_bit);
+}
+
+#[test]
+fn a_dodge_runs_off_along_its_line_from_the_target_and_a_crow_alone_takes_off() {
+    // The target at 100,100, the ghost 150 and 40 beyond it: `k` 1 and 5 along each axis.
+    let sight = Pursuit {
+        hero: at(100.0, 100.0),
+        ..target_at(at(250.0, 140.0), 5)
+    };
+    let mut dodger = ghost();
+    assert_eq!(
+        after_strike(&mut dodger, &sight, vec![0, 4]),
+        Some(Pursues::Dodges {
+            to: at(400.0, 340.0),
+            runs: true,
+        })
+    );
+    assert!(!dodger.flying);
+    // A crow given a dodger's mark, on the ground outside a dungeon, takes off (`0x4E0E83`).
+    let mut crow = ghost();
+    crow.creature = FLY_LOOP[0];
+    crow.phase = Some(DODGES_MARK);
+    assert!(matches!(
+        after_strike(&mut crow, &sight, vec![0, 0]),
+        Some(Pursues::Dodges { .. })
+    ));
+    assert!(crow.flying);
+}
