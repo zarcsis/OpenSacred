@@ -1438,8 +1438,12 @@ fn weigh(
         blow.share = rules.multi_shot_share(share, multi.whole);
     }
     blow.weapons = factor;
-    // Not followed (#4949): an Underworld hunter's strike at its hunted one times 1000
-    // (`0x56D06E`–`0x56D09F`).
+    // An Underworld hunter's strike at its hunted one, among the attacker's own factors.
+    if let (Some(hunter), Some(hunted)) = (striker.mind, struck.mind)
+        && opensacred_rules::minds::hunts(hunter.creature, hunted.creature)
+    {
+        blow.weapons *= opensacred_rules::minds::HUNTERS_STRIKE;
+    }
     // The Daemon's call of death multiplies the sum held at 1 (`Blow::doom`).
     if let Some(doom) = around.timed(hit.attacker, opensacred_rules::spells::DOOMED) {
         blow.doom = doom;

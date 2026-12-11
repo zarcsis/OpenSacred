@@ -187,6 +187,10 @@ pub fn hunts(hunter: u32, hunted: u32) -> bool {
     UNDERWORLD_HUNTERS.contains(&hunter) && UNDERWORLD_HUNTED.contains(&hunted)
 }
 
+/// The factor of a strike's sum where its attacker [`hunts`] its target, the float at `0x890B54`
+/// (`0x56D06E`–`0x56D09F`; docs/re/fight.md, "Health").
+pub const HUNTERS_STRIKE: f64 = 1000.0;
+
 /// The classes of `Creature.pak` of which each takes one of the other for its foe in one case of
 /// two among the hero's hostiles ([`underworld_foe`]): the dryads' and the guards'; and the reach
 /// of the first's look.
