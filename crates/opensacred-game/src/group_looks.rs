@@ -135,6 +135,18 @@ pub(crate) fn poison_glow(world: &mut World, bearer: Entity) {
     crate::puffs::spawn_in(world, particles::poison_glows(&points, size), at, None);
 }
 
+/// [`poison_glow`] at `bearer`, and at its horse where it rides (a poison's strike, `0x560872`,
+/// `0x560968`; the effect 62's blow of the poison's kind, `0x563A4B`, `0x563B36`).
+pub(crate) fn poison_glows(world: &mut World, bearer: Entity) {
+    let mount = world
+        .get::<crate::riding::Seat>(bearer)
+        .and_then(crate::riding::Seat::ridden);
+    poison_glow(world, bearer);
+    if let Some(mount) = mount {
+        poison_glow(world, mount);
+    }
+}
+
 /// The groups' sights' dice.
 pub struct GroupLooksPlugin;
 

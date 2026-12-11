@@ -560,11 +560,11 @@ fn bleed(
 /// fight.md, "The poison"). A dead or dying bearer's poisons end at once
 /// ([`Effects::poison_step`]), so that one raised or risen again bears none. Each strike makes the generic
 /// system's variant 6 at its bearer, green glows rising about its figure, and at the horse of a
-/// riding one (`0x560872`, `0x560968`; `group_looks::poison_glow`, #3081).
+/// riding one (`0x560872`, `0x560968`; `group_looks::poison_glows`, #3081).
 fn poison(
     mut commands: Commands,
     tick: Res<WorldTick>,
-    (mut hits, seats): (MessageWriter<fight::Hit>, Query<&crate::riding::Seat>),
+    mut hits: MessageWriter<fight::Hit>,
     mut creatures: Query<(
         Entity,
         &mut Effects,
@@ -586,12 +586,8 @@ fn poison(
         for (strike, source) in strikes {
             let attacker = source.unwrap_or(entity);
             debug!("effects: the poison of {attacker} strikes {entity} for {strike}");
-            let mount = seats.get(entity).ok().and_then(crate::riding::Seat::ridden);
             commands.queue(move |world: &mut World| {
-                crate::group_looks::poison_glow(world, entity);
-                if let Some(mount) = mount {
-                    crate::group_looks::poison_glow(world, mount);
-                }
+                crate::group_looks::poison_glows(world, entity);
             });
             hits.write(fight::Hit {
                 attacker,
