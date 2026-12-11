@@ -2135,6 +2135,68 @@ fn the_dark_elves_and_the_type_701_order_their_weapon_arts_by_their_rolls() {
 }
 
 #[test]
+fn a_boss_of_the_type_137_takes_701s_mark_and_its_special() {
+    use crate::spawning::Script;
+    // Elite, the hero's list of four, by which a keep-back turns to the hero.
+    let cast = CastSight {
+        elite: true,
+        listed: 4,
+        ..hornets_cast(0, (0, false), false)
+    };
+    let decide = |mind: &mut Mind, sight: &Pursuit, rolls: Vec<u32>| {
+        mind.cast(sight, &cast, || true, &mut Script::new(rolls))
+    };
+    let mut boss = fighting(casts::GENERIC_BOSS);
+    assert_eq!((boss.mark(), casts::own_mark(boss.creature)), (0, None));
+    let reach = reach_f32(boss.size(), SIZE);
+    let edge = Pursuit {
+        boss: true,
+        // Whole: its mark of 0 would keep back, 701's does not.
+        health: Some((100, 100)),
+        ..hornets_sight(reach + casts::SPECIAL_ARTS_REACH, false)
+    };
+    // At the specials' call it takes 701's mark, whose low byte's bit `0x80` turns those it
+    // strikes, and by a coin of 1 orders the `Hardhit` whatever the second roll.
+    assert_eq!(
+        decide(&mut boss, &edge, vec![1, 0]),
+        Some(Pursues::MakesArt {
+            art: casts::GENERIC_HARDHIT
+        })
+    );
+    assert_eq!(boss.mark(), casts::GENERIC_MARK);
+    assert_ne!(boss.mark() & 0x80, 0);
+    // By a coin of 0 the melee decides.
+    assert_eq!(decide(&mut boss, &edge, vec![0]), None);
+    // A champion of 137, and a boss of the heroes' class, keep their mark of 0 and keep back.
+    let champion = Pursuit {
+        boss: false,
+        ..edge
+    };
+    let mut plain = fighting(casts::GENERIC_BOSS);
+    assert_eq!(
+        decide(&mut plain, &champion, vec![0, 0]),
+        Some(Pursues::Faces)
+    );
+    let mut hero = fighting(casts::GENERIC_BOSS);
+    hero.class = HEROES_CLASS;
+    assert_eq!(decide(&mut hero, &edge, vec![0, 0]), Some(Pursues::Faces));
+    assert_eq!((plain.mark(), hero.mark()), (0, 0));
+    assert_eq!(
+        (plain.stands, hero.stands),
+        (casts::KEEP_PAUSE, casts::KEEP_PAUSE)
+    );
+    // 701 raised by the Vampiress takes its mark again at the next call.
+    let mut raised = fighting(casts::GENERIC_ARTIST);
+    raised.raised();
+    assert_eq!(raised.mark(), 0);
+    assert_eq!(
+        decide(&mut raised, &hornets_sight(1_000.0, false), vec![]),
+        None
+    );
+    assert_eq!(raised.mark(), casts::GENERIC_MARK);
+}
+
+#[test]
 fn the_underworlds_bosses_order_the_heroes_arts_by_their_rolls() {
     use crate::spawning::Script;
     let cast = hornets_cast(0, (0, false), false);

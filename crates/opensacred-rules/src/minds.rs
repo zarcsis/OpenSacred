@@ -2611,7 +2611,8 @@ impl Mind {
     /// ([`casts::mage_spell`]); else it stays facing its target ([`casts::mage_stays`]) or,
     /// standing, runs about it; the god and Anducar's copy fight hand to hand after some of their
     /// turns ([`casts::mage_turns`]).
-    /// A caster of a mark of its own decides by its mark ([`casts::own_mark`], #1855). The spiders
+    /// A caster of a mark of its own decides by its mark ([`casts::own_mark`], #1855), a boss of
+    /// [`casts::GENERIC_BOSS`] by [`casts::GENERIC_MARK`], given it at each call (#4428). The spiders
     /// 75 and 55 and the crab queen make their own as they come on, and a dragon breathes its fire
     /// so ([`casts::coming_on`], [`casts::approaches`]). Before any standing decision a boss or a
     /// champion of a mark of [`casts::KEEPS_BACK`], of a type of no cast too, may keep back
@@ -2628,7 +2629,16 @@ impl Mind {
         let dragon = casts::dragon(self.creature);
         let demon = casts::big_demon(self.creature);
         let mage = casts::mark_8(self.creature);
-        let own = casts::own_mark(self.creature);
+        // The specials give 701 and a boss of 137 its mark again at each call, but to the heroes'
+        // class (`0x4D4E88`–`0x4D4EBB`), so that the boss makes 701's special too.
+        let generic = self.creature == casts::GENERIC_ARTIST
+            || (self.creature == casts::GENERIC_BOSS && sight.boss);
+        if generic && self.class != HEROES_CLASS {
+            self.phase = Some(casts::GENERIC_MARK);
+        }
+        let own = casts::own_mark(self.creature).or_else(|| {
+            (self.mark() == casts::GENERIC_MARK).then_some(casts::OwnMark::GenericArts)
+        });
         let shot = casts::coming_on(self.creature);
         // A mark set to 0 takes the default, the keep-back aside (`0x4D51D8`–`0x4D51E0`).
         let caster = self.phase != Some(0)
