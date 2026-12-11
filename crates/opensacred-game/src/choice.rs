@@ -26,8 +26,8 @@
 //! brightens alone; the cursor lights it in its table's window (docs/re/equipment.md, "The
 //! choice of the hero's figures"; #1130).
 //!
-//! The mouse chooses a figure by pointing and clicking, the arrows choose the next or the one
-//! before, a key types the name, Enter starts the game and Esc goes back (`menu`). The cursor
+//! The mouse chooses a figure by pointing and clicking and starts its game by a double click,
+//! the arrows choose the next or the one before, a key types the name, Enter starts the game and Esc goes back (`menu`). The cursor
 //! resting on a figure makes it speak its class's introduction (#1128).
 //!
 //! Both choices stand their figures on the same eight pedestals, the table's places: the Ancaria
@@ -43,7 +43,7 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::ecs::system::EntityCommands;
 use bevy::image::{ImageLoaderSettings, ImageSampler};
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::picking::events::{PointerClick, PointerOut, PointerOver};
+use bevy::picking::events::{PointerClick, PointerOut, PointerOver, PointerPress};
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, TextureFormat};
@@ -700,8 +700,6 @@ fn step(chosen: Option<usize>, step: isize) -> usize {
 /// the Underworld's level, or of any level for the import, its name its own and the difficulties
 /// offered by those it won (`0x70CA30`). A free pedestal, or a hero below that level in the
 /// Underworld campaign's choice, is not chosen; the export takes any pedestal.
-// Not followed (#4798): a double click, whose second press starts the chosen figure's game or
-// runs the saved hero's action.
 fn choose(choice: &mut Choice, words: &Words, pedestal: usize) {
     let Some(stand) = choice.stand(pedestal).cloned() else {
         // The export takes a free pedestal too (seen).
@@ -727,6 +725,20 @@ fn choose(choice: &mut Choice, words: &Words, pedestal: usize) {
         Some(_) => return,
     }
     choice.chosen = Some(pedestal);
+}
+
+/// A double click's second press on the figure on `pedestal` (Windows' `WM_LBUTTONDBLCLK`,
+/// the mouse's event of the byte `+0x12`): it chooses the figure again and accepts as Start
+/// Game's press does, the export's Export in the export (`0x70EE60`, `0x70EC50`). A hero that
+/// the Underworld campaign's choice does not choose leaves the one chosen before, which starts
+/// (`0x70CA63`–`0x70CA83`).
+fn double_clicked(commands: &mut Commands, choice: &mut Choice, words: &Words, pedestal: usize) {
+    choose(choice, words, pedestal);
+    if choice.exporting {
+        commands.run_system_cached(export_chosen);
+    } else {
+        commands.run_system_cached(start);
+    }
 }
 
 /// Reads the figures from the client's table and the game's data as a choice's screen comes: the
@@ -1696,8 +1708,8 @@ fn about(centre: Vec2, size: Vec2) -> Rect {
     Rect::from_center_size(centre, size)
 }
 
-/// A pedestal's window, the cursor over it lighting the figure on `pedestal` and a click
-/// choosing it.
+/// A pedestal's window, the cursor over it lighting the figure on `pedestal`, a click choosing
+/// it and a double click starting its game ([`double_clicked`]).
 fn spotted(picture: &mut ChildSpawnerCommands, pedestal: usize, window: Rect) {
     picture
         .spawn((place(window),))
@@ -1713,6 +1725,19 @@ fn spotted(picture: &mut ChildSpawnerCommands, pedestal: usize, window: Rect) {
             move |click: On<PointerClick>, mut choice: ResMut<Choice>, words: Res<Words>| {
                 if click.button == PointerButton::Primary {
                     choose(&mut choice, &words, pedestal);
+                }
+            },
+        )
+        .observe(
+            move |press: On<PointerPress>,
+                  mut commands: Commands,
+                  mut choice: ResMut<Choice>,
+                  words: Res<Words>| {
+                // Windows takes the second press of two within its double click's time (500 ms
+                // by default, as picking's own interval) as a double click, and the third as a
+                // press again.
+                if press.button == PointerButton::Primary && press.count.is_multiple_of(2) {
+                    double_clicked(&mut commands, &mut choice, &words, pedestal);
                 }
             },
         );
