@@ -333,6 +333,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/npc_time.rs`: An NPC's clips at its time's factor
 - `crates/opensacred-game/src/npcs.rs`: The NPCs and objects that the scripts place
 - `crates/opensacred-game/src/npcs/tests/arming.rs`: Tests of how a creature is armed by the `MakeGroup` rules and by the general maker
+- `crates/opensacred-game/src/npcs/tests/hunting.rs`: Tests of what an Underworld hunter earns of its hunted one it kills
 - `crates/opensacred-game/src/npcs/tests/posing.rs`: Tests of how an NPC's model waits
 - `crates/opensacred-game/src/npcs/tests/standing.rs`: Tests of how an NPC stands again
 - `crates/opensacred-game/src/options.rs`: The options window
@@ -500,7 +501,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/magic.rs`: The item maker's magic bonus
 - `crates/opensacred-rules/src/fight/rare.rs`: The values of a strike's rare effects on its whole damage
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
-- `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of what a creature earns of a player's hero it kills
+- `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid

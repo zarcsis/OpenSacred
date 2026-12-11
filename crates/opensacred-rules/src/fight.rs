@@ -529,9 +529,12 @@ pub const HERO_KILLERS_CLASS: u8 = 10;
 /// The fixed amount's part by which the experience of its level's span is divided
 /// (`0x57D9A4`–`0x57D9B3`).
 const HERO_KILL_SHARE: u64 = 3;
-/// The fixed amount's least, added to its share of the span (`0x57D93D`–`0x57D9C5`).
-const HERO_KILL_LEAST: u64 = 500;
-/// The marks of its flags word (`+0x1F4`) by which a killer earns no fixed amount
+/// The hunted one's fixed amount's part (`0x57DA15`).
+const HUNT_KILL_SHARE: u64 = 4;
+/// The fixed amounts' least, added to their share of the span (`0x57D93D`–`0x57D9C5`,
+/// `0x57D9C8`–`0x57DA27`).
+const FIXED_KILL_LEAST: u64 = 500;
+/// The marks of its flags word (`+0x1F4`) by which a killer, or its victim, gives no fixed amount
 /// (`0x57D8A1`–`0x57D8C5`): a raised one's ([`crate::casts::RAISED`]) and a follower's
 /// ([`crate::minds::FOLLOWS`], [`crate::minds::ESCORTED`]).
 const UNPAID_MARKS: u32 = crate::casts::RAISED | crate::minds::FOLLOWS | crate::minds::ESCORTED;
@@ -550,12 +553,43 @@ pub fn hero_killers_experience(
     if class != HERO_KILLERS_CLASS {
         return 0;
     }
-    if flags & UNPAID_MARKS != 0 || follows || !foe {
+    if !paid(flags, follows) || !foe {
         return 1;
     }
-    let span = (level_end(level) - level_start(level)) / HERO_KILL_SHARE;
+    fixed_amount(level, HERO_KILL_SHARE, difficulty)
+}
+
+/// What a creature of type `killer` of level `level` earns of one of type `victim` it kills
+/// (`0x57D860`; docs/re/fight.md, "The hero's levels"): a killer of
+/// [`crate::minds::UNDERWORLD_HUNTERS`] of a victim of [`crate::minds::UNDERWORLD_HUNTED`]
+/// `⌊(X(L) − X(L − 1))/4⌋·(d + 1) + 500`, with none of a kill's factors (`0x57D90A`–`0x57D937`,
+/// `0x57D9C8`–`0x57DA27`), where both pass the gates of their flags words `flags` and masters
+/// `follows` and the victim takes the killer, alive, for a foe (`foe`); none for the kill's
+/// reckoning ([`experience_with`]) otherwise.
+pub fn hunters_experience(
+    (killer, level, flags, follows): (u32, u32, u32, bool),
+    (victim, victim_flags, victim_follows): (u32, u32, bool),
+    foe: bool,
+    difficulty: Difficulty,
+) -> Option<u32> {
+    let hunts = crate::minds::hunts(killer, victim);
+    (hunts && paid(flags, follows) && paid(victim_flags, victim_follows) && foe)
+        .then(|| fixed_amount(level, HUNT_KILL_SHARE, difficulty))
+}
+
+/// Whether a creature of the flags word `flags`, with a master or not (`follows`), passes the
+/// fixed amounts' gate (`0x57D8A1`–`0x57D8C5`, `0x57D8CB`–`0x57D8F6`): none of [`UNPAID_MARKS`]
+/// and no master.
+fn paid(flags: u32, follows: bool) -> bool {
+    flags & UNPAID_MARKS == 0 && !follows
+}
+
+/// A fixed amount of a killer of level `level`: its level's span of experience divided by
+/// `share` in whole numbers, times the difficulty's index and 1, and [`FIXED_KILL_LEAST`].
+fn fixed_amount(level: u32, share: u64, difficulty: Difficulty) -> u32 {
+    let span = (level_end(level) - level_start(level)) / share;
     let times = u64::try_from(difficulty.index()).unwrap_or(0) + 1;
-    u32::try_from(span * times + HERO_KILL_LEAST).unwrap_or(u32::MAX)
+    u32::try_from(span * times + FIXED_KILL_LEAST).unwrap_or(u32::MAX)
 }
 
 impl Rules {
