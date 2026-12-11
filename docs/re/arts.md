@@ -607,6 +607,8 @@ Read 2026-11-03 for #1895 (**confirmed** by code and **seen** in the running ori
 ## An art in a strike
 
 The order to make an art (`0x4FD0F0`, `KiSpMove`) tests its launch type (`0x51D840`), walks to within its distance `+0x48` of the target and takes the class's action of the arts from `0x95583C` (the same at `0x956C48`): the Seraphim 9, the Gladiator 8, the Mage 12, the Dark Elf 10, the Wood Elf 11, the Vampiress 13, the Dwarf 14, the Daemon 15; the art in use is the creature's `+0x120`.
+At its first run (the sub-state 0), once the launch test passes, it writes the art's objects' count (`0x4D2350`, "The spells' cast" below) to `+0x25D` and reserves as many ids into `+0x263` (`0x4FE0EC`–`0x4FE144`), before any walk to its distance: 1 for 1018, 0 for every other art of 1000 or more (**confirmed** by code).
+The dryads' mark `0x20E` and a few of the heroes' arts under a key skip that test (`0x4FD20C`–`0x4FD358`), and an order that it refuses writes nothing (`0x4FD488`–`0x4FD4AB`).
 The classes' executors: the Gladiator's `0x4FF0B0`, the Seraphim's `0x5038F0`, the Dark Elf's `0x506770`, the Wood Elf's `0x50AC00`, the arts 1000 to 1002 `0x50CD10`, the Vampiress's `0x50E6C0`, the Dwarf's `0x514790`, the Daemon's `0x5192E0`, the spells' `0x522480`; a shot, an art's with a bow among them, is the action 5's `0x4DCB80` (docs/re/fight.md).
 `0x5481F0`, on a creature of `+0x200` bit `0x40` (docs/re/motions.md), struck while it stands idle and unheld (the strike's handler at `0x535B9C`, past its test of `+0x200` bit `0x10`) or at the hero's look against one of the hero's two nearest hostiles (`0x547070` at `0x548048` and `0x54805B`, not read further), picks an art of the class of the event's `+0x10` from a table of 20 rows of 8 columns by their weights, a roll out of 301, and orders it (`0x105`) on the creature for a launch type 2, else on the local player's hero (`0xAD3CE0`); in `w` cases of `w + 1` (`w` 2, 4 or 8 by the class) it posts the event `0x100` instead (read 2026-10-23, #510).
 
@@ -2278,9 +2280,25 @@ Read 2026-10-25 (#672); **confirmed** by code unless marked otherwise.
 A creature's spell is an action of its own (`0x51D150`), whose order the creature keeps from `+0x154`: its target's id, the sector's word (`+0x158`), the point's x and y (`+0x15C`, `+0x160`) and floor (`+0x168`), a flag that ends it (`+0x16C`) and the spell (`+0x174`, 1 to 72).
 
 - **The start.** The action reserves its objects' ids, as many as `0x4D2350` gives for the spell and at most 20 (from `+0x263`), and starts the cast (`0x51E110`); a cast that does not start aborts the action.
+  It writes that count to `+0x25D` first (`0x51D1C0`, `0x51D1F3`), so that a cast refused at its start leaves it there too (docs/re/fight.md, "Melee: the AI's state 4", the dodge's word).
+  A spell `+0x174` below 1 or above 72 stops the creature at any run of the action instead (`0x51D184`–`0x51D190`, `0x54E6D0(1, 0)` at `0x51D77A`), writing no count.
   The cast tests the launch type (`0x51D840`, below) for the local player's hero and refuses on failure, writes the spell to `+0x1FD`, and plays the spell's clip (`0x593320`), blended in over 0.2 at the rate of the stats' `+0x3E` over 100 (1.2 for most creatures).
   For the fireball (5) it first turns the caster to its target's place, or to the order's point without a target, makes one object 791 and plays the sound 2000; for the stone skin (2) it plays the sound 2013 at the caster and for the healing (7) the sound 2086 at the target, and neither turns the caster, nor does the regeneration (32).
   The object 791 is only a sight: its event (kind 23) puts a particle system of the cast on one of the caster's hands (the bone 21 of `+0x38`, the left), of the style 9 for the fireball, 12 for a caster of the `Creature.pak` class 5, the style at the event's `+0x3C` (docs/re/effects.md, "The casts' sights", read 2026-11-05).
+- **The objects' count** (`0x4D2350`, a `__cdecl` of the id alone; **confirmed** by code): it reads nothing but the id, so that a spell's count never varies with its caster, level or effects.
+  An id of 1000 or more gives 1 for 1018 and 0 for any other; 1 to 72 their count by the jump table `0x4D239C`; 0 and 73 to 999 the default 20.
+  Its callers: the cast's start (`0x51D1B5`), a weapon art's order in the AI's state 11 (`0x4FE10B`, "An art in a strike" above) and an object's handler `0x5B2600`, which asks it for the spell 33 (`0x5B47E5`).
+
+  | Count | Spells |
+  |---|---|
+  | 0 | 4, 25, 27, 28 |
+  | 1 | 2, 3, 6 to 8, 12, 13, 15, 17 to 24, 30 to 32, 38, 42, 52, 53, 55 to 60, 64 |
+  | 2 | 1, 37, 63 |
+  | 3 | 5 |
+  | 5 | 11 |
+  | 9 | 16, 35 |
+  | 20 | 9, 10, 14, 26, 29, 33, 34, 36, 39 to 41, 43 to 51, 54, 61, 62, 65 to 72 |
+
 - **The cast's turn** (read 2026-12-02 for #4043 over every case of the cast's switch, its jump table at `0x521C34`; **confirmed** by code, the Mage's 33 **seen** by the maintainer to turn him).
   The fireball is not alone: the cases of 27 spells turn the caster, each in its own case and so before the clip, which the cast plays after its switch, at once and with no clip of a turn, by the vector on the ground from the caster's place (`+0x1C`, `+0x20`) at the cast's start.
   On foot `0x44DD90` makes it the facing and the model's direction ("The maker's turn" above); on horseback `0x4DBC10` turns the mount by the vector as it is, not turned as the weapon arts' `0x4DBAD0` turns it, in the spell's case or in the turn of the mount that several cases share (`0x5219F6`, `0x4DBC10` at `0x521A04`).

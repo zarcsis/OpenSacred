@@ -218,3 +218,229 @@ fn a_dodge_runs_off_along_its_line_from_the_target_and_a_crow_alone_takes_off() 
     ));
     assert!(crow.flying);
 }
+
+#[test]
+fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
+    let sight = target_at(at(150.0, 40.0), 5);
+    let dodge = Some(Pursues::Dodges {
+        to: at(300.0, 240.0),
+        runs: true,
+    });
+    // Its first decision of the sub-state 6 dodges before any special is asked; a special's
+    // order or a pursuit after it flips the bit no more.
+    let mut ghost = ghost();
+    assert!(!ghost.ends_strike(1));
+    assert_eq!(ghost.takes_up(), TakeUp::Waits);
+    assert_eq!(ghost.takes_up(), TakeUp::Decides);
+    assert_eq!(
+        ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        dodge
+    );
+    assert!(ghost.dodge_bit);
+    ghost.decides_special();
+    assert!(ghost.dodge_bit);
+    // Its second flips the bit back, dodges not, and leaves the decision to the specials and
+    // the pursuit, which flip it no more.
+    assert!(!ghost.ends_strike(1));
+    assert_eq!(
+        ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        None
+    );
+    assert!(!ghost.dodge_bit);
+    ghost.decides_special();
+    let decided = ghost.pursue(&sight, || true, &mut Script::new(vec![1; 4]));
+    assert!(
+        !matches!(decided, Some(Pursues::Dodges { .. })),
+        "{decided:?}"
+    );
+    assert!(!ghost.dodge_bit);
+    // A decision of the sub-state 0 is not its to take.
+    assert_eq!(
+        ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        None
+    );
+    assert!(!ghost.dodge_bit);
+}
+
+#[test]
+fn a_dodgers_decision_that_takes_its_bow_again_or_stands_off_is_left_to_its_pursuit() {
+    let sight = target_at(at(150.0, 40.0), 5);
+    let held = Pursuit {
+        held: Some(0),
+        ..sight
+    };
+    let mut ghost = ghost();
+    assert!(!ghost.ends_strike(1));
+    assert_eq!(
+        ghost.dodges_first(&held, &mut Script::new(vec![0, 4])),
+        None
+    );
+    assert!(!ghost.dodge_bit);
+    // The pursuit then flips it as before, and dodges.
+    assert_eq!(
+        ghost.pursue(&sight, || true, &mut Script::new(vec![0, 4])),
+        Some(Pursues::Dodges {
+            to: at(300.0, 240.0),
+            runs: true,
+        })
+    );
+    assert!(ghost.dodge_bit);
+}
+
+#[test]
+fn an_odd_count_written_lets_a_dodger_dodge_at_its_second_decision_an_even_one_at_its_first() {
+    let sight = target_at(at(150.0, 40.0), 5);
+    let dodges = |ghost: &mut Mind| {
+        assert!(!ghost.ends_strike(1));
+        matches!(
+            ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+            Some(Pursues::Dodges { .. })
+        )
+    };
+    // A shot's one arrow, or a spell of an odd count.
+    let mut ghost = ghost();
+    ghost.counts(1);
+    assert!(!dodges(&mut ghost));
+    assert!(dodges(&mut ghost));
+    // An art's count of 0, after a dodge that left the bit set.
+    ghost.counts(0);
+    assert!(dodges(&mut ghost));
+    ghost.counts(2);
+    assert!(dodges(&mut ghost));
+}
+
+#[test]
+fn a_spells_cast_writes_its_count_an_art_only_launched_and_a_melees_object_nothing() {
+    let mut ghost = ghost();
+    // The lightning's 1, odd, refused at its start or not.
+    ghost.orders(crate::spells::LIGHTNING, false);
+    assert!(ghost.dodge_bit);
+    // An art that its launch test refused writes nothing; launched, 1067 writes 0, 1018 1.
+    ghost.orders(1067, false);
+    assert!(ghost.dodge_bit);
+    ghost.orders(1067, true);
+    assert!(!ghost.dodge_bit);
+    ghost.orders(1018, true);
+    assert!(ghost.dodge_bit);
+    ghost.orders(1000, true);
+    assert!(!ghost.dodge_bit);
+    // The guard's fire's 20, even, and the last spell's.
+    ghost.orders(crate::spells::LIGHTNING, true);
+    ghost.orders(casts::GUARDS_FIRE, true);
+    assert!(!ghost.dodge_bit);
+    ghost.orders(crate::spells::LIGHTNING, true);
+    ghost.orders(72, true);
+    assert!(!ghost.dodge_bit);
+    // A flower's spit, a shot as it comes on and the ids about them write nothing.
+    ghost.counts(1);
+    for id in [0, 73, casts::SPIT, casts::SPIDER_SHOT, 999] {
+        ghost.orders(id, true);
+        assert!(ghost.dodge_bit, "{id}");
+    }
+}
+
+/// Anducar's guard (the type 184, of a dodger's mark) of the level 3, fighting.
+fn guard() -> Mind {
+    let mut guard = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (184, 11));
+    guard.fighting = true;
+    guard.level = 3;
+    guard
+}
+
+/// What a caster sees beyond its pursuit, of which its stand asks nothing.
+fn cast_sight() -> CastSight {
+    CastSight {
+        ranged_target: false,
+        now: 100.0,
+        at_hero: false,
+        target_level: 5,
+        held: false,
+        uncaged: false,
+        elite: false,
+        hostiles: 0,
+        crowded: false,
+        nearest: true,
+        scripted: 0,
+        hero_low: false,
+        followers: 0,
+        friends: (false, false),
+        id: 0,
+        hornets: (0, false),
+        hornet_lives: false,
+        listed: 0,
+        difficulty: Difficulty::Bronze,
+        fetzer: None,
+        stare: None,
+        group_strike: None,
+        striker: None,
+        armed: false,
+        leap: None,
+        group: GroupSight::default(),
+        target_led: false,
+        target_idle: false,
+    }
+}
+
+#[test]
+fn the_guards_stand_flips_not_its_bit_and_leaves_its_decision_of_the_sub_state_6_to_the_next() {
+    assert_ne!(casts::mark(184) & DODGES_MARK, 0);
+    let sight = target_at(at(150.0, 40.0), 5);
+    let cast = cast_sight();
+    let mut guard = guard();
+    // After its run, its decisions of the sub-state 6 stand: none dodges, flips its bit or
+    // spends the sub-state.
+    guard.stands = casts::MAGE_RUN_STANDS;
+    assert!(!guard.ends_strike(1));
+    assert_eq!(guard.takes_up(), TakeUp::Waits);
+    assert_eq!(guard.takes_up(), TakeUp::Decides);
+    for left in (0..casts::MAGE_RUN_STANDS).rev() {
+        assert_eq!(
+            guard.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+            None
+        );
+        assert_eq!(
+            guard.cast(&sight, &cast, || true, &mut Script::new(vec![])),
+            Some(Pursues::Faces)
+        );
+        guard.decides_special();
+        assert_eq!(guard.stands, left);
+        assert!(!guard.dodge_bit && guard.sixth);
+    }
+    // The decision after its stand flips the bit and dodges.
+    assert_eq!(
+        guard.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        Some(Pursues::Dodges {
+            to: at(300.0, 240.0),
+            runs: true,
+        })
+    );
+    assert!(guard.dodge_bit && !guard.sixth);
+}
+
+#[test]
+fn the_guards_run_leaves_its_melee_in_the_sub_state_6_as_it_ends() {
+    let plain = hornets_cast(0, (0, false), false);
+    // No hold, no cast, no stay, its run at 90°, then its last roll.
+    let run = |distance: f32, last: u32| {
+        let mut guard = anducars_guard(None);
+        let decided = guard.cast(
+            &hornets_sight(distance, false),
+            &plain,
+            || true,
+            &mut Script::new(vec![0, 0, 1, 90, last]),
+        );
+        guard.decides_special();
+        guard.walk_goes_on(true);
+        assert!(!guard.sixth);
+        guard.walk_goes_on(false);
+        (decided, guard.sixth)
+    };
+    let (decided, sixth) = run(600.0, 5);
+    assert!(matches!(decided, Some(Pursues::Strolls(..))) && sixth);
+    // The last roll's 0 lets its run go on within the band's far bound.
+    let (decided, sixth) = run(270.0, 0);
+    assert!(matches!(decided, Some(Pursues::Strolls(..))) && sixth);
+    // Beyond, it takes the band's walk instead, which leaves it not there.
+    let (decided, sixth) = run(600.0, 0);
+    assert!(matches!(decided, Some(Pursues::KeepsBand(..))) && !sixth);
+}
