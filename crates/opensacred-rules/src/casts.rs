@@ -576,7 +576,7 @@ const MARKS: &[(std::ops::RangeInclusive<u32>, u16)] = &[
     (693..=693, 0x8),
     (697..=697, 0x8),
     (700..=700, 0x8),
-    (701..=701, 0x1FE),
+    (701..=701, GENERIC_MARK),
 ];
 
 /// The mark of a creature of type `creature` (`0x43C540`), 0 for none.
@@ -935,8 +935,8 @@ pub enum OwnMark {
     /// by a roll of three and their deadline passed, the Dark Elf's kick, `Attacke` or traps
     /// ([`dark_elves_art`], `0x4D7FBA`, #4450).
     DarkElves,
-    /// The type 701 of `0x1FE`: near its target, by a coin, the generic `Hardhit` or `Attacke`
-    /// ([`generic_art`], `0x4D78E7`, #4450).
+    /// The type 701 and a boss of [`GENERIC_BOSS`], of [`GENERIC_MARK`]: near its target, by a
+    /// coin, the generic `Hardhit` or `Attacke` ([`generic_art`], `0x4D78E7`, #4450, #4428).
     GenericArts,
     /// The spider 71 of `0x40`, the Wood Elf's spider arrow's: within twice its reach it leaps at
     /// its target ([`spider_leap`], `0x4D7660`, #4686).
@@ -1082,6 +1082,11 @@ pub const GENERIC_ATTACKE: u16 = 1002;
 /// The type 701 ([`OwnMark::GenericArts`]), whose [`GENERIC_ATTACKE`] turns it off its target
 /// ([`art_turn`]).
 pub const GENERIC_ARTIST: u32 = 701;
+/// The mark of [`GENERIC_ARTIST`] (`0x43C540`), which the specials give again at each call to it
+/// and to a boss of [`GENERIC_BOSS`] (`0x4D4E88`–`0x4D4EBB`).
+pub const GENERIC_MARK: u16 = 0x1FE;
+/// The type whose boss takes [`GENERIC_MARK`] from the specials and so 701's own special.
+pub const GENERIC_BOSS: u32 = 137;
 
 /// The angle in radians by which [`GENERIC_ARTIST`]'s [`GENERIC_ATTACKE`] turns the line from it
 /// to its target as the art starts, a positive one clockwise on the screen, as a rider's strike
@@ -1121,7 +1126,7 @@ pub fn dark_elves_art(first: u32, then: u32) -> u16 {
 /// a boss of 137 the `Hardhit` [`GENERIC_HARDHIT`] always, the type 701 by `coin`, an `R(0, 1)`,
 /// the `Hardhit` of 1 and the `Attacke` [`GENERIC_ATTACKE`] of 0.
 pub fn generic_art(creature: u32, coin: u32) -> u16 {
-    if creature == 137 || coin == 1 {
+    if creature == GENERIC_BOSS || coin == 1 {
         GENERIC_HARDHIT
     } else {
         GENERIC_ATTACKE
