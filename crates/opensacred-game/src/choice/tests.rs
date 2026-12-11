@@ -552,3 +552,50 @@ fn the_export_runs_over_the_game_its_back_returns_to_it_and_esc_to_the_menu() {
         (Exporting::Hidden, crate::pause::Play::Paused)
     );
 }
+
+#[test]
+fn a_double_click_starts_its_figures_game_and_on_a_hero_not_chosen_the_one_chosen() {
+    use bevy::ecs::system::RunSystemOnce;
+    let started = |stands: Vec<(usize, Stand)>, chosen: Option<usize>, pedestal: usize| {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin))
+            .init_state::<AppState>()
+            .init_resource::<Request>()
+            .init_resource::<Words>();
+        let mut choice = Choice::default();
+        for (at, stand) in stands {
+            choice.stands[at] = Some(stand);
+        }
+        choice.chosen = chosen;
+        app.insert_resource(choice);
+        app.world_mut()
+            .run_system_once(
+                move |mut commands: Commands, mut choice: ResMut<Choice>, words: Res<Words>| {
+                    double_clicked(&mut commands, &mut choice, &words, pedestal);
+                },
+            )
+            .unwrap();
+        app.update();
+        let state = *app.world().resource::<State<AppState>>().get();
+        (state == AppState::Loading).then(|| app.world().resource::<Request>().0.clone())
+    };
+    let class = |class| Stand { class, saved: None };
+    let saved = |level, slot| Stand {
+        class: Class::Dwarf,
+        saved: Some(Saved {
+            name: "Hero".into(),
+            level,
+            highest: 0,
+            slot,
+        }),
+    };
+    // A class's figure, none chosen before, starts its game.
+    let request = started(vec![(3, class(Class::Mage))], None, 3).unwrap();
+    assert_eq!(request.class, Some(Class::Mage));
+    // A free pedestal starts nothing.
+    assert!(started(vec![], None, 3).is_none());
+    // A hero below the Underworld's level is not chosen, and the hero chosen before starts.
+    let heroes = vec![(6, saved(UNDERWORLD_LEVEL, 6)), (0, saved(24, 0))];
+    let request = started(heroes, Some(6), 0).unwrap();
+    assert_eq!(request.chosen, Some(6));
+}
