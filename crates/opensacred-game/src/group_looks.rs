@@ -7,7 +7,9 @@
 //! (`0x49F172`, `0x49F276`), red as it turns hostile and near white as it turns peaceful
 //! (`opensacred_rules::minds::grouped_flash`), as an undead goblin burns away (`puffs`). Each
 //! takes the member's figure as the record runs, before the member goes. The flash serves the
-//! black magician 271's blink too, its pale green sparks where it stood (`0x4D72E8`, #2898).
+//! black magician 271's blink too, its pale green sparks where it stood (`0x4D72E8`, #2898), and
+//! the generic system's variant 9, a dark smoke, veils the Vampiress's night form as the sun burns
+//! it (`dark_smoke`, `0x560CD4`).
 
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
@@ -145,6 +147,28 @@ pub(crate) fn poison_glows(world: &mut World, bearer: Entity) {
     if let Some(mount) = mount {
         poison_glow(world, mount);
     }
+}
+
+/// `bearer`'s dark smoke, the generic system's variant 9 at its figure
+/// (`particles::dark_smoke`): the Vampiress's night form burnt by the sun (`0x560CD4`), standing
+/// where it was made.
+pub(crate) fn dark_smoke(world: &mut World, bearer: Entity) {
+    let Some((at, points)) = figure(world, bearer) else {
+        return;
+    };
+    let mut points: Vec<[f32; 3]> = points
+        .into_iter()
+        .map(|point| crate::puffs::local(point, at))
+        .collect();
+    if points.is_empty() {
+        points.push([0.0; 3]);
+    }
+    let Some(mut dice) = world.get_resource_mut::<Dice>() else {
+        return;
+    };
+    let burst = particles::dark_smoke(&points, &mut dice.0);
+    debug!("group looks: {bearer} smokes darkly");
+    crate::puffs::spawn_in(world, burst, at, None);
 }
 
 /// The groups' sights' dice.

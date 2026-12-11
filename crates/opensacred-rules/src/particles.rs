@@ -2149,6 +2149,65 @@ pub fn poison_glows(points: &[[f32; 3]], size: f32) -> Burst {
     }
 }
 
+/// The most puffs of the generic system's variant 9 (`0x7975AA`–`0x79767F`).
+pub const DARK_PUFFS: usize = 300;
+/// The dark smoke's puffs' life a second (`0xC3AF0000`): they live 0.729 s.
+const DARK_PUFF_LIFE: f32 = -350.0;
+/// The dark smoke's grey, and the alpha of its ramp's entry 256 (the float 40 at `0x890974`).
+const DARK_GREY: u8 = 0x22;
+const DARK_ALPHA: f32 = 40.0;
+
+/// The dark smoke of the generic system's variant 9, the Vampiress's night form's at its burn by
+/// day (`0x560CD4`; docs/re/effects.md, "The generic system's flashes"): at most
+/// [`DARK_PUFFS`] of its figure's points `points`, every `⌊V/300⌋`th, each still, of the size 5
+/// growing by 10 a second, of the buoyancy −20, turned at random by `π ± π`, living 0.729 s;
+/// `PARTICLE_CLOUD01` laid over the frame by its alpha and turned, the grey `0x222222` of the
+/// alpha `⌊40k/256⌋` of 255 at the entry `k`, untinted and lighting nothing.
+pub fn dark_smoke(points: &[[f32; 3]], dice: &mut impl Dice) -> Burst {
+    let step = (points.len() / DARK_PUFFS).max(1);
+    let angle = spread(std::f32::consts::PI, std::f32::consts::PI);
+    let particles = points
+        .iter()
+        .step_by(step)
+        .take(DARK_PUFFS)
+        .map(|&place| Particle {
+            place,
+            velocity: [0.0; 3],
+            buoyancy: -20.0,
+            size: 5.0,
+            life: 255.0,
+            angle: spread_f32(angle, dice),
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        })
+        .collect();
+    let grey = f32::from(DARK_GREY) / 255.0;
+    let mut entries = [[0.0; 4]; 256];
+    for (k, entry) in entries.iter_mut().enumerate() {
+        let k = f32::from(u16::try_from(k).unwrap_or(0));
+        *entry = [grey, grey, grey, (DARK_ALPHA * k / 256.0).floor() / 255.0];
+    }
+    Burst {
+        texture: PARTICLE_CLOUD,
+        grid: 1,
+        blend: Blend::Over,
+        layer: Layer {
+            life: DARK_PUFF_LIFE,
+            size: 10.0,
+            ..Layer::default()
+        },
+        ramp: Ramp(entries),
+        particles,
+        ground: None,
+        light: 0.0,
+        tinted: false,
+        trail: false,
+        stream: None,
+    }
+}
+
 /// The variant of the generic system that a statue's power-up makes on the hero (`0x4A95B4`,
 /// #1846), and its colour, a gold: its sparks at the hero's model's vertices
 /// ([`vertex_sparks`], #2766).

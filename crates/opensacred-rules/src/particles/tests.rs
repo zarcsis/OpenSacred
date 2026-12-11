@@ -3346,6 +3346,43 @@ fn a_poisons_strike_glows_green_about_its_bearer_by_its_size() {
 }
 
 #[test]
+fn the_dark_smoke_veils_its_figure_faintly_and_thins_away() {
+    let mut dice = Rng::of(4, 6, 34);
+    // A puff at each of a small body's points, still, of the size 5, rising, turned at random.
+    let few: Vec<[f32; 3]> = (0..10).map(|k| [k as f32, 0.0, 0.0]).collect();
+    let smoke = dark_smoke(&few, &mut dice);
+    assert_eq!(smoke.particles.len(), 10);
+    for puff in &smoke.particles {
+        assert_eq!(
+            (puff.velocity, puff.size, puff.life),
+            ([0.0; 3], 5.0, 255.0)
+        );
+        assert_eq!((puff.buoyancy, puff.spin), (-20.0, 0.0));
+        assert!((0.0..=std::f32::consts::TAU).contains(&puff.angle));
+    }
+    assert!(
+        smoke
+            .particles
+            .iter()
+            .any(|puff| puff.angle != smoke.particles[0].angle)
+    );
+    // Growing by 10 a second, living 0.729 s, laid over the frame, untinted and lighting nothing.
+    assert_eq!((smoke.layer.size, smoke.layer.life), (10.0, -350.0));
+    assert!(smoke.blend == Blend::Over && !smoke.tinted && smoke.light == 0.0);
+    assert_eq!((smoke.texture, smoke.ground), ("PARTICLE_CLOUD01", None));
+    // Of a body of many points, every ⌊V/300⌋th, 300 at the most.
+    let many: Vec<[f32; 3]> = (0..1_000).map(|k| [k as f32, 0.0, 0.0]).collect();
+    let smoke = dark_smoke(&many, &mut dice);
+    assert_eq!(smoke.particles.len(), DARK_PUFFS);
+    assert_eq!(smoke.particles[1].place, [3.0, 0.0, 0.0]);
+    // The grey 0x222222, its alpha 39 of 255 at its birth down to none.
+    let at = |k: usize| smoke.ramp.0[k].map(|c| (c * 255.0).round());
+    assert_eq!(at(255), [34.0, 34.0, 34.0, 39.0]);
+    assert_eq!(at(128), [34.0, 34.0, 34.0, 20.0]);
+    assert_eq!(at(0), [34.0, 34.0, 34.0, 0.0]);
+}
+
+#[test]
 fn the_last_burnings_sparks_bounce_and_their_flames_and_scorch_fade() {
     // The goblins' red sparks, the ghoul's and the skeletons' flames, none for another.
     assert_eq!(

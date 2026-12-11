@@ -391,6 +391,22 @@ impl Effects {
         strikes
     }
 
+    /// A step of `seconds` of each effect 22's gatherer (its key, `+0x1C`,
+    /// `opensacred_rules::arts::sun_tick`): how many marked, each a test of the sun's burn of
+    /// the Vampiress's night form (`forms::sunburn`).
+    pub fn sun_marks(&mut self, seconds: f32) -> usize {
+        let mut marks = 0;
+        for timed in &mut self.0 {
+            if timed.effect.id == opensacred_rules::arts::NIGHT_FORM {
+                let (gathered, marked) =
+                    opensacred_rules::arts::sun_tick(timed.effect.art, seconds);
+                timed.effect.art = gathered;
+                marks += usize::from(marked);
+            }
+        }
+        marks
+    }
+
     /// Takes `seconds` off each effect's time and those whose time is out off the list, then
     /// passes over each effect 31 as the stats' update does
     /// (`opensacred_rules::fight::knockout_pass`): whether one went.
@@ -467,8 +483,9 @@ fn wear(
     }
 }
 
-/// The most of a tick's time that the bleeding and the poison take (`0x5375C0`).
-const STEP_AT_MOST: f32 = 0.3;
+/// The most of a tick's time that the bleeding, the poison and the night form's gatherer take
+/// (`0x5375C0`).
+pub(crate) const STEP_AT_MOST: f32 = 0.3;
 
 /// A script's bleeding of the hero (`SetNPCState`'s `0x84`): its value and seconds, or none to
 /// end every bleeding (#3444).
