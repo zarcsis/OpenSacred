@@ -2579,7 +2579,7 @@ fn a_shot_started_beyond_1000_raises_the_chain_once_until_the_next_update() {
     assert!((dryad.chain() - 1.1).abs() < 1e-6);
     // Up to 1.7.
     for _ in 0..10 {
-        dryad.begins_update();
+        dryad.begins_update(false);
         dryad.starts_shot(1_200.0);
     }
     assert!((dryad.chain() - 1.7).abs() < 1e-5, "{}", dryad.chain());
@@ -6011,6 +6011,64 @@ fn a_melee_creature_decides_at_the_tick_after_its_walk_of_the_sub_state_6_ends_a
 }
 
 #[test]
+fn an_archer_sent_to_its_fight_in_its_walks_end_sets_its_chain_back_and_decides_a_tick_later() {
+    // docs/re/fight.md, "The shots' chain", "The walk's end" (`0x4DC5B5`, #4921): an archer
+    // raised in mid-shot, walking at its last update.
+    let raised = || {
+        let mut bandit = archer();
+        bandit.group = Some(1);
+        assert!(bandit.called_mid_shot(1));
+        bandit.begins_update(true);
+        bandit
+    };
+    let tick = |mind: &mut Mind, walking: bool| {
+        mind.begins_update(walking);
+        mind.walk_goes_on(walking);
+        mind.takes_up()
+    };
+    let raised_chain = |mind: &Mind| (mind.chain() - 1.1).abs() < 1e-5;
+    // Its walk ended since its last update, and its group's alarm sends it in this tick before
+    // its update: it decides in the walk's end, its chain back to 1, and waits a tick more.
+    let mut sent = raised();
+    assert!(raised_chain(&sent));
+    sent.enters(Entry::Sent, true);
+    assert_eq!(tick(&mut sent, false), TakeUp::Waits);
+    assert_eq!(sent.chain(), 1.0);
+    assert_eq!(tick(&mut sent, false), TakeUp::Acts);
+    // Its idle take-up at the tick its idle step ends: its decision at the next tick, in the
+    // walk's end, so a tick later.
+    let mut own = raised();
+    own.enters(Entry::Own, true);
+    assert_eq!(tick(&mut own, true), TakeUp::Waits);
+    assert!(raised_chain(&own));
+    assert_eq!(tick(&mut own, false), TakeUp::Waits);
+    assert_eq!(own.chain(), 1.0);
+    assert_eq!(tick(&mut own, false), TakeUp::Acts);
+    // Its walk ended at an update before, or going on: it decides as any archer, its chain
+    // raised still.
+    let mut later = raised();
+    later.begins_update(false);
+    later.enters(Entry::Sent, true);
+    assert_eq!(tick(&mut later, false), TakeUp::Acts);
+    assert!(raised_chain(&later));
+    let mut walking = raised();
+    walking.enters(Entry::Sent, true);
+    assert_eq!(tick(&mut walking, true), TakeUp::Acts);
+    assert!(raised_chain(&walking));
+    // In its fight, past its entry's first decision, a walk's end changes nothing.
+    let mut fighting = raised();
+    assert_eq!(tick(&mut fighting, false), TakeUp::Acts);
+    assert!(raised_chain(&fighting));
+    // Nor in melee, whose decision waits as before.
+    let mut melee = raised();
+    melee.ranged = false;
+    melee.enters(Entry::Sent, true);
+    assert_eq!(tick(&mut melee, false), TakeUp::Decides);
+    assert_eq!(tick(&mut melee, false), TakeUp::Acts);
+    assert!(raised_chain(&melee));
+}
+
+#[test]
 fn a_wounded_creature_flees_along_the_line_or_about_itself_on_its_targets_place() {
     // `0x4E115F`–`0x4E126E` (#4422): 5 from the hero, its flight's roll 0, it flees to a point
     // `R(0, 800) − 400` off its place along each axis; 10 from it, 700 beyond along the line.
@@ -8070,7 +8128,7 @@ fn a_call_to_fight_in_mid_shot_raises_the_chain_once_until_the_next_update() {
     assert!(mind.called_mid_shot(4));
     assert!(!mind.called_mid_shot(4));
     assert!((mind.chain() - 1.1).abs() < 1e-6);
-    mind.begins_update();
+    mind.begins_update(false);
     assert!(mind.called_mid_shot(4));
     assert!((mind.chain() - 1.2).abs() < 1e-6);
     // A strike's end sets it back.
@@ -8088,7 +8146,7 @@ fn a_strike_of_a_marks_bit_0x80_in_mid_shot_raises_the_chain_once_until_the_next
     // A group's call in the same update finds it raised already.
     mind.group = Some(4);
     assert!(!mind.called_mid_shot(4));
-    mind.begins_update();
+    mind.begins_update(false);
     assert!(mind.struck_mid_shot());
     assert!((mind.chain() - 1.2).abs() < 1e-6);
 }
