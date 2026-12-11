@@ -581,6 +581,17 @@ const FLEES_ONE_IN: u32 = 8;
 /// How many levels above its own a magician's target stands at least, that the end of its stand
 /// may flee it (`0x4E0ACA`–`0x4E0B46`).
 const STAND_FLEES_ABOVE: u32 = 2;
+/// The bit of the mark (`+0x25F`) of a creature that dodges, and the type that dodges by a coin
+/// whatever its mark (`0x4E0C93`–`0x4E0CB0`; docs/re/fight.md, "Melee: the AI's state 4").
+const DODGES_MARK: u16 = 0x10;
+const DODGES_BY_COIN: u32 = 73;
+/// How near its target a creature dodges, and how many levels above its own its target's stands
+/// at least (`0x4E0CB8`, `0x4E0D24`–`0x4E0D40`).
+const DODGES_WITHIN: f32 = 200.0;
+const DODGES_BELOW: u32 = 2;
+/// How many times its distance from its target a dodge's point lies beyond its place along each
+/// axis at most, its factor `rand() % 5 + 1` drawn for x, then for y (`0x4E0DC2`–`0x4E0E58`).
+const DODGES_FOR: u32 = 5;
 /// The flight's order to a struck creature (`0x539F60(0)`, [`runs_off`]): how far beyond its
 /// place it runs along the line from its target, the distances from its target between which it
 /// runs so, and how far about itself along each axis it runs otherwise.
@@ -1110,6 +1121,15 @@ pub struct Mind {
     /// it has fled in this fight (`+0x1F4` bit `0x200`).
     fighting: bool,
     fled: bool,
+    /// The low bit of its word `+0x25D`, which each decision of its melee's sub-state 6 flips
+    /// and its dodge then reads ([`dodges`]), cleared as it is made (`0x52DE40`).
+    #[serde(default)]
+    dodge_bit: bool,
+    /// Whether its melee's next decision is of the sub-state 6 (`+0xFE`), after a strike that
+    /// did not chain ([`Self::ends_strike`]) or after a walk of that sub-state ended
+    /// ([`Self::walk_goes_on`]), which alone flips [`Self::dodge_bit`]; a save keeps it not.
+    #[serde(skip)]
+    sixth: bool,
     /// Whether a hero's bonus 846 split it, or it was made of a split (`+0x1FC` bit 2,
     /// [`Mind::split_off`]), which splits it no more.
     #[serde(default)]
@@ -1312,6 +1332,8 @@ impl Mind {
             fighting: false,
             deaf: false,
             fled: false,
+            dodge_bit: false,
+            sixth: false,
             split: false,
             cast_deadline: 0.0,
             stands: 0,
@@ -1601,8 +1623,24 @@ impl Mind {
         let chains = self.class != HEROES && (self.mark() == 0 || roll == 0);
         if !chains && self.fighting {
             self.taking_up = DECIDES_IN;
+            self.sixth = true;
         }
         chains
+    }
+
+    /// Whether its decisions of the sub-state 6 flip its dodge's bit: its mark of the bit
+    /// [`DODGES_MARK`], or the type [`DODGES_BY_COIN`] (`0x4E0C93`–`0x4E0CB0`).
+    fn flips_dodge(&self) -> bool {
+        self.mark() & DODGES_MARK != 0 || self.creature == DODGES_BY_COIN
+    }
+
+    /// Its special's order took its melee's decision in place of [`Self::pursue`]
+    /// ([`Self::cast`]): a decision of the sub-state 6 is spent, its dodge's bit flipped as the
+    /// decision flips it before it asks the specials (`0x4E0CB0`, `0x4E1393`).
+    pub fn decides_special(&mut self) {
+        if std::mem::take(&mut self.sixth) && self.flips_dodge() {
+            self.dodge_bit = !self.dodge_bit;
+        }
     }
 
     /// At its update: it hears a call to fight again ([`Self::called_mid_shot`]).
@@ -2058,6 +2096,8 @@ impl Mind {
         if std::mem::take(&mut self.walks_on) && self.fighting && !self.ranged {
             let ticks = if flight { DECIDES_IN } else { DECIDES_IN - 1 };
             self.taking_up = self.taking_up.max(ticks);
+            // The end of a flight or a dodge leaves it in the sub-state 0 (`0x4E14FE`–`0x4E151D`).
+            self.sixth = !flight;
         }
     }
 
@@ -2512,6 +2552,7 @@ impl Mind {
     fn leaves_fight(&mut self) {
         self.fighting = false;
         self.taking_up = 0;
+        self.sixth = false;
         self.walks_on = false;
         self.in_flight = false;
         self.fled = false;
@@ -3586,6 +3627,7 @@ impl Mind {
         if !self.fighting {
             return None;
         }
+        let sixth = std::mem::take(&mut self.sixth);
         if self.ranged {
             return self.at_range(sight, clear, rng);
         }
@@ -3755,6 +3797,30 @@ impl Mind {
                 return Some(Pursues::Refused);
             }
             return Some(Pursues::Strikes((!striking).then(|| rng.below(5))));
+        }
+        // A decision of the sub-state 6 flips its dodge's bit, and may dodge (`0x4E0C93`–
+        // `0x4E0EF4`, #4423).
+        // Not followed (#4946): a shot's, an art's and a cast's start write their counts into the
+        // word `+0x25D`, Anducar's guard's stand flips it at each update, and the original tests
+        // the dodge before a special's order (`0x4E1393`).
+        if sixth && !striking && self.flips_dodge() {
+            self.dodge_bit = !self.dodge_bit;
+            if dodges(self, (d, sight.target_level, target_makes), rng) {
+                self.in_flight = true;
+                // A crow on the ground outside a dungeon takes off as it dodges (`0x4E0E83`).
+                if outdoors && FLY_LOOP.contains(&self.creature) {
+                    self.flying = true;
+                }
+                // Its factor along x, then along y.
+                let mut k =
+                    || f32::from(u8::try_from(rng.below(DODGES_FOR) + 1).unwrap_or(u8::MAX));
+                let (kx, ky) = (k(), k());
+                let away = here - hero;
+                return Some(Pursues::Dodges {
+                    to: here + Spot::new(away.x * kx, away.y * ky),
+                    runs: self.class != 5,
+                });
+            }
         }
         let roll = rng.below(FLEES_ONE_IN);
         if let Some(health) = health
@@ -4717,6 +4783,8 @@ pub struct Pursuit {
     pub hired: bool,
     /// Whether it is a boss (`+0x1F4` bit `0x80000`), which never flees wounded ([`flees`]).
     pub boss: bool,
+    /// Its target's level, against which its own weighs its dodge ([`dodges`]).
+    pub target_level: u32,
 }
 
 /// The types whose models have the slot 179 (`*_FLY_LOOP`), of the flying types the crows alone
@@ -5002,6 +5070,9 @@ pub enum Pursues {
     GivesUp,
     /// Wounded, it runs to the point.
     Flees(Spot),
+    /// It dodges from a target two levels or more above it to the point, at a run or a walk
+    /// ([`dodges`]).
+    Dodges { to: Spot, runs: bool },
     /// Wounded, it would flee, but its target, the hero of set 58, strikes it down: it stops
     /// what it does and takes the hero's sure strike of [`STRUCK_DOWN`] (`0x4E1095`–`0x4E115A`).
     StruckDown,
@@ -5293,6 +5364,26 @@ fn flees(
         && !mind.fled
         && !makes
         && roll == 0
+}
+
+/// Whether a creature fighting in melee dodges at a decision of its sub-state 6, its dodge's bit
+/// just flipped ([`Mind::pursue`]; docs/re/fight.md, "Melee: the AI's state 4"): the bit set,
+/// its target `distance` from it nearer than [`DODGES_WITHIN`] (rounded to the nearest), the type
+/// [`DODGES_BY_COIN`] then by a coin of 1 (`rand() % 2`, spent whatever follows), its target's
+/// level `target_level` [`DODGES_BELOW`] or more above its own, and its target making no art nor
+/// spell (`makes`, as [`flees`] asks; `0x4E0CB8`–`0x4E0DBC`).
+fn dodges(
+    mind: &Mind,
+    (distance, target_level, makes): (f32, u32, bool),
+    rng: &mut impl Dice,
+) -> bool {
+    if !mind.dodge_bit || distance.round() >= DODGES_WITHIN {
+        return false;
+    }
+    if mind.creature == DODGES_BY_COIN && rng.below(2) != 1 {
+        return false;
+    }
+    target_level >= mind.level + DODGES_BELOW && !makes
 }
 
 /// Where a struck creature at `here` runs off to from its target at `from` (the flight's order
