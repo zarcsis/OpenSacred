@@ -1,5 +1,6 @@
 //! Tests of a creature's dodge from a stronger target after its strikes ([`dodges`]; docs/re/fight.md,
-//! "Melee: the AI's state 4", #4423).
+//! "Melee: the AI's state 4", #4423), and of its dodge and its flight asked before its specials
+//! ([`Mind::decides_first`]).
 
 use super::*;
 use crate::spawning::Script;
@@ -253,7 +254,7 @@ fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
     assert_eq!(ghost.takes_up(), TakeUp::Waits);
     assert_eq!(ghost.takes_up(), TakeUp::Decides);
     assert_eq!(
-        ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        ghost.decides_first(&sight, &mut Script::new(vec![0, 4])),
         dodge
     );
     assert!(ghost.dodge_bit);
@@ -263,7 +264,7 @@ fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
     // the pursuit, which flip it no more.
     assert!(!ghost.ends_strike(1));
     assert_eq!(
-        ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        ghost.decides_first(&sight, &mut Script::new(vec![0, 4])),
         None
     );
     assert!(!ghost.dodge_bit);
@@ -276,7 +277,7 @@ fn a_dodgers_decision_dodges_before_its_specials_are_asked_and_flips_once() {
     assert!(!ghost.dodge_bit);
     // A decision of the sub-state 0 is not its to take.
     assert_eq!(
-        ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        ghost.decides_first(&sight, &mut Script::new(vec![0, 4])),
         None
     );
     assert!(!ghost.dodge_bit);
@@ -292,7 +293,7 @@ fn a_dodgers_decision_that_takes_its_bow_again_or_stands_off_is_left_to_its_purs
     let mut ghost = ghost();
     assert!(!ghost.ends_strike(1));
     assert_eq!(
-        ghost.dodges_first(&held, &mut Script::new(vec![0, 4])),
+        ghost.decides_first(&held, &mut Script::new(vec![0, 4])),
         None
     );
     assert!(!ghost.dodge_bit);
@@ -418,7 +419,7 @@ fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_do
     for (name, mut mind, sight, earlier) in cases {
         assert!(!mind.ends_strike(1), "{name}");
         let fighting = mind.fighting;
-        mind.dodges_first(&sight, &mut Script::new(vec![1, 0, 4]));
+        mind.decides_first(&sight, &mut Script::new(vec![1, 0, 4]));
         // Its sub-state kept and its bit left where an earlier answer may take the decision.
         let left = earlier && fighting;
         assert_eq!(mind.dodge_bit, !earlier, "{name}");
@@ -432,7 +433,7 @@ fn a_dodgers_decision_leaves_to_its_pursuit_each_answer_that_comes_before_its_do
         ..target_at(at(250.0, 140.0), 5)
     };
     assert!(matches!(
-        ghost.dodges_first(&sight, &mut Script::new(vec![0, 0])),
+        ghost.decides_first(&sight, &mut Script::new(vec![0, 0])),
         Some(Pursues::Dodges { .. })
     ));
 }
@@ -443,7 +444,7 @@ fn an_odd_count_written_lets_a_dodger_dodge_at_its_second_decision_an_even_one_a
     let dodges = |ghost: &mut Mind| {
         assert!(!ghost.ends_strike(1));
         matches!(
-            ghost.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+            ghost.decides_first(&sight, &mut Script::new(vec![0, 4])),
             Some(Pursues::Dodges { .. })
         )
     };
@@ -545,7 +546,7 @@ fn the_guards_stand_flips_not_its_bit_and_leaves_its_decision_of_the_sub_state_6
     assert_eq!(guard.takes_up(), TakeUp::Decides);
     for left in (0..casts::MAGE_RUN_STANDS).rev() {
         assert_eq!(
-            guard.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+            guard.decides_first(&sight, &mut Script::new(vec![0, 4])),
             None
         );
         assert_eq!(
@@ -558,7 +559,7 @@ fn the_guards_stand_flips_not_its_bit_and_leaves_its_decision_of_the_sub_state_6
     }
     // The decision after its stand flips the bit and dodges.
     assert_eq!(
-        guard.dodges_first(&sight, &mut Script::new(vec![0, 4])),
+        guard.decides_first(&sight, &mut Script::new(vec![0, 4])),
         Some(Pursues::Dodges {
             to: at(300.0, 240.0),
             runs: true,
@@ -593,4 +594,56 @@ fn the_guards_run_leaves_its_melee_in_the_sub_state_6_as_it_ends() {
     // Beyond, it takes the band's walk instead, which leaves it not there.
     let (decided, sixth) = run(600.0, 0);
     assert!(matches!(decided, Some(Pursues::KeepsBand(..))) && !sixth);
+}
+
+#[test]
+fn a_wounded_casters_flight_comes_before_its_specials_and_once_in_a_decision() {
+    // A magic skeleton (48) given the class 2, at a third of its health, its target 150 off.
+    let caster = || {
+        let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (48, 2));
+        mind.fighting = true;
+        mind.level = 3;
+        mind
+    };
+    assert!(casts::mark_1(48).is_some());
+    let sight = Pursuit {
+        health: Some((30, 90)),
+        ..target_at(at(150.0, 0.0), 3)
+    };
+    let flees = |decided: Option<Pursues>| matches!(decided, Some(Pursues::Flees(_)));
+    // Its flight's roll of 0 of 8 flees it before its specials are asked, along its line.
+    let mut fled = caster();
+    let decided = fled.decides_first(&sight, &mut Script::new(vec![0]));
+    assert_eq!(decided, Some(Pursues::Flees(at(850.0, 0.0))));
+    assert!(fled.fled());
+    // Of 1 it flees not, and the rest of its decision tests its flight no more.
+    let mut stays = caster();
+    assert_eq!(stays.decides_first(&sight, &mut Script::new(vec![1])), None);
+    let decided = stays.pursue(&sight, || true, &mut Script::new(vec![0; 8]));
+    assert!(!flees(decided), "{decided:?}");
+    assert!(!stays.fled());
+    // A decision of its pursuit alone, or the next, tests it.
+    assert!(flees(stays.pursue(
+        &sight,
+        || true,
+        &mut Script::new(vec![0])
+    )));
+    let mut next = caster();
+    next.decides_first(&sight, &mut Script::new(vec![1]));
+    assert!(flees(next.decides_first(&sight, &mut Script::new(vec![0]))));
+    // Striking, it is left whole to its pursuit, which draws the roll and flees not.
+    let striking = Pursuit {
+        striking: true,
+        ..sight
+    };
+    let mut striker = caster();
+    assert_eq!(
+        striker.decides_first(&striking, &mut Script::new(vec![])),
+        None
+    );
+    assert!(!flees(striker.pursue(
+        &striking,
+        || true,
+        &mut Script::new(vec![0; 8])
+    )));
 }
