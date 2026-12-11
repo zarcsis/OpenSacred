@@ -5102,7 +5102,8 @@ pub struct Blow {
     /// The factor of each kind's rolled damage: the difficulty's `ProzDmg` for a creature's
     /// strike of no fixed damages at the hero, else 1 ([`weighed`], #620).
     pub rolled: f32,
-    /// The factor of the sum by the attacker's level ([`weapons_factor`]).
+    /// The factor of the sum by the attacker's level ([`weapons_factor`]), times its own factors:
+    /// its sets' whole damage and an Underworld hunter's ([`crate::minds::HUNTERS_STRIKE`]).
     pub weapons: f64,
     /// The attacker's call of death's value (`crate::spells::DOOMED`), which multiplies the sum
     /// held at 1 where it is above 1 (`0x56D1D4`–`0x56D215`); 1 where it holds none.

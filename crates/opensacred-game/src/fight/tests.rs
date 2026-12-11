@@ -2450,6 +2450,35 @@ fn a_creature_of_the_class_10_that_kills_the_hero_earns_its_fixed_amount_and_a_g
 }
 
 #[test]
+fn an_underworld_hunters_strike_at_its_hunted_one_is_a_thousandfold() {
+    // docs/re/fight.md, "Health": the attacker's own factors (`0x56D06E`–`0x56D09F`).
+    let lost_to = |hunter: u32, hunted: u32| {
+        let mut app = resolving();
+        let world = app.world_mut();
+        let [striker, struck] = creatures_of(world, 2, 2)[..] else {
+            unreachable!()
+        };
+        world.get_mut::<crate::ai::Mind>(striker).unwrap().creature = hunter;
+        world.get_mut::<crate::ai::Mind>(struck).unwrap().creature = hunted;
+        let mut health = world.get_mut::<Health>(struck).unwrap();
+        (health.current, health.most) = (1_000_000, 1_000_000);
+        world.write_message(hit_of(striker, struck, Some([100.0, 0.0, 0.0, 0.0])));
+        app.update();
+        1_000_000 - app.world().get::<Health>(struck).unwrap().current
+    };
+    // The hunted one striking its hunter takes no factor; each sum is rounded whole.
+    let plain = lost_to(188, 189);
+    assert!(plain > 1, "{plain}");
+    for (hunter, hunted) in [(189, 188), (334, 245)] {
+        let lost = lost_to(hunter, hunted);
+        assert!(
+            lost.abs_diff(1_000 * plain) <= 501,
+            "{hunter} at {hunted}: {lost} against {plain}"
+        );
+    }
+}
+
+#[test]
 fn an_underworld_hunters_hunted_one_bursts_as_it_dies_and_the_hunter_does_not() {
     // docs/re/fight.md, "The hero's levels": `0x4E8DA0(1, 2)` at `0x5337FF`.
     let dies_of = |killer: u32, victim: u32| {
