@@ -621,6 +621,11 @@ const PLACE_WITHIN: f32 = 40.0;
 /// how near the point they steer it to its walk stops (`+0x176` 20, `0x4E4509`–`0x4E451E`).
 const STEERS_FOR: u8 = 3;
 pub const STEERED_WITHIN: f32 = 20.0;
+/// What the casters write in the step's counter `+0x12B` (docs/re/ai.md, "The creatures'
+/// spells"): at each walk into their band (`0x4E1CAC`, `0x4E1D6E`), and at a special's order,
+/// which their band's entry asks of it (`0x4D54FD`–`0x4D5543`).
+const BAND_WALKED: u8 = 1;
+const ORDER_GIVEN: u8 = 2;
 /// How near a door or a container one that went for it turns it, standing, a hero or a creature:
 /// the rounded root of their squared distance on the ground compared at `0x53BE8C`.
 pub const OPENS_WITHIN: f32 = 300.0;
@@ -1144,15 +1149,13 @@ pub struct Mind {
     /// `0x100` and does not part.
     deaf: bool,
     /// A caster's (`crate::casts`, #1852): the second of the real clock from which it may cast
-    /// again (`+0x24D`), the decisions it stands facing its target (`+0x129`), its decisions on
-    /// its casting path (`+0x12A`), whether it was ordered a cast in this fight (`+0x12B` 2) and
-    /// whether it walks into its band (the melee's sub-state 1 in the special mode). The stand
-    /// runs whatever the sub-state of the decision that set it (docs/decisions/ai.md, "The
+    /// again (`+0x24D`), the decisions it stands facing its target (`+0x129`) and whether it
+    /// walks into its band (the melee's sub-state 1 in the special mode); its decisions on its
+    /// casting path count in [`Self::comes`]'s byte and its orders in [`Self::mirrors`]'s. The
+    /// stand runs whatever the sub-state of the decision that set it (docs/decisions/ai.md, "The
     /// specials' walks run their counts whatever the sub-state").
     cast_deadline: f64,
     stands: u8,
-    band_moves: u8,
-    cast_ordered: bool,
     banding: bool,
     /// A magician's world's ticks still to stand where its band's walk ordered none, the melee's
     /// sub-states 1 and 2 of the special mode, before it decides at the next
@@ -1173,25 +1176,25 @@ pub struct Mind {
     /// it in (`0x4E210A`): steered by the hero alone while it moves, and striking where it stands
     /// once it stops.
     stepped: bool,
-    // Not followed (#4583): the original's casters' band and the fight's specials write these
-    // bytes too, and a way found from the sub-state 2 clears them (`0x4E4921`).
-    /// In melee, the step's counter of its ticks moving in the band's sub-state beyond the band
-    /// or its target on another level (`+0x12A`, [`Mind::pursue`]), a byte that wraps.
+    /// The byte `+0x12A`: in melee, the step's counter of its ticks moving in the band's
+    /// sub-state beyond the band or its target on another level ([`Mind::pursue`]), a byte that
+    /// wraps; a caster's decisions on its casting path, which the specials count in it too
+    /// (docs/re/fight.md, "Stepping off its target").
     #[serde(default)]
     comes: u8,
-    /// In melee, the step's counter of its ticks steered by the mirror (`+0x12B`,
-    /// [`Mind::mirrored`]), a byte that wraps.
+    /// The byte `+0x12B`: in melee, the step's counter of its ticks steered by the mirror
+    /// ([`Mind::mirrored`]), a byte that wraps; [`BAND_WALKED`] at a caster's walk into its
+    /// band and [`ORDER_GIVEN`] at a special's order ([`Self::cast_ordered`]); at range, the
+    /// times it has backed off since it last decided; 0 as a charge ends.
     #[serde(default)]
     mirrors: u8,
     /// Whether it goes for a door in its way (the AI's state 1 with the door its target,
     /// `0x4D4800`).
     to_door: bool,
-    /// At range: whether it decides (the sub-state 0) rather than moves to its band (1), whether
-    /// that decision follows a shot, which ends in the AI's state 0 (`0x4DBFC0`), and how many
-    /// times it has backed off since it last decided (`+0x12B`).
+    /// At range: whether it decides (the sub-state 0) rather than moves to its band (1), and
+    /// whether that decision follows a shot, which ends in the AI's state 0 (`0x4DBFC0`).
     deciding: bool,
     shot: bool,
-    backs: u8,
     /// Riding a horse (out of the world with a mount, `+0x14` bit 2 and `+0x1EC`). The
     /// original's horse bends its rider's come-on about the hero within 600 one way or the other
     /// by its id's parity (`0x4F4A85`), a bend that the game's rider, shooting nearer than 800
@@ -1342,8 +1345,6 @@ impl Mind {
             split: false,
             cast_deadline: 0.0,
             stands: 0,
-            band_moves: 0,
-            cast_ordered: false,
             banding: false,
             band_waits: 0,
             call: None,
@@ -1355,7 +1356,6 @@ impl Mind {
             to_door: false,
             deciding: true,
             shot: false,
-            backs: 0,
             rides: false,
             charge: Charge::None,
             swoop: Swoop::Pass,
@@ -2327,9 +2327,9 @@ impl Mind {
             return Some(None);
         }
         self.stands = casts::KEEP_PAUSE;
-        self.band_moves = self.band_moves.saturating_add(1);
+        self.comes = self.comes.saturating_add(1);
         let d = (sight.hero - sight.here).length();
-        if casts::leaves_band(d, self.cast_ordered, self.band_moves) {
+        if casts::leaves_band(d, self.cast_ordered(), self.comes) {
             return Some(None);
         }
         if sight.walk.is_none() && rng.below(3) == 2 {
@@ -2570,12 +2570,24 @@ impl Mind {
         self.cast_ends();
     }
 
+    /// Whether a special's order is given, the step's counter `+0x12B` at [`ORDER_GIVEN`], which
+    /// a mirror's tick reaches from a walk into the band too.
+    fn cast_ordered(&self) -> bool {
+        self.mirrors == ORDER_GIVEN
+    }
+
+    /// A caster's walk into its band ([`Pursues::KeepsBand`]) to `to`, its order counted in the
+    /// step's counter `+0x12B` (`0x4E1CAC`, `0x4E1D6E`).
+    fn walks_into_band(&mut self, to: Spot) -> Pursues {
+        self.banding = true;
+        self.mirrors = BAND_WALKED;
+        Pursues::KeepsBand(to)
+    }
+
     /// A caster takes its melee up again from its start after its cast (the sub-state 0, which
     /// clears `+0x128` to `+0x12B`, `0x4E070F`–`0x4E0726`; #1852), the step's counters too.
     pub fn cast_ends(&mut self) {
         self.stands = 0;
-        self.band_moves = 0;
-        self.cast_ordered = false;
         self.banding = false;
         self.band_waits = 0;
         self.comes = 0;
@@ -2707,6 +2719,9 @@ impl Mind {
         if demon && comes_on {
             let roll = rng.below(101);
             let spell = casts::big_demon_approaches(d, roll, rng.below(5))?;
+            // Its order sets the step's counters as a special's (`0x4E1FD2`, `0x4E203C`).
+            self.comes = 0;
+            self.mirrors = ORDER_GIVEN;
             return Some(Pursues::Casts { spell, variant: 0 });
         }
         if let Some(spell) = shot {
@@ -2838,14 +2853,13 @@ impl Mind {
             return None;
         }
         self.stands = casts::STANDS;
-        self.band_moves = self.band_moves.saturating_add(1);
-        if casts::leaves_band(d, self.cast_ordered, self.band_moves) {
-            self.banding = true;
+        self.comes = self.comes.saturating_add(1);
+        if casts::leaves_band(d, self.cast_ordered(), self.comes) {
             let to = target + (here - target).unit() * casts::BAND_POINT;
-            return Some(Pursues::KeepsBand(to));
+            return Some(self.walks_into_band(to));
         }
         if casts::casts(rng.below(3), clear(), passed) {
-            self.cast_ordered = true;
+            self.mirrors = ORDER_GIVEN;
             renew(self, &mut |n| rng.below(n));
             return Some(Pursues::Casts { spell, variant });
         }
@@ -3075,7 +3089,7 @@ impl Mind {
                 let roll = rng.below(3);
                 self.cast_deadline = cast.now.floor()
                     + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
-                self.cast_ordered = true;
+                self.mirrors = ORDER_GIVEN;
                 return Some(Pursues::Casts {
                     spell: casts::trap_of(self.creature),
                     variant: 0,
@@ -3102,7 +3116,7 @@ impl Mind {
                 self.cast_deadline = cast.now.floor()
                     + f64::from(casts::deadline(self.level, cast.elite, cast.hostiles, roll));
                 if casts::throws_trap(art) {
-                    self.cast_ordered = true;
+                    self.mirrors = ORDER_GIVEN;
                     return Some(Pursues::Casts {
                         spell: art,
                         variant: 0,
@@ -3210,16 +3224,17 @@ impl Mind {
             // ([`Self::cast_ends`]).
             OwnMark::Blinker => {
                 self.stands = casts::BLINKER_STANDS;
-                self.band_moves = self.band_moves.saturating_add(1);
-                if d > casts::BLINKER_FAR && self.band_moves < casts::BAND_MOVES {
+                self.comes = self.comes.saturating_add(1);
+                if d > casts::BLINKER_FAR && self.comes < casts::BAND_MOVES {
                     if sight.walk.is_some() {
                         return Some(Pursues::Faces);
                     }
                     if casts::band_walks(d, self.creature) {
-                        self.banding = true;
-                        return Some(Pursues::KeepsBand(
-                            target + (here - target).unit() * casts::BAND_POINT,
-                        ));
+                        return Some(
+                            self.walks_into_band(
+                                target + (here - target).unit() * casts::BAND_POINT,
+                            ),
+                        );
                     }
                 }
                 if d < casts::BLINKER_NEAR {
@@ -3252,7 +3267,7 @@ impl Mind {
                 let blades = rng.below(3);
                 match casts::ice_druid_order(blades, || rng.below(6)) {
                     casts::DruidOrder::Blades => {
-                        self.cast_ordered = true;
+                        self.mirrors = ORDER_GIVEN;
                         casts(casts::BLADES)
                     }
                     casts::DruidOrder::Art(art) => Some(self.ordered_art(art)),
@@ -3330,7 +3345,7 @@ impl Mind {
             variant: 0,
         };
         // It counts a move under the special mode (`0x4DAD4D`–`0x4DAD64`).
-        self.band_moves = self.band_moves.saturating_add(1);
+        self.comes = self.comes.saturating_add(1);
         let decided = 'decided: {
             if cast.at_hero {
                 let roll = rng.below(4 + cast.hostiles);
@@ -3345,7 +3360,7 @@ impl Mind {
                     break 'decided fire;
                 }
             }
-            if casts::mage_leaves_band(d, self.cast_ordered, self.band_moves) {
+            if casts::mage_leaves_band(d, self.cast_ordered(), self.comes) {
                 break 'decided self.band_answer(sight);
             }
             if sight.walk.is_some() {
@@ -3353,13 +3368,13 @@ impl Mind {
             }
             // Its moves go back to 0, and a deadline more than 100 s ahead to 0
             // (`0x4DAF56`–`0x4DAFF3`).
-            self.band_moves = 0;
+            self.comes = 0;
             if self.cast_deadline > cast.now + casts::GUARD_DEADLINE_RESET {
                 self.cast_deadline = 0.0;
             }
             let roll = rng.below(3);
             if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
-                self.cast_ordered = true;
+                self.mirrors = ORDER_GIVEN;
                 renew(self, rng.below(3));
                 self.hero_after_cast = cast.target_led;
                 break 'decided fire;
@@ -3447,8 +3462,7 @@ impl Mind {
             self.band_waits = casts::BAND_WAITS;
             return Pursues::Faces;
         }
-        self.banding = true;
-        Pursues::KeepsBand(target + (here - target).unit() * casts::BAND_POINT)
+        self.walks_into_band(target + (here - target).unit() * casts::BAND_POINT)
     }
 
     /// A magician's band (the mark 8's at `0x4D6203`, the ice druid's alike at `0x4D7C3C`), this
@@ -3460,8 +3474,8 @@ impl Mind {
     fn keeps_mages_band(&mut self, sight: &Pursuit) -> Option<Pursues> {
         let (here, target) = (sight.here, sight.hero);
         let d = (target - here).length();
-        self.band_moves = self.band_moves.saturating_add(1);
-        if !casts::mage_leaves_band(d, self.cast_ordered, self.band_moves) {
+        self.comes = self.comes.saturating_add(1);
+        if !casts::mage_leaves_band(d, self.cast_ordered(), self.comes) {
             return None;
         }
         Some(self.band_answer(sight))
@@ -3509,7 +3523,7 @@ impl Mind {
             return Some(Pursues::Faces);
         }
         // Its moves go back to 0 (`0x4D625C`).
-        self.band_moves = 0;
+        self.comes = 0;
         // The dryad druid blinks about its target where it fights it, and sets thorns there
         // (`0x4D6350`): it decides again 2 s after.
         if creature == casts::DRYAD_DRUID
@@ -3525,7 +3539,7 @@ impl Mind {
         }
         let roll = rng.below(3);
         if casts::mage_casts(roll, clear(), passed, sight.targeted, || rng.below(3)) {
-            self.cast_ordered = true;
+            self.mirrors = ORDER_GIVEN;
             renew(self, rng.below(3));
             let spell = casts::mage_spell(
                 creature,
@@ -4050,7 +4064,7 @@ impl Mind {
             Charge::Away(_) if moving && d < CHARGE_LEAVES => None,
             Charge::Away(legs) if d < CHARGE_LEAVES => {
                 if legs >= CHARGE_LEGS {
-                    self.charge = Charge::None;
+                    self.charge_ends();
                     return None;
                 }
                 self.charge = Charge::Away(legs + 1);
@@ -4069,19 +4083,37 @@ impl Mind {
                         again: self.rides,
                     });
                 }
-                self.charge = Charge::None;
+                self.charge_ends();
                 None
             }
         }
     }
 
+    /// Its charge over: its counts, which the original keeps in the step's counter `+0x12B`, end
+    /// at 0 (`0x4E2EF9`, `0x4E2F01`, `0x4E3337`, `0x4E3349`, `0x4E337E`).
+    fn charge_ends(&mut self) {
+        self.charge = Charge::None;
+        self.mirrors = 0;
+    }
+
     /// What a creature fighting in melee does that comes on at the hero at `hero` with no
-    /// straight line to it, standing in the band's sub-state: it asks one way to the hero's own
-    /// place (`reaches`, `0x4F7710` at `0x4E48F1`) and comes on along one (`0x4E4921`); else it
+    /// straight line to it, in the band's sub-state, `standing` or not: it asks one way to the
+    /// hero's own place (`reaches`, `0x4F7710` at `0x4E48F1`) and comes on along one, standing its
+    /// counters cleared ([`Self::cast_ends`], `0x4E4921`); else it
     /// leaves the fight (`0x4E4940`), as the door search there finds no door or one that the
     /// melee drops as no creature (`0x4E4931`; docs/re/fight.md, "Melee: the AI's state 4").
-    pub fn blocked(&mut self, hero: Spot, reaches: impl FnOnce(Spot) -> bool) -> Blocked {
+    pub fn blocked(
+        &mut self,
+        hero: Spot,
+        standing: bool,
+        reaches: impl FnOnce(Spot) -> bool,
+    ) -> Blocked {
         if reaches(hero) {
+            // Standing, a way found takes the melee's sub-state 0, which clears the step's
+            // counters (`0x4E4921`); the game asks it at a moving creature's re-steer too.
+            if standing {
+                self.cast_ends();
+            }
             return Blocked::ComesOn;
         }
         self.leaves_fight();
@@ -4152,7 +4184,10 @@ impl Mind {
             return Some(self.goes_to_melee(None));
         }
         if self.deciding {
-            self.backs = 0;
+            // The state 8's decision clears the step's counters, its back-offs' among them
+            // (`0x4DC4B5`–`0x4DC4C3`).
+            self.comes = 0;
+            self.mirrors = 0;
             if std::mem::take(&mut self.shot) && !hired && !(d < ATTACKS_WITHIN && clear()) {
                 self.leaves_fight();
                 return Some(Pursues::GivesUp);
@@ -4197,14 +4232,14 @@ impl Mind {
         if self.rides && d < RIDER_SHOOTS {
             return Some(self.shoot(rng));
         }
-        if d < KEEPS.0 && !self.fled && self.backs < BACKS_OFF {
+        if d < KEEPS.0 && !self.fled && self.mirrors < BACKS_OFF {
             if walk.is_some() {
                 return None;
             }
             if let Some(switch) = self.switches(d, targeted, within, rng) {
                 return Some(switch);
             }
-            self.backs += 1;
+            self.mirrors += 1;
             let (runs, backwards) = backs_off_how(rng.below(2), self.class);
             self.runs_at_range = runs;
             return Some(Pursues::BacksOff {
@@ -4261,7 +4296,7 @@ impl Mind {
     fn shoot(&mut self, rng: &mut impl Dice) -> Pursues {
         self.deciding = true;
         self.shot = true;
-        self.backs = 0;
+        self.mirrors = 0;
         Pursues::Shoots {
             choice: rng.below(5),
             chain: self.shots.factor,
@@ -4297,7 +4332,6 @@ impl Mind {
         self.taking_up = DECIDES_IN - 1;
         self.armed = weapon.is_some();
         self.deciding = true;
-        self.backs = 0;
         self.placing = None;
         self.stepped = false;
         // The state 8's decision clears the step's counters (`0x4DC4B5`–`0x4DC4C3`).
@@ -4314,7 +4348,6 @@ impl Mind {
         self.ranged = true;
         self.armed = true;
         self.deciding = true;
-        self.backs = 0;
         self.placing = None;
         self.stepped = false;
         Pursues::TakesBow(bow(&mut |n| rng.below(n)))
