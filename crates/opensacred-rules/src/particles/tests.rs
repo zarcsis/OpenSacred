@@ -5187,6 +5187,11 @@ fn a_stargate_grows_ripples_and_changes_its_picture() {
     // Past 5 s the next is shown.
     assert_eq!(gate.pictures[0], first);
     assert_eq!(gate.levels, [15, 0]);
+    // Its whirls as see-through as the original's colours' alpha bytes.
+    assert_eq!(
+        STARGATE_WHIRL_ALPHAS.map(|a| (a * 255.0).round()),
+        [0x8F_u8, 0xAF].map(f32::from)
+    );
     let corners = gate.whirl(0);
     assert!(
         corners

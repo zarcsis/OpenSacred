@@ -788,7 +788,7 @@ fn fly(
         let ground = transform.translation.xz() + step;
         let cell = paths::cell_of(ground.x, ground.y);
         let standing = heights.standing(ground.x, ground.y, bolt.level);
-        // A fireball or the Daemon's bolt under the ground ends at once (`+0x74` 1).
+        // A fireball or the Daemon's bolt under the ground ends at once (`+0x74`'s bit `0x1`).
         let under = bolt.kind.is_some_and(ends_underground)
             && bolt
                 .level_at

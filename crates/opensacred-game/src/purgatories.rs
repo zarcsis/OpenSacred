@@ -5,8 +5,8 @@
 //! (`particles::hellfire_column`, `holy_lights::column_quads`), over a glow on the ground added
 //! whole; all untinted by the night, on the ground under its object, its light of 200 with it. Its
 //! object gone, its column and glow go and its flames burn out; quenched at a cell that it may
-//! not pass, it goes at once with its flames (`+0x74` 2, #3158). A creature's is blue, its flames
-//! white of `PARTICLE_FIRE09` (`+0xA9`).
+//! not pass, it goes at once with its flames (`+0x74`'s bit `0x2`, #3158). A creature's is blue,
+//! its flames white of `PARTICLE_FIRE09` (`+0xA9`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -28,7 +28,7 @@ use crate::{daynight, iso};
 const GROUND_LIFT: f32 = 0.5;
 
 /// A purgatory's object that ended at a cell that it may not pass (`spells`, `0x5A7B7F`): its
-/// look goes at once, its flames with it (`0x7CBA10` of 2, the system's `+0x74` bit 1).
+/// look goes at once, its flames with it (`0x7CBA10` of 2, its system's `+0x74`'s bit `0x2`).
 #[derive(Message, Clone, Copy, Debug)]
 pub(crate) struct Quenched(pub Entity);
 

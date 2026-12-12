@@ -297,7 +297,8 @@ fn spurt(
 /// (`0x4E8C54`–`0x4E8CFA`): each at the creature's place, at a bone of the bones' table's first 45
 /// rolled anew (`rand() % 45`), in its gib set's colour, with no test of who bleeds; none once the
 /// creature's head has spurted ([`Bled`] of the head, `+0xB0` bit `0x20`), and none where its
-/// model lacks the bone rolled (**hypothesis**: the original's lies off the screen there).
+/// model lacks the bone rolled, where the original's lies at the world's origin, far from every
+/// sector, and shows nothing (docs/re/effects.md, "The blood fountain").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

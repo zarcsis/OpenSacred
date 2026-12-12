@@ -52,8 +52,6 @@ fn colours(effects: &Effects) -> Vec<u32> {
 
 /// Gives each creature that comes to hold an aura its look, and takes it from one that no
 /// longer does.
-// Not followed (#5013): `0x44A9D0` draws no aura for a vision's model (`+0x14` bit `0x200000`)
-// or in an overlay state.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources as arguments"

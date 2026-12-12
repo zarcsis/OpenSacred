@@ -257,8 +257,10 @@ impl Field {
 }
 
 /// A fence's line from its far end to its maker's point, along `(−1, 1.1)` normalised, of 230,
-/// 40 over the maker (`0x5AA863`…`0x5AAC2A`), cut into segments of 30, the last of 20, each
-/// joint swaying across by `4 sin(πL/230)` at `L` from the maker's end.
+/// 40 over the maker (`0x5AA863`…`0x5AAC2A`), cut into segments of 30, the last of 20; each
+/// segment's far joint sways across by `4 sin(πL/230)` and its near one by `4 sin(π(L − 30)/230)`,
+/// `L` its far end's distance from the maker's end, so that the joint at the maker's end sways as
+/// at `L = −10`.
 pub const FENCE_LINE: [f32; 2] = [-0.672_673_6, 0.739_940_9];
 pub const FENCE_LENGTH: f32 = 230.0;
 pub const FENCE_LIFT: f32 = 40.0;

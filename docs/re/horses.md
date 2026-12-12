@@ -211,7 +211,8 @@ Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`)
   - the regeneration, `w5/(1 + 0.015·s)`, 20 without a horse or a rider.
 - The trample (`0x5941A0` from `0x596E48`), at each move of a horse of `+0x2B7` bit `0x10` holding the effect 24, its rider a player, takes each of the local hero's near hostiles (`0xAD3CE0`) within two thirds of the reach while the effect's value lasts:
   - a big creature (`0x426CB0`) against a horse below the level 50 and of a class below 8 stops the horse, takes one strike and ends the pass;
-  - any other not down already is knocked down (the creature event 3 with 50, `+0x24D` 50, the slot 173, its timer held 3 s, `+0x200` bit `0x40000`), with an object 842 at its neck and another at the horse;
+  - any other not down already is knocked down (the creature event 3 with 50, `+0x24D` 50, the slot 173, its timer held 3 s, `+0x200` bit `0x40000`), with an object 842 made at its place, at its neck else its root (`0x44CB80`, `0x5975E2`), and another at the horse's place and neck (`0x597857`);
+  - one down already (`+0x200` bit `0x20000`, `0x5974C0`) is not knocked down and takes no 842, while the horse's 842 is made all the same;
   - the horse strikes it for a fixed amount, the lesser of the effect's value and its factor (`0x4EA3F0`, `0x597B0C`), and the health taken is taken off the value, which spent ends the effect.
   Holding the bit without the effect, it strikes the local hero within two thirds of the reach, its target word naming itself (`0x597132`; **hypothesis**: a defect; who has the bit so not read).
 - A shot from horseback divides its range factor by 3, 2, 1.6 or 1 by the struck one's skills 7 and 22 (docs/re/fight.md, "A strike's resolution").

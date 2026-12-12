@@ -128,8 +128,8 @@ pub const CREATURE_THORNS: f32 = 3.0;
 /// hold's action 7 gives a caster above the id 16 3 s (`0x5B5CC8`), as their sights live (822,
 /// `0x786120`; 849, `0x79A610`).
 pub const CREATURE_HOLDS: u32 = 3;
-/// Every fifth thorn of a cast plays `DRYADE_DORNEN` at its place, from the first (`0x52632A`,
-/// `0x4D309E`).
+/// Every fifth thorn of a cast plays `HELF_PFLANZENKONTROLLE` at its place, from the first
+/// (`0x52632A`, `0x4D309E`).
 pub const THORNS_SOUNDED: u32 = 5;
 pub const THORNS_SOUND: u32 = 2061;
 /// The souls about the Wood Elf (`0x5268E5`, `0x79D310`, `0x5AEAC4`): their distance from her

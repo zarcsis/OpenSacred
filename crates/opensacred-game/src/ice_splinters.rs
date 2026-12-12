@@ -298,7 +298,8 @@ fn fly(
             Some(Ok(place)) => look.place = place.translation,
             _ => {
                 if look.bolt.take().is_some() {
-                    // Their time's end or a cell that stops them (`+0x74` bit 2): they burst.
+                    // Their time's end or a cell that stops them (`+0x74`'s bit `0x2`): they
+                    // burst.
                     let along = Vec3::from_array(models(look.along)).normalize_or_zero();
                     look.look
                         .burst(models(look.place), along.to_array(), &mut dice.0);

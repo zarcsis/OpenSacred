@@ -379,6 +379,8 @@ impl Effects {
             if timed.effect.id != opensacred_rules::fight::effects::SLOWS {
                 continue;
             }
+            // Ended without a last gathering (docs/decisions/drawing.md, "A poison's last glow at
+            // its bearer's death left out").
             if dead {
                 timed.left = CURED_LEFT;
                 continue;

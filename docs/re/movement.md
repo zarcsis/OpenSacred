@@ -40,7 +40,8 @@ A sector (`0x634840`: the world's vector at `+0x240`, by the number) has its fir
 **The active sectors** (read 2026-11-22 for #3170, **confirmed** by code): the bit `0x800` of a sector's `+0x30` marks it one of the 3 × 3 sectors about the local hero's.
 As the world's view changes its sector (`0x6263B0`, its `+8` the new sector and `+0xC` the old), each of the new nine that was not among the old is made active (`0x6261A0`: the bit set, the sector's enter of the scripts, `0x4939F0`, the weather's event 10 and `0x5FE930(sector, 1)`, its objects put back on the timer), and each of the old that is not among the new idle (`0x6262A0`: the sector's leave, `0x4954C0`, the event 11, the bit cleared and `0x5FE930(sector, 0)`, its objects taken off it).
 Its readers: the FX objects' tick (`0x5A6210`, docs/re/effects.md, "Each frame"), `sdk_CREATE` (`0x5FBA40`: a creature made in an idle sector, its type's category `items.pak +0x2E` 2 or 3, puts the sector's objects off the timer, `0x5FBB8A`), the saves (`0x469321`), `0x639D30` and four more callers of `0x638EF0` (not read).
-So an object of an idle sector does not run: its creatures stand, its effects neither move nor end (**hypothesis** that every object's own update is its timer's, `cTimerListener`).
+So an object of an idle sector does not run: its effects neither move nor end, their update being the timer's call of the object's virtual `+0x04` (`0x640B10`; docs/re/effects.md, "The set-up: one system per type").
+Its creatures stand alike (**hypothesis** that a creature's update is its timer's too, `cTimerListener`).
 
 A layer is 0 for the ground, or the index of a building's floor's `Static.PAK` record; `0x635E50` reads a record of 64 bytes by its index (through the file's table of 12-byte entries at `0x100`, into a cache of up to 8,192 records), its sector's number at `+0x0C`, the index of its inside layer at `+0x2D` and the floor's height at `+0x33`.
 `0x6354D0` (the world, a cell position, `n`) gives the record of a position's building for `n` 0 and of its floor `n` above, or 0; `0x635400` (the world, a building's record) counts its floors.
@@ -509,6 +510,10 @@ The order's point is the stored cell's centre, `(c + 0.5) · 53.66563` along eac
 So the hand shows over the cells before a stair, and a click there sends the hero onto the stair, which takes it up; over the cells about a teleport's trigger, and a click there sends the hero onto the trigger's cell: the Dark Elf's cave mouth (3431,2697 and 3432,2697, both to 3431,2697, the trigger `tprein2HQ_HE_3_3_1`); a teleport whose cells the table lacks shows the arrow (`tpreinhq_6.3a2` at 4563 to 4565, 823, **seen**).
 The creature's order reaches the way's search (`0x4F7710`) in its moving action's order (`0x4F4770`, "Searching again" above).
 So a click sends the hero to the walkable cell whose ground or floor, at its own height, shows under the cursor: up a hill, onto a bridge's deck, onto a castle's wall walk from outside, and onto the upper floors of a closed building only while the hero is in it.
+
+## Open
+
+- Whether the sector files and the buildings' grids hold cells of the flag bit 2 and the nibble 1 or 2 that no trigger names, which the nibble then closes ("Which cells may be walked on").
 
 ## In `opensacred-game`
 

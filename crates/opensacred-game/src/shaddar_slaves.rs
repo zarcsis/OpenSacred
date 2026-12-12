@@ -321,6 +321,8 @@ fn fly(
             let speed = flying.slave.speed(base);
             let step = |heading: [f32; 2]| iso::flight(heading.map(|v| v * speed * dt));
             if flying.slave.hunting {
+                // Not followed (#5053): a hunting slave whose target's object is gone (its stamp
+                // `+0x64` changed) ends at once, with no fade (`0x5A7E16`–`0x5A7E29`).
                 // Its target dropped where it lives no more; else the nearest within its reach,
                 // and without one it fades.
                 flying.target = flying
