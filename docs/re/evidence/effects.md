@@ -1950,3 +1950,69 @@ At 9.2 s, in a box of 65 by 34 pixels on the upper part of the still net of its 
 The box spans 455 to 520 across and 146 to 180 down of the frame of 1024 by 768 about a hero at 2146,2930.
 
 The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The start's butterflies ended in a sector no Enter marked
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: a new game of the Seraphim on bronze, her start at 3236,2511 (the sector 50,39); the tick's call of the log line of an effect ending itself in a sector no `Enter` marked traced (`0x5A6313`, with the effect's name, its id and its sector), and the other branch's log (`0x5A639F`); then the god mode on and the hero put by the driver's `cell` into 2144,3168 (the sector 33,49).
+- A first new game's own log lost 464 records to the agent's limit of 2,000 a second as the start's scripts ran, so the game was left to the main menu and the new game made again with the traces set.
+- At the start and in the two minutes after it neither traced line was reached.
+- As the hero stood in 33,49 the start's butterflies (873, the id 1048) of the sector 32,51 ended at once, logged so; nothing else was logged so while he stood there, and the other branch was never reached.
+
+The claims it bears: docs/re/effects.md, "The set-up: one system per type".
+
+## The camera's matrix read at the billboards
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: the Seraphim's new game of "The start's butterflies ended in a sector no Enter marked", the hero at 2144,3168 at the zoom 1 under the god mode, a goblin warrior 76 of level 1 spawned hostile and immortal at +2,+2 and her 1071 made on it; the billboards' entry (`0x761B00`) probed for the 16 floats on the stack after the device, for some 950 calls in 3 s; the display's matrix at `sdk_DXDISPLAY + 0x250` read by a second Frida session with the hero put by the driver's `cell` on 2144,3168, 2150,3168, 2151,3168, 2151,3169 and 2160,3180.
+- The calls took two matrices: 836 the identity, and 114 the rows (1, 0, 0, 0), (0, −0.4472136, 0.8944272, 0), (0, −0.8944272, −0.4472136, 0) and (−25,632, 149,701.8, 600, 1), float for float the display's.
+- At the five cells the first three rows stayed, and the fourth followed the hero: about 25.0 along its first value and 27.95 along its second a cell along the world's x, −24 to −25 and 27.95 a cell along the world's y, its third 600 at each.
+- So at 2144,3168, the frame's x of the cell's middle `25.03·(x − y)` and its y `27.95·(x + y + 1)` (the frame a linear map of the world's units, docs/re/drawing.md), the fourth row stood within 2 units of that place plus (0, 1,200, 600).
+
+The claims it bears: docs/re/effects.md, "The billboards (`0x761B00`)".
+
+## The models' second texture's call never reached
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: the call of `0x426320` in `0x44A8C0` (`0x44A8E5`) probed for the object's type, its `+0xB0` and its id through four scenes of some 12 minutes in all: `load all-arts-seraphim` with a bow 1733, a second bow, a sword 7901 and a torch 5633 put into her hands by the driver's `wear` and three items dropped by a goblin onto the ground before her; `load all-arts-daemon` in his four forms; `load all-arts-vampiress` by night, in her night form and out of it.
+- The probe was never reached.
+
+The claims it bears: docs/re/effects.md, "The light strikes" (`0x44A8C0`'s second texture).
+
+## The Daemon's held item in his four forms
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: `load all-arts-daemon` (352,1722, 08:04, the zoom 1), the god mode on, his item 7908 in his slot 13; his forms 1098, 1099, 1097 and 1100 made on himself by `arts make`, 36 s apart; the held items' query probed after its answer (`0x44B852`, the answer and the holder's type) and the state 15's case (`0x44AEC9`, the answer it switches on); a frame 6 s after each order, and one before the first.
+- The query answered 1 through 1098, 2 through 1099, 3 through 1097 and 4 through 1100, the holder's type 9 at each, and the state 15's case was reached at each draw with the same answer.
+- The frames showed the item he held along his thigh, a dark stick with a pale tip before the forms, drawn as thin bright lines in his form's colour: orange in 1098, green in 1099, grey-white in 1097 and blue in 1100, as his form's own glows about his hands.
+
+The claims it bears: docs/re/effects.md, "The light strikes" (the states 12 and 15).
+
+## Her held items in her night form probed
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: `load all-arts-vampiress` (3500,2477, inside, 22:34), the god mode on, her items 7905 in her slot 12 and 7906 in her slot 13, the clock set to 23:00, her 1022 made on herself and some two minutes later her 1023; the object's draw's held items' path probed at its test of the holder (`0x44B834`), at its test of the type 7 (`0x44B859`), at the state 12's push (`0x44B872`) and at the state 12's case (`0x44ADA0`).
+- In her night form (the type 7 by the driver's `stats`) none of the four was reached.
+- After her 1023 (the type 6) `0x44B834` and `0x44B859` were reached 596 times within 5 s, and `0x44B872` and `0x44ADA0` never.
+
+The claims it bears: docs/re/effects.md, "The light strikes" (the states 12 and 15); docs/re/arts.md, "The Vampiress's".
+
+## The Seraphim's 1020 and 1054 with bows in her hands
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: `load all-arts-seraphim` (3236,2511, 08:08, the zoom 1), the god mode on, her sword 7901 in her slot 13 and the bow 1733 put into her slot 12 by the driver's `wear`, a goblin warrior 76 of level 1 spawned hostile and immortal at +2,+2; `cWeapon3D::forceVisuals` (`0x5CDA50`) probed for its stack's arguments; her 1020 made on the goblin from a stand twice and once right after a walk of three cells that ended at a stop, then with a second bow 1733 put into her slot 13 in place of the sword, her 1020 and her 1054.
+- Each order struck the goblin (its health fell by 26 a strike) and made two 797s in one frame, one on each item in her hands, both bows included.
+- The streak's seconds handed on (the sixth word on the stack) were 6,863 ms for each 1020, from the stand and after the walk alike, and 3,289 ms for the 1054; its colour word `0x8080FF` each time.
+
+The claims it bears: docs/re/effects.md, "The arts' streaks".
+
+## A torch's streak's unset point probed
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448, after "The Seraphim's 1020 and 1054 with bows in her hands" in the same game: the sword 7901 put into her slot 13 and the torch 5633 into her slot 12 by the driver's `wear`; her 1071 made on the goblin; each 797's start traced (`0x77CCB0`, its `this`) and its draw (`0x77CA90`) probed for the system's points 0, 1 and 2 (`this + 0x38` to `+0x58`); six frames through the strike, 0.2 to 0.3 s apart.
+- The 1071 made two 797s in one frame, the sword's and the torch's.
+- Through the strike the sword's points 0 and 1 moved with its blade, 36.7 units apart at every draw; the torch's point 0 moved with its tip over some 50 units across, 35 deep and 70 up and down, and its point 1 stood at one place for all 78 draws logged, 27 over the ground near her and 25 to 94 units from the tip; its point 2 moved between them.
+- The frames showed the sword's pale ribbon swept before her; at the zoom 1 nothing of a ribbon of the torch's was told apart from her body and the torch's flame.
+
+The claims it bears: docs/re/effects.md, "The arts' streaks".
+
+## The Wood Elf's 1061 with empty hands probed
+
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: `load all-arts-wood-elf` (3439,2699, 08:19, the zoom 1), the god mode on, her bow 7902 in her slot 12; both her hands' slots (12 and 13) then written 0 by a second Frida session, the driver's `wear` listing nothing worn after it; a goblin warrior 76 of level 1 spawned hostile and immortal at +2,+2; her 1061 made on it three times, some 7 s apart; the 861's start traced (`0x795880`) and its branch of 1061 probed (`0x7958E5`) for the event's vector at `+0x20` to `+0x28`; six frames after each order.
+- Each order made one 861, and its event's vector held the same three floats each time, about 4·10⁻¹⁶, 3·10⁻²⁹ and 7·10⁻³⁹: the frame's origin, to every purpose.
+- She kicked the goblin each time (14 to 29 a strike); no ring showed about her or the goblin in the 18 frames.
+
+The claims it bears: docs/re/effects.md, "The arts' streaks".

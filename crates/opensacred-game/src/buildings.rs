@@ -126,8 +126,8 @@ impl Layered {
 /// Puts `made`, a look of its own that follows a creature or an object, on the layer of the
 /// first of `from` that has one, as it is made: it then shows and hides with that layer as the
 /// buildings' states show their floors ([`enter`]), as the original chains an FX object on the
-/// layer of the place it is made at and leaves it there (`0x5FBA40`; docs/re/effects.md, "Where
-/// in the frame", #3843). Nothing where none of `from` has a layer.
+/// layer of the place it is made at (`0x5FBA40`) and leaves one of the system flag `0x40` there
+/// (docs/re/effects.md, "Where in the frame", #3843). Nothing where none of `from` has a layer.
 pub fn take_layer(commands: &mut Commands, made: Entity, from: Vec<Entity>) {
     commands.queue(move |world: &mut World| {
         let layered = from

@@ -617,6 +617,8 @@ fn ghosts(
             commands.entity(entity).despawn();
             continue;
         };
+        // At its root's height where the target's model has no head (docs/decisions/drawing.md,
+        // "The master's bite's ghosts at a target with no head").
         let head = crate::making::bone(ghost.target, &[HEAD], &children, (&bones, &worn))
             .map_or(root.y, |head| head.y);
         let origin = Vec3::new(root.x, head, root.z);

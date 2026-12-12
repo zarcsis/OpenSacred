@@ -2433,8 +2433,10 @@ fn model_position(at: Vec3, drawn: Option<Vec2>) -> Vec3 {
 /// `0x800`, `0x48907C`) and the simulation's tick ends at its first run (`0x5A6210`): the add-on's
 /// temple door's spikes (1174), whose sector lies far from the add-on's start.
 fn ends_at_start(start: (u32, u32), cell: (u32, u32), effect: Option<u32>) -> bool {
-    // Not followed (#5003): an effect of bit `0x10000000` that follows nothing ends at its tick
-    // once its sector leaves the 3 × 3; a following one waits off the timer.
+    // Not followed (#5003): an effect whose sector leaves the 3 × 3 about the hero is taken off
+    // the timer with it, neither moving nor ending while the sector is idle, and goes on where it
+    // stopped at the sector's return (`0x6262A0`, `0x6261A0`; docs/re/effects.md, "The set-up:
+    // one system per type").
     let side = u32::try_from(SIDE).unwrap_or(64);
     let sector = (cell.0 / side, cell.1 / side);
     let outside = sector.0.abs_diff(start.0) > 1 || sector.1.abs_diff(start.1) > 1;
@@ -16202,7 +16204,7 @@ type Taker = (
 /// stands in (`opensacred_rules::fight::Rank::held`), a horse's at 250 alone (`0x5654EB`,
 /// `opensacred_rules::fight::held_level`), and makes its values anew with its health refilled, its
 /// items as they are, even where the hold keeps its level, as the original's does at each such
-/// kill, and bursts it into its sparks (`0x57F504`, `level_sparks`, #2762).
+/// kill, and bursts it into its sparks (`0x57F4FF`, `level_sparks`, #2762).
 fn take_experience(
     commands: &mut Commands,
     takers: &mut Query<Taker>,

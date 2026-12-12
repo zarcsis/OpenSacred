@@ -218,9 +218,9 @@ fn blow(
             Some(Ok(place)) => look.place = place.translation,
             _ => {
                 if let Some(bolt) = look.bolt.take() {
-                    // A cell that stops a whirlwind ends its dust at once (`+0x74` bit 2); a fire
-                    // bolt's hit or a cell that stops it bursts its last puff, its 2 s run out none
-                    // (`0x7AAAC0`, #3457).
+                    // A cell that stops a whirlwind ends its dust at once (`+0x74`'s bit `0x2`); a
+                    // fire bolt's hit or a cell that stops it bursts its last puff, its 2 s run out
+                    // none (`0x7AAAC0`, #3457).
                     let end = ended.iter().find(|end| end.bolt == bolt);
                     let at_once =
                         end.is_some_and(|end| end.at_once || (!end.timed && end.hit.is_none()));

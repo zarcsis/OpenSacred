@@ -3316,7 +3316,7 @@ fn regenerate(
 /// most health and regeneration by its new level, with what it holds and wears and its effects,
 /// its pace and its arts' skills with them, as every other recomputation makes them (`0x5796A0`,
 /// `statistics::refit`, #2821), its health refilled; a rise sounds `LEVELUP01` in the middle (`0x57E160` at `0x57EE84`, the event
-/// `(9, 0x10)`; #1167) and bursts the hero into its gold sparks (`0x57F504`, `level_sparks`,
+/// `(9, 0x10)`; #1167) and bursts the hero into its gold sparks (`0x57F4FF`, `level_sparks`,
 /// #2762).
 #[expect(
     clippy::type_complexity,

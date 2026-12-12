@@ -1,6 +1,6 @@
 //! The sparks of a level-up (#2762; docs/re/fight.md, "The hero's levels"): as a creature rises a
 //! level, `addExperience` (`0x57E160`), once the level's setter has run, makes the generic system
-//! 856 at it of the variant 2 (`0x57F504`, the FX event `0x50`): its figure in sparks, one at every
+//! 856 at it of the variant 2 (`0x57F4FF`, the FX event `0x50`): its figure in sparks, one at every
 //! `⌊V/500⌋`th vertex of its model as last drawn, still where they were made, shrinking away
 //! within two seconds, added whole and untinted by the night; gold for the hero, a darker gold for
 //! a follower, red for another creature that rises by its kills (`opensacred_rules::particles::

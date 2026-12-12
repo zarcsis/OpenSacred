@@ -345,8 +345,8 @@ fn pass(
                 body.stop();
                 break;
             }
-            // The Gladiator's green sparks (842 of the sight 1014, `0x597600`, `0x5978A2`) at the
-            // knocked creature's neck, and at the horse for each it strikes.
+            // The Gladiator's green sparks (842 of the sight 1014, made at `0x5975E2` and
+            // `0x597857`) at the knocked creature's neck, and at the horse for each it strikes.
             if !knocked {
                 sparks.write(crate::hit_sparks::Spark {
                     art: TRAMPLE_SPARKS,

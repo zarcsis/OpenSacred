@@ -319,7 +319,7 @@ fn vent(
 /// arc, its trail behind; landed, a small fire on the ground there, and it goes with its trail.
 /// Its rock over a cell that may neither be walked on nor be flown over by an arrow
 /// ([`Heights::passes`], `0x636D20`), it ends at once with its trail and lays no fire
-/// (`0x5A7162`–`0x5A7174`, `+0x74` 1).
+/// (`0x5A7162`–`0x5A7174`, `+0x74`'s bit `0x1`).
 fn fly(
     mut commands: Commands,
     time: Res<Time>,

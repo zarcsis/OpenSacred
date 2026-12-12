@@ -40,7 +40,7 @@ pub enum Kind {
 
 /// How a bolt ended (`bolts`): where, and the creature it hit first if it hit one, whether it
 /// flew out its time rather than stopping at a cell it may not pass, and whether its system ends
-/// at once, under the ground (`+0x74` 1).
+/// at once, under the ground (`+0x74`'s bit `0x1`).
 #[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Ended {
     pub bolt: Entity,
