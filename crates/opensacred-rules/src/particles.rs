@@ -1480,8 +1480,8 @@ pub const PART_SCALE: f32 = 2.0;
 const TRAIL_ROOM: usize = 300;
 
 impl BodyPart {
-    /// A part thrown from a point `rise` over its ground (the event's `+0x28`, **hypothesis**: 0
-    /// for a creature on its ground), its rolls by `dice` (`0x5A3840`'s case 9, `0x783B50`).
+    /// A part whose hop's height has `rise` added (the event's `+0x28`, its creature's model
+    /// height), its rolls by `dice` (`0x5A3840`'s case 9, `0x783B50`).
     pub fn new(rise: f32, dice: &mut impl Dice) -> Self {
         let mut share = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
         let angle = share() * std::f32::consts::TAU;
