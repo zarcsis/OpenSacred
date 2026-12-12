@@ -60,7 +60,7 @@ Implemented in `opensacred-data` (`tables`), `opensacred-game` (`explored`, `len
   Whether the quad's width keeps a margin beside the advance is not read (**hypothesis**: the advance alone).
 - Not read: why 8 far records of `merc.bin` show at the start.
 
-## The lens and the fog of war (#1568)
+## The lens and the fog of war
 
 - The left button held off the bar shows over 0.2 s a view of 700 × 525 at the screen's middle of the minimap about the map's point under the pointer, the point at the screen's middle (docs/re/questbook.md, "The lens's ground"), with its fog, its quests' icons and titles laid out not to overlap, the creatures within the hero's sight by their side, the party, the places and the pin.
 - The lens's view is (512 − 350a, 384 − 262.5a) 700a × 525a, its alpha a rising and falling at 5 a second as the left button holds it or not; the pointer is kept while it holds it, and the edges do not scroll while a button is held.

@@ -26,7 +26,8 @@ use crate::iso;
 use crate::npcs::{Npcs, Piece, Wielded};
 
 /// How long an art's streak lasts: its clip's seconds at its speed, the hero's; or while its
-/// creature makes the art (`creature_arts::Makes`), whose clip plays as long.
+/// creature makes the art (`creature_arts::Makes`), whose clip plays as long
+/// (docs/decisions/drawing.md, "A creature's streak ends with its art").
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Lasts {
     Seconds(f32),

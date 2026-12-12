@@ -199,8 +199,9 @@ fn guard(
 ) {
     let dt = time.delta_secs().min(0.1);
     let own = opensacred_rules::arrows::size(0);
-    // Each living creature on the ground: its place now, its root's drawn place, which its bones'
-    // follow a frame late, and its size.
+    // Each living creature on the ground (docs/decisions/drawing.md, "Shaddar's slaves and the
+    // zhadum on the ground"): its place now, its root's drawn place, which its bones' follow a
+    // frame late, and its size.
     let living: Vec<(Entity, [Vec3; 2], f32)> = heroes
         .iter()
         .filter(|(_, _, body, health, _)| body.level().is_none() && health.current > 0)
@@ -232,7 +233,8 @@ fn guard(
             .strike(near.len(), &mut dice.0)
             .and_then(|index| near.get(index))
         {
-            // Its neck, else its root, where it stands now.
+            // Its neck, else its root, where it stands now, its model drawn or not
+            // (docs/decisions/drawing.md, "Zhadum's beam at a target not drawn").
             let neck = crate::making::bone(
                 target,
                 &[crate::arrows::NECK, "__Root"],

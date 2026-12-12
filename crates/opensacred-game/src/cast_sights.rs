@@ -20,7 +20,8 @@ use crate::iso;
 use crate::making::{Making, Playing};
 use crate::spawning::Rng;
 
-/// The bones of each place a sight follows, the first its model has.
+/// The bones of each place a sight follows, the first its model has (docs/decisions/drawing.md,
+/// "Sights fall back to the neck and the hands").
 fn bones(bone: CastBone) -> &'static [&'static str] {
     match bone {
         CastBone::Left => &["Bip01 L Finger3", "Bip01 L Hand"],
@@ -255,7 +256,7 @@ fn make(
 /// Makes the sights of each art or spell the hero starts, a spell's cast's on its clip's rate,
 /// the casts' speed over 100, the Daemon's arts' at 1; and of each creature's cast, every one of
 /// the style 13, the blue glow, that the handler gives a creature's sight (its `+0xA9` 2: its
-/// event's `+0x28` not 1.0, `0x5A3A4A`; **seen** 2026-11-05 at Anducar's demon's fire bolt); and
+/// event's `+0x28` not 1.0, `0x5A3A4A`; **seen** at Anducar's demon's fire bolt); and
 /// those of the scripts' queued `Partikel`s of `n0` −2 in their own styles, as their event's
 /// `+0x28` is 1.0 (the step `0x59CE78`, #1890), at the creature's casts' rate.
 fn start(

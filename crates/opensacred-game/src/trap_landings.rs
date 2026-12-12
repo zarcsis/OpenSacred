@@ -228,6 +228,7 @@ fn show(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        // Not followed (#5005): the ground poison's start sets the world light `+0x9C` 280.
         // The ground poison's Direct3D light at its place (`0x778760`, `0x778980`).
         if matches!(landing, Landing::Poison { .. }) {
             let owner = shown.id();

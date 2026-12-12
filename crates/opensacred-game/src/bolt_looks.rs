@@ -3,7 +3,8 @@
 //!
 //! - the railgun's (801, `cParticleSystem_railgun`): two crossed quads of `FX_PLASMA_CENTER`
 //!   along its flight, laid over by their alpha, and for the hero's bolt a line of eight dim blue
-//!   glows behind it; gone at its hit or its end;
+//!   glows along it, the first behind its centre and the last ahead of it; gone at its hit or
+//!   its end;
 //! - the BFG's (875, `cParticleSystem_bfg`): three starbursts `FX_BFG_1` to `3` that pulse against
 //!   one another, and a cyan glow on the ground under it;
 //! - the Mage's fireball (778, `cParticleSystem_firestrike`): a trail of `PARTICLE_FIRE01` flames
@@ -384,9 +385,10 @@ fn run(
     }
 }
 
-/// A world point in the models' frame, the effects' systems' (docs/re/effects.md, "Their
-/// flight"): its x along the screen's horizontal on the ground and its y toward the viewer
-/// (`iso::fx_axes`), its third coordinate up, in the models' units (#2072).
+/// A world point in the models' frame untilted: its x along the screen's horizontal on the ground
+/// and its y toward the viewer (`iso::fx_axes`), each of [`iso::MODEL_SCALE`] world units a unit,
+/// its third coordinate up, in the models' units (#2072); not the flights' frame, whose y the
+/// camera's tilt foreshortens ([`iso::flight`]).
 pub(crate) fn models(point: Vec3) -> [f32; 3] {
     let (across, down) = iso::fx_axes();
     let s = iso::MODEL_SCALE;

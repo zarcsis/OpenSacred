@@ -165,6 +165,7 @@ fn show(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        // Not followed (#5005): its start sets the world light `+0x9C` 250.
         // Its Direct3D light, following it (`0x7AD8C0`, `0x7ADBC0`).
         let owner = shown.id();
         shown.commands().spawn(crate::fx_lights::light(

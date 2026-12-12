@@ -346,6 +346,8 @@ fn fly(
         if let Some(model) = *model
             && let Ok(mut transform) = shown.get_mut(model)
         {
+            // Its tumble about the world's horizontal axes (docs/decisions/drawing.md, "Body parts
+            // tumble about the world's axes").
             let [a, b] = part.turns();
             *transform = Transform::from_translation(*place)
                 .with_rotation(Quat::from_rotation_z(b) * Quat::from_rotation_x(a))

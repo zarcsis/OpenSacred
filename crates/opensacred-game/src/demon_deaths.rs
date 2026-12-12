@@ -3,8 +3,8 @@
 //! puddle (`bodies`), a dim ball of glows that swells over 2 s and pulses, and ten writhing rays of
 //! `FX_GHOST2` that shoot from it in turn for some 13 s, all added whole, then fading away over
 //! 3.3 s; its light in the world's table as it grows and fades
-//! (`opensacred_rules::particles::DemonDeath`). Untinted by the night (**hypothesis**: the
-//! system's flag `0x40` is not read for the glows and the rays).
+//! (`opensacred_rules::particles::DemonDeath`). Untinted by the night, as the draw reads no tint
+//! (`+0xA0`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

@@ -1,10 +1,11 @@
 //! The big demon's illusion (917, `FX_BIG_DEMON_ILLUSION`; #3059; docs/re/effects.md, "The big
-//! demon's illusion"): the FX object that side quest 402's `take402` makes once (`npcs`), made
-//! again only by a load, of the save that kept it at its clock ([`SavedIllusion`], #3768). A ghost
-//! of the big demon's model stands at its place facing the screen's lower
-//! left, drawn added whole and unlit in `BIG_DEMON_TEX_FX`, its depth tested and not written and
-//! untinted by the night, and plays its clip of the slot 154 once at half its speed, the game's
-//! speed aside, its grey growing in over 1.94 s and fading over its last 1.94 s
+//! demon's illusion"): the FX object that side quest 402's `take402` makes once (`npcs`), shown
+//! at every taking (docs/decisions/drawing.md, "The big demon's illusion shown at every taking"),
+//! made again only by a load, of the save that kept it at its clock ([`SavedIllusion`], #3768). A
+//! ghost of the big demon's model stands at its place facing the screen's left a little
+//! downward, drawn added whole and unlit in `BIG_DEMON_TEX_FX`, its depth tested and not written
+//! and untinted by the night, and plays its clip of the slot 154 once at half its speed, the
+//! game's speed aside, its grey growing in over 1.94 s and fading over its last 1.94 s
 //! (`opensacred_rules::particles::illusion_grey`) through twice its clip's length; it lights the
 //! night within 200 of its place on the ground the while, and then goes with its object.
 
@@ -121,8 +122,8 @@ fn find_looks(looks: &mut Looks, data: &Data, server: &AssetServer) {
     }
 }
 
-/// Gives each new illusion its model, turned to the screen's lower left at its place, its
-/// material and its lamp of 200 on the ground (`0x7A8A40`, `0x7A87B0`).
+/// Gives each new illusion its model, turned to the screen's left a little downward at its place,
+/// its material and its lamp of 200 on the ground (`0x7A8A40`, `0x7A87B0`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"

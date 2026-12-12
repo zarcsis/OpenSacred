@@ -733,8 +733,8 @@ fn play_paths(
 /// Runs each ribbon a frame on (`0x7918D0`, `0x791AB0`): its head at its model's bone, in the
 /// models' frame the glTF's (x, z, y) turned by its angle, its particles born along its way, each a
 /// quad of its frame of the grid facing the camera, and while it shows its head's glow and spark,
-/// its light with them, at its place in the order, where its object stands; it goes once it is
-/// over. It waits for its model's bone.
+/// at its place in the order, where its object stands; its light at its head at every frame until
+/// it is over, when it goes. It waits for its model's bone.
 fn run_ribbons(
     mut commands: Commands,
     time: Res<Time>,

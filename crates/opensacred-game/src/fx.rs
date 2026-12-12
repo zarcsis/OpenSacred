@@ -31,12 +31,14 @@
 //! The smoke class's layers take the renderer's wind at each frame (`0x76E2D0`,
 //! `daynight::Clock::wind`, #3154), which carries its rising flames and smokes against it. A fire
 //! of flames added and smoke laid over, the steps' small fires among them, draws both as one mesh
-//! in their particles' slots' order, as the original switches the blend at each change of layer
-//! (`0x761B00`, [`mixed_material`], #3661), so that a flame born after the smoke about it lies
-//! over it whichever way the wind lays them.
+//! in the order of their particles' births, switching the blend at each change of layer as the
+//! original does (`0x761B00`, [`mixed_material`], #3661; docs/decisions/drawing.md, "A system's
+//! particles drawn in the order of their births"), so that a flame born after the smoke about it
+//! lies over it whichever way the wind lays them.
 //!
-//! Left out: the small fire's variant 1. The other classes are their own modules', the small
-//! fire's variant 0 `lava_bursts`'s and the torches' flames `torches`'s.
+//! The small fire's variant 1 is the one that the Daemon's breath leaves at each bounce
+//! (`breath`), with no burnt ground. The other classes are their own modules', the small fire's
+//! variant 0 `lava_bursts`'s and the torches' flames `torches`'s.
 
 use std::sync::Arc;
 
@@ -78,9 +80,10 @@ const PREROLL_STEP: f32 = 0.05;
 
 /// Whether the fixed systems pre-roll, from a load's resume (`saves`) to the end of its first
 /// frame played (#3805; docs/decisions/drawing.md, "The sectors' fixed systems come back burning,
-/// not particle for particle"): the steady systems that the sectors, the scripts and the worn
-/// items make anew as they come in, which a save does not keep, run on by [`Preroll::steps`]
-/// before they are first drawn, so that a fire in view stands burning rather than building up.
+/// not particle for particle" and "Effects in flight kept through a load"): the steady systems
+/// that the sectors, the scripts and the worn items make anew as they come in, which a save does
+/// not keep, run on by [`Preroll::steps`] before they are first drawn, so that a fire in view
+/// stands burning rather than building up.
 #[derive(Resource, Default)]
 pub struct Preroll(pub bool);
 
@@ -182,9 +185,9 @@ pub struct SmallFire {
     pub breath: bool,
 }
 
-/// How far above the ground the burnt ground lies, in world units, so that the ground's mesh does
-/// not cover it where the original draws it at the ground's height with its depth test
-/// (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
+/// How far above the ground the burnt ground and a last burning's scorch lie, in world units, so
+/// that the ground's mesh does not cover them where the original draws them at the ground's
+/// height with its depth test (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
 const GROUND_LIFT: f32 = 0.5;
 /// The fires' loop's place's factor of a step's small fire (`0x690630`, 0.6).
 const STEP_FIRE_VOLUME: f32 = 0.6;
@@ -621,8 +624,9 @@ pub(crate) fn whole_material(image: Handle<Image>) -> Effect {
 
 /// A particles' material of the texture `image` for a system of two layers, one added to the frame
 /// by its alpha and one laid over it (`SRCALPHA` with `ONE` or `INVSRCALPHA`), drawn as one mesh
-/// in their particles' slots' order, as the original switches the blend at each change of layer
-/// (`0x761B00`, docs/re/effects.md, "The billboards"): premultiplied, an added particle's colour
+/// in the order of their particles' births, as the original switches the blend at each change of
+/// layer (`0x761B00`, docs/re/effects.md, "The billboards"; docs/decisions/drawing.md, "A system's
+/// particles drawn in the order of their births"): premultiplied, an added particle's colour
 /// taking nothing of the frame away, a laid one's covering it by its alpha; its added particles'
 /// vertices carry their alpha negative ([`mixed_quads`], `standard.wesl`'s `MIXED`).
 pub(crate) fn mixed_material(image: Handle<Image>) -> Effect {
@@ -931,7 +935,8 @@ impl Quads {
     /// mesh's origin at `origin`: the quads of a system that the original draws with its depth
     /// not tested, at its place in the order (the stargates' whirls, the summonings' triangles
     /// and bolts, #2220), tested here at that one depth, so that they lie over what the order
-    /// draws before them and under what it draws after, as the original's lie.
+    /// draws before them and under what it draws after, as the original's lie
+    /// (docs/decisions/drawing.md, "Effects at their bearers' places").
     pub(crate) fn at_order(&mut self, order: Option<InOrder>, origin: Vec3) {
         let Some(order) = order else {
             return;
@@ -1125,9 +1130,9 @@ pub(crate) fn lay(
 /// depth tests against the creatures of its cell each quad where a model's texel at its point of
 /// the cell lies ([`Orders::drawn_at`], #4081), one of no depth test at one depth before a
 /// creature there ([`Orders::before`], [`Orders::before_at`]), and the others just behind a
-/// creature standing there ([`Orders::at`]; the row "Effects at their bearers' places" of
-/// docs/decisions/drawing.md), the models' texels writing their depths (`models.wesl`); the
-/// systems drawn by the [`iso::Untinted`] camera test the world's depth too.
+/// creature standing there ([`Orders::at`]; docs/decisions/drawing.md, "Effects at their
+/// bearers' places"), the models' texels writing their depths (`models.wesl`); the systems drawn
+/// by the [`iso::Untinted`] camera test the world's depth too.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(crate) struct Orders<'w, 's> {
     anchors: Res<'w, crate::models::Anchors>,
@@ -1714,7 +1719,7 @@ pub(crate) fn layer_quads(fire: &Fire, system: &System, layer: usize) -> Quads {
     quads
 }
 
-/// Whether a fire's layers are drawn as one mesh in their particles' slots' order
+/// Whether a fire's layers are drawn as one mesh in the order of their particles' births
 /// ([`mixed_material`]): two or more, some added by their alpha and some laid over, none added
 /// whole.
 pub(crate) fn mixes(fire: &Fire) -> bool {
@@ -1724,8 +1729,9 @@ pub(crate) fn mixes(fire: &Fire) -> bool {
         && !fire.blends.contains(&Blend::Whole)
 }
 
-/// The quads of every layer of a fire's system `system` in its particles' slots' order, facing the
-/// camera, an added layer's alpha negative ([`mixed_material`]).
+/// The quads of every layer of a fire's system `system` in the order of its particles' births
+/// (docs/decisions/drawing.md, "A system's particles drawn in the order of their births"), facing
+/// the camera, an added layer's alpha negative ([`mixed_material`]).
 pub(crate) fn mixed_quads(fire: &Fire, system: &System) -> Quads {
     let mut quads = Quads::default();
     for particle in &system.particles {
@@ -1735,8 +1741,8 @@ pub(crate) fn mixed_quads(fire: &Fire, system: &System) -> Quads {
     quads
 }
 
-/// The quads of a fire's system for its `meshes` meshes: one of its layers in their particles'
-/// slots' order where it [`mixes`] them, else one a layer.
+/// The quads of a fire's system for its `meshes` meshes: one of its layers in the order of their
+/// particles' births where it [`mixes`] them, else one a layer.
 pub(crate) fn drawn_quads(fire: &Fire, system: &System, meshes: usize) -> Vec<Quads> {
     if mixes(fire) && meshes == 1 {
         return vec![mixed_quads(fire, system)];

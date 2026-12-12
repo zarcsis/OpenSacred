@@ -405,6 +405,8 @@ fn make(
 
 /// Runs each bolt a frame on (`0x77DAC0`, `0x77DB20`): its segments' two quads each, the
 /// texture's `u` running on along it, its glow and its lamps by its fade; faded out, it goes.
+/// Its quads lie at their own depths, not at its place in the order (docs/decisions/drawing.md,
+/// "Chain lightning's segments at their own depths").
 fn run_bolts(
     mut commands: Commands,
     time: Res<Time>,

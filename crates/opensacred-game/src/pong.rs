@@ -182,7 +182,8 @@ fn make(
 }
 
 /// A frame of the game (`0x5ABD80`, `0x5A9152`, `0x7BD560`, `0x7BCBC0`): the bats follow, the
-/// ball flies and comes back off them, and the hero's returns give him their experience.
+/// ball flies and comes back off them, and the hero's returns give him their experience
+/// (docs/decisions/drawing.md, "Pong's turns in the world's plane").
 fn play(
     time: Res<Time>,
     heights: Res<Heights>,

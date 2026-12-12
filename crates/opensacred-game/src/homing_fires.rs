@@ -159,6 +159,7 @@ fn show(
             })
             .clone();
         let mesh = meshes.add(empty());
+        // Not followed (#5005): its start sets the world light `+0x9C` 250.
         let mut shown = commands.spawn((
             Transform::IDENTITY,
             Visibility::default(),

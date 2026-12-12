@@ -1911,8 +1911,8 @@ fn rare_effects(
                 "fight: {} strikes {} critically: {damage} to {critical}",
                 hit.attacker, hit.target
             );
-            // Its red flash at the defender, at every critical hit (`0x56EF58`; docs/
-            // decisions/drawing.md, "A critical hit flashes every time", #3081).
+            // Its red flash at the defender, at every critical hit (`0x56EF58`, #3081;
+            // docs/decisions/drawing.md, "A critical hit flashes every time").
             let target = hit.target;
             commands.queue(move |world: &mut World| {
                 crate::group_looks::flash(

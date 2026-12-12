@@ -1,6 +1,7 @@
 //! The looks of Anducar's demon's rings (1163, `FX_ANDUCAR_DEMON`) and the demon prince's fan (1166,
-//! `FX_DAEMONENFUERST`) (#1092; docs/re/effects.md, "The spikes"): each of their objects raises ten
-//! spikes about its place as the wave comes to them, one of five models at random, turned and
+//! `FX_DAEMONENFUERST`) (#1092; docs/re/effects.md, "The spikes"): each of their objects raises
+//! spikes about its place as the wave comes to them, as many as the options' detail gives
+//! (`opensacred_rules::particles::spikes_at`), one of five models at random, turned and
 //! sized at random, lit in their texture and their glow added over them, the prince's in the
 //! colour of his type; each rises in half a second, stands and sinks back
 //! (`opensacred_rules::particles::Spikes`). At the highest detail alone each casts its shadow from

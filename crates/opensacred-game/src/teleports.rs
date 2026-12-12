@@ -216,6 +216,8 @@ fn run(
         if shown.look.update(dt, 0.0, &mut dice.0) {
             shown.rides = !shown.departure;
             if shown.departure {
+                // Not followed (#5012): the departure's end stamps the land about the arrival
+                // cell explored, whoever casts it.
                 arrives.write(Arrives(shown.caster));
             }
         }

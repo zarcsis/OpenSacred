@@ -9,15 +9,8 @@
 //! ground, whose strikes are his (`fx::SmallFire`,
 //! `opensacred_rules::particles::breath_small_fire`), and a burst of sparks
 //! (`opensacred_rules::particles::bounce_sparks`, `puffs`; #3301).
-//! They look as their systems (#1092; docs/re/effects.md, "The breath of fire"): the breath leaves
-//! flames and smoke along its way while it flies, its glow at it and its light of 100 with it
-//! until its last flame dies (`opensacred_rules::particles::walloffire`); each fire of its wall
-//! burns flames standing on the ground for its 10 s, its light of 200 with it until its last
-//! (`walloffire_line`); all untinted by the night (`iso::UNTINTED`). The breath's look lies at its
-//! breath's place in the original's order of drawing, each fire's flames at the fire's place
-//! (`fx::Orders::at`, #2220). The breath's flames and smoke drift with the renderer's wind, which
-//! its layers take at each frame while it flies and keep once it stops (`daynight::Clock::wind`,
-//! #3154), drawn as one mesh in their particles' slots' order (`fx::mixed_material`, #3661).
+//! It looks as its systems (#1092; docs/re/effects.md, "The breath of fire"): flames and smoke
+//! along its way and a wall of fires where it stops, untinted by the night (`iso::UNTINTED`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -326,9 +319,9 @@ impl Default for Looks {
     }
 }
 
-/// Makes the looks' materials: the breath's flames and smoke as one mesh in their particles'
-/// slots' order (`fx::mixed_material`, `0x761B00`), none apart for its smoke, its glow and the
-/// wall's flames added whole.
+/// Makes the looks' materials: the breath's flames and smoke as one mesh in the order of their
+/// particles' births (`fx::mixed_material`, `0x761B00`), none apart for its smoke, its glow and
+/// the wall's flames added whole.
 fn make_looks(
     data: Option<&Data>,
     assets: &AssetServer,
@@ -677,7 +670,8 @@ fn breathe(
         let ground = heights.standing(at.x, at.y, breath.level).unwrap_or(0.0);
         if particles::breath_bounced(breath.time - dt, breath.time) {
             // Where it touches the ground, its small fire of the breath's caster, then its
-            // sparks of no caster.
+            // sparks of no caster, both on the ground under it (docs/decisions/drawing.md, "The
+            // breath's small fire and sparks on the ground under its bounce").
             let place = Vec3::new(at.x, ground, at.y);
             small_fires.write(crate::fx::SmallFire {
                 at: place,

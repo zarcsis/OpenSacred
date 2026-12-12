@@ -1,8 +1,10 @@
 //! The goblin mages' ball's impacts (786, `cParticleSystem_goblinimpact`, #2147; docs/re/effects.md,
-//! "The goblin mages' ball"): a ball that lands on the hero cracks the ground under her with
-//! lightning for 2 s, laid over by their alpha, a pale blue glow shrinking over them; one that
-//! lands on no creature traces a ring of blue streaks once about its place, as `creature_casts`
-//! summons its creature there (`opensacred_rules::particles::{GoblinImpact, GoblinLanding}`).
+//! "The goblin mages' ball"): a ball cracks the ground under each creature hostile to its caster
+//! that it lands among, the hero or another, with lightning for 2 s, laid over by their alpha, a
+//! pale blue glow shrinking over them; one that lands on no creature traces a ring of blue
+//! streaks once about its place along its turn's way (docs/decisions/drawing.md, "Goblin ball's
+//! ring's streaks along its turn"), as `creature_casts` summons its creature there
+//! (`opensacred_rules::particles::{GoblinImpact, GoblinLanding}`).
 //! Each lights the night by 200 while it lasts, and none is tinted by it.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};

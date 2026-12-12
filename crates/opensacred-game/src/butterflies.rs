@@ -5,9 +5,9 @@
 //! back from a cell of a kind that stops it or that neither a walker nor an arrow passes, so that
 //! it flies over a cliff's edge and the water an arrow flies over (#3053), its butterflies
 //! fluttering about a point 50 units above it
-//! (`cParticleSystem_butterfly`, `0x79B020`, the object's flag `0x8000`). By day they are drawn
+//! (`cParticleSystem_butterfly`, `0x79B020`, the system's flag `0x8000`). By day they are drawn
 //! as billboards of `PARTICLE_BUTTERFLY01` playing its 8 × 8 wing beats over their looping life of
-//! 2.55 s, each its own colour at the alpha of its life; by night as fireflies, glows of
+//! 2.55 s, each its own colour, opaque at every life; by night as fireflies, glows of
 //! `PARTICLE_GLOW03` of the colour (`N`, `N`, `N`/2) by the night's level `N`; both at dusk and
 //! dawn (`0x79B3E0`). They go with their sector. Each swarm lies at its place in the original's
 //! order of drawing as it wanders (`fx::Orders::at`, #2220).
@@ -204,7 +204,8 @@ fn make(
                             MeshMaterial3d(material),
                             Transform::default(),
                             bevy::camera::visibility::NoFrustumCulling,
-                            // Untinted by the night: the system's flags lack `0x40` (#1191).
+                            // Untinted by the night: the wings' draw flags `0x20` take each
+                            // butterfly's own colour, which no tint touches (#1191).
                             bevy::camera::visibility::RenderLayers::layer(crate::iso::UNTINTED),
                         ));
                     }

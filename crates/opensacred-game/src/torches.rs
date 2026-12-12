@@ -7,7 +7,7 @@
 //! 4: its frame's origin the holder's place on the ground, `0x5AA134`), and a glow of
 //! `PARTICLE_GLOW01` at the bone, both
 //! added to the frame and not tinted by the night (`iso::UNTINTED`), with the loop 219 at the bone
-//! at 0.4 of the volume (`hums`). The torch gone, its flames burn out.
+//! at the place's factor 0.4 (`hums::Loudness`). The torch gone, its flames burn out.
 //!
 //! The flame gives the world no light of its own: the torch's light is the hero's rule
 //! (`daynight`, #61). Its system's Direct3D light on the models about it is made with its loop
@@ -106,7 +106,7 @@ fn light(
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
-        // Its loop and its Direct3D light (`0x774F00`, `0x775050`), both at its bone.
+        // Its loop (`0x7752B0`) and its Direct3D light (`0x774F00`, `0x775050`), both at its bone.
         let crackle = commands
             .spawn((
                 Transform::IDENTITY,

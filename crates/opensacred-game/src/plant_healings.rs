@@ -1,7 +1,7 @@
 //! The Wood Elf's plants' healing's sight (42, 851, `cParticleSystem_naturehealing`; #1092;
 //! docs/re/effects.md, "The Wood Elf's sights"): for 3 s a cloud of tiny butterflies of every
 //! colour flutters up from about the bearer's feet and stays in the world where each was born,
-//! each fading over a second and a half with a faint grey glow, drifting with the renderer's wind
+//! each opaque for its second and a half with a faint grey glow, drifting with the renderer's wind
 //! of the minute it starts (`daynight::Clock::wind`, #3154); untinted by the night
 //! (`opensacred_rules::particles::NatureHealing`).
 
@@ -174,7 +174,7 @@ fn make(
 
 /// Runs each sight a frame on (`0x79BEF0`) and draws it (`0x79BF60`): its butterflies laid along
 /// its bearer's way while it lays them, each facing the camera at its place in the world, of its
-/// frame of the grid by its age and its colour at the alpha of its life, then its glow of the
+/// frame of the grid by its age and its colour, opaque at every life, then its glow of the
 /// same half side in the grey of 80, all drawn at its bearer's place in the order, each quad at
 /// its own depth from the root, as the original draws the system after the creature it follows
 /// (#3458), at its bearer's last place once the bearer is gone; it goes with its last butterfly.

@@ -24,7 +24,8 @@ use crate::making::Making;
 /// `HELF_VERWANDLUNG_CAST`, which plays at the ring's objects of [`CHANGELING_RING_SOUNDED`] as
 /// they are made (`0x5201A9`–`0x5201DE`).
 const RING_SOUND: u32 = 2063;
-/// How far over the ground the pool lies, in world units.
+/// How far over the ground the pool lies, in world units (docs/decisions/drawing.md, "Small
+/// fire's burnt ground lifted").
 const GROUND_LIFT: f32 = 0.5;
 /// The seed of the columns' `rand()` (**estimate**: any).
 const SEED: usize = 0x888;

@@ -48,9 +48,6 @@ struct Blast {
     meshes: [Handle<Mesh>; 3],
 }
 
-/// Starts a blast at `at`, a mine's place on the ground, or the bomb trap's where `trap` (the
-/// action 1 for the type 794, `0x5B2895`), its maker shaking the screen by 21 as it makes it (the
-/// mine's run `0x7BAD70`, the trap's ball `0x79E730`).
 /// An explosion as a save keeps it (#3775, the epic #3753): its place, whether a trap's, and
 /// its look, none for one not made yet; a load makes it again there, going on as it went, with
 /// no quake.
@@ -97,6 +94,9 @@ pub(crate) fn again(world: &mut World, blasts: Vec<SavedBlast>) {
     }
 }
 
+/// Starts a blast at `at`, a mine's place on the ground, or the bomb trap's where `trap` (the
+/// action 1 for the type 794, `0x5B2895`), its maker shaking the screen by 21 as it makes it (the
+/// mine's run `0x7BAD70`, the trap's ball `0x79E730`).
 pub fn blast(commands: &mut Commands, at: Vec3, trap: bool) {
     commands.queue(|world: &mut World| {
         if let Some(mut weather) = world.get_resource_mut::<crate::weather::Weather>() {

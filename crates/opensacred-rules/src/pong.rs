@@ -119,7 +119,8 @@ impl Ball {
     /// heading: where the cell it comes into `stops` it, it turns back along the axis of the step
     /// that crossed into it, off the court's walls; outside the court's rows, past a bat, it is
     /// lost: it goes back to its start, its heading turned by up to a half a radian either way
-    /// (`0x529720`), and stands as it started, its speed 250. Whether it was lost.
+    /// (`0x529720`), and stands as it started, its speed 250. Whether it was lost. Its turns lie
+    /// in the world's plane (docs/decisions/drawing.md, "Pong's turns in the world's plane").
     pub fn fly(
         &mut self,
         dt: f32,

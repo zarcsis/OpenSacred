@@ -569,8 +569,9 @@ impl Bolt {
         }
     }
 
-    /// Its speed in world units a second and its most time in seconds, its particle system's
-    /// (`0x5A0C50`).
+    /// Its speed in units of the effects' frame a second, which the game takes into world units by
+    /// its heading (docs/re/effects.md, "Their flight"), and its most time in seconds, its particle
+    /// system's (`0x5A0C50`).
     pub fn flight(self) -> (f32, f32) {
         match self {
             Self::Railgun => (400.0, 2.0),
@@ -3403,9 +3404,12 @@ pub fn breath_height(t: f32, rise: f32) -> f32 {
     ((1.0 - t / 10.0) * rise * (3.0 * t).cos().abs()).max(0.0)
 }
 
-/// How often the breath, stopped, lays its wall's fires, and how long each burns
-/// (`FX_WALLOFFIRE_LINE`, its system's 10 s).
+/// How often the breath, stopped, asks for its wall's pair of fires, in seconds (`+0x20B0`;
+/// docs/re/effects.md, "The breath (1006)").
 pub const WALL_EVERY: f32 = 0.15;
+/// How long each fire of the breath's wall burns, in seconds: its event's `+0x48`, the breath's
+/// own, which its start keeps (`FX_WALLOFFIRE_LINE`, `+0x20A4`; docs/re/effects.md, "A fire of
+/// its wall (1007)").
 pub const WALL_BURNS: f32 = 10.0;
 
 /// The spreads across its line at which the stopped breath lays its wall's fires in pairs, one on
