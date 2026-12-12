@@ -1044,9 +1044,10 @@ fn smoke(variant: u8) -> Option<Fire> {
 /// - the star, of 8 ± 0.5, drifting ± 2, every 0.02222 s, living a third of a second, from pink
 ///   to purple.
 ///
-/// The cloud's and the star's blocks lie 20 up, which the steady emission does not read: all are
-/// born at the system's place, the stars on the brazier's bowl ([`System::emit`]). The ramps'
-/// values are out of 256.
+/// The cloud's and the star's blocks lie 20 up, which the steady emission reads only where the
+/// system's very first particle is of the cloud or the star: all but that one are born at the
+/// system's place, the stars on the brazier's bowl ([`System::emit`]). The ramps' values are out
+/// of 256.
 fn magic_fire() -> Fire {
     let c = |r: f32, g: f32, b: f32, a: f32| [r / 256.0, g / 256.0, b / 256.0, a / 256.0];
     let clear = [0.0; 4];
@@ -1315,7 +1316,9 @@ pub mod statics {
 }
 
 /// The colour of a creature's burst by its gib set (`0x427160`, `items.pak +0x6F`): 0 red, 1
-/// green, 2 black, 3 the bones' brown, 4 a translucent pale blue; another set black.
+/// green, 2 black, 3 the bones' brown, 4 a translucent pale blue; another set black, the
+/// original's colour of a type that is no creature, where the original gives a set past 4 the
+/// red of 0, a set that no creature has.
 pub fn burst_colour(set: u8) -> u32 {
     match set {
         0 => 0xFFAA_0000,
@@ -1558,11 +1561,11 @@ impl BodyPart {
     }
 }
 
-/// The ring of an undead that rises again (781, `TYPE_FX_PUZZLE_SOLVED_V`, its variant 3,
-/// `0x76D260`; #1261): 75 particles on a ring of 17.5 about the system's place,
-/// each rising at 70, the even ones falling back by a buoyancy of 100, of a size of 10 that falls
-/// by 8 a second, living 1.275 s (−200), from magenta through blue to a pale blue and to black;
-/// `PARTICLE_GLOW03` added to the frame (the flags `0x19`, `0x76CF60`).
+/// The ring of an undead that rises again (781, `TYPE_FX_PUZZLE_SOLVED_V`, its variant 3, the
+/// case `0x76D5A3` of the start `0x76D260`; #1261): 75 particles on a ring of 17.5 about the
+/// system's place, each rising at 70, the even ones falling back by a buoyancy of 100, of a size
+/// of 10 that falls by 8 a second, living 1.275 s (−200), from magenta through blue to a pale
+/// blue and to black; `PARTICLE_GLOW03` added to the frame (the flags `0x19`, `0x76CF60`).
 pub fn rise_ring() -> Burst {
     let particles = (0..75_u8)
         .map(|k| {
@@ -2951,7 +2954,7 @@ impl Emperor {
         self.system.clock < self.until
     }
 
-    /// Its flare at a hit or a stop: 2 s more of rays, 1.75 times as large (`+0x74` 2).
+    /// Its flare at a hit or a stop: 2 s more of rays, 1.75 times as large (`+0x74`'s bit `0x2`).
     pub fn flare(&mut self) {
         self.until = self.system.clock + EMPEROR_FLARE;
         self.scale = EMPEROR_FLARE_SCALE;
@@ -3577,7 +3580,8 @@ impl ChainBolt {
     /// A bolt over `total` (`0x526CAA`): segments of 30 while any of it is left, the last of its
     /// rest rounded down; each end's offset across it the offset rolled for it times
     /// `sin(π l / total)`, `l` what is left of the bolt from it, so that the bolt bulges at its
-    /// middle and none at its ends; a segment's far offset rolled anew for each, its near one its
+    /// middle and none at its start, and its last far end, where its `l` falls below 0, is pushed
+    /// a little against its roll; a segment's far offset rolled anew for each, its near one its
     /// predecessor's far one.
     pub fn new(total: f32, dice: &mut impl Dice) -> Self {
         let mut near = chain_offset(dice);
@@ -4734,8 +4738,8 @@ impl ForgeElement {
         }
     }
 
-    /// The scripts' signal (the FX event's `+0x3C` 1, `0x5A4E17`: the system's word `+0x74` 8),
-    /// which the next run takes.
+    /// The scripts' signal (the FX event's `+0x3C` 1, `0x5A4E17`: the system's `+0x74`'s bit
+    /// `0x8`), which the next run takes.
     pub fn signal(&mut self) {
         self.signalled = true;
     }
@@ -5227,7 +5231,7 @@ impl LostSoul {
         }
     }
 
-    /// Its object's end (`+0x74` bit 1): no dot more.
+    /// Its object's end (`+0x74`'s bit `0x2`): no dot more.
     pub fn end(&mut self) {
         self.out = true;
     }
@@ -6220,7 +6224,7 @@ impl HolyShield {
         }
     }
 
-    /// An arrow turned aside: the whole cylinder lit (`+0x74`'s bit 8).
+    /// An arrow turned aside: the whole cylinder lit (`+0x74`'s bit `0x8`).
     pub fn flash(&mut self) {
         self.flash = 255;
     }
@@ -6356,7 +6360,7 @@ impl ShieldWall {
         }
     }
 
-    /// An arrow or a spell turned aside: the walls' height doubled (`+0x74`'s bit 8).
+    /// An arrow or a spell turned aside: the walls' height doubled (`+0x74`'s bit `0x8`).
     pub fn flash(&mut self) {
         self.flash = 1.0;
     }
@@ -7286,8 +7290,8 @@ impl HardRay {
 }
 
 /// Its comets at most; how fast they go round, in radians a second; the point they go round
-/// through, along the models' `x` from the hand; their tails' glows, each a step of the turn
-/// behind the one before, of the half sides `k/15`; their heads' half side.
+/// through, along the models' `x` from the hand (the draw `0x7952C0`); their tails' glows, each a
+/// step of the turn behind the one before, of the half sides `k/15`; their heads' half side.
 const MULTI_SHOT_ORBITS: u32 = 6;
 const MULTI_SHOT_TURN: f32 = 5.0;
 const MULTI_SHOT_FROM: [f32; 3] = [4.0, 0.0, 0.0];
@@ -7723,8 +7727,8 @@ pub fn sparks_of(art: u16) -> Option<(Sparks, SparksAt)> {
 
 /// Whether the sparks of a strike of the art `art` light the night under the struck creature
 /// rather than under the striker: the Dark Elf's kick, whose object its FX event makes at its
-/// target's place (`0x507CD7`; docs/re/arts.md, "The kicks"), where every other hero's strike
-/// makes it at the striker's (docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`").
+/// target's place (`0x507CD7`; docs/re/arts.md, "The kicks"; docs/re/effects.md, "The hit sparks:
+/// `cParticleSystem_*_sm_hit`").
 pub fn sparks_lit_at_struck(art: u16) -> bool {
     art == crate::casts::DARK_ELFS_KICK
 }
@@ -12800,7 +12804,7 @@ impl FlyingSkull {
         }
     }
 
-    /// Its object's end (`+0x74` bit 1): it shows and makes no more.
+    /// Its object's end (`+0x74`'s bit `0x2`): it shows and makes no more.
     pub fn end(&mut self) {
         self.out = true;
     }
@@ -15146,7 +15150,7 @@ impl TrapBall {
         }
     }
 
-    /// Its landing (its object's `+0x74` bit 2): it makes no more glows.
+    /// Its landing (its object's `+0x74`'s bit `0x2`): it makes no more glows.
     pub fn end(&mut self) {
         self.out = true;
     }
@@ -15606,9 +15610,9 @@ impl BoltTrail {
     }
 
     /// Its bolt's end: it makes no more; the whirlwind's at a cell that stops it, `at_once`, goes
-    /// at once with its puffs (`+0x74` bit 2); the fire bolt's at its hit or a cell that stops
-    /// it, not past its 2 s (`timed`), first bursts one puff more about its place, of the size 10,
-    /// turned at random, up to 15 off and flying off at up to 20 along each axis
+    /// at once with its puffs (`+0x74`'s bit `0x2`); the fire bolt's at its hit or a cell that
+    /// stops it, not past its 2 s (`timed`), first bursts one puff more about its place, of the
+    /// size 10, turned at random, up to 15 off and flying off at up to 20 along each axis
     /// (`0x7AAAC0`–`0x7AAB46`, #3457), of the trail's ramp and life.
     pub fn end(&mut self, at_once: bool, timed: bool, dice: &mut impl Dice) {
         if !self.out && self.kind == TrailKind::Shaddar && !timed {
@@ -15879,16 +15883,16 @@ impl BubbleTrap {
         self.system.update(dt, &layers);
     }
 
-    /// Its stop at a cell it may not pass (`+0x74` bit 2): it shrinks away where it is, without
-    /// a burst.
+    /// Its stop at a cell it may not pass (`+0x74`'s bit `0x2`): it shrinks away where it is,
+    /// without a burst.
     pub fn stop(&mut self) {
         if self.stage != BubbleStage::Burst {
             self.stage = BubbleStage::Shrinks;
         }
     }
 
-    /// Its burst at `at` in the models' frame (`+0x74` bit 8): its bush goes, 75 glows within 10
-    /// of it, drifting by up to 10 a second along each axis.
+    /// Its burst at `at` in the models' frame (`+0x74`'s bit `0x8`): its bush goes, 75 glows
+    /// within 10 of it, drifting by up to 10 a second along each axis.
     pub fn burst(&mut self, at: [f32; 3], dice: &mut impl Dice) {
         if self.stage == BubbleStage::Burst {
             return;
@@ -16015,7 +16019,7 @@ impl Soulcatcher {
             .emit(&[block, block], &layers, SOULCATCHER_COUNT, dice);
     }
 
-    /// A soul absorbed (`+0x74` bit 8): its pulse 20.
+    /// A soul absorbed (`+0x74`'s bit `0x8`): its pulse 20.
     pub fn absorb(&mut self) {
         self.pulse = 20.0;
     }
@@ -16111,8 +16115,8 @@ impl SoulSparks {
         self.system.update_toward(dt, &layers, centre);
     }
 
-    /// Its arrival, or its stop at a cell (`+0x74` bit 2): every spark stops, and they fade at
-    /// 250 a second.
+    /// Its arrival, or its stop at a cell (`+0x74`'s bit `0x2`): every spark stops, and they fade
+    /// at 250 a second.
     pub fn arrive(&mut self) {
         for spark in &mut self.system.particles {
             spark.velocity = [0.0; 3];
@@ -16354,14 +16358,14 @@ pub const STARGATE_WHIRLS: [[&str; 2]; 2] =
     [["FX_WHIRL01", "FX_WHIRL02"], ["FX_WHIRL03", "FX_WHIRL04"]];
 /// How high over its point a gate's middle stands, in the models' units.
 pub const STARGATE_HIGH: f32 = 95.0;
-/// The world's light about a gate (`+0x9C`).
+/// The world's light about a gate (`+0x9C`, its constructors' `0x7801BF` and `0x7C61EF`).
 pub const STARGATE_LIGHT: f32 = 200.0;
 /// Its window's grid: its columns and its rows.
 pub const STARGATE_COLUMNS: u16 = 20;
 pub const STARGATE_ROWS: u16 = 34;
 /// Its whirls' alphas (`0x8FFFFFFF`, `0xAFFFFFFF`).
 pub const STARGATE_WHIRL_ALPHAS: [f32; 2] = [143.0 / 255.0, 175.0 / 255.0];
-/// The direction of the light that shades its window's ripples (`0x7802A0`).
+/// The direction of the light that shades its window's ripples (`0x897EB8`).
 const STARGATE_SHADE: [f32; 3] = [2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0];
 
 /// The level 0 to 15 that `value` truncates to.
@@ -16496,6 +16500,8 @@ impl Stargate {
         for j in 0..STARGATE_ROWS {
             for i in 0..STARGATE_COLUMNS {
                 let (dx, dy) = (f32::from(i) - 9.5, f32::from(j) - 17.0);
+                // Its exact distance (docs/decisions/drawing.md, "Stargates' ripples by the exact
+                // distance").
                 let r = (dx * dx + dy * dy).sqrt();
                 let slope = (r - t).sin() / r.max(f32::EPSILON);
                 let normal = [-dx * slope, -1.0, -dy * slope];
@@ -17789,7 +17795,9 @@ impl PentagramKiller {
         self.stage == Pentagram::Done
     }
 
-    /// Its ring's and star's radius, which shrinks as it bursts (`+0x20B4`).
+    /// The measure of its sparks' counts (`+0x20B4`): [`PENTAGRAM_RADIUS`] until it bursts, then
+    /// falling to 0 over the burst's second; its ring and its star keep [`PENTAGRAM_RADIUS`] as
+    /// their radius whatever it is.
     fn radius(&self) -> f32 {
         match self.stage {
             Pentagram::Burst(b) => ((1.0 - b) * PENTAGRAM_RADIUS).max(0.0),
@@ -17799,7 +17807,9 @@ impl PentagramKiller {
 
     /// Its sparks now, each a point from its place in the models' frame, rolled anew by `dice`:
     /// `⌊4·f·r⌋` on its ring within the share `f` of its turn that its fade draws, its comets'
-    /// 80 while armed, and `⌊2·f·r⌋` along each of its star's five sides, `r` its radius.
+    /// 80 while armed, and `⌊2·f·r⌋` along each of its star's five sides, `r` the measure of its
+    /// counts (`radius`); every spark lies on its ring, whose radius never shrinks, or on a side of
+    /// its star.
     pub fn sparks(&self, dice: &mut impl Dice) -> Vec<[f32; 3]> {
         if self.stage == Pentagram::Done {
             return Vec::new();

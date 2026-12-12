@@ -1614,7 +1614,7 @@ impl Rules {
     }
 
     /// The damages of the four kinds of a hunting slave's strike of the last fight (921,
-    /// `0x5AF5C0`; #2919): each kind's `shaddar_slave_dmg_*` rounded down, 100 each.
+    /// `0x5AF593`; #2919): each kind's `shaddar_slave_dmg_*` rounded down, 100 each.
     pub fn slave_damages(&self) -> [f32; 4] {
         self.shaddar_slave.map(f32::floor)
     }

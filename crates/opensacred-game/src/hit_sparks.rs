@@ -185,6 +185,8 @@ fn burst(
             SparksAt::RightFoot => (by, &RIGHT_FOOT),
             SparksAt::LeftFoot => (by, &LEFT_FOOT),
         };
+        // At the creature's place where its model lacks the bone (docs/decisions/drawing.md, "Hit
+        // sparks at a bone the struck model lacks").
         let Some(point) = crate::making::bone(whom, names, &children, (&bones, &worn))
             .or_else(|| places.get(whom).ok().map(GlobalTransform::translation))
         else {

@@ -106,7 +106,9 @@ fn make(
             particles::generic_ring(partikel.variant, partikel.colour, &mut dice.0)
         };
         // Not followed (#5015): every variant but 1, 3, 4 and 10: 0, 2 and 5 at a creature's
-        // vertices, 11 and 12 variant 10's smoke of 60 and 80, 6 to 9 the other makers' looks.
+        // vertices; 0 and 5 at a cell, with no creature, 150 and 75 sparks born 30 over its place
+        // within ± 10 on each axis, bouncing (`0x796E10`'s cases 0 and 5); 11 and 12 variant 10's
+        // smoke of 60 and 80; 6 to 9 the other makers' looks.
         let Some(burst) = burst else {
             debug!(
                 "script_particles: the variant {} is not followed",

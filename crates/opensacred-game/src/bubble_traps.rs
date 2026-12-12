@@ -423,8 +423,8 @@ fn fly(
             _ => {
                 if let Some(bolt) = look.bolt.take() {
                     if look.popped {
-                        // An arrow burst it (`+0x74` bit 8): its glows from its bush's bone as its
-                        // clip has it, else from its place, and its sonar ring 906.
+                        // An arrow burst it (`+0x74`'s bit `0x8`): its glows from its bush's bone
+                        // as its clip has it, else from its place, and its sonar ring 906.
                         let from = look
                             .model
                             .and_then(|model| {

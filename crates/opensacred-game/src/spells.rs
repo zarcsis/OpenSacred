@@ -4091,7 +4091,9 @@ fn disk(
 /// the effects' frame, never past it: its speed and its line are the frame's, which its flight
 /// brings to the ground (`0x5A780B` to `0x5A79D0`; docs/re/effects.md, "The frames of the offsets
 /// about a point"), so that each unit of its travel goes [`crate::iso::MODEL_SCALE`] world units
-/// across the screen and `2/√5` of that up or down it ([`crate::iso::flight`]).
+/// across the screen and `2/√5` of that up or down it ([`crate::iso::flight`]); along the ground,
+/// stopping at its target (docs/decisions/arts.md, "Purgatory homes on the ground and stops on
+/// its target").
 fn homed(here: Vec2, toward: Vec2, travel: f32) -> Vec2 {
     let line = in_frame(toward - here);
     let length = line.length();

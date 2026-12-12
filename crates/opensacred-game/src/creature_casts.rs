@@ -2088,7 +2088,8 @@ fn home(
         let ground = next.xz();
         let cell = crate::paths::cell_of(ground.x, ground.y);
         if fire.left <= 0.0 || !heights.walkable_on(cell, fire.level) {
-            // A cell that stops it bursts it (its word `+0x74` bit 2); its flight's end does not.
+            // A cell that stops it bursts it (its word `+0x74`'s bit `0x2`); its flight's end does
+            // not.
             if fire.left > 0.0 {
                 bursts.write(crate::homing_fires::Bursts {
                     fire: entity,

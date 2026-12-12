@@ -294,6 +294,8 @@ fn run(
         if streak.lasts == Lasts::WhileMaking && !making.contains(streak.bearer) {
             streak.look.stop();
         }
+        // A weapon that lacks either bone lays no streak (docs/decisions/drawing.md, "A torch's
+        // streak not laid").
         if streak.bones.is_none() {
             let [first, second] = STREAK_BONES.map(|bone| {
                 crate::making::bone_entity(streak.weapon, &[bone], &children, (&bones, &worn))

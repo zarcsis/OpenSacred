@@ -319,6 +319,9 @@ fn fly(
             let here = before.xz();
             let mut at = here + Vec2::from(step.moved);
             let cell = paths::cell_of(at.x, at.y);
+            // Refused before a barred cell and turned about where it stands, then over the ground
+            // under it at each frame (docs/decisions/arts.md, "Hops turned back before a barred
+            // cell"; docs/decisions/drawing.md, "Body parts hop over the ground under them").
             if !heights.walkable_at(cell, *level) && !heights.flown_over(cell, *level) {
                 part.hop.turn_about();
                 at = here;

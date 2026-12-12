@@ -8,7 +8,8 @@
 //! a creature's, untinted by the night, and its light at its base
 //! (`opensacred_rules::particles::PlantCage`). Grown, the first cage of a cast holds its creature
 //! for the hold's seconds (its action 7, `0x5B5CC8`; #3166), as long as the cages stand; after the
-//! hold they sink as they rose. Every fifth cage of a cast plays `DRYADE_DORNEN` as it comes.
+//! hold they sink as they rose. Every fifth cage of a cast plays `HELF_PFLANZENKONTROLLE` as it
+//! comes.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

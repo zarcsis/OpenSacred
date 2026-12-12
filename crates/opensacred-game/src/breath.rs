@@ -660,6 +660,8 @@ fn breathe(
             continue;
         }
         let mut at = here + stepped(breath.direction, breath_speed(breath.time) * dt);
+        // Refused before a barred cell and turned about where it stands (docs/decisions/arts.md,
+        // "Hops turned back before a barred cell").
         if !heights.walkable_on(paths::cell_of(at.x, at.y), breath.level) {
             breath.direction = -breath.direction;
             at = here;

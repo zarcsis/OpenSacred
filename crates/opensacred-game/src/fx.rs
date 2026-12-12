@@ -1979,6 +1979,8 @@ fn scorch(
         if step.cooldown > 0.0 {
             continue;
         }
+        // Not followed (#5055): a system of the flag `0x400` whose caster's object is destroyed
+        // ends at once at its next gathering (`0x5AB4ED`–`0x5AB508`).
         let Ok((combat, caster_mind)) = casters.get(caster) else {
             continue;
         };
