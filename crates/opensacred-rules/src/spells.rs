@@ -218,6 +218,10 @@ pub const SPIRAL_TURNS: f32 = 3.054;
 pub const SPIRAL_GROWS: f32 = 150.0;
 pub const SPIRAL_MOST: f32 = 175.0;
 pub const SPIRAL_REACH: f32 = 50.0;
+/// The seconds a creature's fire spiral emits its flames, whatever its record's value
+/// (`0x775DF0`, `+0xA9`); the hero's emits for its value 0 at its level. Each flame's object then
+/// lives on while its last flames burn out ([`crate::particles::FIRE_CIRCLE_LIVES`]).
+pub const SPIRAL_CREATURE_SECONDS: f32 = 3.0;
 /// The purgatory's speed (`0x5A780B`), in the effects' frame, which its flight brings to the
 /// ground (`0x5A79D0`; docs/re/effects.md, "The frames of the offsets about a point"); it looks
 /// for a creature as far as the hell disk does and strikes one as near ([`DISK_LOOKS`],

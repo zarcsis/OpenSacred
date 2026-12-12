@@ -965,6 +965,7 @@ fn act(
                 // Its flames about its place, striking the hero alone (`spells::spiral_flames`).
                 crate::spells::spiral_flames(
                     &mut commands,
+                    false,
                     (record, level),
                     (entity, here, way.level),
                     damages,

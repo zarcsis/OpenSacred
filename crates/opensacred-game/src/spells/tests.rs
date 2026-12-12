@@ -1091,9 +1091,9 @@ fn the_mines_sign_locks_its_spell_on_its_caster_until_it_goes() {
     assert!(left.holds(opensacred_rules::fight::TIME));
 }
 
-#[test]
-fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
-    let record = opensacred_data::tables::Spell {
+/// A fire spiral's record of 25 s.
+fn spiral_record() -> opensacred_data::tables::Spell {
+    opensacred_data::tables::Spell {
         id: spells::SPIRAL,
         name: 0,
         description: 0,
@@ -1108,7 +1108,12 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
         element: 0,
         classes: 0,
         flags: 0,
-    };
+    }
+}
+
+#[test]
+fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
+    let record = spiral_record();
     let health = Health {
         current: 50,
         most: 50,
@@ -1153,6 +1158,7 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
         let mut commands = app.world_mut().commands();
         spiral_flames(
             &mut commands,
+            hero_casts,
             (&record, 1),
             (caster, Vec3::ZERO, None),
             [1.0; 4],
@@ -1168,6 +1174,74 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
         } else {
             assert_eq!(*struck, vec![hero; usize::from(spells::SPIRAL_FLAMES)]);
         }
+    }
+}
+
+#[test]
+fn a_creatures_fire_spiral_burns_3_s_whatever_its_value_and_ends_with_its_last_flame() {
+    use crate::fire_skins::Look;
+    let record = spiral_record();
+    for hero_casts in [false, true] {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                250,
+            )))
+            .add_message::<fight::Hit>()
+            .add_systems(Update, spiral);
+        let caster = if hero_casts {
+            app.world_mut()
+                .spawn((GlobalTransform::IDENTITY, crate::hero::Body::standing()))
+                .id()
+        } else {
+            app.world_mut().spawn_empty().id()
+        };
+        let mut commands = app.world_mut().commands();
+        spiral_flames(
+            &mut commands,
+            hero_casts,
+            (&record, 1),
+            (caster, Vec3::ZERO, None),
+            [1.0; 4],
+        );
+        app.world_mut().flush();
+        // The flames, and those that still leave flames of their look, a creature's blue.
+        let burning = |app: &mut App| {
+            let world = app.world_mut();
+            let mut flames = world.query::<(&Flame, Option<&Look>)>();
+            let looks: Vec<Option<Look>> =
+                flames.iter(world).map(|(_, look)| look.copied()).collect();
+            assert!(looks.iter().flatten().all(|look| matches!(
+                look,
+                Look::Spiral { creature } if *creature == !hero_casts
+            )));
+            (looks.len(), looks.iter().flatten().count())
+        };
+        let flames = usize::from(spells::SPIRAL_FLAMES);
+        // The first frame takes no time, each after it a quarter of a second.
+        app.update();
+        assert_eq!(burning(&mut app), (flames, flames));
+        for _ in 0..11 {
+            app.update();
+        }
+        assert_eq!(burning(&mut app), (flames, flames), "at 2.75 s");
+        app.update();
+        if hero_casts {
+            // The hero's leaves its flames for its value.
+            assert!(fight_seconds(spells::value(&record, 0, 1)) > 4.0);
+            for _ in 0..4 {
+                app.update();
+            }
+            assert_eq!(burning(&mut app), (flames, flames), "at 4 s");
+            continue;
+        }
+        // A creature's leaves none from 3 s on, and lives on while its last burn out, 0.73 s.
+        assert_eq!(burning(&mut app), (flames, 0), "at 3 s");
+        app.update();
+        app.update();
+        assert_eq!(burning(&mut app), (flames, 0), "at 3.5 s");
+        app.update();
+        assert_eq!(burning(&mut app), (0, 0), "at 3.75 s");
     }
 }
 

@@ -5272,19 +5272,27 @@ pub const FIRE_SKIN_GLOW_COLOURS: [[f32; 4]; 2] = [
     [64.0 / 255.0, 64.0 / 255.0, 1.0, 1.0],
 ];
 
+/// How fast a flame of the fire spiral loses its life, a second (`0x775DF0`'s layer).
+pub const FIRE_CIRCLE_FADES: f32 = 350.0;
+
+/// The seconds a flame of the fire spiral lives, its life of 255 lost at [`FIRE_CIRCLE_FADES`]:
+/// what its system outlives its emission by, and its object with it (`0x775A70`, `0x5A6210`).
+pub const FIRE_CIRCLE_LIVES: f32 = 255.0 / FIRE_CIRCLE_FADES;
+
 /// The look of a flame of the fire spiral 11, `cParticleSystem_fireCircle` (790, its start
 /// `0x775DF0`, its run `0x775A70` and its draw `0x775BC0`; docs/re/effects.md, "The fire
-/// spiral"), which goes with its object about the caster's place: a flame every 0.01 s within 7
-/// of its place along x and y, of a half side of 40 ± 20 shrinking by 70 a second, standing on its
-/// foot, living 0.73 s and playing its 4 × 4 frames once over it, an orange (255, 178, 127) coming
-/// up over its first 32 entries and holding to its death, added by its alpha (`0x761B00`'s flags
-/// `0x89`), of `PARTICLE_FIRE02` (a creature's `PARTICLE_FIRE09`, `+0xA9`). Its light is 300.
-pub fn fire_circle() -> Fire {
+/// spiral"), the hero's or a creature's, which goes with its object about the caster's place: a
+/// flame every 0.01 s within 7 of its place along x and y, of a half side of 40 ± 20 shrinking by
+/// 70 a second, standing on its foot, living [`FIRE_CIRCLE_LIVES`] and playing its 4 × 4 frames
+/// once over it, an orange (255, 178, 127) coming up over its first 32 entries and holding to its
+/// death, added by its alpha (`0x761B00`'s flags `0x89`), of `PARTICLE_FIRE02`, a creature's
+/// `PARTICLE_FIRE09` (`+0xA9`; [`FIRE_SKIN_TEXTURES`]). Its light is 300.
+pub fn fire_circle(hero: bool) -> Fire {
     let orange = |alpha: f32| [1.0, 0.7, 0.5, alpha];
     Fire {
-        texture: FIRE_SKIN_TEXTURES[0],
+        texture: FIRE_SKIN_TEXTURES[usize::from(!hero)],
         layers: vec![Layer {
-            life: -350.0,
+            life: -FIRE_CIRCLE_FADES,
             size: -70.0,
             ..Layer::default()
         }],
@@ -5337,7 +5345,7 @@ pub fn hellfire(hero: bool) -> Fire {
         )],
         count: HELLFIRE_COUNT,
         light: 200.0,
-        ..fire_circle()
+        ..fire_circle(true)
     }
 }
 

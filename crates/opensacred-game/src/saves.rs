@@ -184,8 +184,9 @@ use crate::{arts, drops, making};
 /// (#4796); the version 110 a scripts' clip kept to the world's ticks (#4881); the version 111
 /// an emerging glow's seconds left (#4882); the version 112 the combat art of a creature's shot
 /// (#4930); the version 113 a creature's dodge's bit (#4423); the version 114 a creature's
-/// casting counts kept in its step's counters (#4583).
-pub const VERSION: u32 = 114;
+/// casting counts kept in its step's counters (#4583); the version 115 whether a fire spiral's
+/// flame is a creature's (#4970).
+pub const VERSION: u32 = 115;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

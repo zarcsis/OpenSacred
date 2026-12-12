@@ -2974,9 +2974,13 @@ fn the_fire_skin_burns_flames_about_its_bearer() {
 #[test]
 fn a_fire_spirals_flame_burns_wide_and_orange_to_its_end() {
     let mut dice = Rng::of(16, 0x316, 4);
-    let circle = fire_circle();
+    let circle = fire_circle(true);
     assert_eq!(circle.texture, "PARTICLE_FIRE02");
     assert_eq!(circle.light, 300.0);
+    // A creature's draws the blue of its fire skin, its flames else the same.
+    let creatures = fire_circle(false);
+    assert_eq!(creatures.texture, "PARTICLE_FIRE09");
+    assert_eq!(creatures.layers, circle.layers);
     let mut flames = System::new(circle.count);
     for _ in 0..40 {
         flames.update(0.025, &circle.layers);
@@ -2989,6 +2993,20 @@ fn a_fire_spirals_flame_burns_wide_and_orange_to_its_end() {
         && p.place[1].abs() <= 7.0
         && p.place[2] == 0.0
         && p.size <= 60.0));
+    // Its life of 255 lost at 350 a second: none outlives 0.73 s, the largest, which would
+    // shrink away by 0.86 s, out by its life.
+    assert!((FIRE_CIRCLE_LIVES - 255.0 / 350.0).abs() < 1e-6);
+    let mut last = System::new(circle.count);
+    last.update(0.05, &circle.layers);
+    last.emit(&circle.blocks, &circle.layers, circle.count, &mut dice);
+    assert!(!last.particles.is_empty());
+    for flame in &mut last.particles {
+        flame.size = 60.0;
+    }
+    last.update(FIRE_CIRCLE_LIVES - 0.01, &circle.layers);
+    assert!(!last.particles.is_empty());
+    last.update(0.02, &circle.layers);
+    assert!(last.particles.is_empty());
     // Born transparent, its orange whole 32 entries on and to its death.
     let orange = [1.0, 0.7, 0.5, 1.0];
     assert_eq!(circle.ramps[0].at(255.0)[3], 0.0);
@@ -3050,7 +3068,7 @@ fn the_purgatory_burns_wider_under_its_column_a_creatures_white() {
     let mut dice = Rng::of(17, 0x334, 5);
     let fire = hellfire(true);
     assert_eq!(fire.light, 200.0);
-    assert_eq!(fire.layers, fire_circle().layers);
+    assert_eq!(fire.layers, fire_circle(true).layers);
     let mut flames = System::new(fire.count);
     for _ in 0..40 {
         flames.update(0.025, &fire.layers);
