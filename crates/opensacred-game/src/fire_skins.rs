@@ -2,10 +2,10 @@
 //! skin", "The fire spiral"): on its bearer for its seconds (`spells`), `cParticleSystem_fireskin`
 //! (821, `0x78BBA0`) leaves flames standing on the ground about it, added by their alpha
 //! (`opensacred_rules::particles::fire_skin`), over a glow on the ground added whole, both untinted
-//! by the night, its light of 200 with it; its seconds over, its flames burn out. A creature's is
-//! blue, of `PARTICLE_FIRE09` (`+0xA9`). Each of the spiral's five objects leaves the wider orange
-//! flames of `cParticleSystem_fireCircle` (790, `0x775BC0`; `particles::fire_circle`) where it
-//! goes, with no glow, its light of 300.
+//! by the night, its light of 200 with it; its seconds over, its flames burn out. Each of the
+//! spiral's five objects leaves the wider flames of `cParticleSystem_fireCircle` (790, `0x775BC0`;
+//! `particles::fire_circle`) where it goes, with no glow, its light of 300. A creature's skin or
+//! spiral is blue, of `PARTICLE_FIRE09` (`+0xA9`).
 //! Its bearer's skin of lava is `skins`'.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -26,20 +26,22 @@ use crate::{daynight, iso};
 const GROUND_LIFT: f32 = 0.5;
 
 /// An object to give its look (`spells`): a fire skin, a hero's or a creature's, on its bearer,
-/// or a flame of the fire spiral.
+/// or a flame of the fire spiral, a hero's or a creature's.
 #[derive(Component, Clone, Copy)]
 pub(crate) enum Look {
     Skin { hero: bool, bearer: Option<Entity> },
-    Spiral,
+    Spiral { creature: bool },
 }
 
 impl Look {
-    /// Its kind, the index of its fire: 0 a hero's skin, 1 a creature's, 2 the spiral's flame.
+    /// Its kind, the index of its fire: 0 a hero's skin, 1 a creature's, 2 a hero's spiral's
+    /// flame, 3 a creature's.
     fn kind(self) -> usize {
         match self {
             Self::Skin { hero: true, .. } => 0,
             Self::Skin { hero: false, .. } => 1,
-            Self::Spiral => 2,
+            Self::Spiral { creature: false } => 2,
+            Self::Spiral { creature: true } => 3,
         }
     }
 }
@@ -66,28 +68,33 @@ struct Skin {
 /// made as the first look shows; none where a texture is missing.
 #[derive(Resource)]
 struct Looks {
-    fires: [particles::Fire; 3],
-    materials: Option<[Option<Handle<Effect>>; 4]>,
+    fires: [particles::Fire; 4],
+    materials: Option<[Option<Handle<Effect>>; 5]>,
 }
 
 impl Default for Looks {
     fn default() -> Self {
         Self {
-            fires: [fire_skin(true), fire_skin(false), fire_circle()],
+            fires: [
+                fire_skin(true),
+                fire_skin(false),
+                fire_circle(true),
+                fire_circle(false),
+            ],
             materials: None,
         }
     }
 }
 
 /// The index of the glow's material among the looks' materials.
-const GLOW: usize = 3;
+const GLOW: usize = 4;
 
 /// The seed of the looks' `rand()` (**estimate**: any).
 const SEED: usize = 0x335;
 
 /// A fire skin's look as a save keeps it with its object (#3777, `spells::SpellLook`): its kind,
-/// whose and its bearer by its name, and its flames, dice, place and the place before, none for
-/// one not shown yet.
+/// whose (a skin's `hero`, a spiral's `creature`) and its bearer by its name, and its flames,
+/// dice, place and the place before, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
 // RON writes no names.
@@ -95,6 +102,9 @@ const SEED: usize = 0x335;
 pub struct SavedLook {
     spiral: bool,
     hero: bool,
+    // A save of the version 114 or older keeps no whose: its spiral takes the hero's look.
+    #[serde(default)]
+    creature: bool,
     #[serde(with = "crate::names::optional")]
     bearer: Option<Entity>,
     shown: Option<(System, Rng, Vec3, Option<Vec3>)>,
@@ -108,9 +118,9 @@ impl bevy::ecs::entity::MapEntities for SavedLook {
 
 /// The look of the object `object` as a save keeps it, if it has one.
 pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
-    let (spiral, hero, bearer) = match *world.get::<Look>(object)? {
-        Look::Skin { hero, bearer } => (false, hero, bearer),
-        Look::Spiral => (true, false, None),
+    let (spiral, hero, creature, bearer) = match *world.get::<Look>(object)? {
+        Look::Skin { hero, bearer } => (false, hero, false, bearer),
+        Look::Spiral { creature } => (true, false, creature, None),
     };
     let shown = world.try_query::<&Skin>().and_then(|mut skins| {
         skins
@@ -128,6 +138,7 @@ pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
     Some(SavedLook {
         spiral,
         hero,
+        creature,
         bearer,
         shown,
     })
@@ -136,7 +147,9 @@ pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
 /// Gives the loaded object `object` its look as the save kept it.
 pub(crate) fn look_again(object: &mut EntityWorldMut<'_>, saved: SavedLook) {
     object.insert(if saved.spiral {
-        Look::Spiral
+        Look::Spiral {
+            creature: saved.creature,
+        }
     } else {
         Look::Skin {
             hero: saved.hero,
@@ -187,12 +200,12 @@ fn show(
                     }
                     image
                 };
-                let [hero, creature, spiral] = textures.map(|name| {
+                let [hero, creature, spiral, creature_spiral] = textures.map(|name| {
                     image(name).map(|image| materials.add(particle_material(image, AlphaMode::Add)))
                 });
                 let glow = image(particles::FIRE_SKIN_GLOW_TEXTURE)
                     .map(|image| materials.add(whole_material(image)));
-                [hero, creature, spiral, glow]
+                [hero, creature, spiral, creature_spiral, glow]
             })
             .clone();
         let kind = look.kind();
@@ -245,7 +258,7 @@ fn show(
         // floor (#3843).
         let bearer = match *look {
             Look::Skin { bearer, .. } => bearer,
-            Look::Spiral => None,
+            Look::Spiral { .. } => None,
         };
         crate::buildings::take_layer(
             &mut commands,
@@ -255,10 +268,7 @@ fn show(
         commands.entity(skin).insert(Skin {
             object: Some(object),
             kind,
-            bearer: match *look {
-                Look::Skin { bearer, .. } => bearer,
-                Look::Spiral => None,
-            },
+            bearer,
             order: None,
             flames,
             dice,

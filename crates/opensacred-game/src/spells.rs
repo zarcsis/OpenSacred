@@ -1945,15 +1945,21 @@ const FIRE_CIRCLE_LOOP: u32 = 2019;
 const HEALING_SOUND: u32 = 2020;
 
 /// Makes the fire spiral's [`spells::SPIRAL_FLAMES`] flames about `centre` on the level `on`
-/// (`0x523EDA`), the Mage's or a creature's (#4760), for the record's value 0 at `level` in
-/// seconds, each striking with `damages` (`spiral`), the first with its loop
-/// ([`FIRE_CIRCLE_LOOP`]).
+/// (`0x523EDA`), the Mage's (`hero`) or a creature's (#4760), burning for the record's value 0 at
+/// `level` in seconds, a creature's for [`spells::SPIRAL_CREATURE_SECONDS`] (`0x775DF0`), each
+/// striking with `damages` (`spiral`), the first with its loop ([`FIRE_CIRCLE_LOOP`]).
 pub(crate) fn spiral_flames(
     commands: &mut Commands,
+    hero: bool,
     (record, level): (&opensacred_data::tables::Spell, u32),
     (caster, centre, on): (Entity, Vec3, Level),
     damages: [f32; 4],
 ) {
+    let left = if hero {
+        fight_seconds(spells::value(record, 0, level))
+    } else {
+        spells::SPIRAL_CREATURE_SECONDS
+    };
     for index in 0..spells::SPIRAL_FLAMES {
         let mut made = commands.spawn((
             Flame {
@@ -1964,14 +1970,14 @@ pub(crate) fn spiral_flames(
                 grows: 0.0,
                 damages,
                 level: on,
-                left: fight_seconds(spells::value(record, 0, level)),
+                left,
                 cooldown: 0.0,
             },
             // At the height of the caster's place as it goes (`0x5A6B1E`), its flames as its
             // system's (`fire_skins`).
             Transform::from_translation(centre),
             Visibility::Inherited,
-            crate::fire_skins::Look::Spiral,
+            crate::fire_skins::Look::Spiral { creature: !hero },
             DespawnOnExit(AppState::InGame),
         ));
         if index == 0 {
@@ -2765,6 +2771,7 @@ fn act(
             spells::SPIRAL => {
                 spiral_flames(
                     &mut commands,
+                    true,
                     (record, act.level),
                     (act.caster, here, body.level()),
                     bolt_damages(record, level, multipliers),
@@ -4357,7 +4364,9 @@ fn chain(
 
 /// Turns each flame of the fire spiral about its centre, its radius growing, and strikes what it
 /// touches once a second (`0x5A6B1E`, `0x5ACB9C`): the hero's the creatures hostile to him, a
-/// creature's the hero alone, as a creature's bolt (`bolts`).
+/// creature's the hero alone, as a creature's bolt (`bolts`). Its time over, it leaves no more
+/// flames and lives on while its last burn out ([`opensacred_rules::particles::FIRE_CIRCLE_LIVES`]), as its object
+/// ends with its system (`0x775A70`, `0x5A6210`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -4382,10 +4391,14 @@ fn spiral(
 ) {
     let dt = time.delta_secs();
     for (entity, mut flame, mut transform) in &mut flames {
+        let before = flame.left;
         flame.left -= dt;
-        if flame.left <= 0.0 {
+        if flame.left <= -opensacred_rules::particles::FIRE_CIRCLE_LIVES {
             commands.entity(entity).despawn();
             continue;
+        }
+        if before > 0.0 && flame.left <= 0.0 {
+            commands.entity(entity).remove::<crate::fire_skins::Look>();
         }
         flame.angle += spells::SPIRAL_TURNS * dt;
         flame.grows = (flame.grows + spells::SPIRAL_GROWS * dt).min(spells::SPIRAL_MOST);
