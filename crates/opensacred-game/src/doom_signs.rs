@@ -16,7 +16,8 @@ use crate::fx::{Effect, Orders, Quads, empty, particle_material, particle_textur
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the signs lie, in the models' units, clear of its triangles.
+/// How far over the ground the signs lie, in the models' units, clear of its triangles
+/// (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
 const GROUND_LIFT: f32 = 0.5;
 
 /// A sign to make: the corpse's place and its type's size.

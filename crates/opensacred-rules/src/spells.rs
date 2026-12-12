@@ -446,7 +446,8 @@ pub const EMERGING_FALLS: f32 = 1.0 / 0.2;
 /// The level of the emerging glow over a creature that `CreateNPC`'s `0x8D` made, `seconds` after
 /// its making, and whether it is still in its first phase, in which its model is not drawn
 /// (`0x44A520`, `0x44ADA7`): rising by 0.3 a second to 1 over [`EMERGING_RISES`], then falling by
-/// 0.2 a second to 0 over [`EMERGING_FALLS`]; its grey `⌊255·level⌋` of 255.
+/// 0.2 a second to 0 over [`EMERGING_FALLS`]; its grey `⌊255·level⌋` of 255. It takes any
+/// seconds, a frame's (docs/decisions/drawing.md, "Emerging glow by the frame").
 pub fn emerging_glow(seconds: f32) -> (f32, bool) {
     let rises = seconds < EMERGING_RISES;
     let level = if rises {

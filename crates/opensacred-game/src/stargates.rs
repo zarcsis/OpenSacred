@@ -5,9 +5,9 @@
 //! turn about it, their depth not tested in the original; it grows from nothing as it is made, and
 //! lights the ground about it by night (`opensacred_rules::particles::Stargate`). None darkens by
 //! night. All lie at the gate's place in the original's order of drawing (`fx::Orders::at`,
-//! #2220): the window no nearer than a little behind it, the whirls at it whole and after it
-//! (#2539), over what the order draws before
-//! the gate and under what it draws after (`fx::Quads::at_order`).
+//! #2220; docs/decisions/drawing.md, "Effects at their bearers' places"): the window no nearer
+//! than a little behind it, the whirls at it whole and after it (#2539), over what the order
+//! draws before the gate and under what it draws after (`fx::Quads::at_order`).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};

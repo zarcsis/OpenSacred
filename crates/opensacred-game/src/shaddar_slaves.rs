@@ -279,7 +279,8 @@ fn fly(
 ) {
     let dt = time.delta_secs().min(0.1);
     let own = opensacred_rules::arrows::size(0);
-    // Every living creature on the ground, the heroes first.
+    // Every living creature on the ground, the heroes first (docs/decisions/drawing.md,
+    // "Shaddar's slaves and the zhadum on the ground").
     let heroes = heroes
         .iter()
         .filter(|(_, _, body, health, _)| body.level().is_none() && health.current > 0)

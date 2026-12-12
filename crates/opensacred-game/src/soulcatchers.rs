@@ -18,10 +18,11 @@ use crate::spawning::Rng;
 /// The bones the twirls hang over (`0x44CB80`): the neck, else the root.
 const NECK: [&str; 2] = ["Bip01 Neck", "__Root"];
 
-/// How many runs of one layer's twirls in their slots' order it draws, each a mesh of its own
-/// (`0x761B00`): the original draws both layers in one batch in their slots' order, switching
-/// the blend at each change of layer, so that each black smudge dims the gold drawn before it
-/// and the gold after it adds over it; the runs past these go into the last two.
+/// How many runs of one layer's twirls in the order of their births it draws, each a mesh of its
+/// own, switching the blend at each change of layer as the original does (`0x761B00`), so that
+/// each black smudge dims the gold drawn before it and the gold after it adds over it; the runs
+/// past these go into the last two (docs/decisions/drawing.md, "Soulcatcher's twirls in the order
+/// of their births").
 const RUNS: usize = 16;
 
 /// The soulcatcher's object at its bearer, a child of his, which takes its look ([`show`]).
@@ -251,8 +252,8 @@ fn twirl(
             crate::making::bone(look.bearer, &NECK, &children, (&bones, &worn)).unwrap_or(at);
         let bone = models(neck - origin);
         look.look.update(dt, bone, &mut dice.0);
-        // Each run of one layer in their slots' order into a mesh of its own, the gold's at the
-        // even, the black's at the odd.
+        // Each run of one layer in the order of their births into a mesh of its own, the gold's at
+        // the even, the black's at the odd.
         let mut runs: Vec<Quads> = (0..look.runs.len()).map(|_| Quads::default()).collect();
         let mut run: Option<usize> = None;
         for twirl in &look.look.system.particles {

@@ -253,10 +253,12 @@ fn spread_3(value: Spread<[f32; 3]>, dice: &mut impl Dice) -> [f32; 3] {
 }
 
 /// A particle's own colour, of 1, rolled about `colour` by `spread`, both of 1, as the emission
-/// rolls it (`0x764760` at `0x765209`, #3155): each byte of the colour's word, the alpha (opaque,
-/// with no spread), red, green and blue in turn, its value less its spread plus twice its spread
-/// by a roll, truncated and ORed unclamped into the word shifted a byte on, so that a byte above
-/// 255 sets the lowest bit of the byte above it and one below 0 every bit above it.
+/// rolls it (`0x764760` at `0x765209`, #3155): each byte of the colour's word, the alpha, red,
+/// green and blue in turn, its value less its spread plus twice its spread by a roll, truncated
+/// and ORed unclamped into the word shifted a byte on, so that a byte above 255 sets the lowest
+/// bit of the byte above it and one below 0 every bit above it. The alpha is rolled as 255 with
+/// no spread and not kept: a block's own alpha does nothing where its draw adds it whole, as the
+/// flags `0x31` of the holy light's sparks do ([`HOLY_SPARK_COLOUR`]).
 pub fn rolled_colour(colour: [f32; 3], spread: [f32; 3], dice: &mut impl Dice) -> [f32; 3] {
     let [r, g, b] = colour.map(|c| c * 255.0);
     let [sr, sg, sb] = spread.map(|s| s * 255.0);
@@ -273,7 +275,9 @@ pub fn rolled_colour(colour: [f32; 3], spread: [f32; 3], dice: &mut impl Dice) -
 }
 
 /// A system's particles, its clock, when it last emitted (0 before its first emission), and the
-/// detail's factor of its intervals ([`interval_factor`]).
+/// detail's factor of its intervals ([`interval_factor`]). Its particles lie in the order of their
+/// births, the dead dropped and the new appended (docs/decisions/drawing.md, "A system's particles
+/// drawn in the order of their births").
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct System {
     pub particles: Vec<Particle>,
@@ -609,6 +613,9 @@ pub struct Fire {
     pub layers: Vec<Layer>,
     pub blocks: Vec<Block>,
     pub ramps: Vec<Ramp>,
+    /// Each layer's blend, read where `fx`'s parts draw the system; the breath's wall's fires, the
+    /// fire skin, the fire spiral and the battle fog choose their materials themselves and read
+    /// none.
     pub blends: Vec<Blend>,
     /// The texture's frames along each side: 1 whole, 2 a grid of 2 × 2.
     pub grid: u8,
@@ -1029,15 +1036,16 @@ fn smoke(variant: u8) -> Option<Fire> {
 /// of `PARTICLE_MULTI02`'s 2 × 2 frames, each particle the frame of its layer, turned at random
 /// and added whole (the flags `0x11D`), a light of 230; the system emits every 0.0265 s, each
 /// particle of a block by its share of the three blocks' rates (`0x7687F0`):
-/// - a flame rising at 35 ± 5, of 5, spinning ± 1.5, drifting ± 4 across, every 0.0265 s, living
-///   1.4 s and growing by 11 a second, from white to pink, magenta and teal;
-/// - a spark rising at 70, of 5, drifting ± 4 across, every 0.06545 s, living 1 s and growing by
-///   1, from orange to blue;
-/// - a glow of 8 ± 0.5, drifting ± 2, every 0.02222 s, living a third of a second, from pink to
-///   purple.
+/// - the specks, of the buoyancy −35 ± 5 (a rise of 35 a second gained each second), of 5,
+///   spinning ± 1.5, drifting ± 4 across, every 0.0265 s, living 1.4 s and growing by 11 a
+///   second, from white to pink, magenta and teal;
+/// - the cloud, of the buoyancy −70, of 5, drifting ± 4 across, every 0.06545 s, living 1 s and
+///   growing by 1 a second, from orange to blue;
+/// - the star, of 8 ± 0.5, drifting ± 2, every 0.02222 s, living a third of a second, from pink
+///   to purple.
 ///
-/// The sparks' and the glows' blocks lie 20 up, which the steady emission does not read: all are
-/// born at the system's place, the glows on the brazier's bowl ([`System::emit`]). The ramps'
+/// The cloud's and the star's blocks lie 20 up, which the steady emission does not read: all are
+/// born at the system's place, the stars on the brazier's bowl ([`System::emit`]). The ramps'
 /// values are out of 256.
 fn magic_fire() -> Fire {
     let c = |r: f32, g: f32, b: f32, a: f32| [r / 256.0, g / 256.0, b / 256.0, a / 256.0];
@@ -1551,7 +1559,7 @@ impl BodyPart {
 }
 
 /// The ring of an undead that rises again (781, `TYPE_FX_PUZZLE_SOLVED_V`, its variant 3,
-/// `0x76D260` at `0x76D5A3`; #1261): 75 particles on a ring of 17.5 about the system's place,
+/// `0x76D260`; #1261): 75 particles on a ring of 17.5 about the system's place,
 /// each rising at 70, the even ones falling back by a buoyancy of 100, of a size of 10 that falls
 /// by 8 a second, living 1.275 s (−200), from magenta through blue to a pale blue and to black;
 /// `PARTICLE_GLOW03` added to the frame (the flags `0x19`, `0x76CF60`).
@@ -1646,7 +1654,9 @@ pub fn change_ring() -> Burst {
 /// (#1261, #2514), by the event's variant (`+0x38`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BodyEnd {
-    /// 0: blue-white sparks, a ghost's, a crow's, a body's on water (`undead::AtOnce::Sparks`).
+    /// 0: blue-white sparks, of each body that ends in them at once (`undead::AtOnce::Sparks`;
+    /// docs/re/fight.md, "The bodies' end"): a ghost's, a crow's, a body's on lava or water among
+    /// them.
     Sparks,
     /// 1: black smoke, the Vampiress's raised dead's.
     Smoke,
@@ -1842,7 +1852,7 @@ pub const WEAPON_SPARKS: u32 = 0xFF80_80FF;
 /// loaded at `0x401318`): a white ring of rays about a black middle.
 pub const AURA_TEXTURE: &str = "FX_AURA01";
 /// The bone the aura stands at, and how far above it in the models' units (`0x40A690`'s point,
-/// `+5` at `0x40AE02`).
+/// raised by `0x890754`).
 pub const AURA_BONE: &str = "Bip01 Head";
 pub const AURA_RISE: f32 = 5.0;
 
@@ -1994,8 +2004,9 @@ pub fn changeling_sparks(points: &[[f32; 3]], back: bool, dice: &mut impl Dice) 
 /// #2211): one at each of the points `points` of a model in the system's frame
 /// ([`vertex_picks`]), an item's that leaves the Seraphim's hands or a creature's that rises a
 /// level ([`Riser`]), of a size of 7 ± 3 that falls by 5 a second, still, never ageing; each
-/// `PARTICLE_SPARK06` added whole in the colour; no light. The system ends with its last spark,
-/// within 2 s.
+/// `PARTICLE_SPARK06` added in the colour by its alpha ([`Blend::Add`]), whole for the callers'
+/// opaque colours as the original's flags `0x11` add it; no light. The system ends with its last
+/// spark, within 2 s.
 pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> Burst {
     let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
     let size = spread(7.0, 3.0);
@@ -2037,9 +2048,10 @@ pub fn vertex_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> 
 /// at each of the points `points` of a body in the system's frame, at most [`GENERIC_PARTICLES`]
 /// (the original's every `⌊V/500⌋`th vertex of its model, the game's points; of a model of fewer
 /// vertices one at each, `0x767FB0`, #4149), each of a buoyancy of 150 ± 30, a size of 5 ± 2 that
-/// falls by 2 a second, a velocity
-/// of ± (3, 3, 0), never ageing otherwise, bouncing at the ground of the system's frame (0);
-/// `PARTICLE_SPARK06` added in the colour, a light of 100 while they live.
+/// falls by 2 a second, a velocity of ± (3, 3, 0), never ageing otherwise, bouncing at the ground
+/// of the system's frame (0); `PARTICLE_SPARK06` added in the colour by its alpha
+/// ([`Blend::Add`]), whole for the callers' opaque colours as the original's flags `0x11` add it;
+/// a light of 100 while they live.
 pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) -> Burst {
     let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
     let block = Block {
@@ -2084,14 +2096,15 @@ pub fn generic_sparks(points: &[[f32; 3]], colour: u32, dice: &mut impl Dice) ->
 
 /// The colours of the fight's flashes, the generic sparks' (docs/re/effects.md, "The generic
 /// system's flashes", #3081): a critical hit's at its defender (859's, `0x56EF58`), 842's at its
-/// attacker as it pays (`0x570803`), whose alpha by its value adds nothing, the variant 0 adding
-/// whole, and the split's white at each of its two (846's, `0x56F530`, `0x56F5E1`).
+/// attacker as it pays (`0x570803`), and the split's white at each of its two (846's, `0x56F530`,
+/// `0x56F5E1`). Each is opaque: the variant 0 adds whole and reads no alpha, 842's by its value
+/// among them, so that [`generic_sparks`]' [`Blend::Add`] draws them as the original does.
 pub const CRITICAL_FLASH: u32 = 0xFFFF_2020;
 pub const PAINKILLER_FLASH: u32 = 0xFFF0_4040;
 pub const SPLIT_FLASH: u32 = 0xFFFF_FFFF;
 
 /// The seconds of the burning light (816) that a stun makes at its creature (`0x56D739`, the FX
-/// event `0x2B` with an array of 0s, `0x77FA60`; #3081).
+/// event `0x2B` with an array of 0s, `0x77FA60`).
 pub const STUN_LIGHT: f32 = 0.5;
 
 /// The most glows of the generic system's variant 6 (`0x79727E`).
@@ -2856,7 +2869,7 @@ impl Default for Firestrike {
 /// The Daemon's bolt of his 1103 (1159, `cParticleSystem_emperor`, `0x7BD9B0`; docs/re/effects.md,
 /// "The bolts"): rays of `LIGHTNING01`'s 2 × 2 frames riding with it, one every 0.005 s for its
 /// first 1.14 s, each of a half side of 10 ± 7, turned at random about its foot at the bolt's
-/// centre and living 0.21 s, added in a ramp from (220, 220, 255) to black; and while it makes
+/// centre and living 0.21 s, added in a ramp from (219, 219, 254) to black; and while it makes
 /// them a glow of `PARTICLE_GLOW03` of (224, 224, 255) flickering at its centre. At a hit (on its
 /// target's neck) or a stop it flares 2 s more, its rays and its glow 1.75 times as large.
 #[derive(Clone, Debug, PartialEq)]
@@ -2979,7 +2992,7 @@ pub struct Torchsmoke {
 
 /// The torch's flames' texture and grid, its glow's texture, half side and colour (the style 3,
 /// `SRCALPHA`, `ONE`, `0x775050`), and the loop it plays at the torch while it burns
-/// (`TORCHFIRE_LOOP` at the volume 0.4, `0x7753AC`).
+/// (`TORCHFIRE_LOOP`, its place's factor 0.4, `0x7753CB`).
 pub const TORCH_TEXTURE: &str = "PARTICLE_FIRE01";
 pub const TORCH_GRID: u8 = 4;
 pub const TORCH_GLOW_TEXTURE: &str = "PARTICLE_GLOW01";
@@ -4541,7 +4554,7 @@ const GATE_HEAD_COUNT: usize = 250;
 /// Its two eyes' places about its point (`0xC2100000`…), and their pulse's rate a second.
 const GATE_EYES: [[f32; 3]; 2] = [[-36.0, -257.0, 60.0], [57.0, -207.0, 60.0]];
 const GATE_EYE_RATE: f32 = 0.945;
-/// Its fade's fall at each run for each second of its clock once signalled (`0x7C6D5F`).
+/// Its fade's fall at each run for each second of its clock once signalled (its run `0x7C6D30`).
 const GATE_HEAD_FADING: f32 = 0.25;
 
 /// An eye of the gate's head (`0x7C6E00`): its place about the head's point, its large glow's
@@ -4612,10 +4625,9 @@ impl HellgateHead {
     }
 
     /// The head `dt` seconds on (`0x7C6D30`): its clock; before the signal its smoke aged and
-    /// emitted (the original's emission while the fade holds above 0.75, which it always does
-    /// before the signal); after it the smoke stands, and its fade falls by a quarter of its whole
-    /// clock at each run, not of the frame's time, so that a head signalled after 4 s goes at
-    /// once. Whether it lives: its fade at 0 or above.
+    /// emitted; after it the smoke stands, and its fade falls by a quarter of its whole clock at
+    /// each run, not of the frame's time, so that a head signalled after 4 s goes at once.
+    /// Whether it lives: its fade at 0 or above.
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) -> bool {
         self.clock += dt;
         if self.signalled {
@@ -4687,10 +4699,10 @@ pub struct ForgeAsks {
 /// its start `0x7A7C30`, its run `0x7A7500` and its draw `0x7A7720`; docs/re/effects.md, "The
 /// forge's elements"), standing where the scripts make it: its model ([`FORGE_ELEMENT_LOOKS`])
 /// floating and turning over a column of light and a ring and a glow flat under it, all added
-/// but the model, which is blended by its alpha. It fades in over 2 s and stays; the scripts'
-/// signal (`SetObjState`'s `0x3C`) shrinks it to a twentieth over 2.375 s and fades it over
-/// 1.25 s more; then it ends, but the air element, which shakes the screen ever harder from 2 s
-/// on and at 10 s asks the beam ([`ForgeBeam`]) and ends. No light, no sound of its own.
+/// but the model, drawn unlit and opaque, its depth written. It fades in over 2 s and stays; the
+/// scripts' signal (`SetObjState`'s `0x3C`) shrinks it to a twentieth over 2.375 s and fades it
+/// over 1.25 s more; then it ends, but the air element, which shakes the screen ever harder from
+/// 2 s on and at 10 s asks the beam ([`ForgeBeam`]) and ends. No light, no sound of its own.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ForgeElement {
     pub variant: u8,
@@ -6904,8 +6916,8 @@ const NATURE_HEALING_EMITS: f32 = 3.0;
 /// run `0x79BEF0`, its draw `0x79BF60`; #1092): for 3 s one butterfly every 0.01 s at its
 /// bearer's root, within 12 of it, left in the world, rising (the buoyancy −35 ± 10, the
 /// velocity (0, 0, 15) ± (15, 15, 5)), of the half side 3, of a colour of its own at random
-/// about the grey 128, living 1.457 s, beating its wings through its 64 frames once and fading
-/// by its life; each with a faint grey glow; its layer keeps the renderer's wind of the minute it
+/// about the grey 128, living 1.457 s, beating its wings through its 64 frames once, opaque at
+/// every life; each with a faint grey glow; its layer keeps the renderer's wind of the minute it
 /// starts in ([`Self::wind`], `0x79C1D0`).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NatureHealing {
@@ -7647,6 +7659,7 @@ pub fn walloffire_line() -> Fire {
             grey(0.0),
             &[(grey(199.0), 10), (grey(199.0), 200), (grey(0.0), 46)],
         )],
+        // Unread: `breath` draws the wall's fires added whole by a material of its own.
         blends: vec![Blend::Add],
         grid: 4,
         count: WALLOFFIRE_COUNT,
@@ -7681,11 +7694,11 @@ pub enum SparksAt {
 
 /// The sparks that a strike of the art `art` makes and where (the heroes' executors' sites,
 /// `0x4FF0B0` to `0x5192E0`, the FX events `0x42`, `0x44`, `0x55`, `0x57`, `0x59`), whether it lands
-/// or not: the `Attacke`s, `Hardhit`s and `Rundum`s of every class, the kicks, the Gladiator's
-/// 1012 and 1014, the Seraphim's 1017, 1020 and 1054, the Dwarf's 1084 and the Daemon's 1091;
-/// the Gladiator's hurled weapon 1013 at the creature it strikes (`0x44E570`) and the Wood Elf's
-/// explosive arrow 1004 at one its strike leaves alive ([`sparks_if_alive`], `0x5BC958`; #3129);
-/// none for the other arts.
+/// or not: the `Attacke`s, `Hardhit`s and `Rundum`s of every class but the Daemon's `Rundum`
+/// 1090, the kicks, the Gladiator's 1012 and 1014, the Seraphim's 1017, 1020 and 1054, the
+/// Dwarf's 1084 and the Daemon's 1091; the Gladiator's hurled weapon 1013 at the creature it
+/// strikes (`0x44E570`) and the Wood Elf's explosive arrow 1004 at one its strike leaves alive
+/// ([`sparks_if_alive`], `0x5BC958`; #3129); none for the other arts.
 pub fn sparks_of(art: u16) -> Option<(Sparks, SparksAt)> {
     let (sparks, at) = match art {
         // The Gladiator's, the Dwarf's and the Daemon's, and the Vampiress's kick.
@@ -8551,7 +8564,8 @@ const BLEED_COUNT: usize = 50;
 /// A blow's bleed (772, `cParticleSystem_bleed`, its start `0x76B060` and run `0x76AEF0`;
 /// docs/re/effects.md, "The bleed and the parade"): from about the struck creature's neck, its
 /// fifty droplets of its blood spray out sideways in one direction at 50 to 80 a second, falling,
-/// tumbling, swelling from 8 to about 14 and fading in 0.43 s, riding with the creature.
+/// tumbling, swelling from 8 to about 14 and fading in 0.43 s, left in the world where they burst
+/// as the creature moves on.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Bleed {
     pub system: System,
@@ -9815,7 +9829,7 @@ const GROUND_FIRE_EVERY: f32 = 0.3;
 /// `0x77AE90`, its run `0x77AAE0` and its draw `0x77AC20`; docs/re/effects.md, "The dragons'
 /// fire"), which keeps to the dragon's head: for 1.5 s nothing, then until 4 s a flame of its
 /// variant's texture every 0.001 s at the head, within 5 of it on each axis, leaving along the
-/// head's own `−y` at 1,000 ± 50 on each axis, of a size of 7 ± 3 that grows by 80 a second and
+/// head's own `+y` at 1,000 ± 50 on each axis, of a size of 7 ± 3 that grows by 80 a second and
 /// an angle of π ± π, living 0.2 s (−1,300), added whole, turned, its 4 × 4 frames played once
 /// over its life; it lights the night by 400 while it burns, and lays a [`GroundFire`] where its
 /// head is above the ground every 0.3 s from a first moment at random below 0.3 s.
@@ -10584,8 +10598,8 @@ pub struct Berserk {
 
 impl Berserk {
     /// A berserk for `seconds`, its eight ribbons' turns `2π·U` and tilts `2U − 1`, its scale
-    /// `35/(55 + 10·U)` and its clip's speed `0.7 + 0.6·U` (**hypothesis**: the controlled
-    /// animation's parameter 2) rolled; one ribbon of the width 0.5 until its first beat.
+    /// `35/(55 + 10·U)` and its clip's speed `0.7 + 0.6·U` (the controlled animation's
+    /// parameter 2) rolled; one ribbon of the width 0.5 until its first beat.
     pub fn new(seconds: f32, dice: &mut impl Dice) -> Self {
         let turns = std::array::from_fn(|_| share(dice) * std::f32::consts::TAU);
         let tilts = std::array::from_fn(|_| 2.0f32.mul_add(share(dice), -1.0));
@@ -10878,10 +10892,10 @@ impl SkullCurse {
     }
 }
 
-/// The ribbons of the share `p` per cent: `⌊p/12⌋ + 1`, at most 8.
 /// The bounds of a berserk's ribbons' width (`0x7B5F30`, #4082).
 const BERSERK_WIDTH: (f32, f32) = (0.4, 1.5);
 
+/// The ribbons of the share `p` per cent: `⌊p/12⌋ + 1`, at most 8.
 fn ribbon_count(p: f32) -> u8 {
     #[expect(
         clippy::cast_possible_truncation,
@@ -10898,7 +10912,8 @@ pub const WAR_CRY_MODEL: &str = "FX_DWAR_GHOST.GRN";
 pub const WAR_CRY_TEXTURES: [&str; 3] = ["fx_dwarf_ghost", "PARTICLE_SPARK07", "PARTICLE_GLOW03"];
 pub const WAR_CRY_GLOW: [f32; 3] = [64.0 / 255.0, 128.0 / 255.0, 240.0 / 255.0];
 /// Its sparks at most and in its burst; the delay before its ghosts rise, and the clock of its
-/// burst, both at its rate; how its ghosts grow a run, a share of their phase, at 60 runs a second.
+/// burst, both at its rate; how its ghosts grow a run, a share of their phase, at 60 runs a second
+/// (docs/decisions/drawing.md, "The war cry's ghosts grow by the time").
 const WAR_CRY_COUNT: usize = 700;
 const WAR_CRY_BURST: usize = 170;
 const WAR_CRY_DELAY: f32 = 0.7;
@@ -12942,6 +12957,8 @@ impl LaserSegment {
         match variant {
             1 | 4 => "LASERBEAMPART",
             ZHADUM_BEAM => "LASERBEAMPART3",
+            // The variant 3 (the top eighth of `FX_LIGHTSTRIKE05`) falls here too: no maker in
+            // the original lays it (docs/re/effects.md, "The laser beams").
             _ => "FX_VAMPBLOODLINE",
         }
     }
@@ -14862,9 +14879,10 @@ impl GrenadeImpact {
 /// and its particles at most.
 pub const BURNING_TEXTURE: &str = "PARTICLE_SPARK06";
 const BURNING_COUNT: usize = 200;
-/// The seconds its sparks burst on a knocked creature, a stunned one's, and the least where none
-/// are given (the event's `[1]`, 0 making 0.5 s).
+/// The seconds its sparks burst on a knocked creature, its hold's (`0x531BB6`); a stunned one's
+/// are [`STUN_LIGHT`].
 pub const BURNING_KNOCKED: f32 = 3.0;
+/// The seconds of a light whose event gives none (its `[1]` 0).
 const BURNING_LEAST: f32 = 0.5;
 
 /// The burning light about a held creature (816, `FX_BURNINGLIGHT`, its start `0x77FA60`, run
@@ -14973,8 +14991,9 @@ pub struct ConversionGlow {
 
 /// The holy conversion's halo (806, `FX_HOLYCONVERT`, its start `0x782EF0`, run `0x782A60` and
 /// draw `0x782AD0`; #1092) at a converted creature's head: forty small blue-violet glows on a
-/// ring of 5 about a point 9.6 along the head bone's `x`, three of them doubled by a large grey
-/// one; after its time it swells to eleven times its size and fades over a second.
+/// ring of about 5 centred at (9.6, 2, 0) in the head bone's axes, tilted off the plane across
+/// its `x`, three of them doubled by a large grey one; after its time it swells to eleven times
+/// its size and fades over a second.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HolyConversion {
     clock: f32,
@@ -16860,8 +16879,8 @@ pub fn ritual_sights(code: i32) -> Vec<(CastBone, u8)> {
 
 /// The style of a creature's casts' sights: the blue glow 13, which the FX handler gives a
 /// caster above the id 16 whose event's `+0x28` is not 1.0 (`0x5A3A4A`), as the spells' cast
-/// writes the point's `x` alone (**seen** 2026-11-05: Anducar's demon's fire bolt's sights of the
-/// style 13, its `+0xA9` 2).
+/// writes the point's `x` alone (**seen**: Anducar's demon's fire bolt's sights of the style 13,
+/// its `+0xA9` 2; docs/re/effects.md, "The casts' sights").
 pub const CREATURES_CAST_STYLE: u8 = 13;
 
 /// A cast's sight's texture of its particles, by its style (`0x776CA0`).
@@ -18184,7 +18203,8 @@ pub fn illusion_life(length: f32) -> f32 {
 }
 
 /// The illusion's grey at its clock `t` of its `life` (`0x7A87B0`): `⌊255·min(1, 3·sin(π·t/T))⌋`
-/// of 255, so that it grows in over its first ninth and fades over its last; 0 past its life.
+/// of 255, so that it grows in over the first 0.108 of its life, where the sine reaches a third,
+/// and fades over its last; 0 past its life.
 pub fn illusion_grey(t: f32, life: f32) -> f32 {
     if life <= 0.0 {
         return 0.0;

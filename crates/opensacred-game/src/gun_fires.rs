@@ -336,8 +336,7 @@ fn impact(
 }
 
 /// Keeps each flash at its shooter's muzzle, its light ahead of it, and takes it off once its time
-/// is over: the original places it once at the muzzle as the shot's clip starts, where the game's
-/// skeleton still holds the pose that the clip blends in from (docs/decisions/drawing.md).
+/// is over (docs/decisions/drawing.md, "The guns' flash at the muzzle").
 fn show(
     mut commands: Commands,
     time: Res<Time>,

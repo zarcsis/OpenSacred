@@ -91,8 +91,6 @@ pub(crate) fn bolts(commands: &mut Commands, bearer: Entity, seconds: f32) {
     }
 }
 
-/// Shows the BFG's charge at `bearer`'s hand as its art starts (`0x506077`): the hero's, or a
-/// creature's that makes it (`creature_arts`, #2899).
 /// A sight as a save keeps it (#3775): its bearer by its name, its bolts' seconds and hand where
 /// it is the multiple shot's, its look and whether its light is lit; a load makes it again on
 /// its bearer, going on as it went.
@@ -151,6 +149,8 @@ pub(crate) fn again(world: &mut World, sights: Vec<SavedSight>) {
     }
 }
 
+/// Shows the BFG's charge at `bearer`'s hand as its art starts (`0x506077`): the hero's, or a
+/// creature's that makes it (`creature_arts`, #2899).
 pub(crate) fn charge_on(commands: &mut Commands, bearer: Entity) {
     commands.spawn((
         Unmade {

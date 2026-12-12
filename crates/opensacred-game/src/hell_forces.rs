@@ -154,6 +154,8 @@ fn make(
         let Some(material) = material else {
             continue;
         };
+        // Not followed (#5011): each frame its points come from the item then in the bearer's
+        // hand (`0x5A9FC4`, `0x5B6840`).
         for (k, (weapon, _)) in weapons
             .iter()
             .filter(|(_, with)| with.0 == unmade.bearer)

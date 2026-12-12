@@ -17,7 +17,8 @@ use crate::fx::{Effect, Quads, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// The bones the look follows (`0x5A56D2`, the bone 20): his head, else his neck.
+/// The bones the look follows (`0x5A56D2`, the bone 20): his head, else his neck
+/// (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
 const HEAD: [&str; 2] = ["Bip01 Head", "Bip01 Neck"];
 
 /// The Daemon's cast as the look starts (`0x7B27D0`).

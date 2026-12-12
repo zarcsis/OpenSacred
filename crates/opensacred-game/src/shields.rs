@@ -44,8 +44,9 @@ pub(crate) enum Kind {
     Regen(Regen),
 }
 
-/// An arrow turned aside from a bearer by the effect keyed by a spell, which lights the bearer's
-/// sight of that spell, the holy shield's (22) or the shield wall's (30) (`0x5B6620(8)`).
+/// An arrow or a spell turned aside from a bearer by the effect keyed by a spell or an art, which
+/// lights the bearer's sight of it (`0x5B6620(8)`): the holy shield's (22), the shield wall's
+/// (30) or a Dark Elf's ward's (`dark_wards`).
 #[derive(Message)]
 pub(crate) struct Flash(pub Entity, pub u32);
 

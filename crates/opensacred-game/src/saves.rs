@@ -497,9 +497,10 @@ pub struct Live {
     pub looks: Looks,
 }
 
-/// The looks as a save keeps them (#3773, the epic #3753): the bursts, of which the hits'
-/// sparks, the changelings' sparks, the poison rings', the lightnings' and the scripts' smokes and
-/// the level-ups' sparks are made (`puffs`).
+/// The looks as a save keeps them (#3773, the epic #3753; docs/decisions/drawing.md, "Effects in
+/// flight kept through a load"): the bursts, of which the hits' sparks, the changelings' sparks,
+/// the poison rings', the lightnings' and the scripts' smokes and the level-ups' sparks are made
+/// (`puffs`).
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Looks {
@@ -679,8 +680,9 @@ impl MapEntities for Specials {
     }
 }
 
-/// The things in flight as a save keeps them (#3760, the epic #3753): the arrows flying and stuck
-/// (`arrows`) and the bolts (`bolts`), each with its references by their names.
+/// The things in flight as a save keeps them (#3760, the epic #3753; docs/decisions/drawing.md,
+/// "Effects in flight kept through a load"): the arrows flying and stuck (`arrows`) and the bolts
+/// (`bolts`), each with its references by their names.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct Things {

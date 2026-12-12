@@ -17,7 +17,8 @@ use crate::fx_lights::FxLight;
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the first ring lies, in the models' units, clear of its triangles.
+/// How far over the ground the first ring lies, in the models' units, clear of its triangles
+/// (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
 const GROUND_LIFT: f32 = 0.5;
 
 /// A look to make: its bearer, the steel's or the armour's, and its seconds.

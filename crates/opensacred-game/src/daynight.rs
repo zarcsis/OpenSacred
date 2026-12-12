@@ -872,6 +872,7 @@ pub fn light(
                     .filter_map(|(t, light)| uv(t.translation()).map(|p| (p, light.0))),
             )
             // The sources that can reach the view.
+            // Not followed (#5004): `0x41B200` takes a light only of a radius above 10.
             .filter(|(p, r)| {
                 let reach = Vec2::new(r / across, r / down);
                 p.x > -reach.x && p.x < 1.0 + reach.x && p.y > -reach.y && p.y < 1.0 + reach.y

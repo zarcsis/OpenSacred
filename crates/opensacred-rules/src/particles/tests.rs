@@ -5486,7 +5486,7 @@ fn a_dark_ward_rises_stands_its_seconds_and_sinks() {
         .iter()
         .fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
     assert!((low * 255.0 - 128.0).abs() < 2.0 && (high * 255.0 - 240.0).abs() < 2.0);
-    // The spellproof stands whole; a turned aside arrow widens it by a tenth, back in 1 s.
+    // The spellproof stands whole; a turned aside spell widens it by a tenth, back in 1 s.
     let mut spellproof = DarkWard::new(47.0, false);
     spellproof.update(dt);
     spellproof.flash();

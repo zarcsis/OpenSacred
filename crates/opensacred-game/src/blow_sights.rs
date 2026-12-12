@@ -340,8 +340,9 @@ impl Levels<'_, '_> {
 /// camera, turned by their angles, in its blood at the alpha of their life, where they flew from
 /// its creature's neck; it goes with its last droplet, and then, with the violence on and but
 /// for the gib sets 3 and 4, leaves its blood's splashes on the ground within 15 world units of
-/// its creature along each of the cells' axes (`0x76AEF0`, `0x5B34A8`, #2777; the creature's
-/// place for the bleed's object's, at the creature's height for the ground's there).
+/// its creature along each of the cells' axes (`0x76AEF0`, `0x5B34A8`, #2777), at the creature's
+/// place and height (docs/decisions/drawing.md, "Blood splashes at the struck creature's
+/// height").
 fn bleed(
     mut commands: Commands,
     time: Res<Time>,

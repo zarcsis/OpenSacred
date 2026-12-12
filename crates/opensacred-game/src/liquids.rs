@@ -279,7 +279,7 @@ pub fn build(sector: &Sector) -> Surfaces {
 /// The cells of `sector` of the nature `nature` and its slot's material `material` whose lava is
 /// deep (`opensacred_rules::particles::deep_lava`) and whose eight neighbours are liquid
 /// (`0x62B6FE`), as `(column, row)`; a cell on the sector's edge, whose neighbours lie in another,
-/// is left out.
+/// is left out (docs/decisions/drawing.md, "Lava bursts away from a sector's edge").
 fn deep_lava(sector: &Sector, nature: u8, material: u8) -> impl Iterator<Item = (usize, usize)> {
     let at = move |column: usize, row: usize| sector.cells.get(row * SIDE + column);
     (1..SIDE - 1)

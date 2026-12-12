@@ -417,6 +417,8 @@ impl Effects {
         }
         self.0.retain(|timed| timed.left > 0.0);
         // The stats' update's pass over each effect 31, after its taker (`0x562E84`).
+        // Not followed (#5016): the pass makes a variant 6 at its bearer where its whole value is
+        // a multiple of 10 (`0x562F0B`).
         for timed in &mut self.0 {
             if timed.effect.id == opensacred_rules::fight::effects::KNOCKOUT {
                 timed.left = opensacred_rules::fight::knockout_pass(&mut timed.effect);

@@ -205,8 +205,8 @@ fn make(
     }
 }
 
-/// Plays each berserk's clip, looping at its speed (**hypothesis**: the controlled animation's
-/// parameters 2 and 3), once its player is there, and finds its nine points.
+/// Plays each berserk's clip, looping at its speed (the controlled animation's parameters 2 and
+/// 3), once its player is there, and finds its nine points.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"

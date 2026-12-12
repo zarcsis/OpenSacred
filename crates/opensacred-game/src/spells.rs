@@ -3314,7 +3314,8 @@ fn strike(
                 })
             };
             // Its laser beam from its ball, 45 over its point, to the target's neck, as far as
-            // its line reaches (`0x5B0259`, `beams`, #2119).
+            // its line reaches (`0x5B0259`, `beams`, #2119), its ball not wobbling
+            // (docs/decisions/drawing.md, "Demon fire's light without its wobble").
             if let Some(&(target, _)) = picked {
                 crate::beams::lay(
                     &mut commands,
@@ -3577,6 +3578,8 @@ fn mine(
             rate: (0.3, crate::sfx::Roll::Share(0.4)),
             factor: 1.0,
         });
+        // Not followed (#5009): blast 794 strikes while it burns (flag `0x400`, 0.8 s), each
+        // creature once.
         for target in near(mine.level, centre, spells::BLAST_REACH) {
             hits.write(fight::Hit {
                 attacker: mine.caster,
@@ -4087,8 +4090,8 @@ fn disk(
 /// The purgatory's place on the ground after it homes from `here` toward `toward` by `travel` of
 /// the effects' frame, never past it: its speed and its line are the frame's, which its flight
 /// brings to the ground (`0x5A780B` to `0x5A79D0`; docs/re/effects.md, "The frames of the offsets
-/// about a point"), so that it goes 1.516 times as far across the screen as along a world axis
-/// and 1.356 times as far up or down it.
+/// about a point"), so that each unit of its travel goes [`crate::iso::MODEL_SCALE`] world units
+/// across the screen and `2/√5` of that up or down it ([`crate::iso::flight`]).
 fn homed(here: Vec2, toward: Vec2, travel: f32) -> Vec2 {
     let line = in_frame(toward - here);
     let length = line.length();
@@ -5197,6 +5200,7 @@ fn set_spring(
             .is_some_and(|effects| effects.holds_keyed(SPRING_MARK, KEY));
         if keeps && !kept {
             commands.entity(entity).insert(SpringKept);
+            // Not followed (#5010): the set's 835 loops 2028 while the set is whole.
             crate::shields::show(
                 &mut commands,
                 crate::shields::Kind::Regen(Regen::Mana),

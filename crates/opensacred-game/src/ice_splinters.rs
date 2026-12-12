@@ -104,8 +104,6 @@ struct Shown {
     meshes: [Handle<Mesh>; 2],
 }
 
-/// Gives each new splinter bolt its look (`0x78CA30`, `0x78D640`): its five icicles, its rings
-/// and its sparks.
 /// A bolt's ice splinters as a save keeps them (#3775): their look, their place and way, whose
 /// caster they are and their bolt's direction, and whether their bolt still flies; a load gives a
 /// flying bolt's to its bolt made again (`bolts::SavedBolt`), and makes those that outlive their
@@ -165,6 +163,8 @@ pub(crate) fn again(world: &mut World, splinters: Vec<SavedSplinters>) {
     }
 }
 
+/// Gives each new splinter bolt its look (`0x78CA30`, `0x78D640`): its five icicles, its rings
+/// and its sparks.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"

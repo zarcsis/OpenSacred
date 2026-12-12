@@ -23,7 +23,8 @@ use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
 /// How many segments a bolt rises by: past the top of the screen at the farthest zoom, where the
-/// original's stops (`0x6251E0`).
+/// original's stops (`0x6251E0`), always (docs/decisions/drawing.md, "Lightning always of twelve
+/// segments").
 const SEGMENTS: u16 = 12;
 
 /// How long a lightning lives: as long as its sparks (the life −250 a second).
