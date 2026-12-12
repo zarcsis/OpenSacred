@@ -50,15 +50,19 @@ pub struct Fire {
     pub seconds: f32,
 }
 
-/// A breath on its way: its fire, where it left, its direction, how far it flies, its time, its
-/// level, the creatures it has burned, how many times it has bounced, and once stopped how many
-/// pairs of fires it has laid.
+/// A breath on its way: its fire, where it left, its direction, its step's share along the
+/// ground, how far it flies, its time, its level, the creatures it has burned, how many times it
+/// has bounced, and once stopped how many pairs of fires it has laid.
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "DaemonBreath")]
 pub struct Breath {
     fire: Fire,
     from: Vec2,
     direction: Vec2,
+    /// The ground's share of its direction in three dimensions of the frame, which its step takes
+    /// ([`ground_share`]); 1 where a save has none.
+    #[serde(default = "full_share")]
+    share: f32,
     distance: f32,
     time: f32,
     level: Level,
@@ -245,17 +249,16 @@ impl Breath {
     /// A breath of `fire` from `from` toward `to`, each at the height of its ground, on `level`.
     pub fn new(fire: Fire, from: Vec3, to: Vec3, level: Level) -> Self {
         let line = to - from;
+        // The line in three dimensions of the frame, its height's part too, as its flight's
+        // (`0x51AA29` to `0x51AB59`), on foot: the breath takes no saddle, so the 65 that the
+        // original takes off a rider's is never taken (docs/re/effects.md, "The breath (1006)").
+        let frame = Vec3::from(iso::in_flight_3d(line));
         Self {
             fire,
             from: from.xz(),
             direction: line.xz().normalize_or(Vec2::X),
-            // The line's length in three dimensions of the frame, its height's part too, as its
-            // flight's (`0x51AA29` to `0x51AB59`), on foot: the breath takes no saddle, so the 65
-            // that the original takes off a rider's is never taken (docs/re/effects.md, "The
-            // breath (1006)").
-            distance: Vec3::from(iso::in_flight_3d(line))
-                .length()
-                .min(BREATH_MOST),
+            share: ground_share(frame),
+            distance: frame.length().min(BREATH_MOST),
             time: 0.0,
             level,
             touched: Vec::new(),
@@ -659,7 +662,8 @@ fn breathe(
             }
             continue;
         }
-        let mut at = here + stepped(breath.direction, breath_speed(breath.time) * dt);
+        let travel = breath_speed(breath.time) * breath.share * dt;
+        let mut at = here + stepped(breath.direction, travel);
         // Refused before a barred cell and turned about where it stands (docs/decisions/arts.md,
         // "Hops turned back before a barred cell").
         if !heights.walkable_on(paths::cell_of(at.x, at.y), breath.level) {
@@ -714,6 +718,24 @@ fn start_ground(breath: &Breath, heights: &Heights) -> f32 {
     heights
         .standing(breath.from.x, breath.from.y, breath.level)
         .unwrap_or(0.0)
+}
+
+/// The ground's share of a breath's direction `frame` in three dimensions of the effects' frame:
+/// its hop steps along that direction (`0x51AB88` to `0x51ABA6`, `0x5A6DF7` to `0x5A7040`) and
+/// sets its own height, so that it goes the slower along the ground toward a point above or
+/// below its maker (docs/re/effects.md, "The breath (1006)"); 1 for no line at all.
+fn ground_share(frame: Vec3) -> f32 {
+    let length = frame.length();
+    if length > 0.0 {
+        frame.truncate().length() / length
+    } else {
+        1.0
+    }
+}
+
+/// 1, a loaded breath's share of its step along the ground where its save has none.
+fn full_share() -> f32 {
+    1.0
 }
 
 /// The breath's step on the ground of `travel` along its way `direction` in the effects' frame
@@ -871,6 +893,8 @@ mod tests {
         let breath = Breath::new(fire, Vec3::ZERO, up, None);
         assert!((breath.distance - 500.0).abs() < 0.1, "{}", breath.distance);
         assert!(breath.direction.dot(right.xz()) > 0.9999);
+        // Its step goes along that line, the ground taking 300 of each 500 of it.
+        assert!((breath.share - 0.6).abs() < 1e-4, "{}", breath.share);
         // It rises 80 of the models' units, 121 world units, over his height.
         assert!((RISE - 121.3).abs() < 0.1);
     }
@@ -954,6 +978,45 @@ mod tests {
         assert_eq!(heights.standing(at.x, at.z, None), Some(0.0), "{at}");
         assert!(off.abs() < 1e-3, "{off}");
         assert_eq!(app.world().get::<Breath>(far).unwrap().laid, None);
+    }
+
+    #[test]
+    fn a_breath_steps_the_slower_along_the_ground_toward_a_point_below_him() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Mesh>>()
+            .insert_resource(hill(0, 0))
+            .init_resource::<Looks>()
+            .insert_resource(Time::<()>::default())
+            .add_message::<crate::fx::SmallFire>()
+            .add_systems(Update, breathe);
+        let fire = Fire {
+            by: Entity::PLACEHOLDER,
+            damage: 1.0,
+            seconds: 1.0,
+        };
+        let from = iso::ground(30.5, 30.5);
+        // Toward points 650 of the frame off across the screen, one on his ground and one 200
+        // below it.
+        let level = Breath::new(fire, from, from + iso::flight_3d([650.0, 0.0, 0.0]), None);
+        let below = Breath::new(
+            fire,
+            from,
+            from + iso::flight_3d([650.0, 0.0, -200.0]),
+            None,
+        );
+        let place = Transform::from_translation(from);
+        let level = app.world_mut().spawn((level, place)).id();
+        let below = app.world_mut().spawn((below, place)).id();
+        run(&mut app, 10);
+        let gone = |breath: Entity| {
+            let at = app.world().get::<Transform>(breath).unwrap().translation;
+            at.xz().distance(from.xz())
+        };
+        // Along the ground 650 of each 680 that the level one goes.
+        let share = gone(below) / gone(level);
+        let expected = 650.0 / 650.0_f32.hypot(200.0);
+        assert!((share - expected).abs() < 1e-3, "{share}");
+        assert!(gone(level) > 100.0, "{}", gone(level));
     }
 
     #[test]
