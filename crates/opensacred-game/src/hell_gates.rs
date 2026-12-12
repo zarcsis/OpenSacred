@@ -238,12 +238,11 @@ fn flat_quads(system: &System, ramps: &[Ramp], blends: &[Blend]) -> Quads {
         } else {
             1.0
         };
-        let (sin, cos) = particle.angle.sin_cos();
         let s = particle.size;
-        // Turned as `0x653790` turns it, its `x` toward its `−y`.
         let corner = |x: f32, y: f32| {
             let [cx, cy, cz] = particle.place;
-            world([cx + x * cos + y * sin, cy - x * sin + y * cos, cz])
+            let [x, y] = opensacred_rules::particles::flat_turn([x, y], particle.angle);
+            world([cx + x, cy + y, cz])
         };
         let (at, side) = frame_of(particle, GATE_DOWN_GRID);
         quads.push_corners(

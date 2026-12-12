@@ -408,15 +408,15 @@ fn run(
             glow.push(sight.place, half * s, 0.0, (Vec2::ZERO, 1.0), colour);
         }
         // The style 22's two twirls flat on the ground at the root, turning as they shrink: flat
-        // quads (`0x7631E0`), turned as `0x653790` turns them, their `x` toward their `−y`, the
+        // quads (`0x7631E0`), turned as `flat_turn` turns them, their `x` toward their `−y`, the
         // texture's `(0, 0)` at their corner `(−s, −s)` and its top row on the far side.
         if let Some(twirls) = sight.look.twirls() {
             let (across, down) = iso::fx_axes();
             for (half, turn) in twirls {
-                let (sin, cos) = turn.sin_cos();
+                let frame = |[x, y]: [f32; 2]| (across * x + down * y) * half * s;
                 let (a, b) = (
-                    (across * cos - down * sin) * half * s,
-                    (down * cos + across * sin) * half * s,
+                    frame(opensacred_rules::particles::flat_turn([1.0, 0.0], turn)),
+                    frame(opensacred_rules::particles::flat_turn([0.0, 1.0], turn)),
                 );
                 let at = sight.place + Vec3::Y * 0.5;
                 glow.push_corners(

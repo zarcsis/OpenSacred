@@ -155,13 +155,13 @@ fn make(
     }
 }
 
-/// The corners of a flat square of the half side `half` turned by `turn` about its middle, in
-/// the models' frame at the world's scale, a little over the ground (the Dark Elf's sights' too,
-/// `dark_sights`).
+/// The corners of a flat square of the half side `half` turned by `turn` about its middle
+/// ([`opensacred_rules::particles::flat_turn`]), in the models' frame at the world's scale, a little over the ground (the Dark
+/// Elf's sights' too, `dark_sights`).
 pub(crate) fn flat(half: f32, turn: f32) -> [Vec3; 4] {
-    let (sin, cos) = turn.sin_cos();
     let corner = |x: f32, y: f32| {
-        world([x * cos - y * sin, x * sin + y * cos, 0.0]) * half + Vec3::Y * GROUND_LIFT
+        let [x, y] = opensacred_rules::particles::flat_turn([x, y], turn);
+        world([x, y, 0.0]) * half + Vec3::Y * GROUND_LIFT
     };
     [
         corner(-1.0, -1.0),
@@ -261,8 +261,8 @@ mod tests {
         assert!((a.y - GROUND_LIFT).abs() < 1e-6 && (c.y - GROUND_LIFT).abs() < 1e-6);
         assert!(((b - a).length() - 80.0 * s).abs() < 1e-3);
         assert!(((a + c) / 2.0).xz().length() < 1e-4);
-        // A quarter turn takes each corner to the next.
+        // A quarter turn takes each corner to the one before it, the frame's `x` toward its `−y`.
         let [turned, ..] = flat(40.0, std::f32::consts::FRAC_PI_2);
-        assert!((turned - flat(40.0, 0.0)[1]).length() < 1e-3);
+        assert!((turned - flat(40.0, 0.0)[3]).length() < 1e-3);
     }
 }

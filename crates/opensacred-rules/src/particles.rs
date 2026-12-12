@@ -252,6 +252,15 @@ fn spread_3(value: Spread<[f32; 3]>, dice: &mut impl Dice) -> [f32; 3] {
     std::array::from_fn(|k| value.value[k] + value.spread[k] * signed(dice))
 }
 
+/// The point `[x, y]` of the models' frame turned about the upright by `angle` in radians, as
+/// `0x653790`'s matrix turns a row vector, its `x` toward its `−y` as `angle` grows: a flat
+/// quad's corner, a billboard's of the flag `0x04` (docs/re/effects.md, "The billboards
+/// (`0x761B00`)").
+pub fn flat_turn([x, y]: [f32; 2], angle: f32) -> [f32; 2] {
+    let (sin, cos) = angle.sin_cos();
+    [x * cos + y * sin, -x * sin + y * cos]
+}
+
 /// A particle's own colour, of 1, rolled about `colour` by `spread`, both of 1, as the emission
 /// rolls it (`0x764760` at `0x765209`, #3155): each byte of the colour's word, the alpha, red,
 /// green and blue in turn, its value less its spread plus twice its spread by a roll, truncated
@@ -4260,13 +4269,11 @@ impl ElementStone {
 
     /// The middle of the sign `index` (0 to 2) and its facing's across, in the models' frame about
     /// the stone's point: 40 toward the viewer turned by the phase and a third of a turn a sign
-    /// (`0x653790`: (x, y) to (x cos φ + y sin φ, −x sin φ + y cos φ)).
+    /// ([`flat_turn`]).
     pub fn sign(&self, index: u8) -> ([f32; 3], [f32; 2]) {
         let angle = self.phase + std::f32::consts::TAU * f32::from(index) / 3.0;
-        let (sin, cos) = angle.sin_cos();
-        let turn = |x: f32, y: f32| [x * cos + y * sin, -x * sin + y * cos];
-        let [x, y] = turn(0.0, ELEMENT_SIGN_RADIUS);
-        ([x, y, ELEMENT_SIGN_LIFT], turn(1.0, 0.0))
+        let [x, y] = flat_turn([0.0, ELEMENT_SIGN_RADIUS], angle);
+        ([x, y, ELEMENT_SIGN_LIFT], flat_turn([1.0, 0.0], angle))
     }
 
     /// The beam's texture's `u` at its top and at its foot by a roll `r` of 0 to 1 (`0x849B40`

@@ -266,9 +266,10 @@ fn run(
         );
         let mut rays = Quads::default();
         for ray in sign.look.rays() {
-            let (sin, cos) = ray.angle.sin_cos();
-            let corner =
-                |x: f32, y: f32| world([x * cos - y * sin, x * sin + y * cos, GROUND_LIFT]);
+            let corner = |x: f32, y: f32| {
+                let [x, y] = opensacred_rules::particles::flat_turn([x, y], ray.angle);
+                world([x, y, GROUND_LIFT])
+            };
             let w = WAR_CRY_RAY_HALF;
             // The texture's `v` 1 at the inner end, 0 at the outer.
             let corners = [

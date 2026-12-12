@@ -208,9 +208,9 @@ fn run(
         let column = column_quads(&c, c.alphas.map(|alpha| (pulse * alpha).trunc()), at);
         let flat = |half: f32, angle: f32, colour: [f32; 4]| {
             let mut quads = Quads::default();
-            let (sin, cos) = angle.sin_cos();
             let corner = |x: f32, y: f32| {
-                world([x * cos - y * sin, x * sin + y * cos, 0.0]) * half + Vec3::Y * GROUND_LIFT
+                let [x, y] = opensacred_rules::particles::flat_turn([x, y], angle);
+                world([x, y, 0.0]) * half + Vec3::Y * GROUND_LIFT
             };
             quads.push_corners(
                 [

@@ -307,10 +307,9 @@ fn run(
             let mut quads = Quads::default();
             let side = 1.0 / f32::from(SPLASH_GRID);
             for blob in &splashes.system.particles {
-                let (sin, cos) = blob.angle.sin_cos();
                 let [px, py, _] = blob.place;
                 let corner = |x: f32, y: f32| {
-                    let (x, y) = (x * cos + y * sin, -x * sin + y * cos);
+                    let [x, y] = opensacred_rules::particles::flat_turn([x, y], blob.angle);
                     (across * (px + x * blob.size) + depth * (py + y * blob.size)) * s
                 };
                 let cell = Vec2::new(

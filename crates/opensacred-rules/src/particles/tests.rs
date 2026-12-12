@@ -2972,6 +2972,22 @@ fn the_fire_skin_burns_flames_about_its_bearer() {
 }
 
 #[test]
+fn a_flat_turn_takes_the_frames_x_toward_its_minus_y() {
+    let near = |[x, y]: [f32; 2], [u, v]: [f32; 2]| (x - u).abs() < 1e-6 && (y - v).abs() < 1e-6;
+    assert!(near(flat_turn([1.0, 0.0], 0.0), [1.0, 0.0]));
+    assert!(near(
+        flat_turn([1.0, 0.0], std::f32::consts::FRAC_PI_2),
+        [0.0, -1.0]
+    ));
+    assert!(near(
+        flat_turn([0.0, 1.0], std::f32::consts::FRAC_PI_2),
+        [1.0, 0.0]
+    ));
+    let [x, y] = flat_turn([2.0, 1.0], 0.3);
+    assert!((x.hypot(y) - 2.0_f32.hypot(1.0)).abs() < 1e-6);
+}
+
+#[test]
 fn a_fire_spirals_flame_burns_wide_and_orange_to_its_end() {
     let mut dice = Rng::of(16, 0x316, 4);
     let circle = fire_circle(true);
