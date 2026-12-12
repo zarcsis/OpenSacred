@@ -781,6 +781,8 @@ fn fly(
             continue;
         }
         let course = bolt.course;
+        // Slowed by the time flown, at any frame rate (docs/decisions/arts.md, "Daemon's 1103 bolt
+        // slows by the time").
         let speed =
             (course.speed - course.slows * bolt.flown).max(0.0) * flight_scale(bolt.direction);
         bolt.flown += dt;

@@ -264,6 +264,8 @@ fn throw(
                 (&assets, tables.as_deref()),
                 (looks.trail.clone(), &mut meshes),
                 Part {
+                    // Its creature's height not added (docs/decisions/drawing.md, "Body parts
+                    // hop as high on a hill as on the plain").
                     part: BodyPart::new(0.0, dice),
                     item,
                     set,
