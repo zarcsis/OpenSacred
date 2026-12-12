@@ -297,10 +297,12 @@ fn column(element: &ForgeElement, foot: [f32; 3], radius: f32, height: f32) -> Q
 }
 
 /// A flat square over its place at `lift`, of the half side `half`, turned by `turn` about the
-/// upright as `0x653790` turns it, the frame's `x` toward its `−y`, the whole texture, white.
+/// upright ([`opensacred_rules::particles::flat_turn`]), the whole texture, white.
 fn flat(lift: f32, half: f32, turn: f32) -> Quads {
-    let (sin, cos) = turn.sin_cos();
-    let corner = |x: f32, y: f32| world([x * cos + y * sin, -x * sin + y * cos, lift]);
+    let corner = |x: f32, y: f32| {
+        let [x, y] = opensacred_rules::particles::flat_turn([x, y], turn);
+        world([x, y, lift])
+    };
     let mut quads = Quads::default();
     quads.push_corners(
         [

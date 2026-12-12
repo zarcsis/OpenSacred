@@ -270,12 +270,9 @@ fn run(
         }
         let mut twirls = Quads::default();
         for (half, angle) in poison_twirls(ring.clock).into_iter().flatten() {
-            let (sin, cos) = angle.sin_cos();
             let corner = |x: f32, y: f32| {
-                // The models' frame turned about its upright as `0x653790` turns it, its `x`
-                // toward its `−y`.
-                ground
-                    + crate::bolt_looks::world([x * cos + y * sin, -x * sin + y * cos, 0.0]) * half
+                let [x, y] = opensacred_rules::particles::flat_turn([x, y], angle);
+                ground + crate::bolt_looks::world([x, y, 0.0]) * half
             };
             twirls.push_corners(
                 [

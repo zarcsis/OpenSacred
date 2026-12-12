@@ -271,15 +271,11 @@ fn show(
 }
 
 /// A square of the half side `half` flat on the ground about the look's place, turned by `turn`
-/// in the models' frame, `height` over it, the whole texture.
+/// in the models' frame ([`opensacred_rules::particles::flat_turn`]), `height` over it, the whole texture.
 fn flat(quads: &mut Quads, (half, turn, height): (f32, f32, f32), colour: [f32; 4]) {
-    let (sin, cos) = turn.sin_cos();
     let corner = |(x, y): (f32, f32)| {
-        world([
-            half * (x * cos - y * sin),
-            half * (x * sin + y * cos),
-            height,
-        ]) + Vec3::Y * GROUND_LIFT
+        let [x, y] = opensacred_rules::particles::flat_turn([x, y], turn);
+        world([half * x, half * y, height]) + Vec3::Y * GROUND_LIFT
     };
     quads.push_corners(
         [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(corner),

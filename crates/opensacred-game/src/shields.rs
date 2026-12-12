@@ -357,16 +357,18 @@ fn column(pair: u8, z: f32) -> [f32; 3] {
 }
 
 /// A flat quad on the bearer's ground at the height `z` of the half side `half`, turned by
-/// `angle` (`0x7631E0`: `(x, y)` to `(x·cos θ + y·sin θ, −x·sin θ + y·cos θ)`), the whole
-/// texture, its corners' colours from (−, −) round by (+, −), (+, +) to (−, +).
+/// `angle` (`0x7631E0`, [`opensacred_rules::particles::flat_turn`]), the whole texture, its corners' colours from (−, −) round
+/// by (+, −), (+, +) to (−, +).
 fn flat(
     quads: &mut Quads,
     frame: &impl Fn([f32; 3]) -> Vec3,
     (z, half, angle): (f32, f32, f32),
     colours: [[f32; 4]; 4],
 ) {
-    let (sin, cos) = angle.sin_cos();
-    let corner = |x: f32, y: f32| frame([x * cos + y * sin, -x * sin + y * cos, z]);
+    let corner = |x: f32, y: f32| {
+        let [x, y] = opensacred_rules::particles::flat_turn([x, y], angle);
+        frame([x, y, z])
+    };
     quads.push_corners_shaded(
         [
             corner(-half, -half),

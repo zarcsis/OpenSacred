@@ -255,13 +255,9 @@ fn run(
         light.0 = shown.look.light();
         let mut runes = [Quads::default(), Quads::default()];
         for rune in shown.look.runes() {
-            let (sin, cos) = rune.turn.sin_cos();
             let corner = |(x, y): (f32, f32)| {
-                world([
-                    rune.half * (x * cos - y * sin),
-                    rune.half * (x * sin + y * cos),
-                    0.0,
-                ]) + Vec3::Y * GROUND_LIFT
+                let [x, y] = opensacred_rules::particles::flat_turn([x, y], rune.turn);
+                world([rune.half * x, rune.half * y, 0.0]) + Vec3::Y * GROUND_LIFT
             };
             if let Some(quads) = runes.get_mut(rune.texture) {
                 quads.push_corners(
