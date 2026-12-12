@@ -137,7 +137,9 @@ fn show(
         };
         let spheres = [sphere(true), sphere(false)];
         let mesh = meshes.add(empty());
-        // Its Direct3D light 45 over its place (`0x7B2B00`, `0x7B2DF0`; its wobble of 3 left out).
+        // Not followed (#5005): its start sets the world light `+0x9C` 250.
+        // Its Direct3D light 45 over its place (`0x7B2B00`, `0x7B2DF0`), not wobbling
+        // (docs/decisions/drawing.md, "Demon fire's light without its wobble").
         commands.spawn(crate::fx_lights::light(
             crate::fx_lights::HELL,
             crate::fx_lights::LOW,

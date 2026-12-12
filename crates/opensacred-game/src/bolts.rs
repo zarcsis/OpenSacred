@@ -210,7 +210,8 @@ impl Course {
 
     /// The course of the Mage's fireball at the level `level` (the object 778, `0x76BE80`), a
     /// `hero`'s or a creature's, which is slower: every creature of its first contact, once, and
-    /// it goes (`0x5ABD80` at `0x5AC015`), with its system's sounds ([`FIREBALL_SOUNDS`]).
+    /// it goes (`0x5ABD80` at `0x5AC015`), with its system's sounds ([`FIREBALL_SOUNDS`]); it flies
+    /// level (docs/decisions/arts.md, "Fireball's level flight").
     pub fn fireball(level: u32, hero: bool) -> Self {
         Self {
             speed: opensacred_rules::spells::fireball_speed(level, hero),

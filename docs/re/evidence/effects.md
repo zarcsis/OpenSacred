@@ -1674,3 +1674,279 @@ The claims it bears: docs/re/effects.md, "The hail of meteors".
 - No puff showed apart from the halo, and no rise of it.
 
 The claims it bears: docs/re/effects.md, "The generic system's flashes".
+
+## The fire 886 over the stairs of the Daemon's first crypt
+
+**Seen** in the maintainer's frames: the fire 886 that sector 58,1's function makes at 3723,114 with the height 120, over the stairs of the Daemon's first crypt, burns in its wall torch's bowl.
+
+The claims it bears: docs/re/effects.md, "Who makes them".
+
+## The black mage's sight on the chapel's floor 1
+
+**Seen** 2026-11-26 under the driver of #448: a black mage (267) on the chapel's floor 1 at 3236,2515 cast at the Seraphim beside it, and the sight 1389 that it made lay in the chain of the floor 1's cell beside the mage, not in the ground's (`cell-info`, the world paused at the object's making).
+
+The claims it bears: docs/re/effects.md, "Where in the frame".
+
+## The billboards' light measured on a grid of the level-up's sparks
+
+**Seen** 2026-12-04 for #4172 in the running original (the driver of #448, `load all-arts-dwarf` at the zoom 1, the Dwarf walked by `go +1,+1` before the console's `level 2`; a second Frida session laid the first 63 sparks of the level-up's burst, `0x767FB0`, on a grid about the hero, 34 units apart across, 46 deep and 25 up, a size to each of nine columns, 0.5, 1, 2, 3, 4, 5, 6, 8 and 10, seven sparks of each, put the rest out, and handed the update `0x7640C0` of that system a time of 0, so that they stood; frames in the hero's gold and in the greys 48, 16 and 128 written into its corners' colour, `+0x20A8`, each against a frame of the sparks put out; frames in the scratchpad only).
+A lone spark adds, channel by channel, its quad's area in pixels times the texture's mean value (`PARTICLE_SPARK06`'s, 0.1264) times the colour's value: for the sizes 1 to 8, quads of 3.8 to 31 pixels a side, the light divided by the area and the mean gives 204 to 211, 162 to 167 and 39 to 40 for the gold's 208, 165 and 39, and 47.1 to 47.4, 15.1 to 15.7 and 128 to 130 for the greys' 48, 16 and 128, each the median of the seven sparks of a size (three of the size 8, whose others lay under a tree and a house); the gold's three channels together 756 to 778 a square unit of the size, where quads of 1.9176 pixels a unit would give 766 (**confirmed**; the size 10's two spots 4 to 6 % less).
+
+The claims it bears: docs/re/effects.md, "The billboards (`0x761B00`)".
+
+## The billboards' colours probed at their join
+
+**Seen** 2026-12-05 in the running original (the driver of #448, the all-arts saves at 4133,2657 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held; the billboards' join `0x762352` probed with the system's type `+0x04`, the first vertices' diffuse words `+0xD0`, `+0xF0` and `+0x110`, the particle's own colour `+0x34` and life `+0x2C`, and the tint `+0xA0`):
+- the Daemon's choir 66 at 12:00: 274 quads of the type 1011 drawn `0xFF000000` at each corner, the tint white;
+- the Dark Elf's poison trap 1052 at 12:00: 113 quads of the type 867 drawn `0xFF20FF20`;
+- the Mage's whirlwind 29 at 23:00: 168 quads of the type 831, each drawn as its life truncated in the top byte over its own colour, `0x5E3E3D03` for the colour `0x3E3D03` at the life 94.98 and `0x063A3801` for `0x3A3801` at 6.96, while the tint was `0x9F9FB5` (47 quads) and `0x68686A` (121): untinted;
+- the Seraphim's foe, a giant spider 55 of level 10 spawned hostile at +5,−5, at 23:00: 575 quads of its spit 880, each drawn as its own colour with the alpha `0xFF` at every life from 255 down to 0.58, `0xFF5C8D00` and `0xFF289700` among them, while the tint was `0x68686A` to `0x9393A4`: opaque and untinted.
+
+The claims it bears: docs/re/effects.md, "The billboards (`0x761B00`)", "The choir", "The whirlwind and the fire bolt", "The thrown balls" and "The creatures' spit".
+
+## The fires at the Daemon's cemetery gate
+
+**Seen** 2026-11-10 at the Daemon's cemetery gate (3556,2480, the 813s at 3551,2481 and 3554,2481 of `Sector55038Enter`): the Daemon of level 1 (her resistances 2.170 and 1.584) took 17 a second (16.85), 15 hits and no miss, dead in 9 s, rising at the gate; of level 20, 13 (12.60); a peaceful goblin 76 of level 1 spawned in it 12 a second, burnt to death, nobody's kill; at 3556,2480, 120 from the point, she was never struck, at 3555,2481, about 54, every second.
+
+The claims it bears: docs/re/effects.md, "The fires and smokes: `cParticleSystem_smoke`".
+
+## The braziers about the altar of 97,60
+
+**Seen** 2026-11-04 at 97,60 (the braziers about the altar of `Sector97060Enter`, heights 26 and 28): a bright pink and white ball on each bowl, blue and teal wisps rising above it.
+
+The claims it bears: docs/re/effects.md, "The fires and smokes: `cParticleSystem_smoke`".
+
+## The Seraphim's torches by night
+
+**Seen** 2026-10-27: with `TORCH_SMALL_ON` in the Seraphim's left hand by night, a bright yellow-white ball of flame at the torch's head, with the scene lit about the hero.
+**Seen** 2026-11-04 with `TORCH_LARGE_ON` in her right hand: as she runs, the flame stays a ball at the torch with a short streak down her arm, no trail behind her.
+
+The claims it bears: docs/re/effects.md, "The torches' flames: `cParticleSystem_torchsmoke`".
+
+## The garrison guard's torch at 52,39 by night
+
+**Seen** 2026-11-04 beside the original at 52,39 by night: the garrison's guard of the type 295 with the torch in its left hand that it takes by night (docs/re/ai.md, "The torches by night"), its flame of the same size at the torch's head.
+
+The claims it bears: docs/re/effects.md, "The torches' flames: `cParticleSystem_torchsmoke`".
+
+## The Gladiator's 1015 probed and framed
+
+The frames of #4074 show a large disc under the Gladiator from about 1.4 s after the order to 6 s and on, white, blue, pink and violet; the pink and the violet are in no entry of the ramp, and are not its (below).
+**Seen** 2026-12-04 in the running original (the driver of #448; the save `all-arts-gladiator`, a Gladiator of level 1 with every art at 1, at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2 striking at him, `arts make 1015` on himself; the order's call of `0x617030`, the clip player `0x593320`, the maker `0x5FBA40` and 842's start past its entry, `0x78F192`, probed; frames every 0.1 s from 0.5 to 3.5 s after the order; times from it): the slot 151 started 0.02 s after the order, with an 803 made at once, and the 842 1.00 s after it, its event's `+0x2C` 40 (the seconds 39.5 + 0.5·L), `+0x3C` 1015, `+0x08` the hero and `+0x30` 0; no second 842 started within the 4.3 s logged.
+The frames show the disc from 1.0 s, some 260 by 120 pixels at the zoom 1, pale blue and white, its rings pulsing outward.
+The pink band in it is the hero's own orange health ring (docs/re/fight.md, "The health rings"), orange at 0.9 s before the disc and pink under its added blue from 1.0 s, no longer told apart from 2.0 s on, when the disc's middle turns whitish; the violet patches are his shadow and the dark ground under the trees with the disc's blue added over them: neither is the ramp's.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The Gladiator's 1016 probed and framed
+
+The frames of #4074 show a bright yellow burst of rays flat about him 1.4 and 2.8 s after the order and none at 2.0, 4.0 and 6.0 s, as a pulse of one second begun some 1.1 s after the order shows.
+**Seen** 2026-12-04 in the running original (the setup of 1015's above, `arts make 1016` on himself from a fresh load): the slot 150 started 0.10 s after the order and the 842 1.03 s after it, its event's `+0x2C` 40, `+0x3C` 1016, `+0x08` the hero and `+0x30` 0; no second 842 started within the 4.5 s logged.
+In the frames every 0.1 s the burst of yellow rays shows from 1.1 to 1.9 s, from 2.1 to 3.0 s and from 3.2 s on, widest at 1.4 to 1.6 s, 2.4 to 2.7 s and 3.4 to 3.5 s, a pulse of about one second from the making at 1.03 s, as the code gives; brighter toward the screen's left, the goblin's side, where its right half lies under the trees' sprites; the hero's orange health ring lies at his feet throughout.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The skull's curse's drops probed on a soldier and a goblin
+
+**Seen** 2026-11-21 for #3062 in the running original under the driver of #448: the Vampiress's new game, her night's form by 1022, the three arts at the level 5 by the right button on a soldier 280 and a goblin warrior 76 that the driver made at the level 1, with probes at every 862's start (`0x7938E3`), at the three modes' runs (`0x792FE0`, `0x793111`, `0x7931F4`), at each living particle of the billboards' draw (`0x761F87`) and at `sdk_DESTROY`.
+The skull's curse 1033: the event's direction is (50, 5, 0) for the soldier, whose type's size is 0, and (25, 5, 0) for the goblin warrior; the soldier's block holds the buoyancy 85 ± 10, the size 20 ± 5, the velocity's spreads 15, 15 and 3, the height 40 with 5 about it, the interval 0.008 and the timer 1.5, and its layer the life −150 and the size's rate 45.
+In each of thirteen frames probed 208 to 212 drops live, their sizes 16 to 100 and `20.5 + 44.5·age` by a fit, their heights from 98 over the object's place at their birth, 40 over the neck, to 18 under that place at their death on the mean, and their spread across 8 about the neck at their birth and 29 at their death (the ninth decile).
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The skull's curse's drops in the frames
+
+**Seen** 2026-11-21 for #3062 in the running original, in the run of "The skull's curse's drops probed on a soldier and a goblin".
+With `VIOLENCE` 1 a column of dark red dots, each a few pixels, stands from some 70 pixels over the creature's head down to its feet at zoom 1: 110 to 170 across and 200 tall for the soldier, 13,000 to 15,000 red pixels, and 100 across and 125 tall for the goblin, 4,000; it is densest over the head, where the drops are born, the head and the shoulders veiled by the drops before them (0.8 to 0.9 of a box about them red, 0.7 about the chest) and the legs showing through; the drops fall, none rises.
+It starts as a ball of dots some 85 across over the head (0.5 s), reaches the knees by 1.6 s and the feet by 2 s, thins from its top once its 5 s are over and is gone 6.7 s after its start, its last run at its clock's 6.70.
+Its red is the ramp's darkened by the light at the object: (145, 14, 8) on the mean at noon and (100, 9, 5) at 23:30.
+It asks its splash 1.52, 3.17, 4.89 and 6.45 s after its start (the log's line of its action): small red marks on the ground about the creature's feet, which stay as it ends.
+With `VIOLENCE` 0 (the options' tick taken off for the check and put back after it) no drop and no mark shows, though the splashes are asked as before: a soft round red glow stands about the neck, the same about the soldier and about the goblin, adding (133, 29, 30) of 255 at its middle, 84 of red at 24 pixels from it, 45 at 40 and nothing past 56, the same in every frame from its start to its end 6.7 s later; so its half side of 30 is the quad's too.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The blood bite's stars on a soldier
+
+**Seen** 2026-11-21 for #3062 in the running original, in the run of "The skull's curse's drops probed on a soldier and a goblin".
+The blood bite 1030, on the soldier beside her, by night: two starts in one frame, the first following herself and the second the soldier, each at the bone 24 with her as the event's `+0x0C` and no direction, their places 51 and 48 over the ground; both end 4.42 s later, two `sdk_DESTROY` in one frame, their light still on the ground about them at 4.22 s and gone at 4.73 s.
+Each adds a many-pointed pale orange star about the chest, the same from its first second to its last: it reaches 45 pixels from its middle at zoom 1 and adds (53 to 65, 37 to 45, 30 to 37) of 255 at 28 pixels, (28 to 33, 19 to 22, 15 to 18) at 34 and (17 to 19, 12 to 13, 10 to 11) at 40, the colour's own shares, 1 to 0.70 to 0.57; the creature's own body stands before its middle, so that its points show about the body's outline.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The master's bite's ghosts on a soldier and a goblin
+
+**Seen** 2026-11-21 for #3062 in the running original, in the run of "The skull's curse's drops probed on a soldier and a goblin".
+The master's bite 1031, on the soldier and on the goblin warrior, by night: three starts in one frame, alike, the event's direction (50, 27, 0) for the soldier and (25, 27, 0) for the goblin; the scales 0.91, 0.89 and 0.79 for the soldier and 0.41, 0.40 and 0.43 for the goblin, the turns from 0.48 to 5.54 and the tilts from −0.44 to 0.43, each ghost its own; the system at the creature's root at the height 0 and its first point at the head, 61 to 63 over the ground for the soldier and 41 for the goblin; the fade the clock's own through the first second and 0.17 at the clock's 27.83, the last run probed, 28 s in all.
+Three bright ribbons of magenta with white marks along them sweep about the creature's head, each on a tilted round of its own: for the soldier within 110 to 127 pixels either side of him and from 36 to 189 over his feet at zoom 1, their middle 100 to 140 over his feet, his head's height, 6,000 to 10,000 pixels in all; for the goblin within 56 either side and from 31 to 102 over its feet, 1,200 to 1,600 pixels.
+They are thin lines 0.1 s after their start, at their full width by a second, 10 to 20 pixels for the soldier's and 5 to 12 for the goblin's as they lie to the view (35 and 16 flat to it, 20 times the scale), and thin away over the last second; their pixels are (215, 112, 190) on the mean and (255, 180, 255) at the ninth decile by night, adding (150, 50, 130), as bright there as a draw that takes no tint leaves them.
+Which end leads is not seen.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The Seraphim's Attacke at her start
+
+**Seen** 2026-11-04 with the driver of #448 at the Seraphim's start: her `Attacke` (1071) on a goblin bursts a white glow of sparks at the strike, which scatter violet-blue and fall within about a second.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The Vampiress's bats' strikes framed by night
+
+**Seen** in the frames of #4104 (2026-12-03, the Vampiress by night, her bats sent at a goblin warrior 76): at the first strike of her blood bat 594, which killed the goblin, a white flash over the goblin's figure and a cloud of green sparks about it the next half second, and the issue tells the same burst at the strike of her distracting bat 595.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The blood bat's 842 probed
+
+**Seen** 2026-12-04 in the running original (the driver of #448; the save `all-arts-vampiress` at 4133,2657 at 12:00, her night form by 1022, the god mode off and her health 60, a goblin warrior 76 of level 1 spawned hostile at −2,+2, `arts make 1035` on herself; the pass's call of 842 `0x4E28A4`, 842's start past its entry `0x78F192` and the maker `0x5FBA40` probed): the bat 594, its mark `0x100`, took the swoop's sub-state 7 as the goblin struck her and struck it 1.180 s after the order, killing it; at that strike the pass made the 842 with the goblin for its target (ESI) and the bat for the striker (EBP), its event's `+0x3C` 1002 and `+0x08` the goblin, its `+0x2C` a place's coordinate (36,866) rather than a time; the objects 772 at the strike and 903 and 907 later are the goblin's blood.
+
+The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_hit`".
+
+## The railgun's flight probed
+
+**Seen** 2026-11-04 (#2018, a probe at `0x5A67E9`): the railgun of 400 went 570 world units a second along the world's x, its direction (0.667, 0.745) in its frame, and as fast along the world's y, its direction (−0.667, 0.745).
+
+The claims it bears: docs/re/effects.md, "Their flight".
+
+## The magic skeletons' fireball probed
+
+**Seen** 2026-11-21 in the running original (#2902, a probe at `0x76BEA2`): the magic skeletons 48 and 80 of level 10 cast it at `L` 3, the event's variant 0 and `+0xA9` 2, so at 154 a second.
+
+The claims it bears: docs/re/effects.md, "The fireball (778)".
+
+## The emperor's flare's time probed
+
+**Seen** 2026-12-05 for #4221 in the running original (the Daemon's 1103 at the level 1 in 1100's form on a goblin warrior held two cells off, two makings; the hit's block `0x5B097E` and the run `0x7BDA50` at its flare `0x7BDADA` and its end `0x7BDA9F`): each of the two bolts that struck reached the hit's block once and flared once, its clock then 0.08 to 0.10 s, its end of rays moved from 1.14 to 2.1 of its clock, and it ended at its clock 2.32, 2.23 s of the real time after the hit, its last rays living out; the third flew on and ended at its clock 1.39 with no flare (**confirmed** by the probes).
+
+The claims it bears: docs/re/effects.md, "The emperor (1159)".
+
+## The staff 1715's glow style probed
+
+**Seen** 2026-11-27 for #3907 in the running original (the driver of #448; probes at `0x5CEAC2`, each slot's effect below 200 as the table is asked, and at `0x5CDD69`, the answer and the style written): a staff 1715 that the driver's `wear` made, as a drop forced to its type makes it, held its record's slots (813 and 807 passed over, then 34), and took the style 4 by its effect 34 in each of eleven makings, the table's above, where the reading of 2026-11-20 gave the effect 34 the style 3.
+
+The claims it bears: docs/re/effects.md, "776, a weapon's glow".
+
+## The staffs' glows in hand and at the Gladiator's death
+
+**Seen** 2026-11-27 for #3907 (the probes above, `0x5CDD5D` the switch's making branch and `0x555300` the attach traced): the Daemon's, the Gladiator's and the Vampiress's staffs of the style 4 glowed in hand, standing, walking and fighting; the Vampiress, by night still in her day's form glowing, made 1022 and in her night form (her type 7) showed her claws, neither the staff nor its glow, the attach reached nine times and the making branch not once.
+At the Gladiator's own death (the god mode off, a dragon's breath) the unequipping `0x556A30` was not reached and the making branch was reached again 18 ms after the death's first run (`0x53E7C0`); he rose at his home 5 s later still glowing.
+
+The claims it bears: docs/re/effects.md, "776, a weapon's glow".
+
+## The weapons' glows at their bearers' deaths
+
+**Seen** 2026-11-27 for #3918 in the running original (the driver of #448 with a scratch probe that answered the style 1 for every weapon whose bonus gives none, at `0x5CEA50`'s return, so that every weapon of the bone glowed; the Dwarf under the god mode at 3778,99 of the dungeon of 59,1, the detail 2; the death, the switch's two branches, the reset, the vanishing, the destruction and `sdk_DESTROY` traced): the driver's `kill` took the priest 312 with his staff 1715 and two of his cultists, 293 with the sword 1724 and 284 with the two-handed 1726.
+At each death the reset ended the three glows in one frame and the switch made three new ones in the next, 17 ms later; the bodies lay with their weapons glowing, vanished 20.02 s after the deaths, and from then on the three glows hung alone over the blood where the weapons had lain, until the destruction 25.10 s after the deaths, in whose frame each body's weapon was destroyed, the reset and the switch's off branch reached for it, the body destroyed, and the three glows after the three bodies.
+
+The claims it bears: docs/re/effects.md, "776, a weapon's glow".
+
+## The priest's staff in two new games
+
+**Seen** 2026-11-27 for #3907 in the running original: in two new games, the Daemon's and the Gladiator's, the priest's staff glowed not; in the Gladiator's the switch met it with no style (`0x5CDD69`, the answer 0) and no slot of an effect below 200 (`0x5CEAC2` not reached for it), as the roll's 807 or 806 leaves it, and of the 61 weapons that the switch met as the dungeon and eight sectors of the main land came in about him, none had a style.
+A hero's staff of the style 4 showed the flare as on that frame, a lilac sphere with a white core at the staff's head; its blue sparks did not stand out from the flare at zoom 1.
+
+The claims it bears: docs/re/effects.md, "776, a weapon's glow".
+
+## The wings worn without a glow
+
+In the running original (the driver of #448, the Seraphim at 3283,2533, the driver's `wear` of 4010, 4018 and 4092 into the slot 17): a probe after the style's call (`0x5CDD69`) and the glow's start (`0x76B5F0`) were never reached, and the streaks' start (`0x788120`) ran seven times for 4010 and for 4092 and not for 4018 (`SeraWings04`, which has no streak bones); the frames show the blue streaks of the wings 2 and none on the wings 4.
+
+The claims it bears: docs/re/effects.md, "The unique weapons' effects".
+
+## The breath's event probed
+
+**Seen** 2026-11-04 (a probe at `0x7AE5B9`): `+0x48` 10 and `+0x4C` 173.6, the distance to the point.
+
+The claims it bears: docs/re/effects.md, "The breath (1006)".
+
+## The breath's reach probed across and down the screen
+
+**Seen** 2026-12-05 for #4229 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode in 1098's form, `arts make 1102` on a goblin warrior 76 held far across the screen at +16,−16 and on one down it at about +11,+12; `0x5A701C` probed after the hop's `0x5AA330`):
+- across the screen, the point 801 frame units off, it went 149 frame units a second at its start, 226 world units a second, and stopped 650.5 along the frame's first axis, 652.6 in three dimensions with its height, 987 world units from him (698 along x, −698 along y);
+- down the screen, the point some 643 frame units off, it stopped at the point, 628 frame units off in the frame's plane and 631 in three dimensions, 854 world units off (575 and 631), its start 149 a second, 199 world units a second;
+- its hop began 79.76 over the ground in the frame's height.
+
+The claims it bears: docs/re/effects.md, "The breath (1006)".
+
+## The fire spiral's flames in columns
+
+The original's frames under the driver show the flames gathered in tall columns at a few places at times, a hitch's step of the object between two frames by **hypothesis**, as the screenshots stall it.
+
+The claims it bears: docs/re/effects.md, "The fire spiral".
+
+## The emerging glow's steps and looks
+
+**Seen** (docs/re/evidence/effects.md, "The emerging glow of quest 74's demon"):
+- The clock: the level is stepped at the object's updates, one every 0.100 s or 0.117 s, about nine a second, and not at every frame (77 steps in 499 draws): up by 0.030 or 0.035, down by 0.020 or 0.0233, the update's time at 0.3 and at 0.2 a second.
+  The phase became 1 at 3.37 s and at 3.43 s after the first draw, the level 1.0 there for one update's time, and the last draw came at 8.41 s and at 8.43 s with a level of 0.013 and of 0.017: 498 and 499 draws of the state.
+  So the rise and the fall each last an update or two longer than 10/3 s and 5 s, the level passing its bound at an update.
+- The two draws: the model's pass (`0x44ADD7`) was reached in no frame of the phase 0 and once in every frame of the phase 1 (299 of 299 and 297 of 297 draws).
+- The phase 0's look: at 0.11 s, a grey of 7, the demon's shadow lay whole on the ground and nothing of the figure showed.
+  From then the figure is a flat, unshaded grey through which the ground, the pentagram's streaks and the hero behind it show, brighter in steps where its parts overlap, the wings' ribs and the limbs before the body: at a level of 0.44 the pixels brighter than the frame before by exactly 112, `⌊255·0.44⌋`, in each of red, green and blue were the most (3,634), with a second group at 224 (466); at 0.145 the groups were 36, 72 and 108.
+  At 0.74 the single layer is a pale grey and the overlaps are white; at 0.96, a grey of 244, the whole figure is one white silhouette with nothing inside it.
+- The phase 1's look: at the level 1.0 the same white silhouette, the model under it not to be told; at 0.80 the body's shapes show faintly in the white; at 0.49 the body in its own colours under a pale wash, its lava's veins brightest; at 0.19 nearly its own colours; after the last draw the demon as ever.
+  The demon plays its clip through both phases, the figure moving with it.
+- The pause: with the world's time stopped (`pause on`) at a level of 0.59 in the phase 0 and of 0.60 in the phase 1, the level stood for the 2.2 s between two frames while the draws went on, and the two frames of the phase 0 were alike in every pixel of the figure but where an item's glitter played on the ground.
+- Unlit: the ground at that place is as dark at 12:00 as at 00:00 (a patch's mean (13.4, 13.1, 11.5) of 255 at both, the clock running), so the night's part could not be told there; the figure's grey in that dark was the level's own at every frame measured.
+- Not seen: the add-on's type 185, whose campaign the driver does not start, and so the default path of `renderComplex` under the glow.
+
+The claims it bears: docs/re/effects.md, "The emerging glow".
+
+## The Hardhit's ray on a goblin
+
+**Seen** 2026-11-08 in the original: the ray from the Wood Elf's hand to a goblin 9 cells off shone as a green helix along it for about a second and a half, the goblin struck for 49.
+
+The claims it bears: docs/re/effects.md, "The `Hardhit`'s ray".
+
+## The big demon's illusion's taking and its place
+
+**Seen** (docs/re/evidence/effects.md, "The big demon's illusion taken nine times"): a click on the bush with sparkles over it at that cell sends the hero to it, and the function runs as she gets there, a second later from three cells off; the object made is of the type 917 with the flags `0x10000000` (`+0x14`) and the script's point at `+0x1C` and `+0x20`, and the kind 7's case and the start take the place (−19656.75, 141461.98, 0), which is that point through the view (docs/re/drawing.md, "The models' shadows").
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's start bytes and its lives
+
+**Seen** (docs/re/evidence/effects.md, "The big demon's illusion taken nine times"): at the start the four bytes at `+0x20A8` read `0x19AA0000` in the taking by a click at the zoom 1, whose object `sdk_DESTROY` ended 2.5 ms later in the same frame with no run and no draw of its system, and `0xFFFCFFFC` in a taking at the zoom 2 that lived its 17.93 s; in another at the zoom 1 the object's draw was entered once and `sdk_DESTROY` took its id 0.1 ms later.
+Of the nine takings the four made at the zoom 2 lived (the hero at 2146,2930 thrice and at 2133,2922 once) and the five made at the zoom 1, a new game's own, did not (at 2133,2922 four times, by the click from 2145,2930 once); one made at the zoom 2 stayed drawn as the zoom went to 1 and the hero to 2133,2922 within its life, so nothing after its making ends it.
+Why the block's leftovers fell so with the zoom is not read (**hypothesis**: what was freed last differs with what the frames draw).
+The zoom alone does not decide it: of three takings at the zoom 2 (docs/re/evidence/effects.md, "The big demon's illusion's device probed"), each with a second Frida session attached to the process, none lived by itself.
+The first, in a new game, had no run and no draw of its system in the 40 s probed; in the other two, in a loaded save of the Seraphim's start, the four bytes at `+0x20A8` read 0 at the start (`0x7A8A40`), where the probe then set the first to 1, and each lived its 17.93 s as the four before had.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's poses by its clock
+
+**Seen** (docs/re/evidence/effects.md, "The big demon's illusion taken nine times"): its pose is its clock's alone, the lit pixels of two lives' frames at one clock overlapping by 0.79 to 0.96 of their union and those of one life's frames a second or two apart by 0.33 to 0.64, from its second second to its last; so the cast moves slowly through the whole life and no pose is held before the ghost has faded.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's world light by night
+
+**Seen** by night (00:00, the zoom 2; docs/re/evidence/effects.md, "The big demon's illusion taken nine times"): the ground is brighter in a round patch on the screen of some 95 pixels about its place (**estimate**: the radius of 200 in the pixels of the zoom 1, halved there), from 27 to 37 of 255 at its middle and by nothing at its rim, the same within two of 255 at its first second and at its clock's 17.0, where its grey is down to 122, and gone in the frame 0.6 s after its end.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's clock under the pause
+
+**Seen** (docs/re/evidence/effects.md, "The big demon's illusion taken nine times"): its clock keeps the wall's time (1.05 at the frame a second after its making, 9.05 at nine), and it is drawn last at 17.88 to 17.92.
+Under the driver's pause, which sets the first byte of the game's clock, its clock stood at 10.0005 for the pause's 4 s while its draw went on at every frame, and its pose stood with it (two frames 3 s apart overlapping by 0.99); then both went on in step, its poses at 11.02 and 15.02 those of an unpaused life at 11.03 and 15.07, and its life ended 21.93 s after its making.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's matrix, grey and turn
+
+**Seen** (docs/re/evidence/effects.md, "The big demon's illusion taken nine times"): the matrix handed on holds the rows (−0.7071066, 0.7071069, 0, 0), (−0.7071069, −0.7071066, 0, 0) and (0, 0, 1, 0) and the place in its fourth, the same at every frame, a row vector's matrix as its place lies in its last row; and the grey is the formula's within 1 at each of the 3,775 frames probed in four lives: 144 at 1.08 s, 255 from 1.95 s to 15.98 s, 247 at 16.05 s, 115 at 17.07 s, 35 at 17.67 s.
+The frames bear the turn out: the net of its hooves stands at its place, its hands, once it has spread them, reach to the screen's upper left and lower right, across that front, and its wings' veins lie behind it, up and to the right, as the wings of a big demon 53 do that faces the hero at its lower left along the grid's `y`; the other sense of the turn would put its front to the upper left and its hands to the lower left and the upper right.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".
+
+## The big demon's illusion's look by day and by night
+
+**Seen** (docs/re/evidence/effects.md, "The big demon's illusion taken nine times"), what it looks like: only the bright veins of the texture add anything, the rest of it being black: the nets of its two clawed hands and of its hooves and the veins of its wings, as thin orange lines through which the ground shows, yellow only where they cross; no body, no outline.
+It stands between the altar and the pond, before the right end of a ruined wall with a window, eight cells up the screen from a hero at 2146,2930, at the size of the big demon itself: its topmost veins some 390 pixels over its hooves at the zoom 1, three times the Seraphim's height, and some 480 across with its hands spread.
+Its hands are raised high for its first six seconds, come down before it by its ninth, where they are brightest as they cross, part by the twelfth and stay spread, one far out to the upper left, while its hooves' net never moves.
+At the zoom 2 by day the still net of its hooves adds (36, 19, 5) of 255 to the ground under it on the mean of its box of 65 by 55 pixels and (121, 62, 17) at the ninth decile, 5 in 100 of the box full in red; of a whole frame's lit pixels 13 to 17 in 100 are full in red and 1 to 3 in green, and the brightest adds (252, 213, 86).
+By night the same net adds (51, 33, 20) on the mean and (137, 77, 36) at the ninth decile, its world light's lift of the ground among it, as orange over the darkened ground as by day: the night does not dim it.
+At 9.2 s, in a box of 65 by 34 pixels on the upper part of the still net of its hooves at the zoom 2 by day, it adds (25.0, 13.4, 3.7) on the mean and (97, 48, 16) at the ninth decile, 2.7 in 100 of the box full in red (docs/re/evidence/effects.md, "The big demon's illusion beside the game's, its mesh drawn once").
+The box spans 455 to 520 across and 146 to 180 down of the frame of 1024 by 768 about a hero at 2146,2930.
+
+The claims it bears: docs/re/effects.md, "The big demon's illusion".

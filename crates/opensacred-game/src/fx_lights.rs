@@ -24,7 +24,8 @@ pub(crate) const PALE_BLUE: [f32; 3] = [0.8, 0.8, 1.0];
 pub(crate) const ICE_BLUE: [f32; 3] = [0.7, 0.7, 1.0];
 /// The lost souls' (850), the dryad ghost's (1162): (0.2, 1, 0.2).
 pub(crate) const SOUL_GREEN: [f32; 3] = [0.2, 1.0, 0.2];
-/// The thorns' plants' (848), a hero's (0.25, 1, 0.25) and a creature's (0.25, 0.25, 1).
+/// The thorns' plants' (848) and the plant cages' (849), a hero's (0.25, 1, 0.25) and a
+/// creature's (0.25, 0.25, 1).
 pub(crate) const PLANTS: [[f32; 3]; 2] = [[0.25, 1.0, 0.25], [0.25, 0.25, 1.0]];
 /// The ground poison's (792): (0.3, 1, 0.3).
 pub(crate) const POISON: [f32; 3] = [0.3, 1.0, 0.3];
@@ -42,8 +43,8 @@ pub(crate) const HIGH: u8 = 2;
 pub(crate) const LOW: u8 = 1;
 
 /// The device's lights, the manager's slots (`cDX7LightMgr`'s `+0x04`, the count with hardware
-/// transform and lighting; 8 seen 2026-11-08 by a probe of `0x642B90` in the original), and those
-/// of them left to the effects beside the sun's.
+/// transform and lighting, 8 **seen**: docs/re/effects.md, "The systems' Direct3D lights"), and
+/// those of them left to the effects beside the sun's.
 const DEVICE_LIGHTS: usize = 8;
 const SLOTS: usize = DEVICE_LIGHTS - 1;
 const _: () = assert!(SLOTS == EFFECT_LIGHTS);
@@ -188,7 +189,7 @@ fn follow(
 
 /// Hands the models' shader the effects' lights that shine: those that hold a slot, in the slots'
 /// order, each at its place in its colour, but one hidden with its owner (#2144, #2201, #3672).
-/// The colour is the light's as its system last set it (`0x642880`): the Dwarf's armour's and
+/// The colour is the light's as its system last set it (`0x642DF0`): the Dwarf's armour's and
 /// steel's change theirs.
 fn shine(
     slots: Res<Slots>,

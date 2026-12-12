@@ -2031,6 +2031,7 @@ fn home(
 ) {
     let dt = time.delta_secs();
     for (entity, mut fire, mut transform) in &mut fires {
+        // Not followed (#5006): 1164 plays 2091 at its charge's end and 2001 at its burst.
         if fire.charge > 0.0 {
             fire.charge -= dt;
             // In its caster's right hand (the bone 14, `0x5A3840`'s cases `0x7A` and `0xA8`).

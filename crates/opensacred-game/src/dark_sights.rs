@@ -1,9 +1,10 @@
 //! The Dark Elf's sights of the hit sparks' class that are no hits (864, #2923;
 //! docs/re/effects.md, "The hit sparks"): the magic circle that turns under each creature the
 //! viper 1042 holds, for its seconds (`making`); the symbol of a turned spell's largest kind under
-//! each creature the spellproof 1046 strikes, fading over 1.33 s (`spells`); and the boons 1047
+//! each creature the spellproof 1046 strikes, fading over 1.33 s (`spells`); the boons 1047
 //! and 1048's crackle of red or yellow lightning at each hand, for the boon's seconds, in a glow
-//! (`making`); all of them lighting the night about them (`opensacred_rules::particles::
+//! (`making`); and the fear's symbol under a creature that the banishing circle takes, fading
+//! (`spells`); all of them lighting the night about them (`opensacred_rules::particles::
 //! DarkSight`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};

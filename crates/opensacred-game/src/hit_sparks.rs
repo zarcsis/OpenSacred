@@ -192,7 +192,8 @@ fn burst(
         };
         debug!("hit_sparks: {kind:?} at {on}, at {point}");
         // Over the creature it bursts at, depth tested against its model as the original's
-        // (docs/re/effects.md, "The Gladiator's 842 measured").
+        // (docs/re/effects.md, "The Gladiator's 842 measured"), in that creature's place in the
+        // order (docs/decisions/drawing.md, "Hit sparks drawn over the struck creature").
         crate::puffs::spawn_over(&mut commands, hit_sparks(kind, &mut rolls.0), point, whom);
         if let Ok(lit) = places.get(lit) {
             commands.spawn((

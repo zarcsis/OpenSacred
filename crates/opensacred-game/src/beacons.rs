@@ -56,7 +56,8 @@ struct Set {
 }
 
 /// The arrows as they stand, to save (#3456): each one's place and its helix's colour
-/// (`0xAARRGGBB`).
+/// (`0xAARRGGBB`), not their motion (docs/decisions/drawing.md, "A beacon's motion starts again
+/// at a load").
 pub(crate) fn saved(world: &mut World) -> Vec<(Vec3, u32)> {
     let mut unset = world.query::<(&Transform, &Unset)>();
     let mut arrows: Vec<(Vec3, u32)> = unset

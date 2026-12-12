@@ -1,37 +1,13 @@
 //! The skins over a creature's model, its overlay state (the event `0x109`, the creature's
-//! `+0x60`, one at a time, a new one in place of the one before): the fire skin's skin of lava
-//! (#2042; docs/re/effects.md, "The fire skin"), the state 10 with the texture `A_LAVA00` that the
-//! fire skin's system asks at its start (`0x78BE10`, the action 6) for the action's seconds, its
-//! bearer's model drawn a second time with that texture by the model's own coordinates, unlit,
-//! added to the frame (`ONE`, `ONE`) and its depth not written, in a grey that pulses by the
-//! seconds left (`0x44AD7B`, `0x40D310`; `opensacred_rules::spells::lava_skin_grey`), and the
-//! quickening's, the same in `FX_SPEEDUP`; the crusader's strength's crosses (#1092; "The light
-//! strikes"), the state 6, its model drawn again so in `FX_CROSS` by its coordinates times 3, in a
-//! grey that pulses by the real clock (`0x44AD29`, `0x40CD30`); the stone skin's glow, the state
-//! 7, its model drawn again so in `FX_MULTITEXGLOW01` by its coordinates scrolled by the real
-//! clock, white (`0x44ACAA`, `0x40CA20`), then the state 8 for 2 s, the glow and the plain model
-//! in turns every 0.2 s; and the flesh to stone's skin of stone (#1092; "The flesh to stone"), the
-//! state 9 with the texture `FREEZE_STONE01` that the stone's action 7 asks for its hold's
-//! seconds, its model drawn again with that texture, lit, laid over by its alpha (`0x44AD50`,
-//! `0x40D060`), which, the texture opaque, hides the model under it: here the model's own
-//! materials take the stone's texture while it lasts, and give it back. The water form's look is
-//! worn so too (#1092; "The light strikes"), the state 1 as its strike ends: the model drawn
-//! instead, lit, blended by its alpha, in `GRN_SHADETEXTURE02` taken by its normals (`0x44AB44`,
-//! `0x40BD70`; `models::Pass::Water`), then the state 3 for 2 s, that look and the plain model in
-//! turns every 0.2 s. A vision, Valor's ghost, the Daemon's vision
-//! (`opensacred_rules::spells::VISIONS`, #2519) or a creature that a script marks so
-//! (`npcs::Vision`, #3064), wears its look for good, its model never drawn
-//! plain (`0x44A9D0`'s state 22 or 23, `0x40C320`): its texture in a grey that pulses by the real
-//! clock, times twice the vision's texture taken by its normals, unlit and added to the frame
-//! (`models::Pass::Vision`). A creature that `CreateNPC`'s `0x8D` makes emerges in a glow, the
-//! state 13 (#3074; docs/re/effects.md, "The emerging glow"): its model drawn again in white, unlit
-//! and added, in a grey rising by 0.3 a second to full and falling by 0.2 a second to nothing
-//! (`opensacred_rules::spells::emerging_glow`), its own meshes and their copies of a translucent
-//! texture and of the effect not drawn while it rises, its shadow as ever. The items it wears,
-//! merged onto its model (`GrannyWearSequence`), take the skin with it, and so do those it holds
-//! in a hand or carries on its back, objects of their own, as the original's draw hands each its
-//! holder's state, timer and texture (`0x44B87C`, #4078; docs/re/effects.md, "The overlay on what
-//! a creature holds").
+//! `+0x60`, one at a time, a new one in place of the one before): its model drawn a second time,
+//! or in its place, in the state's texture, grey and pass. They are the fire skin's and the
+//! quickening's lava 10 (docs/re/effects.md, "The fire skin"); the crusader's crosses 6, the stone
+//! skin's glow 7 and 8 and the water form 1 and 3 ("The light strikes"); the flesh to stone's
+//! stone 9, which takes the place of the model's own materials while it lasts ("The flesh to
+//! stone"); a vision's look, worn for good (`opensacred_rules::spells::VISIONS`, `npcs::Vision`);
+//! and the glow 13 in which a creature of `CreateNPC`'s `0x8D` emerges ("The emerging glow").
+//! The items that it wears, holds or carries on its back take the skin with it (`0x44B87C`;
+//! "The light strikes", "The overlay on what a creature holds").
 
 use std::collections::HashMap;
 
@@ -347,10 +323,6 @@ type ModelMesh = (
     Has<NoFrustumCulling>,
 );
 
-/// Draws the Dark Elf whom seven pieces of set 26 hide in the water form's look while they hide
-/// him (`ai::unseen_hero` of his set alone), as his effect 63 forces his overlay state to 1 for
-/// his draw at every tick (`0x5396DB`, `0x599952`–`0x59997B`; docs/re/sets.md §4, "The effect
-/// 63", #3396), in place of any other skin; plain at once as he strikes, shoots or casts.
 /// The seconds left of the emerging glow that `entity` bears or is asked, as a save keeps it with
 /// its model's overlay (`+0x60` to `+0x6C`; docs/re/fight.md, "Sides"); none where it bears none.
 pub(crate) fn emerging_left(world: &World, entity: Entity) -> Option<f32> {
@@ -385,6 +357,10 @@ pub(crate) fn emerge_again(creature: &mut EntityWorldMut<'_>, left: Option<f32>)
     }
 }
 
+/// Draws the Dark Elf whom seven pieces of set 26 hide in the water form's look while they hide
+/// him (`ai::unseen_hero` of his set alone), as his effect 63 forces his overlay state to 1 for
+/// his draw at every tick (`0x5396DB`, `0x599952`–`0x59997B`; docs/re/sets.md §4, "The effect
+/// 63", #3396), in place of any other skin; plain at once as he strikes, shoots or casts.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -482,7 +458,7 @@ fn texture(data: Option<&Data>, server: &AssetServer, overlay: Overlay) -> Optio
 }
 
 /// Dresses each bearer's model in its skin once its meshes are converted (`models`): its own
-/// meshes and the items it wears, not those it holds or carries on its back. The lava, the speed,
+/// meshes and those of every item it wears, holds or carries on its back. The lava, the speed,
 /// the crosses and the glow draw a copy of each, the same mesh skinned to the same joints, tagged
 /// with the same slot, added in the objects' layer of the blended things; the stone gives each its
 /// material with the stone's texture, lit, a material of the stone for each material the model
@@ -642,11 +618,12 @@ fn dress(
 }
 
 /// An added skin's grey at `left` seconds still to run and `real` seconds of the real clock: the
-/// lava's and the speed's by the seconds left, the crosses' and a vision's by the real clock, the
-/// glow and a split's white. A
-/// grey of the frame's values in linear light, as the model's material takes it: its texels are
-/// decoded, multiplied by it and encoded again (`standard.wesl`), so that the frame takes the
-/// texels' values times the grey, as the original's device adds them (#2169).
+/// lava's, the speed's and the emerging glow's by the seconds left, at each frame
+/// (docs/decisions/drawing.md, "Emerging glow by the frame"), the crosses' and a vision's by the
+/// real clock, the glow and a split's white. A grey of the frame's values in linear light, as the
+/// model's material takes it: its texels are decoded, multiplied by it and encoded again
+/// (`standard.wesl`), so that the frame takes the texels' values times the grey, as the
+/// original's device adds them (#2169).
 fn grey(overlay: Overlay, left: f32, real: f64) -> Color {
     let grey = match overlay {
         Overlay::Lava | Overlay::Speed => lava_skin_grey(left),

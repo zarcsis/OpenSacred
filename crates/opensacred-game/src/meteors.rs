@@ -2,7 +2,7 @@
 //! meteors"): where it lands (`spells`), `cParticleSystem_meteor` (823, `0x786AC0`) waits, then
 //! its rock (`GIBS01.GRN` in `C_LAVA00`, lit as the world's models are) falls from the side with
 //! a glow at it and a trail of fire added by its alpha and smoke laid over by its alpha, drawn as
-//! one mesh in their particles' slots' order (`fx::mixed_material`, `0x761B00`)
+//! one mesh in the order of their particles' births (`fx::mixed_material`, `0x761B00`)
 //! (`opensacred_rules::particles::Meteor`); at the ground a quake and a burst of fire and smoke,
 //! and its crater laid over the ground, darkened by the night as the ground is, which lies and
 //! fades. The fire, the smoke and the glow are untinted by the night.
@@ -33,7 +33,6 @@ struct Unmade {
     wait: f32,
 }
 
-/// A meteor that lands at `at` on `level` after `wait` seconds and its fall (`spells`).
 /// A meteor's look as a save keeps it (#3775): its place, its level, its wait as it was asked,
 /// and its system with its dice, none for one not made yet; a load makes it again there, going
 /// on as it went.
@@ -84,6 +83,7 @@ pub(crate) fn again(world: &mut World, meteors: Vec<SavedMeteor>) {
     }
 }
 
+/// A meteor that lands at `at` on `level` after `wait` seconds and its fall (`spells`).
 pub(crate) fn fall(commands: &mut Commands, at: Vec3, level: Level, wait: f32) {
     commands.spawn((
         Unmade { level, wait },
@@ -240,9 +240,10 @@ fn frame([x, y, z]: [f32; 3]) -> Vec3 {
     (across * x + depth * y + Vec3::Y * z) * iso::MODEL_SCALE
 }
 
-/// The quads of a meteor's trail in its particles' slots' order, as the original sends its fire
-/// and smoke to the device mixed (`0x761B00`; docs/re/effects.md, "The billboards"): each in its
-/// layer's ramp's colour at its life, the fire's alpha negative as an added layer's
+/// The quads of a meteor's trail in the order of its particles' births, its fire and smoke mixed
+/// as the original sends them to the device (`0x761B00`; docs/re/effects.md, "The billboards";
+/// docs/decisions/drawing.md, "A system's particles drawn in the order of their births"): each in
+/// its layer's ramp's colour at its life, the fire's alpha negative as an added layer's
 /// ([`mixed_material`]).
 fn trail_quads(meteor: &Meteor) -> Quads {
     let [ramp_fire, ramp_smoke] = Meteor::ramps();
@@ -386,7 +387,7 @@ mod tests {
         meteor.system.particles = vec![particle(1, 200.0), particle(0, 200.0), particle(1, 150.0)];
         let [fire, smoke] = Meteor::ramps();
         assert!(fire.at(200.0)[3] > 0.0 && smoke.at(200.0)[3] > 0.0);
-        // Four corners a particle, in the slots' order: the smoke laid by its alpha, the fire's
+        // Four corners a particle, in the births' order: the smoke laid by its alpha, the fire's
         // alpha negative as an added one's.
         let alphas: Vec<f32> = trail_quads(&meteor)
             .colours()

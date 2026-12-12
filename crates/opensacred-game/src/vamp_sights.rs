@@ -159,8 +159,8 @@ pub(crate) fn dominate(commands: &mut Commands, target: Entity, seconds: f32) {
 }
 
 /// Starts the raising's pentagram under `target`, a corpse lying at `place` (`0x51127E`, the event
-/// `0x5A`): the game makes the risen creature anew in its place (`followers::raise`), so the
-/// pentagram stays there once the corpse is gone, before a creature standing on it.
+/// `0x5A`): the corpse itself rises (`followers::raise`), and the pentagram follows it at its root
+/// while it is there, else stays at its last place, before a creature standing on it.
 pub(crate) fn raise(commands: &mut Commands, target: Entity, place: Vec3) {
     commands.spawn((
         Unmade::Raising { target, place },

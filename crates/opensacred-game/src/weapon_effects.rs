@@ -387,8 +387,9 @@ fn run(
                 whip,
                 hung,
             } => {
-                // The trail lies in the world, its first point at the bone, hanging from it at
-                // first.
+                // The trail lies in the world, its first point at the bone, hanging from it from
+                // its first frame (docs/decisions/drawing.md, "Whip's streaks from the whip at
+                // once").
                 if let Some(point) = places.get(*bone).ok().map(|b| models(b.translation())) {
                     if !*hung {
                         whip.hang_from(point);

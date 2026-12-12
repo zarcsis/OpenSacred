@@ -15,7 +15,7 @@ pub const ZHADUM: u32 = 1165;
 /// Its size (`items.pak +0x14`), by which it reaches a creature within it and the creature's own.
 pub const SIZE: f32 = 1000.0;
 /// How far its beam goes toward its target in the effects' frame: 500 of the frame that
-/// `0x623AD0` takes with its flag 1, four times the effects' frame (some 2,700 to 2,860 of the
+/// `0x623AD0` takes with its flag 1, four times the effects' frame (some 2,712 to 2,860 of the
 /// world's units, by the direction).
 pub const BEAM_REACH: f32 = 2000.0;
 /// Its glow (`0x762E10` of the style 0): `PARTICLE_FLARE02`, of a half side of 60, added whole.

@@ -244,10 +244,10 @@ fn show(
 /// at its place, its column and its glow, each quad where a model's texel at its point of its
 /// cell lies (`fx::Orders::drawn_at_level`, #4081), the column and the glow by its object's cell,
 /// the flames, which spread over the cells about it, each by the cell under its centre (#4080), as
-/// the original draws the system after the creatures of its cell, depth tested against them (the
-/// row "Effects at their bearers' places" of docs/decisions/drawing.md), on an upper storey's
-/// floor no further back than its plane (#2220); then its flames burn out and it goes, its lamp with it; quenched ([`Quenched`]), it
-/// goes at once.
+/// the original draws the system after the creatures of its cell, depth tested against them
+/// (docs/decisions/drawing.md, "Effects at their bearers' places"), on an upper storey's floor no
+/// further back than its plane (#2220); then its flames burn out and it goes, its lamp with it;
+/// quenched ([`Quenched`]), it goes at once.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"

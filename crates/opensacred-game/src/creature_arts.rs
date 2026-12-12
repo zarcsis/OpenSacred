@@ -297,7 +297,7 @@ fn start(
                 clip,
             ));
         // The weapons' streaks of the arts that its class's executor streaks, while it makes the
-        // art (#3454).
+        // art (#3454; docs/decisions/drawing.md, "A creature's streak ends with its art").
         crate::weapon_streaks::lay(
             &mut commands,
             entity,

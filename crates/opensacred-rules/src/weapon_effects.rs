@@ -19,7 +19,7 @@ pub const WINGS: [u32; 2] = [4010, 4092];
 pub const WORMS_SWORD: u32 = 1771;
 
 /// The bone that a weapon's model must have for its bonus's glow, and where the glow sits: the
-/// 18th of the bones' names (`0x401000(0x12)` at `0x5CDD82`, `0x44CD00`).
+/// bones' names' entry 18 (0x12), the 19th (`0x401000(0x12)` at `0x5CDD82`, `0x44CD00`).
 pub const GLOW_AT: &str = "weapon_gl01";
 
 /// The style of the glow of a weapon whose bonus slots are `slots`, each its condition and its

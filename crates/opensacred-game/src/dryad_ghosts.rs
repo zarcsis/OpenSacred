@@ -256,6 +256,8 @@ fn fly(
             ghost.placed = true;
         }
         ghost.cooldown = (ghost.cooldown - dt).max(0.0);
+        // Not followed (#5008): its prey and strikes are every creature hostile to its dummy
+        // (`0x600570` query 6, `0x5AB490`).
         let prey: Vec<Prey> = heroes
             .iter()
             .filter(|(.., body)| body.level() == level)

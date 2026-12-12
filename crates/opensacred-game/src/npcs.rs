@@ -2433,6 +2433,8 @@ fn model_position(at: Vec3, drawn: Option<Vec2>) -> Vec3 {
 /// `0x800`, `0x48907C`) and the simulation's tick ends at its first run (`0x5A6210`): the add-on's
 /// temple door's spikes (1174), whose sector lies far from the add-on's start.
 fn ends_at_start(start: (u32, u32), cell: (u32, u32), effect: Option<u32>) -> bool {
+    // Not followed (#5003): an effect of bit `0x10000000` that follows nothing ends at its tick
+    // once its sector leaves the 3 × 3; a following one waits off the timer.
     let side = u32::try_from(SIDE).unwrap_or(64);
     let sector = (cell.0 / side, cell.1 / side);
     let outside = sector.0.abs_diff(start.0) > 1 || sector.1.abs_diff(start.1) > 1;
@@ -8812,11 +8814,8 @@ pub fn follow_again(world: &mut bevy::prelude::World, followers: Vec<Following>)
 /// The point `height` units of the models' height over the point `spot` of the ground at height
 /// 0, as the original puts an object of a script's height (the record's tag `0x7E`): the record's
 /// point taken into its models' space on the plane of height 0, the height its third coordinate
-/// (`0x489022`, `0x6239C0`, `0x623940`), which its view raises by
-/// [`iso::PIXELS_PER_MODEL_HEIGHT`] pixels a unit, with no ground under it added (`0x5A5AE2`). The
-/// models' scale's 1.66 pixels a unit, and the point moved along the line of sight to the
-/// standing height of its cell as a model's is, left a wall torch's flame over stairs below its
-/// bowl (#2728).
+/// (`0x489045`, `0x6239C0`, `0x623940`), which its view raises by
+/// [`iso::PIXELS_PER_MODEL_HEIGHT`] pixels a unit, with no ground under it added (`0x5A5AE2`).
 fn raised(spot: Vec2, height: f32) -> Vec3 {
     Vec3::new(
         spot.x,
@@ -9347,11 +9346,11 @@ pub(crate) fn load_texture(assets: &AssetServer, texture: &str) -> Handle<Image>
         .load(texture.to_owned())
 }
 
-/// An item's category (`items.pak +0x2E`, the third byte of the word at `+0x2C`).
 /// The type's flag that puts an FX object in the draw list 4 (`0x4280F0`, docs/re/drawing.md,
 /// "The models"; #2941).
 const LIST_4: u32 = 0x80_0000;
 
+/// An item's category (`items.pak +0x2E`, the third byte of the word at `+0x2C`).
 fn category(item: &Item) -> u8 {
     item.words_14[6].to_le_bytes()[2]
 }
@@ -14129,6 +14128,8 @@ pub(crate) fn script_records(
                     way.stands.hostile = ways::stops_the_hero(mind.flags);
                 }
                 // Its side by the record's hostility, as its placement's (`0x461540`, #1841).
+                // Not followed (#5014): a side change, here and by `SetGroupState`, makes 856
+                // variant 0, red (`0xFFFF4040`) to hostile, near white to peaceful.
                 if let Some(hostile) = state.hostile {
                     mind.side = minds::stated_side(mind.side, mind.creature, stated, hostile);
                 }
