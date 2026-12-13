@@ -323,6 +323,29 @@ mod tests {
     }
 
     #[test]
+    fn a_ball_crossing_a_corner_turns_back_along_the_axis_of_the_stopping_neighbour() {
+        // docs/re/effects.md, "The scripts' Pong": off the court's walls along the axis of the
+        // stopping neighbour (`0x5A9403`); a step of 1.65 cells each way, from (5410, 5147) into
+        // (5412, 5149).
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let cases: [(fn(Cell) -> bool, [f32; 2]); 4] = [
+            // A wall of columns: back across.
+            (|(x, _)| x >= 5412, [-half, half]),
+            // A wall of rows: back along.
+            (|(_, y)| y >= 5149, [half, -half]),
+            // A lone corner, or both walls: back both ways.
+            (|cell| cell == (5412, 5149), [-half, -half]),
+            (|(x, y)| x >= 5412 || y >= 5149, [-half, -half]),
+        ];
+        for (index, (stops, heading)) in cases.into_iter().enumerate() {
+            let mut ball = flying((5410, 5147), [half, half]);
+            assert!(!ball.fly(0.5, 1.0, (stops, cell_of), &mut Rng::of(0, 0, 5)));
+            assert_eq!(ball.heading, heading, "the case {index}");
+            assert_eq!(ball.place, centre((5410, 5147)));
+        }
+    }
+
+    #[test]
     fn a_ball_is_lost_entering_a_free_row_past_a_bat_or_where_both_its_cells_stop_it() {
         // docs/re/effects.md, "The scripts' Pong": a free cell of a row of 5132 or less or 5162
         // or more loses it (`0x5A9273`, `0x5A9289`), as do two stopping cells (`0x5A967E`).
