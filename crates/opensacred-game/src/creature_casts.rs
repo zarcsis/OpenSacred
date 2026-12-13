@@ -978,7 +978,7 @@ fn act(
                 );
             }
             spells::SPIRAL => {
-                // Its flames about its place, striking the hero alone (`spells::spiral_flames`).
+                // Its flames about its place, striking its foes (`spells::spiral_flames`).
                 crate::spells::spiral_flames(
                     &mut commands,
                     false,
@@ -2147,7 +2147,7 @@ fn home(
         let next = here + step;
         let ground = next.xz();
         let cell = crate::paths::cell_of(ground.x, ground.y);
-        if fire.left <= 0.0 || !heights.walkable_on(cell, fire.level) {
+        if fire.left <= 0.0 || !heights.passes(cell, fire.level) {
             // A cell that stops it bursts it (its word `+0x74`'s bit `0x2`); its flight's end does
             // not.
             if fire.left > 0.0 {
@@ -2461,6 +2461,55 @@ mod tests {
         assert!(fire.rise < -0.05, "{}", fire.rise);
         assert!(fire.heading().angle_between(toward) < 0.05, "{place}");
         assert!(place.y < 100.0, "{place}");
+    }
+
+    #[test]
+    fn a_homing_fire_flies_over_water_and_bursts_at_rock() {
+        // docs/re/effects.md, "The homing fires": its flight ends at a cell that `0x636D20`
+        // refuses, one neither walked on nor flown over by an arrow.
+        use std::time::Duration;
+        for (ground, flies) in [(0x42, true), (0x40, true), (0x41, false)] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                    Duration::from_millis(33),
+                ))
+                .insert_resource(Heights::row(&[0x40, ground, ground, 0x40]))
+                .add_message::<crate::fight::Hit>()
+                .add_message::<crate::homing_fires::Bursts>()
+                .add_systems(Update, home);
+            let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
+            let caster = app.world_mut().spawn_empty().id();
+            let target = app
+                .world_mut()
+                .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
+                .id();
+            // In the middle of the two cells of `ground`, flying along them for two frames.
+            let fire = app
+                .world_mut()
+                .spawn((
+                    HomingFire {
+                        caster,
+                        target,
+                        charge: 0.0,
+                        left: casts::HOMING_FLIGHT,
+                        direction: Vec2::X,
+                        rise: 0.0,
+                        size: 30.0,
+                        damages: [1.0, 0.0, 0.0, 0.0],
+                        level: None,
+                    },
+                    Transform::from_translation(at(1.6, 120.0)),
+                ))
+                .id();
+            app.update();
+            app.update();
+            assert_eq!(
+                app.world().get_entity(fire).is_ok(),
+                flies,
+                "the ground {ground:#x}"
+            );
+        }
     }
 
     #[test]

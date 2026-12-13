@@ -351,9 +351,8 @@ mod tests {
         assert!(!homes((at, None), (Vec3::new(SOUL_REACH, 0.0, 0.0), None)));
     }
 
-    #[test]
-    fn a_soul_out_of_reach_ends_past_its_time_healing_nothing() {
-        use bevy::ecs::system::RunSystemOnce;
+    /// The sector (0, 0) of open ground, every cell walked on.
+    fn open_ground() -> Heights {
         use opensacred_data::world::{Cell, SIDE, Sector};
         let cell = Cell {
             tile: 0,
@@ -376,8 +375,98 @@ mod tests {
             layers: Vec::new(),
             buildings: Vec::new(),
         });
+        heights
+    }
+
+    /// A world of open ground and a frame's time, with a Dark Elf at `at` of 100 of 1,000 health,
+    /// and a soul of 70 that left `from` for him: the world, him and the soul.
+    fn flying(at: Vec3, from: Vec3) -> (World, Entity, Entity) {
         let mut world = World::new();
-        world.insert_resource(heights);
+        world.insert_resource(open_ground());
+        world.init_resource::<Time>();
+        let elf = world
+            .spawn((
+                Body::standing(),
+                Health {
+                    current: 100,
+                    most: 1000,
+                    level: 10,
+                },
+                Transform::from_translation(at),
+            ))
+            .id();
+        let soul = world
+            .spawn((
+                Soul {
+                    to: elf,
+                    level: None,
+                    age: 0.0,
+                    heals: 70,
+                },
+                Transform::from_translation(from),
+            ))
+            .id();
+        (world, elf, soul)
+    }
+
+    /// Runs `home` a frame of `seconds` on: where the soul `soul` is then.
+    fn flown(world: &mut World, soul: Entity, seconds: f32) -> Vec3 {
+        use bevy::ecs::system::RunSystemOnce;
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(seconds));
+        world.run_system_once(home).unwrap();
+        world.get::<Transform>(soul).unwrap().translation
+    }
+
+    #[test]
+    fn a_soul_flies_to_the_dark_elf_at_ten_units_a_second_for_each_second_of_its_age() {
+        // `0x5A7BB2`, `0x76C9D0` (docs/re/effects.md, "The souls"): its speed `⌊10·t⌋`, its age
+        // `t` taken after the frame's time; a frame of 0.25 s at the ages 0.25 to 2 goes
+        // `⌊2.5⌋`, `⌊5⌋`, `⌊7.5⌋`, … times 0.25.
+        let start = Vec3::new(100.0, 0.0, 100.0);
+        let (mut world, _, soul) = flying(Vec3::new(100.0, 0.0, 3000.0), start);
+        let mut at = start;
+        for step in [0.5, 1.25, 1.75, 2.5, 3.0, 3.75, 4.25, 5.0] {
+            let next = flown(&mut world, soul, 0.25);
+            assert!(
+                (next - at - Vec3::Z * step).length() < 1e-3,
+                "{step}: {at} to {next}"
+            );
+            at = next;
+        }
+    }
+
+    #[test]
+    fn a_soul_flies_to_the_dark_elfs_neck_else_his_root() {
+        // `0x44CBB0` of the bone 3 (docs/re/effects.md, "The souls"): `Bip01 Neck`, else the
+        // bone 0 `__Root`.
+        let start = Vec3::new(100.0, 0.0, 100.0);
+        let at = Vec3::new(1000.0, 0.0, 100.0);
+        let root = ("__Root", 20.0);
+        let neck = (crate::making::NECK, 80.0);
+        for (bones, height) in [(&[root][..], 20.0), (&[root, neck][..], 80.0)] {
+            let (mut world, elf, soul) = flying(at, start);
+            for &(name, rise) in bones {
+                let bone = world
+                    .spawn((
+                        Name::new(name),
+                        GlobalTransform::from_translation(at + Vec3::Y * rise),
+                    ))
+                    .id();
+                world.entity_mut(elf).add_child(bone);
+            }
+            let way = (flown(&mut world, soul, 0.25) - start).normalize();
+            let toward = (at + Vec3::Y * height - start).normalize();
+            assert!((way - toward).length() < 1e-4, "{bones:?}");
+        }
+    }
+
+    #[test]
+    fn a_soul_out_of_reach_ends_past_its_time_healing_nothing() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(open_ground());
         world.init_resource::<Time>();
         let elf = world
             .spawn((

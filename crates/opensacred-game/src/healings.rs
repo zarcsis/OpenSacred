@@ -214,3 +214,172 @@ impl Plugin for HealingsPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+
+    /// An app that makes and runs the sights at frames of a twentieth of a second, of no texture.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, (make, run).chain());
+        app
+    }
+
+    /// The sight of `target`: its place, its corners' colours and its mesh's quads, each its
+    /// centre in the models' frame about the sight's place, where its mesh stands, and its
+    /// vertices' colours.
+    fn sight(app: &mut App, target: Entity) -> Option<(Vec3, [[f32; 4]; 4], Vec<Quad>)> {
+        let world = app.world_mut();
+        let (at, corners, mesh) = world
+            .query::<(&Shown, &Transform)>()
+            .iter(world)
+            .find(|(shown, _)| shown.target == target)
+            .map(|(shown, at)| (at.translation, shown.corners, shown.mesh.clone()))?;
+        let mesh = world.resource::<Assets<Mesh>>().get(&mesh)?;
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x4(colours)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        )
+        else {
+            return None;
+        };
+        let quads = positions
+            .chunks(4)
+            .zip(colours.chunks(4))
+            .map(|(corners, colours)| {
+                let centre = corners.iter().map(|&p| Vec3::from_array(p)).sum::<Vec3>() / 4.0;
+                (crate::bolt_looks::models(centre), colours.to_vec())
+            })
+            .collect();
+        Some((at, corners, quads))
+    }
+
+    /// A quad of a sight: its centre in the models' frame and its vertices' colours.
+    type Quad = ([f32; 3], Vec<[f32; 4]>);
+
+    #[test]
+    fn a_heal_bursts_its_sparks_on_a_ring_at_its_creatures_feet_in_a_heros_red_or_a_creatures_blue()
+    {
+        // `0x774330` and its first run `0x773FC0` (docs/re/effects.md, "The healing"): 400 sparks
+        // on a ring of 20 about its creature's root, in a hero's red with a pink corner or a
+        // creature's pale blue (`0xFF8080FF`).
+        let mut app = app();
+        let feet = Vec3::new(100.0, 4.0, 50.0);
+        let hero = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(feet))
+            .id();
+        let goblin = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(-30.0, 0.0, 80.0))
+            .id();
+        let gone = app.world_mut().spawn_empty().id();
+        for (target, by_hero) in [(hero, true), (goblin, false), (gone, false)] {
+            heal(&mut app.world_mut().commands(), target, by_hero);
+        }
+        app.world_mut().flush();
+        app.update();
+        let red = [1.0, 0.0, 0.0, 1.0];
+        let pink = [1.0, 127.0 / 255.0, 127.0 / 255.0, 1.0];
+        let blue = [128.0 / 255.0, 128.0 / 255.0, 1.0, 1.0];
+        for (target, at, corners) in [
+            (hero, feet, [red, pink, red, red]),
+            (goblin, Vec3::new(-30.0, 0.0, 80.0), [blue; 4]),
+        ] {
+            let (place, kept, quads) = sight(&mut app, target).unwrap();
+            assert_eq!((place, kept), (at, corners));
+            assert_eq!(quads.len(), 400);
+            for ([x, y, z], colours) in quads {
+                assert!(
+                    (x.hypot(y) - 20.0).abs() < 1e-2 && z.abs() < 1e-2,
+                    "{x} {y} {z}"
+                );
+                assert!(colours.iter().all(|colour| corners.contains(colour)));
+            }
+        }
+        // None for a creature with no place.
+        let world = app.world_mut();
+        assert_eq!(world.query::<&Shown>().iter(world).count(), 2);
+        assert_eq!(world.query::<&Unmade>().iter(world).count(), 0);
+    }
+
+    #[test]
+    fn a_heals_sparks_rise_ever_faster_and_end_in_two_and_a_half_seconds() {
+        // `0x773FC0` (docs/re/effects.md, "The healing"): the buoyancy `−(80U + 10)` raises them
+        // ever faster; their life of −104 a second ends them, and the sight, at 2.45 s.
+        let mut app = app();
+        let hero = app.world_mut().spawn(GlobalTransform::default()).id();
+        heal(&mut app.world_mut().commands(), hero, true);
+        app.world_mut().flush();
+        app.update();
+        let mut heights = Vec::new();
+        let mut last = 0.0;
+        while let Some((.., quads)) = sight(&mut app, hero) {
+            last = app.world().resource::<Time>().elapsed_secs();
+            if [0.0, 1.0, 2.0].iter().any(|&t| (last - t).abs() < 1e-3) {
+                let mean = quads.iter().map(|([.., z], _)| z).sum::<f32>() / 400.0;
+                heights.push(mean);
+            }
+            app.update();
+            assert!(last < 5.0);
+        }
+        assert!((last - 2.45).abs() < 0.06, "{last}");
+        let [start, second, third] = heights[..] else {
+            panic!("{heights:?}");
+        };
+        assert!(
+            start < second && second - start < third - second,
+            "{heights:?}"
+        );
+    }
+
+    #[test]
+    fn a_heals_sight_saved_goes_on_at_its_creature_and_one_of_a_creature_found_not_is_left_out() {
+        // Docs/re/effects.md, "Each frame", "Through a save": a loaded system goes on as it went.
+        let mut app = app();
+        let feet = Vec3::new(7.0, 0.0, 9.0);
+        let goblin = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(feet))
+            .id();
+        let mut look = HealingSight::new(&mut crate::seed::dice(2));
+        look.update(1.0);
+        let kept = |target| SavedLook {
+            target,
+            hero: false,
+            look: look.clone(),
+        };
+        again(
+            app.world_mut(),
+            vec![kept(goblin), kept(Entity::PLACEHOLDER)],
+        );
+        let world = app.world_mut();
+        world.run_system_once(make).unwrap();
+        let shown: Vec<(Entity, bool, HealingSight, Vec3)> = world
+            .query::<(&Shown, &Transform)>()
+            .iter(world)
+            .map(|(shown, at)| (shown.target, shown.hero, shown.look.clone(), at.translation))
+            .collect();
+        assert_eq!(shown, [(goblin, false, look, feet)]);
+    }
+}

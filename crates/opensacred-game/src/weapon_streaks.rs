@@ -400,4 +400,172 @@ mod tests {
             .collect();
         assert_eq!(laid, [(bearer, 1013, 2)]);
     }
+
+    /// The tests' items' types, of no record: two swords, a shield, a cosmetic item of the
+    /// weapons' category, whose values do not count, and a cannon.
+    const SWORD: u32 = 101;
+    const SECOND: u32 = 102;
+    const SHIELD: u32 = 103;
+    const COSMETIC: u32 = 104;
+    const CANNON: u32 = 105;
+
+    /// An app that makes the streaks, its streaks' material made, the NPCs' tables of the tests'
+    /// items: the weapons' category 5, the shields' 13 and the cannons' 33.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<Mesh>>()
+            .insert_resource(Looks(Some(Some(Handle::default()))))
+            .insert_resource(Npcs::with_gear(&[
+                (SWORD, 5, true),
+                (SECOND, 5, true),
+                (SHIELD, 13, true),
+                (COSMETIC, 5, false),
+                (CANNON, 33, true),
+            ]));
+        app
+    }
+
+    /// A bearer holding each of `held`, its item's type in its equipment's slot, in that order:
+    /// the bearer and its items' models.
+    fn bearer(app: &mut App, held: &[(u32, u8)]) -> (Entity, Vec<Entity>) {
+        let world = app.world_mut();
+        let bearer = world.spawn(GlobalTransform::from_xyz(10.0, 0.0, 20.0)).id();
+        let models = held
+            .iter()
+            .map(|&(item, slot)| {
+                world
+                    .spawn((
+                        crate::models::OrderedWith(bearer),
+                        Wielded::in_slot(slot),
+                        Piece::in_hand(item),
+                    ))
+                    .id()
+            })
+            .collect();
+        (bearer, models)
+    }
+
+    /// The streaks of the art `art` that `bearer` makes through the executor `executor`, a
+    /// player's or not, going on from `resumed`: each its weapon and its look, by the weapons'
+    /// order; the streaks taken away.
+    fn laid(
+        app: &mut App,
+        bearer: Entity,
+        (art, executor, player): (u16, u32, bool),
+        resumed: Option<Vec<WeaponStreak>>,
+    ) -> Vec<(Entity, WeaponStreak)> {
+        use bevy::ecs::system::RunSystemOnce;
+        let world = app.world_mut();
+        let mut unlaid = world.spawn(Unlaid {
+            bearer,
+            art,
+            executor,
+            player,
+            lasts: Lasts::Seconds(1.5),
+        });
+        if let Some(looks) = resumed {
+            unlaid.insert(crate::fx::Resumes(looks));
+        }
+        world.run_system_once(make).unwrap();
+        let made: Vec<(Entity, Entity, WeaponStreak)> = world
+            .query::<(Entity, &Streak)>()
+            .iter(world)
+            .map(|(entity, streak)| (entity, streak.weapon, streak.look.clone()))
+            .collect();
+        let mut streaks = Vec::new();
+        for (entity, weapon, look) in made {
+            world.despawn(entity);
+            streaks.push((weapon, look));
+        }
+        streaks.sort_by_key(|&(weapon, _)| weapon);
+        streaks
+    }
+
+    /// The weapons of `streaks`.
+    fn weapons(streaks: &[(Entity, WeaponStreak)]) -> Vec<Entity> {
+        streaks.iter().map(|&(weapon, _)| weapon).collect()
+    }
+
+    #[test]
+    fn an_art_streaks_each_hands_weapon_but_the_gladiators_the_right_hands_else_the_lefts() {
+        // docs/re/effects.md, "The arts' streaks": the slots 13 and 12 (`0x556F50`), none for a
+        // cosmetic default item (`0x426550`) nor a shield (its `+0x34` does nothing), a weapon
+        // or a cannon (`0x451300`) streaked; the Gladiator's executor the slot 13's item, else the
+        // slot 12's, one streak (`0x5032BC`); the others' each hand's, the slot 13's first.
+        let mut app = app();
+        let seraphim = (1071, 1, true);
+        let gladiator = (1059, 2, true);
+        // Each spawned left hand first, so that the order is the slots'.
+        let (both, models) = bearer(&mut app, &[(SECOND, 12), (SWORD, 13)]);
+        let [left, right] = [models[0], models[1]];
+        let mut pair = vec![left, right];
+        pair.sort();
+        assert_eq!(weapons(&laid(&mut app, both, seraphim, None)), pair);
+        assert_eq!(weapons(&laid(&mut app, both, gladiator, None)), [right]);
+        // A loaded art's looks go on in the hands' order, the right hand's first.
+        let red = WeaponStreak::new(1.0, [1.0, 0.0, 0.0]);
+        let green = WeaponStreak::new(1.0, [0.0, 1.0, 0.0]);
+        let resumed = laid(
+            &mut app,
+            both,
+            seraphim,
+            Some(vec![red.clone(), green.clone()]),
+        );
+        let look_of = |weapon| {
+            resumed
+                .iter()
+                .find(|&&(of, _)| of == weapon)
+                .map(|(_, look)| look.clone())
+        };
+        assert_eq!((look_of(right), look_of(left)), (Some(red), Some(green)));
+        // The Gladiator's left hand's weapon where his right holds none, or a cosmetic item.
+        let (lone, models) = bearer(&mut app, &[(SECOND, 12)]);
+        assert_eq!(weapons(&laid(&mut app, lone, gladiator, None)), models);
+        let (belted, models) = bearer(&mut app, &[(SECOND, 12), (COSMETIC, 13)]);
+        assert_eq!(
+            weapons(&laid(&mut app, belted, gladiator, None)),
+            [models[0]]
+        );
+        // A shield none, a cannon its streak.
+        let (shielded, models) = bearer(&mut app, &[(SHIELD, 12), (SWORD, 13)]);
+        assert_eq!(
+            weapons(&laid(&mut app, shielded, seraphim, None)),
+            [models[1]]
+        );
+        let (gunner, models) = bearer(&mut app, &[(CANNON, 13)]);
+        assert_eq!(weapons(&laid(&mut app, gunner, seraphim, None)), models);
+        // An art that its executor does not streak, his kick 1060, lays nothing.
+        assert!(laid(&mut app, both, (1060, 2, true), None).is_empty());
+    }
+
+    #[test]
+    fn a_hero_gladiators_streak_is_pale_blue_whatever_his_weapon() {
+        // docs/re/effects.md, "The arts' streaks", its colour: `0x8080FF` for a hero Gladiator's
+        // (an id up to 16), his weapon's record told for a creature's alone; the Dark Elf's
+        // `0xFFFF80` (`0x50A5E8`).
+        let mut app = app();
+        let (hero, _) = bearer(&mut app, &[(SWORD, 13)]);
+        let mut poisoned = opensacred_rules::fight::ItemValues {
+            class: 5,
+            ..default()
+        };
+        poisoned.damage[3] = [5.0, 10.0];
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
+                items: vec![poisoned],
+                ..default()
+            }));
+        let colour = |rgb: u32| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            [r, g, b].map(|c| f32::from(c) / 255.0)
+        };
+        let streaks = laid(&mut app, hero, (1059, 2, true), None);
+        assert_eq!(streaks.len(), 1);
+        assert_eq!(streaks[0].1.colour, colour(0x80_80FF));
+        let streaks = laid(&mut app, hero, (1065, 4, true), None);
+        assert_eq!(streaks[0].1.colour, colour(0xFF_FF80));
+    }
 }

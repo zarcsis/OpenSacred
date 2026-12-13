@@ -1121,6 +1121,59 @@ pub(crate) fn foe(
     }
 }
 
+/// Whether a spell's object or a bolt strikes `target`, of the caster `caster`, each given as
+/// [`foe`] takes it: the caster's foes, the hero's the creatures hostile to the heroes, and a
+/// creature's the creatures hostile to it, the hero's followers among them, and the hero where it
+/// is hostile to the heroes (`0x5AB490` by `0x548F30`;
+/// docs/re/arts.md, "The objects' systems"). A creature's whose caster is gone from the world, of
+/// no mind, strikes none, as the original's gathers none (`0x5AB4ED`–`0x5AB508`).
+pub(crate) fn object_strikes(
+    caster: (bool, Option<&opensacred_rules::minds::Mind>),
+    target: (bool, Option<&opensacred_rules::minds::Mind>),
+) -> bool {
+    // Not followed (#5123): the original's object ends there, where the game's goes on harmless.
+    (caster.0 || caster.1.is_some()) && foe(caster, target)
+}
+
+/// The targets on the level `on` that an object of `caster` strikes ([`object_strikes`]), alive:
+/// the `heroes` first, then the `creatures` other than the caster, each with its place on the
+/// ground and its size (`arrows::Size`, an arrow's for none).
+pub(crate) fn object_foes<'a>(
+    (caster, hero, mind): (Entity, bool, Option<&crate::ai::Mind>),
+    heroes: impl IntoIterator<Item = (Entity, Vec3, &'a Body, &'a Health)>,
+    creatures: impl IntoIterator<
+        Item = (
+            Entity,
+            Vec3,
+            &'a crate::crowd::InTheWay,
+            &'a crate::ai::Mind,
+            &'a Health,
+            Option<&'a crate::arrows::Size>,
+        ),
+    >,
+    on: crate::terrain::Level,
+) -> Vec<(Entity, Vec2, f32)> {
+    let by = (hero, mind.map(|mind| &mind.thinks));
+    let none = opensacred_rules::arrows::size(0);
+    let heroes = heroes
+        .into_iter()
+        .filter(|(_, _, body, health)| {
+            body.level() == on && health.current > 0 && object_strikes(by, (true, None))
+        })
+        .map(|(target, at, ..)| (target, at.xz(), none));
+    let creatures = creatures
+        .into_iter()
+        .filter(|&(target, _, way, mind, health, _)| {
+            target != caster
+                && way.creature
+                && way.level == on
+                && health.current > 0
+                && object_strikes(by, (false, Some(&mind.thinks)))
+        })
+        .map(|(target, at, .., size)| (target, at.xz(), size.map_or(none, |size| size.0)));
+    heroes.chain(creatures).collect()
+}
+
 /// Whether the hit of `strike` reaches its target: not where the target's magic defence turns a
 /// spell object's strike aside (`0x561860`, the sets' M17, #2277): the target's items' 858, the
 /// hero's grown by its sets' terms, against the caster's level raised by its magic lore. The ward

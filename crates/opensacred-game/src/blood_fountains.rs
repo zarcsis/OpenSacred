@@ -624,4 +624,176 @@ mod tests {
         let bones = deaths(&mut world, creature, 100);
         assert!(!bones.is_empty() && bones.iter().all(|&bone| bone == particles::BLOOD_BONES[1]));
     }
+
+    /// A creature of the type and the class `kind` at `at`, with a bone of each of `names` lying
+    /// 60 over it.
+    fn struck(world: &mut World, kind: (u32, u8), at: Vec3, names: &[&'static str]) -> Entity {
+        let creature = world
+            .spawn((
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], kind),
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        for &name in names {
+            let bone = world
+                .spawn((
+                    Name::new(name),
+                    GlobalTransform::from_translation(at + Vec3::Y * 60.0),
+                ))
+                .id();
+            world.entity_mut(creature).add_child(bone);
+        }
+        creature
+    }
+
+    /// A fountain started: its creature, its bone, its place and its ramp.
+    type Started = (Entity, &'static str, Vec3, particles::Ramp);
+
+    /// A sound played: its id and where.
+    type Played = (u32, Option<Entity>);
+
+    /// The fountains that `count` fountains of the part 100 asked at `creature` started and the
+    /// sounds they played, the fountains taken away.
+    fn hit(world: &mut World, creature: Entity, count: u8) -> (Vec<Started>, Vec<Played>) {
+        let marker = world.spawn(HitSpurts { creature, count }).id();
+        world.run_system_once(spurt_hits).unwrap();
+        assert!(world.get_entity(marker).is_err(), "the ask is spent");
+        let started: Vec<_> = world
+            .query::<(Entity, &Fountain, &Transform)>()
+            .iter(world)
+            .map(|(entity, of, at)| {
+                (
+                    entity,
+                    (
+                        of.creature,
+                        of.bone_name,
+                        at.translation,
+                        of.fountain.ramp.clone(),
+                    ),
+                )
+            })
+            .collect();
+        let mut fountains = Vec::new();
+        for (entity, fountain) in started {
+            world.despawn(entity);
+            fountains.push(fountain);
+        }
+        let sounds = world
+            .resource_mut::<Messages<Play>>()
+            .drain()
+            .map(|play| match play.sound {
+                Of::Id(id) => (id, play.at),
+                Of::Profile(..) => panic!("a blood fountain plays a sound of its id"),
+            })
+            .collect();
+        (fountains, sounds)
+    }
+
+    #[test]
+    fn a_hit_spurts_its_count_at_the_creatures_place_from_bones_of_the_tables_first_45() {
+        // `0x4E8C54`–`0x4E8CFA` (docs/re/effects.md, "The blood fountain"): each at the
+        // creature's place, of the bone `rand() % 45`, setting no bit of `+0xB0`, and
+        // `BLEEDING01` or `02` at the object.
+        let mut world = world();
+        let at = Vec3::new(100.0, 0.0, 50.0);
+        let creature = struck(&mut world, KIND, at, &crate::beams::BONES);
+        let (fountains, sounds) = hit(&mut world, creature, 3);
+        assert_eq!(fountains.len(), 3);
+        assert_eq!(sounds.len(), 3);
+        let red = BloodFountain::new(0).ramp;
+        for (of, _, place, ramp) in &fountains {
+            assert_eq!((*of, *place), (creature, at));
+            assert_eq!(*ramp, red);
+        }
+        for (sound, played_at) in sounds {
+            assert!(particles::BLOOD_SOUNDS.contains(&sound), "{sound}");
+            assert_eq!(played_at, Some(creature));
+        }
+        assert!(world.get::<Bled>(creature).is_none());
+        // Many hits roll every name of the first 45, the five parts' bones and the others alike,
+        // and none of the table's last five.
+        let mut rolled = std::collections::HashSet::new();
+        for _ in 0..3 {
+            let (fountains, _) = hit(&mut world, creature, 200);
+            assert_eq!(fountains.len(), 200);
+            rolled.extend(fountains.into_iter().map(|(_, bone, ..)| bone));
+        }
+        let first: std::collections::HashSet<&str> =
+            crate::beams::BONES[..45].iter().copied().collect();
+        assert_eq!(rolled, first);
+        assert!(
+            crate::beams::BONES[45..]
+                .iter()
+                .all(|bone| !first.contains(bone))
+        );
+    }
+
+    #[test]
+    fn a_hit_spurts_from_whoever_it_strikes_in_its_gib_sets_colour() {
+        // `0x4E8C54` calls no test of who bleeds (`0x4281F0`'s one caller is the death): an
+        // undead of the green set spurts at a hit, where its death never spurts.
+        let mut world = world();
+        let undead = (KIND.0, 5);
+        assert!(!particles::bleeds(undead.0, undead.1, 1));
+        world.insert_resource(Gibs::of_types([(KIND.0, 1)]));
+        let creature = struck(&mut world, undead, Vec3::ZERO, &crate::beams::BONES);
+        let (fountains, _) = hit(&mut world, creature, 2);
+        assert_eq!(fountains.len(), 2);
+        let green = BloodFountain::new(1).ramp;
+        assert!(fountains.iter().all(|(.., ramp)| *ramp == green));
+        // The hero of the type 1, which bleeds none at its death, as any creature, of its type.
+        world.insert_resource(crate::hero::Hero::new(
+            String::new(),
+            Default::default(),
+            Vec3::ZERO,
+        ));
+        assert!(!particles::bleeds(1, opensacred_rules::minds::HEROES, 0));
+        let hero = world
+            .spawn((crate::hero::Body::standing(), GlobalTransform::default()))
+            .id();
+        let bone = world
+            .spawn((Name::new(PARTICLE_BONE), GlobalTransform::default()))
+            .id();
+        world.entity_mut(hero).add_child(bone);
+        let (fountains, _) = hit(&mut world, hero, 255);
+        assert!(!fountains.is_empty());
+        assert!(
+            fountains
+                .iter()
+                .all(|&(of, bone, ..)| of == hero && bone == PARTICLE_BONE)
+        );
+    }
+
+    /// A name that the bones' table holds twice among its first 45, at 5 and 8.
+    const PARTICLE_BONE: &str = "bip01_particle01";
+
+    #[test]
+    fn a_hit_spurts_none_without_the_violence_once_the_head_spurted_or_on_a_bone_missing() {
+        // `0x4E87E0`: nothing unless `VIOLENCE` is 1, nothing once `+0xB0` has `0x20`; and where
+        // the model lacks the bone rolled the original's system lies at the world's origin and
+        // shows nothing (`0x5A9C66`, `0x5A9F42`).
+        let mut world = world();
+        let creature = struck(&mut world, KIND, Vec3::ZERO, &crate::beams::BONES);
+        world.resource_mut::<Settings>().gameplay.violence = false;
+        assert!(hit(&mut world, creature, 5).0.is_empty());
+        world.resource_mut::<Settings>().gameplay.violence = true;
+        world
+            .entity_mut(creature)
+            .insert(Bled(particles::BLOOD_BONES[0]));
+        assert!(hit(&mut world, creature, 5).0.is_empty());
+        // Another bone that spurted at a death stops nothing.
+        world
+            .entity_mut(creature)
+            .insert(Bled(particles::BLOOD_BONES[1]));
+        assert_eq!(hit(&mut world, creature, 5).0.len(), 5);
+        // A model of one bone of the 45 spurts from it alone, at its rolls of it.
+        let lone = struck(&mut world, KIND, Vec3::ZERO, &[PARTICLE_BONE]);
+        let (fountains, _) = hit(&mut world, lone, 255);
+        assert!(
+            !fountains.is_empty() && fountains.len() < 50,
+            "{}",
+            fountains.len()
+        );
+        assert!(fountains.iter().all(|&(_, bone, ..)| bone == PARTICLE_BONE));
+    }
 }

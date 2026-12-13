@@ -265,7 +265,183 @@ impl Plugin for TeleportsPlugin {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
     use super::*;
+
+    /// The casters the sights put at their arrivals, in turn.
+    #[derive(Resource, Default)]
+    struct Jumps(Vec<Entity>);
+
+    fn collect(mut arrives: MessageReader<Arrives>, mut jumps: ResMut<Jumps>) {
+        jumps
+            .0
+            .extend(arrives.read().map(|&Arrives(caster)| caster));
+    }
+
+    /// An app that makes and runs the sights at frames of `frame` seconds, of no texture.
+    fn app(frame: f32) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+                frame,
+            )))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .init_resource::<Jumps>()
+            .add_message::<Arrives>()
+            .add_systems(Update, (make, run, collect).chain());
+        app
+    }
+
+    /// The departure's sight, or the arrival's: whether it rides on its caster, and its place.
+    fn sight(app: &mut App, departure: bool) -> Option<(bool, Vec3)> {
+        let world = app.world_mut();
+        world
+            .query::<(&Shown, &Transform)>()
+            .iter(world)
+            .find(|(shown, _)| shown.departure == departure)
+            .map(|(shown, at)| (shown.rides, at.translation))
+    }
+
+    #[test]
+    fn a_teleport_lights_a_sight_at_the_casters_feet_and_one_at_the_arrival() {
+        // The spell 1's executor (`0x522742`; docs/re/effects.md, "The teleport"):
+        // 774 at the caster, 775 at the arrival, both of the cast's rate, each lighting by 170.
+        let mut world = World::new();
+        let caster = world.spawn_empty().id();
+        let (from, to) = (Vec3::new(1.0, 0.0, 2.0), Vec3::new(300.0, 4.0, 400.0));
+        spawn(&mut world.commands(), caster, (from, to), 1.2);
+        world.flush();
+        let mut made: Vec<(Entity, bool, f32, Vec3, f32)> = world
+            .query::<(&Unmade, &Transform, &crate::daynight::Light)>()
+            .iter(&world)
+            .map(|(sight, at, light)| {
+                (
+                    sight.caster,
+                    sight.departure,
+                    sight.rate,
+                    at.translation,
+                    light.0,
+                )
+            })
+            .collect();
+        made.sort_by_key(|&(_, departure, ..)| !departure);
+        assert_eq!(
+            made,
+            [
+                (caster, true, 1.2, from, TELEPORT_LIGHT),
+                (caster, false, 1.2, to, TELEPORT_LIGHT),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_teleports_departure_rides_him_to_its_hold_then_stays_as_he_is_put_at_the_arrival() {
+        // `0x771410` (docs/re/effects.md, "The teleport", "The jump and the two pillars"): at the
+        // Mage's rate of 1.2 the departure's puts him at the arrival `3.35/s` s after the act,
+        // once, and from then stands where he was, the arrival's riding on him; both end at
+        // `6.69/s` s.
+        let rate = 1.2;
+        let mut app = app(0.01);
+        let (from, to) = (Vec3::new(10.0, 0.0, 20.0), Vec3::new(400.0, 5.0, 300.0));
+        let caster = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(from))
+            .id();
+        spawn(&mut app.world_mut().commands(), caster, (from, to), rate);
+        app.world_mut().flush();
+        let elapsed = |app: &App| app.world().resource::<Time>().elapsed_secs();
+        let mut walked = from;
+        loop {
+            walked += Vec3::X;
+            app.world_mut()
+                .entity_mut(caster)
+                .insert(GlobalTransform::from_translation(walked));
+            app.update();
+            if !app.world().resource::<Jumps>().0.is_empty() {
+                break;
+            }
+            assert_eq!(sight(&mut app, true), Some((true, walked)));
+            assert_eq!(sight(&mut app, false), Some((false, to)));
+            assert!(elapsed(&app) < 5.0);
+        }
+        let jumped = elapsed(&app);
+        assert!((jumped - 3.35 / rate).abs() < 0.05, "{jumped}");
+        let left = walked;
+        walked = to;
+        while sight(&mut app, true).is_some() || sight(&mut app, false).is_some() {
+            walked += Vec3::Z;
+            app.world_mut()
+                .entity_mut(caster)
+                .insert(GlobalTransform::from_translation(walked));
+            app.update();
+            if let Some(departure) = sight(&mut app, true) {
+                assert_eq!(departure, (false, left));
+            }
+            if let Some(arrival) = sight(&mut app, false) {
+                assert_eq!(arrival, (true, walked));
+            }
+            assert!(elapsed(&app) < 10.0);
+        }
+        let gone = elapsed(&app);
+        assert!((gone - 6.69 / rate).abs() < 0.1, "{gone}");
+        assert_eq!(app.world().resource::<Jumps>().0, [caster]);
+    }
+
+    #[test]
+    fn a_loaded_teleports_sight_rides_on_its_caster_by_its_stage() {
+        // `0x771410` (docs/re/effects.md, "The teleport"): the departure's rides on him until its
+        // hold ends, the arrival's from then; one of a caster the load found not is left out.
+        let mut dice = crate::seed::dice(3);
+        let fresh = TeleportSight::new(1.0, &mut dice);
+        let mut past = fresh.clone();
+        while !past.update(0.05, 0.0, &mut dice) {}
+        let mut app = app(0.01);
+        let caster = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(5.0, 0.0, 5.0))
+            .id();
+        let kept = |caster, departure, look: &TeleportSight| SavedLook {
+            caster,
+            departure,
+            at: Vec3::ZERO,
+            look: look.clone(),
+        };
+        again(
+            app.world_mut(),
+            vec![
+                kept(caster, true, &fresh),
+                kept(caster, false, &fresh),
+                kept(caster, true, &past),
+                kept(caster, false, &past),
+                kept(Entity::PLACEHOLDER, true, &fresh),
+            ],
+        );
+        app.update();
+        let world = app.world_mut();
+        let mut rides: Vec<(bool, bool, bool)> = world
+            .query::<&Shown>()
+            .iter(world)
+            .map(|shown| (shown.departure, shown.look.arrived(), shown.rides))
+            .collect();
+        rides.sort_unstable();
+        assert_eq!(
+            rides,
+            [
+                (false, false, false),
+                (false, true, true),
+                (true, false, true),
+                (true, true, false),
+            ]
+        );
+    }
 
     #[test]
     fn a_teleports_sight_comes_back_at_its_place_lit() {

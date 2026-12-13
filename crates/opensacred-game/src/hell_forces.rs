@@ -300,3 +300,358 @@ impl Plugin for HellForcesPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+
+    /// An app that makes and runs the forces at frames of a twentieth of a second, their material
+    /// made already.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .insert_resource(Looks(Some(Some(Handle::default()))))
+            .init_resource::<Dice>()
+            .add_systems(Update, (make, run).chain());
+        app
+    }
+
+    /// A weapon that `bearer` holds in the hand of the slot `slot`, of the bones `bones` each at
+    /// its place.
+    fn weapon(app: &mut App, bearer: Entity, slot: u8, bones: &[(&'static str, Vec3)]) -> Entity {
+        let weapon = app
+            .world_mut()
+            .spawn((
+                crate::npcs::Wielded::in_slot(slot),
+                crate::models::OrderedWith(bearer),
+                GlobalTransform::default(),
+            ))
+            .id();
+        for &(name, at) in bones {
+            app.world_mut().spawn((
+                Name::new(name),
+                GlobalTransform::from_translation(at),
+                ChildOf(weapon),
+            ));
+        }
+        weapon
+    }
+
+    /// The quads of the mesh `mesh`: each its centre in the world and its first vertex's colour,
+    /// the one quad of no size that an empty mesh holds left out.
+    fn quads(app: &App, mesh: &Handle<Mesh>) -> Vec<(Vec3, [f32; 4])> {
+        let mesh = app.world().resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x4(colours)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        )
+        else {
+            panic!("a mesh of no quads");
+        };
+        positions
+            .chunks(4)
+            .zip(colours.chunks(4))
+            .filter(|(corners, _)| corners.iter().any(|corner| corner != &corners[0]))
+            .map(|(corners, colours)| {
+                let centre = corners.iter().map(|&p| Vec3::from_array(p)).sum::<Vec3>() / 4.0;
+                (centre, colours[0])
+            })
+            .collect()
+    }
+
+    /// The distance of `point` from the segment from `a` to `b`.
+    fn off_segment(point: Vec3, (a, b): (Vec3, Vec3)) -> f32 {
+        let along = (b - a).length_squared();
+        let share = if along > 0.0 {
+            ((point - a).dot(b - a) / along).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        point.distance(a + (b - a) * share)
+    }
+
+    /// How many beads a glow line of `length` units lays: `max(1, ⌊0.5·length⌋)` (`0x40DA80`).
+    fn beads(length: f32) -> usize {
+        let mut count = 1;
+        while f32::from(u16::try_from(count + 1).unwrap()) <= 0.5 * length {
+            count += 1;
+        }
+        count
+    }
+
+    /// What a force along a blade that a Daemon at `at` holds shows after three frames, its item
+    /// of the bones `bones`: its place, its blade's points in the models' frame about his place,
+    /// its line's beads, each its centre in the world and its colour, and its sparks' places in
+    /// that frame.
+    type Shown = (
+        Vec3,
+        Option<[[f32; 3]; 2]>,
+        Vec<(Vec3, [f32; 4])>,
+        Vec<[f32; 3]>,
+    );
+
+    fn shown(at: Vec3, bones: &[(&'static str, Vec3)]) -> Shown {
+        let mut app = app();
+        let daemon = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at))
+            .id();
+        weapon(&mut app, daemon, 13, bones);
+        show(&mut app.world_mut().commands(), daemon, 30.0);
+        app.world_mut().flush();
+        for _ in 0..3 {
+            app.update();
+        }
+        let world = app.world_mut();
+        let (blade, place) = world.query::<(&Blade, &Transform)>().single(world).unwrap();
+        let sparks = blade
+            .look
+            .system
+            .particles
+            .iter()
+            .map(|p| p.place)
+            .collect();
+        let (last, line, place) = (blade.last, blade.meshes[1].clone(), place.translation);
+        let beads = quads(&app, &line)
+            .into_iter()
+            .map(|(centre, colour)| (place + centre, colour))
+            .collect();
+        (place, last, beads, sparks)
+    }
+
+    /// A Daemon's place and the places of an item's bones that he holds: its root, its blade's
+    /// two.
+    fn bones() -> (Vec3, [Vec3; 3]) {
+        let at = Vec3::new(500.0, 10.0, 300.0);
+        let s = iso::MODEL_SCALE;
+        (
+            at,
+            [
+                at + Vec3::new(20.0, 30.0, 0.0) * s,
+                at + Vec3::new(0.0, 60.0, 50.0) * s,
+                at + Vec3::new(30.0, 100.0, 10.0) * s,
+            ],
+        )
+    }
+
+    #[test]
+    fn a_force_of_hell_glows_along_each_item_its_bearer_holds() {
+        // The case 63's two objects 1173 (`0x5283E9`, `0x5284B2`; docs/re/effects.md, "The force
+        // of hell"), one a hand: none for a hand that holds nothing, nor for a bearer gone.
+        let mut app = app();
+        let daemon = app.world_mut().spawn(GlobalTransform::default()).id();
+        let other = app.world_mut().spawn(GlobalTransform::default()).id();
+        let bare = app.world_mut().spawn(GlobalTransform::default()).id();
+        let gone = app.world_mut().spawn_empty().id();
+        let left = weapon(&mut app, daemon, 12, &[]);
+        let right = weapon(&mut app, daemon, 13, &[]);
+        weapon(&mut app, other, 13, &[]);
+        weapon(&mut app, gone, 13, &[]);
+        for bearer in [daemon, bare, gone] {
+            show(&mut app.world_mut().commands(), bearer, 30.0);
+        }
+        app.world_mut().flush();
+        app.update();
+        let world = app.world_mut();
+        let mut blades: Vec<(Entity, Entity)> = world
+            .query::<&Blade>()
+            .iter(world)
+            .map(|blade| (blade.bearer, blade.weapon))
+            .collect();
+        blades.sort();
+        let mut held = vec![(daemon, left), (daemon, right)];
+        held.sort();
+        assert_eq!(blades, held);
+        assert_eq!(world.query::<&Unmade>().iter(world).count(), 0);
+    }
+
+    #[test]
+    fn a_force_of_hell_runs_between_its_items_blade_bones_and_rains_its_sparks_from_it() {
+        // `0x5A9FC4`, `0x5B6840` (docs/re/effects.md, "The force of hell"): the points of its
+        // item's bones `weapon_fx01` and `weapon_fx02` in the frame of its bearer's place, where
+        // it stands; its glow line a bead every 2 units from its point 0 to its point 1
+        // (`0x40DA80`), opaque in its colour; its sparks from random points along the blade.
+        let (at, [root, hilt, tip]) = bones();
+        let (place, last, beads, sparks) =
+            shown(at, &[(ITEM_ROOT, root), (BLADE[0], hilt), (BLADE[1], tip)]);
+        let models = |point: Vec3| crate::bolt_looks::models(point - at);
+        assert_eq!(place, at);
+        assert_eq!(last, Some([models(hilt), models(tip)]));
+        assert_eq!(
+            beads.len(),
+            self::beads((tip - hilt).length() / iso::MODEL_SCALE)
+        );
+        let [r, g, b] = FORCE_COLOUR;
+        for (centre, colour) in beads {
+            assert!(off_segment(centre, (hilt, tip)) < 1e-3, "{centre}");
+            assert_eq!(colour, [r, g, b, 1.0]);
+        }
+        // Born on the blade within the last tenth of a second, at most 20 units a second off it
+        // along each axis and falling at 60 ± 10.
+        assert!(!sparks.is_empty());
+        let blade = (
+            Vec3::from_array(models(hilt)),
+            Vec3::from_array(models(tip)),
+        );
+        for spark in sparks {
+            assert!(
+                off_segment(Vec3::from_array(spark), blade) < 5.0,
+                "{spark:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_force_of_hell_takes_its_items_root_for_a_blade_bone_it_lacks() {
+        // `0x5B6840` (docs/re/effects.md, "The force of hell"): a bone missing, the item's bone
+        // 0; an item of none, no points, so neither a line nor a spark.
+        let (at, [root, hilt, tip]) = bones();
+        let models = |point: Vec3| crate::bolt_looks::models(point - at);
+        for (bones, ends) in [
+            (vec![(ITEM_ROOT, root), (BLADE[0], hilt)], (hilt, root)),
+            (vec![(ITEM_ROOT, root), (BLADE[1], tip)], (root, tip)),
+            (vec![(ITEM_ROOT, root)], (root, root)),
+        ] {
+            let (_, last, beads, _) = shown(at, &bones);
+            assert_eq!(last, Some([models(ends.0), models(ends.1)]), "{bones:?}");
+            let length = (ends.1 - ends.0).length() / iso::MODEL_SCALE;
+            assert_eq!(beads.len(), self::beads(length));
+            assert!(
+                beads
+                    .iter()
+                    .all(|&(centre, _)| off_segment(centre, ends) < 1e-3)
+            );
+        }
+        let (_, last, beads, sparks) = shown(at, &[]);
+        assert_eq!(last, None);
+        assert!(beads.is_empty() && sparks.is_empty());
+    }
+
+    #[test]
+    fn a_force_of_hell_rides_with_its_bearer_ends_with_its_last_spark_and_goes_with_him() {
+        // `0x7C3F80` (docs/re/effects.md, "The force of hell"): sparks of 0.85 s for its seconds,
+        // then it dies with its last; it follows its bearer, and goes with him.
+        let (at, [root, hilt, tip]) = bones();
+        let mut app = app();
+        let daemon = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at))
+            .id();
+        let gone = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at))
+            .id();
+        let bones = [(ITEM_ROOT, root), (BLADE[0], hilt), (BLADE[1], tip)];
+        weapon(&mut app, daemon, 13, &bones);
+        weapon(&mut app, gone, 13, &bones);
+        show(&mut app.world_mut().commands(), daemon, 0.2);
+        show(&mut app.world_mut().commands(), gone, 30.0);
+        app.world_mut().flush();
+        app.update();
+        app.world_mut().despawn(gone);
+        let mut last = 0.0;
+        loop {
+            let walked = at + Vec3::X * app.world().resource::<Time>().elapsed_secs();
+            app.world_mut()
+                .entity_mut(daemon)
+                .insert(GlobalTransform::from_translation(walked));
+            app.update();
+            let world = app.world_mut();
+            let blades: Vec<(Entity, Vec3)> = world
+                .query::<(&Blade, &Transform)>()
+                .iter(world)
+                .map(|(blade, place)| (blade.bearer, place.translation))
+                .collect();
+            if blades.is_empty() {
+                break;
+            }
+            assert_eq!(blades, [(daemon, walked)]);
+            last = app.world().resource::<Time>().elapsed_secs();
+            assert!(last < 3.0);
+        }
+        assert!((0.9..1.15).contains(&last), "{last}");
+    }
+
+    #[test]
+    fn a_force_of_hell_saved_lays_its_bearers_blades_again_on_his_items() {
+        // Docs/re/effects.md, "Each frame", "Through a save": its looks kept, the bearer's
+        // together; one of a bearer the load found not is left out.
+        let mut world = World::new();
+        let daemon = world.spawn_empty().id();
+        let other = world.spawn_empty().id();
+        let looks = [5.0, 7.0, 9.0].map(ForceOfHell::new);
+        for (bearer, look) in [(daemon, &looks[0]), (other, &looks[1]), (daemon, &looks[2])] {
+            world.spawn(Blade {
+                bearer,
+                weapon: Entity::PLACEHOLDER,
+                look: look.clone(),
+                bones: None,
+                last: None,
+                meshes: [Handle::default(), Handle::default()],
+            });
+        }
+        let kept = saved(&mut world);
+        let mut grouped: Vec<(Entity, usize)> = kept
+            .iter()
+            .map(|force| (force.bearer, force.looks.len()))
+            .collect();
+        grouped.sort();
+        let mut expected = vec![(daemon, 2), (other, 1)];
+        expected.sort();
+        assert_eq!(grouped, expected);
+        let ours = kept
+            .iter()
+            .find(|force| force.bearer == daemon)
+            .unwrap()
+            .looks
+            .clone();
+        let mut app = app();
+        let bearer = app.world_mut().spawn(GlobalTransform::default()).id();
+        let items = [12, 13].map(|slot| weapon(&mut app, bearer, slot, &[]));
+        again(
+            app.world_mut(),
+            vec![
+                SavedForce {
+                    bearer,
+                    looks: ours.clone(),
+                },
+                SavedForce {
+                    bearer: Entity::PLACEHOLDER,
+                    looks: vec![looks[1].clone()],
+                },
+            ],
+        );
+        app.world_mut().run_system_once(make).unwrap();
+        let world = app.world_mut();
+        let laid: Vec<(Entity, ForceOfHell)> = world
+            .query::<&Blade>()
+            .iter(world)
+            .map(|blade| (blade.weapon, blade.look.clone()))
+            .collect();
+        let mut on: Vec<Entity> = laid.iter().map(|&(weapon, _)| weapon).collect();
+        on.sort();
+        let mut items = items.to_vec();
+        items.sort();
+        assert_eq!(on, items);
+        assert_ne!(ours[0], ours[1]);
+        for look in &ours {
+            assert!(laid.iter().any(|(_, laid)| laid == look));
+        }
+    }
+}

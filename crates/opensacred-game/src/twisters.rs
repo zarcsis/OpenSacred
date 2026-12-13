@@ -266,3 +266,206 @@ impl Plugin for TwistersPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use opensacred_data::world::{Cell, SIDE, Sector};
+
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, quads_of, tick};
+
+    /// The ground of the sector (0, 0), each cell of the ground byte `ground`, whose high nibble is
+    /// its nature.
+    fn ground(ground: u8) -> crate::terrain::Heights {
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground,
+        };
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    }
+
+    /// An app of the gusts on the ground of the ground byte `byte`.
+    fn gusts(byte: u8) -> App {
+        let mut app = looks_app();
+        app.insert_resource(ground(byte))
+            .init_resource::<Material>()
+            .init_resource::<Rolls>();
+        app
+    }
+
+    /// The gust's object of `seconds` about `bearer`, where `bearer` stands.
+    fn gust_about(world: &mut World, bearer: Option<Entity>, at: Vec3, seconds: f32) {
+        world.spawn((
+            Look { bearer, seconds },
+            GlobalTransform::from_translation(at),
+        ));
+        world.run_system_cached(show).unwrap();
+    }
+
+    /// The gusts of `world`: their twisters, bearers, places and meshes.
+    fn blowing(world: &mut World) -> Vec<(Twister, Option<Entity>, Vec3, Handle<Mesh>)> {
+        world
+            .query::<&Gust>()
+            .iter(world)
+            .map(|gust| {
+                (
+                    gust.twister.clone(),
+                    gust.bearer,
+                    gust.place,
+                    gust.mesh.clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_gust_circles_its_bearer_in_the_colour_of_the_ground_under_it() {
+        // docs/re/effects.md, "The gust": made at its bearer in the colour of the ground's nature
+        // under it (`0x524D7E`, `0x41BA00`), else (128, 128, 128); its puffs about its bearer.
+        let mut app = gusts(0x30);
+        let world = app.world_mut();
+        let at = Vec3::new(1_000.0, 12.0, 900.0);
+        let bearer = world.spawn(GlobalTransform::from_translation(at)).id();
+        gust_about(world, Some(bearer), at, 5.0);
+        // One off the loaded ground, of no bearer.
+        let off = Vec3::new(-500.0, 0.0, -500.0);
+        gust_about(world, None, off, 5.0);
+        let s = iso::MODEL_SCALE;
+        let (across, down) = iso::fx_axes();
+        for frame in 0..3 {
+            if frame == 2 {
+                // Its bearer gone on, the gust with it.
+                world
+                    .entity_mut(bearer)
+                    .insert(GlobalTransform::from_xyz(1_200.0, 30.0, 1_100.0));
+            }
+            tick(world, 0.1);
+            world.run_system_cached(blow).unwrap();
+            let gusts = blowing(world);
+            assert_eq!(gusts.len(), 2);
+            for (twister, of, place, mesh) in gusts {
+                let (expected, colour) = match of {
+                    Some(of) => {
+                        assert_eq!(of, bearer);
+                        let bearer = world.get::<GlobalTransform>(bearer).unwrap();
+                        (bearer.translation(), particles::GROUND_COLOURS[3])
+                    }
+                    None => (off, particles::NO_GROUND_COLOUR),
+                };
+                assert_eq!(place, expected);
+                let quads = quads_of(world, &mesh);
+                assert_eq!(quads.len(), 250);
+                // At the first frames, still where it was made: the colour of its ground there.
+                if frame < 2 {
+                    assert!(
+                        quads
+                            .iter()
+                            .all(|(_, colours)| *colours == [argb(colour); 4])
+                    );
+                }
+                for ((corners, _), puff) in quads.iter().zip(&twister.puffs) {
+                    let ([x, y, z], _) = puff.at(twister.height);
+                    let expected = place + (across * x + down * y + Vec3::Y * z) * s;
+                    assert!(centre(corners).distance(expected) < 1e-3);
+                    let off = (centre(corners) - place).xz().length();
+                    assert!((30.0 * s - 1e-3..=56.0 * s).contains(&off), "{off}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_gust_ends_once_its_column_has_climbed_its_last_2_s() {
+        // docs/re/effects.md, "The gust" (`0x7888E0`): its column rising at 30 a second to 100,
+        // standing to its seconds, then climbing for 2 s, when it ends.
+        let mut app = gusts(0x30);
+        let world = app.world_mut();
+        gust_about(world, None, Vec3::new(500.0, 0.0, 500.0), 1.0);
+        let [(mut twister, ..)] = blowing(world).try_into().unwrap();
+        let mut ended = None;
+        for frame in 1..=80_u8 {
+            tick(world, 0.1);
+            twister.update(0.1);
+            world.run_system_cached(blow).unwrap();
+            let blows = !blowing(world).is_empty();
+            assert_eq!(blows, !twister.done(), "{frame}");
+            if !blows && ended.is_none() {
+                ended = Some(frame);
+            }
+        }
+        // Its rise of 3.3 s and its last 2 s at least, its seconds within its rise.
+        assert!(
+            ended.is_some_and(|frame| (54..60).contains(&frame)),
+            "{ended:?}"
+        );
+    }
+
+    #[test]
+    fn a_gust_saved_blows_on_about_its_bearer_of_its_name() {
+        use crate::names::{Id, Loading, Named, Names, NamesPlugin, Refs, Saving, mapped};
+        let mut saved = gusts(0x30);
+        saved.add_plugins(NamesPlugin);
+        let world = saved.world_mut();
+        let at = Vec3::new(700.0, 5.0, 800.0);
+        let hero = world
+            .spawn((Named(Id::Hero), GlobalTransform::from_translation(at)))
+            .id();
+        gust_about(world, Some(hero), at, 4.0);
+        for _ in 0..5 {
+            tick(world, 0.1);
+            world.run_system_cached(blow).unwrap();
+        }
+        let [(twister, ..)] = blowing(world).try_into().unwrap();
+        let mut refs = Refs::default();
+        let gusts = self::saved(world);
+        let mut saving = Saving {
+            world: &*world,
+            refs: &mut refs,
+        };
+        let gusts: Vec<SavedGust> = gusts
+            .into_iter()
+            .map(|gust| mapped(gust, &mut saving))
+            .collect();
+        let text = crate::saves::text_of(&(&refs, &gusts)).unwrap();
+        let (refs, gusts): (Refs, Vec<SavedGust>) = ron::from_str(&text).unwrap();
+        let mut loaded = self::gusts(0x30);
+        loaded.add_plugins(NamesPlugin);
+        let world = loaded.world_mut();
+        world.spawn_batch((0..3).map(|_| ()));
+        let hero = world
+            .spawn((Named(Id::Hero), GlobalTransform::from_translation(at)))
+            .id();
+        let mut loading = Loading {
+            refs: &refs,
+            names: world.resource::<Names>(),
+            lost: 0,
+        };
+        let gusts: Vec<SavedGust> = gusts
+            .into_iter()
+            .map(|gust| mapped(gust, &mut loading))
+            .collect();
+        again(world, gusts);
+        let again: Vec<(Twister, Option<Entity>, Vec3)> = blowing(world)
+            .into_iter()
+            .map(|(twister, bearer, place, _)| (twister, bearer, place))
+            .collect();
+        assert_eq!(again, [(twister, Some(hero), at)]);
+    }
+}

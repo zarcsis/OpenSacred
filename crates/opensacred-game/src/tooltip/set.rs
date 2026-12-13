@@ -1,5 +1,5 @@
 //! The list of the sets worn that the equipment window's set icon shows (#1670; docs/re/sets.md,
-//! §2 and §8): for each set of a piece worn, by its number (`0x5711F0`), its name, each of its
+//! §2): for each set of a piece worn, by its number (`0x5711F0`), its name, each of its
 //! pieces green where worn and red where not, and the lines of its bonuses reached
 //! (`0x571710`'s text), told as the game applies them (the rule of #1737,
 //! `opensacred_rules::set_bonuses::told`), each number of the values that the stats take.

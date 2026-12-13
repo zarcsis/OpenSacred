@@ -2357,4 +2357,4 @@ impl Plugin for FxPlugin {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

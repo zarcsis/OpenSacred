@@ -324,3 +324,245 @@ impl Plugin for HolyLightsPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, mesh_quads, quads_of, tick};
+
+    /// A holy light's object of `seconds` at `place`, with its look's materials to make.
+    fn holy_light(world: &mut World, seconds: f32, place: Vec3) -> Entity {
+        world.init_resource::<Materials>();
+        world
+            .spawn((
+                Look(seconds),
+                Transform::from_translation(place),
+                GlobalTransform::from_translation(place),
+            ))
+            .id()
+    }
+
+    #[test]
+    fn a_holy_lights_column_rises_1000_its_bands_across_it_fading_out_to_their_edges() {
+        // docs/re/effects.md, "The holy light": 13 pairs of vertices every π/6 at the radius 7,
+        // white at the foot and (160, 160, 255) at 1,000, and two bands from 7 out to 17.5 along
+        // the frame's x, their inner edges of the bands' alphas, their outer edges of none.
+        let c = HOLY_COLUMN;
+        let mut mesh = empty();
+        column_quads(&c, [100.0, 120.0], Vec3::new).into_mesh(&mut mesh);
+        let quads = mesh_quads(&mesh);
+        let segments = usize::from(c.segments);
+        assert_eq!((segments, quads.len()), (12, 14));
+        let [r, g, b] = c.top;
+        let (foot, top) = ([1.0, 1.0, 1.0, 100.0 / 255.0], [r, g, b, 112.0 / 255.0]);
+        let mut angles = Vec::new();
+        for (corners, colours) in &quads[..segments] {
+            for (k, corner) in corners.iter().enumerate() {
+                assert!((corner.xy().length() - 7.0).abs() < 1e-4, "{corner}");
+                assert_eq!(corner.z, if k < 2 { 0.0 } else { 1_000.0 });
+            }
+            assert_eq!(*colours, [foot, foot, top, top]);
+            angles.push(corners[0].x.atan2(corners[0].y));
+        }
+        // Its segments go once round, each a twelfth of a turn.
+        angles.sort_by(f32::total_cmp);
+        for pair in angles.windows(2) {
+            assert!((pair[1] - pair[0] - std::f32::consts::PI / 6.0).abs() < 1e-4);
+        }
+        let none = |[r, g, b, _]: [f32; 4]| [r, g, b, 0.0];
+        let inner = ([1.0, 1.0, 1.0, 120.0 / 255.0], [r, g, b, 128.0 / 255.0]);
+        for ((corners, colours), side) in quads[segments..].iter().zip([-1.0, 1.0]) {
+            assert!(corners.iter().all(|corner| corner.y == 0.0));
+            let across = corners.map(|corner| corner.x * side);
+            assert_eq!(across, [17.5, 7.0, 7.0, 17.5]);
+            assert_eq!(corners.map(|corner| corner.z), [0.0, 0.0, 1_000.0, 1_000.0]);
+            assert_eq!(*colours, [none(inner.0), inner.0, inner.1, none(inner.1)]);
+        }
+    }
+
+    #[test]
+    fn a_holy_light_stands_its_lamp_of_200_and_a_pale_blue_light_at_its_place() {
+        // docs/re/effects.md, "The holy light": its light 200 and its Direct3D point light of
+        // (0.8, 0.8, 1.0) (`0x780C70`); its column of its vertices' colours alone, untinted.
+        let mut app = looks_app();
+        let world = app.world_mut();
+        let place = Vec3::new(300.0, 20.0, 500.0);
+        let object = holy_light(world, 8.0, place);
+        world.run_system_cached(show).unwrap();
+        let shown = world.get::<Shown>(object).unwrap();
+        assert_eq!((&shown.light, shown.clock), (&HolyLight::new(8.0), 0.0));
+        let column = shown.parts[0].clone();
+        let lamps: Vec<(Entity, f32, Vec3)> = world
+            .query::<(&Lamp, &daynight::Light, &Transform)>()
+            .iter(world)
+            .map(|(&Lamp(of), light, at)| (of, light.0, at.translation))
+            .collect();
+        assert_eq!(
+            lamps,
+            [(object, particles::HOLY_LIGHT_LIGHT, place.with_y(0.0))]
+        );
+        let lights: Vec<([f32; 3], Entity, u8)> = world
+            .query::<&crate::fx_lights::FxLight>()
+            .iter(world)
+            .map(|light| (light.colour, light.owner, light.priority))
+            .collect();
+        assert_eq!(
+            lights,
+            [(crate::fx_lights::PALE_BLUE, object, crate::fx_lights::HIGH)]
+        );
+        // Of no texture read, its column alone is drawn, under its object, untinted by the night.
+        let parts: Vec<(Entity, RenderLayers, Handle<Mesh>)> = world
+            .query::<(&ChildOf, &RenderLayers, &Mesh3d)>()
+            .iter(world)
+            .map(|(of, layers, mesh)| (of.parent(), layers.clone(), mesh.0.clone()))
+            .collect();
+        assert_eq!(
+            parts,
+            [(object, RenderLayers::layer(iso::UNTINTED), column)]
+        );
+    }
+
+    #[test]
+    fn a_holy_light_narrows_as_it_fades_its_symbol_turning_and_goes_out_with_its_lamp() {
+        // docs/re/effects.md, "The holy light" (`0x781030`, `0x781100`): its world matrix its
+        // fade along x and y, its foot's alpha its pulse times 112, its symbol of the half side 50
+        // turning at 0.5 radians a second, its glow of 100 in (75, 233, 247), its sparks each of
+        // its own colour; its fade down by `dt / seconds`, ending it at 0.01.
+        let mut app = looks_app();
+        let world = app.world_mut();
+        let object = holy_light(world, 1.0, Vec3::new(300.0, 20.0, 500.0));
+        world.run_system_cached(show).unwrap();
+        let parts = world.get::<Shown>(object).unwrap().parts.clone();
+        let s = iso::MODEL_SCALE;
+        let (across, down) = iso::fx_axes();
+        let lift = Vec3::Y * iso::GROUND_LIFT;
+        let unturned = (-1.0_f32).atan2(-1.0);
+        // The sparks' colours drawn over its life.
+        let mut seen = Vec::new();
+        for frame in 1..=12_u8 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+            world.run_system_cached(unlit).unwrap();
+            let lamps = world.query::<&Lamp>().iter(world).count();
+            let shown = world.get::<Shown>(object).unwrap();
+            let (fade, clock) = (shown.light.fade, shown.clock);
+            let [column, symbol, glow, sparks] = parts.each_ref().map(|part| quads_of(world, part));
+            if shown.light.done() {
+                assert!(frame >= 10, "{frame}");
+                assert!(column.is_empty() && symbol.is_empty() && glow.is_empty());
+                assert!(sparks.is_empty());
+                assert_eq!(lamps, 0);
+                continue;
+            }
+            assert!(
+                (fade - (1.0 - 0.1 * f32::from(frame))).abs() < 1e-4,
+                "{fade}"
+            );
+            assert_eq!(lamps, 1, "{frame}");
+            // Its bands reach 17.5 times its fade across, its column 1,000 up whatever its fade.
+            let corners = column.iter().flat_map(|(corners, _)| corners);
+            let widest = corners.clone().map(|c| c.xz().length()).fold(0.0, f32::max);
+            let highest = corners.map(|c| c.y).fold(0.0, f32::max);
+            assert!((widest - 17.5 * fade * s).abs() < 1e-3, "{frame}: {widest}");
+            assert!((highest - 1_000.0 * s).abs() < 1e-2, "{highest}");
+            let foot = (holy_pulse(clock) * 112.0).trunc() / 255.0;
+            assert_eq!(column[0].1[0][3], foot);
+            // The symbol turned on by half a radian a second; the glow not turned.
+            let [(corners, colours)] = symbol.as_slice() else {
+                panic!("one symbol");
+            };
+            let grey = particles::HOLY_SYMBOL_GREY;
+            assert_eq!(*colours, [[grey, grey, grey, 1.0]; 4]);
+            let corner = corners[0] - lift;
+            assert!((corner.length() - 50.0 * s * std::f32::consts::SQRT_2).abs() < 1e-3);
+            let turn = corner.dot(down).atan2(corner.dot(across)) - unturned;
+            let turn = turn.rem_euclid(std::f32::consts::TAU);
+            let turn = turn.min(std::f32::consts::TAU - turn);
+            assert!((turn - 0.5 * clock).abs() < 1e-3, "{frame}: {turn}");
+            let [(corners, colours)] = glow.as_slice() else {
+                panic!("one glow");
+            };
+            assert_eq!(*colours, [particles::HOLY_GLOW_COLOUR; 4]);
+            assert!(centre(corners).distance(lift) < 1e-4);
+            let corner = corners[0] - lift;
+            assert!(
+                corner.distance((-across - down) * 100.0 * s) < 1e-3,
+                "{corner}"
+            );
+            // Each spark of its own colour about the block's.
+            assert_eq!(sparks.len(), shown.light.system.particles.len());
+            let [r, g, b, a] = particles::HOLY_SPARK_COLOUR;
+            let spread = particles::HOLY_SPARK_SPREAD + 1.0 / 255.0;
+            for (_, colours) in &sparks {
+                let [sr, sg, sb, sa] = colours[0];
+                assert!((sr - r).abs() <= spread && (sg - g).abs() <= spread);
+                assert!((sb - b).abs() <= spread && sa == a, "{:?}", colours[0]);
+                seen.push(colours[0]);
+            }
+        }
+        assert!(seen.iter().any(|&colour| colour != seen[0]), "{seen:?}");
+    }
+
+    #[test]
+    fn a_holy_light_saved_shows_on_as_it_showed_and_one_not_shown_yet_starts_anew() {
+        let mut app = looks_app();
+        let world = app.world_mut();
+        world.init_resource::<Materials>();
+        let mut dice = Rng::of(1, 2, 3);
+        let mut light = HolyLight::new(6.0);
+        for _ in 0..5 {
+            light.update(0.1, &mut dice);
+        }
+        let shown = world
+            .spawn((
+                Look(6.0),
+                Shown {
+                    light: light.clone(),
+                    clock: 0.5,
+                    dice: dice.clone(),
+                    parts: Default::default(),
+                },
+            ))
+            .id();
+        let unshown = world.spawn(Look(6.0)).id();
+        let saved = vec![
+            saved_look(world, shown).unwrap(),
+            saved_look(world, unshown).unwrap(),
+        ];
+        let none = world.spawn_empty().id();
+        assert!(saved_look(world, none).is_none());
+        let text = crate::saves::text_of(&saved).unwrap();
+        let loaded: Vec<SavedLook> = ron::from_str(&text).unwrap();
+        assert_eq!(loaded, saved);
+        world.despawn(shown);
+        world.despawn(unshown);
+        let again: Vec<Entity> = loaded
+            .into_iter()
+            .map(|saved| {
+                let mut object = world.spawn((Transform::default(), GlobalTransform::default()));
+                look_again(&mut object, saved);
+                object.id()
+            })
+            .collect();
+        world.run_system_cached(show).unwrap();
+        let shown: Vec<(f32, HolyLight, f32, Rng, bool)> = again
+            .iter()
+            .map(|&object| {
+                let entity = world.entity(object);
+                let shown = entity.get::<Shown>().unwrap();
+                (
+                    entity.get::<Look>().unwrap().0,
+                    shown.light.clone(),
+                    shown.clock,
+                    shown.dice.clone(),
+                    entity.contains::<crate::fx::Resumes<(HolyLight, f32, Rng)>>(),
+                )
+            })
+            .collect();
+        assert_eq!(shown[0], (6.0, light, 0.5, dice, false));
+        assert_eq!(
+            (&shown[1].1, shown[1].2, shown[1].4),
+            (&HolyLight::new(6.0), 0.0, false)
+        );
+    }
+}

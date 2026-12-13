@@ -332,3 +332,234 @@ impl Plugin for SummonLooksPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+
+    /// An app that makes and runs the sights at frames of a twentieth of a second, of no texture,
+    /// the hero of the type `hero`.
+    fn app(hero: u32) -> App {
+        let mut app = App::new();
+        let mut kind = crate::hero::Hero::new(String::new(), Default::default(), Vec3::ZERO);
+        kind.creature = hero;
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(kind)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Looks>()
+            .init_resource::<Dice>()
+            .add_systems(Update, (make, run).chain());
+        app
+    }
+
+    /// The quads of the mesh `mesh`, each its corners and their colours, the one quad of no size
+    /// that an empty mesh holds left out.
+    fn quads(app: &App, mesh: &Handle<Mesh>) -> Vec<([Vec3; 4], [[f32; 4]; 4])> {
+        let mesh = app.world().resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x4(colours)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        )
+        else {
+            panic!("a mesh of no quads");
+        };
+        positions
+            .chunks(4)
+            .zip(colours.chunks(4))
+            .filter(|(corners, _)| corners.iter().any(|corner| corner != &corners[0]))
+            .map(|(corners, colours)| {
+                (
+                    std::array::from_fn(|k| Vec3::from_array(corners[k])),
+                    std::array::from_fn(|k| colours[k]),
+                )
+            })
+            .collect()
+    }
+
+    /// A creature of the type `creature`.
+    fn mind(creature: u32) -> crate::ai::Mind {
+        crate::ai::Mind::new(
+            Vec3::ZERO,
+            0,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (creature, 2),
+        )
+    }
+
+    #[test]
+    fn a_summoning_takes_its_casters_colour_and_a_heros_lays_the_runes_of_its_kind() {
+        // The FX event 4's `+0x3C`, the colour of its caster's type (`0x427130`), and its `+0xA9`,
+        // 0 for a hero's (docs/re/effects.md, "The summoning"): the Wood Elf's green, the
+        // Vampiress's red with her runes, a creature's violet with none.
+        let mut app = app(5);
+        let hero = app.world_mut().spawn(crate::hero::Body::standing()).id();
+        let goblin = app.world_mut().spawn(mind(76)).id();
+        spawn(&mut app.world_mut().commands(), Vec3::ZERO, hero);
+        spawn(&mut app.world_mut().commands(), Vec3::X * 100.0, goblin);
+        app.world_mut().flush();
+        app.update();
+        app.world_mut().resource_mut::<crate::hero::Hero>().creature = 6;
+        spawn(&mut app.world_mut().commands(), Vec3::X * 200.0, hero);
+        app.world_mut().flush();
+        app.update();
+        let world = app.world_mut();
+        let mut made: Vec<(f32, [f32; 4], usize, bool)> = world
+            .query::<(&Shown, &Transform)>()
+            .iter(world)
+            .map(|(shown, at)| {
+                let (_, [middle, ..]) = shown.look.triangles()[0];
+                (
+                    at.translation.x,
+                    middle,
+                    shown.look.runes().len(),
+                    shown.vampiress,
+                )
+            })
+            .collect();
+        made.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let colour = |[r, g, b]: [u8; 3]| [r, g, b, 0xAA].map(|c| f32::from(c) / 255.0);
+        assert_eq!(
+            made,
+            [
+                (0.0, colour([0x40, 0xFF, 0x40]), 4, false),
+                (100.0, colour([0xE7, 0x49, 0xFF]), 0, false),
+                (200.0, colour([0xFF, 0x48, 0x48]), 4, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_summoning_swells_its_light_bolts_as_its_creature_comes_and_ends_at_pi_seconds() {
+        // `0x769C60` and `0x769FC0` (docs/re/effects.md, "The summoning"): its world light
+        // `⌊100·(1 − cos φ)⌋`; its bolts while φ lies within 2.9 and 3.4, ten of six points; it
+        // ends as φ passes 6.28; a hero's runes flat on the ground, the plain pair black at the
+        // alpha `⌊127k⌋`, the glowing pair grey at it; ten triangles from its middle 20 over its
+        // place at the alpha `0xAA` to their rim at none; two glows at the middle.
+        let mut app = app(5);
+        let hero = app.world_mut().spawn(crate::hero::Body::standing()).id();
+        let at = Vec3::new(50.0, 3.0, 50.0);
+        spawn(&mut app.world_mut().commands(), at, hero);
+        app.world_mut().flush();
+        app.update();
+        let s = iso::MODEL_SCALE;
+        let (mut most, mut bolts, mut last) = (0.0f32, Vec::new(), 0.0);
+        loop {
+            let world = app.world_mut();
+            let Some((light, meshes, look)) = world
+                .query::<(&Shown, &crate::daynight::Light)>()
+                .iter(world)
+                .next()
+                .map(|(shown, light)| (light.0, shown.meshes.clone(), shown.look.clone()))
+            else {
+                break;
+            };
+            last = app.world().resource::<Time>().elapsed_secs();
+            assert_eq!(light, look.light());
+            most = most.max(light);
+            let [plain, glowing, triangles, lines, glows] =
+                meshes.each_ref().map(|mesh| quads(&app, mesh));
+            if !lines.is_empty() {
+                assert_eq!(lines.len(), 10 * 5);
+                bolts.push(last);
+            }
+            if (last - 0.5).abs() < 1e-3 {
+                let alpha = (127.0 * look.swell()).floor() / 255.0;
+                assert!(alpha > 0.0);
+                for (runes, colour) in [
+                    (&plain, [0.0, 0.0, 0.0, alpha]),
+                    (&glowing, [alpha, alpha, alpha, 1.0]),
+                ] {
+                    assert_eq!(runes.len(), 2);
+                    for (corners, colours) in runes {
+                        assert!(
+                            corners
+                                .iter()
+                                .all(|c| (c.y - iso::GROUND_LIFT).abs() < 1e-4)
+                        );
+                        assert_eq!(*colours, [colour; 4]);
+                    }
+                }
+                assert_eq!(triangles.len(), 10);
+                let middle = Vec3::Y * 20.0 * s;
+                let [r, g, b] = summon_colour(5);
+                for (corners, colours) in &triangles {
+                    assert!(corners[0].distance(middle) < 1e-4, "{}", corners[0]);
+                    let rim = [r, g, b, 0.0];
+                    assert_eq!(*colours, [[r, g, b, 170.0 / 255.0], rim, rim, rim]);
+                }
+                assert_eq!(glows.len(), 2);
+                for (corners, colours) in &glows {
+                    let centre = corners.iter().sum::<Vec3>() / 4.0;
+                    assert!(centre.distance(middle) < 1e-4, "{centre}");
+                    assert_eq!(*colours, [SUMMON_GLOW_COLOUR; 4]);
+                }
+            }
+            app.update();
+            assert!(last < 5.0);
+        }
+        assert!((199.0..=200.0).contains(&most), "{most}");
+        let (first, end) = (bolts[0], bolts[bolts.len() - 1]);
+        assert!(
+            (1.4..=1.5).contains(&first) && (1.65..1.72).contains(&end),
+            "{bolts:?}"
+        );
+        // Its last frame before φ passes 6.28, at 3.14 s.
+        assert!((3.05..3.15).contains(&last), "{last}");
+    }
+
+    #[test]
+    fn a_summoning_saved_comes_back_at_its_place_in_its_colour_and_runes() {
+        // Docs/re/effects.md, "Each frame", "Through a save": its look kept whole, going on as it
+        // went with no caster, its runes the Vampiress's as they were.
+        let mut look = BigSummon::new(summon_colour(6), true, &mut crate::seed::dice(4));
+        look.update(0.5);
+        let at = Vec3::new(7.0, 1.0, 3.0);
+        let mut world = World::new();
+        world.spawn((
+            Shown {
+                look: look.clone(),
+                vampiress: true,
+                meshes: std::array::from_fn(|_| Handle::default()),
+            },
+            Transform::from_translation(at),
+        ));
+        let kept = saved(&mut world);
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: Vec<SavedLook> = ron::from_str(&text).unwrap();
+        // A hero of another type now, of no caster's colour.
+        let mut app = app(5);
+        again(app.world_mut(), kept);
+        let world = app.world_mut();
+        world.run_system_once(make).unwrap();
+        let made: Vec<(Vec3, f32, BigSummon, bool)> = world
+            .query::<(&Transform, &crate::daynight::Light, &Shown)>()
+            .iter(world)
+            .map(|(place, light, shown)| {
+                (
+                    place.translation,
+                    light.0,
+                    shown.look.clone(),
+                    shown.vampiress,
+                )
+            })
+            .collect();
+        assert_eq!(made, [(at, 0.0, look, true)]);
+    }
+}

@@ -178,7 +178,7 @@ fn wander(
         // turns it back.
         let next = transform.translation + iso::flight(swarm.way.map(|v| v * swarm.speed * dt));
         let cell = paths::cell_of(next.x, next.z);
-        if heights.passes(cell, None) && !heights.stops_flight(cell) {
+        if heights.flies_through(cell, None) {
             transform.translation = next;
             if let Some(y) = heights.standing(next.x, next.z, None) {
                 transform.translation.y = y;
@@ -281,5 +281,294 @@ impl Plugin for ButterfliesPlugin {
                     .in_set(Playing)
                     .in_set(Unpaused),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::time::TimeUpdateStrategy;
+    use opensacred_data::world::{
+        Cell, SIDE, Sector, SectorEntry, SectorWeather, Sprites, WeatherKind,
+    };
+
+    use super::*;
+
+    /// Sector (0, 0) of flat ground, each cell's ground byte that `ground` gives for it.
+    fn heights(ground: impl Fn((usize, usize)) -> u8) -> Heights {
+        let cells = (0..SIDE * SIDE)
+            .map(|k| Cell {
+                tile: 0,
+                overlays: Vec::new(),
+                heights: [0; 4],
+                light: [255; 4],
+                heights2: [0; 4],
+                offsets: [0; 2],
+                flags: 0,
+                ground: ground((k % SIDE, k / SIDE)),
+            })
+            .collect();
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    }
+
+    /// The swarms' resource, of no texture.
+    fn butterflies() -> Butterflies {
+        Butterflies {
+            wings: None,
+            glow: None,
+            dice: crate::seed::dice(SEED),
+            made: Vec::new(),
+        }
+    }
+
+    /// The quads of the mesh `mesh`, each its centre and its first vertex's colour, the one quad
+    /// of no size that an empty mesh holds left out.
+    fn quads(world: &World, mesh: &Handle<Mesh>) -> Vec<(Vec3, [f32; 4])> {
+        let mesh = world.resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x4(colours)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        )
+        else {
+            panic!("a mesh of no quads");
+        };
+        positions
+            .chunks(4)
+            .zip(colours.chunks(4))
+            .filter(|(corners, _)| corners.iter().any(|corner| corner != &corners[0]))
+            .map(|(corners, colours)| {
+                let centre = corners.iter().map(|&p| Vec3::from_array(p)).sum::<Vec3>() / 4.0;
+                (centre, colours[0])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_sector_of_the_butterflies_weather_lays_ten_swarms_an_entry_at_walkable_cells_once() {
+        // The weather's event of kind 10 (docs/re/effects.md, "Who makes them", "The
+        // butterflies"; docs/re/weather.md): ten swarms of 3 to 6 an entry of the butterflies of
+        // its sector, each at a walkable cell of it, on the ground there; adopted by the sector,
+        // and not made again while it stays.
+        let entry = |kind| SectorWeather {
+            kind,
+            off: [0; 2],
+            on: [0; 2],
+            intensity: [0; 2],
+        };
+        let map = opensacred_data::world::World {
+            sectors: vec![SectorEntry {
+                x: 0,
+                y: 0,
+                id: 1,
+                file: String::new(),
+                music: 0,
+                area: 0,
+                dungeon: false,
+                weather: vec![
+                    entry(WeatherKind::Butterflies),
+                    entry(WeatherKind::Rain),
+                    entry(WeatherKind::Butterflies),
+                ],
+                nature: 0,
+                reach: None,
+            }],
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        };
+        let weather = Weather::new(&map);
+        let mut streamer = Streamer::empty(Arc::new(crate::sectors::Shared {
+            assets: PathBuf::new(),
+            world: map,
+            sprites: Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(&PathBuf::new()),
+            shadows: None,
+        }));
+        let mut world = World::new();
+        // Its sector and the one beside it, of no weather, in.
+        let grounds = [(0, 0), (1, 0)].map(|at| {
+            let ground = world.spawn_empty().id();
+            streamer.adopt(&mut world.commands(), at, ground);
+            ground
+        });
+        world.flush();
+        world.insert_resource(streamer);
+        world.insert_resource(weather);
+        // Its cells walkable in its right half alone.
+        world.insert_resource(heights(|(x, _)| if x < 32 { 0x41 } else { 0x40 }));
+        world.insert_resource(butterflies());
+        world.init_resource::<Assets<Mesh>>();
+        world.run_system_once(make).unwrap();
+        let swarms = |world: &mut World| {
+            world
+                .query_filtered::<(&Swarm, &Transform), With<crate::sectors::InSector>>()
+                .iter(world)
+                .map(|(swarm, at)| (swarm.swarm.flies.len(), at.translation))
+                .collect::<Vec<_>>()
+        };
+        let made = swarms(&mut world);
+        assert_eq!(made.len(), 20);
+        for (flies, at) in made {
+            assert!((3..=6).contains(&flies));
+            let (cx, cy) = paths::cell_of(at.x, at.z);
+            assert!((32..64).contains(&cx) && (0..64).contains(&cy), "{cx},{cy}");
+            assert_eq!(at.y, 0.0);
+        }
+        world.run_system_once(make).unwrap();
+        assert_eq!(swarms(&mut world).len(), 20);
+        assert!(
+            grounds
+                .iter()
+                .all(|&ground| world.get_entity(ground).is_ok())
+        );
+    }
+
+    #[test]
+    fn a_swarm_wanders_at_its_speed_and_turns_back_from_a_cell_that_stops_its_flight() {
+        // `0x5A8885`, `0x636D70`, `0x636D20` (docs/re/effects.md, "The butterflies"): it moves by
+        // its speed along its way in the effects' frame; where the next cell is of a low nibble
+        // that stops it (3, 5 to 10) or neither a walker nor an arrow passes, it stays where it
+        // was and its way turns back; a cell of the nibble 2, an arrow's, it flies over.
+        let start = iso::ground(30.5, 20.5);
+        let way = iso::in_flight(iso::ground(31.5, 20.5) - start);
+        let length = way[0].hypot(way[1]);
+        let way = way.map(|v| v / length);
+        for (ground, passes) in [
+            (0x40, true),
+            (0x42, true),
+            (0x41, false),
+            (0x43, false),
+            (0x46, false),
+            (0x4A, false),
+        ] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                    100,
+                )))
+                .insert_resource(heights(|(x, _)| if x > 32 { ground } else { 0x40 }))
+                .insert_resource(butterflies())
+                .add_systems(Update, wander);
+            let mut swarm = opensacred_rules::butterflies::Swarm::new(&mut crate::seed::dice(1));
+            (swarm.way, swarm.turn, swarm.speed) = (way, 0.0, 30.0);
+            let swarm = app
+                .world_mut()
+                .spawn((
+                    Swarm {
+                        swarm,
+                        meshes: [Handle::default(), Handle::default()],
+                    },
+                    Transform::from_translation(start),
+                ))
+                .id();
+            // Its first frame of no time, its second a tenth of a second at 30 units a second.
+            app.update();
+            app.update();
+            let at = app.world().get::<Transform>(swarm).unwrap().translation;
+            let step = iso::flight(way.map(|v| v * 30.0 * 0.1));
+            assert!((at - start - step).length() < 1e-3, "{at}");
+            let mut last = at;
+            let (mut crossed, mut bounced) = (false, false);
+            for _ in 0..200 {
+                app.update();
+                let now = app.world().get::<Transform>(swarm).unwrap().translation;
+                let heading = app.world().get::<Swarm>(swarm).unwrap().swarm.way;
+                if paths::cell_of(now.x, now.z).0 > 32 {
+                    crossed = true;
+                    break;
+                }
+                if heading[0] * way[0] + heading[1] * way[1] < 0.0 {
+                    assert_eq!(now, last, "{ground:#x}");
+                    bounced = true;
+                    break;
+                }
+                last = now;
+            }
+            assert_eq!((crossed, bounced), (passes, !passes), "{ground:#x}");
+        }
+    }
+
+    #[test]
+    fn the_butterflies_show_by_day_the_fireflies_by_night_and_both_at_dusk() {
+        // The draw `0x79B3E0` (docs/re/effects.md, "The butterflies"): below the night's level 240
+        // each butterfly its own colour, opaque, and a glowing swarm's glow at its first; above 16
+        // a firefly at each in the colour `(N, N, N/2)`.
+        for (clock, night, wings, fireflies) in [
+            (crate::daynight::Clock::at(12, 0), 0.0, true, false),
+            (crate::daynight::Clock::at(0, 0), 255.0, false, true),
+            (crate::daynight::Clock::at(21, 0), 85.0, true, true),
+        ] {
+            assert_eq!(crate::daynight::level(clock.minutes()), f64::from(night));
+            let n = night / 255.0;
+            let mut world = World::new();
+            world.insert_resource(clock);
+            world.init_resource::<Assets<Mesh>>();
+            world.init_resource::<Assets<bevy::render::storage::ShaderBuffer>>();
+            world.init_resource::<crate::models::Anchors>();
+            let meshes: [Handle<Mesh>; 2] =
+                std::array::from_fn(|_| world.resource_mut::<Assets<Mesh>>().add(empty()));
+            let mut swarm = opensacred_rules::butterflies::Swarm::new(&mut crate::seed::dice(2));
+            swarm.glow = true;
+            let flies = swarm.flies.clone();
+            world.spawn((
+                Swarm {
+                    swarm,
+                    meshes: meshes.clone(),
+                },
+                Transform::default(),
+            ));
+            world.run_system_once(draw).unwrap();
+            let [shown, glows] = meshes.each_ref().map(|mesh| quads(&world, mesh));
+            let colours: Vec<[f32; 4]> = shown.iter().map(|&(_, colour)| colour).collect();
+            let expected: Vec<[f32; 4]> = if wings {
+                flies
+                    .iter()
+                    .map(|fly| {
+                        let [r, g, b] = fly.colour;
+                        [r, g, b, 1.0]
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            assert_eq!(colours, expected, "{night}");
+            let mut lit: Vec<[f32; 4]> = Vec::new();
+            if wings {
+                let [r, g, b] = flies[0].colour;
+                lit.push([r, g, b, 1.0]);
+            }
+            if fireflies {
+                lit.extend(flies.iter().map(|_| [n, n, n / 2.0, 1.0]));
+            }
+            let glowing: Vec<[f32; 4]> = glows.iter().map(|&(_, colour)| colour).collect();
+            assert_eq!(glowing.len(), lit.len(), "{night}");
+            for (got, want) in glowing.iter().zip(&lit) {
+                assert!(
+                    got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-5),
+                    "{night}"
+                );
+            }
+        }
     }
 }

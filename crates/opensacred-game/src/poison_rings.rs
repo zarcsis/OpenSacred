@@ -309,3 +309,198 @@ impl Plugin for PoisonRingsPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use opensacred_rules::spawning::Rng;
+
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, quads_of, tick};
+
+    /// A blast's reach a second.
+    const REACH: f32 = 300.0;
+
+    /// The weather of a world of no sectors.
+    fn weather() -> crate::weather::Weather {
+        crate::weather::Weather::new(&opensacred_data::world::World {
+            sectors: Vec::new(),
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        })
+    }
+
+    /// An app of the rings, its weather hearing their quakes.
+    fn rings() -> App {
+        let mut app = looks_app();
+        app.add_message::<Made>()
+            .init_resource::<Materials>()
+            .init_resource::<Rolls>()
+            .insert_resource(weather());
+        app
+    }
+
+    /// A ring's state: its kind, clock, place, lamp and parts.
+    type Lying = (Kind, f32, Vec3, Entity, [Handle<Mesh>; 2]);
+
+    /// The rings of `world`.
+    fn lying(world: &mut World) -> Vec<Lying> {
+        world
+            .query::<&Ring>()
+            .iter(world)
+            .map(|ring| {
+                (
+                    ring.kind,
+                    ring.clock,
+                    ring.place,
+                    ring.lamp,
+                    ring.parts.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// The lamps of `world`: their radii and places.
+    fn lamps(world: &mut World) -> Vec<(f32, Vec3)> {
+        world
+            .query::<(&daynight::Light, &Transform)>()
+            .iter(world)
+            .map(|(light, at)| (light.0, at.translation))
+            .collect()
+    }
+
+    #[test]
+    fn a_ring_bursts_its_sparks_quakes_the_screen_and_lights_200_where_it_is_made() {
+        // docs/re/effects.md, "The ring of poison", "The Daemon's blast" (`0x7AF840`,
+        // `0x7AF550`): its 150 sparks at once, the blast's turning pale blue, a quake of 30 at its
+        // start, its light 200.
+        for kind in [Kind::Poison, Kind::Blast(REACH)] {
+            let mut app = rings();
+            let world = app.world_mut();
+            let at = Vec3::new(400.0, 25.0, 600.0);
+            world.write_message(Made { at, kind });
+            world.run_system_cached(make).unwrap();
+            let sparks: Vec<(particles::Burst, Vec3)> = world
+                .query::<(&crate::puffs::Unmade, &Transform)>()
+                .iter(world)
+                .map(|(unmade, place)| (unmade.burst().clone(), place.translation))
+                .collect();
+            let [(burst, place)] = sparks.as_slice() else {
+                panic!("one burst");
+            };
+            let expected = match kind {
+                Kind::Poison => particles::ring_sparks(&mut Rng::of(0, 0, 1)),
+                Kind::Blast(_) => particles::blast_sparks(&mut Rng::of(0, 0, 1)),
+            };
+            assert_eq!(*place, at);
+            assert_eq!(burst.particles.len(), 150);
+            assert_eq!(
+                (&burst.ramp, burst.texture),
+                (&expected.ramp, expected.texture)
+            );
+            let mut quaked = weather();
+            quaked.set(opensacred_rules::weather::Event::Quake(30));
+            let heard = world.resource::<crate::weather::Weather>();
+            assert_eq!((heard.quakes, heard.state.quake), (1, quaked.state.quake));
+            let [(ring_kind, clock, place, lamp, _)] = lying(world).try_into().unwrap();
+            assert_eq!((ring_kind, clock, place), (kind, 0.0, at));
+            let lit = world.get::<daynight::Light>(lamp).map(|light| light.0);
+            assert_eq!(lit, Some(200.0));
+            assert_eq!(lamps(world), [(200.0, at.with_y(0.0))]);
+        }
+    }
+
+    #[test]
+    fn a_ring_spreads_for_0_75_s_its_twirls_shrinking_and_goes_at_3_s_with_its_lamp() {
+        // docs/re/effects.md, "The ring of poison" (`0x7AF650`): its band of 50 segments between
+        // the radii `150 t` and 40 more below 0.75 s, the blast's at its reach a second; its two
+        // twirls of the half sides `100 (1 − (t/3)²)` and `90 (1 − (t/3)²)` in (65, 255, 66), the
+        // blast's (224, 224, 255); past 3 s it ends.
+        let s = iso::MODEL_SCALE;
+        for kind in [Kind::Poison, Kind::Blast(REACH)] {
+            let mut app = rings();
+            let world = app.world_mut();
+            let at = Vec3::new(400.0, 25.0, 600.0);
+            world.write_message(Made { at, kind });
+            world.run_system_cached(make).unwrap();
+            let [(.., parts)] = lying(world).try_into().unwrap();
+            let ground = at + Vec3::Y * iso::GROUND_LIFT;
+            for frame in 1..=13_u8 {
+                tick(world, 0.25);
+                world.run_system_cached(run).unwrap();
+                let t = 0.25 * f32::from(frame);
+                if t >= 3.0 {
+                    assert!(lying(world).is_empty() && lamps(world).is_empty(), "{t}");
+                    continue;
+                }
+                let [(_, clock, ..)] = lying(world).try_into().unwrap();
+                assert_eq!(clock, t);
+                let [band, twirls] = parts.each_ref().map(|part| quads_of(world, part));
+                let band_at = match kind {
+                    Kind::Poison => poison_ring(t),
+                    Kind::Blast(reach) => particles::blast_ring(t, reach),
+                };
+                match band_at {
+                    Some((inner, outer, colour)) => {
+                        assert!(t < 0.75);
+                        assert_eq!(band.len(), 50);
+                        for (corners, colours) in &band {
+                            assert_eq!(*colours, [colour; 4]);
+                            let off = corners.map(|corner| (corner - ground).length());
+                            assert!((off[0] - inner * s).abs() < 1e-2, "{t}: {off:?}");
+                            assert!((off[1] - outer * s).abs() < 1e-2, "{t}: {off:?}");
+                            assert!(corners.iter().all(|corner| corner.y == ground.y));
+                        }
+                    }
+                    None => assert!(t >= 0.75 && band.is_empty(), "{t}"),
+                }
+                let twirl = match kind {
+                    Kind::Poison => particles::POISON_TWIRL_COLOUR,
+                    Kind::Blast(_) => particles::BLAST_TWIRL_COLOUR,
+                };
+                let shrink = 1.0 - (t / 3.0).powi(2);
+                assert_eq!(twirls.len(), 2);
+                for ((corners, colours), half) in twirls.iter().zip([100.0, 90.0]) {
+                    assert_eq!(*colours, [twirl; 4]);
+                    assert!(centre(corners).distance(ground) < 1e-3);
+                    let corner = (corners[0] - ground).length();
+                    let expected = half * shrink * s * std::f32::consts::SQRT_2;
+                    assert!((corner - expected).abs() < 1e-2, "{t}: {corner}");
+                }
+                assert_eq!(lamps(world), [(200.0, at.with_y(0.0))]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_ring_saved_spreads_on_where_it_lay_with_no_second_burst_or_quake() {
+        // #3812: its kind, its clock and its place; its sparks kept with the bursts.
+        let mut app = rings();
+        let world = app.world_mut();
+        let at = Vec3::new(400.0, 25.0, 600.0);
+        world.write_message(Made {
+            at,
+            kind: Kind::Blast(REACH),
+        });
+        world.run_system_cached(make).unwrap();
+        tick(world, 0.25);
+        world.run_system_cached(run).unwrap();
+        let rings = saved(world);
+        let text = crate::saves::text_of(&rings).unwrap();
+        let rings: Vec<SavedRing> = ron::from_str(&text).unwrap();
+        let mut loaded = self::rings();
+        let world = loaded.world_mut();
+        again(world, rings);
+        let again: Vec<(Kind, f32, Vec3)> = lying(world)
+            .into_iter()
+            .map(|(kind, clock, place, ..)| (kind, clock, place))
+            .collect();
+        assert_eq!(again, [(Kind::Blast(REACH), 0.25, at)]);
+        assert_eq!(lamps(world), [(200.0, at.with_y(0.0))]);
+        assert_eq!(
+            world.query::<&crate::puffs::Unmade>().iter(world).count(),
+            0
+        );
+        assert_eq!(world.resource::<crate::weather::Weather>().quakes, 0);
+    }
+}

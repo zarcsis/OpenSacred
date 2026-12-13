@@ -366,7 +366,7 @@ fn fly(
                     (&mut commands, &mut burns),
                 );
                 let cell = paths::cell_of(next.x, next.z);
-                if heights.passes(cell, None) && !heights.stops_flight(cell) {
+                if heights.flies_through(cell, None) {
                     at.translation = next;
                 } else {
                     flying.slave.bounce(&mut dice.0);

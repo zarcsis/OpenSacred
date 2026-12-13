@@ -1,6 +1,6 @@
 //! The Daemon's breath of fire's flight (docs/re/arts.md, "The Daemon's"; docs/re/effects.md,
 //! "The breath (1006)"): its speed and hop by its time ([`speed`], [`height`]), its aim in the
-//! effects' frame ([`aimed`]), its step, turned back before a cell that may not be walked on
+//! effects' frame ([`aimed`]), its step, turned back before a cell that it may not pass
 //! ([`step`]), its stop ([`stops`]), and the wall of fires that it then lays in pairs
 //! ([`wall_spreads`], [`walls_due`]).
 
@@ -88,17 +88,17 @@ pub fn travel(t: f32, share: f32, dt: f32) -> f32 {
 }
 
 /// The breath's place after `travel` of `frame` from `here` along `direction` (`0x5A6DF7` to
-/// `0x5A7040`), and its direction after: where the place's cell may not be walked on
-/// (`walkable`), it stays and turns about (docs/decisions/arts.md, "Hops turned back before a
-/// barred cell").
+/// `0x5A7040`), and its direction after: where it may not pass the place's cell (`passes`, one
+/// neither walked on nor flown over by an arrow, `0x636D20` at `0x5A7039`), it stays and turns
+/// about (docs/decisions/arts.md, "Hops turned back before a barred cell").
 pub fn step(
     frame: Frame,
     (here, direction): (Spot, Spot),
     travel: f32,
-    walkable: impl FnOnce(Spot) -> bool,
+    passes: impl FnOnce(Spot) -> bool,
 ) -> (Spot, Spot) {
     let at = here + flight::stepped(frame, direction, travel);
-    if walkable(at) {
+    if passes(at) {
         (at, direction)
     } else {
         (here, direction * -1.0)

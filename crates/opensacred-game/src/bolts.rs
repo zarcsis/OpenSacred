@@ -1,28 +1,28 @@
 //! The bolts: the Seraphim's (#754; docs/re/arts.md, "The Seraphim's", her shots with 1018's and
 //! 1019's effects, and "The Seraphim's bolts") and the Daemon's 1103's (#760, "The Daemon's").
-//! While her effect 17 holds each of her shots makes two railgun bolts, the second at a later
-//! tick of its clip (`opensacred_rules::arts::second_bolt_due`), and while her effect 16 holds a
-//! shot beyond 200 makes one BFG bolt (`attack`); a creature under the same effects, the ice druid that makes her arts,
-//! shoots them so, their damages through its spells' factor (`npcs`, #2899); his 1103 makes a
-//! fan of them (`making`). A bolt leaves its shooter at the
-//! bone that its look names and flies level at that bone's height, or without the bone at a
-//! hand's height over the ground ([`leaving`], #2018), straight at its speed, which may slow, for
-//! its time at most, and ends at a cell that it may not pass (`Heights::passes`), the fireball
-//! and the Daemon's also where the ground rises above them; in each frame it finds the creatures
-//! on its level, alive and hostile to the hero, nearer it than the sum of their sizes (a
-//! creature's bolt the hero alone, #1852), and hits them with its damages (the fight's hit of
-//! fixed damages, which always lands, #854): the railgun's every one it found and goes, the BFG's
-//! those of its first contact and flies on harmless, the Daemon's the first alone and goes. The
-//! Mage's fireball flies as a bolt too, of its own speed and time by its level, and strikes every
-//! creature it found at its first contact and goes (`spells`, #872). Her whirlwinds and ice
-//! splinters and the Wood Elf's bubble fly as bolts that strike what they touch once a beat and
-//! fly on through it ([`Strikes::Passing`]), the bubble bursting where an arrow comes on it
-//! (#2128, #4433), and the creatures' fire bolt as one that strikes like the fireball
-//! ([`Course::fire_bolt`]). The railgun's, the BFG's, the fireball's and the Daemon's look as the
-//! original's systems (`bolt_looks`, #1092), told of each one's end, the whirlwind's and the fire
-//! bolt's as their trails (`bolt_trails`), the splinters' as their icicles (`ice_splinters`), the
-//! bubble's as its bush (`bubble_traps`). A bolt lies on its shooter's floor of a building, and
-//! its looks hide with that floor, until it flies off the building's cells onto the ground's layer
+//! While her effect 17 holds each of her shots makes two railgun bolts, the second at a later tick
+//! of its clip (`opensacred_rules::arts::second_bolt_due`), and while her effect 16 holds a shot
+//! beyond 200 makes one BFG bolt (`attack`); a creature under the same effects, the ice druid that
+//! makes her arts, shoots them so, their damages through its spells' factor (`npcs`, #2899); his
+//! 1103 makes a fan of them (`making`). A bolt leaves its shooter at the bone that its look names
+//! and flies level at that bone's height, or without the bone at a hand's height over the ground
+//! ([`leaving`], #2018), straight at its speed, which may slow, for its time at most, and ends at a
+//! cell that it may not fly through (`Heights::flies_through`), the fireball and the Daemon's also
+//! where the ground rises above them; in each frame it finds its shooter's foes on its level,
+//! alive, nearer it than the sum of their sizes (`fight::object_foes`, a creature's the hero and
+//! its followers among them), and hits them with its damages (the fight's hit of fixed damages,
+//! which always lands, #854): the railgun's every one it found and goes, the BFG's those of its
+//! first contact and flies on harmless, the Daemon's the first alone and goes. The Mage's fireball
+//! flies as a bolt too, of its own speed and time by its level, and strikes every creature it found
+//! at its first contact and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood
+//! Elf's bubble fly as bolts that strike what they touch once a beat and fly on through it
+//! ([`Strikes::Passing`]), the bubble bursting where an arrow comes on it (#2128, #4433), and the
+//! creatures' fire bolt as one that strikes like the fireball ([`Course::fire_bolt`]). The
+//! railgun's, the BFG's, the fireball's and the Daemon's look as the original's systems
+//! (`bolt_looks`, #1092), told of each one's end, the whirlwind's and the fire bolt's as their
+//! trails (`bolt_trails`), the splinters' as their icicles (`ice_splinters`), the bubble's as its
+//! bush (`bubble_traps`). A bolt lies on its shooter's floor of a building, and its looks hide with
+//! that floor, until it flies off the building's cells onto the ground's layer
 //! (`buildings::OnLayer`; docs/re/effects.md, "Where in the frame").
 
 use bevy::prelude::*;
@@ -710,7 +710,15 @@ fn fly(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
-    (mut hits, ranks, mut sounds, mut ends, mut pops, experience, (holdings, mut dice, rules)): (
+    (
+        mut hits,
+        ranks,
+        mut sounds,
+        mut ends,
+        mut pops,
+        experience,
+        (holdings, mut dice, rules, minds),
+    ): (
         MessageWriter<fight::Hit>,
         Query<&fight::Ranked>,
         MessageWriter<crate::sfx::Play>,
@@ -721,6 +729,7 @@ fn fly(
             Query<(Option<&fight::Holding>, Option<&fight::Combat>)>,
             ResMut<Dice>,
             Option<Res<fight::Rules>>,
+            Query<&ai::Mind>,
         ),
     ),
     mut flying: Query<(
@@ -799,41 +808,38 @@ fn fly(
             commands.entity(entity).despawn();
             continue;
         }
+        // Its shooter's foes: the hero's the creatures hostile to the hero, a creature's (#1852)
+        // the hero and its followers among them (`0x5AB490`).
+        let (by, flies_on) = (bolt.shooter, bolt.level);
+        let foes = |reach: f32, at: Vec2| {
+            let shooter = (by, shooters.contains(by), minds.get(by).ok());
+            fight::object_foes(
+                shooter,
+                heroes
+                    .iter()
+                    .map(|(hero, place, body, health)| (hero, place.translation, body, health)),
+                creatures
+                    .iter()
+                    .map(|(target, place, way, mind, health, size)| {
+                        (target, place.translation, way, mind, health, size)
+                    }),
+                flies_on,
+            )
+            .into_iter()
+            .filter(|&(_, place, size)| (place - at).length() < reach + size)
+            .map(|(target, ..)| target)
+            .collect::<Vec<Entity>>()
+        };
         let bursts = popped.contains(&entity);
-        if bursts || bolt.flown >= course.life || !heights.passes(cell, bolt.level) {
+        if bursts || bolt.flown >= course.life || !heights.flies_through(cell, bolt.level) {
             debug!(
                 "bolts: {entity} of {} ends at {:.0},{:.0}",
                 bolt.shooter, ground.x, ground.y
             );
             // A bubble that an arrow comes on bursts, striking about it at its factor; a
-            // cell that stops it ends it without (#2128). A creature's (#1854) on the hero alone.
+            // cell that stops it ends it without (#2128).
             if let Some((reach, factor)) = course.bursts.filter(|_| bursts) {
-                let here = transform.translation.xz();
-                let burst: Vec<Entity> = if shooters.contains(bolt.shooter) {
-                    creatures
-                        .iter()
-                        .filter(|(_, at, way, mind, health, size)| {
-                            way.creature
-                                && way.level == bolt.level
-                                && mind.hostile()
-                                && health.current > 0
-                                && (at.translation.xz() - here).length()
-                                    < reach + size.map_or(arrows::size(0), |size| size.0)
-                        })
-                        .map(|(target, ..)| target)
-                        .collect()
-                } else {
-                    heroes
-                        .iter()
-                        .filter(|(_, at, body, health)| {
-                            body.level() == bolt.level
-                                && health.current > 0
-                                && (at.translation.xz() - here).length() < reach + arrows::size(0)
-                        })
-                        .map(|(target, ..)| target)
-                        .collect()
-                };
-                for target in burst {
+                for target in foes(reach, transform.translation.xz()) {
                     debug!("bolts: {entity} bursts on {target}");
                     hits.write(fight::Hit {
                         attacker: bolt.shooter,
@@ -874,33 +880,8 @@ fn fly(
         if bolt.spent || bolt.cooldown > 0.0 {
             continue;
         }
-        // The creatures on its level, alive and hostile to the hero, nearer than the two sizes;
-        // a creature's bolt (a cast's, #1852) the hero alone.
-        let own = course.reach;
-        let mut struck: Vec<Entity> = if shooters.contains(bolt.shooter) {
-            creatures
-                .iter()
-                .filter(|(_, at, way, mind, health, size)| {
-                    way.creature
-                        && way.level == bolt.level
-                        && mind.hostile()
-                        && health.current > 0
-                        && (at.translation.xz() - ground).length()
-                            < own + size.map_or(arrows::size(0), |size| size.0)
-                })
-                .map(|(e, ..)| e)
-                .collect()
-        } else {
-            heroes
-                .iter()
-                .filter(|(_, at, body, health)| {
-                    body.level() == bolt.level
-                        && health.current > 0
-                        && (at.translation.xz() - ground).length() < own + arrows::size(0)
-                })
-                .map(|(e, ..)| e)
-                .collect()
-        };
+        // Its shooter's foes on its level, alive, nearer than the two sizes.
+        let mut struck = foes(course.reach, ground);
         if struck.is_empty() {
             continue;
         }
@@ -1071,6 +1052,60 @@ mod tests {
         // The flag 0x01: the fireball's and the Daemon's end under the ground.
         assert!(ends_underground(Kind::Fireball) && ends_underground(Kind::Emperor));
         assert!(!ends_underground(Kind::Railgun) && !ends_underground(Kind::Bfg));
+    }
+
+    #[test]
+    fn a_bolt_ends_at_a_stair_and_a_teleport_and_flies_on_over_water() {
+        // `0x5A6680` (docs/re/arts.md, "The flight"): a bolt ends at a cell of the kinds 3 and 5
+        // to 10 (`0x636D70`) or one that `0x636D20` refuses; water, which an arrow flies over,
+        // it passes.
+        use bevy::ecs::system::RunSystemOnce;
+        for (ground, ends) in [
+            (0x46, true),
+            (0x43, true),
+            (0x41, true),
+            (0x42, false),
+            (0x40, false),
+        ] {
+            let mut world = World::new();
+            world.insert_resource(Heights::row(&[ground]));
+            world.init_resource::<Time>();
+            world.init_resource::<Dice>();
+            world.init_resource::<Messages<fight::Hit>>();
+            world.init_resource::<Messages<crate::sfx::Play>>();
+            world.init_resource::<Messages<crate::bolt_looks::Ended>>();
+            world.init_resource::<Messages<Pops>>();
+            let shooter = world.spawn(Transform::default()).id();
+            // No time passes: the bolt tests the cell it stands in, the first of the row.
+            let centre = paths::centre((0, 0));
+            again(
+                &mut world,
+                vec![SavedBolt {
+                    course: Course {
+                        look: usize::MAX,
+                        ..Course::emperor()
+                    },
+                    shooter,
+                    hero: true,
+                    direction: Vec2::X,
+                    level: None,
+                    damages: [0.0, 0.0, 40.0, 0.0],
+                    wait: 0.0,
+                    flown: 0.0,
+                    spent: false,
+                    cooldown: 0.0,
+                    level_at: None,
+                    bubble: None,
+                    at: Vec3::new(centre.x, 0.0, centre.y),
+                    trail: None,
+                    splinters: None,
+                    bubble_look: None,
+                }],
+            );
+            world.run_system_once(fly).expect("the bolts fly");
+            let flying = world.query::<&Flying>().iter(&world).count();
+            assert_eq!(flying == 0, ends, "the ground {ground:#x}");
+        }
     }
 
     #[test]
