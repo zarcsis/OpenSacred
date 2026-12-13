@@ -567,7 +567,7 @@ pub(crate) fn layered(material: Effect, layer: crate::blended::Layer) -> Effect 
 /// `material` among the objects of list 3 ([`crate::blended::Layer::Objects`]): an effect that the
 /// world's camera draws, which the original draws in list 3 after its cell's other objects, over
 /// the underlays of lists 0 and 2 and the statics' shadows of list 1 whatever their rows, and among
-/// list 3's sprites and models by its depth (docs/re/drawing.md, "What the game does with it",
+/// list 3's sprites and models by its depth (docs/re/drawing.md, "The models",
 /// #3459).
 pub(crate) fn among_objects(material: Effect) -> Effect {
     layered(material, crate::blended::Layer::Objects)

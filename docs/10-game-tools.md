@@ -245,7 +245,7 @@ Its words are Fluent messages of `crates/opensacred-game/text/en-US/help.ftl`, e
 
 ## 10. Saves by hand (#4100)
 
-A save is `saves/GAMEnn.sav` beside the settings' file (`%APPDATA%\OpenSacred\saves\` by default), a ZIP that 7-Zip opens, of text parts in RON, each read by its fields' names (docs/re/saves.md, "For `opensacred-game`"):
+A save is `saves/GAMEnn.sav` beside the settings' file (`%APPDATA%\OpenSacred\saves\` by default), a ZIP that 7-Zip opens, of text parts in RON, each read by its fields' names (the header of `saves`):
 
 | Entry | What it holds |
 |---|---|
