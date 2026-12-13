@@ -30,3 +30,23 @@ The claims it bears: docs/re/spawning.md, "The sectors' functions".
 - at the start the golem took no item and asked no choice; in 10,25 the rules' vector held six rules, and one golem of 15 took a first item, the guards' weapon 3656, made at the level 0 with the key 0 and then at the level 1, its marker level as a boss, with the key 2.
 
 The claims it bears: docs/re/spawning.md, "`MakeGroup`".
+
+## Regions entered and left
+
+**Seen** 2026-12-13 for #5145 under the driver of #448 (a Seraphim's new game on bronze, `god on`, then a Gladiator's new game in the same run), from the game's own log of `cInterpretSQW` and of the functions run (`WorkFunktion`, each with its index):
+- the new game's first walk, about 33,39: `initRegion(110)`, which ran the index 8750 and then 5231, both `Region110Init`; the `Init`s of 32,38, 33,38, 34,38, 34,39, 34,40 and 33,40; `initRegion(10)` (8498, then 5183) before the `Init` of 32,40; those of 32,39 and of the centre 33,39; then the nine `Enter`s in the same order, and no `enterRegion`;
+- the second walk, about the hero's 50,39: `initRegion(1)` (6230), the `Init`s of 49,38 round to 49,39 and of 50,39 last, then `enterRegion(1)` (6231) just before the `Enter` of 49,38, then each new sector's `Enter` followed by the exit of the old sector at the same place (49,38 and 32,38, 50,38 and 33,38, and so on), each exit running the index 65535, and no `exitRegion`;
+- the world map then showed icons about the monastery and in the walled town up and to the left of it on the map;
+- the driver's `cell 3554,2001`, into 55,31: `initRegion(20)` (10775, then 5711, which ran the quest triggers of 2001 to 2003) before the `Init` of 54,30; `initRegion(20)` again, running nothing, before that of 55,30; `initRegion(21)` (11027, then 5762) before that of 56,31; the `Init` of 55,31 last;
+  then `enterRegion(21)`, which ran 11028 (`Region21Enter#2`) and then 5763 (its first, which set the quests 5001 to 5003 up), before the `Enter` of 54,30, and `exitRegion(1)`, the index 65535 twice, before the exit of 49,38; the `Enter`s and the exits alternated after;
+- the driver's `creatures` there: at 3554,2001 a peaceful creature of the type 690 with a dialogue, at 3554,1999 one of the type 108, at 3488,2014 the type 43 with a dialogue, at 3494,2042 the type 671, at 3486,2031 the type 327 and at 3488,2041 the type 315, all of the side 3, the level 29 and no mark of an `Enter`, the hero at the level 1;
+  five hostile creatures of the types 125 and 126 at the level 29, of no mark, within 25 cells east of the gate, and a boss of the type 103 at 3568,1981;
+- the world map then showed six more icons: three at the camp, two to its right and one below it;
+- a step to 55,30 (`cell 3554,1955`): the `Init`s of 54,29 to 56,29, `enterRegion(20)` (10776, then 5712), the `Enter`s of 54,29 to 56,29, `exitRegion(21)` (5764, `Region21Exit`), the exits of 56,32, 55,32 and 54,32;
+- the step back to 55,31 (`cell 3554,2003`): `exitRegion(20)` (5713, `Region20Exit`) before the exit of 54,29, the three exits, then `enterRegion(21)` (11028, then 5763, whose test of `plusversion`'s bit 2 failed) before the `Enter`s of 56,32 to 54,32; a step to 55,30 again ran as the first;
+- `save r5145-region20` in 55,30 and its `load` in the same run: the load logged no `initRegion`, `enterRegion`, `initSector` or `enterSector`;
+- after the load, a step to 55,31: the exits of 54,29 to 56,29 with no `exitRegion`, then `enterRegion(21)` and the `Enter`s of 56,32 to 54,32; then a step to 56,31 (`cell 3620,2003`): the `Init`s of 57,30 to 57,32 and `exitRegion(20)` (5713) before the exit of 54,30;
+- a teleport to 3236,2600 (50,40): `enterRegion(1)` before the `Enter` of 49,39, `exitRegion(21)` before the exit of 55,30; back to 3554,1990: `enterRegion(21)` before the `Enter` of 54,30, `exitRegion(1)` before the exit of 49,39; the six creatures of the camp stood with the same ids on the same cells as at first;
+- the Gladiator's new game: the same first walk about 33,39 with the regions 110 and 10, then `initRegion(1)`, the `Init`s about 59,5 and `enterRegion(1)`.
+
+The claims it bears: docs/re/spawning.md, "The sectors' functions" and "The regions' `Enter` and `Exit`".
