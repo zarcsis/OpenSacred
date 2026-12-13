@@ -311,6 +311,12 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/magic_lights.rs`: The look of the light 20
 - `crates/opensacred-game/src/main.rs`: `opensacred-game`: the game on Bevy
 - `crates/opensacred-game/src/making.rs`: The hero makes its combat arts
+- `crates/opensacred-game/src/making/aiming.rs`: The right button's order of the selected art on a hostile creature or a point
+- `crates/opensacred-game/src/making/bones.rs`: The point of a model's bone but its worn items'
+- `crates/opensacred-game/src/making/choosing.rs`: What the hero may make, and with which clips
+- `crates/opensacred-game/src/making/flights.rs`: The jumps' flights and the knockbacks
+- `crates/opensacred-game/src/making/hurled.rs`: The hurled blades' strikes
+- `crates/opensacred-game/src/making/styles.rs`: The hero's order and its art's action by its style
 - `crates/opensacred-game/src/marks.rs`: The marks laid on the ground
 - `crates/opensacred-game/src/master.rs`: The combat master's window
 - `crates/opensacred-game/src/menu.rs`: The main menu, its submenus and the choice of the hero
