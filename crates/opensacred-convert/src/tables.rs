@@ -3,7 +3,9 @@
 //! tables, the creatures' voices, idle noises and portraits, the bosses' drops, the drops' runes,
 //! the weather's rolls, the figures of the choice of the hero, the interface's images and the
 //! types' names of `Sacred.exe` → one RON file each under `<out>/tables/`
-//! (docs/02 §6; the format is [`opensacred_data::tables`]).
+//! (docs/02 §6; the format is [`opensacred_data::tables`]). `treppe.bin`'s pairs at one cave
+//! mouth store its trigger's cell ([`repaired`]; docs/decisions/movement.md, "Cave mouth's click
+//! sent to its trigger").
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -564,6 +566,34 @@ fn arts(game_dir: &Path) -> Result<Arts> {
     })
 }
 
+/// The keys of the ground of `bin/treppe.bin` at the cave mouth of the base trigger
+/// `tpreinHQ_HE_3_3_1`, whose stored cell the converter repairs (docs/02 §6.3;
+/// docs/decisions/movement.md, "Cave mouth's click sent to its trigger").
+const CAVE_MOUTH_KEYS: [[u16; 2]; 3] = [[3436, 2731], [3436, 2732], [3436, 2733]];
+
+/// The stored cell that the original's file gives [`CAVE_MOUTH_KEYS`]: a mass, none of whose
+/// eight neighbours may be walked on, so that a way to it ends nowhere (docs/re/movement.md,
+/// "The cursor's point").
+const CAVE_MOUTH_STORED: [u16; 2] = [3436, 2731];
+
+/// The cell of the trigger `tpreinHQ_HE_3_3_1`'s box, the passage's last walkable cell, which the
+/// converter stores for [`CAVE_MOUTH_KEYS`] in place of [`CAVE_MOUTH_STORED`].
+const CAVE_MOUTH_TRIGGER: [u16; 2] = [3436, 2733];
+
+/// A pair of `bin/treppe.bin` as `stairs.ron` holds it: one of [`CAVE_MOUTH_KEYS`] of the ground
+/// that stores [`CAVE_MOUTH_STORED`] stores [`CAVE_MOUTH_TRIGGER`] instead; any other as the file
+/// has it.
+fn repaired(stair: Stair) -> Stair {
+    if stair.floor == 0 && stair.to == CAVE_MOUTH_STORED && CAVE_MOUTH_KEYS.contains(&stair.cell) {
+        Stair {
+            to: CAVE_MOUTH_TRIGGER,
+            ..stair
+        }
+    } else {
+        stair
+    }
+}
+
 /// The data tables of `bin/`; returns how many files it converted.
 fn convert_bin_tables(game_dir: &Path, dir: &Path) -> Result<usize> {
     let file = |path: &str| -> Result<Vec<u8>> { read(game_dir, path) };
@@ -673,10 +703,12 @@ fn convert_bin_tables(game_dir: &Path, dir: &Path) -> Result<usize> {
     let stairs: Vec<Stair> = bin_tables::stairs(&file("bin/treppe.bin")?)
         .context("bin/treppe.bin")?
         .into_iter()
-        .map(|(cell, to)| Stair {
-            cell: [cell.x, cell.y],
-            floor: cell.floor,
-            to: [to.x, to.y],
+        .map(|(cell, to)| {
+            repaired(Stair {
+                cell: [cell.x, cell.y],
+                floor: cell.floor,
+                to: [to.x, to.y],
+            })
         })
         .collect();
     write(dir, STAIRS, &stairs)?;
@@ -724,6 +756,51 @@ mod tests {
         assert!(!is_unread("tables/mercenaries.ron"));
         assert!(!is_unread("tables/weapon_groups.ron"));
         assert!(!is_unread("heroes/triggers.ron"));
+    }
+
+    /// The cave mouth's three keys of the ground store the trigger's cell in place of the mass
+    /// past it; a pair of another key, of another floor or of another stored cell stays as it is
+    /// (#5060).
+    #[test]
+    fn the_cave_mouths_pairs_store_the_triggers_cell() {
+        let stair = |cell, floor, to| Stair { cell, floor, to };
+        for key in CAVE_MOUTH_KEYS {
+            assert_eq!(
+                repaired(stair(key, 0, CAVE_MOUTH_STORED)),
+                stair(key, 0, CAVE_MOUTH_TRIGGER)
+            );
+        }
+        for kept in [
+            stair([3436, 2734], 0, CAVE_MOUTH_STORED),
+            stair([3436, 2732], 1, CAVE_MOUTH_STORED),
+            stair([3436, 2732], 0, [3436, 2732]),
+            stair([3431, 2697], 0, [3431, 2697]),
+        ] {
+            assert_eq!(repaired(kept), kept);
+        }
+    }
+
+    /// In the converted `stairs.ron` the cave mouth's three keys store the trigger's cell, and
+    /// no pair stores the mass past it (#5060).
+    #[test]
+    #[ignore = "needs the game files in OriginalGame/"]
+    fn the_cave_mouth_is_repaired_in_the_stairs() {
+        let out = scratch_dir("tables-stairs");
+        convert_bin_tables(&opensacred_locate::original(), &out).unwrap();
+        let stairs: Vec<Stair> =
+            ron::from_str(&fs::read_to_string(out.join(STAIRS)).unwrap()).unwrap();
+        let mouth: Vec<[u16; 2]> = stairs
+            .iter()
+            .filter(|s| s.floor == 0 && s.to == CAVE_MOUTH_TRIGGER)
+            .map(|s| s.cell)
+            .collect();
+        assert_eq!(mouth, CAVE_MOUTH_KEYS);
+        assert!(
+            !stairs
+                .iter()
+                .any(|s| s.floor == 0 && s.to == CAVE_MOUTH_STORED)
+        );
+        fs::remove_dir_all(out).unwrap();
     }
 
     /// A `balance.ron` of an earlier converter, without the tail's tables, still reads; the

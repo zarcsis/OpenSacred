@@ -815,6 +815,14 @@ Confirmed on file (`tools/analysis/formats/bin_tables_dump.py`):
 **Confirmed to the last byte of every file 2026-10-17** by `tools/analysis/formats/bin_tables_dump.py` (the rows above as corrected); `opensacred_formats::bin_tables` reads them and `opensacred-convert tables` writes each to its RON file under `tables/`, every word kept.
 `merc.bin` and `Addon/merc.bin` are identical.
 
+**`treppe.bin`'s stored cells on the world**, **confirmed** on the sector files and `World/Static.PAK` by `0x636C10`'s rule on each pair's floor (the ground, or that floor of the building there), against the base triggers of the 20 trees' start scripts (#5060):
+
+- 637 of the 661 stored cells may be walked on; 22 of the ground and 1319,1523 of floor 1 may not, and 3447,2574 names a floor 2 that its building, of one floor, lacks: 92 pairs in all.
+- Of the 22 of the ground, 20 have a neighbour that may be walked on: 18 of them beside a teleport's trigger box, and 3290,2714 and 4520,465 with no trigger within three cells.
+- No key of 784,4800, 2101,1956, 1319,1523 or 3447,2574 may be walked on, so that the cursor never picks one (docs/re/movement.md, "The cursor's point").
+- 3436,2731, the stored cell of the three keys 3436,2731 to 3436,2733 at the cave mouth of the trigger `tpreinHQ_HE_3_3_1` (its box the cell 3436,2733), is the one whose eight neighbours may none be walked on while a key may: the trigger's cell, the passage's last walkable one.
+  A click on the hand there finds no way from beside the cave (docs/re/movement.md, "The cursor's point"): a defect of the data, which the converter repairs (docs/decisions/movement.md, "Cave mouth's click sent to its trigger").
+
 **The tail of `Balance.bin`**, **confirmed** by code 2026-10-21 (#404; the reader `0x5E5C50`, which `initApp` calls with `.\Bin\Balance.bin`) and on the file to its byte 22,048 by `tools/analysis/formats/bin_tables_dump.py` (#413); docs/re/items.md, "Drops":
 
 1. `u32 n` (33) and `n` × `{u32 key; u32 m; m × 12 bytes}`, keys 0 to 32, into a map at `0xAD57B0`: the item maker's lists by the family, the low byte of the template's word 38 (`0x440470`, which looks in the items database's own map first, filled from `scripts\waffenmod.txt`, not shipped); records of three words, the first `(−1, −1, n)` with `n` the family's most sockets (0 to 4, **confirmed** by code and in the running original 2026-11-01, #1660; docs/re/items.md, "The sockets"), the others two effect numbers (801 to 820 and others) or one and −1, and 0 (not followed).

@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-18.
 The cell record is in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`script_repairs`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `followers`, `hero`, `motions`, `npcs`, `paths`, `pick`, `saves`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `followers`, `hero`, `motions`, `npcs`, `paths`, `pick`, `saves`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `ways`) (generated from the code's citations of this note).
 
 ## Which cells may be walked on
 
@@ -510,6 +510,21 @@ The order's point is the stored cell's centre, `(c + 0.5) · 53.66563` along eac
 So the hand shows over the cells before a stair, and a click there sends the hero onto the stair, which takes it up; over the cells about a teleport's trigger, and a click there sends the hero onto the trigger's cell: the Dark Elf's cave mouth (3431,2697 and 3432,2697, both to 3431,2697, the trigger `tprein2HQ_HE_3_3_1`); a teleport whose cells the table lacks shows the arrow (`tpreinhq_6.3a2` at 4563 to 4565, 823, **seen**).
 The creature's order reaches the way's search (`0x4F7710`) in its moving action's order (`0x4F4770`, "Searching again" above).
 So a click sends the hero to the walkable cell whose ground or floor, at its own height, shows under the cursor: up a hill, onto a bridge's deck, onto a castle's wall walk from outside, and onto the upper floors of a closed building only while the hero is in it.
+
+**A stored cell that may not be walked on.**
+A key that the hero may not walk on is never picked, since the cursor's search skips such cells; a stored cell is the way's goal as any target is ("The way's goal (`0x4F8560`)").
+Of the table's 661 stored cells, 23 may not be walked on and one names a floor that its building lacks (**confirmed** on the files, docs/02 §6.3).
+Of those with a key that the hero may walk on, all but one have a neighbour that it may enter, where the search ends.
+The one is the cave mouth of the base trigger `tpreinHQ_HE_3_3_1`, whose box is the one cell 3436,2733 in every tree (docs/re/netscript.md, "Base triggers").
+Its keys 3436,2731 to 3436,2733 send a click to 3436,2731, a mass two cells past the trigger's cell, all eight of its neighbours masses; 3436,2733 is the passage's last walkable cell.
+**Seen** there (docs/re/evidence/movement.md, "The Dwarf's cave mouth"):
+
+- The hand shows over 3436,2733 alone, and the arrow over 3436,2732 and 3436,2731.
+- From in front of the cave (3436,2738, 3438,2742) the order goes straight with no search; the search again from the passage fails, and its line with no way ends at 3436,2733, the last cell that passes, which the way found to it makes the walk's target ("The search (`0x4F8AF0`)"): the hero steps onto the trigger, and its teleport takes it in.
+- From beside the cave (3448,2737, 3433,2745) the search fails, the line with no way fails at its first cell, and the order finds no way: the hero does not move, at every click.
+- A click on 3436,2734, which the table lacks, takes the hero there from beside the cave by a way along the row 2738.
+
+So the original's hero enters that cave by a click on its mouth only from where the straight line toward 3436,2731 runs up the passage.
 
 ## Open
 
