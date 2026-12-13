@@ -1860,9 +1860,9 @@ const BALL_SOUND: u32 = 2057;
 /// spells"): it flies the traps' arc from its caster to its point over 2/3 s, and landing strikes
 /// once each within its size 20 and theirs, on its level, hostile to its caster, the hero and her
 /// followers (#3167), with its damages, its impact cracking the ground under each (786,
-/// `0x5AED3E`), and heals each creature there not hostile to its caster by the spell 7 at a
-/// quarter of its caster's level (784, `0x5A7336`), the hero too; landing on no creature, it traces its ring
-/// there and summons its caster's creature (`0x5A7531`, `goblin_impacts`).
+/// `0x5AED3E`), and heals each creature there not hostile to its caster, the hero too, by the
+/// spell 7 at a quarter of its caster's level (784, `0x5A7336`); landing on no creature, it traces
+/// its ring there and summons its caster's creature (`0x5A7531`, `goblin_impacts`).
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "CreatureBall")]
 pub struct Ball {
