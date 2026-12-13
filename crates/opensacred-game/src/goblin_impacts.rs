@@ -21,9 +21,6 @@ use crate::fx::{Effect, Quads, empty, particle_material, particle_texture, whole
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the impacts lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// An impact to make at its entity's place on the ground ([`make`]).
 #[derive(Component)]
 struct Unmade(GoblinLanding);
@@ -175,7 +172,7 @@ fn crack(quads: &mut Quads, particle: &Particle, colour: [f32; 4]) {
     let size = particle.size;
     let corner = |(across, out): (f32, f32)| {
         let [dx, dy] = opensacred_rules::particles::flat_turn([across, out], particle.angle);
-        world([x + dx, y + dy, 0.0]) + Vec3::Y * GROUND_LIFT
+        world([x + dx, y + dy, 0.0]) + Vec3::Y * crate::iso::GROUND_LIFT
     };
     let cell = Vec2::new(
         f32::from(particle.frame % 2),
@@ -239,8 +236,9 @@ fn run(
         let mut glow = Quads::default();
         let half = impact.look.glow;
         if impact.look.landing == GoblinLanding::Hit && half > 0.0 {
-            let corner =
-                |(x, y): (f32, f32)| world([half * x, half * y, 0.0]) + Vec3::Y * GROUND_LIFT;
+            let corner = |(x, y): (f32, f32)| {
+                world([half * x, half * y, 0.0]) + Vec3::Y * crate::iso::GROUND_LIFT
+            };
             glow.push_corners(
                 [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(corner),
                 [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],

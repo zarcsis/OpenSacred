@@ -1808,7 +1808,7 @@ fn a_fills_creature_that_walked_out_is_kept_by_the_sector_it_stood_in() {
     let dummy = Placed {
         at: (49, 39),
         source: Source::Filled(Box::new(Placement {
-            creature: (opensacred_rules::particles::DRYAD_GHOST_DUMMY, 0, 0),
+            creature: (opensacred_rules::undead::DUMMY, 0, 0),
             ..Placement::default()
         })),
     };

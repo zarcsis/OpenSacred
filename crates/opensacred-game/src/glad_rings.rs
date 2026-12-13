@@ -12,8 +12,7 @@
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
 use opensacred_rules::particles::{
-    GLAD_RAYS_SEGMENTS, GLAD_RAYS_TEXTURE, GLAD_RINGS_HALF, GLAD_RINGS_LIGHT, GLAD_RINGS_TEXTURES,
-    GladRings,
+    GLAD_RAYS_SEGMENTS, GLAD_RAYS_TEXTURE, GLAD_RINGS_HALF, GLAD_RINGS_TEXTURES, GladRings,
 };
 
 use crate::effects::Effects;
@@ -21,10 +20,6 @@ use crate::frame::{Playing, Unpaused};
 use crate::fx::{Effect, Orders, Quads, Resumes, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
-
-/// How far over the ground the rings lie, in world units, so that the ground's own faces do not
-/// cut them.
-const GROUND_LIFT: f32 = 0.5;
 
 /// The parts of a look: the heroic courage's six squares, then the dagger stare's rays.
 const PARTS: usize = 7;
@@ -133,7 +128,7 @@ fn show(
         let lamp = commands
             .spawn((
                 Transform::from_translation(lamp_at),
-                daynight::Light(GLAD_RINGS_LIGHT),
+                daynight::Light(opensacred_rules::particles::SPARKS_LIGHT),
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
@@ -187,7 +182,7 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
-        let ground = root + Vec3::Y * GROUND_LIFT;
+        let ground = root + Vec3::Y * crate::iso::GROUND_LIFT;
         let mut quads: [Quads; PARTS] = std::array::from_fn(|_| Quads::default());
         if let Some(colours) = shown.look.courage() {
             let half = GLAD_RINGS_HALF * s;

@@ -17,10 +17,6 @@ use crate::fx_lights::FxLight;
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the first ring lies, in the models' units, clear of its triangles
-/// (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
-const GROUND_LIFT: f32 = 0.5;
-
 /// A look to make: its bearer, the steel's or the armour's, and its seconds.
 #[derive(Component)]
 struct Unmade {
@@ -210,7 +206,7 @@ fn run(
         let half = DWARF_ARMOUR_HALF;
         let mut quads = Quads::default();
         for (height, colour) in sight.look.rings() {
-            let z = height + GROUND_LIFT;
+            let z = height + crate::iso::GROUND_LIFT;
             let corner = |x: f32, y: f32| {
                 (across * (x * cos + y * sin) + depth * (-x * sin + y * cos) + Vec3::Y * z) * s
             };

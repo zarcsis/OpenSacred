@@ -237,7 +237,7 @@ fn guard(
             // (docs/decisions/drawing.md, "Zhadum's beam at a target not drawn").
             let neck = crate::making::bone(
                 target,
-                &[crate::arrows::NECK, "__Root"],
+                &[crate::making::NECK, "__Root"],
                 &children,
                 (&bones, &worn),
             )

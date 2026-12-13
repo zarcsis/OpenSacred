@@ -18,9 +18,6 @@ use crate::iso;
 use crate::spawning::Rng;
 use crate::spells::Thorn;
 
-/// How far over the ground the glow lies, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The plants' dice.
 #[derive(Resource)]
 struct Dice(Rng);
@@ -133,7 +130,7 @@ fn run(
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let (across, down) = iso::fx_axes();
-    let lift = Vec3::Y * GROUND_LIFT;
+    let lift = Vec3::Y * crate::iso::GROUND_LIFT;
     for (entity, mut plant, place) in &mut plants {
         // At the plant's place, each quad at its own depth from its root, as the original draws
         // the system after the creature it follows (#3458).

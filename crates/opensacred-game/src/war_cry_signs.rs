@@ -20,9 +20,6 @@ use crate::fx::{
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the sign lies, in the models' units, clear of its triangles.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A sign to make: its bearer and its seconds.
 #[derive(Component)]
 struct Unmade {
@@ -256,10 +253,10 @@ fn run(
         let mut glow = Quads::default();
         glow.push_corners(
             [
-                world([-half, -half, GROUND_LIFT]),
-                world([half, -half, GROUND_LIFT]),
-                world([half, half, GROUND_LIFT]),
-                world([-half, half, GROUND_LIFT]),
+                world([-half, -half, crate::iso::GROUND_LIFT]),
+                world([half, -half, crate::iso::GROUND_LIFT]),
+                world([half, half, crate::iso::GROUND_LIFT]),
+                world([-half, half, crate::iso::GROUND_LIFT]),
             ],
             uvs,
             [r, g, b, 1.0],
@@ -268,7 +265,7 @@ fn run(
         for ray in sign.look.rays() {
             let corner = |x: f32, y: f32| {
                 let [x, y] = opensacred_rules::particles::flat_turn([x, y], ray.angle);
-                world([x, y, GROUND_LIFT])
+                world([x, y, crate::iso::GROUND_LIFT])
             };
             let w = WAR_CRY_RAY_HALF;
             // The texture's `v` 1 at the inner end, 0 at the outer.

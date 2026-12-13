@@ -1985,6 +1985,8 @@ fn a_chain_lightnings_bolt_bulges_between_its_ends_and_its_impact_draws_its_spar
         impact.update(0.025);
         free.update(0.025, &[ChainImpact::layer()]);
     }
+    // Whole until 0.4 s.
+    assert_eq!(impact.fade, 1.0);
     let reach = |sparks: &System| {
         sparks
             .particles
@@ -1996,7 +1998,7 @@ fn a_chain_lightnings_bolt_bulges_between_its_ends_and_its_impact_draws_its_spar
     for _ in 0..16 {
         impact.update(0.025);
     }
-    assert!(impact.done());
+    assert!(impact.done() && impact.fade == 0.0);
     assert_eq!(
         ChainImpact::ramp().at(255.0),
         [127.0 / 255.0, 127.0 / 255.0, 1.0, 0.0]
@@ -4640,9 +4642,13 @@ fn a_demon_fire_grows_bursts_its_rays_while_it_strikes_and_shrinks() {
     assert!((240..=251).contains(&fire.system.particles.len()));
     let [(inner, _), (outer, _)] = fire.spheres();
     assert!(inner < outer && inner > 0.1);
+    // Its ball 45 over its point, wobbling by `3 sin(1.17 t)`.
+    let [x, y, z] = fire.centre();
+    assert!(x == 0.0 && y == 0.0 && (z - 47.762).abs() < 1e-3, "{z}");
     for _ in 0..90 {
         fire.update(1.0 / 30.0, &mut dice);
     }
+    assert!((fire.centre()[2] - 42.002).abs() < 1e-3);
     // Past its strikes: shrinking, no more rays made.
     assert!((fire.growth() - 0.5).abs() < 1e-2);
     assert!(fire.system.particles.len() < 240 && !fire.done());

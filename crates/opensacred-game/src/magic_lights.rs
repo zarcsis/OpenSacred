@@ -16,7 +16,7 @@ use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
 /// The bone the ball keeps to (bone 20).
-const HEAD: [&str; 1] = ["Bip01 Head"];
+const HEAD: [&str; 1] = [crate::making::HEAD];
 
 /// A light's object to give its look: the radius of its light and its bearer
 /// (`spells::strikes_about`).

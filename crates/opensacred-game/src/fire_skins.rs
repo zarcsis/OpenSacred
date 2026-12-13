@@ -21,10 +21,6 @@ use crate::fx::{
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
-/// How far over the ground the glow lies, in world units, so that the ground's own faces do not
-/// cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// An object to give its look (`spells`): a fire skin, a hero's or a creature's, on its bearer,
 /// or a flame of the fire spiral, a hero's or a creature's.
 #[derive(Component, Clone, Copy)]
@@ -361,7 +357,7 @@ fn burn(
                 let s = iso::MODEL_SCALE;
                 let (across, down) = iso::fx_axes();
                 let half = particles::FIRE_SKIN_GLOW_HALF * s;
-                let ground = skin.place + Vec3::Y * GROUND_LIFT;
+                let ground = skin.place + Vec3::Y * crate::iso::GROUND_LIFT;
                 glow.push_corners(
                     [
                         ground + (-across - down) * half,

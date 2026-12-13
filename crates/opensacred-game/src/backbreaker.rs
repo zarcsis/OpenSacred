@@ -21,7 +21,7 @@ use crate::terrain::{Heights, Level};
 
 /// The target's bone that hangs from its taker's hand, and the taker's bone that holds it
 /// (`0x502E3F`, `0x502ED0`).
-const HANGS_BY: [&str; 1] = ["Bip01 Neck"];
+const HANGS_BY: [&str; 1] = [crate::making::NECK];
 const CARRIED_AT: [&str; 1] = ["Bip01 R Hand"];
 /// The bone whose point the target is let go at (`0x44CA30`).
 pub(crate) const LET_GO_AT: [&str; 1] = ["Bip01 R Hand"];

@@ -935,6 +935,12 @@ pub(crate) fn aim(
     }
 }
 
+/// The head's bone of the models' skeletons, at which the effects about a head stand.
+pub(crate) const HEAD: &str = "Bip01 Head";
+/// The neck's bone of the models' skeletons, the bone of kind 3 of the table at `0x8E7200`, at
+/// which the effects about a creature's neck stand.
+pub(crate) const NECK: &str = "Bip01 Neck";
+
 /// The worn items' models (`npcs::WornBy`), whose nodes of their wearers' bones' names keep their
 /// rest pose under their wearers, their skinned meshes following the wearers' bones (#2030).
 pub(crate) type Worn<'w, 's> = Query<'w, 's, (), With<crate::npcs::WornBy>>;
@@ -2218,7 +2224,7 @@ fn make(
                 // #2827).
                 arts.start(making.art);
                 if let Some(record) = arts.tables.weapon_arts.iter().find(|a| a.id == making.art) {
-                    let neck = bone(hero, &[crate::arrows::NECK], &children, (&bones, &worn))
+                    let neck = bone(hero, &[NECK], &children, (&bones, &worn))
                         .unwrap_or(here + Vec3::Y * 100.0);
                     crate::spells::kiss(
                         &mut commands,

@@ -83,8 +83,6 @@ const LINE_HALF: f32 = 0.7;
 /// The ball's ground glow's blue (`0xFF4040FF`) and its glow's height over it.
 const BLUE: [f32; 4] = [64.0 / 255.0, 64.0 / 255.0, 1.0, 1.0];
 const GLOW_UP: f32 = 15.0;
-/// How far over the ground the flat quads lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
 /// The hero's bat takes a hero within 16 cells of it (`0x5ABD80`).
 const REACH_CELLS: i32 = 16;
 /// The seed of the ball's `rand()` (**estimate**: any).
@@ -361,11 +359,15 @@ fn draw(
         let wait = flying.ball.wait;
         let r = (1.0 - wait) * (7.0 * (4.0 * t).cos() + 35.0);
         let mut ground = Quads::default();
-        ground.push_corners(flat(2.0 * r, 0.0, GROUND_LIFT), uvs, BLUE);
+        ground.push_corners(flat(2.0 * r, 0.0, crate::iso::GROUND_LIFT), uvs, BLUE);
         let mut rings = Quads::default();
         if !flying.ball.flying {
             for (size, turn) in [(100.0, -1.7), (90.0, -1.3)] {
-                rings.push_corners(flat(size * wait * wait, turn * t, GROUND_LIFT), uvs, LILAC);
+                rings.push_corners(
+                    flat(size * wait * wait, turn * t, crate::iso::GROUND_LIFT),
+                    uvs,
+                    LILAC,
+                );
             }
         }
         let mut glow = Quads::default();

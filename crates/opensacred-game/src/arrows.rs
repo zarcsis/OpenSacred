@@ -40,8 +40,7 @@ use crate::{ai, iso, models, paths};
 /// The bones an arrow leaves from and flies toward: the shooter's left hand (`0x44CA30`) and
 /// the target's bone of kind 3, its neck, else its root (the table of bones at `0x8E7200`).
 const HAND: &str = "Bip01 L Hand";
-pub const NECK: &str = "Bip01 Neck";
-const AIM: [&str; 2] = [NECK, "__Root"];
+const AIM: [&str; 2] = [crate::making::NECK, "__Root"];
 /// How high over its feet an arrow leaves a shooter whose model has no left hand, in world
 /// units (**hypothesis**: about a hand's height; docs/decisions/fight.md, "Archers' melee switch
 /// and rearming").
@@ -151,7 +150,7 @@ struct Sticks {
 }
 
 /// The creature's bone whose frame a stuck arrow keeps its place in, else its root (`0x44CB80`).
-const STUCK_AT: [&str; 1] = ["Bip01 Neck"];
+const STUCK_AT: [&str; 1] = [crate::making::NECK];
 
 /// The kind of an arrow's projectile (`opensacred_rules::arrows::projectile`), by which its model
 /// and texture are found (`npcs::Npcs::arrow`), flying or stuck.
@@ -661,7 +660,7 @@ fn loose(
                 .and_then(|_| nearest.hostiles.get(usize::try_from(i).ok()?))
                 .and_then(|&foe| {
                     let place = places.get(foe).ok()?.translation();
-                    Some(bone(foe, NECK).unwrap_or(place))
+                    Some(bone(foe, crate::making::NECK).unwrap_or(place))
                 });
             let flight = match aimed {
                 Some(at) => arrows::Arrow::new(point(from), point(at), frame()),

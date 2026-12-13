@@ -15,10 +15,6 @@ use crate::fx::{Effect, Quads, empty, particle_material, particle_texture};
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the lowest disc lies, in world units, so that the ground's own faces
-/// do not cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A choir's object to give its look: the size of the creature it holds and its seconds
 /// (`spells`).
 #[derive(Component)]
@@ -210,7 +206,7 @@ fn sing(
         }
         let mut discs = Quads::default();
         for (height, half) in look.choir.discs() {
-            let lift = Vec3::Y * (height * s + GROUND_LIFT);
+            let lift = Vec3::Y * (height * s + crate::iso::GROUND_LIFT);
             let half = half * s;
             discs.push_corners(
                 [

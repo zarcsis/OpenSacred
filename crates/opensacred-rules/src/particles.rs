@@ -298,6 +298,19 @@ pub fn rolled_colour(colour: [f32; 3], spread: [f32; 3], dice: &mut impl Dice) -
     [16, 8, 0].map(|shift| f32::from(u8::try_from((word >> shift) & 0xFF).unwrap_or(0)) / 255.0)
 }
 
+/// A wandering system's heading `heading` turned by its turn `turn`, in radians a second, over
+/// `dt` seconds (the update's flag `0x8000`, `0x5A8885`).
+pub fn wandered([x, y]: [f32; 2], turn: f32, dt: f32) -> [f32; 2] {
+    let (sin, cos) = (turn * dt).sin_cos();
+    [x * cos - y * sin, y * cos + x * sin]
+}
+
+/// A wandering system's heading and turn as it turns back from a cell that it may not cross:
+/// its heading `heading` reversed, and a new turn of `0.2 r`.
+pub fn bounced(heading: [f32; 2], dice: &mut impl Dice) -> ([f32; 2], f32) {
+    (heading.map(|v| -v), 0.2 * unit(dice))
+}
+
 /// A system's particles, its clock, when it last emitted (0 before its first emission), and the
 /// detail's factor of its intervals ([`interval_factor`]). Its particles lie in the order of their
 /// births, the dead dropped and the new appended (docs/decisions/drawing.md, "A system's particles
@@ -3162,10 +3175,13 @@ pub fn blast_ring(t: f32, reach: f32) -> Option<(f32, f32, [f32; 4])> {
     ring_band(t, reach, [100.0, 100.0, 128.0])
 }
 
+/// How long a ring's band spreads, in seconds of its clock: none from then ([`ring_band`]).
+pub const RING_SPREADS: f32 = 0.75;
+
 /// A ring's band at its clock `t` spreading at `rate` a second, of the bytes `colour` times its
 /// share (`0x763530`).
 fn ring_band(t: f32, rate: f32, colour: [f32; 3]) -> Option<(f32, f32, [f32; 4])> {
-    if !(0.0..0.75).contains(&t) {
+    if !(0.0..RING_SPREADS).contains(&t) {
         return None;
     }
     let share = if t < 0.45 {
@@ -3720,10 +3736,11 @@ impl ChainImpact {
         }
     }
 
-    /// Its sparks' layer (`+0x20AC`): the life −400 a second.
+    /// Its sparks' layer (`+0x20AC`): the life −400 a second, and the pull toward its place.
     pub fn layer() -> Layer {
         Layer {
             life: -400.0,
+            pull: IMPACT_PULL,
             ..Layer::default()
         }
     }
@@ -3746,20 +3763,7 @@ impl ChainImpact {
     /// by the pull, and after 0.4 s its fade falls by 20 a second.
     pub fn update(&mut self, dt: f32) {
         self.clock += dt;
-        self.sparks.update(dt, &[Self::layer()]);
-        for spark in &mut self.sparks.particles {
-            let length = spark
-                .place
-                .iter()
-                .map(|axis| axis * axis)
-                .sum::<f32>()
-                .sqrt();
-            if length >= 1e-7 {
-                for (velocity, axis) in spark.velocity.iter_mut().zip(spark.place) {
-                    *velocity -= dt * IMPACT_PULL * axis / length;
-                }
-            }
-        }
+        self.sparks.update_toward(dt, &[Self::layer()], [0.0; 3]);
         if self.clock > 0.4 {
             self.fade = (self.fade - 20.0 * dt).max(0.0);
         }
@@ -3810,13 +3814,12 @@ pub struct LostSoul {
 
 /// The dryad ghost (1162, `cParticleSystem_dryad_ghost`, its start `0x7BF3A0`, its run `0x7BF1E0`
 /// and its draw `0x7BF2C0`; docs/re/effects.md, "The dryad ghost"), which a sector's fill makes
-/// for its dummy 1249 (`0x480D40`): a lost soul's look with blue dots ([`LostSoul::dryad_ghost`]),
+/// for its dummy ([`crate::undead::DUMMY`], `0x480D40`): a lost soul's look with blue dots ([`LostSoul::dryad_ghost`]),
 /// which flies at 120 a second (`+0x98`), turning by 3 radians a second at most (`+0xE0`), at the
 /// nearest creature hostile to its dummy within a squared 100,000 (`0x600570`), at its bone 3
 /// (`Bip01 Neck`), else hovers 10 over its place (`0x5A7F28`); once a second it strikes every such
 /// creature within its size and theirs (`0x5B17AB`), and it loops `HELF_AHNEN_LOOP` (2058).
 pub const DRYAD_GHOST: u32 = 1162;
-pub const DRYAD_GHOST_DUMMY: u32 = 1249;
 pub const DRYAD_GHOST_SPEED: f32 = 120.0;
 pub const DRYAD_GHOST_TURN: f32 = 3.0;
 pub const DRYAD_GHOST_LOOKS: f32 = 316.2;
@@ -7801,11 +7804,10 @@ impl Sparks {
     }
 }
 
-/// The hit sparks' light, at the striker's place (`+0x9C`).
+/// The light that the starts of the strikes' sparks' classes give their objects (`+0x9C`): a
+/// hit's sparks' at the striker's place, and every 842's, a trampling horse's floops' (the sight
+/// 1077) at the horse while they are drawn and the Gladiator's rings' where they were made.
 pub const SPARKS_LIGHT: f32 = 200.0;
-/// The light of a trampling horse's floops (the object 842 of the sight 1077, its `+0x9C`), at
-/// the horse while they are drawn.
-pub const FLOOPS_LIGHT: f32 = 200.0;
 /// How long the sparks live: their life's rate of −200 a second.
 pub const SPARKS_LIFE: f32 = 255.0 / 200.0;
 
@@ -9008,8 +9010,6 @@ pub const GLAD_RAYS_TEXTURE: &str = "FX_GRADIENT3";
 pub const GLAD_RAYS_SEGMENTS: u16 = 15;
 /// The half side of each of the heroic courage's squares, in the models' units (`0x78ED70`).
 pub const GLAD_RINGS_HALF: f32 = 75.0;
-/// Every 842's light (`+0x9C`).
-pub const GLAD_RINGS_LIGHT: f32 = 200.0;
 /// The heroic courage's ramp's dim blue (32, 32, 128) and its pulse's raise at its peak, (144,
 /// 144, 80) more (the floats 176 at `0x898298` and 208 at `0x898294`).
 const COURAGE_DIM: [f32; 3] = [32.0, 32.0, 128.0];
@@ -10827,9 +10827,9 @@ pub const CURSE_GLOW_HALF: f32 = 30.0;
 pub const CURSE_GLOW_COLOUR: [u8; 3] = [255, 51, 51];
 pub const CURSE_SPLASH_COLOUR: [u8; 3] = [239, 16, 16];
 pub const CURSE_SPLASH_REACH: f32 = 20.0;
-/// How long the curse's drops are born, the event's `+0x30` (the curse's 5 s), and how long it
-/// lives with its last drop's 1.7 s.
-pub const CURSE_EMITS: f32 = 5.0;
+/// How long the curse's drops are born, the event's `+0x30`, which is how long the curse holds
+/// ([`crate::arts::CURSE_SECONDS`]), and how long it lives with its last drop's 1.7 s.
+pub const CURSE_EMITS: f32 = crate::arts::CURSE_SECONDS;
 pub const CURSE_LIFE: f32 = CURSE_EMITS + 255.0 / 150.0;
 const CURSE_COUNT: usize = 250;
 
@@ -17446,6 +17446,9 @@ pub const SPHERE_RADIUS: f32 = 20.0;
 pub const LAVA_FRAMES: u8 = 50;
 pub const DEMON_FIRE_RAYS: &str = "PARTICLE_LINE01";
 const DEMON_FIRE_COUNT: usize = 500;
+/// How high over its point the demon fire's ball hangs but for its wobble, in the models' units
+/// ([`DemonFire::centre`]).
+pub const DEMON_FIRE_HEIGHT: f32 = 45.0;
 
 /// The name of the lava's frame `frame`, 0 to 49.
 pub fn lava_frame_name(frame: u8) -> String {
@@ -17532,7 +17535,11 @@ impl DemonFire {
 
     /// Its ball's centre over its point, in the models' frame (`+0x250C`).
     pub fn centre(&self) -> [f32; 3] {
-        [0.0, 0.0, 45.0 + 3.0 * (1.17 * self.system.clock).sin()]
+        [
+            0.0,
+            0.0,
+            DEMON_FIRE_HEIGHT + 3.0 * (1.17 * self.system.clock).sin(),
+        ]
     }
 
     /// Its growth `g` (`+0x20A8`).

@@ -251,18 +251,15 @@ impl Slave {
         true
     }
 
-    /// Turns its wandering heading by its turn over `dt` seconds (`0x5A8885`).
+    /// Turns its wandering heading by its turn over `dt` seconds ([`crate::particles::wandered`]).
     pub fn wander(&mut self, dt: f32) {
-        let (sin, cos) = (self.turn * dt).sin_cos();
-        let [x, y] = self.heading;
-        self.heading = [x * cos - y * sin, y * cos + x * sin];
+        self.heading = crate::particles::wandered(self.heading, self.turn, dt);
     }
 
-    /// Turns back from a cell that it may not cross while it wanders: its heading reversed, its
-    /// turn `0.2 r`.
+    /// Turns back from a cell that it may not cross while it wanders
+    /// ([`crate::particles::bounced`]).
     pub fn bounce(&mut self, dice: &mut impl Dice) {
-        self.heading = self.heading.map(|v| -v);
-        self.turn = 0.2 * unit(dice);
+        (self.heading, self.turn) = crate::particles::bounced(self.heading, dice);
     }
 
     /// Turns its hunting heading toward `toward` (any length) by at most 3 radians a second over

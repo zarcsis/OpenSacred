@@ -23,10 +23,6 @@ use crate::game::{AppState, Data};
 use crate::terrain::{Heights, Level};
 use crate::{daynight, iso};
 
-/// How far over the ground the glow lies, in world units, so that the ground's own faces do not
-/// cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A purgatory's object that ended at a cell that it may not pass (`spells`, `0x5A7B7F`): its
 /// look goes at once, its flames with it (`0x7CBA10` of 2, its system's `+0x74`'s bit `0x2`).
 #[derive(Message, Clone, Copy, Debug)]
@@ -314,7 +310,7 @@ fn burn(
             let at = |x: f32, y: f32, z: f32| place + (across * x + depth * y + Vec3::Y * z) * s;
             column = crate::holy_lights::column_quads(c, c.alphas, at);
             let half = particles::HELLFIRE_GLOW_HALF * s;
-            let ground = place + Vec3::Y * GROUND_LIFT;
+            let ground = place + Vec3::Y * crate::iso::GROUND_LIFT;
             let [r, g, b] = particles::HELLFIRE_COLOURS[look.kind];
             glow.push_corners(
                 [

@@ -20,7 +20,7 @@ use crate::spawning::Rng;
 use crate::{bolt_looks, daynight, iso};
 
 /// The bone the breath keeps to (the FX event `0x4C`'s bone 20).
-const HEAD: [&str; 1] = ["Bip01 Head"];
+const HEAD: [&str; 1] = [crate::making::HEAD];
 
 /// The fires' dice: the breaths' first fires on the ground and the flames.
 #[derive(Resource)]

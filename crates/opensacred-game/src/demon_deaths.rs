@@ -38,9 +38,7 @@ pub(crate) fn spawn(commands: &mut Commands, body: Entity, at: Vec3) {
 }
 
 /// The head's bone (20), at which it stands (`0x5A55A1`).
-const HEAD: [&str; 1] = ["Bip01 Head"];
-/// The priority of its Direct3D light.
-const PRIORITY: u8 = 2;
+const HEAD: [&str; 1] = [crate::making::HEAD];
 
 /// A death that shows: its system, its glows' and its rays' meshes, and its light.
 #[derive(Component)]
@@ -161,7 +159,11 @@ fn make(
         let light = commands
             .spawn((daynight::Light(0.0), Transform::IDENTITY, ChildOf(entity)))
             .id();
-        commands.spawn(crate::fx_lights::child(DEMON_DEATH_D3D, PRIORITY, entity));
+        commands.spawn(crate::fx_lights::child(
+            DEMON_DEATH_D3D,
+            crate::fx_lights::HIGH,
+            entity,
+        ));
         debug!("demon deaths: {entity} starts");
         commands
             .entity(entity)

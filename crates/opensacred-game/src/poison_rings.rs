@@ -16,10 +16,6 @@ use crate::fx::{Effect, Quads, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
-/// How far over the ground the ring and the twirls lie, in world units, so that the ground's own
-/// faces do not cut them.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A ring: its kind, its clock, its place on the ground, its lamp, and its parts' meshes, the
 /// ring's and the twirls'.
 #[derive(Component)]
@@ -250,7 +246,7 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         }
-        let ground = ring.place + Vec3::Y * GROUND_LIFT;
+        let ground = ring.place + Vec3::Y * crate::iso::GROUND_LIFT;
         let mut band = Quads::default();
         let band_at = match ring.kind {
             Kind::Poison => poison_ring(ring.clock),

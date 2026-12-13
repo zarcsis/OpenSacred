@@ -22,10 +22,6 @@ use crate::game::{AppState, Data};
 use crate::npcs::Retexture;
 use crate::{daynight, iso, models, npcs};
 
-/// How far over the ground the glow lies, in world units, so that the ground's own faces do not
-/// cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// An object of the ring of frost to give its look, for its seconds (`spells`).
 #[derive(Component)]
 pub(crate) struct Look(pub f32);
@@ -270,7 +266,7 @@ fn run(
             }
         }
         let half = particles::ICE_GLOW_HALVES[usize::from(!striking)] * s;
-        let ground = Vec3::Y * GROUND_LIFT;
+        let ground = Vec3::Y * crate::iso::GROUND_LIFT;
         quads[4].push_corners(
             [
                 ground + (-across - depth) * half,

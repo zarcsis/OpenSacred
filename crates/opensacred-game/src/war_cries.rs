@@ -25,8 +25,6 @@ use crate::spawning::Rng;
 
 /// The war cry, whose start makes its look.
 const WAR_CRY: u16 = 1089;
-/// How far over the ground the glow lies, in the models' units, clear of its triangles.
-const GROUND_LIFT: f32 = 0.5;
 
 /// The cries' model, relative to the asset directory, the ghosts' texture, and the glow's and the
 /// sparks' materials, found at the first cry.
@@ -323,10 +321,10 @@ fn run(
         let mut glow = Quads::default();
         glow.push_corners(
             [
-                world([-half, -half, GROUND_LIFT]),
-                world([half, -half, GROUND_LIFT]),
-                world([half, half, GROUND_LIFT]),
-                world([-half, half, GROUND_LIFT]),
+                world([-half, -half, crate::iso::GROUND_LIFT]),
+                world([half, -half, crate::iso::GROUND_LIFT]),
+                world([half, half, crate::iso::GROUND_LIFT]),
+                world([-half, half, crate::iso::GROUND_LIFT]),
             ],
             [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
             [r, g, b, 1.0],

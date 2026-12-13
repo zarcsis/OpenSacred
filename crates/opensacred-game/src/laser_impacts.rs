@@ -20,9 +20,7 @@ pub struct Impact {
 }
 
 /// The neck's bone (3), else the root.
-const NECK: [&str; 1] = ["Bip01 Neck"];
-/// The priority of its Direct3D light (`0x7A6510`).
-const PRIORITY: u8 = 2;
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// The impacts' dice (`rand()`).
 #[derive(Resource)]
@@ -56,7 +54,7 @@ fn burst(
         let sparks = crate::puffs::spawn(&mut commands, laser_impact(&mut dice.0), point, None);
         commands.spawn(crate::fx_lights::light(
             LASER_IMPACT_D3D,
-            PRIORITY,
+            crate::fx_lights::HIGH,
             point,
             sparks,
             (None, Vec3::ZERO),

@@ -26,9 +26,6 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::models::{self as model_looks, Anchors, ModelMaterial, Pass, in_order};
 
-/// How far over the ground the glow lies, in the models' units, clear of its triangles.
-const GROUND_LIFT: f32 = 0.5;
-
 /// How much later in the objects' layer the added pass's copies sort than the lit pass's meshes
 /// they copy, in world units along the line of sight: two steps of the order's float there
 /// (`blended::Layer::bias`), so that each copy draws over its mesh rather than tie with it in
@@ -372,10 +369,10 @@ fn run(
         for _ in 0..2 {
             glow.push_corners(
                 [
-                    world([-half, -half, GROUND_LIFT]),
-                    world([half, -half, GROUND_LIFT]),
-                    world([half, half, GROUND_LIFT]),
-                    world([-half, half, GROUND_LIFT]),
+                    world([-half, -half, crate::iso::GROUND_LIFT]),
+                    world([half, -half, crate::iso::GROUND_LIFT]),
+                    world([half, half, crate::iso::GROUND_LIFT]),
+                    world([-half, half, crate::iso::GROUND_LIFT]),
                 ],
                 [Vec2::ZERO, Vec2::X, Vec2::ONE, Vec2::Y],
                 [r, g, b, 1.0],

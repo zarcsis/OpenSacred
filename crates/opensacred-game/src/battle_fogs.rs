@@ -224,7 +224,7 @@ fn drift(
         if puffs.puffs.clock < puffs.seconds {
             puffs
                 .puffs
-                .emit(&fog.blocks, &fog.layers, fog.count, &mut puffs.dice);
+                .emit(&fog.blocks, &layers, fog.count, &mut puffs.dice);
         } else if puffs.puffs.particles.is_empty() {
             commands.entity(entity).despawn();
             continue;

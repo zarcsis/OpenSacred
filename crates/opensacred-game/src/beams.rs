@@ -49,7 +49,7 @@ pub(crate) static BONES: [&str; 50] = [
     "__Root",
     "Bip01 L Hand",
     "Bip01 R Hand",
-    "Bip01 Neck",
+    crate::making::NECK,
     "horse_saddle",
     "bip01_particle01",
     "Bip01 L Thigh",
@@ -66,7 +66,7 @@ pub(crate) static BONES: [&str; 50] = [
     "weapon_fx03",
     "weapon_gl01",
     "weapon_gm01",
-    "Bip01 Head",
+    crate::making::HEAD,
     "Bip01 L Finger3",
     "Bip01 R Finger3",
     "Bip01 Spine3",
@@ -84,7 +84,7 @@ pub(crate) static BONES: [&str; 50] = [
     "fx_streak10",
     "Bip01 R Foot",
     "Bip01 L Foot",
-    "Bip01 Head",
+    crate::making::HEAD,
     "horse_bone",
     "Bip01",
     "Head_02",
@@ -112,7 +112,7 @@ impl End {
 
     /// A creature's neck, else its root (`0x44CBB0` of the bone 3).
     pub(crate) fn neck(of: Entity) -> Self {
-        Self::Bone(of, &[crate::arrows::NECK], 0.0)
+        Self::Bone(of, &[crate::making::NECK], 0.0)
     }
 }
 

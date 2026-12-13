@@ -19,8 +19,8 @@
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{
-    DRYAD_GHOST_BEAT, DRYAD_GHOST_DUMMY, DRYAD_GHOST_HOVER, DRYAD_GHOST_LOOKS, DRYAD_GHOST_LOOP,
-    DRYAD_GHOST_SIZE, DRYAD_GHOST_SPEED, DRYAD_GHOST_TURN,
+    DRYAD_GHOST_BEAT, DRYAD_GHOST_HOVER, DRYAD_GHOST_LOOKS, DRYAD_GHOST_LOOP, DRYAD_GHOST_SIZE,
+    DRYAD_GHOST_SPEED, DRYAD_GHOST_TURN,
 };
 
 use crate::crowd::InTheWay;
@@ -33,7 +33,7 @@ use crate::terrain::{Heights, Level};
 use crate::{ai, arrows, iso};
 
 /// The bones a ghost aims at, the first its target has (`0x44CBB0` of 1: the bones 3 and 0).
-const AIM: [&str; 2] = ["Bip01 Neck", "__Root"];
+const AIM: [&str; 2] = [crate::making::NECK, "__Root"];
 
 /// A ghost's dummy (1249), which draws nothing and which the pointer picks at its ghost's place
 /// while it lives (`0x44CF20`; docs/re/effects.md, "The dryad ghost").
@@ -136,7 +136,7 @@ fn make(
     >,
 ) {
     for (dummy, mut mind, place, way, resumed) in &mut dummies {
-        if mind.thinks.creature != DRYAD_GHOST_DUMMY {
+        if mind.thinks.creature != opensacred_rules::undead::DUMMY {
             continue;
         }
         mind.thinks.flags &= !MAKERS_FLAGS;
@@ -424,7 +424,7 @@ mod tests {
                 (false, false),
                 None,
                 [10.0, 20.0],
-                (DRYAD_GHOST_DUMMY, 10),
+                (opensacred_rules::undead::DUMMY, 10),
             )
         };
         let mut saved = App::new();

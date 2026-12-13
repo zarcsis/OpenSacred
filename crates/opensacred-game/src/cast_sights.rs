@@ -319,11 +319,12 @@ fn start(
         let Ok(place) = places.get(sights.caster) else {
             continue;
         };
-        // The creature's `+0x3E6` over 100, its clips' rate.
-        let rate = combats
-            .get(sights.caster)
-            .map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast)
-            / 100.0;
+        // The creature's `+0x3E6`, its clips' rate.
+        let rate = opensacred_rules::arts::cast_rate(
+            combats
+                .get(sights.caster)
+                .map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+        );
         for (bone, style) in particles::ritual_sights(sights.code) {
             make(
                 &mut commands,

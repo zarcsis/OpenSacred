@@ -24,9 +24,6 @@ use crate::making::Making;
 /// `HELF_VERWANDLUNG_CAST`, which plays at the ring's objects of [`CHANGELING_RING_SOUNDED`] as
 /// they are made (`0x5201A9`–`0x5201DE`).
 const RING_SOUND: u32 = 2063;
-/// How far over the ground the pool lies, in world units (docs/decisions/drawing.md, "Small
-/// fire's burnt ground lifted").
-const GROUND_LIFT: f32 = 0.5;
 /// The seed of the columns' `rand()` (**estimate**: any).
 const SEED: usize = 0x888;
 
@@ -202,7 +199,7 @@ fn run(
     let dt = time.delta_secs().min(0.1);
     let s = iso::MODEL_SCALE;
     let (across, down) = iso::fx_axes();
-    let lift = Vec3::Y * GROUND_LIFT;
+    let lift = Vec3::Y * crate::iso::GROUND_LIFT;
     for (entity, mut shown) in &mut shown {
         let shown = &mut *shown;
         shown.column.update(dt, &mut shown.dice);

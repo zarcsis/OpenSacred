@@ -539,7 +539,7 @@ fn glow(
             let before = look.before.unwrap_or(look.place);
             look.system.emit_along(
                 &fire.blocks,
-                &fire.layers,
+                &layers,
                 fire.count,
                 (models(before), models(look.place)),
                 dt,

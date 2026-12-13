@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
-use opensacred_rules::arts::{DWARF_ATTACKE, DWARF_HARDHIT, DWARF_RUNDUM};
+use opensacred_rules::arts::dwarf_gun_art;
 use opensacred_rules::particles::{
     self, GUNFIRE_LIFE, GUNFIRE_LIGHT, GUNFIRE_LIGHT_AHEAD, gunfire_quads, gunfire_scale,
 };
@@ -34,7 +34,7 @@ use crate::sfx::Gunfire;
 
 /// The guns' muzzles' bone (48) and the struck creatures' neck (3).
 const MUZZLE: [&str; 1] = ["Canon_fx01"];
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// The flash's Direct3D light (`0x7C3AC0`): white.
 const WHITE: [f32; 3] = [1.0; 3];
@@ -316,7 +316,7 @@ fn impact(
     let gun = hero.is_some_and(|hero| hero.armed.gun);
     let shots = sparks
         .read()
-        .filter(|spark| gun && matches!(spark.art, DWARF_RUNDUM | DWARF_HARDHIT | DWARF_ATTACKE))
+        .filter(|spark| gun && dwarf_gun_art(spark.art))
         .filter_map(|spark| {
             let (_, axis) = muzzle(spark.by, &children, (&bones, &worn))?;
             Some((spark.on, axis))

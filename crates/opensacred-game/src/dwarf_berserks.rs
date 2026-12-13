@@ -22,9 +22,6 @@ use crate::models as model_looks;
 use crate::spawning::Rng;
 use crate::{daynight, iso};
 
-/// The bone whose height the ribbons stand at (the system's point 0, `+0x72` 20).
-const HEAD: &str = "Bip01 Head";
-
 /// The berserks' model, relative to the asset directory, and their ribbons' material, found at
 /// the first berserk.
 #[derive(Resource, Default)]
@@ -299,8 +296,13 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
-        let head = crate::making::bone(berserk.bearer, &[HEAD], &children, (&bones, &worn))
-            .map_or(root.y, |head| head.y);
+        let head = crate::making::bone(
+            berserk.bearer,
+            &[crate::making::HEAD],
+            &children,
+            (&bones, &worn),
+        )
+        .map_or(root.y, |head| head.y);
         let origin = Vec3::new(root.x, head, root.z);
         transform.translation = origin;
         // Its clip's points in the model's frame, the model standing at the origin unscaled.

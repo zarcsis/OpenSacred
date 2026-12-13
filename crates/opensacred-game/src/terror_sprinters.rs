@@ -19,8 +19,6 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
 
-/// How far over the ground the circle and the ring lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
 /// The runes' black (`0xFF000000`).
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 /// How much nearer the camera the runes' meshes lie than the circle's, in world units.
@@ -161,7 +159,7 @@ fn make(
 pub(crate) fn flat(half: f32, turn: f32) -> [Vec3; 4] {
     let corner = |x: f32, y: f32| {
         let [x, y] = opensacred_rules::particles::flat_turn([x, y], turn);
-        world([x, y, 0.0]) * half + Vec3::Y * GROUND_LIFT
+        world([x, y, 0.0]) * half + Vec3::Y * crate::iso::GROUND_LIFT
     };
     [
         corner(-1.0, -1.0),
@@ -217,7 +215,7 @@ fn run(
             };
             if let Some(quads) = runes.get_mut(rune) {
                 quads.push_corners(
-                    corners.map(|[x, y]| world([x, y, 0.0]) + Vec3::Y * GROUND_LIFT),
+                    corners.map(|[x, y]| world([x, y, 0.0]) + Vec3::Y * crate::iso::GROUND_LIFT),
                     [Vec2::Y, Vec2::ZERO, Vec2::X, Vec2::ONE],
                     BLACK,
                 );
@@ -258,7 +256,10 @@ mod tests {
     fn a_flat_square_lies_over_the_ground_turned_about_its_middle() {
         let s = iso::MODEL_SCALE;
         let [a, b, c, _] = flat(40.0, 0.0);
-        assert!((a.y - GROUND_LIFT).abs() < 1e-6 && (c.y - GROUND_LIFT).abs() < 1e-6);
+        assert!(
+            (a.y - crate::iso::GROUND_LIFT).abs() < 1e-6
+                && (c.y - crate::iso::GROUND_LIFT).abs() < 1e-6
+        );
         assert!(((b - a).length() - 80.0 * s).abs() < 1e-3);
         assert!(((a + c) / 2.0).xz().length() < 1e-4);
         // A quarter turn takes each corner to the one before it, the frame's `x` toward its `−y`.
