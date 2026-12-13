@@ -2063,8 +2063,8 @@ impl Host for Recorder<'_> {
                 }
             }
             "set_timer" => {
-                // Its id the last `0B`; a record without its time, `38`, makes none (the
-                // client's carries whatever its stack held, docs/re/netscript.md).
+                // Its id the last `0B` and its time the last `38`; a record without its time
+                // makes none, as the client's (`0x4982D0`).
                 if let (Some(function), Some(&id), Some(&time)) = (
                     tags.texts("_01").first(),
                     tags.numbers("_0B").last(),

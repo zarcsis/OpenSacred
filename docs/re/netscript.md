@@ -699,7 +699,8 @@ Read 2026-10-25 (#356, a second pass of a subagent of the session, on the Luau o
   It tests none of the quest's flags, so a line still goes into the log of a quest finished or lost, and nowhere for a quest never entered, whose entry its entering makes (`0x46C160`); an eleventh line is dropped.
   The text may come as `0x16`, `0x1D` or `0x1E` too, and the quest and the line as a pair `0x04`; no text, a quest or a line below 0, does nothing; a second title takes the first's place (read 2026-10-30, #1560).
 - `SetQuestInfo` (87, `0x4A6EA0`) sets the chapter (`+0x16C`) of the entry of the running function's quest (the manager's `+0x18`) to its last `0x0B`, which the quest book's bookmarks follow (docs/re/questbook.md); a quest's entry takes the chapter of the player's newest main quest's entry as it is made (`0x46C160`), and its `+0xC` bit 0, which no save keeps (read 2026-10-30, #1560).
-- `SetTimer` keeps the last `0x0B` as the id and `0x38` as the time, neither set before the tags are read (`0x4982D0`), so a record without `0x38` carries whatever time the stack held.
+- `SetTimer` keeps the last `0x0B` as the id and the last `0x38` as the time, which start at −1 and 0 before its tags are read (`0x4982D0`, at `0x49830A` and `0x498315`), and sets no timer where its name is empty, its id below 0 or its time not above 0 (`0x49839A`–`0x4983BB`): a record without `0x38` sets none.
+  The name's first byte starts as the character `0` (`0x49831C`), so that a record without `01` would pass that test, named by that character and what the stack held after it.
 
 ### Moorbrook
 
@@ -728,7 +729,7 @@ Read 2026-10-25 (#356, a second pass of a subagent of the session, on the Luau o
   The same in all 20 trees.
 - **1401 (Ancarian Snow)**: `QIS_OnEnter1401` sets `zeit1401` (the id 1401) for 1,440 minutes, whose one record writes `NQ_Log_Qend`, and only `OMO1401tgilde1401` deletes it: the trigger `tgilde1401` with `0x40` naming 17180, the hero entering the area with him among its followers.
   So a day after the start without that, the log says the quest is completed while it stays open, with no bit, reward or `ExitQuest`; the follower's death (`tot1401`) writes the failure line and leaves the timer running (#941).
-  `tot1401`'s `SetTimer` (`hinterhalt1401`) carries two `0x0B`s, 1401 and 4320, and no `0x38`: the id 4320 with a time never set, where 4320 meant as the time, which would have replaced `zeit1401` at his death, is a **hypothesis**.
+  `tot1401`'s `SetTimer` (`hinterhalt1401`) carries two `0x0B`s, 1401 and 4320, and no `0x38`, so that it sets no timer and his death brings no ambush; that 4320 was meant as the time, the record then replacing `zeit1401`, of the id 1401, with `hinterhalt1401`'s ambush at the hero three days on, is a **hypothesis**.
   The same in the 11 trees.
 - **1001 (Captain Pigface)**: `QIS_OnEnter1001` writes `R10NQ01_Log_Qziel01`, the line of the kill, and points the compass at the target 17041 where bit 20 of `1001` is clear (`0x4A`), as it is while the target's item 6046 is not taken (`take1001` sets it): a quest taken the usual way logs the kill at once while the target lives, and one triggered by the item's taking gets no line of the kill (#942).
   The same in the 11 trees.
