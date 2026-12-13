@@ -770,35 +770,18 @@ impl Entered {
     }
 }
 
-/// The places of a sector's 3 × 3 in the order that a walk takes them (`0x6263B0`; docs/02 §5.1):
-/// the eight neighbours, then the centre.
-const PLACES: [(i32, i32); 9] = [
-    (-1, -1),
-    (0, -1),
-    (1, -1),
-    (1, 0),
-    (1, 1),
-    (0, 1),
-    (-1, 1),
-    (-1, 0),
-    (0, 0),
-];
-
 /// Whether the walk of the 3 × 3 from about the sector `from` to about `to` has a sector enter
-/// before one leaves (`0x6263B0`'s second pass): at each place in turn the new 3 × 3's sector
-/// there enters where the old did not hold it, then the old one's leaves where the new does not;
-/// none where no sector enters or leaves.
+/// before one leaves (`0x6263B0`'s second pass), none where it does not move. The pass takes the
+/// places in the order of a sector's neighbours (docs/02 §5.1), (x − 1, y − 1) first, where the
+/// new 3 × 3's sector enters unless the old holds it, and else the old one's leaves, which it
+/// then always does: so a walk enters first unless it moves by 0 to 2 sectors along both axes.
 pub fn enters_first(from: (i32, i32), to: (i32, i32)) -> Option<bool> {
-    let near = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 1;
-    PLACES.iter().find_map(|&(dx, dy)| {
-        if !near((to.0 + dx, to.1 + dy), from) {
-            Some(true)
-        } else if !near((from.0 + dx, from.1 + dy), to) {
-            Some(false)
-        } else {
-            None
-        }
-    })
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    if (dx, dy) == (0, 0) {
+        return None;
+    }
+    let leaves = (0..=2).contains(&dx) && (0..=2).contains(&dy);
+    Some(!leaves)
 }
 
 /// The entries of the areas' table (`0x61D450`, 256 of 24 bytes) that stand pacified, `+2` above

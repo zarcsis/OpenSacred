@@ -676,7 +676,8 @@ fn a_walk_enters_or_leaves_first_by_its_step() {
             "{step:?}"
         );
     }
-    for step in [(1, 0), (0, 1), (1, 1)] {
+    // These leave first, the last two by the places' order alone, not seen.
+    for step in [(1, 0), (0, 1), (1, 1), (2, 2), (2, 0)] {
         assert_eq!(
             enters_first((55, 31), (55 + step.0, 31 + step.1)),
             Some(false),
