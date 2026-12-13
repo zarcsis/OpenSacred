@@ -1549,6 +1549,18 @@ fn the_regenerations_symbols_turn_their_ways() {
 }
 
 #[test]
+fn the_daemons_attacke_and_charge_spark_as_the_gladiators_and_his_rundum_none() {
+    // The Daemon's `Attacke` 1092 and his charge's landing 1091 make the Gladiator's class's
+    // sparks at the struck one's neck; his `Rundum` 1090 none (docs/re/effects.md, "The hit
+    // sparks").
+    assert_eq!(sparks_of(1092), Some((Sparks::Glad, SparksAt::Neck)));
+    assert_eq!(sparks_of(1091), Some((Sparks::Glad, SparksAt::Neck)));
+    assert_eq!(sparks_of(1090), None);
+    assert!(![1090, 1091, 1092].into_iter().any(sparks_lit_at_struck));
+    assert!(![1090, 1091, 1092].into_iter().any(sparks_if_alive));
+}
+
+#[test]
 fn the_arts_spark_by_their_classes() {
     assert_eq!(sparks_of(1059), Some((Sparks::Glad, SparksAt::Neck)));
     assert_eq!(sparks_of(1072), Some((Sparks::Sera, SparksAt::LeftFoot)));
@@ -3733,6 +3745,232 @@ fn a_fire_rises_and_dies_by_its_layers() {
 }
 
 #[test]
+fn the_smoke_classs_fires_and_smokes_are_its_variants_table() {
+    // The scripts' types by their variants 1 to 13 (docs/re/effects.md, "The fires and smokes").
+    let kinds = [
+        771, 810, 811, 812, 813, 876, 879, 882, 881, 886, 885, 884, 904,
+    ];
+    for (variant, kind) in (1..=13).zip(kinds) {
+        assert_eq!(fire_variant(kind), Some(variant), "{kind}");
+    }
+    assert_eq!(fire_variant(880), None);
+    assert!(fire(0).is_none() && fire(14).is_none());
+    let close = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
+    let grey = |g: f32, a: f32| [g / 255.0, g / 255.0, g / 255.0, a];
+    // The chimneys' smokes 1 to 3 and the lavas' 8 and 9: their life and growth a second, their
+    // buoyancy, size, place's spread, velocity and its spread, spin's spread and interval.
+    type Smoke = (
+        u8,
+        [f32; 2],
+        [f32; 2],
+        [f32; 2],
+        [f32; 3],
+        [f32; 3],
+        f32,
+        f32,
+        f32,
+    );
+    let smokes: [Smoke; 5] = [
+        (
+            1,
+            [-300.0, 10.0],
+            [-50.0, 0.0],
+            [6.0, 2.0],
+            [2.0; 3],
+            [0.0, 0.0, 1.0],
+            0.3,
+            3.0,
+            0.04,
+        ),
+        (
+            2,
+            [-120.0, 10.0],
+            [1.5, 0.0],
+            [5.0, 2.0],
+            [2.0; 3],
+            [0.0, 0.0, 23.0],
+            2.0,
+            3.0,
+            0.1,
+        ),
+        (
+            3,
+            [-75.0, 8.0],
+            [2.0, 0.0],
+            [5.0, 2.0],
+            [2.0; 3],
+            [0.0, 0.0, 30.0],
+            2.0,
+            3.0,
+            0.1,
+        ),
+        (
+            8,
+            [-200.0, 12.0],
+            [-35.0, 5.0],
+            [1.0, 0.75],
+            [5.0, 0.0, 0.0],
+            [0.0; 3],
+            0.4,
+            1.0,
+            0.03,
+        ),
+        (
+            9,
+            [-150.0, 14.0],
+            [-35.0, 5.0],
+            [1.5, 1.0],
+            [20.0, 0.0, 0.0],
+            [0.0; 3],
+            0.5,
+            2.0,
+            0.03,
+        ),
+    ];
+    for (variant, [life, size], buoyancy, sizes, place, velocity, drift, spin, interval) in smokes {
+        let smoke = fire(variant).unwrap();
+        // `SMOKE03`'s 2 × 2 frames, a frame of four at random, laid over by their alpha; the
+        // chimneys' tinted by the light, the lavas' not.
+        assert_eq!(
+            (smoke.texture, smoke.grid, smoke.count, smoke.light),
+            ("particle_smoke03", 2, SMOKE_PARTICLES, 0.0)
+        );
+        assert_eq!(smoke.tinted, variant <= 3, "{variant}");
+        assert_eq!(smoke.blends, [Blend::Over]);
+        let layer = Layer {
+            life,
+            size,
+            ..Layer::default()
+        };
+        assert_eq!(smoke.layers, [layer], "{variant}");
+        let block = Block {
+            buoyancy: spread(buoyancy[0], buoyancy[1]),
+            size: spread(sizes[0], sizes[1]),
+            spin: spread(0.0, spin),
+            velocity: spread(velocity, [drift; 3]),
+            offset: spread([0.0; 3], place),
+            interval,
+            frames: 4,
+            ..Block::default()
+        };
+        assert_eq!(smoke.blocks, [block], "{variant}");
+        // The chimneys' grey of 224, the life their alpha; the lavas' ramp B from the alpha 1.
+        let ramp = &smoke.ramps[0].0;
+        if variant <= 3 {
+            assert!(close(ramp[255], grey(224.0, 1.0)));
+            assert!(close(ramp[0], grey(224.0, 1.0 / 256.0)), "{:?}", ramp[0]);
+        } else {
+            let alpha = if variant == 8 { 0.77 } else { 1.0 };
+            assert!(close(ramp[255], grey(60.0, 1.0)));
+            assert!(close(ramp[145], grey(33.0, alpha)), "{variant}");
+        }
+    }
+    // The fire smokes 4 to 6 and the fires 11 and 12, a flame and a smoke: their lives and
+    // growths a second, the flame's size and the smoke's, the places' spread along x and y, the
+    // velocities' spreads and the light.
+    type Flames = (u8, [f32; 2], [f32; 2], [f32; 4], [f32; 2], [f32; 2], f32);
+    let fires: [Flames; 5] = [
+        (
+            4,
+            [-200.0, -180.0],
+            [15.0, 10.0],
+            [0.5, 0.2, 1.0, 0.5],
+            [4.0, 0.0],
+            [0.2, 0.3],
+            280.0,
+        ),
+        (
+            5,
+            [-150.0, -130.0],
+            [17.5, 10.0],
+            [0.75, 0.35, 2.0, 0.75],
+            [9.0, 0.0],
+            [0.35, 0.4],
+            370.0,
+        ),
+        (
+            6,
+            [-100.0, -80.0],
+            [20.0, 10.0],
+            [1.0, 0.5, 3.0, 1.0],
+            [9.0, 0.0],
+            [0.5, 0.5],
+            530.0,
+        ),
+        (
+            11,
+            [-160.0, -150.0],
+            [10.0, 10.0],
+            [0.75, 0.35, 2.0, 0.75],
+            [7.0, 0.0],
+            [0.35, 0.4],
+            370.0,
+        ),
+        (
+            12,
+            [-100.0, -100.0],
+            [12.0, 12.0],
+            [1.0, 0.5, 3.0, 1.0],
+            [9.0, 0.0],
+            [0.5, 0.5],
+            530.0,
+        ),
+    ];
+    for (variant, lives, growths, [flame, flames, smoke, smokes], [x, y], drifts, light) in fires {
+        let fire = fire(variant).unwrap();
+        // `FIRE03` whole, the flames added by their alpha and the smoke laid over by it, both
+        // untinted.
+        assert_eq!(
+            (fire.texture, fire.grid, fire.count, fire.light, fire.tinted),
+            ("particle_fire03", 1, SMOKE_PARTICLES, light, false)
+        );
+        assert_eq!(fire.blends, [Blend::Add, Blend::Over]);
+        let layer = |k: usize| Layer {
+            life: lives[k],
+            size: growths[k],
+            ..Layer::default()
+        };
+        assert_eq!(fire.layers, [layer(0), layer(1)], "{variant}");
+        let block = |buoyancy: f32, size: Spread<f32>, drift: f32| Block {
+            buoyancy: spread(-35.0, buoyancy),
+            size,
+            velocity: spread([0.0; 3], [drift; 3]),
+            offset: spread([0.0; 3], [x, y, 0.0]),
+            interval: 0.02,
+            ..Block::default()
+        };
+        let blocks = [
+            block(34.0, spread(flame, flames), drifts[0]),
+            block(5.0, spread(smoke, smokes), drifts[1]),
+        ];
+        assert_eq!(fire.blocks, blocks, "{variant}");
+        // Ramp A, the flame: its keys at the entries 255, 233, 204 and 119, to transparent black.
+        let ramp = &fire.ramps[0].0;
+        let c = |r: f32, g: f32, b: f32, a: f32| [r / 255.0, g / 255.0, b / 255.0, a / 255.0];
+        assert!(close(ramp[255], c(254.0, 243.0, 131.0, 90.0)));
+        assert!(close(ramp[233], c(254.0, 80.0, 40.0, 255.0)));
+        assert!(close(ramp[204], c(232.0, 67.0, 20.0, 229.0)));
+        assert!(close(ramp[119], c(0.0, 0.0, 0.0, 139.0)));
+        assert!(ramp[0][3] < 0.005);
+        // The fire smokes' ramp B at their alpha, the fires' ramp C.
+        let ramp = &fire.ramps[1].0;
+        if variant <= 6 {
+            let alpha = [0.5, 0.77, 1.0][usize::from(variant - 4)];
+            assert!(close(ramp[255], grey(60.0, 0.0)));
+            assert!(close(ramp[145], grey(33.0, alpha)), "{variant}");
+            assert!(close(ramp[0], grey(33.0 / 146.0, alpha / 146.0)));
+        } else {
+            assert!(close(ramp[255], grey(159.0, 0.0)));
+            assert!(close(ramp[145], grey(133.0, 80.0 / 255.0)));
+            assert!(close(
+                ramp[0],
+                grey(133.0 - 33.0 * 145.0 / 146.0, 80.0 / 255.0 / 146.0)
+            ));
+        }
+    }
+}
+
+#[test]
 fn a_magic_fire_burns_three_layers_each_of_its_frame_by_their_rates() {
     let fire = fire(fire_variant(904).unwrap()).unwrap();
     assert_eq!((fire.layers.len(), fire.grid, fire.light), (3, 2, 230.0));
@@ -5306,6 +5544,27 @@ fn a_stargate_grows_ripples_and_changes_its_picture() {
 }
 
 #[test]
+fn a_grown_stargates_whirls_turn_at_their_rates_from_a_quarter() {
+    // Its whirls start at π/4 and, grown whole, turn by 0.3 and 0.4 a second, the blended one
+    // and the added one (docs/re/effects.md, "The stargates").
+    let mut dice = Rng::of(14, 14, 802);
+    let mut gate = Stargate::new(&mut dice);
+    assert_eq!(gate.turns, [std::f32::consts::FRAC_PI_4; 2]);
+    // Grown whole by 2 s.
+    for _ in 0..21 {
+        gate.update(0.1, &mut dice);
+    }
+    assert_eq!(gate.scale(), 1.0);
+    let before = gate.turns;
+    gate.update(0.5, &mut dice);
+    let turned = [0, 1].map(|k| gate.turns[k] - before[k]);
+    assert!(
+        (turned[0] - 0.15).abs() < 1e-5 && (turned[1] - 0.2).abs() < 1e-5,
+        "{turned:?}"
+    );
+}
+
+#[test]
 fn the_dwarves_magic_twinkles_and_rises() {
     let mut dice = Rng::of(14, 14, 832);
     let mut yellow = DwarfMagic::new(1);
@@ -5731,6 +5990,83 @@ fn a_cast_sights_layers_blocks_glows_and_twirls_are_their_styles() {
         (a - 60.0).abs() < 1e-4 && (b - 52.5).abs() < 1e-4,
         "{halves:?}"
     );
+}
+
+#[test]
+fn a_cast_sights_times_textures_and_blends_are_their_styles() {
+    // The clock's times from which and to which each style shows, 23 none (docs/re/effects.md,
+    // "The casts' sights").
+    let times: Vec<(f32, f32)> = (0..25)
+        .map(|style| CastSight::new(style, 1.0).times())
+        .collect();
+    let expected = [
+        (1.0, 4.0),
+        (0.7, 2.3),
+        (0.5, 1.2),
+        (0.5, 2.0),
+        (0.3, 3.5),
+        (1.0, 2.9),
+        (0.7, 2.9),
+        (2.0, 3.5),
+        (4.2, 8.0),
+        (0.1, 1.0),
+        (0.5, 2.3),
+        (1.0, 2.9),
+        (0.1, 1.0),
+        (0.5, 2.5),
+        (0.2, 1.7),
+        (0.2, 1.7),
+        (0.2, 1.7),
+        (0.2, 2.8),
+        (0.2, 2.8),
+        (0.2, 2.8),
+        (0.2, 2.8),
+        (0.7, 1.7),
+        (1.8, 10.0),
+        (0.0, 0.0),
+        (4.2, 8.0),
+    ];
+    assert_eq!(times, expected);
+    // Their particles' textures: `SPARK06` of 0 to 4, 14, 15 and 17 to 21, `GLOW03` of 5 to 9,
+    // 12 and 24, `SPARK08` of 11 and `GLOW01` of 16.
+    let textures = [
+        (
+            "PARTICLE_SPARK06",
+            &[0, 1, 2, 3, 4, 14, 15, 17, 18, 19, 20, 21][..],
+        ),
+        ("PARTICLE_GLOW03", &[5, 6, 7, 8, 9, 12, 24][..]),
+        ("PARTICLE_SPARK08", &[11][..]),
+        ("PARTICLE_GLOW01", &[16][..]),
+    ];
+    for (texture, styles) in textures {
+        for &style in styles {
+            assert_eq!(cast_texture(style), texture, "{style}");
+        }
+    }
+    // All added whole but 16's dark puffs, laid over by their alpha; 11's sparks alone turned.
+    for style in 0..25 {
+        let blend = if style == 16 {
+            (Blend::Over, false)
+        } else {
+            (Blend::Whole, style == 11)
+        };
+        assert_eq!(cast_blend(style), blend, "{style}");
+    }
+    // The style 22's twirls show only within its times, its other styles' never.
+    let mut twirl = CastSight::new(22, 1.0);
+    for clock in [0.0, 1.8, 10.0, 10.5] {
+        twirl.clock = clock;
+        assert!(twirl.twirls().is_none(), "{clock}");
+    }
+    twirl.clock = 1.8 + 1e-3;
+    let [(a, _), (b, _)] = twirl.twirls().unwrap_or_default();
+    assert!(
+        (a - 80.0).abs() < 1e-3 && (b - 70.0).abs() < 1e-3,
+        "{a} {b}"
+    );
+    let mut other = CastSight::new(13, 1.0);
+    other.clock = 1.0;
+    assert!(other.twirls().is_none());
 }
 
 #[test]
