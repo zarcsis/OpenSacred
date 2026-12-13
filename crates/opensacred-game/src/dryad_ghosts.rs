@@ -5,13 +5,13 @@
 //! it past the creature maker's flags (`+0x1F4`) the hero's look does not wake it: hostile without
 //! the flag 1, it stays idle (`minds`) until struck (`ai`). The ghost rises from the ground and
 //! flies at the nearest creature hostile to the dummy on its floor within about 316, the hero or a
-//! follower, at its neck, turning toward it at 3 radians a second at most, and hovers where it is
-//! without one; it keeps its target on any floor while it lives, lets it go as it dies, and ends
-//! as it is destroyed (`0x5A7DFA`); it turns back from a cell it may not walk on and off the
-//! ground (`0x5A7DBF`). At the end of each run it puts its dummy at its own place (`0x5A9AE0`), so
-//! that the dummy rides with it into the cells and sectors it crosses, neither stepping nor
-//! striking of its own once struck awake. Once a second it strikes
-//! every such creature within its size and theirs (`0x5B17AB`,
+//! follower, at its neck, homing as the lost souls do in the effects' frame ([`flight`]), and
+//! hovers where it is without one; it keeps its target on any floor while it lives, lets it go as
+//! it dies, and ends as it is destroyed (`0x5A7DFA`); it turns back from a cell it may not walk
+//! on and off the ground (`0x5A7DBF`). At the end of each run it puts its dummy at its own place
+//! (`0x5A9AE0`), so that the dummy rides with it into the cells and sectors it crosses, neither
+//! stepping nor striking of its own once struck awake. Once a second it strikes every such
+//! creature within its size and theirs (`0x5B17AB`,
 //! `opensacred_rules::fight::Rules::dryad_ghost_damages`). It looks as a lost soul with blue dots
 //! (`lost_souls`) and loops `HELF_AHNEN_LOOP` (2058); it ends at once with its dummy, destroyed or
 //! dead (`0x5A9B87`, `0x5ABDF0`), and the dummy with the sector it stands in, kept by none
@@ -200,6 +200,19 @@ fn hunt(
     }
 }
 
+/// A ghost's flight of `dt` seconds at `speed` from its world's `heading` toward the world's line
+/// `to`: the lost souls' homing (`0x5A6680` under the flag `0x10000`, [`crate::spells::homing`]),
+/// its speed and its turn of at most [`DRYAD_GHOST_TURN`] a second in the effects' frame. Its new
+/// heading and its step, both the world's.
+fn flight(heading: Vec3, to: Vec3, speed: f32, dt: f32) -> (Vec3, Vec3) {
+    crate::spells::homing(
+        heading,
+        to,
+        |angle| angle.min(DRYAD_GHOST_TURN * dt),
+        speed * dt,
+    )
+}
+
 /// Flies each ghost a frame on and strikes about it (`0x5A6680` under the flag `0x10000`,
 /// `0x5AB490`, `0x5ABD80`), and puts its dummy at its place (`0x5A9AE0`); a ghost whose dummy or
 /// target is destroyed, or whose dummy dies, ends at once, its dots fading after it.
@@ -306,17 +319,8 @@ fn fly(
             Some(aim) => (aim, DRYAD_GHOST_SPEED),
             None => (here + Vec3::Y * DRYAD_GHOST_HOVER * iso::MODEL_SCALE, 0.0),
         };
-        let heading = ghost.heading;
-        let to = (aim - here).normalize_or_zero();
-        let angle = (heading.dot(to) * 0.9999).clamp(-1.0, 1.0).acos();
-        let axis = heading.cross(to).normalize_or_zero();
-        let mut heading = if axis == Vec3::ZERO {
-            heading
-        } else {
-            (Quat::from_axis_angle(axis, angle.min(DRYAD_GHOST_TURN * dt)) * heading)
-                .normalize_or(heading)
-        };
-        let mut next = here + heading * speed * dt;
+        let (mut heading, step) = flight(ghost.heading, aim - here, speed, dt);
+        let mut next = here + step;
         if let Some(heights) = heights.as_deref() {
             // A cell it may not walk on turns it back where it was; the ground turns it up.
             if !heights.walkable_at(crate::paths::cell_of(next.x, next.z), level) {
@@ -411,6 +415,24 @@ mod tests {
         assert_eq!(hunt(Some(dead), exists, lives), Hunt::Seeks);
         assert_eq!(hunt(Some(gone), exists, lives), Hunt::Ends);
         assert_eq!(hunt(None, exists, lives), Hunt::Seeks);
+    }
+
+    #[test]
+    fn a_ghost_flies_the_souls_homing_in_the_effects_frame() {
+        let (right, _) = iso::fx_axes();
+        // A second straight on across the screen: its speed of the frame, about 1.516 times as
+        // many world units.
+        let (heading, step) = flight(right, right * 500.0, DRYAD_GHOST_SPEED, 1.0);
+        let (souls, souls_step) = crate::spells::homing(right, right * 500.0, |a| a, 120.0);
+        assert!(heading.dot(souls) > 0.9999);
+        assert!((step - souls_step).length() < 1e-3, "{step} {souls_step}");
+        assert!((step.length() / DRYAD_GHOST_SPEED - 1.516).abs() < 0.001);
+        // Its turn of at most 3 radians a second, of the frame: a tenth of a second turns it
+        // 0.3 toward a line across its heading.
+        let up = iso::flight_3d([0.0, 0.0, 1.0]).normalize();
+        let (heading, _) = flight(right, up * 500.0, DRYAD_GHOST_SPEED, 0.1);
+        let frame = Vec3::from(iso::in_flight_3d(heading)).normalize();
+        assert!((frame.z - 0.3_f32.sin()).abs() < 1e-3, "{frame}");
     }
 
     #[test]

@@ -211,7 +211,7 @@ impl ModelPoints<'_, '_> {
     }
 
     /// The points of the model at `root` that a burst of at most 500 particles takes
-    /// (`0x767FB0`, `opensacred_rules::particles::vertex_picks`), in the world.
+    /// (`0x767FB0`, `opensacred_rules::particles::vertex_picks_at_most`), in the world.
     pub(crate) fn picked(&self, root: Entity, meshes: &Assets<Mesh>) -> Vec<Vec3> {
         self.picked_at_most(root, meshes, opensacred_rules::particles::GENERIC_PARTICLES)
     }

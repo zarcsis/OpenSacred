@@ -652,9 +652,7 @@ pub struct Fire {
     pub layers: Vec<Layer>,
     pub blocks: Vec<Block>,
     pub ramps: Vec<Ramp>,
-    /// Each layer's blend, read where `fx`'s parts draw the system; the breath's wall's fires, the
-    /// fire skin, the fire spiral and the battle fog choose their materials themselves and read
-    /// none.
+    /// Each layer's blend, by which the game makes its material.
     pub blends: Vec<Blend>,
     /// The texture's frames along each side: 1 whole, 2 a grid of 2 × 2.
     pub grid: u8,
@@ -1965,12 +1963,6 @@ impl Riser {
     }
 }
 
-/// The vertices of a model whose meshes hold `counts` vertices each that a burst of at most
-/// [`GENERIC_PARTICLES`] at its vertices takes ([`vertex_picks_at_most`]).
-pub fn vertex_picks(counts: &[usize]) -> Vec<(usize, usize)> {
-    vertex_picks_at_most(counts, GENERIC_PARTICLES)
-}
-
 /// The vertices of a model whose meshes hold `counts` vertices each that a burst of at most `most`
 /// at its vertices takes (`0x767FB0`), each a mesh's index and its vertex's: `N`, the least of
 /// `most` and all its vertices `V`, every `⌊V/N⌋`th vertex of each mesh from its first in turn,
@@ -1995,7 +1987,7 @@ pub const CHANGELING_GREEN: u32 = 0xFF80_FF80;
 
 /// The Wood Elf's changeling's sparks (845, `cParticleSystem_changeling`, its start `0x795E20`,
 /// run `0x795BC0` and draw `0x795C00`; #1092): one at each of the points `points` of the
-/// creature's model in the system's frame ([`vertex_picks`]), of a size of 5 ± 2 that falls by 2
+/// creature's model in the system's frame ([`vertex_picks_at_most`]), of a size of 5 ± 2 that falls by 2
 /// a second, never ageing otherwise; at the change falling at a buoyancy of 150 ± 30 and moving at
 /// ± (3, 3, 0), bouncing at the ground of the system's frame (0) without loss, and at the change
 /// back (`back`) rising at 150 ± 30; `PARTICLE_SPARK06` added whole in its green; no light. The
@@ -2044,7 +2036,7 @@ pub fn changeling_sparks(points: &[[f32; 3]], back: bool, dice: &mut impl Dice) 
 
 /// The sparks of the generic system's variant 2 in the colour `colour` (`0x796E10`'s case 2;
 /// #2211): one at each of the points `points` of a model in the system's frame
-/// ([`vertex_picks`]), an item's that leaves the Seraphim's hands or a creature's that rises a
+/// ([`vertex_picks_at_most`]), an item's that leaves the Seraphim's hands or a creature's that rises a
 /// level ([`Riser`]), of a size of 7 ± 3 that falls by 5 a second, still, never ageing; each
 /// `PARTICLE_SPARK06` added in the colour by its alpha ([`Blend::Add`]), whole for the callers'
 /// opaque colours as the original's flags `0x11` add it; no light. The system ends with its last
@@ -5951,9 +5943,9 @@ pub struct Iceberg {
 
 /// The strikes' textures (`+0x21D4`, two frames each), their quad (`+0x2144`: from −60 to 60
 /// across and −40 to 400 up, the texture's `u` up it and its `v` across), the glow's texture and
-/// its half sides while it strikes and while it stands, the colours of a hero's and a
-/// creature's (`+0x20B8`, white and `0xFFFF4040`), the icebergs, their textures (a hero's and a
-/// creature's), the sparks' texture and the light.
+/// its half sides while it strikes and while it stands, a hero's colour (`+0x20B8`), the
+/// icebergs, a hero's texture of them, the sparks' texture and the light; a creature's colour and
+/// texture show at no cast (docs/re/effects.md, "The ring of frost").
 pub const ICE_STRIKES: [&str; 4] = [
     "FX_LIGHTSTRIKE01",
     "FX_LIGHTSTRIKE02",
@@ -5963,14 +5955,14 @@ pub const ICE_STRIKES: [&str; 4] = [
 pub const ICE_STRIKE_QUAD: [f32; 4] = [-60.0, 60.0, -40.0, 400.0];
 pub const ICE_GLOW_TEXTURE: &str = "PARTICLE_GLOW03";
 pub const ICE_GLOW_HALVES: [f32; 2] = [25.0, 50.0];
-pub const ICE_COLOURS: [[f32; 4]; 2] = [[1.0; 4], [1.0, 64.0 / 255.0, 64.0 / 255.0, 1.0]];
+pub const ICE_COLOUR: [f32; 4] = [1.0; 4];
 pub const ICE_MODELS: [&str; 4] = [
     "ICEBERG01.GRN",
     "ICEBERG02.GRN",
     "ICEBERG03.GRN",
     "ICEBERG04.GRN",
 ];
-pub const ICE_TEXTURES: [&str; 2] = ["ICEBERG", "ICEBERG2"];
+pub const ICE_TEXTURE: &str = "ICEBERG";
 pub const ICE_SPARK_TEXTURE: &str = "PARTICLE_SPARK02";
 pub const ICE_LIGHT: f32 = 150.0;
 /// How long it strikes, how often its strike's frame changes, and its sparks (`0x5A0C50`'s count
@@ -7691,7 +7683,7 @@ pub fn walloffire_line() -> Fire {
             &[(grey(199.0), 10), (grey(199.0), 200), (grey(0.0), 46)],
         )],
         // Unread: `breath` draws the wall's fires added whole by a material of its own.
-        blends: vec![Blend::Add],
+        blends: vec![Blend::Whole],
         grid: 4,
         count: WALLOFFIRE_COUNT,
         light: 200.0,
@@ -12962,7 +12954,6 @@ impl LaserSegment {
         match self.variant {
             0 => (4.4, 20.0),
             1 | 4 => (0.0, 2.0),
-            3 => (2.0, 1.0),
             5 => (1.0, 1.5),
             _ => (0.0, 1.0),
         }
@@ -12985,8 +12976,6 @@ impl LaserSegment {
         match variant {
             1 | 4 => "LASERBEAMPART",
             ZHADUM_BEAM => "LASERBEAMPART3",
-            // The variant 3 (the top eighth of `FX_LIGHTSTRIKE05`) falls here too: no maker in
-            // the original lays it (docs/re/effects.md, "The laser beams").
             _ => "FX_VAMPBLOODLINE",
         }
     }
@@ -15662,10 +15651,9 @@ impl BoltTrail {
 }
 
 /// The ice splinters' model and textures (839, `0x78CA30`): the icicle (the first of the three
-/// it loads, the one drawn), the hero's icicles' texture and the others', the rings' and the
-/// sparks'.
+/// it loads, the one drawn, a hero's in its model's own texture), the others' icicles' texture,
+/// the rings' and the sparks'.
 pub const SPLINTER_MODEL: &str = "ICICLE01.GRN";
-pub const SPLINTER_TEXTURE: &str = "ICICLE";
 pub const SPLINTER_OTHERS_TEXTURE: &str = "ICICLE2";
 pub const SPLINTER_RING_TEXTURE: &str = "FX_CIRCLE02";
 pub const SPLINTER_SPARK_TEXTURE: &str = "PARTICLE_SPARK07";
@@ -16059,8 +16047,8 @@ impl Soulcatcher {
 pub const SOUL_SPARK_TEXTURE: &str = "PARTICLE_SPARK06";
 pub const SOUL_COLOUR: [f32; 4] = [160.0 / 255.0, 1.0, 176.0 / 255.0, 1.0];
 pub const SOUL_SPARKS: usize = 500;
-/// How long a soul's sparks live at most.
-const SOUL_SECONDS: f32 = 10.0;
+/// How long a homing soul lives at most, its sparks and its object alike (`0x76C9D0`).
+pub const SOUL_SECONDS: f32 = 10.0;
 
 /// A soul homing on a soulcatcher (780, `0x76CD50`, `0x76C9D0`, `0x76CB10` with the flag
 /// `0x4000`): the dying creature's figure in pale green sparks, one at each of its vertices it

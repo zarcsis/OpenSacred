@@ -16,7 +16,7 @@ use opensacred_rules::spawning::Rng;
 use crate::bolt_looks::models;
 use crate::frame::Playing;
 use crate::fx::{
-    Effect, InOrder, Orders, Quads, empty, particle_material, particle_texture, whole_material,
+    Effect, InOrder, Orders, Quads, blend_material, empty, particle_texture, whole_material,
 };
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
@@ -183,7 +183,10 @@ fn show(
     ),
 ) {
     for (object, look, place, resumed) in &skins {
-        let textures = looks.fires.each_ref().map(|fire| fire.texture);
+        let fires = looks
+            .fires
+            .each_ref()
+            .map(|fire| (fire.texture, fire.blends.first().copied()));
         let made = looks
             .materials
             .get_or_insert_with(|| {
@@ -196,8 +199,9 @@ fn show(
                     }
                     image
                 };
-                let [hero, creature, spiral, creature_spiral] = textures.map(|name| {
-                    image(name).map(|image| materials.add(particle_material(image, AlphaMode::Add)))
+                let [hero, creature, spiral, creature_spiral] = fires.map(|(name, blend)| {
+                    let image = image(name)?;
+                    blend.map(|blend| materials.add(blend_material(image, blend)))
                 });
                 let glow = image(particles::FIRE_SKIN_GLOW_TEXTURE)
                     .map(|image| materials.add(whole_material(image)));

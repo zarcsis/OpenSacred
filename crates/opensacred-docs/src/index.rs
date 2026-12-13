@@ -57,11 +57,17 @@ struct Module {
     path: Vec<String>,
     names: BTreeSet<String>,
     imported: BTreeSet<String>,
+    /// Whether it brings in its parent's names whole (`use super::*;`), as a module split into
+    /// files does.
+    globs_parent: bool,
+    /// The names that its parent declares, where it brings them in whole, and those its parent
+    /// inherits so.
+    inherited: BTreeSet<String>,
 }
 
 impl Module {
     fn has(&self, name: &str) -> bool {
-        self.names.contains(name) || self.imported.contains(name)
+        self.names.contains(name) || self.imported.contains(name) || self.inherited.contains(name)
     }
 }
 
@@ -196,6 +202,8 @@ struct Declared {
     imported: BTreeSet<String>,
     /// Its `use` statements' aliases, each its name and its path.
     aliases: Vec<(String, String)>,
+    /// Whether a `use super::*;` brings in its parent's names.
+    globs_parent: bool,
 }
 
 /// What the source `text` declares and brings in.
@@ -225,6 +233,8 @@ fn declared(text: &str) -> Declared {
             whole.push(' ');
             if let Some(tree) = whole.trim_end().strip_suffix(';') {
                 aliases("", tree, &mut declared.aliases);
+                // At the file's top level: an inline `mod tests`' glob is its own.
+                declared.globs_parent |= depth == 0 && tree.trim() == "super::*";
                 statement = None;
             }
             continue;
@@ -286,12 +296,31 @@ impl Index {
                 path: module,
                 names: found.names,
                 imported: found.imported,
+                globs_parent: found.globs_parent,
+                inherited: BTreeSet::new(),
             });
         }
         Ok(Self::of(modules, aliases))
     }
 
-    fn of(modules: Vec<Module>, aliases: Vec<(String, String)>) -> Self {
+    fn of(mut modules: Vec<Module>, aliases: Vec<(String, String)>) -> Self {
+        // A module that brings in its parent's names whole inherits the names its parent declares,
+        // not those its parent imports, which would pass paths that name nothing; a parent first,
+        // so that a child's child inherits its grandparent's too.
+        let mut order: Vec<usize> = (0..modules.len()).collect();
+        order.sort_by_key(|&at| modules[at].path.len());
+        for at in order {
+            if !modules[at].globs_parent {
+                continue;
+            }
+            let parent = &modules[at].path[..modules[at].path.len() - 1];
+            let inherited: Vec<String> = modules
+                .iter()
+                .filter(|module| module.path == parent)
+                .flat_map(|module| module.names.iter().chain(&module.inherited).cloned())
+                .collect();
+            modules[at].inherited.extend(inherited);
+        }
         let mut aliased: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (alias, target) in aliases {
             aliased.entry(alias).or_default().push(target);
@@ -465,6 +494,22 @@ mod tests {
                 "crates/opensacred-game/src/veil.wesl",
                 "fn toward(a: f32) -> f32 {}\n",
             ),
+            (
+                "crates/opensacred-game/src/herds.rs",
+                "mod gathered;\npub use gathered::*;\npub struct Herd;\n",
+            ),
+            (
+                "crates/opensacred-game/src/herds/gathered.rs",
+                "use super::*;\nimpl Herd {\n    pub fn gather(&self) {}\n}\npub struct Bleat;\n",
+            ),
+            (
+                "crates/opensacred-game/src/main.rs",
+                "mod shelf;\nmod pointer;\n",
+            ),
+            (
+                "crates/opensacred-game/src/pointer.rs",
+                "pub fn box_of() {}\nmod tests {\n    use super::*;\n}\n",
+            ),
         ];
         let mut modules = Vec::new();
         let mut aliases = Vec::new();
@@ -475,6 +520,8 @@ mod tests {
                 path: module_path(path).unwrap(),
                 names: found.names,
                 imported: found.imported,
+                globs_parent: found.globs_parent,
+                inherited: BTreeSet::new(),
             });
         }
         Index::of(modules, aliases)
@@ -511,6 +558,23 @@ mod tests {
             assert!(names.contains(name), "{name}");
         }
         assert!(!names.contains("hidden") && !names.contains("same"));
+    }
+
+    #[test]
+    fn a_type_whose_methods_a_child_module_holds_resolves() {
+        let index = index();
+        for path in [
+            "Herd::gather",
+            "herds::Herd::gather",
+            "herds::Bleat",
+            "herds::gather",
+        ] {
+            assert!(index.resolves(path), "{path}");
+        }
+        // A glob of an inline module's is not its file's: `pointer` takes no names of the crate's.
+        for path in ["Herd::scatter", "herds::Herd::scatter", "shelf::box_of"] {
+            assert!(!index.resolves(path), "{path}");
+        }
     }
 
     #[test]
