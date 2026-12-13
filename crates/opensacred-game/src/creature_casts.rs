@@ -978,7 +978,7 @@ fn act(
                 );
             }
             spells::SPIRAL => {
-                // Its flames about its place, striking the hero alone (`spells::spiral_flames`).
+                // Its flames about its place, striking its foes (`spells::spiral_flames`).
                 crate::spells::spiral_flames(
                     &mut commands,
                     false,

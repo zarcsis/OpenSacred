@@ -1112,7 +1112,7 @@ fn spiral_record() -> opensacred_data::tables::Spell {
 }
 
 #[test]
-fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
+fn a_creatures_fire_spiral_strikes_the_hero_and_its_follower_and_the_heros_the_monsters() {
     let record = spiral_record();
     let health = Health {
         current: 50,
@@ -1134,8 +1134,8 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
             .add_message::<fight::Hit>()
             .init_resource::<Struck>()
             .add_systems(Update, (spiral, collect).chain());
-        // A priest of the monsters' side between the hero and another monster, each within the
-        // flames' reach as they start at the centre.
+        // A priest of the monsters' side between the hero and another monster, and the hero's
+        // hired follower beside it, each within the flames' reach as they start at the centre.
         let mut mind = ai::Mind::new(
             Vec3::ZERO,
             0x1,
@@ -1153,6 +1153,17 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
             .world_mut()
             .spawn((at(-20.0), crate::hero::Body::standing(), health))
             .id();
+        let mut hired = mind.clone();
+        hired.side = crate::followers::HIRED_SIDE;
+        let follower = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(0.0, 0.0, 20.0)),
+                hired,
+                way,
+                health,
+            ))
+            .id();
         let monster = app.world_mut().spawn((at(20.0), mind, way, health)).id();
         let caster = if hero_casts { hero } else { priest };
         let mut commands = app.world_mut().commands();
@@ -1166,14 +1177,16 @@ fn a_creatures_fire_spiral_strikes_the_hero_alone_and_the_heros_his_foes() {
         app.world_mut().flush();
         app.update();
         let struck = &app.world().resource::<Struck>().0;
-        // Each of the five flames strikes once, the hero's the two monsters, a creature's the
-        // hero alone.
-        if hero_casts {
-            assert_eq!(struck.len(), 2 * usize::from(spells::SPIRAL_FLAMES));
-            assert!(struck.iter().all(|&t| t == priest || t == monster));
+        // Each of the five flames strikes its caster's foes once, the hero's the two monsters, a
+        // creature's the hero and its follower.
+        let foes = if hero_casts {
+            [priest, monster]
         } else {
-            assert_eq!(*struck, vec![hero; usize::from(spells::SPIRAL_FLAMES)]);
-        }
+            [hero, follower]
+        };
+        assert_eq!(struck.len(), 2 * usize::from(spells::SPIRAL_FLAMES));
+        assert!(foes.iter().all(|foe| struck.contains(foe)));
+        assert!(struck.iter().all(|t| foes.contains(t)));
     }
 }
 

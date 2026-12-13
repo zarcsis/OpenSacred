@@ -26,7 +26,7 @@
 //! poison or fog ([`throw_trap()`]), and the Vampiress's death's kiss's skull ([`kiss()`]). A
 //! creature's cast makes the same objects (`creature_casts`; [`meteors()`], [`thorns()`],
 //! [`purgatory()`], [`skin()`], [`strikes_about()`], [`throw_trap()`]), which then strike the
-//! heroes alone.
+//! caster's foes, the hero and its followers among them (`fight::object_foes`).
 
 use bevy::prelude::*;
 use opensacred_rules::arts::bolt_damages;
@@ -472,7 +472,10 @@ fn balls(
         ),
         (Without<Body>, Without<Dies>, Without<Ball>),
     >,
-    bodies: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
+    (bodies, minds): (
+        Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
+        Query<&ai::Mind>,
+    ),
 ) {
     let dt = time.delta_secs();
     for (entity, mut ball, mut transform) in &mut flying {
@@ -521,30 +524,30 @@ fn balls(
                     rate: (0.5, crate::sfx::Roll::None),
                     factor: 1.0,
                 });
-                // The explosion strikes once every hostile creature within 80 and its size; a
-                // creature's, the heroes alone (#2731), as its objects that strike do (#1854).
-                let struck: Vec<Entity> = if bodies.contains(ball.caster) {
+                // The explosion strikes once each of its caster's foes within 80 and its size.
+                let caster = (
+                    ball.caster,
+                    bodies.contains(ball.caster),
+                    minds.get(ball.caster).ok(),
+                );
+                let struck: Vec<Entity> = fight::object_foes(
+                    caster,
+                    bodies
+                        .iter()
+                        .map(|(hero, at, body, health)| (hero, at.translation(), body, health)),
                     creatures
                         .iter()
-                        .filter(|(_, at, way, mind, health, size)| {
-                            let reach = opensacred_rules::arts::EXPLOSION_REACH
-                                + size.map_or(arrows::size(0), |size| size.0);
-                            way.creature
-                                && way.level == ball.level
-                                && mind.hostile()
-                                && health.current > 0
-                                && (at.translation - here).xz().length() < reach
-                        })
-                        .map(|(target, ..)| target)
-                        .collect()
-                } else {
-                    let reach = opensacred_rules::arts::EXPLOSION_REACH + arrows::size(0);
-                    heroes_on(&bodies, ball.level)
-                        .into_iter()
-                        .filter(|&(_, at)| (at - here.xz()).length() < reach)
-                        .map(|(hero, _)| hero)
-                        .collect()
-                };
+                        .map(|(target, at, way, mind, health, size)| {
+                            (target, at.translation, way, mind, health, size)
+                        }),
+                    ball.level,
+                )
+                .into_iter()
+                .filter(|&(_, at, size)| {
+                    (at - here.xz()).length() < opensacred_rules::arts::EXPLOSION_REACH + size
+                })
+                .map(|(target, ..)| target)
+                .collect();
                 for target in struck {
                     hits.write(fight::Hit {
                         attacker: ball.caster,
@@ -2160,19 +2163,6 @@ pub(crate) fn strikes_about(
     }
 }
 
-/// The heroes on the level `on` that a creature's object strikes (#1854), alive: each with its
-/// place on the ground.
-fn heroes_on(
-    heroes: &Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
-    on: Level,
-) -> Vec<(Entity, Vec2)> {
-    heroes
-        .iter()
-        .filter(|(_, _, body, health)| body.level() == on && health.current > 0)
-        .map(|(hero, at, ..)| (hero, at.translation().xz()))
-        .collect()
-}
-
 /// Carries out each spell that acts.
 #[expect(
     clippy::too_many_arguments,
@@ -3202,7 +3192,9 @@ pub(crate) fn fight_seconds(seconds: u32) -> f32 {
 /// hostile to the hero, alive, of its classes where it names some, and nearer it than its reach
 /// and their size, each with the fight's sure strike of its damages or its effects, then waits a
 /// [`BEAT`] (`0x5A85A8`, `0x5AB490`, `0x5ABD80`); the choir's strikes the creature it follows
-/// alone, and the hellfire one creature at random ([`Strikes`]).
+/// alone, and the hellfire one creature at random ([`Strikes`]). A creature's strikes its foes
+/// within its reach and their size, the hero and its followers among them
+/// ([`fight::object_foes`]).
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -3221,7 +3213,10 @@ fn strike(
         Option<&TrapFactor>,
     )>,
     bearers: Query<&GlobalTransform, (Without<Aura>, Without<Dies>)>,
-    bodies: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
+    (bodies, minds): (
+        Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
+        Query<&ai::Mind>,
+    ),
     creatures: Query<
         (
             Entity,
@@ -3361,14 +3356,25 @@ fn strike(
             aura.cooldown = BEAT;
             continue;
         }
-        // A creature's (#1854) strikes the hero alone.
+        // A creature's (#1854) strikes its foes, the hero and its followers among them.
         if !bodies.contains(aura.caster) {
-            let reach = aura.reach + arrows::size(0);
-            let struck: Vec<Entity> = heroes_on(&bodies, aura.level)
-                .into_iter()
-                .filter(|&(_, at)| (at - centre).length() < reach)
-                .map(|(hero, _)| hero)
-                .collect();
+            let caster = (aura.caster, false, minds.get(aura.caster).ok());
+            let struck: Vec<Entity> = fight::object_foes(
+                caster,
+                bodies
+                    .iter()
+                    .map(|(hero, at, body, health)| (hero, at.translation(), body, health)),
+                creatures
+                    .iter()
+                    .map(|(target, at, way, mind, health, size, _)| {
+                        (target, at.translation(), way, mind, health, size)
+                    }),
+                aura.level,
+            )
+            .into_iter()
+            .filter(|&(_, at, size)| (at - centre).length() < aura.reach + size)
+            .map(|(target, ..)| target)
+            .collect();
             for target in struck {
                 // The fire skin sets each target's head burning (`0x5AD4F0`).
                 if aura.key == FIRE_SKIN {
@@ -3854,7 +3860,9 @@ fn doom(time: Res<Time>, mut heroes: Query<&mut Effects, With<Body>>) {
 /// `0x5AF93F`). A soul flies along its heading, which turns toward its target's neck, else its
 /// caster's within 50 at random along each of the effects' frame's axes on the ground, rolled anew
 /// at each run, at its turn a second at most (`0x5A7DBF`, #2058), its speed and its turn the
-/// frame's ([`homing`], #4234). The purgatory homes over the ground.
+/// frame's ([`homing`], #4234). The purgatory homes over the ground. A creature's flies at the
+/// nearest of its foes within its look, else over its caster, and strikes each it touches
+/// ([`fight::object_foes`]; docs/re/arts.md, "The Mage's other spells").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -3873,7 +3881,7 @@ fn disk(
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    casters: Query<&GlobalTransform, Without<Disk>>,
+    (casters, minds): (Query<&GlobalTransform, Without<Disk>>, Query<&ai::Mind>),
     bodies: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
     creatures: Query<
         (
@@ -3902,15 +3910,33 @@ fn disk(
         }
         let here = transform.translation.xz();
         let level = disk.level;
-        // A creature's (#1854) flies at the hero and strikes it alone.
+        // A creature's (#1854) flies at the nearest of its foes within its look, the hero and its
+        // followers among them, else over its caster, and strikes those it touches.
         if !bodies.contains(disk.caster) {
-            let heroes = heroes_on(&bodies, level);
-            let toward = heroes.first().map(|&(_, at)| at).or_else(|| {
-                casters
-                    .get(disk.caster)
-                    .ok()
-                    .map(|at| at.translation().xz())
-            });
+            let caster = (disk.caster, false, minds.get(disk.caster).ok());
+            let foes = fight::object_foes(
+                caster,
+                bodies
+                    .iter()
+                    .map(|(hero, at, body, health)| (hero, at.translation(), body, health)),
+                creatures
+                    .iter()
+                    .map(|(target, at, way, mind, health, size)| {
+                        (target, at.translation(), way, mind, health, size)
+                    }),
+                level,
+            );
+            let toward = foes
+                .iter()
+                .map(|&(_, at, _)| at)
+                .filter(|&at| (at - here).length() < spells::DISK_LOOKS)
+                .min_by(|a, b| (*a - here).length().total_cmp(&(*b - here).length()))
+                .or_else(|| {
+                    casters
+                        .get(disk.caster)
+                        .ok()
+                        .map(|at| at.translation().xz())
+                });
             if let Some(toward) = toward {
                 let next = homed(here, toward, disk.speed * dt);
                 transform.translation = Vec3::new(next.x, transform.translation.y, next.y);
@@ -3919,8 +3945,8 @@ fn disk(
                 continue;
             }
             let here = transform.translation.xz();
-            for (target, at) in heroes {
-                if (at - here).length() < disk.reach + arrows::size(0) {
+            for (target, at, size) in foes {
+                if (at - here).length() < disk.reach + size {
                     debug!("spells: {entity} of {} strikes {target}", disk.caster);
                     hits.write(fight::Hit {
                         attacker: disk.caster,
@@ -4164,7 +4190,10 @@ fn meteor(
         ),
         (Without<Body>, Without<Meteor>, Without<Dies>),
     >,
-    heroes: Query<(Entity, &GlobalTransform, &Body, &Health), (Without<Meteor>, Without<Dies>)>,
+    (heroes, minds): (
+        Query<(Entity, &GlobalTransform, &Body, &Health), (Without<Meteor>, Without<Dies>)>,
+        Query<&ai::Mind>,
+    ),
     (mut hits, mut sounds, mut dice): (
         MessageWriter<fight::Hit>,
         MessageWriter<crate::sfx::Play>,
@@ -4193,32 +4222,30 @@ fn meteor(
                 meteor.at + Vec3::Y * (meteor.lands / spells::METEOR_FALLS * 500.0);
             continue;
         }
-        // The creatures hostile to the hero, or a creature's meteor (#1852) the hero alone.
+        // Its caster's foes: the hero's the creatures hostile to the hero, a creature's (#1852)
+        // the hero and its followers among them.
         let centre = meteor.at.xz();
-        let near = |at: &GlobalTransform, size: f32| {
-            (at.translation().xz() - centre).length() < spells::METEOR_REACH + size
-        };
-        let struck: Vec<Entity> = if heroes.contains(meteor.caster) {
-            creatures
-                .iter()
-                .filter(|(_, at, way, mind, health, size)| {
-                    way.creature
-                        && way.level == meteor.level
-                        && mind.hostile()
-                        && health.current > 0
-                        && near(at, size.map_or(arrows::size(0), |size| size.0))
-                })
-                .map(|(target, ..)| target)
-                .collect()
-        } else {
+        let caster = (
+            meteor.caster,
+            heroes.contains(meteor.caster),
+            minds.get(meteor.caster).ok(),
+        );
+        let struck: Vec<Entity> = fight::object_foes(
+            caster,
             heroes
                 .iter()
-                .filter(|(_, at, body, health)| {
-                    body.level() == meteor.level && health.current > 0 && near(at, arrows::size(0))
-                })
-                .map(|(target, ..)| target)
-                .collect()
-        };
+                .map(|(hero, at, body, health)| (hero, at.translation(), body, health)),
+            creatures
+                .iter()
+                .map(|(target, at, way, mind, health, size)| {
+                    (target, at.translation(), way, mind, health, size)
+                }),
+            meteor.level,
+        )
+        .into_iter()
+        .filter(|&(_, at, size)| (at - centre).length() < spells::METEOR_REACH + size)
+        .map(|(target, ..)| target)
+        .collect();
         for target in struck {
             hits.write(fight::Hit {
                 attacker: meteor.caster,
@@ -4378,8 +4405,8 @@ fn chain(
 }
 
 /// Turns each flame of the fire spiral about its centre, its radius growing, and strikes what it
-/// touches once a second (`0x5A6B1E`, `0x5ACB9C`): the hero's the creatures hostile to him, a
-/// creature's the hero alone, as a creature's bolt (`bolts`). Its time over, it leaves no more
+/// touches once a second (`0x5A6B1E`, `0x5ACB9C`): its caster's foes, the hero's the creatures
+/// hostile to him, a creature's the hero and its followers among them ([`fight::object_foes`]). Its time over, it leaves no more
 /// flames and lives on while its last burn out ([`opensacred_rules::particles::FIRE_CIRCLE_LIVES`]), as its object
 /// ends with its system (`0x775A70`, `0x5A6210`).
 #[expect(
@@ -4401,7 +4428,10 @@ fn spiral(
         ),
         (Without<Body>, Without<Flame>, Without<Dies>),
     >,
-    heroes: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
+    (heroes, minds): (
+        Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
+        Query<&ai::Mind>,
+    ),
     mut hits: MessageWriter<fight::Hit>,
 ) {
     let dt = time.delta_secs();
@@ -4429,30 +4459,27 @@ fn spiral(
         if flame.cooldown > 0.0 {
             continue;
         }
-        let near = |at: &GlobalTransform, size: f32| {
-            (at.translation() - place).xz().length() < spells::SPIRAL_REACH + size
-        };
-        let struck: Vec<Entity> = if heroes.contains(flame.caster) {
-            creatures
-                .iter()
-                .filter(|(_, at, way, mind, health, size)| {
-                    way.creature
-                        && way.level == flame.level
-                        && mind.hostile()
-                        && health.current > 0
-                        && near(at, size.map_or(arrows::size(0), |size| size.0))
-                })
-                .map(|(target, ..)| target)
-                .collect()
-        } else {
+        let caster = (
+            flame.caster,
+            heroes.contains(flame.caster),
+            minds.get(flame.caster).ok(),
+        );
+        let struck: Vec<Entity> = fight::object_foes(
+            caster,
             heroes
                 .iter()
-                .filter(|(_, at, body, health)| {
-                    body.level() == flame.level && health.current > 0 && near(at, arrows::size(0))
-                })
-                .map(|(target, ..)| target)
-                .collect()
-        };
+                .map(|(hero, at, body, health)| (hero, at.translation(), body, health)),
+            creatures
+                .iter()
+                .map(|(target, at, way, mind, health, size)| {
+                    (target, at.translation(), way, mind, health, size)
+                }),
+            flame.level,
+        )
+        .into_iter()
+        .filter(|&(_, at, size)| (at - place.xz()).length() < spells::SPIRAL_REACH + size)
+        .map(|(target, ..)| target)
+        .collect();
         for &target in &struck {
             hits.write(fight::Hit {
                 attacker: flame.caster,
