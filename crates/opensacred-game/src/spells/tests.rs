@@ -1607,3 +1607,33 @@ fn the_fears_objects_strike_on_through_the_fade_of_their_look() {
     );
     assert_eq!(last, 0);
 }
+
+#[test]
+fn an_objects_loop_lives_as_long_as_its_object() {
+    // docs/re/effects.md, "The holy shield, the shield wall, the mana's spring and the
+    // regeneration": the shield wall's loop goes a second past its seconds, as it is unbuilt; the
+    // holy shield's and the spring's at their seconds.
+    let wall = opensacred_rules::particles::ShieldWall::life(2.0);
+    assert_eq!(object_life(SHIELD_WALL, 2.0), wall);
+    assert_eq!(object_life(HOLY_SHIELD, 2.0), 2.0);
+    assert_eq!(object_life(SPRING, 2.0), 2.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .add_systems(Update, fade);
+    let hum = app
+        .world_mut()
+        .spawn((crate::hums::Hum(2022), Fades(wall)))
+        .id();
+    // At its seconds and half a second more it plays; past the wall's life it is gone.
+    for _ in 0..25 {
+        app.update();
+    }
+    assert!(app.world().get_entity(hum).is_ok());
+    for _ in 0..7 {
+        app.update();
+    }
+    assert!(app.world().get_entity(hum).is_err());
+}
