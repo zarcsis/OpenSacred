@@ -46,7 +46,7 @@
 | Music system | the region's music and the ambient loop in turns, the fights' music and jingles, the scripts' music, crossfaded (`music`, `opensacred_rules::music`; docs/re/sound.md) |
 | Volumes | music, effects, speech, as in the original's settings (`[sound]`, the options window; `volumes`, #2341) |
 
-Done with M5 (#1093); docs/re/sound.md, "The sources: what plays, and what `opensacred-game` plays of it", lists what is not played.
+Done with M5 (#1093); the original's sources of sound are in docs/re/sound.md, "The sources: what plays".
 
 ## 3. Input
 
