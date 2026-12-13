@@ -1821,13 +1821,14 @@ fn piles_from_hits(
     }
 }
 
-/// Flies each drop a frame on (`0x44DFE0`): it rises and falls about where it was thrown, its
-/// velocity along the ground turning back at every frame as the original's (#478), and lies at
-/// the height a creature stands at there; the gold piles and the runes stay upright. The hero's
-/// marked item that lands out of its reach ([`out_of_reach`]) is moved to the hero's point
-/// (`0x44F4D0`: `0x5FC8B0`, then `0x5FCCB0` with the hero's place), so that the hero can pick it
-/// up; the original's network game leaves it where another player within 2,000 on its level
-/// reaches it.
+/// Flies each drop a frame on by the world's time, on the screen or off it (`0x44DFE0`;
+/// docs/decisions/items.md, "Drops fly by the world's time"): it rises and falls about where it
+/// was thrown, its velocity along the ground turning back at every frame as the original's
+/// (#478), and lies at the height a creature stands at there; the gold piles and the runes stay
+/// upright. The hero's marked item that lands out of its reach ([`out_of_reach`]) is moved to the
+/// hero's point (`0x44F4D0`: `0x5FC8B0`, then `0x5FCCB0` with the hero's place), so that the hero
+/// can pick it up; the original's network game leaves it where another player within 2,000 on its
+/// level reaches it.
 fn fly(
     mut commands: Commands,
     time: Res<Time>,

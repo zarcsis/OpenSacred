@@ -189,7 +189,6 @@ phrasing crates/opensacred-game/src/esc_menu.rs 1
 phrasing crates/opensacred-game/src/first_start.rs 1
 phrasing crates/opensacred-game/src/foe_panel.rs 1
 phrasing crates/opensacred-game/src/followers.rs 1
-phrasing crates/opensacred-game/src/hero.rs 1
 phrasing crates/opensacred-game/src/hero_held.rs 1
 phrasing crates/opensacred-game/src/hud.rs 1
 phrasing crates/opensacred-game/src/hurled.rs 1
@@ -396,7 +395,7 @@ line docs/re/liquids.md 1
 line docs/re/maps.md 37
 line docs/re/menus.md 36
 line docs/re/motions.md 46
-line docs/re/movement.md 43
+line docs/re/movement.md 42
 line docs/re/movies.md 1
 line docs/re/netscript.md 115
 line docs/re/objects.md 8

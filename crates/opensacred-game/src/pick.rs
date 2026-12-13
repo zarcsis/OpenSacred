@@ -24,8 +24,8 @@ const HEIGHT_PER_STEP: f32 = 24.0;
 const NEAR_IN_MODEL_UNITS: f32 = 1200.0;
 
 /// How near, squared, in world units, the line of sight must pass a cell's point at its height:
-/// about a cell's side (**hypothesis**: the client measures it in the models' frame, whose unit is
-/// [`iso::MODEL_SCALE`] world units across the screen and a little less along it).
+/// about a cell's side, a circle on the ground (docs/decisions/movement.md, "A click's cell within
+/// a circle").
 fn near() -> f32 {
     NEAR_IN_MODEL_UNITS * iso::MODEL_SCALE * iso::MODEL_SCALE
 }

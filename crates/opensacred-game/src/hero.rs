@@ -19,7 +19,8 @@ use crate::{iso, models, paths, shadows};
 
 /// How close to its target the hero stops.
 pub(crate) const ARRIVED: f32 = 4.0;
-/// The blend between the idle and the run clips.
+/// The blend between the idle and the run clips (docs/decisions/motions.md, "Gaits' and
+/// stances' clips blended over 0.15 s").
 const BLEND: Duration = Duration::from_millis(150);
 
 /// How the hero moves when it moves.
@@ -1875,9 +1876,8 @@ fn sent_to_stair(target: Option<Vec3>, cell: (i32, i32)) -> bool {
 
 /// Where a hero that a stair landed on `cell`, a cell it may not walk on, steps out to: the
 /// first neighbour it may walk on (`walkable`) and that is no stair (`stair`), in the order of the
-/// way's steps, the sides first (`opensacred_rules::ways::STEPS`). Seen in the original
-/// (2026-10-25, #227's check 24, #978): landed in the wall at (1135, 747) on floor 3 of 17,11's
-/// tower, it stood at (1136, 747) 0.16 s later; what moves it is not read.
+/// way's steps, the sides first (`opensacred_rules::ways::STEPS`), at once
+/// (docs/decisions/movement.md, "Stairs that land in a wall stepped out of at once").
 fn step_out(
     cell: (i32, i32),
     walkable: impl Fn((i32, i32)) -> bool,
