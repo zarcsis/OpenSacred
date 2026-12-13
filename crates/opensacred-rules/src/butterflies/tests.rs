@@ -74,6 +74,13 @@ fn a_butterfly_of_middle_rolls_is_grey_and_flutters_up_toward_the_point_above() 
         "{:?}",
         fly.colour
     );
+    // Its colour's rolls of 0: the block's colour less its whole spread, 1 of 255.
+    let rolls = vec![16_384, 16_384, 16_384, 0, 0, 0, 0];
+    let low = Fly::new(&mut Script::new(rolls)).colour;
+    assert!(
+        low.iter().all(|c| (c - 1.0 / 255.0).abs() < 1e-6),
+        "{low:?}"
+    );
     // At its turn below the point above: FLUTTER along (1, 1, 1) and PULL up.
     fly.offset = [0.0; 3];
     fly.update(0.1, &mut dice);
