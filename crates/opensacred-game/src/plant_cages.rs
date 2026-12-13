@@ -23,11 +23,8 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
 
-/// How far over the ground the glow lies, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The bone a cage stands at (3), else its creature's root.
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// A cage to make about its creature ([`make`]): whose it is (a creature's whatever its target's
 /// height, docs/decisions/drawing.md, "Creature's cage a creature's at any height"), its hold's
@@ -328,7 +325,7 @@ fn run(
         let mut glow = Quads::default();
         let half = cage.look.glow() * s;
         if half > 0.0 {
-            let ground = cage.base + Vec3::Y * GROUND_LIFT;
+            let ground = cage.base + Vec3::Y * crate::iso::GROUND_LIFT;
             let (a, d) = (across * half, down * half);
             glow.push_corners(
                 [

@@ -161,7 +161,7 @@ fn make(
     for (entity, &Unmade { target, at, hero }, resumed) in &unmade {
         // The struck creature's neck, else its root, which the system follows.
         let follows = target.map(|target| {
-            crate::making::bone_entity(target, &[crate::arrows::NECK], &children, (&bones, &worn))
+            crate::making::bone_entity(target, &[crate::making::NECK], &children, (&bones, &worn))
                 .unwrap_or(target)
         });
         let at = follows

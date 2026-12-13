@@ -275,7 +275,7 @@ fn end(
 }
 
 /// The bones that the Daemon's bolt flares on after a hit, the neck's (bone 3).
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// Runs each look a frame on and draws it where its bolt flies, or where it ended, its light
 /// under it while it shows.
@@ -459,7 +459,7 @@ fn bfg(place: Vec3, clock: f32, floor: f32, quads: &mut [Quads]) {
         );
     }
     if let Some(ground) = quads.get_mut(3) {
-        let at = place.with_y(floor + GROUND_LIFT);
+        let at = place.with_y(floor + crate::iso::GROUND_LIFT);
         let half = particles::BFG_GROUND_HALF;
         ground.push_corners(
             [
@@ -478,10 +478,6 @@ fn bfg(place: Vec3, clock: f32, floor: f32, quads: &mut [Quads]) {
         );
     }
 }
-
-/// How far over the ground the BFG's ground glow lies, in world units, so that the ground's own
-/// faces do not cut it.
-const GROUND_LIFT: f32 = 0.5;
 
 /// The flames of `system` about the world point `origin` of its frame (`0x76BDD0`, `0x775050`):
 /// white, turned, each its frame of the `grid` × `grid` by its age; the fireball's, in the world,

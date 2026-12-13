@@ -205,11 +205,12 @@ fn run(
         if let DarkSightKind::Crackle { red } = ask.kind {
             let grid = f32::from(DARK_LIGHTNING_GRID);
             for bolt in &look.sight.system.particles {
-                // Its frame of the grid by its age (`⌊(255 − life)·G²/256⌋`).
-                let frame = ((255.0 - bolt.life) * grid * grid / 256.0)
-                    .clamp(0.0, grid * grid - 1.0)
-                    .floor();
-                let corner = Vec2::new(frame % grid, (frame / grid).floor()) / grid;
+                // Its frame of the grid by its age.
+                let frame = opensacred_rules::particles::age_frame(bolt.life, DARK_LIGHTNING_GRID);
+                let corner = Vec2::new(
+                    f32::from(frame % DARK_LIGHTNING_GRID),
+                    f32::from(frame / DARK_LIGHTNING_GRID),
+                ) / grid;
                 bolts.push_footed(
                     world(bolt.place),
                     bolt.size * s,

@@ -34,8 +34,7 @@ use crate::{daynight, iso};
 /// The bones the sights stand at: the bite's spine (24), the curse's neck (3) and the ghosts'
 /// head (20).
 const SPINE: [&str; 1] = ["Bip01 Spine2"];
-const NECK: [&str; 1] = ["Bip01 Neck"];
-const HEAD: &str = "Bip01 Head";
+const NECK: [&str; 1] = [crate::making::NECK];
 /// The master's bite's ghosts' loop, `VAMP_BEHERRSCHUNG_LOOP` (`0x793D52`), and the curse's,
 /// `VAMP_BLUTKUSS` (`0x793C8E`).
 const GHOST_LOOP: u32 = 2075;
@@ -619,8 +618,13 @@ fn ghosts(
         };
         // At its root's height where the target's model has no head (docs/decisions/drawing.md,
         // "The master's bite's ghosts at a target with no head").
-        let head = crate::making::bone(ghost.target, &[HEAD], &children, (&bones, &worn))
-            .map_or(root.y, |head| head.y);
+        let head = crate::making::bone(
+            ghost.target,
+            &[crate::making::HEAD],
+            &children,
+            (&bones, &worn),
+        )
+        .map_or(root.y, |head| head.y);
         let origin = Vec3::new(root.x, head, root.z);
         transform.translation = origin;
         // Its clip's points in the model's frame, the model standing at the origin unscaled.

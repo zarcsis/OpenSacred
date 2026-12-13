@@ -16,7 +16,7 @@ use crate::iso;
 use crate::spawning::Rng;
 
 /// The bones the twirls hang over (`0x44CB80`): the neck, else the root.
-const NECK: [&str; 2] = ["Bip01 Neck", "__Root"];
+const NECK: [&str; 2] = [crate::making::NECK, "__Root"];
 
 /// How many runs of one layer's twirls in the order of their births it draws, each a mesh of its
 /// own, switching the blend at each change of layer as the original does (`0x761B00`), so that

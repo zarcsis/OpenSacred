@@ -26,8 +26,6 @@ const TEXTURES: [&str; 2] = ["UI_DISPLAY_GROUNDSYMBOL03", "UI_DISPLAY_GROUNDSYMB
 /// The symbol's vertices' colour, opaque red (`0xFFFF0000`, `0x408829`), which tints the white
 /// texture.
 const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
-/// How far over the ground the symbol lies, as the health ring does (`health_rings`).
-const LIFT: f32 = 0.5;
 
 /// A creature's symbol: its kind, 0 a champion's and 1 a boss's, and its look.
 #[derive(Component)]
@@ -157,7 +155,7 @@ fn show(
         )]
         let half = symbol_half_side(size.max(0.0) as u32);
         let r = f32::from(u16::try_from(half).unwrap_or(u16::MAX));
-        let place = at.translation() + Vec3::Y * LIFT;
+        let place = at.translation() + Vec3::Y * crate::iso::GROUND_LIFT;
         // Turned about the upright by its turn, in the models' units, as the health ring lies.
         let point = |[x, y]: [f32; 2]| {
             let (x, y) = (x * cos - y * sin, x * sin + y * cos);

@@ -14,10 +14,6 @@ use crate::game::{AppState, Data};
 use crate::spawning::Rng;
 use crate::{bolt_looks, iso};
 
-/// How far over the ground the scorch and the ring lie, in world units, so that the ground's own
-/// faces do not cut them.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The index of the scorch among a blast's parts.
 const SCORCH: usize = 1;
 
@@ -206,7 +202,7 @@ fn run(
     let grid = particles::EXPLOSION_GRID;
     let side = f32::from(grid);
     let (across, down) = iso::fx_axes();
-    let ground = Vec3::Y * GROUND_LIFT;
+    let ground = Vec3::Y * crate::iso::GROUND_LIFT;
     for (entity, mut look, at) in &mut blasts {
         let Blast {
             blast,

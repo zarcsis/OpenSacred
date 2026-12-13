@@ -20,9 +20,6 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
 
-/// How far over the ground the flat parts lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// Its parts, each a mesh: the crater, the flash, the cloud, the tongues, the sparks added and the
 /// sparks laid over.
 const PARTS: usize = 6;
@@ -191,7 +188,7 @@ fn flat(quads: &mut Quads, half: f32, colour: [f32; 4]) {
         across * half * iso::MODEL_SCALE,
         down * half * iso::MODEL_SCALE,
     );
-    let ground = Vec3::Y * GROUND_LIFT;
+    let ground = Vec3::Y * crate::iso::GROUND_LIFT;
     quads.push_corners(
         [
             ground - a - d,
@@ -241,7 +238,7 @@ fn run(
             let (scale, alpha) = impact.look.tongue();
             for tongue in &impact.look.tongues {
                 let corners = tongue.corners.map(|[x, y, z]| {
-                    world([x * scale, y * scale, z * scale]) + Vec3::Y * GROUND_LIFT
+                    world([x * scale, y * scale, z * scale]) + Vec3::Y * crate::iso::GROUND_LIFT
                 });
                 tongues.push_corners(corners, tongue.uvs.map(Vec2::from), [1.0, 1.0, 1.0, alpha]);
             }

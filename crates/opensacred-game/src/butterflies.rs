@@ -13,6 +13,7 @@
 //! order of drawing as it wanders (`fx::Orders::at`, #2220).
 
 use bevy::prelude::*;
+use opensacred_rules::particles;
 use opensacred_rules::spawning::Rng;
 
 use crate::daynight::{self, Clock};
@@ -43,8 +44,12 @@ const DAY_BELOW: f64 = 240.0;
 const NIGHT_ABOVE: f64 = 16.0;
 const SWARM_GLOW: f32 = 7.5;
 const FIREFLY: f32 = 5.0;
+/// The block's colour and its spread, a colour of its own for each butterfly (`0xFF808080` ±
+/// `0x7F7F7F`, `0x79B7F5`, `0x79B7FF`).
+const COLOUR: [f32; 3] = [128.0 / 255.0; 3];
+const SPREAD: [f32; 3] = [127.0 / 255.0; 3];
 /// The atlas of the wings: 8 × 8 frames.
-const GRID: f32 = 8.0;
+const GRID: u8 = 8;
 /// The seed of the butterflies' `rand()` (**estimate**: any).
 const SEED: usize = 0x369;
 
@@ -162,21 +167,20 @@ fn make(
             let speed = (20.0 * (1.0 + butterflies.share())).floor();
             let count = 3 + butterflies.dice.below(4);
             let flies = (0..count)
-                .map(|_| Fly {
-                    offset: Vec3::new(
+                .map(|_| {
+                    let offset = Vec3::new(
                         5.0 * butterflies.signed(),
                         5.0 * butterflies.signed(),
                         20.0 + 12.0 * butterflies.signed(),
-                    ),
-                    velocity: Vec3::ZERO,
-                    timer: 0.0,
-                    life: 255.0,
-                    colour: [
-                        (128.0 + 127.0 * butterflies.signed()) / 255.0,
-                        (128.0 + 127.0 * butterflies.signed()) / 255.0,
-                        (128.0 + 127.0 * butterflies.signed()) / 255.0,
-                        1.0,
-                    ],
+                    );
+                    let [r, g, b] = particles::rolled_colour(COLOUR, SPREAD, &mut butterflies.dice);
+                    Fly {
+                        offset,
+                        velocity: Vec3::ZERO,
+                        timer: 0.0,
+                        life: 255.0,
+                        colour: [r, g, b, 1.0],
+                    }
                 })
                 .collect();
             let wings = meshes.add(empty());
@@ -240,10 +244,10 @@ fn wander(
                 transform.translation.y = y;
             }
         } else {
-            swarm.way = -swarm.way;
-            swarm.turn = butterflies.share() * 0.2;
+            let (way, turn) = particles::bounced(swarm.way.to_array(), &mut butterflies.dice);
+            (swarm.way, swarm.turn) = (Vec2::from_array(way), turn);
         }
-        swarm.way = Vec2::from_angle(swarm.turn * dt).rotate(swarm.way);
+        swarm.way = Vec2::from_array(particles::wandered(swarm.way.to_array(), swarm.turn, dt));
         let above = Vec3::new(0.0, 0.0, ABOVE);
         for fly in &mut swarm.flies {
             fly.life -= LIFE_FALL * dt;
@@ -286,20 +290,16 @@ fn draw(
         let place = |offset: Vec3| crate::bolt_looks::world(offset.to_array());
         if night < DAY_BELOW {
             for fly in &swarm.flies {
-                // Its wing beat, a frame of 64 by its age (`⌊(255 − life) · 64 / 256⌋`).
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "a frame of 0 to 63"
-                )]
-                let frame = ((255.0 - fly.life) * 64.0 / 256.0).clamp(0.0, 63.0) as u8;
-                let corner = Vec2::new(f32::from(frame % 8), f32::from(frame / 8)) / GRID;
+                // Its wing beat, a frame of the grid by its age.
+                let frame = opensacred_rules::particles::age_frame(fly.life, GRID);
+                let corner =
+                    Vec2::new(f32::from(frame % GRID), f32::from(frame / GRID)) / f32::from(GRID);
                 let [r, g, b, _] = fly.colour;
                 wings.push(
                     place(fly.offset),
                     SIZE * iso::MODEL_SCALE,
                     0.0,
-                    (corner, 1.0 / GRID),
+                    (corner, 1.0 / f32::from(GRID)),
                     // Opaque at every life: the block's colour word holds the alpha `0xFF`
                     // (`0x79B7F5`; docs/re/effects.md, "The billboards", #4246).
                     [r, g, b, 1.0],

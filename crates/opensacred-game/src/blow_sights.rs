@@ -33,7 +33,7 @@ use crate::iso;
 use crate::spawning::Rng;
 
 /// The bone the sights stand at, else the root (the handler's cases 8 and `0xA`: the bone 3).
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// How wide a parade's streak is, in world units: a line of a pixel at the zoom 1.
 const STREAK_HALF: f32 = 0.4;

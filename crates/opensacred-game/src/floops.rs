@@ -7,7 +7,7 @@
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
-use opensacred_rules::particles::{FLOOPS_LIGHT, HorseFloops, MINE_SIGN_TEXTURE};
+use opensacred_rules::particles::{HorseFloops, MINE_SIGN_TEXTURE, SPARKS_LIGHT};
 
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{Effect, Quads, empty, particle_material, particle_texture};
@@ -15,9 +15,6 @@ use crate::game::{AppState, Data};
 use crate::spawning::Rng;
 use crate::trample::Trampling;
 use crate::{bolt_looks, iso};
-
-/// How far over the ground the tongues lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
 
 /// The floops' dice.
 #[derive(Resource)]
@@ -113,7 +110,7 @@ fn start(
                 mesh: mesh.clone(),
             },
             // Its light, a source of the night's while it is drawn (`+0x9C`).
-            crate::daynight::Light(FLOOPS_LIGHT),
+            crate::daynight::Light(SPARKS_LIGHT),
             ChildOf(horse),
         ));
         if let Some(material) = material {
@@ -140,7 +137,7 @@ fn run(
 ) {
     let dt = time.delta_secs().min(0.1);
     let ramp = HorseFloops::ramp();
-    let lift = Vec3::Y * GROUND_LIFT;
+    let lift = Vec3::Y * crate::iso::GROUND_LIFT;
     for (entity, mut floops) in &mut floops {
         let on = tramplers.contains(floops.horse);
         let Floops { look, mesh, .. } = &mut *floops;

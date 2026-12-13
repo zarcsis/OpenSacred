@@ -42,8 +42,6 @@ const HERO_FILL: u32 = 0xE0FF_8030;
 const HERO_FRAME: u32 = 0xFFFF_8030;
 /// The demon's horn, which shows no ring but the hero's (`0x5999A6`).
 const DEMON_HORN: u32 = 6114;
-/// How far over the ground the ring lies, as a burnt ground does (`fx`).
-const LIFT: f32 = 0.5;
 
 /// A creature's ring's timer, in seconds of the world's ticks, and its look while it shows.
 #[derive(Component, Default)]
@@ -352,7 +350,7 @@ fn draw(
         let r = f32::from(u16::try_from(half).unwrap_or(u16::MAX));
         // At its creature's place, a riding hero's its horse's (docs/decisions/fight.md, "The
         // riding hero's ring at the horse's place").
-        let place = at.translation() + Vec3::Y * LIFT;
+        let place = at.translation() + Vec3::Y * crate::iso::GROUND_LIFT;
         // In the models' units, as the ring lies in its creature's frame (seen: the Seraphim's
         // ring 140 pixels across at the original's 768 high).
         let (across, down) = iso::fx_axes();

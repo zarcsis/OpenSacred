@@ -16,10 +16,6 @@ use crate::fx::{Effect, Quads, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over its place its ground glow lies, in world units, so that the ground's own faces do
-/// not cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A magic prison's object, which `npcs` makes for a script's `CreateObj` of 854.
 #[derive(Component)]
 pub(crate) struct Prison;
@@ -201,7 +197,7 @@ fn glow(
         }
         let mut ground = Quads::default();
         let half = particles::PRISON_GLOW_HALF * s;
-        let lift = Vec3::Y * GROUND_LIFT;
+        let lift = Vec3::Y * crate::iso::GROUND_LIFT;
         ground.push_corners(
             [
                 lift + (-across - depth) * half,

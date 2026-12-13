@@ -137,7 +137,7 @@ enum Strikes {
 
 /// The bone a soul turns toward, its target's or its caster's, else the root: `0x44CBB0`'s bone of
 /// the kind 3, the neck, its second argument 1 asking for no jitter of its own (#4229).
-const SOUL_AIM: [&str; 1] = [arrows::NECK];
+const SOUL_AIM: [&str; 1] = [crate::making::NECK];
 
 /// The Daemon's hell disk, the Mage's purgatory or a lost soul of the Wood Elf's: its caster, the
 /// creature it homes on, the one it struck last, its damages, its level, its time left, its
@@ -2495,7 +2495,9 @@ fn act(
                             .0
                             .creature_spell_level(mind.level, fight::Rank::Common),
                     );
-                    let rate = its.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                    let rate = opensacred_rules::arts::cast_rate(
+                        its.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
+                    );
                     info!("spells: the teleport sends {} away", act.target);
                     crate::script_attacks::send_teleport(
                         &mut commands,
@@ -2521,7 +2523,9 @@ fn act(
                     passes,
                     stands,
                 );
-                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                let rate = opensacred_rules::arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
+                );
                 let to = Vec3::new(x, heights.standing(x, z, level).unwrap_or(here.y), z);
                 commands.entity(act.caster).insert(Teleporting {
                     to: Vec3::new(x, here.y, z),
@@ -2532,7 +2536,9 @@ fn act(
             }
             spells::WATER_FORM => {
                 let seconds = fight_seconds(spells::value(record, 0, act.level));
-                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                let rate = opensacred_rules::arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
+                );
                 commands.entity(act.caster).insert(Unseen {
                     after: SHIELD_TIME / rate.max(f32::EPSILON),
                     left: seconds + spells::WATER_AFTER,
@@ -2976,7 +2982,9 @@ fn act(
             }
             QUICKENING => {
                 // As the stone skin's, its clock at the cast's rate (`0x7883C0`).
-                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                let rate = opensacred_rules::arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
+                );
                 commands.entity(act.target).insert(Shielding {
                     left: SHIELD_TIME / rate.max(f32::EPSILON),
                     effects: spells::effects(record, act.level),
@@ -3059,7 +3067,9 @@ fn act(
             }
             STONE_SKIN => {
                 // The shield's clock runs at the cast's rate (`+0x3E`).
-                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast) / 100.0;
+                let rate = opensacred_rules::arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |c| c.cast),
+                );
                 commands.entity(act.target).insert(Shielding {
                     left: SHIELD_TIME / rate.max(f32::EPSILON),
                     effects: spells::effects(record, act.level),
@@ -3313,7 +3323,7 @@ fn strike(
                     })
                 })
             };
-            // Its laser beam from its ball, 45 over its point, to the target's neck, as far as
+            // Its laser beam from its ball over its point to the target's neck, as far as
             // its line reaches (`0x5B0259`, `beams`, #2119), its ball not wobbling
             // (docs/decisions/drawing.md, "Demon fire's light without its wobble").
             if let Some(&(target, _)) = picked {
@@ -3321,7 +3331,10 @@ fn strike(
                     &mut commands,
                     (
                         crate::beams::End::At(
-                            transform.translation + Vec3::Y * 45.0 * crate::iso::MODEL_SCALE,
+                            transform.translation
+                                + Vec3::Y
+                                    * opensacred_rules::particles::DEMON_FIRE_HEIGHT
+                                    * crate::iso::MODEL_SCALE,
                         ),
                         crate::beams::End::neck(target),
                     ),
@@ -4002,7 +4015,7 @@ fn disk(
             Flight::HellDisk { heading } => {
                 let at = |whom: Entity| casters.get(whom).ok().map(GlobalTransform::translation);
                 let neck = |whom: Entity| {
-                    crate::making::bone(whom, &[arrows::NECK], &children, (&bones, &worn))
+                    crate::making::bone(whom, &[crate::making::NECK], &children, (&bones, &worn))
                         .or_else(|| at(whom))
                 };
                 let aim = match goal {

@@ -25,8 +25,6 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
 
-/// How far over the ground the runes lie, and half the width of a bolt's line, in world units.
-const GROUND_LIFT: f32 = 0.5;
 const BOLT_WIDTH: f32 = 0.75;
 
 /// A summoning's sight to make at its entity's place for its caster ([`make`]).
@@ -257,7 +255,7 @@ fn run(
         for rune in shown.look.runes() {
             let corner = |(x, y): (f32, f32)| {
                 let [x, y] = opensacred_rules::particles::flat_turn([x, y], rune.turn);
-                world([rune.half * x, rune.half * y, 0.0]) + Vec3::Y * GROUND_LIFT
+                world([rune.half * x, rune.half * y, 0.0]) + Vec3::Y * crate::iso::GROUND_LIFT
             };
             if let Some(quads) = runes.get_mut(rune.texture) {
                 quads.push_corners(

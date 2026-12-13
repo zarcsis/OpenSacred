@@ -3708,10 +3708,10 @@ pub fn bowled(velocity: [f32; 2], to_it: [f32; 2]) -> Flight {
     Flight::new([dx * keeps, dy * keeps], keeps * 90.0 / 3500.0)
 }
 
-/// How long the Daemon's blast lives, in seconds, and until when its radius grows (its particle
-/// system's `0x7C1790` and `0x7C1890`).
+/// How long the Daemon's blast lives, in seconds, and until when its radius grows, while its
+/// ring's band spreads (its particle system's `0x7C1790` and `0x7C1890`).
 pub const BLAST_LIFE: f32 = 3.0;
-pub const BLAST_GROWS: f32 = 0.75;
+pub const BLAST_GROWS: f32 = crate::particles::RING_SPREADS;
 
 /// The Daemon's blast as his charge lands, the object 1168 (`FX_KAMIKAZE`; docs/re/arts.md, "The
 /// Daemon's", the objects 1168 and 842): its most radius `R`, `[+0x58] + [+0x5C]·L` at most

@@ -26,7 +26,7 @@ use crate::game::{AppState, Data};
 use crate::iso;
 
 /// The bone the domination's ring stands at, else the root (`0x5A4D63`: the bone 3).
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// A sight to make about its creature ([`make`]).
 #[derive(Component)]

@@ -15,10 +15,6 @@ use crate::fx::{Effect, Quads, empty, particle_material, particle_texture, whole
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the glow lies, in world units, so that the ground's own faces do not
-/// cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A blades of light's object to give its look, of its caster (`spells::strikes_about`).
 #[derive(Component)]
 pub(crate) struct Look(pub Entity);
@@ -179,7 +175,7 @@ fn run(
         shown.blades.update(dt);
         let mut disc = Quads::default();
         let half = (shown.radius + particles::BLADES_DISC_BEYOND) * s;
-        let ground = Vec3::Y * GROUND_LIFT;
+        let ground = Vec3::Y * crate::iso::GROUND_LIFT;
         disc.push_corners(
             [
                 ground + (-across - down) * half,

@@ -19,9 +19,6 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::spawning::Rng;
 
-/// How far over the ground the flat parts lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// What a trap's ball made where it landed, which takes its look: the pentagram of its seconds,
 /// the confusion or the ground's poison, whether a hero threw it (`spells`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -275,7 +272,7 @@ fn show(
 fn flat(quads: &mut Quads, (half, turn, height): (f32, f32, f32), colour: [f32; 4]) {
     let corner = |(x, y): (f32, f32)| {
         let [x, y] = opensacred_rules::particles::flat_turn([x, y], turn);
-        world([half * x, half * y, height]) + Vec3::Y * GROUND_LIFT
+        world([half * x, half * y, height]) + Vec3::Y * crate::iso::GROUND_LIFT
     };
     quads.push_corners(
         [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(corner),

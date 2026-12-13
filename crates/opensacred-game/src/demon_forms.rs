@@ -19,7 +19,7 @@ use crate::iso;
 
 /// The bones the look follows (`0x5A56D2`, the bone 20): his head, else his neck
 /// (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
-const HEAD: [&str; 2] = ["Bip01 Head", "Bip01 Neck"];
+const HEAD: [&str; 2] = [crate::making::HEAD, crate::making::NECK];
 
 /// The Daemon's cast as the look starts (`0x7B27D0`).
 const CAST: u32 = 2122;

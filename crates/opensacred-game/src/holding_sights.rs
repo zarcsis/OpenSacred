@@ -24,8 +24,8 @@ use crate::iso;
 use crate::spawning::Rng;
 
 /// The bones the sights stand at: the neck (3), else the root, and the head (20).
-const NECK: [&str; 1] = ["Bip01 Neck"];
-const HEAD: [&str; 1] = ["Bip01 Head"];
+const NECK: [&str; 1] = [crate::making::NECK];
+const HEAD: [&str; 1] = [crate::making::HEAD];
 
 /// A sight to make about its creature ([`make`]).
 #[derive(Component)]

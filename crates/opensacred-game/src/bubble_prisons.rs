@@ -18,10 +18,6 @@ use crate::fx::{Effect, Quads, empty, particle_material, particle_texture, whole
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over its place its ring lies, in world units, so that the ground's own faces do not
-/// cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The seed of the prisons' `rand()` (**estimate**: any).
 const SEED: usize = 0x355;
 
@@ -181,7 +177,7 @@ fn run(
         look.bubble.update(dt, &mut look.dice);
         let mut ring = Quads::default();
         let half = particles::BUBBLE_RING_HALF * s;
-        let lift = Vec3::Y * GROUND_LIFT;
+        let lift = Vec3::Y * crate::iso::GROUND_LIFT;
         ring.push_corners(
             [
                 lift + (-across - depth) * half,

@@ -20,12 +20,10 @@ use opensacred_rules::particles::{
     SHIELD_RADIUS, SHIELD_WALL_COLOUR, SHIELD_WALL_GLOW, SHIELD_WALL_GLOW_CORNERS,
     SHIELD_WALL_HEIGHT, SHIELD_WALL_TEXTURES, SHIELD_WALL_TOP_V, ShieldWall,
 };
+use opensacred_rules::spells::{HOLY_SHIELD, SHIELD_WALL};
 
 use crate::frame::{Playing, Unpaused};
 
-/// The spells whose effects of turning arrows aside light their shields.
-const HOLY_SHIELD: u32 = 22;
-const SHIELD_WALL: u32 = 30;
 use crate::fx::{
     Effect, Orders, Quads, empty, particle_material, particle_texture, repeated_texture,
     whole_material,
@@ -296,9 +294,10 @@ fn flash(mut flashes: MessageReader<Flash>, mut shown: Query<&mut Shown>) {
             if sight.bearer != bearer {
                 continue;
             }
-            match (&mut sight.look, art) {
-                (Look::Holy(shield), HOLY_SHIELD) => shield.flash(),
-                (Look::Wall(wall), SHIELD_WALL) => wall.flash(),
+            // The spells whose effects of turning arrows aside light their shields.
+            match &mut sight.look {
+                Look::Holy(shield) if art == u32::from(HOLY_SHIELD) => shield.flash(),
+                Look::Wall(wall) if art == u32::from(SHIELD_WALL) => wall.flash(),
                 _ => {}
             }
         }

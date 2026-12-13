@@ -185,10 +185,6 @@ pub struct SmallFire {
     pub breath: bool,
 }
 
-/// How far above the ground the burnt ground and a last burning's scorch lie, in world units, so
-/// that the ground's mesh does not cover them where the original draws them at the ground's
-/// height with its depth test (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
-const GROUND_LIFT: f32 = 0.5;
 /// The fires' loop's place's factor of a step's small fire (`0x690630`, 0.6).
 const STEP_FIRE_VOLUME: f32 = 0.6;
 
@@ -264,7 +260,7 @@ fn ignite(
                 parts.spawn((
                     Mesh3d(mesh),
                     MeshMaterial3d(material),
-                    Transform::from_translation(Vec3::Y * GROUND_LIFT),
+                    Transform::from_translation(Vec3::Y * crate::iso::GROUND_LIFT),
                     bevy::camera::visibility::NoFrustumCulling,
                     untinted.clone(),
                 ));
@@ -1686,7 +1682,7 @@ fn light_small_fire(
                 parts.spawn((
                     Mesh3d(mesh),
                     MeshMaterial3d(material),
-                    Transform::from_translation(Vec3::Y * GROUND_LIFT),
+                    Transform::from_translation(Vec3::Y * crate::iso::GROUND_LIFT),
                     bevy::camera::visibility::NoFrustumCulling,
                     untinted,
                 ));
@@ -2169,8 +2165,9 @@ fn burn(
                 None => fire,
             };
             let blown: Vec<_> = fire.layers.iter().map(|layer| layer.blown(wind)).collect();
+            // Its update's blown layers age its new particles too (`0x764760`).
             system.update(dt, &blown);
-            system.emit(&fire.blocks, &fire.layers, fire.count, dice);
+            system.emit(&fire.blocks, &blown, fire.count, dice);
         }
         let fire: &Fire = geyser.as_ref().map_or(fire.as_ref(), |(_, own)| own);
         for (mut quads, handle) in drawn_quads(fire, system, layers.len())

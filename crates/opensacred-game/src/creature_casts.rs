@@ -584,7 +584,9 @@ fn begin(
         sights.write(crate::cast_sights::CreatureCast {
             caster: entity,
             spell: cast.spell,
-            rate: combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast) / 100.0,
+            rate: opensacred_rules::arts::cast_rate(
+                combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+            ),
         });
         // The spider and the fire ghoul shoot and the dragon breathes as its clip starts
         // (`0x4E3464`); the giant spider and the crab queen spit at its share (`0x4E4CF0`'s
@@ -938,8 +940,9 @@ fn act(
                 }
             }
             casts::FIRE_SKIN | casts::STONE_SKIN => {
-                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast)
-                    / 100.0;
+                let rate = opensacred_rules::arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+                );
                 crate::spells::skin(
                     &mut commands,
                     (record, level),
@@ -951,8 +954,9 @@ fn act(
             spells::TELEPORT => {
                 // Along the line to its target as far as the spell's value at its level, to the
                 // last point where it may stand, as the hero's and a script's (`0x522742`).
-                let rate = combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast)
-                    / 100.0;
+                let rate = opensacred_rules::arts::cast_rate(
+                    combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
+                );
                 crate::script_attacks::cast_teleport(
                     &mut commands,
                     &heights,
@@ -2055,7 +2059,7 @@ fn home(
         // to the next (`HomingFire::heading`).
         let aim = crate::making::bone(
             fire.target,
-            &[crate::arrows::NECK],
+            &[crate::making::NECK],
             &children,
             (&bones, &worn),
         )

@@ -4716,17 +4716,19 @@ impl Makers {
         let Some(item) = self.items.get(&creature) else {
             return Ok(None);
         };
+        // An FX object's height, which its record's `CreateObj` gives, else 0.
+        let fx_height = ops
+            .iter()
+            .find_map(|o| match (o.tag, &o.value) {
+                (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
+                _ => None,
+            })
+            .unwrap_or(0.0);
         // A fire of the FX objects, which has no model: its variant and its height.
         let fx = (record.kind == CREATE_OBJ && category(item) == FX)
             .then(|| opensacred_rules::particles::fire_variant(creature))
             .flatten()
-            .map(|variant| {
-                let height = ops.iter().find_map(|o| match (o.tag, &o.value) {
-                    (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                    _ => None,
-                });
-                (variant, height.unwrap_or(0.0), item.flags() & LIST_4 != 0)
-            });
+            .map(|variant| (variant, fx_height, item.flags() & LIST_4 != 0));
         // An element stone or a stargate of the FX objects, which loops its sound and has no
         // model of its item's.
         let fx_loop = (record.kind == CREATE_OBJ && category(item) == FX)
@@ -4742,50 +4744,27 @@ impl Makers {
                     (0x03, Value::U16(v)) => u8::try_from(*v).ok(),
                     _ => None,
                 });
-                let height = ops.iter().find_map(|o| match (o.tag, &o.value) {
-                    (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                    _ => None,
-                });
-                (variant.unwrap_or(0), height.unwrap_or(0.0))
+                (variant.unwrap_or(0), fx_height)
             });
         // A magic bar or barrier, or a bubble prison, of the FX objects, which has no model: its
         // type and its height.
         let prison = (record.kind == CREATE_OBJ
             && category(item) == FX
             && [MAGIC_PRISON, BUBBLE_PRISON].contains(&creature))
-        .then(|| {
-            let height = ops
-                .iter()
-                .find_map(|o| match (o.tag, &o.value) {
-                    (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                    _ => None,
-                })
-                .unwrap_or(0.0);
-            (creature, height)
-        });
+        .then_some((creature, fx_height));
         // A dwarves' magic of the FX objects, which has no model: its variant and its height.
         let dwarf_magic = (record.kind == CREATE_OBJ && category(item) == FX)
             .then(|| DWARF_MAGICS.iter().position(|&kind| kind == creature))
             .flatten()
-            .map(|k| {
-                let height = ops.iter().find_map(|o| match (o.tag, &o.value) {
-                    (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                    _ => None,
-                });
-                (u8::try_from(k + 1).unwrap_or(1), height.unwrap_or(0.0))
-            });
+            .map(|k| (u8::try_from(k + 1).unwrap_or(1), fx_height));
         // An element of the forge's ritual of the FX objects: its variant and its height.
         let forge = (record.kind == CREATE_OBJ
             && category(item) == FX
             && opensacred_rules::particles::FORGE_ELEMENTS.contains(&creature))
         .then(|| {
-            let height = ops.iter().find_map(|o| match (o.tag, &o.value) {
-                (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                _ => None,
-            });
             let first = *opensacred_rules::particles::FORGE_ELEMENTS.start();
             let variant = u8::try_from(creature - first).unwrap_or(0);
-            (variant, height.unwrap_or(0.0))
+            (variant, fx_height)
         });
         // A trap or a hell gate of the scripts of the FX objects, which has no model: its type and
         // its height.
@@ -4797,24 +4776,12 @@ impl Makers {
                 || creature == opensacred_rules::shaddar::SLAVE
                 || creature == opensacred_rules::zhadum::ZHADUM
                 || creature == opensacred_rules::particles::BIG_DEMON_ILLUSION))
-            .then(|| {
-                let height = ops.iter().find_map(|o| match (o.tag, &o.value) {
-                    (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                    _ => None,
-                });
-                (creature, height.unwrap_or(0.0))
-            });
+            .then_some((creature, fx_height));
         // A piece of the scripts' Pong of the FX objects, which has no model: its height.
         let pong = (record.kind == CREATE_OBJ && category(item) == FX)
             .then(|| crate::pong::Piece::of(creature))
             .flatten()
-            .map(|piece| {
-                let height = ops.iter().find_map(|o| match (o.tag, &o.value) {
-                    (FX_HEIGHT, Value::I32(h)) => i16::try_from(*h).ok().map(f32::from),
-                    _ => None,
-                });
-                (piece, height.unwrap_or(0.0))
-            });
+            .map(|piece| (piece, fx_height));
         let empty = String::new();
         let Some(model) = self
             .models
@@ -7746,9 +7713,7 @@ fn respawn(
 /// sector").
 fn stood_kept(placed: &Placed, stood: Option<Stood>) -> Option<Stood> {
     match &placed.source {
-        Source::Filled(placement)
-            if placement.creature.0 == opensacred_rules::particles::DRYAD_GHOST_DUMMY =>
-        {
+        Source::Filled(placement) if placement.creature.0 == opensacred_rules::undead::DUMMY => {
             None
         }
         _ => stood,
@@ -17341,7 +17306,7 @@ pub(crate) fn strip(world: &mut bevy::prelude::World, entity: Entity) {
 const DISARMED_WORN: [u8; 2] = [1, 0];
 
 /// The bone from which the disarming throws an item that has no socket (`0x4E9900`).
-const DISARMED_FROM: &str = "Bip01 Neck";
+const DISARMED_FROM: &str = crate::making::NECK;
 
 /// Takes off what `entity` wears of the slot 1, else 0 ([`DISARMED_WORN`]), as its disarming does
 /// with its hands empty (`0x4E9900`, #2816): out of its [`Arms`] and its [`Equipment`], its model
