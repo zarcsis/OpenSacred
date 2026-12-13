@@ -126,6 +126,7 @@ cargo nextest run --workspace                       # without the game files, as
 cargo nextest run --workspace --run-ignored all     # plus the tests on OriginalGame/, the Python prototypes and the GPU
 cargo run --release -p opensacred-oracle --features emulator                  # record the original's fight formulas (docs/03 §3.4)
 cargo nextest run -p opensacred-rules --run-ignored only -E 'binary(oracle)'   # the rules' formulas against them
+uv run python -I tools/mutants/in_diff.py origin/main --out <diff>   # a change's diff for the mutants, its lines moved unchanged left out
 cargo mutants --in-diff <diff> -p opensacred-rules -p opensacred-data -p opensacred-formats --test-package opensacred-rules,opensacred-data,opensacred-formats   # the mutants of a change's lines, as CI's Mutants check (docs/03 §3.4)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo deny check                                    # licenses, advisories, sources

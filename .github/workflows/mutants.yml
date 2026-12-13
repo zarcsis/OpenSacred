@@ -1,5 +1,6 @@
-# cargo-mutants on the lines a pull request changes in the crates without Bevy (docs/03 §3.4, #1432): a
-# mutant that every test lets through marks code that no test pins. A required check since #2690: the
+# cargo-mutants on the lines a pull request changes in the crates without Bevy (docs/03 §3.4, #1432),
+# those it moves unchanged within them left out (tools/mutants/in_diff.py, #5070): a mutant that every
+# test lets through marks code that no test pins. A required check since #2690: the
 # job fails on a missed mutant, which the pull request kills with a test or excludes, an equivalent one,
 # in .cargo/mutants.toml with its reason, and when it could not measure them (a usage error, a baseline
 # whose tests fail); a timed-out mutant, whose tests did not pass, fails nothing. The counts and the
@@ -32,13 +33,13 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-      # The files whose changes the mutants concern: the three crates', the settings' and this
-      # workflow's.
+      # The files whose changes the mutants concern: the three crates', the settings', the diff's
+      # script's and this workflow's.
       - id: paths
         name: Changed crates
         run: |
           files=$(git diff --name-only HEAD^1 HEAD)
-          if grep -qE '^(crates/opensacred-(rules|data|formats)/|\.cargo/mutants\.toml$|\.github/workflows/mutants\.yml$)' <<< "$files"; then
+          if grep -qE '^(crates/opensacred-(rules|data|formats)/|\.cargo/mutants\.toml$|tools/mutants/in_diff\.py$|\.github/workflows/mutants\.yml$)' <<< "$files"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -55,7 +56,11 @@ jobs:
         if: steps.paths.outputs.changed == 'true'
         with:
           tool: cargo-nextest,cargo-mutants
-      # The mutants of the changed lines, each built in a copy of the tree and tested with the tests
+      # The repository's Python is uv's (docs/03 §2); the diff's script needs only the standard library.
+      - uses: astral-sh/setup-uv@v10.3.3
+        if: steps.paths.outputs.changed == 'true'
+      # The mutants of the changed lines, the lines moved unchanged within the three crates context
+      # in the diff, each built in a copy of the tree and tested with the tests
       # of the three crates (.cargo/mutants.toml: nextest, the lints capped, the exclusions): those of
       # opensacred-data take the tests of opensacred-rules and opensacred-formats, its users without
       # Bevy. cargo-mutants exits with 2 for missed mutants and 3 for timeouts, which the summary
@@ -64,7 +69,7 @@ jobs:
         name: Mutants on the changed lines
         if: steps.paths.outputs.changed == 'true'
         run: |
-          git diff HEAD^1 HEAD > "$RUNNER_TEMP/pull-request.diff"
+          uv run --no-project python -I tools/mutants/in_diff.py HEAD^1 HEAD --out "$RUNNER_TEMP/pull-request.diff"
           start=$(date +%s)
           status=0
           cargo mutants --in-diff "$RUNNER_TEMP/pull-request.diff" --output "$RUNNER_TEMP" --jobs 2 \
