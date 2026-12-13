@@ -91,7 +91,13 @@ address crates/opensacred-game/src/script_particles.rs 3
 address crates/opensacred-game/src/scripts.rs 9
 address crates/opensacred-game/src/scripts/tests.rs 1
 address crates/opensacred-game/src/souls.rs 1
-address crates/opensacred-game/src/spells.rs 13
+address crates/opensacred-game/src/spells/acting.rs 6
+address crates/opensacred-game/src/spells/auras.rs 1
+address crates/opensacred-game/src/spells/changelings.rs 1
+address crates/opensacred-game/src/spells/disks.rs 2
+address crates/opensacred-game/src/spells/meteors.rs 1
+address crates/opensacred-game/src/spells/mines.rs 1
+address crates/opensacred-game/src/spells/spirals.rs 1
 address crates/opensacred-game/src/spits.rs 1
 address crates/opensacred-game/src/stables.rs 4
 address crates/opensacred-game/src/stashes.rs 1
@@ -382,7 +388,6 @@ line docs/re/underworld.md 15
 line docs/re/weather.md 11
 line docs/re/window.md 14
 size crates/opensacred-game/src/npcs.rs 1
-size crates/opensacred-game/src/spells.rs 1
 size crates/opensacred-rules/src/fight.rs 1
 size crates/opensacred-rules/src/minds.rs 1
 size crates/opensacred-rules/src/minds/tests.rs 1

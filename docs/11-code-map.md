@@ -427,6 +427,23 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/sparkles.rs`: The interface's sparkles
 - `crates/opensacred-game/src/speed_sights.rs`: The Wood Elf's speed's sight
 - `crates/opensacred-game/src/spells.rs`: What the hero's spells do as they act
+- `crates/opensacred-game/src/spells/acting.rs`: The spells' act
+- `crates/opensacred-game/src/spells/auras.rs`: The objects that strike about themselves
+- `crates/opensacred-game/src/spells/chains.rs`: The chain lightning
+- `crates/opensacred-game/src/spells/changelings.rs`: The Wood Elf's changeling
+- `crates/opensacred-game/src/spells/disks.rs`: The disks that fly on their targets
+- `crates/opensacred-game/src/spells/kills.rs`: The Daemon's kills
+- `crates/opensacred-game/src/spells/meteors.rs`: The hail of meteors
+- `crates/opensacred-game/src/spells/mines.rs`: The Dwarf's mines
+- `crates/opensacred-game/src/spells/saves.rs`: The spells' objects as a save keeps them
+- `crates/opensacred-game/src/spells/sets.rs`: The sets' boons that act as spells
+- `crates/opensacred-game/src/spells/shields.rs`: The spells' effects that wait for their clocks and the shields that a creature casts on its friends
+- `crates/opensacred-game/src/spells/skulls.rs`: The Vampiress's death's kiss
+- `crates/opensacred-game/src/spells/spirals.rs`: The Mage's fire spiral
+- `crates/opensacred-game/src/spells/teleporting.rs`: The hero's teleport
+- `crates/opensacred-game/src/spells/thorns.rs`: The thorns' spell
+- `crates/opensacred-game/src/spells/traps.rs`: The Dark Elf's traps
+- `crates/opensacred-game/src/spells/zones.rs`: The zones of the ring of frost and the banishing circle
 - `crates/opensacred-game/src/spells_page.rs`: The inventory's spells page
 - `crates/opensacred-game/src/spider_leaps.rs`: The spider 71's leap at its target
 - `crates/opensacred-game/src/spikes.rs`: The looks of Anducar's demon's rings (1163, `FX_ANDUCAR_DEMON`) and the demon prince's fan (1166, `FX_DAEMONENFUERST`)
