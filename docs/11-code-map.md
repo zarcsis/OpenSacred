@@ -314,9 +314,17 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/making/aiming.rs`: The right button's order of the selected art on a hostile creature or a point
 - `crates/opensacred-game/src/making/blade_strikes.rs`: The hurled blades' strikes
 - `crates/opensacred-game/src/making/bones.rs`: The point of a model's bone but its worn items'
+- `crates/opensacred-game/src/making/boons.rs`: The boons once they play
 - `crates/opensacred-game/src/making/choosing.rs`: What the hero may make, and with which clips
 - `crates/opensacred-game/src/making/flights.rs`: The jumps' flights and the knockbacks
+- `crates/opensacred-game/src/making/guns.rs`: The Dwarf's guns once they play ([`guns()`]: his flamethrower, mortar and cannon; docs/re/arts.md, "The Dwarf's")
+- `crates/opensacred-game/src/making/kicks.rs`: The hero's kicks and throws once they play
+- `crates/opensacred-game/src/making/leaps.rs`: The arts that fly once they play
+- `crates/opensacred-game/src/making/magic.rs`: The spells' casts and the arts that act like them once they play
+- `crates/opensacred-game/src/making/order.rs`: The hero's order to make an art
+- `crates/opensacred-game/src/making/strikes.rs`: The arts that strike once they play
 - `crates/opensacred-game/src/making/styles.rs`: The hero's order and its art's action by its style
+- `crates/opensacred-game/src/making/vampiress.rs`: The Vampiress's arts once they play
 - `crates/opensacred-game/src/marks.rs`: The marks laid on the ground
 - `crates/opensacred-game/src/master.rs`: The combat master's window
 - `crates/opensacred-game/src/menu.rs`: The main menu, its submenus and the choice of the hero
