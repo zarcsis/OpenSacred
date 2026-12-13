@@ -3110,6 +3110,18 @@ impl Templates {
         self.of(item).map_or(0, |words| words[6])
     }
 
+    /// The own level of the type `item` of the record's words `words` (`Weapon.pak +0x84`), of
+    /// its values at its template's scale ([`own_level`]), as the client works it out for every
+    /// type as it loads them (`0x5D3AB0` at `0x425AEB`, docs/re/items.md, "The level an item
+    /// asks").
+    pub fn loaded_level(&self, item: u32, words: &[u16]) -> u32 {
+        let values = ItemValues {
+            scale: self.scale(item),
+            ..ItemValues::of_record(words)
+        };
+        own_level(&values, self.spawn)
+    }
+
     /// The template of an item of type `item`, its parent's while the type lies within 2000–2999
     /// or 6500–7999, at most six times (`0x5D5080`).
     fn of(&self, item: u32) -> Option<&TemplateWords> {

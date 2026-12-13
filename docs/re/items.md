@@ -204,6 +204,13 @@ Read 2026-11-16 (#2743; **confirmed** by code and in the original): the pass rea
 It clears the attributes asked, `+0x15` to `+0x18` (none on file asks one), a rune's level and level asked are 1 (category 28, as its values give them on file), and the types 1820 and 3268 lose the skill they ask, `+0x1A` (neither asks one on file).
 So every item of no values of its own, a script's or a merchant's fixed one as much as a set's piece or a unique, takes the level of its template's scale: the original's driver's `wear` (`sdk_OBJ_CREATE`, no item maker) showed the sword 1764 of the level 29 asking 21, the staff 1777 of 30 asking 22 and the shield 1202 of 10 asking 6 with its pace's slowing of 14.46 %, where their files hold 9 and 5, 62 and 48, 1 and 1 (docs/02-data-formats.md, §6.2).
 
+**The levels every reader sees.**
+The pass writes into the client's one array of the `Weapon.pak` records, the items table's `+0x563004`, a record every `0x102` bytes with the item's record at its `+0x80` (`0x425B04`–`0x425B50`).
+The lookup of a type's record `0x434030` indexes that same array by the items table's `+0x18` (`0x434052`–`0x434063`), and a made object's record is a copy of its type's.
+So once the types are loaded no code sees the file's `+0x94` and `+0x99` (the item's `+0x14` and `+0x19`) but those of a potion, a book or a gold pile: every test of a type's levels takes the levels worked out at its template's scale.
+Among them the drops' type choice (`0x5C7FA0`, its record through `0x434030` at `0x5C81DA`, "A pass: what it makes"), the key 0's least level of a unique (`0x55B643`–`0x55B680`) and the key 1's least and own levels of a set's piece (`0x559BF0`), and the raise of a unique or a set's piece, which starts from its object's `+0x19` ("A pass: making the item").
+**Seen**: the unique sword 1712, whose file holds the levels 6 and 10, entered the raise with its object's `+0x19` 30 (docs/re/evidence/items.md, "The sword 1712 raised by a forced drop").
+
 The item maker writes the level it makes an item at into the item (`0x5D55FE`), but no flags it gives carry bit 31, so that its call of `0x5D3AB0` (`0x5D56FA`) replaces it by the estimate from the damage and the resistances it made; the level it was made at reaches only the bonuses and the quality pass (`0x42BF40` at `0x5D5601`), which run before (**hypothesis**: so a ring without damage or resistances asks the level 1, as 7511 below).
 The sockets' code (`0x5C0430`) takes the level back from `+0x14` the other way, `⌊(+0x14 + 9)/0.8 − 8.5⌋`.
 For example the Seraphim's staff 3809 of 1018 (35 to 42 physical and 8 to 15 magic, its template's scale 113) is worth 50, `100·50/113` 44.25, `(44.25 − 25)·100/250` 7.7, the level 8, and `+0x14` `⌊17·0.8 − 8.5⌋` 5, as #448's driver read in the running original where the file has 10 and 6, which follow the same rule for `+0x14`.
@@ -451,18 +458,40 @@ By the key:
 "At least 1" rolls twice (read 2026-10-21, #414): 1 where a first roll is below 1, else a second roll, which is not held (**hypothesis**: a macro's maximum that evaluates its roll twice); so a least of 0 can still give 0, as the key 17's `R(0, 1)` at level 1 does in one case of four.
 
 A forced `T` that is a unique takes the key 0 and a set piece the key 1, both only raised; any other forced item keeps the key 16.
-A unique or set piece of level `ℓ` (its record's `+0x19`) is raised at every such drop (`0x55B7B9`, `0x55B997`, `0x55BBB1`) to `ℓ + n·d`, `d = ℓ/2` where that is 15 or more, else 15, `n = ⌊(max(lo, ℓ) − ℓ)/d + 0.5⌋`, by `0x5C29A0`, which for any category but 28 calls `0x5C2210` with the level and the difficulty (read 2026-11-08 for #2268, **confirmed** by code):
+A unique or set piece of level `ℓ` is raised at every such drop (`0x55B7B9`, `0x55B997`, `0x55BBB1`) to `ℓ + n·d`, `d = ℓ/2` where that is 15 or more, else 15, `n = ⌊(max(lo, ℓ) − ℓ)/d + 0.5⌋`, by `0x5C29A0`, which for any category but 28 calls `0x5C2210` with the level and the difficulty (read 2026-11-08 for #2268, **confirmed** by code):
 
-- the level held at the record's own at least, and nothing done where the record's own type has no template (no parent taken);
-- its flags take `0x20000000`; `V₀` is half the sum of the four kinds' least and most and the four resistances; `f = 25 + 2.5·level` (the maker's factor), the budget `S·f·0.01` by the template's scale `S` (word 6), and `r` the budget over `V₀` (1 where `V₀` is not above `2⁻²³`);
-- each most, least, resistance, `A` and `D` becomes `⌊v·r + 0.5⌋`, one ratio for all: the budget over the item's own sum;
-- where the new sum plus 0.5 falls short of the budget, the shortfall rounded goes to the first kind's most that has any (the physical, fire, magic, poison) where the damage is not 0, else to the first resistance that has any; nothing is cut that passes it;
+- `ℓ` is the made object's `+0x19` (`0x5BEB30` of the object, read at `0x55B7BB` and `0x55B99D`), its type's level as the load worked it out at its template's scale, not the file's `+0x99` ("The level an item asks", "The levels every reader sees"); `d` and `n` are worked on the x87 unit, `n` and the level each truncated by `_ftol`;
+- the level held at the object's own `+0x19` at least (`0x5C225F`–`0x5C2266`), which is kept as `ℓ₀` for the bonuses below, and nothing done where the record's own type has no template (no parent taken);
+- its flags take `0x20000000`; `V₀` is half the sum of the four kinds' least and most, the record's words summed as integers, and the four resistances (`0x5C2314`–`0x5C239A`);
+- `f = SpawnWeaponMin + (SpawnWeaponMax − SpawnWeaponMin)·level·0.01`, the single float 0.01 a little below it, stored as a single float (`0x5C239C`–`0x5C23B8`): 25 + 2.5 a level;
+- `r` is the budget `S·f·0.01` over `V₀`, `S` the template's scale (word 6), not stored before the division, so at the x87 unit's precision (`0x5C23CB`–`0x5C23D9`); 1 where `V₀` is not above `2⁻²³`;
+- in order the four mosts (`+0x24` to `+0x2A`), the four leasts (`+0x1C` to `+0x22`), the four resistances (`+0x32` to `+0x38`), `A` (`+0x2C`) and `D` (`+0x2E`), each a signed word, become `⌊v·r + 0.5⌋` by `_ftol`, one ratio for all (`0x5C23E3`–`0x5C25B3`);
+- where the new sum plus 0.5 falls short of the budget, now stored as a single float (`0x5C2632`), the shortfall rounded goes to the first kind's most that has any (the physical, fire, magic, poison) where the damage is not 0, else to the first resistance that has any; nothing is cut that passes it;
 - `0x5D3AB0` then works out its own level anew from the new values (`+0x19`, at least 1);
 - its difficulty's nibble is set with a factor `df` of 1.0, 1.33, 1.66, 2.0 or 2.33 (not the maker's 1.34, 1.67 and 2.34);
 - each of its eight bonus slots, by its effect's record (`0x5E22B0`, `f₃` its third float and `f₅` its fifth): of no effect, of an attribute's scaling (`w & 0xFF0000`) or of `f₃` below `10⁻⁵`, `⌊v·df + 0.5⌋`; else, its steps `k = ⌊v/((ℓ₀ + 9)·f₅) + 0.5⌋` by its old level `ℓ₀`, `x = min((ℓ₁ + 9)·f₃, (ℓ₁ + 9)·k·f₅)·df` by its new `ℓ₁`, written as `⌊max(x, 1)⌋` where that is above the old value taken unsigned (a negative value never changes);
 - its price anew (`0x5D5EA0`).
 The key given to the maker passes through the third table of the tail of `Balance.bin` to the quality pass `0x5D2E40` (0 to 7 kept, then 9, 11, 13, 15, 18, 21, 25 and 25 for 8 to 15).
 The maker's fourth argument, rolled 0 in three cases of four, else 1, 2 or 3, is not read by it.
+
+**The sword 1712 raised.**
+The unique sword 1712 holds on file the physical damage 23 to 35, the magic 16 to 25, `A` 50, no `D` and no resistance, and the levels 6 and 10; its own template's scale is 50.
+The load works its levels out as 30 and 22 ("The level an item asks": `D` 49.5, `T = 100·49.5/50` 99, `x` 29.6).
+Forced by the original's driver's `item`, which runs the drop `0x559BF0` of the type with the hero as the dying creature, `lo` on bronze is the hero's level, and the raise keeps the level 30 up to the hero's level 37 (`n` 0) and takes 45 from 38 (`n` 1).
+The values each step gives at two levels: `lo`, `ℓ`, the level raised to and the values before and after the raise **seen** at both, and the tooltip's level, level asked, damages and `A` at 14 (docs/re/evidence/items.md, "The sword 1712 raised by a forced drop"); `f`, the budget, `V₀`, `r` and the levels at 45 computed by the steps above:
+
+| Step | Hero's level 14 | Hero's level 40 |
+|---|---|---|
+| `lo`; `ℓ`, the object's `+0x19` | 14; 30 | 40; 30 |
+| `d`, `n`, the level raised to | 15, 0, 30 | 15, 1, 45 |
+| `f`, the budget `S·f·0.01`, `V₀` | 100, 50, 49.5 | 137.5, 68.75, 49.5 |
+| `r` | 1.0101 | 1.3889 |
+| The physical least and most, the magic's | 23–35, 16–25 | 32–49, 22–35 |
+| `A` | 51 | 69 |
+| The level worked out anew, the level asked | 30, 22 | 45, 34 |
+
+So the tooltip's attack of the sword at the hero's level 14 is 51, the record's 50 times a ratio a little above 1.
+The tooltip shows the object's `A` (`+0x2C`) as it is (docs/re/inventory.md §9), and the stats' recomputation adds the same word (docs/re/fight.md, "An NPC's attack, defence and damage").
 
 ### On the ground
 

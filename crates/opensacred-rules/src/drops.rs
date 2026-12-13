@@ -1105,7 +1105,8 @@ pub struct Wanted {
 struct Record {
     /// `+0x84`: the class bits, the quality and other flags.
     flags: u32,
-    /// `+0x94` and `+0x99`: the least level a hero wears it at, and its level.
+    /// `+0x94` and `+0x99`: the least level a hero wears it at, and its level, as the client
+    /// works them out as it loads the types ([`Catalogue::new`]).
     levels: [u8; 2],
     /// `+0x9A` and `+0x9B`: a skill that wearing it needs, and that skill's level.
     skill: [u8; 2],
@@ -1181,6 +1182,12 @@ impl Catalogue {
     /// stands, its own record kept (`+0x18`): a derived type, of 2000–2999 or 6500–7999 for the
     /// most part, has its root's category, flags and rune, and the drops list it as they list
     /// its root (#596). A parent without an entry leaves its type none.
+    ///
+    /// Each type's levels are those the client works out as it loads the types, which every
+    /// reader of a type's levels sees (`0x425AEB`, `0x434030`; docs/re/items.md, "The levels
+    /// every reader sees"): of its record's values at its template's scale
+    /// ([`Templates::loaded_level`]), a rune's 1 and 1, a potion's, a book's and a gold pile's
+    /// as its file holds them ([`crate::equipment::worked_out`]).
     pub fn new(
         items: &[Item],
         weapons: &[Weapon],
@@ -1192,7 +1199,7 @@ impl Catalogue {
             .flat_map(|set| set.items)
             .filter(|&item| item != 0)
             .collect();
-        let records: HashMap<u32, Record> = weapons
+        let mut records: HashMap<u32, Record> = weapons
             .iter()
             .map(|weapon| {
                 let word = |i: usize| weapon.words_84.get(i).copied().unwrap_or(0);
@@ -1236,6 +1243,19 @@ impl Catalogue {
             .keys()
             .filter_map(|&item| Some((item, category(item)?)))
             .collect();
+        for weapon in weapons {
+            let Some(record) = records.get_mut(&weapon.id) else {
+                continue;
+            };
+            let category = categories.get(&weapon.id).copied().unwrap_or(0);
+            if category == RUNES {
+                record.levels = [1, 1];
+            } else if crate::equipment::worked_out(weapon.id, category) {
+                let own = templates.loaded_level(weapon.id, &weapon.words_84);
+                record.levels = [crate::equipment::asked_level(own), own]
+                    .map(|level| u8::try_from(level).unwrap_or(u8::MAX));
+            }
+        }
         let readable = slots
             .keys()
             .copied()

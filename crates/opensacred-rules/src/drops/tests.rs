@@ -173,6 +173,89 @@ fn a_derived_type_is_listed_with_its_roots_entry_and_shows_its_model() {
     assert!(catalogue.records[&2100].limits.is_none());
 }
 
+/// The unique sword 1712's record as its file holds it: the physical damage 23 to 35, the magic
+/// 16 to 25, `A` 50, the levels 6 and 10 (docs/re/items.md, "The sword 1712 raised").
+fn sword_1712() -> Weapon {
+    let mut sword = weapon(DAGGER, 0);
+    let words = &mut sword.words_84;
+    words[1] = 0x000F;
+    [words[12], words[16], words[14], words[18], words[20]] = [23, 35, 16, 25, 50];
+    words[8] = 6;
+    words[10] = 10 << 8;
+    sword
+}
+
+/// A record of the type `id` whose file holds the levels `levels`, and of the resistance
+/// `resistance`.
+fn held_at(id: u32, levels: [u16; 2], resistance: u16) -> Weapon {
+    let mut held = weapon(id, 0);
+    held.words_84[8] = levels[0];
+    held.words_84[10] = levels[1] << 8;
+    held.words_84[23] = resistance;
+    held
+}
+
+/// The sword 1712, the potion 5171, the book 4097, the gold pile 5132 and the rune 5400 as the
+/// loader makes them, the sword of its template's scale 50.
+fn loaded() -> (Catalogue, Templates) {
+    let items = [
+        slot(DAGGER, 5),
+        slot(5171, 9),
+        slot(4097, 16),
+        slot(GOLD[0], 15),
+        slot(5400, 28),
+    ];
+    let weapons = [
+        sword_1712(),
+        held_at(5171, [3, 4], 100),
+        held_at(4097, [5, 7], 100),
+        held_at(GOLD[0], [2, 9], 100),
+        held_at(5400, [3, 4], 100),
+    ];
+    let templates = Templates::new(&[dagger_template()], &weapons);
+    (Catalogue::new(&items, &weapons, &[], &templates), templates)
+}
+
+#[test]
+fn the_catalogue_takes_each_types_levels_as_the_load_works_them_out() {
+    let (catalogue, _) = loaded();
+    let levels = |item: u32| catalogue.records[&item].levels;
+    // The sword's worth 49.5 at the scale 50, 99, is of the level 30, which asks 22.
+    assert_eq!(levels(DAGGER), [22, 30]);
+    // A potion, a book and a gold pile keep their file's, a rune takes 1 and 1 whatever its
+    // values.
+    assert_eq!(
+        [5171, 4097, GOLD[0], 5400].map(levels),
+        [[3, 4], [5, 7], [2, 9], [1, 1]]
+    );
+}
+
+#[test]
+fn a_unique_is_raised_from_the_level_the_load_works_out() {
+    let (catalogue, templates) = loaded();
+    let throw = |level| {
+        thrown(
+            (&catalogue, &templates),
+            (&Sockets::default(), Difficulty::Bronze),
+            (DAGGER, level, 0, 1),
+            &mut script(&[]),
+        )
+        .unwrap()
+    };
+    // At the hero's level 14 the sword stays at 30, its values times 50 over 49.5; at 40 it
+    // rises to 45, times 68.75 over 49.5 (docs/re/items.md, "The sword 1712 raised").
+    for (hero, level, damage, attack) in [
+        (14, 30, [[23.0, 35.0], [16.0, 25.0]], 51.0),
+        (40, 45, [[32.0, 49.0], [22.0, 35.0]], 69.0),
+    ] {
+        let made = throw(hero);
+        let values = made.values.unwrap();
+        assert_eq!(made.level, level, "{hero}");
+        assert_eq!([values.damage[0], values.damage[2]], damage, "{hero}");
+        assert!((values.attack - attack).abs() < f32::EPSILON, "{hero}");
+    }
+}
+
 const ANY: u32 = CLASS_BITS;
 
 /// The records of the potions, the gold piles and the dagger, as the game's, and no type listed:
@@ -523,8 +606,8 @@ fn the_type_of_a_drop_is_of_its_level_class_and_quality() {
 
 #[test]
 fn at_createnpcs_items_level_0_no_type_of_the_level_1_is_chosen() {
-    // The jitter 1 wants a record's levels below 1, and every weapon's and shield's on file are
-    // 1 or more: `CreateNPC`'s general maker finds none (#4892).
+    // The jitter 1 wants a record's levels below 1, and every weapon's and shield's, as the load
+    // works them out, are 1 or more: `CreateNPC`'s general maker finds none (#4892).
     let catalogue = catalogue(&[
         (1000, 5, record(ANY, [1, 1], [1, 0, 0])),
         (1100, 13, record(ANY, [1, 1], [1, 0, 0])),
