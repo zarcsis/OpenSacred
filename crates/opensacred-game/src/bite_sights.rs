@@ -1,16 +1,13 @@
 //! The Vampiress's sights of the hit class 862 that are no hits (`FX_VAMP_SM_HIT`; #3062;
-//! docs/re/effects.md, "The hit sparks"): the blood bite's pale orange star placed once at her
-//! `Bip01 Spine2` and at the bitten creature's for the bite's hold of 4.4 s (1030, `making`); the
-//! master's bite's three violet ghosts of `FX_GHOST` sweeping about the bitten creature's head
-//! along their clip's nine points, each of its own scale, turn, tilt and speed, for the bite's
-//! seconds and a second more, each lighting the night by 150 where she stood and looping
-//! `VAMP_BEHERRSCHUNG_LOOP` (1031, `making`); and the flying skull's curse at each creature it
-//! curses (1033, `spells`): drops of blood born over its neck for 5 s that fall and grow, darkening
-//! from red to nothing, tinted by the night and lying in the world as the neck moves on, with a
-//! blood splash on the ground 20 from where it was cursed at 1.5 s and every 1 to 2 s after, the
-//! violence on; without it a red glow at its neck instead and no splash; looping `VAMP_BLUTKUSS`
-//! while it lives (`opensacred_rules::particles::{MasterGhost, SkullCurse}`). The stars and the
-//! ghosts are added whole and untinted by the night.
+//! docs/re/effects.md, "The hit sparks"): the blood bite's star at her `Bip01 Spine2` and at the
+//! bitten creature's for the bite's hold ([`BITE_GLOW_SECONDS`]; 1030, `making`); the master's
+//! bite's violet ghosts sweeping about the bitten creature's head ([`MasterGhost`]), each lighting
+//! the night where she stood ([`GHOST_LIGHT`]) and looping `VAMP_BEHERRSCHUNG_LOOP` (1031,
+//! `making`); and the flying skull's curse at each creature it curses ([`SkullCurse`]; 1033,
+//! `spells`): its drops of blood over its neck, tinted by the night and lying in the world as the
+//! neck moves on, and its blood splashes on the ground beside where it was cursed, the violence
+//! on; without it a red glow at its neck and no splash; looping `VAMP_BLUTKUSS` while it lives.
+//! The stars and the ghosts are added whole and untinted by the night.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::gltf::Gltf;

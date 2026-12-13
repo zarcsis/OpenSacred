@@ -282,7 +282,6 @@ header crates/opensacred-game/src/bar.rs 1
 header crates/opensacred-game/src/bar_tips.rs 1
 header crates/opensacred-game/src/beams.rs 1
 header crates/opensacred-game/src/belt.rs 1
-header crates/opensacred-game/src/bite_sights.rs 1
 header crates/opensacred-game/src/blacksmith.rs 1
 header crates/opensacred-game/src/bodies.rs 1
 header crates/opensacred-game/src/bolt_looks.rs 1
