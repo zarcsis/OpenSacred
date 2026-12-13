@@ -423,10 +423,10 @@ mod tests {
 
     #[test]
     fn the_ball_flies_on_over_water_and_a_stair_or_a_chest_stops_it() {
-        // docs/re/effects.md, "Pong": the cell it comes into stops it where `0x636D70` names its
-        // kind (a stair, 5 to 8) or `0x636D20` refuses it (a chest's closed trigger); water, which
-        // an arrow flies over, does not. Off the court's rows, a stopped ball is lost and stands
-        // at its start again.
+        // docs/re/effects.md, "The scripts' Pong": the cell it comes into stops it where
+        // `0x636D70` names its kind (a stair, 5 to 8) or `0x636D20` refuses it (a chest's closed
+        // trigger); water, which an arrow flies over, does not. Off the court's rows, a stopped
+        // ball is lost and stands at its start again.
         use std::time::Duration;
         for (ground, chest, flies) in [
             (0x42, false, true),

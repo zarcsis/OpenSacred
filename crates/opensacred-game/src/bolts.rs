@@ -7,15 +7,15 @@
 //! 1103 makes a fan of them (`making`). A bolt leaves its shooter at the bone that its look names
 //! and flies level at that bone's height, or without the bone at a hand's height over the ground
 //! ([`leaving`], #2018), straight at its speed, which may slow, for its time at most, and ends at a
-//! cell that it may not fly through (`Heights::flies_through`), the fireball and the Daemon's also where the
-//! ground rises above them; in each frame it finds its shooter's foes on its level, alive, nearer
-//! it than the sum of their sizes (`fight::object_foes`, a creature's the hero and its followers
-//! among them), and hits them with its damages (the fight's hit of fixed damages, which always
-//! lands, #854): the railgun's every one it found and goes, the BFG's those of its first contact
-//! and flies on harmless, the Daemon's the first alone and goes. The Mage's fireball flies as a
-//! bolt too, of its own speed and time by its level, and strikes every creature it found at its
-//! first contact and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood Elf's
-//! bubble fly as bolts that strike what they touch once a beat and fly on through it
+//! cell that it may not fly through (`Heights::flies_through`), the fireball and the Daemon's also
+//! where the ground rises above them; in each frame it finds its shooter's foes on its level,
+//! alive, nearer it than the sum of their sizes (`fight::object_foes`, a creature's the hero and
+//! its followers among them), and hits them with its damages (the fight's hit of fixed damages,
+//! which always lands, #854): the railgun's every one it found and goes, the BFG's those of its
+//! first contact and flies on harmless, the Daemon's the first alone and goes. The Mage's fireball
+//! flies as a bolt too, of its own speed and time by its level, and strikes every creature it found
+//! at its first contact and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood
+//! Elf's bubble fly as bolts that strike what they touch once a beat and fly on through it
 //! ([`Strikes::Passing`]), the bubble bursting where an arrow comes on it (#2128, #4433), and the
 //! creatures' fire bolt as one that strikes like the fireball ([`Course::fire_bolt`]). The
 //! railgun's, the BFG's, the fireball's and the Daemon's look as the original's systems

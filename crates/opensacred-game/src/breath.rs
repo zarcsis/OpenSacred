@@ -1,7 +1,7 @@
 //! The Daemon's breath of fire 1102 (#760; docs/re/arts.md, "The Daemon's"): it leaves him toward
 //! his point at `150·(1 − t/10)` units a second, bouncing over its start's ground, turning back
-//! from a cell that it may not pass (`Heights::passes`), and burns each hostile creature it meets once
-//! (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point in three
+//! from a cell that it may not pass (`Heights::passes`), and burns each hostile creature it meets
+//! once (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point in three
 //! dimensions, its hop's height counted, at most 650, it
 //! stops, lays a pair of fires every 0.15 s across its line in the effects' frame, and goes
 //! (`opensacred_rules::breath`, `opensacred_rules::flight`); each fire burns for 10 s each creature it meets once. At each bounce
