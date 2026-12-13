@@ -264,7 +264,7 @@ impl Streamer {
     }
 
     /// A streamer with no sector yet.
-    fn empty(shared: Arc<Shared>) -> Self {
+    pub(crate) fn empty(shared: Arc<Shared>) -> Self {
         Self {
             shared,
             loaded: HashMap::new(),
