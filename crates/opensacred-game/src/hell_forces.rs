@@ -335,7 +335,7 @@ mod tests {
         let weapon = app
             .world_mut()
             .spawn((
-                crate::npcs::Wielded::in_slot(slot).unwrap(),
+                crate::npcs::Wielded::in_slot(slot),
                 crate::models::OrderedWith(bearer),
                 GlobalTransform::default(),
             ))

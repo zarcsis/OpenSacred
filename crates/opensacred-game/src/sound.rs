@@ -176,6 +176,22 @@ impl Footsteps {
             played: None,
         })
     }
+
+    /// The footsteps of no clip and no sample, for the tests.
+    #[cfg(test)]
+    pub(crate) fn silent() -> Self {
+        Self {
+            moments: Default::default(),
+            files: Default::default(),
+            samples: Default::default(),
+            wing_files: Vec::new(),
+            wings: Vec::new(),
+            dice: crate::seed::dice(12),
+            next: 0,
+            last: None,
+            played: None,
+        }
+    }
 }
 
 pub fn load(mut footsteps: ResMut<Footsteps>, assets: Res<AssetServer>) {

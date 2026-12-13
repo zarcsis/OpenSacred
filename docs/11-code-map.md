@@ -346,11 +346,35 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/night.wesl`: The night's darkness
 - `crates/opensacred-game/src/npc_time.rs`: An NPC's clips at its time's factor
 - `crates/opensacred-game/src/npcs.rs`: The NPCs and objects that the scripts place
+- `crates/opensacred-game/src/npcs/added.rs`: The world's records that the scripts run during the play
+- `crates/opensacred-game/src/npcs/animating.rs`: An NPC's clips
+- `crates/opensacred-game/src/npcs/arms.rs`: What an NPC fights with
+- `crates/opensacred-game/src/npcs/doors.rs`: The doors
+- `crates/opensacred-game/src/npcs/dying.rs`: A creature's death
+- `crates/opensacred-game/src/npcs/entities.rs`: The entity of an NPC or an object spawned of its placement
+- `crates/opensacred-game/src/npcs/equipping.rs`: The items' models on their holders
+- `crates/opensacred-game/src/npcs/fills.rs`: The fills' creatures armed by the sectors' `MakeGroup` rules
+- `crates/opensacred-game/src/npcs/holding.rs`: What an NPC or the hero holds
+- `crates/opensacred-game/src/npcs/kept.rs`: The creatures that a sector keeps as it goes and puts back as it comes in
+- `crates/opensacred-game/src/npcs/levels.rs`: The creatures' levels and experience
+- `crates/opensacred-game/src/npcs/makers.rs`: What the scripts' records are placed with
+- `crates/opensacred-game/src/npcs/morphing.rs`: The scripts' `Morph`s and their `Attack`s without an art
+- `crates/opensacred-game/src/npcs/objects.rs`: The objects that the scripts make
+- `crates/opensacred-game/src/npcs/placing.rs`: The placements placed as their sectors come in
+- `crates/opensacred-game/src/npcs/queue.rs`: The creatures' queues under the scripts' anim mode
+- `crates/opensacred-game/src/npcs/reading.rs`: The NPCs' tables read from the assets and the scripts
+- `crates/opensacred-game/src/npcs/records.rs`: The scripts' records that place the NPCs and objects, read
+- `crates/opensacred-game/src/npcs/riders.rs`: The riders on their horses
+- `crates/opensacred-game/src/npcs/running.rs`: The scripts' records carried out during the play
+- `crates/opensacred-game/src/npcs/saves.rs`: What a save keeps of the creatures, and puts back at a load
+- `crates/opensacred-game/src/npcs/states.rs`: The records that change the creatures and objects, read
+- `crates/opensacred-game/src/npcs/striking.rs`: An NPC's strikes and shots
 - `crates/opensacred-game/src/npcs/tests/arming.rs`: Tests of how a creature is armed by the `MakeGroup` rules and by the general maker
 - `crates/opensacred-game/src/npcs/tests/hunting.rs`: Tests of what an Underworld hunter earns of its hunted one it kills
 - `crates/opensacred-game/src/npcs/tests/posing.rs`: Tests of how an NPC's model waits
 - `crates/opensacred-game/src/npcs/tests/regrouping.rs`: Tests of the scripts' changes of a group's creatures and their removals by name
 - `crates/opensacred-game/src/npcs/tests/standing.rs`: Tests of how an NPC stands again
+- `crates/opensacred-game/src/npcs/walking.rs`: An NPC's walk where a script or its mind sends it
 - `crates/opensacred-game/src/options.rs`: The options window
 - `crates/opensacred-game/src/opus.rs`: The game's sound
 - `crates/opensacred-game/src/order.wesl`: The original's order of drawing as depth
@@ -427,6 +451,23 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/sparkles.rs`: The interface's sparkles
 - `crates/opensacred-game/src/speed_sights.rs`: The Wood Elf's speed's sight
 - `crates/opensacred-game/src/spells.rs`: What the hero's spells do as they act
+- `crates/opensacred-game/src/spells/acting.rs`: The spells' act
+- `crates/opensacred-game/src/spells/auras.rs`: The objects that strike about themselves
+- `crates/opensacred-game/src/spells/chains.rs`: The chain lightning
+- `crates/opensacred-game/src/spells/changelings.rs`: The Wood Elf's changeling
+- `crates/opensacred-game/src/spells/disks.rs`: The disks that fly on their targets
+- `crates/opensacred-game/src/spells/kills.rs`: The Daemon's kills
+- `crates/opensacred-game/src/spells/meteors.rs`: The hail of meteors
+- `crates/opensacred-game/src/spells/mines.rs`: The Dwarf's mines
+- `crates/opensacred-game/src/spells/saves.rs`: The spells' objects as a save keeps them
+- `crates/opensacred-game/src/spells/sets.rs`: The sets' boons that act as spells
+- `crates/opensacred-game/src/spells/shields.rs`: The spells' effects that wait for their clocks and the shields that a creature casts on its friends
+- `crates/opensacred-game/src/spells/skulls.rs`: The Vampiress's death's kiss
+- `crates/opensacred-game/src/spells/spirals.rs`: The Mage's fire spiral
+- `crates/opensacred-game/src/spells/teleporting.rs`: The hero's teleport
+- `crates/opensacred-game/src/spells/thorns.rs`: The thorns' spell
+- `crates/opensacred-game/src/spells/traps.rs`: The Dark Elf's traps
+- `crates/opensacred-game/src/spells/zones.rs`: The zones of the ring of frost and the banishing circle
 - `crates/opensacred-game/src/spells_page.rs`: The inventory's spells page
 - `crates/opensacred-game/src/spider_leaps.rs`: The spider 71's leap at its target
 - `crates/opensacred-game/src/spikes.rs`: The looks of Anducar's demon's rings (1163, `FX_ANDUCAR_DEMON`) and the demon prince's fan (1166, `FX_DAEMONENFUERST`)
