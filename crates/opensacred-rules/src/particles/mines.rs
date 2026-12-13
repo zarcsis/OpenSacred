@@ -17,7 +17,7 @@ pub const MINE_QUAKE: u32 = 21;
 const EXPLOSION_COUNT: usize = 100;
 /// How long it makes flames and strikes, how long its scorch lies whole, and how fast it fades
 /// and its ring grows (`0x779A50`, the floats at `0x890820`, `0x89076C` and `0x8907D8`).
-const EXPLOSION_BURNS: f32 = 0.8;
+pub const EXPLOSION_BURNS: f32 = 0.8;
 const EXPLOSION_SCORCHED: f32 = 10.0;
 const EXPLOSION_FADES: f32 = 0.2;
 const EXPLOSION_RING_GROWS: f32 = 50.0;
@@ -33,8 +33,8 @@ const EXPLOSION_RING_TO: f32 = 50.0;
 /// `PARTICLE_FIRE01` the mine's, of `FIRE04` the trap's; a scorch of `FX_STREAKS02` or `01` under
 /// it on the ground, of a half side of 50 at a turn at random, whole for 10 s and fading over 5,
 /// laid over by its alpha; and the trap's alone, a ring of `Fx_ExplosionCircle01` from 10 out to
-/// 50 at 50 a second, 20 wide, added whole. It strikes while it burns (its flags `0x400`) and it
-/// ends with its scorch.
+/// 50 at 50 a second, 20 wide, added whole. It strikes once while it burns (its flags `0x400`)
+/// and it ends with its scorch.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Explosion {
     pub system: System,

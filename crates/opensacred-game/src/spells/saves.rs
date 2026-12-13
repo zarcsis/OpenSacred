@@ -172,6 +172,8 @@ pub(super) enum SpellObject {
     },
     MineSign(MineSign),
     Mine(Mine),
+    /// A mine's or a bomb trap's blast yet to strike.
+    Blast(Blast),
 }
 
 impl bevy::ecs::entity::MapEntities for SavedSpellObject {
@@ -203,6 +205,7 @@ impl bevy::ecs::entity::MapEntities for SavedSpellObject {
             SpellObject::TentacleAura(aura) => map(&mut aura.bearer),
             SpellObject::MineSign(sign) => map(&mut sign.caster),
             SpellObject::Mine(mine) => map(&mut mine.caster),
+            SpellObject::Blast(blast) => map(&mut blast.caster),
             SpellObject::Banishing(_)
             | SpellObject::Confusion(_)
             | SpellObject::Fog(_)
@@ -226,6 +229,7 @@ impl SpellObject {
             Self::TentacleAura(aura) => Some(aura.bearer),
             Self::MineSign(sign) => Some(sign.caster),
             Self::Mine(mine) => Some(mine.caster),
+            Self::Blast(blast) => Some(blast.caster),
             Self::Banishing(_) | Self::Confusion(_) | Self::Fog(_) | Self::DemonFire { .. } => None,
         }
     }
@@ -353,6 +357,7 @@ pub(crate) fn saved_objects(world: &mut World) -> Vec<SavedSpellObject> {
     each!(TentacleAura);
     each!(MineSign);
     each!(Mine);
+    each!(Blast);
     objects
 }
 
@@ -457,6 +462,9 @@ pub(crate) fn objects_again(world: &mut World, objects: Vec<SavedSpellObject>) {
             }
             SpellObject::Mine(mine) => {
                 made.insert(mine);
+            }
+            SpellObject::Blast(blast) => {
+                made.insert(blast);
             }
         }
     }

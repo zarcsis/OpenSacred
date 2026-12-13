@@ -186,8 +186,9 @@ use crate::{arts, drops, making};
 /// (#4930); the version 113 a creature's dodge's bit (#4423); the version 114 a creature's
 /// casting counts kept in its step's counters (#4583); the version 115 whether a fire spiral's
 /// flame is a creature's (#4970); the version 116 a breath's step's share along the ground
-/// (#5029); the version 117 the regions entered (#5146).
-pub const VERSION: u32 = 117;
+/// (#5029); the version 117 the regions entered (#5146); the version 118 a mine's or a bomb
+/// trap's blast yet to strike (#5009).
+pub const VERSION: u32 = 118;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

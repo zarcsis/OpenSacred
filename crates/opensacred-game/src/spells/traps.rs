@@ -1,6 +1,7 @@
 //! The Dark Elf's traps: the ball thrown ([`throw_trap()`], [`Ball`], [`balls`]) and what it lands
-//! as: the pentagram ([`Pentagram`], [`pentagrams`]), the confusion ([`Confusion`], [`confusions`])
-//! and the fog ([`Fog`], [`fogs`]) (docs/re/effects.md, "The traps' landings").
+//! as: the explosion ([`Blast`]), the pentagram ([`Pentagram`], [`pentagrams`]), the confusion
+//! ([`Confusion`], [`confusions`]) and the fog ([`Fog`], [`fogs`]) (docs/re/effects.md, "The
+//! traps' landings").
 
 use super::*;
 
@@ -112,15 +113,13 @@ pub(super) const POISON_LOOP: u32 = 2054;
 pub(super) const FOG_SOUND: u32 = 2055;
 /// Flies each trap's ball on its arc to its point in 2/3 s (`0x5A706C`), gone without a trap at
 /// a cell it may not cross, and makes its trap where it lands, of its spell's record at the
-/// trap's level (`0x79E730`, `0x5B2600`'s action 1): the explosion 794 striking once within 80,
-/// the pentagram 782, the confusion 871, the ground's poison 792 striking within 80 once a
+/// trap's level (`0x79E730`, `0x5B2600`'s action 1): the explosion 794 ([`Blast`]) at the trap's
+/// factor, the pentagram 782, the confusion 871, the ground's poison 792 striking within 80 once a
 /// second, or the fog's zone with its four sights 868. The ball sounds as it is thrown, and the
 /// explosion's where it lands ([`THROW_SOUND`], [`EXPLOSION_SOUND`]).
 #[expect(
     clippy::too_many_arguments,
-    clippy::type_complexity,
-    reason = "a Bevy system takes its resources and queries as arguments, its queries with their \
-              filters"
+    reason = "a Bevy system takes its resources and queries as arguments"
 )]
 pub(super) fn balls(
     mut commands: Commands,
@@ -128,27 +127,12 @@ pub(super) fn balls(
     arts: Option<Res<crate::arts::HeroArts>>,
     heights: Res<crate::terrain::Heights>,
     experience: Res<fight::Experience>,
-    (mut hits, mut sounds, mut points): (
-        MessageWriter<fight::Hit>,
+    (mut sounds, mut points): (
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::sfx::PlayAt>,
     ),
     mut flying: Query<(Entity, &mut Ball, &mut Transform)>,
-    creatures: Query<
-        (
-            Entity,
-            &Transform,
-            &InTheWay,
-            &ai::Mind,
-            &Health,
-            Option<&arrows::Size>,
-        ),
-        (Without<Body>, Without<Dies>, Without<Ball>),
-    >,
-    (bodies, minds): (
-        Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
-        Query<&ai::Mind>,
-    ),
+    bodies: Query<(), (With<Body>, Without<Dies>)>,
 ) {
     let dt = time.delta_secs();
     for (entity, mut ball, mut transform) in &mut flying {
@@ -197,45 +181,12 @@ pub(super) fn balls(
                     rate: (0.5, crate::sfx::Roll::None),
                     factor: 1.0,
                 });
-                // The explosion strikes once each of its caster's foes within 80 and its size.
-                let caster = (
-                    ball.caster,
-                    bodies.contains(ball.caster),
-                    minds.get(ball.caster).ok(),
-                );
-                let struck: Vec<Entity> = fight::object_foes(
-                    caster,
-                    bodies
-                        .iter()
-                        .map(|(hero, at, body, health)| (hero, at.translation(), body, health)),
-                    creatures
-                        .iter()
-                        .map(|(target, at, way, mind, health, size)| {
-                            (target, at.translation, way, mind, health, size)
-                        }),
-                    ball.level,
-                )
-                .into_iter()
-                .filter(|&(_, at, size)| {
-                    (at - here.xz()).length() < opensacred_rules::arts::EXPLOSION_REACH + size
-                })
-                .map(|(target, ..)| target)
-                .collect();
-                for target in struck {
-                    hits.write(fight::Hit {
-                        attacker: ball.caster,
-                        target,
-                        share: ball.factor,
-                        ranged: false,
-                        art: None,
-                        fixed: Some(damages),
-                        kind: fight::Kind::Plain,
-                        word: fight::Word::None,
-                        ward: true,
-                        object: true,
-                    });
-                }
-                // The bomb trap's blast (`explosions`).
+                commands.spawn((
+                    Blast::new(ball.caster, damages, ball.factor, ball.level),
+                    Transform::from_translation(here),
+                    DespawnOnExit(AppState::InGame),
+                ));
+                // The bomb trap's blast's look (`explosions`).
                 crate::explosions::blast(&mut commands, here, true);
             }
             1050 => {

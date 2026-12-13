@@ -51,6 +51,7 @@ use crate::{ai, arrows, iso};
 
 mod acting;
 mod auras;
+mod blasts;
 mod chains;
 mod changelings;
 mod disks;
@@ -69,6 +70,7 @@ mod zones;
 
 use acting::*;
 pub(crate) use auras::*;
+pub(crate) use blasts::*;
 pub(crate) use chains::*;
 pub use changelings::*;
 // Named, as the glob of `bevy::prelude` brings its query filter of this name too.
@@ -275,6 +277,7 @@ impl Plugin for SpellsPlugin {
                     frost,
                     (stand_in, changelings).chain(),
                     (balls, pentagrams, confusions, fogs),
+                    blasts,
                     skulls,
                     teleport,
                     doom,
