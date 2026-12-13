@@ -174,6 +174,7 @@ fn struck_by(world: &mut World, caster: Option<Entity>) -> Vec<Entity> {
             dice: Rng::of(1, 2, 3),
             meshes: Vec::new(),
             ground: None,
+            top_detail: false,
             level: None,
             caster,
             cooldown: 0.0,
@@ -646,8 +647,19 @@ fn a_layered_effect_takes_its_layers_order_and_keeps_the_rest() {
 }
 
 #[test]
-fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone() {
-    for (detail, drawn) in [(0, false), (1, false), (2, true)] {
+fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone_the_breaths_at_every_one()
+{
+    // `0x79F7D0` (docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)",
+    // "The draw by the variant"): the variant 2's particles at `DETAILLEVEL` 2 alone, the
+    // breath's variant 1's at every detail.
+    for (detail, top_detail, drawn) in [
+        (0, true, false),
+        (1, true, false),
+        (2, true, true),
+        (0, false, true),
+        (1, false, true),
+        (2, false, true),
+    ] {
         let mut world = World::new();
         world.init_resource::<Time>();
         world.init_resource::<Assets<Mesh>>();
@@ -669,6 +681,7 @@ fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone() {
             dice,
             meshes: vec![mesh.clone()],
             ground: None,
+            top_detail,
             level: None,
             caster: None,
             cooldown: 0.0,
@@ -680,7 +693,7 @@ fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone() {
             .and_then(Mesh::indices)
             .map_or(0, |i| i.len());
         // An empty mesh keeps one degenerate quad's six indices.
-        assert_eq!(indices > 6, drawn, "detail {detail}");
+        assert_eq!(indices > 6, drawn, "detail {detail}, top {top_detail}");
     }
 }
 
@@ -712,6 +725,7 @@ fn a_steps_small_fire_lays_its_burnt_ground_at_every_detail_and_goes_with_it() {
                 dice: Rng::of(1, 2, 3),
                 meshes: Vec::new(),
                 ground: Some(ground.clone()),
+                top_detail: true,
                 level: None,
                 caster: None,
                 cooldown: 0.0,
@@ -817,6 +831,7 @@ fn a_heros_small_fire_strikes_those_within_its_reach_on_its_level_once_a_second(
             dice: Rng::of(1, 2, 3),
             meshes: Vec::new(),
             ground: None,
+            top_detail: false,
             level: None,
             caster: Some(hero),
             cooldown: 0.0,

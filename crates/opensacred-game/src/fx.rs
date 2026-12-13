@@ -154,8 +154,9 @@ struct StepFires {
 
 /// A small fire that a step of the hero leaves (#1808), a step of a Big Demon's (#3028), a
 /// creature's cast (#2898) or a bounce of the Daemon's breath (#3301): its variant's data, its
-/// particles and dice, its layers' meshes and its ground's, the level of its place, the creature
-/// whose strike its strikes are, and how long until it may strike again.
+/// particles and dice, its layers' meshes and its ground's, whether its particles draw at the top
+/// detail alone, the level of its place, the creature whose strike its strikes are, and how long
+/// until it may strike again.
 #[derive(Component)]
 pub struct StepFire {
     fire: Arc<Fire>,
@@ -163,6 +164,9 @@ pub struct StepFire {
     dice: Rng,
     meshes: Vec<Handle<Mesh>>,
     ground: Option<Handle<Mesh>>,
+    /// Whether its particles draw at `DETAILLEVEL` 2 alone: the variant 2's, whose burnt ground
+    /// draws at every detail; the breath's variant 1 draws them at every detail (`0x79F7D0`).
+    top_detail: bool,
     level: crate::terrain::Level,
     caster: Option<Entity>,
     cooldown: f32,
@@ -1701,6 +1705,7 @@ fn light_small_fire(
             dice: crate::seed::dice(SEED ^ index),
             meshes: handles,
             ground,
+            top_detail: burnt,
             level,
             caster,
             cooldown: 0.0,
@@ -1777,9 +1782,10 @@ fn push_particle(quads: &mut Quads, fire: &Fire, particle: &Particle, sign: f32)
 }
 
 /// Runs each step's small fire a frame on (`0x79F6D0`): its particles, emitted while its clock is
-/// below [`SMALL_FIRE_EMITS`] and drawn at the top detail alone, and its burnt ground's frame,
-/// drawn at every detail (`0x79F7D0`, the quad of a half side of [`GROUND_HALF`] turned by a half
-/// turn); it goes once it emits no more and its last particle and its ground are gone.
+/// below [`SMALL_FIRE_EMITS`] and drawn at the top detail alone where [`StepFire::top_detail`]
+/// asks it, and its burnt ground's frame, drawn at every detail (`0x79F7D0`, the quad of a half
+/// side of [`GROUND_HALF`] turned by a half turn); it goes once it emits no more and its last
+/// particle and its ground are gone.
 fn smoulder(
     mut commands: Commands,
     time: Res<Time>,
@@ -1788,8 +1794,7 @@ fn smoulder(
     settings: Option<Res<crate::settings::Settings>>,
 ) {
     let dt = time.delta_secs().min(0.1);
-    // Its flames and smoke at the top detail alone (`DETAILLEVEL` 2).
-    let drawn = crate::settings::detail(settings.as_deref()) == 2;
+    let top = crate::settings::detail(settings.as_deref()) == 2;
     for (entity, mut step) in &mut fires {
         let StepFire {
             fire,
@@ -1797,8 +1802,11 @@ fn smoulder(
             dice,
             meshes: layers,
             ground,
+            top_detail,
             ..
         } = &mut *step;
+        // The variant 2's flames and smoke at the top detail alone (`DETAILLEVEL` 2).
+        let drawn = top || !*top_detail;
         let fire: &Fire = fire;
         system.update(dt, &fire.layers);
         if system.clock < SMALL_FIRE_EMITS {
