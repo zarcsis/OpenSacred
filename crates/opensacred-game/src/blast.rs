@@ -240,3 +240,272 @@ impl Plugin for BlastPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+
+    /// The hits struck and the rings shown.
+    #[derive(Resource, Default)]
+    struct Seen(Vec<fight::Hit>, Vec<(Vec3, crate::poison_rings::Kind)>);
+
+    fn seen(
+        mut hits: MessageReader<fight::Hit>,
+        mut rings: MessageReader<crate::poison_rings::Made>,
+        mut seen: ResMut<Seen>,
+    ) {
+        seen.0.extend(hits.read().copied());
+        seen.1.extend(rings.read().map(|ring| (ring.at, ring.kind)));
+    }
+
+    /// An app that spreads the blasts at frames of a twentieth of a second.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .insert_resource(Dice(crate::seed::dice(5)))
+            .init_resource::<Seen>()
+            .add_message::<fight::Hit>()
+            .add_message::<crate::poison_rings::Made>()
+            .add_systems(Update, (show, spread, seen).chain());
+        app
+    }
+
+    /// A creature of `side` and `level` at `at` on the level `on`, `alive` or not.
+    fn creature(
+        app: &mut App,
+        (side, level): (u8, u32),
+        at: Vec3,
+        on: Level,
+        alive: bool,
+    ) -> Entity {
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (if side == 7 { 279 } else { 76 }, side),
+        );
+        mind.side = side;
+        mind.level = level;
+        app.world_mut()
+            .spawn((
+                Transform::from_translation(at),
+                InTheWay {
+                    stands: opensacred_rules::ways::InTheWay {
+                        stops: true,
+                        hostile: true,
+                        creature: true,
+                    },
+                    level: on,
+                },
+                mind,
+                Health {
+                    current: u32::from(alive) * 50,
+                    most: 50,
+                    level: 1,
+                },
+            ))
+            .id()
+    }
+
+    /// The Daemon's blast of the reach 200 and the factor 1.65 (the charge's level 2) about him.
+    fn blast(daemon: Entity) -> Blasting {
+        let blast = Blast {
+            most: 200.0,
+            factor: 1.65,
+            strength: 20.0,
+        };
+        Blasting::new(daemon, blast, None, 2, Vec3::ZERO)
+    }
+
+    /// Runs `app` until `seconds` have passed since its start.
+    fn run_to(app: &mut App, seconds: f32) {
+        while app.world().resource::<Time>().elapsed_secs() < seconds - 1e-4 {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn a_blast_strikes_each_hostile_creature_its_reach_takes_once_the_harder_the_nearer() {
+        // `0x5AB490`, `0x5ABD80` (docs/re/arts.md, "The objects 1168 and 842"; the
+        // row "Daemon's blast edge and level" of docs/decisions/arts.md): for 3 s, its radius `R·t`
+        // to three quarters of `R`, then falling; each hostile creature alive on its level nearer
+        // it than its size and the radius, once, of the share `(R − d)/R · max(1, f/2)`, none
+        // beyond `R`; the ring of its reach shown as it comes (`0x7C1AB0`).
+        let mut app = app();
+        let daemon = app
+            .world_mut()
+            .spawn((crate::hero::Body::standing(), Transform::default()))
+            .id();
+        let near = creature(&mut app, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+        let lower = creature(&mut app, (2, 0), Vec3::new(0.0, 5.0, 80.0), None, true);
+        let upstairs = creature(
+            &mut app,
+            (2, 10),
+            Vec3::new(50.0, 0.0, 0.0),
+            Some((0, 0, 1)),
+            true,
+        );
+        let friend = creature(&mut app, (7, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+        let dead = creature(&mut app, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, false);
+        let dying = creature(&mut app, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+        app.world_mut()
+            .entity_mut(dying)
+            .insert(crate::npcs::Dies::default());
+        // Beyond three quarters of the reach and its size of 50; and one of the size 100 that
+        // the radius takes beyond the reach.
+        let far = creature(&mut app, (2, 10), Vec3::new(0.0, 0.0, -205.0), None, true);
+        let big = creature(&mut app, (2, 10), Vec3::new(205.0, 0.0, 0.0), None, true);
+        app.world_mut()
+            .entity_mut(big)
+            .insert(crate::arrows::Size(100.0));
+        let blasting = app.world_mut().spawn(blast(daemon)).id();
+        run_to(&mut app, 2.9);
+        let touched = app
+            .world()
+            .get::<Blasting>(blasting)
+            .unwrap()
+            .touched
+            .clone();
+        let mut sorted = touched.clone();
+        sorted.sort();
+        let mut expected = vec![near, lower, big];
+        expected.sort();
+        assert_eq!(sorted, expected);
+        for out in [upstairs, friend, dead, dying, far] {
+            assert!(!touched.contains(&out));
+        }
+        run_to(&mut app, 3.05);
+        assert!(app.world().get_entity(blasting).is_err());
+        let Seen(hits, rings) = app.world().resource::<Seen>();
+        assert_eq!(
+            rings[..],
+            [(Vec3::ZERO, crate::poison_rings::Kind::Blast(200.0))]
+        );
+        let struck: Vec<(Entity, f32)> = hits.iter().map(|hit| (hit.target, hit.share)).collect();
+        assert_eq!(struck.len(), 2, "{struck:?}");
+        for (target, share) in [(near, 0.75), (lower, 0.6)] {
+            assert!(
+                struck
+                    .iter()
+                    .any(|&(t, s)| t == target && (s - share).abs() < 1e-5)
+            );
+        }
+        for hit in hits {
+            assert_eq!(
+                (hit.attacker, hit.art, hit.kind, hit.ranged, hit.object),
+                (daemon, Some(2), fight::Kind::Art, false, true)
+            );
+        }
+    }
+
+    #[test]
+    fn a_blast_knocks_back_by_the_kicks_chance_of_its_charges_level() {
+        // `0x4FC9D0` (docs/re/arts.md, "The objects 1168 and 842"; the row "Daemon's blast edge
+        // and level" of docs/decisions/arts.md): the chance `5L/M` of the charge's level 2, sure
+        // against the level 10, none against a creature of no level; the strength 20 above 10
+        // plays its hit clip.
+        let mut app = app();
+        let daemon = app
+            .world_mut()
+            .spawn((crate::hero::Body::standing(), Transform::default()))
+            .id();
+        let sure = creature(&mut app, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
+        let never = creature(&mut app, (2, 0), Vec3::new(0.0, 0.0, 50.0), None, true);
+        app.world_mut().spawn(blast(daemon));
+        run_to(&mut app, 0.5);
+        let knocked = app.world().get::<crate::making::Knocked>(sure).unwrap();
+        assert_eq!((knocked.by, knocked.left), (daemon, 20.0));
+        assert!(
+            app.world()
+                .get::<crate::hit_clips::HitClipAsked>(sure)
+                .is_some()
+        );
+        assert!(app.world().get::<crate::making::Knocked>(never).is_none());
+    }
+
+    #[test]
+    fn a_blast_of_a_daemon_gone_touches_its_creatures_and_strikes_none() {
+        // `0x5AB490` (docs/re/arts.md, "The objects 1168 and 842"): each touched once, struck only
+        // where the Daemon lives.
+        let mut app = app();
+        let daemon = app
+            .world_mut()
+            .spawn((
+                crate::hero::Body::standing(),
+                Transform::default(),
+                crate::npcs::Dies::default(),
+            ))
+            .id();
+        let goblin = creature(&mut app, (2, 0), Vec3::new(50.0, 0.0, 0.0), None, true);
+        let blasting = app.world_mut().spawn(blast(daemon)).id();
+        run_to(&mut app, 1.0);
+        let touched = &app.world().get::<Blasting>(blasting).unwrap().touched;
+        assert_eq!(touched[..], [goblin]);
+        assert!(app.world().resource::<Seen>().0.is_empty());
+    }
+
+    #[test]
+    fn a_blast_saved_spreads_on_from_the_daemon_and_the_creatures_of_their_names() {
+        // Docs/re/effects.md, "Each frame", "Through a save": its time, radius and touched kept.
+        use crate::names::{Id, Loading, Named, Names, NamesPlugin, Refs, Saving, mapped};
+        let mut app = App::new();
+        app.add_plugins(NamesPlugin);
+        let daemon = app.world_mut().spawn(Named(Id::Hero)).id();
+        let goblin = app.world_mut().spawn(Named(Id::Born(4))).id();
+        let mut blasting = blast(daemon);
+        (blasting.time, blasting.radius, blasting.touched) = (1.2, 105.0, vec![goblin]);
+        app.world_mut().spawn(blasting);
+        let mut refs = Refs::default();
+        let kept = mapped(
+            saved(app.world_mut()),
+            &mut Saving {
+                world: app.world(),
+                refs: &mut refs,
+            },
+        );
+        let text = crate::saves::text_of(&(&refs, &kept)).unwrap();
+        let (refs, kept): (Refs, Vec<SavedBlasting>) = ron::from_str(&text).unwrap();
+        let mut loaded = App::new();
+        loaded.add_plugins(NamesPlugin);
+        loaded.world_mut().spawn_batch((0..3).map(|_| ()));
+        let goblin = loaded.world_mut().spawn(Named(Id::Born(4))).id();
+        let daemon = loaded.world_mut().spawn(Named(Id::Hero)).id();
+        let kept = mapped(
+            kept,
+            &mut Loading {
+                refs: &refs,
+                names: loaded.world().resource::<Names>(),
+                lost: 0,
+            },
+        );
+        again(loaded.world_mut(), kept);
+        let world = loaded.world_mut();
+        let made: Vec<(Entity, f32, f32, Vec<Entity>, u32, Blast)> = world
+            .query::<&Blasting>()
+            .iter(world)
+            .map(|b| {
+                (
+                    b.caster,
+                    b.time,
+                    b.radius,
+                    b.touched.clone(),
+                    b.art_level,
+                    b.blast,
+                )
+            })
+            .collect();
+        assert_eq!(
+            made,
+            [(daemon, 1.2, 105.0, vec![goblin], 2, blast(daemon).blast)]
+        );
+    }
+}

@@ -277,3 +277,227 @@ impl Plugin for BattleFogsPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::time::TimeUpdateStrategy;
+    use opensacred_rules::particles::Particle;
+
+    use super::*;
+
+    /// An app that makes and runs the fogs at frames of a tenth of a second, of no texture.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                100,
+            )))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Looks>()
+            .add_systems(Update, (make, drift).chain());
+        app
+    }
+
+    /// The fog in `app`: its place, its variant and its puffs' lives.
+    fn fog(app: &mut App) -> Option<(Vec3, Variant, Vec<f32>)> {
+        let world = app.world_mut();
+        world
+            .query::<(&Fog, &Transform)>()
+            .iter(world)
+            .next()
+            .map(|(fog, at)| {
+                let lives = fog.puffs.particles.iter().map(|puff| puff.life).collect();
+                (at.translation, fog.variant, lives)
+            })
+    }
+
+    /// Runs `app` until `seconds` have passed since its start.
+    fn run_to(app: &mut App, seconds: f32) {
+        while app.world().resource::<Time>().elapsed_secs() < seconds - 1e-4 {
+            app.update();
+        }
+    }
+
+    #[test]
+    fn a_fogs_puffs_take_their_variants_ramp_and_each_its_frame_of_the_two_by_two() {
+        // The start `0x7709F0` and the draw `0x7707D0` (docs/re/effects.md, "The battle fog"):
+        // the ramp from the variant's colour, 1 (193, 183, 173) and 2 (173, 183, 193) at an alpha
+        // of 150, else a grey of 120 at none, in 256ths; each puff its frame of the 2 × 2.
+        let looks = Looks::default();
+        let mut puffs = System::new(4);
+        puffs.particles = (0..4)
+            .map(|frame| Particle {
+                place: [0.0; 3],
+                velocity: [0.0; 3],
+                buoyancy: 0.0,
+                size: 60.0,
+                life: 255.0,
+                angle: 0.0,
+                spin: 0.0,
+                layer: 0,
+                frame,
+                colour: [1.0; 3],
+            })
+            .collect();
+        for (variant, start) in [
+            (Variant::Plain, [120, 120, 120, 0]),
+            (Variant::Leaves, [193, 183, 173, 150]),
+            (Variant::Lands, [173, 183, 193, 150]),
+        ] {
+            let mut mesh = empty();
+            quads(looks.fog(variant), &puffs).into_mesh(&mut mesh);
+            let (
+                Some(VertexAttributeValues::Float32x4(colours)),
+                Some(VertexAttributeValues::Float32x2(uvs)),
+            ) = (
+                mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+                mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+            )
+            else {
+                panic!("a mesh of no quads");
+            };
+            let start = start.map(|c: u8| f32::from(c) / 256.0);
+            assert!(colours.iter().all(|&colour| colour == start), "{variant:?}");
+            for (frame, uvs) in uvs.chunks(4).enumerate() {
+                let corner = [frame % 2, frame / 2].map(|k| if k == 0 { 0.0 } else { 0.5 });
+                let low = uvs
+                    .iter()
+                    .fold([1.0f32; 2], |a, b| [a[0].min(b[0]), a[1].min(b[1])]);
+                let high = uvs
+                    .iter()
+                    .fold([0.0f32; 2], |a, b| [a[0].max(b[0]), a[1].max(b[1])]);
+                assert_eq!((low, high), (corner, corner.map(|c| c + 0.5)), "{frame}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_battle_fog_puffs_at_its_place_for_its_seconds_and_goes_with_its_last_puff() {
+        // The start `0x7709F0` and the run `0x770700` (docs/re/effects.md, "The battle fog"): a
+        // puff every 0.3 s for its seconds, each living 5.1 s (the life −50 a second); then it
+        // lives while a puff does.
+        let mut app = app();
+        let at = Vec3::new(30.0, 2.0, 40.0);
+        rise(&mut app.world_mut().commands(), at, 1.0, Variant::Leaves);
+        app.world_mut().flush();
+        run_to(&mut app, 0.95);
+        let (place, variant, lives) = fog(&mut app).unwrap();
+        assert_eq!((place, variant), (at, Variant::Leaves));
+        assert!(lives.len() >= 3, "{lives:?}");
+        // None born past its second: at 4 s each has lived three at least.
+        run_to(&mut app, 4.0);
+        let (.., lives) = fog(&mut app).unwrap();
+        assert!(!lives.is_empty());
+        assert!(
+            lives.iter().all(|&life| life <= 255.0 - 50.0 * 3.0 + 1e-3),
+            "{lives:?}"
+        );
+        run_to(&mut app, 5.5);
+        assert!(fog(&mut app).is_some());
+        run_to(&mut app, 6.3);
+        assert!(fog(&mut app).is_none());
+    }
+
+    #[test]
+    fn a_battle_fogs_puffs_drift_both_ways_on_the_renderers_wind() {
+        // The run `0x770700` (docs/re/effects.md, "The battle fog", "The renderer's wind"): its
+        // layer takes the wind, `(1.2, 0, 0)` at midnight, by which a puff's buoyancy of 0 ± 3
+        // carries it along the screen's horizontal, a falling one along it, a rising one against.
+        let puffs = |clock: Option<crate::daynight::Clock>| {
+            let mut app = app();
+            if let Some(clock) = clock {
+                app.insert_resource(clock);
+            }
+            let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(empty());
+            app.world_mut().spawn((
+                Fog {
+                    puffs: System::new(battle_fog(0).count),
+                    dice: crate::seed::dice(7),
+                    seconds: 3.0,
+                    variant: Variant::Plain,
+                    mesh,
+                },
+                Transform::default(),
+                GlobalTransform::default(),
+            ));
+            run_to(&mut app, 3.0);
+            let world = app.world_mut();
+            let fog = world.query::<&Fog>().single(world).unwrap();
+            fog.puffs
+                .particles
+                .iter()
+                .map(|puff| (puff.place, puff.buoyancy))
+                .collect::<Vec<_>>()
+        };
+        let calm = puffs(None);
+        let windy = puffs(Some(crate::daynight::Clock::at(0, 0)));
+        assert_eq!(calm.len(), windy.len());
+        assert!(calm.len() > 5);
+        let (mut along, mut against) = (0, 0);
+        for (&([x, y, z], g), &([wx, wy, wz], wg)) in calm.iter().zip(&windy) {
+            assert_eq!((y, z, g), (wy, wz, wg));
+            match (wx - x) * g {
+                d if d > 1e-3 => along += 1,
+                d if d < -1e-3 => against += 1,
+                _ => {}
+            }
+        }
+        assert!(along > 0 && against == 0, "{along} {against}");
+        let ways = calm.iter().filter(|(_, g)| *g > 0.0).count();
+        assert!(ways > 0 && ways < calm.len(), "{ways}");
+    }
+
+    #[test]
+    fn a_battle_fog_saved_comes_back_at_its_place_its_puffs_as_they_were() {
+        // Docs/re/effects.md, "Each frame", "Through a save": its particles, its place and its
+        // timers come back, its start not run again.
+        let fire = battle_fog(2);
+        let mut puffs = System::new(fire.count);
+        let mut dice = crate::seed::dice(5);
+        for _ in 0..10 {
+            puffs.update(0.1, &fire.layers);
+            puffs.emit(&fire.blocks, &fire.layers, fire.count, &mut dice);
+        }
+        assert!(!puffs.particles.is_empty());
+        let at = Vec3::new(12.0, 3.0, 45.0);
+        let mut world = World::new();
+        world.spawn((
+            Fog {
+                puffs: puffs.clone(),
+                dice: dice.clone(),
+                seconds: 4.0,
+                variant: Variant::Lands,
+                mesh: Handle::default(),
+            },
+            Transform::from_translation(at),
+        ));
+        let kept = saved(&mut world);
+        let text = crate::saves::text_of(&kept).unwrap();
+        let kept: Vec<SavedLook> = ron::from_str(&text).unwrap();
+        let mut app = app();
+        again(app.world_mut(), kept);
+        let world = app.world_mut();
+        world.run_system_once(make).unwrap();
+        let made: Vec<(Vec3, f32, Variant, System, Rng)> = world
+            .query::<(&Fog, &Transform)>()
+            .iter(world)
+            .map(|(fog, place)| {
+                (
+                    place.translation,
+                    fog.seconds,
+                    fog.variant,
+                    fog.puffs.clone(),
+                    fog.dice.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(made, [(at, 4.0, Variant::Lands, puffs, dice)]);
+    }
+}

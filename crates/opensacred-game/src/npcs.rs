@@ -9330,6 +9330,13 @@ impl Wielded {
             Hand::Right => 13,
         }
     }
+
+    /// The model held in the hand of the equipment's slot `slot`, 12 or 13, for the tests of the
+    /// looks along a held item.
+    #[cfg(test)]
+    pub(crate) fn in_slot(slot: u8) -> Option<Self> {
+        Hand::of_slot(slot).map(Self)
+    }
 }
 
 /// The model of an item that a creature wears on its skeleton (`equip`): its wearer, whose bones

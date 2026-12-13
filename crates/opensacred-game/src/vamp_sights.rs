@@ -481,3 +481,304 @@ impl Plugin for VampSightsPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::mesh::VertexAttributeValues;
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+
+    /// An app that makes and runs the sights at frames of a twentieth of a second, of no texture.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+                50,
+            )))
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
+            .init_resource::<crate::models::Anchors>()
+            .init_resource::<Looks>()
+            .add_systems(Update, (make, ring_on, pentagram_on).chain());
+        app
+    }
+
+    /// The quads of the mesh `mesh`, each its corners and their colours, the one quad of no size
+    /// that an empty mesh holds left out.
+    fn quads(app: &App, mesh: &Handle<Mesh>) -> Vec<([Vec3; 4], [[f32; 4]; 4])> {
+        let mesh = app.world().resource::<Assets<Mesh>>().get(mesh).unwrap();
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x4(colours)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        )
+        else {
+            panic!("a mesh of no quads");
+        };
+        positions
+            .chunks(4)
+            .zip(colours.chunks(4))
+            .filter(|(corners, _)| corners.iter().any(|corner| corner != &corners[0]))
+            .map(|(corners, colours)| {
+                (
+                    std::array::from_fn(|k| Vec3::from_array(corners[k])),
+                    std::array::from_fn(|k| colours[k]),
+                )
+            })
+            .collect()
+    }
+
+    /// Runs `app` until `seconds` have passed since its start.
+    fn run_to(app: &mut App, seconds: f32) {
+        while app.world().resource::<Time>().elapsed_secs() < seconds - 1e-4 {
+            app.update();
+        }
+    }
+
+    /// A ring: its creature, its place, its radius in world units, its parts' meshes and its
+    /// light.
+    type Shown = (Entity, Vec3, f32, [Handle<Mesh>; 3], Entity);
+
+    /// Each ring.
+    fn rings(app: &mut App) -> Vec<Shown> {
+        let world = app.world_mut();
+        world
+            .query::<(&Ring, &Transform)>()
+            .iter(world)
+            .map(|(ring, at)| {
+                (
+                    ring.target,
+                    at.translation,
+                    ring.look.radius() * iso::MODEL_SCALE,
+                    ring.parts.clone(),
+                    ring.light,
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_dominations_ring_stands_at_its_creatures_neck_else_its_root_of_its_size() {
+        // The handler's `0x5A4D63` and the draw `0x79D770` (docs/re/effects.md, "The Vampiress's
+        // domination and raising"): at the bone 3, `Bip01 Neck`, else the root; a band of 30
+        // columns of runes of the target's size's radius, 50 for none, in white; their glow added
+        // twice; a glow of (255, 72, 72) at the band's head, and the light there.
+        let mut app = app();
+        let neck = Vec3::new(101.0, 70.0, 99.0);
+        let ogre = app
+            .world_mut()
+            .spawn((
+                GlobalTransform::from_xyz(100.0, 0.0, 100.0),
+                crate::arrows::Size(80.0),
+            ))
+            .id();
+        app.world_mut().spawn((
+            Name::new(crate::making::NECK),
+            GlobalTransform::from_translation(neck),
+            ChildOf(ogre),
+        ));
+        let root = Vec3::new(-50.0, 3.0, 20.0);
+        let bare = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(root))
+            .id();
+        for target in [ogre, bare] {
+            dominate(&mut app.world_mut().commands(), target, 5.0);
+        }
+        app.world_mut().flush();
+        run_to(&mut app, 2.0);
+        let mut rings = rings(&mut app);
+        rings.sort_by_key(|&(target, ..)| target != ogre);
+        let s = iso::MODEL_SCALE;
+        for ((target, at, radius, [runes, glow, head], light), (of, place, size)) in rings
+            .into_iter()
+            .zip([(ogre, neck, 80.0), (bare, root, 50.0)])
+        {
+            assert_eq!((target, at), (of, place));
+            assert!((size * s..=1.1 * size * s).contains(&radius), "{radius}");
+            let runes = quads(&app, &runes);
+            assert_eq!(runes.len(), usize::from(DOMINATION_SEGMENTS));
+            for (corners, colours) in &runes {
+                for corner in corners {
+                    let flat = corner.with_y(0.0).length();
+                    assert!((flat - radius).abs() < 1e-3 * radius, "{flat} {radius}");
+                    assert!(corner.y.abs() <= DOMINATION_HALF_HEIGHT * s + 1e-4);
+                }
+                assert_eq!(*colours, [[1.0; 4]; 4]);
+            }
+            assert_eq!(quads(&app, &glow).len(), 2 * runes.len());
+            let [(corners, colours)] = quads(&app, &head)[..] else {
+                panic!("not one glow at the head");
+            };
+            assert_eq!(colours, [DOMINATION_GLOW; 4]);
+            let lit = app.world().get::<crate::fx_lights::FxLight>(light).unwrap();
+            assert_eq!(lit.colour, DOMINATION_LIGHT);
+            let centre = corners.iter().sum::<Vec3>() / 4.0;
+            let shines = app.world().get::<Transform>(light).unwrap().translation;
+            assert!(shines.distance(centre) < 1e-4, "{shines} {centre}");
+        }
+    }
+
+    #[test]
+    fn a_dominations_ring_lives_its_seconds_and_a_second_more_and_goes_with_its_creature() {
+        // `0x79D610` (docs/re/effects.md, "The Vampiress's domination and raising"): grown over a
+        // second, held to its seconds, shrunk over a second, so `max(v, 1) + 1` s.
+        let mut app = app();
+        let [short, long, gone] =
+            [(); 3].map(|()| app.world_mut().spawn(GlobalTransform::default()).id());
+        for (target, seconds) in [(short, 0.5), (long, 2.0), (gone, 5.0)] {
+            dominate(&mut app.world_mut().commands(), target, seconds);
+        }
+        app.world_mut().flush();
+        let shown = |app: &mut App| {
+            let mut targets: Vec<Entity> = rings(app).into_iter().map(|ring| ring.0).collect();
+            targets.sort();
+            targets
+        };
+        let sorted = |mut targets: Vec<Entity>| {
+            targets.sort();
+            targets
+        };
+        let lights = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<&crate::fx_lights::FxLight>()
+                .iter(world)
+                .count()
+        };
+        run_to(&mut app, 0.5);
+        assert_eq!(shown(&mut app), sorted(vec![short, long, gone]));
+        assert_eq!(lights(&mut app), 3);
+        app.world_mut().despawn(gone);
+        run_to(&mut app, 1.9);
+        assert_eq!(shown(&mut app), sorted(vec![short, long]));
+        assert_eq!(lights(&mut app), 2);
+        run_to(&mut app, 2.15);
+        assert_eq!(shown(&mut app), [long]);
+        run_to(&mut app, 2.9);
+        assert_eq!(shown(&mut app), [long]);
+        run_to(&mut app, 3.15);
+        assert_eq!(shown(&mut app), [] as [Entity; 0]);
+        assert_eq!(lights(&mut app), 0);
+    }
+
+    #[test]
+    fn a_raisings_pentagram_follows_its_corpse_and_stays_where_it_last_lay() {
+        // The FX event `0x5A` following the corpse at its root, the run `0x79E250` and the draw
+        // `0x79E300` (docs/re/effects.md, "The Vampiress's domination and raising"): flat on the
+        // ground, the pentagram of the half side 30 turned by its turn, the ring of 40 by minus
+        // it, white at its fade's alpha, their glows in its grey; it lives 1.67 s.
+        let mut app = app();
+        let lay = Vec3::new(10.0, 2.0, 30.0);
+        let corpse = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(lay))
+            .id();
+        raise(&mut app.world_mut().commands(), corpse, Vec3::ZERO);
+        app.world_mut().flush();
+        let pentagram = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<(&Pentagram, &Transform)>()
+                .iter(world)
+                .next()
+                .map(|(sight, at)| (sight.look, sight.parts.clone(), at.translation))
+        };
+        run_to(&mut app, 0.5);
+        let (look, parts, at) = pentagram(&mut app).unwrap();
+        assert_eq!(at, lay);
+        let (fade, turn) = (look.fade(), look.turn());
+        assert!(fade > 0.0 && turn > 0.0);
+        let [penta, ring] = RAISING_HALVES;
+        let (white, grey) = ([1.0, 1.0, 1.0, fade], [fade, fade, fade, 1.0]);
+        for (mesh, (half, by, colour)) in parts.iter().zip([
+            (penta, turn, white),
+            (ring, -turn, white),
+            (penta, turn, grey),
+            (ring, -turn, grey),
+        ]) {
+            let [(corners, colours)] = quads(&app, mesh)[..] else {
+                panic!("not one quad");
+            };
+            assert_eq!(colours, [colour; 4]);
+            let (sin, cos) = by.sin_cos();
+            for (corner, [x, y]) in
+                corners
+                    .iter()
+                    .zip([[-half, -half], [half, -half], [half, half], [-half, half]])
+            {
+                let [mx, my, mz] = crate::bolt_looks::models(*corner);
+                let turned = [x * cos + y * sin, y * cos - x * sin];
+                assert!((mx - turned[0]).abs() < 1e-3 && (my - turned[1]).abs() < 1e-3);
+                assert!(mz.abs() < 1e-4);
+            }
+        }
+        // It follows its corpse, and stays where it last lay once it is gone.
+        let moved = lay + Vec3::X * 40.0;
+        app.world_mut()
+            .entity_mut(corpse)
+            .insert(GlobalTransform::from_translation(moved));
+        run_to(&mut app, 0.6);
+        assert_eq!(pentagram(&mut app).map(|(.., at)| at), Some(moved));
+        app.world_mut().despawn(corpse);
+        run_to(&mut app, 1.6);
+        assert_eq!(pentagram(&mut app).map(|(.., at)| at), Some(moved));
+        run_to(&mut app, 1.75);
+        assert_eq!(pentagram(&mut app).map(|(.., at)| at), None);
+    }
+
+    #[test]
+    fn a_vampiress_sight_saved_goes_on_and_a_ring_of_a_creature_found_not_is_left_out() {
+        // Docs/re/effects.md, "Each frame", "Through a save": a ring goes on about its creature
+        // as it went, a pentagram at its place.
+        let mut app = app();
+        let thrall = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(4.0, 0.0, 6.0))
+            .id();
+        let mut ring = Domination::new(3.0, 60.0);
+        ring.update(1.5);
+        let mut raising = Raising::default();
+        raising.update(0.5);
+        let place = Vec3::new(30.0, 1.0, 40.0);
+        again(
+            app.world_mut(),
+            vec![
+                SavedLook::Domination {
+                    target: thrall,
+                    look: ring,
+                },
+                SavedLook::Domination {
+                    target: Entity::PLACEHOLDER,
+                    look: ring,
+                },
+                SavedLook::Raising {
+                    target: Entity::PLACEHOLDER,
+                    look: raising,
+                    place,
+                },
+            ],
+        );
+        let world = app.world_mut();
+        world.run_system_once(make).unwrap();
+        let rings: Vec<(Entity, Domination, Vec3)> = world
+            .query::<(&Ring, &Transform)>()
+            .iter(world)
+            .map(|(kept, at)| (kept.target, kept.look, at.translation))
+            .collect();
+        assert_eq!(rings, [(thrall, ring, Vec3::new(4.0, 0.0, 6.0))]);
+        let pentagrams: Vec<(Raising, Vec3)> = world
+            .query::<&Pentagram>()
+            .iter(world)
+            .map(|kept| (kept.look, kept.place))
+            .collect();
+        assert_eq!(pentagrams, [(raising, place)]);
+    }
+}
