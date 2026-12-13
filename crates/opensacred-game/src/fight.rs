@@ -2162,7 +2162,7 @@ fn take_health(
                 crate::beams::End::spine(hit.attacker),
                 crate::beams::End::bone(hit.target, bone),
             ),
-            2,
+            opensacred_rules::particles::DRAIN_BEAM,
         );
         sounds.write(crate::sfx::Play {
             sound: crate::sfx::Of::Id(LEECH_SOUND),

@@ -2118,6 +2118,9 @@ fn light(
 /// The geyser's variant of the smoke class, and its bursts' two sounds (`0x76E2D0`).
 const GEYSER: u8 = 7;
 const GEYSER_SOUNDS: [u32; 2] = [211, 212];
+/// The rate's factor of a geyser's burst's sound, its base and its roll (`playSFX`'s third
+/// argument, at `0x76E521` and `0x76E570`).
+const GEYSER_RATE: (f32, crate::sfx::Roll) = (0.4, crate::sfx::Roll::Share(0.2));
 
 /// The geysers' sound's latch, which every geyser shares (`0x17EEBC8`).
 #[derive(Resource, Default)]
@@ -2125,7 +2128,7 @@ struct GeyserLatch(bool);
 
 /// Runs each fire's particles a frame on, carried by the renderer's wind (`0x76E2D0`), and lays
 /// its layers' quads out facing the camera; a geyser runs its clock first, its burst's sound at
-/// it, one of two at a rate of 0.9 to 1.1 of the sample's.
+/// it, one of two at the rate's factor [`GEYSER_RATE`].
 fn burn(
     (time, clock, preroll): (Res<Time>, Option<Res<crate::daynight::Clock>>, Res<Preroll>),
     mut fires: Query<(
@@ -2170,7 +2173,7 @@ fn burn(
                         sounds.write(crate::sfx::Play {
                             sound: crate::sfx::Of::Id(GEYSER_SOUNDS[pick]),
                             at: Some(entity),
-                            rate: (0.4, crate::sfx::Roll::Share(0.2)),
+                            rate: GEYSER_RATE,
                         });
                     }
                     own

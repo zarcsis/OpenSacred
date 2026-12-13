@@ -9,6 +9,20 @@ cap_lints = true
 
 # Mutants no test is meant to catch, each with its reason.
 exclude_re = [
+    # Equivalent: a ring's band's `t < RING_HOLDS` as `<=` differs only at `t == RING_HOLDS`, where
+    # the fade's `1 − (t − RING_HOLDS)·RING_FADES` is exactly the hold's 1 (#5022).
+    'replace < with <= in ring_band$',
+    # Equivalent: a stargate's `growth < 1` as `<=` differs only at a growth of 1, which its
+    # `min(1)` keeps at 1 either way (#5022); the function's one `<`.
+    'replace < with <= in Stargate::update$',
+    # Equivalent: a stargate's capsule's `j < top` as `<=` differs only on the spine's top row,
+    # where the round end's distance `√(x² + 0)` is the straight part's `|x|` (#5022); the
+    # function's one `<`.
+    'replace < with <= in Stargate::mask$',
+    # Equivalent: its `d > STARGATE_FADE_REACH` as `==` or `>=`, beyond the reach the fade's
+    # `STARGATE_FADE_STEP·(STARGATE_FADE_REACH − d)` falls to 0 or below, whose truncated level is
+    # the 0 returned (#5022); the function's one `>`.
+    'replace > with (==|>=) in Stargate::mask$',
     # Equivalent: the breath's wall's spreads, steps of 30.000002 in f32 (`200 · 0.15`), never
     # land on 200, so that `spread < 200` as `<=` takes the same six (#5019).
     'replace < with <= in wall_spreads$',

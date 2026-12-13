@@ -46,8 +46,7 @@ pub struct Retextured(
 pub struct Wielded(pub(super) Hand);
 
 impl Wielded {
-    /// Its hand's half of a weapon set, 0 the left and 1 the right, and its equipment's slot, 12
-    /// and 13 (`0x556F50`).
+    /// Its hand's half of a weapon set, 0 the left and 1 the right (`0x556F50`).
     pub(crate) fn half(&self) -> usize {
         match self.0 {
             Hand::Left => 0,
@@ -55,18 +54,24 @@ impl Wielded {
         }
     }
 
+    /// Its hand's slot of its holder's equipment ([`equipment::LEFT_HAND`],
+    /// [`equipment::RIGHT_HAND`]).
     pub(crate) fn slot(&self) -> u8 {
         match self.0 {
-            Hand::Left => 12,
-            Hand::Right => 13,
+            Hand::Left => equipment::LEFT_HAND,
+            Hand::Right => equipment::RIGHT_HAND,
         }
     }
 
-    /// The model in the hand of the equipment's slot `slot`, 13 the right and any other the
-    /// left, for the tests.
+    /// The model in the hand of the equipment's slot `slot`, [`equipment::RIGHT_HAND`] the right
+    /// and any other the left, for the tests.
     #[cfg(test)]
     pub(crate) fn in_slot(slot: u8) -> Self {
-        Self(if slot == 13 { Hand::Right } else { Hand::Left })
+        Self(if slot == equipment::RIGHT_HAND {
+            Hand::Right
+        } else {
+            Hand::Left
+        })
     }
 }
 

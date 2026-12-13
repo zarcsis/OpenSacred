@@ -3,6 +3,10 @@
 
 use super::*;
 
+/// How far ahead of the cannon's clip's first hit point its flash comes, a share of the clip for
+/// each unit of the clips' rate (the double `0x890F08`, tested at `0x5172BB`–`0x5172CF`).
+const CANNON_FLASH_LEAD: f32 = 0.05;
+
 /// The Dwarf's flamethrower, mortar and cannon, their damages by his multipliers and his gun's
 /// (`0x514790`, `0x4D21C0`).
 pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
@@ -194,8 +198,8 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             // back; its regeneration starts and it plays on to its end after the
             // stance (`0x5174E7`, `0x517AF4`, #4264).
             // Its flash 1017 once what is left of its clip falls below
-            // `1 − h₀ + 0.05·r` (`0x5172F0`).
-            if playing.struck == 0 && due(first - 0.05 * rate, done) {
+            // `1 − h₀ + CANNON_FLASH_LEAD·r` (`0x5172F0`).
+            if playing.struck == 0 && due(first - CANNON_FLASH_LEAD * rate, done) {
                 playing.struck = 1;
                 gun_sound(points, CANNON_SOUND, here);
                 // Its flash at his cannon's muzzle (1017, `dwarf_fires`).

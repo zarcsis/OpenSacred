@@ -1,16 +1,15 @@
 //! The butterflies (#1073; docs/re/effects.md, "The butterflies", docs/re/weather.md): as a sector
-//! of the butterflies' weather entries comes in, ten swarms an entry at walkable places at random
-//! (the event of kind 10), one in 31 with a glow; each swarm of 3 to 6 butterflies wanders at 20
-//! to 40 units of the effects' frame a second (`iso::flight`), turning by its own rate and turning
-//! back from a cell of a kind that stops it or that neither a walker nor an arrow passes, so that
-//! it flies over a cliff's edge and the water an arrow flies over (#3053), its butterflies
-//! fluttering about a point 50 units above it
-//! (`cParticleSystem_butterfly`, `0x79B020`, the system's flag `0x8000`). By day they are drawn
-//! as billboards of `PARTICLE_BUTTERFLY01` playing its 8 × 8 wing beats over their looping life of
-//! 2.55 s, each its own colour, opaque at every life; by night as fireflies, glows of
-//! `PARTICLE_GLOW03` of the colour (`N`, `N`, `N`/2) by the night's level `N`; both at dusk and
-//! dawn (`0x79B3E0`). They go with their sector. Each swarm lies at its place in the original's
-//! order of drawing as it wanders (`fx::Orders::at`, #2220).
+//! of the butterflies' weather entries comes in, [`SWARMS`] swarms an entry at walkable places at
+//! random (the event of kind 10), each of the rules' [`opensacred_rules::butterflies::Swarm`]; a
+//! swarm wanders along its way in the effects' frame (`iso::flight`), turning by its own rate and
+//! turning back from a cell of a kind that stops it or that neither a walker nor an arrow passes,
+//! so that it flies over a cliff's edge and the water an arrow flies over (#3053), its butterflies
+//! fluttering about a point above it (`cParticleSystem_butterfly`, `0x79B020`, the system's flag
+//! `0x8000`). By day they are drawn as billboards of `PARTICLE_BUTTERFLY01` playing its wing beats
+//! over their looping life, each its own colour, opaque at every life; by night as fireflies,
+//! glows of `PARTICLE_GLOW03` tinted by the night's level; both at dusk and dawn (`0x79B3E0`). They
+//! go with their sector. Each swarm lies at its place in the original's order of drawing as it
+//! wanders (`fx::Orders::at`, #2220).
 
 use bevy::prelude::*;
 use opensacred_rules::butterflies::{Fly, SWARMS};
@@ -28,15 +27,18 @@ use crate::{iso, paths};
 
 /// The tries for a walkable place of a swarm in its sector (**estimate**).
 const TRIES: u32 = 40;
-/// A butterfly's size, in the models' units.
+/// A butterfly's size, in the models' units (the start's block, at `0x79B7CF`).
 const SIZE: f32 = 4.0;
-/// The night's levels below which the butterflies show and above which the fireflies do, and
-/// the glows' half sides.
+/// The night's level below which the butterflies show (the draw's, at `0x79B420`).
 const DAY_BELOW: f64 = 240.0;
+/// The night's level above which the fireflies show (the draw's, at `0x79B4C3`).
 const NIGHT_ABOVE: f64 = 16.0;
+/// The half side of a glowing swarm's glow at its first butterfly, in the models' units (the
+/// draw's, at `0x79B4A7`).
 const SWARM_GLOW: f32 = 7.5;
+/// A firefly's half side, in the models' units (the draw's, at `0x79B53E`).
 const FIREFLY: f32 = 5.0;
-/// The atlas of the wings: 8 × 8 frames.
+/// The frames a side of the wings' square atlas (the draw's grid, at `0x79B440`–`0x79B443`).
 const GRID: u8 = 8;
 /// The seed of the butterflies' `rand()` (**estimate**: any).
 const SEED: usize = 0x369;

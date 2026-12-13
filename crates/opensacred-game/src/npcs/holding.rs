@@ -57,7 +57,8 @@ pub(super) enum Hand {
 }
 
 impl Hand {
-    /// The hand of the equipment's slot `slot`: 12 the left, 13 the right (`0x556F50`).
+    /// The hand of the equipment's slot `slot`: [`equipment::LEFT_HAND`] the left,
+    /// [`equipment::RIGHT_HAND`] the right.
     pub(super) fn of_slot(slot: u8) -> Option<Self> {
         match slot {
             equipment::LEFT_HAND => Some(Self::Left),
