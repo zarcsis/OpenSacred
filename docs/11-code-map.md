@@ -311,6 +311,20 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/magic_lights.rs`: The look of the light 20
 - `crates/opensacred-game/src/main.rs`: `opensacred-game`: the game on Bevy
 - `crates/opensacred-game/src/making.rs`: The hero makes its combat arts
+- `crates/opensacred-game/src/making/aiming.rs`: The right button's order of the selected art on a hostile creature or a point
+- `crates/opensacred-game/src/making/blade_strikes.rs`: The hurled blades' strikes
+- `crates/opensacred-game/src/making/bones.rs`: The point of a model's bone but its worn items'
+- `crates/opensacred-game/src/making/boons.rs`: The boons once they play
+- `crates/opensacred-game/src/making/choosing.rs`: What the hero may make, and with which clips
+- `crates/opensacred-game/src/making/flights.rs`: The jumps' flights and the knockbacks
+- `crates/opensacred-game/src/making/guns.rs`: The Dwarf's guns once they play ([`guns()`]: his flamethrower, mortar and cannon; docs/re/arts.md, "The Dwarf's")
+- `crates/opensacred-game/src/making/kicks.rs`: The hero's kicks and throws once they play
+- `crates/opensacred-game/src/making/leaps.rs`: The arts that fly once they play
+- `crates/opensacred-game/src/making/magic.rs`: The spells' casts and the arts that act like them once they play
+- `crates/opensacred-game/src/making/order.rs`: The hero's order to make an art
+- `crates/opensacred-game/src/making/strikes.rs`: The arts that strike once they play
+- `crates/opensacred-game/src/making/styles.rs`: The hero's order and its art's action by its style
+- `crates/opensacred-game/src/making/vampiress.rs`: The Vampiress's arts once they play
 - `crates/opensacred-game/src/marks.rs`: The marks laid on the ground
 - `crates/opensacred-game/src/master.rs`: The combat master's window
 - `crates/opensacred-game/src/menu.rs`: The main menu, its submenus and the choice of the hero
@@ -488,6 +502,8 @@ A file's line is changed by changing its header.
 
 - `crates/opensacred-rules/src/arrows.rs`: The archers' arrows
 - `crates/opensacred-rules/src/arts.rs`: A creature's combat arts
+- `crates/opensacred-rules/src/breath.rs`: The Daemon's breath of fire's flight (docs/re/arts.md, "The Daemon's"; docs/re/effects.md, "The breath
+- `crates/opensacred-rules/src/butterflies.rs`: The butterflies' swarms
 - `crates/opensacred-rules/src/casts.rs`: The creatures' casts
 - `crates/opensacred-rules/src/combos.rs`: A hero's combos
 - `crates/opensacred-rules/src/containers.rs`: What a container gives as it opens
@@ -504,6 +520,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
+- `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to

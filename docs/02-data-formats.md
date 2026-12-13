@@ -884,6 +884,7 @@ A value by the level `L` is a pair `(a, b)`, `a + L·b`.
 
 **Confirmed** by code and in the running original 2026-10-23 (#710): 714 bytes at VA `0x68BBD0` give the creature types 1 to 714, in order, the case of the voice function `0x6852B0` (docs/re/sound.md, "The fight's sounds"), below 118, `0x75` none; 328 types have another case.
 What each case does lies in its code, not in data: `opensacred-convert tables` holds the 118 cases' values as a table and writes the types' voices into `tables/voices.ron` (`opensacred_data::tables::Voices`).
+A voice's `faints` are the ids of its lines of one that falls unconscious, the voice function's special 2 (docs/re/sound.md, "The fight's sounds"), empty for a case without them.
 Since #1489 the converter carries the byte table too, each case's types in ranges (`voices::CASE_TYPES`), as the Steam build encrypts the code that holds it (docs/01 §1); a test on the game files compares it with the GOG file's.
 The data files do not hold the table (**confirmed** on the data 2026-10-30, #1485, for the Steam build, whose code is encrypted, docs/01 §1):
 - of the 474 types 1 to 714 that have an `items.pak` record (all of the type 2 and the category 3), no field of the record, a byte, a `u16` or a `u32` at any offset, equals one of its voice's profiles;
