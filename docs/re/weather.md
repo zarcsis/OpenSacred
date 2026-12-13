@@ -118,6 +118,7 @@ It is made in place or by `0x51CB60`, which Ghidra names as an effect's construc
 ## The butterflies and the birds
 
 - As a sector's `Enter` runs (`0x6261A0`), the event of kind 10 makes, for each of its entries of the type 5, ten objects of the type 873 `FX_BUTTERFLY` (`sdk_CREATE` with the type `0x369`), each at a place at random that `0x638CD0` admits and sent the effect's event `0x61`, one in 31 with a flag of 1; it tests neither the hour nor the weather, whatever its log line says of good weather.
+  In the renderer's handler (`0x419A70`) its ten are a count set at `0x419E35` and run down at `0x41A0DB`, its flag the roll `rand() % 31` equal to 1 (`0x419F9F`–`0x419FAF`).
   As the sector goes (`0x6262A0`), the kind 11 takes them out (`0x5FF160`).
 - Apart from the weather, `0x625290` sends, but by night, every 20 to 180 s, a flier of a pool of eight (`0x637060`) over the camera: the type 513 `CROW.GRN` where the camera's sector has the byte `+0x2C` at `0x10`, the type 514 `BAT.GRN` where it has `0x80` (read 2026-10-27, **confirmed** by code):
   - The byte is the sector's `sectors.keyx +0x1D8` (docs/02 §5.1; **confirmed** by a trace of `0x626017` in the running original: `0x40` in 50,39, `0x10` in 51,51).
