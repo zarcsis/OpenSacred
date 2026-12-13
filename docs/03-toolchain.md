@@ -332,8 +332,10 @@ Every change reaches `main` through a pull request; the queue of work is the ope
   A milestone's work carries its milestone (M2–M9, PLAN.md §9.2); a large feature is an issue with sub-issues, one pull request per sub-issue.
   GitHub's default labels are removed: "duplicate" and "not planned" are close reasons.
   An issue is filed unassigned and assigned as it is taken into work (#1049, #4463), so that the open issues show which are held: `claim.py` assigns it, and refuses an assigned one.
-  The issue field `Priority` (`Urgent`, `High`, `Medium`, `Low`; none counts as `Medium`) orders the issues of a milestone before their types, with the levels' meanings in `CLAUDE.md`, "Issues and pull requests".
+  The issue field `Priority` (`Urgent`, `High`, `Medium`, `Low`) orders the issues of a milestone before their types, with the levels' meanings in `CLAUDE.md`, "Issues and pull requests".
   `gh` cannot set an issue field, so `tools/stack/issues.py set <N> <level>` does, through GraphQL's `setIssueFieldValue`.
+  Every issue has a priority (#5064): its filer sets it, and the Priority workflow (`.github/workflows/priority.yml`) gives `Medium` to an issue opened or reopened without one, by `issues.py default <N>`, as GitHub's issue fields have no default of their own.
+  Run by hand, the workflow gives it to every open issue that has none; until it runs, `issues.py` counts an issue without one as `Medium`.
   An issue that cannot be done before another is blocked by it (`gh issue edit <N> --add-blocked-by <M>`), and waits until the other is closed: `issues.py` and `claim.py` leave it out.
   Only a real order blocks: an issue blocked behind a broad refactoring would wait as long as the refactoring does.
 * **The queue.**
@@ -667,6 +669,7 @@ Scope estimate: of the ≈5,900 game functions, on the order of 2,000–3,000 ne
 * The screenshot test runs in the Linux job on Mesa's software Vulkan (lavapipe), which is enough for it; the Windows job skips it, as its runner has no GPU.
 * The Dependencies workflow (`.github/workflows/deps.yml`, #1550) runs every day: the dependency update's pull request and the `Deps` issues of newer incompatible releases (§3.3).
 * The FFmpeg workflow (`.github/workflows/ffmpeg.yml`, #1499) builds the release's `ffmpeg.exe` on Linux and tests it on Windows, on a pull request that changes `tools/ffmpeg/` or the workflow and when the Release workflow calls it (tools/README.md, "The release's FFmpeg").
+* The Priority workflow (`.github/workflows/priority.yml`, #5064) gives `Medium` to an issue opened or reopened without a priority, and to every open issue without one when run by hand (§3.6).
 * The Usage workflow (`.github/workflows/usage.yml`) sums the usage of the maintainer's pull requests into the README's badge on the branch `badges`, when `pr_usage.py --update` runs it and once a day (§3.5, §3.6).
 * A run that fails on GitHub's side (a stalled download on the runner, a broken answer of the API) is run again by hand, `gh run rerun <id> --failed`; the workflows carry no timeouts or retries for it.
   Until 2026-10-22 the Mesa install (#534) and the release's lookup of a pull request (#515) had them; they did not keep a run green (#543) and made the workflows harder to read (#544).

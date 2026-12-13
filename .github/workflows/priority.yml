@@ -1,0 +1,31 @@
+# The issues' priority (#5064; CLAUDE.md, "Issues and pull requests"; docs/03 §3.6): an issue opened or reopened with
+# no Priority gets Medium, as GitHub's issue fields have no default of their own; run by hand, every open issue that
+# has none gets it. A priority set before the run reads the issue stays.
+name: Priority
+
+on:
+  issues:
+    types: [opened, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read # the checkout
+  issues: write # the issue field Priority
+
+jobs:
+  default:
+    name: Default
+    # Not in forks.
+    if: github.repository == 'zarcsis/OpenSacred'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The repository's Python is uv's (docs/03 §2); issues.py needs only the standard library, so --no-project
+      # installs none of the packages of pyproject.toml.
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Medium where no priority is set
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The issue opened, or none when run by hand: then every open issue.
+          ISSUE: ${{ github.event.issue.number }}
+        run: uv run --no-project python -I tools/stack/issues.py default $ISSUE
