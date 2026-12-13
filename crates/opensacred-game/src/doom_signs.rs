@@ -16,10 +16,6 @@ use crate::fx::{Effect, Orders, Quads, empty, particle_material, particle_textur
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// How far over the ground the signs lie, in the models' units, clear of its triangles
-/// (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
-const GROUND_LIFT: f32 = 0.5;
-
 /// A sign to make: the corpse's place and its type's size.
 #[derive(Component)]
 struct Unmade {
@@ -159,7 +155,7 @@ fn run(
             let corner = |x: f32, y: f32| {
                 (across * (x * cos + y * sin)
                     + depth * (-x * sin + y * cos)
-                    + Vec3::Y * GROUND_LIFT)
+                    + Vec3::Y * crate::iso::GROUND_LIFT)
                     * s
             };
             quads.push_corners(

@@ -544,7 +544,12 @@ fn keep(
         let root = root.translation();
         at.translation = root;
         let mut quads = Quads::default();
-        let head = crate::making::bone(look.bearer, &["Bip01 Head"], &children, (&bones, &worn));
+        let head = crate::making::bone(
+            look.bearer,
+            &[crate::making::HEAD],
+            &children,
+            (&bones, &worn),
+        );
         if let Some(head) = head.filter(|_| shown.is_none_or(|shown| shown.get())) {
             quads.push_corners(
                 emblem(head - root, turn),

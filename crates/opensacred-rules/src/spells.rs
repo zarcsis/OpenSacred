@@ -879,9 +879,9 @@ pub fn locked_by(spell: u16) -> &'static [u16] {
 }
 
 /// How long the crusader's strength's object runs before it gives its effects, in seconds
-/// (its update `0x7853E0`, then the action 6), at the world's time: its clock takes no cast's
-/// rate, as the stone skin's does.
-pub const STRENGTH_TIME: f32 = 1.6;
+/// (its update `0x7853E0`, then the action 6): the stone skin's float ([`SHIELD_TIME`]), at the
+/// world's time, as its clock takes no cast's rate.
+pub const STRENGTH_TIME: f32 = SHIELD_TIME;
 
 /// The effect that the objects of 17 and 20 give their bearer for their time, the Dwarf's
 /// armour 58 its target and the mines' sign 56 its caster for the sign's life ([`MINES_LOCK`]),

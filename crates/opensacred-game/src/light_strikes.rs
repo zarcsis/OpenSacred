@@ -22,7 +22,7 @@ use crate::spawning::Rng;
 use crate::{daynight, iso};
 
 /// The bone the strikes stand at (`+0x70`, 3), else the root.
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 
 /// The four kinds in the order of their glows' materials.
 const KINDS: [StrikeKind; 4] = [

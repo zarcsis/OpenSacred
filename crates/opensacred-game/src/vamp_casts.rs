@@ -35,9 +35,6 @@ const CLAWS: [[&str; 2]; 2] = [
     ["Bip01 L Finger3", "Bip01 L Hand"],
 ];
 
-/// How far over the ground the runes lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The sights' dice.
 #[derive(Resource)]
 struct Dice(Rng);
@@ -296,7 +293,7 @@ fn run_bats(
         for rune in sight.look.runes() {
             let corner = |(x, y): (f32, f32)| {
                 let [x, y] = opensacred_rules::particles::flat_turn([x, y], rune.turn);
-                world([rune.half * x, rune.half * y, 0.0]) + Vec3::Y * GROUND_LIFT
+                world([rune.half * x, rune.half * y, 0.0]) + Vec3::Y * crate::iso::GROUND_LIFT
             };
             if let Some(quads) = runes.get_mut(rune.texture) {
                 quads.push_corners(

@@ -21,9 +21,6 @@ use crate::spawning::Rng;
 use crate::spells::{Mine, MineSign as Sign};
 use crate::{bolt_looks, iso, models};
 
-/// How far over the ground the sign's tongues lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The looks' dice.
 #[derive(Resource)]
 struct Dice(Rng);
@@ -356,7 +353,7 @@ fn run_signs(
 ) {
     let dt = time.delta_secs().min(0.1);
     let ramp = MineSign::ramp();
-    let lift = Vec3::Y * GROUND_LIFT;
+    let lift = Vec3::Y * crate::iso::GROUND_LIFT;
     for (sign, mut look) in &mut signs {
         let SignLook {
             look: tongues,

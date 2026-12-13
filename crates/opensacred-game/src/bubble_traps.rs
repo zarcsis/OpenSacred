@@ -26,9 +26,6 @@ use crate::npcs::Retexture;
 use crate::spawning::Rng;
 use crate::terrain::Heights;
 
-/// How far over the ground the sonar ring lies, in world units.
-const GROUND_LIFT: f32 = 0.5;
-
 /// The sonar ring's segments (`0x763530`).
 const SONAR_SEGMENTS: u16 = 50;
 
@@ -445,7 +442,11 @@ fn fly(
                         sonar(
                             &mut commands,
                             (
-                                Vec3::new(look.place.x, ground + GROUND_LIFT, look.place.z),
+                                Vec3::new(
+                                    look.place.x,
+                                    ground + crate::iso::GROUND_LIFT,
+                                    look.place.z,
+                                ),
                                 SonarRing::default(),
                                 Some(entity),
                             ),

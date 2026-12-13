@@ -20,10 +20,6 @@ use crate::fx::{Effect, Quads, empty, particle_texture, plain_material, whole_ma
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
-/// How far over the ground the symbol and the glow lie, in world units, so that the ground's own
-/// faces do not cut them.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A holy light's object to give its look, of its seconds (`spells::strikes_about`).
 #[derive(Component)]
 pub(crate) struct Look(pub f32);
@@ -210,7 +206,7 @@ fn run(
             let mut quads = Quads::default();
             let corner = |x: f32, y: f32| {
                 let [x, y] = opensacred_rules::particles::flat_turn([x, y], angle);
-                world([x, y, 0.0]) * half + Vec3::Y * GROUND_LIFT
+                world([x, y, 0.0]) * half + Vec3::Y * crate::iso::GROUND_LIFT
             };
             quads.push_corners(
                 [

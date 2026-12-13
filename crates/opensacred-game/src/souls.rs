@@ -24,7 +24,7 @@ use crate::terrain::{Heights, Level};
 use crate::{arrows, paths};
 
 /// The bones a soul flies to (`0x44CBB0` of the bone 3): his neck, else his root.
-const NECK: [&str; 2] = ["Bip01 Neck", "__Root"];
+const NECK: [&str; 2] = [crate::making::NECK, "__Root"];
 
 /// How long after a soul reaches him the soulcatcher's object plays its absorption, in seconds:
 /// the soul's particles fade at 250 of their alpha's 255 a second (its state 2, `0x5AE42C`), and

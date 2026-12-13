@@ -15,10 +15,6 @@ use crate::game::{AppState, Data};
 use crate::terrain::{Heights, Level};
 use crate::{daynight, iso};
 
-/// How far over the ground the glow and the ring lie, in world units, so that the ground's own
-/// faces do not cut them.
-const GROUND_LIFT: f32 = 0.5;
-
 /// An object of the fear to give its look, for its seconds, on its level (`spells`).
 #[derive(Component)]
 pub(crate) struct Look {
@@ -197,7 +193,7 @@ fn scream(
             commands.entity(entity).despawn();
             continue;
         }
-        let ground = Vec3::Y * GROUND_LIFT;
+        let ground = Vec3::Y * crate::iso::GROUND_LIFT;
         let mut glow = Quads::default();
         let half = particles::FEAR_GLOW_HALF * s;
         glow.push_corners(

@@ -17,8 +17,6 @@ use crate::iso;
 use crate::spawning::Rng;
 use crate::spells::{Tentacle, TentacleAura};
 
-/// How far over the ground the rings lie, in world units.
-const GROUND_LIFT: f32 = 0.5;
 /// The black of the tendrils and the runes (`0xFF000000`).
 const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
@@ -198,7 +196,7 @@ fn lay(
     meshes: &mut Assets<Mesh>,
     (order, origin): (Option<crate::fx::InOrder>, Vec3),
 ) {
-    let lift = Vec3::Y * GROUND_LIFT;
+    let lift = Vec3::Y * crate::iso::GROUND_LIFT;
     let mut quads: Vec<Quads> = handles.iter().map(|_| Quads::default()).collect();
     for ring in rings {
         for (index, corners) in ring.segments() {

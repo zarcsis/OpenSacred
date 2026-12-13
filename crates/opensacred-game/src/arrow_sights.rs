@@ -37,7 +37,7 @@ pub enum Look {
 
 /// The ring's bone, the neck (3), else the root (`0x44CB80`); the smoke's, the left thigh (6,
 /// the FX event `0x4F`'s, `0x5A51F8`).
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 const THIGH: [&str; 1] = ["Bip01 L Thigh"];
 
 /// The ring's material, made as the first asks, none where its texture is missing.

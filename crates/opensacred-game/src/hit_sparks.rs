@@ -31,7 +31,7 @@
 //! Vampiress passes through bursts her class's at its root (`0x54E350`, [`Guarded`], #4130).
 
 use bevy::prelude::*;
-use opensacred_rules::arts::{DWARF_ATTACKE, DWARF_HARDHIT, DWARF_RUNDUM};
+use opensacred_rules::arts::dwarf_gun_art;
 use opensacred_rules::particles::{
     SPARKS_LIFE, SPARKS_LIGHT, Sparks, SparksAt, hit_sparks, sparks_if_alive, sparks_lit_at_struck,
     sparks_of,
@@ -59,7 +59,7 @@ pub struct Spark {
 pub struct Guarded(pub Entity);
 
 /// The neck's and the feet's bones (3, 36 and 37).
-const NECK: [&str; 1] = ["Bip01 Neck"];
+const NECK: [&str; 1] = [crate::making::NECK];
 const RIGHT_FOOT: [&str; 1] = ["Bip01 R Foot"];
 const LEFT_FOOT: [&str; 1] = ["Bip01 L Foot"];
 
@@ -163,7 +163,7 @@ fn burst(
     // under.
     let mut bursts: Vec<(Sparks, SparksAt, Entity, Entity, Entity)> = due
         .into_iter()
-        .filter(|spark| !(gun && matches!(spark.art, DWARF_ATTACKE | DWARF_HARDHIT | DWARF_RUNDUM)))
+        .filter(|spark| !(gun && dwarf_gun_art(spark.art)))
         .filter_map(|spark| {
             let lit = if sparks_lit_at_struck(spark.art) {
                 spark.on

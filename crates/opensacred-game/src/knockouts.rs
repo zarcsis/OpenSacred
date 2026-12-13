@@ -165,8 +165,6 @@ impl Default for Dice {
     }
 }
 
-/// The name of the bone the butterflies circle.
-const HEAD: &str = "Bip01 Head";
 /// How high above its root a bearer's head stands where its model has no such bone, in world
 /// units (**estimate**: a man's head).
 const HEAD_HEIGHT: f32 = 85.0;
@@ -283,9 +281,13 @@ fn fly(
             commands.entity(entity).despawn();
             continue;
         };
-        transform.translation =
-            crate::making::bone(look.bearer, &[HEAD], &children, (&bones, &worn))
-                .unwrap_or(root.translation() + Vec3::Y * HEAD_HEIGHT);
+        transform.translation = crate::making::bone(
+            look.bearer,
+            &[crate::making::HEAD],
+            &children,
+            (&bones, &worn),
+        )
+        .unwrap_or(root.translation() + Vec3::Y * HEAD_HEIGHT);
         look.system.update(dt, &mut dice.0);
         if look.system.done() {
             commands.entity(entity).despawn();

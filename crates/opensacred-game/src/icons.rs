@@ -28,9 +28,6 @@ use crate::{hud, iso};
 /// from 20 to 40 up it (`0x4090D0`).
 const SIDE: f32 = 20.0;
 const RAISED: f32 = 30.0;
-/// The bone the square stands over, and, for a model without it, how high over its feet the head
-/// stands, in world units (**estimate**).
-const HEAD: &str = "Bip01 Head";
 const HEAD_HEIGHT: f32 = 110.0;
 /// The pulse's grey, `(sin(t · 0.005) + 1) · 127` of 255 at `t` milliseconds and 100 more for
 /// each of the creature's ids (`0x4097B4`, `0x409B38`), its period 1.26 s.
@@ -370,9 +367,11 @@ fn place(
             continue;
         };
         if icon.head.is_none() {
-            icon.head = children
-                .iter_descendants(creature)
-                .find(|&e| names.get(e).is_ok_and(|name| name.as_str() == HEAD));
+            icon.head = children.iter_descendants(creature).find(|&e| {
+                names
+                    .get(e)
+                    .is_ok_and(|name| name.as_str() == crate::making::HEAD)
+            });
         }
         let head = icon
             .head

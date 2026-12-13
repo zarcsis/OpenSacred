@@ -22,10 +22,6 @@ use crate::npcs::Retexture;
 use crate::terrain::{Heights, Level};
 use crate::{iso, models, npcs};
 
-/// How far over the ground the crater lies, in world units, so that the ground's own faces do not
-/// cut it.
-const GROUND_LIFT: f32 = 0.5;
-
 /// A meteor to make at its entity's place on its level, falling after its wait in seconds.
 #[derive(Component)]
 struct Unmade {
@@ -326,7 +322,7 @@ fn run(
         if let Some(alpha) = look.meteor.crater_alpha() {
             let (across, depth) = iso::fx_axes();
             let half = particles::METEOR_CRATER_HALF * s;
-            let ground = Vec3::Y * GROUND_LIFT;
+            let ground = Vec3::Y * crate::iso::GROUND_LIFT;
             quads[2].push_corners(
                 [
                     ground + (-across - depth) * half,
