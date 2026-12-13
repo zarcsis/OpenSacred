@@ -873,6 +873,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_share_is_its_roll_of_rand_over_rand_max() {
+        struct Roll(u32);
+        impl Dice for Roll {
+            fn below(&mut self, n: u32) -> u32 {
+                assert_eq!(n, 0x8000);
+                self.0
+            }
+        }
+        assert_eq!(Roll(0).unit(), 0.0);
+        assert_eq!(Roll(0x7FFF).unit(), 1.0);
+        assert_eq!(Roll(0).signed(), -1.0);
+        assert_eq!(Roll(0x7FFF).signed(), 1.0);
+        // A generator's own share is the trait's of its next roll.
+        let (mut own, mut traits) = (Rng::of(1, 2, 3), Rng::of(1, 2, 3));
+        for _ in 0..4 {
+            let share = own.unit();
+            assert!(share > 0.0 && share < 1.0);
+            assert_eq!(share, Dice::unit(&mut traits));
+        }
+    }
+
+    #[test]
     fn the_general_maker_draws_a_kind_by_its_models_slots() {
         let all = |_: u16| true;
         let only = |slots: &'static [u16]| move |slot: u16| slots.contains(&slot);
