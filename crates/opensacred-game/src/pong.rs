@@ -88,6 +88,12 @@ const REACH_CELLS: i32 = 16;
 /// The seed of the ball's `rand()` (**estimate**: any).
 const SEED: usize = 0x485;
 
+/// The ball's aim on the world's ground, the frame's +y, `(0, 1, 0)`, which it turns from as it is
+/// made and once lost (`0x5A5863`, `0x5A92B4`).
+fn aim() -> Vec2 {
+    world([0.0, 1.0, 0.0]).xz().normalize_or(Vec2::Y)
+}
+
 /// Makes each new piece's look and state.
 #[expect(
     clippy::type_complexity,
@@ -147,12 +153,10 @@ fn make(
             // `0xA3`'s case, `0x5A5863`).
             let index = usize::try_from(entity.index_u32()).unwrap_or(0);
             let mut dice = crate::seed::dice(SEED ^ index);
-            let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
-            let (sin, cos) = (roll - 0.5).sin_cos();
-            let heading = world([-sin, cos, 0.0]).xz().normalize_or(Vec2::Y);
-            let at = transform.translation.xz();
+            let mut ball = Ball::new(transform.translation.xz().to_array(), aim().to_array());
+            ball.turn(&mut dice);
             commands.entity(entity).insert(Flying {
-                ball: Ball::new(at.to_array(), heading.to_array()),
+                ball,
                 dice,
                 clock: 0.0,
                 ground,
@@ -425,17 +429,19 @@ mod tests {
     fn the_ball_flies_on_over_water_and_a_stair_or_a_chest_stops_it() {
         // docs/re/effects.md, "The scripts' Pong": the cell it comes into stops it where
         // `0x636D70` names its kind (a stair, 5 to 8) or `0x636D20` refuses it (a chest's closed
-        // trigger); water, which an arrow flies over, does not. Off the court's rows, a stopped
-        // ball is lost and stands at its start again.
+        // trigger), and it turns back; water, which an arrow flies over, does not. The court's
+        // sector (84, 80), its row 5147.
         use std::time::Duration;
+        const SECTOR: (u32, u32) = (84, 80);
+        let (column, row) = (84 * 64, 5147);
         for (ground, chest, flies) in [
             (0x42, false, true),
             (0x46, false, false),
             (0x40, true, false),
         ] {
-            let mut heights = Heights::row(&[0x40, ground, 0x40]);
+            let mut heights = Heights::row_of(SECTOR, 27, &[0x40, ground, 0x40]);
             if chest {
-                heights.occupy((1, 0), None);
+                heights.occupy((column + 1, row), None);
             }
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
@@ -448,7 +454,11 @@ mod tests {
                 .add_message::<crate::sfx::Play>()
                 .add_systems(Update, play);
             // Near the first cell's edge, flying into the second.
-            let start = [0.9 * iso::CELL, 0.5 * iso::CELL];
+            #[expect(clippy::cast_precision_loss, reason = "a cell of the court")]
+            let start = [
+                (column as f32 + 0.9) * iso::CELL,
+                (row as f32 + 0.5) * iso::CELL,
+            ];
             let mut ball = Ball::new(start, [1.0, 0.0]);
             ball.wait = 0.0;
             ball.flying = true;
@@ -469,11 +479,9 @@ mod tests {
             app.update();
             app.update();
             let flying = &app.world().get::<Flying>(ball).unwrap().ball;
-            assert_eq!(
-                flying.flying, flies,
-                "the ground {ground:#x}, chest {chest}"
-            );
-            assert_eq!(flying.place[0] > iso::CELL, flies, "{:?}", flying.place);
+            assert!(flying.flying, "the ground {ground:#x}, chest {chest}");
+            assert_eq!(flying.place[0] > start[0], flies, "{:?}", flying.place);
+            assert_eq!(flying.heading[0] < 0.0, !flies, "{:?}", flying.heading);
         }
     }
 

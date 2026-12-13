@@ -399,6 +399,13 @@ impl Heights {
     /// `x` 0 on, the rest of the sector grass (nibble 0), all flat at height 0.
     #[cfg(test)]
     pub(crate) fn row(grounds: &[u8]) -> Self {
+        Self::row_of((0, 0), 0, grounds)
+    }
+
+    /// The tests' row `row` of the sector `sector`: its cells of the ground bytes `grounds` from
+    /// its first column on, the rest of the sector grass (nibble 0), all flat at height 0.
+    #[cfg(test)]
+    pub(crate) fn row_of(sector: (u32, u32), row: usize, grounds: &[u8]) -> Self {
         let cell = |ground| Cell {
             tile: 0,
             overlays: Vec::new(),
@@ -411,12 +418,12 @@ impl Heights {
         };
         let mut cells = vec![cell(0x40); SIDE * SIDE];
         for (x, &ground) in grounds.iter().enumerate() {
-            cells[x] = cell(ground);
+            cells[row * SIDE + x] = cell(ground);
         }
         let mut heights = Self::default();
         heights.add(&Sector {
-            x: 0,
-            y: 0,
+            x: sector.0,
+            y: sector.1,
             id: 0,
             liquids: [0; 2],
             cells,

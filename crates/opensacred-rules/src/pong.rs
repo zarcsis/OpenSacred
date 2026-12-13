@@ -11,9 +11,10 @@ use crate::Cell;
 use crate::spawning::Dice;
 
 /// The court's columns within which a bat follows what it follows (`0x5ABD80`: above 5397 and
-/// below 5420), and the rows outside which a ball that a cell stops has passed a bat
-/// (`0x5A9152`: below 5133 or above 5161).
+/// below 5420).
 pub const COLUMNS: (i32, i32) = (5398, 5419);
+/// The court's rows, outside which a ball that comes into a cell that does not stop it has passed
+/// a bat (`0x5A9273`, `0x5A9289`: 5132 or less, 5162 or more).
 pub const ROWS: (i32, i32) = (5133, 5161);
 /// The ball's speed as it starts and at most, in the flight's units a second, and its rise
 /// (`0x7BD7A0`, `0x7BD560`): 20 every 5 s, its first rise 10 s after a ball is lost.
@@ -71,31 +72,51 @@ impl Bat {
 }
 
 /// A ball of the court: its place and heading, its speed, its wait before it flies, its clock
-/// to its next rise of speed, and its start, where it goes back to.
+/// to its next rise of speed, its start, where it goes back to, and its aim, which it turns from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ball {
+    /// Its place on the ground, in world units.
     pub place: [f32; 2],
+    /// The unit vector it flies along.
     pub heading: [f32; 2],
+    /// Its speed, in the flight's units a second.
     pub speed: f32,
     /// From 1 to 0 while it stands; it flies once it is 0 (`+0x20AC`).
     pub wait: f32,
+    /// Whether it flies (`0x800000` of its flags).
     pub flying: bool,
+    /// The seconds to its next rise of speed (`+0x20A8`).
     rise: f32,
+    /// Where it starts and goes back to once lost (`+0xB8`).
     start: [f32; 2],
+    /// The heading it turns from as it is made and once lost: the frame's +y.
+    aim: [f32; 2],
 }
 
 impl Ball {
-    /// A ball at `start` of the heading `heading` (`0x7BD7A0`).
-    pub fn new(start: [f32; 2], heading: [f32; 2]) -> Self {
+    /// A ball at `start` (`0x7BD7A0`), heading along `aim`, the frame's +y, until [`Ball::turn`]
+    /// turns it.
+    pub fn new(start: [f32; 2], aim: [f32; 2]) -> Self {
         Self {
             place: start,
-            heading,
+            heading: aim,
             speed: START_SPEED,
             wait: 1.0,
             flying: false,
             rise: SPEED_EVERY,
             start,
+            aim,
         }
+    }
+
+    /// Its heading its aim turned about the upright by `rand() / 32767 − 0.5` radians, whatever
+    /// it was: as the FX event `0xA3` makes it (`0x5A5892`–`0x5A58F2`) and as it is lost
+    /// (`0x5A92B4`, `0x529720`).
+    pub fn turn(&mut self, dice: &mut impl Dice) {
+        let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let (sin, cos) = (roll - 0.5).sin_cos();
+        let [x, y] = self.aim;
+        self.heading = [x * cos - y * sin, x * sin + y * cos];
     }
 
     /// A run of `dt` seconds of its class (`0x7BD560`): its speed rises by 20 every 5 s, to 1,000
@@ -116,11 +137,12 @@ impl Ball {
     }
 
     /// Its flight of `dt` seconds (`0x5A9152`), `scale` world units a unit of its speed along its
-    /// heading: where the cell it comes into `stops` it, it turns back along the axis of the step
-    /// that crossed into it, off the court's walls; outside the court's rows, past a bat, it is
-    /// lost: it goes back to its start, its heading turned by up to a half a radian either way
-    /// (`0x529720`), and stands as it started, its speed 250. Whether it was lost. Its turns lie
-    /// in the world's plane (docs/decisions/drawing.md, "Pong's turns in the world's plane").
+    /// heading. Where the cell it comes into `stops` it and its own does not, it stays and turns
+    /// back along the axis of the step that crossed into it, off the court's walls (`0x5A9403`);
+    /// where the cell it comes into does not stop it and lies outside the court's rows, past a
+    /// bat (`0x5A9273`, `0x5A9289`), or where both cells stop it (`0x5A967E`), it is lost
+    /// ([`Ball::lose`]). Whether it was lost. Its turns lie in the world's plane
+    /// (docs/decisions/drawing.md, "Pong's turns in the world's plane").
     pub fn fly(
         &mut self,
         dt: f32,
@@ -137,33 +159,38 @@ impl Ball {
             self.place[1] + self.heading[1] * step,
         ];
         let (here, there) = (cell_of(self.place), cell_of(next));
-        if !stops(there) {
-            self.place = next;
-            return false;
+        match (stops(here), stops(there)) {
+            (_, false) if there.1 < ROWS.0 || there.1 > ROWS.1 => {
+                self.lose(dice);
+                true
+            }
+            (_, false) => {
+                self.place = next;
+                false
+            }
+            (true, true) => {
+                self.lose(dice);
+                true
+            }
+            (false, true) => {
+                // Back along the axis whose step crossed into the stopping cell.
+                let across = there.0 != here.0 && stops((there.0, here.1));
+                let along = there.1 != here.1 && stops((here.0, there.1));
+                if across || !along {
+                    self.heading[0] = -self.heading[0];
+                }
+                if along || !across {
+                    self.heading[1] = -self.heading[1];
+                }
+                false
+            }
         }
-        if there.1 < ROWS.0 || there.1 > ROWS.1 {
-            self.lose(dice);
-            return true;
-        }
-        // Back along the axis whose step crossed into the stopping cell.
-        let across = there.0 != here.0 && stops((there.0, here.1));
-        let along = there.1 != here.1 && stops((here.0, there.1));
-        if across || !along {
-            self.heading[0] = -self.heading[0];
-        }
-        if along || !across {
-            self.heading[1] = -self.heading[1];
-        }
-        false
     }
 
-    /// Lost past a bat: back at its start, turned, standing, its speed 250 and its next rise in
-    /// 10 s (the ball's action 8, `0x7BD560`).
+    /// Lost: back at its start, its heading its aim turned anew ([`Ball::turn`]), standing, its
+    /// speed 250 and its next rise in 10 s (the ball's action 8, `0x7BD560`).
     fn lose(&mut self, dice: &mut impl Dice) {
-        let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
-        let (sin, cos) = (roll - 0.5).sin_cos();
-        let [x, y] = self.heading;
-        self.heading = [x * cos - y * sin, x * sin + y * cos];
+        self.turn(dice);
         self.place = self.start;
         self.flying = false;
         self.wait = 1.0;
@@ -257,24 +284,122 @@ mod tests {
         assert!(follows(5398) && follows(5419) && !follows(5420));
     }
 
+    /// The frame's +y on the world's ground: down the screen, toward +x +y.
+    const AIM: [f32; 2] = [
+        std::f32::consts::FRAC_1_SQRT_2,
+        std::f32::consts::FRAC_1_SQRT_2,
+    ];
+
+    /// A ball flying from the cell `at`'s centre along `heading`, started at (5401, 5147).
+    fn flying(at: Cell, heading: [f32; 2]) -> Ball {
+        let mut ball = Ball::new(centre((5401, 5147)), AIM);
+        ball.place = centre(at);
+        ball.heading = heading;
+        ball.flying = true;
+        ball
+    }
+
+    /// Whether `ball` was lost: back at its start and standing, its speed its start's.
+    fn lost(ball: &Ball) -> bool {
+        ball.place == centre((5401, 5147)) && !ball.flying && ball.speed == START_SPEED
+    }
+
     #[test]
-    fn a_ball_bounces_off_the_walls_and_is_lost_past_a_bat() {
+    fn a_ball_bounces_off_a_wall_it_comes_into_from_a_free_cell_in_the_rows_or_out_of_them() {
+        // docs/re/effects.md, "The scripts' Pong": a stopping cell entered from a free one turns
+        // it back along the step's axis (`0x5A9403`).
         let mut dice = Rng::of(0, 0, 5);
         // A wall along the column 5420.
-        let stops = |(x, y): Cell| x >= 5420 || !(5120..=5175).contains(&y);
-        let mut ball = Ball::new(centre((5419, 5147)), [1.0, 0.0]);
-        ball.flying = true;
+        let stops = |(x, _): Cell| x >= 5420;
+        let mut ball = flying((5419, 5147), [1.0, 0.0]);
         assert!(!ball.fly(0.5, 1.0, (stops, cell_of), &mut dice));
-        assert!(ball.heading[0] < 0.0 && ball.heading[1].abs() < 1e-6);
-        // Past the hero's bat, it goes back to its start and stands.
-        let start = centre((5401, 5147));
-        let mut ball = Ball::new(start, [0.0, 1.0]);
-        ball.flying = true;
-        ball.place = centre((5406, 5170));
-        let lost = |(_, y): Cell| y > 5170;
-        assert!(ball.fly(0.5, 1.0, (lost, cell_of), &mut dice));
-        assert_eq!(ball.place, start);
-        assert!(!ball.flying && ball.speed == START_SPEED);
-        assert!((ball.heading[0].hypot(ball.heading[1]) - 1.0).abs() < 1e-5);
+        assert_eq!(ball.place, centre((5419, 5147)));
+        assert!(ball.flying && ball.heading == [-1.0, 0.0]);
+        // Past the hero's bat, a stopping cell turns it back too, whatever its row.
+        let stops = |(_, y): Cell| y > 5170;
+        let mut ball = flying((5406, 5170), [0.0, 1.0]);
+        assert!(!ball.fly(0.5, 1.0, (stops, cell_of), &mut dice));
+        assert!(ball.flying && ball.heading == [0.0, -1.0]);
+    }
+
+    #[test]
+    fn a_ball_crossing_a_corner_turns_back_along_the_axis_of_the_stopping_neighbour() {
+        // docs/re/effects.md, "The scripts' Pong": off the court's walls along the axis of the
+        // stopping neighbour (`0x5A9403`); a step of 1.65 cells each way, from (5410, 5147) into
+        // (5412, 5149).
+        /// Whether a cell stops the ball.
+        type Stops = fn(Cell) -> bool;
+        let half = std::f32::consts::FRAC_1_SQRT_2;
+        let cases: [(Stops, [f32; 2]); 4] = [
+            // A wall of columns: back across.
+            (|(x, _)| x >= 5412, [-half, half]),
+            // A wall of rows: back along.
+            (|(_, y)| y >= 5149, [half, -half]),
+            // A lone corner, or both walls: back both ways.
+            (|cell| cell == (5412, 5149), [-half, -half]),
+            (|(x, y)| x >= 5412 || y >= 5149, [-half, -half]),
+        ];
+        for (index, (stops, heading)) in cases.into_iter().enumerate() {
+            let mut ball = flying((5410, 5147), [half, half]);
+            assert!(!ball.fly(0.5, 1.0, (stops, cell_of), &mut Rng::of(0, 0, 5)));
+            assert_eq!(ball.heading, heading, "the case {index}");
+            assert_eq!(ball.place, centre((5410, 5147)));
+        }
+    }
+
+    #[test]
+    fn a_ball_is_lost_entering_a_free_row_past_a_bat_or_where_both_its_cells_stop_it() {
+        // docs/re/effects.md, "The scripts' Pong": a free cell of a row of 5132 or less or 5162
+        // or more loses it (`0x5A9273`, `0x5A9289`), as do two stopping cells (`0x5A967E`).
+        let mut dice = Rng::of(0, 0, 5);
+        let free = |_: Cell| false;
+        // Toward the higher rows from the hero's bat's row, the step that enters 5162.
+        let mut ball = flying((5406, 5161), [0.0, 1.0]);
+        assert!(!ball.fly(0.1, 1.0, (free, cell_of), &mut dice));
+        assert_eq!(cell_of(ball.place), (5406, 5161));
+        assert!(ball.fly(0.1, 1.0, (free, cell_of), &mut dice));
+        assert!(lost(&ball));
+        // Toward the lower rows from the other bat's row, the step that enters 5132.
+        let mut ball = flying((5407, 5133), [0.0, -1.0]);
+        assert!(!ball.fly(0.1, 1.0, (free, cell_of), &mut dice));
+        assert!(ball.fly(0.1, 1.0, (free, cell_of), &mut dice));
+        assert!(lost(&ball));
+        // Within the rows, a free cell lets it fly on.
+        let mut ball = flying((5406, 5147), [1.0, 0.0]);
+        assert!(!ball.fly(0.5, 1.0, (free, cell_of), &mut dice));
+        assert_eq!(cell_of(ball.place), (5408, 5147));
+        // Its own cell and the next both stopping it, it is lost where it stands in the rows.
+        let walled = |(x, _): Cell| x >= 5410;
+        let mut ball = flying((5410, 5147), [1.0, 0.0]);
+        assert!(ball.fly(0.5, 1.0, (walled, cell_of), &mut dice));
+        assert!(lost(&ball));
+    }
+
+    #[test]
+    fn a_lost_ball_turns_from_the_frames_y_whatever_its_last_heading() {
+        // docs/re/effects.md, "The scripts' Pong": its direction the frame's +y turned by
+        // `rand() / 32767 − 0.5` radians (`0x5A92B4`, `0x529720`).
+        let walled = |_: Cell| true;
+        let mut turns = Vec::new();
+        for seed in 0..64 {
+            let mut dice = Rng::of(seed, 0, 5);
+            let mut ball = flying((5406, 5147), [1.0, 0.0]);
+            assert!(ball.fly(0.5, 1.0, (walled, cell_of), &mut dice));
+            let [x, y] = ball.heading;
+            assert!((x.hypot(y) - 1.0).abs() < 1e-5);
+            let turn = (AIM[0] * y - AIM[1] * x).atan2(AIM[0] * x + AIM[1] * y);
+            assert!(turn.abs() <= 0.5 + 1e-5, "{turn}");
+            turns.push(turn);
+        }
+        // Either way about the aim, not about the heading it was lost along.
+        assert!(turns.iter().any(|&turn| turn < -0.1) && turns.iter().any(|&turn| turn > 0.1));
+        // A ball made turns from its aim as one lost does, by the same roll.
+        let mut made = Ball::new(centre((5401, 5147)), AIM);
+        assert_eq!(made.heading, AIM);
+        made.turn(&mut Rng::of(3, 0, 5));
+        let mut ball = flying((5406, 5147), [-1.0, 0.0]);
+        assert!(ball.fly(0.5, 1.0, (walled, cell_of), &mut Rng::of(3, 0, 5)));
+        assert_eq!(made.heading, ball.heading);
+        assert_ne!(made.heading, AIM);
     }
 }
