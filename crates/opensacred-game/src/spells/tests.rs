@@ -66,31 +66,6 @@ fn chains(heights: crate::terrain::Heights) -> App {
 }
 
 #[test]
-fn a_homing_flight_turns_and_steps_in_the_effects_frame_in_three_dimensions() {
-    let (right, down) = crate::iso::fx_axes();
-    let in_frame_3d = |world: Vec3| Vec3::from(crate::iso::in_flight_3d(world));
-    // Straight on across the screen, a step of 10 of the frame is 15.16 world units; down
-    // the screen, 13.56.
-    let (heading, step) = homing(right, right * 500.0, |angle| angle, 10.0);
-    assert!(heading.dot(right) > 0.9999);
-    assert!((step.length() - 15.16).abs() < 0.01, "{}", step.length());
-    let (heading, step) = homing(down, down * 500.0, |angle| angle, 10.0);
-    assert!(heading.dot(down) > 0.9999);
-    assert!((step.length() - 13.56).abs() < 0.01, "{}", step.length());
-    // A neck as high over the ground ahead as it is far, of the frame: turned by at most
-    // 0.1 rad of the frame, the flight rises by that, its step still 10 of the frame.
-    let to = (right + Vec3::Y) * 100.0;
-    let (heading, step) = homing(right, to, |angle| angle.min(0.1), 10.0);
-    let frame = in_frame_3d(heading).normalize();
-    assert!((frame.z - 0.1_f32.sin()).abs() < 1e-3, "{frame}");
-    assert!((in_frame_3d(step).length() - 10.0).abs() < 1e-3);
-    assert!(step.y > 0.0);
-    // Turned the whole way: along its line.
-    let (heading, _) = homing(right, to, |angle| angle, 10.0);
-    assert!(heading.dot(to.normalize()) > 0.999);
-}
-
-#[test]
 fn a_hell_disk_heads_round_a_fence_by_its_way() {
     // A fence along the column 5 from the row 0 to the row 8, open beyond.
     let fence = |x: i32, y: i32| x == 5 && (0..=8).contains(&y);

@@ -91,48 +91,25 @@ pub(crate) fn show(commands: &mut Commands, bearer: Entity, seconds: f32) {
     commands.spawn((Unmade { bearer, seconds }, DespawnOnExit(AppState::InGame)));
 }
 
-/// How far from the Dwarf a follower takes his war cry's sign too (`0x5165E4`).
-const SIGN_WITHIN: f32 = 500.0;
-
-/// The war cry's `effects` as a follower takes them anew: each at half the second's value, for
-/// as long and keyed alike (`0x5163BC` to `0x5165E4`, the values `0x516582`–`0x5165C7`;
-/// docs/re/arts.md, "The Dwarf's", #3431).
-pub(crate) fn halved(
-    effects: &[(opensacred_rules::fight::Effect, f32)],
-) -> Vec<(opensacred_rules::fight::Effect, f32)> {
-    let half = effects.get(1).map_or(0.0, |(second, _)| second.value * 0.5);
-    effects
-        .iter()
-        .map(|&(effect, seconds)| {
-            (
-                opensacred_rules::fight::Effect {
-                    value: half,
-                    ..effect
-                },
-                seconds,
-            )
-        })
-        .collect()
-}
-
 /// Shares the war cry of the Dwarf `hero` standing at `at` with each of his followers, whatever
-/// its distance: its `effects` [`halved`], or where an effect keyed by the war cry
-/// holds on it, those it holds raised to the cry's whole values (`Effects::raise_keyed`,
-/// `0x516579`); and the sign on one within [`SIGN_WITHIN`] of him; `0x426610` admits every
-/// creature (#3431).
+/// its distance: its `effects` halved (`opensacred_rules::spells::war_cry_shared`), or where an
+/// effect keyed by the war cry holds on it, those it holds raised to the cry's whole values
+/// (`Effects::raise_keyed`, `0x516579`); and the sign on one near him
+/// (`opensacred_rules::spells::war_cry_signed`); `0x426610` admits every creature (#3431).
 pub(crate) fn share(
     world: &mut World,
     (hero, at): (Entity, Vec3),
     effects: &[(opensacred_rules::fight::Effect, f32)],
 ) {
-    let halved = halved(effects);
+    let halved = opensacred_rules::spells::war_cry_shared(effects);
     let seconds = halved.first().map_or(0.0, |&(_, seconds)| seconds);
     let mut followers = world.query::<(Entity, &crate::followers::Follower, &GlobalTransform)>();
     let shared: Vec<(Entity, bool)> = followers
         .iter(world)
         .filter(|(_, follower, _)| follower.master == hero)
         .map(|(entity, _, place)| {
-            let near = (place.translation() - at).xz().length() < SIGN_WITHIN;
+            let near =
+                opensacred_rules::spells::war_cry_signed((place.translation() - at).xz().length());
             (entity, near)
         })
         .collect();

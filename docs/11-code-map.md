@@ -488,6 +488,8 @@ A file's line is changed by changing its header.
 
 - `crates/opensacred-rules/src/arrows.rs`: The archers' arrows
 - `crates/opensacred-rules/src/arts.rs`: A creature's combat arts
+- `crates/opensacred-rules/src/breath.rs`: The Daemon's breath of fire's flight (docs/re/arts.md, "The Daemon's"; docs/re/effects.md, "The breath
+- `crates/opensacred-rules/src/butterflies.rs`: The butterflies' swarms
 - `crates/opensacred-rules/src/casts.rs`: The creatures' casts
 - `crates/opensacred-rules/src/combos.rs`: A hero's combos
 - `crates/opensacred-rules/src/containers.rs`: What a container gives as it opens
@@ -504,6 +506,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/fight/split.rs`: The split of a struck creature by its attacker's bonus 846
 - `crates/opensacred-rules/src/fight/tests/hero_kills.rs`: Tests of the fixed amounts that a creature earns of a kill
 - `crates/opensacred-rules/src/fight/tests/multipliers.rs`: Tests of the fight's four arrays of multipliers and the factors of `A` and `D`
+- `crates/opensacred-rules/src/flight.rs`: The effects' flights in their own frame
 - `crates/opensacred-rules/src/horses.rs`: The horses
 - `crates/opensacred-rules/src/inventory.rs`: The hero's backpack as the original's grid
 - `crates/opensacred-rules/src/kills.rs`: Who a kill's gains go to

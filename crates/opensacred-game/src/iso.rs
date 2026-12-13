@@ -471,11 +471,19 @@ mod tests {
     #[test]
     fn the_rules_frame_and_points_are_the_effects_flights() {
         let frame = super::fx_frame();
-        for v in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [3.0, -2.0, 5.0]] {
+        for v in [
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [3.0, -2.0, 5.0],
+        ] {
             let world = super::from_point(frame.world(v));
             assert!((world - super::flight_3d(v)).length() < 1e-4, "{world}");
             let back = frame.frame(super::point(world));
-            assert!(back.iter().zip(v).all(|(a, b)| (a - b).abs() < 1e-4), "{back:?}");
+            assert!(
+                back.iter().zip(v).all(|(a, b)| (a - b).abs() < 1e-4),
+                "{back:?}"
+            );
         }
         let ground = Vec2::new(3.0, -7.0);
         assert_eq!(super::from_spot(super::spot(ground)), ground);

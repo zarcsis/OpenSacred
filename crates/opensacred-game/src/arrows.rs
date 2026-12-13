@@ -607,13 +607,21 @@ fn loose(
         // The blades home on their target for their time (`0x5BD2D0`).
         let (first, homing) = match (shot.special.and_then(|special| special.seconds), ray) {
             (Some(seconds), _) => (
-                arrows::Arrow::homing(iso::point(from), iso::point(toward), seconds, iso::fx_frame()),
+                arrows::Arrow::homing(
+                    iso::point(from),
+                    iso::point(toward),
+                    seconds,
+                    iso::fx_frame(),
+                ),
                 Some(Homing {
                     aim: toward.y - target.y,
                     wait: 0.0,
                 }),
             ),
-            (None, Some(length)) => (arrows::Arrow::ray(iso::point(from), iso::point(toward), length), None),
+            (None, Some(length)) => (
+                arrows::Arrow::ray(iso::point(from), iso::point(toward), length),
+                None,
+            ),
             (None, None) => (first, None),
         };
         // The `Rundum`'s ring at its shooter as its arrows leave (`0x4DEB2A`, #2240), and the
@@ -790,7 +798,9 @@ fn fly(
                 let level = heights.flown_level(paths::cell_of(at.x, at.z), level);
                 heights.standing(at.x, at.z, level)
             };
-            arrow.flight.home(dt, toward, walkable, ground, iso::fx_frame());
+            arrow
+                .flight
+                .home(dt, toward, walkable, ground, iso::fx_frame());
             transform.rotation = pointing(arrow.flight.velocity());
         }
         let Some((way, level)) = flies(&mut arrow.flight, level, dt, &heights) else {
@@ -1592,7 +1602,10 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         let centre = |y: f32| Point::new(Spot::new(5.5, y + 0.5) * crate::iso::CELL, 40.0);
         let (from, to) = (centre(10.0), centre(8.0));
-        let (start, hero_at) = (iso::from_point(from), iso::from_point(from) + Vec3::Z * 300.0);
+        let (start, hero_at) = (
+            iso::from_point(from),
+            iso::from_point(from) + Vec3::Z * 300.0,
+        );
         let mut world = flying_world();
         let health = Health {
             current: 50,

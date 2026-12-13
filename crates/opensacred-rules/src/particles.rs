@@ -18,10 +18,12 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::spawning::Dice;
 
-/// Whether an object made by a sector's script at its load ends at its first tick, at the global
-/// `cell`, the hero's start in the sector `start`: an FX object of a type `effect` that is not
-/// [`persistent`] outside the 3 × 3 sectors about the start, whose sectors are not active
-/// (`0x5A6210`, #3049); any other object never.
+/// Whether an object that the start makes on the global `cell`, an effect of the type `effect` if
+/// it is one, ends at once, the start's sector `start` (docs/re/effects.md, "The set-up: one
+/// system per type", #3049): an effect of a type not [`persistent`] outside the 3 × 3 sectors
+/// about the start, which the start makes at once in a sector that no `Enter` has marked (`+0x30`
+/// bit `0x800`, `0x48907C`) and the simulation's tick ends at its first run (`0x5A6210`): the
+/// add-on's temple door's spikes (1174), whose sector lies far from the add-on's start.
 pub fn ends_at_start(start: (u32, u32), cell: (u32, u32), effect: Option<u32>) -> bool {
     // Not followed (#5003): an effect whose sector leaves the 3 × 3 about the hero is taken off
     // the timer with it, neither moving nor ending while the sector is idle, and goes on where it

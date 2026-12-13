@@ -1070,22 +1070,6 @@ mod tests {
     }
 
     #[test]
-    fn a_bolt_flies_faster_across_the_screen_than_up_it() {
-        // Along a world axis, as the railgun of 400 went 570 a second (#2018).
-        assert!(
-            (flight_scale(Vec2::X) - 1.429).abs() < 0.002,
-            "{}",
-            flight_scale(Vec2::X)
-        );
-        assert!((flight_scale(Vec2::Y) - 1.429).abs() < 0.002);
-        let across = iso::right().xz().normalize();
-        assert!((flight_scale(across) - iso::MODEL_SCALE).abs() < 1e-4);
-        let up = Vec2::new(across.y, -across.x);
-        let tilted = iso::MODEL_SCALE * 2.0 / 5.0_f32.sqrt();
-        assert!((flight_scale(up) - tilted).abs() < 1e-4);
-    }
-
-    #[test]
     fn a_load_drops_an_older_saves_bolt_at_the_hand() {
         let mut world = World::new();
         let shooter = world.spawn_empty().id();

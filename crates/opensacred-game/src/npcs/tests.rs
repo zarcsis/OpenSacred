@@ -4034,25 +4034,6 @@ fn the_start_position_gives_its_cell_and_its_floor_where_it_names_one() {
 }
 
 #[test]
-fn the_starts_effects_of_passing_types_far_from_it_end_at_once() {
-    // The add-on's start in 97,60, the temple door's spikes at the cell 695,2630 (10,41).
-    let start = (97, 60);
-    assert!(ends_at_start(start, (695, 2630), Some(1174)));
-    // Within the 3 × 3 about the start, of a persistent type, or no effect at all: kept.
-    assert!(!ends_at_start(
-        start,
-        (98 * 64 + 5, 61 * 64 + 5),
-        Some(1174)
-    ));
-    assert!(!ends_at_start(start, (96 * 64, 59 * 64), Some(1174)));
-    assert!(!ends_at_start(start, (695, 2630), Some(1175)));
-    assert!(!ends_at_start(start, (695, 2630), None));
-    // Two sectors off along either axis is outside.
-    assert!(ends_at_start(start, (99 * 64, 60 * 64), Some(891)));
-    assert!(ends_at_start(start, (97 * 64, 62 * 64), Some(891)));
-}
-
-#[test]
 fn a_set_cv_sets_its_creatures_base_attribute() {
     // The Mage's test's troll (#3873): its `b3` to 50 and its `b0` to 5, one of an index
     // past 5 that writes nothing and one of a value past 100 held to it.
