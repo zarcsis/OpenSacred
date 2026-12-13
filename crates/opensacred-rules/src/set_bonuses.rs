@@ -1461,7 +1461,8 @@ pub fn stats(worn: &Worn, difficulty: Difficulty, night: bool) -> Stats {
 }
 
 /// A line of a set's list in the equipment window's tooltip (#1670): a bonus that its pieces
-/// worn reach, told as the game applies it (the rule of #1737; docs/re/sets.md §8).
+/// worn reach, told as the game applies it (the rule of #1737; docs/decisions/interface.md,
+/// "Set list of what the code applies").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Told {
     /// A bonus of the stats, valued.
