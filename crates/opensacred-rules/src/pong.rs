@@ -327,8 +327,10 @@ mod tests {
         // docs/re/effects.md, "The scripts' Pong": off the court's walls along the axis of the
         // stopping neighbour (`0x5A9403`); a step of 1.65 cells each way, from (5410, 5147) into
         // (5412, 5149).
+        /// Whether a cell stops the ball.
+        type Stops = fn(Cell) -> bool;
         let half = std::f32::consts::FRAC_1_SQRT_2;
-        let cases: [(fn(Cell) -> bool, [f32; 2]); 4] = [
+        let cases: [(Stops, [f32; 2]); 4] = [
             // A wall of columns: back across.
             (|(x, _)| x >= 5412, [-half, half]),
             // A wall of rows: back along.
