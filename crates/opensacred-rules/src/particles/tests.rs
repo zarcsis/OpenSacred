@@ -2170,6 +2170,20 @@ fn a_fears_column_rises_as_it_fades_in_and_its_ring_spreads_over_and_over() {
 }
 
 #[test]
+fn a_fears_look_fades_out_while_its_objects_strike_on_after_their_life() {
+    let mut fear = HellScream::new(crate::spells::FEAR_LIFE);
+    for _ in 0..2000 {
+        if fear.done() {
+            break;
+        }
+        fear.update(0.025);
+    }
+    // Done within the two frames after its fade reaches 0.
+    let ends = crate::spells::FEAR_LIFE + crate::spells::FEAR_FADES;
+    assert!((ends..ends + 0.06).contains(&fear.clock), "{}", fear.clock);
+}
+
+#[test]
 fn a_summonings_six_objects_draw_a_burning_pentagram_in_its_circle() {
     let mut dice = Rng::of(24, 0x396, 12);
     let mut circle = DemonSummon::new(0);

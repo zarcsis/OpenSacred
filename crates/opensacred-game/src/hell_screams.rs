@@ -2,8 +2,9 @@
 //! objects (`spells`), `cParticleSystem_hellscream` (1012, `0x7B0870`) lays a glow on the ground
 //! added whole, a ring spreading over and over added whole, and a column of camera-facing glows
 //! of `PARTICLE_GLOW01` stacked up as it fades in, added by their alpha
-//! (`opensacred_rules::particles::HellScream`); untinted by the night, its light of 350 with it.
-//! Its object gone, it fades out.
+//! (`opensacred_rules::particles::HellScream`); untinted by the night, its light
+//! ([`particles::FEAR_LIGHT`]) with it. It fades out after its seconds, as its object strikes on,
+//! or once its object is gone.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;

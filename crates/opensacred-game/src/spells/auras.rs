@@ -1,7 +1,7 @@
 //! The objects that strike about themselves: [`Aura`], whom it strikes ([`Strikes`]), a trap's
 //! factor and a gust's disarming ([`TrapFactor`], [`Disarms`]), the areas' objects made
-//! ([`strikes_about()`]) with their loops ([`area_loop`]), and their run, [`strike`]
-//! (docs/re/arts.md, "The objects' actions", "The objects' hits").
+//! ([`strikes_about()`]) with their loops ([`area_loop`]), the fear's ([`fear_objects`]), and
+//! their run, [`strike`] (docs/re/arts.md, "The objects' actions", "The objects' hits").
 
 use super::*;
 
@@ -62,6 +62,43 @@ pub(super) fn area_loop(spell: u16) -> Option<u32> {
         spells::BLADES_OF_LIGHT => Some(2036),
         spells::GUST => Some(2017),
         _ => None,
+    }
+}
+
+/// Makes the Daemon's fear's five objects about `here`, on his level (`0x528024`): each strikes
+/// about itself with what the fear `gives` for its life and the fade of its look after it, as
+/// long as its system lives (`spells::FEAR_FADES`, `0x5AFD26`).
+pub(super) fn fear_objects(
+    commands: &mut Commands,
+    (caster, here, on): (Entity, Vec3, Level),
+    gives: Vec<(Effect, f32)>,
+) {
+    for k in 0..5u8 {
+        let angle = spells::FEAR_ANGLE + spells::FEAR_STEP * f32::from(k);
+        let at = here + Vec3::new(angle.cos(), 0.0, angle.sin()) * spells::FEAR_FROM;
+        commands.spawn((
+            Aura {
+                caster,
+                follows: None,
+                reach: spells::FEAR_REACH,
+                classes: &[],
+                damages: None,
+                gives: gives.clone(),
+                key: spells::FEAR,
+                level: on,
+                left: spells::FEAR_LIFE + spells::FEAR_FADES,
+                cooldown: 0.0,
+                strikes: Strikes::About,
+            },
+            Transform::from_translation(at),
+            Visibility::Inherited,
+            // It looks as its system (`hell_screams`), which fades out as it strikes on.
+            crate::hell_screams::Look {
+                seconds: spells::FEAR_LIFE,
+                level: on,
+            },
+            DespawnOnExit(AppState::InGame),
+        ));
     }
 }
 
