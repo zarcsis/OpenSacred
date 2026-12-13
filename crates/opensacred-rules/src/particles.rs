@@ -16030,8 +16030,8 @@ impl Soulcatcher {
 pub const SOUL_SPARK_TEXTURE: &str = "PARTICLE_SPARK06";
 pub const SOUL_COLOUR: [f32; 4] = [160.0 / 255.0, 1.0, 176.0 / 255.0, 1.0];
 pub const SOUL_SPARKS: usize = 500;
-/// How long a soul's sparks live at most.
-const SOUL_SECONDS: f32 = 10.0;
+/// How long a homing soul lives at most, its sparks and its object alike (`0x76C9D0`).
+pub const SOUL_SECONDS: f32 = 10.0;
 
 /// A soul homing on a soulcatcher (780, `0x76CD50`, `0x76C9D0`, `0x76CB10` with the flag
 /// `0x4000`): the dying creature's figure in pale green sparks, one at each of its vertices it
