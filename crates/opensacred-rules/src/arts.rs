@@ -2408,8 +2408,8 @@ pub const TRAPS: f32 = 0.7;
 /// flies 2/3 s at any distance; it leaves its thrower's right hand (the bone 2, `+0x70`).
 pub const BALL_RISE: f32 = 60.0;
 pub const BALL_RATE: f32 = 1.5;
-/// The traps' objects' reaches, their sizes in `items.pak` (`0x5AB490`): the explosion 794, the
-/// pentagram 782 (its size 0 counting 50), the confusion 871 and the ground's poison 792; the
+/// The traps' objects' reaches, their sizes in `items.pak` (`0x5AB490`): the explosion 794 (a
+/// Dwarf's mine's too), the pentagram 782 (its size 0 counting 50), the confusion 871 and the ground's poison 792; the
 /// pentagram's time unarmed (`0x772C40`); the fog's sights 868 about its centre along each axis.
 pub const EXPLOSION_REACH: f32 = 80.0;
 pub const PENTAGRAM_REACH: f32 = 50.0;

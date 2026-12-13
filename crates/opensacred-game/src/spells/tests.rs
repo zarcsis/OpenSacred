@@ -1009,6 +1009,98 @@ fn the_mines_sign_locks_its_spell_on_its_caster_until_it_goes() {
     assert!(left.holds(opensacred_rules::fight::TIME));
 }
 
+#[test]
+fn a_blast_strikes_once_the_foes_of_the_first_frame_of_its_burn_that_finds_any() {
+    // docs/re/arts.md, "The objects' hits", the row of 794: the creatures gathered in the first
+    // frame of its 0.8 s that gathers any, each once; none that comes after, nor any where none
+    // came within its burn.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_systems(Update, (blasts, collect).chain());
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let goblin = || ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10));
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    let dwarf = app
+        .world_mut()
+        .spawn((at(0.0), Body::standing(), health))
+        .id();
+    let blast = |app: &mut App, x: f32| {
+        app.world_mut()
+            .spawn((
+                Blast::new(dwarf, [1.0; 4], 1.0, None),
+                Transform::from_translation(Vec3::new(x, 0.0, 0.0)),
+            ))
+            .id()
+    };
+    let struck = |app: &App| {
+        let mut struck = app.world().resource::<Struck>().0.clone();
+        struck.sort();
+        struck
+    };
+    // A blast 1000 off the Dwarf, its goblins 300 off it: none struck while they stay out.
+    let first = blast(&mut app, 1000.0);
+    let goblins =
+        [1300.0, 700.0].map(|x| app.world_mut().spawn((at(x), goblin(), way, health)).id());
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(struck(&app).is_empty());
+    assert!(app.world().get_entity(first).is_ok());
+    // Both come within 80 and their size: struck at once, each once, and the blast gone.
+    for (goblin, x) in goblins.into_iter().zip([1100.0, 940.0]) {
+        *app.world_mut().get_mut::<GlobalTransform>(goblin).unwrap() = at(x);
+    }
+    app.update();
+    let mut both = goblins.to_vec();
+    both.sort();
+    assert_eq!(struck(&app), both);
+    assert!(app.world().get_entity(first).is_err());
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(struck(&app), both);
+    // A blast that finds none in its burn goes unstruck, and a goblin coming after is spared.
+    let second = blast(&mut app, 3000.0);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(app.world().get_entity(second).is_err());
+    *app.world_mut()
+        .get_mut::<GlobalTransform>(goblins[0])
+        .unwrap() = at(3000.0);
+    app.update();
+    assert_eq!(struck(&app), both);
+    // One that a goblin comes within late in its burn strikes it then.
+    let third = blast(&mut app, 5000.0);
+    for _ in 0..6 {
+        app.update();
+    }
+    *app.world_mut()
+        .get_mut::<GlobalTransform>(goblins[1])
+        .unwrap() = at(5000.0);
+    app.update();
+    assert!(app.world().get_entity(third).is_err());
+    assert_eq!(app.world().resource::<Struck>().0.last(), Some(&goblins[1]));
+    assert_eq!(app.world().resource::<Struck>().0.len(), 3);
+}
+
 /// A fire spiral's record of 25 s.
 fn spiral_record() -> opensacred_data::tables::Spell {
     opensacred_data::tables::Spell {
