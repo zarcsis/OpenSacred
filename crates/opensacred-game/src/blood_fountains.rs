@@ -53,6 +53,12 @@ impl Default for Dice {
 #[derive(Component, Clone, Copy, Debug)]
 pub(crate) struct Bled(pub(crate) &'static str);
 
+/// The part of six that a creature's deaths spurt from (`+0x574`), its bone
+/// [`particles::BLOOD_BONES`]'s at it, the sixth none: rolled once for the creature, at its first
+/// death that spurts, which the original rolls as it makes the creature (`0x52DFA1`).
+#[derive(Component, Clone, Copy, Debug)]
+struct BloodPart(u32);
+
 /// The fountains of the part 100 that a strike's open wounds' rolls call at `creature`
 /// (`fight::wound`), to start with the violence on ([`spurt_hits`]).
 #[derive(Component)]
@@ -184,14 +190,15 @@ fn read(mut commands: Commands, data: Option<Res<Data>>) {
 }
 
 /// Starts a fountain at each creature that dies and bleeds, with the violence on (`0x53F37C`):
-/// none with a dialogue (`+0x245`), none that follows the hero (its master the local player); the
-/// hero as any creature, of its type, the class 1 and its gib set, so that the heroes' types 1 to
-/// 7 bleed none (`0x4281F0`) and the Dwarf (8) and the Daemon (9) spurt (#3401); in one case of
-/// ten (`0x53F38F`), three of ten for one of the second knock-down's mark, which a death by a
-/// combat art's strike gives it (`fight::KnockMarks`, #3673), at the bone of a part of six that its death rolls (`+0x574`, which the
-/// original rolls as it makes the creature), the sixth none. A hero keeps its first fountain's
-/// bone ([`Bled`]), its rise clearing none of `+0xB0`'s bits, so that its later fountains spurt
-/// from it and its later puddles lie under it (`bodies`).
+/// none with a dialogue (`+0x245`), none that follows the hero (its master the local player), none
+/// kept to rise again ([`crate::npcs::RisesAgain`], `+0x2B7` bit 8); the hero as any creature, of
+/// its type, the class 1 and its gib set, so that the heroes' types 1 to 7 bleed none
+/// (`0x4281F0`) and the Dwarf (8) and the Daemon (9) spurt (#3401); in one case of ten
+/// (`0x53F38F`), three of ten for one of the second knock-down's mark, which a death by a combat
+/// art's strike gives it (`fight::KnockMarks`, #3673), at the bone of its part ([`BloodPart`]),
+/// the sixth none, and none once its head has spurted ([`Bled`] of the head, `+0xB0` bit `0x20`,
+/// `0x4E8823`). A hero's rise clears none of `+0xB0`'s bits, so that its later fountains spurt
+/// from its part's bone and its later puddles lie under it (`bodies`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -207,7 +214,7 @@ fn spurt(
             &GlobalTransform,
             (
                 Has<crate::hero::Body>,
-                Option<&Bled>,
+                (Option<&Bled>, Option<&BloodPart>),
                 Has<crate::fight::Downed>,
                 Option<&crate::fight::KnockMarks>,
             ),
@@ -218,6 +225,7 @@ fn spurt(
             Added<Dies>,
             Without<Talk>,
             Without<crate::followers::Follower>,
+            Without<crate::npcs::RisesAgain>,
         ),
     >,
     (children, bones, worn): (
@@ -230,7 +238,7 @@ fn spurt(
     if !settings.is_some_and(|settings| settings.gameplay.violence) {
         return;
     }
-    for (entity, mind, at, (is_hero, bled, downed, marks), dies, clip) in &dying {
+    for (entity, mind, at, (is_hero, (bled, part), downed, marks), dies, clip) in &dying {
         // Dead in its knock-down's fall, or a creature in any dying clip it plays, it is asked no
         // clip and its fountain is not rolled (`0x53EF2A`, #3465, #4397); dead suddenly, it never
         // reaches the dead state that rolls it (`0x52F3C3`, #4044).
@@ -252,19 +260,22 @@ fn spurt(
         {
             continue;
         }
-        // A hero's later fountains spurt from its first's bone.
-        let name = match bled {
-            Some(bled) => bled.0,
+        if bled.is_some_and(|bled| bled.0 == particles::BLOOD_BONES[0]) {
+            continue;
+        }
+        let part = match part {
+            Some(part) => part.0,
             None => {
                 let part = dice.0.below(particles::BLOOD_PARTS);
-                let Some(&name) = usize::try_from(part)
-                    .ok()
-                    .and_then(|part| particles::BLOOD_BONES.get(part))
-                else {
-                    continue;
-                };
-                name
+                commands.entity(entity).insert(BloodPart(part));
+                part
             }
+        };
+        let Some(&name) = usize::try_from(part)
+            .ok()
+            .and_then(|part| particles::BLOOD_BONES.get(part))
+        else {
+            continue;
         };
         let Some(bone) = crate::making::bone_entity(entity, &[name], &children, (&bones, &worn))
         else {
@@ -487,5 +498,125 @@ impl Plugin for BloodFountainsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// A creature's type that bleeds, and its class.
+    const KIND: (u32, u8) = (76, 2);
+
+    /// A world with the violence on, the fountains' dice of a seed of their own.
+    fn world() -> World {
+        let mut world = World::new();
+        let mut settings = Settings::default();
+        settings.gameplay.violence = true;
+        world.insert_resource(settings);
+        world.insert_resource(Dice(Rng::of(0, 0, 0x908)));
+        world.init_resource::<Messages<Play>>();
+        world.init_resource::<Assets<Mesh>>();
+        world
+    }
+
+    /// A creature that bleeds red, with the five parts' bones.
+    fn bleeder(world: &mut World) -> Entity {
+        let creature = world
+            .spawn((
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], KIND),
+                GlobalTransform::default(),
+            ))
+            .id();
+        for name in particles::BLOOD_BONES {
+            let bone = world
+                .spawn((Name::new(name), GlobalTransform::default()))
+                .id();
+            world.entity_mut(creature).add_child(bone);
+        }
+        creature
+    }
+
+    /// The bones of the fountains that `creature`'s `deaths` deaths started, each death its own
+    /// run of [`spurt`].
+    fn deaths(world: &mut World, creature: Entity, deaths: usize) -> Vec<&'static str> {
+        let mut bones = Vec::new();
+        for _ in 0..deaths {
+            world.entity_mut(creature).insert(Dies::default());
+            world.run_system_once(spurt).unwrap();
+            world.entity_mut(creature).remove::<Dies>();
+            let started: Vec<_> = world
+                .query::<(Entity, &Fountain)>()
+                .iter(world)
+                .map(|(fountain, of)| (fountain, of.bone_name))
+                .collect();
+            for (fountain, bone) in started {
+                world.despawn(fountain);
+                bones.push(bone);
+            }
+        }
+        bones
+    }
+
+    #[test]
+    fn a_creature_spurts_from_one_part_rolled_once_the_sixth_none() {
+        let mut world = world();
+        let mut parts = [0; 6];
+        for _ in 0..40 {
+            let creature = bleeder(&mut world);
+            let bones = deaths(&mut world, creature, 60);
+            let part = world.get::<BloodPart>(creature).map(|part| part.0);
+            match part.and_then(|part| particles::BLOOD_BONES.get(usize::try_from(part).unwrap())) {
+                // Its head spurts once, as below; its other bones at each death that spurts.
+                Some(&head) if head == particles::BLOOD_BONES[0] => assert_eq!(bones, [head]),
+                Some(&bone) => assert!(!bones.is_empty() && bones.iter().all(|&b| b == bone)),
+                None => assert!(bones.is_empty()),
+            }
+            if let Some(part) = part {
+                parts[usize::try_from(part).unwrap()] += 1;
+            }
+        }
+        // Each part rolled among the forty, the sixth too.
+        assert!(parts.iter().all(|&count| count > 0), "{parts:?}");
+    }
+
+    #[test]
+    fn a_creature_of_the_sixth_part_never_spurts() {
+        let mut world = world();
+        let creature = bleeder(&mut world);
+        world.entity_mut(creature).insert(BloodPart(5));
+        assert_eq!(deaths(&mut world, creature, 100), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_head_that_spurted_spurts_no_more() {
+        let mut world = world();
+        let creature = bleeder(&mut world);
+        world
+            .entity_mut(creature)
+            .insert((BloodPart(0), Bled(particles::BLOOD_BONES[0])));
+        assert_eq!(deaths(&mut world, creature, 100), [] as [&str; 0]);
+        // A creature of the head's part spurts from it at one death alone.
+        let fresh = bleeder(&mut world);
+        world.entity_mut(fresh).insert(BloodPart(0));
+        assert_eq!(deaths(&mut world, fresh, 100), [particles::BLOOD_BONES[0]]);
+    }
+
+    #[test]
+    fn a_creature_kept_to_rise_spurts_none() {
+        let mut world = world();
+        let creature = bleeder(&mut world);
+        world
+            .entity_mut(creature)
+            .insert((BloodPart(1), crate::npcs::RisesAgain));
+        assert_eq!(deaths(&mut world, creature, 100), [] as [&str; 0]);
+        // Its mark taken, it spurts from its part's bone.
+        world
+            .entity_mut(creature)
+            .remove::<crate::npcs::RisesAgain>();
+        let bones = deaths(&mut world, creature, 100);
+        assert!(!bones.is_empty() && bones.iter().all(|&bone| bone == particles::BLOOD_BONES[1]));
     }
 }
