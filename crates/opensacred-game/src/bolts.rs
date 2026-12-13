@@ -229,14 +229,15 @@ impl Course {
     }
 
     /// The course of the fire bolt of Anducar, his demon and Sharifo (the spell 52's
-    /// `FX_SHADDAR_MAGIC`, 922; docs/re/arts.md, "The creatures' own spells"): straight on at 150 a
-    /// second for 2 s, every creature of its first contact, once, its size 0 so 50; drawn as its
-    /// trail (`bolt_trails`).
+    /// `FX_SHADDAR_MAGIC`, 922; docs/re/arts.md, "The creatures' own spells"): straight on at
+    /// [`FIRE_BOLT_COURSE`]'s speed for its seconds, every creature of its first contact, once,
+    /// its size 0 so [`arrows::size`]'s; drawn as its trail (`bolt_trails`).
     pub fn fire_bolt() -> Self {
+        let (speed, life) = FIRE_BOLT_COURSE;
         Self {
-            speed: 150.0,
+            speed,
             slows: 0.0,
-            life: 2.0,
+            life,
             strikes: Strikes::All,
             look: FIRE_BOLT_LOOK,
             reach: arrows::size(0),
@@ -498,6 +499,9 @@ const BUBBLE_LOOK: usize = 6;
 
 /// The fire bolt's look (922).
 const FIRE_BOLT_LOOK: usize = 7;
+/// The fire bolt's speed in units a second and its seconds (its start `0x7AAC20`: the speed `+0x98`
+/// at `0x7AADBA`, the seconds `+0x20A4` at `0x7AAD06`).
+const FIRE_BOLT_COURSE: (f32, f32) = (150.0, 2.0);
 
 /// Whether a bolt of the look `look` asks its target's magic defence before it strikes
 /// (`0x561860`, #2277; `opensacred_rules::spells::warded`): the railgun's (801), the BFG's (875),

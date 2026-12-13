@@ -6,17 +6,40 @@
 use crate::particles::{rolled_colour, unit};
 use crate::spawning::Dice;
 
-/// The swarms an entry of the butterflies makes (the event of kind 10).
+/// The swarms an entry of the butterflies makes (the event of kind 10, its count set at
+/// `0x419E35` and run down at `0x41A0DB`).
 pub const SWARMS: u32 = 10;
-/// One swarm in this many glows (the event's `+0x38` of 1).
+/// One swarm in this many glows (the event's `+0x38` of 1, rolled at `0x419F9F`–`0x419FAF`).
 pub const GLOWS_ONE_IN: u32 = 31;
-/// A butterfly's flutter's speed and pull toward the point above the swarm, that point's height,
-/// and its life's fall a second; in the models' units.
+/// The most of a swarm's turn, in radians a second (the float `0x8907E4`, stored at `0x5A3BDC`).
+const TURN_MOST: f32 = 0.3;
+/// The least of a swarm's speed, in the effects' frame's units a second, its roll reaching twice
+/// it (the float `0x890798`, at `0x79B81C`–`0x79B843`).
+const SPEED_LEAST: f32 = 20.0;
+/// The least butterflies of a swarm and the span of their roll (`0x79B749`–`0x79B763`).
+const FLIES: (u32, u32) = (3, 4);
+/// A butterfly's spread about its swarm along the ground as it starts, in the models' units
+/// (`0x79B7B4`–`0x79B7E5`).
+const FLY_SPREAD: f32 = 5.0;
+/// A butterfly's height over its swarm as it starts and that height's spread, in the models' units
+/// (`0x79B7B4`–`0x79B7E5`).
+const FLY_HEIGHT: (f32, f32) = (20.0, 12.0);
+/// The least seconds to a butterfly's turn and their roll's span (the floats `0x890670` and
+/// `0x8984F8`, at `0x79B0DD`–`0x79B0E9`).
+const TURN_TIMER: (f32, f32) = (0.5, 0.7);
+/// A butterfly's flutter's speed a second, in the models' units (the float `0x897814`, at
+/// `0x79B2A2`–`0x79B2BE`).
 pub const FLUTTER: f32 = 13.0;
+/// A butterfly's pull toward the point [`ABOVE`] its swarm, in the models' units a second (the
+/// float `0x890918`, at `0x79B26B`–`0x79B287`).
 pub const PULL: f32 = 8.0;
+/// The height of the point over the swarm that pulls its butterflies, in the models' units (the
+/// float `0x8907D0`, at `0x79B1AB`).
 pub const ABOVE: f32 = 50.0;
+/// A butterfly's life's fall a second (the float `0x890998`, at `0x79B074`).
 pub const LIFE_FALL: f32 = 100.0;
-/// A butterfly's whole life, from which it falls and to which it loops.
+/// A butterfly's whole life, from which it falls and to which it loops (the float `0x890908`, at
+/// `0x79B0A6`).
 pub const LIFE: f32 = 255.0;
 /// The block's colour and its spread, a colour of its own for each butterfly (`0xFF808080` ±
 /// `0x7F7F7F`, `0x79B7F5`, `0x79B7FF`).
@@ -35,14 +58,15 @@ pub struct Swarm {
 }
 
 impl Swarm {
-    /// A swarm rolled by `dice`: one in [`GLOWS_ONE_IN`] glows, its way any, its turn up to 0.3,
-    /// its speed 20 to 40, whole, and 3 to 6 butterflies ([`Fly::new`]).
+    /// A swarm rolled by `dice`: one in [`GLOWS_ONE_IN`] glows, its way any, its turn up to
+    /// [`TURN_MOST`], its speed [`SPEED_LEAST`] to twice it, whole, and its butterflies, as many as
+    /// [`FLIES`] rolls ([`Fly::new`]).
     pub fn new(dice: &mut impl Dice) -> Self {
         let glow = dice.below(GLOWS_ONE_IN) == 0;
         let way = crate::flight::unit([signed(dice), signed(dice)]).unwrap_or([1.0, 0.0]);
-        let turn = unit(dice) * 0.3;
-        let speed = (20.0 * (1.0 + unit(dice))).floor();
-        let count = 3 + dice.below(4);
+        let turn = unit(dice) * TURN_MOST;
+        let speed = (SPEED_LEAST * (1.0 + unit(dice))).floor();
+        let count = FLIES.0 + dice.below(FLIES.1);
         Self {
             way,
             turn,
@@ -65,13 +89,15 @@ pub struct Fly {
 }
 
 impl Fly {
-    /// A butterfly rolled by `dice`: 5 about its swarm along the ground and 8 to 32 over it,
-    /// still, its turn at once, its whole life, and its colour ([`COLOUR`], [`SPREAD`]).
+    /// A butterfly rolled by `dice`: [`FLY_SPREAD`] about its swarm along the ground and
+    /// [`FLY_HEIGHT`] over it, still, its turn at once, its whole life, and its colour
+    /// ([`COLOUR`], [`SPREAD`]).
     pub fn new(dice: &mut impl Dice) -> Self {
+        let (height, spread) = FLY_HEIGHT;
         let offset = [
-            5.0 * signed(dice),
-            5.0 * signed(dice),
-            20.0 + 12.0 * signed(dice),
+            FLY_SPREAD * signed(dice),
+            FLY_SPREAD * signed(dice),
+            height + spread * signed(dice),
         ];
         Self {
             offset,
@@ -82,9 +108,9 @@ impl Fly {
         }
     }
 
-    /// Runs the butterfly `dt` seconds on: its life falls, looping; at its turn, every 0.5 to
-    /// 1.2 s, a velocity of [`FLUTTER`] any way and [`PULL`] toward the point [`ABOVE`] its
-    /// swarm; and it moves along its velocity.
+    /// Runs the butterfly `dt` seconds on: its life falls, looping; at its turn, every
+    /// [`TURN_TIMER`]'s seconds, a velocity of [`FLUTTER`] any way and [`PULL`] toward the point
+    /// [`ABOVE`] its swarm; and it moves along its velocity.
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
         self.life -= LIFE_FALL * dt;
         if self.life < 0.0 {
@@ -92,7 +118,8 @@ impl Fly {
         }
         self.timer -= dt;
         if self.timer <= 0.0 {
-            self.timer = 0.5 + 0.7 * unit(dice);
+            let (least, span) = TURN_TIMER;
+            self.timer = least + span * unit(dice);
             let wander = normalized([signed(dice), signed(dice), signed(dice)]);
             let [x, y, z] = self.offset;
             let pull = normalized([-x, -y, ABOVE - z]);

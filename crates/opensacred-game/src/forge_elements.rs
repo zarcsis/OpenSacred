@@ -53,6 +53,10 @@ struct Looks {
     beam: [Option<Handle<Effect>>; 4],
 }
 
+/// The rate's factor of the beam's sound, the sample's own rate (`playSFX` at `0x7A8538`, the
+/// factor pushed at `0x7A8526`).
+const BEAM_SOUND_RATE: f32 = 0.5;
+
 /// The beams' dice (`rand()`; **estimate**: any seed).
 #[derive(Resource)]
 struct Dice(Rng);
@@ -361,7 +365,7 @@ fn run(
             sounds.write(crate::sfx::PlayAt {
                 sound: crate::sfx::Of::Id(FORGE_BEAM_SOUND),
                 point: at,
-                rate: (0.5, crate::sfx::Roll::None),
+                rate: (BEAM_SOUND_RATE, crate::sfx::Roll::None),
                 factor: 1.0,
             });
         }

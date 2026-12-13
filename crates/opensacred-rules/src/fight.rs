@@ -1118,6 +1118,11 @@ impl Hardened {
     }
 }
 
+/// The factor of the eiterblume's spit's damages (the float `0x890820`, in `0x4E5C7A`).
+const EITERBLUME_SPIT: f32 = 0.8;
+/// The factor of its spinneling's spit's damages (the float `0x890670`, in `0x4E5C7A`).
+const SPINNELING_SPIT: f32 = 0.5;
+
 impl Rules {
     /// The rules of the balance `balance` on bronze, the original's values where it lacks them
     /// (the health's factors 1).
@@ -1628,9 +1633,9 @@ impl Rules {
     /// The damages of the four kinds of a creature's spit (880, `0x4E5C7A`; #2099): each kind's
     /// `spiderpuke_dmg_*` times the spitter's level `level`, times one plus its dexterity
     /// `dexterity` over `BalanceGeschick`, times one plus a hundredth of the damage multipliers'
-    /// curve at the level `skill_2` of its skill 2; the eiterblume's (186) times 0.8 and its
-    /// spinneling's (333) times 0.5; truncated and held to 65,534 as the object's strike takes them
-    /// (`0x5AE93E`).
+    /// curve at the level `skill_2` of its skill 2; the eiterblume's (186) times
+    /// [`EITERBLUME_SPIT`] and its spinneling's (333) times [`SPINNELING_SPIT`]; truncated and held
+    /// to 65,534 as the object's strike takes them (`0x5AE93E`).
     pub fn spit_damages(
         &self,
         creature: u32,
@@ -1640,8 +1645,8 @@ impl Rules {
         let lore = f64::from(curve(self.curves.damage, skill_2)) * HUNDREDTH + 1.0;
         let skill = f64::from(dexterity) / f64::from(self.geschick) + 1.0;
         let kind = match creature {
-            186 => f64::from(0.8_f32),
-            333 => 0.5,
+            186 => f64::from(EITERBLUME_SPIT),
+            333 => f64::from(SPINNELING_SPIT),
             _ => 1.0,
         };
         self.spit.map(|base| {

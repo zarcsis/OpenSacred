@@ -38,6 +38,11 @@ impl Gibs {
     }
 }
 
+/// The rate's factor of a fountain's sound as it starts, its base and its roll (the floats
+/// `0x890E94` and `0x8907D8`, at `0x77BFCC`–`0x77BFF7` and `0x77C00D`–`0x77C038`, `playSFX` at
+/// `0x77C04E`).
+const SOUND_RATE: (f32, Roll) = (0.4, Roll::Share(0.2));
+
 /// The fountains' dice: the deaths' rolls, the parts, the sounds and the drops.
 #[derive(Resource)]
 struct Dice(Rng);
@@ -299,7 +304,7 @@ fn spurt(
         sounds.write(Play {
             sound: Of::Id(particles::blood_sound(&mut dice.0)),
             at: Some(entity),
-            rate: (0.4, Roll::Share(0.2)),
+            rate: SOUND_RATE,
         });
     }
 }
@@ -383,7 +388,7 @@ fn spurt_hits(
             sounds.write(Play {
                 sound: Of::Id(particles::blood_sound(&mut dice.0)),
                 at: Some(creature),
-                rate: (0.4, Roll::Share(0.2)),
+                rate: SOUND_RATE,
             });
         }
     }

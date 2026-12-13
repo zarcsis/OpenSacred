@@ -1102,9 +1102,9 @@ fn act(
                 });
             }
             casts::FAN_OF_FLAMES => {
-                // Ten rows along the line to the target, widening every third row, each flame
-                // where it may be walked on, bursting as the wave from the prince comes to it
-                // (`0x528FD9`); its strikes of the one kind of the prince's type.
+                // `FAN_ROWS` rows along the line to the target, widening every `FAN_WIDENS` rows,
+                // each flame where it may be walked on, bursting as the wave from the prince comes
+                // to it; its strikes of the one kind of the prince's type.
                 let kind = match mind.creature {
                     185 => Some(3),
                     250 => Some(1),
@@ -1117,11 +1117,11 @@ fn act(
                     one[kind] = damages[kind];
                     one
                 });
-                for k in 0..10_u8 {
-                    let side = i8::try_from(k / 3).unwrap_or(0);
+                for k in 0..FAN_ROWS {
+                    let side = i8::try_from(k / FAN_WIDENS).unwrap_or(0);
                     for j in -side..=side {
-                        let turned = Vec2::from_angle(0.25 * f32::from(j)).rotate(direction);
-                        let along = f32::from(k) * 100.0;
+                        let turned = Vec2::from_angle(FAN_TURN * f32::from(j)).rotate(direction);
+                        let along = f32::from(k) * FAN_STEP;
                         let at = here + Vec3::new(turned.x, 0.0, turned.y) * along;
                         if !heights.walkable_on(crate::paths::cell_of(at.x, at.z), way.level) {
                             continue;
@@ -1695,6 +1695,18 @@ pub struct Flame {
     size: f32,
     moving_only: bool,
 }
+
+/// The rows of the demon prince's fan of flames, out from him (the count tested at `0x52929F`, in
+/// the act's case `0x528FD9`).
+const FAN_ROWS: u8 = 10;
+/// The rows over which the fan widens by a flame on each side (the two divisions at
+/// `0x52907B`–`0x52908B` and `0x52908D`–`0x5290A3`).
+const FAN_WIDENS: u8 = 3;
+/// The step between the fan's rows, in the world's units (the float `0x890998`, at `0x5290B3`).
+const FAN_STEP: f32 = 100.0;
+/// The turn between neighbouring flames of a row of the fan, in radians (the float `0x8907C4`, at
+/// `0x529102`).
+const FAN_TURN: f32 = 0.25;
 
 /// The demon prince's fan's wave, its flames' life (rise, burn, fade) and their size
 /// (`0x7C0CC0`); Anducar's guard's fire's charge, size and sound as it starts (`0x7BFA90`).

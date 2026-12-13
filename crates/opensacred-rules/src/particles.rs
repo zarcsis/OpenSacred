@@ -78,15 +78,16 @@ pub fn set_detail(detail: u8) {
     DETAIL.store(detail.min(2), Ordering::Relaxed);
 }
 
-/// The factor of the emitters' intervals at the options' detail `detail`: 1 at 2, 1.5 at 1 and
-/// 2.2 at 0, which every class of the original multiplies its blocks' intervals by at its start
-/// (docs/re/effects.md, "The particle systems").
+/// The factors of the emitters' intervals at the options' detail 0, 1 and 2, which each class's
+/// start loads by the detail's byte from the floats at `0x8978BC`, `0x8909A8` and `0x89066C` (as
+/// at `0x78176B`–`0x78177F` in `0x7816A0`; docs/re/effects.md, "The particle systems").
+const DETAIL_FACTORS: [f32; 3] = [2.2, 1.5, 1.0];
+
+/// The factor of the emitters' intervals at the options' detail `detail` ([`DETAIL_FACTORS`]), a
+/// detail above 2 taking 2's, which every class of the original multiplies its blocks' intervals
+/// by at its start.
 pub fn interval_factor(detail: u8) -> f32 {
-    match detail {
-        0 => 2.2,
-        1 => 1.5,
-        _ => 1.0,
-    }
+    DETAIL_FACTORS[usize::from(detail.min(2))]
 }
 
 /// A particle (`0x7640C0`, `0x764760`): its place, velocity, buoyancy (each second its upward
@@ -307,10 +308,14 @@ pub fn wandered([x, y]: [f32; 2], turn: f32, dt: f32) -> [f32; 2] {
     [x * cos - y * sin, y * cos + x * sin]
 }
 
+/// The most of a wandering system's new turn as it turns back, in radians a second (the float at
+/// `0x8907D8`, at `0x5A8C1F`–`0x5A8C3A`).
+const BOUNCE_TURN: f32 = 0.2;
+
 /// A wandering system's heading and turn as it turns back from a cell that it may not cross:
-/// its heading `heading` reversed, and a new turn of `0.2 r`.
+/// its heading `heading` reversed, and a new turn of [`BOUNCE_TURN`] times a roll.
 pub fn bounced(heading: [f32; 2], dice: &mut impl Dice) -> ([f32; 2], f32) {
-    (heading.map(|v| -v), 0.2 * unit(dice))
+    (heading.map(|v| -v), BOUNCE_TURN * unit(dice))
 }
 
 /// A system's particles, its clock, when it last emitted (0 before its first emission), and the
@@ -897,10 +902,11 @@ pub fn breath_small_fire() -> Fire {
 }
 
 /// Whether the Daemon's breath bounces between its times `before` and `now` (`0x5A6F46` to
-/// `0x5A6FA2`): where `cos 3t`, the hop's rate of 3 radians a second (`+0xB0`), changes its sign,
-/// at `t = π/6 + kπ/3`, one every 1.05 s.
+/// `0x5A6FA2`): where `cos ωt` changes its sign, `ω` the hop's rate ([`crate::breath::HOP_RATE`]),
+/// at `t = π/2ω + kπ/ω`.
 pub fn breath_bounced(before: f32, now: f32) -> bool {
-    ((3.0 * before).cos() >= 0.0) != ((3.0 * now).cos() >= 0.0)
+    let rate = crate::breath::HOP_RATE;
+    ((rate * before).cos() >= 0.0) != ((rate * now).cos() >= 0.0)
 }
 
 /// The sparks that leap where the Daemon's breath bounces (1009, `cParticleSystem_sparks`, its
@@ -1914,15 +1920,30 @@ pub fn power_aura(whole: i32) -> Option<u32> {
     }
 }
 
+/// The aura's quads' half side in the models' units, its pulse's swing of it, and the
+/// milliseconds of half its pulse, over which the sine's argument runs π (`0x40AB46`–`0x40ABD0`:
+/// the floats at `0x890798`, `0x8907A0` and `0x89070C`).
+const AURA_HALF: f32 = 20.0;
+const AURA_SWING: f32 = 0.05;
+const AURA_PULSE: f32 = 1024.0;
+/// The milliseconds over which each of the aura's quads turns a radian, the second the other way
+/// (the floats at `0x890794` and `0x890790`).
+const AURA_TURNS: [f32; 2] = [8192.0, -16_384.0];
+
 /// The aura's two quads at the real time `millis` in milliseconds (`0x40A690`, the styles 1 to 7):
-/// each camera-facing, of the half side `20·(1 + 0.05·sin(πt/1024))` in the models' units, a
-/// pulse of 2,048 ms, and turned in the screen's plane by `t/8192` and `−t/16384` radians, `t`
-/// the time modulo 65,536 (`0x40A74A`, `0x89070C`, `0x890794`, `0x890790`).
+/// each camera-facing, of the half side `H·(1 + s·sin(πt/P))` ([`AURA_HALF`], [`AURA_SWING`],
+/// [`AURA_PULSE`]), and turned in the screen's plane by `t` over each of [`AURA_TURNS`] radians,
+/// `t` the time modulo 65,536.
 pub fn aura_quads(millis: u64) -> [(f32, f32); 2] {
     let t = f32::from(u16::try_from(millis % 65_536).unwrap_or(0));
-    let half = 20.0 * (1.0 + 0.05 * (t * std::f32::consts::PI / 1024.0).sin());
-    [(half, t / 8192.0), (half, -t / 16_384.0)]
+    let half = AURA_HALF * (1.0 + AURA_SWING * (t * std::f32::consts::PI / AURA_PULSE).sin());
+    AURA_TURNS.map(|turn| (half, t / turn))
 }
+
+/// The colours of a follower's level-up's sparks, a darker gold, and another creature's, a red
+/// (`addExperience`'s pick, `0x57F523` to `0x57F544`; [`Riser::colour`]).
+const FOLLOWER_RISES: u32 = 0xFFC0_9517;
+const CREATURE_RISES: u32 = 0xFFC0_2020;
 
 /// Who rises a level, which picks the colour of the generic system's variant 2 that
 /// `addExperience` makes at it once the level's setter has run (`0x57E160`, `0x57F4F2` to
@@ -1951,14 +1972,14 @@ impl Riser {
         }
     }
 
-    /// The colour of its level-up's sparks (`0x57F523` to `0x57F544`): a hero's the gold
-    /// (208, 165, 39) of a statue's power-up, a follower's a darker gold (192, 149, 23), another
-    /// creature's a red (192, 32, 32).
+    /// The colour of its level-up's sparks: a hero's the gold of a statue's power-up
+    /// ([`STATUE_COLOUR`]), a follower's [`FOLLOWER_RISES`], another creature's
+    /// [`CREATURE_RISES`].
     pub fn colour(self) -> u32 {
         match self {
             Self::Hero => STATUE_COLOUR,
-            Self::Follower => 0xFFC0_9517,
-            Self::Creature => 0xFFC0_2020,
+            Self::Follower => FOLLOWER_RISES,
+            Self::Creature => CREATURE_RISES,
         }
     }
 }
@@ -2584,23 +2605,33 @@ pub const SCORCH_HALF: f32 = 50.0;
 pub const SCORCH_HOLDS: f32 = 10.0;
 pub const SCORCH_FADES: f32 = 0.5;
 
+/// A ramp of two keys: its first colour, and each key's colour and the entries it is reached
+/// over ([`Ramp::new`]).
+type TwoKeys = ([f32; 4], [([f32; 4], u16); 2]);
+/// The ramps of the variants 7's and 8's flames, handed to `0x763F50` at `0x797AE1`: 7's
+/// (`0x797434`–`0x797492`, its last key's alpha and count at `0x797955`–`0x79795D`) and 8's
+/// (`0x79753F`–`0x79759D`, `0x797ACD`–`0x797AD5`).
+const GHOUL_FLAMES_RAMP: TwoKeys = (
+    [1.0, 1.0, 1.0, 1.0],
+    [([1.0, 0.5, 0.2, 1.0], 60), ([1.0, 0.2, 0.0, 0.0], 196)],
+);
+const SKELETON_FLAMES_RAMP: TwoKeys = (
+    [0.7, 1.0, 1.0, 1.0],
+    [([0.5, 0.8, 1.0, 1.0], 60), ([0.3, 0.6, 1.0, 0.0], 196)],
+);
+
 /// The flames of the generic system's variant 7 (the fire ghoul's) or 8 (the magic skeletons')
 /// (`0x797394`, `0x79749F`; #1262): every 0.003 s for [`DEATH_FLAMES_EMIT`], `PARTICLE_CLOUD01`
 /// of a half side of 20, turned at random, shot up at 350 ± 130 (± 15 across) from within 8 of the
 /// place, living 0.34 s (−750 a second), added by their alpha: white to orange to a fading red for
 /// 7, pale cyan to blue for 8; no light; none for another variant.
 pub fn death_flames(variant: u8) -> Option<Fire> {
-    let ramp = match variant {
-        7 => Ramp::new(
-            [1.0, 1.0, 1.0, 1.0],
-            &[([1.0, 0.5, 0.2, 1.0], 60), ([1.0, 0.2, 0.0, 0.0], 196)],
-        ),
-        8 => Ramp::new(
-            [0.7, 1.0, 1.0, 1.0],
-            &[([0.5, 0.8, 1.0, 1.0], 60), ([0.3, 0.6, 1.0, 0.0], 196)],
-        ),
+    let (start, keys) = match variant {
+        7 => GHOUL_FLAMES_RAMP,
+        8 => SKELETON_FLAMES_RAMP,
         _ => return None,
     };
+    let ramp = Ramp::new(start, &keys);
     Some(Fire {
         texture: "particle_cloud01",
         layers: vec![Layer {
@@ -3154,12 +3185,17 @@ pub const POISON_RING_SEGMENTS: u16 = 50;
 pub const POISON_TWIRL_TEXTURE: &str = "Fx_twirl_rays";
 pub const POISON_TWIRL_COLOUR: [f32; 4] = [65.0 / 255.0, 1.0, 66.0 / 255.0, 1.0];
 
-/// The ring of poison's ring at its clock `t` (`0x763530`): flat on the ground, 50 segments
-/// between the radii `150 t` and 40 more, each segment the texture's width along it and its height
-/// from the inner radius out, added whole, of the colour (34, 128, 34) times a share that holds
-/// 1 to 0.45 s and falls to 0 at 0.75 s; none from then.
+/// The ring of poison's ring's spread a second and its colour's bytes (its draw `0x7AF650`: the
+/// floats at `0x891024`, and at `0x8910B4` the red and blue, `0x890D2C` the green).
+const POISON_RING_RATE: f32 = 150.0;
+const POISON_RING_COLOUR: [f32; 3] = [34.0, 128.0, 34.0];
+
+/// The ring of poison's ring at its clock `t` (`0x763530`): flat on the ground, of
+/// [`POISON_RING_SEGMENTS`] segments, each the texture's width along it and its height from the
+/// inner radius out, added whole, a band spreading at [`POISON_RING_RATE`] in
+/// [`POISON_RING_COLOUR`] ([`ring_band`]).
 pub fn poison_ring(t: f32) -> Option<(f32, f32, [f32; 4])> {
-    ring_band(t, 150.0, [34.0, 128.0, 34.0])
+    ring_band(t, POISON_RING_RATE, POISON_RING_COLOUR)
 }
 
 /// The Daemon's blast's ring at its clock `t` (1168, `FX_KAMIKAZE`, `cParticleSystem_kamikaze`,
@@ -3169,25 +3205,34 @@ pub fn blast_ring(t: f32, reach: f32) -> Option<(f32, f32, [f32; 4])> {
     ring_band(t, reach, [100.0, 100.0, 128.0])
 }
 
-/// How long a ring's band spreads, in seconds of its clock: none from then ([`ring_band`]).
+/// How long a ring's band spreads, in seconds of its clock: none from then ([`ring_band`]); the
+/// float at `0x89090C`, which the ring of poison's draw (`0x7AF65E`–`0x7AF6F5`) and the blast's
+/// (`0x7C1890`) read.
 pub const RING_SPREADS: f32 = 0.75;
+/// How long a ring's band holds its whole colour, in seconds, and how fast its share falls after,
+/// a second (the floats at `0x891A08` and `0x898B38`, read where [`RING_SPREADS`] is).
+const RING_HOLDS: f32 = 0.45;
+const RING_FADES: f32 = 10.0 / 3.0;
+/// A ring's band's width (the float at `0x890974`, in the ring of poison's draw).
+const RING_WIDTH: f32 = 40.0;
 
 /// A ring's band at its clock `t` spreading at `rate` a second, of the bytes `colour` times its
-/// share (`0x763530`).
+/// share (`0x763530`): from the radius `rate·t` to [`RING_WIDTH`] beyond it, whole to
+/// [`RING_HOLDS`] and fading by [`RING_FADES`] a second after; none from [`RING_SPREADS`].
 fn ring_band(t: f32, rate: f32, colour: [f32; 3]) -> Option<(f32, f32, [f32; 4])> {
     if !(0.0..RING_SPREADS).contains(&t) {
         return None;
     }
-    let share = if t < 0.45 {
+    let share = if t < RING_HOLDS {
         1.0
     } else {
-        1.0 - (t - 0.45) * (10.0 / 3.0)
+        1.0 - (t - RING_HOLDS) * RING_FADES
     };
     // The bytes rounded toward 0, as `__ftol`.
     let byte = |value: f32| (value * share).trunc() / 255.0;
     let inner = rate * t;
     let [r, g, b] = colour;
-    Some((inner, inner + 40.0, [byte(r), byte(g), byte(b), 1.0]))
+    Some((inner, inner + RING_WIDTH, [byte(r), byte(g), byte(b), 1.0]))
 }
 
 /// The blast's twirls' colour (`0xFFE0E0FF`); its twirls are the ring of poison's otherwise
@@ -4323,6 +4368,12 @@ const POOL_SIZE: f32 = 4.5;
 pub const GATE_POOL_COLOUR: [f32; 4] = [160.0 / 255.0, 160.0 / 255.0, 1.0, 1.0];
 /// The gate up's fade a second once signalled (`0x7BDFF0`).
 const GATE_UP_FADING: f32 = 0.07;
+/// Its start (`0x7BE3A0`): the most distance of a thread's foot from its point; each thread's
+/// rates `A`, `B` and `C`; and each of its waves' amplitude, frequency along the height and
+/// speed; each rate and figure a base and the span of its roll.
+const THREAD_FOOT: f32 = 50.0;
+const THREAD_RATES: [(f32, f32); 3] = [(0.8, 0.2), (0.02, 0.0467), (2.2, 2.5)];
+const THREAD_WAVES: [(f32, f32); 3] = [(5.0, 3.0), (0.006_67, 0.0333), (0.2, 2.5)];
 
 /// A thread of light of the gate up (`0x7BE3A0`): its glows' half side, its length that sets how
 /// many glows it draws, its foot's offset, its three rates `A`, `B`, `C`, and its ten waves along
@@ -4355,27 +4406,18 @@ pub struct HellgateUp {
 
 impl HellgateUp {
     /// The gate at its start (`0x7BE3A0`), of the detail's factor `factor`: each thread's foot
-    /// within 50 of its point at random, its rates and its waves rolled.
+    /// within [`THREAD_FOOT`] of its point at random, its rates and its waves rolled
+    /// ([`THREAD_RATES`], [`THREAD_WAVES`]).
     pub fn new(factor: f32, dice: &mut impl Dice) -> Self {
         let threads = THREAD_HALVES
             .iter()
             .zip(THREAD_LENGTHS)
             .map(|(&half, length)| {
                 let angle = std::f32::consts::TAU * unit(dice);
-                let radius = 50.0 * unit(dice);
-                let rates = [
-                    0.8 + 0.2 * unit(dice),
-                    0.02 + 0.0467 * unit(dice),
-                    2.2 + 2.5 * unit(dice),
-                ];
+                let radius = THREAD_FOOT * unit(dice);
+                let rates = THREAD_RATES.map(|(base, span)| base + span * unit(dice));
                 let waves = [(); 2].map(|()| {
-                    [(); 10].map(|()| {
-                        [
-                            5.0 + 3.0 * unit(dice),
-                            0.006_67 + 0.0333 * unit(dice),
-                            0.2 + 2.5 * unit(dice),
-                        ]
-                    })
+                    [(); 10].map(|()| THREAD_WAVES.map(|(base, span)| base + span * unit(dice)))
                 });
                 GateThread {
                     half,
@@ -4577,6 +4619,13 @@ const GATE_HEAD_COUNT: usize = 250;
 /// Its two eyes' places about its point (`0xC2100000`…), and their pulse's rate a second.
 const GATE_EYES: [[f32; 3]; 2] = [[-36.0, -257.0, 60.0], [57.0, -207.0, 60.0]];
 const GATE_EYE_RATE: f32 = 0.945;
+/// Its eyes' glows (its draw `0x7C6E00`): the large one's half side and its pulse's swing of it,
+/// the small one's half side, the green and blue bytes of the large one's red and of the small
+/// one's, and what the beat adds to them at its height.
+const GATE_EYE_LARGE: (f32, f32) = (80.0, 0.2);
+const GATE_EYE_SMALL: f32 = 17.0;
+const GATE_EYE_REDS: [f32; 2] = [48.0, 112.0];
+const GATE_EYE_BEAT: f32 = 16.0;
 /// Its fade's fall at each run for each second of its clock once signalled (its run `0x7C6D30`).
 const GATE_HEAD_FADING: f32 = 0.25;
 
@@ -4664,18 +4713,21 @@ impl HellgateHead {
         true
     }
 
-    /// Its two eyes at its clock (`0x7C6E00`): each a large glow of the half side
-    /// `80·(1 + 0.2 sin 0.945τ)` and a small one of 17, both by the fade, in reds brightening by
-    /// the beat of `0.945τ` (`0x768600`).
+    /// Its two eyes at its clock (`0x7C6E00`): each a large glow pulsing by the sine of
+    /// [`GATE_EYE_RATE`] times its clock ([`GATE_EYE_LARGE`]) and a small one
+    /// ([`GATE_EYE_SMALL`]), both by the fade, in reds ([`GATE_EYE_REDS`]) brightening by the
+    /// beat of that phase ([`GATE_EYE_BEAT`], `0x768600`).
     pub fn eyes(&self) -> [GateEye; 2] {
         let phase = GATE_EYE_RATE * self.clock;
         let b = beat(phase);
-        let channel = |base: f32| (base + 16.0 * b).round() / 255.0;
-        let large = 80.0 * (1.0 + 0.2 * phase.sin()) * self.fade;
+        let channel = |base: f32| (base + GATE_EYE_BEAT * b).round() / 255.0;
+        let (half, swing) = GATE_EYE_LARGE;
+        let large = half * (1.0 + swing * phase.sin()) * self.fade;
+        let [large_red, small_red] = GATE_EYE_REDS.map(channel);
         GATE_EYES.map(|place| GateEye {
             place,
-            large: (large, [1.0, channel(48.0), channel(48.0), 1.0]),
-            small: (17.0 * self.fade, [1.0, channel(112.0), channel(112.0), 1.0]),
+            large: (large, [1.0, large_red, large_red, 1.0]),
+            small: (GATE_EYE_SMALL * self.fade, [1.0, small_red, small_red, 1.0]),
         })
     }
 }
@@ -6566,7 +6618,7 @@ const SPEED_SIZES: [(f32, f32); 2] = [(40.0, 1.0), (30.0, 0.0)];
 const SPEED_INTERVALS: [f32; 2] = [0.1, 0.25];
 const SPEED_GROWTH: (f32, f32) = (0.2, 0.66);
 
-/// A colour of the speed's ramps, given in 256ths, opaque.
+/// A colour given in 256ths, opaque.
 fn s256(r: u16, g: u16, b: u16) -> [f32; 4] {
     [
         f32::from(r) / 256.0,
@@ -6576,34 +6628,50 @@ fn s256(r: u16, g: u16, b: u16) -> [f32; 4] {
     ]
 }
 
-/// The speed's ramp of its variant (`0x79AB70`): the twirls' green, a yellow flash, green, cyan,
-/// a deep blue, sea green, blue and at their death almost white; the dots' at half the
-/// brightness, from dark blue through teal and green to grey.
+/// A ramp whose colours are given in 256ths, opaque: its first colour, and each key's colour and
+/// the entries it is reached over.
+type Ramp256 = ([u16; 3], &'static [([u16; 3], u16)]);
+/// The speed's ramps by its variant, handed to `0x763F50` by its start (`0x79AB70`, at
+/// `0x79AF1D`): the twirls' (`0x79ADB2`–`0x79AF01`), green, a yellow flash, green, cyan, a deep
+/// blue, sea green, blue and at their death almost white; the dots' (`0x79AC69`–`0x79AD27`) at
+/// half the brightness, from dark blue through teal and green to grey.
+const SPEED_RAMPS: [Ramp256; 2] = [
+    (
+        [20, 255, 22],
+        &[
+            ([249, 233, 18], 53),
+            ([80, 243, 13], 54),
+            ([17, 245, 252], 12),
+            ([22, 23, 252], 12),
+            ([6, 254, 155], 57),
+            ([27, 69, 255], 56),
+            ([237, 240, 255], 12),
+        ],
+    ),
+    (
+        [5, 25, 127],
+        &[
+            ([3, 127, 111], 119),
+            ([40, 127, 8], 14),
+            ([50, 127, 6], 110),
+            ([120, 127, 119], 13),
+        ],
+    ),
+];
+
+/// The ramp from `start` through `keys` ([`Ramp::new`]), their colours in 256ths, opaque.
+fn ramp_256((start, keys): ([u16; 3], &[([u16; 3], u16)])) -> Ramp {
+    let of = |[r, g, b]: [u16; 3]| s256(r, g, b);
+    let keys: Vec<([f32; 4], u16)> = keys
+        .iter()
+        .map(|&(colour, entries)| (of(colour), entries))
+        .collect();
+    Ramp::new(of(start), &keys)
+}
+
+/// The speed's ramp of its variant, the twirls' of 0 and the dots' of another ([`SPEED_RAMPS`]).
 fn speed_ramp(variant: usize) -> Ramp {
-    if variant == 0 {
-        Ramp::new(
-            s256(20, 255, 22),
-            &[
-                (s256(249, 233, 18), 53),
-                (s256(80, 243, 13), 54),
-                (s256(17, 245, 252), 12),
-                (s256(22, 23, 252), 12),
-                (s256(6, 254, 155), 57),
-                (s256(27, 69, 255), 56),
-                (s256(237, 240, 255), 12),
-            ],
-        )
-    } else {
-        Ramp::new(
-            s256(5, 25, 127),
-            &[
-                (s256(3, 127, 111), 119),
-                (s256(40, 127, 8), 14),
-                (s256(50, 127, 6), 110),
-                (s256(120, 127, 119), 13),
-            ],
-        )
-    }
+    ramp_256(SPEED_RAMPS[usize::from(variant != 0)])
 }
 
 /// One of the speed's two systems (846, `cParticleSystem_highspeed`; its start `0x79AB70`, its run
@@ -7810,12 +7878,20 @@ pub const SPARKS_LIFE: f32 = 255.0 / 200.0;
 pub const CLUB_RING_TEXTURE: &str = "RUNESHIELD_GRADIENT";
 pub const CLUB_RING_SEGMENTS: u16 = 20;
 pub const CLUB_RING_LIGHT: f32 = 200.0;
+/// The club arrow's ring's growth a second (its run `0x7910B0`).
+const CLUB_RING_GROWTH: f32 = 2.0;
+/// The club arrow's ring's inner radius at its whole growth, its band's width, and the bytes of
+/// its colour at its start (its draw `0x7911C4`–`0x79124A`).
+const CLUB_RING_RADIUS: f32 = 20.0;
+const CLUB_RING_WIDTH: f32 = 13.0;
+const CLUB_RING_COLOUR: [f32; 3] = [128.0, 255.0, 128.0];
 
 /// The club arrow 1007's ring at the creature it strikes (860 `FX_ELVE_SM_HIT` of the event's
 /// `+0x3C` 1007, its start `0x791450`–`0x79151C`, its run `0x7910B0`, its draw `0x7911C4`;
 /// docs/re/effects.md, "The Wood Elf's arrows' sights", #3129): a flat green ring at the
-/// creature's neck whose growth `s` rises by 2 a second, between the radii `20·s` and
-/// `20·s + 13`, fading to black as it grows and gone past 1, half a second.
+/// creature's neck whose growth `s` rises by [`CLUB_RING_GROWTH`] a second, from the radius
+/// [`CLUB_RING_RADIUS`] times `s` to [`CLUB_RING_WIDTH`] beyond it, fading to black as it grows
+/// and gone past 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ClubRing {
     /// Its growth (`+0x2534`).
@@ -7825,20 +7901,20 @@ pub struct ClubRing {
 impl ClubRing {
     /// A run of `dt` seconds.
     pub fn update(&mut self, dt: f32) {
-        self.growth += 2.0 * dt;
+        self.growth += CLUB_RING_GROWTH * dt;
     }
 
     /// Its inner and outer radii.
     pub fn radii(&self) -> (f32, f32) {
-        let inner = 20.0 * self.growth;
-        (inner, inner + 13.0)
+        let inner = CLUB_RING_RADIUS * self.growth;
+        (inner, inner + CLUB_RING_WIDTH)
     }
 
-    /// Its colour, `(⌊128·(1 − s)⌋, ⌊255·(1 − s)⌋, ⌊128·(1 − s)⌋)`, drawn whole.
+    /// Its colour, each byte of [`CLUB_RING_COLOUR`] times `1 − s` rounded down, drawn whole.
     pub fn colour(&self) -> [f32; 4] {
         let f = (1.0 - self.growth).clamp(0.0, 1.0);
-        let byte = |most: f32| (most * f).floor() / 255.0;
-        [byte(128.0), byte(255.0), byte(128.0), 1.0]
+        let [r, g, b] = CLUB_RING_COLOUR.map(|most| (most * f).floor() / 255.0);
+        [r, g, b, 1.0]
     }
 
     /// Whether it ended: its growth past 1.
@@ -8815,8 +8891,8 @@ pub const GLAD_TEXTURES: [&str; 4] = [
     "FX_AURA",
     "PARTICLE_SPARK07",
 ];
-/// The green of the sights' glows and stars (`0xFF80FF80`), and the half side of the heroism's
-/// star in the models' units.
+/// The green of the sights' glows and stars (`0xFF80FF80`, the draw `0x78F890`), and the half side
+/// of the heroism's star in the models' units (`0x78FB27`).
 pub const GLAD_GREEN: [f32; 4] = [128.0 / 255.0, 1.0, 128.0 / 255.0, 1.0];
 pub const GLAD_STAR_HALF: f32 = 20.0;
 /// The bone the hand of god and the heroism stand at (the event's `+0x38` 22).
@@ -8834,20 +8910,46 @@ pub fn glad_green() -> Ramp {
 
 /// The sparks of a sight at most at once.
 const GLAD_COUNT: usize = 100;
-/// The hand of god's seconds and the heroism's start and end.
+/// The sparks' life a second, the hand of god's and the heroism's (the start `0x78FD20`, its
+/// switch through the table `0x78FFA0`).
+const GLAD_SPARK_LIFE: f32 = -400.0;
+/// The hand of god's seconds (the start's `0x78FE18`); its sparks' size at its start and their
+/// growth by the second of its clock (the run `0x78F6E0`'s float at `0x8982BC`, at `0x78F811`);
+/// the spread of their place along each axis and their interval at the detail 2 (the start's);
+/// and its glow's half side by the second of its clock (the draw's float at `0x8909EC`, at
+/// `0x78F9AE`).
 const HAND_OF_GOD: f32 = 2.6;
+const HAND_OF_GOD_SIZE: (f32, f32) = (2.0, 3.5);
+const HAND_OF_GOD_SPREAD: f32 = 5.0;
+const HAND_OF_GOD_INTERVAL: f32 = 0.05;
+const HAND_OF_GOD_GLOW: f32 = 7.0;
+/// The factors of the hand of god's interval at the options' detail 0, 1 and 2, its class's own:
+/// the start's three intervals over the detail 2's (docs/re/effects.md, "The Gladiator's
+/// sights", #2817).
+const HAND_OF_GOD_FACTORS: [f32; 3] = [1.1, 0.75, 1.0];
 
-/// The factor of the hand of god's interval at the options' detail `detail`, its class's own
-/// (`0x78FD20`): 1 at 2, 0.75 at 1 and 1.1 at 0, its spark every 0.05, 0.0375 and 0.055 s
-/// (docs/re/effects.md, "The Gladiator's sights", #2817).
+/// The factor of the hand of god's interval at the options' detail `detail`
+/// ([`HAND_OF_GOD_FACTORS`]), a detail above 2 taking 2's.
 pub fn hand_of_god_factor(detail: u8) -> f32 {
-    match detail {
-        0 => 1.1,
-        1 => 0.75,
-        _ => 1.0,
-    }
+    HAND_OF_GOD_FACTORS[usize::from(detail.min(2))]
 }
+
+/// The awe's first timer, as it starts (`0x78FEE3`) and as the one before starts it (the run's
+/// `0x78F782`); the timer below which one starts the next (the float at `0x8982C0`, at
+/// `0x78F7D2`); and their fall a second, the frame's time doubled (`0x78F79F`).
+const AWE_TIMER: f32 = 3.0;
+const AWE_NEXT: f32 = 2.85;
+const AWE_FALL: f32 = 2.0;
+/// The awe's auras' half sides: the first's, and what each next one adds (the draw's floats at
+/// `0x890F18` and `0x890798`, at `0x78FA8C`–`0x78FA92`).
+const AWE_HALVES: (f32, f32) = (30.0, 20.0);
+/// The heroism's burst and its end, in seconds of its clock (the start's `0x78FD9D` and its
+/// case's); its sparks' pull toward the bone a second (`0x78FDE5`); their size and the spread of
+/// their velocity along each axis (the start's).
 const HEROISM: [f32; 2] = [0.65, 1.3];
+const HEROISM_PULL: f32 = 400.0;
+const HEROISM_SIZE: f32 = 3.5;
+const HEROISM_SPREAD: f32 = 100.0;
 
 /// One of the Gladiator's arts' sights (803, `cParticleSystem_glad_sm_cast`, its start
 /// `0x78FD20`, run `0x78F6E0` and draw `0x78F890`; docs/re/effects.md, "The Gladiator's sights"),
@@ -8869,7 +8971,7 @@ impl GladSight {
         let mut timers = [0.0; 5];
         match art {
             1012 | 1015 => {}
-            1014 => timers[0] = 3.0,
+            1014 => timers[0] = AWE_TIMER,
             _ => return None,
         }
         Some(Self {
@@ -8883,31 +8985,33 @@ impl GladSight {
         })
     }
 
-    /// The sparks' layer: their life by −400 a second (0.64 s), the heroism's drawn back to his
-    /// hand at 400 a second each second.
+    /// The sparks' layer: their life by [`GLAD_SPARK_LIFE`] a second, the heroism's drawn back
+    /// to his hand at [`HEROISM_PULL`] a second each second.
     fn layer(&self) -> Layer {
         Layer {
-            life: -400.0,
-            pull: if self.art == 1015 { 400.0 } else { 0.0 },
+            life: GLAD_SPARK_LIFE,
+            pull: if self.art == 1015 { HEROISM_PULL } else { 0.0 },
             ..Layer::default()
         }
     }
 
     /// Runs it `dt` seconds on, its bone gone from `from` to `to` in its frame: the hand of god
-    /// sheds a spark every 0.05 s within 5 of the bone, of the size `2 + 3.5 t`, left where it is
-    /// born; the awe's timers fall by 2 a second, each starting the next as it passes 2.85; the
-    /// heroism bursts all its sparks at the bone at 0.65 s, of the size 3.5 and the velocity
-    /// up to 100 along each axis, drawn back to it.
+    /// sheds a spark at its interval within its spread of the bone, of its size growing by its
+    /// clock ([`HAND_OF_GOD_SIZE`]), left where it is born; the awe's timers fall by
+    /// [`AWE_FALL`] a second, each starting the next as it passes [`AWE_NEXT`]; the heroism
+    /// bursts all its sparks at the bone at its start ([`HEROISM`]), of [`HEROISM_SIZE`] and the
+    /// velocity up to [`HEROISM_SPREAD`] along each axis, drawn back to it.
     pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
         let layers = [self.layer()];
         match self.art {
             1012 => {
                 self.system.update(dt, &layers);
                 if self.system.clock < HAND_OF_GOD {
+                    let (size, growth) = HAND_OF_GOD_SIZE;
                     let block = Block {
-                        size: spread(2.0 + 3.5 * self.system.clock, 0.0),
-                        offset: spread([0.0; 3], [5.0; 3]),
-                        interval: 0.05,
+                        size: spread(size + growth * self.system.clock, 0.0),
+                        offset: spread([0.0; 3], [HAND_OF_GOD_SPREAD; 3]),
+                        interval: HAND_OF_GOD_INTERVAL,
                         ..Block::default()
                     };
                     self.system
@@ -8921,12 +9025,12 @@ impl GladSight {
                         continue;
                     }
                     let was = self.timers[i];
-                    self.timers[i] = (was - 2.0 * dt).max(0.0);
-                    if was >= 2.85
-                        && self.timers[i] < 2.85
+                    self.timers[i] = (was - AWE_FALL * dt).max(0.0);
+                    if was >= AWE_NEXT
+                        && self.timers[i] < AWE_NEXT
                         && let Some(next) = self.timers.get_mut(i + 1)
                     {
-                        *next = 3.0;
+                        *next = AWE_TIMER;
                     }
                 }
             }
@@ -8935,8 +9039,8 @@ impl GladSight {
                 if !self.burst && self.system.clock >= HEROISM[0] {
                     self.burst = true;
                     let block = Block {
-                        size: spread(3.5, 0.0),
-                        velocity: spread([0.0; 3], [100.0; 3]),
+                        size: spread(HEROISM_SIZE, 0.0),
+                        velocity: spread([0.0; 3], [HEROISM_SPREAD; 3]),
                         ..Block::default()
                     };
                     let first = self.system.particles.len();
@@ -8950,7 +9054,7 @@ impl GladSight {
     }
 
     /// Whether it is over: the hand of god past its seconds with its last spark gone, the awe
-    /// with its fifth aura gone, the heroism at 1.3 s whatever lives.
+    /// with its fifth aura gone, the heroism at its end ([`HEROISM`]) whatever lives.
     pub fn done(&self) -> bool {
         match self.art {
             1012 => self.system.clock >= HAND_OF_GOD && self.system.particles.is_empty(),
@@ -8960,18 +9064,19 @@ impl GladSight {
     }
 
     /// Its glow at the bone, the half side and whether it is the heroism's star: the hand of
-    /// god's swelling by 7 a second, the heroism's from 0.65 s.
+    /// god's swelling by [`HAND_OF_GOD_GLOW`] a second, the heroism's from its burst.
     pub fn glow(&self) -> Option<(f32, bool)> {
         match self.art {
-            1012 => Some((7.0 * self.system.clock, false)),
+            1012 => Some((HAND_OF_GOD_GLOW * self.system.clock, false)),
             1015 if self.system.clock >= HEROISM[0] => Some((GLAD_STAR_HALF, true)),
             _ => None,
         }
     }
 
-    /// The awe's auras that show: each one's half side (30 to 110 by 20), its turn (π/6 for the
+    /// The awe's auras that show: each one's half side ([`AWE_HALVES`]), its turn (π/6 for the
     /// even ones) and its alpha, whole while its timer is above 1 and fading with it below.
     pub fn auras(&self) -> Vec<(f32, f32, f32)> {
+        let (first, step) = AWE_HALVES;
         self.timers
             .iter()
             .zip([0.0_f32, 1.0, 2.0, 3.0, 4.0])
@@ -8982,7 +9087,7 @@ impl GladSight {
                 } else {
                     0.0
                 };
-                (30.0 + 20.0 * i, turn, timer.min(1.0))
+                (first + step * i, turn, timer.min(1.0))
             })
             .collect()
     }
@@ -10814,13 +10919,19 @@ pub const BITE_GLOW_COLOUR: [u8; 3] = [255, 176, 144];
 pub const BITE_GLOW_SECONDS: f32 = 4.4;
 
 /// The skull's curse's drops, its glow without the violence, and its blood splashes' colour and
-/// reach (862 of the mode 1033, `0x793AA4`, `0x793230`, `0x5B34A8`).
+/// reach (862 of the mode 1033, `0x793AA4`, `0x793230`, `0x5B34A8`; the splash's request in the
+/// run's case of 1033 at `0x79305A`–`0x79306E`).
 pub const CURSE_DROPS: &str = "PARTICLE_DOTS03";
 pub const CURSE_GLOW: &str = "PARTICLE_GLOW03";
 pub const CURSE_GLOW_HALF: f32 = 30.0;
 pub const CURSE_GLOW_COLOUR: [u8; 3] = [255, 51, 51];
 pub const CURSE_SPLASH_COLOUR: [u8; 3] = [239, 16, 16];
 pub const CURSE_SPLASH_REACH: f32 = 20.0;
+/// The seconds to the curse's first blood splash, the start's for every mode of its class
+/// (`0x79390A`), and the least to each next, to which the run adds a roll of up to a second
+/// (`0x7930ED`–`0x793106`).
+const CURSE_FIRST_SPLASH: f32 = 1.5;
+const CURSE_SPLASH_EVERY: f32 = 1.0;
 /// How long the curse's drops are born, the event's `+0x30`, which is how long the curse holds
 /// ([`crate::arts::CURSE_SECONDS`]), and how long it lives with its last drop's 1.7 s.
 pub const CURSE_EMITS: f32 = crate::arts::CURSE_SECONDS;
@@ -10830,7 +10941,7 @@ const CURSE_COUNT: usize = 250;
 /// The skull's curse at a creature (862 of the mode 1033, its start `0x793AA4`, run `0x792F60`
 /// and draw `0x793230`): drops of blood born over its neck for 5 s that fall and grow, darkening
 /// from red to nothing over 1.7 s, the drops lying in the world as the neck moves on; and a blood
-/// splash beside it at 1.5 s and every 1 to 2 s after.
+/// splash beside it at [`CURSE_FIRST_SPLASH`] and at rolled spans after ([`SkullCurse::update`]).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SkullCurse {
     pub system: System,
@@ -10844,7 +10955,7 @@ impl SkullCurse {
         Self {
             system: System::new(CURSE_COUNT),
             size,
-            splash: 1.5,
+            splash: CURSE_FIRST_SPLASH,
         }
     }
 
@@ -10884,7 +10995,7 @@ impl SkullCurse {
 
     /// A run of `dt` seconds, its neck gone from `from` to `to` in the models' frame: its drops
     /// age, and through its first 5 s it leaves new ones along the neck's way. The angle of a
-    /// blood splash due now, `2π·U`, its next then `1 + U` s on.
+    /// blood splash due now, `2π·U`, its next then [`CURSE_SPLASH_EVERY`] plus `U` s on.
     pub fn update(
         &mut self,
         dt: f32,
@@ -10902,7 +11013,7 @@ impl SkullCurse {
             return None;
         }
         let angle = share(dice) * std::f32::consts::TAU;
-        self.splash += 1.0 + share(dice);
+        self.splash += CURSE_SPLASH_EVERY + share(dice);
         Some(angle)
     }
 
@@ -11232,6 +11343,16 @@ pub const DOOR_SPIKE_MODEL: &str = "DOOR_SPIKE.GRN";
 pub const DOOR_SPIKE_TEXTURE: &str = "door_spike";
 const SPIKES_DRAWN: u8 = 6;
 pub const SPIKE_TILT: f32 = 0.6;
+/// A pair of the door's spikes' step along the models' (1, 1) from the system's point, and the
+/// size of its first pair and what each next adds (its start `0x7C4780`).
+const SPIKE_STEP: f32 = 13.0;
+const SPIKE_SIZES: (f32, f32) = (7.0, 2.7);
+/// The turns about the upright of the forward spikes and of the back ones, in radians (its draw
+/// `0x7C45C0`).
+const SPIKE_TURNS: [f32; 2] = [
+    3.0 * std::f32::consts::FRAC_PI_4,
+    -std::f32::consts::FRAC_PI_4,
+];
 
 /// A spike of the door (`+0x20AC`, `+0x20D8`): its size, the model's scale at its whole growth;
 /// its foot's offset from the system's point along the models' diagonal (1, 1); and its turn about
@@ -11269,27 +11390,24 @@ impl DoorSpikes {
         true
     }
 
-    /// The six spikes drawn (`0x7C4780`, `0x7C45C0`): the `i`-th of the size `7 + 2.7·⌊i/2⌋` at
-    /// `13·(⌊i/2⌋ + 0.5)` along (1, 1), the even ones forward and turned by `3π/4`, the odd ones
-    /// back and turned by `−π/4`.
+    /// The spikes drawn ([`SPIKES_DRAWN`]; `0x7C4780`, `0x7C45C0`): the `i`-th's size by its
+    /// pair `⌊i/2⌋` ([`SPIKE_SIZES`]), at `⌊i/2⌋ + 0.5` steps ([`SPIKE_STEP`]) along (1, 1), the
+    /// even ones forward and the odd ones back, each turned by its side's of [`SPIKE_TURNS`].
     pub fn spikes() -> Vec<DoorSpike> {
+        let (first, step) = SPIKE_SIZES;
         (0..SPIKES_DRAWN)
             .map(|i| {
                 let pair = f32::from(i / 2);
-                let along = 13.0 * (pair + 0.5);
+                let along = SPIKE_STEP * (pair + 0.5);
                 let forward = i % 2 == 0;
                 DoorSpike {
-                    size: 7.0 + 2.7 * pair,
+                    size: first + step * pair,
                     offset: if forward {
                         [along, along]
                     } else {
                         [-along, -along]
                     },
-                    turn: if forward {
-                        3.0 * std::f32::consts::FRAC_PI_4
-                    } else {
-                        -std::f32::consts::FRAC_PI_4
-                    },
+                    turn: SPIKE_TURNS[usize::from(!forward)],
                 }
             })
             .collect()
@@ -11313,6 +11431,15 @@ const UW_RINGS: usize = 20;
 const UW_RING_POINTS: usize = 9;
 pub const UW_GLOW_HALF: f32 = 100.0;
 pub const UW_GLOW_COLOUR: [f32; 4] = [94.0 / 255.0, 71.0 / 255.0, 0.0, 1.0];
+/// A ring's speed, in half turns a second, and its radius: each a base and the span of its roll
+/// (the start `0x7C5100`).
+const UW_RING_SPEED: (f32, f32) = (-0.45, -0.8);
+const UW_RING_RADIUS: (f32, f32) = (10.0, 5.0);
+/// The steps of a half turn from one of a ring's points to the next, its radius's factor, and its
+/// height's step by its index and the index at its height 0 (the draw `0x7C4C10`).
+const UW_RING_STEPS: f32 = 9.0;
+const UW_RING_WIDENS: f32 = 1.2;
+const UW_RING_HEIGHT: (f32, f32) = (2.0, 10.0);
 
 /// A lock's glyph (`cParticleSystem_uw_glyph`): its clock, its model's turn, and its twenty
 /// rings' speeds and radii.
@@ -11324,12 +11451,14 @@ pub struct UwGlyph {
 }
 
 impl UwGlyph {
-    /// The glyph at its start (`0x7C5100`): each ring's speed `−0.45 − 0.8 r` and radius
-    /// `10 + 5 r`, rolled in that order.
+    /// The glyph at its start (`0x7C5100`): each ring's speed and radius rolled in that order
+    /// ([`UW_RING_SPEED`], [`UW_RING_RADIUS`]).
     pub fn new(dice: &mut impl Dice) -> Self {
         let rings = [(); UW_RINGS].map(|()| {
-            let speed = -0.45 - 0.8 * unit(dice);
-            let radius = 10.0 + 5.0 * unit(dice);
+            let (speed, span) = UW_RING_SPEED;
+            let speed = speed + span * unit(dice);
+            let (radius, span) = UW_RING_RADIUS;
+            let radius = radius + span * unit(dice);
             [speed, radius]
         });
         Self {
@@ -11346,17 +11475,19 @@ impl UwGlyph {
         self.phase = (self.phase + dt).rem_euclid(std::f32::consts::TAU);
     }
 
-    /// The ring `k`'s nine points about the glyph's rings' lift: an arc of 160° of 1.2 times its
-    /// radius at the height `2(k − 10)`, turning at its speed times π a second.
+    /// The ring `k`'s points about the glyph's rings' lift: an arc of its radius times
+    /// [`UW_RING_WIDENS`], its points a half turn over [`UW_RING_STEPS`] apart, at its height by
+    /// `k` ([`UW_RING_HEIGHT`]), turning at its speed times π a second.
     pub fn ring(&self, k: usize) -> [[f32; 3]; UW_RING_POINTS] {
         let [speed, radius] = self.rings.get(k).copied().unwrap_or([0.0; 2]);
-        let height = 2.0 * (f32::from(u8::try_from(k).unwrap_or(0)) - 10.0);
+        let (step, middle) = UW_RING_HEIGHT;
+        let height = step * (f32::from(u8::try_from(k).unwrap_or(0)) - middle);
         std::array::from_fn(|j| {
-            let share = f32::from(u8::try_from(j).unwrap_or(0)) / 9.0;
+            let share = f32::from(u8::try_from(j).unwrap_or(0)) / UW_RING_STEPS;
             let angle = (share + speed * self.clock) * std::f32::consts::PI;
             [
-                1.2 * radius * angle.cos(),
-                1.2 * radius * angle.sin(),
+                UW_RING_WIDENS * radius * angle.cos(),
+                UW_RING_WIDENS * radius * angle.sin(),
                 height,
             ]
         })
@@ -15191,6 +15322,14 @@ pub const TERROR_CIRCLE: &str = "Fx_circle03";
 pub const TERROR_RUNES: u8 = 5;
 const TERROR_SEGMENTS: u16 = 20;
 pub const TERROR_LIGHT: [f32; 3] = [1.0, 0.1, 1.0];
+/// The circle of the mage's aura and of a sprinter's copy: its half side and the bytes `k` and
+/// `k′` of its colour `(k, k′, k)` at its whole fade; and its turn a second, in radians (its draw
+/// `0x7C11C0`).
+const TERROR_CIRCLES: [(f32, f32, f32); 2] = [(40.0, 120.0, 20.0), (25.0, 70.0, 10.0)];
+const TERROR_TURN: f32 = -3.2;
+/// The ring of runes of the mage's aura and of a sprinter's copy: its middle radius and its half
+/// width at its whole fade (its draw `0x7C11C0`).
+const TERROR_RINGS: [(f32, f32); 2] = [(34.0, 4.0), (21.0, 2.5)];
 
 /// The name of the terror sprinters' rune `rune`, 1 to 5.
 pub fn terror_rune(rune: u8) -> String {
@@ -15259,22 +15398,19 @@ impl TerrorSprinter {
         true
     }
 
-    /// Its circle (`0x7631E0`, `ONE`, `ONE`): its half side, its turn and its colour, `⌊k·f⌋` of
-    /// the purple `k` (120, 20, 120) for the mage's, (70, 10, 70) for a copy, `f` its fade.
+    /// Its circle (`0x7631E0`, `ONE`, `ONE`): its half side, its turn by [`TERROR_TURN`] a
+    /// second and its colour, each byte `⌊k·f⌋` of its purple, `f` its fade ([`TERROR_CIRCLES`],
+    /// the mage's or a copy's).
     pub fn circle(&self) -> (f32, f32, [f32; 4]) {
-        let (half, bright, dim) = if self.copy {
-            (25.0, 70.0, 10.0)
-        } else {
-            (40.0, 120.0, 20.0)
-        };
+        let (half, bright, dim) = TERROR_CIRCLES[usize::from(self.copy)];
         let [c, d] = [bright, dim].map(|k: f32| (k * self.fade).floor() / 255.0);
-        (half, -3.2 * self.clock, [c, d, c, 1.0])
+        (half, TERROR_TURN * self.clock, [c, d, c, 1.0])
     }
 
-    /// Its ring of runes (`0x7638E0`, black, unturned): 34 ± 4·f for the mage's, 21 ± 2.5·f for
-    /// a copy.
+    /// Its ring of runes (`0x7638E0`, black, unturned): its half width about its middle radius
+    /// times its fade ([`TERROR_RINGS`], the mage's or a copy's).
     pub fn ring(&self) -> RuneRing {
-        let (radius, width) = if self.copy { (21.0, 2.5) } else { (34.0, 4.0) };
+        let (radius, width) = TERROR_RINGS[usize::from(self.copy)];
         RuneRing {
             inner: radius - width * self.fade,
             outer: radius + width * self.fade,
@@ -16325,9 +16461,12 @@ impl Spikes {
     }
 }
 
+/// The slots of a stargate's pictures, among which its start (`0x780BB0`, `0x7C6BE0`) and its run
+/// roll ([`STARGATE_PICTURES`]).
+const STARGATE_SLOTS: usize = 16;
 /// The stargates' pictures (802 `0x77FBE0`, 1180 `0x7C5C10`): the world map's sectors' pictures
-/// that their windows show, sixteen slots each, the add-on's seven with repeats.
-pub const STARGATE_PICTURES: [[&str; 16]; 2] = [
+/// that their windows show, [`STARGATE_SLOTS`] each, the add-on's seven with repeats.
+pub const STARGATE_PICTURES: [[&str; STARGATE_SLOTS]; 2] = [
     [
         "MINIMAP058028",
         "MINIMAP063031",
@@ -16379,10 +16518,47 @@ pub const STARGATE_ROWS: u16 = 34;
 pub const STARGATE_WHIRL_ALPHAS: [f32; 2] = [143.0 / 255.0, 175.0 / 255.0];
 /// The direction of the light that shades its window's ripples (`0x897EB8`).
 const STARGATE_SHADE: [f32; 3] = [2.0 / 3.0, -2.0 / 3.0, 1.0 / 3.0];
+/// The most of a picture's levels and of its window's fades, a picture's level as it is shown
+/// whole (its start `0x780BB0`, `0x7C6BE0`; its constructor `0x77FBE0`'s fades).
+const STARGATE_WHOLE: u8 = 15;
+/// Its whirls' turns at its start, in radians (its start's).
+const STARGATE_WHIRLS_START: f32 = std::f32::consts::FRAC_PI_4;
+/// Its run (`0x780450`, `0x7C6480`): the longest frame it runs, in seconds; its ripples' phase a
+/// second; its growth a second; the clock's times at which the next picture starts to fade in, the
+/// shown one to fade out, and the next is shown; and the levels a second of a fade.
+const STARGATE_LONGEST_FRAME: f32 = 1.0;
+const STARGATE_RIPPLE_RATE: f32 = 5.0;
+const STARGATE_GROWS: f32 = 0.5;
+const STARGATE_FADES: [f32; 3] = [3.0, 4.0, 5.0];
+const STARGATE_FADE_RATE: f32 = 15.9;
+/// Its whirls' turns a second over its growth, and the growth at or below which they take the
+/// rate that follows in place of it (its run's).
+const STARGATE_WHIRL_TURNS: [f32; 2] = [0.3, 0.4];
+const STARGATE_SMALL: (f32, f32) = (0.1, 0.1);
+/// Its window's fade by a vertex's distance from the capsule's spine (its constructor
+/// `0x77FBE0`): the spine's column, its ends' rows, the distance in the grid's steps beyond which
+/// a vertex is clear, and the fade a step within it.
+const STARGATE_SPINE: f32 = 9.5;
+const STARGATE_SPINE_ENDS: [u16; 2] = [10, 24];
+const STARGATE_FADE_REACH: f32 = 10.0;
+const STARGATE_FADE_STEP: f32 = 3.2;
+/// Its window's ripples (`0x7802A0`): their centre in the grid's steps, their height toward the
+/// viewer and their rings' rate along the distance; and the grey of the shading's middle (the
+/// float at `0x8907BC`).
+const STARGATE_RIPPLE_CENTRE: [f32; 2] = [9.5, 17.0];
+const STARGATE_RIPPLE: (f32, f32) = (5.0, 2.0);
+const STARGATE_GREY: f32 = 127.9;
+/// Its window's vertices (its constructor `0x77FBE0`): a step of the grid in the models' units,
+/// the column and the row at the gate's middle, the steps of the texture's whole width and
+/// height, and a vertex's alpha of 255 a level of its picture and a step of its fade.
+const STARGATE_STEP: f32 = 6.0;
+const STARGATE_MIDDLE: [f32; 2] = [10.0, 17.0];
+const STARGATE_TEXTURE_STEPS: f32 = 33.0;
+const STARGATE_ALPHA: f32 = 1.133_333_4;
 
-/// The level 0 to 15 that `value` truncates to.
+/// The level 0 to [`STARGATE_WHOLE`] that `value` truncates to.
 fn truncated_level(value: f32) -> u8 {
-    (0..=15_u8)
+    (0..=STARGATE_WHOLE)
         .rev()
         .find(|&level| f32::from(level) <= value)
         .unwrap_or(0)
@@ -16400,37 +16576,44 @@ pub struct GateVertex {
 
 /// A stargate (802, `cParticleSystem_stargate`, and the add-on's 1180, `0x780BB0`, `0x780450`,
 /// `0x780790`): an upright window facing the viewer, 114 by 198, of a world map's picture, its
-/// edges fading in a capsule, its ripples running out from its middle; its picture changes every
-/// 5 s, the next fading in over a second and the shown out over the next; two whirls turn about
-/// it in an ellipse of 250 by 440; it grows from nothing over 2 s.
+/// edges fading in a capsule, its ripples running out from its middle; its picture changes at the
+/// end of each cycle of [`STARGATE_FADES`], the next fading in and then the shown out; two whirls
+/// turn about it in an ellipse of 250 by 440; it grows from nothing by [`STARGATE_GROWS`] a
+/// second.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Stargate {
     clock: f32,
-    /// Its ripples' phase, by 5 a second (`+0x20AC`).
+    /// Its ripples' phase, by [`STARGATE_RIPPLE_RATE`] a second (`+0x20AC`).
     phase: f32,
-    /// Its growth, from 0 to 1 by 0.5 a second (`+0x20B8`).
+    /// Its growth, from 0 to 1 by [`STARGATE_GROWS`] a second (`+0x20B8`).
     growth: f32,
     state: u8,
-    /// The pictures shown and next, of the sixteen (`+0x20C4`, `+0x20C8`).
+    /// The pictures shown and next, of [`STARGATE_SLOTS`] (`+0x20C4`, `+0x20C8`).
     pub pictures: [usize; 2],
-    /// Their levels, 0 to 15 (`+0x20CC`, `+0x20D0`).
+    /// Their levels, 0 to [`STARGATE_WHOLE`] (`+0x20CC`, `+0x20D0`).
     pub levels: [u8; 2],
     /// Its whirls' turns (`+0x20B0`, `+0x20B4`).
     pub turns: [f32; 2],
 }
 
 impl Stargate {
-    /// A gate as it starts, its two pictures rolled.
+    /// A gate as it starts, its two pictures rolled, the shown one whole.
     pub fn new(dice: &mut impl Dice) -> Self {
         Self {
             clock: 0.0,
             phase: 0.0,
             growth: 0.0,
             state: 0,
-            pictures: [0, 0].map(|_| usize::try_from(dice.below(16)).unwrap_or(0)),
-            levels: [15, 0],
-            turns: [std::f32::consts::FRAC_PI_4; 2],
+            pictures: [0, 0].map(|_| Self::picture(dice)),
+            levels: [STARGATE_WHOLE, 0],
+            turns: [STARGATE_WHIRLS_START; 2],
         }
+    }
+
+    /// A picture's slot rolled by `dice`, of [`STARGATE_SLOTS`].
+    fn picture(dice: &mut impl Dice) -> usize {
+        let slots = u32::try_from(STARGATE_SLOTS).unwrap_or(u32::MAX);
+        usize::try_from(dice.below(slots)).unwrap_or(0)
     }
 
     /// Its scale, `sin(g·π/2)` of its growth `g` (`0x6539D0`).
@@ -16438,80 +16621,89 @@ impl Stargate {
         (self.growth * std::f32::consts::FRAC_PI_2).sin()
     }
 
-    /// A run of `dt` seconds (none past a second): its ripples run, it grows, its pictures
-    /// change at 3, 4 and 5 s, and its whirls turn by 0.3 and 0.4 a second, faster while it is
-    /// small.
+    /// A run of `dt` seconds (none past [`STARGATE_LONGEST_FRAME`]): its ripples run, it grows,
+    /// its pictures change at [`STARGATE_FADES`], and its whirls turn by [`STARGATE_WHIRL_TURNS`]
+    /// a second, faster while it is small.
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
-        if dt > 1.0 {
+        if dt > STARGATE_LONGEST_FRAME {
             return;
         }
-        let level = |share: f32| truncated_level(share * 15.9);
+        let level = |share: f32| truncated_level(share * STARGATE_FADE_RATE);
+        let [fade_in, fade_out, shown] = STARGATE_FADES;
         self.clock += dt;
-        self.phase += 5.0 * dt;
+        self.phase += STARGATE_RIPPLE_RATE * dt;
         if self.phase > std::f32::consts::TAU {
             self.phase -= std::f32::consts::TAU;
         }
         if self.growth < 1.0 {
-            self.growth = (self.growth + 0.5 * dt).min(1.0);
+            self.growth = (self.growth + STARGATE_GROWS * dt).min(1.0);
         }
         match self.state {
-            0 if self.clock > 3.0 => self.state = 1,
+            0 if self.clock > fade_in => self.state = 1,
             1 => {
-                self.levels[1] = level(self.clock - 3.0);
-                if self.clock > 4.0 {
-                    self.levels[1] = 15;
+                self.levels[1] = level(self.clock - fade_in);
+                if self.clock > fade_out {
+                    self.levels[1] = STARGATE_WHOLE;
                     self.state = 2;
                 }
             }
             2 => {
-                self.levels[0] = level(5.0 - self.clock);
-                if self.clock > 5.0 {
-                    self.levels = [15, 0];
+                self.levels[0] = level(shown - self.clock);
+                if self.clock > shown {
+                    self.levels = [STARGATE_WHOLE, 0];
                     self.pictures[0] = self.pictures[1];
-                    self.pictures[1] = usize::try_from(dice.below(16)).unwrap_or(0);
+                    self.pictures[1] = Self::picture(dice);
                     self.clock = 0.0;
                     self.state = 0;
                 }
             }
             _ => {}
         }
-        let rate = if self.growth <= 0.1 {
-            0.1
+        let (small, slow) = STARGATE_SMALL;
+        let rate = if self.growth <= small {
+            slow
         } else {
             1.0 / self.growth
         };
-        self.turns[0] += 0.3 * rate * dt;
-        self.turns[1] += 0.4 * rate * dt;
+        for (turn, turns) in self.turns.iter_mut().zip(STARGATE_WHIRL_TURNS) {
+            *turn += turns * rate * dt;
+        }
     }
 
-    /// The fade of its window's vertex in the column `i` and the row `j`, 0 to 15 (`0x77FBE0`):
-    /// `3.2·(10 − d)` truncated, `d` its distance in the grid's steps from the segment of
-    /// (9.5, 10) to (9.5, 24), none beyond 10 of its round ends.
+    /// The fade of its window's vertex in the column `i` and the row `j`, 0 to
+    /// [`STARGATE_WHOLE`] (`0x77FBE0`): [`STARGATE_FADE_STEP`] a step of the distance within
+    /// [`STARGATE_FADE_REACH`] of the capsule's spine, the segment of [`STARGATE_SPINE`]'s column
+    /// between [`STARGATE_SPINE_ENDS`]' rows, truncated; none beyond it.
     pub fn mask(i: u16, j: u16) -> u8 {
-        let x = f32::from(i) - 9.5;
-        let d = if j < 10 {
-            (x * x + (f32::from(j) - 10.0).powi(2)).sqrt()
-        } else if j >= 24 {
-            (x * x + (f32::from(j) - 24.0).powi(2)).sqrt()
+        let [top, bottom] = STARGATE_SPINE_ENDS;
+        let x = f32::from(i) - STARGATE_SPINE;
+        let d = if j < top {
+            (x * x + (f32::from(j) - f32::from(top)).powi(2)).sqrt()
+        } else if j >= bottom {
+            (x * x + (f32::from(j) - f32::from(bottom)).powi(2)).sqrt()
         } else {
             x.abs()
         };
-        if d > 10.0 {
+        if d > STARGATE_FADE_REACH {
             return 0;
         }
-        truncated_level(3.2 * (10.0 - d))
+        truncated_level(STARGATE_FADE_STEP * (STARGATE_FADE_REACH - d))
     }
 
-    /// Its window's vertices, row by row (`0x7802A0`): each at `(6·(i − 10), y, 6·(j − 17))`, `y`
-    /// its ripple `5·cos(2r − t)`, `r` its distance from (9.5, 17) in steps, `t` the phase; its
-    /// grey the shading of a slope of `sin(r − t)` under the light, 213 of 255 when flat; its
-    /// alpha the level of its copy's picture times its fade, in 225ths.
+    /// Its window's vertices, row by row (`0x7802A0`): each [`STARGATE_STEP`] a step about
+    /// [`STARGATE_MIDDLE`], its ripple toward the viewer `A·cos(k·r − t)` ([`STARGATE_RIPPLE`]),
+    /// `r` its distance in steps from [`STARGATE_RIPPLE_CENTRE`], `t` the phase; its grey the
+    /// shading of a slope of `sin(r − t)` under the light about [`STARGATE_GREY`]; its alpha the
+    /// level of its copy's picture times its fade ([`STARGATE_ALPHA`]).
     pub fn window(&self) -> Vec<GateVertex> {
         let t = self.phase;
+        let [centre_i, centre_j] = STARGATE_RIPPLE_CENTRE;
+        let [middle_i, middle_j] = STARGATE_MIDDLE;
+        let (height, rings) = STARGATE_RIPPLE;
         let mut vertices = Vec::with_capacity(usize::from(STARGATE_COLUMNS * STARGATE_ROWS));
         for j in 0..STARGATE_ROWS {
             for i in 0..STARGATE_COLUMNS {
-                let (dx, dy) = (f32::from(i) - 9.5, f32::from(j) - 17.0);
+                let (dx, dy) = (f32::from(i) - centre_i, f32::from(j) - centre_j);
                 // Its exact distance (docs/decisions/drawing.md, "Stargates' ripples by the exact
                 // distance").
                 let r = (dx * dx + dy * dy).sqrt();
@@ -16523,19 +16715,22 @@ impl Stargate {
                     .zip(STARGATE_SHADE)
                     .map(|(n, l)| n / length * l)
                     .sum();
-                let grey = (127.9 * (1.0 + lit)).trunc().clamp(0.0, 255.0) / 255.0;
+                let grey = (STARGATE_GREY * (1.0 + lit)).trunc().clamp(0.0, 255.0) / 255.0;
                 let mask = f32::from(Self::mask(i, j));
                 let colours = self.levels.map(|level| {
-                    let alpha = (f32::from(level) * mask * 1.133_333_4).trunc() / 255.0;
+                    let alpha = (f32::from(level) * mask * STARGATE_ALPHA).trunc() / 255.0;
                     [grey, grey, grey, alpha]
                 });
                 vertices.push(GateVertex {
                     place: [
-                        6.0 * (f32::from(i) - 10.0),
-                        5.0 * (2.0 * r - t).cos(),
-                        6.0 * (f32::from(j) - 17.0),
+                        STARGATE_STEP * (f32::from(i) - middle_i),
+                        height * (rings * r - t).cos(),
+                        STARGATE_STEP * (f32::from(j) - middle_j),
                     ],
-                    uv: [f32::from(i) / 33.0, 1.0 - f32::from(j) / 33.0],
+                    uv: [
+                        f32::from(i) / STARGATE_TEXTURE_STEPS,
+                        1.0 - f32::from(j) / STARGATE_TEXTURE_STEPS,
+                    ],
                     colours,
                 });
             }
@@ -16666,11 +16861,24 @@ pub const DEMON_FORM_FLARE: &str = "PARTICLE_FLARE04";
 /// Its crest's squares and its rings' points.
 pub const DEMON_FORM_SQUARES: usize = 7;
 const DEMON_FORM_POINTS: usize = 9;
-/// Its ribbons' half width and its flares' half side.
+/// Its ribbons' half width and its flares' half side (its draw `0x7B2230`: the floats at
+/// `0x890768` and `0x890918`).
 pub const DEMON_FORM_RIBBON_HALF: f32 = 3.0;
 pub const DEMON_FORM_FLARE_HALF: f32 = 8.0;
-/// How high over the head its crest stands.
+/// How high over the head its crest stands (the float at `0x890918`).
 pub const DEMON_FORM_CREST_HIGH: f32 = 8.0;
+/// The line of sight across which its ribbons spread, in the models' frame (the floats at
+/// `0x89074C` and `0x89094C`).
+const DEMON_FORM_SIGHT: [f32; 3] = [0.0, -2.0, -1.0];
+/// Its crest's squares (its draw `0x7B2230`): their half side's factor `H` of the growth, its
+/// pulse `a + b·sin(t + c·k)` (the floats at `0x897814`, `0x8909A8`, `0x890670`, `0x890820`).
+const DEMON_FORM_CREST_HALF: f32 = 13.0;
+const DEMON_FORM_CREST_PULSE: [f32; 3] = [1.5, 0.5, 0.8];
+/// The share of its light's colour in a square, `a + b·(1 + sin(c·t + d·k))` (the floats at
+/// `0x8907D8`, `0x8907E4` and `0x898C0C`, the `d` the pulse's `0x8909A8`).
+const DEMON_FORM_CREST_SHARE: [f32; 4] = [0.2, 0.3, 2.4, 1.5];
+/// The square in the middle of the fan, and the squares a radian of the fan spans (its draw's).
+const DEMON_FORM_FAN: (f32, f32) = (3.0, 17.0);
 
 /// Its three rings' figures (`+0x2228`): their heads' turns `A`, their tails' spread `B`, the
 /// periods and the swings of their heights `C`, `D` about `E`, and of their radii `F`, `G` about
@@ -16766,8 +16974,9 @@ impl DemonForm {
         })
     }
 
-    /// Its ring `r`'s ribbon: at each point its two edges `3·n` either side, `n` across the way
-    /// to the next point and the line of sight (0, −2, −1), the last point's the one before's.
+    /// Its ring `r`'s ribbon: at each point its two edges [`DEMON_FORM_RIBBON_HALF`] either side
+    /// across the way to the next point and the line of sight ([`DEMON_FORM_SIGHT`]), the last
+    /// point's the one before's.
     pub fn ribbon(&self, r: usize) -> [([f32; 3], [f32; 3]); DEMON_FORM_POINTS] {
         let points = self.ring(r);
         let across = |k: usize| {
@@ -16775,7 +16984,7 @@ impl DemonForm {
                 return [0.0; 3];
             };
             let d: [f32; 3] = std::array::from_fn(|j| to[j] - from[j]);
-            let sight = [0.0, -2.0, -1.0];
+            let sight = DEMON_FORM_SIGHT;
             let n = [
                 d[1] * sight[2] - d[2] * sight[1],
                 d[2] * sight[0] - d[0] * sight[2],
@@ -16797,18 +17006,22 @@ impl DemonForm {
         })
     }
 
-    /// Its crest's square `k`: its half side `13·g·(1.5 + 0.5·sin(t + 0.8k))`, its turn
-    /// `(k − 3)/17` about the world's upright, and its colour's share `0.2 + 0.3·(1 +
-    /// sin(2.4t + 1.5k))` of its light's colour, added whole.
+    /// Its crest's square `k`: its half side `H·g·(a + b·sin(t + c·k))`
+    /// ([`DEMON_FORM_CREST_HALF`], [`DEMON_FORM_CREST_PULSE`]), its turn about the world's upright
+    /// by its place in the fan ([`DEMON_FORM_FAN`]), and its colour's share of its light's colour
+    /// ([`DEMON_FORM_CREST_SHARE`]), added whole.
     pub fn square(&self, k: usize) -> (f32, f32, [f32; 4]) {
         let k = f32::from(u8::try_from(k).unwrap_or(0));
         let t = self.clock;
-        let half = 13.0 * self.growth * (1.5 + 0.5 * (t + 0.8 * k).sin());
-        let share = 0.2 + 0.3 * (1.0 + (2.4 * t + 1.5 * k).sin());
+        let [a, b, c] = DEMON_FORM_CREST_PULSE;
+        let half = DEMON_FORM_CREST_HALF * self.growth * (a + b * (t + c * k).sin());
+        let [a, b, c, d] = DEMON_FORM_CREST_SHARE;
+        let share = a + b * (1.0 + (c * t + d * k).sin());
+        let (middle, a_radian) = DEMON_FORM_FAN;
         let [r, g, b] = self.light();
         (
             half,
-            (k - 3.0) / 17.0,
+            (k - middle) / a_radian,
             [r * share, g * share, b * share, 1.0],
         )
     }
@@ -16921,6 +17134,236 @@ pub fn cast_blend(style: u8) -> (Blend, bool) {
     }
 }
 
+/// The casts' sights' styles, 0 to 24: the start's (`0x7773D0`) switch on the style (`0x77744C`)
+/// jumps through the table `0x7786FC` of as many words, each style's case holding its times, its
+/// layer, its block and its ramp (their addresses by the style: docs/re/effects.md, "The casts'
+/// sights"); the style 23 goes to its end and sets nothing.
+const CAST_STYLES: usize = 25;
+
+/// Each style's clock's times, from which and to which its sight shows, by the style (its case of
+/// the start's switch, [`CAST_STYLES`]); none for the style 23.
+const CAST_TIMES: [(f32, f32); CAST_STYLES] = [
+    (1.0, 4.0),
+    (0.7, 2.3),
+    (0.5, 1.2),
+    (0.5, 2.0),
+    (0.3, 3.5),
+    (1.0, 2.9),
+    (0.7, 2.9),
+    (2.0, 3.5),
+    (4.2, 8.0),
+    (0.1, 1.0),
+    (0.5, 2.3),
+    (1.0, 2.9),
+    (0.1, 1.0),
+    (0.5, 2.5),
+    (0.2, 1.7),
+    (0.2, 1.7),
+    (0.2, 1.7),
+    (0.2, 2.8),
+    (0.2, 2.8),
+    (0.2, 2.8),
+    (0.2, 2.8),
+    (0.7, 1.7),
+    (1.8, 10.0),
+    (0.0, 0.0),
+    (4.2, 8.0),
+];
+
+/// Each style's layer, its particles' life and size a second, by the style (its case of the
+/// start's switch, [`CAST_STYLES`]); none for the styles 10, 13, 22 and 23, which make no
+/// particle.
+const CAST_LAYERS: [(f32, f32); CAST_STYLES] = [
+    (-300.0, 2.0),
+    (-300.0, 2.0),
+    (-150.0, 0.0),
+    (-200.0, 0.0),
+    (-100.0, 0.0),
+    (-1.0, -20.0),
+    (-1.0, -4.0),
+    (-1.0, -6.0),
+    (-1.0, -6.0),
+    (-700.0, -16.0),
+    (0.0, 0.0),
+    (-200.0, 0.0),
+    (-700.0, -16.0),
+    (0.0, 0.0),
+    (-80.0, -7.0),
+    (-80.0, -7.0),
+    (-200.0, 10.0),
+    (-60.0, -1.5),
+    (-60.0, -1.5),
+    (-60.0, -1.5),
+    (-60.0, -1.5),
+    (-200.0, -1.5),
+    (0.0, 0.0),
+    (0.0, 0.0),
+    (-1.0, -6.0),
+];
+
+/// A cast's sight's block: its particles' buoyancy and their size, each with its spread; whether
+/// it rolls their angles π ± π; the spread of their velocity and of their place along each axis;
+/// and its interval at the detail 2, in seconds of its clock.
+type CastBlock = ((f32, f32), (f32, f32), bool, f32, f32, f32);
+
+/// Each style's block by the style (its case of the start's switch, [`CAST_STYLES`]); none for
+/// the styles 10, 13, 22 and 23.
+const CAST_BLOCKS: [Option<CastBlock>; CAST_STYLES] = [
+    Some(((0.0, 0.0), (8.0, 0.0), false, 5.0, 2.0, 0.02)),
+    Some(((0.0, 0.0), (8.0, 0.0), false, 5.0, 2.0, 0.02)),
+    Some(((-10.0, 0.0), (4.0, 0.0), false, 0.0, 2.0, 0.005)),
+    Some(((-10.0, 0.0), (4.0, 0.0), false, 0.0, 2.0, 0.005)),
+    Some(((0.0, 0.0), (2.5, 0.0), false, 0.0, 0.0, 0.015)),
+    Some(((0.0, 0.0), (8.0, 5.0), false, 0.0, 4.0, 0.02)),
+    Some(((-15.0, 2.0), (7.0, 5.0), false, 0.0, 3.0, 0.035)),
+    Some(((0.0, 0.0), (10.0, 5.0), false, 0.0, 3.0, 0.1)),
+    Some(((-30.0, 10.0), (6.0, 2.0), false, 0.0, 2.0, 0.025)),
+    Some(((0.0, 0.0), (10.0, 0.0), false, 0.0, 1.0, 0.045)),
+    None,
+    Some(((0.0, 0.0), (10.0, 0.0), true, 0.0, 3.0, 0.0666)),
+    Some(((0.0, 0.0), (10.0, 0.0), false, 0.0, 1.0, 0.045)),
+    None,
+    Some(((0.0, 0.0), (10.0, 3.0), true, 0.0, 0.0, 0.01)),
+    Some(((0.0, 0.0), (7.0, 2.0), true, 0.0, 0.0, 0.01)),
+    Some(((0.0, 0.0), (8.0, 0.0), false, 0.0, 0.0, 0.017)),
+    Some(((-10.0, 2.0), (4.0, 2.0), true, 0.0, 0.0, 0.01)),
+    Some(((-10.0, 2.0), (4.0, 2.0), true, 0.0, 0.0, 0.01)),
+    Some(((-10.0, 2.0), (4.0, 2.0), true, 0.0, 0.0, 0.01)),
+    Some(((-10.0, 2.0), (4.0, 2.0), true, 0.0, 0.0, 0.01)),
+    Some(((0.0, 0.0), (4.0, 2.0), true, 0.0, 0.0, 0.01)),
+    None,
+    None,
+    Some(((-30.0, 10.0), (6.0, 2.0), false, 0.0, 2.0, 0.025)),
+];
+
+/// The styles 0 to 4's ramps, built entry by entry from `x = i/256` (`0x89208C`): the most of
+/// their dim channels, `⌊128x⌋`, and the entries over which those rise to it (the floats at
+/// `0x890D2C` and `0x8907B8`).
+const CAST_RAMP_DIM: (f32, f32) = (128.0, 256.0);
+
+/// A dim channel of the styles 0 to 4's ramps at the entry `i` ([`CAST_RAMP_DIM`]).
+fn cast_dim(i: f32) -> f32 {
+    let (most, entries) = CAST_RAMP_DIM;
+    (most * (i / entries)).floor()
+}
+
+/// The ramps of the styles 11, 14 and 15, keys that their cases hand to `0x763F50` (at
+/// `0x7785F5`), their colours in 256ths; their alphas, of no part in their draws, which add them
+/// whole, held whole.
+const CAST_SPARKS_RAMPS: [Ramp256; 3] = [
+    (
+        [129, 255, 6],
+        &[
+            ([106, 255, 10], 119),
+            ([254, 173, 0], 15),
+            ([34, 35, 24], 108),
+            ([249, 248, 240], 5),
+            ([254, 254, 253], 9),
+        ],
+    ),
+    (
+        [255, 97, 2],
+        &[
+            ([254, 132, 77], 76),
+            ([168, 99, 68], 66),
+            ([56, 55, 56], 114),
+        ],
+    ),
+    (
+        [2, 255, 97],
+        &[
+            ([77, 254, 132], 76),
+            ([68, 168, 99], 66),
+            ([56, 56, 55], 114),
+        ],
+    ),
+];
+/// The style 16's ramp: black at an alpha held, then to transparent (its case at `0x778022`).
+const CAST_PUFFS_RAMP: TwoKeys = (
+    [0.0, 0.0, 0.0, 0.996],
+    [([0.0, 0.0, 0.0, 0.996], 80), ([0.0; 4], 176)],
+);
+/// The styles 17 to 21's colours in 256ths, by the style (their cases' keys, [`CAST_STYLES`]),
+/// and the entries of their ramps' keys: from black to their colour, held, and to black; their
+/// alphas, of no part in their draws, held whole.
+const CAST_TINTS: [[u16; 3]; 5] = [
+    [50, 250, 50],
+    [255, 110, 50],
+    [140, 140, 160],
+    [200, 200, 200],
+    [140, 140, 160],
+];
+const CAST_TINTED_KEYS: [u16; 3] = [10, 150, 96];
+
+/// The styles 5 to 8 and 24's own colours and their spreads, by the style (their cases' blocks'
+/// colour words, [`CAST_STYLES`]); none for the rest.
+const CAST_OWN: [Option<([u8; 3], [u8; 3])>; CAST_STYLES] = [
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some(([0x80; 3], [0x6F; 3])),
+    Some(([0x50, 0x50, 0xE0], [0x30, 0x30, 0x0F])),
+    Some(([0x50; 3], [0x30; 3])),
+    Some(([0x50, 0x50, 0x80], [0x10, 0x10, 0x30])),
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some(([0x50, 0x50, 0x80], [0x10, 0x10, 0x30])),
+];
+
+/// The fixed colours of the styles 9 and 12, an orange and a pale cyan: the words their cases
+/// write into their ramps' first four words (`0x777B84`, `0x777BFF`, `0x777C0A`–`0x777C1C`).
+const CAST_FIREBALL: u32 = 0x00FF_AF2F;
+const CAST_UNDEAD_FIREBALL: u32 = 0x008F_FCF4;
+
+/// Each style's glow at its bone by the style (the draw `0x776CA0`, its glows by `0x762E10`): its
+/// glow style, its most half side and its colour; none for the styles but 10, 13 and 17 to 21.
+const CAST_GLOWS: [Option<(u8, f32, u32)>; CAST_STYLES] = [
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    None,
+    Some((7, 35.0, 0xFF80_FF80)),
+    None,
+    None,
+    Some((7, 40.0, 0xFF40_40FF)),
+    None,
+    None,
+    None,
+    Some((8, 15.0, 0xFF14_FF14)),
+    Some((8, 15.0, 0xFFFF_8014)),
+    Some((8, 15.0, 0xFF90_90A0)),
+    Some((8, 15.0, 0xFF90_90A0)),
+    Some((8, 15.0, 0xFF90_90A0)),
+    None,
+    None,
+    None,
+];
+
+/// The style 22's two twirls on the ground (the draw `0x776CA0`): each one's half side at the
+/// sight's first time, and its turn a second of its clock, in radians.
+const CAST_TWIRLS: [(f32, f32); 2] = [(80.0, -1.7), (70.0, -1.3)];
+
 /// A spell's cast's sight in its caster's hands (791, `cParticleSystem_castSpell`, `0x7773D0`,
 /// `0x776BB0`, `0x776CA0`): by its style, its particles left where they are born at its bone,
 /// from its clock's first time to its second, on its caster's clip's rate, or a glow growing and
@@ -16950,47 +17393,20 @@ impl CastSight {
         }
     }
 
-    /// Its clock's times, from which and to which it shows.
+    /// Its clock's times, from which and to which it shows ([`CAST_TIMES`]).
     pub fn times(&self) -> (f32, f32) {
-        match self.style {
-            0 => (1.0, 4.0),
-            1 => (0.7, 2.3),
-            2 => (0.5, 1.2),
-            3 => (0.5, 2.0),
-            4 => (0.3, 3.5),
-            5 | 11 => (1.0, 2.9),
-            6 => (0.7, 2.9),
-            7 => (2.0, 3.5),
-            8 | 24 => (4.2, 8.0),
-            9 | 12 => (0.1, 1.0),
-            10 => (0.5, 2.3),
-            13 => (0.5, 2.5),
-            14..=16 => (0.2, 1.7),
-            17..=20 => (0.2, 2.8),
-            21 => (0.7, 1.7),
-            22 => (1.8, 10.0),
-            _ => (0.0, 0.0),
-        }
+        CAST_TIMES
+            .get(usize::from(self.style))
+            .copied()
+            .unwrap_or_default()
     }
 
-    /// Its layer: the life's and the size's rates.
+    /// Its layer: the life's and the size's rates ([`CAST_LAYERS`]).
     fn layer(&self) -> Layer {
-        let (life, size) = match self.style {
-            0 | 1 => (-300.0, 2.0),
-            2 => (-150.0, 0.0),
-            3 => (-200.0, 0.0),
-            4 => (-100.0, 0.0),
-            5 => (-1.0, -20.0),
-            6 => (-1.0, -4.0),
-            7 | 8 | 24 => (-1.0, -6.0),
-            9 | 12 => (-700.0, -16.0),
-            11 => (-200.0, 0.0),
-            14 | 15 => (-80.0, -7.0),
-            16 => (-200.0, 10.0),
-            17..=20 => (-60.0, -1.5),
-            21 => (-200.0, -1.5),
-            _ => (0.0, 0.0),
-        };
+        let (life, size) = CAST_LAYERS
+            .get(usize::from(self.style))
+            .copied()
+            .unwrap_or_default();
         Layer {
             life,
             size,
@@ -16998,92 +17414,20 @@ impl CastSight {
         }
     }
 
-    /// Its block, its interval at the detail 2 over its clock's rate.
+    /// Its block ([`CAST_BLOCKS`]), its interval at the detail 2 over its clock's rate.
     fn block(&self) -> Option<Block> {
-        let turn = spread(std::f32::consts::PI, std::f32::consts::PI);
-        let (buoyancy, size, angle, velocity, place, interval) = match self.style {
-            0 | 1 => (
-                spread(0.0, 0.0),
-                spread(8.0, 0.0),
-                spread(0.0, 0.0),
-                5.0,
-                2.0,
-                0.02,
-            ),
-            2 | 3 => (
-                spread(-10.0, 0.0),
-                spread(4.0, 0.0),
-                spread(0.0, 0.0),
-                0.0,
-                2.0,
-                0.005,
-            ),
-            4 => (
-                spread(0.0, 0.0),
-                spread(2.5, 0.0),
-                spread(0.0, 0.0),
-                0.0,
-                0.0,
-                0.015,
-            ),
-            5 => (
-                spread(0.0, 0.0),
-                spread(8.0, 5.0),
-                spread(0.0, 0.0),
-                0.0,
-                4.0,
-                0.02,
-            ),
-            6 => (
-                spread(-15.0, 2.0),
-                spread(7.0, 5.0),
-                spread(0.0, 0.0),
-                0.0,
-                3.0,
-                0.035,
-            ),
-            7 => (
-                spread(0.0, 0.0),
-                spread(10.0, 5.0),
-                spread(0.0, 0.0),
-                0.0,
-                3.0,
-                0.1,
-            ),
-            8 | 24 => (
-                spread(-30.0, 10.0),
-                spread(6.0, 2.0),
-                spread(0.0, 0.0),
-                0.0,
-                2.0,
-                0.025,
-            ),
-            9 | 12 => (
-                spread(0.0, 0.0),
-                spread(10.0, 0.0),
-                spread(0.0, 0.0),
-                0.0,
-                1.0,
-                0.045,
-            ),
-            11 => (spread(0.0, 0.0), spread(10.0, 0.0), turn, 0.0, 3.0, 0.0666),
-            14 => (spread(0.0, 0.0), spread(10.0, 3.0), turn, 0.0, 0.0, 0.01),
-            15 => (spread(0.0, 0.0), spread(7.0, 2.0), turn, 0.0, 0.0, 0.01),
-            16 => (
-                spread(0.0, 0.0),
-                spread(8.0, 0.0),
-                spread(0.0, 0.0),
-                0.0,
-                0.0,
-                0.017,
-            ),
-            17..=20 => (spread(-10.0, 2.0), spread(4.0, 2.0), turn, 0.0, 0.0, 0.01),
-            21 => (spread(0.0, 0.0), spread(4.0, 2.0), turn, 0.0, 0.0, 0.01),
-            _ => return None,
+        let (buoyancy, size, turned, velocity, place, interval) = CAST_BLOCKS
+            .get(usize::from(self.style))
+            .copied()
+            .flatten()?;
+        let angle = if turned {
+            spread(std::f32::consts::PI, std::f32::consts::PI)
+        } else {
+            spread(0.0, 0.0)
         };
         Some(Block {
-            buoyancy,
-            size,
+            buoyancy: spread(buoyancy.0, buoyancy.1),
+            size: spread(size.0, size.1),
             angle,
             velocity: spread([0.0; 3], [velocity; 3]),
             offset: spread([0.0; 3], [place; 3]),
@@ -17092,7 +17436,9 @@ impl CastSight {
         })
     }
 
-    /// Its ramp, by its style.
+    /// Its ramp, by its style: the styles 0 to 4's built entry by entry ([`cast_dim`]), 11's,
+    /// 14's and 15's of their keys ([`CAST_SPARKS_RAMPS`]), 16's ([`CAST_PUFFS_RAMP`]), 17 to
+    /// 21's through their colour ([`CAST_TINTS`], [`CAST_TINTED_KEYS`]), and white for the rest.
     pub fn ramp(&self) -> Ramp {
         let entry = |f: fn(f32) -> [f32; 3]| {
             Ramp(std::array::from_fn(|i| {
@@ -17101,104 +17447,49 @@ impl CastSight {
                 [r / 255.0, g / 255.0, b / 255.0, 1.0]
             }))
         };
-        let keys = |start: [f32; 3], rest: &[([f32; 3], u16)]| {
-            let [r, g, b] = start;
-            let keys: Vec<([f32; 4], u16)> = rest
-                .iter()
-                .map(|&([r, g, b], n)| ([r, g, b, 1.0], n))
-                .collect();
-            Ramp::new([r, g, b, 1.0], &keys)
-        };
         match self.style {
-            0 => entry(|i| [i, (i / 2.0).floor(), i]),
-            1 => entry(|i| [(i / 2.0).floor(), (i / 2.0).floor(), i]),
-            2..=4 => entry(|i| [(i / 2.0).floor(), i, (i / 2.0).floor()]),
-            11 => keys(
-                [0.504, 0.996, 0.023],
-                &[
-                    ([0.414, 0.996, 0.039], 119),
-                    ([0.992, 0.676, 0.0], 15),
-                    ([0.133, 0.137, 0.094], 108),
-                    ([0.973, 0.969, 0.938], 5),
-                    ([0.992, 0.992, 0.988], 9),
-                ],
-            ),
-            14 => keys(
-                [0.996, 0.379, 0.008],
-                &[
-                    ([0.992, 0.516, 0.301], 76),
-                    ([0.656, 0.387, 0.266], 66),
-                    ([0.219, 0.215, 0.219], 114),
-                ],
-            ),
-            15 => keys(
-                [0.008, 0.996, 0.379],
-                &[
-                    ([0.301, 0.992, 0.516], 76),
-                    ([0.266, 0.656, 0.387], 66),
-                    ([0.219, 0.215, 0.219], 114),
-                ],
-            ),
-            16 => Ramp::new(
-                [0.0, 0.0, 0.0, 0.996],
-                &[([0.0, 0.0, 0.0, 0.996], 80), ([0.0; 4], 176)],
-            ),
+            0 => entry(|i| [i, cast_dim(i), i]),
+            1 => entry(|i| [cast_dim(i), cast_dim(i), i]),
+            2..=4 => entry(|i| [cast_dim(i), i, cast_dim(i)]),
+            11 => ramp_256(CAST_SPARKS_RAMPS[0]),
+            14 => ramp_256(CAST_SPARKS_RAMPS[1]),
+            15 => ramp_256(CAST_SPARKS_RAMPS[2]),
+            16 => {
+                let (start, keys) = CAST_PUFFS_RAMP;
+                Ramp::new(start, &keys)
+            }
             17..=21 => {
-                let [r, g, b] = self.tint();
-                Ramp::new(
-                    [0.0, 0.0, 0.0, 1.0],
-                    &[
-                        ([r, g, b, 1.0], 10),
-                        ([r, g, b, 1.0], 150),
-                        ([0.0, 0.0, 0.0, 1.0], 96),
-                    ],
-                )
+                let tint = CAST_TINTS[usize::from(self.style - 17)];
+                let [rise, hold, fall] = CAST_TINTED_KEYS;
+                ramp_256(([0; 3], &[(tint, rise), (tint, hold), ([0; 3], fall)]))
             }
             _ => Ramp::new([1.0; 4], &[([1.0; 4], 256)]),
         }
     }
 
-    /// The styles 17 to 21's colour.
-    fn tint(&self) -> [f32; 3] {
-        match self.style {
-            17 => [0.195, 0.977, 0.195],
-            18 => [0.996, 0.430, 0.195],
-            20 => [0.781, 0.781, 0.781],
-            _ => [0.547, 0.547, 0.625],
-        }
-    }
-
     /// The styles 5 to 8 and 24's own colour and its spread, of 1, about which each particle's
-    /// colour is rolled as it is made, each channel apart ([`rolled_colour`]).
+    /// colour is rolled as it is made, each channel apart ([`CAST_OWN`], [`rolled_colour`]).
     fn own(&self) -> Option<([f32; 3], [f32; 3])> {
         let of = |rgb: [u8; 3]| rgb.map(|c| f32::from(c) / 255.0);
-        let (base, spread) = match self.style {
-            5 => ([0x80; 3], [0x6F; 3]),
-            6 => ([0x50, 0x50, 0xE0], [0x30, 0x30, 0x0F]),
-            7 => ([0x50; 3], [0x30; 3]),
-            8 | 24 => ([0x50, 0x50, 0x80], [0x10, 0x10, 0x30]),
-            _ => return None,
-        };
+        let (base, spread) = CAST_OWN.get(usize::from(self.style)).copied().flatten()?;
         Some((of(base), of(spread)))
     }
 
     /// A particle's colour by its style: the styles 5 to 8 and 24's own, rolled as it was made
-    /// ([`CastSight::own`]), the styles 9 and 12's fixed, else its ramp's at its life.
+    /// ([`CastSight::own`]), the styles 9 and 12's fixed ([`CAST_FIREBALL`],
+    /// [`CAST_UNDEAD_FIREBALL`]), else its ramp's at its life.
     pub fn colour(&self, particle: &Particle, ramp: &Ramp) -> [f32; 4] {
         if self.own().is_some() {
             let [r, g, b] = particle.colour;
             return [r, g, b, particle.life / 255.0];
         }
-        match self.style {
-            9 => [1.0, 175.0 / 255.0, 47.0 / 255.0, particle.life / 255.0],
-            12 => [
-                143.0 / 255.0,
-                252.0 / 255.0,
-                244.0 / 255.0,
-                particle.life / 255.0,
-            ],
-            _ => ramp.at(particle.life),
-        }
+        let fixed = match self.style {
+            9 => CAST_FIREBALL,
+            12 => CAST_UNDEAD_FIREBALL,
+            _ => return ramp.at(particle.life),
+        };
+        let [_, r, g, b] = fixed.to_be_bytes().map(|v| f32::from(v) / 255.0);
+        [r, g, b, particle.life / 255.0]
     }
 
     /// A run of `dt` seconds (its clock on the clip's rate): from its first time its particles age,
@@ -17231,40 +17522,27 @@ impl CastSight {
         self.out = true;
     }
 
-    /// The style of its glow, where it has one: 7 of the styles 10 and 13, 8 of 17 to 21.
+    /// The style of its glow, where it has one ([`CAST_GLOWS`]).
     pub fn glow_style(&self) -> Option<u8> {
-        match self.style {
-            10 | 13 => Some(7),
-            17..=21 => Some(8),
-            _ => None,
-        }
+        let (style, _, _) = CAST_GLOWS.get(usize::from(self.style)).copied().flatten()?;
+        Some(style)
     }
 
-    /// Its glow's style, its half side and its colour, while it shows (`0x762E10`): the styles 10
-    /// and 13 a glow of the style 7 of 35 and 40, green and blue, 17 to 21 a flare of the style 8
-    /// of 15 in its colour, each `S·sin(π·(t − A)/(B − A))`.
+    /// Its glow's style, its half side and its colour, while it shows (`0x762E10`,
+    /// [`CAST_GLOWS`]): its most half side times `sin(π·(t − A)/(B − A))`, `A` and `B` its times.
     pub fn glow(&self) -> Option<(u8, f32, [f32; 4])> {
         let (first, second) = self.times();
         if self.clock <= first || self.clock >= second {
             return None;
         }
+        let (style, half, colour) = CAST_GLOWS.get(usize::from(self.style)).copied().flatten()?;
         let swell = (std::f32::consts::PI * (self.clock - first) / (second - first)).sin();
-        let argb = |c: u32| {
-            let [_, r, g, b] = c.to_be_bytes().map(|v| f32::from(v) / 255.0);
-            [r, g, b, 1.0]
-        };
-        match self.style {
-            10 => Some((7, 35.0 * swell, argb(0xFF80_FF80))),
-            13 => Some((7, 40.0 * swell, argb(0xFF40_40FF))),
-            17 => Some((8, 15.0 * swell, argb(0xFF14_FF14))),
-            18 => Some((8, 15.0 * swell, argb(0xFFFF_8014))),
-            19..=21 => Some((8, 15.0 * swell, argb(0xFF90_90A0))),
-            _ => None,
-        }
+        let [_, r, g, b] = colour.to_be_bytes().map(|v| f32::from(v) / 255.0);
+        Some((style, half * swell, [r, g, b, 1.0]))
     }
 
-    /// The style 22's two twirls on the ground while it shows: their half sides `80·(1 − f²)` and
-    /// `70·(1 − f²)`, `f = (t − 1.8)/8.2`, turned by `−1.7·t` and `−1.3·t`, in `0xFF804122`.
+    /// The style 22's two twirls on the ground while it shows ([`CAST_TWIRLS`]): their half sides
+    /// times `1 − f²`, `f` its clock's share of its times, and their turns by its clock.
     pub fn twirls(&self) -> Option<[(f32, f32); 2]> {
         let (first, second) = self.times();
         if self.style != 22 || self.clock <= first || self.clock >= second {
@@ -17272,10 +17550,7 @@ impl CastSight {
         }
         let f = (self.clock - first) / (second - first);
         let shrink = 1.0 - f * f;
-        Some([
-            (80.0 * shrink, -1.7 * self.clock),
-            (70.0 * shrink, -1.3 * self.clock),
-        ])
+        Some(CAST_TWIRLS.map(|(half, turn)| (half * shrink, turn * self.clock)))
     }
 
     /// Whether it ended: past its second time, and no particle alive.
@@ -17437,8 +17712,12 @@ pub const LAVA_FRAMES: u8 = 50;
 pub const DEMON_FIRE_RAYS: &str = "PARTICLE_LINE01";
 const DEMON_FIRE_COUNT: usize = 500;
 /// How high over its point the demon fire's ball hangs but for its wobble, in the models' units
-/// ([`DemonFire::centre`]).
+/// ([`DemonFire::centre`]; the float at `0x890EA8`, read at the head of its draw `0x7B2DF0`,
+/// `0x7B2E02`–`0x7B2E1E`).
 pub const DEMON_FIRE_HEIGHT: f32 = 45.0;
+/// The ball's wobble about that height: its swing and its rate in radians a second (the floats
+/// at `0x890768` and `0x898C38`, read there).
+const DEMON_FIRE_WOBBLE: (f32, f32) = (3.0, 1.17);
 
 /// The name of the lava's frame `frame`, 0 to 49.
 pub fn lava_frame_name(frame: u8) -> String {
@@ -17523,12 +17802,14 @@ impl DemonFire {
         }
     }
 
-    /// Its ball's centre over its point, in the models' frame (`+0x250C`).
+    /// Its ball's centre over its point, in the models' frame (`+0x250C`): [`DEMON_FIRE_HEIGHT`]
+    /// and its wobble ([`DEMON_FIRE_WOBBLE`]).
     pub fn centre(&self) -> [f32; 3] {
+        let (swing, rate) = DEMON_FIRE_WOBBLE;
         [
             0.0,
             0.0,
-            DEMON_FIRE_HEIGHT + 3.0 * (1.17 * self.system.clock).sin(),
+            DEMON_FIRE_HEIGHT + swing * (rate * self.system.clock).sin(),
         ]
     }
 

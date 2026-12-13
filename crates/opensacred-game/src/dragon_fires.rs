@@ -21,6 +21,9 @@ use crate::{bolt_looks, daynight, iso};
 
 /// The bone the breath keeps to (the FX event `0x4C`'s bone 20).
 const HEAD: [&str; 1] = [crate::making::HEAD];
+/// The rate's factor of the breath's two sounds, the sample's own rate (`playSFX`'s third
+/// argument at `0x4E3DB9`, and again from the breath's start; [`breathe`]).
+const SOUND_RATE: f32 = 0.5;
 
 /// The fires' dice: the breaths' first fires on the ground and the flames.
 #[derive(Resource)]
@@ -208,7 +211,7 @@ pub fn breathe(
         sounds.write(Play {
             sound: Of::Id(opensacred_rules::casts::FLAME_BREATH),
             at: Some(dragon),
-            rate: (0.5, Roll::None),
+            rate: (SOUND_RATE, Roll::None),
         });
     }
 }

@@ -11,16 +11,25 @@ use crate::minds::Spot;
 /// How far the breath flies at most, of the effects' frame (`cParticleSystem_walloffire`).
 pub const MOST: f32 = 650.0;
 
-/// The breath's speed at its time `t` in seconds, of the effects' frame: `150·(1 − t/10)`, not
-/// below 0.
+/// The breath's speed at its start, of the effects' frame a second (its start's `+0x98`,
+/// `0x7AE630`).
+const START_SPEED: f32 = 150.0;
+/// The seconds of the breath's hop, over which its speed and its height fall to 0 (the handler's
+/// case `0x87`, its `+0x84` at `0x5A566F`; docs/re/effects.md, "The breath (1006)").
+const HOP_SECONDS: f32 = 10.0;
+/// The rate of the breath's bounces, in radians a second (its `+0xB0`, `0x5A5689`).
+pub const HOP_RATE: f32 = 3.0;
+
+/// The breath's speed at its time `t` in seconds, of the effects' frame: [`START_SPEED`] falling
+/// to 0 over [`HOP_SECONDS`], not below 0.
 pub fn speed(t: f32) -> f32 {
-    (150.0 * (1.0 - t / 10.0)).max(0.0)
+    (START_SPEED * (1.0 - t / HOP_SECONDS)).max(0.0)
 }
 
 /// How high over the ground the breath bounces at its time `t`, its start `rise` over the ground:
-/// `(1 − t/10)·rise·|cos 3t|`.
+/// `rise` falling to 0 over [`HOP_SECONDS`], times `|cos ωt|`, `ω` [`HOP_RATE`].
 pub fn height(t: f32, rise: f32) -> f32 {
-    ((1.0 - t / 10.0) * rise * (3.0 * t).cos().abs()).max(0.0)
+    ((1.0 - t / HOP_SECONDS) * rise * (HOP_RATE * t).cos().abs()).max(0.0)
 }
 
 /// How often the breath, stopped, asks for its wall's pair of fires, in seconds (`+0x20B0`;

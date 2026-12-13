@@ -3658,7 +3658,7 @@ fn killed(
             factor: 1.0,
         });
         // Its sign at the corpse, of the dead type's size (`doom_signs`).
-        let size = size.map_or(50.0, |size| size.0);
+        let size = size.map_or(opensacred_rules::arrows::SIZE, |size| size.0);
         crate::doom_signs::show(&mut commands, at.translation(), size);
     }
     let tentacles = effects

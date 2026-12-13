@@ -987,7 +987,8 @@ enum Hand {
 }
 
 impl Hand {
-    /// The hand of the equipment's slot `slot`: 12 the left, 13 the right (`0x556F50`).
+    /// The hand of the equipment's slot `slot`: [`equipment::LEFT_HAND`] the left,
+    /// [`equipment::RIGHT_HAND`] the right.
     fn of_slot(slot: u8) -> Option<Self> {
         match slot {
             equipment::LEFT_HAND => Some(Self::Left),
@@ -9315,8 +9316,7 @@ fn category(item: &Item) -> u8 {
 pub struct Wielded(Hand);
 
 impl Wielded {
-    /// Its hand's half of a weapon set, 0 the left and 1 the right, and its equipment's slot, 12
-    /// and 13 (`0x556F50`).
+    /// Its hand's half of a weapon set, 0 the left and 1 the right (`0x556F50`).
     pub(crate) fn half(&self) -> usize {
         match self.0 {
             Hand::Left => 0,
@@ -9324,10 +9324,12 @@ impl Wielded {
         }
     }
 
+    /// Its hand's slot of its holder's equipment ([`equipment::LEFT_HAND`],
+    /// [`equipment::RIGHT_HAND`]).
     pub(crate) fn slot(&self) -> u8 {
         match self.0 {
-            Hand::Left => 12,
-            Hand::Right => 13,
+            Hand::Left => equipment::LEFT_HAND,
+            Hand::Right => equipment::RIGHT_HAND,
         }
     }
 }

@@ -5175,6 +5175,18 @@ fn a_stargate_grows_ripples_and_changes_its_picture() {
         [1, 4, 8, 11, 14, 15, 15, 15, 15, 15]
     );
     assert!((0..20).all(|i| Stargate::mask(i, 0) == 0));
+    // Its round ends: 5 rows beyond either end of its spine, by the distance from that end.
+    let round = [
+        0, 0, 3, 5, 8, 10, 12, 14, 15, 15, 15, 15, 14, 12, 10, 8, 5, 3, 0, 0,
+    ];
+    assert_eq!(
+        (0..20).map(|i| Stargate::mask(i, 5)).collect::<Vec<_>>(),
+        round
+    );
+    assert_eq!(
+        (0..20).map(|i| Stargate::mask(i, 29)).collect::<Vec<_>>(),
+        round
+    );
     assert_eq!(Stargate::triangles().len(), 3762);
     let window = gate.window();
     assert_eq!(window.len(), 680);
@@ -5205,6 +5217,92 @@ fn a_stargate_grows_ripples_and_changes_its_picture() {
             .iter()
             .all(|c| { ((c[0] / 125.0).powi(2) + (c[2] / 220.0).powi(2) - 1.0).abs() < 1e-4 })
     );
+    // Its ripples run out by 5 a second: a corner's height `5·cos(2r − t)` at the phase 0.5.
+    let mut rippled = Stargate::new(&mut dice);
+    rippled.update(0.1, &mut dice);
+    // Grown by a half a second, a twentieth so far.
+    let grown = (0.05 * std::f32::consts::FRAC_PI_2).sin();
+    assert!(
+        (rippled.scale() - grown).abs() < 1e-6,
+        "{}",
+        rippled.scale()
+    );
+    let r = 9.5_f32.hypot(17.0);
+    let corner = rippled.window()[0].place;
+    assert!(
+        (corner[1] - 5.0 * (2.0 * r - 0.5).cos()).abs() < 1e-4,
+        "{corner:?}"
+    );
+    assert_eq!([corner[0], corner[2]], [-60.0, -102.0]);
+    let window = rippled.window();
+    let last = window[window.len() - 1].place;
+    let r = 9.5_f32.hypot(16.0);
+    assert!(
+        (last[1] - 5.0 * (2.0 * r - 0.5).cos()).abs() < 1e-4,
+        "{last:?}"
+    );
+    assert_eq!([last[0], last[2]], [54.0, 96.0]);
+    // Its texture over 33 steps either way, its rows from the texture's top.
+    assert_eq!(window[window.len() - 1].uv, [19.0 / 33.0, 0.0]);
+    assert_eq!(
+        window[usize::from(17 * STARGATE_COLUMNS + 9)].uv,
+        [9.0 / 33.0, 1.0 - 17.0 / 33.0]
+    );
+    // Half a step from the ripples' centre, where the phase stands, the window lies flat and its
+    // shading is the light's height over it: 213 of 255.
+    let flat = window[usize::from(17 * STARGATE_COLUMNS + 9)].colours[0];
+    assert_eq!(flat[..3], [213.0 / 255.0; 3]);
+    // Its alpha the shown picture's level times its fade, whole at the middle; 14 of 15 fades
+    // four columns in.
+    assert_eq!(flat[3], 1.0);
+    let edge = window[usize::from(17 * STARGATE_COLUMNS + 4)].colours[0][3];
+    assert_eq!(edge, 238.0 / 255.0);
+    // Its next picture fades in only past 3 s of its clock, the shown out past 4, and the next is
+    // shown past 5, its clock begun anew.
+    let mut waiting = Stargate::new(&mut dice);
+    let states: Vec<(f32, u8, [u8; 2])> = (0..11)
+        .map(|_| {
+            waiting.update(0.5, &mut dice);
+            (waiting.clock, waiting.state, waiting.levels)
+        })
+        .collect();
+    let clocks = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 0.0];
+    let staged = [0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 0];
+    let mut levels = [[15, 0]; 11];
+    levels[7..10].copy_from_slice(&[[15, 15], [15, 15], [0, 15]]);
+    let expected: Vec<(f32, u8, [u8; 2])> =
+        (0..11).map(|k| (clocks[k], staged[k], levels[k])).collect();
+    assert_eq!(states, expected);
+    // Its whirls turn slowly while it is small, at its growth of a tenth too.
+    let mut whirled = Stargate::new(&mut dice);
+    whirled.update(0.2, &mut dice);
+    let quarter = std::f32::consts::FRAC_PI_4;
+    let turned = [0.3, 0.4].map(|rate: f32| quarter + rate * 0.1 * 0.2);
+    assert!(
+        (0..2).all(|k| (whirled.turns[k] - turned[k]).abs() < 1e-6),
+        "{:?}",
+        whirled.turns
+    );
+    // Past it, by their rates over its growth: at 0.2, five times their rates.
+    let before = whirled.turns;
+    whirled.update(0.2, &mut dice);
+    let turned = [0.3, 0.4].map(|rate: f32| rate * 5.0 * 0.2);
+    assert!((0..2).all(|k| (whirled.turns[k] - before[k] - turned[k]).abs() < 1e-5));
+    // A frame longer than a second runs nothing; one of a second runs.
+    let mut stalled = Stargate::new(&mut dice);
+    stalled.update(1.5, &mut dice);
+    assert_eq!(stalled.scale(), 0.0);
+    stalled.update(1.0, &mut dice);
+    assert!(stalled.scale() > 0.0);
+    // Its pictures rolled among all its slots.
+    let rolled: std::collections::BTreeSet<usize> = (0..200)
+        .flat_map(|_| Stargate::new(&mut dice).pictures)
+        .collect();
+    assert_eq!(rolled, (0..STARGATE_SLOTS).collect());
+    // Its window's light a unit way, (2, −2, 1)/3.
+    let [x, y, z] = STARGATE_SHADE;
+    assert!((x * x + y * y + z * z - 1.0).abs() < 1e-6);
+    assert!((x + y).abs() < 1e-6 && (x - 2.0 * z).abs() < 1e-6 && z > 0.0);
 }
 
 #[test]
@@ -5242,6 +5340,15 @@ fn the_daemons_form_whirls_its_comets_and_grows_its_crest() {
     let (half, turn, colour) = look.square(3);
     assert!((13.0..=26.0).contains(&half) && turn == 0.0);
     assert!(colour[0] >= 0.2 && colour[0] <= 0.8);
+    // A square's half side `13·g·(1.5 + 0.5·sin(t + 0.8k))`, its share of the light's colour
+    // `0.2 + 0.3·(1 + sin(2.4t + 1.5k))`, its turn its place from the fan's middle over 17.
+    let t = look.clock;
+    let (half, turn, colour) = look.square(5);
+    let pulse = 1.5 + 0.5 * (t + 0.8 * 5.0).sin();
+    assert!((half - 13.0 * pulse).abs() < 1e-3, "{half}");
+    let share = 0.2 + 0.3 * (1.0 + (2.4 * t + 1.5 * 5.0).sin());
+    assert!((colour[0] - share).abs() < 1e-5 && (colour[1] - 0.7 * share).abs() < 1e-5);
+    assert!((turn - 2.0 / 17.0).abs() < 1e-6);
     // Each ring's points within its radii, its head turning at A·π a second.
     for r in 0..3 {
         for p in look.ring(r) {
@@ -5263,6 +5370,12 @@ fn the_daemons_form_whirls_its_comets_and_grows_its_crest() {
         .sum::<f32>()
         .sqrt();
     assert!((width - 6.0).abs() < 1e-3);
+    // Across the way to the next point and the line of sight (0, −2, −1): their cross product.
+    let points = look.ring(1);
+    let d: [f32; 3] = std::array::from_fn(|j| points[5][j] - points[4][j]);
+    let n = [2.0 * d[2] - d[1], d[0], -2.0 * d[0]];
+    let length = n.iter().map(|v| v * v).sum::<f32>().sqrt();
+    assert!((0..3).all(|j| (a[j] - b[j] - 6.0 * n[j] / length).abs() < 1e-3));
     assert!(!look.done());
     look.update(43.0);
     assert!(look.done());
@@ -5439,6 +5552,188 @@ fn a_cast_sights_particles_take_their_styles_colours() {
 }
 
 #[test]
+fn a_cast_sights_ramps_are_their_styles_keys_in_256ths() {
+    let ramp = |style: u8| CastSight::new(style, 1.0).ramp().0;
+    let whole = |[r, g, b]: [u16; 3]| {
+        let [r, g, b] = [r, g, b].map(|c| f32::from(c) / 256.0);
+        [r, g, b, 1.0]
+    };
+    let keyed = |start: [u16; 3], keys: &[([u16; 3], u16)]| {
+        let keys: Vec<_> = keys.iter().map(|&(c, n)| (whole(c), n)).collect();
+        Ramp::new(whole(start), &keys).0
+    };
+    // 11: green to orange to black to white, its alphas of no part in its draw.
+    let sparks = [
+        ([106, 255, 10], 119),
+        ([254, 173, 0], 15),
+        ([34, 35, 24], 108),
+        ([249, 248, 240], 5),
+        ([254, 254, 253], 9),
+    ];
+    assert_eq!(ramp(11), keyed([129, 255, 6], &sparks));
+    // 14 orange and 15 green, the one's channels turned the other's, 15's last key (56, 56, 55).
+    let orange = [
+        ([254, 132, 77], 76),
+        ([168, 99, 68], 66),
+        ([56, 55, 56], 114),
+    ];
+    assert_eq!(ramp(14), keyed([255, 97, 2], &orange));
+    let green = [
+        ([77, 254, 132], 76),
+        ([68, 168, 99], 66),
+        ([56, 56, 55], 114),
+    ];
+    assert_eq!(ramp(15), keyed([2, 255, 97], &green));
+    // 16: black at the alpha 0.996 over 80 entries, then to transparent.
+    let black = [0.0, 0.0, 0.0, 0.996];
+    let puffs = Ramp::new(black, &[(black, 80), ([0.0; 4], 176)]);
+    assert_eq!(ramp(16), puffs.0);
+    // 17 to 21: from black through their colour over 10 entries, held over 150, to black over 96.
+    let tints = [
+        (17, [50, 250, 50]),
+        (18, [255, 110, 50]),
+        (19, [140, 140, 160]),
+        (20, [200, 200, 200]),
+        (21, [140, 140, 160]),
+    ];
+    for (style, tint) in tints {
+        let keys = [(tint, 10), (tint, 150), ([0; 3], 96)];
+        assert_eq!(ramp(style), keyed([0; 3], &keys), "style {style}");
+    }
+    // 0 to 4 entry by entry, their dim channels ⌊128·i/256⌋, of 255.
+    for i in [0_u8, 1, 2, 3, 100, 255] {
+        let full = f32::from(i) / 255.0;
+        let dim = (f32::from(i) / 2.0).floor() / 255.0;
+        let entry = usize::from(i);
+        assert_eq!(ramp(0)[entry], [full, dim, full, 1.0]);
+        assert_eq!(ramp(1)[entry], [dim, dim, full, 1.0]);
+        for style in 2..=4 {
+            assert_eq!(ramp(style)[entry], [dim, full, dim, 1.0], "style {style}");
+        }
+    }
+    // The rest white.
+    assert_eq!(ramp(9), [[1.0; 4]; 256]);
+}
+
+#[test]
+fn a_cast_sights_layers_blocks_glows_and_twirls_are_their_styles() {
+    // Each style's particles' life and size a second.
+    let layers: Vec<(f32, f32)> = (0..25)
+        .map(|style| {
+            let layer = CastSight::new(style, 1.0).layer();
+            (layer.life, layer.size)
+        })
+        .collect();
+    let mut expected = vec![
+        (-300.0, 2.0),
+        (-300.0, 2.0),
+        (-150.0, 0.0),
+        (-200.0, 0.0),
+        (-100.0, 0.0),
+        (-1.0, -20.0),
+        (-1.0, -4.0),
+        (-1.0, -6.0),
+        (-1.0, -6.0),
+        (-700.0, -16.0),
+        (0.0, 0.0),
+        (-200.0, 0.0),
+        (-700.0, -16.0),
+        (0.0, 0.0),
+        (-80.0, -7.0),
+        (-80.0, -7.0),
+        (-200.0, 10.0),
+    ];
+    expected.extend([(-60.0, -1.5); 4]);
+    expected.extend([(-200.0, -1.5), (0.0, 0.0), (0.0, 0.0), (-1.0, -6.0)]);
+    assert_eq!(layers, expected);
+    // Their buoyancy and its spread, none for the styles that make no particle.
+    let buoyancies: Vec<Option<(f32, f32)>> = (0..25)
+        .map(|style| {
+            let block = CastSight::new(style, 1.0).block()?;
+            Some((block.buoyancy.value, block.buoyancy.spread))
+        })
+        .collect();
+    let still = Some((0.0, 0.0));
+    let mut expected = vec![
+        still,
+        still,
+        Some((-10.0, 0.0)),
+        Some((-10.0, 0.0)),
+        still,
+        still,
+    ];
+    expected.extend([
+        Some((-15.0, 2.0)),
+        still,
+        Some((-30.0, 10.0)),
+        still,
+        None,
+        still,
+    ]);
+    expected.extend([still, None, still, still, still]);
+    expected.extend([Some((-10.0, 2.0)); 4]);
+    expected.extend([still, None, None, Some((-30.0, 10.0))]);
+    assert_eq!(buoyancies, expected);
+    // Its whole block: the style 0's drifting particles and the style 11's turned sparks, their
+    // intervals over the clock's rate.
+    let block = |style: u8| CastSight::new(style, 2.0).block();
+    let drifting = Block {
+        buoyancy: spread(0.0, 0.0),
+        size: spread(8.0, 0.0),
+        angle: spread(0.0, 0.0),
+        velocity: spread([0.0; 3], [5.0; 3]),
+        offset: spread([0.0; 3], [2.0; 3]),
+        interval: 0.02 / 2.0,
+        ..Block::default()
+    };
+    assert_eq!(block(0), Some(drifting));
+    let pi = std::f32::consts::PI;
+    let turned = Block {
+        buoyancy: spread(0.0, 0.0),
+        size: spread(10.0, 0.0),
+        angle: spread(pi, pi),
+        velocity: spread([0.0; 3], [0.0; 3]),
+        offset: spread([0.0; 3], [3.0; 3]),
+        interval: 0.0666 / 2.0,
+        ..Block::default()
+    };
+    assert_eq!(block(11), Some(turned));
+    // Their glows' styles: 7 of the styles 10 and 13, 8 of 17 to 21, none of the rest.
+    let glows: Vec<Option<u8>> = (0..25)
+        .map(|style| CastSight::new(style, 1.0).glow_style())
+        .collect();
+    let mut expected = vec![None; 25];
+    expected[10] = Some(7);
+    expected[13] = Some(7);
+    expected[17..=21].fill(Some(8));
+    assert_eq!(glows, expected);
+    // The style 13's blue glow at its middle its most half side, a sixth of its times in a half
+    // of it.
+    let mut blue = CastSight::new(13, 1.0);
+    let (first, second) = blue.times();
+    blue.clock = (first + second) / 2.0;
+    let blue_glow = [0x40, 0x40, 0xFF].map(|c: u8| f32::from(c) / 255.0);
+    let [r, g, b] = blue_glow;
+    assert_eq!(blue.glow(), Some((7, 40.0, [r, g, b, 1.0])));
+    blue.clock = first + (second - first) / 6.0;
+    let (_, half, _) = blue.glow().unwrap_or_default();
+    assert!((half - 20.0).abs() < 1e-3, "{half}");
+    // The style 22's twirls turn backwards, by −1.7 and −1.3 a second of its clock; their half
+    // sides 80 and 70 times `1 − f²`, at the middle of its times three quarters of them.
+    let mut twirl = CastSight::new(22, 1.0);
+    let (first, second) = twirl.times();
+    twirl.clock = (first + second) / 2.0;
+    let turns = twirl.twirls().map(|t| t.map(|(_, turn)| turn));
+    assert_eq!(turns, Some([-1.7 * twirl.clock, -1.3 * twirl.clock]));
+    let halves = twirl.twirls().map(|t| t.map(|(half, _)| half));
+    let [a, b] = halves.unwrap_or_default();
+    assert!(
+        (a - 60.0).abs() < 1e-4 && (b - 52.5).abs() < 1e-4,
+        "{halves:?}"
+    );
+}
+
+#[test]
 fn the_raising_fades_in_a_third_of_a_second_and_out_in_a_second_and_a_third() {
     let mut raising = Raising::default();
     let (dt, mut lived, mut brightest) = (0.001, 0.0, 0.0_f32);
@@ -5593,6 +5888,87 @@ fn the_gladiators_sights_last_as_the_originals() {
     assert!((lived - (2.6 + 0.6375)).abs() < 0.06, "{lived}");
     assert!((12..=14).contains(&most), "{most}");
     assert!(GladSight::new(1013).is_none());
+}
+
+#[test]
+fn the_hand_of_gods_sparks_grow_by_its_clock_about_the_bone() {
+    let mut dice = Rng::of(7, 3, 3);
+    let mut sight = GladSight::new(1012).unwrap();
+    let (dt, mut t) = (0.01, 0.0);
+    while t < 2.0 {
+        sight.update(dt, ([0.0; 3], [0.0; 3]), &mut dice);
+        t += dt;
+    }
+    let sparks = &sight.system.particles;
+    assert!(sparks.len() > 5);
+    // Each spark of the size `2 + 3.5·c` at the clock `c` of its birth, the newest's near 2.0.
+    let newest = sparks.iter().map(|p| p.size).fold(0.0_f32, f32::max);
+    assert!((newest - (2.0 + 3.5 * t)).abs() < 0.2, "{newest}");
+    // Each within 5 of the bone along each axis, spread about it.
+    assert!(
+        sparks
+            .iter()
+            .all(|p| p.place.iter().all(|x| x.abs() <= 5.0))
+    );
+    assert!(sparks.iter().any(|p| p.place.iter().any(|x| x.abs() > 2.0)));
+    // Its glow swells by 7 a second of its clock, no star.
+    let (half, star) = sight.glow().unwrap_or_default();
+    assert!(
+        (half - 7.0 * sight.system.clock).abs() < 1e-4 && !star,
+        "{half}"
+    );
+    assert!(half > 13.0);
+}
+
+#[test]
+fn the_awes_next_aura_starts_once_a_timer_falls_below_its_mark() {
+    let mut dice = Rng::of(7, 3, 4);
+    let mut awe = GladSight::new(1014).unwrap();
+    let still = ([0.0; 3], [0.0; 3]);
+    // A frame of 0.075 s brings the first timer exactly to the mark, which starts none yet.
+    assert_eq!(AWE_TIMER - AWE_FALL * 0.075, AWE_NEXT);
+    awe.update(0.075, still, &mut dice);
+    assert_eq!(awe.auras().len(), 1);
+    // The next frame takes it below, and the second aura starts, 20 larger than the first's 30.
+    awe.update(0.075, still, &mut dice);
+    let halves: Vec<f32> = awe.auras().iter().map(|&(half, _, _)| half).collect();
+    assert_eq!(halves, [30.0, 50.0]);
+    assert_eq!(awe.glow(), None);
+}
+
+#[test]
+fn the_heroisms_sparks_are_drawn_back_to_the_bone() {
+    let mut dice = Rng::of(7, 3, 2);
+    let mut sight = GladSight::new(1015).unwrap();
+    let (dt, mut t) = (0.005, 0.0);
+    // No glow before its burst; at it the star, and its sparks of 3.5 flying out at up to 100
+    // along each axis.
+    while sight.system.particles.is_empty() {
+        assert_eq!(sight.glow(), None);
+        sight.update(dt, ([0.0; 3], [0.0; 3]), &mut dice);
+        t += dt;
+    }
+    assert_eq!(sight.glow(), Some((GLAD_STAR_HALF, true)));
+    let burst = &sight.system.particles;
+    assert!(burst.iter().all(|p| p.size == 3.5));
+    let flying = |p: &Particle| p.velocity.iter().any(|v| v.abs() > 50.0);
+    assert!(
+        burst
+            .iter()
+            .all(|p| p.velocity.iter().all(|v| v.abs() <= 100.0))
+    );
+    assert!(burst.iter().filter(|p| flying(p)).count() > 50);
+    // Then 0.4 s of its pull toward the bone at the origin.
+    while t < HEROISM[0] + 0.4 {
+        sight.update(dt, ([0.0; 3], [0.0; 3]), &mut dice);
+        t += dt;
+    }
+    let sparks = &sight.system.particles;
+    assert_eq!(sparks.len(), 100);
+    let length = |v: [f32; 3]| v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    let near = sparks.iter().map(|p| length(p.place)).sum::<f32>() / 100.0;
+    // Unpulled, at up to 100 along each axis for 0.4 s, they would lie some 38 out on average.
+    assert!(near < 25.0, "{near}");
 }
 
 #[test]
