@@ -5,7 +5,7 @@
 //! day, 15 at night, and a smaller patch in a dungeon. And the sectors that the world map's
 //! layers follow ([`Sectors`]): those seen and those entered, and the frontier of the land walked.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -221,16 +221,29 @@ pub const NEIGHBOURS: [(i32, i32); 8] = [
     (1, 1),
 ];
 
+/// The sector of the world's default view, about which a new game's first walk runs before the
+/// walk about the hero (`sectors.keyx`'s header `+0x10`, `+0x14`, kept by `0x638160`; `0x60DB60`,
+/// `0x62A5C0`; docs/re/spawning.md, "The new game's first walk").
+pub const DEFAULT_VIEW: (u16, u16) = (33, 39);
+
 /// The sectors that the world map's layers follow (the sector's `+0x30`): seen (`0x400`), set on
 /// the sector the hero enters and its eight neighbours (`0x6263B0`), and entered (`0x20000`, and
 /// visited, `0x1000`, which the same entry sets), set on the sector it enters.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sectors {
-    seen: std::collections::BTreeSet<(u16, u16)>,
-    entered: std::collections::BTreeSet<(u16, u16)>,
+    seen: BTreeSet<(u16, u16)>,
+    entered: BTreeSet<(u16, u16)>,
 }
 
 impl Sectors {
+    /// A new game's, whose first walk has entered the sector of the world's default view
+    /// ([`DEFAULT_VIEW`]).
+    pub fn new_game() -> Self {
+        let mut sectors = Self::default();
+        sectors.enter(DEFAULT_VIEW);
+        sectors
+    }
+
     /// The hero entering the sector `sector`.
     pub fn enter(&mut self, sector: (u16, u16)) {
         self.entered.insert(sector);
@@ -247,6 +260,16 @@ impl Sectors {
     /// Whether the sector `sector` has been seen.
     pub fn seen(&self, sector: (u16, u16)) -> bool {
         self.seen.contains(&sector)
+    }
+
+    /// The areas initialised, whose people the world map and the lens show (the areas' table's
+    /// `+8` bit 0, which `0x61DED0` sets as a sector of the area first runs its `Init`): the area
+    /// of each sector seen, by `area`.
+    pub fn initialised(&self, area: impl Fn((u16, u16)) -> Option<u8>) -> BTreeSet<u8> {
+        self.seen
+            .iter()
+            .filter_map(|&sector| area(sector))
+            .collect()
     }
 
     /// Whether the sector `sector` has been entered.
@@ -341,6 +364,26 @@ mod tests {
         let frontier = sectors.frontier();
         assert!(!frontier.iter().any(|(sector, _)| *sector == (51, 39)));
         assert!(frontier.contains(&((51, 40), 1 | 1 << 1)));
+    }
+
+    #[test]
+    fn the_areas_initialised_are_those_of_the_sectors_seen() {
+        // Two areas split at the column 50, and the sectors below the row 40 of none.
+        let area = |(x, y): (u16, u16)| (y <= 40).then_some(if x < 50 { 3 } else { 7 });
+        let mut sectors = Sectors::default();
+        sectors.enter((48, 42));
+        assert!(sectors.initialised(area).is_empty());
+        sectors.enter((48, 40));
+        assert_eq!(sectors.initialised(area), [3].into());
+        sectors.enter((50, 38));
+        assert_eq!(sectors.initialised(area), [3, 7].into());
+    }
+
+    #[test]
+    fn a_new_games_first_walk_enters_the_default_views_sector() {
+        let sectors = Sectors::new_game();
+        assert!(sectors.entered(DEFAULT_VIEW) && sectors.entered_count() == 1);
+        assert!(sectors.seen((32, 38)) && sectors.seen((34, 40)) && !sectors.seen((35, 39)));
     }
 
     #[test]

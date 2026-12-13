@@ -282,7 +282,6 @@ header crates/opensacred-game/src/bar.rs 1
 header crates/opensacred-game/src/bar_tips.rs 1
 header crates/opensacred-game/src/beams.rs 1
 header crates/opensacred-game/src/belt.rs 1
-header crates/opensacred-game/src/bite_sights.rs 1
 header crates/opensacred-game/src/blacksmith.rs 1
 header crates/opensacred-game/src/bodies.rs 1
 header crates/opensacred-game/src/bolt_looks.rs 1
@@ -429,7 +428,7 @@ seen docs/re/horses.md 22
 seen docs/re/interface.md 60
 seen docs/re/inventory.md 35
 seen docs/re/items.md 29
-seen docs/re/maps.md 24
+seen docs/re/maps.md 23
 seen docs/re/menus.md 35
 seen docs/re/motions.md 26
 seen docs/re/movement.md 15

@@ -20,6 +20,17 @@ pub struct Land(pub Explored);
 #[derive(Resource, Default, Debug, Deref, DerefMut)]
 pub struct MapSectors(pub Sectors);
 
+/// The areas initialised by the sectors seen (`opensacred_rules::explored::Sectors::initialised`),
+/// each sector's area the streamer's; none without the streamer.
+pub(crate) fn initialised(
+    sectors: &MapSectors,
+    streamer: Option<&crate::sectors::Streamer>,
+) -> std::collections::BTreeSet<u8> {
+    streamer.map_or_else(Default::default, |streamer| {
+        sectors.initialised(|(x, y)| streamer.area((u32::from(x), u32::from(y))))
+    })
+}
+
 /// Stamps the cells about the hero as it steps into a cell, the last one kept (`0xAD4404`).
 fn stamp(
     heroes: Query<&GlobalTransform, With<Body>>,
@@ -56,10 +67,11 @@ fn stamp(
     land.stamp(cell, Stamp::at(minute, dungeon));
 }
 
-/// A new game's land, unexplored.
+/// A new game's land, unexplored, and its sectors those of its first walk
+/// (`Sectors::new_game`); a load puts its own back after it (`saves`).
 fn reset(mut land: ResMut<Land>, mut sectors: ResMut<MapSectors>) {
     *land = Land::default();
-    *sectors = MapSectors::default();
+    *sectors = MapSectors(Sectors::new_game());
 }
 
 /// The land explored.

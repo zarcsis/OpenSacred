@@ -3,7 +3,7 @@
 //! lens's sectors marked by a dot of 6 × 6 (`WORLDMAP_WAYPOINT`) in a colour by what it is to the
 //! hero, a merchant by its cursor's picture in yellow in a quad of 48 × 48, at its iso point over
 //! 12 from the lens's point; within the hero's sight on both axes, beyond it on an explored cell
-//! unless red, a merchant anywhere once its area's region has run its init.
+//! unless red, a merchant anywhere once its area is initialised.
 //!
 //! The sight grows by the hero's items' modifier 853 and its sets' (`fight::sight_bonus`, #1727),
 //! and is 300 by day and night where the hero's sector is a dungeon's (`0x6CE916`, #3107); a
@@ -137,7 +137,7 @@ pub(crate) fn mark(kind: Kind) -> Option<Mark> {
 }
 
 /// Whether a mark shows (`0x6CEAB9`): within the sight on both axes, beyond it on an explored
-/// cell unless red, or a merchant in an area whose region has run its init.
+/// cell unless red, or a merchant in an area initialised.
 pub(crate) fn shows(mark: Mark, within: bool, explored: bool, merchant_area: bool) -> bool {
     within || (explored && !mark.red()) || (matches!(mark, Mark::Merchant(_)) && merchant_area)
 }
@@ -174,8 +174,8 @@ pub(crate) struct Creatures<'w, 's> {
     >,
     clock: Option<Res<'w, crate::daynight::Clock>>,
     land: Res<'w, crate::explored::Land>,
+    sectors: Res<'w, crate::explored::MapSectors>,
     streamer: Option<Res<'w, crate::sectors::Streamer>>,
-    live: Option<NonSend<'w, crate::scripts::Live>>,
     data: Option<Res<'w, crate::game::Data>>,
     heights: Option<Res<'w, crate::terrain::Heights>>,
     dungeons: Option<Res<'w, crate::daynight::Dungeons>>,
@@ -227,6 +227,7 @@ impl Creatures<'_, '_> {
         } else {
             SIGHT
         } + bonus;
+        let initialised = crate::explored::initialised(&self.sectors, self.streamer.as_deref());
         let rider = |ridden: &crate::riding::Ridden| {
             if ridden.rider == hero_entity {
                 Rider::Hero
@@ -267,15 +268,14 @@ impl Creatures<'_, '_> {
             let merchant_area = self
                 .streamer
                 .as_deref()
-                .zip(self.live.as_deref())
-                .and_then(|(streamer, live)| {
+                .and_then(|streamer| {
                     let sector = (
                         u32::try_from(cell.0 / 64).ok()?,
                         u32::try_from(cell.1 / 64).ok()?,
                     );
-                    Some(live.region_ran(streamer.area(sector)?))
+                    streamer.area(sector)
                 })
-                .unwrap_or(false);
+                .is_some_and(|area| initialised.contains(&area));
             if entity != hero_entity && shows(mark, within, explored, merchant_area) {
                 let lift = way
                     .zip(self.heights.as_deref())
