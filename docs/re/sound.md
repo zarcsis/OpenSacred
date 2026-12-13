@@ -9,7 +9,6 @@ Implemented in `opensacred-convert` (`idle_noises`, `voices`), `opensacred-data`
 
 A table in `.data` at VA `0x964870` names every sound id: 6,869 records of `{u32 id; char name[64]}` from `SOUND_FX_INVALID` (docs/02 §10.2).
 The music files carry the same names (`MUSIC_WOOD01.mp3` is `SOUND_FX_MUSIC_WOOD01`, id 6,560), so a sound id names a sample of `sound.pak` or a file of `mp3/` alike.
-`opensacred-convert sound` writes the table to `sound.ron`.
 
 ## Profile groups
 
@@ -39,7 +38,6 @@ A creature speaks through `0x6852B0` (`this` the sound manager `0x6770E0()`; the
 - The heroes take one of two profiles at random at each call: the Seraphim 1008 or 1009, the Gladiator 1002/1003, the Mage 1006/1007, the Dark Elf 1000/1001, the Wood Elf 1004/1005, the Vampiress 1010/1011 (her case names 1012 too, for her night form, below), the Dwarf 1013/1014, the Daemon 1015/1016; one in four, 10 s.
   Their profiles fill the groups 1 to 3 alone.
 - **Checked** 2026-10-23 for every type (#710): `0x6852B0` called in the running original from a second Frida session for each type, the groups 1, 2, 3 and 7 and the specials 1 and 2, with `rand()` controlled and the play and the waits' test stubbed, gives each of the 118 cases the same values for all its types: the profiles, the rolls one in 1 to 7 (the thief's case one in seven for `ATTACK`, five for the hits; the death forced in every case that speaks), the waits of 1, 1.5, 2, 3, 4, 5, 10 or 20 s, and the special lines' fixed ids of 23 types.
-  `opensacred-convert tables` writes them into `tables/voices.ron` by the byte table (`opensacred_formats::voices`, the cases in the converter's `voices.rs`).
 - The start's creatures: the goblin warrior 76 2031 (one in four, the death always, 5 s), the thief 313 2023 (`ATTACK` one in seven, the others one in five, 10 s), the black magician 271 2033 (one in four, 10 s, cast lines), the novice 677 2055 (one in four, 10 s), the boss 689 2026 (one in four, 10 s), the bears 536–538, 591 and 600 2009 (one in two, 1 s), the wolves 512 and 567–588 2014 (one in two, 1 s), the boars 543 and 545 2004 (always, 1 s); the rabbits 516, 592 and 593, the pigs, chickens, cows and horses have none.
 
 The groups are passed by eight calls:
@@ -71,7 +69,22 @@ A line plays only when its id waits for nothing (groups 1, 2), when the record's
   A follower without the bit, which its master dismisses at its death, a creature of the bit that follows no player, and every other death ask no such line.
 - **Which line.**
   The type's case of the voice function (the byte table `0x68BBD0`) holds the lines' ids as constants: a case of one line takes it, and a case of four takes one by a roll of its own, `rand() & 3`, each one in four (`0x68A975`, `0x689E9A`, `0x689B5F`, `0x689BF4`); a case without such a line ends the call with no sound.
-  The 13 types and their ids are `Voice::faints` of `tables/voices.ron` (docs/02 §6.6): 77, 83, 224, 322 to 324, 361, 368, 677 to 679, 697 and 699, eleven cases, four of them of four lines.
+  The 13 types and their ids, of eleven cases, four of them of four lines:
+
+  | Types | Ids |
+  |---|---|
+  | 77 | 19508 |
+  | 83 | 20207 |
+  | 224 | 20831 to 20834 |
+  | 322 | 20179 |
+  | 323 | 19538 |
+  | 324 | 19480 to 19483 |
+  | 361 | 20689 to 20692 |
+  | 368 | 20766 to 20769 |
+  | 677 to 679 | 19518 |
+  | 697 | 20170 |
+  | 699 | 20189 |
+
 - **Whether it plays.**
   No roll gates it: the case's own roll of its groups (`rand() % n`) is passed over on the way of a fixed id (`0x68A72D`) or set to 0 (`0x689B9D`).
   It gives way, the call ending at once, while the creature speaks a line of its own (`0x678AF0` answering 1, at `0x685473`, as the groups 0, 1 and 4 to 6 do), and it plays only while its id waits for nothing (`0x679170`, at `0x68A77B`), as a line of the groups 1 and 2; the cast's line, the special 1, plays through a wait (`0x68B811`).
@@ -82,7 +95,7 @@ A line plays only when its id waits for nothing (groups 1, 2), when the record's
   The record keeps a channel, and a creature counts as speaking, only in the first of the manager's three lists of records, its 32 at `+0xDA4` (`0x678980`, `0x678AF0`, `0x6789D0`; `0x6781D0` finds a record in any of the three).
 - **Seen** 2026-11-22 in the running original (the driver of #448, `--mute`; the voice function and `playSFX` traced with their arguments, the function's two records by a probe at `0x685372`, the dying state and the strikes by their presets): Sharifa, the type 697, made by the driver's `spawn` beside the Mage in a new game, hired by its `hire` (her master the hero, her flags `0x300`), her health set to 1, and four goblin warriors of level 15 made about her.
   - She fought them, one struck her dead (her health 5 to 0), and in the strike's frame the voice function was asked for her the group 2, which started her profile's line 20171, and the group 7, which started none.
-    A tick later, 0.116 s, the dying state ran and asked the group 0 with the special 2, her own type and id, and `playSFX(20170, 0, 0.4833, 0.5, 1, her id, 1.0, 0, 0)` started her one line of `Voice::faints`, 0.12 s into her hit's line, which it did not give way to: a creature peaceful to the hero is of the second list and never counts as speaking.
+    A tick later, 0.116 s, the dying state ran and asked the group 0 with the special 2, her own type and id, and `playSFX(20170, 0, 0.4833, 0.5, 1, her id, 1.0, 0, 0)` started her one line, 20170, 0.12 s into her hit's line, which it did not give way to: a creature peaceful to the hero is of the second list and never counts as speaking.
   - She rose and fell again, and the line 20170 started again; white butterflies circled by her head as she lay.
   - In a run before, the same follower made after some ten minutes of fights with spells at one place, the function was asked 17 times for her, casts, strikes, hits, deaths and the special 2 twice, and started no sample at all, while the goblins' lines sounded (**hypothesis**: the second list's 256 records were full of the effects' objects', which stay while the listener is within 1,200 pixels, "The records' reach" below, so that she had no record and the function left at its head).
 
@@ -237,7 +250,6 @@ Recovered 2026-10-23 (#714) from the sound manager's update (`0x69B770`) and its
   A roll of the first list that fails leaves the profile of the record before it, at first 0, which picks nothing.
 - **The cases**, read off the two switches by a walk of the code with the type known and `rand()` free (311 types of the first list, 241 of the second): the first's profiles are the creatures' voices' (the wolves 2014 one in two, the bears 2009 and the boars 2004 one in three, the goblins 2031 one in three, 30 s, the thieves 2023 one in three, 60 s, the boss 2026 one in five, 5 s); the second's add the animals' (the pigs 2011 and the rabbits' none), the novices 2055, the townsfolk's murmurs and the children's.
   **Checked** at the start (the trace of `0x4261D0`, `sound-pick`): three pigs made 11 picks of 2011's group 0 in 64 s against 12.6 by these rolls, three thieves 38 of 2023 against about 30.
-  `opensacred-convert tables` holds the cases as a table and writes `tables/idle_noises.ron` (`opensacred_data::tables::IdleNoises`).
 
 ## Footsteps by the ground
 
