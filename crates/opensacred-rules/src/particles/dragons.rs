@@ -40,7 +40,7 @@ pub struct DragonFire {
 impl DragonFire {
     /// A breath of the variant `variant` (the FX event's `+0x38`).
     pub fn new(variant: u8, dice: &mut impl Dice) -> Self {
-        let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let roll = dice.unit();
         Self {
             system: System::new(DRAGON_FIRE_COUNT),
             variant,
@@ -235,7 +235,7 @@ pub fn deep_lava(material: u8, heights: [i8; 4]) -> bool {
 /// Whether a cell of deep lava drawn makes a burst, by a roll of `rand()` on `dice`
 /// (`0x41AF60`): its share of 100 below 0.3.
 pub fn lava_bursts(dice: &mut impl Dice) -> bool {
-    let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+    let roll = dice.unit();
     roll * 100.0 < LAVA_BURST_CHANCE
 }
 
@@ -269,7 +269,7 @@ impl LavaBurst {
     /// A burst from its frame's origin, its arc and its rock's spins rolled on `dice` (`0x5A3C88`,
     /// `0x79F1E7`).
     pub fn new(dice: &mut impl Dice) -> Self {
-        let mut unit = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let mut unit = || dice.unit();
         let height = unit() * 100.0 + 80.0;
         let rate = unit() * 0.2 + 0.4;
         let heading = unit() * std::f32::consts::TAU;
@@ -295,7 +295,7 @@ impl LavaBurst {
     /// as high as 50 to 60 at its middle, in 1.4 to 2 s (its share of the way rising by 0.5 to 0.7
     /// a second), its arrow turned by two angles at random and not turning.
     pub fn thrown(end: [f32; 3], dice: &mut impl Dice) -> Self {
-        let mut unit = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let mut unit = || dice.unit();
         let height = unit() * 10.0 + 50.0;
         let rate = unit() * 0.2 + 0.5;
         let turns = [

@@ -354,8 +354,7 @@ pub(super) fn disk(
                 if let Some(mut point) = neck {
                     if goal.is_none() {
                         // Along each of the frame's axes on the ground, its height kept.
-                        let mut jitter =
-                            || fight_seconds(dice.0.below(0x8000)) / 32_767.0 * 100.0 - 50.0;
+                        let mut jitter = || dice.0.unit() * 100.0 - 50.0;
                         let (x, y) = (jitter(), jitter());
                         point += crate::iso::flight([x, y]);
                     }

@@ -190,7 +190,7 @@ impl Sfx {
 
     /// A number from 0 to 1 at random, as the client's `rand()` / 32767.
     pub fn share(&mut self) -> f32 {
-        self.roll(0x8000) / 32_767.0
+        self.dice.unit()
     }
 
     /// The multiple of a sample's rate that `playSFX`'s rate's factor `base` and its `roll` give,

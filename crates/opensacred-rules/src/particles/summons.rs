@@ -330,18 +330,18 @@ impl BigSummon {
     /// second, either way by an odd roll, then each bolt's step of ±30 along each axis.
     pub fn new<D: Dice>(colour: [f32; 3], runes: bool, dice: &mut D) -> Self {
         let rate = |dice: &mut D| {
-            let rate = 2.0 * share(dice) + 1.0;
+            let rate = 2.0 * dice.unit() + 1.0;
             if dice.below(2) == 1 { rate } else { -rate }
         };
         let orbits = (0..SUMMON_ORBITS)
             .map(|_| Orbit {
-                azimuth: ROLLED_TURN * share(dice),
-                elevation: ROLLED_TURN * share(dice),
+                azimuth: ROLLED_TURN * dice.unit(),
+                elevation: ROLLED_TURN * dice.unit(),
                 rates: [rate(dice), rate(dice)],
             })
             .collect();
         let bolts = (0..SUMMON_BOLTS)
-            .map(|_| std::array::from_fn(|_| 60.0 * share(dice) - 30.0))
+            .map(|_| std::array::from_fn(|_| 60.0 * dice.unit() - 30.0))
             .collect();
         Self {
             clock: 0.0,
@@ -448,7 +448,7 @@ impl BigSummon {
                 std::array::from_fn(|n| {
                     if n > 0 {
                         for (axis, step) in at.iter_mut().zip(step) {
-                            *axis += step + 20.0 * share(dice) - 10.0;
+                            *axis += step + 20.0 * dice.unit() - 10.0;
                         }
                     }
                     at

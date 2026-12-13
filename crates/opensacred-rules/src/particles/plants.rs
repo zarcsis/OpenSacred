@@ -71,7 +71,7 @@ struct Rolled {
 impl Curve {
     /// The curve of five rolls of `dice`, `U0` to `U4` in turn.
     fn roll(&self, dice: &mut impl Dice) -> Rolled {
-        let [u0, u1, u2, u3, u4]: [f32; 5] = std::array::from_fn(|_| share(dice));
+        let [u0, u1, u2, u3, u4]: [f32; 5] = std::array::from_fn(|_| dice.unit());
         let of = |[p, q]: [f32; 2], u: f32| p * u + q;
         Rolled {
             x: [of(self.x_size, u1), of(self.x_freq, u2)],
@@ -334,8 +334,8 @@ impl PlantCage {
             |k| (k / points).sin(),
             dice,
         );
-        let y = 100.0 * share(dice) - 50.0;
-        let x = 100.0 * share(dice) - 50.0;
+        let y = 100.0 * dice.unit() - 50.0;
+        let x = 100.0 * dice.unit() - 50.0;
         Self {
             vine,
             spurs,

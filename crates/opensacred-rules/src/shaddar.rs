@@ -137,17 +137,12 @@ pub struct Slave {
     pub cooldown: f32,
 }
 
-/// A uniform number of `[0, 1]` by `dice`, as the client's `rand()` / 32767.
-fn unit(dice: &mut impl Dice) -> f32 {
-    f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
-}
-
 impl Slave {
     /// A slave as its event makes it (`0x5A4E53`, `0x7AA6F0`): its heading `(2r₂ − 1, 2r₁ − 1)`
     /// normalised (never of no length: a roll over 32,767 is never a half) and its turn
     /// `0.1 + 0.4 r₃` radians a second, its rays orange.
     pub fn new(dice: &mut impl Dice) -> Self {
-        let [r1, r2, r3] = [unit(dice), unit(dice), unit(dice)];
+        let [r1, r2, r3] = [dice.unit(), dice.unit(), dice.unit()];
         let [x, y] = [2.0 * r2 - 1.0, 2.0 * r1 - 1.0];
         let length = (x * x + y * y).sqrt().max(f32::EPSILON);
         let heading = [x / length, y / length];

@@ -496,7 +496,7 @@ impl Greed {
             let block = Self::block();
             // Its rolls of `z`, `y`, then `x`.
             let [z, y, x] =
-                [2, 1, 0].map(|k| block.offset.value[k] + block.offset.spread[k] * signed(dice));
+                [2, 1, 0].map(|k| block.offset.value[k] + block.offset.spread[k] * dice.signed());
             self.light = [x, y, z];
         }
     }

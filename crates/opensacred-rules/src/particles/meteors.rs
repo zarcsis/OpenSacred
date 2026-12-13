@@ -67,8 +67,8 @@ impl Meteor {
     pub fn new(wait: f32, dice: &mut impl Dice) -> Self {
         let crater = usize::from(dice.below(2) == 1);
         let turns = [
-            share(dice) * std::f32::consts::TAU,
-            share(dice) * std::f32::consts::TAU,
+            dice.unit() * std::f32::consts::TAU,
+            dice.unit() * std::f32::consts::TAU,
         ];
         Self {
             system: System::new(METEOR_COUNT),

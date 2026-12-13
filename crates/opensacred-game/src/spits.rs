@@ -203,11 +203,6 @@ impl Looks {
     }
 }
 
-/// A unit roll, `rand() / 32767`.
-fn unit(dice: &mut Rng) -> f32 {
-    f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
-}
-
 /// The way on the ground from the spit's start to its end, `reach` ahead along `facing` in the
 /// effects' frame (`0x4E5A2A` to `0x4E5B60`, #4229): the facing turned into the frame's axes, a
 /// unit there, and that many of the frame's units along it brought to the ground ([`iso::flight`]),
@@ -282,7 +277,7 @@ fn spit(
         looks.make(data.as_deref(), &assets, &mut materials);
         // Its part, rolled as it is made (`0x77B040`), then its reach (`0x4E5B3B`).
         let part = spit_part(dice);
-        let reach = spit_reach(unit(dice));
+        let reach = spit_reach(dice.unit());
         let place = at.translation;
         let end = place + spit_way(at.rotation * Vec3::X, reach);
         let start =

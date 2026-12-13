@@ -586,10 +586,10 @@ impl MasterGhost {
     /// clip's speed `0.7 + 0.6·U` (`0x792890`), then its scale `size/(55 + 10·U)`, its turn `2π·U`
     /// and its tilt `U − 0.5` rolled in that order.
     pub fn new(size: f32, seconds: f32, dice: &mut impl Dice) -> Self {
-        let speed = 0.6f32.mul_add(share(dice), 0.7);
-        let scale = size / 10.0f32.mul_add(share(dice), 55.0);
-        let turn = share(dice) * std::f32::consts::TAU;
-        let tilt = share(dice) - 0.5;
+        let speed = 0.6f32.mul_add(dice.unit(), 0.7);
+        let scale = size / 10.0f32.mul_add(dice.unit(), 55.0);
+        let turn = dice.unit() * std::f32::consts::TAU;
+        let tilt = dice.unit() - 0.5;
         Self {
             clock: 0.0,
             seconds,
@@ -732,8 +732,8 @@ impl SkullCurse {
         if self.splash > 0.0 {
             return None;
         }
-        let angle = share(dice) * std::f32::consts::TAU;
-        self.splash += CURSE_SPLASH_EVERY + share(dice);
+        let angle = dice.unit() * std::f32::consts::TAU;
+        self.splash += CURSE_SPLASH_EVERY + dice.unit();
         Some(angle)
     }
 

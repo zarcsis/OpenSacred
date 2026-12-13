@@ -57,7 +57,7 @@ impl Explosion {
     /// then its turn as it starts.
     pub fn new(trap: bool, dice: &mut impl Dice) -> Self {
         let scorch = usize::try_from(dice.below(2)).unwrap_or(0);
-        let scorch_turn = share(dice) * std::f32::consts::TAU;
+        let scorch_turn = dice.unit() * std::f32::consts::TAU;
         Self {
             system: System::new(EXPLOSION_COUNT),
             trap,
@@ -159,7 +159,7 @@ impl DwarfMine {
     pub fn new(dice: &mut impl Dice) -> Self {
         Self {
             system: System::new(MINE_COUNT),
-            turn: share(dice) * std::f32::consts::TAU,
+            turn: dice.unit() * std::f32::consts::TAU,
             blink: 0.0,
             smoked: false,
         }
@@ -290,7 +290,7 @@ impl MineSign {
             self.due = 0.0;
         }
         while self.due >= 1.0 {
-            let a = std::f32::consts::TAU * share_left * share(dice);
+            let a = std::f32::consts::TAU * share_left * dice.unit();
             let (sin, cos) = a.sin_cos();
             let block = Block {
                 size: spread(4.0, 2.0),

@@ -356,18 +356,12 @@ impl Ramp {
     }
 }
 
-/// A uniform number of `[−1, 1]` by `dice`, as the client's `rand()` / 32767 · 2 − 1.
-fn signed(dice: &mut impl Dice) -> f32 {
-    let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
-    roll * 2.0 - 1.0
-}
-
 fn spread_f32(value: Spread<f32>, dice: &mut impl Dice) -> f32 {
-    value.value + value.spread * signed(dice)
+    value.value + value.spread * dice.signed()
 }
 
 fn spread_3(value: Spread<[f32; 3]>, dice: &mut impl Dice) -> [f32; 3] {
-    std::array::from_fn(|k| value.value[k] + value.spread[k] * signed(dice))
+    std::array::from_fn(|k| value.value[k] + value.spread[k] * dice.signed())
 }
 
 /// The point `[x, y]` of the models' frame turned about the upright by `angle` in radians, as
@@ -392,7 +386,7 @@ pub fn rolled_colour(colour: [f32; 3], spread: [f32; 3], dice: &mut impl Dice) -
     let word = [(255.0, 0.0), (r, sr), (g, sg), (b, sb)].into_iter().fold(
         0_u32,
         |word, (value, spread)| {
-            let unit = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+            let unit = dice.unit();
             let byte = crate::fight::truncated(f64::from(value - spread + 2.0 * spread * unit));
             let byte = i32::try_from(byte).unwrap_or(0).cast_unsigned();
             (word << 8) | byte
@@ -415,7 +409,7 @@ const BOUNCE_TURN: f32 = 0.2;
 /// A wandering system's heading and turn as it turns back from a cell that it may not cross:
 /// its heading `heading` reversed, and a new turn of [`BOUNCE_TURN`] times a roll.
 pub fn bounced(heading: [f32; 2], dice: &mut impl Dice) -> ([f32; 2], f32) {
-    (heading.map(|v| -v), BOUNCE_TURN * unit(dice))
+    (heading.map(|v| -v), BOUNCE_TURN * dice.unit())
 }
 
 /// A system's particles, its clock, when it last emitted (0 before its first emission), and the
@@ -558,7 +552,7 @@ impl System {
             let [a, b]: [[f32; 3]; 2] = std::array::from_fn(|end| {
                 std::array::from_fn(|k| from[end][k] + (to[end][k] - from[end][k]) * share)
             });
-            let along = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+            let along = dice.unit();
             std::array::from_fn(|k| a[k] + (b[k] - a[k]) * along)
         });
     }
@@ -726,7 +720,7 @@ fn pick(blocks: &[Block], dice: &mut impl Dice) -> usize {
                 }
             };
             let whole: f32 = blocks.iter().map(rate).sum();
-            let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+            let roll = dice.unit();
             let mut reached = 0.0;
             for (index, block) in blocks.iter().enumerate() {
                 reached += rate(block);
@@ -775,11 +769,6 @@ pub mod statics {
         let name = String::deserialize(from)?;
         Ok(intern(&name))
     }
-}
-
-/// A roll of `rand()/32767` on `dice`.
-pub(crate) fn unit(dice: &mut impl Dice) -> f32 {
-    f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
 }
 
 #[cfg(test)]

@@ -8,14 +8,14 @@ fn the_heros_first_attack_clip_plays_four_times_in_five_by_the_clients_rolls() {
     // docs/re/motions.md, "The heroes' own cases": a roll of `rand()/32767`, the first clip
     // above 0.2, one of the others by a second roll at or below it.
     let mut dice = opensacred_rules::spawning::Rng::of(3, 5, 7);
-    let rolls: Vec<f32> = (0..50_000).map(|_| rand_share(&mut dice)).collect();
+    let rolls: Vec<f32> = (0..50_000).map(|_| dice.unit()).collect();
     assert!(rolls.iter().all(|roll| (0.0..=1.0).contains(roll)));
     assert!(rolls.iter().any(|&roll| roll < 0.001));
     assert!(rolls.iter().any(|&roll| roll > 0.999));
     let firsts = (0..10_000)
         .filter(|_| {
-            let first = rand_share(&mut dice);
-            minds::hero_attack(5, first, || rand_share(&mut dice)) == 0
+            let first = dice.unit();
+            minds::hero_attack(5, first, || dice.unit()) == 0
         })
         .count();
     assert!((7_800..8_200).contains(&firsts), "{firsts}");

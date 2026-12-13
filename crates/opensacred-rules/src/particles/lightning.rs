@@ -39,7 +39,7 @@ impl LightningBolt {
     /// The three bolts of a lightning, of slants at random (`2 rand() / 32767 − 1`).
     pub fn three(dice: &mut impl Dice) -> [Self; LIGHTNING_BOLTS] {
         std::array::from_fn(|_| Self {
-            slant: signed(dice),
+            slant: dice.signed(),
         })
     }
 
@@ -146,8 +146,8 @@ pub const CHAIN_LIGHTS: [f32; 2] = [150.0, 100.0];
 /// An offset across a segment's end (`0x63FDE0`): along `y` and `z`, each 16 times a share at
 /// random less 8, the `z` rolled first.
 fn chain_offset(dice: &mut impl Dice) -> [f32; 2] {
-    let z = share(dice) * 16.0 - 8.0;
-    let y = share(dice) * 16.0 - 8.0;
+    let z = dice.unit() * 16.0 - 8.0;
+    let y = dice.unit() * 16.0 - 8.0;
     [y, z]
 }
 

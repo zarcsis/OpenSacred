@@ -799,7 +799,16 @@ impl Rng {
         }
         u32::try_from(self.next() % u64::from(n)).unwrap_or(0)
     }
+
+    /// A share of 0 to 1 by one roll ([`Dice::unit`]).
+    pub fn unit(&mut self) -> f32 {
+        Dice::unit(self)
+    }
 }
+
+/// The largest value of the client's `rand()` (`0x849B40`), by which the original scales a roll
+/// to a share.
+pub const RAND_MAX: u16 = 0x7FFF;
 
 /// A source of the rolls, which the original takes from the C library's `rand()`, `below(n)` as
 /// its `rand() % n`: the game's [`Rng`], or the values of `rand()` of a [`Script`] in the tests and
@@ -807,6 +816,18 @@ impl Rng {
 pub trait Dice {
     /// A number below `n`, 0 for `n` 0.
     fn below(&mut self, n: u32) -> u32;
+
+    /// A share of 0 to 1 by one roll, as the client's `rand()` over [`RAND_MAX`]: 1 for the
+    /// largest roll alone.
+    fn unit(&mut self) -> f32 {
+        let roll = self.below(u32::from(RAND_MAX) + 1);
+        f32::from(u16::try_from(roll).unwrap_or(0)) / f32::from(RAND_MAX)
+    }
+
+    /// A share of −1 to 1 by one roll, the client's [`Dice::unit`] stretched over the range.
+    fn signed(&mut self) -> f32 {
+        self.unit() * 2.0 - 1.0
+    }
 }
 
 impl Dice for Rng {

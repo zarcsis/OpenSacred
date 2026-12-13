@@ -60,7 +60,7 @@ impl Iceberg {
     /// rolled first, as its constructor rolls it, then its angle.
     pub fn new(seconds: f32, dice: &mut impl Dice) -> Self {
         let model = usize::try_from(dice.below(4)).unwrap_or(0);
-        let turn = share(dice) * std::f32::consts::TAU;
+        let turn = dice.unit() * std::f32::consts::TAU;
         Self {
             sparks: System::new(ICE_SPARKS),
             clock: 0.0,

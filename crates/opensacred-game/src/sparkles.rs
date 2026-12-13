@@ -468,9 +468,7 @@ fn play(
                 1 => (centre, glow_half(t) / 2.0, glow_turn(t)),
                 _ => {
                     if quad % 2 == 0 {
-                        let mut share =
-                            || f32::from(u16::try_from(dice.below(32_768)).unwrap_or(0));
-                        let (x, y) = (share() / 32_767.0, share() / 32_767.0);
+                        let (x, y) = (dice.unit(), dice.unit());
                         spark = sparkle.rect.min + sparkle.rect.size() * Vec2::new(x, y);
                     }
                     let half = spark_half(t) / if quad % 2 == 0 { 1.0 } else { 2.0 };

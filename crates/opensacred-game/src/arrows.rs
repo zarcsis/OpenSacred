@@ -908,13 +908,10 @@ fn fly(
                 shooter.map_or(0, |shooter| shooter.thinks.level)
             };
             let chance = arrows::deflection_chance(ward.level, ward.art, shooter_level);
-            let roll = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_767.0;
+            let roll = dice.0.unit();
             if roll <= chance {
                 let random = |dice: &mut Dice| {
-                    let mut unit = || {
-                        f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_767.0 * 2.0
-                            - 1.0
-                    };
+                    let mut unit = || dice.0.unit() * 2.0 - 1.0;
                     Point::new(Spot::new(unit(), unit()), 0.0)
                 };
                 let deflected = arrows::deflected(ward.art);

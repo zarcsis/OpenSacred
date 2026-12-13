@@ -115,7 +115,7 @@ fn start(
                 *look
             }
             None => {
-                let roll = f32::from(u16::try_from(dice.0.below(0x8000)).unwrap_or(0)) / 32_767.0;
+                let roll = dice.0.unit();
                 let Some(look) = DarkHelix::new(making.art, roll * std::f32::consts::TAU) else {
                     continue;
                 };
