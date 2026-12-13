@@ -2367,8 +2367,9 @@ fn whole_level(x: f64) -> u32 {
     x.clamp(0.0, f64::from(u32::MAX)) as u32
 }
 
-/// A unique's or a set's piece's drop raised from its record to the level `lo` on `difficulty`
-/// (`0x5C29A0`, [`Templates::raise`]): its values and its own level; its record as it stands
+/// A unique's or a set's piece's drop raised from its record, of its type's level as the load
+/// works it out ([`Catalogue::new`]), to the level `lo` on `difficulty` (`0x5C29A0`,
+/// [`Templates::raise`]): its values and its own level; its record as it stands
 /// where its type has no template of its own. Its name is its type's.
 fn raised(
     drop: &mut Dropped,
