@@ -235,7 +235,7 @@ phrasing docs/re/objects.md 12
 phrasing docs/re/questbook.md 34
 phrasing docs/re/saves.md 112
 phrasing docs/re/sets.md 58
-phrasing docs/re/sound.md 139
+phrasing docs/re/sound.md 137
 phrasing docs/re/spawning.md 56
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 12
@@ -377,7 +377,7 @@ line docs/re/objects.md 8
 line docs/re/questbook.md 39
 line docs/re/saves.md 78
 line docs/re/sets.md 39
-line docs/re/sound.md 144
+line docs/re/sound.md 143
 line docs/re/spawning.md 39
 line docs/re/traces.md 1
 line docs/re/trade.md 9

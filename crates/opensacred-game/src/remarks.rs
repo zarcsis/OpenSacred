@@ -16,11 +16,11 @@
 //! wait, setting the clock back and making the line wait 60 s.
 //!
 //! On the quests' places (#1563): `APPROACHQLOC` as the hero steps into a cell within 1,500 world
-//! units on both axes of the newest main quest's compass, else the newest side quest's, posted
-//! once until it is near neither (a latch of the entry's index, which the log's first entry never
-//! holds, so that it posts at every step, `0x593CE0`); its case out of the fight, every post
-//! setting its timer back, speaking past 180 s one time in four (`0x67D1D0`), waiting for silence
-//! and for its line's wait as the settlement's.
+//! units on both axes of the centre of the newest main quest's target's cell, else the newest side
+//! quest's, posted once until it is near neither (a latch of the entry's index, which the log's
+//! first entry never holds, so that it posts at every step, `0x593CE0`); its case out of the fight,
+//! every post setting its timer back, speaking past 180 s one time in four (`0x67D1D0`), waiting
+//! for silence and for its line's wait as the settlement's.
 //!
 //! On the strikes (#1673): `NOARMOR<kind>` as the hero takes a strike that its armour did not
 //! resist and `NOWEAPON<kind>` as its weak strike does not get through (`fight`'s resolution,
@@ -37,9 +37,10 @@
 //! in the fight or out of it, its case's timer made at 2.1 s and letting it speak past 2.0 s,
 //! stopping the line by name.
 //!
-//! On a click (#1674): a press of the left button on a hireling of the types 361, 368 and 224, or
-//! on a companion by the beginning of its name's text, says one of that creature's four click
-//! lines (the event (9, `0x5C`), `0x67E645`), while no line by name plays.
+//! On a click (#1674): a press of the left or the right button on a hireling of the types 361, 368
+//! and 224, or on a companion by the beginning of its name's text, alive or dead, that the cursor
+//! picks, says one of that creature's four click lines (the event (9, `0x5C`), `0x67E645`), while
+//! no line by name plays.
 
 use crate::sfx::PlayMiles;
 use std::collections::HashMap;
@@ -50,7 +51,7 @@ use bevy::log::debug;
 use bevy::prelude::{
     App, AssetServer, Assets, ButtonInput, Commands, CursorMoved, Entity, GlobalTransform,
     IntoScheduleConfigs, Message, MessageReader, MessageWriter, MouseButton, NonSend, OnEnter,
-    Plugin, Query, Res, ResMut, Resource, Time, Transform, Update, Vec3, With, Without,
+    Plugin, Query, Res, ResMut, Resource, Time, Transform, Update, Vec2, Vec3, With, Without,
 };
 use bevy_kira_audio::prelude::{AudioChannel, AudioControl, AudioInstance};
 use opensacred_rules::quests::{self, Marker};
@@ -520,9 +521,11 @@ fn land(
         let near = scripts.as_ref().and_then(|live| {
             [Marker::Main, Marker::Side].into_iter().find_map(|marker| {
                 let (entry, compass) = live.marked_entry(marker)?;
-                let place = seek.target_of(compass)?;
-                ((place.x - x).abs() <= NEAR_QUEST && (place.y - z).abs() <= NEAR_QUEST)
-                    .then_some(entry)
+                let (quest, _) = live.quests().marked(marker)?;
+                // Where the compass's resolve last wrote the entry's cell: its object's where it
+                // stands, else the way into its hidden sector (`0x4A5980`).
+                let target = seek.shown_at(live, quest, compass)?;
+                near_quest(target, (x, z)).then_some(entry)
             })
         });
         match near {
@@ -713,28 +716,36 @@ fn remark(
     }
 }
 
-/// A press of the left button on a creature alive that the cursor picks (`under_cursor`) posts
-/// its click (the mouse handler `0x6172C0`'s event (9, `0x5C`) with its type, its name and its
-/// id, #1674).
+/// A press of the left or the right button on a creature, alive or dead, that the cursor picks
+/// (`under_cursor`, whose pick takes a living foe before it) posts its click (the mouse handler
+/// `0x6172C0`'s event (9, `0x5C`) at `0x617536`, with its type, its name and its id, #1674), none
+/// in the scripts' cinema (`frame::OnWorld`).
 fn clicked(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, under): (
         Res<crate::hud::Pointer>,
         Res<crate::under_cursor::UnderCursor>,
     ),
-    creatures: Query<(&Mind, &Health), Without<Dies>>,
+    creatures: Query<&Mind>,
     mut posts: MessageWriter<Remark>,
 ) {
-    if !buttons.just_pressed(MouseButton::Left) || pointer.0.is_none() {
+    if !buttons.any_just_pressed([MouseButton::Left, MouseButton::Right]) || pointer.0.is_none() {
         return;
     }
-    let picked = under.0.and_then(|entity| {
-        let (mind, health) = creatures.get(entity).ok()?;
-        (health.current > 0).then_some((entity, mind.creature))
-    });
+    let picked = under
+        .0
+        .and_then(|entity| Some((entity, creatures.get(entity).ok()?.creature)));
     if let Some((entity, creature)) = picked {
         posts.write(Remark::Click { creature, entity });
     }
+}
+
+/// Whether the hero at `x`, `z` stands near a quest's target at `target`, on the ground: within
+/// [`NEAR_QUEST`] on both axes of the centre of the target's cell, which the step reads
+/// (`0x497540`).
+fn near_quest(target: Vec2, (x, z): (f32, f32)) -> bool {
+    let place = paths::centre(paths::cell_of(target.x, target.y));
+    (place.x - x).abs() <= NEAR_QUEST && (place.y - z).abs() <= NEAR_QUEST
 }
 
 /// The hero's remarks, the idle clock and the land's.
@@ -749,7 +760,9 @@ impl Plugin for RemarksPlugin {
             .add_systems(
                 Update,
                 (
-                    clicked.in_set(crate::frame::Control),
+                    clicked
+                        .in_set(crate::frame::Control)
+                        .in_set(crate::frame::OnWorld),
                     (idle, land, remark).chain().after(input).after(clicked),
                 )
                     .in_set(Unpaused),
@@ -759,7 +772,57 @@ impl Plugin for RemarksPlugin {
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::prelude::{Messages, World};
+
     use super::*;
+
+    #[test]
+    fn a_quests_target_is_near_by_its_cells_centre() {
+        let centre = paths::centre((100, 200));
+        // A target off its cell's centre measures from the centre.
+        let target = centre + Vec2::new(20.0, -15.0);
+        assert!(near_quest(target, (centre.x + NEAR_QUEST, centre.y)));
+        assert!(!near_quest(target, (centre.x - NEAR_QUEST - 1.0, centre.y)));
+        assert!(near_quest(target, (centre.x, centre.y - NEAR_QUEST)));
+        assert!(!near_quest(target, (centre.x, centre.y + NEAR_QUEST + 1.0)));
+    }
+
+    #[test]
+    fn a_left_or_right_press_on_a_creature_alive_or_dead_posts_its_click() {
+        let clicks = |button, dead| {
+            let mut world = World::new();
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(button);
+            world.insert_resource(buttons);
+            world.insert_resource(crate::hud::Pointer(Some(Vec2::new(512.0, 384.0))));
+            world.init_resource::<Messages<Remark>>();
+            let mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], (361, 2));
+            let creature = world.spawn(mind).id();
+            if dead {
+                world.entity_mut(creature).insert(Dies::default());
+            }
+            world.insert_resource(crate::under_cursor::UnderCursor(Some(creature)));
+            world.run_system_once(clicked).unwrap();
+            let posted: Vec<_> = world.resource_mut::<Messages<Remark>>().drain().collect();
+            (posted, creature)
+        };
+        for (button, dead) in [
+            (MouseButton::Left, false),
+            (MouseButton::Right, false),
+            (MouseButton::Left, true),
+        ] {
+            let (posted, entity) = clicks(button, dead);
+            assert_eq!(
+                posted,
+                [Remark::Click {
+                    creature: 361,
+                    entity
+                }]
+            );
+        }
+        assert!(clicks(MouseButton::Middle, false).0.is_empty());
+    }
 
     #[test]
     fn the_idle_clock_speaks_past_120_s_and_starts_again() {

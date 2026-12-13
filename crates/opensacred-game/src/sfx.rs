@@ -192,6 +192,18 @@ impl Sfx {
     pub fn share(&mut self) -> f32 {
         self.roll(0x8000) / 32_767.0
     }
+
+    /// The multiple of a sample's rate that `playSFX`'s rate's factor `base` and its `roll` give,
+    /// the roll drawn on the sounds' dice: the factor plus 0.5, so that 0.5 plays the sample as it
+    /// is.
+    pub fn rate(&mut self, (base, roll): (f32, Roll)) -> f32 {
+        base + match roll {
+            Roll::None => 0.0,
+            Roll::Tenths => self.roll(10) / 90.0,
+            Roll::Twentieths => self.roll(20) / 90.0,
+            Roll::Share(span) => span * self.share(),
+        } + 0.5
+    }
 }
 
 /// The distance of a sound `x`, `y` screen pixels from the listener, as the original approximates
@@ -935,14 +947,7 @@ fn plays(
         let Some((id, file)) = picked else {
             continue;
         };
-        let (base, roll) = rate;
-        let rate =
-            base + match roll {
-                Roll::None => 0.0,
-                Roll::Tenths => sfx.roll(10) / 90.0,
-                Roll::Twentieths => sfx.roll(20) / 90.0,
-                Roll::Share(span) => span * sfx.share(),
-            } + 0.5;
+        let rate = sfx.rate(rate);
         let sample = sfx.sample(id, file, &assets);
         let handle = audio
             .play(sample)
@@ -1007,6 +1012,25 @@ impl Plugin for SfxPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rates_factor_plays_its_sample_at_it_plus_a_half() {
+        let mut sfx = Sfx::new(&opensacred_data::sound::Sound {
+            samples: Vec::new(),
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: Vec::new(),
+        });
+        // The factor 0.5 plays the sample as it is.
+        assert_eq!(sfx.rate((0.5, Roll::None)), 1.0);
+        // The flying skull's curse's `0.4 + 0.2·U` (docs/re/sound.md, "Spells and arts"): 0.9 to
+        // 1.1 of its sample's rate, spread over the whole span.
+        let rates: Vec<f32> = (0..200)
+            .map(|_| sfx.rate((0.4, Roll::Share(0.2))))
+            .collect();
+        assert!(rates.iter().all(|rate| (0.9..=1.1).contains(rate)));
+        assert!(rates.iter().any(|&rate| rate < 0.95) && rates.iter().any(|&rate| rate > 1.05));
+    }
 
     /// A sound plays as Miles plays it (#4012; docs/re/sound.md, "From the manager's level to the
     /// sound card"): the level of a line by name and of an effect at the hero as the original was
