@@ -1861,7 +1861,7 @@ const BALL_SOUND: u32 = 2057;
 /// once each within its size 20 and theirs, on its level, hostile to its caster, the hero and her
 /// followers (#3167), with its damages, its impact cracking the ground under each (786,
 /// `0x5AED3E`), and heals each creature there not hostile to its caster by the spell 7 at a
-/// quarter of its caster's level (784, `0x5A7336`); landing on no creature, it traces its ring
+/// quarter of its caster's level (784, `0x5A7336`), the hero too; landing on no creature, it traces its ring
 /// there and summons its caster's creature (`0x5A7531`, `goblin_impacts`).
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "CreatureBall")]
@@ -1882,6 +1882,25 @@ const BALL_RATE: f32 = 1.5;
 const BALL_SIZE: f32 = 20.0;
 const BALL_HAND: &str = "Bip01 R Hand";
 
+/// Heals `whom`, of its `health`, by a ball's spell 7 `record` at a quarter of its `caster`'s
+/// level, no magic lore, with its sight and its cures (`0x5A7336`); none without the record.
+fn ball_heals(
+    commands: &mut Commands,
+    (whom, health): (Entity, &mut crate::fight::Health),
+    record: Option<&opensacred_data::tables::Spell>,
+    caster: &Mind,
+) {
+    let Some(record) = record else {
+        return;
+    };
+    let level = opensacred_rules::particles::ball_heal_level(caster.level);
+    let heals = spells::healing(record, level, 0.0);
+    health.current = health.current.saturating_add(heals).min(health.most);
+    debug!("creature_casts: a ball heals {whom} by {heals}");
+    crate::healings::heal(commands, whom, false);
+    crate::effects::heal_cures(commands, whom);
+}
+
 /// Flies each ball along its arc, `start + (point − start)·s` and `60·(1 − 4(s − 0.5)²)` higher in
 /// the models' frame (`opensacred_rules::arts::ball_rise`), and lands it at `s` 1 (the update at
 /// `0x5A7179`).
@@ -1893,7 +1912,7 @@ fn throw(
     mut commands: Commands,
     time: Res<Time>,
     mut balls: Query<(Entity, &mut Ball, &mut Transform)>,
-    heroes: Query<(Entity, &GlobalTransform, &Body, &crate::fight::Health), Without<Dies>>,
+    mut heroes: Query<(Entity, &GlobalTransform, &Body, &mut crate::fight::Health), Without<Dies>>,
     (mut creatures, sizes, minds): (
         Query<
             (Entity, &GlobalTransform, &mut crate::fight::Health, &Mind),
@@ -1914,8 +1933,8 @@ fn throw(
         }
         let caster = minds.get(ball.caster).ok().cloned();
         let mut gathered = false;
-        for (hero, at, body, health) in &heroes {
-            // The hero gathered, struck where its caster is hostile to her, or gone.
+        for (hero, at, body, mut health) in &mut heroes {
+            // The hero gathered, struck where its caster is hostile to her, or gone, else healed.
             if body.level() == ball.level
                 && health.current > 0
                 && (at.translation().xz() - ball.to.xz()).length()
@@ -1926,7 +1945,13 @@ fn throw(
                     ball.caster
                 );
                 gathered = true;
-                if caster.as_ref().is_some_and(|caster| !caster.hostile()) {
+                if let Some(caster) = caster.as_ref().filter(|caster| !caster.hostile()) {
+                    ball_heals(
+                        &mut commands,
+                        (hero, &mut health),
+                        ball.heal.as_ref(),
+                        caster,
+                    );
                     continue;
                 }
                 crate::goblin_impacts::spawn(&mut commands, at.translation(), GoblinLanding::Hit);
@@ -1982,18 +2007,12 @@ fn throw(
                 });
                 continue;
             }
-            let Some(record) = ball.heal.as_ref() else {
-                continue;
-            };
-            let level = opensacred_rules::particles::ball_heal_level(caster.level);
-            let heals = spells::healing(record, level, 0.0);
-            health.current = health.current.saturating_add(heals).min(health.most);
-            debug!(
-                "creature_casts: the ball of {} heals {creature} by {heals}",
-                ball.caster
+            ball_heals(
+                &mut commands,
+                (creature, &mut health),
+                ball.heal.as_ref(),
+                caster,
             );
-            crate::healings::heal(&mut commands, creature, false);
-            crate::effects::heal_cures(&mut commands, creature);
         }
         if !gathered && let Some(mind) = caster.as_ref() {
             let landing = GoblinLanding::missed_by(mind.creature);
@@ -2559,6 +2578,70 @@ mod tests {
         ));
         app.update();
         assert_eq!(app.world().resource::<Struck>().0, vec![hero, follower]);
+    }
+
+    #[test]
+    fn a_peaceful_goblin_mages_ball_heals_the_hero_by_it() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Struck>()
+            .add_message::<crate::fight::Hit>()
+            .add_systems(Update, (throw, collect).chain());
+        let health = |current| crate::fight::Health {
+            current,
+            most: 50,
+            level: 1,
+        };
+        let mut mind = Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (127, 10),
+        );
+        // A goblin mage of the townsfolk's side, peaceful to the hero.
+        mind.side = 3;
+        assert!(!mind.hostile());
+        let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+        let caster = app.world_mut().spawn((at(300.0), mind, health(50))).id();
+        let hero = app
+            .world_mut()
+            .spawn((at(0.0), crate::hero::Body::standing(), health(10)))
+            .id();
+        let heal = opensacred_data::tables::Spell {
+            id: spells::HEALING,
+            name: 0,
+            description: 0,
+            short_description: 0,
+            icon: String::new(),
+            sprites: [0; 3],
+            launch: 1,
+            regeneration: [0, 0],
+            effects: [[0, 0]; 13],
+            values: [[20, 0], [0, 0], [0, 0]],
+            caps: [0; 3],
+            element: 0,
+            classes: 0,
+            flags: 0,
+        };
+
+        app.world_mut().spawn((
+            Ball {
+                caster,
+                from: Vec3::new(300.0, 0.0, 0.0),
+                to: Vec3::ZERO,
+                flown: 1.0,
+                damages: [1.0; 4],
+                level: None,
+                heal: Some(heal),
+            },
+            Transform::default(),
+        ));
+        app.update();
+        assert!(app.world().resource::<Struck>().0.is_empty());
+        let healed = app.world().get::<crate::fight::Health>(hero).unwrap();
+        assert_eq!(healed.current, 30);
     }
 
     #[test]
