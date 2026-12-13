@@ -336,3 +336,243 @@ impl Plugin for BanishingRunesPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use opensacred_data::world::{Cell, SIDE, Sector, Sprites};
+
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, quads_of, tick};
+
+    /// The game's data of no assets, every texture missing.
+    fn data() -> Data {
+        Data(Arc::new(crate::sectors::Shared {
+            assets: PathBuf::from("no assets"),
+            world: opensacred_data::world::World {
+                sectors: Vec::new(),
+                sheets: Vec::new(),
+                atlases: Vec::new(),
+                assembled_from: Vec::new(),
+            },
+            sprites: Sprites {
+                sprites: Vec::new(),
+            },
+            tables: crate::tables::Tables::new(Path::new("no assets")),
+            shadows: None,
+        }))
+    }
+
+    /// An app of the runes.
+    fn runes() -> App {
+        let mut app = looks_app();
+        app.init_resource::<Materials>().insert_resource(data());
+        app
+    }
+
+    /// A rune's state: its entity, its place, its index, its look, dice and clock, its lamp and
+    /// its parts.
+    type Standing = (
+        Entity,
+        Vec3,
+        usize,
+        Rune,
+        Rng,
+        f32,
+        Entity,
+        [Handle<Mesh>; 5],
+    );
+
+    /// The runes of `world`.
+    fn standing(world: &mut World) -> Vec<Standing> {
+        world
+            .query::<(Entity, &Shown, &Transform)>()
+            .iter(world)
+            .map(|(entity, shown, at)| {
+                (
+                    entity,
+                    at.translation,
+                    shown.index,
+                    shown.rune.clone(),
+                    shown.dice.clone(),
+                    shown.clock,
+                    shown.lamp,
+                    shown.parts.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// The lamps of `world`: their radii and places.
+    fn lamps(world: &mut World) -> Vec<(f32, Vec3)> {
+        world
+            .query::<(&daynight::Light, &Transform)>()
+            .iter(world)
+            .map(|(light, at)| (light.0, at.translation))
+            .collect()
+    }
+
+    #[test]
+    fn a_banishing_circle_lays_its_eight_runes_200_off_only_where_a_creature_may_stand() {
+        // docs/re/effects.md, "The banishing circle's runes" (`0x522DE3`): the rune `i` at the
+        // angle `i·π/4 + π − 0.5`, 200 off, on the ground where a creature may stand
+        // (`0x636890`, `0x449950`).
+        let middle = Vec3::new(1_500.0, 0.0, 1_600.0);
+        let places: Vec<Vec3> = (0..8_u8)
+            .map(|index| {
+                let [x, z] = opensacred_rules::spells::rune_place(middle.xz().into(), index);
+                Vec3::new(x, 0.0, z)
+            })
+            .collect();
+        // The ground raised, the cell of the third rune a wall's.
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [2; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut cells = vec![cell; SIDE * SIDE];
+        let (cx, cz) = crate::paths::cell_of(places[2].x, places[2].z);
+        let wall = usize::try_from(cz).unwrap() * SIDE + usize::try_from(cx).unwrap();
+        cells[wall].ground = 0x41;
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let mut world = World::new();
+        let mut commands = world.commands();
+        circle(&mut commands, &heights, (middle, None), 7.5);
+        world.flush();
+        let mut runes: Vec<(usize, Vec3, f32)> = world
+            .query::<&Unmade>()
+            .iter(&world)
+            .map(|rune| (rune.index, rune.at, rune.seconds))
+            .collect();
+        runes.sort_by_key(|&(index, ..)| index);
+        let expected: Vec<(usize, Vec3, f32)> = places
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index != 2)
+            .map(|(index, at)| {
+                let ground = heights.standing(at.x, at.z, None).unwrap();
+                (index, at.with_y(ground), 7.5)
+            })
+            .collect();
+        assert_eq!(runes, expected);
+        assert!(expected.iter().all(|&(_, at, _)| at.y > 0.0));
+        for (_, at, _) in &expected {
+            let off = (at.xz() - middle.xz()).length();
+            assert!((199.0..=201.5).contains(&off), "{off}");
+        }
+    }
+
+    #[test]
+    fn a_rune_lit_50_pulses_its_glow_and_bars_and_goes_with_its_lamp_past_its_seconds() {
+        // docs/re/effects.md, "The banishing circle's runes" (`0x7825E0`, `0x781D60`,
+        // `0x781DC0`): its light 50; facing the camera its rune 64 across and 32 high, white, its
+        // first glow in its grey, its second white, its bar and its three rays in their warm
+        // colours, its sparks in (128, 64, 0); past its seconds it ends.
+        let mut app = runes();
+        let world = app.world_mut();
+        let at = Vec3::new(700.0, 12.0, 500.0);
+        world.spawn(Unmade {
+            at,
+            index: 3,
+            seconds: 0.45,
+        });
+        world.run_system_cached(make).unwrap();
+        assert_eq!(world.query::<&Unmade>().iter(world).count(), 0);
+        let [(rune, place, index, look, _, clock, lamp, parts)] =
+            standing(world).try_into().unwrap();
+        assert_eq!((place, index, look, clock), (at, 3, Rune::new(0.45), 0.0));
+        assert_eq!(lamps(world), [(particles::RUNE_LIGHT, at.with_y(0.0))]);
+        let s = iso::MODEL_SCALE;
+        let facing = |x: f32, y: f32| (iso::right() * x + iso::up() * y) * s;
+        for frame in 1..=7_u8 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+            if frame >= 5 {
+                // Its sparks' clock past its 0.45 s.
+                assert!(world.get_entity(rune).is_err() && world.get_entity(lamp).is_err());
+                assert!(lamps(world).is_empty());
+                continue;
+            }
+            let [(_, _, _, look, _, clock, ..)] = standing(world).try_into().unwrap();
+            assert!((clock - 0.1 * f32::from(frame)).abs() < 1e-5);
+            let (grey, bar, rays) = rune_colours(clock);
+            let [over, glow1, glow2, bars, sparks] =
+                parts.each_ref().map(|part| quads_of(world, part));
+            for (part, colour) in [(over, [1.0; 4]), (glow1, grey), (glow2, [1.0; 4])] {
+                let [(corners, colours)] = part.try_into().unwrap();
+                assert_eq!(colours, [colour; 4]);
+                assert!(corners[0].distance(facing(-32.0, -16.0)) < 1e-3);
+                assert!(corners[2].distance(facing(32.0, 16.0)) < 1e-3);
+            }
+            assert_eq!(bars.len(), 4);
+            assert_eq!(
+                bars.iter().map(|(_, c)| c[0]).collect::<Vec<_>>(),
+                [bar, rays[0], rays[1], rays[2]]
+            );
+            let tops: Vec<Vec3> = bars.iter().map(|(corners, _)| corners[2]).collect();
+            assert!(tops[0].distance(facing(6.0, 64.0)) < 1e-3);
+            assert!(tops[1].distance(facing(8.0, 48.0)) < 1e-3);
+            assert!(tops[3].distance(facing(8.0, 64.0)) < 1e-3);
+            assert_eq!(sparks.len(), look.sparks.particles.len());
+            assert!(!sparks.is_empty());
+            for (corners, colours) in &sparks {
+                assert_eq!(*colours, [particles::RUNE_SPARK_COLOUR; 4]);
+                // Within 6 of its place along x and y, rising.
+                let spark = centre(corners);
+                assert!(spark.xz().length() < 9.0 * s && spark.y > -1e-3, "{spark}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_rune_saved_goes_on_where_it_stood_as_it_went() {
+        // #3778: its index, its place, and its look, dice and clock.
+        let mut app = runes();
+        let world = app.world_mut();
+        let at = Vec3::new(700.0, 12.0, 500.0);
+        world.spawn(Unmade {
+            at,
+            index: 6,
+            seconds: 3.0,
+        });
+        world.run_system_cached(make).unwrap();
+        for _ in 0..4 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+        }
+        let before: Vec<(Vec3, usize, Rune, Rng, f32)> = standing(world)
+            .into_iter()
+            .map(|(_, at, index, rune, dice, clock, ..)| (at, index, rune, dice, clock))
+            .collect();
+        let runes = saved(world);
+        let text = crate::saves::text_of(&runes).unwrap();
+        let runes: Vec<SavedLook> = ron::from_str(&text).unwrap();
+        let mut loaded = self::runes();
+        let world = loaded.world_mut();
+        again(world, runes);
+        world.run_system_cached(make).unwrap();
+        let again: Vec<(Vec3, usize, Rune, Rng, f32)> = standing(world)
+            .into_iter()
+            .map(|(_, at, index, rune, dice, clock, ..)| (at, index, rune, dice, clock))
+            .collect();
+        assert_eq!(again, before);
+        assert_eq!(lamps(world), [(particles::RUNE_LIGHT, at.with_y(0.0))]);
+    }
+}

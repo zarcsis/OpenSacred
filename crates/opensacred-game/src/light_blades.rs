@@ -229,3 +229,164 @@ impl Plugin for LightBladesPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, quads_of, tick};
+
+    /// An app of the blades of light.
+    fn blades() -> App {
+        let mut app = looks_app();
+        app.init_resource::<Materials>();
+        app
+    }
+
+    /// The blades of light's object of `caster` at `at`.
+    fn blades_of(world: &mut World, caster: Entity, at: Vec3) -> Entity {
+        world
+            .spawn((Look(caster), GlobalTransform::from_translation(at)))
+            .id()
+    }
+
+    #[test]
+    fn the_blades_of_light_stand_at_their_casters_size_a_heros_50() {
+        // docs/re/effects.md, "The blades of light" (`0x784C90`): its radius its caster's size
+        // (`0x428CE0`), 50 for the heroes; its turn and height 0.
+        let mut app = blades();
+        let world = app.world_mut();
+        let ogre = world.spawn(crate::arrows::Size(80.0)).id();
+        let hero = world.spawn_empty().id();
+        let of_ogre = blades_of(world, ogre, Vec3::ZERO);
+        let of_hero = blades_of(world, hero, Vec3::ZERO);
+        world.run_system_cached(show).unwrap();
+        for (object, radius) in [(of_ogre, 80.0), (of_hero, 50.0)] {
+            let shown = world.get::<Shown>(object).unwrap();
+            assert_eq!((shown.blades, shown.radius), (Blades::default(), radius));
+        }
+    }
+
+    #[test]
+    fn the_blades_of_light_lay_a_glow_beyond_their_ring_500_dots_and_two_rolled_sparks() {
+        // docs/re/effects.md, "The blades of light" (`0x784630`, `0x7846C0`): its turn on by 5
+        // radians a second and its height up by 33; a glow of the half side of its radius and 20
+        // under it in (175, 175, 255); 100 dots on its ring and two spirals of 200 of the half side
+        // 4, their corners' colours; a white spark at each spiral's top of the half side 15 and up
+        // to 10 more at random at each draw.
+        let mut app = blades();
+        let world = app.world_mut();
+        let caster = world.spawn(crate::arrows::Size(60.0)).id();
+        let at = Vec3::new(900.0, 15.0, 300.0);
+        let object = blades_of(world, caster, at);
+        world.run_system_cached(show).unwrap();
+        let parts = world.get::<Shown>(object).unwrap().parts.clone();
+        let s = iso::MODEL_SCALE;
+        let (across, down) = iso::fx_axes();
+        let frame_at = |[x, y, z]: [f32; 3]| (across * x + down * y + Vec3::Y * z) * s;
+        let lift = Vec3::Y * iso::GROUND_LIFT;
+        let mut halves = Vec::new();
+        for frame in 1..=6_u8 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+            let blades = world.get::<Shown>(object).unwrap().blades;
+            let t = 0.1 * f32::from(frame);
+            assert!((blades.angle - 5.0 * t).abs() < 1e-4, "{}", blades.angle);
+            assert!((blades.height - 33.0 * t).abs() < 1e-3, "{}", blades.height);
+            let [disc, dots, sparks] = parts.each_ref().map(|part| quads_of(world, part));
+            let [(corners, colours)] = disc.try_into().unwrap();
+            assert_eq!(colours, [particles::BLADES_DISC_COLOUR; 4]);
+            assert!(corners[0].distance(lift + (-across - down) * 80.0 * s) < 1e-3);
+            assert!(corners[2].distance(lift + (across + down) * 80.0 * s) < 1e-3);
+            let wanted = blades.dots(60.0);
+            assert_eq!(dots.len(), 500);
+            let [bottom_left, top_left, bottom_right, top_right] = particles::BLADES_DOT_COLOURS;
+            for ((corners, colours), dot) in dots.iter().zip(wanted) {
+                assert!(centre(corners).distance(frame_at(dot)) < 1e-3);
+                let half = (corners[0] - centre(corners)).length();
+                assert!((half - 4.0 * s * std::f32::consts::SQRT_2).abs() < 1e-3);
+                assert_eq!(*colours, [bottom_left, bottom_right, top_right, top_left]);
+            }
+            assert_eq!(sparks.len(), 2);
+            for ((corners, colours), top) in sparks.iter().zip(blades.sparks(60.0)) {
+                assert!(centre(corners).distance(frame_at(top)) < 1e-3);
+                assert_eq!(*colours, [[1.0; 4]; 4]);
+                let half = (corners[0] - centre(corners)).length() / std::f32::consts::SQRT_2;
+                assert!(
+                    (15.0 * s - 1e-3..=25.0 * s + 1e-3).contains(&half),
+                    "{half}"
+                );
+                halves.push(half);
+            }
+            // Both sparks of one roll a draw.
+            assert!((halves[halves.len() - 1] - halves[halves.len() - 2]).abs() < 1e-3);
+        }
+        assert!(
+            halves.iter().any(|&half| (half - halves[0]).abs() > 1e-2),
+            "{halves:?}"
+        );
+    }
+
+    #[test]
+    fn the_blades_of_light_saved_turn_on_about_their_caster_of_its_name() {
+        // #3775: its caster by its name and its blades, radius and dice.
+        use crate::names::{Id, Loading, Named, Names, NamesPlugin, Refs, Saving, mapped};
+        let mut app = blades();
+        app.add_plugins(NamesPlugin);
+        let world = app.world_mut();
+        let hero = world.spawn(Named(Id::Hero)).id();
+        let shown = (
+            Blades {
+                angle: 1.5,
+                height: 40.0,
+            },
+            70.0,
+            Rng::of(4, 5, 6),
+        );
+        let object = world
+            .spawn((
+                Look(hero),
+                Shown {
+                    blades: shown.0,
+                    radius: shown.1,
+                    dice: shown.2.clone(),
+                    parts: Default::default(),
+                },
+            ))
+            .id();
+        let none = world.spawn_empty().id();
+        assert!(saved_look(world, none).is_none());
+        let look = saved_look(world, object).unwrap();
+        let mut refs = Refs::default();
+        let look = mapped(
+            look,
+            &mut Saving {
+                world: &*world,
+                refs: &mut refs,
+            },
+        );
+        let text = crate::saves::text_of(&(&refs, &look)).unwrap();
+        let (refs, look): (Refs, SavedLook) = ron::from_str(&text).unwrap();
+        let mut loaded = blades();
+        loaded.add_plugins(NamesPlugin);
+        let world = loaded.world_mut();
+        world.spawn_batch((0..3).map(|_| ()));
+        let hero = world.spawn(Named(Id::Hero)).id();
+        let look = mapped(
+            look,
+            &mut Loading {
+                refs: &refs,
+                names: world.resource::<Names>(),
+                lost: 0,
+            },
+        );
+        let mut object = world.spawn(GlobalTransform::default());
+        look_again(&mut object, look);
+        let object = object.id();
+        world.run_system_cached(show).unwrap();
+        let entity = world.entity(object);
+        let again = entity.get::<Shown>().unwrap();
+        assert_eq!(entity.get::<Look>().map(|look| look.0), Some(hero));
+        assert_eq!((again.blades, again.radius, again.dice.clone()), shown);
+        assert!(!entity.contains::<crate::fx::Resumes<(Blades, f32, Rng)>>());
+    }
+}

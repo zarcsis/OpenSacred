@@ -348,3 +348,281 @@ impl Plugin for LightningStrikesPlugin {
             );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, quads_of, tick};
+
+    /// An app of the lightnings.
+    fn lightnings() -> App {
+        let mut app = looks_app();
+        app.init_resource::<Materials>().init_resource::<Rolls>();
+        app
+    }
+
+    /// A creature rooted at `root`, its neck's bone at `neck` where it has one.
+    fn creature(world: &mut World, root: Vec3, neck: Option<Vec3>) -> (Entity, Option<Entity>) {
+        let creature = world.spawn(GlobalTransform::from_translation(root)).id();
+        let neck = neck.map(|at| {
+            world
+                .spawn((
+                    Name::new(crate::making::NECK),
+                    GlobalTransform::from_translation(at),
+                    ChildOf(creature),
+                ))
+                .id()
+        });
+        (creature, neck)
+    }
+
+    /// Strikes `target` at `at`, a hero's lightning or a creature's, and makes it.
+    fn struck(world: &mut World, target: Entity, at: Vec3, hero: bool) {
+        let mut commands = world.commands();
+        strike(&mut commands, target, at, hero);
+        world.flush();
+        world.run_system_cached(make).unwrap();
+    }
+
+    /// A lightning's state: its entity, place, kind, clock, what it follows, what it struck, its
+    /// lamp and its parts.
+    type Striking = (
+        Entity,
+        Vec3,
+        usize,
+        f32,
+        Option<Entity>,
+        Option<Entity>,
+        Entity,
+        [Handle<Mesh>; 2],
+    );
+
+    /// The lightnings of `world`.
+    fn striking(world: &mut World) -> Vec<Striking> {
+        world
+            .query::<(Entity, &Strike, &Transform)>()
+            .iter(world)
+            .map(|(entity, strike, at)| {
+                (
+                    entity,
+                    at.translation,
+                    strike.kind,
+                    strike.clock,
+                    strike.follows,
+                    strike.struck,
+                    strike.lamp,
+                    strike.parts.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// The lamps of `world`: their radii and places.
+    fn lamps(world: &mut World) -> Vec<(f32, Vec3)> {
+        world
+            .query::<(&daynight::Light, &Transform)>()
+            .iter(world)
+            .map(|(light, at)| (light.0, at.translation))
+            .collect()
+    }
+
+    #[test]
+    fn a_lightning_strikes_at_the_creatures_neck_and_follows_it_its_sparks_with_it() {
+        // docs/re/effects.md, "The lightning", "Where it stands": the FX event `0x1F` takes the
+        // target's `Bip01 Neck` and its flags `0x1200` keep the system there at each frame, the
+        // bolts' foot, the sparks' burst and the glow with it; its light 200 and its Direct3D
+        // point light of (0.8, 0.8, 1.0).
+        let mut app = lightnings();
+        let world = app.world_mut();
+        let neck_at = Vec3::new(500.0, 90.0, 400.0);
+        let (goblin, neck) = creature(world, Vec3::new(500.0, 0.0, 400.0), Some(neck_at));
+        struck(world, goblin, Vec3::new(500.0, 0.0, 400.0), true);
+        assert_eq!(world.query::<&Unmade>().iter(world).count(), 0);
+        let [(strike, at, kind, clock, follows, of, lamp, _)] = striking(world).try_into().unwrap();
+        assert_eq!(
+            (at, kind, clock, follows, of),
+            (neck_at, 0, 0.0, neck, Some(goblin))
+        );
+        assert_eq!(
+            lamps(world),
+            [(particles::LIGHTNING_LIGHT, neck_at.with_y(0.0))]
+        );
+        assert!(world.get::<daynight::Light>(lamp).is_some());
+        let sparks: Vec<(particles::Burst, Vec3, Option<Entity>)> = world
+            .query::<(&crate::puffs::Unmade, &Transform)>()
+            .iter(world)
+            .map(|(unmade, at)| (unmade.burst().clone(), at.translation, unmade.follows()))
+            .collect();
+        let [(burst, sparks_at, sparks_follow)] = sparks.as_slice() else {
+            panic!("one burst");
+        };
+        let expected = lightning_sparks(particles::LIGHTNING_COLOURS[0], &mut Rng::of(0, 0, 1));
+        assert_eq!((&burst.ramp, burst.particles.len()), (&expected.ramp, 150));
+        assert_eq!((*sparks_at, *sparks_follow), (neck_at, neck));
+        let lights: Vec<([f32; 3], Entity, u8)> = world
+            .query::<&crate::fx_lights::FxLight>()
+            .iter(world)
+            .map(|light| (light.colour, light.owner, light.priority))
+            .collect();
+        assert_eq!(
+            lights,
+            [(crate::fx_lights::PALE_BLUE, strike, crate::fx_lights::HIGH)]
+        );
+        // The creature staggers on: the lightning, its lamp with it.
+        let moved = Vec3::new(560.0, 95.0, 380.0);
+        world
+            .entity_mut(neck.unwrap())
+            .insert(GlobalTransform::from_translation(moved));
+        tick(world, 0.1);
+        world.run_system_cached(run).unwrap();
+        let [(_, at, ..)] = striking(world).try_into().unwrap();
+        assert_eq!(at, moved);
+        assert_eq!(
+            lamps(world),
+            [(particles::LIGHTNING_LIGHT, moved.with_y(0.0))]
+        );
+    }
+
+    #[test]
+    fn a_lightning_on_a_creature_without_a_neck_follows_its_root() {
+        // docs/re/effects.md, "The lightning", "Where it stands": its `__Root` where the model
+        // has no neck (`0x44CB80`).
+        let mut app = lightnings();
+        let world = app.world_mut();
+        let root = Vec3::new(500.0, 0.0, 400.0);
+        let (wolf, _) = creature(world, root, None);
+        struck(world, wolf, root, false);
+        let [(_, at, kind, _, follows, ..)] = striking(world).try_into().unwrap();
+        assert_eq!((at, kind, follows), (root, 1, Some(wolf)));
+        let moved = Vec3::new(450.0, 0.0, 470.0);
+        world
+            .entity_mut(wolf)
+            .insert(GlobalTransform::from_translation(moved));
+        tick(world, 0.1);
+        world.run_system_cached(run).unwrap();
+        let [(_, at, ..)] = striking(world).try_into().unwrap();
+        assert_eq!(at, moved);
+    }
+
+    #[test]
+    fn a_lightnings_bolts_show_a_quarter_second_its_glow_a_tenth_and_it_goes_with_its_sparks() {
+        // docs/re/effects.md, "The lightning" (`0x77CF70`, `0x77D000`): three bolts of 250-high
+        // segments rising from its place out of the screen while its bolt is on, 0.25 s; a glow of
+        // the half side 25 in its colour 2 under its first point while its glow is on, 0.1 s;
+        // it lives while a spark does, 1.02 s.
+        let s = iso::MODEL_SCALE;
+        for hero in [true, false] {
+            let mut app = lightnings();
+            let world = app.world_mut();
+            let neck_at = Vec3::new(500.0, 90.0, 400.0);
+            let (goblin, _) = creature(world, Vec3::new(500.0, 0.0, 400.0), Some(neck_at));
+            struck(world, goblin, neck_at, hero);
+            let [(.., parts)] = striking(world).try_into().unwrap();
+            let colour = particles::LIGHTNING_COLOURS[usize::from(!hero)];
+            for frame in 0..14_u8 {
+                // The frame draws at its clock before the frame's time.
+                let clock = 0.1 * f32::from(frame);
+                tick(world, 0.1);
+                world.run_system_cached(run).unwrap();
+                if clock >= 255.0 / 250.0 {
+                    assert!(
+                        striking(world).is_empty() && lamps(world).is_empty(),
+                        "{clock}"
+                    );
+                    continue;
+                }
+                assert_eq!(lamps(world).len(), 1, "{clock}");
+                let [bolts, glow] = parts.each_ref().map(|part| quads_of(world, part));
+                if clock <= 0.25 {
+                    assert_eq!(bolts.len(), 3 * usize::from(SEGMENTS), "{clock}");
+                    for bolt in bolts.chunks(usize::from(SEGMENTS)) {
+                        // Its foot at the system's place, 20 wide, its top 12 segments up.
+                        let (foot, _) = bolt[0];
+                        assert!(((foot[0] + foot[1]) * 0.5).length() < 1e-3);
+                        assert!((foot[0].distance(foot[1]) - 20.0 * s).abs() < 1e-3);
+                        let (top, _) = bolt[usize::from(SEGMENTS) - 1];
+                        let high = 250.0 * f32::from(SEGMENTS) * s;
+                        assert!((top[2].y - high).abs() < 1e-2, "{}", top[2].y);
+                        assert!(bolt.iter().all(|(_, colours)| *colours == [[1.0; 4]; 4]));
+                    }
+                } else {
+                    assert!(bolts.is_empty(), "{clock}");
+                }
+                if clock <= 0.1 {
+                    let [(corners, colours)] = glow.try_into().unwrap();
+                    assert_eq!(colours, [colour; 4]);
+                    assert!(centre(&corners).distance(Vec3::NEG_Y * 2.0 * s) < 1e-3);
+                    let half = (corners[0] - centre(&corners)).length();
+                    assert!((half - 25.0 * s * std::f32::consts::SQRT_2).abs() < 1e-3);
+                } else {
+                    assert!(glow.is_empty(), "{clock}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_lightning_saved_goes_on_at_its_creatures_neck_with_no_second_burst() {
+        // #3812: the struck creature by its name, its place, whose and its state; its sparks
+        // kept with the bursts.
+        use crate::names::{Id, Loading, Named, Names, NamesPlugin, Refs, Saving, mapped};
+        let mut app = lightnings();
+        app.add_plugins(NamesPlugin);
+        let world = app.world_mut();
+        let neck_at = Vec3::new(500.0, 90.0, 400.0);
+        let (goblin, _) = creature(world, Vec3::new(500.0, 0.0, 400.0), Some(neck_at));
+        world.entity_mut(goblin).insert(Named(Id::Born(5)));
+        struck(world, goblin, neck_at, false);
+        for _ in 0..2 {
+            tick(world, 0.1);
+            world.run_system_cached(run).unwrap();
+        }
+        let kept: Vec<StrikeState> = world
+            .query::<&Strike>()
+            .iter(world)
+            .map(|strike| (strike.clock, strike.bolts, strike.dice.clone()))
+            .collect();
+        let strikes = saved(world);
+        let mut refs = Refs::default();
+        let mut saving = Saving {
+            world: &*world,
+            refs: &mut refs,
+        };
+        let strikes: Vec<SavedStrike> = strikes
+            .into_iter()
+            .map(|strike| mapped(strike, &mut saving))
+            .collect();
+        let text = crate::saves::text_of(&(&refs, &strikes)).unwrap();
+        let (refs, strikes): (Refs, Vec<SavedStrike>) = ron::from_str(&text).unwrap();
+        let mut loaded = lightnings();
+        loaded.add_plugins(NamesPlugin);
+        let world = loaded.world_mut();
+        world.spawn_batch((0..3).map(|_| ()));
+        let neck_again = Vec3::new(520.0, 92.0, 410.0);
+        let (goblin, neck) = creature(world, Vec3::new(520.0, 0.0, 410.0), Some(neck_again));
+        world.entity_mut(goblin).insert(Named(Id::Born(5)));
+        let mut loading = Loading {
+            refs: &refs,
+            names: world.resource::<Names>(),
+            lost: 0,
+        };
+        let strikes: Vec<SavedStrike> = strikes
+            .into_iter()
+            .map(|strike| mapped(strike, &mut loading))
+            .collect();
+        again(world, strikes);
+        world.run_system_cached(make).unwrap();
+        let [(_, at, kind, _, follows, of, ..)] = striking(world).try_into().unwrap();
+        assert_eq!((at, kind, follows, of), (neck_again, 1, neck, Some(goblin)));
+        let resumed: Vec<StrikeState> = world
+            .query::<&Strike>()
+            .iter(world)
+            .map(|strike| (strike.clock, strike.bolts, strike.dice.clone()))
+            .collect();
+        assert_eq!(resumed, kept);
+        assert_eq!(
+            world.query::<&crate::puffs::Unmade>().iter(world).count(),
+            0
+        );
+    }
+}
