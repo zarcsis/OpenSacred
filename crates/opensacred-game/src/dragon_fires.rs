@@ -519,19 +519,26 @@ fn strike(
                 "dragon fires: a fire of {} strikes {target} with {:?}",
                 fire.caster, fire.damages
             );
-            hits.write(crate::fight::Hit {
-                attacker: fire.caster,
-                target,
-                share: 1.0,
-                ranged: false,
-                art: None,
-                fixed: Some(fire.damages),
-                kind: crate::fight::Kind::Plain,
-                word: crate::fight::Word::None,
-                ward: false,
-                object: false,
-            });
+            hits.write(hit(fire.caster, target, fire.damages));
         }
+    }
+}
+
+/// A fire's strike of `target`, the event 5 from its object with `caster`, the dragon, the
+/// attacker (`0x5AF75D`): `damages` its fixed damages, an effect's object's strike, which plays no
+/// sound at its target and calls no line of it ([`crate::fight::Hit::object`]).
+fn hit(caster: Entity, target: Entity, damages: [f32; 4]) -> crate::fight::Hit {
+    crate::fight::Hit {
+        attacker: caster,
+        target,
+        share: 1.0,
+        ranged: false,
+        art: None,
+        fixed: Some(damages),
+        kind: crate::fight::Kind::Plain,
+        word: crate::fight::Word::None,
+        ward: false,
+        object: true,
     }
 }
 
@@ -590,5 +597,25 @@ impl Plugin for DragonFiresPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fires_strike_is_its_objects_with_the_dragon_the_attacker() {
+        let (dragon, target) = (
+            Entity::from_raw_u32(1).unwrap(),
+            Entity::from_raw_u32(2).unwrap(),
+        );
+        let damages = [20.0, 25.0, 0.0, 0.0];
+        let struck = hit(dragon, target, damages);
+        assert!(struck.object);
+        assert_eq!(
+            (struck.attacker, struck.target, struck.fixed),
+            (dragon, target, Some(damages))
+        );
     }
 }
