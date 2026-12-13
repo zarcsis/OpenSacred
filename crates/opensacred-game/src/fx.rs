@@ -618,6 +618,16 @@ pub(crate) fn whole_material(image: Handle<Image>) -> Effect {
     }
 }
 
+/// A particles' material of the texture `image` drawn by `blend`: [`particle_material`] added or
+/// laid over by its alpha, or [`whole_material`].
+pub(crate) fn blend_material(image: Handle<Image>, blend: Blend) -> Effect {
+    match blend {
+        Blend::Add => particle_material(image, AlphaMode::Add),
+        Blend::Whole => whole_material(image),
+        Blend::Over => particle_material(image, AlphaMode::Blend),
+    }
+}
+
 /// A particles' material of the texture `image` for a system of two layers, one added to the frame
 /// by its alpha and one laid over it (`SRCALPHA` with `ONE` or `INVSRCALPHA`), drawn as one mesh
 /// in the order of their particles' births, as the original switches the blend at each change of
@@ -1505,11 +1515,7 @@ fn begin(
                         warn!("fx: no texture {}; its effects are not drawn", fire.texture);
                     }
                     let material = image.map(|image| {
-                        let material = match blend {
-                            Blend::Add => particle_material(image, AlphaMode::Add),
-                            Blend::Whole => whole_material(image),
-                            Blend::Over => particle_material(image, AlphaMode::Blend),
-                        };
+                        let material = blend_material(image, blend);
                         // A tinted one among the objects, as the world's camera draws it
                         // (#3459).
                         materials.add(match (over, fire.tinted) {
