@@ -1606,6 +1606,7 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
         begins: Vec::new(),
         infos: Vec::new(),
         mode: Mode::default(),
+        resumed: false,
     };
     let mut live = Live::new(runtime, started);
     // The cave's entrance puts the hero at its target, on the ground.
@@ -1640,6 +1641,94 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
         );
     }
     assert!(live.step_on((4826, 387), 0).teleports.is_empty());
+}
+
+/// The scripts of a tree whose regions 1 and 21 have an `Enter` and an `Exit`, the region 21's
+/// `Enter` written twice, taken on by the play as a new game's, or a loaded save's.
+fn regions_live(resumed: bool) -> Live {
+    let runtime = runtime(&[
+        (
+            "start.luau",
+            "local F = {}\n\
+                 F[\"StartCode\"] = function()\n\
+                 return true\n\
+                 end\n\
+                 return F",
+        ),
+        (
+            "regions.luau",
+            "local F = {}\n\
+                 F[\"Region1Enter\"] = function()\n\
+                 inc_var { _01 = \"entered1\", _0B = 1 }\n\
+                 return true\n\
+                 end\n\
+                 F[\"Region1Exit\"] = function()\n\
+                 inc_var { _01 = \"left1\", _0B = 1 }\n\
+                 return true\n\
+                 end\n\
+                 F[\"Region21Enter\"] = function()\n\
+                 set_var { _01 = \"order\", _0B = 1 }\n\
+                 create_npc { _02 = 690, _04 = { 3554, 2001, 0 } }\n\
+                 return true\n\
+                 end\n\
+                 return F",
+        ),
+        (
+            "regions2.luau",
+            "local F = {}\n\
+                 F[\"Region21Enter\"] = function()\n\
+                 set_var { _01 = \"order\", _0B = 2 }\n\
+                 return true\n\
+                 end\n\
+                 return F",
+        ),
+    ]);
+    let started = Started {
+        assets: PathBuf::new(),
+        tree: "TEST".into(),
+        index: runtime.index().clone(),
+        state: quests::Scripts::default(),
+        done: runtime.done(),
+        rng: Rng::of(0, 0, SEED),
+        creatures: HashSet::new(),
+        begins: Vec::new(),
+        infos: Vec::new(),
+        mode: Mode::default(),
+        resumed,
+    };
+    Live::new(runtime, started)
+}
+
+#[test]
+fn the_regions_enter_and_exit_run_as_the_heros_sector_changes() {
+    let mut live = regions_live(false);
+    // The new game's first sight enters the hero's region; a step within it runs nothing.
+    live.walk((50, 39), 1);
+    assert_eq!(live.state.variables.get("entered1"), Some(1));
+    live.walk((51, 39), 1);
+    live.walk((51, 39), 1);
+    assert_eq!(live.state.variables.get("entered1"), Some(1));
+    // The teleport to the camp enters the region 21, its last `Enter` and then its first, and
+    // leaves the region 1; what the `Enter` makes reaches the world.
+    let effects = live.walk((55, 31), 21);
+    // `CreateNPC` is the record type 1.
+    assert!(kinds(&effects.records).contains(&1));
+    assert_eq!(live.state.variables.get("order"), Some(1));
+    assert_eq!(live.state.variables.get("left1"), Some(1));
+    // Back in the region 1 by a step that leaves first: its `Enter` runs again.
+    live.walk((50, 39), 1);
+    assert_eq!(live.state.variables.get("entered1"), Some(2));
+    assert!(live.state.entered.entered(1) && !live.state.entered.entered(21));
+}
+
+#[test]
+fn a_loaded_saves_first_sight_runs_no_regions_enter() {
+    let mut live = regions_live(true);
+    assert!(live.walk((50, 39), 1).records.is_empty());
+    assert_eq!(live.state.variables.get("entered1"), None);
+    // The next walk enters as ever.
+    live.walk((55, 31), 21);
+    assert_eq!(live.state.variables.get("order"), Some(1));
 }
 
 #[test]
@@ -1736,6 +1825,7 @@ fn a_loaded_start_takes_the_saves_scripts_and_none_of_its_windows() {
         begins: vec![Begins::Own("Pre_Tutorial".into())],
         infos: vec![(1, "a tip".into())],
         mode: Mode::default(),
+        resumed: false,
     };
     // The save's: a variable and a quest of its play, a function done, its `rand()` on.
     let mut played = quests::Scripts::default();
@@ -1786,6 +1876,7 @@ fn live(runtime: Runtime) -> Live {
         begins: Vec::new(),
         infos: Vec::new(),
         mode: Mode::default(),
+        resumed: false,
     };
     Live::new(runtime, started)
 }
