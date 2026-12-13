@@ -1,8 +1,9 @@
 //! The loops that the spells' and arts' objects hold while they live (#1173; docs/re/sound.md,
 //! "Spells and arts"): an object's particle system starts its loop as it starts (`0x6934E0`),
 //! keeps its channel (`+0xB0`) and stops it as it ends; each at the object, at the place's factor 1
-//! (a torch's 0.4, [`Loudness`]) and the sample's own rate. An entity that carries a [`Hum`] loops
-//! its sound at its place, panned and fading by it, until it goes or the hum is taken from it.
+//! (a torch's 0.4, [`Loudness`]) and the sample's own rate (a rate rolled once, [`Rate`]). An
+//! entity that carries a [`Hum`] loops its sound at its place, panned and fading by it, until it
+//! goes or the hum is taken from it.
 
 use bevy::prelude::*;
 
@@ -20,6 +21,11 @@ pub struct Hum(pub u32);
 #[derive(Component, Clone, Copy, Debug)]
 pub struct Loudness(pub f32);
 
+/// A hum's rate where it is not its sample's own: `playSFX`'s rate's factor and its roll,
+/// drawn once as the loop starts ([`crate::sfx::Sfx::rate`]).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct Rate(pub (f32, crate::sfx::Roll));
+
 /// The loops that play, each at its entity.
 #[derive(Resource, Default)]
 struct Hums(Vec<(Entity, Handle<bevy_kira_audio::AudioInstance>)>);
@@ -28,11 +34,18 @@ struct Hums(Vec<(Entity, Handle<bevy_kira_audio::AudioInstance>)>);
 /// goes or no longer carries it.
 #[expect(
     clippy::too_many_arguments,
-    reason = "a Bevy system takes its resources and queries as arguments"
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries, with their components, as arguments"
 )]
 fn hum(
     mut hums: ResMut<Hums>,
-    humming: Query<(Entity, &Hum, &GlobalTransform, Option<&Loudness>)>,
+    humming: Query<(
+        Entity,
+        &Hum,
+        &GlobalTransform,
+        Option<&Loudness>,
+        Option<&Rate>,
+    )>,
     heroes: Query<&GlobalTransform, With<Body>>,
     mut sfx: ResMut<crate::sfx::Sfx>,
     heard: Res<crate::sfx::Listener>,
@@ -48,25 +61,27 @@ fn hum(
         }
         keep
     });
-    for (entity, &Hum(sound), _, _) in &humming {
+    for (entity, &Hum(sound), _, _, rate) in &humming {
         if hums.0.iter().any(|(playing, _)| *playing == entity) {
             continue;
         }
         let Some((id, file)) = sfx.with_id(sound) else {
             continue;
         };
+        let rate = rate.map_or(1.0, |&Rate(rate)| sfx.rate(rate));
         let sample = sfx.sample(id, file, &assets);
         let handle = audio
             .play(sample)
             .looped()
             .with_volume(crate::sfx::decibels(0.0))
+            .with_playback_rate(f64::from(rate))
             .handle();
         debug!("hums: {entity}'s loop {sound} starts");
         hums.0.push((entity, handle));
     }
     let hero = heroes.iter().next().map(GlobalTransform::translation);
     for (entity, handle) in &hums.0 {
-        let (Ok((_, _, at, loudness)), Some(mut instance)) =
+        let (Ok((_, _, at, loudness, _)), Some(mut instance)) =
             (humming.get(*entity), instances.get_mut(handle))
         else {
             continue;

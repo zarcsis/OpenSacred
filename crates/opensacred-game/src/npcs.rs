@@ -487,7 +487,7 @@ struct Placement {
     started: bool,
     /// Whether it is an effect of the start's of a type off the persistent list outside the 3 × 3
     /// sectors about its start, which the original makes at once in a sector that no `Enter` has
-    /// marked and its tick ends at its first run (`0x5A6210`, [`ends_at_start`], #3049): never
+    /// marked and its tick ends at its first run (`0x5A6210`, [`opensacred_rules::particles::ends_at_start`], #3049): never
     /// placed.
     #[serde(skip)]
     ended: bool,
@@ -2424,23 +2424,6 @@ fn model_position(at: Vec3, drawn: Option<Vec2>) -> Vec3 {
     drawn.map_or(at, |drawn| {
         iso::at_height(Vec3::new(drawn.x, 0.0, drawn.y), at.y)
     })
-}
-
-/// Whether an object that the start makes on `cell`, an effect of the type `effect` if it is one,
-/// ends at once, the start's sector `start` (docs/re/effects.md, "The set-up: one system per
-/// type", #3049): an effect of a type off the persistent list outside the 3 × 3 sectors about the
-/// start, which the start makes at once in a sector that no `Enter` has marked (`+0x30` bit
-/// `0x800`, `0x48907C`) and the simulation's tick ends at its first run (`0x5A6210`): the add-on's
-/// temple door's spikes (1174), whose sector lies far from the add-on's start.
-fn ends_at_start(start: (u32, u32), cell: (u32, u32), effect: Option<u32>) -> bool {
-    // Not followed (#5003): an effect whose sector leaves the 3 × 3 about the hero is taken off
-    // the timer with it, neither moving nor ending while the sector is idle, and goes on where it
-    // stopped at the sector's return (`0x6262A0`, `0x6261A0`; docs/re/effects.md, "The set-up:
-    // one system per type").
-    let side = u32::try_from(SIDE).unwrap_or(64);
-    let sector = (cell.0 / side, cell.1 / side);
-    let outside = sector.0.abs_diff(start.0) > 1 || sector.1.abs_diff(start.1) > 1;
-    outside && effect.is_some_and(|kind| !opensacred_rules::particles::persistent(kind))
 }
 
 /// The hero's start: the global cell of the `StartPosition` record that `tree`'s start script
@@ -5661,7 +5644,11 @@ impl Npcs {
             for placement in placements.iter_mut().filter(|p| p.object && p.started) {
                 let kind = placement.creature.0;
                 let effect = items.get(&kind).is_some_and(|item| category(item) == FX);
-                placement.ended = ends_at_start(start, placement.cell, effect.then_some(kind));
+                placement.ended = opensacred_rules::particles::ends_at_start(
+                    start,
+                    placement.cell,
+                    effect.then_some(kind),
+                );
                 if placement.ended {
                     bevy::log::debug!(
                         "npcs: the start's effect {kind} at {:?} ends at once, its sector not \
