@@ -751,13 +751,15 @@ pub const DOOMED: u32 = 46;
 /// (`0x533818`).
 pub const TENTACLED: u32 = 41;
 /// The fear's five objects about the Daemon: their distance from him, the first's angle, the
-/// steps between them, their reach with the creature's size, their life, and how long the
-/// effects they give hold (`0x528024`, `0x7B0AF0`, `0x5AFD26`).
+/// steps between them, their reach with the creature's size, their life, how long their look
+/// then fades out from whole, striking the while, and how long the effects they give hold
+/// (`0x528024`, `0x7B0AF0`, `0x7B07B0`, `0x5AFD26`).
 pub const FEAR_FROM: f32 = 160.0;
 pub const FEAR_ANGLE: f32 = 0.733;
 pub const FEAR_STEP: f32 = std::f32::consts::TAU / 5.0;
 pub const FEAR_REACH: f32 = 150.0;
 pub const FEAR_LIFE: f32 = 25.0;
+pub const FEAR_FADES: f32 = 1.0 / crate::particles::FEAR_FADE_OUT;
 pub const FEAR_HOLDS: f32 = 1.0;
 /// A tentacle's reach with the creature's size (`0x5AFE9C`), and how long it sinks after its
 /// seconds, striking the while (`0x7B1480`: its sink from 0 to −3 at 3 a second).

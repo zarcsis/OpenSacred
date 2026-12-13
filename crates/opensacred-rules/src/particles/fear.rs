@@ -4,8 +4,8 @@
 /// `0x7B0AF0`, its run `0x7B07B0` and its draw `0x7B0870`; docs/re/effects.md, "The fear"), where
 /// it stands for its seconds: a glow on the ground ([`FEAR_GLOW_HALF`]), a ring spreading from
 /// 10 to 100 over and over ([`HellScream::ring`]), and a column of light of camera-facing glows
-/// stacked up as it fades in ([`HellScream::column`]). It fades in at 1 a second and out at 0.3
-/// a second after its seconds. Its light is 350.
+/// stacked up as it fades in ([`HellScream::column`]). It fades in at 1 a second and out at
+/// [`FEAR_FADE_OUT`] after its seconds. Its light is [`FEAR_LIGHT`].
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct HellScream {
     pub clock: f32,
@@ -30,6 +30,8 @@ pub const FEAR_COLUMN_TEXTURE: &str = "PARTICLE_GLOW01";
 pub const FEAR_COLUMN_COLOUR: [f32; 4] = [1.0, 162.0 / 255.0, 102.0 / 255.0, 1.0];
 const FEAR_COLUMN_GLOWS: u8 = 32;
 pub const FEAR_LIGHT: f32 = 350.0;
+/// How fast its fade falls a second once its seconds are over (`0x7B07B0`).
+pub const FEAR_FADE_OUT: f32 = 0.3;
 
 impl HellScream {
     /// An object of the fear for `seconds` (its record's value 0 at its level, `0x7B0AF0`).
@@ -56,7 +58,7 @@ impl HellScream {
             self.fade = 0.0;
             self.out = true;
         } else {
-            self.fade -= 0.3 * dt;
+            self.fade -= FEAR_FADE_OUT * dt;
         }
         self.radius += 70.0 * dt;
         if self.radius > 100.0 {

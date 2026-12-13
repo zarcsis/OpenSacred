@@ -1430,3 +1430,88 @@ fn set_64_fans_the_daemons_bolts_at_the_struck_one_by_1103s_count_and_damages_at
     assert!(make(FIREBALLS, 10, false).1.is_empty());
     assert!(make(0, 10, false).1.is_empty());
 }
+
+#[test]
+fn the_fears_objects_strike_on_through_the_fade_of_their_look() {
+    #[derive(Resource, Default)]
+    struct Gifts(Vec<f32>);
+    fn gifts(time: Res<Time>, mut read: MessageReader<fight::Gift>, mut gifts: ResMut<Gifts>) {
+        let at = time.elapsed_secs();
+        gifts.0.extend(read.read().map(|_| at));
+    }
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        // A step that a beat holds whole, so that the beats fall on frames.
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            125,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::seed::dice(64)))
+        .init_resource::<Gifts>()
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_systems(Update, (strike, gifts).chain());
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let daemon = app
+        .world_mut()
+        .spawn((GlobalTransform::IDENTITY, Body::standing(), health))
+        .id();
+    // A monster 100 beyond the first object, within its reach alone.
+    let mut mind = ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        None,
+        [10.0, 20.0],
+        (312, 10),
+    );
+    mind.side = 2;
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let out = spells::FEAR_FROM + 100.0;
+    let at = Vec3::new(spells::FEAR_ANGLE.cos(), 0.0, spells::FEAR_ANGLE.sin()) * out;
+    app.world_mut()
+        .spawn((GlobalTransform::from_translation(at), mind, way, health));
+    let gives = vec![(
+        Effect {
+            id: 1,
+            whole: 0,
+            value: -0.5,
+            art: u32::from(spells::FEAR),
+            level: 0,
+        },
+        spells::FEAR_HOLDS,
+    )];
+    let mut commands = app.world_mut().commands();
+    fear_objects(&mut commands, (daemon, Vec3::ZERO, None), gives);
+    app.world_mut().flush();
+    let auras = |app: &mut App| app.world_mut().query::<&Aura>().iter(app.world()).count();
+    let mut last = 0;
+    while app.world().resource::<Time>().elapsed_secs() < 30.0 {
+        app.update();
+        let now = app.world().resource::<Time>().elapsed_secs();
+        if now < spells::FEAR_LIFE + spells::FEAR_FADES - 0.25 {
+            assert_eq!(auras(&mut app), 5, "at {now}");
+        }
+        last = auras(&mut app);
+    }
+    // It struck once a second through its life and its look's fade, the last at 28 s, and went.
+    let struck = &app.world().resource::<Gifts>().0;
+    assert_eq!(struck.len(), 29, "{struck:?}");
+    assert_eq!(
+        struck.iter().filter(|&&t| t >= spells::FEAR_LIFE).count(),
+        4,
+        "{struck:?}"
+    );
+    assert_eq!(last, 0);
+}

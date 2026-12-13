@@ -143,36 +143,11 @@ pub(super) fn act(
                     ));
                 }
             }
-            spells::FEAR => {
-                let fear = spells::fear(record, act.level);
-                for k in 0..5u8 {
-                    let angle = spells::FEAR_ANGLE + spells::FEAR_STEP * f32::from(k);
-                    let at = here + Vec3::new(angle.cos(), 0.0, angle.sin()) * spells::FEAR_FROM;
-                    commands.spawn((
-                        Aura {
-                            caster: act.caster,
-                            follows: None,
-                            reach: spells::FEAR_REACH,
-                            classes: &[],
-                            damages: None,
-                            gives: fear.clone(),
-                            key: act.spell,
-                            level: body.level(),
-                            left: spells::FEAR_LIFE,
-                            cooldown: 0.0,
-                            strikes: Strikes::About,
-                        },
-                        Transform::from_translation(at),
-                        Visibility::Inherited,
-                        // It looks as its system (`hell_screams`).
-                        crate::hell_screams::Look {
-                            seconds: spells::FEAR_LIFE,
-                            level: body.level(),
-                        },
-                        DespawnOnExit(AppState::InGame),
-                    ));
-                }
-            }
+            spells::FEAR => fear_objects(
+                &mut commands,
+                (act.caster, here, body.level()),
+                spells::fear(record, act.level),
+            ),
             // The Wood Elf's summoning at the order's point, which makes her creature of
             // `0x426F60`, her unicorn, of the level `v₀` for her follower (`0x523413`).
             spells::SUMMON => crate::followers::summon(
