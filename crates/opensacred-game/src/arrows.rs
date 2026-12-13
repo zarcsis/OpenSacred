@@ -1,7 +1,7 @@
 //! The archers' arrows (#391; docs/re/fight.md, "The archers"): a shot's arrow, `ARROW_LONG.GRN`
 //! (type 3070), leaves its shooter's left hand (`Bip01 L Hand`) toward its target's place at
 //! its neck's height (`Bip01 Neck`, `0x44CBB0`; [`aim`]), flies straight at 600 a second of the effects' frame for 1.5 s
-//! ([`frame`]), ends on a cell that may
+//! ([`iso::fx_frame`]), ends on a cell that may
 //! not be walked on but the ground's nibble 2 or at the ground, and in each frame hits its target,
 //! or the first creature, nearer its way than the sum of the two sizes, alive and hostile to the
 //! shooter (`0x5BB010`): the hit is the fight's ([`fight::Hit`], at range), and the arrow sticks
