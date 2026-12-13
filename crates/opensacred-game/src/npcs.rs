@@ -1116,6 +1116,18 @@ impl Piece {
     pub fn model(&self) -> &str {
         &self.model
     }
+
+    /// The piece of an item of the type `item` in a hand, of no model, for the tests.
+    #[cfg(test)]
+    pub(crate) fn in_hand(item: u32) -> Self {
+        Self {
+            item,
+            model: String::new(),
+            texture: None,
+            hand: Hand::Right,
+            mount: Mount::Hand,
+        }
+    }
 }
 
 /// An item in an NPC's hand, whose values it fights with: its type, its category, its weapon's
@@ -5891,6 +5903,32 @@ impl Npcs {
         })
     }
 
+    /// The tables of no placement and no record of the tests with the items `gear` alone, each
+    /// its type, its category and whether its values count, of no model.
+    #[cfg(test)]
+    pub(crate) fn with_gear(gear: &[(u32, u8, bool)]) -> Self {
+        let mut npcs = tests::bare_npcs();
+        npcs.gear = gear
+            .iter()
+            .map(|&(item, category, counts)| {
+                let gear = Gear {
+                    category,
+                    kind: None,
+                    parent: 0,
+                    model: None,
+                    texture: None,
+                    counts,
+                    sound: 0,
+                    size: opensacred_rules::arrows::SIZE,
+                    group: 0,
+                    ogre: false,
+                };
+                (item, gear)
+            })
+            .collect();
+        npcs
+    }
+
     /// How a creature holds an item of the type `item` (`opensacred_rules::equipment::grip`): a
     /// weapon by its kind and its record's parent, else its own type; a shield in the left hand
     /// alone; none for another item.
@@ -9329,6 +9367,13 @@ impl Wielded {
             Hand::Left => 12,
             Hand::Right => 13,
         }
+    }
+
+    /// The model in the hand of the equipment's slot `slot`, 13 the right and any other the
+    /// left, for the tests.
+    #[cfg(test)]
+    pub(crate) fn in_slot(slot: u8) -> Self {
+        Self(if slot == 13 { Hand::Right } else { Hand::Left })
     }
 }
 

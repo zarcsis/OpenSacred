@@ -559,4 +559,131 @@ mod tests {
         assert_eq!(health(&app), 121);
         assert_eq!(shown.iter(app.world()).count(), 4);
     }
+
+    /// A form of the type `creature`, of no model's file and no clip.
+    fn form(creature: u32) -> Form {
+        Form {
+            creature,
+            model: "form.glb".to_owned(),
+            clips: Clips::default(),
+            base: Base::default(),
+            speeds: [70, 180],
+            size: 50,
+            armed: creature == rules::VAMPIRESS_BY_DAY,
+        }
+    }
+
+    /// A ring made: its burst and what it follows.
+    type Ring = (opensacred_rules::particles::Burst, Option<Entity>);
+
+    /// A sound played: its id and where.
+    type Played = (u32, Option<Entity>);
+
+    /// The rings made and the sounds played since the last call, the rings taken away.
+    fn rung(app: &mut App) -> (Vec<Ring>, Vec<Played>) {
+        let world = app.world_mut();
+        world.flush();
+        let made: Vec<_> = world
+            .query::<(Entity, &crate::puffs::Unmade)>()
+            .iter(world)
+            .map(|(entity, unmade)| (entity, (unmade.burst().clone(), unmade.follows())))
+            .collect();
+        let mut rings = Vec::new();
+        for (entity, ring) in made {
+            world.despawn(entity);
+            rings.push(ring);
+        }
+        let sounds = world
+            .resource_mut::<Messages<crate::sfx::Play>>()
+            .drain()
+            .filter_map(|play| match play.sound {
+                crate::sfx::Of::Id(id) => Some((id, play.at)),
+                crate::sfx::Of::Profile(..) => None,
+            })
+            .collect();
+        (rings, sounds)
+    }
+
+    #[test]
+    fn her_night_forms_end_by_its_time_alone_rings_and_sounds_at_her() {
+        // docs/re/arts.md, "The Vampiress's", her change's event: only the event of the ring's
+        // flag, the effect 22's end's (`0x587ED0`), makes the 781 of the variant 2 at her,
+        // following her (`0x5306A9`), whose start plays 2085 once (`0x76D545`); 1022's
+        // (`0x51285A`) and 1023's (`0x512963`) neither.
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<bevy::gltf::Gltf>()
+            .add_message::<crate::sfx::Play>()
+            .insert_resource(Forms::new(
+                form(rules::VAMPIRESS_BY_DAY),
+                form(rules::VAMPIRESS_BY_NIGHT),
+                Footsteps::silent(),
+            ))
+            .insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO))
+            .init_resource::<HeroLight>()
+            .init_resource::<Experience>()
+            .init_resource::<Rules>()
+            .init_resource::<GameSpeed>()
+            .add_observer(change)
+            .add_systems(Update, wear_off);
+        let base = opensacred_rules::fight::Base::default();
+        let combat = opensacred_rules::fight::combat(
+            &base,
+            1,
+            opensacred_rules::fight::Holds::default(),
+            &[],
+            &opensacred_rules::fight::Rules::default(),
+        );
+        let hero = app
+            .world_mut()
+            .spawn((
+                Body::standing(),
+                Base(base),
+                Health {
+                    current: 50,
+                    most: 50,
+                    level: 1,
+                },
+                Combat(combat),
+                Regenerates::new(0.0),
+                hero::Size(50),
+                Effects::default(),
+            ))
+            .id();
+        let by_night = |app: &App| app.world().resource::<Forms>().by_night();
+        let change_to = |app: &mut App, night: bool| {
+            app.world_mut().trigger(Change {
+                night,
+                seconds: 30.0,
+                again: false,
+                ring: false,
+            });
+        };
+        // Her 1022: the night's form, no ring and no sound.
+        change_to(&mut app, true);
+        assert!(by_night(&app));
+        assert_eq!(rung(&mut app), (Vec::new(), Vec::new()));
+        app.update();
+        assert!(by_night(&app));
+        // Its effect 22 run out: her day's form, the ring at her following her, its sound once.
+        app.world_mut()
+            .get_mut::<Effects>(hero)
+            .unwrap()
+            .remove(rules::NIGHT_FORM);
+        app.update();
+        assert!(!by_night(&app));
+        let (rings, sounds) = rung(&mut app);
+        assert_eq!(
+            rings,
+            [(opensacred_rules::particles::change_ring(), Some(hero))]
+        );
+        assert_eq!(sounds, [(CHANGE_SOUND, Some(hero))]);
+        // Her 1022 and her 1023: neither rings.
+        change_to(&mut app, true);
+        app.update();
+        change_to(&mut app, false);
+        app.update();
+        assert!(!by_night(&app));
+        assert_eq!(rung(&mut app), (Vec::new(), Vec::new()));
+    }
 }

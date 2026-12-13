@@ -490,4 +490,39 @@ mod tests {
         let at = Vec3::new(1.0, 2.0, 3.0);
         assert_eq!(super::from_point(super::point(at)), at);
     }
+
+    #[test]
+    fn a_models_turn_is_0x653790s_in_the_effects_frame() {
+        // `0x653790` of `a` (docs/re/effects.md, "The turns about the upright and the quads'
+        // sides"): `(x, y)` to `(x·cos a + y·sin a, −x·sin a + y·cos a)`, its `x` toward its `−y`,
+        // the height kept; the frame's `x` along the screen's right, its `y` toward the viewer
+        // (docs/re/drawing.md, "The models' turn"). A model's point `(x, y, z)` of that frame
+        // lies at `(x, z, y)` in its glTF: the converter's `(x, y, z) → (x, z, −y)` of the file
+        // (docs/02 §4.5) and the original's mirror of its `y` (docs/02 §4.1).
+        let turned = |[x, y, z]: [f32; 3], a: f32| {
+            let (sin, cos) = a.sin_cos();
+            [x * cos + y * sin, -x * sin + y * cos, z]
+        };
+        let (across, down) = fx_axes();
+        let world = |[x, y, z]: [f32; 3]| across * x + down * y + Vec3::Y * z;
+        for a in [0.0, 0.3, FRAC_PI_4, 1.0, 2.5, -1.2] {
+            for point in [
+                [1.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 0.0, 1.0],
+                [3.0, -2.0, 5.0],
+            ] {
+                let [x, y, z] = point;
+                let ours = model_turn(a) * Vec3::new(x, z, y);
+                let theirs = world(turned(point, a));
+                assert!(
+                    (ours - theirs).length() < 1e-5,
+                    "{a}, {point:?}: {ours} {theirs}"
+                );
+            }
+        }
+        // A small turn takes the frame's `x`, the screen's right, away from the viewer.
+        let x = model_turn(0.1) * Vec3::X;
+        assert!(x.dot(across) > 0.99 && x.dot(down) < -0.09, "{x}");
+    }
 }

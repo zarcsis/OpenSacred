@@ -613,3 +613,163 @@ fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone() {
         assert_eq!(indices > 6, drawn, "detail {detail}");
     }
 }
+
+#[test]
+fn a_steps_small_fire_lays_its_burnt_ground_at_every_detail_and_goes_with_it() {
+    // `0x79F7D0`
+    // (docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)"): the
+    // burnt ground of the variant 2 drawn at every detail, its particles at the detail 2 alone;
+    // none after the ninth second; the system lives on until its last particle dies.
+    let laid = |mesh: &Mesh| {
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            .and_then(|positions| positions.as_float3())
+            .is_some_and(|positions| positions.iter().any(|&p| p != [0.0; 3]))
+    };
+    for detail in [0, 1, 2] {
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Assets<Mesh>>();
+        let mut settings = crate::settings::Settings::default();
+        settings.graphics.detail = detail;
+        world.insert_resource(settings);
+        let ground = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let fire = |clock: f32| {
+            let mut system = System::new(1);
+            system.clock = clock;
+            StepFire {
+                fire: Arc::new(small_fire()),
+                system,
+                dice: Rng::of(1, 2, 3),
+                meshes: Vec::new(),
+                ground: Some(ground.clone()),
+                level: None,
+                caster: None,
+                cooldown: 0.0,
+            }
+        };
+        // Its emission over, its particles gone, its ground still shrinking at 8.5 s: it stays.
+        for clock in [0.0, 8.5] {
+            let lit = world.spawn(fire(clock)).id();
+            world.run_system_cached(smoulder).unwrap();
+            assert!(world.get_entity(lit).is_ok(), "detail {detail}, {clock} s");
+            let meshes = world.resource::<Assets<Mesh>>();
+            assert!(
+                laid(meshes.get(&ground).unwrap()),
+                "detail {detail}, {clock} s"
+            );
+            world.despawn(lit);
+        }
+        // Past its ground's last frame, at 9.5 s, it goes.
+        let out = world.spawn(fire(9.5)).id();
+        world.run_system_cached(smoulder).unwrap();
+        assert!(world.get_entity(out).is_err(), "detail {detail}");
+    }
+}
+
+#[test]
+fn a_heros_small_fire_strikes_those_within_its_reach_on_its_level_once_a_second() {
+    // `0x5AB490`, `0x5AE436`
+    // (docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)"): at most
+    // once a second, each living creature hostile to the hero within 30 and its size (50 for
+    // none) on the fire's level, of `⌊min(0.2·S·m_p, 1000)⌋` and `⌊0.2·min(D·m_f, 1000)⌋`.
+    let mut attributes = [0.0; 6];
+    attributes[0] = 100.0;
+    attributes[2] = 50.0;
+    let combat = crate::fight::Combat(opensacred_rules::fight::Combat {
+        attack: 100.0,
+        defence: 10.0,
+        damage: [[10.0, 20.0], [0.0; 2], [0.0; 2], [0.0; 2]],
+        resistance: [0.0; 4],
+        damping: [0; 4],
+        speed: 140.0,
+        pace: 130.0,
+        multipliers: [1.0; 4],
+        resistance_factors: [1.0; 4],
+        spells: [1.0; 4],
+        cast: opensacred_rules::fight::CAST_SPEED,
+        attributes,
+        attack_factor: 1.0,
+        defence_factor: 1.0,
+    });
+    let mut world = World::new();
+    world.init_resource::<Time>();
+    world.init_resource::<Messages<crate::fight::Hit>>();
+    let hero = world
+        .spawn((
+            Transform::from_xyz(0.0, 0.0, -500.0),
+            crate::hero::Body::standing(),
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+            combat,
+        ))
+        .id();
+    let creature = |world: &mut World,
+                    x: f32,
+                    size: Option<f32>,
+                    (alive, level): (bool, crate::terrain::Level)| {
+        let mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            opensacred_rules::ways::HOSTILE,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (76, 1),
+        );
+        let mut creature = world.spawn((
+            Transform::from_xyz(x, 0.0, 0.0),
+            crate::fight::Health {
+                current: if alive { 50 } else { 0 },
+                most: 50,
+                level: 1,
+            },
+            mind,
+            crate::crowd::InTheWay::of(0, 0, level),
+        ));
+        if let Some(size) = size {
+            creature.insert(crate::arrows::Size(size));
+        }
+        creature.id()
+    };
+    let here = (true, None);
+    let within = creature(&mut world, 79.0, None, here);
+    creature(&mut world, 81.0, None, here);
+    let small = creature(&mut world, -39.0, Some(10.0), here);
+    creature(&mut world, -41.0, Some(10.0), here);
+    creature(&mut world, 0.0, None, (false, None));
+    creature(&mut world, 0.0, None, (true, Some((0, 0, 1))));
+    world.spawn((
+        StepFire {
+            fire: Arc::new(small_fire()),
+            system: System::new(1),
+            dice: Rng::of(1, 2, 3),
+            meshes: Vec::new(),
+            ground: None,
+            level: None,
+            caster: Some(hero),
+            cooldown: 0.0,
+        },
+        Transform::default(),
+    ));
+    let strike = |world: &mut World, seconds: f32| {
+        world
+            .resource_mut::<Time>()
+            .advance_by(std::time::Duration::from_secs_f32(seconds));
+        world.run_system_cached(scorch).unwrap();
+        let mut hits = world.resource_mut::<Messages<crate::fight::Hit>>();
+        let mut struck: Vec<(Entity, Option<[f32; 4]>)> =
+            hits.drain().map(|hit| (hit.target, hit.fixed)).collect();
+        struck.sort_by_key(|&(target, _)| target);
+        struck
+    };
+    let damages = Some([20.0, 10.0, 0.0, 0.0]);
+    let mut first = vec![(within, damages), (small, damages)];
+    first.sort_by_key(|&(target, _)| target);
+    assert_eq!(strike(&mut world, 0.0), first);
+    // Not again within its second.
+    assert!(strike(&mut world, 0.5).is_empty());
+    assert!(strike(&mut world, 0.25).is_empty());
+    assert_eq!(strike(&mut world, 0.25), first);
+}
