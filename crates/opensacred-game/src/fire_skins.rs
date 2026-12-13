@@ -393,3 +393,302 @@ impl Plugin for FireSkinsPlugin {
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{centre, looks_app, quads_of, tick};
+
+    /// An app of the fire skins' looks.
+    fn skins() -> App {
+        let mut app = looks_app();
+        app.init_resource::<Looks>();
+        app
+    }
+
+    /// A look's state: its object, kind, bearer, flames' count, place, lamp and parts.
+    type Burning = (
+        Option<Entity>,
+        usize,
+        Option<Entity>,
+        usize,
+        Vec3,
+        Entity,
+        [Handle<Mesh>; 2],
+    );
+
+    /// The looks of `world`.
+    fn burning(world: &mut World) -> Vec<Burning> {
+        world
+            .query::<&Skin>()
+            .iter(world)
+            .map(|skin| {
+                (
+                    skin.object,
+                    skin.kind,
+                    skin.bearer,
+                    skin.flames.particles.len(),
+                    skin.place,
+                    skin.lamp,
+                    skin.parts.clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// The lamps of `world`: their radii and places.
+    fn lamps(world: &mut World) -> Vec<(f32, Vec3)> {
+        world
+            .query::<(&daynight::Light, &Transform)>()
+            .iter(world)
+            .map(|(light, at)| (light.0, at.translation))
+            .collect()
+    }
+
+    #[test]
+    fn each_look_burns_its_own_fire_a_creatures_blue_and_the_spirals_lit_300() {
+        // docs/re/effects.md, "The fire skin", "The fire spiral": `PARTICLE_FIRE02`, a creature's
+        // `09` (`+0xA9`); the skin's light 200, the spiral's flame's 300.
+        let looks = Looks::default();
+        for (look, texture, light) in [
+            (
+                Look::Skin {
+                    hero: true,
+                    bearer: None,
+                },
+                "PARTICLE_FIRE02",
+                200.0,
+            ),
+            (
+                Look::Skin {
+                    hero: false,
+                    bearer: None,
+                },
+                "PARTICLE_FIRE09",
+                200.0,
+            ),
+            (Look::Spiral { creature: false }, "PARTICLE_FIRE02", 300.0),
+            (Look::Spiral { creature: true }, "PARTICLE_FIRE09", 300.0),
+        ] {
+            let fire = &looks.fires[look.kind()];
+            assert_eq!(
+                (fire.texture, fire.light),
+                (texture, light),
+                "{}",
+                look.kind()
+            );
+        }
+    }
+
+    #[test]
+    fn a_fire_skin_burns_on_its_bearer_over_its_glow_and_burns_out_after_its_object() {
+        // docs/re/effects.md, "The fire skin" (`0x78BB00`, `0x78BBA0`): while it burns, a glow of
+        // the half side 60 in its glow's colour under its flames; its seconds over, it emits no
+        // more and ends with its last flame, its light 200 with it.
+        let mut app = skins();
+        let world = app.world_mut();
+        let at = Vec3::new(800.0, 10.0, 700.0);
+        let bearer = world.spawn(GlobalTransform::from_translation(at)).id();
+        let object = world
+            .spawn((
+                Look::Skin {
+                    hero: false,
+                    bearer: Some(bearer),
+                },
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        world.run_system_cached(show).unwrap();
+        let [(of, kind, borne_by, _, place, _, parts)] = burning(world).try_into().unwrap();
+        assert_eq!(
+            (of, kind, borne_by, place),
+            (Some(object), 1, Some(bearer), at)
+        );
+        assert_eq!(lamps(world), [(200.0, at.with_y(0.0))]);
+        let s = iso::MODEL_SCALE;
+        let lift = Vec3::Y * iso::GROUND_LIFT;
+        for frame in 0..6_u8 {
+            // It goes with its object.
+            let at = at + Vec3::X * 20.0 * f32::from(frame);
+            world
+                .entity_mut(object)
+                .insert(GlobalTransform::from_translation(at));
+            tick(world, 0.1);
+            world.run_system_cached(burn).unwrap();
+            let [(.., flames, place, _, _)] = burning(world).try_into().unwrap();
+            assert_eq!(place, at);
+            assert!(flames > 0);
+            assert_eq!(lamps(world), [(200.0, at.with_y(0.0))]);
+            assert!(!quads_of(world, &parts[0]).is_empty());
+            let [(corners, colours)] = quads_of(world, &parts[1]).try_into().unwrap();
+            assert_eq!(colours, [particles::FIRE_SKIN_GLOW_COLOURS[1]; 4]);
+            assert!(centre(&corners).distance(at + lift) < 1e-3);
+            let corner = (corners[0] - at - lift).length();
+            assert!((corner - 60.0 * s * std::f32::consts::SQRT_2).abs() < 1e-3);
+        }
+        // Its object gone, its glow goes, its flames burn out where it was, and it goes with its
+        // lamp once the last has, within the 0.73 s of a flame's life.
+        world.despawn(object);
+        let mut last = usize::MAX;
+        let mut went = None;
+        for frame in 1..=10_u8 {
+            tick(world, 0.1);
+            world.run_system_cached(burn).unwrap();
+            match burning(world).as_slice() {
+                [(None, .., flames, _, lamp, _)] => {
+                    assert!(*flames <= last && *flames > 0, "{frame}");
+                    last = *flames;
+                    assert!(world.get_entity(*lamp).is_ok());
+                    assert!(quads_of(world, &parts[1]).is_empty());
+                }
+                [] => {
+                    went.get_or_insert(frame);
+                    assert!(lamps(world).is_empty());
+                }
+                _ => panic!("one look at most"),
+            }
+        }
+        assert!(
+            went.is_some_and(|frame| (2..=9).contains(&frame)),
+            "{went:?}"
+        );
+    }
+
+    #[test]
+    fn a_fire_spirals_flame_lights_300_and_lays_no_glow() {
+        // docs/re/effects.md, "The fire spiral" (`0x775BC0`): its flames alone, no glow
+        // (`PARTICLE_GLOW03` loaded and unused), its light 300.
+        let mut app = skins();
+        let world = app.world_mut();
+        let at = Vec3::new(800.0, 10.0, 700.0);
+        world.spawn((
+            Look::Spiral { creature: true },
+            GlobalTransform::from_translation(at),
+        ));
+        world.run_system_cached(show).unwrap();
+        let [(_, kind, bearer, _, _, _, parts)] = burning(world).try_into().unwrap();
+        assert_eq!((kind, bearer), (3, None));
+        assert_eq!(lamps(world), [(300.0, at.with_y(0.0))]);
+        for _ in 0..3 {
+            tick(world, 0.1);
+            world.run_system_cached(burn).unwrap();
+            assert!(!quads_of(world, &parts[0]).is_empty());
+            assert!(quads_of(world, &parts[1]).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_fire_skin_saved_burns_on_on_its_bearer_of_its_name() {
+        use crate::names::{Id, Loading, Named, Names, NamesPlugin, Refs, Saving, mapped};
+        let mut app = skins();
+        app.add_plugins(NamesPlugin);
+        let world = app.world_mut();
+        let at = Vec3::new(800.0, 10.0, 700.0);
+        let hero = world
+            .spawn((Named(Id::Hero), GlobalTransform::from_translation(at)))
+            .id();
+        let skin = world
+            .spawn((
+                Look::Skin {
+                    hero: true,
+                    bearer: Some(hero),
+                },
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        let spiral = world
+            .spawn((
+                Look::Spiral { creature: true },
+                GlobalTransform::from_translation(at),
+            ))
+            .id();
+        world.run_system_cached(show).unwrap();
+        for _ in 0..3 {
+            tick(world, 0.1);
+            world.run_system_cached(burn).unwrap();
+        }
+        let shown: Vec<(System, Rng, Vec3, Option<Vec3>)> = world
+            .query::<&Skin>()
+            .iter(world)
+            .filter(|look| look.object == Some(skin))
+            .map(|look| {
+                (
+                    look.flames.clone(),
+                    look.dice.clone(),
+                    look.place,
+                    look.before,
+                )
+            })
+            .collect();
+        let none = world.spawn_empty().id();
+        assert!(saved_look(world, none).is_none());
+        let looks = [
+            saved_look(world, skin).unwrap(),
+            saved_look(world, spiral).unwrap(),
+        ];
+        let mut refs = Refs::default();
+        let mut saving = Saving {
+            world: &*world,
+            refs: &mut refs,
+        };
+        let looks = looks.map(|look| mapped(look, &mut saving));
+        let text = crate::saves::text_of(&(&refs, &looks)).unwrap();
+        let (refs, looks): (Refs, [SavedLook; 2]) = ron::from_str(&text).unwrap();
+        let mut loaded = skins();
+        loaded.add_plugins(NamesPlugin);
+        let world = loaded.world_mut();
+        world.spawn_batch((0..3).map(|_| ()));
+        let hero = world
+            .spawn((Named(Id::Hero), GlobalTransform::from_translation(at)))
+            .id();
+        let mut loading = Loading {
+            refs: &refs,
+            names: world.resource::<Names>(),
+            lost: 0,
+        };
+        let looks = looks.map(|look| mapped(look, &mut loading));
+        let again = looks.map(|look| {
+            let mut object = world.spawn(GlobalTransform::from_translation(at));
+            look_again(&mut object, look);
+            object.id()
+        });
+        let given: Vec<Look> = again
+            .iter()
+            .map(|&o| *world.get::<Look>(o).unwrap())
+            .collect();
+        assert!(matches!(
+            given[..],
+            [
+                Look::Skin {
+                    hero: true,
+                    bearer: Some(bearer)
+                },
+                Look::Spiral { creature: true }
+            ] if bearer == hero
+        ));
+        world.run_system_cached(show).unwrap();
+        let resumed: Vec<(System, Rng, Vec3, Option<Vec3>)> = world
+            .query::<&Skin>()
+            .iter(world)
+            .filter(|look| look.object == Some(again[0]))
+            .map(|look| {
+                (
+                    look.flames.clone(),
+                    look.dice.clone(),
+                    look.place,
+                    look.before,
+                )
+            })
+            .collect();
+        assert_eq!(resumed, shown);
+        // A save of the version 114 or older keeps no whose: its spiral takes the hero's look.
+        let old: SavedLook =
+            ron::from_str("(spiral: true, hero: false, bearer: None, shown: None)").unwrap();
+        let mut object = world.spawn_empty();
+        look_again(&mut object, old);
+        assert!(matches!(
+            object.get::<Look>(),
+            Some(Look::Spiral { creature: false })
+        ));
+    }
+}

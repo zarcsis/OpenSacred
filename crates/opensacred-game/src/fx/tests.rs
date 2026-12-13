@@ -1,6 +1,76 @@
 use super::*;
 use crate::statics::tests::{ORDER, shader_constant};
 
+/// An app for the tests of the looks' systems, run by `run_system_once`: the asset server with no
+/// assets read, the meshes and the effects' materials, the orders' anchors with no camera, so
+/// that every order is `None` and each quad stays where its look laid it, and a clock.
+pub(crate) fn looks_app() -> App {
+    let mut app = App::new();
+    app.add_plugins(bevy::asset::AssetPlugin::default())
+        .init_asset::<Mesh>()
+        .init_asset::<Effect>()
+        .init_asset::<bevy::render::storage::ShaderBuffer>()
+        .init_resource::<crate::models::Anchors>()
+        .init_resource::<Time>();
+    app
+}
+
+/// Runs the clock of `world` on by `seconds`, a frame's time.
+pub(crate) fn tick(world: &mut World, seconds: f32) {
+    world
+        .resource_mut::<Time>()
+        .advance_by(std::time::Duration::from_secs_f32(seconds));
+}
+
+/// A quad of a look's mesh: its four corners and their colours.
+pub(crate) type Drawn = ([Vec3; 4], [[f32; 4]; 4]);
+
+/// The quads of `mesh` in `world` ([`mesh_quads`]); none where it is not there.
+pub(crate) fn quads_of(world: &World, mesh: &Handle<Mesh>) -> Vec<Drawn> {
+    world
+        .resource::<Assets<Mesh>>()
+        .get(mesh)
+        .map_or_else(Vec::new, mesh_quads)
+}
+
+/// The quads of `mesh`, each its four corners and their colours in the order its look pushed
+/// them; none for a mesh that its look left empty ([`Quads::into_mesh`]).
+pub(crate) fn mesh_quads(mesh: &Mesh) -> Vec<Drawn> {
+    use bevy::mesh::VertexAttributeValues;
+    let (
+        Some(VertexAttributeValues::Float32x3(positions)),
+        Some(VertexAttributeValues::Float32x4(colours)),
+    ) = (
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+        mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+    )
+    else {
+        return Vec::new();
+    };
+    let quads: Vec<Drawn> = positions
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(colours.as_chunks::<4>().0)
+        .map(|(corners, colours)| (corners.map(Vec3::from_array), *colours))
+        .collect();
+    // An empty mesh keeps one quad of no size and no colour.
+    match quads.as_slice() {
+        [(corners, colours)]
+            if corners.iter().all(|&corner| corner == corners[0])
+                && colours.iter().all(|&colour| colour == [0.0; 4]) =>
+        {
+            Vec::new()
+        }
+        _ => quads,
+    }
+}
+
+/// The centre of a quad of [`quads_of`], the mean of its corners.
+pub(crate) fn centre(corners: &[Vec3; 4]) -> Vec3 {
+    corners.iter().sum::<Vec3>() * 0.25
+}
+
 #[test]
 fn a_growing_angle_turns_a_facing_quad_clockwise_on_the_screen() {
     // Turned a quarter, its `x` points to the screen's foot, and its corner of the texture's
