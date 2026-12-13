@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Claude Code hook: a running session learns that the rules changed on `main` (#1400; .claude/settings.json;
-docs/03-toolchain.md, §3.4).
+"""Claude Code hook: a running session learns that the rules changed on `main` (#1400), or that CI is red there
+(#5155; .claude/settings.json; docs/03-toolchain.md, §3.4).
 
 A session reads CLAUDE.md as it starts, and one that runs for hours does not see a rule merged meanwhile.
 SessionStart (`start`) records the text of each file of WATCHED as the session's branch took it from `main` (at the
@@ -8,12 +8,15 @@ merge base of HEAD and `origin/main`, so that the session's own changes on its b
 UserPromptSubmit (`prompt`) fetches `origin/main`, at most once in FETCH_EVERY seconds, and when a file there differs
 from the text recorded, adds its diff to the session's context (or, when it is long, the command that shows it) and
 records the new text. A directory that is not a repository with `origin/main`, or a git that fails, adds nothing.
+At the first prompt and then at most once in FETCH_EVERY seconds it also reads, through gh, the last finished run of
+the workflow CI on `main`; when that run failed, it tells the session once per failing commit. A gh that fails adds
+nothing.
 
 Example (the hook input is JSON on stdin)
   echo '{"session_id": "s1", "cwd": "."}' | uv run --no-project python -I .claude/hooks/rules_watch.py start
   echo '{"session_id": "s1", "cwd": "."}' | uv run --no-project python -I .claude/hooks/rules_watch.py prompt
 
-Dependencies: standard library, git.
+Dependencies: standard library, git, gh.
 """
 import difflib, json, os, re, subprocess, sys, tempfile, time
 
@@ -28,6 +31,11 @@ FETCH_EVERY = 300
 LONGEST = 6000
 SESSION = re.compile(r'[A-Za-z0-9-]+')
 MAIN = 'origin/main'
+# The workflow whose last finished run on main tells whether main is red.
+CI = 'ci.yml'
+# The conclusions of a finished run that make main red; one cancelled or skipped tells nothing either way.
+RED = ('failure', 'timed_out', 'startup_failure')
+UNTOLD = ('cancelled', 'skipped', 'neutral', 'stale')
 
 
 def git(cwd, *args, timeout=20):
@@ -37,6 +45,46 @@ def git(cwd, *args, timeout=20):
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.decode('utf-8', errors='replace') if done.returncode == 0 else None
+
+
+def last_run(runs):
+    """The newest of gh's runs, newest first, that tells whether main is red, as (commit, conclusion, url)."""
+    for run in runs if isinstance(runs, list) else []:
+        if isinstance(run, dict) and run.get('conclusion') and run['conclusion'] not in UNTOLD:
+            return str(run.get('headSha') or ''), str(run['conclusion']), str(run.get('url') or '')
+    return None
+
+
+def main_ci(cwd, timeout=10):
+    """The last finished run of CI on main, as `last_run` gives it, or None when gh cannot tell."""
+    try:
+        done = subprocess.run(['gh', 'run', 'list', '--workflow', CI, '--branch', 'main', '--event', 'push',
+                               '--status', 'completed', '--limit', '5', '--json', 'headSha,conclusion,url'],
+                              cwd=cwd, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if done.returncode != 0:
+        return None
+    try:
+        return last_run(json.loads(done.stdout))
+    except ValueError:
+        return None
+
+
+def red(record, run):
+    """What to tell of main's CI: its failed run, once per commit, else None; `record` keeps the commit told."""
+    if run is None:
+        return None
+    commit, conclusion, url = run
+    if conclusion not in RED:
+        record.pop('red', None)
+        return None
+    if record.get('red') == commit:
+        return None
+    record['red'] = commit
+    return (f'CI is red on main (#5155): its last finished run, at {commit[:8]}, ended in {conclusion}: {url}. '
+            'A broken build is Urgent: unless an open issue or pull request already mends it, file it and fix it '
+            'before other work.')
 
 
 def texts(cwd, commit):
@@ -79,8 +127,9 @@ def start(event, state=STATE, now=time.time):
     return None
 
 
-def prompt(event, state=STATE, now=time.time, fetch_every=FETCH_EVERY):
-    """The context to add when a watched file changed on origin/main since the session read it, else None."""
+def prompt(event, state=STATE, now=time.time, fetch_every=FETCH_EVERY, ci=main_ci):
+    """The context to add when a watched file changed on origin/main since the session read it, or when CI is red
+    there, else None."""
     session, cwd = event.get('session_id') or '', event.get('cwd') or os.getcwd()
     if not SESSION.fullmatch(session):
         return None
@@ -89,13 +138,18 @@ def prompt(event, state=STATE, now=time.time, fetch_every=FETCH_EVERY):
         # A session that started before this hook: its branch's main is taken for what it read.
         start(event, state, now)
         return None
+    alarm, checked = None, record.get('checked')
+    # Read at the session's first prompt, then at most once in the interval.
+    if checked is None or now() - float(checked) >= fetch_every:
+        alarm = red(record, ci(cwd))
+        record['checked'] = now()
     if now() - float(record.get('fetched') or 0) >= fetch_every:
         git(cwd, 'fetch', '--quiet', 'origin', 'main')
         record['fetched'] = now()
     main = git(cwd, 'rev-parse', MAIN)
     if main is None:
         save(state, session, record)
-        return None
+        return alarm
     main = main.strip()
     read_at, changes = record.get('commit'), []
     for path, theirs in texts(cwd, main).items():
@@ -113,10 +167,11 @@ def prompt(event, state=STATE, now=time.time, fetch_every=FETCH_EVERY):
             changes.append(f'{path}: {lines} lines changed; read them with `{command}`.')
     record['commit'] = main
     save(state, session, record)
-    if not changes:
-        return None
-    return ('The rules changed on origin/main since this session read them (#1400): follow the new text from now '
-            'on.\n\n' + '\n\n'.join(changes))
+    told = [alarm] if alarm else []
+    if changes:
+        told.append('The rules changed on origin/main since this session read them (#1400): follow the new text '
+                    'from now on.\n\n' + '\n\n'.join(changes))
+    return '\n\n'.join(told) or None
 
 
 def main():

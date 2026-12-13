@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of .claude/hooks/rules_watch.py on temporary repositories: a session that started on `main` learns of a rule
-merged later, once, and not of its own branch's changes.
+merged later, once, and not of its own branch's changes; and of CI red on `main`, once per failing commit, from runs
+given in place of gh's.
 
 Example
   uv run python -I -m unittest discover -s .claude/hooks -p "test_*.py"
@@ -56,6 +57,9 @@ class Watch(unittest.TestCase):
         self.state = str(root / 'state')
         self.event = {'session_id': 'session-1', 'cwd': str(self.repos.session)}
         self.clock = 1000.0
+        # The last finished run of CI on main that gh would give, or None for a gh that fails.
+        self.run = ('a' * 40, 'success', 'https://example.com/runs/1')
+        self.asked = 0
 
     def tearDown(self):
         self.dir.cleanup()
@@ -63,12 +67,16 @@ class Watch(unittest.TestCase):
     def now(self):
         return self.clock
 
+    def ci(self, cwd):
+        self.asked += 1
+        return self.run
+
     def start(self):
         rules_watch.start(self.event, self.state, self.now)
 
     def prompt(self, fetch_every=0):
         self.clock += 1
-        return rules_watch.prompt(self.event, self.state, self.now, fetch_every)
+        return rules_watch.prompt(self.event, self.state, self.now, fetch_every, self.ci)
 
     def test_nothing_changed_adds_nothing(self):
         self.start()
@@ -111,8 +119,61 @@ class Watch(unittest.TestCase):
 
     def test_a_directory_outside_a_repository_adds_nothing(self):
         self.event['cwd'] = self.dir.name
+        self.run = None
         self.start()
         self.assertIsNone(self.prompt())
+
+    def test_red_ci_is_told_once_per_commit(self):
+        self.start()
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        told = self.prompt()
+        self.assertIn('CI is red on main', told)
+        self.assertIn('bbbbbbbb', told)
+        self.assertIn('https://example.com/runs/2', told)
+        self.assertIsNone(self.prompt())
+        self.run = ('c' * 40, 'failure', 'https://example.com/runs/3')
+        self.assertIn('cccccccc', self.prompt())
+
+    def test_red_ci_after_green_is_told_again(self):
+        self.start()
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        self.assertIn('CI is red', self.prompt())
+        self.run = ('c' * 40, 'success', 'https://example.com/runs/3')
+        self.assertIsNone(self.prompt())
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        self.assertIn('CI is red', self.prompt())
+
+    def test_ci_is_read_at_the_first_prompt_then_at_its_interval(self):
+        self.start()
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        self.assertIn('CI is red', self.prompt(fetch_every=3600))
+        self.assertIsNone(self.prompt(fetch_every=3600))
+        self.assertEqual(self.asked, 1)
+
+    def test_a_gh_that_fails_adds_nothing_and_forgets_nothing(self):
+        self.start()
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        self.assertIn('CI is red', self.prompt())
+        self.run = None
+        self.assertIsNone(self.prompt())
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        self.assertIsNone(self.prompt())
+
+    def test_red_ci_and_a_rule_are_told_together(self):
+        self.start()
+        self.run = ('b' * 40, 'failure', 'https://example.com/runs/2')
+        self.repos.commit({'CLAUDE.md': '# Rules\n\n- Five.\n'}, 'a rule')
+        told = self.prompt()
+        self.assertIn('CI is red', told)
+        self.assertIn('+- Five.', told)
+
+    def test_the_last_run_skips_those_that_tell_nothing(self):
+        runs = [{'headSha': 'd' * 40, 'conclusion': 'cancelled', 'url': 'u1'},
+                {'headSha': 'e' * 40, 'conclusion': 'failure', 'url': 'u2'},
+                {'headSha': 'f' * 40, 'conclusion': 'success', 'url': 'u3'}]
+        self.assertEqual(rules_watch.last_run(runs), ('e' * 40, 'failure', 'u2'))
+        self.assertIsNone(rules_watch.last_run([{'conclusion': 'skipped'}]))
+        self.assertIsNone(rules_watch.last_run({'not': 'a list'}))
 
 
 if __name__ == '__main__':
