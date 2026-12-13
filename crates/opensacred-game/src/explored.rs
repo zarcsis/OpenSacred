@@ -67,10 +67,11 @@ fn stamp(
     land.stamp(cell, Stamp::at(minute, dungeon));
 }
 
-/// A new game's land, unexplored.
+/// A new game's land, unexplored, and its sectors those of its first walk
+/// (`Sectors::new_game`); a load puts its own back after it (`saves`).
 fn reset(mut land: ResMut<Land>, mut sectors: ResMut<MapSectors>) {
     *land = Land::default();
-    *sectors = MapSectors::default();
+    *sectors = MapSectors(Sectors::new_game());
 }
 
 /// The land explored.

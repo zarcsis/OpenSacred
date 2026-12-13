@@ -429,7 +429,7 @@ seen docs/re/horses.md 22
 seen docs/re/interface.md 60
 seen docs/re/inventory.md 35
 seen docs/re/items.md 29
-seen docs/re/maps.md 24
+seen docs/re/maps.md 23
 seen docs/re/menus.md 35
 seen docs/re/motions.md 26
 seen docs/re/movement.md 15

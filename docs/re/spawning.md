@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-20 (#215).
 The record formats are in [docs/02 §7.3](../02-data-formats.md#73-the-opcode-space-141-and-113); the record walker in [docs/re/netscript.md](netscript.md).
 Status: **confirmed** on the code and on the trees' listings unless marked otherwise.
-Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `npcs/fills`, `npcs/kept`, `npcs/levels`, `npcs/placing`, `npcs/reading`, `npcs/records`, `npcs/tests/arming`, `scripts`, `sectors`) and `opensacred-rules` (`fight`, `quests`, `spawning`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `npcs/fills`, `npcs/kept`, `npcs/levels`, `npcs/placing`, `npcs/reading`, `npcs/records`, `npcs/tests/arming`, `scripts`, `sectors`) and `opensacred-rules` (`explored`, `fight`, `quests`, `spawning`) (generated from the code's citations of this note).
 
 ## The sectors' functions
 
@@ -13,17 +13,27 @@ Every NetScript tree has a function `Sector<x><yyy>Init` and a function `Sector<
 When the sector at the centre of the view changes (`0x6288F0`, `0x62A5C0`, both calling `0x6263B0`), the engine walks that sector and its eight neighbours in two passes.
 Each pass takes the nine places in the order of a sector's neighbours (docs/02 §5.1: (x − 1, y − 1), (x, y − 1), (x + 1, y − 1), (x + 1, y), (x + 1, y + 1), (x, y + 1), (x − 1, y + 1), (x − 1, y)) and the centre last.
 
-- The first pass: each sector of the new 3 × 3 whose record (`+0x30`) lacks bit `0x400` gets it and runs its `Init` function, once (`0x626130`, `0x493680`);
+- The first pass: each sector of the new 3 × 3 whose record (`+0x30`) lacks bit `0x400` gets it and runs its `Init` function, once (`0x626430` to `0x62643B`, `0x493680`; `0x626130` does the same for a sector that a network game's message names, `0x7E57A1`);
   before it, the runner runs its region's `Init` (`0x492880`, #585): the region of the sector's area (the byte `+0xD7` of its information, `0x622D50`, by the table at `0x95CBFC`, `0x602250`), named `Region%dInit`, once per region in a game of one player, whichever of its areas' sectors comes first (the regions run kept in a tree at the interpreter's `+0x350`), and none for a region that the tree has no function of;
   of a name that the tree holds more than once (`Region2Init` and `Region2Init#2` of the converter), the cache of the sectors' and the regions' names (`+0x7534`, filled at `0x46A5C3`) keeps the first in its low word and the last in its high, and the runner runs the high one first, then the low; a sector's own runner runs only the low one;
   the regions' `Enter` and `Exit` (below, "The regions' `Enter` and `Exit`") run theirs the same way, so that a name held three times runs its last and its first and never its middle one (`Region13Enter#2` of the converter);
   **seen**: `Region110Init` ran its second function and then its first, and `Region21Enter` its `#2` and then its first (docs/re/evidence/spawning.md, "Regions entered and left");
-  the first `Init` of each area not seen before logs `cInterpretSQW::initRegion(%d)` with the region, a region already run or not (the area's flag at `+8` of its entry of 24 bytes in `0x61D450`'s table, which `0x61DED0` sets);
+  the first `Init` of each area not flagged before sets the area's flag (below, "The areas' flag") and logs `cInterpretSQW::initRegion(%d)` with the region, a region already run or not;
   the runner sets neither the current sector (`0x94E08C`, `0x94E090`) nor the `Init`'s byte `+0x13`, which the sector's own `Init` sets after it, so a region's `Init` runs outside any sector's (all **confirmed** by code 2026-10-25);
 - The second pass, place by place: the new 3 × 3's sector at the place runs its `Enter` function where it comes into the 3 × 3 (`0x6261A0`, `0x4939F0`, which sets bit `0x800` and posts a weather event), then the old 3 × 3's sector at the same place runs the exit handler where it leaves it (`0x6262A0`, `0x4954C0`).
 
 So every `Init` of a walk, its regions' among them, runs before the walk's first `Enter`, and the `Enter`s and the exits alternate by place.
 **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): a teleport ran the nine `Init`s and then the `Enter` of (x − 1, y − 1) of the new 3 × 3, the exit of (x − 1, y − 1) of the old, and so on; a step from 55,31 to 55,30 ran its three `Enter`s before its three exits, the step back its three exits first.
+
+**The areas' flag** (bit 0 of `+8` of an area's entry of 24 bytes in the areas' table, `0x61D450`, kept at `0xAD7738`): the area initialised, whose people the world map and its lens show (docs/re/maps.md, "The places, the people, the portals, the frontier and the pacified areas").
+
+- The table is made with every flag clear as the engine is made (`0x60ADF2`) and freed as it is destroyed (`0x60D540`, `0x61D4F0`), so a new game starts with none.
+- The region's runner sets it (`0x61DED0` with the bit 1, at `0x4929A3`) before its log, at the first `Init` of a sector of an area whose flag is clear; it is the only setter in a game of one player.
+- So an area is flagged once a walk's first pass marks a sector of it seen (`0x400`), and the flags follow the sectors' bits: no other code marks a sector seen in a game of one player (the other two sets of `0x400`, `0x626130` and `0x626657`, are a network game's).
+- A load reads the table whole with the save (`0x61B6F0`, `0x61DE30`; docs/re/saves.md, "The file"), as it reads the sectors' flags.
+- A network game also sets and clears a flag by its events `0x185` and `0x186` (`0x7DF1B7`, `0x7DF1D2`) and sends and takes the table whole (`0x7E70C0`, `0x7E8EA0`); the other callers of `0x61D450` read the flags or write the entries' other fields.
+
+**Seen** (docs/re/evidence/maps.md, "The people at a new game's start"): at the Seraphim's start the flags of the areas 24, 6 and 1 alone, set in that order by the two walks of the new game (below, "The new game's first walk"); at the Daemon's those of 24, 6, 0 and 59.
 
 While they run, the script's current sector is in the globals `0x94E08C` and `0x94E090`, the interpreter's byte `+0x13` is set during an `Init` and `+0x12` during an `Enter`, the ten values of `SpawnValues` (`0xAB785C`) are cleared before each, and the `MakeGroup` rules (`0xAB7850`) before each `Enter`.
 
@@ -133,8 +143,13 @@ Beside them stand five hostile creatures of the types 125 and 126 at the level 2
 
 **The new game's first walk** (**seen** for the Seraphim and the Gladiator, docs/re/evidence/spawning.md, "Regions entered and left"): it is about the sector 33,39, of the areas 24 and 6, before the walk about the hero's sector (50,39 for the Seraphim, 59,5 for the Gladiator).
 It runs the `Init`s of the regions 110 and 10 and the `Init`s and `Enter`s of the nine sectors 32 to 34 by 38 to 40, the hero's region being none of them, so that no region's `Enter` runs; the next walk's exits leave those sectors.
-**The world map's people** (docs/re/maps.md, "The places, the people, the portals, the frontier and the pacified areas"): an area's flag, set at the first `Init` of its sectors (above), shows its traders on the map, so that the new game shows those of the areas 24, 6 and 1.
-**Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): at the Seraphim's start, icons about the monastery (the area 1, five records of `bin/merc.bin`) and in the walled town of the area 6, up and to the left of it on the map (seven records), the area 24 holding none.
+It is the walk about the world's default view (**confirmed** by code): in the campaign the engine's set-up of a new game (`0x60DB60`) makes the world view (`0x6100D0`) at the world's default point (`+0x27C`, `+0x280`; the log's `theWorld->getDefaultView`), then places the hero.
+The world's loader takes that point from `World/sectors.keyx`'s header (`0x638160`; `0x637D30` for the older `SECTORS.KEY`): (−18432, 112152) on the iso plane, the cell (2144, 2528) of the sector 33,39 (docs/02 §5.1).
+The view's first update (`0x62A5C0`) walks about it (`0x62AC1C`) before the view follows the hero; a network game's engine makes the view there too (`0x60B14F`), and a load makes it at the saved place (`0x61C09E`).
+**Seen** (docs/re/evidence/maps.md, "The people at a new game's start"): the first walk of the Seraphim's and of the Daemon's new game began with the view at (−18432, 112151), called from `0x62AC1C`.
+The walk marks the nine sectors seen, and 33,39 entered and visited, as any walk marks its own (docs/re/maps.md, "The places, the people, the portals, the frontier and the pacified areas").
+**The world map's people** (docs/re/maps.md, "The places, the people, the portals, the frontier and the pacified areas"): an area's flag, set at the first `Init` of its sectors (above, "The areas' flag"), shows its traders on the map, so that a new game shows those of the areas 24 and 6 beside those of the hero's 3 × 3.
+**Seen** (docs/re/evidence/maps.md, "The people at a new game's start"): at the Seraphim's start 12 icons, the 5 records of `bin/merc.bin` of the area 1 about the monastery and the 7 of the area 6 in the walled town, the area 24 holding none; at the Daemon's the same 7 and the area 59's one.
 After the teleport to the camp the map showed six more: three at the camp (the area 48), two to its right (the area 37) and one below it (the area 38).
 
 **Through a save**: the tree of the regions run is saved whole, each region with its byte run and its byte entered (`sdk_SAVELOAD_SERIAL`, the tag `NGRQ` after the table of `RegionChange`, from `0x467089`), and read back by the load (`0x469F82` to `0x469FFB`); the current region is not saved.
@@ -405,7 +420,5 @@ The nine sectors about the start (49 to 51, 38 to 40) are of the levels 1 to 4; 
 
 ## Open
 
-- Where the new game's first walk about the sector 33,39 comes from, before the walk about the hero's sector; 33,39 is also the place cell of the region 110 ("The regions' `Enter` and `Exit`").
-- The 13th icon of the people that docs/re/maps.md counts at the start, where `bin/merc.bin` gives 12 for the areas 1, 6 and 24.
 - Which code reads the interpreter's byte `+0x10`, which a region's `Enter` sets for its time.
 - Whether a load runs no walk at all, or a walk that the saved bits `0x800` leave idle.

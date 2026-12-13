@@ -398,6 +398,7 @@ fn show_layers(
         .as_deref()
         .and_then(|data| data.0.tables.mercenaries().ok())
         .unwrap_or_default();
+    let mut shown = 0;
     for person in people {
         let (Ok(x), Ok(y)) = (i32::try_from(person.x), i32::try_from(person.y)) else {
             continue;
@@ -410,8 +411,10 @@ fn show_layers(
         if let (true, Some(file)) = (ran, file) {
             let image = ImageNode::new(crate::hud::image(&assets, file.to_owned()));
             icon(&mut commands, image, cell_pixel((x, y)));
+            shown += 1;
         }
     }
+    debug!("world map: {shown} people's icons, the areas initialised {initialised:?}");
     for cell in PORTALS {
         let sector = (
             u16::try_from(cell.0 / 64).unwrap_or(u16::MAX),
