@@ -204,7 +204,7 @@ fn play(
     flying.ball.tick(dt);
     let heading = Vec2::from(flying.ball.heading);
     let scale = opensacred_rules::flight::scale(crate::iso::fx_frame(), crate::iso::spot(heading));
-    let stops = |cell: paths::Cell| !heights.walkable_at(cell, None);
+    let stops = |cell: paths::Cell| !heights.flies_through(cell, None);
     let cell_of = |[x, z]: [f32; 2]| paths::cell_of(x, z);
     flying
         .ball
@@ -420,6 +420,62 @@ impl Plugin for PongPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ball_flies_on_over_water_and_a_stair_or_a_chest_stops_it() {
+        // docs/re/effects.md, "Pong": the cell it comes into stops it where `0x636D70` names its
+        // kind (a stair, 5 to 8) or `0x636D20` refuses it (a chest's closed trigger); water, which
+        // an arrow flies over, does not. Off the court's rows, a stopped ball is lost and stands
+        // at its start again.
+        use std::time::Duration;
+        for (ground, chest, flies) in [
+            (0x42, false, true),
+            (0x46, false, false),
+            (0x40, true, false),
+        ] {
+            let mut heights = Heights::row(&[0x40, ground, 0x40]);
+            if chest {
+                heights.occupy((1, 0), None);
+            }
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                    Duration::from_millis(100),
+                ))
+                .insert_resource(heights)
+                .init_resource::<crate::fight::Experience>()
+                .init_resource::<crate::fight::Rules>()
+                .add_message::<crate::sfx::Play>()
+                .add_systems(Update, play);
+            // Near the first cell's edge, flying into the second.
+            let start = [0.9 * iso::CELL, 0.5 * iso::CELL];
+            let mut ball = Ball::new(start, [1.0, 0.0]);
+            ball.wait = 0.0;
+            ball.flying = true;
+            let ball = app
+                .world_mut()
+                .spawn((
+                    Transform::default(),
+                    Flying {
+                        ball,
+                        dice: crate::seed::dice(1),
+                        clock: 0.0,
+                        ground: Handle::default(),
+                        rings: Handle::default(),
+                        glow: Handle::default(),
+                    },
+                ))
+                .id();
+            app.update();
+            app.update();
+            let flying = &app.world().get::<Flying>(ball).unwrap().ball;
+            assert_eq!(
+                flying.flying, flies,
+                "the ground {ground:#x}, chest {chest}"
+            );
+            assert_eq!(flying.place[0] > iso::CELL, flies, "{:?}", flying.place);
+        }
+    }
 
     #[test]
     fn a_flat_square_turns_its_x_toward_its_minus_y_as_its_angle_grows() {

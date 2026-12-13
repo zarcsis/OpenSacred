@@ -1,6 +1,6 @@
 //! The Daemon's breath of fire 1102 (#760; docs/re/arts.md, "The Daemon's"): it leaves him toward
 //! his point at `150·(1 − t/10)` units a second, bouncing over its start's ground, turning back
-//! from a cell that may not be walked on, and burns each hostile creature it meets once
+//! from a cell that it may not pass (`Heights::passes`), and burns each hostile creature it meets once
 //! (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point in three
 //! dimensions, its hop's height counted, at most 650, it
 //! stops, lays a pair of fires every 0.15 s across its line in the effects' frame, and goes
@@ -667,7 +667,7 @@ fn breathe(
             frame,
             (iso::spot(here), iso::spot(breath.direction)),
             travel,
-            |at| heights.walkable_on(paths::cell_of(at.x, at.y), breath.level),
+            |at| heights.passes(paths::cell_of(at.x, at.y), breath.level),
         );
         let at = iso::from_spot(at);
         breath.direction = iso::from_spot(direction);
@@ -932,6 +932,43 @@ mod tests {
         assert_eq!(heights.standing(at.x, at.z, None), Some(0.0), "{at}");
         assert!(off.abs() < 1e-3, "{off}");
         assert_eq!(app.world().get::<Breath>(far).unwrap().laid, None);
+    }
+
+    #[test]
+    fn a_breath_flies_on_over_water_and_turns_back_before_rock() {
+        // docs/re/effects.md, "The breath (1006)": a cell it hops into that may be neither walked
+        // on nor flown over by an arrow turns it about (`0x636D20` at `0x5A7039`).
+        for (ground, crosses) in [(0x42, true), (0x41, false)] {
+            let mut app = App::new();
+            app.init_resource::<Assets<Mesh>>()
+                .insert_resource(Heights::row(&[0x40, 0x40, 0x40, ground, ground, 0x40]))
+                .init_resource::<Looks>()
+                .insert_resource(Time::<()>::default())
+                .add_message::<crate::fx::SmallFire>()
+                .add_systems(Update, breathe);
+            let fire = Fire {
+                by: Entity::PLACEHOLDER,
+                damage: 1.0,
+                seconds: 1.0,
+            };
+            let from = iso::ground(1.5, 0.5);
+            let breath = Breath::new(fire, from, iso::ground(40.5, 0.5), None);
+            let breath = app
+                .world_mut()
+                .spawn((breath, Transform::from_translation(from)))
+                .id();
+            // The farthest cell along the row it comes to before it stops.
+            let mut farthest = 1;
+            for _ in 0..60 {
+                run(&mut app, 1);
+                let Some(at) = app.world().get::<Transform>(breath) else {
+                    break;
+                };
+                farthest = farthest.max(paths::cell_of(at.translation.x, at.translation.z).0);
+            }
+            assert_eq!(farthest > 4, crosses, "the ground {ground:#x}: {farthest}");
+            assert!(farthest >= 2, "{farthest}");
+        }
     }
 
     #[test]

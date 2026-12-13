@@ -5,7 +5,7 @@
 //! 0 to 4 and six of the part 5 for the creatures whose type bursts, six of the part 5 for the
 //! undead, and lays a blood decal of its set's at its place (none for the bones).
 //! Each part hops away from it along the ground (`opensacred_rules::particles::Hop`), turned back
-//! by a cell that may not be walked on, bouncing lower and lower and laying a smaller decal at
+//! by a cell that it may not pass, bouncing lower and lower and laying a smaller decal at
 //! each bounce, its model at twice its size turning about two axes and trailing puffs of
 //! `PARTICLE_CLOUD01` in the burst's colour, laid over by their alpha and tinted by the night;
 //! landed, it lies until 30 to 60 s from its start, then goes.
@@ -290,7 +290,7 @@ fn throw(
 }
 
 /// Runs each part a frame on (`0x5A6680`'s flag `0x800`, `0x783900`): it hops along the ground,
-/// turned back where the cell ahead may not be walked on, flown over aside (`0x636D20`), at its
+/// turned back where it may not pass the cell ahead (`Heights::passes`, `0x636D20`), at its
 /// height over the ground there; at each bounce where its set has a blood texture, a decal at it
 /// (`0x5AA560`); its model at its place turned by its two turns at twice its size (`0x7839C0`),
 /// its trail's puffs at their places, the whole at its place in the order; past its end it goes.
@@ -324,7 +324,7 @@ fn fly(
             // Refused before a barred cell and turned about where it stands, then over the ground
             // under it at each frame (docs/decisions/arts.md, "Hops turned back before a barred
             // cell"; docs/decisions/drawing.md, "Body parts hop over the ground under them").
-            if !heights.walkable_at(cell, *level) && !heights.flown_over(cell, *level) {
+            if !heights.passes(cell, *level) {
                 part.hop.turn_about();
                 at = here;
             }
