@@ -305,6 +305,48 @@ pub fn whirlwind_knocks_back(below: f32, level: u32, boss: bool, big: bool) -> b
 pub const CHAIN_LEAPS: f32 = 0.2;
 pub const CHAIN_LOOKS: f32 = 316.2;
 
+/// The chain lightning's next target as it leaps on, of `foes`, each a living foe of its caster
+/// on its level with its distance on the ground from the last it struck, that one and its caster
+/// left out: the nearest within [`CHAIN_LOOKS`], none once no strike is `left` (`0x526CAA`,
+/// `0x5B46CA`).
+pub fn chain_next<T>(left: u32, foes: impl IntoIterator<Item = (T, f32)>) -> Option<T> {
+    if left == 0 {
+        return None;
+    }
+    foes.into_iter()
+        .filter(|&(_, distance)| distance < CHAIN_LOOKS)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(foe, _)| foe)
+}
+
+/// How far from the Dwarf a follower takes his war cry's sign too (`0x5165E4`).
+pub const WAR_CRY_SIGN_WITHIN: f32 = 500.0;
+
+/// The Dwarf's war cry's `effects` as a follower takes them anew: each at half the second's
+/// value, for as long and keyed alike (`0x5163BC` to `0x5165E4`, the values `0x516582`–
+/// `0x5165C7`; docs/re/arts.md, "The Dwarf's", #3431).
+pub fn war_cry_shared(effects: &[(Effect, f32)]) -> Vec<(Effect, f32)> {
+    let half = effects.get(1).map_or(0.0, |(second, _)| second.value * 0.5);
+    effects
+        .iter()
+        .map(|&(effect, seconds)| {
+            (
+                Effect {
+                    value: half,
+                    ..effect
+                },
+                seconds,
+            )
+        })
+        .collect()
+}
+
+/// Whether a follower `distance` from the Dwarf on the ground takes his war cry's sign as well
+/// as its effects: within [`WAR_CRY_SIGN_WITHIN`] (`0x5165E4`).
+pub fn war_cry_signed(distance: f32) -> bool {
+    distance < WAR_CRY_SIGN_WITHIN
+}
+
 /// The fire spiral's flame's radius about its centre, `v` its growth and `angle` its angle
 /// (`0x5A6B1E`): `(v/175)·(80 + 40·cos a)`, in the effects' frame, whose flight takes it to the
 /// ground (docs/re/effects.md, "The fire spiral").
@@ -2172,5 +2214,39 @@ mod tests {
         assert!(!skin_shows(1.7));
         assert!(skin_shows(0.3));
         assert!(!skin_shows(0.1));
+    }
+
+    #[test]
+    fn the_chain_lightning_leaps_to_the_nearest_foe_within_its_look_while_strikes_are_left() {
+        let foes = [("far", 300.0), ("near", 120.0), ("beyond", CHAIN_LOOKS)];
+        assert_eq!(chain_next(3, foes), Some("near"));
+        assert_eq!(chain_next(1, [("far", 300.0)]), Some("far"));
+        // None beyond its look, or once no strike is left.
+        assert_eq!(chain_next(3, [("beyond", CHAIN_LOOKS)]), None);
+        assert_eq!(chain_next(0, foes), None);
+        assert_eq!(chain_next::<&str>(3, []), None);
+    }
+
+    #[test]
+    fn a_follower_shares_the_war_cry_at_half_its_second_value_and_its_sign_within_500() {
+        let cry = [
+            (Effect::new(1, 0.5), 30.0),
+            (
+                Effect {
+                    art: 1089,
+                    ..Effect::new(2, 0.6)
+                },
+                20.0,
+            ),
+        ];
+        let shared = war_cry_shared(&cry);
+        let values: Vec<_> = shared
+            .iter()
+            .map(|(effect, seconds)| (effect.id, effect.art, effect.value, *seconds))
+            .collect();
+        assert_eq!(values, [(1, 0, 0.3, 30.0), (2, 1089, 0.3, 20.0)]);
+        // A cry of one effect: no second value to halve.
+        assert_eq!(war_cry_shared(&cry[..1])[0].0.value, 0.0);
+        assert!(war_cry_signed(499.9) && !war_cry_signed(WAR_CRY_SIGN_WITHIN));
     }
 }

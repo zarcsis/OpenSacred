@@ -228,21 +228,22 @@ impl Names {
     }
 }
 
-/// The kind of the first foe within [`NAMES_WITHIN`] of the hero at `at`, of the creatures' places
-/// and types `foes`, the nearest first, whose type names one that the hero of type `creature` has
-/// lines for (`0x68616B`; **hypothesis** for the order, the sound manager's list's): one of a kind
-/// without lines passes to the next, a soldier of none of Demordrey's types ends the search.
+/// The kind of the first foe within [`NAMES_WITHIN`] of the hero at `at`, of the first list's
+/// records `foes`, each its coming into the list ([`Motions::arrived`]), its place and its type,
+/// the earliest first, whose type names one that the hero of type `creature` has lines for
+/// (`0x6861B5`–`0x6861E1`): one of a kind without lines passes to the next, a soldier of none of
+/// Demordrey's types ends the search.
 fn foe_near(
     (at, creature): (Vec3, u32),
     names: &Names,
-    foes: impl Iterator<Item = (Vec3, u32)>,
+    foes: impl Iterator<Item = (u64, Vec3, u32)>,
     sfx: &Sfx,
 ) -> Option<Foe> {
-    let mut near: Vec<(i32, u32)> = foes
-        .map(|(place, kind)| (sfx::screen_distance(place, at), kind))
-        .filter(|&(distance, _)| distance <= NAMES_WITHIN)
+    let mut near: Vec<(u64, u32)> = foes
+        .filter(|&(_, place, _)| sfx::screen_distance(place, at) <= NAMES_WITHIN)
+        .map(|(arrived, _, kind)| (arrived, kind))
         .collect();
-    near.sort_by_key(|&(distance, _)| distance);
+    near.sort_by_key(|&(arrived, _)| arrived);
     for (_, kind) in near {
         match names.0.get(&kind) {
             Some(Named::Ends) => return None,
@@ -847,7 +848,10 @@ fn speak(
     time: Res<Time>,
     (names, foes): (
         Option<Res<Names>>,
-        Query<(&GlobalTransform, &crate::ai::Mind), (Without<Body>, Without<Dies>)>,
+        Query<
+            (&GlobalTransform, &crate::ai::Mind, Option<&Motions>),
+            (Without<Body>, Without<Dies>),
+        >,
     ),
     settings: Option<Res<crate::settings::Settings>>,
 ) {
@@ -939,10 +943,11 @@ fn speak(
                 .zip(names.as_deref())
                 .filter(|_| is_hero && line.group == ATTACK)
                 .and_then(|(hero, names)| {
-                    let near = foes
-                        .iter()
-                        .filter(|(_, mind)| mind.hostile())
-                        .map(|(at, mind)| (at.translation(), mind.thinks.creature));
+                    let near = foes.iter().filter_map(|(at, mind, record)| {
+                        record
+                            .filter(|_| mind.hostile())
+                            .map(|record| (record.arrived, at.translation(), mind.thinks.creature))
+                    });
                     foe_near(hero, names, near, &sfx)
                 }),
         };
@@ -1140,7 +1145,14 @@ pub(crate) struct Motions {
     heading: Vec3,
     /// Its state (`+0x18`, [`next_state`]), 0 for a new record.
     state: u8,
+    /// Its coming into the list, counted: the list keeps its records in the order they came, a
+    /// new one at its end (`0x684253`–`0x6842A3`), which no sort changes.
+    arrived: u64,
 }
+
+/// The most records the first list holds (`+0xDA4`, its count `+0xAF34`): a foe that comes within
+/// the reach while it is full is not listed (`0x684253`).
+const RECORDS: usize = 32;
 
 /// The motions' classes (`0x679040`).
 const STANDS: u8 = 0;
@@ -1287,6 +1299,8 @@ struct Flight {
     hero: Motions,
     engaged: [usize; 5],
     at: usize,
+    /// The records that have come into the first list, counted ([`Motions::arrived`]).
+    arrivals: u64,
 }
 
 /// The state of a record of `motions` after this update (`0x68C773`–`0x68C82F`; docs/re/sound.md,
@@ -1437,6 +1451,10 @@ fn flight(
         (false, None) => STANDS,
     };
     state.hero.push(class, hero_at);
+    let mut listed = creatures
+        .iter()
+        .filter(|(.., motions)| motions.is_some())
+        .count();
     let (mut engaged, mut fleeing) = (0, 0);
     for (creature, at, mind, of, ranked, (walk, strikes, casts, clip, npc), motions) in
         &mut creatures
@@ -1450,6 +1468,7 @@ fn flight(
         if !sfx::within_reach(place, Some(hero_at)) {
             if motions.is_some() {
                 commands.entity(creature).remove::<Motions>();
+                listed -= 1;
             }
             continue;
         }
@@ -1465,7 +1484,15 @@ fn flight(
         };
         let hero_runs = state.hero.share(RUNS);
         let Some(mut motions) = motions else {
-            let mut motions = Motions::default();
+            if listed >= RECORDS {
+                continue;
+            }
+            listed += 1;
+            let mut motions = Motions {
+                arrived: state.arrivals,
+                ..Motions::default()
+            };
+            state.arrivals += 1;
             motions.keep(class, (place, hero_at), hero_runs, of);
             commands.entity(creature).insert(motions);
             continue;
@@ -1857,6 +1884,53 @@ impl Plugin for VoicesPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_hero_names_the_earliest_foe_listed_within_its_reach_not_the_nearest() {
+        use opensacred_data::sound::{Sound, SoundName};
+        use opensacred_data::tables::TypeName;
+        // An orc 10 and a dark elf 11, whose lines the Seraphim (1) has.
+        let names = Names::of(&[
+            TypeName {
+                kind: 10,
+                name: "TYPE_NPC_ORC_01".into(),
+            },
+            TypeName {
+                kind: 11,
+                name: "TYPE_NPC_DARKELVE_01".into(),
+            },
+        ]);
+        let lines: Vec<SoundName> = [Foe::Orc, Foe::DarkElf]
+            .into_iter()
+            .zip([1, 2])
+            .map(|(foe, id)| SoundName {
+                id,
+                name: HeroLine::EnemyType(foe).name(1, 0).unwrap(),
+            })
+            .collect();
+        let sfx = Sfx::new(&Sound {
+            samples: vec![1, 2],
+            profiles: Vec::new(),
+            music: Vec::new(),
+            names: lines,
+        });
+        let hero = (Vec3::ZERO, 1);
+        let near = Vec3::new(10.0, 0.0, 0.0);
+        let farther = Vec3::new(60.0, 0.0, 0.0);
+        // The dark elf came into the list first: named before the orc nearer the hero.
+        let foes = [(5, near, 10), (2, farther, 11)];
+        assert_eq!(
+            foe_near(hero, &names, foes.into_iter(), &sfx),
+            Some(Foe::DarkElf)
+        );
+        // Beyond the names' reach, the earlier passes to the next.
+        let far = Vec3::new(400.0, 0.0, 0.0);
+        let foes = [(5, near, 10), (2, far, 11)];
+        assert_eq!(
+            foe_near(hero, &names, foes.into_iter(), &sfx),
+            Some(Foe::Orc)
+        );
+    }
 
     #[test]
     fn a_voice_plays_at_a_rate_about_its_samples() {

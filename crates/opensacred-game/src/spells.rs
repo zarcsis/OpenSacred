@@ -31,6 +31,7 @@
 use bevy::prelude::*;
 use opensacred_rules::arts::bolt_damages;
 use opensacred_rules::fight::Effect;
+use opensacred_rules::flight;
 use opensacred_rules::particles::{ChainBolt, Regen, StrikeKind};
 use opensacred_rules::spells::{
     self, BEAT, BORNE, CONVERSION, CRUSADERS_STRENGTH, FIRE_SKIN, FIREBALL, HEALING, HOLY_SHIELD,
@@ -46,7 +47,7 @@ use crate::game::AppState;
 use crate::hero::Body;
 use crate::npcs::Dies;
 use crate::terrain::Level;
-use crate::{ai, arrows};
+use crate::{ai, arrows, iso};
 
 /// A spell acting: its caster, the spell, its target (the caster for one on itself), the point
 /// it was aimed at, and its level in play.
@@ -3815,28 +3816,22 @@ fn disk_way(from: Vec3, aim: Vec3, passes: impl Fn(crate::paths::Cell) -> bool) 
 /// reach is not taken again, nor a way to its caster searched again, for so many seconds.
 const UNREACHED: f32 = 1.0;
 
-/// A homing flight's turn and step (`0x5A7DBF` to `0x5A853E`), all of it in the effects' frame in
-/// three dimensions (`iso::in_flight_3d`; docs/re/effects.md, "The frames of the offsets about a
-/// point"): the world's `heading` turned toward the world's line `to` by `turn` of its angle off it
-/// (radians of the frame), and the step of `travel` frame units along the turned heading. Its new
-/// heading and its step, both the world's.
+/// A homing flight's turn toward the world's line `to` and its step of `travel` in the effects'
+/// frame ([`opensacred_rules::flight::homing`]): its new heading and its step, both the world's.
 pub(crate) fn homing(
     heading: Vec3,
     to: Vec3,
     turn: impl Fn(f32) -> f32,
     travel: f32,
 ) -> (Vec3, Vec3) {
-    let frame = Vec3::from(crate::iso::in_flight_3d(heading)).normalize_or(Vec3::Z);
-    let aim = Vec3::from(crate::iso::in_flight_3d(to)).normalize_or_zero();
-    let angle = (frame.dot(aim) * 0.9999).clamp(-1.0, 1.0).acos();
-    let turned = match frame.cross(aim).try_normalize() {
-        Some(axis) => (Quat::from_axis_angle(axis, turn(angle)) * frame).normalize_or(frame),
-        None => frame,
-    };
-    (
-        crate::iso::flight_3d(turned.into()).normalize_or(heading),
-        crate::iso::flight_3d((turned * travel).into()),
-    )
+    let (heading, step) = flight::homing(
+        iso::fx_frame(),
+        iso::point(heading),
+        iso::point(to),
+        turn,
+        travel,
+    );
+    (iso::from_point(heading), iso::from_point(step))
 }
 
 /// The call of death's value falls with the time to no less than 1 (`0x56373E`); the effects'
@@ -4127,19 +4122,10 @@ fn disk(
 }
 
 /// The purgatory's place on the ground after it homes from `here` toward `toward` by `travel` of
-/// the effects' frame, never past it: its speed and its line are the frame's, which its flight
-/// brings to the ground (`0x5A780B` to `0x5A79D0`; docs/re/effects.md, "The frames of the offsets
-/// about a point"), so that each unit of its travel goes [`crate::iso::MODEL_SCALE`] world units
-/// across the screen and `2/√5` of that up or down it ([`crate::iso::flight`]); along the ground,
-/// stopping at its target (docs/decisions/arts.md, "Purgatory homes on the ground and stops on
-/// its target").
+/// the effects' frame, never past it ([`opensacred_rules::flight::homed`]).
 fn homed(here: Vec2, toward: Vec2, travel: f32) -> Vec2 {
-    let line = in_frame(toward - here);
-    let length = line.length();
-    if length <= travel {
-        return toward;
-    }
-    here + crate::iso::flight((line / length * travel).into()).xz()
+    let next = flight::homed(iso::fx_frame(), iso::spot(here), iso::spot(toward), travel);
+    iso::from_spot(next)
 }
 
 /// Ends each purgatory at once at a cell that it may not pass, after its move and its strikes,
@@ -4334,10 +4320,7 @@ fn chain(
             commands.entity(entity).despawn();
             continue;
         }
-        let near = |at: &GlobalTransform| {
-            let d = (at.translation() - from).xz().length();
-            (d < spells::CHAIN_LOOKS).then_some(d)
-        };
+        let distance = |at: &GlobalTransform| (at.translation() - from).xz().length();
         let foes = creatures
             .iter()
             .filter(|(target, _, way, mind, health)| {
@@ -4348,7 +4331,7 @@ fn chain(
                     && health.current > 0
                     && caster.map_or_else(|| mind.hostile(), |caster| caster.hostile_to(mind))
             })
-            .filter_map(|(target, at, ..)| Some((target, near(at)?)));
+            .map(|(target, at, ..)| (target, distance(at)));
         let hero = heroes
             .iter()
             .filter(|(hero, _, body, health)| {
@@ -4357,15 +4340,12 @@ fn chain(
                     && body.level() == chain.level
                     && health.current > 0
             })
-            .filter_map(|(hero, at, ..)| Some((hero, near(at)?)));
+            .map(|(hero, at, ..)| (hero, distance(at)));
         let next = match first {
             Some(first) => places.contains(first).then_some(first),
-            None => foes
-                .chain(hero)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(target, _)| target),
+            None => spells::chain_next(chain.left, foes.chain(hero)),
         };
-        let Some(target) = (chain.left > 0).then_some(next).flatten() else {
+        let Some(target) = next.filter(|_| chain.left > 0) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -4807,20 +4787,17 @@ pub(crate) fn share_turned(world: &mut World, bearer: Entity, damages: [f32; 4],
     }
 }
 
-/// The direction on the ground of a fan's bolt at `angle` off the line `base` (`spells::fan`),
-/// the whirlwind's and the splinters': turned in the effects' frame, as their makers turn the
-/// line there (`0x5250F4` to `0x52518B`, #4076; `0x525A78` to `0x525B62`, #4228), so that the
-/// fan is narrower across the screen and wider up and down it than on the ground.
+/// The direction on the ground of a fan's bolt at `angle` off the line `base`, turned in the
+/// effects' frame ([`opensacred_rules::flight::fanned`]).
 pub(crate) fn fanned(base: Vec2, angle: f32) -> Vec2 {
-    let turned = Vec2::from_angle(angle).rotate(in_frame(base));
-    crate::iso::flight(turned.into()).xz().normalize_or(base)
+    iso::from_spot(flight::fanned(iso::fx_frame(), iso::spot(base), angle))
 }
 
 /// The effects' frame's vector of the ground's `line` (the world's x and z), in which the makers
-/// of the fans measure the distance to the aim and turn the line (`iso::in_flight`; docs/re/
-/// effects.md, "The frames of the offsets about a point").
+/// of the fans measure the distance to the aim and turn the line
+/// ([`opensacred_rules::flight::in_frame`]).
 pub(crate) fn in_frame(line: Vec2) -> Vec2 {
-    Vec2::from(crate::iso::in_flight(line.extend(0.0).xzy()))
+    iso::from_spot(flight::in_frame(iso::fx_frame(), iso::spot(line)))
 }
 
 /// Counts each ring of frost's zone down, and gives each hostile creature on its level that stands

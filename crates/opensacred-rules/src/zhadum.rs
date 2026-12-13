@@ -14,6 +14,12 @@ use crate::spawning::Dice;
 pub const ZHADUM: u32 = 1165;
 /// Its size (`items.pak +0x14`), by which it reaches a creature within it and the creature's own.
 pub const SIZE: f32 = 1000.0;
+
+/// Whether the zhadum reaches a creature of `size` at `distance` from it on the ground: within
+/// its [`SIZE`] and the creature's.
+pub fn reaches(distance: f32, size: f32) -> bool {
+    distance < SIZE + size
+}
 /// How far its beam goes toward its target in the effects' frame: 500 of the frame that
 /// `0x623AD0` takes with its flag 1, four times the effects' frame (some 2,712 to 2,860 of the
 /// world's units, by the direction).

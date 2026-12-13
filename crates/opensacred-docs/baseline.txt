@@ -3,7 +3,6 @@
 path crates/opensacred-game/src/remote.rs 1
 path crates/opensacred-game/src/sfx.rs 1
 path docs/10-game-tools.md 1
-path docs/re/ai.md 1
 path docs/re/sets.md 1
 row docs/decisions/ai.md 4
 row docs/decisions/arts.md 14
@@ -108,7 +107,7 @@ address crates/opensacred-game/src/trample.rs 3
 address crates/opensacred-game/src/twisters.rs 1
 address crates/opensacred-game/src/undead.rs 2
 address crates/opensacred-game/src/under_cursor.rs 1
-address crates/opensacred-game/src/voices.rs 4
+address crates/opensacred-game/src/voices.rs 3
 address crates/opensacred-game/src/waterfalls.rs 3
 address crates/opensacred-game/src/world_map.rs 6
 address crates/opensacred-game/src/zhadums.rs 2
@@ -210,7 +209,7 @@ phrasing docs/decisions/fight.md 1
 phrasing docs/decisions/interface.md 7
 phrasing docs/decisions/netscript.md 1
 phrasing docs/decisions/spawning.md 4
-phrasing docs/re/ai.md 327
+phrasing docs/re/ai.md 204
 phrasing docs/re/arts.md 406
 phrasing docs/re/blacksmith.md 19
 phrasing docs/re/character.md 29
@@ -229,12 +228,12 @@ phrasing docs/re/menus.md 66
 phrasing docs/re/motions.md 72
 phrasing docs/re/movement.md 123
 phrasing docs/re/movies.md 1
-phrasing docs/re/netscript.md 296
+phrasing docs/re/netscript.md 157
 phrasing docs/re/objects.md 12
 phrasing docs/re/questbook.md 34
 phrasing docs/re/saves.md 36
 phrasing docs/re/sets.md 58
-phrasing docs/re/sound.md 139
+phrasing docs/re/sound.md 137
 phrasing docs/re/spawning.md 56
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 12
@@ -350,7 +349,7 @@ header crates/opensacred-rules/src/music.rs 1
 header crates/opensacred-rules/src/quests.rs 1
 header crates/opensacred-rules/src/script_traps.rs 1
 header crates/opensacred-scripts/src/lib.rs 1
-line docs/re/ai.md 255
+line docs/re/ai.md 197
 line docs/re/arts.md 434
 line docs/re/blacksmith.md 19
 line docs/re/character.md 30
@@ -371,12 +370,12 @@ line docs/re/menus.md 45
 line docs/re/motions.md 56
 line docs/re/movement.md 76
 line docs/re/movies.md 1
-line docs/re/netscript.md 179
+line docs/re/netscript.md 115
 line docs/re/objects.md 8
 line docs/re/questbook.md 39
 line docs/re/saves.md 36
 line docs/re/sets.md 39
-line docs/re/sound.md 144
+line docs/re/sound.md 143
 line docs/re/spawning.md 39
 line docs/re/traces.md 1
 line docs/re/trade.md 9
@@ -390,7 +389,7 @@ size crates/opensacred-rules/src/minds.rs 1
 size crates/opensacred-rules/src/minds/tests.rs 1
 size crates/opensacred-rules/src/particles.rs 1
 size crates/opensacred-rules/src/particles/tests.rs 1
-seen docs/re/ai.md 125
+seen docs/re/ai.md 104
 seen docs/re/arts.md 202
 seen docs/re/blacksmith.md 15
 seen docs/re/character.md 15
@@ -408,7 +407,7 @@ seen docs/re/maps.md 24
 seen docs/re/menus.md 36
 seen docs/re/motions.md 28
 seen docs/re/movement.md 21
-seen docs/re/netscript.md 60
+seen docs/re/netscript.md 53
 seen docs/re/objects.md 2
 seen docs/re/questbook.md 23
 seen docs/re/saves.md 20

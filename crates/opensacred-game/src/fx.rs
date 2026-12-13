@@ -1856,8 +1856,8 @@ fn smoulder(
 /// living creature on its level within its size and 50 of its point, the hero, the peaceful and
 /// the hostile alike, as nobody's (`0x5A6680`, `0x5AB490`, `0x5FF7C0`; `0x5ABD80`'s cases `0x32D`,
 /// `0x36C` and `0x36F`; #2518): the fire's physical and fire damage, sure, through their
-/// resistances (`fight::Burn`, `opensacred_rules::fight::scald`). Its cooldown runs down at every
-/// frame and starts again only at a strike, so that one who steps into it is struck at once.
+/// resistances (`fight::Burn`, `opensacred_rules::fight::scald`); its reach and its cooldown are
+/// `opensacred_rules::fight::scalds` and `scald_cooled`.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -1889,7 +1889,7 @@ fn scald(
 ) {
     let dt = time.delta_secs();
     for (mut fire, at) in &mut fires {
-        fire.cooldown = (fire.cooldown - dt).max(0.0);
+        fire.cooldown = opensacred_rules::fight::scald_cooled(fire.cooldown, dt);
         let bursting = fire
             .geyser
             .as_ref()
@@ -1902,11 +1902,9 @@ fn scald(
             continue;
         }
         let here = at.translation().xz();
-        // Its own size, 0 in its record, is 50 (`0x428CE0`).
-        let own = opensacred_rules::arrows::size(0);
         let within = |place: &Transform, size: Option<&crate::arrows::Size>| {
-            let reach = own + size.map_or(own, |size| size.0);
-            (place.translation.xz() - here).length() < reach
+            let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
+            opensacred_rules::fight::scalds((place.translation.xz() - here).length(), size)
         };
         let creatures = creatures
             .iter()
