@@ -5918,6 +5918,20 @@ pub(crate) fn whole_part(x: f32) -> u32 {
 /// `0x36C` and `0x36F`, `0x5A9A10`; #2518), one for all it strikes.
 pub const SCALD_PERIOD: f32 = 1.0;
 
+/// Whether a fire smoke or a bursting geyser reaches a creature of `size` at `distance` from it
+/// on the ground: within its own size, 0 in its record and so 50 ([`crate::arrows::size`],
+/// `0x428CE0`), and the creature's (`0x5AB490`).
+pub fn scalds(distance: f32, size: f32) -> bool {
+    distance < crate::arrows::size(0) + size
+}
+
+/// A scald's `cooldown` after `dt` seconds: run down at every frame, whether or not it strikes,
+/// to 0 at least, so that one who steps into it is struck at once; a strike sets it to
+/// [`SCALD_PERIOD`] again.
+pub fn scald_cooled(cooldown: f32, dt: f32) -> f32 {
+    (cooldown - dt).max(0.0)
+}
+
 /// The physical and the fire damage of a strike of the smoke class's variant `variant` (#2518):
 /// 813's (5) 10 and 10, 876's (6) 20 and 20, the geyser 879's (7) 100 and 100 while it bursts;
 /// none for the others, whose systems strike nothing (the flag `0x400`: `0x76F208`, `0x76F4F0`,

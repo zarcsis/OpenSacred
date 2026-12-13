@@ -23,8 +23,8 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
 use opensacred_rules::fight::Effect;
 use opensacred_rules::shaddar::{
-    self, HUNT_REACH_SQUARED, MARK, MARK_FROM, MARK_HALF, MARK_SECONDS, MARK_TEXTURE, MARK_TO,
-    RAY_HALF_WIDTH, RAY_LENGTH, SHADDAR, SLAVE_LIGHT, SLAVE_SIZE, SLAVE_TEXTURE, Touched,
+    self, MARK, MARK_FROM, MARK_HALF, MARK_SECONDS, MARK_TEXTURE, MARK_TO, RAY_HALF_WIDTH,
+    RAY_LENGTH, SHADDAR, SLAVE_LIGHT, SLAVE_TEXTURE, Touched,
 };
 use opensacred_rules::spawning::Rng;
 
@@ -168,24 +168,22 @@ struct Living {
     size: f32,
 }
 
-/// The creatures `living` that a slave at `here` touches, within its size and theirs on the
-/// ground (`0x5AB490`), in their order.
+/// The creatures `living` that a slave at `here` touches ([`shaddar::touches`]), in their order.
 fn touched(living: &[Living], here: Vec3) -> Vec<Living> {
     living
         .iter()
-        .filter(|one| (one.at.xz() - here.xz()).length() < SLAVE_SIZE + one.size)
+        .filter(|one| shaddar::touches((one.at.xz() - here.xz()).length(), one.size))
         .copied()
         .collect()
 }
 
-/// The nearest of `living` to `here` within the hunter's reach (`0x600570`), Shaddar too.
+/// The nearest of `living` to `here` within the hunter's reach ([`shaddar::nearest`]).
 fn nearest(living: &[Living], here: Vec3) -> Option<Entity> {
-    living
-        .iter()
-        .map(|one| (one, (one.at.xz() - here.xz()).length_squared()))
-        .filter(|&(_, distance)| distance < HUNT_REACH_SQUARED)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(one, _)| one.entity)
+    shaddar::nearest(
+        living
+            .iter()
+            .map(|one| (one.entity, (one.at.xz() - here.xz()).length_squared())),
+    )
 }
 
 /// Gives each new slave its rules, its rays' mesh and its light (`0x5A4E53`).

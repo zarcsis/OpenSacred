@@ -6,13 +6,15 @@
 //! him at `⌊10·t⌋` units a second, `t` its age, and as it
 //! reaches him, nearer than his size and its own, heals him `10 + 30·L` up to his most health
 //! with the effect 30 for 1 s (`opensacred_rules::arts::soul_speed`, `soul_heals`); a soul ends at
-//! a cell that may not be walked on or without him. It flies from the creature's feet to his neck
-//! (`0x44CBB0`), its look the creature's figure in sparks (`soul_sparks`, #1092).
+//! a cell that may not be walked on, without him, or unreached after 10 s. It flies from the
+//! creature's feet to his neck (`0x44CBB0`), its look the creature's figure in sparks
+//! (`soul_sparks`, #1092).
 //! A soul that reaches him, or that a cell stops, fades and, once its particles are gone, signals
 //! his soulcatcher's object, which plays `DELF_SOULCATCHER_ABSORP` (#1173; [`ABSORBED_AFTER`]).
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{SOUL_REACH, SOUL_SIZE, SOULCATCHER, soul_heals, soul_speed};
+use opensacred_rules::particles::SOUL_SECONDS;
 
 use crate::arts::HeroArts;
 use crate::effects::Effects;
@@ -217,7 +219,8 @@ fn homes((at, level): (Vec3, Level), (to, on): (Vec3, Level)) -> bool {
 }
 
 /// Flies each soul toward the hero's neck and heals him as it reaches him (`0x5A7BB2`,
-/// `0x5ABD80`'s case `0x30C`); one that a cell stops fades without healing him (`0x5A7DA8`).
+/// `0x5ABD80`'s case `0x30C`); one that a cell stops fades without healing him (`0x5A7DA8`), and
+/// one past [`SOUL_SECONDS`] ends unseen, neither healing him nor absorbed (`0x76C9D0`).
 fn home(
     mut commands: Commands,
     time: Res<Time>,
@@ -237,6 +240,12 @@ fn home(
             continue;
         };
         soul.age += dt;
+        // Past its time it ends where it is, before its strike: no heal and no absorption.
+        if soul.age > SOUL_SECONDS {
+            debug!("souls: {entity} ends unreached after {SOUL_SECONDS} s");
+            commands.entity(entity).despawn();
+            continue;
+        }
         let here = transform.translation.xz();
         let offset = at.translation.xz() - here;
         // He reaches it within his size and its own (the heroes' 50).
@@ -340,6 +349,68 @@ mod tests {
         assert!(!homes((at, None), (near, Some((0, 0, 1)))));
         assert!(!homes((at, Some((0, 0, 1))), (near, None)));
         assert!(!homes((at, None), (Vec3::new(SOUL_REACH, 0.0, 0.0), None)));
+    }
+
+    #[test]
+    fn a_soul_out_of_reach_ends_past_its_time_healing_nothing() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        let mut world = World::new();
+        world.insert_resource(heights);
+        world.init_resource::<Time>();
+        let elf = world
+            .spawn((
+                Body::standing(),
+                Health {
+                    current: 100,
+                    most: 1000,
+                    level: 10,
+                },
+                Transform::from_xyz(3000.0, 0.0, 3000.0),
+            ))
+            .id();
+        let soul = world
+            .spawn((
+                Soul {
+                    to: elf,
+                    level: None,
+                    age: 0.0,
+                    heals: 70,
+                },
+                Transform::from_xyz(100.0, 0.0, 100.0),
+            ))
+            .id();
+        // Its 11 s in frames of 0.1 s: it flies on while its time lasts, then is gone.
+        for frame in 0..110 {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(100));
+            world.run_system_once(home).unwrap();
+            assert_eq!(world.get_entity(soul).is_ok(), frame < 99, "{frame}");
+        }
+        assert_eq!(world.get::<Health>(elf).unwrap().current, 100);
+        assert_eq!(world.query::<&Fading>().iter(&world).count(), 0);
     }
 
     #[test]

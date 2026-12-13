@@ -549,6 +549,22 @@ pub fn sticks(size: f32, hero: bool) -> bool {
     !hero && size > STICKS_ABOVE
 }
 
+/// Whether an arrow of the special art `art`, none for a plain one, stops at its hit and sticks
+/// there ([`sticks`]): one that passes through flies on (`passes`), as a homing blade does to its
+/// next (`homes`), but the spider arrow 1006, which stops at its first hit whatever it would pass
+/// and sticks as a plain one does (`0x5BB010`'s case `0xC02` calls `0x5BAB40`); the `Hardhit`'s
+/// ray ends at its hit, sticking nowhere (the case `0xBFC`).
+pub fn stuck(art: Option<u16>, (passes, homes): (bool, bool), size: f32, hero: bool) -> bool {
+    let stops = art == Some(1006) || !(passes || homes);
+    stops && art != Some(crate::arts::BOW_HARDHIT) && sticks(size, hero)
+}
+
+/// Whether an arrow's hit sets its target's head burning: a burning arrow's of `element`, shot by
+/// the local player's hero (`by_hero`; `0x5BCCF4`).
+pub fn burns_head(element: Option<Element>, by_hero: bool) -> bool {
+    by_hero && element == Some(Element::Fire)
+}
+
 /// How far back along its flight from the point where its ray met the creature's model a stuck
 /// arrow is kept (the float at `0x890CA0`; docs/re/effects.md, "The arrows' elements", #3978).
 pub const STUCK_BACK: f32 = 8.5;
@@ -1224,5 +1240,34 @@ mod tests {
         assert_eq!(weapon_element([150.0, 40.0, 0.0, 0.0], spawn), None);
         assert_eq!(weapon_element([60.0, 14.0, 0.0, 0.0], spawn), None);
         assert_eq!(element_line(Element::Magic, 0.5).half, 5.0);
+    }
+
+    #[test]
+    fn a_stopped_arrow_sticks_but_the_hardhits_ray_and_those_that_fly_on() {
+        let big = 50.0;
+        assert!(stuck(None, (false, false), big, false));
+        // The spider arrow as a plain one, whatever it would pass; never in the hero or a small
+        // creature.
+        assert!(stuck(Some(1006), (false, false), big, false));
+        assert!(stuck(Some(1006), (true, false), big, false));
+        assert!(!stuck(None, (false, false), big, true));
+        assert!(!stuck(None, (false, false), 20.0, false));
+        // The ray, and the arrows that pass through or home on.
+        assert!(!stuck(
+            Some(crate::arts::BOW_HARDHIT),
+            (false, false),
+            big,
+            false
+        ));
+        assert!(!stuck(None, (true, false), big, false));
+        assert!(!stuck(Some(1008), (false, true), big, false));
+    }
+
+    #[test]
+    fn only_the_heros_burning_arrow_sets_a_head_burning() {
+        assert!(burns_head(Some(Element::Fire), true));
+        assert!(!burns_head(Some(Element::Fire), false));
+        assert!(!burns_head(Some(Element::Magic), true));
+        assert!(!burns_head(None, true));
     }
 }

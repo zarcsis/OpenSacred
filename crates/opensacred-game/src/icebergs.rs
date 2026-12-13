@@ -121,7 +121,7 @@ fn show(
             looks.made = true;
             let files = npcs::model_files(&shared.assets).unwrap_or_default();
             looks.models = particles::ICE_MODELS.map(|name| files.get(name).cloned());
-            looks.texture = texture_path(&shared.assets, particles::ICE_TEXTURES[0]);
+            looks.texture = texture_path(&shared.assets, particles::ICE_TEXTURE);
             let mut load = |name: &str, whole: bool| {
                 let image = particle_texture(&shared.assets, &assets, name);
                 if image.is_none() {
@@ -222,7 +222,7 @@ fn run(
     let s = iso::MODEL_SCALE;
     let (across, depth) = iso::fx_axes();
     let frame = |[x, y, z]: [f32; 3]| (across * x + depth * y + Vec3::Y * z) * s;
-    let colour = particles::ICE_COLOURS[0];
+    let colour = particles::ICE_COLOUR;
     for (entity, mut look, place) in &mut shown {
         let look = &mut *look;
         look.ice.update(dt, &mut look.dice);

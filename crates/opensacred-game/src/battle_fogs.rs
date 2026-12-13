@@ -13,7 +13,7 @@ use opensacred_rules::particles::{System, battle_fog};
 use opensacred_rules::spawning::Rng;
 
 use crate::frame::Playing;
-use crate::fx::{Effect, Quads, empty, particle_material, particle_texture};
+use crate::fx::{Effect, Quads, blend_material, empty, particle_texture};
 use crate::game::{AppState, Data};
 use crate::iso;
 
@@ -150,7 +150,8 @@ fn make(
         resumed,
     ) in &unmade
     {
-        let texture = looks.fog(variant).texture;
+        let fog = looks.fog(variant);
+        let (texture, blend) = (fog.texture, fog.blends.first().copied());
         let material = looks
             .material
             .get_or_insert_with(|| {
@@ -160,11 +161,8 @@ fn make(
                 if image.is_none() {
                     warn!("battle fogs: no texture {texture}; the fog is not drawn");
                 }
-                image.map(|image| {
-                    materials.add(crate::fx::among_objects(particle_material(
-                        image,
-                        AlphaMode::Blend,
-                    )))
+                image.zip(blend).map(|(image, blend)| {
+                    materials.add(crate::fx::among_objects(blend_material(image, blend)))
                 })
             })
             .clone();

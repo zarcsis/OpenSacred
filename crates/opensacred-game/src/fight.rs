@@ -1105,7 +1105,7 @@ fn enters(strike: &Strike, around: &Around) -> bool {
 /// rides, and its mind: one of the heroes' side and a creature by the creature's hostility to the
 /// heroes, two creatures by their sides and types, turned over where either's sides are; two of
 /// the heroes' side never; and always where either is no creature, of neither.
-fn foe(
+pub(crate) fn foe(
     striker: (bool, Option<&opensacred_rules::minds::Mind>),
     struck: (bool, Option<&opensacred_rules::minds::Mind>),
 ) -> bool {

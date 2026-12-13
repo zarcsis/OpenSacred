@@ -1,9 +1,9 @@
 //! The Gladiator's backbreaker 1010 carries its target and throws it down (#3127; docs/re/arts.md,
-//! "The Gladiator's"): as `making`'s arm takes the target up it hangs by its own `Bip01 Neck` from
+//! "The Gladiator's"): as `making::order` takes the target up it hangs by its own `Bip01 Neck` from
 //! his `Bip01 R Hand`, turned as the hand turns, as Granny's attachment joins the two (`0x44C670`,
 //! #3965; `carried::root_for`), playing its first hit clip, the slot 175, once at the rate 1.0
 //! (`0x502DF5`–`0x50317B`), standing in no cell's way, his right hand's weapon put away meanwhile;
-//! a target without the neck, or a taker without the hand, is held not. As the arm lets it go it is
+//! a target without the neck, or a taker without the hand, is held not. As its art lets it go it is
 //! put at his right hand's point, its heading back, plays its dying clip, the slot 173, once at the
 //! rate 1.0, and flies the throw's flight (`arts::backbreaker_throw`, `0x5014C7`–`0x501769`) until
 //! the ground takes it, neither walking nor striking meanwhile, his weapon in his hand again. A
