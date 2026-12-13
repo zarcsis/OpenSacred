@@ -4,11 +4,11 @@
 //! (`0x44B6F4`), though the pointer picks it ([`Dummy`], `under_cursor`), and as the maker returns
 //! it past the creature maker's flags (`+0x1F4`) the hero's look does not wake it: hostile without
 //! the flag 1, it stays idle (`minds`) until struck (`ai`). The ghost rises from the ground and
-//! flies at the nearest creature hostile to the dummy on its floor within about 316, the hero or a
-//! follower, at its neck, homing as the lost souls do in the effects' frame ([`flight`]), and
-//! hovers where it is without one; it keeps its target on any floor while it lives, lets it go as
-//! it dies, and ends as it is destroyed (`0x5A7DFA`); it turns back from a cell it may not walk
-//! on and off the ground (`0x5A7DBF`). At the end of each run it puts its dummy at its own place
+//! flies at the nearest creature hostile to the dummy (`fight::foe`) on its floor within about
+//! 316, at its neck, homing as the lost souls do in the effects' frame ([`flight`]), and hovers
+//! where it is without one; it keeps its target on any floor while it lives, lets it go as it
+//! dies, and ends as it is destroyed (`0x5A7DFA`); it turns back from a cell it may not walk on
+//! and off the ground (`0x5A7DBF`). At the end of each run it puts its dummy at its own place
 //! (`0x5A9AE0`), so that the dummy rides with it into the cells and sectors it crosses, neither
 //! stepping nor striking of its own once struck awake. Once a second it strikes every such
 //! creature within its size and theirs (`0x5B17AB`,
@@ -168,7 +168,7 @@ fn make(
     }
 }
 
-/// A creature a ghost may hunt and strike: the hero or a follower, alive, on its level.
+/// A creature a ghost may hunt and strike: one its dummy takes for a foe, alive, on its level.
 type Prey<'a> = (
     Entity,
     &'a GlobalTransform,
@@ -227,7 +227,7 @@ fn fly(
         (&ai::Mind, Option<&crate::npcs::Arms>, &mut Transform),
         (Without<Dies>, Without<Ghost>),
     >,
-    (targets, heroes, followers): (
+    (targets, heroes, creatures): (
         Query<(&Health, Has<Dies>, &GlobalTransform)>,
         Query<(Entity, &GlobalTransform, &Health, &Body), Without<Dies>>,
         Query<
@@ -235,10 +235,12 @@ fn fly(
                 Entity,
                 &GlobalTransform,
                 &Health,
+                &ai::Mind,
                 &InTheWay,
                 Option<&arrows::Size>,
+                Has<crate::riding::Ridden>,
             ),
-            (With<crate::followers::Follower>, Without<Dies>),
+            (Without<Dies>, Without<Ghost>),
         >,
     ),
     (children, bones, worn): (
@@ -269,20 +271,33 @@ fn fly(
             ghost.placed = true;
         }
         ghost.cooldown = (ghost.cooldown - dt).max(0.0);
-        // Not followed (#5008): its prey and strikes are every creature hostile to its dummy
-        // (`0x600570` query 6, `0x5AB490`).
-        let prey: Vec<Prey> = heroes
-            .iter()
-            .filter(|(.., body)| body.level() == level)
-            .map(|(prey, at, health, _)| (prey, at, health, None))
-            .chain(
-                followers
-                    .iter()
-                    .filter(|(.., way, _)| way.level == level)
-                    .map(|(prey, at, health, _, size)| (prey, at, health, size)),
-            )
-            .filter(|(_, _, health, _)| health.current > 0)
-            .collect();
+        // Its prey and its strikes: every creature that its dummy takes for a foe (`0x600570`
+        // query 6, `0x5AB490`), as the fight takes one ([`crate::fight::foe`]).
+        let prey: Vec<Prey> = {
+            let Ok((dummy, ..)) = dummies.get(ghost.dummy) else {
+                continue;
+            };
+            let foe = |heroes: bool, mind: Option<&ai::Mind>| {
+                crate::fight::foe(
+                    (false, Some(&dummy.thinks)),
+                    (heroes, mind.map(|m| &m.thinks)),
+                )
+            };
+            heroes
+                .iter()
+                .filter(|(.., body)| body.level() == level && foe(true, None))
+                .map(|(prey, at, health, _)| (prey, at, health, None))
+                .chain(
+                    creatures
+                        .iter()
+                        .filter(|&(creature, _, _, mind, way, _, ridden)| {
+                            creature != ghost.dummy && way.level == level && foe(ridden, Some(mind))
+                        })
+                        .map(|(prey, at, health, .., size, _)| (prey, at, health, size)),
+                )
+                .filter(|(_, _, health, _)| health.current > 0)
+                .collect()
+        };
         let here = transform.translation;
         let distance = |at: &GlobalTransform| (at.translation().xz() - here.xz()).length();
         // Its target while it lives on any floor; else the nearest on its own within its look.
@@ -415,6 +430,93 @@ mod tests {
         assert_eq!(hunt(Some(dead), exists, lives), Hunt::Seeks);
         assert_eq!(hunt(Some(gone), exists, lives), Hunt::Ends);
         assert_eq!(hunt(None, exists, lives), Hunt::Seeks);
+    }
+
+    #[derive(Resource, Default)]
+    struct Struck(Vec<Entity>);
+
+    fn collect(mut hits: MessageReader<Hit>, mut struck: ResMut<Struck>) {
+        struck.0.extend(hits.read().map(|hit| hit.target));
+    }
+
+    #[test]
+    fn a_ghost_hunts_and_strikes_each_creature_hostile_to_its_dummy() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Struck>()
+            .add_message::<Hit>()
+            .add_systems(Update, (fly, collect).chain());
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 1,
+        };
+        let mind = |creature, side| {
+            let mut mind = ai::Mind::new(
+                Vec3::ZERO,
+                0,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (creature, 10),
+            );
+            mind.side = side;
+            mind
+        };
+        let way = InTheWay {
+            stands: opensacred_rules::ways::InTheWay {
+                stops: true,
+                hostile: true,
+                creature: true,
+            },
+            level: None,
+        };
+        let at = |x: f32| {
+            (
+                Transform::from_xyz(x, 0.0, 0.0),
+                GlobalTransform::from_xyz(x, 0.0, 0.0),
+            )
+        };
+        // The dummy of the monsters' side; about its ghost a monster of that side, nearest, a
+        // soldier, hostile to it, and another soldier beyond its look.
+        let dummy = app
+            .world_mut()
+            .spawn((
+                at(0.0),
+                mind(opensacred_rules::undead::DUMMY, 2),
+                health,
+                way,
+            ))
+            .id();
+        app.world_mut().spawn((at(5.0), mind(76, 2), health, way));
+        let soldier = app
+            .world_mut()
+            .spawn((at(10.0), mind(279, 7), health, way))
+            .id();
+        app.world_mut()
+            .spawn((at(DRYAD_GHOST_LOOKS + 10.0), mind(279, 7), health, way));
+        let ghost = app
+            .world_mut()
+            .spawn((
+                Ghost {
+                    dummy,
+                    level: None,
+                    placed: true,
+                    target: None,
+                    heading: Vec3::Y,
+                    cooldown: 0.0,
+                },
+                Transform::default(),
+            ))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<Ghost>(ghost)
+                .and_then(|ghost| ghost.target),
+            Some(soldier)
+        );
+        assert_eq!(app.world().resource::<Struck>().0, vec![soldier]);
     }
 
     #[test]
