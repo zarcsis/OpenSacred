@@ -18,7 +18,8 @@
 //! `DelBaseTrigger`. As the hero's cell changes, the base trigger of its cell and level runs its
 //! functions, `OMO<quest><name>`, each of a quest only while that quest is set up (`0x5941A0`,
 //! `0x46BA90`), and their `Teleport`s of the hero put it where they name (`0x491D40`); their
-//! `CreateNPC`s and `CreateObj`s go to `npcs` ([`WorldRecords`], #1014). The timers of `SetTimer`
+//! `CreateNPC`s and `CreateObj`s go to `npcs` ([`WorldRecords`], #1014). As the hero's sector
+//! changes, the regions' `Enter` and `Exit` run ([`Live::walk`]). The timers of `SetTimer`
 //! and `DelTimer` count the game's minutes (#933, docs/decisions/netscript.md, "Scripts' timers in
 //! elapsed minutes"): at each minute of the clock but the one that ends a day the timers due run
 //! their functions in turn, but those of a finished quest, as the client's calendar runs them
@@ -114,6 +115,9 @@ pub struct Started {
     infos: Vec<(i32, String)>,
     /// The modes that the scripts run in from the start, a loaded save's.
     mode: Mode,
+    /// Whether the game is a loaded save's, whose first sight of the hero's sector runs no
+    /// region's `Enter` ([`Live::walk`]).
+    resumed: bool,
 }
 
 impl Started {
@@ -127,6 +131,7 @@ impl Started {
         self.mode = saved.mode;
         self.begins.clear();
         self.infos.clear();
+        self.resumed = true;
     }
 }
 
@@ -570,8 +575,6 @@ pub fn run(
     let mut regions = 0;
     for (sector, enter, name) in sectors {
         let region = quests::region(area(sector).unwrap_or(0));
-        // Not followed (#5146): the original runs a region's `Enter` as a sector of its region comes
-        // into the 3 × 3 and its `Exit` as the region is left; neither runs here.
         let init = format!("Region{region}Init");
         let entries = runtime.entries(&init);
         // Not followed (#5147): the original counts a region as run as its first sector comes into
@@ -631,6 +634,7 @@ pub fn run(
             begins,
             infos,
             mode: Mode::default(),
+            resumed: false,
         },
     })
 }
@@ -705,6 +709,10 @@ pub struct Live {
     /// the one function of that name, two in one where it is written twice).
     triggered: HashMap<String, Vec<String>>,
     at: Option<paths::Cell>,
+    /// The hero's sector as last seen, whose change walks the regions ([`Self::walk`]).
+    sector: Option<(u32, u32)>,
+    /// Whether the game is a loaded save's ([`Started`]).
+    resumed: bool,
     /// The minute of the clock's day last seen.
     minute: Option<u16>,
     creatures: HashSet<u32>,
@@ -758,6 +766,8 @@ impl Live {
             rng: started.rng,
             triggered,
             at: None,
+            sector: None,
+            resumed: started.resumed,
             minute: None,
             creatures: started.creatures,
             living: HashSet::new(),
@@ -1235,6 +1245,47 @@ impl Live {
                 cell.1
             );
             for entry in 0..self.runtime.entries(&function) {
+                effects.extend(self.run(&function, entry));
+            }
+        }
+        effects
+    }
+
+    /// The hero's sector is `sector`, of the region `region`: where it changed, the walk of the
+    /// 3 × 3 runs the regions' `Enter` and `Exit` (`0x492C90`, `0x493040`; docs/re/spawning.md,
+    /// "The regions' `Enter` and `Exit`"; `quests::Entered::walk`), each function of a name
+    /// written again its last and then its first ([`region_entries`]); what they did to the
+    /// world. The first sight comes from afar in a new game and runs nothing after a load, which
+    /// restores the 3 × 3 of the save without a walk.
+    pub fn walk(&mut self, sector: (u32, u32), region: u16) -> Effects {
+        let from = self.sector.replace(sector);
+        if from == Some(sector) || (from.is_none() && self.resumed) {
+            return Effects::default();
+        }
+        let signed = |(x, y): (u32, u32)| {
+            (
+                i32::try_from(x).unwrap_or(i32::MAX),
+                i32::try_from(y).unwrap_or(i32::MAX),
+            )
+        };
+        let runs = self
+            .state
+            .entered
+            .walk(from.map(signed), signed(sector), region);
+        let mut effects = Effects::default();
+        for run in runs {
+            let (function, logged) = match run {
+                quests::RegionRun::Enter(region) => (
+                    format!("Region{region}Enter"),
+                    format!("enterRegion({region})"),
+                ),
+                quests::RegionRun::Exit(region) => (
+                    format!("Region{region}Exit"),
+                    format!("exitRegion({region})"),
+                ),
+            };
+            bevy::log::info!("scripts: {logged} at {},{}", sector.0, sector.1);
+            for entry in region_entries(self.runtime.entries(&function)) {
                 effects.extend(self.run(&function, entry));
             }
         }
@@ -2768,6 +2819,32 @@ fn step_on(
     queues.hand(effects);
 }
 
+/// Walks the regions as the hero's sector changes ([`Live::walk`]), puts the hero where their
+/// functions teleport it, and hands on the rest of what they did.
+fn walk(
+    live: Option<NonSendMut<Live>>,
+    streamer: Res<crate::sectors::Streamer>,
+    mut heroes: Query<(&mut Transform, &mut Body)>,
+    mut queues: Queues,
+    (npcs, minds): (Option<Res<npcs::Npcs>>, Query<&Mind, Without<Dies>>),
+) {
+    let Some(mut live) = live else {
+        return;
+    };
+    let Ok((mut transform, mut body)) = heroes.single_mut() else {
+        return;
+    };
+    let sector = crate::music::sector_of(transform.translation.x, transform.translation.z);
+    if live.sector == Some(sector) {
+        return;
+    }
+    let region = quests::region(streamer.area(sector).unwrap_or(0));
+    live.living = living_groups(npcs.as_deref(), minds.iter());
+    let effects = live.walk(sector, region);
+    put(&mut live, &effects.teleports, &mut transform, &mut body);
+    queues.hand(effects);
+}
+
 /// Counts the clock's minutes on the timers, which run their functions as they are due, puts the
 /// hero where they teleport it, and hands on the rest of what they did.
 fn timers(
@@ -3444,7 +3521,7 @@ impl Plugin for ScriptsPlugin {
             )
             .add_systems(
                 Update,
-                (step_on, timers, share)
+                (step_on, walk, timers, share)
                     .chain()
                     .after(Step::HeroMove)
                     // A teleport's place comes in whole in its frame (#1650).

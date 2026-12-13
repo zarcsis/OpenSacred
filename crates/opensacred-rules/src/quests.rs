@@ -2,7 +2,7 @@
 //! apart from Luau and from the engine: the quests' flags and the transitions of `SetUpQuest`,
 //! `TriggerQuest`, `ExitQuest`, `LoseQuest` and `UnTriggerQuest`, the variables by name, the
 //! dialogues' table that the start script's records of type 40 fill, the regions that have run
-//! their `Region<n>Init`, each of a sector's area ([`region`]), the places that `DefPos` names,
+//! their `Region<n>Init` and those entered ([`Entered`]), each of a sector's area ([`region`]), the places that `DefPos` names,
 //! the icons over the creatures of a dialogue or a trade ([`icon`]), the base triggers' boxes,
 //! which run their functions as the hero steps on them (#1002), the timers, which run theirs as
 //! the game's minutes pass (#933), the scripts' drops of the creatures' types (#930), the quest
@@ -688,6 +688,100 @@ impl Regions {
     pub fn ran(&self, region: u16) -> bool {
         self.0.contains(&region)
     }
+}
+
+/// The regions entered and the current region, by which the regions' `Enter` and `Exit` run
+/// (docs/re/spawning.md, "The regions' `Enter` and `Exit`"): each region whose `Region<n>Enter`
+/// has run since its last `Region<n>Exit` (the byte entered, `+5` of its entry of the
+/// interpreter's tree at `+0x350`), which a save keeps, and the region whose `Exit` runs next
+/// (`0x94E088`), which it does not, none at a new game and at a load.
+///
+/// In a game of one player the hero's region has run its `Init` by the time its `Enter` runs,
+/// the walk's first pass running it, so the tree's tests of a region's `Init` pass here.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entered {
+    regions: BTreeSet<u16>,
+    #[serde(skip)]
+    current: Option<u16>,
+}
+
+/// A region's function that a walk runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RegionRun {
+    /// `Region<n>Enter` of the region.
+    Enter(u16),
+    /// `Region<n>Exit` of the region.
+    Exit(u16),
+}
+
+impl Entered {
+    /// A sector's `Enter` with the hero in the region `hero` (`0x492C90`): whether the region's
+    /// `Enter` runs, which it does once an entry. Before the region counts as entered, where there
+    /// is no current region, the lowest-numbered region entered becomes the current one.
+    pub fn enter(&mut self, hero: u16) -> bool {
+        if self.regions.contains(&hero) {
+            return false;
+        }
+        if self.current.is_none() {
+            self.current = self.regions.first().copied();
+        }
+        self.regions.insert(hero);
+        true
+    }
+
+    /// A sector's exit with the hero in the region `hero` (`0x493040`): the current region, whose
+    /// `Exit` runs, where it is not the hero's; it counts as entered no more, and the hero's
+    /// region becomes the current one.
+    pub fn exit(&mut self, hero: u16) -> Option<u16> {
+        let current = self.current.filter(|&current| current != hero)?;
+        self.regions.remove(&current);
+        self.current = Some(hero);
+        Some(current)
+    }
+
+    /// The walk of the 3 × 3 from the sector `from` to the sector `to`, the hero in the region
+    /// `hero` (`0x6263B0`): the regions' functions it runs, in order, the region's `Enter` at the
+    /// walk's first sector to enter and the `Exit` at its first to leave ([`enters_first`]);
+    /// `from` none for the new game's walk about the hero's sector, which comes from afar.
+    pub fn walk(&mut self, from: Option<(i32, i32)>, to: (i32, i32), hero: u16) -> Vec<RegionRun> {
+        let first = match from {
+            Some(from) => enters_first(from, to),
+            None => Some(true),
+        };
+        let Some(enter_first) = first else {
+            return Vec::new();
+        };
+        let mut runs = Vec::new();
+        for enter in [enter_first, !enter_first] {
+            if enter {
+                if self.enter(hero) {
+                    runs.push(RegionRun::Enter(hero));
+                }
+            } else if let Some(left) = self.exit(hero) {
+                runs.push(RegionRun::Exit(left));
+            }
+        }
+        runs
+    }
+
+    /// Whether the region `region` counts as entered.
+    pub fn entered(&self, region: u16) -> bool {
+        self.regions.contains(&region)
+    }
+}
+
+/// Whether the walk of the 3 × 3 from about the sector `from` to about `to` has a sector enter
+/// before one leaves (`0x6263B0`'s second pass), none where it does not move. The pass takes the
+/// places in the order of a sector's neighbours (docs/02 §5.1), (x − 1, y − 1) first, where the
+/// new 3 × 3's sector enters unless the old holds it, and else the old one's leaves, which it
+/// then always does: so a walk enters first unless it moves by 0 to 2 sectors along both axes.
+pub fn enters_first(from: (i32, i32), to: (i32, i32)) -> Option<bool> {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    if (dx, dy) == (0, 0) {
+        return None;
+    }
+    let leaves = (0..=2).contains(&dx) && (0..=2).contains(&dy);
+    Some(!leaves)
 }
 
 /// The entries of the areas' table (`0x61D450`, 256 of 24 bytes) that stand pacified, `+2` above
@@ -1539,6 +1633,9 @@ pub struct Scripts {
     pub variables: Variables,
     pub dialogues: Dialogues,
     pub regions: Regions,
+    /// The regions entered (#5146).
+    #[serde(default)]
+    pub entered: Entered,
     pub positions: Positions,
     pub triggers: Triggers,
     pub timers: Timers,

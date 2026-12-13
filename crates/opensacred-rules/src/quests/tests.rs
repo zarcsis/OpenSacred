@@ -659,6 +659,97 @@ fn a_region_runs_its_init_once_whichever_of_its_areas_comes_first() {
 }
 
 #[test]
+fn a_walk_enters_or_leaves_first_by_its_step() {
+    // docs/re/spawning.md, "The regions' `Enter` and `Exit`": these enter before they leave.
+    for step in [
+        (-1, 0),
+        (0, -1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+        (3, 0),
+        (0, -5),
+    ] {
+        assert_eq!(
+            enters_first((55, 31), (55 + step.0, 31 + step.1)),
+            Some(true),
+            "{step:?}"
+        );
+    }
+    // These leave first, the last two by the places' order alone, not seen.
+    for step in [(1, 0), (0, 1), (1, 1), (2, 2), (2, 0)] {
+        assert_eq!(
+            enters_first((55, 31), (55 + step.0, 31 + step.1)),
+            Some(false),
+            "{step:?}"
+        );
+    }
+    assert_eq!(enters_first((55, 31), (55, 31)), None);
+}
+
+#[test]
+fn a_regions_enter_runs_once_an_entry_and_its_exit_as_it_is_left() {
+    let mut entered = Entered::default();
+    // The new game's walk about 50,39 enters the region 1, no region current yet.
+    assert_eq!(entered.walk(None, (50, 39), 1), [RegionRun::Enter(1)]);
+    assert_eq!(entered.walk(Some((50, 39)), (51, 39), 1), []);
+    // The teleport to 55,31 enters the region 21 first, then leaves the region 1 (seen).
+    assert_eq!(
+        entered.walk(Some((51, 39)), (55, 31), 21),
+        [RegionRun::Enter(21), RegionRun::Exit(1)]
+    );
+    assert!(!entered.entered(1) && entered.entered(21));
+    // From 55,31 to 55,30 of the region 20 enters first; the step back leaves first (seen).
+    assert_eq!(
+        entered.walk(Some((55, 31)), (55, 30), 20),
+        [RegionRun::Enter(20), RegionRun::Exit(21)]
+    );
+    assert_eq!(
+        entered.walk(Some((55, 30)), (55, 31), 21),
+        [RegionRun::Exit(20), RegionRun::Enter(21)]
+    );
+}
+
+#[test]
+fn after_a_load_the_region_left_runs_its_exit_a_walk_late() {
+    // A save in 55,30 of the region 20 keeps the region entered, not the current one (seen).
+    let mut saved = Entered::default();
+    saved.walk(None, (55, 30), 20);
+    let text = serde_json::to_string(&saved).unwrap();
+    let mut entered: Entered = serde_json::from_str(&text).unwrap();
+    assert!(entered.entered(20));
+    assert_eq!(
+        entered.walk(Some((55, 30)), (55, 31), 21),
+        [RegionRun::Enter(21)]
+    );
+    assert_eq!(
+        entered.walk(Some((55, 31)), (56, 31), 21),
+        [RegionRun::Exit(20)]
+    );
+}
+
+#[test]
+fn a_region_stepped_out_of_before_the_late_exit_runs_no_enter_again() {
+    let mut entered = Entered::default();
+    entered.walk(None, (55, 30), 20);
+    let mut entered: Entered =
+        serde_json::from_str(&serde_json::to_string(&entered).unwrap()).unwrap();
+    // Into the region 21 leaving first, its `Enter` taking the region 20 for the current one.
+    assert_eq!(
+        entered.walk(Some((54, 30)), (55, 30), 21),
+        [RegionRun::Enter(21)]
+    );
+    // Straight back: the region 20 is the current one, so no `Exit` runs.
+    assert_eq!(entered.walk(Some((55, 30)), (54, 30), 20), []);
+    // The region 21 stays entered, so its next entry runs no `Enter`.
+    assert!(entered.entered(21));
+    assert_eq!(
+        entered.walk(Some((54, 30)), (55, 30), 21),
+        [RegionRun::Exit(20)]
+    );
+}
+
+#[test]
 fn a_base_trigger_holds_its_box_split_at_the_sectors_edges() {
     let mut triggers = Triggers::default();
     // Quest 201's line of cells by the wolves, and a box across four sectors.
