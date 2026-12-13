@@ -120,8 +120,8 @@ pub fn kiss(
 /// `0x10000`, `0x5A7DBF`); each hostile creature it touches (20 and its
 /// size) that holds no effect keyed by 1033 takes the effects 2 and 1 of its curse and 23 of its
 /// bleeding for 5 s keyed by 1033, and the skull turns to the nearest other one so uncursed within
-/// 1,000, ending without one (`0x5ABD80` at `0x5AF091`); past its life or at a cell that may not
-/// be walked on it ends.
+/// 1,000, ending without one (`0x5ABD80` at `0x5AF091`); past its life or at a cell that it may
+/// not pass (`Heights::passes`, `0x636D20`) it ends.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -217,7 +217,7 @@ pub(super) fn skulls(
         let next = here + step;
         transform.translation = next;
         let cell = crate::paths::cell_of(next.x, next.z);
-        if skull.left <= 0.0 || !heights.walkable_on(cell, level) {
+        if skull.left <= 0.0 || !heights.passes(cell, level) {
             commands.entity(entity).despawn();
             continue;
         }

@@ -395,6 +395,38 @@ impl Heights {
         heights
     }
 
+    /// The tests' row: the cells `(x, 0)` of sector (0, 0) of the ground bytes `grounds` from
+    /// `x` 0 on, the rest of the sector grass (nibble 0), all flat at height 0.
+    #[cfg(test)]
+    pub(crate) fn row(grounds: &[u8]) -> Self {
+        let cell = |ground| Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground,
+        };
+        let mut cells = vec![cell(0x40); SIDE * SIDE];
+        for (x, &ground) in grounds.iter().enumerate() {
+            cells[x] = cell(ground);
+        }
+        let mut heights = Self::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells,
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    }
+
     /// Adds the cells of `sector` and its inside layers.
     pub fn add(&mut self, sector: &Sector) {
         self.liquids.insert((sector.x, sector.y), sector.liquids);
@@ -623,6 +655,13 @@ impl Heights {
     /// ball and a bolt fly over a cliff's edge (#2109).
     pub fn passes(&self, cell: (i32, i32), level: Level) -> bool {
         self.walkable_on(cell, level) || self.flown_over(cell, level)
+    }
+
+    /// Whether a flying system that the teleports, the stairs and the doorways stop passes a cell
+    /// at a level (`0x636D70` and `0x636D20`): a bolt, Pong's ball, a wandering swarm. The cell
+    /// must pass [`Self::passes`] and be of no low nibble that [`Self::stops_flight`] names.
+    pub fn flies_through(&self, cell: (i32, i32), level: Level) -> bool {
+        self.passes(cell, level) && !self.stops_flight(cell)
     }
 
     /// The flags (`+0x1E`) of global cell `(cx, cy)` of the ground; `None` outside the loaded

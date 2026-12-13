@@ -189,6 +189,26 @@ fn a_wandering_system_stops_at_an_entrance_and_an_exit_and_passes_open_ground() 
 }
 
 #[test]
+fn a_flight_passes_water_but_a_chest_and_a_bolt_ends_at_a_teleport_a_stair_and_a_doorway() {
+    // Grass, water (the nibble 2, which an arrow flies over), a teleport (3), a stair (6), an exit
+    // (10), rock (1), and grass that a chest's closed trigger holds.
+    let mut heights = Heights::row(&[0x40, 0x42, 0x43, 0x46, 0x4A, 0x41, 0x40]);
+    heights.occupy((6, 0), None);
+    let cells =
+        |test: &dyn Fn((i32, i32)) -> bool| (0..7).map(|x| test((x, 0))).collect::<Vec<_>>();
+    // `0x636D20`: a cell that may be walked on and no closed trigger holds, else water.
+    assert_eq!(
+        cells(&|cell| heights.passes(cell, None)),
+        [true, true, true, true, true, false, false]
+    );
+    // `0x636D70` besides: the teleport, the stair and the exit stop a bolt.
+    assert_eq!(
+        cells(&|cell| heights.flies_through(cell, None)),
+        [true, true, false, false, false, false, false]
+    );
+}
+
+#[test]
 fn an_entrance_takes_the_hero_in_and_an_exit_out() {
     let heights = Heights::house();
     let house = Some((0, 0, 1));

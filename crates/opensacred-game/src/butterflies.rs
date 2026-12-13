@@ -176,7 +176,7 @@ fn wander(
         // turns it back.
         let next = transform.translation + iso::flight(swarm.way.map(|v| v * swarm.speed * dt));
         let cell = paths::cell_of(next.x, next.z);
-        if heights.passes(cell, None) && !heights.stops_flight(cell) {
+        if heights.flies_through(cell, None) {
             transform.translation = next;
             if let Some(y) = heights.standing(next.x, next.z, None) {
                 transform.translation.y = y;
