@@ -15,3 +15,15 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
 - the key A three times: the engine's sender and the hero's message each time, no press of the button; the messages came 217, 233 and about 216 ms later, the first finding the button that the refused press had left down and letting it up (135 to 134 in the frames), the others finding it up (`0x8000005`), the frames unchanged.
 
 The claims it bears: docs/re/items.md, "The automatic pick-up (the AI's state 12)".
+
+## The sword 1712 raised by a forced drop
+
+**Seen** 2026-12-13 for #5117 under the driver of #448 (a Seraphim's new game on bronze at the start, 50,39).
+- The setup: the hero raised to the level 14 by the driver's `level`, then the driver's `item 1712`, the hero's own drop of the type (`0x559BF0` with the hero as the creature and the killer); then the level 40 and `item 1712` again.
+- The probes: `0x55B9A4`, the forced unique's raise, with `ECX` (its `ℓ`) and the stack's `+0x1C` (`lo`); `0x55BA03`, the call of `0x5C29A0`, with the level and the difficulty pushed;
+  `0x5C2268` in `0x5C2210`, after the level is held, with `EDI` (the level), the object's record's word `+0x18` (its byte `+0x19` the high one), its `A` (`+0x2C`), its physical and magic least and most; `0x5C25B3`, after `A` is written, with the same values.
+- At the level 14: `ℓ` 30 and `lo` 14; the level 30 and the difficulty 0 pushed; in the raise the level 30, `+0x19` 30, `A` 50, the physical 23 to 35 and the magic 16 to 25; after it `A` 51 and the damages unchanged.
+- The sword taken up and hovered in the backpack: its tooltip showed the level 30, the least level 22 in red, `A` 51, the physical 23 to 35, the magic 16 to 25, its two sockets empty and the price 2947.
+- At the level 40: `ℓ` 30 and `lo` 40; the level 45 pushed; in the raise the level 45 and the same values before; after it `A` 69, the physical 32 to 49 and the magic 22 to 35.
+
+The claims it bears: docs/re/items.md, "The levels every reader sees" and "The sword 1712 raised".
