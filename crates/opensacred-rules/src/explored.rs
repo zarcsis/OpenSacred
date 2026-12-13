@@ -249,6 +249,19 @@ impl Sectors {
         self.seen.contains(&sector)
     }
 
+    /// The areas initialised, whose people the world map and the lens show (the areas' table's
+    /// `+8` bit 0, which `0x61DED0` sets as a sector of the area first runs its `Init`): the area
+    /// of each sector seen, by `area`.
+    pub fn initialised(
+        &self,
+        area: impl Fn((u16, u16)) -> Option<u8>,
+    ) -> std::collections::BTreeSet<u8> {
+        self.seen
+            .iter()
+            .filter_map(|&sector| area(sector))
+            .collect()
+    }
+
     /// Whether the sector `sector` has been entered.
     pub fn entered(&self, sector: (u16, u16)) -> bool {
         self.entered.contains(&sector)
@@ -341,6 +354,19 @@ mod tests {
         let frontier = sectors.frontier();
         assert!(!frontier.iter().any(|(sector, _)| *sector == (51, 39)));
         assert!(frontier.contains(&((51, 40), 1 | 1 << 1)));
+    }
+
+    #[test]
+    fn the_areas_initialised_are_those_of_the_sectors_seen() {
+        // Two areas split at the column 50, and the sectors below the row 40 of none.
+        let area = |(x, y): (u16, u16)| (y <= 40).then_some(if x < 50 { 3 } else { 7 });
+        let mut sectors = Sectors::default();
+        sectors.enter((48, 42));
+        assert!(sectors.initialised(area).is_empty());
+        sectors.enter((48, 40));
+        assert_eq!(sectors.initialised(area), [3].into());
+        sectors.enter((50, 38));
+        assert_eq!(sectors.initialised(area), [3, 7].into());
     }
 
     #[test]

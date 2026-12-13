@@ -20,6 +20,17 @@ pub struct Land(pub Explored);
 #[derive(Resource, Default, Debug, Deref, DerefMut)]
 pub struct MapSectors(pub Sectors);
 
+/// The areas initialised by the sectors seen (`opensacred_rules::explored::Sectors::initialised`),
+/// each sector's area the streamer's; none without the streamer.
+pub(crate) fn initialised(
+    sectors: &MapSectors,
+    streamer: Option<&crate::sectors::Streamer>,
+) -> std::collections::BTreeSet<u8> {
+    streamer.map_or_else(Default::default, |streamer| {
+        sectors.initialised(|(x, y)| streamer.area((u32::from(x), u32::from(y))))
+    })
+}
+
 /// Stamps the cells about the hero as it steps into a cell, the last one kept (`0xAD4404`).
 fn stamp(
     heroes: Query<&GlobalTransform, With<Body>>,

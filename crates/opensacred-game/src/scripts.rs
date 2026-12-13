@@ -577,8 +577,6 @@ pub fn run(
         let region = quests::region(area(sector).unwrap_or(0));
         let init = format!("Region{region}Init");
         let entries = runtime.entries(&init);
-        // Not followed (#5147): the original counts a region as run as its first sector comes into
-        // the 3 × 3; here every region with an `Init` counts so from the load.
         if !enter && entries > 0 && state.regions.init(region) {
             bevy::log::debug!("scripts: initRegion({region}) before {name}");
             let mut made = Vec::new();
@@ -874,12 +872,6 @@ impl Live {
             .keys()
             .find(|key| key.eq_ignore_ascii_case(name))
             .cloned()
-    }
-
-    /// Whether the area `area`'s region has run its `Region<n>Init` (the areas' table's `+8` bit 0,
-    /// which the world map's people's icons wait for).
-    pub fn region_ran(&self, area: u8) -> bool {
-        self.state.regions.ran(quests::region(area))
     }
 
     /// Whether the areas' table's entry `entry` stands pacified (`0x61DB10`), the number that the

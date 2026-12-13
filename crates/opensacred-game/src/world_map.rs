@@ -28,9 +28,9 @@
 //! The pin's button shows its second image while the mode holds; both buttons glow under the
 //! pointer and show their tooltips, and the screen's edges their arrows (#2933, `cursors`).
 //!
-//! Under the hero and the quests (#1567): the people's icons of `bin/merc.bin` in the areas whose
-//! region has run its init, the portals of the sectors visited, the frontier of the land walked,
-//! red dots toward the sectors entered, and the pacified areas.
+//! Under the hero and the quests (#1567): the people's icons of `bin/merc.bin` in the areas
+//! initialised by the sectors seen (`explored::initialised`), the portals of the sectors visited,
+//! the frontier of the land walked, red dots toward the sectors entered, and the pacified areas.
 //!
 //! Under them all, the places' names (#1577, `place_names`): each name of the start scripts'
 //! `SetMapIcon`s whose sector has been seen, written on its arc in the ink of
@@ -205,7 +205,7 @@ const ICON: f32 = 32.0;
 /// The people's icons (`0x49A350`, `bin/merc.bin`'s places, `0x46F9B0`): by the kind the trader's,
 /// the smith's, the combat master's and the horse trader's cursor pictures, each whole in a quad
 /// of 32 × 32 about its cell's pixel (the picture, the texture's top left quarter, at half its
-/// size), shown once its area's region has run its init.
+/// size), shown once its area is initialised.
 pub(crate) const PEOPLE: [&str; 4] = [
     "mouse_trader",
     "mouse_blacksmith",
@@ -393,6 +393,7 @@ fn show_layers(
         );
         streamer.as_deref()?.area(sector)
     };
+    let initialised = crate::explored::initialised(&sectors, streamer.as_deref());
     let people = data
         .as_deref()
         .and_then(|data| data.0.tables.mercenaries().ok())
@@ -401,8 +402,7 @@ fn show_layers(
         let (Ok(x), Ok(y)) = (i32::try_from(person.x), i32::try_from(person.y)) else {
             continue;
         };
-        let ran = area((x, y))
-            .is_some_and(|area| live.as_deref().is_some_and(|live| live.region_ran(area)));
+        let ran = area((x, y)).is_some_and(|area| initialised.contains(&area));
         let file = usize::try_from(person.kind)
             .ok()
             .and_then(|kind| PEOPLE.get(kind))
