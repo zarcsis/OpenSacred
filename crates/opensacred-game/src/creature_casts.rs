@@ -1789,7 +1789,17 @@ const SPRINTERS_AURA_KEY: u32 = 35;
 const SPRINTERS_DAMAGE: u32 = 3;
 const SPRINTERS_DAMAGE_VALUE: f32 = 4.0;
 
+/// Whether a creature at `at` on the ground of the size `size` stands in a sprinters' aura at
+/// `here`: within the aura's size and its own (`0x5B1C20`).
+fn in_aura(here: Vec2, at: Vec2, size: f32) -> bool {
+    (at - here).length() < casts::SPRINTERS_AURA_REACH + size
+}
+
 /// Spreads each sprinters' aura ([`SprintersAura`]).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 fn spread(
     mut commands: Commands,
     time: Res<Time>,
@@ -1800,6 +1810,7 @@ fn spread(
             &GlobalTransform,
             &Mind,
             Option<&crate::effects::Effects>,
+            Option<&crate::arrows::Size>,
         ),
         Without<Dies>,
     >,
@@ -1821,9 +1832,10 @@ fn spread(
             continue;
         }
         let here = transform.translation.xz();
-        for (sprinter, at, mind, effects) in &creatures {
+        for (sprinter, at, mind, effects, size) in &creatures {
+            let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
             if casts::sprinter(mind.creature)
-                && (at.translation().xz() - here).length() < casts::SPRINTERS_AURA_REACH
+                && in_aura(here, at.translation().xz(), size)
                 && !effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA]))
             {
                 debug!(
@@ -2332,6 +2344,19 @@ mod tests {
         // Neither line clear: no strike.
         let walls = |c: crate::paths::Cell| c.0 != 5;
         assert!(!lasers_reach([left, right], target, walls));
+    }
+
+    #[test]
+    fn a_sprinters_aura_reaches_within_its_size_and_the_sprinters() {
+        let reach = casts::SPRINTERS_AURA_REACH;
+        let size = opensacred_rules::arrows::size(0);
+        assert!(in_aura(
+            Vec2::ZERO,
+            Vec2::new(reach + size - 1.0, 0.0),
+            size
+        ));
+        assert!(!in_aura(Vec2::ZERO, Vec2::new(reach + size, 0.0), size));
+        assert!(in_aura(Vec2::ZERO, Vec2::new(0.0, reach + 19.0), 20.0));
     }
 
     #[test]
