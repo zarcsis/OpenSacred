@@ -2,8 +2,8 @@
 //! clips"): a right click on a hostile creature makes the selected art on it, as the original's
 //! does ([`aiming`]), and the console's `arts make` on the nearest; the order and the art in play
 //! ([`Making`], [`Playing`]), carried out by its style ([`styles`]), what the hero may make and
-//! with which clips ([`choosing`]), the hurled blades ([`hurled`]), the jumps' flights and the
-//! knockbacks ([`flights`]), and the point of a model's bone ([`bones`]), which the effects'
+//! with which clips ([`choosing`]), the hurled blades ([`blade_strikes`]), the jumps' flights and
+//! the knockbacks ([`flights`]), and the point of a model's bone ([`bones`]), which the effects'
 //! modules read; [`MakingPlugin`] orders their systems.
 
 use std::collections::HashMap;
@@ -29,17 +29,17 @@ use crate::npcs::Dies;
 use crate::spawning::Rng;
 
 mod aiming;
+mod blade_strikes;
 mod bones;
 mod choosing;
 mod flights;
-mod hurled;
 mod styles;
 
 pub(crate) use aiming::*;
+pub use blade_strikes::*;
 pub(crate) use bones::*;
 pub use choosing::*;
 pub use flights::*;
-pub use hurled::*;
 pub(crate) use styles::*;
 
 /// The blend that the Daemon's 1094 gives his form's stance over its clip (its second run's
