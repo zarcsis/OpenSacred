@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use opensacred_rules::particles::{Blend, Burst, System, spark_trail};
 
 use crate::frame::{Playing, Unpaused};
-use crate::fx::{Quads, empty, particle_material, particle_texture};
+use crate::fx::{Quads, empty, particle_texture};
 use crate::game::{AppState, Data};
 use crate::iso;
 
@@ -209,11 +209,7 @@ fn make(
                     );
                 }
                 image.map(|image| {
-                    let material = match burst.blend {
-                        Blend::Add => particle_material(image, AlphaMode::Add),
-                        Blend::Whole => crate::fx::whole_material(image),
-                        Blend::Over => particle_material(image, AlphaMode::Blend),
-                    };
+                    let material = crate::fx::blend_material(image, burst.blend);
                     // A tinted burst, which the world's camera draws, among the objects (#3459).
                     materials.add(if burst.tinted {
                         crate::fx::among_objects(material)

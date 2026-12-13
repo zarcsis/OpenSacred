@@ -1817,6 +1817,7 @@ fn the_breath_leaves_flames_and_smoke_along_its_way_and_its_wall_burns_its_secon
     assert_eq!(breath.ramps[1].at(255.0)[3], 0.0);
     // A wall's fire: a flame every 0.08 s for its 10 s, each living 2.55 s, then none.
     let wall = walloffire_line();
+    assert_eq!(wall.blends, [Blend::Whole]);
     let mut fire = System::new(wall.count);
     for _ in 0..400 {
         fire.update(0.025, &wall.layers);
@@ -6077,17 +6078,17 @@ fn the_changelings_sparks_fall_at_the_change_and_rise_at_the_change_back() {
 #[test]
 fn a_weapon_bursts_into_still_blue_sparks_at_its_vertices() {
     // A model of 1,200 vertices in two meshes: 500 of them, every second one of each mesh.
-    let picks = vertex_picks(&[700, 500]);
+    let picks = vertex_picks_at_most(&[700, 500], GENERIC_PARTICLES);
     assert_eq!(picks.len(), 500);
     assert_eq!(picks[1], (0, 2));
     assert_eq!(picks[350], (1, 0));
     assert_eq!(picks[499], (1, 298));
     // A small one: every vertex.
     assert_eq!(
-        vertex_picks(&[3, 2]),
+        vertex_picks_at_most(&[3, 2], GENERIC_PARTICLES),
         [(0, 0), (0, 1), (0, 2), (1, 0), (1, 1)]
     );
-    assert!(vertex_picks(&[]).is_empty());
+    assert!(vertex_picks_at_most(&[], GENERIC_PARTICLES).is_empty());
     let mut dice = Rng::of(4, 2, 9);
     let points = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]];
     let burst = vertex_sparks(&points, WEAPON_SPARKS, &mut dice);

@@ -332,23 +332,28 @@ fn make_looks(
 ) -> [Option<Handle<Effect>>; 4] {
     let breath = walloffire();
     let wall = walloffire_line();
+    // Each part's texture and its blend, none for the breath's flames and smoke mixed.
     [
-        Some((breath.texture, true)),
+        Some((breath.texture, None)),
         None,
-        Some((particles::WALLOFFIRE_GLOW_TEXTURE, false)),
-        Some((wall.texture, false)),
+        Some((
+            particles::WALLOFFIRE_GLOW_TEXTURE,
+            Some(particles::Blend::Whole),
+        )),
+        wall.blends
+            .first()
+            .map(|&blend| (wall.texture, Some(blend))),
     ]
     .map(|part| {
-        let (texture, mixed) = part?;
+        let (texture, blend) = part?;
         let image = data.and_then(|data| particle_texture(&data.0.assets, assets, texture));
         if image.is_none() {
             warn!("breath: no texture {texture}; its part is not drawn");
         }
         image.map(|image| {
-            materials.add(if mixed {
-                crate::fx::mixed_material(image)
-            } else {
-                crate::fx::whole_material(image)
+            materials.add(match blend {
+                Some(blend) => crate::fx::blend_material(image, blend),
+                None => crate::fx::mixed_material(image),
             })
         })
     })

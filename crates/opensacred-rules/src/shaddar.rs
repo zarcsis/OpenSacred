@@ -16,10 +16,9 @@
 use crate::particles::{Block, Layer, Ramp, Spread, System};
 use crate::spawning::Dice;
 
-/// Shaddar's type (`TYPE_NPC_SHARIFO`), the slaves' and the hall's pentagram's FX types.
+/// Shaddar's type (`TYPE_NPC_SHARIFO`) and the slaves' FX type.
 pub const SHADDAR: u32 = 700;
 pub const SLAVE: u32 = 921;
-pub const PENTAGRAM: u32 = 920;
 /// The effect that a slave's touch gives a player's hero (`0x582D50(0x20, …, 5.0)`), one alone,
 /// a touch renewing its seconds; it changes no stat.
 pub const MARK: u32 = 32;
