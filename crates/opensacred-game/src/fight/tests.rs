@@ -2500,3 +2500,56 @@ fn an_underworld_hunters_hunted_one_bursts_as_it_dies_and_the_hunter_does_not() 
     assert!(dies_of(334, 245));
     assert!(!dies_of(188, 189));
 }
+
+#[test]
+fn a_spells_object_strikes_its_casters_foes_a_creatures_the_heros_follower_too() {
+    let mut world = World::new();
+    let [caster, hero, fellow, follower] = std::array::from_fn(|_| world.spawn_empty().id());
+    let mind = |side: u8| {
+        let mut mind = crate::ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (false, false),
+            None,
+            [10.0, 20.0],
+            (312, 10),
+        );
+        mind.side = side;
+        mind
+    };
+    let (monster, hired) = (mind(2), mind(crate::followers::HIRED_SIDE));
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = crate::crowd::InTheWay {
+        stands: opensacred_rules::ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let body = Body::standing();
+    let creatures = [(caster, &monster), (fellow, &monster), (follower, &hired)];
+    let foes = |by: (Entity, bool, Option<&crate::ai::Mind>)| {
+        object_foes(
+            by,
+            [(hero, Vec3::ZERO, &body, &health)],
+            creatures
+                .iter()
+                .map(|&(target, mind)| (target, Vec3::ZERO, &way, mind, &health, None)),
+            None,
+        )
+        .into_iter()
+        .map(|(target, ..)| target)
+        .collect::<Vec<_>>()
+    };
+    // A monster's strikes the hero, then the hero's follower; neither itself nor its fellow.
+    assert_eq!(foes((caster, false, Some(&monster))), vec![hero, follower]);
+    // The hero's strikes the monsters, not its follower.
+    assert_eq!(foes((hero, true, None)), vec![caster, fellow]);
+    // A monster's gone from the world strikes none.
+    assert!(foes((caster, false, None)).is_empty());
+}
