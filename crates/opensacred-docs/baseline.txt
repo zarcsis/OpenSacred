@@ -93,7 +93,6 @@ address crates/opensacred-game/src/saves_window.rs 1
 address crates/opensacred-game/src/script_particles.rs 3
 address crates/opensacred-game/src/scripts.rs 9
 address crates/opensacred-game/src/scripts/tests.rs 1
-address crates/opensacred-game/src/sfx.rs 1
 address crates/opensacred-game/src/souls.rs 1
 address crates/opensacred-game/src/spells.rs 13
 address crates/opensacred-game/src/spits.rs 1
@@ -221,7 +220,7 @@ phrasing docs/re/cursor.md 38
 phrasing docs/re/daynight.md 13
 phrasing docs/re/drawing.md 236
 phrasing docs/re/equipment.md 18
-phrasing docs/re/horses.md 80
+phrasing docs/re/horses.md 41
 phrasing docs/re/interface.md 175
 phrasing docs/re/inventory.md 145
 phrasing docs/re/items.md 151
@@ -236,7 +235,7 @@ phrasing docs/re/objects.md 12
 phrasing docs/re/questbook.md 34
 phrasing docs/re/saves.md 112
 phrasing docs/re/sets.md 58
-phrasing docs/re/sound.md 224
+phrasing docs/re/sound.md 139
 phrasing docs/re/spawning.md 56
 phrasing docs/re/traces.md 4
 phrasing docs/re/trade.md 12
@@ -363,7 +362,7 @@ line docs/re/drawing.md 127
 line docs/re/effects.md 334
 line docs/re/equipment.md 11
 line docs/re/fight.md 208
-line docs/re/horses.md 46
+line docs/re/horses.md 28
 line docs/re/interface.md 94
 line docs/re/inventory.md 81
 line docs/re/items.md 95
@@ -378,7 +377,7 @@ line docs/re/objects.md 8
 line docs/re/questbook.md 39
 line docs/re/saves.md 78
 line docs/re/sets.md 39
-line docs/re/sound.md 165
+line docs/re/sound.md 144
 line docs/re/spawning.md 39
 line docs/re/traces.md 1
 line docs/re/trade.md 9
@@ -402,7 +401,7 @@ seen docs/re/daynight.md 5
 seen docs/re/drawing.md 79
 seen docs/re/effects.md 27
 seen docs/re/equipment.md 9
-seen docs/re/horses.md 25
+seen docs/re/horses.md 22
 seen docs/re/interface.md 78
 seen docs/re/inventory.md 43
 seen docs/re/items.md 34
@@ -415,7 +414,7 @@ seen docs/re/objects.md 2
 seen docs/re/questbook.md 23
 seen docs/re/saves.md 21
 seen docs/re/sets.md 7
-seen docs/re/sound.md 51
+seen docs/re/sound.md 41
 seen docs/re/spawning.md 7
 seen docs/re/traces.md 1
 seen docs/re/trade.md 10
