@@ -22,7 +22,7 @@
 //! for its foe instead of the hero a creature that fights near it; they fight as they fight the
 //! hero, in melee or at range (#670; docs/re/ai.md, "Foes among the creatures").
 //! By night the guards and the townsfolk take torches into their left hands, and put them away by
-//! day (#61; docs/re/ai.md, "In `opensacred-game`").
+//! day (#61; docs/re/ai.md, "The torches by night").
 //! A caster decides its cast before its pursuit (`minds::Mind::cast`, #1852): `creature_casts`
 //! casts its spell, `creature_arts` makes its art, its leap, its daggers and its stare, and its
 //! blink moves it here.
