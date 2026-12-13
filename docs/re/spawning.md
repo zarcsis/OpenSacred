@@ -402,3 +402,10 @@ The nine sectors about the start (49 to 51, 38 to 40) are of the levels 1 to 4; 
 - Their `Enter` functions' `FillSector`s make rabbits alone (`RABBIT.GRN`, two records of `35:(6, 6, 4096)` a sector: about ten a sector for a hero of level 1, a quarter of them of the variants 592 and 593), and place the start sector's novices, a chicken and a rabbit, three pigs in 51,38, and farmers, citizens and animals in 50,40.
 - Their `Init` functions place four goblin warriors (`gob_warrior.grn`) in 51,39 and two thieves with their weapons in 50,40, hostile; the ring about them 21 goblins and 11 thieves more.
 - Further west and north, the monsters' `FillSector`s make bandits, black magicians, flight lizards and wolves, about 14 hostile creatures a sector.
+
+## Open
+
+- Where the new game's first walk about the sector 33,39 comes from, before the walk about the hero's sector; 33,39 is also the place cell of the region 110 ("The regions' `Enter` and `Exit`").
+- The 13th icon of the people that docs/re/maps.md counts at the start, where `bin/merc.bin` gives 12 for the areas 1, 6 and 24.
+- Which code reads the interpreter's byte `+0x10`, which a region's `Enter` sets for its time.
+- Whether a load runs no walk at all, or a walk that the saved bits `0x800` leave idle.
