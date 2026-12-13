@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/stack/issues.py's order, with no `gh`: the earliest milestone first (none counts in it), then the
-priority (none counts as Medium), then the type, then the number; a held or a blocked issue is left out with why.
+priority (none counts as Medium), then the type, then the number; a held or a blocked issue is left out with why;
+the issues without a priority that `default` writes.
 
 Example
   uv run python -I -m unittest discover -s tools/stack -p "test_*.py"
@@ -57,6 +58,14 @@ class Order(unittest.TestCase):
         self.assertEqual([issue['number'] for issue in queue], [1, 3])
         self.assertEqual([(issue['number'], reasons) for issue, reasons in out],
                          [(2, ['blocked by #1 (Another)']), (4, ['the branch bug/4-x'])])
+
+
+class Default(unittest.TestCase):
+    def test_the_issues_without_a_priority_of_those_given_or_all(self):
+        levels = {7: None, 3: 'High', 5: None, 9: 'Medium'}
+        self.assertEqual(tool.unset(levels), [5, 7])
+        self.assertEqual(tool.unset(levels, {7, 3, 11}), [7])
+        self.assertEqual(tool.unset(levels, {3}), [])
 
 
 if __name__ == '__main__':

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Print the queue of work, or set an issue's priority (#4463; CLAUDE.md, "Work order"; docs/03 §3.5).
+"""Print the queue of work, or set an issue's priority (#4463, #5064; CLAUDE.md, "Work order"; docs/03 §3.6).
 
 The queue is the open issues of the sessions' account and of the daily update's app (`claim.TRUSTED`), in the order
 that `order` gives: the earliest open milestone (an issue without one counts in it), then the issue field Priority
-(`PRIORITIES`, Medium where none is set), then the issue type by `TYPES` (Deps, Infra, Docs, Research, Bug, Feature),
-then the number. An issue that a session holds (`claim.holders`: assigned, a branch `*/<N>-*`, an open pull request
+(`PRIORITIES`, `DEFAULT` where none is set yet), then the issue type by `TYPES` (Deps, Infra, Docs, Research, Bug,
+Feature), then the number. An issue that a session holds (`claim.holders`: assigned, a branch `*/<N>-*`, an open pull request
 that closes it), that waits for the maintainer's decision (the label `needs-maintainer`) or that an open issue blocks (GitHub's "blocked by") is left out, and listed with why under `--all`.
-`set` writes an issue's priority, which `gh` cannot.
+`set` writes an issue's priority, which `gh` cannot; `default` writes `DEFAULT` on the open issues given, or on every
+open issue, that have none, as the workflow Priority runs it on an issue opened.
 
 Example
   uv run python -I tools/stack/issues.py                 # the queue, the issue to take first on top
   uv run python -I tools/stack/issues.py --limit 10
   uv run python -I tools/stack/issues.py --all           # with the held and the blocked, and why
   uv run python -I tools/stack/issues.py set 4463 High   # Urgent, High, Medium or Low
+  uv run python -I tools/stack/issues.py default 5064    # Medium on #5064 if it has no priority
+  uv run python -I tools/stack/issues.py default         # Medium on every open issue that has none
 
 Expected output: a Markdown table of the queue (place, number, milestone, priority, type, title), then the counts of
 the issues left out. Dependencies: standard library, `git` 2.40+ and the GitHub CLI `gh`.
@@ -24,8 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from claim import ROOT, TRUSTED, GitHub, blockers, holders, login, of_issue  # noqa: E402
 from stack import REMOTE, Git  # noqa: E402
 
-# The levels of the issue field Priority, the most urgent first (CLAUDE.md, "Work order"); an issue without one counts
-# as `DEFAULT`.
+# The levels of the issue field Priority, the most urgent first (CLAUDE.md, "Work order"); an issue without one gets
+# `DEFAULT` from the workflow Priority, and counts as it until then.
 PRIORITIES = ('Urgent', 'High', 'Medium', 'Low')
 DEFAULT = 'Medium'
 # The issue types in the queue's order within a priority: what the rest of the work stands on first.
@@ -43,7 +46,7 @@ def graphql(query, *variables):
 
 
 def priorities():
-    """The priority of each open issue: {number: level}, those without one left out."""
+    """The priority of each open issue: {number: level}, None where it has none."""
     found, cursor = {}, None
     query = '''query($owner: String!, $name: String!, $cursor: String) {
       repository(owner: $owner, name: $name) { issues(states: OPEN, first: 100, after: $cursor) {
@@ -53,6 +56,7 @@ def priorities():
     while True:
         page = graphql(query, *(('-f', f'cursor={cursor}') if cursor else ()))['repository']['issues']
         for node in page['nodes']:
+            found[node['number']] = None
             for value in node['issueFieldValues']['nodes']:
                 if (value.get('field') or {}).get('name') == FIELD:
                     found[node['number']] = value['name']
@@ -77,6 +81,17 @@ def set_priority(number, level):
       issueFields: [{fieldId: $field, singleSelectOptionId: $option}]}) { clientMutationId } }''',
             '-f', f"issue={data['issue']['id']}", '-f', f"field={field['id']}", '-f', f'option={option}')
     print(f'#{number}: {level}')
+
+
+def unset(levels, numbers=()):
+    """The open issues of `levels` (`priorities`) that have no priority, of `numbers` where given, in order."""
+    return sorted(number for number, level in levels.items() if level is None and (not numbers or number in numbers))
+
+
+def default(numbers=()):
+    """Writes `DEFAULT` on each open issue that has no priority, of `numbers` where given."""
+    for number in unset(priorities(), numbers):
+        set_priority(number, DEFAULT)
 
 
 def milestone_order(milestones):
@@ -132,10 +147,16 @@ def table(issues):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('command', nargs='*', help='`set <N> <priority>` to write a priority; nothing to list')
+    parser.add_argument('command', nargs='*', help='`set <N> <priority>` to write a priority, `default [<N> ...]` '
+                        f'to write {DEFAULT} where none is; nothing to list')
     parser.add_argument('--limit', type=int, default=0, help='the first so many of the queue (all)')
     parser.add_argument('--all', action='store_true', help='also the issues held or blocked, and why')
     args = parser.parse_args()
+    if args.command[:1] == ['default']:
+        if not all(number.isdigit() for number in args.command[1:]):
+            parser.error('the command is `default [<N> ...]`')
+        default({int(number) for number in args.command[1:]})
+        return
     if args.command:
         if len(args.command) != 3 or args.command[0] != 'set' or not args.command[1].isdigit():
             parser.error('the command is `set <N> <priority>`')

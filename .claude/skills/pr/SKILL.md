@@ -12,7 +12,7 @@ This skill gives the commands, in order.
 
 ```bash
 gh issue create --type <Type> --milestone "<milestone>" --title "Scope: what" --body-file <scratch>/issue.md
-uv run python -I tools/stack/issues.py set <N> <priority>   # Urgent, High or Low; an issue without one counts as Medium
+uv run python -I tools/stack/issues.py set <N> <priority>   # Urgent, High, Medium or Low: every issue has one
 gh issue edit <N> --add-blocked-by <M>                     # N cannot be done before M
 gh issue edit <N> --parent <P>                             # a sub-issue of the large feature P
 ```
