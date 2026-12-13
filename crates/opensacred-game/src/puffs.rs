@@ -37,7 +37,7 @@ impl Unmade {
         &self.burst
     }
 
-    /// The entity it follows.
+    /// The entity it follows, where it follows one.
     pub(crate) fn follows(&self) -> Option<Entity> {
         self.follows
     }

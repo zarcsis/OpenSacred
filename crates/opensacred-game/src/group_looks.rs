@@ -216,4 +216,113 @@ mod tests {
         assert_eq!(souls.iter(&world).count(), 1);
         assert_eq!(bursts.iter(&world).count(), 1);
     }
+
+    /// A world of no model loaded.
+    fn bare() -> World {
+        let mut world = World::new();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>();
+        world
+    }
+
+    /// The bursts made in `world`, each where it stands, what it follows and its burst.
+    fn bursts(world: &mut World) -> Vec<(Vec3, Option<Entity>, particles::Burst)> {
+        world
+            .query::<(&Transform, &crate::puffs::Unmade)>()
+            .iter(world)
+            .map(|(at, unmade)| (at.translation, unmade.follows(), unmade.burst().clone()))
+            .collect()
+    }
+
+    #[test]
+    fn a_poisons_strike_glows_at_its_bearer_of_its_types_size_and_at_the_mount_it_rides() {
+        // `0x560872`, `0x560968` (docs/re/effects.md, "The generic system's flashes"): the variant
+        // 6 at the bearer, `s` its type's size (`items.pak +0x14`, 50 for none), and at its mount
+        // where it rides; standing where made.
+        let mut world = bare();
+        let goblin = world
+            .spawn((
+                GlobalTransform::from_xyz(10.0, 0.0, 5.0),
+                crate::arrows::Size(25.0),
+            ))
+            .id();
+        poison_glows(&mut world, goblin);
+        let made = bursts(&mut world);
+        assert_eq!(made.len(), 1);
+        let (at, follows, glows) = &made[0];
+        assert_eq!((*at, *follows), (Vec3::new(10.0, 0.0, 5.0), None));
+        assert_eq!(glows.texture, "PARTICLE_GLOW03");
+        // Each glow of the size `0.03·s` and the buoyancy `−5·s`.
+        let glow = glows.particles[0];
+        assert_eq!((glow.size, glow.buoyancy), (0.03 * 25.0, -5.0 * 25.0));
+        let mut unmade = world.query_filtered::<Entity, With<crate::puffs::Unmade>>();
+        let made: Vec<Entity> = unmade.iter(&world).collect();
+        for entity in made {
+            world.despawn(entity);
+        }
+        // A hero of no size of its own riding a horse of 60: at each, of its own size.
+        let horse = world
+            .spawn((
+                GlobalTransform::from_xyz(-3.0, 0.0, 4.0),
+                crate::arrows::Size(60.0),
+            ))
+            .id();
+        let hero = world
+            .spawn((
+                GlobalTransform::from_xyz(-3.0, 40.0, 4.0),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [0.0; 2],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        poison_glows(&mut world, hero);
+        let mut made: Vec<(Vec3, f32)> = bursts(&mut world)
+            .into_iter()
+            .map(|(at, _, glows)| (at, glows.particles[0].size))
+            .collect();
+        made.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
+        assert_eq!(
+            made,
+            [
+                (Vec3::new(-3.0, 0.0, 4.0), 0.03 * 60.0),
+                (Vec3::new(-3.0, 40.0, 4.0), 0.03 * 50.0)
+            ]
+        );
+        // None at a bearer of no place.
+        let gone = world.spawn_empty().id();
+        poison_glow(&mut world, gone);
+        assert_eq!(bursts(&mut world).len(), 2);
+    }
+
+    #[test]
+    fn a_dark_smoke_veils_its_bearer_where_it_stands() {
+        // `0x560CD4` (docs/re/effects.md, "The generic system's flashes"): the variant 9 at the
+        // figure, puffs of the size 5 and the buoyancy −20 of `PARTICLE_CLOUD01` laid over by
+        // their alpha, standing where made.
+        let mut world = bare();
+        let vampiress = world.spawn(GlobalTransform::from_xyz(7.0, 0.0, 9.0)).id();
+        // It wants the dice.
+        dark_smoke(&mut world, vampiress);
+        assert!(bursts(&mut world).is_empty());
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        dark_smoke(&mut world, vampiress);
+        let made = bursts(&mut world);
+        assert_eq!(made.len(), 1);
+        let (at, follows, smoke) = &made[0];
+        assert_eq!((*at, *follows), (Vec3::new(7.0, 0.0, 9.0), None));
+        assert_eq!(
+            *smoke,
+            particles::dark_smoke(&[[0.0; 3]], &mut Rng::of(1, 2, 3))
+        );
+        assert_eq!(smoke.texture, particles::PARTICLE_CLOUD);
+        assert_eq!(smoke.blend, particles::Blend::Over);
+        let puff = smoke.particles[0];
+        assert_eq!((puff.size, puff.buoyancy), (5.0, -20.0));
+        // None at a bearer of no place.
+        let gone = world.spawn_empty().id();
+        dark_smoke(&mut world, gone);
+        assert_eq!(bursts(&mut world).len(), 1);
+    }
 }

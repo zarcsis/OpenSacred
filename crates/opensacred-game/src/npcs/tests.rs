@@ -4763,7 +4763,7 @@ fn an_art_on_the_dead_is_refused_at_a_corpse_on_another_level() {
 
 /// The creatures' tables of no placement, no record and no item, the sector (0, 0)'s levels 1 to
 /// 30 and the fight's rules the original's defaults, for the systems that read them.
-fn bare_npcs() -> Npcs {
+pub(super) fn bare_npcs() -> Npcs {
     Npcs {
         placements: Vec::new(),
         by_sector: HashMap::new(),

@@ -293,4 +293,77 @@ mod tests {
             .collect();
         assert_eq!(unset, [(there, 0xFF20_4080)]);
     }
+
+    #[test]
+    fn a_gold_arrow_bobs_and_turns_over_its_place_its_light_pulsing_its_helix_fading_in() {
+        // `0x796E10`'s case 3, `0x7962F0` (docs/re/effects.md, "The generic system's flashes",
+        // the variant 3): the arrow 45 over the place bobbing by 10 at 7.5 radians a second and
+        // turning about the upright at 2 radians a second; the light `100 + 75 sin 5t`; the
+        // helix in the event's colour at the alpha `sin(πs)`, its cycle `s` running by 0.3 a
+        // second.
+        let mut world = World::new();
+        world.init_resource::<Time>();
+        world.init_resource::<Assets<Mesh>>();
+        world.init_resource::<Assets<bevy::render::storage::ShaderBuffer>>();
+        world.init_resource::<crate::models::Anchors>();
+        world.insert_resource(Looks {
+            model: None,
+            texture: None,
+            helix: None,
+            dice: crate::seed::dice(1),
+        });
+        let helix = world.resource_mut::<Assets<Mesh>>().add(empty());
+        let arrow = world.spawn(Transform::default()).id();
+        let place = Vec3::new(500.0, 10.0, 40.0);
+        let colour = [1.0, 0.5, 0.25];
+        world.spawn((
+            Set {
+                beacon: Beacon::new(&mut crate::seed::dice(2)),
+                colour,
+                word: 0xFFFF_8040,
+                arrow: Some(arrow),
+                helix: helix.clone(),
+            },
+            Transform::from_translation(place),
+            daynight::Light(0.0),
+        ));
+        let mut turns = Vec::new();
+        for _ in 0..10 {
+            world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(50));
+            world.run_system_cached(run).unwrap();
+            turns.push(world.get::<Transform>(arrow).unwrap().rotation);
+        }
+        let t: f32 = 0.5;
+        let height = 45.0 + 10.0 * (7.5 * t).sin();
+        let at = world.get::<Transform>(arrow).unwrap().translation;
+        assert!(
+            (at - (place + Vec3::Y * height * iso::MODEL_SCALE)).length() < 1e-3,
+            "{at}"
+        );
+        // About the upright, 0.1 radians a frame of 0.05 s.
+        for pair in turns.windows(2) {
+            assert!((pair[1] * Vec3::Y - Vec3::Y).length() < 1e-5);
+            assert!((pair[0].angle_between(pair[1]) - 0.1).abs() < 1e-4);
+        }
+        let mut lights = world.query::<&daynight::Light>();
+        let light = lights.single(&world).unwrap().0;
+        assert_eq!(light, (100.0 + 75.0 * (5.0 * t).sin()).trunc());
+        let alpha = ((std::f32::consts::PI * 0.3 * t).sin() * 255.0).trunc() / 255.0;
+        let meshes = world.resource::<Assets<Mesh>>();
+        let Some(bevy::mesh::VertexAttributeValues::Float32x4(colours)) =
+            meshes.get(&helix).unwrap().attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            panic!("the helix has no colours");
+        };
+        // Its two ribbons of 49 quads each.
+        assert_eq!(colours.len(), 2 * 49 * 4);
+        let [r, g, b] = colour;
+        assert!(
+            colours.iter().all(|&c| c == [r, g, b, alpha]),
+            "{:?}",
+            colours[0]
+        );
+    }
 }
