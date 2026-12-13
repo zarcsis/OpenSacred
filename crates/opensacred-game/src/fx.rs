@@ -37,8 +37,9 @@
 //! lies over it whichever way the wind lays them.
 //!
 //! The small fire's variant 1 is the one that the Daemon's breath leaves at each bounce
-//! (`breath`), with no burnt ground. The other classes are their own modules', the small fire's
-//! variant 0 `lava_bursts`'s and the torches' flames `torches`'s.
+//! (`breath`), with no burnt ground, its flames and smoke drawn at every detail. The other classes
+//! are their own modules', the small fire's variant 0 `lava_bursts`'s and the torches' flames
+//! `torches`'s.
 
 use std::sync::Arc;
 
