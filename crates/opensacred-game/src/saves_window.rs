@@ -1039,10 +1039,11 @@ fn pressed(
     }
 }
 
-/// A save that does not read, which is not loaded: the busy dialog tells that it is of another
-/// version over a Cancel alone, as the original's tells of one (docs/re/menus.md, "The busy
-/// dialog (`DEFAULT_BUSYDLG`)", #3171), whether its header did not read and the list marked it
-/// or a part of it did not as it loaded, its error in the log (#4095).
+/// A save that does not read, which is not loaded (docs/decisions/saves.md, "A save of any
+/// version loaded"): the busy dialog tells that it is of another version over a Cancel alone, as
+/// the original's tells of one (docs/re/menus.md, "The busy dialog (`DEFAULT_BUSYDLG`)", #3171),
+/// whether its header did not read and the list marked it or a part of it did not as it loaded,
+/// its error in the log (#4095).
 fn unreadable(
     mut commands: Commands,
     (choices, assets, texts): (Res<choice::Images>, Res<AssetServer>, Option<Res<Texts>>),

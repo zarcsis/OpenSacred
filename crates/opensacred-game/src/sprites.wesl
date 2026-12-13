@@ -144,9 +144,10 @@ fn texel(at: vec2<i32>, source: vec4<i32>, alpha: f32, level: u32) -> vec4<f32> 
 /// The atlas's level `level` at `uv`, filtered linearly between the piece's four nearest texels,
 /// their colours weighted by their alphas: a transparent texel, black in the atlases, adds nothing
 /// to the colour of its neighbours, which a sampler's filtering darkened. Past the piece's edge the
-/// atlas holds other pieces; its edge's texels stand in for them. A page's sprites lie at multiples
-/// of its levels' halvings (`statics::pack`), so that a piece's texels at a level are its texels
-/// shifted right by the level.
+/// atlas holds other pieces; its edge's texels stand in for them (docs/decisions/drawing.md,
+/// "Statics' shadows within their atlas cells"). A page's sprites lie at multiples of its levels'
+/// halvings (`statics::pack`), so that a piece's texels at a level are its texels shifted right by
+/// the level.
 fn filtered(uv: vec2<f32>, source: vec4<i32>, alpha: f32, level: u32) -> vec4<f32> {
     let at = uv * vec2<f32>(textureDimensions(atlas, level)) - 0.5;
     let corner = floor(at);

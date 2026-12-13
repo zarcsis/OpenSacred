@@ -879,10 +879,10 @@ pub struct Parts {
     pub live: Live,
 }
 
-/// Reads the save at `path` (#4095), whatever version wrote it: refused where a part does not
-/// read, the error naming the file, the part and RON's place and message. A save of the version
-/// 92 or older, which has no character's part, takes its character from its hero's
-/// ([`Character::older`], #4192).
+/// Reads the save at `path` (#4095), whatever version wrote it (docs/decisions/saves.md, "A save
+/// of any version loaded"): refused where a part does not read, the error naming the file, the
+/// part and RON's place and message. A save of the version 92 or older, which has no character's
+/// part, takes its character from its hero's ([`Character::older`], #4192).
 pub fn read(path: &Path) -> Result<Parts> {
     let archive = Archive::open(path).with_context(|| format!("reading {}", path.display()))?;
     let parts = || -> Result<_> {
