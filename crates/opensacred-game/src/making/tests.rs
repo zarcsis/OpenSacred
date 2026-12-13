@@ -565,3 +565,18 @@ fn a_spell_holds_the_bit_0x10_until_its_act_and_an_art_by_its_own_runs() {
     bite.struck = 1;
     assert!(bite.holds_bit(1030));
 }
+
+#[test]
+fn the_daemons_attacke_with_a_bow_is_the_attackes_shot() {
+    // His `Attacke` 1092 with a bow or a crossbow is 1063's shot, as every class's own (#5042);
+    // with a gun, bare-handed or for his other arts, no shot.
+    assert_eq!(bow_shot(1092, true, false), Some(arts::BOW_ATTACKE));
+    assert_eq!(bow_shot(1080, true, false), Some(arts::BOW_ATTACKE));
+    assert_eq!(bow_shot(1092, true, true), None);
+    assert_eq!(bow_shot(1092, false, false), None);
+    for art in [1090, 1091, 1097] {
+        assert_eq!(bow_shot(art, true, false), None, "{art}");
+    }
+    assert_eq!(bow_shot(1070, true, false), Some(arts::BOW_HARDHIT));
+    assert_eq!(bow_shot(1069, true, false), Some(arts::BOW_RUNDUM));
+}

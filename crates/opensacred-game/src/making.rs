@@ -1024,6 +1024,22 @@ pub(crate) fn whole_distance(a: Vec3, b: Vec3) -> u32 {
     (a - b).xz().length().round() as u32
 }
 
+/// The art whose shot the art `art` makes with a weapon in hand, `ranged` a bow or a crossbow and
+/// `gun` a gun: a class's own `Rundum`, `Hardhit` or `Attacke`, the Daemon's 1092 among them, with
+/// a bow or a crossbow and not a gun (`0x4FD0F0`, `0x51B475`; #2238, #2275, #5042); none for any
+/// other art or weapon.
+fn bow_shot(art: u16, ranged: bool, gun: bool) -> Option<u16> {
+    [
+        (arts::bow_rundum as fn(u16) -> bool, arts::BOW_RUNDUM),
+        (arts::bow_hardhit, arts::BOW_HARDHIT),
+        (arts::bow_attacke, arts::BOW_ATTACKE),
+    ]
+    .into_iter()
+    .find(|(own, _)| own(art))
+    .map(|(_, shot)| shot)
+    .filter(|_| ranged && !gun)
+}
+
 /// The hero's order (`0x4FD0F0`) and its art's action (the executors, `0x4FF0B0`, `0x5038F0`):
 /// it comes on to within 10 of the reach of the two creatures, or makes it where it stands for
 /// an art of the distance 0, then plays its art's clip and strikes: an `Attacke` at each of its
@@ -1292,17 +1308,8 @@ fn make(
             // The awakening takes a dead creature that it may raise within 400, with a straight
             // way to it, else it ends without its regeneration (`0x513868`).
             let raises = arts::style(making.art) == Some(Style::Raise);
-            // A class's own `Rundum`, `Hardhit` or `Attacke` with a bow or a crossbow in hand, not
-            // a gun (#2238, #2275): the art whose shot it makes.
-            let bow = [
-                (arts::bow_rundum as fn(u16) -> bool, arts::BOW_RUNDUM),
-                (arts::bow_hardhit, arts::BOW_HARDHIT),
-                (arts::bow_attacke, arts::BOW_ATTACKE),
-            ]
-            .into_iter()
-            .find(|(own, _)| own(making.art))
-            .map(|(_, shot)| shot)
-            .filter(|_| holding.is_some_and(|holding| holding.0.ranged && !holding.0.gun));
+            let bow =
+                holding.and_then(|holding| bow_shot(making.art, holding.0.ranged, holding.0.gun));
             // The class of the gun in hand of one of the Dwarf's own three (#3122), a musket's
             // as his order reads it (#3961).
             let gun = holding

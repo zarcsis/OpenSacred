@@ -1087,6 +1087,8 @@ mod tests {
         assert!(crate::arts::bow_rundum(1069) && !crate::arts::bow_rundum(1062));
         assert!(crate::arts::bow_hardhit(1070) && !crate::arts::bow_hardhit(1071));
         assert!(crate::arts::bow_attacke(1080) && !crate::arts::bow_attacke(1079));
+        // The Daemon's `Attacke` alone of his arts (#5042).
+        assert!(crate::arts::bow_attacke(1092) && !crate::arts::bow_attacke(1091));
     }
 
     #[test]
