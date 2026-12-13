@@ -39,6 +39,9 @@ const NECK: [&str; 1] = [crate::making::NECK];
 /// `VAMP_BLUTKUSS` (`0x793C8E`).
 const GHOST_LOOP: u32 = 2075;
 const CURSE_LOOP: u32 = 2077;
+/// The curse's loop's rate's factor and its roll, drawn once as it starts (`0x793C8E`, the
+/// floats `0x890E94`, `0x8907D8` and `0x890718`).
+const CURSE_RATE: (f32, crate::sfx::Roll) = (0.4, crate::sfx::Roll::Share(0.2));
 
 /// A colour of 255ths, opaque.
 fn opaque([r, g, b]: [u8; 3]) -> [f32; 4] {
@@ -463,6 +466,7 @@ fn make(
                     Transform::from_translation(place),
                     Visibility::default(),
                     crate::hums::Hum(CURSE_LOOP),
+                    crate::hums::Rate(CURSE_RATE),
                 ));
             }
         }

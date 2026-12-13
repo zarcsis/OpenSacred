@@ -210,7 +210,8 @@ fn show(
 }
 
 /// Dresses each stone's model's meshes in its veined material once they are there (`0x40D310`:
-/// added whole, its depth tested and not written, unlit), the blue one, the unholy symbol's red.
+/// added whole, its depth tested and not written, unlit, never tinted by the night), the blue one,
+/// the unholy symbol's red, after the night's pass ([`iso::UNTINTED`]).
 fn dress(
     mut commands: Commands,
     mut shown: Query<(&Stone, &mut Shown)>,
@@ -239,9 +240,10 @@ fn dress(
             continue;
         };
         for entity in own {
-            commands
-                .entity(entity)
-                .insert(MeshMaterial3d(material.clone()));
+            commands.entity(entity).insert((
+                MeshMaterial3d(material.clone()),
+                RenderLayers::layer(iso::UNTINTED),
+            ));
         }
     }
 }
@@ -364,5 +366,42 @@ impl Plugin for ElementStonesPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    #[test]
+    fn a_stones_dressed_meshes_draw_after_the_nights_pass() {
+        let mut world = World::new();
+        let material = Handle::<ModelMaterial>::default();
+        world.insert_resource(Looks {
+            bodies: [Some(material.clone()), Some(material.clone())],
+            ..default()
+        });
+        let root = world.spawn_empty().id();
+        let parts: Vec<Entity> = (0..2)
+            .map(|_| world.spawn(MeshMaterial3d(material.clone())).id())
+            .collect();
+        world.entity_mut(root).add_children(&parts);
+        world.spawn((
+            Stone(1),
+            Shown {
+                stone: ElementStone::default(),
+                model: Some((root, false)),
+                meshes: Default::default(),
+            },
+        ));
+        world.run_system_once(dress).unwrap();
+        for part in parts {
+            assert_eq!(
+                world.get::<RenderLayers>(part),
+                Some(&RenderLayers::layer(iso::UNTINTED))
+            );
+        }
     }
 }

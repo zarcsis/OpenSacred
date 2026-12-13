@@ -16,8 +16,8 @@
 //! model in a colour that pulses (#1850, `models::Pulse`). The kind 8, the Seraphim's hologram
 //! 135, blends the effect texture at half its alpha, at offsets rolled anew every frame, under
 //! the model's own texture added over it (#1850, `models::Pass::Hologram`). The kind 6, the
-//! flying skull's, has no model to draw over, and the kind 7 no type (docs/re/drawing.md, "What
-//! the game does with it").
+//! flying skull's, has no model to draw over, and the kind 7 no type (docs/re/drawing.md, "The
+//! models' effects").
 //!
 //! A model finds its type's effect by its model's file ([`Table`]), read at the start, so that the
 //! choice of the hero's figures find theirs as a game's models do (#1875). The original draws an

@@ -18,6 +18,23 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::spawning::Dice;
 
+/// Whether an object that the start makes on the global `cell`, an effect of the type `effect` if
+/// it is one, ends at once, the start's sector `start` (docs/re/effects.md, "The set-up: one
+/// system per type", #3049): an effect of a type not [`persistent`] outside the 3 × 3 sectors
+/// about the start, which the start makes at once in a sector that no `Enter` has marked (`+0x30`
+/// bit `0x800`, `0x48907C`) and the simulation's tick ends at its first run (`0x5A6210`): the
+/// add-on's temple door's spikes (1174), whose sector lies far from the add-on's start.
+pub fn ends_at_start(start: (u32, u32), cell: (u32, u32), effect: Option<u32>) -> bool {
+    // Not followed (#5003): an effect whose sector leaves the 3 × 3 about the hero is taken off
+    // the timer with it, neither moving nor ending while the sector is idle, and goes on where it
+    // stopped at the sector's return (`0x6262A0`, `0x6261A0`; docs/re/effects.md, "The set-up:
+    // one system per type").
+    let side = u32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
+    let sector = (cell.0 / side, cell.1 / side);
+    let outside = sector.0.abs_diff(start.0) > 1 || sector.1.abs_diff(start.1) > 1;
+    outside && effect.is_some_and(|kind| !persistent(kind))
+}
+
 /// Whether an FX object of the type `kind` is persistent (the set-up `0x5A0C50`'s tail, its
 /// `+0x14` bit `0x10000000` left clear; docs/re/effects.md, "The set-up: one system per type"):
 /// the simulation's tick keeps it in a sector that is not active, where it ends one of any other
@@ -7643,7 +7660,7 @@ pub const WALLOFFIRE_GLOW_HALF: f32 = 20.0;
 /// side of 40 ± 10 shrinking by 17 a second, standing on its foot, living 2.55 s and playing its
 /// 4 × 4 frames once over it, in a grey of 199 that comes up over its first 10 entries and goes
 /// over its last 46, added whole (`0x761B00`'s flags `0x99`: `ONE`, `ONE`), untinted; it makes
-/// them for the seconds of its event (`+0x48`, 10: the art's [`crate::arts::WALL_BURNS`]) and
+/// them for the seconds of its event (`+0x48`, 10: the art's [`crate::breath::WALL_BURNS`]) and
 /// ends with its last. Its light is 200.
 pub fn walloffire_line() -> Fire {
     let grey = |g: f32| [g / 255.0, g / 255.0, g / 255.0, 1.0];
@@ -18052,7 +18069,7 @@ const DEMON_DEATH_HOLDS: f32 = 15.0;
 const DEMON_DEATH_LIGHT: f32 = 200.0;
 
 /// A roll of `rand()/32767` on `dice`.
-fn unit(dice: &mut impl Dice) -> f32 {
+pub(crate) fn unit(dice: &mut impl Dice) -> f32 {
     f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
 }
 

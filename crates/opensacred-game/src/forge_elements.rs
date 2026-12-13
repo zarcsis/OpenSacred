@@ -7,7 +7,8 @@
 //! (`opensacred_rules::particles::ForgeBeam`): a column of light and a streak of the horizon
 //! across it, upright and facing the viewer, a glow at its foot and rings rising from it, with
 //! `SPELL_BIGSUMMON` and a light of 500. The columns, rings, glows and the beam are added whole
-//! and untinted by the night; the elements' models are unlit, at their places in the order.
+//! and untinted by the night; the elements' models are unlit and untinted, at their places in the
+//! order.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -213,7 +214,8 @@ fn show(
 }
 
 /// Dresses each element's model's meshes in its material once they are there (`0x40D310`:
-/// unlit, its depth tested and written).
+/// unlit, its depth tested and written, never tinted by the night), after the night's pass
+/// ([`iso::UNTINTED`]).
 fn dress(
     mut commands: Commands,
     mut shown: Query<&mut Shown>,
@@ -238,9 +240,10 @@ fn dress(
         }
         *dressed = true;
         for entity in own {
-            commands
-                .entity(entity)
-                .insert(MeshMaterial3d(material.clone()));
+            commands.entity(entity).insert((
+                MeshMaterial3d(material.clone()),
+                RenderLayers::layer(iso::UNTINTED),
+            ));
         }
     }
 }
@@ -549,5 +552,36 @@ impl Plugin for ForgeElementsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    #[test]
+    fn an_elements_dressed_meshes_draw_after_the_nights_pass() {
+        let mut world = World::new();
+        let material = Handle::<ModelMaterial>::default();
+        let root = world.spawn_empty().id();
+        let parts: Vec<Entity> = (0..2)
+            .map(|_| world.spawn(MeshMaterial3d(material.clone())).id())
+            .collect();
+        world.entity_mut(root).add_children(&parts);
+        world.spawn(Shown {
+            element: ForgeElement::new(1),
+            model: Some((root, material, false)),
+            meshes: Default::default(),
+            parts: Vec::new(),
+        });
+        world.run_system_once(dress).unwrap();
+        for part in parts {
+            assert_eq!(
+                world.get::<RenderLayers>(part),
+                Some(&RenderLayers::layer(iso::UNTINTED))
+            );
+        }
     }
 }

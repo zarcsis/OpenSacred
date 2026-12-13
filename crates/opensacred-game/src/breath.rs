@@ -3,8 +3,8 @@
 //! from a cell that may not be walked on, and burns each hostile creature it meets once
 //! (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point in three
 //! dimensions, its hop's height counted, at most 650, it
-//! stops, lays a pair of fires every 0.15 s across its line in the effects' frame (`wall_spreads`,
-//! `iso::flight`), and goes; each fire burns for 10 s each creature it meets once. At each bounce
+//! stops, lays a pair of fires every 0.15 s across its line in the effects' frame, and goes
+//! (`opensacred_rules::breath`, `opensacred_rules::flight`); each fire burns for 10 s each creature it meets once. At each bounce
 //! of its hop while it flies, one every 1.05 s, it leaves a small fire of the variant 1 on the
 //! ground, whose strikes are his (`fx::SmallFire`,
 //! `opensacred_rules::particles::breath_small_fire`), and a burst of sparks
@@ -14,9 +14,9 @@
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
-use opensacred_rules::arts::{
-    BREATH_MOST, Burn, WALL_BURNS, WALL_EVERY, breath_height, breath_speed, wall_spreads,
-};
+use opensacred_rules::arts::Burn;
+use opensacred_rules::breath::{self, WALL_BURNS, wall_spreads};
+use opensacred_rules::flight;
 use opensacred_rules::particles::{self, System, walloffire, walloffire_line};
 use opensacred_rules::spawning::Rng;
 
@@ -60,7 +60,7 @@ pub struct Breath {
     from: Vec2,
     direction: Vec2,
     /// The ground's share of its direction in three dimensions of the frame, which its step takes
-    /// ([`ground_share`]); 1 where a save has none.
+    /// (`opensacred_rules::breath::aimed`); 1 where a save has none.
     #[serde(default = "full_share")]
     share: f32,
     distance: f32,
@@ -248,17 +248,13 @@ fn wall_fire(
 impl Breath {
     /// A breath of `fire` from `from` toward `to`, each at the height of its ground, on `level`.
     pub fn new(fire: Fire, from: Vec3, to: Vec3, level: Level) -> Self {
-        let line = to - from;
-        // The line in three dimensions of the frame, its height's part too, as its flight's
-        // (`0x51AA29` to `0x51AB59`), on foot: the breath takes no saddle, so the 65 that the
-        // original takes off a rider's is never taken (docs/re/effects.md, "The breath (1006)").
-        let frame = Vec3::from(iso::in_flight_3d(line));
+        let (direction, share, distance) = breath::aimed(iso::fx_frame(), iso::point(to - from));
         Self {
             fire,
             from: from.xz(),
-            direction: line.xz().normalize_or(Vec2::X),
-            share: ground_share(frame),
-            distance: frame.length().min(BREATH_MOST),
+            direction: iso::from_spot(direction),
+            share,
+            distance,
             time: 0.0,
             level,
             touched: Vec::new(),
@@ -449,7 +445,7 @@ fn show(
         let place = resumed.map_or(
             Vec3::new(
                 breath.from.x,
-                start + breath_height(0.0, start + RISE),
+                start + breath::height(0.0, start + RISE),
                 breath.from.y,
             ),
             |Resumed(at)| *at,
@@ -642,11 +638,10 @@ fn breathe(
         let here = transform.translation.xz();
         if let Some(laid) = breath.laid {
             // Stopped: a pair of fires across its line every 0.15 s, then it goes.
-            let mut laid = laid;
-            let next =
-                |laid: usize| WALL_EVERY * f32::from(u16::try_from(laid + 1).unwrap_or(u16::MAX));
-            while laid < spreads.len() && breath.time >= next(laid) {
-                let across = across(breath.direction, spreads[laid]);
+            let due = breath::walls_due(laid, breath.time, spreads.len());
+            for &spread in spreads.get(laid..due).unwrap_or_default() {
+                let way = iso::spot(breath.direction);
+                let across = iso::from_spot(flight::across(iso::fx_frame(), way, spread));
                 for at in [here + across, here - across] {
                     if !heights.walkable_on(paths::cell_of(at.x, at.y), breath.level) {
                         continue;
@@ -659,24 +654,25 @@ fn breathe(
                         (breath.fire, at, ground, breath.level),
                     );
                 }
-                laid += 1;
             }
-            breath.laid = Some(laid);
-            if laid >= spreads.len() {
+            breath.laid = Some(due);
+            if due >= spreads.len() {
                 commands.entity(entity).despawn();
             }
             continue;
         }
-        let travel = breath_speed(breath.time) * breath.share * dt;
-        let mut at = here + stepped(breath.direction, travel);
-        // Refused before a barred cell and turned about where it stands (docs/decisions/arts.md,
-        // "Hops turned back before a barred cell").
-        if !heights.walkable_on(paths::cell_of(at.x, at.y), breath.level) {
-            breath.direction = -breath.direction;
-            at = here;
-        }
+        let frame = iso::fx_frame();
+        let travel = breath::travel(breath.time, breath.share, dt);
+        let (at, direction) = breath::step(
+            frame,
+            (iso::spot(here), iso::spot(breath.direction)),
+            travel,
+            |at| heights.walkable_on(paths::cell_of(at.x, at.y), breath.level),
+        );
+        let at = iso::from_spot(at);
+        breath.direction = iso::from_spot(direction);
         let start = start_ground(&breath, &heights);
-        let hop = breath_height(breath.time, start + RISE);
+        let hop = breath::height(breath.time, start + RISE);
         transform.translation = Vec3::new(at.x, start + hop, at.y);
         let ground = heights.standing(at.x, at.y, breath.level).unwrap_or(0.0);
         if particles::breath_bounced(breath.time - dt, breath.time) {
@@ -706,9 +702,12 @@ fn breathe(
         // Its way from its start in three dimensions of the frame, its hop's height too
         // (`0x7AE290`).
         let way = at - breath.from;
-        if Vec3::from(iso::in_flight_3d(Vec3::new(way.x, hop, way.y))).length() >= breath.distance
-            || breath_speed(breath.time) <= 0.0
-        {
+        if breath::stops(
+            frame,
+            iso::point(Vec3::new(way.x, hop, way.y)),
+            breath.distance,
+            breath.time,
+        ) {
             debug!("breath: {entity} stops at {:.0},{:.0}", at.x, at.y);
             breath.laid = Some(0);
             breath.time = 0.0;
@@ -725,40 +724,9 @@ fn start_ground(breath: &Breath, heights: &Heights) -> f32 {
         .unwrap_or(0.0)
 }
 
-/// The ground's share of a breath's direction `frame` in three dimensions of the effects' frame:
-/// its hop steps along that direction (`0x51AB88` to `0x51ABA6`, `0x5A6DF7` to `0x5A7040`) and
-/// sets its own height, so that it goes the slower along the ground toward a point above or
-/// below its maker (docs/re/effects.md, "The breath (1006)"); 1 for no line at all.
-fn ground_share(frame: Vec3) -> f32 {
-    let length = frame.length();
-    if length > 0.0 {
-        frame.truncate().length() / length
-    } else {
-        1.0
-    }
-}
-
 /// 1, a loaded breath's share of its step along the ground where its save has none.
 fn full_share() -> f32 {
     1.0
-}
-
-/// The breath's step on the ground of `travel` along its way `direction` in the effects' frame
-/// (`0x5A6DF7` to `0x5A7040`; docs/re/effects.md, "The frames of the offsets about a point"):
-/// 1.516 world units a unit across the screen and 1.356 up or down it (#4234).
-fn stepped(direction: Vec2, travel: f32) -> Vec2 {
-    let way = crate::spells::in_frame(direction).normalize_or(Vec2::X);
-    iso::flight((way * travel).into()).xz()
-}
-
-/// The offset on the ground of a wall's fire at `spread` across the breath's way `direction`:
-/// across it in the effects' frame and of the frame's units, which the wall's flight brings to the
-/// ground (`0x5B3DC4` to `0x5B3E39`; docs/re/effects.md, "The frames of the offsets about a
-/// point"), so that its spread is 1.516 world units a unit across the screen and 1.356 up or down
-/// it, and the wall lies across the way as the screen shows it.
-fn across(direction: Vec2, spread: f32) -> Vec2 {
-    let way = crate::spells::in_frame(direction).normalize_or(Vec2::X);
-    iso::flight((way.perp() * spread).into()).xz()
 }
 
 /// Burns what each fire of a wall meets while it burns, and runs its flames a frame on
@@ -853,27 +821,8 @@ mod tests {
     }
 
     #[test]
-    fn its_wall_lies_across_its_way_in_the_effects_frame() {
+    fn a_breath_reaches_in_the_effects_frame() {
         let (right, down) = iso::fx_axes();
-        // A way to the left on the screen: its first fires 30 of the frame up and down the
-        // screen, 28.8 world units along each of the world's x and y, as the original's of 32.8
-        // were 31.5 (#4224).
-        let fire = across(-right.xz(), 30.0);
-        assert!(fire.normalize().dot(down.xz()).abs() > 0.9999);
-        assert!((fire.x.abs() - 28.76).abs() < 0.01 && (fire.y.abs() - 28.76).abs() < 0.01);
-        // A way down the screen: across it on the screen, 1.516 world units a unit.
-        let fire = across(down.xz(), 30.0);
-        assert!(fire.normalize().dot(right.xz()).abs() > 0.9999);
-        assert!((fire.length() - 30.0 * iso::MODEL_SCALE).abs() < 0.01);
-    }
-
-    #[test]
-    fn a_breath_flies_and_reaches_in_the_effects_frame() {
-        let (right, down) = iso::fx_axes();
-        // 100 of the frame: 151.6 world units across the screen, 135.6 up or down it.
-        assert!((stepped(right.xz(), 100.0).length() - 151.6).abs() < 0.1);
-        assert!((stepped(-down.xz(), 100.0).length() - 135.6).abs() < 0.1);
-        assert!(stepped(down.xz(), 100.0).normalize().dot(down.xz()) > 0.9999);
         // Its reach of 650 of the frame: 985 world units across the screen, 881 up or down it.
         let fire = Fire {
             by: Entity::PLACEHOLDER,
@@ -885,7 +834,7 @@ mod tests {
             breath.distance
         };
         assert!((reach(right, 500.0) - 500.0 / iso::MODEL_SCALE).abs() < 0.1);
-        assert!((reach(right, 2000.0) - BREATH_MOST).abs() < 1e-3);
+        assert!((reach(right, 2000.0) - breath::MOST).abs() < 1e-3);
         assert!(
             (reach(down, 881.0) - 649.8).abs() < 0.2,
             "{}",
@@ -966,7 +915,7 @@ mod tests {
         let hops = |app: &App, breath: Entity| {
             let at = app.world().get::<Transform>(breath).unwrap().translation;
             let time = app.world().get::<Breath>(breath).unwrap().time;
-            (at, at.y - (start + breath_height(time, start + RISE)))
+            (at, at.y - (start + breath::height(time, start + RISE)))
         };
         // Its first step rises his height and 80 over the ground under its start, and stops the
         // near one, though it has gone less than its reach along the ground.

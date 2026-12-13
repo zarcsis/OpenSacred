@@ -1821,7 +1821,7 @@ fn the_breath_leaves_flames_and_smoke_along_its_way_and_its_wall_burns_its_secon
     let mut fire = System::new(wall.count);
     for _ in 0..400 {
         fire.update(0.025, &wall.layers);
-        if fire.clock < crate::arts::WALL_BURNS {
+        if fire.clock < crate::breath::WALL_BURNS {
             fire.emit(&wall.blocks, &wall.layers, wall.count, &mut dice);
         }
     }
@@ -6468,4 +6468,23 @@ fn a_streak_laid_on_the_clip_in_play_takes_its_seconds_truncated_or_one() {
     // Out of order or longer than 10 s: one second.
     assert_eq!(streak_seconds(-0.25), 1.0);
     assert_eq!(streak_seconds(10.5), 1.0);
+}
+
+#[test]
+fn the_starts_effects_of_passing_types_far_from_it_end_at_once() {
+    // The add-on's start in 97,60, the temple door's spikes at the cell 695,2630 (10,41).
+    let start = (97, 60);
+    assert!(ends_at_start(start, (695, 2630), Some(1174)));
+    // Within the 3 × 3 about the start, of a persistent type, or no effect at all: kept.
+    assert!(!ends_at_start(
+        start,
+        (98 * 64 + 5, 61 * 64 + 5),
+        Some(1174)
+    ));
+    assert!(!ends_at_start(start, (96 * 64, 59 * 64), Some(1174)));
+    assert!(!ends_at_start(start, (695, 2630), Some(1175)));
+    assert!(!ends_at_start(start, (695, 2630), None));
+    // Two sectors off along either axis is outside.
+    assert!(ends_at_start(start, (99 * 64, 60 * 64), Some(891)));
+    assert!(ends_at_start(start, (97 * 64, 62 * 64), Some(891)));
 }
