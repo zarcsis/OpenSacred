@@ -186,6 +186,18 @@ impl Piece {
     pub fn model(&self) -> &str {
         &self.model
     }
+
+    /// The piece of an item of the type `item` in a hand, of no model, for the tests.
+    #[cfg(test)]
+    pub(crate) fn in_hand(item: u32) -> Self {
+        Self {
+            item,
+            model: String::new(),
+            texture: None,
+            hand: Hand::Right,
+            mount: Mount::Hand,
+        }
+    }
 }
 
 /// An item in an NPC's hand, whose values it fights with: its type, its category, its weapon's

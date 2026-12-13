@@ -61,6 +61,13 @@ impl Wielded {
             Hand::Right => 13,
         }
     }
+
+    /// The model in the hand of the equipment's slot `slot`, 13 the right and any other the
+    /// left, for the tests.
+    #[cfg(test)]
+    pub(crate) fn in_slot(slot: u8) -> Self {
+        Self(if slot == 13 { Hand::Right } else { Hand::Left })
+    }
 }
 
 /// The model of an item that a creature wears on its skeleton (`equip`): its wearer, whose bones

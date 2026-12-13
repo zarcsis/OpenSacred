@@ -36,6 +36,11 @@ impl Unmade {
     pub(crate) fn burst(&self) -> &Burst {
         &self.burst
     }
+
+    /// The entity it follows, where it follows one.
+    pub(crate) fn follows(&self) -> Option<Entity> {
+        self.follows
+    }
 }
 
 /// Starts `burst` at `at`, following the entity `follows` where given: the burst's entity.

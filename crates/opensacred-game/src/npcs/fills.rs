@@ -543,3 +543,31 @@ pub(super) fn factors(balance: Option<&opensacred_data::tables::Balance>) -> spa
         enemies: factor("SpawnEnemysSP", 1.2),
     }
 }
+
+#[cfg(test)]
+impl Npcs {
+    /// The tables of no placement and no record of the tests with the items `gear` alone, each
+    /// its type, its category and whether its values count, of no model.
+    pub(crate) fn with_gear(gear: &[(u32, u8, bool)]) -> Self {
+        let mut npcs = super::tests::bare_npcs();
+        npcs.gear = gear
+            .iter()
+            .map(|&(item, category, counts)| {
+                let gear = Gear {
+                    category,
+                    kind: None,
+                    parent: 0,
+                    model: None,
+                    texture: None,
+                    counts,
+                    sound: 0,
+                    size: opensacred_rules::arrows::SIZE,
+                    group: 0,
+                    ogre: false,
+                };
+                (item, gear)
+            })
+            .collect();
+        npcs
+    }
+}
