@@ -13,9 +13,10 @@ use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 
-/// How far over the ground every quad that an effect lays flat on it lies, in world units, so
-/// that the ground's own faces do not cut it where the original draws it at the ground's height
-/// (docs/decisions/drawing.md, "Small fire's burnt ground lifted").
+/// How far over the ground every quad that an effect lays flat on it lies, a creature's health
+/// ring and rank symbol too, in world units, so that the ground's own faces do not cut it where
+/// the original draws it at the ground's height (docs/decisions/drawing.md, "Small fire's burnt
+/// ground lifted").
 pub const GROUND_LIFT: f32 = 0.5;
 /// World units per cell side: 24·√5, the edge of a cell's diamond in screen pixels, as the
 /// original places a creature at `(cell + 0.5) · 53.66563` (`CreateNPC`, `0x482E9D`; docs/02
