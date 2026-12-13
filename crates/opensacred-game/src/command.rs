@@ -270,7 +270,10 @@ enum Command {
     /// A slot prints as `slot N: KEY type T`, the key the pack's, and the hands, 12 the left and 13
     /// the right, as the selected weapon set's `held type T`. A slot the class has not, or one that
     /// takes no such item, is refused, as the class's and the level's refusals are; the hero's
-    /// fight is made anew.
+    /// fight is made anew. A weapon or a shield given SLOT 12 or 13 goes into the selected weapon
+    /// set, that hand tried first, else the other, as a drop on the bar's slot puts it, what it
+    /// replaced put into the backpack, and the hero holds it from the next frame; --off 12 or 13
+    /// takes a hand's item out of the set (#5063).
     Wear {
         item: Option<u32>,
         /// The slot, 0 to 18, that the item goes into
