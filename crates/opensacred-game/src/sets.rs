@@ -415,6 +415,61 @@ fn halves_of(
     set.map(|piece| piece.and_then(|piece| item_of(piece, halves, put.clone())))
 }
 
+/// The halves `halves` with `put` dropped into the half `half`, else into the other, by the sets'
+/// rule (`0x6E09C0`), and the item it replaced; none where the rule takes it into neither.
+pub(crate) fn dropped_into(
+    tables: &Tables,
+    halves: &[Option<Dropped>; HALVES],
+    half: usize,
+    put: Dropped,
+    two_weapons: bool,
+) -> Option<([Option<Dropped>; HALVES], Option<Dropped>)> {
+    let piece = piece(tables, PUT, put.item)?;
+    dropped_as(
+        halves,
+        pieces(tables, halves),
+        half,
+        (put, piece),
+        two_weapons,
+    )
+}
+
+/// [`dropped_into`] of the halves `halves`, whose pieces are `set`, and `put` of the piece
+/// `piece`.
+fn dropped_as(
+    halves: &[Option<Dropped>; HALVES],
+    set: rule::Set,
+    half: usize,
+    (put, piece): (Dropped, rule::Piece),
+    two_weapons: bool,
+) -> Option<([Option<Dropped>; HALVES], Option<Dropped>)> {
+    let (_, (made, replaced)) = rule::drop(set, half, piece, two_weapons)?;
+    let replaced = replaced.and_then(|piece| item_of(piece, halves, None));
+    Some((halves_of(made, halves, Some(put)), replaced))
+}
+
+/// The halves `halves` with the item of the half `half` taken out, the left hand's weapon moving
+/// into the right hand where the right's goes (`0x6E0E30`), and that item; none where the half
+/// holds nothing.
+pub(crate) fn taken_out(
+    tables: &Tables,
+    halves: &[Option<Dropped>; HALVES],
+    half: usize,
+) -> Option<([Option<Dropped>; HALVES], Dropped)> {
+    taken_as(halves, pieces(tables, halves), half)
+}
+
+/// [`taken_out`] of the halves `halves`, whose pieces are `set`.
+fn taken_as(
+    halves: &[Option<Dropped>; HALVES],
+    set: rule::Set,
+    half: usize,
+) -> Option<([Option<Dropped>; HALVES], Dropped)> {
+    let (left, taken) = rule::take(set, half);
+    let taken = taken.and_then(|piece| item_of(piece, halves, None))?;
+    Some((halves_of(left, halves, None), taken))
+}
+
 /// The item of the weapon set's slot under the point `at` of the original's screen, of `count`
 /// slots shown (`0x6E4560`, #1689): its set, its half, the slot's corner and the item, the half
 /// as a click tries them ([`halves_tried`]), the first that holds an item.
@@ -485,11 +540,10 @@ fn edit(
         let Some(half) = tried.into_iter().find(|&half| halves[half].is_some()) else {
             return false;
         };
-        let (left, taken) = rule::take(pieces(tables, &halves), half);
-        let Some(taken) = taken.and_then(|piece| item_of(piece, &halves, None)) else {
+        let Some((left, taken)) = taken_out(tables, &halves, half) else {
             return false;
         };
-        sets.halves[set] = halves_of(left, &halves, None);
+        sets.halves[set] = left;
         pack.hold(taken.clone(), tables.size(taken.item));
         info!("sets: {} taken out of the set {}", taken.item, set + 1);
         return true;
@@ -498,21 +552,20 @@ fn edit(
         refusals.write(crate::voices::NotMine { level: level_only });
         return false;
     }
-    let made = piece(tables, PUT, held.dropped.item).and_then(|piece| {
-        rule::drop(
-            pieces(tables, &halves),
-            tried[0],
-            piece,
-            wearer.two_weapons(),
-        )
-    });
-    let Some((_, (made, replaced))) = made else {
+    let made = dropped_into(
+        tables,
+        &halves,
+        tried[0],
+        held.dropped.clone(),
+        wearer.two_weapons(),
+    );
+    let Some((made, replaced)) = made else {
         refusals.write(crate::voices::NotMine { level: false });
         return false;
     };
-    sets.halves[set] = halves_of(made, &halves, Some(held.dropped.clone()));
+    sets.halves[set] = made;
     pack.held = None;
-    if let Some(replaced) = replaced.and_then(|piece| item_of(piece, &halves, None)) {
+    if let Some(replaced) = replaced {
         let size = tables.size(replaced.item);
         pack.hold(replaced, size);
     }
@@ -580,13 +633,11 @@ fn send(
     }
     let set = sets.selected;
     let halves = sets.halves[set].clone();
-    let made = piece(&tables, PUT, dropped.item)
-        .and_then(|piece| rule::drop(pieces(&tables, &halves), 0, piece, wearer.two_weapons()));
-    let Some((_, (made, replaced))) = made else {
+    let made = dropped_into(&tables, &halves, 0, dropped.clone(), wearer.two_weapons());
+    let Some((made, replaced)) = made else {
         remarks.write(crate::remarks::Remark::CantCarry);
         return;
     };
-    let replaced = replaced.and_then(|piece| item_of(piece, &halves, None));
     pack.use_up(placed.key);
     if let Some(replaced) = replaced
         && !pack.take(replaced.clone(), tables.size(replaced.item))
@@ -596,7 +647,7 @@ fn send(
         return;
     }
     let item = dropped.item;
-    sets.halves[set] = halves_of(made, &halves, Some(dropped));
+    sets.halves[set] = made;
     sounds.write(put_sound());
     info!("sets: {item} sent into the set {}", set + 1);
 }
@@ -875,6 +926,54 @@ mod tests {
         assert_eq!(
             replaced.and_then(|piece| item_of(piece, &halves, None)),
             Some(item(7901))
+        );
+    }
+
+    #[test]
+    fn a_bow_dropped_into_a_hand_replaces_the_one_weapon_and_comes_out_again() {
+        let item = |item| Dropped {
+            kind: Kind::Weapon,
+            item,
+            level: 1,
+            key: 16,
+            quality: 0,
+            amount: 1,
+            values: None,
+            named: None,
+            socketed: Vec::new(),
+            name_key: 0,
+            script: None,
+        };
+        // The sword 7901 of the kind 0 in the right hand; the bow 1732 of the kind 3, of the
+        // left hand and two-handed; the shield 3096.
+        let sword = |key| rule::Piece::weapon(key, 0, 7901);
+        let bow = |key| rule::Piece::weapon(key, 3, 1732);
+        let halves = [None, Some(item(7901))];
+        let (made, replaced) = dropped_as(
+            &halves,
+            [None, Some(sword(1))],
+            1,
+            (item(1732), bow(PUT)),
+            false,
+        )
+        .unwrap();
+        assert_eq!(made, [Some(item(1732)), None]);
+        assert_eq!(replaced, Some(item(7901)));
+        assert_eq!(
+            taken_as(&made, [Some(bow(0)), None], 1),
+            None,
+            "the right hand holds nothing"
+        );
+        assert_eq!(
+            taken_as(&made, [Some(bow(0)), None], 0),
+            Some(([None, None], item(1732)))
+        );
+        // Beside two items the bow is refused.
+        let two = [Some(item(3096)), Some(item(7901))];
+        let set = [Some(rule::Piece::shield(0)), Some(sword(1))];
+        assert_eq!(
+            dropped_as(&two, set, 1, (item(1732), bow(PUT)), false),
+            None
         );
     }
 

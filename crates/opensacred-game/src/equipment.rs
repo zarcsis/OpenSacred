@@ -33,7 +33,9 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
 use opensacred_rules::drops::Dropped;
-use opensacred_rules::equipment::{Glow, Refusal, Wearer, frames, glow, refusal, slot_for, takes};
+use opensacred_rules::equipment::{
+    Glow, LEFT_HAND, RIGHT_HAND, Refusal, Wearer, frames, glow, refusal, slot_for, takes,
+};
 use opensacred_rules::fight::{combat_with, regeneration_with};
 use opensacred_rules::set_bonuses;
 
@@ -554,13 +556,14 @@ pub(crate) enum Dress {
 /// `item --plain` makes it ([`Tables::plain`]) put on in the slot asked where the class has it
 /// and it takes the item, else in the slot that the right button sends it to from the grid
 /// ([`slot_for`]), the class's and the level's refusals kept and what the slot held put into the
-/// backpack; or the item of a slot put into the backpack. Its lines tell what it did, then what
-/// the hero holds and wears by the original's slots ([`dressed`]).
+/// backpack, a hand's slot asked filling the selected weapon set ([`hold`]); or the item of a
+/// slot put into the backpack ([`unhold`] of a hand). Its lines tell what it did, then what the
+/// hero holds and wears by the original's slots ([`dressed`]).
 pub(crate) fn dress_by_command(
     In(dress): In<Dress>,
     mut pack: ResMut<Pack>,
     (wearing, rules, tables): (Wearing, Res<Rules>, Option<Res<Tables>>),
-    weapon_sets: Option<Res<crate::sets::WeaponSets>>,
+    mut weapon_sets: Option<ResMut<crate::sets::WeaponSets>>,
 ) -> Result<Vec<String>, String> {
     let tables = tables.ok_or("the items' tables are not read yet")?;
     let wearer = wearing.wearer().ok_or("no hero")?;
@@ -572,6 +575,24 @@ pub(crate) fn dress_by_command(
     let mut lines = Vec::new();
     match dress {
         Dress::List => {}
+        Dress::On {
+            item,
+            slot: Some(slot @ (LEFT_HAND | RIGHT_HAND)),
+        } => {
+            let sets = weapon_sets.as_deref_mut().ok_or("no weapon sets")?;
+            lines.extend(hold(
+                sets,
+                &mut pack,
+                &tables,
+                (&wearer, &rules),
+                item,
+                slot,
+            )?);
+        }
+        Dress::Off(slot @ (LEFT_HAND | RIGHT_HAND)) => {
+            let sets = weapon_sets.as_deref_mut().ok_or("no weapon sets")?;
+            lines.extend(unhold(sets, &mut pack, &tables, slot)?);
+        }
         Dress::Off(slot) => {
             let (key, old) =
                 worn(&pack, slot).ok_or_else(|| format!("slot {slot} holds nothing"))?;
@@ -626,6 +647,74 @@ pub(crate) fn dress_by_command(
     }
     lines.extend(dressed(&pack, weapon_sets.as_deref()));
     Ok(lines)
+}
+
+/// The command `wear`'s item of the type `item` put into the hand `slot` (#5063): the selected
+/// weapon set's half of that hand tried first, else the other, by the sets' rule as a drop on
+/// the bar puts it ([`crate::sets::dropped_into`]), the class's and the level's refusals kept
+/// and the item it replaced put into the backpack. The hero's arms take it at the next frame.
+fn hold(
+    sets: &mut crate::sets::WeaponSets,
+    pack: &mut Pack,
+    tables: &Tables,
+    (wearer, rules): (&Wearer, &Rules),
+    item: u32,
+    slot: u8,
+) -> Result<Vec<String>, String> {
+    let dropped = tables
+        .plain(item)
+        .ok_or_else(|| format!("item {item} is not in the items' table"))?;
+    if let Some(why) = refusal(wearer, &tables.asks(&dropped, rules)) {
+        return Err(format!("the hero may not use item {item}: {why:?}"));
+    }
+    let selected = sets.selected;
+    let halves = sets.halves.get(selected).ok_or("no weapon set selected")?;
+    let half = usize::from(slot - LEFT_HAND);
+    let (made, replaced) =
+        crate::sets::dropped_into(tables, halves, half, dropped, wearer.two_weapons()).ok_or_else(
+            || format!("neither hand takes item {item} beside what they hold (--off 12, --off 13)"),
+        )?;
+    let mut lines = Vec::new();
+    if let Some(replaced) = replaced {
+        if !pack.take(replaced.clone(), tables.size(replaced.item)) {
+            return Err(format!(
+                "no room in the backpack for type {}",
+                replaced.item
+            ));
+        }
+        lines.push(format!(
+            "took type {} out of the hands into the backpack",
+            replaced.item
+        ));
+    }
+    sets.halves[selected] = made;
+    lines.push(format!(
+        "put type {item} into the hands of the set {}",
+        selected + 1
+    ));
+    Ok(lines)
+}
+
+/// The command `wear --off`'s hand `slot` emptied into the backpack (#5063): its item taken out
+/// of the selected weapon set ([`crate::sets::taken_out`]).
+fn unhold(
+    sets: &mut crate::sets::WeaponSets,
+    pack: &mut Pack,
+    tables: &Tables,
+    slot: u8,
+) -> Result<Vec<String>, String> {
+    let selected = sets.selected;
+    let halves = sets.halves.get(selected).ok_or("no weapon set selected")?;
+    let (left, taken) = crate::sets::taken_out(tables, halves, usize::from(slot - LEFT_HAND))
+        .ok_or_else(|| format!("slot {slot} holds nothing"))?;
+    if !pack.take(taken.clone(), tables.size(taken.item)) {
+        return Err(format!("no room in the backpack for type {}", taken.item));
+    }
+    sets.halves[selected] = left;
+    Ok(vec![format!(
+        "took type {} out of slot {slot} into the backpack",
+        taken.item
+    )])
 }
 
 /// What the hero holds and wears by the original's slots 0 to 18 (docs/re/equipment.md), as the
