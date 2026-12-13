@@ -80,3 +80,30 @@ fn a_breath_turns_back_before_a_cell_that_may_not_be_walked_on_and_stops_at_its_
     assert!(stops(frame, way, 499.9, 1.0) && !stops(frame, way, 500.1, 1.0));
     assert!(stops(frame, Point::default(), 501.0, 10.0));
 }
+
+#[test]
+fn the_breaths_hop_falls_by_its_time_and_its_share_and_step_follow_its_frame() {
+    let frame = screen();
+    // At 1 s: 0.9 of its rise by |cos 3|.
+    assert!(
+        (height(1.0, 80.0) - 71.2795).abs() < 1e-3,
+        "{}",
+        height(1.0, 80.0)
+    );
+    // Along a world axis, on the ground: all of its step there, its reach that line's length in
+    // the frame.
+    let x = Spot::new(1.0, 0.0);
+    let (direction, share, distance) = aimed(frame, Point::new(x * 300.0, 0.0));
+    assert!((direction - x).length() < 1e-6);
+    assert!((share - 1.0).abs() < 1e-6, "{share}");
+    assert!(
+        (distance - 300.0 / flight::scale(frame, x)).abs() < 1e-2,
+        "{distance}"
+    );
+    // A step goes along its way.
+    let (at, _) = step(frame, (Spot::new(0.0, 0.0), DOWN), 100.0, |_| true);
+    assert!(at.x * DOWN.x + at.y * DOWN.y > 135.0);
+    // Its reach counted down the screen and up: 300 of the frame and 400, 500.
+    let way = Point::new(DOWN * (300.0 * SCALE * 0.894_427_2), 400.0 * SCALE);
+    assert!(stops(frame, way, 499.9, 1.0) && !stops(frame, way, 500.1, 1.0));
+}

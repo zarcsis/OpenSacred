@@ -20,7 +20,7 @@ fn on_ground(frame: Frame, line: Spot) -> Spot {
 }
 
 /// `v` of unit length, none where its length is 0 or not finite.
-fn unit<const N: usize>(v: [f32; N]) -> Option<[f32; N]> {
+pub(crate) fn unit<const N: usize>(v: [f32; N]) -> Option<[f32; N]> {
     let recip = 1.0 / v.iter().map(|c| c * c).sum::<f32>().sqrt();
     (recip.is_finite() && recip > 0.0).then(|| v.map(|c| c * recip))
 }

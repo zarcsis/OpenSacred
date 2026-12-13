@@ -39,8 +39,7 @@ impl Swarm {
     /// its speed 20 to 40, whole, and 3 to 6 butterflies ([`Fly::new`]).
     pub fn new(dice: &mut impl Dice) -> Self {
         let glow = dice.below(GLOWS_ONE_IN) == 0;
-        let way = normalized([signed(dice), signed(dice)]);
-        let way = if way == [0.0; 2] { [1.0, 0.0] } else { way };
+        let way = crate::flight::unit([signed(dice), signed(dice)]).unwrap_or([1.0, 0.0]);
         let turn = unit(dice) * 0.3;
         let speed = (20.0 * (1.0 + unit(dice))).floor();
         let count = 3 + dice.below(4);
@@ -111,13 +110,8 @@ fn signed(dice: &mut impl Dice) -> f32 {
 }
 
 /// `v` of unit length, 0 where it has none.
-fn normalized<const N: usize>(v: [f32; N]) -> [f32; N] {
-    let recip = 1.0 / v.iter().map(|c| c * c).sum::<f32>().sqrt();
-    if recip.is_finite() && recip > 0.0 {
-        v.map(|c| c * recip)
-    } else {
-        [0.0; N]
-    }
+fn normalized(v: [f32; 3]) -> [f32; 3] {
+    crate::flight::unit(v).unwrap_or([0.0; 3])
 }
 
 #[cfg(test)]

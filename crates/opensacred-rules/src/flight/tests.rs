@@ -162,3 +162,62 @@ fn the_breath_steps_and_its_wall_spreads_in_the_effects_frame() {
     assert!(dot(unit(fire), ACROSS).abs() > 0.9999);
     assert!((fire.length() - 30.0 * SCALE).abs() < 0.01);
 }
+
+#[test]
+fn a_line_of_no_length_or_of_none_finite_has_no_unit() {
+    assert_eq!(super::unit([3.0, 4.0]), Some([0.6, 0.8]));
+    assert_eq!(super::unit([0.0; 3]), None);
+    assert_eq!(super::unit([f32::MAX, f32::MAX, 0.0]), None);
+}
+
+#[test]
+fn a_homing_flight_turns_in_the_plane_of_its_heading_and_its_line() {
+    let frame = screen();
+    let length = |v: [f32; 3]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
+    let dot = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f32>();
+    // A heading and a line of no axis of the frame: turned by 0.1 of the frame toward the line,
+    // in the plane of both.
+    let heading = Point::new(Spot::new(0.8, 0.3), 0.5);
+    let to = Point::new(Spot::new(-0.2, 0.9), 0.4);
+    let (turned, step) = homing(frame, heading, to, |_| 0.1, 10.0);
+    let [h, a, t] = [heading, to, turned].map(|p| {
+        let v = frame.frame(p);
+        v.map(|c| c / length(v))
+    });
+    assert!(
+        (dot(h, t).acos() - 0.1).abs() < 1e-3,
+        "{}",
+        dot(h, t).acos()
+    );
+    let normal = cross(h, a);
+    assert!(dot(normal, t).abs() < 1e-4, "{}", dot(normal, t));
+    assert!(dot(a, t) > dot(a, h));
+    assert!((length(frame.frame(step)) - 10.0).abs() < 1e-3);
+    // A line some 0.01 off: the cosine taken at 0.9999 of itself turns the flight past it.
+    let x = Spot::new(1.0, 0.0);
+    let near = Point::new(x, 0.0);
+    let off = Point::new(x, 0.01_f32.tan() * SCALE / scale(frame, x));
+    let (turned, _) = homing(frame, near, off, |angle| angle, 10.0);
+    let [n, o, t] = [near, off, turned].map(|p| {
+        let v = frame.frame(p);
+        v.map(|c| c / length(v))
+    });
+    assert!(
+        (dot(n, o).acos() - 0.01).abs() < 1e-3,
+        "{}",
+        dot(n, o).acos()
+    );
+    assert!(dot(n, t).acos() > 0.015, "{}", dot(n, t).acos());
+}
+
+#[test]
+fn the_walls_spread_lies_square_to_the_way_in_the_frame_whatever_the_way() {
+    let frame = screen();
+    // Along the world's x, no axis of the frame: its spread square to the way there.
+    for way in [Spot::new(1.0, 0.0), Spot::new(0.6, -0.8)] {
+        let fire = in_frame(frame, across(frame, way, 30.0));
+        let line = in_frame(frame, way);
+        assert!(dot(unit(fire), unit(line)).abs() < 1e-5);
+        assert!((fire.length() - 30.0).abs() < 1e-3);
+    }
+}

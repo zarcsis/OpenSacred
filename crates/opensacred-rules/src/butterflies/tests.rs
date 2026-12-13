@@ -49,3 +49,58 @@ fn a_butterfly_flutters_about_the_point_above_its_swarm_and_its_life_loops() {
         assert!(x.abs() < 40.0 && y.abs() < 40.0 && (z - ABOVE).abs() < 40.0);
     }
 }
+
+#[test]
+fn the_swarms_ways_and_their_butterflies_places_spread_every_way() {
+    let mut dice = Rng::of(0, 0, 11);
+    let swarms: Vec<Swarm> = (0..200).map(|_| Swarm::new(&mut dice)).collect();
+    assert!(swarms.iter().any(|s| s.way[0] < -0.5) && swarms.iter().any(|s| s.way[0] > 0.5));
+    assert!(swarms.iter().any(|s| s.way[1] < -0.5) && swarms.iter().any(|s| s.way[1] > 0.5));
+    let flies = || swarms.iter().flat_map(|s| s.flies.iter());
+    assert!(flies().any(|f| f.offset[0] < -4.0) && flies().any(|f| f.offset[0] > 4.0));
+    assert!(flies().any(|f| f.offset[2] < 10.0) && flies().any(|f| f.offset[2] > 30.0));
+}
+
+#[test]
+fn a_butterfly_of_middle_rolls_is_grey_and_flutters_up_toward_the_point_above() {
+    use crate::spawning::Script;
+    // Every roll 16384: `rand()/32767` a hair above a half, a signed roll a hair above 0.
+    let mut dice = Script::new(vec![16_384; 16]);
+    let mut fly = Fly::new(&mut dice);
+    let [x, y, z] = fly.offset;
+    assert!(x.abs() < 1e-3 && y.abs() < 1e-3 && (z - 20.0).abs() < 1e-3);
+    assert!(
+        fly.colour.iter().all(|c| (c - 128.0 / 255.0).abs() < 1e-6),
+        "{:?}",
+        fly.colour
+    );
+    // At its turn below the point above: FLUTTER along (1, 1, 1) and PULL up.
+    fly.offset = [0.0; 3];
+    fly.update(0.1, &mut dice);
+    let along = FLUTTER / 3.0_f32.sqrt();
+    let expected = [along, along, along + PULL];
+    for (v, e) in fly.velocity.iter().zip(expected) {
+        assert!((v - e).abs() < 1e-3, "{:?}", fly.velocity);
+    }
+    assert!((fly.timer - (0.5 + 0.7 * 16_384.0 / 32_767.0)).abs() < 1e-5);
+    // At the point above, with no way to it, FLUTTER alone.
+    let mut dice = Script::new(vec![16_384; 8]);
+    fly.offset = [0.0, 0.0, ABOVE];
+    fly.timer = 0.0;
+    fly.update(0.1, &mut dice);
+    let speed = fly.velocity.iter().map(|v| v * v).sum::<f32>().sqrt();
+    assert!((speed - FLUTTER).abs() < 1e-3, "{speed}");
+}
+
+#[test]
+fn a_butterflys_life_loops_only_once_it_falls_below_nothing() {
+    let mut dice = Rng::of(0, 0, 5);
+    let mut fly = Fly::new(&mut dice);
+    // 51 frames of 5: its life of 255 at exactly 0, kept; the next frame back to 250.
+    for _ in 0..51 {
+        fly.update(0.05, &mut dice);
+    }
+    assert_eq!(fly.life, 0.0);
+    fly.update(0.05, &mut dice);
+    assert_eq!(fly.life, 250.0);
+}
