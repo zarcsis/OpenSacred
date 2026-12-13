@@ -521,18 +521,7 @@ fn fly(
             if !touched.is_empty() && spit.strikes() {
                 for target in touched {
                     debug!("spits: {entity} of {spitter} strikes {target}");
-                    hits.write(fight::Hit {
-                        attacker: *spitter,
-                        target,
-                        share: 1.0,
-                        ranged: true,
-                        art: None,
-                        fixed: Some(*damages),
-                        kind: fight::Kind::Plain,
-                        word: fight::Word::None,
-                        ward: false,
-                        object: false,
-                    });
+                    hits.write(hit(*spitter, target, *damages));
                 }
             }
         }
@@ -584,9 +573,42 @@ impl Plugin for SpitsPlugin {
     }
 }
 
+/// A spit's strike of `target`, the event 5 from its object with `spitter` the attacker
+/// (`0x5AE93E`): `damages` its fixed damages, an effect's object's strike, which plays no sound at
+/// its target and calls no line of it ([`fight::Hit::object`]).
+fn hit(spitter: Entity, target: Entity, damages: [f32; 4]) -> fight::Hit {
+    fight::Hit {
+        attacker: spitter,
+        target,
+        share: 1.0,
+        ranged: true,
+        art: None,
+        fixed: Some(damages),
+        kind: fight::Kind::Plain,
+        word: fight::Word::None,
+        ward: false,
+        object: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spits_strike_is_its_objects_with_its_spitter_the_attacker() {
+        let (spitter, target) = (
+            Entity::from_raw_u32(1).unwrap(),
+            Entity::from_raw_u32(2).unwrap(),
+        );
+        let damages = [3.0, 0.0, 0.0, 7.0];
+        let struck = hit(spitter, target, damages);
+        assert!(struck.object);
+        assert_eq!(
+            (struck.attacker, struck.target, struck.fixed),
+            (spitter, target, Some(damages))
+        );
+    }
 
     #[test]
     fn the_spit_reaches_in_the_effects_frame() {
