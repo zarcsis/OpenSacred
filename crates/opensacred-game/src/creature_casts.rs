@@ -108,6 +108,18 @@ pub fn casts(creature: u32) -> bool {
 const EYES: [&[&str]; 2] = [&["Left_EyeBone_FX"], &["Right_EyeBone_FX"]];
 const EYES_HIGH: f32 = 165.0;
 
+/// Whether a big demon's lasers from its eyes at `eyes` reach the target's place `to`: either
+/// beam's line, each tested from its own eye in the cells that `passes` takes (`0x527392`,
+/// `0x604030`).
+fn lasers_reach(
+    eyes: impl IntoIterator<Item = Vec3>,
+    to: Vec3,
+    passes: impl Fn(crate::paths::Cell) -> bool,
+) -> bool {
+    eyes.into_iter()
+        .any(|eye| crate::paths::laser_reaches(eye, to, &passes))
+}
+
 /// A homing fire of a creature (the big demons' `FX_DAEMONFIRE`, 910, of the spell 50, and
 /// Anducar's guard's, of 70; docs/re/arts.md, "The creatures' own spells"): held at its caster
 /// for its charge, then flying at [`casts::HOMING_SPEED`] toward its target's neck in the effects'
@@ -1330,13 +1342,14 @@ fn act(
             }
             casts::EYE_LASERS => {
                 // Its two beams to the target's place, which land the demon's own strike where
-                // their line reaches it (`0x527392`, `0x604030`, #2123).
+                // either's line reaches it (`0x527392`, `0x604030`, #2123).
                 let Ok(place) = target else {
                     continue;
                 };
-                let reaches = crate::paths::laser_reaches(here, place, |cell| {
-                    heights.passes(cell, way.level)
+                let eyes = EYES.map(|eye| {
+                    crate::making::bone(entity, eye, &children, (&bones, &worn)).unwrap_or(here)
                 });
+                let reaches = lasers_reach(eyes, place, |cell| heights.passes(cell, way.level));
                 // A laser beam from each eye to the target's neck (`beams`, #2119).
                 for eye in EYES {
                     crate::beams::lay(
@@ -2336,6 +2349,21 @@ impl Plugin for CreatureCastsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_big_demons_lasers_strike_where_either_eyes_line_reaches() {
+        let cell = |x: f32, y: f32| Vec3::new(x * crate::iso::CELL, 0.0, y * crate::iso::CELL);
+        let (left, right, target) = (cell(0.5, 0.5), cell(0.5, 2.5), cell(10.5, 0.5));
+        // A wall's cell on the left eye's line alone.
+        let wall = |c: crate::paths::Cell| c != (5, 0);
+        assert!(!crate::paths::laser_reaches(left, target, wall));
+        assert!(crate::paths::laser_reaches(right, target, wall));
+        assert!(lasers_reach([left, right], target, wall));
+        assert!(!lasers_reach([left, left], target, wall));
+        // Neither line clear: no strike.
+        let walls = |c: crate::paths::Cell| c.0 != 5;
+        assert!(!lasers_reach([left, right], target, walls));
+    }
 
     #[test]
     fn a_sprinters_aura_reaches_within_its_size_and_the_sprinters() {
