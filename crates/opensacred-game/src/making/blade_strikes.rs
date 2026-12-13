@@ -1,6 +1,6 @@
-//! The hurled blades' strikes (the Seraphim's): the item in the hero's hand that strikes ([`Blade`]),
-//! the bones it strikes from ([`blade_bones`]), and the strikes at each of the world's ticks
-//! ([`blades()`]).
+//! The hurled blades' strikes (the Seraphim's): the item in the hero's hand that strikes
+//! ([`Blade`]), the bones it strikes from ([`blade_bones`]), and the strikes at each of the
+//! world's ticks ([`blades()`]).
 
 use super::*;
 

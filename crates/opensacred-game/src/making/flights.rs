@@ -1,7 +1,7 @@
 //! The jumps' flights and the knockbacks: a hero's or a creature's flight of its jump ([`Leap`],
 //! [`leap`]), a creature that a kick knocks back and holds ([`Knocked`], [`knock`], [`held`]),
-//! whether an art may knock one back ([`may_knock`], [`knocks_back`], [`is_boss`]), and the hit clip
-//! that a knock plays ([`hit_clip`]).
+//! whether an art may knock one back ([`may_knock`], [`knocks_back`], [`is_boss`]), and the hit
+//! clip that a knock plays ([`hit_clip`]).
 
 use super::*;
 
