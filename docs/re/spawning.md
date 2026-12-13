@@ -10,15 +10,20 @@ Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`,
 Every NetScript tree has a function `Sector<x><yyy>Init` and a function `Sector<x><yyy>Enter` for nearly every sector of the world (5,694 and 5,720 of them, the same in every tree; the engine builds the names with `Sector%d%3.3dInit` and `…Enter`, `…Exit`, strings at `0x94F088`, `0x94F0C0`, `0x94F0F8`; no tree has an `Exit` function).
 48 of them are named another way, `Sector28Enter` for sector 0,28, which the engine's format names `Sector0028Enter`; **hypothesis**: they never run.
 
-When the sector at the centre of the view changes (`0x6288F0`, `0x62A5C0`, both calling `0x6263B0`), the engine walks that sector and its eight neighbours:
+When the sector at the centre of the view changes (`0x6288F0`, `0x62A5C0`, both calling `0x6263B0`), the engine walks that sector and its eight neighbours in two passes.
+Each pass takes the nine places in the order of a sector's neighbours (docs/02 §5.1: (x − 1, y − 1), (x, y − 1), (x + 1, y − 1), (x + 1, y), (x + 1, y + 1), (x, y + 1), (x − 1, y + 1), (x − 1, y)) and the centre last.
 
-- a sector whose record (`+0x30`) lacks bit `0x400` gets it and runs its `Init` function, once (`0x626130`, `0x493680`);
+- The first pass: each sector of the new 3 × 3 whose record (`+0x30`) lacks bit `0x400` gets it and runs its `Init` function, once (`0x626130`, `0x493680`);
   before it, the runner runs its region's `Init` (`0x492880`, #585): the region of the sector's area (the byte `+0xD7` of its information, `0x622D50`, by the table at `0x95CBFC`, `0x602250`), named `Region%dInit`, once per region in a game of one player, whichever of its areas' sectors comes first (the regions run kept in a tree at the interpreter's `+0x350`), and none for a region that the tree has no function of;
   of a name that the tree holds more than once (`Region2Init` and `Region2Init#2` of the converter), the cache of the sectors' and the regions' names (`+0x7534`, filled at `0x46A5C3`) keeps the first in its low word and the last in its high, and the runner runs the high one first, then the low; a sector's own runner runs only the low one;
+  the regions' `Enter` and `Exit` (below, "The regions' `Enter` and `Exit`") run theirs the same way, so that a name held three times runs its last and its first and never its middle one (`Region13Enter#2` of the converter);
+  **seen**: `Region110Init` ran its second function and then its first, and `Region21Enter` its `#2` and then its first (docs/re/evidence/spawning.md, "Regions entered and left");
   the first `Init` of each area not seen before logs `cInterpretSQW::initRegion(%d)` with the region, a region already run or not (the area's flag at `+8` of its entry of 24 bytes in `0x61D450`'s table, which `0x61DED0` sets);
   the runner sets neither the current sector (`0x94E08C`, `0x94E090`) nor the `Init`'s byte `+0x13`, which the sector's own `Init` sets after it, so a region's `Init` runs outside any sector's (all **confirmed** by code 2026-10-25);
-- a sector that comes into the 3 × 3 runs its `Enter` function (`0x6261A0`, `0x4939F0`, which sets bit `0x800` and posts a weather event);
-- a sector that leaves it runs the exit handler (`0x6262A0`, `0x4954C0`).
+- The second pass, place by place: the new 3 × 3's sector at the place runs its `Enter` function where it comes into the 3 × 3 (`0x6261A0`, `0x4939F0`, which sets bit `0x800` and posts a weather event), then the old 3 × 3's sector at the same place runs the exit handler where it leaves it (`0x6262A0`, `0x4954C0`).
+
+So every `Init` of a walk, its regions' among them, runs before the walk's first `Enter`, and the `Enter`s and the exits alternate by place.
+**Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): a teleport ran the nine `Init`s and then the `Enter` of (x − 1, y − 1) of the new 3 × 3, the exit of (x − 1, y − 1) of the old, and so on; a step from 55,31 to 55,30 ran its three `Enter`s before its three exits, the step back its three exits first.
 
 While they run, the script's current sector is in the globals `0x94E08C` and `0x94E090`, the interpreter's byte `+0x13` is set during an `Init` and `+0x12` during an `Enter`, the ten values of `SpawnValues` (`0xAB785C`) are cleared before each, and the `MakeGroup` rules (`0xAB7850`) before each `Enter`.
 
@@ -85,6 +90,56 @@ The exit destroys a fill's body that lies in the leaving sector (above), so that
 
 The area last filled (`0x94E080`, 0xFFFF as the program starts, read and written by `FillSector` alone) is no part of the save, so that a load in a new run empties, at its first fill, the lists of every sector of another area than the one filled (**confirmed** by code).
 After the first load above, which put the hero in 53,38, the list of 50,38 came back, both sectors of the area 1.
+
+### The regions' `Enter` and `Exit`
+
+**Confirmed** by code, and **seen** where marked (docs/re/evidence/spawning.md, "Regions entered and left").
+
+- **Where they run.** A region's `Enter` (`0x492C90`, a `__thiscall` on the interpreter, the sector's word and the world on the stack) runs first in every sector's `Enter` (`0x4939F0`, at `0x493A27`), before the current sector, the `Enter`'s byte `+0x12` or anything of the sector's own is set.
+  A region's `Exit` (`0x493040`) runs first in every sector's exit (`0x4954C0`, at `0x4954E2`), before the handler touches the leaving sector.
+- **Whose region.** Both take the region of the local hero's sector (`0x603E30`, the object manager's entry at the active class's `+0x14`, its `+0x18` through `0x634840`, `0x622D50` and the table at `0x95CBFC`), not the entering or the leaving sector's, which counts only where there is no hero.
+  The `Enter` returns where the entering sector or the hero's sector has no record (`0x634840`).
+- **What they keep.** Each entry of the tree of the regions run (the interpreter's `+0x350`) holds the region, a byte of its `Init` run and a byte entered (`+5` of the entry's value).
+  The engine keeps one current region (`0x94E088`): −1 as the program starts and at each new game and each load (the interpreter's reset `0x461040`, from `0x46F9B0` through `0x470DF0`, which also empties the tree, for the load to read it back).
+- **The `Enter`** runs nothing where the hero's region is not in the tree, its `Init` not run, or where its byte entered is set.
+  Else it sets the region's global (`0x94E084`) and the interpreter's byte `+0x10` for its time, logs `cInterpretSQW::enterRegion(%d)`, runs `Region<n>Enter` by the cache of names as a region's `Init` runs its own (above), and sets the byte entered.
+  Before it sets that byte, where the current region is −1, it takes for the current region the lowest-numbered region of the tree whose byte entered is set, and where none is the current region stays −1.
+- **The `Exit`** runs nothing where the current region is the hero's region or is not in the tree, −1 among them.
+  Else it logs `cInterpretSQW::exitRegion(%d)` with the current region, runs that region's `Region<n>Exit`, clears its byte entered, and makes the hero's region the current region.
+- **A region without functions.** A region's `Init` enters its region into the tree whether the tree defines its function or not (`0x492880`, the missing name's index 0xFFFF run as nothing), so that its `Enter` and `Exit` keep its bytes and the current region all the same.
+  The region 0, of the areas 0, 12, 19, 23, 25, 26, 28, 29, 35, 40 and 41 by the table, is such a region: no tree defines `Region0Init`, `Region0Enter` or `Region0Exit`.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): the `Exit` of the region 1, which no tree defines, logged and ran the index 65535 twice.
+- **In a network game** a client (the active class's `+1` 0) runs a region's `Enter` only where the entering sector's region is 20, 21 or 26, and no region's `Exit` (**confirmed** by code, not seen).
+
+So, in a game of one player:
+
+- The walk (above) runs the regions' `Init`s of its new 3 × 3 in its first pass, so that the hero's new region is in the tree before the second pass, whose first sector's `Enter` runs the region's `Enter` and whose first sector's exit runs the `Exit` of the current region.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): a teleport to 3554,2001 ran the `Init`s of the regions 20 and 21, nine sectors' `Init`s, then `Region21Enter`, the `Enter` of 54,30 and the `Exit` of the region 1 before the exit of 49,38.
+- Which of the two runs first follows the places of the second pass: a step of one sector by (−1, 0), (0, −1), (−1, −1), (+1, −1) or (−1, +1), and a jump of three sectors or more, enters before it leaves, the region's `Enter` first; a step by (+1, 0), (0, +1) or (+1, +1) leaves first, the `Exit` first.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): a step from 55,31 (the region 21) to 55,30 (the region 20) ran `Region20Enter`, three `Enter`s, then `Region21Exit` and three exits; the step back ran `Region20Exit` at its first exit and `Region21Enter` at its first `Enter`, after the three exits.
+- A region's `Enter` runs again at each entry after its `Exit`: its byte entered keeps it to once while the hero stays.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): `Region21Enter` ran at each of four entries into the region 21, `Region20Enter` at each of two into the region 20.
+- From a new game or a load until a region's `Enter` takes a current region, an exit runs no region's `Exit`, so that a walk that leaves before it enters runs only the new region's `Enter`, and the region left runs its `Exit` at the first exit of a later walk.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): after a load in 55,30, of the region 20, a step to 55,31, of the region 21, ran `Region21Enter` and no `Exit`, and the next step, to 56,31, ran `Region20Exit` at its first exit.
+- At a new game the hero's region becomes the current one only at the first `Enter` of another region, since no region but its own has its byte entered: that walk, or the next where it leaves first, runs the first region's `Exit`.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): the Seraphim's `Region1Enter` ran at the new game's second walk and no `Exit`; the teleport above ran the region 1's `Exit`.
+- Where the hero steps back from the region entered into the region left before the left one's delayed `Exit` has run, the region entered runs no `Exit`, its byte entered stays set, and its next entry runs no `Enter` (**confirmed** by code, not seen).
+- A region's `Enter` runs while the interpreter's `Enter` byte `+0x12` is clear, so that `CreateNPC` and `CreateObj` mark nothing of what it makes (`0x485022`, `0x485C10`), and the exits keep it as they keep an `Init`'s.
+  **Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): the camp of `Region21Enter` stood with the same objects on the same cells after the hero had left the region and come back, and after a save and its load.
+
+**The camp of quests 5001 to 5003** (**seen**, docs/re/evidence/spawning.md, "Regions entered and left"): `Region20Enter` and `Region21Enter`, which hold the same records, make it at the first entry into either region, behind bit 2 of the variable `plusversion`.
+At 3554,2001 a guard of the type 690 with a dialogue, at 3554,1999 one of the type 108, and by 3486 to 3494, 2014 to 2042 the types 43 with a dialogue, 671, 327 and 315, all peaceful, of the side 3, at the level 29 for a hero of the level 1 on bronze, the lowest level of their sectors 55,31 and 54,31.
+Beside them stand five hostile creatures of the types 125 and 126 at the level 29, which `Sector55031Init` makes, and the boss of the type 103.
+
+**The new game's first walk** (**seen** for the Seraphim and the Gladiator, docs/re/evidence/spawning.md, "Regions entered and left"): it is about the sector 33,39, of the areas 24 and 6, before the walk about the hero's sector (50,39 for the Seraphim, 59,5 for the Gladiator).
+It runs the `Init`s of the regions 110 and 10 and the `Init`s and `Enter`s of the nine sectors 32 to 34 by 38 to 40, the hero's region being none of them, so that no region's `Enter` runs; the next walk's exits leave those sectors.
+**The world map's people** (docs/re/maps.md, "The places, the people, the portals, the frontier and the pacified areas"): an area's flag, set at the first `Init` of its sectors (above), shows its traders on the map, so that the new game shows those of the areas 24, 6 and 1.
+**Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): at the Seraphim's start, icons about the monastery (the area 1, five records of `bin/merc.bin`) and in the walled town of the area 6, up and to the left of it on the map (seven records), the area 24 holding none.
+After the teleport to the camp the map showed six more: three at the camp (the area 48), two to its right (the area 37) and one below it (the area 38).
+
+**Through a save**: the tree of the regions run is saved whole, each region with its byte run and its byte entered (`sdk_SAVELOAD_SERIAL`, the tag `NGRQ` after the table of `RegionChange`, from `0x467089`), and read back by the load (`0x469F82` to `0x469FFB`); the current region is not saved.
+A sector's flags (`+0x30`) are saved and loaded whole with its record (`0x623240`), its `Init`'s bit `0x400` and the 3 × 3's `0x800` among them, and the areas' flags with the areas' table (docs/re/saves.md, "The file").
+**Seen** (docs/re/evidence/spawning.md, "Regions entered and left"): a load ran no `Init` or `Enter` of a sector or a region; the next step left and entered sectors as from the 3 × 3 saved, with the new region's `Enter` and no `Exit` (above).
 
 ### The respawn's gate
 
