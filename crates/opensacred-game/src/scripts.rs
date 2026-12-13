@@ -1,6 +1,7 @@
-//! The scripts run in Luau (#726, part of #720; ADR-13): the hero's tree's start script, its
-//! sectors' `Init` and `Enter` functions, each sector's `Init` before its `Enter`, and its regions'
-//! `Init` functions, each before the first `Init` of a sector of its region (#585, `0x492880`), as
+//! The scripts run in Luau (#726, part of #720; ADR-13): the hero's tree's start script, then, all
+//! at the load, its sectors' `Init` and `Enter` functions, each sector's `Init` before its `Enter`,
+//! and its regions' `Init` functions, each before the first `Init` of a sector of its region (#585,
+//! `0x492880`; docs/decisions/netscript.md, "Sectors' and regions' functions run at the load"), as
 //! the converter translates them (`netscript/<tree>/`), run by `opensacred_scripts`, their records
 //! handed back as the records they were (`opensacred_scripts::record`) to the readers of `npcs`,
 //! which place what they make as before. The game keeps the scripts' state
@@ -540,8 +541,9 @@ pub fn run(
             .with_context(|| format!("reading {}", index_path.display()))?,
     )
     .with_context(|| format!("reading {}", index_path.display()))?;
-    // Each sector's `Init`, then its `Enter`, as a sector that first comes near runs them
-    // (docs/re/spawning.md).
+    // Every sector's `Init`, then its `Enter`, in the order of a sector that first comes near
+    // (docs/re/spawning.md, "The sectors' functions"), all at the load
+    // (docs/decisions/netscript.md, "Sectors' and regions' functions run at the load").
     let mut sectors: Vec<((u32, u32), bool, String)> = index
         .functions
         .keys()
@@ -568,8 +570,12 @@ pub fn run(
     let mut regions = 0;
     for (sector, enter, name) in sectors {
         let region = quests::region(area(sector).unwrap_or(0));
+        // Not followed (#5146): the original runs a region's `Enter` as a sector of its region comes
+        // into the 3 × 3 and its `Exit` as the region is left; neither runs here.
         let init = format!("Region{region}Init");
         let entries = runtime.entries(&init);
+        // Not followed (#5147): the original counts a region as run as its first sector comes into
+        // the 3 × 3; here every region with an `Init` counts so from the load.
         if !enter && entries > 0 && state.regions.init(region) {
             bevy::log::debug!("scripts: initRegion({region}) before {name}");
             let mut made = Vec::new();

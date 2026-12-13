@@ -508,8 +508,11 @@ pub(super) fn place_index(
         Again::Anew
     };
     // Made anew, the level its record makes it at: the start's creature's as the game starts,
-    // with the hero of its first level and its survival counter at 0; a sector's as its function
-    // runs.
+    // with the hero of its first level and its survival counter at 0; a sector's or a region's
+    // function's as its sector comes in, the function having run at the load
+    // (docs/decisions/netscript.md, "Sectors' and regions' functions run at the load").
+    // Not followed (#5148): a region `Init`'s creature takes its level as the original's region
+    // first comes near; here as its own sector comes in.
     let made_at = matches!(again, Again::Anew).then(|| {
         if placement.started {
             npcs.scripted_level(placement, fight::HERO_LEVEL, fight::Played::default())

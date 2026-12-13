@@ -346,8 +346,9 @@ pub fn start_position(tree: &Tree) -> Option<((u32, u32), Option<u8>)> {
 /// those of the sections of the quests that its `SetUpQuest`s and `TriggerQuest`s ran in their
 /// middle, the givers of `OnSetUp` and the entered quests' `OnEnter` among them (`scripts`,
 /// `0x48F7F0`, `0x46C160`), then the sectors' `Init` and `Enter` functions' and the regions'
-/// `Init` functions', which the engine runs as their sectors come near (docs/re/spawning.md,
-/// `0x492880`); each record's NPC or object is placed as the sector of its cell comes in.
+/// `Init` functions', all run at the load (`0x492880`; docs/decisions/netscript.md, "Sectors' and
+/// regions' functions run at the load"); each record's NPC or object is placed as the sector of
+/// its cell comes in.
 pub(super) fn start_records(tree: &Tree) -> Vec<&Record> {
     let mut records: Vec<&Record> = tree.start.iter().collect();
     for sector in tree.functions.iter().filter(|f| of_sectors(&f.name)) {
