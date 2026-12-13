@@ -571,6 +571,56 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/mouths.rs`: The ways across a dungeon's mouth that the compass's markers point at (#3419; docs/re/ interface.md, "The markers
 - `crates/opensacred-rules/src/music.rs`: The peace stream's alternation
 - `crates/opensacred-rules/src/particles.rs`: The particle systems' machinery
+- `crates/opensacred-rules/src/particles/arrows.rs`: The Wood Elf's arrows' sights
+- `crates/opensacred-rules/src/particles/auras.rs`: The effect 33's auras over a bearer's head
+- `crates/opensacred-rules/src/particles/berserk.rs`: The Dwarf's berserk and the force of hell
+- `crates/opensacred-rules/src/particles/blood.rs`: The blood
+- `crates/opensacred-rules/src/particles/bodies.rs`: The bodies' effects
+- `crates/opensacred-rules/src/particles/bolts.rs`: The bolts
+- `crates/opensacred-rules/src/particles/bursts.rs`: The bursts made once at a start
+- `crates/opensacred-rules/src/particles/casts.rs`: The casts' sights
+- `crates/opensacred-rules/src/particles/dark_elf.rs`: The Dark Elf's sights
+- `crates/opensacred-rules/src/particles/demon.rs`: The Daemon's and the big demons' sights
+- `crates/opensacred-rules/src/particles/dragons.rs`: The dragons' fire and the lava
+- `crates/opensacred-rules/src/particles/dwarf.rs`: The Dwarf's sights
+- `crates/opensacred-rules/src/particles/fear.rs`: The fear
+- `crates/opensacred-rules/src/particles/fires.rs`: The fires and smokes of `cParticleSystem_smoke`
+- `crates/opensacred-rules/src/particles/footprints.rs`: The footprints
+- `crates/opensacred-rules/src/particles/forge.rs`: The forge's elements
+- `crates/opensacred-rules/src/particles/frost.rs`: The ring of frost and the ice splinters
+- `crates/opensacred-rules/src/particles/gates.rs`: The gates
+- `crates/opensacred-rules/src/particles/generic.rs`: The generic system's variants
+- `crates/opensacred-rules/src/particles/gladiator.rs`: The Gladiator's sights
+- `crates/opensacred-rules/src/particles/glitter.rs`: The items' glitter and their own glows
+- `crates/opensacred-rules/src/particles/glyphs.rs`: The Underworld's glyphs and the temple door's spikes
+- `crates/opensacred-rules/src/particles/grenades.rs`: The mortar shell's impact
+- `crates/opensacred-rules/src/particles/guns.rs`: The guns' sights
+- `crates/opensacred-rules/src/particles/hellfire.rs`: The fire skin, the fire spiral and the purgatory
+- `crates/opensacred-rules/src/particles/hits.rs`: The hits' sights
+- `crates/opensacred-rules/src/particles/holy.rs`: The sights of light and healing
+- `crates/opensacred-rules/src/particles/lasers.rs`: The laser beams and their impact
+- `crates/opensacred-rules/src/particles/light_strikes.rs`: The light strikes
+- `crates/opensacred-rules/src/particles/lightning.rs`: The lightning, the chain lightning and the light
+- `crates/opensacred-rules/src/particles/marks.rs`: The marks flat on the ground
+- `crates/opensacred-rules/src/particles/meteors.rs`: The hail of meteors
+- `crates/opensacred-rules/src/particles/mines.rs`: The Dwarf's mines
+- `crates/opensacred-rules/src/particles/plants.rs`: The thorns' plants and the plant cage
+- `crates/opensacred-rules/src/particles/prisons.rs`: The magic prison and the bubble prison
+- `crates/opensacred-rules/src/particles/rings.rs`: The ring of poison and the Daemon's blast
+- `crates/opensacred-rules/src/particles/runes.rs`: The banishing circle's runes
+- `crates/opensacred-rules/src/particles/shields.rs`: The holy shield, the shield wall, the mana's spring and the regeneration
+- `crates/opensacred-rules/src/particles/skulls.rs`: The death's kiss's flying skull
+- `crates/opensacred-rules/src/particles/souls.rs`: The souls
+- `crates/opensacred-rules/src/particles/spits.rs`: The creatures' spit
+- `crates/opensacred-rules/src/particles/streaks.rs`: The arts' streaks along a weapon
+- `crates/opensacred-rules/src/particles/summons.rs`: The summonings
+- `crates/opensacred-rules/src/particles/teleports.rs`: The teleport's sight
+- `crates/opensacred-rules/src/particles/tentacles.rs`: The Daemon's tentacles and the terror sprinters' aura
+- `crates/opensacred-rules/src/particles/torches.rs`: The torches' flames and the breath of fire's wall
+- `crates/opensacred-rules/src/particles/traps.rs`: The thrown balls and the traps
+- `crates/opensacred-rules/src/particles/vampiress.rs`: The Vampiress's sights
+- `crates/opensacred-rules/src/particles/winds.rs`: The gust and the battle fog
+- `crates/opensacred-rules/src/particles/wood_elf.rs`: The Wood Elf's sights
 - `crates/opensacred-rules/src/pick.rs`: What lies under the cursor
 - `crates/opensacred-rules/src/pong.rs`: The scripts' Pong
 - `crates/opensacred-rules/src/potions.rs`: The potions and the belt
