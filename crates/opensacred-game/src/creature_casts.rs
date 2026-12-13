@@ -2272,10 +2272,8 @@ pub struct DruidThorns {
     pub level: u32,
 }
 
-/// The battle fog's sight (868) at each end of the dryad druid's blink, with its sound
-/// (`DELF_SCHLACHTENNEBEL`, `0x7709F0`), its disc as the fog's sights' for a second (its time not
-/// read, **estimate**).
-const BLINK_SOUND: u32 = 2055;
+/// The battle fog's sight (868, `battle_fogs`) at each end of the dryad druid's blink, its disc as
+/// the fog's sights' for a second (its time not read, **estimate**).
 const BLINK_PUFF: f32 = 1.0;
 /// Sets the dryad druid's thorns after its blink (`0x4D2E10`): a puff of the battle fog at each
 /// end, then each group of `casts::druid_thorns` about its target's place, of the thorns'
@@ -2304,12 +2302,6 @@ fn druid_thorns(
             (blink.from, crate::battle_fogs::Variant::Leaves),
             (blink.to, crate::battle_fogs::Variant::Lands),
         ] {
-            points.write(crate::sfx::PlayAt {
-                sound: crate::sfx::Of::Id(BLINK_SOUND),
-                point: at,
-                rate: (0.5, crate::sfx::Roll::None),
-                factor: 1.0,
-            });
             crate::battle_fogs::rise(&mut commands, at, BLINK_PUFF, variant);
         }
         let Some(record) = arts

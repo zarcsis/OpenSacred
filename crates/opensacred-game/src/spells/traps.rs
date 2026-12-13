@@ -106,11 +106,10 @@ pub(super) const PENTAGRAM_HIT: u32 = 2009;
 pub(super) const PENTAGRAM_LOOP: u32 = 2010;
 /// The other traps' objects: the confusion's `DELF_VERWIRRUNG_LOOP` and the ground poison's
 /// `DELF_GIFTHAUCH_LOOP` from their starts while they live (`cParticleSystem_confusion`, 871,
-/// `0x7792C0`; `cParticleSystem_groundPoison`, 792, `0x778D10`), and each of the fog's four sights'
-/// `DELF_SCHLACHTENNEBEL` as it starts (`cParticleSystem_battlefog`, 868, `0x7709F0`).
+/// `0x7792C0`; `cParticleSystem_groundPoison`, 792, `0x778D10`); each of the fog's four sights
+/// sounds as its system (`battle_fogs`).
 pub(super) const CONFUSION_LOOP: u32 = 2067;
 pub(super) const POISON_LOOP: u32 = 2054;
-pub(super) const FOG_SOUND: u32 = 2055;
 /// Flies each trap's ball on its arc to its point in 2/3 s (`0x5A706C`), gone without a trap at
 /// a cell it may not cross, and makes its trap where it lands, of its spell's record at the
 /// trap's level (`0x79E730`, `0x5B2600`'s action 1): the explosion 794 ([`Blast`]) at the trap's
@@ -266,15 +265,7 @@ pub(super) fn balls(
                     DespawnOnExit(AppState::InGame),
                 ));
                 let from = opensacred_rules::arts::FOG_FROM;
-                for (x, z) in [(from, from), (from, -from), (-from, from), (-from, -from)] {
-                    points.write(crate::sfx::PlayAt {
-                        sound: crate::sfx::Of::Id(FOG_SOUND),
-                        point: here + Vec3::new(x, 0.0, z),
-                        rate: (0.5, crate::sfx::Roll::None),
-                        factor: 1.0,
-                    });
-                }
-                // Its four fogs look as their system (`battle_fogs`).
+                // Its four fogs look and sound as their system (`battle_fogs`).
                 for (x, z) in [(from, from), (from, -from), (-from, from), (-from, -from)] {
                     crate::battle_fogs::rise(
                         &mut commands,

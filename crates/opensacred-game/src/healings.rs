@@ -2,7 +2,8 @@
 //! the hero's spell 7 (`spells`), a healer's (`creature_casts`) or the goblin mages' ball's on its
 //! caster's friends, bursts 400 sparks on a ring about its creature's feet that rise ever faster
 //! and shrink, turned and added by their alpha in a hero's red or a creature's pale blue, for
-//! 2.45 s, untinted by the night (`opensacred_rules::particles::HealingSight`).
+//! 2.45 s, untinted by the night (`opensacred_rules::particles::HealingSight`); each sounds
+//! [`HEALING_SOUND`] as it starts, whoever heals.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -95,13 +96,18 @@ impl Default for Dice {
     }
 }
 
+/// The healing's object's `MAGE_HEALING` as it starts, at its target, which it follows
+/// (`cParticleSystem_healing`, 784, `0x774330`), besides the hero's cast's `SPELL_HEALING`.
+const HEALING_SOUND: u32 = 2020;
+
 /// Starts the sight of a heal of `target`, a hero's or a creature's (the event `0x10`).
 pub(crate) fn heal(commands: &mut Commands, target: Entity, hero: bool) {
     commands.spawn((Unmade { target, hero }, DespawnOnExit(AppState::InGame)));
 }
 
 /// Gives each new sight its sparks at its creature's feet (`0x774330`, its first run
-/// `0x773FC0`), its mesh and its material.
+/// `0x773FC0`), its mesh and its material, and sounds it ([`HEALING_SOUND`]) unless a load
+/// resumes it.
 fn make(
     mut commands: Commands,
     unmade: Query<(Entity, &Unmade, Option<&crate::fx::Resumes<HealingSight>>)>,
@@ -112,13 +118,24 @@ fn make(
         ResMut<Looks>,
         ResMut<Dice>,
     ),
-    (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
+    (mut effects, mut meshes, mut sounds): (
+        ResMut<Assets<Effect>>,
+        ResMut<Assets<Mesh>>,
+        MessageWriter<crate::sfx::Play>,
+    ),
 ) {
     for (entity, unmade, resumed) in &unmade {
         let Ok(at) = places.get(unmade.target) else {
             commands.entity(entity).despawn();
             continue;
         };
+        if resumed.is_none() {
+            sounds.write(crate::sfx::Play {
+                sound: crate::sfx::Of::Id(HEALING_SOUND),
+                at: Some(unmade.target),
+                rate: (0.5, crate::sfx::Roll::None),
+            });
+        }
         let material = looks
             .0
             .get_or_insert_with(|| {
@@ -225,6 +242,19 @@ mod tests {
 
     use super::*;
 
+    /// The sounds played at entities, each its id and its entity.
+    #[derive(Resource, Default)]
+    struct Heard(Vec<(u32, Option<Entity>)>);
+
+    fn hear(mut sounds: MessageReader<crate::sfx::Play>, mut heard: ResMut<Heard>) {
+        heard
+            .0
+            .extend(sounds.read().filter_map(|play| match play.sound {
+                crate::sfx::Of::Id(id) => Some((id, play.at)),
+                crate::sfx::Of::Profile(..) => None,
+            }));
+    }
+
     /// An app that makes and runs the sights at frames of a twentieth of a second, of no texture.
     fn app() -> App {
         let mut app = App::new();
@@ -238,8 +268,25 @@ mod tests {
             .init_resource::<crate::models::Anchors>()
             .init_resource::<Looks>()
             .init_resource::<Dice>()
-            .add_systems(Update, (make, run).chain());
+            .add_message::<crate::sfx::Play>()
+            .init_resource::<Heard>()
+            .add_systems(Update, (make, run, hear).chain());
         app
+    }
+
+    #[test]
+    fn a_heal_sounds_at_its_creature_whoever_heals() {
+        // The start `0x774330` plays `MAGE_HEALING` once, at its object on the healed.
+        let mut app = app();
+        let healed = app.world_mut().spawn(GlobalTransform::default()).id();
+        heal(&mut app.world_mut().commands(), healed, false);
+        app.world_mut().flush();
+        app.update();
+        app.update();
+        assert_eq!(
+            app.world().resource::<Heard>().0,
+            [(HEALING_SOUND, Some(healed))]
+        );
     }
 
     /// The sight of `target`: its place, its corners' colours and its mesh's quads, each its
