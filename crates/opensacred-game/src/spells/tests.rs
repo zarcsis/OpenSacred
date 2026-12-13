@@ -5,63 +5,6 @@ use opensacred_rules::ways;
 
 use super::*;
 
-#[test]
-fn the_fans_turn_in_the_effects_frame() {
-    // The angle on the ground of a bolt turned by 0.35 off `base`, to the same side.
-    let ground = |base: Vec2| {
-        let turned = fanned(base, 0.35);
-        assert!(base.perp_dot(turned) > 0.0);
-        base.angle_to(turned)
-    };
-    let across = crate::iso::right().xz().normalize();
-    let up = across.perp();
-    // Narrower across the screen, wider up and down it, about the same along a world axis.
-    assert!((0.3..0.34).contains(&ground(across)));
-    assert!((0.36..0.4).contains(&ground(up)));
-    assert!((0.33..0.37).contains(&ground(Vec2::X)));
-    assert_eq!(fanned(Vec2::X, 0.0), Vec2::X);
-    // A line of 124.5 world units across the screen is 82.1 frame units long, the original's
-    // 82.09 to the goblin of #4224; up the screen, 124.5 is 91.8 of them.
-    assert!((in_frame(across * 124.5).length() - 82.1).abs() < 0.1);
-    assert!((in_frame(up * 124.5).length() - 91.8).abs() < 0.1);
-    // The original's splinters' directions in the frame, its line (−82.09, 0): the turn by
-    // `15/82.09` toward the frame's second axis's less, up the screen.
-    let line = -across;
-    let first = in_frame(fanned(line, -15.0 / 82.09)).normalize();
-    assert!(
-        (first - Vec2::new(-0.983, 0.182)).length() < 1e-3,
-        "{first}"
-    );
-    let last = in_frame(fanned(line, 30.0 / 82.09)).normalize();
-    assert!((last - Vec2::new(-0.934, -0.357)).length() < 1e-3, "{last}");
-    let down = crate::iso::fx_axes().1.xz();
-    assert!(fanned(line, 30.0 / 82.09).dot(down) < 0.0);
-}
-
-#[test]
-fn the_purgatory_homes_at_its_speed_in_the_effects_frame() {
-    let across = crate::iso::right().xz().normalize();
-    let down = crate::iso::fx_axes().1.xz();
-    let here = Vec2::new(1000.0, 2000.0);
-    // 40 of the frame a second: 60.6 world units across the screen, as the original's 60.4
-    // seen for #4224, and 54.2 up or down it.
-    let a_second = |line: Vec2| (homed(here, here + line * 500.0, 40.0) - here).length();
-    assert!(
-        (a_second(-across) - 60.6).abs() < 0.1,
-        "{}",
-        a_second(-across)
-    );
-    assert!((a_second(down) - 54.2).abs() < 0.1, "{}", a_second(down));
-    // Along its line, and never past its target.
-    let toward = here + Vec2::new(300.0, -40.0);
-    let next = homed(here, toward, 40.0);
-    assert!((next - here).normalize().dot((toward - here).normalize()) > 0.9999);
-    assert_eq!(
-        homed(here, here + across * 50.0, 40.0),
-        here + across * 50.0
-    );
-}
-
 #[derive(Resource, Default)]
 struct Struck(Vec<Entity>);
 
@@ -120,31 +63,6 @@ fn chains(heights: crate::terrain::Heights) -> App {
         .add_message::<fight::Hit>()
         .add_systems(Update, (chain, collect).chain());
     app
-}
-
-#[test]
-fn a_homing_flight_turns_and_steps_in_the_effects_frame_in_three_dimensions() {
-    let (right, down) = crate::iso::fx_axes();
-    let in_frame_3d = |world: Vec3| Vec3::from(crate::iso::in_flight_3d(world));
-    // Straight on across the screen, a step of 10 of the frame is 15.16 world units; down
-    // the screen, 13.56.
-    let (heading, step) = homing(right, right * 500.0, |angle| angle, 10.0);
-    assert!(heading.dot(right) > 0.9999);
-    assert!((step.length() - 15.16).abs() < 0.01, "{}", step.length());
-    let (heading, step) = homing(down, down * 500.0, |angle| angle, 10.0);
-    assert!(heading.dot(down) > 0.9999);
-    assert!((step.length() - 13.56).abs() < 0.01, "{}", step.length());
-    // A neck as high over the ground ahead as it is far, of the frame: turned by at most
-    // 0.1 rad of the frame, the flight rises by that, its step still 10 of the frame.
-    let to = (right + Vec3::Y) * 100.0;
-    let (heading, step) = homing(right, to, |angle| angle.min(0.1), 10.0);
-    let frame = in_frame_3d(heading).normalize();
-    assert!((frame.z - 0.1_f32.sin()).abs() < 1e-3, "{frame}");
-    assert!((in_frame_3d(step).length() - 10.0).abs() < 1e-3);
-    assert!(step.y > 0.0);
-    // Turned the whole way: along its line.
-    let (heading, _) = homing(right, to, |angle| angle, 10.0);
-    assert!(heading.dot(to.normalize()) > 0.999);
 }
 
 #[test]

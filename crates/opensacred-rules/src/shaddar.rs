@@ -40,6 +40,22 @@ pub fn held_clip_leaps(left: f32) -> bool {
 
 /// How far a hunter seeks a creature once its target is gone, squared (`0x600570`): about 316.
 pub const HUNT_REACH_SQUARED: f32 = 100_000.0;
+
+/// Whether a slave touches a creature of `size` at `distance` from it on the ground: within its
+/// size and the creature's ([`SLAVE_SIZE`], `0x5AB490`).
+pub fn touches(distance: f32, size: f32) -> bool {
+    distance < SLAVE_SIZE + size
+}
+
+/// The nearest of `living`, each with its squared distance on the ground from a hunting slave,
+/// within the hunter's reach ([`HUNT_REACH_SQUARED`], `0x600570`), Shaddar too.
+pub fn nearest<T>(living: impl IntoIterator<Item = (T, f32)>) -> Option<T> {
+    living
+        .into_iter()
+        .filter(|&(_, squared)| squared < HUNT_REACH_SQUARED)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(one, _)| one)
+}
 /// A hunter's most turn toward its target a second (`+0xE0`).
 const HUNT_TURN: f32 = 3.0;
 /// A hunter's speed's factor, and the cooldown of a slave's touch after its strike.

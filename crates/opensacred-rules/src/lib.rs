@@ -6,13 +6,13 @@
 //! ([`fight`]), who a kill's gains go to ([`kills`]), the ways with the cells in the way
 //! ([`ways`]), the creatures' decisions with the hero's attack ([`minds`]), the archers' arrows ([`arrows`]), what a killed creature
 //! drops ([`drops`]), what a container gives as it opens ([`containers`]), a creature's combat
-//! arts with the runes that teach them ([`arts`]), a hero's combos ([`combos`]), the combat
+//! arts with the runes that teach them ([`arts`]) and the Daemon's breath ([`breath`]), a hero's combos ([`combos`]), the combat
 //! master's exchange of runes ([`exchange`]), the spells' cast ([`spells`]), the creatures'
 //! casts ([`casts`]), the scripts' state: the quests, the variables and the dialogues
 //! ([`quests`]), the regions' kills ([`regions`]), a quest's reward ([`rewards`]), the weather
 //! ([`weather`]), the peace stream's music and the fights' ([`music`]), the undead that rise
 //! again ([`undead`]), the particle systems ([`particles`]) with a held weapon's effects
-//! ([`weapon_effects`]), the scripts' Pong ([`pong`]) and
+//! ([`weapon_effects`]), the effects' flights ([`flight`]), the butterflies ([`butterflies`]), the scripts' Pong ([`pong`]) and
 //! traps ([`script_traps`]) with the sword's guard ([`zhadum`]), the
 //! backpack's grid ([`inventory`]), the equipment's slots and who may use an item
 //! ([`equipment`]), the land explored ([`explored`]), the compass's ways across the dungeons'
@@ -23,6 +23,8 @@
 
 pub mod arrows;
 pub mod arts;
+pub mod breath;
+pub mod butterflies;
 pub mod casts;
 pub mod combos;
 pub mod containers;
@@ -31,6 +33,7 @@ pub mod equipment;
 pub mod exchange;
 pub mod explored;
 pub mod fight;
+pub mod flight;
 pub mod horses;
 pub mod inventory;
 pub mod kills;

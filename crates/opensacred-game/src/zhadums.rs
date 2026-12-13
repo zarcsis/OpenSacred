@@ -11,7 +11,7 @@ use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
 use opensacred_rules::particles::ZHADUM_BEAM;
 use opensacred_rules::spawning::Rng;
-use opensacred_rules::zhadum::{self, GLOW_HALF, GLOW_TEXTURE, SIZE};
+use opensacred_rules::zhadum::{self, GLOW_HALF, GLOW_TEXTURE};
 
 use crate::beams::End;
 use crate::frame::{Playing, Unpaused};
@@ -225,7 +225,7 @@ fn guard(
         let here = place.translation();
         let near: Vec<(Entity, [Vec3; 2])> = living
             .iter()
-            .filter(|(_, [at, _], size)| (at.xz() - here.xz()).length() < SIZE + size)
+            .filter(|(_, [at, _], size)| zhadum::reaches((at.xz() - here.xz()).length(), *size))
             .map(|&(target, places, _)| (target, places))
             .collect();
         if let Some(&(target, [at, root])) = guarding
