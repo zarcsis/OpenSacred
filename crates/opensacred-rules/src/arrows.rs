@@ -551,10 +551,12 @@ pub fn sticks(size: f32, hero: bool) -> bool {
 
 /// Whether an arrow of the special art `art`, none for a plain one, stops at its hit and sticks
 /// there ([`sticks`]): one that passes through flies on (`passes`), as a homing blade does to its
-/// next (`homes`); the `Hardhit`'s ray ends at its hit, sticking nowhere (`0x5BB010`'s case
-/// `0xBFC`); the spider arrow sticks as a plain one does (the case `0xC02` calls `0x5BAB40`).
+/// next (`homes`), but the spider arrow 1006, which stops at its first hit whatever it would pass
+/// and sticks as a plain one does (`0x5BB010`'s case `0xC02` calls `0x5BAB40`); the `Hardhit`'s
+/// ray ends at its hit, sticking nowhere (the case `0xBFC`).
 pub fn stuck(art: Option<u16>, (passes, homes): (bool, bool), size: f32, hero: bool) -> bool {
-    !passes && !homes && art != Some(crate::arts::BOW_HARDHIT) && sticks(size, hero)
+    let stops = art == Some(1006) || !(passes || homes);
+    stops && art != Some(crate::arts::BOW_HARDHIT) && sticks(size, hero)
 }
 
 /// Whether an arrow's hit sets its target's head burning: a burning arrow's of `element`, shot by
@@ -1244,8 +1246,10 @@ mod tests {
     fn a_stopped_arrow_sticks_but_the_hardhits_ray_and_those_that_fly_on() {
         let big = 50.0;
         assert!(stuck(None, (false, false), big, false));
-        // The spider arrow as a plain one; never in the hero or a small creature.
+        // The spider arrow as a plain one, whatever it would pass; never in the hero or a small
+        // creature.
         assert!(stuck(Some(1006), (false, false), big, false));
+        assert!(stuck(Some(1006), (true, false), big, false));
         assert!(!stuck(None, (false, false), big, true));
         assert!(!stuck(None, (false, false), 20.0, false));
         // The ray, and the arrows that pass through or home on.

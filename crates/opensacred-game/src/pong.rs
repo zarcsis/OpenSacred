@@ -203,7 +203,7 @@ fn play(
     flying.clock += dt;
     flying.ball.tick(dt);
     let heading = Vec2::from(flying.ball.heading);
-    let scale = crate::bolts::flight_scale(heading);
+    let scale = opensacred_rules::flight::scale(crate::iso::fx_frame(), crate::iso::spot(heading));
     let stops = |cell: paths::Cell| !heights.walkable_at(cell, None);
     let cell_of = |[x, z]: [f32; 2]| paths::cell_of(x, z);
     flying

@@ -12,6 +12,8 @@ use bevy::camera::ScalingMode;
 use bevy::core_pipeline::prepass::DepthPrepass;
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
+use opensacred_rules::arrows::{Frame, Point};
+use opensacred_rules::minds::Spot;
 
 /// How far over the ground every quad that an effect lays flat on it lies, a creature's health
 /// ring and rank symbol too, in world units, so that the ground's own faces do not cut it where
@@ -148,6 +150,38 @@ pub fn flight_3d([x, y, z]: [f32; 3]) -> Vec3 {
 pub fn in_flight_3d(world: Vec3) -> [f32; 3] {
     let [x, y] = in_flight(world);
     [x, y, world.y / MODEL_SCALE]
+}
+
+/// The effects' frame as the rules take it (`opensacred_rules::flight`; `0x5AA330` by
+/// `0x623AD0`): a unit [`flight`]'s across the screen and down it, and [`MODEL_SCALE`] high.
+pub fn fx_frame() -> Frame {
+    let across = flight([1.0, 0.0]);
+    let down = flight([0.0, 1.0]);
+    Frame {
+        across: Spot::new(across.x, across.z),
+        down: Spot::new(down.x, down.z),
+        up: MODEL_SCALE,
+    }
+}
+
+/// The rules' point of the world's point `at`.
+pub fn point(at: Vec3) -> Point {
+    Point::new(spot(at.xz()), at.y)
+}
+
+/// The world's point of the rules' point `point`.
+pub fn from_point(point: Point) -> Vec3 {
+    Vec3::new(point.ground.x, point.height, point.ground.y)
+}
+
+/// The rules' point of the ground of the world's `ground` (its x and z).
+pub fn spot(ground: Vec2) -> Spot {
+    Spot::new(ground.x, ground.y)
+}
+
+/// The world's ground (its x and z) of the rules' point of the ground `spot`.
+pub fn from_spot(spot: Spot) -> Vec2 {
+    Vec2::new(spot.x, spot.y)
 }
 
 /// The world's projection at `zoom` (clamped to the original's range), the [`Untinted`]
@@ -432,5 +466,20 @@ mod tests {
         assert!((area(1.0).y * PIXELS_PER_UNIT - SCREEN_HEIGHT).abs() < 1e-2);
         // Beyond the original's range the zoom stops at its ends.
         assert_eq!(area(3.0), area(2.0));
+    }
+
+    #[test]
+    fn the_rules_frame_and_points_are_the_effects_flights() {
+        let frame = super::fx_frame();
+        for v in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [3.0, -2.0, 5.0]] {
+            let world = super::from_point(frame.world(v));
+            assert!((world - super::flight_3d(v)).length() < 1e-4, "{world}");
+            let back = frame.frame(super::point(world));
+            assert!(back.iter().zip(v).all(|(a, b)| (a - b).abs() < 1e-4), "{back:?}");
+        }
+        let ground = Vec2::new(3.0, -7.0);
+        assert_eq!(super::from_spot(super::spot(ground)), ground);
+        let at = Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(super::from_point(super::point(at)), at);
     }
 }
