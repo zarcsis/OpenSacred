@@ -4936,3 +4936,12 @@ fn the_effect_31_moves_its_whole_value_toward_its_art_at_each_pass() {
     assert_eq!(knockout_pass(&mut none), 0.0);
     assert_eq!((none.whole, none.art), (0, 0));
 }
+
+#[test]
+fn a_scald_reaches_within_fifty_and_the_creatures_size_and_cools_by_the_frames() {
+    assert!(scalds(99.9, 50.0) && !scalds(100.0, 50.0));
+    assert!(scalds(69.9, 20.0) && !scalds(70.0, 20.0));
+    assert!((scald_cooled(SCALD_PERIOD, 0.25) - 0.75).abs() < 1e-6);
+    assert_eq!(scald_cooled(0.1, 0.25), 0.0);
+    assert_eq!(scald_cooled(0.0, 0.25), 0.0);
+}
