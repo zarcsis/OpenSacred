@@ -3,10 +3,6 @@
 
 use super::*;
 
-/// The healing's object's `MAGE_HEALING` as it starts, at its target (`cParticleSystem_healing`,
-/// 784, `0x774330`), besides the cast's `SPELL_HEALING`.
-pub(super) const HEALING_SOUND: u32 = 2020;
-
 /// Carries out each spell that acts.
 #[expect(
     clippy::too_many_arguments,
@@ -903,13 +899,7 @@ pub(super) fn act(
                     info!("spells: the healing gives {health}, to {}", bearer.current);
                 }
                 crate::effects::heal_cures(&mut commands, act.target);
-                // Its object's sound as it starts, at the target it follows, and its sparks
-                // (784, `healings`).
-                sounds.write(crate::sfx::Play {
-                    sound: crate::sfx::Of::Id(HEALING_SOUND),
-                    at: Some(act.target),
-                    rate: (0.5, crate::sfx::Roll::None),
-                });
+                // Its object's sparks and sound (784, `healings`).
                 crate::healings::heal(&mut commands, act.target, true);
             }
             LIGHTNING => {

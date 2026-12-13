@@ -6,6 +6,7 @@
 //! variants, the warm one where it leaves and the cool one where it lands (the FX event `0x5C`'s
 //! `+0x3C`, #3157), a fog trap's of none. Its layer takes the renderer's wind at each frame
 //! (`daynight::Clock::wind`, #3154), which its buoyancy of 0 ± 3 carries its puffs by, both ways.
+//! Each fog sounds [`FOG_SOUND`] as it starts, whoever makes it.
 
 use bevy::camera::visibility::NoFrustumCulling;
 use bevy::prelude::*;
@@ -111,6 +112,9 @@ impl Default for Looks {
 /// The seed of the fogs' `rand()` (**estimate**: any).
 const SEED: usize = 0x364;
 
+/// The fog's sound as its system starts, at its place (`0x7709F0`): `DELF_SCHLACHTENNEBEL`.
+const FOG_SOUND: u32 = 2055;
+
 /// A battle fog of `variant` rising at the place `at` on the ground for `seconds` (`spells`,
 /// `creature_casts`, `ai`).
 pub(crate) fn rise(commands: &mut Commands, at: Vec3, seconds: f32, variant: Variant) {
@@ -124,7 +128,8 @@ pub(crate) fn rise(commands: &mut Commands, at: Vec3, seconds: f32, variant: Var
     ));
 }
 
-/// Makes each fog asked for (`0x7709F0`).
+/// Makes each fog asked for, with its sound ([`FOG_SOUND`]) unless a load resumes it
+/// (`0x7709F0`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources as arguments"
@@ -139,6 +144,7 @@ fn make(
         ResMut<Assets<Effect>>,
         ResMut<Assets<Mesh>>,
     ),
+    mut points: MessageWriter<crate::sfx::PlayAt>,
 ) {
     for (
         entity,
@@ -167,6 +173,14 @@ fn make(
             })
             .clone();
         commands.entity(entity).despawn();
+        if resumed.is_none() {
+            points.write(crate::sfx::PlayAt {
+                sound: crate::sfx::Of::Id(FOG_SOUND),
+                point: at,
+                rate: (0.5, crate::sfx::Roll::None),
+                factor: 1.0,
+            });
+        }
         let mesh = meshes.add(empty());
         let index = usize::try_from(entity.index_u32()).unwrap_or(0);
         // A loaded fog goes on as it went (#3778).
@@ -282,12 +296,24 @@ impl Plugin for BattleFogsPlugin {
 mod tests {
     use std::time::Duration;
 
-    use bevy::ecs::system::RunSystemOnce;
     use bevy::mesh::VertexAttributeValues;
     use bevy::time::TimeUpdateStrategy;
     use opensacred_rules::particles::Particle;
 
     use super::*;
+
+    /// The sounds played at points, each its id and its point.
+    #[derive(Resource, Default)]
+    struct Heard(Vec<(u32, Vec3)>);
+
+    fn hear(mut points: MessageReader<crate::sfx::PlayAt>, mut heard: ResMut<Heard>) {
+        heard
+            .0
+            .extend(points.read().filter_map(|play| match play.sound {
+                crate::sfx::Of::Id(id) => Some((id, play.point)),
+                crate::sfx::Of::Profile(..) => None,
+            }));
+    }
 
     /// An app that makes and runs the fogs at frames of a tenth of a second, of no texture.
     fn app() -> App {
@@ -301,7 +327,9 @@ mod tests {
             .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
             .init_resource::<crate::models::Anchors>()
             .init_resource::<Looks>()
-            .add_systems(Update, (make, drift).chain());
+            .add_message::<crate::sfx::PlayAt>()
+            .init_resource::<Heard>()
+            .add_systems(Update, (make, drift, hear).chain());
         app
     }
 
@@ -390,6 +418,8 @@ mod tests {
         run_to(&mut app, 0.95);
         let (place, variant, lives) = fog(&mut app).unwrap();
         assert_eq!((place, variant), (at, Variant::Leaves));
+        // Its start sounds once at its place, whoever made it.
+        assert_eq!(app.world().resource::<Heard>().0, [(FOG_SOUND, at)]);
         assert!(lives.len() >= 3, "{lives:?}");
         // None born past its second: at 4 s each has lived three at least.
         run_to(&mut app, 4.0);
@@ -483,8 +513,10 @@ mod tests {
         let kept: Vec<SavedLook> = ron::from_str(&text).unwrap();
         let mut app = app();
         again(app.world_mut(), kept);
+        app.update();
+        // Its start not run again, it sounds not.
+        assert!(app.world().resource::<Heard>().0.is_empty());
         let world = app.world_mut();
-        world.run_system_once(make).unwrap();
         let made: Vec<(Vec3, f32, Variant, System, Rng)> = world
             .query::<(&Fog, &Transform)>()
             .iter(world)

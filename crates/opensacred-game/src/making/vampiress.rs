@@ -285,7 +285,6 @@ pub(super) fn raise(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         commands,
         experience,
         corpses,
-        points,
         ..
     } = around;
     let Parts {
@@ -316,14 +315,8 @@ pub(super) fn raise(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if let Some(record) = record
         && let Ok((corpse, _)) = corpses.get(playing.target)
     {
-        // Its object 866 at the corpse (`0x51127E`): its `VAMP_PENTA` as it starts
-        // (`0x79E5D0`), and its pentagram under it (`vamp_sights`).
-        points.write(crate::sfx::PlayAt {
-            sound: crate::sfx::Of::Id(RAISE_SOUND),
-            point: corpse.translation(),
-            rate: (0.5, crate::sfx::Roll::None),
-            factor: 1.0,
-        });
+        // Its object 866 at the corpse (`0x51127E`): its pentagram under it, with its sound
+        // (`vamp_sights`).
         crate::vamp_sights::raise(commands, playing.target, corpse.translation());
         crate::followers::raise(
             commands,

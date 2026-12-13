@@ -7,7 +7,8 @@
 //! on the ground, laid over and glowing red, turning against each other. Both untinted by the
 //! night and drawn at their creature's place in the order, each quad at its own depth from its
 //! root, as the original draws the system after the creature it follows (`fx::Orders::borne_by`,
-//! #3458) (`opensacred_rules::particles::{Domination, Raising}`).
+//! #3458) (`opensacred_rules::particles::{Domination, Raising}`). A raising sounds
+//! [`RAISE_SOUND`] as it starts, whoever raises.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -158,6 +159,9 @@ pub(crate) fn dominate(commands: &mut Commands, target: Entity, seconds: f32) {
     ));
 }
 
+/// The raising's object's sound as it starts, at its place (866, `0x79E5D0`): `VAMP_PENTA`.
+const RAISE_SOUND: u32 = 2082;
+
 /// Starts the raising's pentagram under `target`, a corpse lying at `place` (`0x51127E`, the event
 /// `0x5A`): the corpse itself rises (`followers::raise`), and the pentagram follows it at its root
 /// while it is there, else stays at its last place, before a creature standing on it.
@@ -169,7 +173,8 @@ pub(crate) fn raise(commands: &mut Commands, target: Entity, place: Vec3) {
 }
 
 /// Gives each new sight its look at its creature, its meshes and its materials (`0x79D480`,
-/// `0x79DBF0`; `0x79E180`, `0x79E5D0`), and the ring its light.
+/// `0x79DBF0`; `0x79E180`, `0x79E5D0`), the ring its light, and a raising its sound
+/// ([`RAISE_SOUND`]) unless a load resumes it.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -184,7 +189,11 @@ fn make(
     )>,
     (places, sizes): (Query<&GlobalTransform>, Query<&crate::arrows::Size>),
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
-    (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
+    (mut effects, mut meshes, mut points): (
+        ResMut<Assets<Effect>>,
+        ResMut<Assets<Mesh>>,
+        MessageWriter<crate::sfx::PlayAt>,
+    ),
 ) {
     for (entity, unmade, ring, raising) in &unmade {
         let at = match *unmade {
@@ -288,6 +297,14 @@ fn make(
                 });
             }
             Unmade::Raising { target, .. } => {
+                if raising.is_none() {
+                    points.write(crate::sfx::PlayAt {
+                        sound: crate::sfx::Of::Id(RAISE_SOUND),
+                        point: at,
+                        rate: (0.5, crate::sfx::Roll::None),
+                        factor: 1.0,
+                    });
+                }
                 commands.entity(entity).insert(Pentagram {
                     target,
                     look: raising.map_or_else(Raising::default, |crate::fx::Resumes(look)| *look),
@@ -486,7 +503,6 @@ impl Plugin for VampSightsPlugin {
 mod tests {
     use std::time::Duration;
 
-    use bevy::ecs::system::RunSystemOnce;
     use bevy::mesh::VertexAttributeValues;
     use bevy::time::TimeUpdateStrategy;
 
@@ -504,8 +520,21 @@ mod tests {
             .init_resource::<Assets<bevy::render::storage::ShaderBuffer>>()
             .init_resource::<crate::models::Anchors>()
             .init_resource::<Looks>()
+            .add_message::<crate::sfx::PlayAt>()
             .add_systems(Update, (make, ring_on, pentagram_on).chain());
         app
+    }
+
+    /// The ids of the sounds played at points that `app`'s last update wrote.
+    fn heard(app: &App) -> Vec<(u32, Vec3)> {
+        app.world()
+            .resource::<Messages<crate::sfx::PlayAt>>()
+            .iter_current_update_messages()
+            .filter_map(|play| match play.sound {
+                crate::sfx::Of::Id(id) => Some((id, play.point)),
+                crate::sfx::Of::Profile(..) => None,
+            })
+            .collect()
     }
 
     /// The quads of the mesh `mesh`, each its corners and their colours, the one quad of no size
@@ -683,6 +712,9 @@ mod tests {
             .id();
         raise(&mut app.world_mut().commands(), corpse, Vec3::ZERO);
         app.world_mut().flush();
+        // Its start sounds once at its place, whoever raised (`0x79E5D0`).
+        app.update();
+        assert_eq!(heard(&app), [(RAISE_SOUND, lay)]);
         let pentagram = |app: &mut App| {
             let world = app.world_mut();
             world
@@ -766,8 +798,10 @@ mod tests {
                 },
             ],
         );
+        app.update();
+        // Its start not run again, it sounds not.
+        assert!(heard(&app).is_empty());
         let world = app.world_mut();
-        world.run_system_once(make).unwrap();
         let rings: Vec<(Entity, Domination, Vec3)> = world
             .query::<(&Ring, &Transform)>()
             .iter(world)

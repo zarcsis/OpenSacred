@@ -62,8 +62,6 @@ const HAND_BONE: &str = "Bip01 R Hand";
 /// The domination's object's loop (857, `cParticleSystem` at `0x79DBF0`'s start):
 /// `VAMP_BEHERRSCHUNG_LOOP`.
 const DOMINATION_LOOP: u32 = 2075;
-/// The raising's object's sound as it starts (866, `0x79E5D0`): `VAMP_PENTA`.
-const RAISE_SOUND: u32 = 2082;
 /// The soulcatcher's object's loop (869 `FX_SOULCATCHER`, `0x76AA40`).
 pub(crate) const SOULCATCHER_LOOP: u32 = 2068;
 /// The Dark Elf's testosterone and adrenaline, whose two objects 864 (`dark_sm_hit`) loop
