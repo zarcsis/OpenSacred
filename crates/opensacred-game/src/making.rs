@@ -1,10 +1,12 @@
 //! The hero makes its combat arts (#509; docs/re/arts.md, "An art in a strike", "The arts'
 //! clips"): a right click on a hostile creature makes the selected art on it, as the original's
 //! does ([`aiming`]), and the console's `arts make` on the nearest; the order and the art in play
-//! ([`Making`], [`Playing`]), carried out by its style ([`styles`]), what the hero may make and
-//! with which clips ([`choosing`]), the hurled blades ([`blade_strikes`]), the jumps' flights and
-//! the knockbacks ([`flights`]), and the point of a model's bone ([`bones`]), which the effects'
-//! modules read; [`MakingPlugin`] orders their systems.
+//! ([`Making`], [`Playing`]), carried out by its style ([`styles`]: the order [`order`], and the
+//! styles' functions by their kinds, [`magic`], [`vampiress`], [`kicks`], [`strikes`], [`guns`],
+//! [`leaps`], [`boons`]), what the hero may make and with which clips ([`choosing`]), the hurled
+//! blades ([`blade_strikes`]), the jumps' flights and the knockbacks ([`flights`]), and the point
+//! of a model's bone ([`bones`]), which the effects' modules read; [`MakingPlugin`] orders their
+//! systems.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -31,9 +33,17 @@ use crate::spawning::Rng;
 mod aiming;
 mod blade_strikes;
 mod bones;
+mod boons;
 mod choosing;
 mod flights;
+mod guns;
+mod kicks;
+mod leaps;
+mod magic;
+mod order;
+mod strikes;
 mod styles;
+mod vampiress;
 
 pub(crate) use aiming::*;
 pub use blade_strikes::*;
