@@ -2,11 +2,11 @@
 //! two `cParticleSystem_forceofhell` (1173) at its bearer, one a hand, each along the blade that
 //! hand holds, between its bones `weapon_fx01` and `weapon_fx02`, for the spell's seconds: a chain
 //! of soft orange beads every 2 units along it (`0x40DA80`) and tiny orange sparks raining from
-//! random points along its sweep, falling, fading over 0.85 s, riding with the bearer; added by
-//! their alpha, untinted by the night, drawn at the bearer's place in the order, each quad at its
-//! own depth from its root, as the original draws the system after the creature it follows
-//! (`fx::Orders::borne_by`, #3458) (`opensacred_rules::particles::ForceOfHell`). A hand that
-//! holds nothing shows none; an item
+//! random points along its sweep, falling, fading over 0.85 s, riding with the bearer, the beads
+//! until its last spark dies; added by their alpha, untinted by the night, drawn at the bearer's
+//! place in the order, each quad at its own depth from its root, as the original draws the system
+//! after the creature it follows (`fx::Orders::borne_by`, #3458)
+//! (`opensacred_rules::particles::ForceOfHell`). A hand that holds nothing shows none; an item
 //! without either bone takes its root for it (`0x5B6840`, #3168). At the top detail each spark
 //! draws its trail back along its way (`ForceOfHell::trail`, `0x7C4000`, #3168).
 
@@ -261,7 +261,7 @@ fn run(
             }
         }
         let mut line = Quads::default();
-        if let Some([a, b]) = points.filter(|_| blade.look.lit()) {
+        if let Some([a, b]) = points {
             let [r, g, bl] = FORCE_COLOUR;
             for bead in FORCE_LINE.points(a, b) {
                 line.push(
