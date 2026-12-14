@@ -248,7 +248,9 @@ fn read(mut commands: Commands, data: Option<Res<Data>>) {
 /// art's strike gives it (`fight::KnockMarks`, #3673), at the bone of its part ([`BloodPart`]),
 /// the sixth none, and none once its head has spurted ([`Bled`] of the head, `+0xB0` bit `0x20`,
 /// `0x4E8823`). A hero's rise clears none of `+0xB0`'s bits, so that its later fountains spurt
-/// from its part's bone and its later puddles lie under it (`bodies`).
+/// from its part's bone and its later puddles lie under it (`bodies`). Where its model lacks that
+/// bone, its sound plays and none shows, as the original's lies at the world's origin
+/// (docs/re/effects.md, "The blood fountain").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -327,25 +329,26 @@ fn spurt(
         else {
             continue;
         };
-        let Some(bone) = crate::making::bone_entity(entity, &[name], &children, (&bones, &worn))
-        else {
-            continue;
-        };
         debug!("blood fountains: {entity}, a {creature} of the set {set}, bleeds from its {name}");
         commands.entity(entity).insert(Bled(name));
-        commands.spawn((
-            Fountain {
-                fountain: BloodFountain::new(set),
-                creature: entity,
-                bone_name: name,
-                bone,
-                last: None,
-                mesh: meshes.add(empty()),
-            },
-            Transform::from_translation(at.translation()),
-            Visibility::default(),
-            DespawnOnExit(AppState::InGame),
-        ));
+        match crate::making::bone_entity(entity, &[name], &children, (&bones, &worn)) {
+            Some(bone) => {
+                commands.spawn((
+                    Fountain {
+                        fountain: BloodFountain::new(set),
+                        creature: entity,
+                        bone_name: name,
+                        bone,
+                        last: None,
+                        mesh: meshes.add(empty()),
+                    },
+                    Transform::from_translation(at.translation()),
+                    Visibility::default(),
+                    DespawnOnExit(AppState::InGame),
+                ));
+            }
+            None => debug!("blood fountains: {entity} has no {name}; its fountain shows nothing"),
+        }
         sounds.write(Play {
             sound: Of::Id(particles::blood_sound(&mut dice.0)),
             at: Some(entity),
@@ -357,9 +360,9 @@ fn spurt(
 /// Starts the fountains of the part 100 that the strikes call, with the violence on
 /// (`0x4E8C54`–`0x4E8CFA`): each at the creature's place, at a bone of the bones' table's first 45
 /// rolled anew (`rand() % 45`), in its gib set's colour, with no test of who bleeds; none once the
-/// creature's head has spurted ([`Bled`] of the head, `+0xB0` bit `0x20`), and none where its
-/// model lacks the bone rolled, where the original's lies at the world's origin, far from every
-/// sector, and shows nothing (docs/re/effects.md, "The blood fountain").
+/// creature's head has spurted ([`Bled`] of the head, `+0xB0` bit `0x20`). Where its model
+/// lacks the bone rolled, its sound plays and none shows, as the original's lies at the world's
+/// origin, far from every sector (docs/re/effects.md, "The blood fountain").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -408,28 +411,31 @@ fn spurt_hits(
             else {
                 continue;
             };
-            let Some(bone) =
-                crate::making::bone_entity(creature, names, &children, (&bones, &worn))
-            else {
-                continue;
-            };
             debug!(
                 "blood fountains: {creature} spurts at a hit from its {}",
                 names[0]
             );
-            commands.spawn((
-                Fountain {
-                    fountain: BloodFountain::new(set),
-                    creature,
-                    bone_name: names[0],
-                    bone,
-                    last: None,
-                    mesh: meshes.add(empty()),
-                },
-                Transform::from_translation(at.translation()),
-                Visibility::default(),
-                DespawnOnExit(AppState::InGame),
-            ));
+            match crate::making::bone_entity(creature, names, &children, (&bones, &worn)) {
+                Some(bone) => {
+                    commands.spawn((
+                        Fountain {
+                            fountain: BloodFountain::new(set),
+                            creature,
+                            bone_name: names[0],
+                            bone,
+                            last: None,
+                            mesh: meshes.add(empty()),
+                        },
+                        Transform::from_translation(at.translation()),
+                        Visibility::default(),
+                        DespawnOnExit(AppState::InGame),
+                    ));
+                }
+                None => debug!(
+                    "blood fountains: {creature} has no {}; its fountain shows nothing",
+                    names[0]
+                ),
+            }
             sounds.write(Play {
                 sound: Of::Id(particles::blood_sound(&mut dice.0)),
                 at: Some(creature),
@@ -677,6 +683,28 @@ mod tests {
     }
 
     #[test]
+    fn a_death_on_a_bone_missing_shows_no_fountain_and_plays_its_sound() {
+        // The start plays its sound at the object (`0x77C04E`) and asks no bone, which the draw
+        // alone looks up (`0x5B6730`); the maker sets its part's bit of `+0xB0` all the same.
+        let mut world = world();
+        let creature = world
+            .spawn((
+                crate::ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [70.0, 180.0], KIND),
+                GlobalTransform::default(),
+                BloodPart(1),
+            ))
+            .id();
+        assert_eq!(deaths(&mut world, creature, 100), [] as [&str; 0]);
+        let played: Vec<_> = world.resource_mut::<Messages<Play>>().drain().collect();
+        assert!(!played.is_empty());
+        assert!(played.iter().all(|play| play.at == Some(creature)));
+        assert_eq!(
+            world.get::<Bled>(creature).map(|bled| bled.0),
+            Some(particles::BLOOD_BONES[1])
+        );
+    }
+
+    #[test]
     fn a_creature_of_the_sixth_part_never_spurts() {
         let mut world = world();
         let creature = bleeder(&mut world);
@@ -860,16 +888,18 @@ mod tests {
     fn a_hit_spurts_none_without_the_violence_once_the_head_spurted_or_on_a_bone_missing() {
         // `0x4E87E0`: nothing unless `VIOLENCE` is 1, nothing once `+0xB0` has `0x20`; and where
         // the model lacks the bone rolled the original's system lies at the world's origin and
-        // shows nothing (`0x5A9C66`, `0x5A9F42`).
+        // shows nothing (`0x5A9C66`, `0x5A9F42`), its sound played all the same (`0x77C04E`).
         let mut world = world();
         let creature = struck(&mut world, KIND, Vec3::ZERO, &crate::beams::BONES);
         world.resource_mut::<Settings>().gameplay.violence = false;
-        assert!(hit(&mut world, creature, 5).0.is_empty());
+        let (fountains, sounds) = hit(&mut world, creature, 5);
+        assert!(fountains.is_empty() && sounds.is_empty());
         world.resource_mut::<Settings>().gameplay.violence = true;
         world
             .entity_mut(creature)
             .insert(Bled(particles::BLOOD_BONES[0]));
-        assert!(hit(&mut world, creature, 5).0.is_empty());
+        let (fountains, sounds) = hit(&mut world, creature, 5);
+        assert!(fountains.is_empty() && sounds.is_empty());
         // Another bone that spurted at a death stops nothing.
         world
             .entity_mut(creature)
@@ -877,12 +907,13 @@ mod tests {
         assert_eq!(hit(&mut world, creature, 5).0.len(), 5);
         // A model of one bone of the 45 spurts from it alone, at its rolls of it.
         let lone = struck(&mut world, KIND, Vec3::ZERO, &[PARTICLE_BONE]);
-        let (fountains, _) = hit(&mut world, lone, 255);
+        let (fountains, sounds) = hit(&mut world, lone, 255);
         assert!(
             !fountains.is_empty() && fountains.len() < 50,
             "{}",
             fountains.len()
         );
+        assert_eq!(sounds.len(), 255);
         assert!(fountains.iter().all(|&(_, bone, ..)| bone == PARTICLE_BONE));
     }
 }
