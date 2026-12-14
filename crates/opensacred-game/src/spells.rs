@@ -32,7 +32,9 @@ use bevy::prelude::*;
 use opensacred_rules::arts::bolt_damages;
 use opensacred_rules::fight::Effect;
 use opensacred_rules::flight;
-use opensacred_rules::particles::{ChainBolt, Regen, StrikeKind};
+use opensacred_rules::particles::{
+    CHAIN_LEAP_SEGMENTS, CHAIN_SEGMENTS, ChainBolt, Regen, StrikeKind,
+};
 use opensacred_rules::spells::{
     self, BEAT, BORNE, CONVERSION, CRUSADERS_STRENGTH, FIRE_SKIN, FIREBALL, HEALING, HOLY_SHIELD,
     IRRITATION, LIGHTNING, QUICKENING, REIKI, SHIELD_TIME, SHIELD_WALL, SPRING, STONE_SKIN,
