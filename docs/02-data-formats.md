@@ -421,6 +421,7 @@ In short: the format is solved, **the runtime has been solved by nobody**. open-
     V is not flipped: in Blender the textures sit as in the game.
     682 texture materials stay without an image: names that are not in `texture.pak` and have no embedded image, mostly equipment, which the game textures by the index of `Items.pak +0x08` (community-reported).
   - Materials: a texture material is a glTF `baseColorTexture`, a color material a `baseColorFactor`, both with metallic 0 and roughness 1 for now.
+    No `alphaMode` is written, so that a glTF reader takes every material as `OPAQUE`: the texels' alpha stays in the texture, and the game chooses its alpha test or its blending by the draw, as the original does (docs/re/drawing.md, "The models").
     A color set (only `EDLST_RUND_GESCHL_KLEIN.GRN` has one that is not white) becomes `COLOR_0`; constant white colors are left out.
   - Where glTF cannot hold the original (`docs/decisions/`): zero normals take their triangle's normal (2,476 corners); vertices with more than 4 influences keep the largest 4, renormalized (60 vertices); meshes drawn only with unnamed color materials, helper geometry, are left out (179).
   - Verification: glTF-Validator 2.0.0-dev.3.10 finds no error and no warning in all 4,993 files (infos: empty leaf nodes, external URIs, unused objects, two images with non-power-of-two sizes).
