@@ -257,21 +257,35 @@ pub(crate) fn step_point(
     crate::making::bone(walker, &[bone], children, (bones, worn)).map(|at| at.with_y(place.y))
 }
 
-/// The moments of the indices `passing` of `walker`, which stands at `place`, that make a step,
-/// each with its point ([`step_point`]): none whose bone its model lacks, or whose model is not
-/// loaded, which makes no sound, no footprint, no fire and no jolt (`0x44CA30` at `0x59849B`,
-/// `0x598588`, `0x59865D`, `0x598704`).
+/// The types whose feet's moments step without their bones, and those whose right foot's does
+/// (docs/re/sound.md, "The other creatures' footsteps").
+const BONELESS_FEET: [u32; 2] = [55, 56];
+const BONELESS_RIGHT_FOOT: [u32; 4] = [71, 75, 99, 109];
+
+/// The moments of the indices `passing` of `walker`, of the type `kind`, which stands at `place`,
+/// that make a step, each with its point where its model has the bone ([`step_point`]).
+/// A foot's moment of a walker `winged` (aloft, or the Daemon in 1094's form) plays its wings
+/// with no bone asked (`0x5984F7`, `0x5985D4`), and those of [`BONELESS_FEET`] and the right
+/// foot's of [`BONELESS_RIGHT_FOOT`] step without it; any other whose bone its model lacks, or
+/// whose model is not loaded, makes no step at all: no sound, no footprint, no fire and no jolt
+/// (`0x44CA30` at `0x59849B`, `0x598588`, `0x59865D`, `0x598704`).
 pub(crate) fn steps_made(
     walker: Entity,
-    place: Vec3,
+    (place, kind, winged): (Vec3, u32, bool),
     passing: impl IntoIterator<Item = usize>,
     children: &Query<&Children>,
     (bones, worn): (&Query<(&Name, &GlobalTransform)>, &crate::making::Worn),
-) -> Vec<(usize, Vec3)> {
+) -> Vec<(usize, Option<Vec3>)> {
     passing
         .into_iter()
         .filter_map(|index| {
-            step_point(walker, place, index, children, (bones, worn)).map(|point| (index, point))
+            let point = step_point(walker, place, index, children, (bones, worn));
+            let foot = index < 2;
+            let boneless = foot
+                && (winged
+                    || BONELESS_FEET.contains(&kind)
+                    || (index == 0 && BONELESS_RIGHT_FOOT.contains(&kind)));
+            (point.is_some() || boneless).then_some((index, point))
         })
         .collect()
 }
@@ -409,7 +423,14 @@ fn step(
             })
             .map(|(index, _)| index);
         let place = at.translation();
-        for (_, point) in steps_made(entity, place, passing, &children, (&bones, &worn)) {
+        let made = steps_made(
+            entity,
+            (place, kind, aloft),
+            passing,
+            &children,
+            (&bones, &worn),
+        );
+        for (_, point) in made {
             if kind == BIG_DEMON
                 && let Some(weather) = weather.as_mut()
             {
@@ -418,7 +439,10 @@ fn step(
             // A small fire at the step of a Big Demon that no sector's `Enter` made (`+0x14` bit
             // `0x80000000`, `0x5FE4B0`), the demon its caster (`0x639492`–`0x639532`, #3028): at
             // its stepping foot's point, its object at the demon's place.
-            if kind == BIG_DEMON && !mind.thinks.enter {
+            if kind == BIG_DEMON
+                && !mind.thinks.enter
+                && let Some(point) = point
+            {
                 fires.write(crate::fx::SmallFire {
                     at: point,
                     object: Some(place),
@@ -536,8 +560,9 @@ mod tests {
     #[test]
     fn a_moment_whose_bone_the_model_lacks_makes_no_step() {
         // docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)", "A
-        // model without the bone": a model of the right foot alone steps at its moment alone,
-        // and one not loaded, of no bones yet, at none.
+        // model without the bone", and docs/re/sound.md, "The other creatures' footsteps": a
+        // model of the right foot alone steps at its moment alone, and one not loaded, of no
+        // bones yet, at none, but for its feet's wings aloft and the types that step without.
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
         let place = Vec3::new(100.0, 7.0, 200.0);
@@ -557,14 +582,31 @@ mod tests {
                 move |children: Query<&Children>,
                       bones: Query<(&Name, &GlobalTransform)>,
                       worn: crate::making::Worn| {
-                    [one_foot, loading].map(|walker| {
-                        steps_made(walker, place, [0, 1, 2, 3], &children, (&bones, &worn))
-                    })
+                    let made = |walker, kind, winged| {
+                        steps_made(
+                            walker,
+                            (place, kind, winged),
+                            [0, 1, 2, 3],
+                            &children,
+                            (&bones, &worn),
+                        )
+                    };
+                    [
+                        made(one_foot, 76, false),
+                        made(loading, 76, false),
+                        made(loading, 76, true),
+                        made(loading, 55, false),
+                        made(loading, 71, false),
+                    ]
                 },
             )
             .expect("the steps are made");
-        assert_eq!(made[0], [(0, Vec3::new(110.0, 7.0, 195.0))]);
+        assert_eq!(made[0], [(0, Some(Vec3::new(110.0, 7.0, 195.0)))]);
         assert!(made[1].is_empty());
+        // The feet alone, with no point: the hands ask their bones whatever the type.
+        assert_eq!(made[2], [(0, None), (1, None)]);
+        assert_eq!(made[3], [(0, None), (1, None)]);
+        assert_eq!(made[4], [(0, None)]);
     }
 
     #[test]

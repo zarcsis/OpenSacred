@@ -312,11 +312,14 @@ pub fn step(
         _ => Vec::new(),
     };
     footsteps.last = Some((node, now));
-    let made = crate::steps::steps_made(hero, at, passing, &children, (&bones, &worn));
+    // The heroes' types step by their bones, in 1094's form with the wings.
+    let made = crate::steps::steps_made(hero, (at, 0, formed), passing, &children, (&bones, &worn));
     // Each step's moment on the ground, a sound or not.
     if !formed {
         for &(_, point) in &made {
-            steps.write(HeroStep { at, point });
+            if let Some(point) = point {
+                steps.write(HeroStep { at, point });
+            }
         }
     }
     // Nothing to play, or no footstep at the lowest sound quality (`0x68EBBF`).
