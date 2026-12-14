@@ -214,6 +214,13 @@ fn show(
     }
 }
 
+/// The skull model's turn by its heading `heading` in the world: by its heading in the flights'
+/// frame, the system's own, which its homing flight takes to the world ([`iso::in_flight`];
+/// docs/re/effects.md, "The flying skull").
+fn turned(heading: Vec3) -> Quat {
+    iso::model_turn(skull_turn(iso::in_flight(heading)))
+}
+
 /// Runs each skull's look a frame on (`0x7A5F40`, `0x7A6040`): its model at its wobbling point,
 /// turned to its heading, while it flies, and its trail; it goes with its last glow.
 fn fly(
@@ -250,8 +257,7 @@ fn fly(
                 if let Ok(mut at) = transforms.get_mut(model) {
                     at.translation = look.place + world(wobble);
                     if let Some(heading) = heading {
-                        let [x, y, _] = models(heading);
-                        at.rotation = iso::model_turn(skull_turn([x, y]));
+                        at.rotation = turned(heading);
                     }
                 }
             }
@@ -298,5 +304,20 @@ impl Plugin for FlyingSkullsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_skull_turns_by_its_heading_in_the_flights_frame() {
+        // docs/re/effects.md, "The flying skull": `atan2(−y, x) + π/2` of its heading in the
+        // system's frame, which its flight takes to the world foreshortened by the camera's tilt.
+        let heading = iso::flight([1.0, 1.0]).normalize();
+        let want = iso::model_turn(skull_turn([1.0, 1.0]));
+        let off = turned(heading).angle_between(want);
+        assert!(off < 0.1_f32.to_radians(), "{off}");
     }
 }
