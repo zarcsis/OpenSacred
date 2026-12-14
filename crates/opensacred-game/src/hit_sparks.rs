@@ -11,7 +11,7 @@
 //! its target's (`particles::sparks_lit_at_struck`). A hero's flight that a
 //! cell stops bursts the Dark Elf's at the hero's own neck, whatever the class (`making::leap`,
 //! #3203). The Gladiator's hurled weapon 1013 bursts the Dark Elf's at the
-//! creature it strikes (`hurled`, `0x44E570`), and the Wood Elf's explosive arrow 1004 the Wood
+//! creature it strikes, its light there (`hurled`, `0x44E56A`), and the Wood Elf's explosive arrow 1004 the Wood
 //! Elf's at a creature its strike leaves alive, once the strike is resolved (`arrows`,
 //! `opensacred_rules::particles::sparks_if_alive`, `0x5BC958`), its light at that creature, the
 //! object's caster (#3129); a creature that its strike leaves dead takes them too where it rises
@@ -26,7 +26,7 @@
 //! `dark_sights`' (#2923), the Vampiress's 1030, 1031 and 1033 `bite_sights`' (#3062).
 //! 843's 1003, a burst with the screen's quake, is not made: no hero reaches its maker
 //! (docs/re/effects.md, "The hit sparks"). A horse's trample sends the
-//! awe's at each creature it knocks and at the horse (`trample`), and a riding creature's strike in passing and a flyer's swoop the same at
+//! awe's at each creature it knocks and at the horse, the light at each (`trample`), and a riding creature's strike in passing and a flyer's swoop the same at
 //! their target, their light there (`ai`, #4104). Each guarding bat that a strike at the
 //! Vampiress passes through bursts her class's at its root (`0x54E350`, [`Guarded`], #4130).
 
@@ -46,9 +46,23 @@ use crate::game::AppState;
 /// `hurled` the hurled weapon's and `arrows` the explosive arrow's.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Spark {
+    /// The art whose sparks burst (`particles::sparks_of`).
     pub art: u16,
+    /// The striker, under whom its light lies but for the Dark Elf's kick
+    /// (`particles::sparks_lit_at_struck`).
     pub by: Entity,
+    /// The creature struck.
     pub on: Entity,
+}
+
+impl Spark {
+    /// The strike of the art `art` at `on` whose object is made at the creature struck, so that
+    /// its light lies under it: the hurled weapon's (`0x44E56A`), a trample's at a creature it
+    /// knocks (`0x5975E2`) and a rider's passing strike's (`0x4E28A4`; docs/re/effects.md, "The
+    /// hit sparks").
+    pub fn at_struck(art: u16, on: Entity) -> Self {
+        Self { art, by: on, on }
+    }
 }
 
 /// A guarding bat of the Vampiress that the guard of a strike at her passes through
@@ -399,6 +413,23 @@ mod tests {
         let mut lamps = app.world_mut().query::<(&Lamp, &Transform)>();
         let (_, lamp) = lamps.single(app.world()).unwrap();
         assert_eq!(lamp.translation, Vec3::new(3.0, 0.0, 5.0));
+    }
+
+    #[test]
+    fn a_strike_made_at_the_creature_struck_lights_under_it_however_far_its_striker() {
+        let mut app = app();
+        let on = creature(&mut app, 50);
+        let at = Vec3::new(300.0, 40.0, 0.0);
+        app.world_mut().entity_mut(on).insert((
+            Transform::from_translation(at),
+            GlobalTransform::from_translation(at),
+        ));
+        // The hurled weapon's 1013, its thrower 300 away at the origin.
+        app.world_mut().write_message(Spark::at_struck(1013, on));
+        app.update();
+        let mut lamps = app.world_mut().query::<(&Lamp, &Transform)>();
+        let (_, lamp) = lamps.single(app.world()).unwrap();
+        assert_eq!(lamp.translation, Vec3::new(300.0, 0.0, 0.0));
     }
 
     #[test]
