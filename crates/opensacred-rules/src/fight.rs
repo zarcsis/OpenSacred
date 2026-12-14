@@ -6171,7 +6171,7 @@ pub fn scaled(total: f32, factor: f32) -> f32 {
 /// The survival counter as the creatures' levels take it (the per cent `x` that `0x47D2C3`,
 /// `0x48468C` and `0x5510C5` give `0x552230`): its whole minutes, and the part of the local
 /// hero's sets (`set_bonuses::Stats::played_part`, M12).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Played {
     pub minutes: u32,
     pub sets: u32,

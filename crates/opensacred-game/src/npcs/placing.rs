@@ -47,6 +47,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         size: kind.size,
         made: (true, false),
         started: false,
+        region: None,
         ended: false,
         dialogue: false,
         trades: 0,
@@ -417,6 +418,7 @@ pub(super) fn place_index(
     if npcs.taken.contains(&index) || npcs.removed.contains(&index) {
         return;
     }
+    let (hero, time) = npcs.made_by(index, (hero, time));
     // A `CreateNPC` of the operand `54` armed once, by the rules of the `Enter` that ran last as
     // it ran; a crossbow its model cannot shoot another weapon (#3072); the weapons and the shield
     // that it takes anew chosen at the items' level that `sdk_CREATENPC` passes, which no type
@@ -509,11 +511,10 @@ pub(super) fn place_index(
         Again::Anew
     };
     // Made anew, the level its record makes it at: the start's creature's as the game starts,
-    // with the hero of its first level and its survival counter at 0; a sector's or a region's
-    // function's as its sector comes in, the function having run at the load
-    // (docs/decisions/netscript.md, "Sectors' and regions' functions run at the load").
-    // Not followed (#5148): a region `Init`'s creature takes its level as the original's region
-    // first comes near; here as its own sector comes in.
+    // with the hero of its first level and its survival counter at 0; a sector's function's as
+    // its sector comes in, and a region's `Init`'s as its region first came near (above), the
+    // function having run at the load (docs/decisions/netscript.md, "Sectors' and regions'
+    // functions run at the load").
     let made_at = matches!(again, Again::Anew).then(|| {
         if placement.started {
             npcs.scripted_level(placement, fight::HERO_LEVEL, fight::Played::default())
@@ -737,6 +738,32 @@ pub(super) fn spread_cell(
     }))
 }
 
+impl Npcs {
+    /// Notes the region of each sector that comes in, of the areas `areas`, that comes near for
+    /// the first time, with the hero's level and survival counter `now`: the original runs the
+    /// region's `Init` then, before any sector's `Enter` (`0x492880`; docs/re/spawning.md, "The
+    /// sectors' functions").
+    pub(super) fn come_near(
+        &mut self,
+        areas: impl IntoIterator<Item = u8>,
+        now: (u32, fight::Played),
+    ) {
+        for area in areas {
+            self.near.entry(quests::region(area)).or_insert(now);
+        }
+    }
+
+    /// The hero's level and survival counter by which the placement `index` is made: a region
+    /// `Init`'s by those its region came near with ([`Self::come_near`]), its `Init` having run
+    /// then, else `now`.
+    pub(super) fn made_by(&self, index: usize, now: (u32, fight::Played)) -> (u32, fight::Played) {
+        self.placements[index]
+            .region
+            .and_then(|region| self.near.get(&region).copied())
+            .unwrap_or(now)
+    }
+}
+
 /// Places the NPCs of every sector that came in, as entities of that sector, and marks the cells
 /// that its objects take.
 #[expect(
@@ -805,6 +832,12 @@ pub fn place(
         );
     }
     let loaded: Vec<(u32, u32)> = streamer.sectors().collect();
+    let coming: Vec<u8> = loaded
+        .iter()
+        .filter(|at| !npcs.spawned.contains(at))
+        .map(|&at| streamer.area(at).unwrap_or(0))
+        .collect();
+    npcs.come_near(coming, (hero, time));
     for &at in &loaded {
         if npcs.spawned.contains(&at) {
             continue;
@@ -1135,5 +1168,47 @@ pub(super) fn swimmers(
         // Not kept as it goes, lacking the fills' mark (`+0x2B8` bit `0x80`): made again at the
         // next coming in where none comes back.
         streamer.adopt(commands, at, entity);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_region_inits_creature_takes_the_heros_level_as_its_region_first_came_near() {
+        // docs/re/spawning.md, "The sectors' functions": a region's `Init` runs once, as the
+        // first sector of one of its areas comes into the 3 × 3; the areas 15 to 18 make the
+        // region 24, the area 10 the region 6.
+        let mut npcs = super::super::tests::bare_npcs();
+        let played = |minutes| fight::Played { minutes, sets: 0 };
+        let of = |region| Placement {
+            region,
+            ..Placement::default()
+        };
+        npcs.placements = vec![of(Some(24)), of(Some(6)), of(None)];
+        npcs.come_near([15, 0], (3, played(10)));
+        // The region 24 near at the level 3; a later area of it changes nothing.
+        npcs.come_near([16, 10], (7, played(40)));
+        let now = (12, played(90));
+        assert_eq!(npcs.made_by(0, now), (3, played(10)));
+        assert_eq!(npcs.made_by(1, now), (7, played(40)));
+        // Another function's placement by the hero now.
+        assert_eq!(npcs.made_by(2, now), now);
+        // A region not near yet, as in a save that kept none: by the hero now.
+        npcs.placements.push(of(Some(51)));
+        assert_eq!(npcs.made_by(3, now), now);
+        // A save keeps them.
+        let saved = npcs.saved();
+        let mut loaded = super::super::tests::bare_npcs();
+        loaded.placements = npcs.placements.clone();
+        loaded.resume(saved, |_| None);
+        assert_eq!(loaded.made_by(0, now), (3, played(10)));
+        // An older save keeps none.
+        let older: Saved = ron::from_str(
+            "(records: [], opened: [], marked: [], locked: [], taken: [], emptied: [], laid: {})",
+        )
+        .unwrap();
+        assert!(older.near.is_empty());
     }
 }

@@ -317,6 +317,10 @@ struct Placement {
     /// Whether the start made it, its script or a quest it entered rather than a sector's
     /// function: its creature takes its level as the game starts ([`place`]).
     started: bool,
+    /// The region whose `Init` made it, whose creature takes its level by the hero as the region
+    /// first came near ([`Npcs::near`]). Not saved: a load makes it again of its record.
+    #[serde(skip)]
+    region: Option<u16>,
     /// Whether it is an effect of the start's of a type off the persistent list outside the 3 × 3
     /// sectors about its start, which the original makes at once in a sector that no `Enter` has
     /// marked and its tick ends at its first run (`0x5A6210`, [`opensacred_rules::particles::ends_at_start`], #3049): never
@@ -468,6 +472,10 @@ pub struct Npcs {
     /// The placements that the play's records made, which live wherever they stand from then on
     /// ([`Self::living_groups`]).
     played: HashSet<usize>,
+    /// The hero's level and survival counter as each region first came near, a sector of it
+    /// coming into the 3 × 3, when the original runs its `Init` (`0x492880`; docs/re/spawning.md,
+    /// "The sectors' functions"); a save keeps them.
+    near: HashMap<u16, (u32, fight::Played)>,
     /// The play's records of the world in the batches that [`script_records`] placed, in order,
     /// which a save keeps and its load places again ([`Self::resume`], #1958).
     records: Vec<Vec<Record>>,

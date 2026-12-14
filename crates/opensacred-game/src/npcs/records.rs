@@ -413,11 +413,17 @@ pub(super) fn sectors(tree: &Tree) -> Sectors {
 /// ([`sector_function`]), or a region's `Init`, `Region<n>Init`, which runs before the first
 /// `Init` of a sector of its region (`0x492880`, `scripts`).
 pub(super) fn of_sectors(name: &str) -> bool {
-    sector_function(name).is_some()
-        || name
-            .strip_prefix("Region")
-            .and_then(|rest| rest.strip_suffix("Init"))
-            .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+    sector_function(name).is_some() || region_init(name).is_some()
+}
+
+/// The region of a region's `Init`, by its name, `Region<n>Init` as the runner makes it
+/// (`Region%dInit`, `0x492880`); `None` for any other function.
+pub(super) fn region_init(name: &str) -> Option<u16> {
+    let digits = name.strip_prefix("Region")?.strip_suffix("Init")?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse().ok()
 }
 
 /// The sector of a function of the sectors', by its name, `Sector<x><yyy>Init` or `…Enter` as the

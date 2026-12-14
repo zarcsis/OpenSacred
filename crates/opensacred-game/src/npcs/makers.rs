@@ -137,14 +137,20 @@ pub struct Saved {
     pub emptied: HashSet<usize>,
     #[serde(serialize_with = "crate::saves::sorted::map")]
     pub laid: HashMap<usize, u32>,
+    /// The hero's level and survival counter as each region first came near ([`Npcs::near`]),
+    /// none in a save that kept none.
+    #[serde(default, serialize_with = "crate::saves::sorted::map")]
+    pub near: HashMap<u16, (u32, fight::Played)>,
 }
 
 /// Where a record ran: in a sector's `Enter`, whose creatures and objects are made again at each
-/// coming, and in the start, whose creatures take their levels as the game starts.
+/// coming, in the start, whose creatures take their levels as the game starts, and in a region's
+/// `Init`, whose creatures take theirs as the region first comes near ([`Placement::region`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Origin {
     pub(super) enter: bool,
     pub(super) started: bool,
+    pub(super) region: Option<u16>,
 }
 
 impl Makers {
@@ -364,6 +370,7 @@ impl Makers {
             size: arrows::size(item.words_14[0]),
             made: (origin.enter, true),
             started: origin.started,
+            region: origin.region,
             ended: false,
             dialogue: record.kind == CREATE_NPC
                 && ops.iter().any(|o| {
