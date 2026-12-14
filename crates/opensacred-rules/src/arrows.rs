@@ -89,7 +89,7 @@ pub fn projectile(art: Option<u16>) -> u32 {
         Some(1062) => HARD_ARROW,
         Some(1063) => ZEAL_ARROW,
         Some(1004) => 3078,
-        Some(1006) => 3074,
+        Some(1006) => SPIDER_ARROW,
         Some(1007) => 3075,
         Some(1008) => 3077,
         _ => ARROW,
@@ -549,14 +549,20 @@ pub fn sticks(size: f32, hero: bool) -> bool {
     !hero && size > STICKS_ABOVE
 }
 
+/// The type of the Wood Elf's spider arrow 1006 ([`projectile`]).
+const SPIDER_ARROW: u32 = 3074;
+
 /// Whether an arrow of the special art `art`, none for a plain one, stops at its hit and sticks
 /// there ([`sticks`]): one that passes through flies on (`passes`), as a homing blade does to its
-/// next (`homes`), but the spider arrow 1006, which stops at its first hit whatever it would pass
-/// and sticks as a plain one does (`0x5BB010`'s case `0xC02` calls `0x5BAB40`); the `Hardhit`'s
-/// ray ends at its hit, sticking nowhere (the case `0xBFC`).
+/// next (`homes`), but the spider arrow 1006, which stops at its first hit whatever it would pass;
+/// of those that stop, the plain arrow, the `Rundum`'s and the `Attacke`'s with a bow and the
+/// spider arrow alone stick (`0x5BB010`'s cases `0xBFD`, `0xBFE`, `0xC02` and `0xC07` call
+/// `0x5BAB40`), and the `Hardhit`'s ray, the club arrow and the explosive arrow stick nowhere (the
+/// cases `0xBFC`, `0xC03` and `0xC06`).
 pub fn stuck(art: Option<u16>, (passes, homes): (bool, bool), size: f32, hero: bool) -> bool {
-    let stops = art == Some(1006) || !(passes || homes);
-    stops && art != Some(crate::arts::BOW_HARDHIT) && sticks(size, hero)
+    let kind = projectile(art);
+    let stops = kind == SPIDER_ARROW || !(passes || homes);
+    stops && matches!(kind, ARROW | MULTI_ARROW | SPIDER_ARROW | ZEAL_ARROW) && sticks(size, hero)
 }
 
 /// Whether an arrow's hit sets its target's head burning: a burning arrow's of `element`, shot by
@@ -1246,6 +1252,13 @@ mod tests {
     fn a_stopped_arrow_sticks_but_the_hardhits_ray_and_those_that_fly_on() {
         let big = 50.0;
         assert!(stuck(None, (false, false), big, false));
+        // The `Rundum`'s and the `Attacke`'s arrows with a bow as a plain one.
+        assert!(stuck(Some(1061), (false, false), big, false));
+        assert!(stuck(Some(1063), (false, false), big, false));
+        // The club arrow, the explosive arrow and a blade stopped stick nowhere.
+        for art in [1007, 1004, 1008] {
+            assert!(!stuck(Some(art), (false, false), big, false), "{art}");
+        }
         // The spider arrow as a plain one, whatever it would pass; never in the hero or a small
         // creature.
         assert!(stuck(Some(1006), (false, false), big, false));
