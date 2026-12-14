@@ -668,6 +668,7 @@ impl MapEntities for Looks {
         self.vamp_casts.map_entities(mapper);
         self.soulcatchers.map_entities(mapper);
         self.fountains.map_entities(mapper);
+        self.meteors.map_entities(mapper);
         self.blows.map_entities(mapper);
         self.summonings.map_entities(mapper);
         self.lightnings.map_entities(mapper);

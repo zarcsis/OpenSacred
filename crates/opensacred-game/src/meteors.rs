@@ -5,7 +5,9 @@
 //! one mesh in the order of their particles' births (`fx::mixed_material`, `0x761B00`)
 //! (`opensacred_rules::particles::Meteor`); at the ground a quake and a burst of fire and smoke,
 //! and its crater laid over the ground, darkened by the night as the ground is, which lies and
-//! fades. The fire, the smoke and the glow are untinted by the night.
+//! fades. The fire, the smoke and the glow are untinted by the night. One whose caster is gone
+//! goes the frame after its landing's, its crater and its burst with it (docs/re/effects.md,
+//! "Its landing's frames").
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -20,24 +22,36 @@ use crate::fx::{
 use crate::game::{AppState, Data};
 use crate::npcs::Retexture;
 use crate::terrain::{Heights, Level};
-use crate::{iso, models, npcs};
+use crate::{ai, fight, iso, models, npcs};
 
-/// A meteor to make at its entity's place on its level, falling after its wait in seconds.
+/// A meteor to make at its entity's place on its level, falling after its wait in seconds, and
+/// its caster, none for one of a save that keeps none.
 #[derive(Component)]
 struct Unmade {
     level: Level,
     wait: f32,
+    caster: Option<Entity>,
 }
 
 /// A meteor's look as a save keeps it (#3775): its place, its level, its wait as it was asked,
-/// and its system with its dice, none for one not made yet; a load makes it again there, going
-/// on as it went.
+/// its system with its dice, none for one not made yet, and its caster by its name; a load makes
+/// it again there, going on as it went.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedMeteor {
     at: Vec3,
     level: Level,
     wait: f32,
     meteor: Option<(Meteor, Rng)>,
+    // A save of the version 128 or older keeps no caster: its meteor lands as with its caster
+    // there.
+    #[serde(default, with = "crate::names::optional")]
+    caster: Option<Entity>,
+}
+
+impl bevy::ecs::entity::MapEntities for SavedMeteor {
+    fn map_entities<E: bevy::ecs::entity::EntityMapper>(&mut self, mapper: &mut E) {
+        self.caster = self.caster.map(|caster| mapper.get_mapped(caster));
+    }
 }
 
 /// The meteors' looks in `world` as a save keeps them (#3775).
@@ -50,6 +64,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedMeteor> {
             level: None,
             wait: 0.0,
             meteor: Some((shown.meteor.clone(), shown.dice.clone())),
+            caster: shown.caster,
         })
         .collect();
     let mut unmade = world.query::<(&Unmade, &Transform)>();
@@ -58,6 +73,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedMeteor> {
         level: unmade.level,
         wait: unmade.wait,
         meteor: None,
+        caster: unmade.caster,
     }));
     saved
 }
@@ -69,6 +85,7 @@ pub(crate) fn again(world: &mut World, meteors: Vec<SavedMeteor>) {
             Unmade {
                 level: saved.level,
                 wait: saved.wait,
+                caster: saved.caster,
             },
             Transform::from_translation(saved.at),
             DespawnOnExit(AppState::InGame),
@@ -79,23 +96,31 @@ pub(crate) fn again(world: &mut World, meteors: Vec<SavedMeteor>) {
     }
 }
 
-/// A meteor that lands at `at` on `level` after `wait` seconds and its fall (`spells`).
-pub(crate) fn fall(commands: &mut Commands, at: Vec3, level: Level, wait: f32) {
+/// A meteor of `caster` that lands at `at` on `level` after `wait` seconds and its fall
+/// (`spells`).
+pub(crate) fn fall(commands: &mut Commands, at: Vec3, level: Level, wait: f32, caster: Entity) {
     commands.spawn((
-        Unmade { level, wait },
+        Unmade {
+            level,
+            wait,
+            caster: Some(caster),
+        },
         Transform::from_translation(at),
         DespawnOnExit(AppState::InGame),
     ));
 }
 
-/// A meteor's look: its system, its dice, its rock while it falls, and its parts' meshes, the
-/// fire's, the smoke's, the glow's and the crater's.
+/// A meteor's look: its system, its dice, its rock while it falls, its parts' meshes, the
+/// fire's, the smoke's, the glow's and the crater's, its caster, and whether it heeds its caster
+/// in this frame, the one after its landing's.
 #[derive(Component)]
 struct Shown {
     meteor: Meteor,
     dice: Rng,
     rock: Option<Entity>,
     parts: [Handle<Mesh>; 3],
+    caster: Option<Entity>,
+    heeds: bool,
 }
 
 /// The rock's model and texture, relative to the asset directory, and the materials: the trail's,
@@ -225,6 +250,8 @@ fn make(
             dice,
             rock,
             parts,
+            caster: unmade.caster,
+            heeds: false,
         });
     }
 }
@@ -264,12 +291,20 @@ fn trail_quads(meteor: &Meteor) -> Quads {
 
 /// Runs each meteor a frame on (`0x7866C0`, `0x786AC0`): its rock and its glow at its head while
 /// it falls, its fire and smoke, its quake as it lands and its crater after; once its crater has
-/// faded it goes.
+/// faded it goes, and at once in the frame after its landing's where its caster is gone from the
+/// world ([`fight::caster_here`]), as the original's first gathering of its targets ends its
+/// system, the first that heeds its caster (`0x5AB508`; docs/re/effects.md, "Its landing's
+/// frames").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries and resources grouped"
+)]
 fn run(
     mut commands: Commands,
     time: Res<Time>,
     mut shown: Query<(Entity, &mut Shown, &Transform)>,
     mut rocks: Query<&mut Transform, Without<Shown>>,
+    (heroes, minds): (Query<(), With<crate::hero::Body>>, Query<&ai::Mind>),
     (mut meshes, orders): (ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -277,7 +312,21 @@ fn run(
     for (entity, mut look, place) in &mut shown {
         let look = &mut *look;
         let place = place.translation;
+        if std::mem::take(&mut look.heeds)
+            && let Some(caster) = look.caster
+            && !fight::caster_here((
+                heroes.contains(caster),
+                minds.get(caster).ok().map(|mind| &mind.thinks),
+            ))
+        {
+            if let Some(rock) = look.rock {
+                commands.entity(rock).despawn();
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
         if look.meteor.update(dt, &mut look.dice) {
+            look.heeds = true;
             commands.queue(|world: &mut World| {
                 if let Some(mut weather) = world.get_resource_mut::<crate::weather::Weather>() {
                     weather.set(opensacred_rules::weather::Event::Quake(
