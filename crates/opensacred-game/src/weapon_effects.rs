@@ -3,8 +3,9 @@
 //! (`npcs::Piece`), each following its bones while the model is there:
 //!
 //! - a weapon in hand whose model has the bone `weapon_gl01` glows there (`0x5CDD82`, #3888):
-//!   sparks of `PARTICLE_GLOW01`, white turning to its bonuses' style's colour, and a pulsing
-//!   flare (`opensacred_rules::weapon_effects::{bonus_style, WeaponGlow}`);
+//!   sparks of `PARTICLE_GLOW01` left in the world where they are born, white turning to its
+//!   bonuses' style's colour, and a pulsing flare
+//!   (`opensacred_rules::weapon_effects::{bonus_style, WeaponGlow}`);
 //! - the whip 3073 trails fifty blue glows from its bone `weapon_fx01` (`MagicWhip`);
 //! - the wings 4010 and 4092 trail a ribbon of small blue glows in a faint haze from each streak
 //!   bone `fx_streak01` on, drawn out along the bone (`MagicStreak`);
