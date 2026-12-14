@@ -127,6 +127,23 @@ impl Arms {
         }
     }
 
+    /// The arms of a creature that holds a one-handed weapon of the type `item` and the values
+    /// `values` in its right hand and wears nothing, for the tests of other modules.
+    #[cfg(test)]
+    pub(crate) fn holding_valued(item: u32, values: fight::ItemValues) -> Self {
+        Self {
+            base: fight::Base::default(),
+            plain: false,
+            model: String::new(),
+            holding: InHand::of([(item, WEAPON, None)])
+                .into_iter()
+                .map(|held| (held, Some(values)))
+                .collect(),
+            worn: Vec::new(),
+            mounted: false,
+        }
+    }
+
     /// The item in the hand of the equipment's slot `slot` (12 the left, 13 the right,
     /// `0x556F50`) and its values.
     pub(crate) fn in_hand(&self, slot: u8) -> Option<(u32, Option<fight::ItemValues>)> {
