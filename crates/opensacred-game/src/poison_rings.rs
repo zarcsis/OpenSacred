@@ -197,7 +197,7 @@ pub struct SavedRing {
     kind: Kind,
     clock: f32,
     place: Vec3,
-    // A save of the version VERSION_BEFORE or older keeps none: its ring lies on the ground's
+    // A save of the version 129 or older keeps none: its ring lies on the ground's
     // layer.
     #[serde(default)]
     layered: Option<Layered>,
