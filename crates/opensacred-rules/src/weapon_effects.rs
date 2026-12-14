@@ -18,6 +18,13 @@ pub const WHIP: u32 = 3073;
 pub const WINGS: [u32; 2] = [4010, 4092];
 pub const WORMS_SWORD: u32 = 1771;
 
+/// Whether a weapon in hand of the type `item` shows the element of its values: every one but
+/// the whip ([`WHIP`]), whose own effect ends the switch before the elements (`0x428190`'s
+/// `0x33`).
+pub fn shows_element(item: u32) -> bool {
+    item != WHIP
+}
+
 /// The bone that a weapon's model must have for its bonus's glow, and where the glow sits: the
 /// bones' names' entry 18 (0x12), the 19th (`0x401000(0x12)` at `0x5CDD82`, `0x44CD00`).
 pub const GLOW_AT: &str = "weapon_gl01";
