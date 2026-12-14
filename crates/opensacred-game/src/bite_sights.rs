@@ -686,15 +686,16 @@ fn curses(
     let ramp = SkullCurse::ramp();
     for (entity, mut curse, mut transform) in &mut curses {
         let curse = &mut *curse;
-        // No neck, no place: nothing shows (**hypothesis**: the original's system at the frame's
-        // origin, `0x5B6730`).
+        // At its neck, else where its neck last was; no neck ever, no place: nothing shows
+        // (**hypothesis**: the original's system at the frame's origin, `0x5B6730`).
         let neck = crate::making::bone(curse.target, &NECK, &children, (&bones, &worn));
-        let now = neck.or(curse.before).unwrap_or(curse.origin.0);
+        let placed = neck.or(curse.before);
+        let now = placed.unwrap_or(curse.origin.0);
         let before = curse.before.unwrap_or(now);
         let splash = curse
             .look
             .update(dt, (models(before), models(now)), &mut dice.0);
-        curse.before = Some(now);
+        curse.before = placed;
         if curse.look.done() {
             commands.entity(entity).despawn();
             continue;
@@ -709,7 +710,7 @@ fn curses(
         }
         let mut drops = Quads::default();
         let mut glow = Quads::default();
-        if neck.is_some() || curse.before.is_some() {
+        if placed.is_some() {
             if violence {
                 for drop in &curse.look.system.particles {
                     drops.push(
@@ -755,5 +756,55 @@ impl Plugin for BiteSightsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fx::tests::{looks_app, quads_of, tick};
+
+    #[test]
+    fn a_curse_shows_its_drops_at_its_creatures_neck_and_nothing_with_no_neck() {
+        // docs/re/effects.md, "The hit sparks", 862's 1033: the curse's drops along its
+        // creature's neck.
+        let mut app = looks_app();
+        app.init_resource::<Dice>();
+        let mut settings = crate::settings::Settings::default();
+        settings.gameplay.violence = true;
+        app.insert_resource(settings);
+        let world = app.world_mut();
+        let cursed = |world: &mut World, neck: bool| {
+            let target = world.spawn(GlobalTransform::from_xyz(50.0, 0.0, 50.0)).id();
+            if neck {
+                world.spawn((
+                    Name::new(crate::making::NECK),
+                    GlobalTransform::from_xyz(50.0, 60.0, 50.0),
+                    ChildOf(target),
+                ));
+            }
+            let meshes: [Handle<Mesh>; 2] = std::array::from_fn(|_| {
+                world.resource_mut::<Assets<Mesh>>().add(crate::fx::empty())
+            });
+            world.spawn((
+                Curse {
+                    target,
+                    look: SkullCurse::new(50.0),
+                    origin: (Vec3::new(50.0, 0.0, 50.0), crate::terrain::Level::default()),
+                    before: None,
+                    meshes: meshes.clone(),
+                },
+                Transform::IDENTITY,
+            ));
+            meshes[0].clone()
+        };
+        let necked = cursed(world, true);
+        let neckless = cursed(world, false);
+        for _ in 0..5 {
+            tick(world, 0.1);
+            world.run_system_cached(curses).unwrap();
+        }
+        assert!(!quads_of(world, &necked).is_empty());
+        assert!(quads_of(world, &neckless).is_empty());
     }
 }
