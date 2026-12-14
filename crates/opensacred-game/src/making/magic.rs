@@ -210,6 +210,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
             rings.write(crate::poison_rings::Made {
                 at: here,
                 kind: crate::poison_rings::Kind::Poison,
+                level: body.level(),
             });
             commands
                 .entity(hero)

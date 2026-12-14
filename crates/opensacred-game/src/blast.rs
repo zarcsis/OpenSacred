@@ -130,6 +130,7 @@ fn show(
         rings.write(crate::poison_rings::Made {
             at: blasting.at,
             kind: crate::poison_rings::Kind::Blast(blasting.blast.most),
+            level: blasting.level,
         });
     }
 }

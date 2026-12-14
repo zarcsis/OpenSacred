@@ -198,7 +198,7 @@ fn make(
                 &mut commands,
                 lightning_sparks(particles::LIGHTNING_COLOURS[kind], &mut rolls.0),
                 at,
-                follows,
+                follows.map_or(crate::puffs::On::Level(None), crate::puffs::On::Follows),
             );
         }
         let lamp = commands

@@ -51,7 +51,12 @@ fn burst(
             continue;
         };
         debug!("laser impacts: at {} ({point})", impact.on);
-        let sparks = crate::puffs::spawn(&mut commands, laser_impact(&mut dice.0), point, None);
+        let sparks = crate::puffs::spawn(
+            &mut commands,
+            laser_impact(&mut dice.0),
+            point,
+            crate::puffs::On::LayerOf(impact.on),
+        );
         commands.spawn(crate::fx_lights::light(
             LASER_IMPACT_D3D,
             crate::fx_lights::HIGH,

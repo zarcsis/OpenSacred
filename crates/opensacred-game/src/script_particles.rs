@@ -24,6 +24,7 @@ use opensacred_rules::spawning::Rng;
 use crate::frame::Playing;
 use crate::hero::Body;
 use crate::npcs::ScriptName;
+use crate::puffs::On;
 use crate::scripts::Partikel;
 use crate::sfx::{Of, Play, Roll};
 use crate::terrain::Heights;
@@ -39,13 +40,14 @@ impl Default for Dice {
 }
 
 /// Where a `Partikel` makes its system: at the hero for `hero`, at the creature of its name, the
-/// first in the world, else at its cell's centre on the ground, else nowhere (`0x4A9091`).
-fn place(
+/// first in the world, else at its cell's centre on the ground, else nowhere (`0x4A9091`); each
+/// place as `hero`, `creature` and `ground` give it.
+fn place<T>(
     partikel: &Partikel,
-    hero: Option<Vec3>,
-    creature: impl Fn(&str) -> Option<Vec3>,
-    ground: impl Fn(Vec3) -> Vec3,
-) -> Option<Vec3> {
+    hero: Option<T>,
+    creature: impl Fn(&str) -> Option<T>,
+    ground: impl Fn(Vec3) -> T,
+) -> Option<T> {
     let named = partikel.at.as_deref().and_then(|name| match name {
         "hero" => hero,
         name => creature(name),
@@ -63,11 +65,15 @@ fn make(
     (heights, mut dice): (Res<Heights>, ResMut<Dice>),
     heroes: Query<(Entity, &Transform), With<Body>>,
     (shapes, meshes): (crate::vertices::ModelPoints, Res<Assets<Mesh>>),
-    creatures: Query<(&ScriptName, &Transform), Without<Body>>,
+    creatures: Query<(Entity, &ScriptName, &Transform), Without<Body>>,
     mut sounds: MessageWriter<Play>,
 ) {
     for partikel in made.read() {
-        let hero = heroes.iter().next().map(|(_, at)| at.translation);
+        // On the floor of the hero or the creature it is made at, or on the ground at a cell.
+        let hero = heroes
+            .iter()
+            .next()
+            .map(|(hero, at)| (at.translation, On::LayerOf(hero)));
         if let (Some((whole, seconds)), Some((entity, at))) =
             (partikel.power_up, heroes.iter().next())
         {
@@ -85,14 +91,14 @@ fn make(
         let creature = |name: &str| {
             creatures
                 .iter()
-                .find(|(named, _)| named.0 == name)
-                .map(|(_, at)| at.translation)
+                .find(|(_, named, _)| named.0 == name)
+                .map(|(creature, _, at)| (at.translation, On::LayerOf(creature)))
         };
         let ground = |at: Vec3| {
             let y = heights.standing(at.x, at.z, None).unwrap_or(at.y);
-            Vec3::new(at.x, y, at.z)
+            (Vec3::new(at.x, y, at.z), On::Level(None))
         };
-        let Some(at) = place(partikel, hero, creature, ground) else {
+        let Some((at, on)) = place(partikel, hero, creature, ground) else {
             debug!("script_particles: {partikel:?} finds no place");
             continue;
         };
@@ -116,7 +122,7 @@ fn make(
             );
             continue;
         };
-        let entity = crate::puffs::spawn(&mut commands, burst, at, None);
+        let entity = crate::puffs::spawn(&mut commands, burst, at, on);
         if partikel.variant == SPAWN_RING {
             sounds.write(Play {
                 sound: Of::Id(SPAWN_SOUND),

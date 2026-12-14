@@ -473,7 +473,7 @@ fn burst(
             &mut commands,
             particles::body_end(ends.end, &points, wind, &mut dice.0),
             origin,
-            None,
+            crate::puffs::On::LayerOf(ends.from),
         );
         commands.entity(marker).despawn();
     }

@@ -349,11 +349,12 @@ const BLADES: u16 = 1008;
 /// piece (`opensacred_rules::particles::arrow_trail`, 807 by the event `0x26`) along the arrow's
 /// direction, spanning [`ARROW_TRAIL_HALF`] to either side: the explosive arrow's at its own point,
 /// moved on that far each time, as many as its way passed, an even line; a blade's where it is,
-/// one a frame at most.
+/// one a frame at most. Each piece lies on the arrow's `level`, as the original makes it at the
+/// arrow's place (docs/re/effects.md, "Where in the frame").
 fn lay_trail(
     commands: &mut Commands,
     trail: &mut Trail,
-    (before, after): (Vec3, Vec3),
+    (before, after, level): (Vec3, Vec3, Level),
     dice: &mut opensacred_rules::spawning::Rng,
 ) {
     let step = after - before;
@@ -366,7 +367,7 @@ fn lay_trail(
             commands,
             opensacred_rules::particles::arrow_trail(ends, dice),
             at,
-            None,
+            crate::puffs::On::Level(level),
         );
     };
     match trail.point.as_mut() {
@@ -819,7 +820,7 @@ fn fly(
             lay_trail(
                 &mut commands,
                 trail,
-                (before, transform.translation),
+                (before, transform.translation, level),
                 &mut trail_dice.0,
             );
         }
@@ -1480,7 +1481,7 @@ mod tests {
                 lay_trail(
                     &mut commands,
                     &mut trail,
-                    (at, at + Vec3::X * step),
+                    (at, at + Vec3::X * step, None),
                     &mut dice,
                 );
             }

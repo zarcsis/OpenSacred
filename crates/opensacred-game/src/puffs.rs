@@ -7,19 +7,21 @@
 //! about; the dust stays where the corpse lay. A burst may stream on (`Burst::stream`, #1264),
 //! pull its particles back (`Layer::pull`) or trail copies along its way (`Burst::trail`). One
 //! made at a creature's model is drawn over it ([`spawn_over`], #2762), one at a figure where it
-//! no longer stands against the models of its cell ([`spawn_drawn_in`]). The other modules'
-//! bursts are made here too (`hit_sparks`, `change_sparks`, `poison_rings`, `lightning_strikes`,
-//! `script_particles`).
+//! no longer stands against the models of its cell ([`spawn_drawn_in`]). Each lies on a
+//! building's floor as [`On`] gives it. The other modules' bursts are made here too
+//! (`hit_sparks`, `change_sparks`, `poison_rings`, `lightning_strikes`, `script_particles`).
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 use opensacred_rules::particles::{Blend, Burst, System, spark_trail};
 
+use crate::buildings::Layered;
 use crate::frame::{Playing, Unpaused};
 use crate::fx::{Quads, empty, particle_texture};
 use crate::game::{AppState, Data};
 use crate::iso;
+use crate::terrain::{Heights, Level};
 
 /// A burst to make at its entity's place ([`make`]), following `follows` where given, or drawn
 /// over the model of `over`, or against the models of its cell where `drawn`.
@@ -54,13 +56,33 @@ impl Unmade {
     }
 }
 
-/// Starts `burst` at `at`, following the entity `follows` where given: the burst's entity.
-pub fn spawn(commands: &mut Commands, burst: Burst, at: Vec3, follows: Option<Entity>) -> Entity {
-    commands
+/// Where a burst lies among a building's floors as it is made, its layer shown and hidden with
+/// the floor that the buildings' states show (`buildings::Layered`), as the original's
+/// `sdk_CREATE` (`0x5FBA40`) gives an FX object the layer of the place it is given
+/// (docs/re/effects.md, "Where in the frame", **On which level** and **What moves the object**).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum On {
+    /// At the place of this entity, following it and on its bearer's layer from floor to floor,
+    /// as the original moves a borne system's object into its bearer's cell and layer at each
+    /// update: the layer of the entity, or of its nearest ancestor that has one (a bone's
+    /// creature).
+    Follows(Entity),
+    /// Standing where it is made, on the layer of this creature or object as it is made: its
+    /// maker's, or that of the one it is made at.
+    LayerOf(Entity),
+    /// Standing where it is made, on the layer of this level at its place
+    /// (`buildings::layer_at`): none, the ground's, shown on every cell, for the ground.
+    Level(Level),
+}
+
+/// Starts `burst` at `at`, following an entity or standing on a floor as `on` gives it: the
+/// burst's entity.
+pub fn spawn(commands: &mut Commands, burst: Burst, at: Vec3, on: On) -> Entity {
+    let made = commands
         .spawn((
             Unmade {
                 burst,
-                follows,
+                follows: follows(on),
                 over: None,
                 drawn: false,
             },
@@ -68,14 +90,17 @@ pub fn spawn(commands: &mut Commands, burst: Burst, at: Vec3, follows: Option<En
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ))
-        .id()
+        .id();
+    commands.queue(move |world: &mut World| put_on_layer(world, made, on));
+    made
 }
 
-/// Starts `burst` at `at`, the root of the model of `creature`, standing there and drawn over
-/// that model as the original draws a system after the creature standing in its cell, depth
-/// tested against it (`fx::Orders::over`; the level-up's sparks, #2762): the burst's entity.
+/// Starts `burst` at `at`, the root of the model of `creature`, standing there on that creature's
+/// layer and drawn over that model as the original draws a system after the creature standing in
+/// its cell, depth tested against it (`fx::Orders::over`; the level-up's sparks, #2762): the
+/// burst's entity.
 pub fn spawn_over(commands: &mut Commands, burst: Burst, at: Vec3, creature: Entity) -> Entity {
-    commands
+    let made = commands
         .spawn((
             Unmade {
                 burst,
@@ -87,55 +112,112 @@ pub fn spawn_over(commands: &mut Commands, burst: Burst, at: Vec3, creature: Ent
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ))
-        .id()
+        .id();
+    commands.queue(move |world: &mut World| put_on_layer(world, made, On::LayerOf(creature)));
+    made
 }
 
 /// [`spawn`] from a world, as the undead's raising runs (`undead`).
-pub fn spawn_in(world: &mut World, burst: Burst, at: Vec3, follows: Option<Entity>) {
-    world.spawn((
-        Unmade {
-            burst,
-            follows,
-            over: None,
-            drawn: false,
-        },
-        Transform::from_translation(at),
-        Visibility::default(),
-        DespawnOnExit(AppState::InGame),
-    ));
+pub fn spawn_in(world: &mut World, burst: Burst, at: Vec3, on: On) {
+    let made = world
+        .spawn((
+            Unmade {
+                burst,
+                follows: follows(on),
+                over: None,
+                drawn: false,
+            },
+            Transform::from_translation(at),
+            Visibility::default(),
+            DespawnOnExit(AppState::InGame),
+        ))
+        .id();
+    put_on_layer(world, made, on);
 }
 
 /// [`spawn_over`] from a world (`group_looks`).
 pub fn spawn_over_in(world: &mut World, burst: Burst, at: Vec3, creature: Entity) {
-    world.spawn((
-        Unmade {
-            burst,
-            follows: None,
-            over: Some(creature),
-            drawn: false,
-        },
-        Transform::from_translation(at),
-        Visibility::default(),
-        DespawnOnExit(AppState::InGame),
-    ));
+    let made = world
+        .spawn((
+            Unmade {
+                burst,
+                follows: None,
+                over: Some(creature),
+                drawn: false,
+            },
+            Transform::from_translation(at),
+            Visibility::default(),
+            DespawnOnExit(AppState::InGame),
+        ))
+        .id();
+    put_on_layer(world, made, On::LayerOf(creature));
 }
 
-/// Starts `burst` at `at` from a world, standing there and drawn against the models of its cell
-/// as the original draws a system after the creatures of its cell, its billboards depth tested
-/// against them (`fx::Orders::drawn_at`; a member's figures where it no longer stands,
-/// `group_looks`).
-pub fn spawn_drawn_in(world: &mut World, burst: Burst, at: Vec3) {
-    world.spawn((
-        Unmade {
-            burst,
-            follows: None,
-            over: None,
-            drawn: true,
+/// Starts `burst` at `at` from a world, standing there on the layer of `of` and drawn against the
+/// models of its cell as the original draws a system after the creatures of its cell, its
+/// billboards depth tested against them (`fx::Orders::drawn_at`; a member's figures where it no
+/// longer stands, `group_looks`).
+pub fn spawn_drawn_in(world: &mut World, burst: Burst, at: Vec3, of: Entity) {
+    let made = world
+        .spawn((
+            Unmade {
+                burst,
+                follows: None,
+                over: None,
+                drawn: true,
+            },
+            Transform::from_translation(at),
+            Visibility::default(),
+            DespawnOnExit(AppState::InGame),
+        ))
+        .id();
+    put_on_layer(world, made, On::LayerOf(of));
+}
+
+/// The entity whose place a burst made `on` follows.
+fn follows(on: On) -> Option<Entity> {
+    match on {
+        On::Follows(entity) => Some(entity),
+        On::LayerOf(_) | On::Level(_) => None,
+    }
+}
+
+/// Puts the burst `made` on the layer that `on` gives it, following its bearer's
+/// (`buildings::LayerOf`) where it follows one; nothing where that is the ground's.
+fn put_on_layer(world: &mut World, made: Entity, on: On) {
+    let (layered, bearer) = match on {
+        On::Follows(entity) => match layer_of(world, entity) {
+            Some((bearer, layered)) => (Some(layered), Some(bearer)),
+            None => (None, None),
         },
-        Transform::from_translation(at),
-        Visibility::default(),
-        DespawnOnExit(AppState::InGame),
-    ));
+        On::LayerOf(entity) => (layer_of(world, entity).map(|(_, layered)| layered), None),
+        On::Level(level) => {
+            let at = world.get::<Transform>(made).map(|at| at.translation);
+            let heights = world.get_resource::<Heights>();
+            let layered = heights
+                .zip(at)
+                .and_then(|(heights, at)| crate::buildings::layer_at(heights, at, level));
+            (layered, None)
+        }
+    };
+    let (Some(layered), Ok(mut made)) = (layered, world.get_entity_mut(made)) else {
+        return;
+    };
+    made.insert(layered);
+    if let Some(bearer) = bearer {
+        made.insert(crate::buildings::LayerOf(bearer));
+    }
+}
+
+/// The layer of `entity`, or of its nearest ancestor that has one, and whose it is.
+fn layer_of(world: &World, entity: Entity) -> Option<(Entity, Layered)> {
+    let mut at = entity;
+    loop {
+        if let Some(&layered) = world.get::<Layered>(at) {
+            return Some((at, layered));
+        }
+        at = world.get::<ChildOf>(at)?.parent();
+    }
 }
 
 /// A burst that lives: its texture's grid, its layer, its ramp, its particles, the entity it
@@ -164,8 +246,9 @@ pub struct Running {
 /// A burst as a save keeps it (#3773, the epic #3753), as the original's save keeps a particle
 /// system with every particle (docs/re/saves.md, "What a load gives back of the doings"): its
 /// burst, its place, the creature it follows and the one whose model it is drawn over by their
-/// names, whether it is drawn against the models of its cell, and its particles and its dice,
-/// none for one not made yet; a load makes it again there, its particles living on.
+/// names, whether it is drawn against the models of its cell, its layer, none for the ground's,
+/// and its particles and its dice, none for one not made yet; a load makes it again there, its
+/// particles living on.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedPuff {
     burst: Burst,
@@ -176,6 +259,8 @@ pub struct SavedPuff {
     over: Option<Entity>,
     #[serde(default)]
     drawn: bool,
+    #[serde(default)]
+    layered: Option<Layered>,
     running: Option<(System, opensacred_rules::spawning::Rng)>,
 }
 
@@ -188,38 +273,42 @@ impl bevy::ecs::entity::MapEntities for SavedPuff {
 
 /// The bursts in `world` as a save keeps them (#3773).
 pub(crate) fn saved(world: &mut World) -> Vec<SavedPuff> {
-    let mut puffs = world.query::<(&Puff, &Transform)>();
+    let mut puffs = world.query::<(&Puff, &Transform, Option<&Layered>)>();
     let mut saved: Vec<SavedPuff> = puffs
         .iter(world)
-        .map(|(puff, at)| SavedPuff {
+        .map(|(puff, at, layered)| SavedPuff {
             burst: puff.burst.clone(),
             at: at.translation,
             follows: puff.follows,
             over: puff.over,
             drawn: puff.drawn,
+            layered: layered.copied(),
             running: Some((puff.system.clone(), puff.dice.clone())),
         })
         .collect();
-    let mut unmade = world.query::<(&Unmade, &Transform)>();
-    saved.extend(unmade.iter(world).map(|(unmade, at)| SavedPuff {
+    let mut unmade = world.query::<(&Unmade, &Transform, Option<&Layered>)>();
+    saved.extend(unmade.iter(world).map(|(unmade, at, layered)| SavedPuff {
         burst: unmade.burst.clone(),
         at: at.translation,
         follows: unmade.follows,
         over: unmade.over,
         drawn: unmade.drawn,
+        layered: layered.copied(),
         running: None,
     }));
     saved
 }
 
-/// Makes a loaded save's bursts again where they were (#3773), their particles living on; one
-/// whose creature the load finds not stands where it was, drawn as any.
+/// Makes a loaded save's bursts again where they were (#3773), their particles living on, each on
+/// its layer, one that follows a creature on that one's again; one whose creature the load finds
+/// not stands where it was, drawn as any.
 pub(crate) fn again(world: &mut World, puffs: Vec<SavedPuff>) {
     for saved in puffs {
+        let follows = crate::names::found(saved.follows);
         let mut made = world.spawn((
             Unmade {
                 burst: saved.burst,
-                follows: crate::names::found(saved.follows),
+                follows,
                 over: crate::names::found(saved.over),
                 drawn: saved.drawn,
             },
@@ -227,8 +316,15 @@ pub(crate) fn again(world: &mut World, puffs: Vec<SavedPuff>) {
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        if let Some(layered) = saved.layered {
+            made.insert(layered);
+        }
         if let Some((system, dice)) = saved.running {
             made.insert(crate::fx::Resumes(Running { system, dice }));
+        }
+        let made = made.id();
+        if let Some(follows) = follows {
+            put_on_layer(world, made, On::Follows(follows));
         }
     }
 }
@@ -558,5 +654,58 @@ mod tests {
             })
             .collect();
         assert_eq!(made, [(burst, Some(hero), at, system)]);
+    }
+
+    #[test]
+    fn a_burst_lies_on_the_floor_it_is_made_on_and_hides_with_it() {
+        // docs/re/effects.md, "Where in the frame", **On which level** and **What moves the
+        // object** (`0x5FBA40`, `0x5FDE80`): a burst made at a creature or at a place on a
+        // building's floor lies on that floor's layer, one borne by the creature on its bearer's.
+        use crate::buildings::{Buildings, LayerOf};
+        // The tests' house anchored at (4, 4), its layer `(0, 0, 1)` its floor 1.
+        let heights = Heights::built_house();
+        let floor = Layered::of(&heights, Some((4, 4)), 1);
+        let place = crate::iso::ground(5.5, 5.5);
+        let mut world = World::new();
+        world.insert_resource(heights);
+        let creature = world.spawn(floor).id();
+        let neck = world.spawn(ChildOf(creature)).id();
+        let burst = opensacred_rules::particles::rise_ring();
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        let mut make = |on| spawn(&mut commands, burst.clone(), place, on);
+        let borne = make(On::Follows(neck));
+        let made_by = make(On::LayerOf(creature));
+        let on_floor = make(On::Level(Some((0, 0, 1))));
+        let on_ground = make(On::Level(None));
+        let over = spawn_over(&mut commands, burst.clone(), place, creature);
+        queue.apply(&mut world);
+        for made in [borne, made_by, on_floor, over] {
+            assert_eq!(world.get::<Layered>(made), Some(&floor), "{made}");
+        }
+        assert_eq!(world.get::<Layered>(on_ground), None);
+        // The one at the creature's neck follows the creature's layer; the others stand.
+        assert_eq!(world.get::<LayerOf>(borne), Some(&LayerOf(creature)));
+        assert_eq!(world.get::<LayerOf>(over), None);
+        // Hidden while the hero is outside, shown with the hero on that floor (`buildings::enter`).
+        assert_eq!(floor.visibility(&Buildings::default()), Visibility::Hidden);
+        assert_eq!(
+            floor.visibility(&Buildings::inside((4, 4), 1)),
+            Visibility::Inherited
+        );
+        // A save keeps the layer of each that stands.
+        let kept: Vec<SavedPuff> = saved(&mut world)
+            .into_iter()
+            .filter(|kept| kept.follows.is_none())
+            .collect();
+        let mut loaded = World::new();
+        again(&mut loaded, kept);
+        let mut layers: Vec<Option<Layered>> = loaded
+            .query_filtered::<Option<&Layered>, With<Unmade>>()
+            .iter(&loaded)
+            .map(Option::<&Layered>::copied)
+            .collect();
+        layers.sort_by_key(Option::is_some);
+        assert_eq!(layers, [None, Some(floor), Some(floor), Some(floor)]);
     }
 }

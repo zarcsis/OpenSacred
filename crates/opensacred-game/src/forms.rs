@@ -297,7 +297,7 @@ fn change(
                 &mut commands,
                 opensacred_rules::particles::change_ring(),
                 Vec3::ZERO,
-                Some(body),
+                crate::puffs::On::Follows(body),
             );
             sounds.write(crate::sfx::Play {
                 sound: crate::sfx::Of::Id(CHANGE_SOUND),
