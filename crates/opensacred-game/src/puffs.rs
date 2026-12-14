@@ -8,7 +8,9 @@
 //! from its start for its time (`Burst::stream`, #1264); one whose layer pulls draws its particles
 //! back to its place (`Layer::pull`, `gun_fires`); one that trails draws shrinking copies of each
 //! back along its way (`Burst::trail`). A burst made at a creature's model is drawn over it, depth
-//! tested against it ([`spawn_over`], #2762). The other modules' bursts are made here too
+//! tested against it ([`spawn_over`], #2762), and one made at a creature's figure where it no
+//! longer stands against the models of its cell ([`spawn_drawn_in`]). The other modules' bursts
+//! are made here too
 //! (`hit_sparks`, `change_sparks`, `poison_rings`, `lightning_strikes`, `script_particles`).
 
 use std::collections::HashMap;
@@ -22,12 +24,13 @@ use crate::game::{AppState, Data};
 use crate::iso;
 
 /// A burst to make at its entity's place ([`make`]), following `follows` where given, or drawn
-/// over the model of `over`.
+/// over the model of `over`, or against the models of its cell where `drawn`.
 #[derive(Component)]
 pub struct Unmade {
     burst: Burst,
     follows: Option<Entity>,
     over: Option<Entity>,
+    drawn: bool,
 }
 
 #[cfg(test)]
@@ -41,6 +44,16 @@ impl Unmade {
     pub(crate) fn follows(&self) -> Option<Entity> {
         self.follows
     }
+
+    /// The creature whose model it is drawn over, where it is drawn over one.
+    pub(crate) fn over(&self) -> Option<Entity> {
+        self.over
+    }
+
+    /// Whether it is drawn against the models of its cell.
+    pub(crate) fn drawn(&self) -> bool {
+        self.drawn
+    }
 }
 
 /// Starts `burst` at `at`, following the entity `follows` where given: the burst's entity.
@@ -51,6 +64,7 @@ pub fn spawn(commands: &mut Commands, burst: Burst, at: Vec3, follows: Option<En
                 burst,
                 follows,
                 over: None,
+                drawn: false,
             },
             Transform::from_translation(at),
             Visibility::default(),
@@ -69,6 +83,7 @@ pub fn spawn_over(commands: &mut Commands, burst: Burst, at: Vec3, creature: Ent
                 burst,
                 follows: None,
                 over: Some(creature),
+                drawn: false,
             },
             Transform::from_translation(at),
             Visibility::default(),
@@ -84,6 +99,40 @@ pub fn spawn_in(world: &mut World, burst: Burst, at: Vec3, follows: Option<Entit
             burst,
             follows,
             over: None,
+            drawn: false,
+        },
+        Transform::from_translation(at),
+        Visibility::default(),
+        DespawnOnExit(AppState::InGame),
+    ));
+}
+
+/// [`spawn_over`] from a world (`group_looks`).
+pub fn spawn_over_in(world: &mut World, burst: Burst, at: Vec3, creature: Entity) {
+    world.spawn((
+        Unmade {
+            burst,
+            follows: None,
+            over: Some(creature),
+            drawn: false,
+        },
+        Transform::from_translation(at),
+        Visibility::default(),
+        DespawnOnExit(AppState::InGame),
+    ));
+}
+
+/// Starts `burst` at `at` from a world, standing there and drawn against the models of its cell
+/// as the original draws a system after the creatures of its cell, its billboards depth tested
+/// against them (`fx::Orders::drawn_at`; a member's figures where it no longer stands,
+/// `group_looks`).
+pub fn spawn_drawn_in(world: &mut World, burst: Burst, at: Vec3) {
+    world.spawn((
+        Unmade {
+            burst,
+            follows: None,
+            over: None,
+            drawn: true,
         },
         Transform::from_translation(at),
         Visibility::default(),
@@ -92,14 +141,15 @@ pub fn spawn_in(world: &mut World, burst: Burst, at: Vec3, follows: Option<Entit
 }
 
 /// A burst that lives: its texture's grid, its layer, its ramp, its particles, the entity it
-/// follows, the creature whose model it is drawn over, the mesh its quads go into and the dice of
-/// what it streams.
+/// follows, the creature whose model it is drawn over, whether it is drawn against the models of
+/// its cell, the mesh its quads go into and the dice of what it streams.
 #[derive(Component)]
 struct Puff {
     burst: Burst,
     system: System,
     follows: Option<Entity>,
     over: Option<Entity>,
+    drawn: bool,
     mesh: Handle<Mesh>,
     dice: opensacred_rules::spawning::Rng,
 }
@@ -116,8 +166,8 @@ pub struct Running {
 /// A burst as a save keeps it (#3773, the epic #3753), as the original's save keeps a particle
 /// system with every particle (docs/re/saves.md, "What a load gives back of the doings"): its
 /// burst, its place, the creature it follows and the one whose model it is drawn over by their
-/// names, and its particles and its dice, none for one not made yet; a load makes it again
-/// there, its particles living on.
+/// names, whether it is drawn against the models of its cell, and its particles and its dice,
+/// none for one not made yet; a load makes it again there, its particles living on.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedPuff {
     burst: Burst,
@@ -126,6 +176,8 @@ pub struct SavedPuff {
     follows: Option<Entity>,
     #[serde(with = "crate::names::optional")]
     over: Option<Entity>,
+    #[serde(default)]
+    drawn: bool,
     running: Option<(System, opensacred_rules::spawning::Rng)>,
 }
 
@@ -146,6 +198,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedPuff> {
             at: at.translation,
             follows: puff.follows,
             over: puff.over,
+            drawn: puff.drawn,
             running: Some((puff.system.clone(), puff.dice.clone())),
         })
         .collect();
@@ -155,6 +208,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedPuff> {
         at: at.translation,
         follows: unmade.follows,
         over: unmade.over,
+        drawn: unmade.drawn,
         running: None,
     }));
     saved
@@ -169,6 +223,7 @@ pub(crate) fn again(world: &mut World, puffs: Vec<SavedPuff>) {
                 burst: saved.burst,
                 follows: crate::names::found(saved.follows),
                 over: crate::names::found(saved.over),
+                drawn: saved.drawn,
             },
             Transform::from_translation(saved.at),
             Visibility::default(),
@@ -250,6 +305,7 @@ fn make(
                 system,
                 follows: unmade.follows,
                 over: unmade.over,
+                drawn: unmade.drawn,
                 mesh: mesh.clone(),
                 dice,
             });
@@ -289,6 +345,7 @@ fn run(
             system,
             follows,
             over,
+            drawn,
             mesh,
             dice,
         } = &mut *puff;
@@ -326,11 +383,14 @@ fn run(
             continue;
         }
         // At the place of the creature it follows, each quad at its own depth from the root, as
-        // the original draws the system after the creature (#3458), else at its place (#2188).
-        let order = (*follows).map_or_else(
-            || orders.at(transform.translation),
-            |follows| orders.borne_by(follows),
-        );
+        // the original draws the system after the creature (#3458); else against the models of
+        // its cell where it is drawn so, or over a creature whose model stands in no order, or at
+        // its place (#2188).
+        let order = match *follows {
+            Some(follows) => orders.borne_by(follows),
+            None if *drawn || over.is_some() => orders.drawn_at(transform.translation),
+            None => orders.at(transform.translation),
+        };
         quads.in_order(order, transform.translation);
         quads.into_mesh(&mut mesh);
     }
@@ -457,6 +517,7 @@ mod tests {
                 system: system.clone(),
                 follows: Some(hero),
                 over: None,
+                drawn: false,
                 mesh: Handle::default(),
                 dice: crate::seed::dice(SEED),
             },

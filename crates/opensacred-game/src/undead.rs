@@ -690,7 +690,8 @@ pub(crate) fn gone(commands: &mut Commands, entity: Entity) {
 }
 
 /// The burning of a creature at its last death (`0x53ECA0`'s cases 3 to 5, #1262): its 856 by
-/// its type's variant, the goblins' red sparks from its vertices (`puffs`, a light of 100) or the
+/// its type's variant, the goblins' red sparks from its vertices drawn over it (`puffs`, a light
+/// of 100) or the
 /// ghoul's and the skeletons' flames over a scorch at its place (`fx::last_burning`); then `DIEFLAMES` at
 /// it.
 fn burn_out(
@@ -702,11 +703,11 @@ fn burn_out(
     match particles::burn_variant(creature) {
         Some(0) => {
             let points = sparks_from(entity, at, shapes);
-            crate::puffs::spawn(
+            crate::puffs::spawn_over(
                 commands,
                 particles::generic_sparks(&points, particles::BURN_SPARKS, &mut dice.0),
                 at,
-                None,
+                entity,
             );
         }
         Some(variant) => crate::fx::last_burning(commands, variant, at, layered),

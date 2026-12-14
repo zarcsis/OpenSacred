@@ -75,7 +75,7 @@ pub(crate) fn flash(world: &mut World, member: Entity, colour: u32) {
     };
     let burst = particles::generic_sparks(&points, colour, &mut dice.0);
     debug!("group looks: {member} flashes {colour:#010x}");
-    crate::puffs::spawn_in(world, burst, at, None);
+    crate::puffs::spawn_over_in(world, burst, at, member);
 }
 
 /// `member`'s figures in the generic sparks of the variant 0 of the colour `colour`, its figure as
@@ -113,7 +113,7 @@ pub(crate) fn figures_at(world: &mut World, member: Entity, places: &[[f32; 2]],
             return;
         };
         let burst = particles::generic_sparks(&points, colour, &mut dice.0);
-        crate::puffs::spawn_in(world, burst, place, None);
+        crate::puffs::spawn_drawn_in(world, burst, place);
     }
 }
 
@@ -135,7 +135,7 @@ pub(crate) fn poison_glow(world: &mut World, bearer: Entity) {
         points.push([0.0; 3]);
     }
     debug!("group looks: {bearer}'s poison strikes, of the size {size}");
-    crate::puffs::spawn_in(world, particles::poison_glows(&points, size), at, None);
+    crate::puffs::spawn_over_in(world, particles::poison_glows(&points, size), at, bearer);
 }
 
 /// [`poison_glow`] at `bearer`, and at its horse where it rides (a poison's strike, `0x560872`,
@@ -169,7 +169,7 @@ pub(crate) fn dark_smoke(world: &mut World, bearer: Entity) {
     };
     let burst = particles::dark_smoke(&points, &mut dice.0);
     debug!("group looks: {bearer} smokes darkly");
-    crate::puffs::spawn_in(world, burst, at, None);
+    crate::puffs::spawn_over_in(world, burst, at, bearer);
 }
 
 /// The groups' sights' dice.
@@ -208,8 +208,11 @@ mod tests {
         assert_eq!(bursts.iter(&world).count(), 0);
         world.init_resource::<Dice>();
         flash(&mut world, member, particles::TURNED_HOSTILE);
-        let (at, _) = bursts.single(&world).unwrap();
+        let (at, unmade) = bursts.single(&world).unwrap();
         assert_eq!(at.translation, Vec3::new(10.0, 0.0, 5.0));
+        // Drawn over its figure, as the original draws the system after it (#5050).
+        assert_eq!((unmade.over(), unmade.follows()), (Some(member), None));
+        assert!(!unmade.drawn());
         // None for a member gone.
         let gone = world.spawn_empty().id();
         vanish(&mut world, gone);
@@ -226,13 +229,45 @@ mod tests {
         world
     }
 
-    /// The bursts made in `world`, each where it stands, what it follows and its burst.
+    /// The bursts made in `world`, each where it stands, the creature whose model it is drawn
+    /// over and its burst; none follows a creature.
     fn bursts(world: &mut World) -> Vec<(Vec3, Option<Entity>, particles::Burst)> {
         world
             .query::<(&Transform, &crate::puffs::Unmade)>()
             .iter(world)
-            .map(|(at, unmade)| (at.translation, unmade.follows(), unmade.burst().clone()))
+            .map(|(at, unmade)| {
+                assert_eq!(unmade.follows(), None);
+                (at.translation, unmade.over(), unmade.burst().clone())
+            })
             .collect()
+    }
+
+    #[test]
+    fn a_members_figures_where_it_no_longer_stands_are_drawn_against_their_cells_models() {
+        // `0x7967B0` (docs/re/effects.md, "The generic system's flashes"): each figure's billboards
+        // depth tested against the models standing there (#5050), over no creature.
+        let mut world = bare();
+        world.init_resource::<Dice>();
+        let vampiress = world.spawn(GlobalTransform::from_xyz(7.0, 0.0, 9.0)).id();
+        figures_at(
+            &mut world,
+            vampiress,
+            &[[20.0, 9.0], [30.0, 9.0]],
+            opensacred_rules::arts::DASH_SPARKS,
+        );
+        let mut made: Vec<(Vec3, Option<Entity>, bool)> = world
+            .query::<(&Transform, &crate::puffs::Unmade)>()
+            .iter(&world)
+            .map(|(at, unmade)| (at.translation, unmade.over(), unmade.drawn()))
+            .collect();
+        made.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+        assert_eq!(
+            made,
+            [
+                (Vec3::new(20.0, 0.0, 9.0), None, true),
+                (Vec3::new(30.0, 0.0, 9.0), None, true)
+            ]
+        );
     }
 
     #[test]
@@ -250,8 +285,8 @@ mod tests {
         poison_glows(&mut world, goblin);
         let made = bursts(&mut world);
         assert_eq!(made.len(), 1);
-        let (at, follows, glows) = &made[0];
-        assert_eq!((*at, *follows), (Vec3::new(10.0, 0.0, 5.0), None));
+        let (at, over, glows) = &made[0];
+        assert_eq!((*at, *over), (Vec3::new(10.0, 0.0, 5.0), Some(goblin)));
         assert_eq!(glows.texture, "PARTICLE_GLOW03");
         // Each glow of the size `0.03·s` and the buoyancy `−5·s`.
         let glow = glows.particles[0];
@@ -279,16 +314,16 @@ mod tests {
             ))
             .id();
         poison_glows(&mut world, hero);
-        let mut made: Vec<(Vec3, f32)> = bursts(&mut world)
+        let mut made: Vec<(Vec3, Option<Entity>, f32)> = bursts(&mut world)
             .into_iter()
-            .map(|(at, _, glows)| (at, glows.particles[0].size))
+            .map(|(at, over, glows)| (at, over, glows.particles[0].size))
             .collect();
         made.sort_by(|a, b| a.0.y.total_cmp(&b.0.y));
         assert_eq!(
             made,
             [
-                (Vec3::new(-3.0, 0.0, 4.0), 0.03 * 60.0),
-                (Vec3::new(-3.0, 40.0, 4.0), 0.03 * 50.0)
+                (Vec3::new(-3.0, 0.0, 4.0), Some(horse), 0.03 * 60.0),
+                (Vec3::new(-3.0, 40.0, 4.0), Some(hero), 0.03 * 50.0)
             ]
         );
         // None at a bearer of no place.
@@ -357,8 +392,8 @@ mod tests {
         dark_smoke(&mut world, vampiress);
         let made = bursts(&mut world);
         assert_eq!(made.len(), 1);
-        let (at, follows, smoke) = &made[0];
-        assert_eq!((*at, *follows), (Vec3::new(7.0, 0.0, 9.0), None));
+        let (at, over, smoke) = &made[0];
+        assert_eq!((*at, *over), (Vec3::new(7.0, 0.0, 9.0), Some(vampiress)));
         assert_eq!(
             *smoke,
             particles::dark_smoke(&[[0.0; 3]], &mut Rng::of(1, 2, 3))

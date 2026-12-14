@@ -46,6 +46,12 @@ pub struct Retextured(
 pub struct Wielded(pub(super) Hand);
 
 impl Wielded {
+    /// An item in the right hand.
+    #[cfg(test)]
+    pub(crate) fn right() -> Self {
+        Self(Hand::Right)
+    }
+
     /// Its hand's half of a weapon set, 0 the left and 1 the right (`0x556F50`).
     pub(crate) fn half(&self) -> usize {
         match self.0 {
