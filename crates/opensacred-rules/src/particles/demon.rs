@@ -540,14 +540,14 @@ impl DemonDeath {
     pub fn new(dice: &mut impl Dice) -> Self {
         let rays = std::array::from_fn(|k| {
             let (x, y, z) = (0.0_f32, 0.0_f32, 1.0_f32);
-            let (sin, cos) = (unit(dice) - 0.5).sin_cos();
+            let (sin, cos) = (dice.unit() - 0.5).sin_cos();
             let (y, z) = (z * sin + y * cos, z * cos - y * sin);
-            let (sin, cos) = (unit(dice) - 0.5).sin_cos();
+            let (sin, cos) = (dice.unit() - 0.5).sin_cos();
             let (x, z) = (x * cos - z * sin, z * cos + x * sin);
-            let length = -2.0 - unit(dice) * 48.0;
+            let length = -2.0 - dice.unit() * 48.0;
             ([x, y, z], if k == 0 { 0.0 } else { length })
         });
-        let scale = unit(dice) + 1.0;
+        let scale = dice.unit() + 1.0;
         Self {
             clock: 0.0,
             state: 0,
@@ -586,7 +586,7 @@ impl DemonDeath {
             let holds = self.state == 1;
             for (_, length) in &mut self.rays {
                 *length += 15.0 * dt;
-                if holds && unit(dice) * 20.0 + 30.0 < *length {
+                if holds && dice.unit() * 20.0 + 30.0 < *length {
                     *length = 0.0;
                 }
             }

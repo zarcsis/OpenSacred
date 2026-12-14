@@ -139,9 +139,9 @@ impl UwGlyph {
     pub fn new(dice: &mut impl Dice) -> Self {
         let rings = [(); UW_RINGS].map(|()| {
             let (speed, span) = UW_RING_SPEED;
-            let speed = speed + span * unit(dice);
+            let speed = speed + span * dice.unit();
             let (radius, span) = UW_RING_RADIUS;
-            let radius = radius + span * unit(dice);
+            let radius = radius + span * dice.unit();
             [speed, radius]
         });
         Self {

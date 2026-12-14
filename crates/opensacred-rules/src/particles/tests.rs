@@ -7219,6 +7219,181 @@ fn the_starts_effects_of_passing_types_far_from_it_end_at_once() {
     assert!(ends_at_start(start, (97 * 64, 62 * 64), Some(891)));
 }
 
+/// Dice whose every roll of `rand()` is 8192 of 0 to 32,767, a share of [`QUARTER`], and every
+/// other throw 0.
+struct Quarter;
+
+impl Dice for Quarter {
+    fn below(&mut self, n: u32) -> u32 {
+        if n == 0x8000 { 8192 } else { 0 }
+    }
+}
+
+/// The share of each of [`Quarter`]'s rolls of `rand()`.
+const QUARTER: f32 = 8192.0 / 32767.0;
+
+/// Whether `a` and `b` are one angle, whole turns apart.
+fn same_turn(a: f32, b: f32) -> bool {
+    let d = (a - b).rem_euclid(std::f32::consts::TAU);
+    d < 1e-3 || std::f32::consts::TAU - d < 1e-3
+}
+
+#[test]
+fn a_spread_of_three_axes_rolls_each_about_its_value() {
+    let value = spread([10.0, -20.0, 30.0], [4.0, 8.0, 0.0]);
+    let signed = QUARTER * 2.0 - 1.0;
+    let rolled = spread_3(value, &mut Quarter);
+    let expected = [10.0 + 4.0 * signed, -20.0 + 8.0 * signed, 30.0];
+    assert!(
+        rolled
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1e-4)
+    );
+}
+
+#[test]
+fn deep_lava_bursts_below_three_tenths_of_a_hundred() {
+    assert!(lava_bursts(&mut Ends(false)));
+    assert!(!lava_bursts(&mut Ends(true)));
+}
+
+#[test]
+fn the_rolled_angles_of_rings_helices_and_tongues_are_their_shares_of_a_turn() {
+    let tau = std::f32::consts::TAU;
+    // The script's ring: each spark on its ring and turned at its share of a turn.
+    let ring = generic_ring(RISING_RING, 0xFFFF_FFFF, &mut Quarter).unwrap();
+    let first = &ring.particles[0];
+    assert!(same_turn(
+        first.place[1].atan2(first.place[0]),
+        QUARTER * tau
+    ));
+    assert!(same_turn(first.angle, QUARTER * tau));
+    // The beacon's and the confusion's helices start again at their share of a turn.
+    let mut beacon = Beacon::new(&mut Ends(false));
+    for _ in 0..34 {
+        beacon.update(0.1, &mut Quarter);
+    }
+    let [flat, _] = beacon.helix();
+    let [inner, _] = flat[0];
+    assert!(same_turn(inner[1].atan2(inner[0]), QUARTER * tau));
+    let mut confusion = ConfusionCircle::new(&mut Ends(false));
+    for _ in 0..67 {
+        confusion.update(0.1, &mut Quarter);
+    }
+    let [flat, _] = confusion.helix();
+    let [inner, _] = flat[0];
+    assert!(same_turn(inner[1].atan2(inner[0]), QUARTER * tau));
+    // The trampling's tongues stand at their share of the whole circle, the mines' sign's of
+    // its arc of the mines left.
+    let mut floops = HorseFloops::new();
+    floops.update(0.05, true, &mut Quarter);
+    let p = floops.system.particles[0].place;
+    assert!(same_turn(p[1].atan2(p[0]), QUARTER * tau));
+    let mut sign = MineSign::new();
+    sign.update(0.05, 0.5, &mut Quarter);
+    let p = sign.system.particles[0].place;
+    assert!(same_turn(p[1].atan2(p[0]), 0.5 * QUARTER * tau));
+}
+
+#[test]
+fn a_burning_lights_burst_stands_at_its_rolled_point_and_rolls_its_next_timer() {
+    let mut light = BurningLight::new(3.0, 50.0);
+    light.update(0.05, [0.0, 0.0, 50.0], &mut Quarter);
+    // Its point: `20·U − 10` high, `2·s·U − s` along `y` and `x`, `s` half its creature's size.
+    let across = 2.0 * 25.0 * QUARTER - 25.0;
+    let [x, y, z] = light.system.particles[0].place;
+    assert!((x - across).abs() < 1e-3 && (y - across).abs() < 1e-3);
+    assert!((z - (50.0 + 20.0 * QUARTER - 10.0)).abs() < 1e-3);
+    // Its next burst after `0.01 + 0.19·U` s (0.0575): not in the next frame, in the one after.
+    assert_eq!(light.system.particles.len(), 30);
+    light.update(0.05, [0.0, 0.0, 50.0], &mut Quarter);
+    assert_eq!(light.system.particles.len(), 30);
+    light.update(0.05, [0.0, 0.0, 50.0], &mut Quarter);
+    assert_eq!(light.system.particles.len(), 60);
+}
+
+#[test]
+fn the_greeds_light_leaps_to_its_rolled_point_of_the_sparks_block() {
+    let mut greed = Greed::new(3.0);
+    greed.update(0.05, &mut Quarter);
+    let signed = QUARTER * 2.0 - 1.0;
+    let expected = [18.0 * signed, 18.0 * signed, -15.0 + 20.0 * signed];
+    let light = greed.light_point();
+    assert!(
+        light
+            .iter()
+            .zip(expected)
+            .all(|(a, b)| (a - b).abs() < 1e-3),
+        "{light:?}"
+    );
+}
+
+#[test]
+fn a_demons_death_ray_starts_again_once_it_passes_its_rolled_length() {
+    let mut death = DemonDeath::new(&mut Ends(true));
+    death.update(2.0, &mut Ends(true));
+    // Holding, a ray grows by 15 a second and starts again past `30 + 20·U`, 50 at the highest.
+    death.rays[1].1 = 48.5;
+    death.rays[2].1 = 49.5;
+    death.update(0.1, &mut Ends(true));
+    assert_eq!(death.rays[1].1, 50.0);
+    assert_eq!(death.rays[2].1, 0.0);
+}
+
+#[test]
+fn the_rolled_steps_of_bolts_and_sparks_are_their_shares_of_their_ranges() {
+    // A summoning's bolts: each point a step of `60·U − 30` and `20·U − 10` on along each axis.
+    let summon = BigSummon::new([1.0; 3], false, &mut Quarter);
+    let bolt = summon.bolts(&mut Quarter)[0];
+    let d = (60.0 * QUARTER - 30.0) + 20.0 * QUARTER - 10.0;
+    for n in 1..bolt.len() {
+        for k in 0..3 {
+            assert!((bolt[n][k] - bolt[n - 1][k] - d).abs() < 1e-3, "{bolt:?}");
+        }
+    }
+    // A chain lightning's ends: `16·U − 8` across, whole at its middle.
+    let chain = ChainBolt::new(60.0, &mut Quarter);
+    let across = 16.0 * QUARTER - 8.0;
+    assert!(
+        chain.segments[0]
+            .far
+            .iter()
+            .all(|v| (v - across).abs() < 1e-3)
+    );
+    // A teleport's spark loosed flies out at `10·(U + 1)` a second.
+    let mut sight = TeleportSight::new(1.0, &mut Quarter);
+    sight.update(0.1, -1e6, &mut Quarter);
+    let loosed = sight.sparks(&mut Quarter)[0].0;
+    sight.update(0.1, -1e6, &mut Quarter);
+    let flown = sight.sparks(&mut Quarter)[0].0;
+    let d: f32 = (0..3)
+        .map(|k| (flown[k] - loosed[k]).powi(2))
+        .sum::<f32>()
+        .sqrt();
+    assert!((d - 10.0 * (QUARTER + 1.0) * 0.1).abs() < 1e-3, "{d}");
+}
+
+#[test]
+fn a_pentagrams_sparks_lie_at_their_rolled_angles_on_its_ring() {
+    let tau = std::f32::consts::TAU;
+    // A point of its ring at the angle `θ`: `(r·sin θ, r·cos θ)`.
+    let angle = |[x, y, _]: [f32; 3]| x.atan2(y);
+    let mut pentagram = PentagramKiller::new(30.0);
+    for _ in 0..30 {
+        pentagram.update(1.0 / 30.0, false, &mut Quarter);
+    }
+    // Half drawn: the ring's sparks at `U·f·2π`, `f` its fade of 0.5.
+    let sparks = pentagram.sparks(&mut Quarter);
+    assert!(same_turn(angle(sparks[0]), QUARTER * 0.5 * tau));
+    for _ in 0..31 {
+        pentagram.update(1.0 / 30.0, false, &mut Quarter);
+    }
+    // Armed: after the ring's 160, each comet's `i`th spark `U·i/30` on from its head.
+    let sparks = pentagram.sparks(&mut Quarter);
+    assert!(same_turn(angle(sparks[190]) - angle(sparks[160]), QUARTER));
+}
+
 #[test]
 fn a_shield_wall_and_a_domination_live_past_their_growth_to_their_seconds_and_a_second_more() {
     // Run by `dt` until done, at most 10 s: how long it lived.

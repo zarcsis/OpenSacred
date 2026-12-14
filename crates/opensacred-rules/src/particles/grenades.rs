@@ -60,9 +60,9 @@ impl GrenadeImpact {
         let mut turn = 0.0_f32;
         let tongues = (0..GRENADE_TONGUES)
             .map(|_| {
-                turn += std::f32::consts::TAU * share(dice);
-                let scale = 0.3 + 0.7 * share(dice);
-                let high = 30.0 * (0.7 + 0.4 * share(dice));
+                turn += std::f32::consts::TAU * dice.unit();
+                let scale = 0.3 + 0.7 * dice.unit();
+                let high = 30.0 * (0.7 + 0.4 * dice.unit());
                 let cell = |dice: &mut D| 0.5 * f32::from(u8::try_from(dice.below(2)).unwrap_or(0));
                 let (u, v) = (cell(dice), cell(dice));
                 let (sin, cos) = turn.sin_cos();

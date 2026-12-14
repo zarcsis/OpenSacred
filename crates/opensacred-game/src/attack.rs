@@ -424,11 +424,6 @@ fn gun_strike(
     })
 }
 
-/// A roll of the client's `rand()` over 32,767, from 0 to 1.
-fn rand_share(dice: &mut opensacred_rules::spawning::Rng) -> f32 {
-    f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
-}
-
 /// The hero's attack (the AI's state 4 for a hero, docs/re/fight.md), deciding at the world's
 /// ticks ([`Phase`], #617): the click's order taken at a tick, it decides at the next, but a
 /// strike in the air, which strikes at the first tick ([`Attack::in_the_air`]); farther
@@ -1050,8 +1045,8 @@ fn engage(
             let index = if count < 2 {
                 0
             } else {
-                let first = rand_share(&mut dice.0);
-                minds::hero_attack(count, first, || rand_share(&mut dice.0))
+                let first = dice.0.unit();
+                minds::hero_attack(count, first, || dice.0.unit())
             };
             clips.attacks.get(index)
         };

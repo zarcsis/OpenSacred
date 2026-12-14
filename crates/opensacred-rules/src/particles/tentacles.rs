@@ -257,8 +257,8 @@ impl Tentacle {
         let vines = (0..TENDRILS)
             .map(|_| {
                 let vine = Vine::new(dice);
-                let y = 80.0 * share(dice) - 40.0;
-                let x = 80.0 * share(dice) - 40.0;
+                let y = 80.0 * dice.unit() - 40.0;
+                let x = 80.0 * dice.unit() - 40.0;
                 (vine, [x, y])
             })
             .collect();

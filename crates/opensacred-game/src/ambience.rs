@@ -91,7 +91,7 @@ impl Ambience {
 
     /// A number from 0 to 1 at random, as `0x5295A0` gives `rand()` / 32767.
     fn share(&mut self) -> f32 {
-        f32::from(u16::try_from(self.dice.below(0x8000)).unwrap_or(0)) / 32_767.0
+        self.dice.unit()
     }
 }
 

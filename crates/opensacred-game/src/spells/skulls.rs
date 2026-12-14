@@ -203,7 +203,7 @@ pub(super) fn skulls(
             continue;
         };
         if target.is_none() {
-            let mut jitter = || fight_seconds(dice.0.below(0x8000)) / 32_767.0 * 100.0 - 50.0;
+            let mut jitter = || dice.0.unit() * 100.0 - 50.0;
             let (x, y) = (jitter(), jitter());
             aim += crate::iso::flight([x, y]);
         }

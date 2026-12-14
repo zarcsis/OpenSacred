@@ -11,8 +11,8 @@
 //! right button goes onto the hero's own horse, the one there before back into its cell
 //! (`0x6C0D96`); the button's right click takes it back into the backpack where it fits
 //! (`0x6D6EDB`); the ridden horse's counts among its rider's items (`0x552660`,
-//! `equipment::refit`); and a horse let go as the hero takes another throws it down where the
-//! hero wears a helmet ([`own`], #2910). A stable's horse holds its gear in its slot 1
+//! `equipment::refit`); and a horse let go as the hero takes another throws it down ([`own`],
+//! #2910). A stable's horse holds its gear in its slot 1
 //! (`EquipNPC`, `0x54ACC0`), which neither reads.
 //!
 //! Beside them: the horse's description ([`description`], `0x55C9F0`, #2301, #2401), which the
@@ -343,20 +343,16 @@ fn truncated(x: f32) -> u32 {
 pub struct OwnHorse;
 
 /// Makes `horse` the hero's own (the owners linked both ways, `0x555300`): no sector keeps it
-/// any longer, and it goes with the game alone. A horse owned before is no longer, and where
-/// the hero's own slot 0, its helmet's, holds an item, it throws down its bridle, its slot 0's
-/// (`0x55C640`, `0x4E9900(0)`; the test of the hero's slot rather than the horse's is the
-/// original's, #2910).
+/// any longer, and it goes with the game alone. A horse owned before is no longer, and throws
+/// down its bridle, its slot 0's, wherever it wears one (`0x55C640`, `0x4E9900(0)`;
+/// docs/decisions/horses.md, "The old horse's bridle thrown by its own slot").
 pub fn own(world: &mut World, horse: Entity) {
     let before = world.get_resource::<Owned>().and_then(|owned| owned.0);
-    let helmet = world
-        .get_resource::<crate::pickup::Pack>()
-        .is_some_and(|pack| pack.worn.first().is_some_and(Option::is_some));
     if let Some(before) = before.filter(|&before| before != horse)
         && let Ok(mut entity) = world.get_entity_mut(before)
     {
         entity.remove::<OwnHorse>();
-        let thrown = helmet.then(|| entity.take::<Bridle>()).flatten();
+        let thrown = entity.take::<Bridle>();
         let place = entity
             .get::<GlobalTransform>()
             .map(GlobalTransform::translation);
@@ -1562,7 +1558,7 @@ mod tests {
     }
 
     #[test]
-    fn a_horse_let_go_throws_its_bridle_down_where_the_hero_wears_a_helmet() {
+    fn a_horse_let_go_throws_its_bridle_down_whatever_the_hero_wears() {
         use opensacred_rules::drops::{Dropped, Kind};
         let item = |item| Dropped {
             kind: Kind::Armour,
@@ -1594,10 +1590,10 @@ mod tests {
             assert!(world.get::<OwnHorse>(new).is_some());
             world.get::<Bridle>(old).is_some()
         };
-        // Its owner's own slot 0, the helmet's, holding an item: the bridle goes off it.
+        // Helmeted or bareheaded, the bridle goes off the horse let go (docs/decisions/horses.md,
+        // "The old horse's bridle thrown by its own slot").
         assert!(!let_go(true));
-        // Bareheaded: the bridle stays on the horse let go.
-        assert!(let_go(false));
+        assert!(!let_go(false));
     }
 
     #[test]

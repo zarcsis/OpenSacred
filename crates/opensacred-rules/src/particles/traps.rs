@@ -46,7 +46,7 @@ pub struct TrapBall {
 impl TrapBall {
     /// A ball of the colour `colour`, its two rates rolled by `dice`, `2·(1 + U)` each.
     pub fn new(colour: [f32; 4], dice: &mut impl Dice) -> Self {
-        let rates = std::array::from_fn(|_| 2.0 * (1.0 + share(dice)));
+        let rates = std::array::from_fn(|_| 2.0 * (1.0 + dice.unit()));
         Self {
             system: System::new(BALL_COUNT),
             colour,
@@ -395,10 +395,10 @@ impl Spikes {
         let (least, spread, place, wave, stands) = kind.rolls();
         let spikes = (0..spikes_at(DETAIL.load(Ordering::Relaxed)))
             .map(|_| {
-                let size = least + spread * share(dice);
-                let turn = std::f32::consts::TAU * share(dice);
-                let y = 2.0 * place * share(dice) - place;
-                let x = 2.0 * place * share(dice) - place;
+                let size = least + spread * dice.unit();
+                let turn = std::f32::consts::TAU * dice.unit();
+                let y = 2.0 * place * dice.unit() - place;
+                let x = 2.0 * place * dice.unit() - place;
                 let offset = [x, y, 0.0];
                 let away: [f32; 3] = std::array::from_fn(|k| from[k] + offset[k]);
                 let distance = away.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -630,7 +630,7 @@ impl PentagramKiller {
         let whole = |n: f32| usize::try_from(crate::fight::truncated(f64::from(n))).unwrap_or(0);
         let mut sparks = Vec::new();
         for _ in 0..whole(4.0 * f * r) {
-            let angle = share(dice) * f * std::f32::consts::TAU;
+            let angle = dice.unit() * f * std::f32::consts::TAU;
             sparks.push(on_circle(angle, PENTAGRAM_RADIUS));
         }
         if self.stage == Pentagram::Armed {
@@ -638,7 +638,7 @@ impl PentagramKiller {
             for start in [head, head + std::f32::consts::PI] {
                 for i in 0..whole(r) {
                     let i = f32::from(u16::try_from(i).unwrap_or(0));
-                    let angle = (start + share(dice) * i / 30.0).rem_euclid(std::f32::consts::TAU);
+                    let angle = (start + dice.unit() * i / 30.0).rem_euclid(std::f32::consts::TAU);
                     sparks.push(on_circle(angle, PENTAGRAM_RADIUS));
                 }
             }
@@ -647,7 +647,7 @@ impl PentagramKiller {
         for side in points.windows(2) {
             let [from, to] = [side[0], side[1]];
             for _ in 0..whole(2.0 * f * r) {
-                let along = share(dice);
+                let along = dice.unit();
                 sparks.push([0, 1, 2].map(|k| from[k] + along * (to[k] - from[k])));
             }
         }
@@ -693,7 +693,7 @@ impl ConfusionCircle {
         Self {
             clock: 0.0,
             phase: 0.0,
-            start: share(dice) * std::f32::consts::TAU,
+            start: dice.unit() * std::f32::consts::TAU,
             rise: 1.0,
             alpha: 0.0,
         }
@@ -707,7 +707,7 @@ impl ConfusionCircle {
         self.phase += 0.15 * dt;
         if self.phase >= 1.0 {
             self.phase = 0.0;
-            self.start = share(dice) * std::f32::consts::TAU;
+            self.start = dice.unit() * std::f32::consts::TAU;
         } else {
             self.alpha = (255.0 * (std::f32::consts::PI * self.phase).sin()).floor() / 255.0;
         }

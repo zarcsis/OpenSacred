@@ -3,7 +3,7 @@
 //! flutter about the point above it ([`Fly`]), in the effects' frame and the models' units. A
 //! swarm wanders as [`crate::particles::wandered`] and [`crate::particles::bounced`] turn it.
 
-use crate::particles::{rolled_colour, unit};
+use crate::particles::rolled_colour;
 use crate::spawning::Dice;
 
 /// The swarms an entry of the butterflies makes (the event of kind 10, its count set at
@@ -63,9 +63,9 @@ impl Swarm {
     /// [`FLIES`] rolls ([`Fly::new`]).
     pub fn new(dice: &mut impl Dice) -> Self {
         let glow = dice.below(GLOWS_ONE_IN) == 0;
-        let way = crate::flight::unit([signed(dice), signed(dice)]).unwrap_or([1.0, 0.0]);
-        let turn = unit(dice) * TURN_MOST;
-        let speed = (SPEED_LEAST * (1.0 + unit(dice))).floor();
+        let way = crate::flight::unit([dice.signed(), dice.signed()]).unwrap_or([1.0, 0.0]);
+        let turn = dice.unit() * TURN_MOST;
+        let speed = (SPEED_LEAST * (1.0 + dice.unit())).floor();
         let count = FLIES.0 + dice.below(FLIES.1);
         Self {
             way,
@@ -95,9 +95,9 @@ impl Fly {
     pub fn new(dice: &mut impl Dice) -> Self {
         let (height, spread) = FLY_HEIGHT;
         let offset = [
-            FLY_SPREAD * signed(dice),
-            FLY_SPREAD * signed(dice),
-            height + spread * signed(dice),
+            FLY_SPREAD * dice.signed(),
+            FLY_SPREAD * dice.signed(),
+            height + spread * dice.signed(),
         ];
         Self {
             offset,
@@ -119,8 +119,8 @@ impl Fly {
         self.timer -= dt;
         if self.timer <= 0.0 {
             let (least, span) = TURN_TIMER;
-            self.timer = least + span * unit(dice);
-            let wander = normalized([signed(dice), signed(dice), signed(dice)]);
+            self.timer = least + span * dice.unit();
+            let wander = normalized([dice.signed(), dice.signed(), dice.signed()]);
             let [x, y, z] = self.offset;
             let pull = normalized([-x, -y, ABOVE - z]);
             self.velocity = std::array::from_fn(|k| wander[k] * FLUTTER + pull[k] * PULL);
@@ -129,11 +129,6 @@ impl Fly {
             *offset += velocity * dt;
         }
     }
-}
-
-/// A number of `[−1, 1]` by `dice`.
-fn signed(dice: &mut impl Dice) -> f32 {
-    unit(dice) * 2.0 - 1.0
 }
 
 /// `v` of unit length, 0 where it has none.

@@ -101,14 +101,14 @@ impl BubblePrison {
         for (k, ((turn, speed), height)) in
             (0_u8..).zip(turns.iter_mut().zip(&mut speeds).zip(&mut heights))
         {
-            *turn = share(dice) * std::f32::consts::TAU;
-            *speed = share(dice) * 7.0 + 3.0;
-            *height = f32::from(k) * 3.0 * share(dice);
+            *turn = dice.unit() * std::f32::consts::TAU;
+            *speed = dice.unit() * 7.0 + 3.0;
+            *height = f32::from(k) * 3.0 * dice.unit();
         }
         let last = BUBBLE_CYLINDERS - 1;
-        turns[last] = share(dice) * std::f32::consts::TAU;
+        turns[last] = dice.unit() * std::f32::consts::TAU;
         heights[last] = 0.02;
-        speeds[last] = share(dice) * 10.0 + 1.0;
+        speeds[last] = dice.unit() * 10.0 + 1.0;
         Self {
             turns,
             speeds,
@@ -127,9 +127,9 @@ impl BubblePrison {
         self.heights[last] *= dt * 4.0 + 1.0;
         self.speeds[last] += dt * 3.0;
         if self.heights[last] > BUBBLE_RISES_TO {
-            self.heights[last] = share(dice) * 0.02 + 0.01;
-            self.turns[last] = share(dice) * std::f32::consts::TAU;
-            self.speeds[last] = share(dice) + 4.0;
+            self.heights[last] = dice.unit() * 0.02 + 0.01;
+            self.turns[last] = dice.unit() * std::f32::consts::TAU;
+            self.speeds[last] = dice.unit() + 4.0;
         }
     }
 
