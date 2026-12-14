@@ -105,6 +105,7 @@ pub(super) fn spawn(
         return commands
             .spawn((
                 piece,
+                arrows::Size(placement.size),
                 Transform::from_translation(raised(spot, height)),
                 layered,
                 layered.visibility(states),
