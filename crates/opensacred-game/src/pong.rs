@@ -1,7 +1,7 @@
 //! The scripts' Pong (#2008; docs/re/effects.md, "The scripts' Pong"): the court of two bats and
 //! a ball that every tree's `Sector84080Enter` makes (`npcs`), the FX types 1156 to 1158. The
-//! hero's bat follows the hero across the court while he stands in its columns, the other bat
-//! follows the ball, and the ball flies off the court's walls and the bats
+//! hero's bat follows the hero across the court while he stands near it in its columns, the
+//! other bat follows the ball, and the ball flies off the court's walls and the bats
 //! (`opensacred_rules::pong`); each ball a bat returns sounds `PONG` at it and brightens it for a
 //! second, and one the hero's bat returns gives the hero experience by the ball's speed.
 //!
@@ -38,8 +38,9 @@ impl Piece {
     }
 }
 
-/// A bat's state: its side, its brightening, the hero it follows (`+0x68`), its clock and its
-/// meshes, the faces' and the edges'.
+/// A bat's state: its side, its brightening, the hero it follows (`+0x68`), its clock, its
+/// meshes, the faces' and the edges', and its type's size (`items.pak +0x14`), which its reach
+/// takes ([`pong::holds`]).
 #[derive(Component)]
 struct Batting {
     bat: Bat,
@@ -48,6 +49,7 @@ struct Batting {
     clock: f32,
     faces: Handle<Mesh>,
     edges: Handle<Mesh>,
+    size: f32,
 }
 
 /// The ball's state, its dice, its clock and its meshes: its glow on the ground, its rings while
@@ -83,8 +85,6 @@ const LINE_HALF: f32 = 0.7;
 /// The ball's ground glow's blue (`0xFF4040FF`) and its glow's height over it.
 const BLUE: [f32; 4] = [64.0 / 255.0, 64.0 / 255.0, 1.0, 1.0];
 const GLOW_UP: f32 = 15.0;
-/// The hero's bat takes a hero within 16 cells of it (`0x5ABD80`).
-const REACH_CELLS: i32 = 16;
 /// The seed of the ball's `rand()` (**estimate**: any).
 const SEED: usize = 0x485;
 
@@ -101,7 +101,7 @@ fn aim() -> Vec2 {
 )]
 fn make(
     mut commands: Commands,
-    pieces: Query<(Entity, &Piece, &Transform), Added<Piece>>,
+    pieces: Query<(Entity, &Piece, &Transform, Option<&crate::arrows::Size>), Added<Piece>>,
     (data, assets, mut materials, mut effects, mut meshes): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -110,7 +110,7 @@ fn make(
         ResMut<Assets<Mesh>>,
     ),
 ) {
-    for (entity, &Piece(kind), transform) in &pieces {
+    for (entity, &Piece(kind), transform, size) in &pieces {
         if !materials.made {
             materials.made = true;
             let mut whole = |name: &str| {
@@ -178,6 +178,7 @@ fn make(
                 clock: 0.0,
                 faces,
                 edges,
+                size: size.map_or(opensacred_rules::arrows::size(0), |size| size.0),
             });
         }
     }
@@ -189,7 +190,10 @@ fn make(
 fn play(
     time: Res<Time>,
     heights: Res<Heights>,
-    heroes: Query<(Entity, &GlobalTransform), With<crate::hero::Body>>,
+    heroes: Query<
+        (Entity, &GlobalTransform, Option<&crate::arrows::Size>),
+        With<crate::hero::Body>,
+    >,
     mut bats: Query<(Entity, &mut Transform, &mut Batting), Without<Flying>>,
     mut balls: Query<(&mut Transform, &mut Flying), Without<Batting>>,
     (mut sounds, mut experience, rules): (
@@ -222,13 +226,14 @@ fn play(
         // The hero's bat follows the hero, the other the ball, within the court's columns.
         let followed = match batting.bat {
             Bat::Hero => {
-                let here = paths::cell_of(at.translation.x, at.translation.z);
-                let near = hero.filter(|(_, hero)| {
-                    let (cx, cy) = paths::cell_of(hero.translation().x, hero.translation().z);
-                    (cx - here.0).abs() <= REACH_CELLS && (cy - here.1).abs() <= REACH_CELLS
+                let here = at.translation.xz().to_array();
+                let near = hero.filter(|(_, hero, size)| {
+                    let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
+                    let there = hero.translation().xz().to_array();
+                    pong::holds(here, there, [batting.size, size])
                 });
-                batting.holder = near.map(|(hero, _)| hero);
-                near.map(|(_, hero)| hero.translation().xz())
+                batting.holder = near.map(|(hero, ..)| hero);
+                near.map(|(_, hero, _)| hero.translation().xz())
             }
             Bat::Other => Some(Vec2::new(x, z)),
         };
@@ -482,6 +487,74 @@ mod tests {
             assert!(flying.flying, "the ground {ground:#x}, chest {chest}");
             assert_eq!(flying.place[0] > start[0], flies, "{:?}", flying.place);
             assert_eq!(flying.heading[0] < 0.0, !flies, "{:?}", flying.heading);
+        }
+    }
+
+    #[test]
+    fn the_heros_bat_follows_and_pays_a_hero_nearer_than_their_sizes_and_none_past_them() {
+        // docs/re/effects.md, "The scripts' Pong": the hero's bat gathers a hero nearer it than
+        // its type's size and his (`0x5FF7C0` at `0x5B0B0D`); with none it stands, and a ball it
+        // returns gives nobody experience.
+        use std::time::Duration;
+        let bat_at = Vec3::new(5408.5 * iso::CELL, 0.0, 5161.5 * iso::CELL);
+        // Some 184 off, and some 212 off; both in the court's columns.
+        for (off, held) in [
+            (Vec3::new(40.0, 0.0, -180.0), true),
+            (Vec3::new(150.0, 0.0, -150.0), false),
+        ] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                    Duration::from_millis(100),
+                ))
+                .insert_resource(Heights::row_of((84, 80), 0, &[]))
+                .init_resource::<crate::fight::Experience>()
+                .init_resource::<crate::fight::Rules>()
+                .add_message::<crate::sfx::Play>()
+                .add_systems(Update, play);
+            let world = app.world_mut();
+            let hero = world
+                .spawn((
+                    crate::hero::Body::standing(),
+                    GlobalTransform::from_translation(bat_at + off),
+                ))
+                .id();
+            let bat = world
+                .spawn((
+                    Transform::from_translation(bat_at),
+                    Batting {
+                        bat: Bat::Hero,
+                        bright: 0.0,
+                        holder: None,
+                        clock: 0.0,
+                        faces: Handle::default(),
+                        edges: Handle::default(),
+                        size: 150.0,
+                    },
+                ))
+                .id();
+            // A ball 20 short of the bat, flying at it.
+            let mut ball = Ball::new([bat_at.x, bat_at.z - 20.0], [0.0, 1.0]);
+            ball.wait = 0.0;
+            ball.flying = true;
+            world.spawn((
+                Transform::default(),
+                Flying {
+                    ball,
+                    dice: crate::seed::dice(1),
+                    clock: 0.0,
+                    ground: Handle::default(),
+                    rings: Handle::default(),
+                    glow: Handle::default(),
+                },
+            ));
+            app.update();
+            let batting = app.world().get::<Batting>(bat).unwrap();
+            assert_eq!(batting.holder, held.then_some(hero));
+            let x = app.world().get::<Transform>(bat).unwrap().translation.x;
+            assert_eq!(x, if held { bat_at.x + off.x } else { bat_at.x });
+            let earned = app.world().resource::<crate::fight::Experience>().points;
+            assert_eq!(earned, if held { 100 } else { 0 });
         }
     }
 
