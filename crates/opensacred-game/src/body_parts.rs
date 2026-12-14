@@ -289,6 +289,13 @@ fn throw(
     }
 }
 
+/// A hop's step `step`, of the effects' frame, in the world: its move along the ground through the
+/// frame's flight ([`iso::flight`]) and its lift in the models' units, as `0x5AA330` takes the
+/// system's place to its object (`0x5A7017`; docs/re/effects.md, "The body parts").
+fn in_world(step: &particles::HopStep) -> (Vec2, f32) {
+    (iso::flight(step.moved).xz(), step.lift * iso::MODEL_SCALE)
+}
+
 /// Runs each part a frame on (`0x5A6680`'s flag `0x800`, `0x783900`): it hops along the ground,
 /// turned back where it may not pass the cell ahead (`Heights::passes`, `0x636D20`), at its
 /// height over the ground there; at each bounce where its set has a blood texture, a decal at it
@@ -319,7 +326,8 @@ fn fly(
         let step = part.update(dt);
         if !step.lies {
             let here = before.xz();
-            let mut at = here + Vec2::from(step.moved);
+            let (moved, lift) = in_world(&step);
+            let mut at = here + moved;
             let cell = paths::cell_of(at.x, at.y);
             // Refused before a barred cell and turned about where it stands, then over the ground
             // under it at each frame (docs/decisions/arts.md, "Hops turned back before a barred
@@ -329,7 +337,7 @@ fn fly(
                 at = here;
             }
             let ground = heights.standing(at.x, at.y, *level).unwrap_or(before.y);
-            *place = Vec3::new(at.x, ground + step.lift, at.y);
+            *place = Vec3::new(at.x, ground + lift, at.y);
             if step.bounced
                 && let Some(texture) = blood_texture(*set, &mut dice.0)
             {
@@ -398,6 +406,30 @@ impl Plugin for BodyPartsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_part_hops_in_the_effects_frame_and_leaps_in_the_models_units() {
+        // A hop of 1.2 s at the frame's angle 0, its height 50: 150·T, 180 units of the frame
+        // along its x, so some 273 world units along the world's (1, −1); and its highest lift
+        // its height in the models' units.
+        let mut hop = particles::Hop::new(0.0, (1.2, 50.0, 6.0, 300.0));
+        let (mut moved, mut highest) = (Vec2::ZERO, 0.0_f32);
+        loop {
+            let step = hop.update(0.001);
+            if step.lies {
+                break;
+            }
+            let (along, lift) = in_world(&step);
+            moved += along;
+            highest = highest.max(lift);
+        }
+        let whole = iso::flight([180.0, 0.0]).xz();
+        assert!((moved - whole).length() < 0.5, "{moved} {whole}");
+        assert!((whole.length() - 273.0).abs() < 1.0, "{whole}");
+        assert!(whole.x > 0.0 && (whole.x + whole.y).abs() < 1e-3);
+        let most = 50.0 * iso::MODEL_SCALE;
+        assert!(highest <= most && highest > most * 0.99, "{highest}");
+    }
 
     #[test]
     fn a_burst_throws_its_parts_by_its_count() {
