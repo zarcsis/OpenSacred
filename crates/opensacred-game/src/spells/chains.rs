@@ -5,7 +5,7 @@ use super::*;
 
 /// A chain lightning, the Mage's or a creature's: its caster, the one it struck last (its caster
 /// before its first strike), the target of its first strike until it is made, the strikes left,
-/// its damages, its level, and how long until it leaps on.
+/// its damages, its level, how long until it leaps on, and where its last bolt ended.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "ChainLightning")]
 pub(super) struct Chain {
@@ -19,6 +19,11 @@ pub(super) struct Chain {
     pub(super) damages: [f32; 4],
     pub(super) level: Level,
     pub(super) leaps: f32,
+    /// Where its last bolt ended, its impact at the one it struck last, from which the next leaps
+    /// (`0x7CBF00`): none before its first strike, nor in a save that kept none,
+    /// where it leaps from that one's neck.
+    #[serde(default)]
+    pub(super) impact: Option<Vec3>,
 }
 
 /// Starts the chain lightning of `caster`, the hero's or a creature's (#2900), at `target`: its
@@ -40,6 +45,7 @@ pub(crate) fn chain_lightning(
             damages,
             level,
             leaps: 0.0,
+            impact: None,
         },
         DespawnOnExit(AppState::InGame),
     ));
@@ -50,8 +56,9 @@ pub(crate) fn chain_lightning(
 /// strikes are left (`0x526CAA`, `0x5B46CA`): the hero's, the creatures hostile to the hero; a
 /// creature's, the creatures hostile to it and the hero where it is hostile to the hero
 /// (`0x548F30`, #2900), so that it may come back to the hero from a follower of hers; a
-/// creature's whose caster is gone ends. Each strike's bolt (`chain_bolts`) runs from the last's
-/// hand to the target's, each of its segments' starts tested on the chain's level
+/// creature's whose caster is gone ends. The first strike's bolt (`chain_bolts`) runs from the
+/// caster's left hand, each leap's from the last strike's impact where it was made, to the
+/// target's neck (`chain_bolts::Ends`), each of its segments' starts tested on the chain's level
 /// (`particles::ChainBolt::laid`, `0x636A60`): at the first that may not be passed it ends, laid
 /// up to there, with no strike and no leap on (#3158).
 #[expect(
@@ -67,10 +74,10 @@ pub(super) fn chain(
         (Without<Body>, Without<Dies>),
     >,
     heroes: Query<(Entity, &GlobalTransform, &Body, &Health)>,
-    (minds, places, hands): (
+    (minds, places, ends): (
         Query<&ai::Mind>,
         Query<&GlobalTransform>,
-        crate::chain_bolts::Hands,
+        crate::chain_bolts::Ends,
     ),
     mut hits: MessageWriter<fight::Hit>,
 ) {
@@ -120,7 +127,12 @@ pub(super) fn chain(
             commands.entity(entity).despawn();
             continue;
         };
-        let (Some(start), Some(end)) = (hands.of(chain.last), hands.of(target)) else {
+        let start = match chain.impact {
+            Some(impact) => Some(impact),
+            None if chain.last == chain.caster => ends.hand(chain.caster),
+            None => ends.aim(chain.last),
+        };
+        let (Some(start), Some(end)) = (start, ends.aim(target)) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -150,6 +162,7 @@ pub(super) fn chain(
             object: true,
         });
         chain.last = target;
+        chain.impact = Some(end);
         chain.left -= 1;
         chain.leaps = spells::CHAIN_LEAPS;
     }

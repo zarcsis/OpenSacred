@@ -200,6 +200,7 @@ fn a_heros_chain_lightning_ends_at_a_cell_that_may_not_be_passed() {
         damages: [1.0; 4],
         level: None,
         leaps: 0.0,
+        impact: None,
     };
     // The Mage, a goblin 100 before her and another 300 off, with or without a wall of the
     // cells of the column 3 between them: with none, her chain strikes the far one and leaps
@@ -232,6 +233,87 @@ fn a_heros_chain_lightning_ends_at_a_cell_that_may_not_be_passed() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn a_chain_lightnings_bolts_end_at_their_targets_necks_and_leap_on_from_the_last_impact() {
+    // docs/re/effects.md, "The chain lightning": the first bolt from the caster's left hand, else
+    // over her place; each to its target's neck, else its root, else its place, not lifted; a
+    // leap's from where the last bolt ended, its target since moved away.
+    let mut app = chains(ground(None));
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let goblin = || ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10));
+    let at = |x: f32, y: f32| GlobalTransform::from_translation(Vec3::new(x, y, 0.0));
+    let hero = app
+        .world_mut()
+        .spawn((at(0.0, 0.0), crate::hero::Body::standing(), health))
+        .id();
+    let near = app
+        .world_mut()
+        .spawn((at(100.0, 0.0), goblin(), way, health))
+        .id();
+    let neck = app
+        .world_mut()
+        .spawn((
+            Name::new(crate::making::NECK),
+            at(100.0, 60.0),
+            ChildOf(near),
+        ))
+        .id();
+    let far = app
+        .world_mut()
+        .spawn((at(300.0, 0.0), goblin(), way, health))
+        .id();
+    app.world_mut().spawn(Chain {
+        caster: hero,
+        last: hero,
+        first: Some(near),
+        left: 2,
+        damages: [1.0; 4],
+        level: None,
+        leaps: 0.0,
+        impact: None,
+    });
+    let bolts = |app: &mut App| {
+        app.world_mut()
+            .query::<&crate::chain_bolts::Unmade>()
+            .iter(app.world())
+            .map(|bolt| (bolt.from, bolt.to))
+            .collect::<Vec<_>>()
+    };
+    app.update();
+    assert_eq!(
+        bolts(&mut app),
+        [(Vec3::new(0.0, 80.0, 0.0), Vec3::new(100.0, 60.0, 0.0))]
+    );
+    // The near one moves on before the leap.
+    *app.world_mut().get_mut::<GlobalTransform>(near).unwrap() = at(150.0, 0.0);
+    *app.world_mut().get_mut::<GlobalTransform>(neck).unwrap() = at(150.0, 60.0);
+    for _ in 0..10 {
+        app.update();
+    }
+    let mut made = bolts(&mut app);
+    made.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    assert_eq!(
+        made,
+        [
+            (Vec3::new(0.0, 80.0, 0.0), Vec3::new(100.0, 60.0, 0.0)),
+            (Vec3::new(100.0, 60.0, 0.0), Vec3::new(300.0, 0.0, 0.0)),
+        ]
+    );
+    assert_eq!(app.world().resource::<Struck>().0, vec![near, far]);
 }
 
 #[test]
@@ -288,6 +370,7 @@ fn a_creatures_chain_lightning_leaps_between_the_hero_and_her_follower() {
         damages: [1.0; 4],
         level: None,
         leaps: 0.0,
+        impact: None,
     });
     for _ in 0..30 {
         app.update();
@@ -307,6 +390,7 @@ fn a_creatures_chain_lightning_leaps_between_the_hero_and_her_follower() {
         damages: [1.0; 4],
         level: None,
         leaps: 0.0,
+        impact: None,
     });
     app.update();
     app.update();
@@ -568,6 +652,7 @@ fn a_spells_object_saved_goes_on_with_its_areas_classes_by_its_key() {
         damages: [2.0; 4],
         level: None,
         leaps: 0.1,
+        impact: Some(Vec3::new(5.0, 60.0, 6.0)),
     };
     saved.world_mut().spawn(chain.clone());
     // A meteor of a caster that no save names, which the load leaves out.
