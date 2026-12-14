@@ -29,18 +29,19 @@ impl Default for Dice {
     }
 }
 
-/// The place of `member` and the points of its figure (`0x767FB0`), none where it has no place.
-fn figure(world: &mut World, member: Entity) -> Option<(Vec3, Vec<Vec3>)> {
+/// The place of `member` and the points of its figure that a burst of at most `most` particles
+/// takes, every `⌊V/most⌋`th of its whole figure (`0x767FB0`), none where it has no place.
+fn figure(world: &mut World, member: Entity, most: usize) -> Option<(Vec3, Vec<Vec3>)> {
     let at = world.get::<GlobalTransform>(member)?.translation();
     let mut state = SystemState::<(ModelPoints, Res<Assets<Mesh>>)>::new(world);
     let (shapes, meshes) = state.get(world).ok()?;
-    Some((at, shapes.picked(member, &meshes)))
+    Some((at, shapes.picked_at_most(member, &meshes, most)))
 }
 
 /// The removed `member`'s figure rising in the soul's sparks where it stood (780 by the FX event
 /// `0xC`), taken now, before it goes.
 pub(crate) fn vanish(world: &mut World, member: Entity) {
-    let Some((at, points)) = figure(world, member) else {
+    let Some((at, points)) = figure(world, member, particles::GENERIC_PARTICLES) else {
         return;
     };
     debug!("group looks: {member} vanishes in {} sparks", points.len());
@@ -58,7 +59,7 @@ pub(crate) fn vanish(world: &mut World, member: Entity) {
 /// `member`'s flash of the colour `colour` as its side changes: the generic sparks of the
 /// variant 0 at its figure (856 by the FX event `0x50`).
 pub(crate) fn flash(world: &mut World, member: Entity, colour: u32) {
-    let Some((at, points)) = figure(world, member) else {
+    let Some((at, points)) = figure(world, member, particles::GENERIC_PARTICLES) else {
         return;
     };
     let mut points: Vec<[f32; 3]> = points
@@ -81,7 +82,7 @@ pub(crate) fn flash(world: &mut World, member: Entity, colour: u32) {
 /// it stands now moved onto each of `places` on the ground, world `(x, z)` (the 856 by the FX
 /// event `0x50` made at each: the Vampiress's dash, `0x50F857`, #3468).
 pub(crate) fn figures_at(world: &mut World, member: Entity, places: &[[f32; 2]], colour: u32) {
-    let Some((at, points)) = figure(world, member) else {
+    let Some((at, points)) = figure(world, member, particles::GENERIC_PARTICLES) else {
         return;
     };
     let mut points: Vec<[f32; 3]> = points
@@ -123,7 +124,7 @@ pub(crate) fn poison_glow(world: &mut World, bearer: Entity) {
     let size = world
         .get::<crate::arrows::Size>(bearer)
         .map_or(opensacred_rules::arrows::size(0), |size| size.0);
-    let Some((at, points)) = figure(world, bearer) else {
+    let Some((at, points)) = figure(world, bearer, particles::POISON_GLOWS) else {
         return;
     };
     let mut points: Vec<[f32; 3]> = points
@@ -153,7 +154,7 @@ pub(crate) fn poison_glows(world: &mut World, bearer: Entity) {
 /// (`particles::dark_smoke`): the Vampiress's night form burnt by the sun (`0x560CD4`), standing
 /// where it was made.
 pub(crate) fn dark_smoke(world: &mut World, bearer: Entity) {
-    let Some((at, points)) = figure(world, bearer) else {
+    let Some((at, points)) = figure(world, bearer, particles::DARK_PUFFS) else {
         return;
     };
     let mut points: Vec<[f32; 3]> = points
@@ -294,6 +295,52 @@ mod tests {
         let gone = world.spawn_empty().id();
         poison_glow(&mut world, gone);
         assert_eq!(bursts(&mut world).len(), 2);
+    }
+
+    #[test]
+    fn the_glows_and_the_dark_smoke_cover_the_whole_figure() {
+        // `0x79727E`, `0x7975AA`, `0x767FB0` (docs/re/effects.md, "The generic system's
+        // flashes"): a glow or a puff at every `⌊V/300⌋`th vertex of the figure, up to 300.
+        use bevy::asset::RenderAssetUsages;
+        use bevy::mesh::PrimitiveTopology;
+        let mut world = bare();
+        let vertices: Vec<[f32; 3]> = (0u16..1000).map(|i| [f32::from(i), 0.0, 0.0]).collect();
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(
+            Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all())
+                .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vertices.clone()),
+        );
+        let bearer = world.spawn(GlobalTransform::IDENTITY).id();
+        let node = world
+            .spawn((GlobalTransform::IDENTITY, ChildOf(bearer)))
+            .id();
+        world.spawn((Mesh3d(mesh), GlobalTransform::IDENTITY, ChildOf(node)));
+        let figure: Vec<[f32; 3]> = vertices
+            .iter()
+            .map(|&vertex| crate::puffs::local(Vec3::from(vertex), Vec3::ZERO))
+            .collect();
+        poison_glow(&mut world, bearer);
+        let made = bursts(&mut world);
+        let glows = &made[0].2;
+        assert_eq!(
+            *glows,
+            particles::poison_glows(&figure, opensacred_rules::arrows::size(0))
+        );
+        // The vertices 0, 3, … 897.
+        assert_eq!(glows.particles.len(), particles::POISON_GLOWS);
+        assert_eq!(
+            glows.particles.last().map(|glow| glow.place),
+            Some(figure[897])
+        );
+        world.insert_resource(Dice(Rng::of(1, 2, 3)));
+        dark_smoke(&mut world, bearer);
+        let smoke = bursts(&mut world)
+            .into_iter()
+            .find(|(.., burst)| burst.texture == particles::PARTICLE_CLOUD)
+            .map(|(.., burst)| burst);
+        assert_eq!(
+            smoke,
+            Some(particles::dark_smoke(&figure, &mut Rng::of(1, 2, 3)))
+        );
     }
 
     #[test]
