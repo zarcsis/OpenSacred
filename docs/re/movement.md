@@ -211,10 +211,13 @@ Read 2026-11-04 (#1346, **confirmed** by code), the moving action's sub-states (
   A way found keeps its target (`+0x391`, `+0x395`, the action's target as the search left it) and sets `+0x175` to `0x7B` for a way of three points or more, else 0 (`0x4F543C`); with none, the sub-state 2, and in the AI's states 2 and 4 one try more at the target moved by `rand() % 101 − 50` along each axis (the flag `+0x124`), then the action 0 at once (`0x4F562E`).
 - **Moving**, it ends where the walker stands on the action's target, within its distance to stop (`+0x174`, in the AI's states 1, 4, 10 and 12), or, a follower, within 170 of its master (a player's follower beyond 1,500 is put near its master, `0x4EBF20`).
   Read again 2026-12-04 for #4138 (**confirmed** by code, `0x4F597A`–`0x4F5E62`, and **seen**, docs/re/fight.md, "Where a creature that comes on stops"): the distance to stop is `+0x176`, and the mode byte `+0x174` chooses whether it is tested.
-  - In the AI's states 1 and 12 the walker's distance to its point is tested against `+0x176`, whatever the mode.
+  - A mode or a distance of 0 skips every test of this list (`0x4F599C`–`0x4F59B6`).
+  - In the AI's states 1 and 12 the walker's distance to its point is tested against `+0x176`, whatever its mode not 0.
   - In the state 4 only two modes are: 1, within `+0x176` of its point (the places of the melee's sub-state 5, the step's counters' walk), and `0x97`, within `+0x176` of the creature `+0x17E` (`0x5370B0`).
     The come-on's mode 15 and the step back's mode 0 are not tested here: the walk's own stop (below) ends the mode 15, the melee's own test at each tick the mode 0 (docs/re/fight.md, "Melee: the AI's state 4").
-  - The state 10 takes `+0x174` too (its test not read further); besides these come the follower's 170 and a test of the object `+0x570` (`0x5FE000`), skipped in the action's sub-states 2 and 3.
+  - The state 10 takes `+0x174` too (its test not read further); besides these come the follower's 170 and, in any AI's state, the test of the creature that the walker's link `+0x570` names (`0x4F5CFF`–`0x4F5E62`).
+    Where that creature rides (`+0x14` bit 2), the walk ends nearer than `+0x176` to its point, and stops that creature (`0x54E6D0(1, 0)`) unless its AI's state is 1, 4, 8 or 12.
+    Else the walk ends nearer than `+0x176` to that creature, on its point's floor, unless the walker's AI's sub-state (`+0xFE`) is 2 or 3.
 - **The walk's own stop** (`0x5941A0`, `0x5987E8`–`0x5989C1`; **confirmed** by code): at each update of the walk that passes the block of its steps' sounds (`0x598264`–`0x5987E8`), with the action 1 in its sub-state 1, the stop mode `+0x174` above 0 and the stop distance `+0x176` above 0, the walk takes a distance.
   - It is `0x5370B0`'s to the creature `+0x17E` for the mode 15, else in the AI's state 10 to the creature `+0x100`, else `0x4B2350`'s to its point `+0x158`, `+0x15C`.
   - Walking forward it ends nearer than `+0x176`, walking backwards (`+0x200` bit `0x800`) farther than it: the action's sub-state 2 and its way's index at its last point (`0x5988FD`, `0x598915`).
