@@ -233,6 +233,30 @@ impl Moments {
     }
 }
 
+/// The bones that a step's moment steps with, by its index among [`Moments::of`]'s: the right
+/// foot's (36), the left foot's (37), the right hand's and the left hand's (`0x598410` to
+/// `0x598740`; docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)").
+pub(crate) const STEP_BONES: [&str; 4] = [
+    "Bip01 R Foot",
+    "Bip01 L Foot",
+    "Bip01 R Hand",
+    "Bip01 L Hand",
+];
+
+/// The point of the step of `walker`, which stands at `place`, at its moment of the index `index`:
+/// its stepping bone's ([`STEP_BONES`]) on the ground, at its place's height (`0x639217`,
+/// `0x63952C`); none where its model has not the bone.
+pub(crate) fn step_point(
+    walker: Entity,
+    place: Vec3,
+    index: usize,
+    children: &Query<&Children>,
+    (bones, worn): (&Query<(&Name, &GlobalTransform)>, &crate::making::Worn),
+) -> Option<Vec3> {
+    let bone = STEP_BONES.get(index)?;
+    crate::making::bone(walker, &[bone], children, (bones, worn)).map(|at| at.with_y(place.y))
+}
+
 /// The creature types that lay footprints (`0x426480`,
 /// `opensacred_rules::particles::lays_footprints`; #3066).
 #[derive(Resource, Default)]
@@ -302,7 +326,12 @@ fn step(
         Res<Assets<AnimationClip>>,
         Option<Res<crate::settings::Settings>>,
     ),
-    heights: Res<Heights>,
+    (heights, children, bones, worn): (
+        Res<Heights>,
+        Query<&Children>,
+        Query<(&Name, &GlobalTransform)>,
+        crate::making::Worn,
+    ),
     (mut sfx, mut sounds, mut weather, mut fires, mut prints): (
         ResMut<sfx::Sfx>,
         MessageWriter<sfx::Play>,
@@ -349,7 +378,9 @@ fn step(
         let kind = mind.thinks.creature;
         // Backwards, its clip's place falls, and passes the moments from above (#3948).
         let backwards = walk.is_some_and(crate::npcs::Walk::is_backwards);
-        for _ in at_moments.iter().filter(|&&moment| {
+        // Not followed (#5202): a moment whose bone the walker's model lacks, or whose model is
+        // not loaded, makes no step at all, no sound and no footprint (`0x59849B`, `0x598588`).
+        for (index, _) in at_moments.iter().enumerate().filter(|&(_, &moment)| {
             if backwards {
                 passed(now, last, moment)
             } else {
@@ -362,10 +393,16 @@ fn step(
                 weather.set(Event::Jolt(JOLT));
             }
             // A small fire at the step of a Big Demon that no sector's `Enter` made (`+0x14` bit
-            // `0x80000000`, `0x5FE4B0`), the demon its caster (`0x639492`–`0x639532`, #3028).
-            if kind == BIG_DEMON && !mind.thinks.enter {
+            // `0x80000000`, `0x5FE4B0`), the demon its caster (`0x639492`–`0x639532`, #3028): at
+            // its stepping foot's point, its object at the demon's place.
+            let point = step_point(entity, at.translation(), index, &children, (&bones, &worn));
+            if kind == BIG_DEMON
+                && !mind.thinks.enter
+                && let Some(point) = point
+            {
                 fires.write(crate::fx::SmallFire {
-                    at: at.translation(),
+                    at: point,
+                    object: Some(at.translation()),
                     level: way.and_then(|way| way.level),
                     caster: Some(entity),
                     breath: false,
@@ -475,5 +512,45 @@ mod tests {
         assert!(passed(0.9, 0.1, 0.95));
         assert!(passed(0.9, 0.1, 0.05));
         assert!(!passed(0.9, 0.1, 0.5));
+    }
+
+    #[test]
+    fn a_step_stands_at_its_moments_foot_on_its_walkers_ground() {
+        // docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)": the
+        // moment [1] steps with the right foot, [0] with the left, at the height of the walker's
+        // place; none where the model has not the bone.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let place = Vec3::new(100.0, 7.0, 200.0);
+        let foot = |world: &mut World, name: &'static str, at: Vec3| {
+            world
+                .spawn((Name::new(name), GlobalTransform::from_translation(at)))
+                .id()
+        };
+        let right = foot(&mut world, "Bip01 R Foot", Vec3::new(110.0, 12.0, 195.0));
+        let left = foot(&mut world, "Bip01 L Foot", Vec3::new(90.0, 9.0, 205.0));
+        let walker = world
+            .spawn(GlobalTransform::from_translation(place))
+            .add_children(&[right, left])
+            .id();
+        let points = world
+            .run_system_once(
+                move |children: Query<&Children>,
+                      bones: Query<(&Name, &GlobalTransform)>,
+                      worn: crate::making::Worn| {
+                    [0, 1, 2, 4]
+                        .map(|index| step_point(walker, place, index, &children, (&bones, &worn)))
+                },
+            )
+            .expect("the points are found");
+        assert_eq!(
+            points,
+            [
+                Some(Vec3::new(110.0, 7.0, 195.0)),
+                Some(Vec3::new(90.0, 7.0, 205.0)),
+                None,
+                None
+            ]
+        );
     }
 }

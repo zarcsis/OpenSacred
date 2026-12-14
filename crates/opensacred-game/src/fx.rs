@@ -170,11 +170,16 @@ pub struct StepFire {
     top_detail: bool,
     level: crate::terrain::Level,
     caster: Option<Entity>,
+    /// Where its object stands on the ground, about which its strikes gather, where that is not
+    /// its own place: a step's, at its walker's place.
+    object: Option<Vec2>,
     cooldown: f32,
 }
 
 /// A small fire of the variant 2 at `at` on `level`, of the caster `caster`, whose strike its
-/// strikes are: a Big Demon's at each of its steps (`0x639532`, the demon its caster; #3028), or
+/// strikes are, its object at `object` where that is not `at`: a Big Demon's at each of its steps,
+/// at the stepping foot and its object at the demon's place (`0x639532`, the demon its caster;
+/// #3028; docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)"), or
 /// the one that a big demon's fire, the spell 50, leaves at its feet (`0x527669`: 878 by the FX
 /// event `0x65`), whose caster is the object's own id, for which its strikes gather no target, so
 /// that it never strikes: none here (docs/re/arts.md, "The creatures' own spells"; #2898).
@@ -185,6 +190,7 @@ pub struct StepFire {
 #[derive(Message, Clone, Copy, Debug)]
 pub struct SmallFire {
     pub at: Vec3,
+    pub object: Option<Vec3>,
     pub level: crate::terrain::Level,
     pub caster: Option<Entity>,
     pub breath: bool,
@@ -1614,6 +1620,7 @@ fn kindle(
     };
     for &SmallFire {
         at,
+        object,
         level,
         caster,
         breath,
@@ -1629,6 +1636,7 @@ fn kindle(
             (&step_fires, fire, &mut meshes),
             (at, level, None),
             (caster, !breath),
+            object,
         );
     }
     let Some((hero, body, holding, layered)) = heroes.iter().next() else {
@@ -1636,22 +1644,24 @@ fn kindle(
         return;
     };
     let fiery = holding.is_some_and(|holding| holding.0.sets.fiery_steps());
-    for &crate::sound::HeroStep(at) in steps.read() {
-        if !fiery {
+    // At the step's point, its object at the hero's place.
+    for &crate::sound::HeroStep { at, point } in steps.read() {
+        let Some(point) = point.filter(|_| fiery) else {
             continue;
-        }
+        };
         light_small_fire(
             &mut commands,
             (&step_fires, &step_fires.fire, &mut meshes),
-            (at, body.level(), layered.copied()),
+            (point, body.level(), layered.copied()),
             (Some(hero), true),
+            Some(at),
         );
     }
 }
 
 /// A small fire at `at` on `level`, in the layer of a building's of `layered`, whose strikes are
 /// those of `caster`, none for none, over its burnt ground where `burnt` asks for it (the variant
-/// 2's, `0x79F7D0` by its byte `+0x20AC`).
+/// 2's, `0x79F7D0` by its byte `+0x20AC`), its object at `object` where that is not `at`.
 fn light_small_fire(
     commands: &mut Commands,
     (step_fires, variant, meshes): (&StepFires, &Arc<Fire>, &mut Assets<Mesh>),
@@ -1661,6 +1671,7 @@ fn light_small_fire(
         Option<crate::buildings::Layered>,
     ),
     (caster, burnt): (Option<Entity>, bool),
+    object: Option<Vec3>,
 ) {
     {
         let mut handles = Vec::new();
@@ -1709,6 +1720,7 @@ fn light_small_fire(
             top_detail: burnt,
             level,
             caster,
+            object: object.map(Vec3::xz),
             cooldown: 0.0,
         });
     }
@@ -1999,7 +2011,7 @@ fn scorch(
             combat.attributes[2],
             [combat.multipliers[0], combat.multipliers[1]],
         );
-        let here = at.translation.xz();
+        let here = step.object.unwrap_or(at.translation.xz());
         let within = |place: &Transform, size: Option<&crate::arrows::Size>| {
             let reach = opensacred_rules::fight::SMALL_FIRE_REACH
                 + size.map_or(opensacred_rules::arrows::size(0), |size| size.0);

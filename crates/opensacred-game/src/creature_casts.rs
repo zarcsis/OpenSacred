@@ -1386,6 +1386,7 @@ fn act(
                 small_fires.write(crate::fx::SmallFire {
                     caster: None,
                     at: here,
+                    object: None,
                     level: way.level,
                     breath: false,
                 });

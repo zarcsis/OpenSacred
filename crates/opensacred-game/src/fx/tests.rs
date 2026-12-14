@@ -164,9 +164,9 @@ fn a_fires_flames_and_smoke_go_into_one_mesh_in_their_slots_order() {
     );
 }
 
-/// The targets that a small fire of the caster `caster` of the world `world` strikes at its
-/// first second.
-fn struck_by(world: &mut World, caster: Option<Entity>) -> Vec<Entity> {
+/// The targets that a small fire at the world's origin of the caster `caster` of the world
+/// `world`, its object at `object` where that is not its place, strikes at its first second.
+fn struck_by(world: &mut World, caster: Option<Entity>, object: Option<Vec2>) -> Vec<Entity> {
     world.spawn((
         StepFire {
             fire: Arc::new(small_fire()),
@@ -177,6 +177,7 @@ fn struck_by(world: &mut World, caster: Option<Entity>) -> Vec<Entity> {
             top_detail: false,
             level: None,
             caster,
+            object,
             cooldown: 0.0,
         },
         Transform::default(),
@@ -246,11 +247,14 @@ fn a_creatures_small_fire_strikes_those_hostile_to_it() {
         .id();
     // The demon's strikes the hero alone, its fellow and itself spared; the hero's the goblin
     // and the demon, never the hero; a fire of no caster strikes nothing.
-    assert_eq!(struck_by(&mut world, Some(demon)), vec![hero]);
+    assert_eq!(struck_by(&mut world, Some(demon), None), vec![hero]);
     let mut foes = vec![demon, goblin];
     foes.sort();
-    assert_eq!(struck_by(&mut world, Some(hero)), foes);
-    assert!(struck_by(&mut world, None).is_empty());
+    assert_eq!(struck_by(&mut world, Some(hero), None), foes);
+    assert!(struck_by(&mut world, None, None).is_empty());
+    // A step's fire strikes about its object, its walker's place, not about its own: one whose
+    // object stands far off strikes none of them (docs/re/effects.md, "The steps' small fire (878, `cParticleSystem_smallfire`)").
+    assert!(struck_by(&mut world, Some(hero), Some(Vec2::new(1_000.0, 0.0))).is_empty());
 }
 
 #[test]
@@ -267,8 +271,10 @@ fn a_demons_small_fire_burns_where_it_is_asked_and_strikes_nothing() {
         })
         .add_systems(Update, kindle);
     let at = Vec3::new(100.0, 0.0, 200.0);
+    let object = Vec3::new(90.0, 0.0, 200.0);
     app.world_mut().write_message(SmallFire {
         at,
+        object: Some(object),
         level: None,
         caster: None,
         breath: false,
@@ -276,18 +282,23 @@ fn a_demons_small_fire_burns_where_it_is_asked_and_strikes_nothing() {
     app.update();
     let mut fires = app.world_mut().query::<(&StepFire, &Transform)>();
     let (fire, place) = fires.single(app.world()).unwrap();
+    // It burns at its point, its object where it was asked.
     assert_eq!(place.translation, at);
+    assert_eq!(fire.object, Some(object.xz()));
     assert!(fire.caster.is_none() && fire.level.is_none());
     assert_eq!(fire.fire.light, small_fire().light);
     assert!(fire.ground.is_some());
     // No hero, no steps' fire.
-    app.world_mut()
-        .write_message(crate::sound::HeroStep(Vec3::ZERO));
+    app.world_mut().write_message(crate::sound::HeroStep {
+        at: Vec3::ZERO,
+        point: Some(Vec3::ZERO),
+    });
     app.update();
     assert_eq!(fires.iter(app.world()).count(), 1);
     // A breath's bounce's of the variant 1, its light 100 (#3301).
     app.world_mut().write_message(SmallFire {
         at: Vec3::ZERO,
+        object: None,
         level: None,
         caster: None,
         breath: true,
@@ -684,6 +695,7 @@ fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone_the_bre
             top_detail,
             level: None,
             caster: None,
+            object: None,
             cooldown: 0.0,
         });
         world.run_system_cached(smoulder).unwrap();
@@ -728,6 +740,7 @@ fn a_steps_small_fire_lays_its_burnt_ground_at_every_detail_and_goes_with_it() {
                 top_detail: true,
                 level: None,
                 caster: None,
+                object: None,
                 cooldown: 0.0,
             }
         };
@@ -834,6 +847,7 @@ fn a_heros_small_fire_strikes_those_within_its_reach_on_its_level_once_a_second(
             top_detail: false,
             level: None,
             caster: Some(hero),
+            object: None,
             cooldown: 0.0,
         },
         Transform::default(),

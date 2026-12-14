@@ -87,7 +87,7 @@ fn hero_steps(
         return;
     };
     let fiery = holding.is_some_and(|holding| holding.0.sets.fiery_steps());
-    for &crate::sound::HeroStep(at) in steps.read() {
+    for &crate::sound::HeroStep { at, .. } in steps.read() {
         if !fiery {
             prints.write(Step {
                 at,
