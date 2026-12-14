@@ -608,52 +608,56 @@ pub(crate) fn lay_models<B: Bundle>(
 }
 
 /// The copies of the items' parts' materials that [`layer`] made, by the material copied.
-type Copies<M> = HashMap<AssetId<StandardMaterial>, Handle<M>>;
+type Copies = HashMap<AssetId<StandardMaterial>, Handle<ApartMaterial>>;
 
-/// A part of an item's model over its type's effect, and its two materials: its matte copy,
+/// A part of an item's model over its type's effect, and its two materials: its laid copy,
 /// drawn at the options' detail 0, and its copy over the effect, drawn above it
 /// (`model_effects::shown`, #2943).
 #[derive(Component)]
 pub(crate) struct Dressed {
-    matte: Handle<StandardMaterial>,
+    laid: Handle<ApartMaterial>,
     over: Handle<ApartMaterial>,
 }
 
-/// A part of an item's model as [`layer`] reads it: its material, matte or not, its effect, its
-/// two looks over the effect where it has them, and whether it is drawn over the effect now.
+/// A part of an item's model over its type's effect whose copy over the effect waits for the
+/// effect's textures: the material it came with, which the copy is made of.
+#[derive(Component)]
+pub(crate) struct Undressed(Handle<StandardMaterial>);
+
+/// A part of an item's model as [`layer`] reads it: the material it came with until its copy
+/// takes its place, its copy, its effect, the material it came with while its copy over the
+/// effect waits, and its two looks over the effect where it has them.
 type Part = (
-    Option<&'static mut MeshMaterial3d<StandardMaterial>>,
+    Option<&'static MeshMaterial3d<StandardMaterial>>,
+    Option<&'static mut MeshMaterial3d<ApartMaterial>>,
     Option<&'static crate::models::Effect>,
+    Option<&'static Undressed>,
     Option<&'static Dressed>,
-    Has<MeshMaterial3d<ApartMaterial>>,
 );
 
 /// Puts each part of the items' models into their camera's layer as their scenes come in, and
 /// gives it an unlit copy of its material: the original's item draw turns the lighting off but for
 /// an object of a second texture, which no item of a game of one player is known to have, so that
 /// an item shows its texture's colours with no shade (`0x40E9C0` at `0x40EFEC`, `0x40F270`;
-/// docs/re/drawing.md, "The models drawn apart", #3720). The copy tests its texels' alpha as the original's every model (`models::CUTOFF`,
-/// `cGranny::render`), which the converted glTF's opaque material does not (#1679): the
-/// smith's upgrade's round token lies on transparent corners. A part over its type's effect of the
-/// kinds 1 to 4 (`models::Effect`) takes the copy over it instead once its textures are in, as the
-/// original's orthographic item draw lays it (`0x40F270`, `model_effects::ApartMaterial`; #1875),
-/// and its matte copy again while the options' detail is 0, as that draw reads it at every frame
-/// (`0x40EA06`, #2943).
+/// docs/re/drawing.md, "The models drawn apart", #3720). The copy lays each texel by its alpha over
+/// what lies behind with no alpha test, as that draw blends (`model_effects::Making::laid`,
+/// #5234): the smith's upgrade's round token shows round by its corners' alpha 0. A part over its
+/// type's effect of the kinds 1 to 4 (`models::Effect`) takes the copy over it instead once its
+/// textures are in, as the original's orthographic item draw lays it (`0x40F270`,
+/// `model_effects::ApartMaterial`; #1875), and its laid copy again while the options' detail is 0,
+/// as that draw reads it at every frame (`0x40EA06`, #2943).
 pub(crate) fn layer(
     mut commands: Commands,
     models: Query<(Entity, &RenderLayers), With<Matte>>,
     children: Query<&Children>,
     layered: Query<(), With<RenderLayers>>,
     mut parts: Query<Part>,
-    (mut materials, mut making, settings): (
-        ResMut<Assets<StandardMaterial>>,
+    (materials, mut making, settings): (
+        Res<Assets<StandardMaterial>>,
         crate::model_effects::Making,
         Option<Res<crate::settings::Settings>>,
     ),
-    (mut matte, mut over): (
-        Local<Copies<StandardMaterial>>,
-        Local<Copies<ApartMaterial>>,
-    ),
+    (mut laid, mut over): (Local<Copies>, Local<Copies>),
 ) {
     let shown = crate::model_effects::shown(settings.as_deref());
     for (model, layers) in &models {
@@ -661,69 +665,70 @@ pub(crate) fn layer(
             if !layered.contains(part) {
                 commands.entity(part).insert(layers.clone());
             }
-            let Ok((material, effect, looks, apart)) = parts.get_mut(part) else {
+            let Ok((came, copy, effect, undressed, looks)) = parts.get_mut(part) else {
                 continue;
             };
             // Its look of the detail, once it has both.
             if let Some(looks) = looks {
-                if apart != shown {
-                    let mut part = commands.entity(part);
-                    if shown {
-                        part.remove::<MeshMaterial3d<StandardMaterial>>()
-                            .insert(MeshMaterial3d(looks.over.clone()));
-                    } else {
-                        part.remove::<MeshMaterial3d<ApartMaterial>>()
-                            .insert(MeshMaterial3d(looks.matte.clone()));
+                let wanted = if shown { &looks.over } else { &looks.laid };
+                if let Some(mut copy) = copy
+                    && copy.0 != *wanted
+                {
+                    copy.0 = wanted.clone();
+                }
+                continue;
+            }
+            // The material it came with as its scene came in, else the one that its copy over its
+            // effect waits to be made of.
+            let Some(source) = came
+                .map(|came| &came.0)
+                .or(undressed.map(|undressed| &undressed.0))
+                .cloned()
+            else {
+                continue;
+            };
+            let id = source.id();
+            let Some(base) = materials.get(id) else {
+                continue;
+            };
+            let base = StandardMaterial {
+                unlit: true,
+                ..base.clone()
+            };
+            let alone = laid
+                .entry(id)
+                .or_insert_with(|| making.laid(base.clone()))
+                .clone();
+            let dressed = effect.and_then(|effect| {
+                over.get(&id).cloned().or_else(|| {
+                    let made = making.over(base, effect, false)?;
+                    over.insert(id, made.clone());
+                    Some(made)
+                })
+            });
+            let mut part = commands.entity(part);
+            if came.is_some() {
+                part.remove::<MeshMaterial3d<StandardMaterial>>();
+            }
+            match dressed {
+                Some(dressed) => {
+                    let drawn = if shown { &dressed } else { &alone }.clone();
+                    part.remove::<Undressed>().insert((
+                        MeshMaterial3d(drawn),
+                        Dressed {
+                            laid: alone,
+                            over: dressed,
+                        },
+                    ));
+                }
+                // Its laid copy while its effect's textures load.
+                None if came.is_some() => {
+                    part.insert(MeshMaterial3d(alone));
+                    if effect.is_some() {
+                        part.insert(Undressed(source));
                     }
                 }
-                continue;
-            }
-            let Some(mut material) = material else {
-                continue;
-            };
-            let id = material.0.id();
-            let copy = if matte.values().any(|copy| copy.id() == id) {
-                material.0.clone()
-            } else if let Some(copy) = matte.get(&id) {
-                copy.clone()
-            } else if let Some(source) = materials.get(id).cloned() {
-                let copy = materials.add(StandardMaterial {
-                    unlit: true,
-                    alpha_mode: AlphaMode::Mask(crate::models::CUTOFF),
-                    ..source
-                });
-                matte.insert(id, copy.clone());
-                copy
-            } else {
-                continue;
-            };
-            if material.0 != copy {
-                material.0 = copy.clone();
-            }
-            // Over its effect once the effect's textures are in, its matte copy meanwhile.
-            let Some(effect) = effect else {
-                continue;
-            };
-            let made = over.get(&id).cloned().or_else(|| {
-                let source = materials.get(id)?.clone();
-                let base = StandardMaterial {
-                    unlit: true,
-                    ..source
-                };
-                let made = making.over(base, effect, false)?;
-                over.insert(id, made.clone());
-                Some(made)
-            });
-            if let Some(made) = made {
-                let mut part = commands.entity(part);
-                if shown {
-                    part.remove::<MeshMaterial3d<StandardMaterial>>()
-                        .insert(MeshMaterial3d(made.clone()));
-                }
-                part.insert(Dressed {
-                    matte: copy,
-                    over: made,
-                });
+                None => {}
             }
         }
     }

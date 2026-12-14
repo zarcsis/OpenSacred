@@ -16,7 +16,8 @@
 // sprites, by the other where it does not (`VEIL_SPLIT`, `veil::Behind`, #3851, #3856, #4080); a
 // lamp's glow is dimmed by them (`VEILED`, #3889). A model drawn apart from the world by a camera of its own, whose frame takes linear
 // light (`model_effects::ApartMaterial`, `LINEAR`), keeps its colour linear, its effect laid
-// under it in sRGB values all the same; a figure of the choice of the hero is lit by the
+// under it in sRGB values all the same, and one with no effect is laid by its alpha in those
+// values (`LAID`); a figure of the choice of the hero is lit by the
 // figures' own two lights in the frame's values (`model_effects::FigureMaterial`,
 // `FIGURE_LIGHT`, #3726).
 //
@@ -331,6 +332,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Output {
 }
 @else {
 @if(LINEAR) {
+@if(LAID) {
+    // An item of the interface laid by its alpha over what lies behind in the frame's sRGB values,
+    // as the original's item draw blends (`SRCALPHA`, `INVSRCALPHA`): premultiplied in those
+    // values, so that the picture, which holds linear light over its transparent clear, gives
+    // the window `a` of the texel's value over `1 − a` of its own (`model_effects::Making::laid`).
+    let alpha = out.color.a;
+    out.color = vec4<f32>(srgb_to_linear(linear_to_srgb(out.color.rgb) * alpha), alpha);
+}
     out.color = main_pass_post_lighting_processing(pbr_input, out.color);
 }
 @else {
