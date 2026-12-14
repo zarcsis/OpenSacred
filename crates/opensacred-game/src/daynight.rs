@@ -692,7 +692,9 @@ pub fn shadows(
     }
 }
 
-/// A light source in the world, of its radius in the pixels of the original's screen.
+/// A light source in the world, of its radius in the pixels of the original's screen: it lights
+/// the screen about the point at the height 0 under its entity, whatever the height it stands at
+/// (`0x5AA26E`, `0x41B200`; docs/re/effects.md, "Lights").
 #[derive(Component)]
 pub struct Light(pub f32);
 
@@ -784,6 +786,11 @@ fn holds_torch(sets: Option<&crate::sets::WeaponSets>) -> bool {
         })
 }
 
+/// Where a light source at `at` lights the screen: the point at the height 0 under it ([`Light`]).
+fn ground(at: &GlobalTransform) -> Vec3 {
+    at.translation().with_y(0.0)
+}
+
 /// Keeps the camera's night by the clock and the light sources on screen.
 #[expect(
     clippy::cast_possible_truncation,
@@ -869,7 +876,7 @@ pub fn light(
             .chain(
                 lights
                     .iter()
-                    .filter_map(|(t, light)| uv(t.translation()).map(|p| (p, light.0))),
+                    .filter_map(|(t, light)| uv(ground(t)).map(|p| (p, light.0))),
             )
             // The sources that can reach the view.
             // Not followed (#5004): `0x41B200` takes a light only of a radius above 10.
@@ -1058,6 +1065,14 @@ mod tests {
         sets.selected = 1;
         assert!(holds_torch(Some(&sets)));
         assert!(!holds_torch(None));
+    }
+
+    #[test]
+    fn a_fires_light_pools_at_the_ground_under_it() {
+        // docs/re/effects.md, "Lights": a brazier's fire drawn 27 up lights the
+        // screen about the point at the height 0 under it.
+        let fire = GlobalTransform::from_translation(Vec3::new(120.0, 27.0, 340.0));
+        assert_eq!(ground(&fire), Vec3::new(120.0, 0.0, 340.0));
     }
 
     #[test]
