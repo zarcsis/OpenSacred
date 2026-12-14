@@ -217,8 +217,8 @@ impl OnLayer {
     }
 }
 
-/// Gives each look the layer of the one it follows while that is there, and shows its meshes
-/// while the buildings' states show its layer, hiding them while not.
+/// Gives each look the layer of the one it follows while that is there, and shows its children,
+/// its meshes and its lamp, while the buildings' states show its layer, hiding them while not.
 fn show_on_layers(
     buildings: Res<Buildings>,
     mut looks: Query<(Entity, &mut OnLayer, Option<&Children>)>,
@@ -541,9 +541,17 @@ mod tests {
             .id();
         let look = world.spawn(OnLayer::of(bolt)).id();
         let mesh = world.spawn((Visibility::Inherited, ChildOf(look))).id();
+        let lamp = world
+            .spawn((
+                crate::daynight::Light(200.0),
+                Visibility::Inherited,
+                ChildOf(look),
+            ))
+            .id();
         world.run_system_once(show_on_layers).unwrap();
         assert_eq!(world.get::<OnLayer>(look).unwrap().layered, Some(floor));
         assert_eq!(world.get::<Visibility>(mesh), Some(&Visibility::Hidden));
+        assert_eq!(world.get::<Visibility>(lamp), Some(&Visibility::Hidden));
         world.insert_resource(inside((4, 4), 1));
         world.despawn(bolt);
         world.run_system_once(show_on_layers).unwrap();

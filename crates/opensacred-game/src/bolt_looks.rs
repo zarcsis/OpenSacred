@@ -220,6 +220,8 @@ fn make(
                 .spawn((
                     Lamp,
                     Transform::from_translation(place.with_y(0.0)),
+                    // Hidden with the look and its floor, and so dark (`daynight::shining`).
+                    Visibility::Inherited,
                     ChildOf(entity),
                 ))
                 .id();

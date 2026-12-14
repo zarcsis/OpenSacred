@@ -197,13 +197,19 @@ fn burst(
         // (docs/re/effects.md, "The Gladiator's 842 measured"), in that creature's place in the
         // order (docs/decisions/drawing.md, "Hit sparks drawn over the struck creature").
         crate::puffs::spawn_over(&mut commands, hit_sparks(kind, &mut rolls.0), point, whom);
-        if let Ok(lit) = places.get(lit) {
-            commands.spawn((
-                Lamp(SPARKS_LIFE),
-                crate::daynight::Light(SPARKS_LIGHT),
-                Transform::from_translation(lit.translation().with_y(0.0)),
-                DespawnOnExit(AppState::InGame),
-            ));
+        if let Ok(at) = places.get(lit) {
+            let lamp = commands
+                .spawn((
+                    Lamp(SPARKS_LIFE),
+                    crate::daynight::Light(SPARKS_LIGHT),
+                    Transform::from_translation(at.translation().with_y(0.0)),
+                    Visibility::default(),
+                    DespawnOnExit(AppState::InGame),
+                ))
+                .id();
+            // On the floor of the creature it lies under, dark while that floor is hidden
+            // (`daynight::shining`).
+            crate::buildings::take_layer(&mut commands, lamp, vec![lit]);
         }
     }
 }

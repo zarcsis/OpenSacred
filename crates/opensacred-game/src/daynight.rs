@@ -694,7 +694,8 @@ pub fn shadows(
 
 /// A light source in the world, of its radius in the pixels of the original's screen: it lights
 /// the screen about the point at the height 0 under its entity, whatever the height it stands at
-/// (`0x5AA26E`, `0x41B200`; docs/re/effects.md, "Lights").
+/// (`0x5AA26E`, `0x41B200`; docs/re/effects.md, "Lights"), while its entity is drawn or has no
+/// visibility ([`shining`]).
 #[derive(Component)]
 pub struct Light(pub f32);
 
@@ -791,6 +792,25 @@ fn ground(at: &GlobalTransform) -> Vec3 {
     at.translation().with_y(0.0)
 }
 
+/// The light sources of `lights` that shine, where each lights the ground and its radius: those
+/// drawn, and the statics', which have no visibility. One hidden, as with its look on a storey
+/// that its building's state hides, gives none, as the original adds an FX object's light by its
+/// draw alone (`0x5AA27E`; docs/re/effects.md, "Lights").
+fn shining<'a>(
+    lights: impl IntoIterator<
+        Item = (
+            &'a GlobalTransform,
+            &'a Light,
+            Option<&'a InheritedVisibility>,
+        ),
+    >,
+) -> impl Iterator<Item = (Vec3, f32)> {
+    lights
+        .into_iter()
+        .filter(|(_, _, drawn)| drawn.is_none_or(|drawn| drawn.get()))
+        .map(|(at, light, _)| (ground(at), light.0))
+}
+
 /// Keeps the camera's night by the clock and the light sources on screen.
 #[expect(
     clippy::cast_possible_truncation,
@@ -817,7 +837,10 @@ pub fn light(
         ),
         With<crate::hero::Body>,
     >,
-    lights: Query<(&GlobalTransform, &Light), Without<crate::hero::Body>>,
+    lights: Query<
+        (&GlobalTransform, &Light, Option<&InheritedVisibility>),
+        Without<crate::hero::Body>,
+    >,
     (followers, held): (
         Query<(Entity, &Transform, &crate::followers::Follower)>,
         Query<(&crate::npcs::Piece, &crate::models::OrderedWith), With<crate::npcs::Wielded>>,
@@ -873,11 +896,7 @@ pub fn light(
         let mut found: Vec<(Vec2, f32)> = heroes
             .iter()
             .filter_map(|&(at, r)| uv(at).map(|p| (p, r)))
-            .chain(
-                lights
-                    .iter()
-                    .filter_map(|(t, light)| uv(ground(t)).map(|p| (p, light.0))),
-            )
+            .chain(shining(&lights).filter_map(|(at, r)| uv(at).map(|p| (p, r))))
             // The sources that can reach the view.
             // Not followed (#5004): `0x41B200` takes a light only of a radius above 10.
             .filter(|(p, r)| {
@@ -1073,6 +1092,22 @@ mod tests {
         // screen about the point at the height 0 under it.
         let fire = GlobalTransform::from_translation(Vec3::new(120.0, 27.0, 340.0));
         assert_eq!(ground(&fire), Vec3::new(120.0, 0.0, 340.0));
+    }
+
+    #[test]
+    fn a_light_hidden_with_its_look_gives_none_and_a_statics_shines() {
+        let at = GlobalTransform::from_translation(Vec3::new(10.0, 5.0, 20.0));
+        let (hidden, drawn) = (InheritedVisibility::HIDDEN, InheritedVisibility::VISIBLE);
+        let lights = [
+            (&at, &Light(100.0), Some(&hidden)),
+            (&at, &Light(200.0), Some(&drawn)),
+            (&at, &Light(300.0), None),
+        ];
+        let under = Vec3::new(10.0, 0.0, 20.0);
+        assert_eq!(
+            shining(lights).collect::<Vec<_>>(),
+            [(under, 200.0), (under, 300.0)]
+        );
     }
 
     #[test]
