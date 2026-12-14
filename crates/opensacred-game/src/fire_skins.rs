@@ -254,13 +254,13 @@ fn show(
         commands
             .entity(object)
             .remove::<crate::fx::Resumes<(System, Rng, Vec3, Option<Vec3>)>>();
-        // On the layer its bearer, else its object, stands on as it is made, hidden with that
-        // floor (#3843).
+        // On the layer its bearer, else its object, stands on, hidden with that floor and
+        // following it from floor to floor (docs/re/effects.md, "Where in the frame").
         let bearer = match *look {
             Look::Skin { bearer, .. } => bearer,
             Look::Spiral { .. } => None,
         };
-        crate::buildings::take_layer(
+        crate::buildings::follow_layer(
             &mut commands,
             skin,
             bearer.into_iter().chain(std::iter::once(object)).collect(),

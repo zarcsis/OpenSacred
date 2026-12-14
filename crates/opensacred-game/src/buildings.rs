@@ -123,20 +123,56 @@ impl Layered {
     }
 }
 
-/// Puts `made`, a look of its own that follows a creature or an object, on the layer of the
-/// first of `from` that has one, as it is made: it then shows and hides with that layer as the
-/// buildings' states show their floors ([`enter`]), as the original chains an FX object on the
-/// layer of the place it is made at (`0x5FBA40`) and leaves one of the system flag `0x40` there
-/// (docs/re/effects.md, "Where in the frame", #3843). Nothing where none of `from` has a layer.
+/// Puts `made`, a look of its own placed once at a creature or an object, on the layer of the
+/// first of `from` that has one, as it is made, and leaves it there: it then shows and hides with
+/// that layer as the buildings' states show their floors ([`enter`]), as the original chains an
+/// FX object on the layer of the place it is made at (`0x5FBA40`) and leaves one of the system
+/// flag `0x40` there (docs/re/effects.md, "Where in the frame", #3843). Nothing where none of
+/// `from` has a layer.
 pub fn take_layer(commands: &mut Commands, made: Entity, from: Vec<Entity>) {
+    layer_from(commands, made, from, false);
+}
+
+/// Puts `made`, a look of its own borne by a creature or an object, on the layer of the first of
+/// `from` that has one, and keeps it on that one's layer while it is there ([`LayerOf`]), as the
+/// original moves an FX object of the system flag `0x200` or `0x400000` into its bearer's cell
+/// and layer at each update (`0x5A8547`–`0x5A856C`, `0x5FDE80`; docs/re/effects.md, "Where in
+/// the frame"). Nothing where none of `from` has a layer.
+pub fn follow_layer(commands: &mut Commands, made: Entity, from: Vec<Entity>) {
+    layer_from(commands, made, from, true);
+}
+
+fn layer_from(commands: &mut Commands, made: Entity, from: Vec<Entity>, follows: bool) {
     commands.queue(move |world: &mut World| {
-        let layered = from
-            .iter()
-            .find_map(|&entity| world.get::<Layered>(entity).copied());
-        if let (Some(layered), Ok(mut made)) = (layered, world.get_entity_mut(made)) {
+        let found = from.iter().find_map(|&entity| {
+            let layered = world.get::<Layered>(entity).copied()?;
+            Some((entity, layered))
+        });
+        if let (Some((of, layered)), Ok(mut made)) = (found, world.get_entity_mut(made)) {
             made.insert(layered);
+            if follows {
+                made.insert(LayerOf(of));
+            }
         }
     });
+}
+
+/// The bearer whose layer a look of the effects takes at each frame while it is there
+/// ([`follow_layer`]); gone, the look keeps the last.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct LayerOf(pub Entity);
+
+/// Gives each look that follows a bearer's layer ([`LayerOf`]) the bearer's, which [`enter`]
+/// then shows or hides.
+pub(crate) fn follow_layers(
+    mut looks: Query<(&LayerOf, &mut Layered)>,
+    bearers: Query<&Layered, Without<LayerOf>>,
+) {
+    for (of, mut layered) in &mut looks {
+        if let Ok(&bearers) = bearers.get(of.0) {
+            layered.set_if_neq(bearers);
+        }
+    }
 }
 
 /// The layer of a world object of the effects made at `at` on `level` or moved there, as the
@@ -423,7 +459,7 @@ impl Plugin for BuildingsPlugin {
         app.init_resource::<Buildings>()
             .add_systems(
                 Update,
-                (scripted, enter, show_on_layers)
+                (scripted, follow_layers, enter, show_on_layers)
                     .chain()
                     .in_set(Step::Buildings),
             )
@@ -438,7 +474,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_look_takes_the_layer_of_the_first_that_has_one_as_it_is_made() {
+    fn a_look_takes_the_layer_of_the_first_that_has_one_and_a_borne_one_follows_it() {
+        use bevy::ecs::system::RunSystemOnce;
+
         let mut world = World::new();
         let layered = Layered {
             building: None,
@@ -447,20 +485,30 @@ mod tests {
         };
         let bearer = world.spawn(layered).id();
         let object = world.spawn_empty().id();
-        let (sight, bare) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let [sight, bare, borne] = [(); 3].map(|()| world.spawn_empty().id());
         let mut queue = bevy::ecs::world::CommandQueue::default();
         let mut commands = Commands::new(&mut queue, &world);
         take_layer(&mut commands, sight, vec![object, bearer]);
         take_layer(&mut commands, bare, vec![object]);
+        follow_layer(&mut commands, borne, vec![object, bearer]);
         queue.apply(&mut world);
         assert_eq!(world.get::<Layered>(sight), Some(&layered));
         assert_eq!(world.get::<Layered>(bare), None);
-        // Then the floor it was made on, whatever the bearer's after (#3843).
-        world.entity_mut(bearer).insert(Layered {
+        assert_eq!(world.get::<Layered>(borne), Some(&layered));
+        // The bearer walks out onto the ground: the borne look with it, the one placed once on
+        // the floor it was made on (#3843).
+        let ground = Layered {
             layer: 0,
             ..layered
-        });
+        };
+        world.entity_mut(bearer).insert(ground);
+        world.run_system_once(follow_layers).unwrap();
         assert_eq!(world.get::<Layered>(sight), Some(&layered));
+        assert_eq!(world.get::<Layered>(borne), Some(&ground));
+        // Gone, it keeps the last.
+        world.despawn(bearer);
+        world.run_system_once(follow_layers).unwrap();
+        assert_eq!(world.get::<Layered>(borne), Some(&ground));
     }
 
     #[test]
