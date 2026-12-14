@@ -61,6 +61,7 @@ pub(super) fn template(creature: u32, kind: &Kind, slots: &motions::Slots) -> Pl
         special: false,
         fx: None,
         fx_loop: None,
+        fx_loop_height: 0.0,
         summon: None,
         pong: None,
         prison: None,

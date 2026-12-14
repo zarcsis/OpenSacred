@@ -252,7 +252,7 @@ fn show(
             }
             mesh
         });
-        // Its light in the world's table, on the ground at its point (`+0x9C`, `0x5A9C50`).
+        // Its light in the world's table, at its point (`+0x9C`, `0x5A9C50`).
         commands.spawn((
             daynight::Light(particles::STARGATE_LIGHT),
             Transform::IDENTITY,
