@@ -1,7 +1,7 @@
 //! The healings' sights (784, `FX_HEALING`, #1092; docs/re/effects.md, "The healing"): each heal,
 //! the hero's spell 7 (`spells`), a healer's (`creature_casts`) or the goblin mages' ball's on its
-//! caster's friends, bursts 400 sparks on a ring about its creature's feet that rise ever faster
-//! and shrink, turned and added by their alpha in a hero's red or a creature's pale blue, for
+//! caster's friends, bursts 400 sparks on a ring about its creature's feet, which it follows,
+//! that rise ever faster and shrink, turned and added by their alpha in a hero's red or a creature's pale blue, for
 //! 2.45 s, untinted by the night (`opensacred_rules::particles::HealingSight`); each sounds
 //! [`HEALING_SOUND`] as it starts, whoever heals.
 
@@ -23,7 +23,7 @@ struct Unmade {
     hero: bool,
 }
 
-/// A sight that shows where it was made: its look, its corners' colours and its mesh.
+/// A sight that shows at its creature: its look, its corners' colours and its mesh.
 #[derive(Component)]
 struct Shown {
     /// Its creature and whether a hero's, as it was asked.
@@ -179,17 +179,23 @@ fn make(
     }
 }
 
-/// Runs each sight a frame on (`0x773FC0`, `0x774120`): its sparks turned, facing the camera, in
-/// its corners' colours; it goes with its last spark.
+/// Runs each sight a frame on (`0x773FC0`, `0x774120`): at its creature's root while it is
+/// there, else where it last was (the FX event `0x10`'s following, docs/re/effects.md, "The
+/// healing"); its sparks turned, facing the camera, in its corners' colours; it goes with its
+/// last spark.
 fn run(
     mut commands: Commands,
     time: Res<Time>,
-    mut sights: Query<(Entity, &mut Shown, &Transform)>,
+    mut sights: Query<(Entity, &mut Shown, &mut Transform)>,
+    places: Query<&GlobalTransform>,
     mut meshes: ResMut<Assets<Mesh>>,
     orders: crate::fx::Orders,
 ) {
     let dt = time.delta_secs().min(0.1);
-    for (entity, mut shown, at) in &mut sights {
+    for (entity, mut shown, mut at) in &mut sights {
+        if let Ok(place) = places.get(shown.target) {
+            at.translation = place.translation();
+        }
         shown.look.update(dt);
         if shown.look.done() {
             commands.entity(entity).despawn();
@@ -368,6 +374,35 @@ mod tests {
         let world = app.world_mut();
         assert_eq!(world.query::<&Shown>().iter(world).count(), 2);
         assert_eq!(world.query::<&Unmade>().iter(world).count(), 0);
+    }
+
+    #[test]
+    fn a_heals_sight_follows_its_creature_and_stays_where_it_last_was_once_it_is_gone() {
+        // The FX event `0x10` follows the target at its root (docs/re/effects.md, "The healing").
+        let mut app = app();
+        let goblin = app
+            .world_mut()
+            .spawn(GlobalTransform::from_xyz(10.0, 0.0, 20.0))
+            .id();
+        heal(&mut app.world_mut().commands(), goblin, false);
+        app.world_mut().flush();
+        app.update();
+        let walked = Vec3::new(40.0, 2.0, 25.0);
+        app.world_mut()
+            .entity_mut(goblin)
+            .insert(GlobalTransform::from_translation(walked));
+        app.update();
+        assert_eq!(sight(&mut app, goblin).map(|(at, ..)| at), Some(walked));
+        // Its sparks about its place, on the ring at its creature's feet.
+        let (.., quads) = sight(&mut app, goblin).unwrap();
+        assert!(
+            quads
+                .iter()
+                .all(|([x, y, _], _)| (x.hypot(*y) - 20.0).abs() < 1e-2)
+        );
+        app.world_mut().despawn(goblin);
+        app.update();
+        assert_eq!(sight(&mut app, goblin).map(|(at, ..)| at), Some(walked));
     }
 
     #[test]
