@@ -325,9 +325,6 @@ struct RibbonPath {
     from: f32,
 }
 
-/// How long a ribbons' model outlives their clip: their particles' longest life (1.7 s).
-const PATH_OUTLIVES: f32 = 2.0;
-
 /// A ribbon of the change about its caster's root, where it was placed: its model, its look, its
 /// head's point a frame before in its frame, its meshes (its particles, its head's glow and its
 /// head's spark) and its Direct3D light.
@@ -561,7 +558,10 @@ fn change(
             (&assets, &file),
             [glow, grid, spark],
             &mut meshes,
-            (at.translation(), VAMP_RIBBON_SECONDS + PATH_OUTLIVES),
+            (
+                at.translation(),
+                VAMP_RIBBON_SECONDS + VampRibbon::outlives(),
+            ),
             ribbons,
         );
         debug!(
@@ -632,7 +632,8 @@ fn spawn_change(
             RibbonPath {
                 playing: false,
                 left,
-                from: VAMP_RIBBON_SECONDS + PATH_OUTLIVES - left,
+                // Not below its start, for a save that kept a longer time left.
+                from: (VAMP_RIBBON_SECONDS + VampRibbon::outlives() - left).max(0.0),
             },
             DespawnOnExit(AppState::InGame),
         ))
