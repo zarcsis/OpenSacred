@@ -7296,6 +7296,58 @@ fn a_moving_segments_owed_particles_lie_across_the_segment_of_their_moment() {
 }
 
 #[test]
+fn a_systems_way_holds_through_a_call_with_none_owed_and_starts_where_it_stands_after_a_load() {
+    let blocks = [Block {
+        size: spread(5.0, 0.0),
+        interval: 0.1,
+        ..Block::default()
+    }];
+    let layers = [Layer::default()];
+    let mut dice = crate::spawning::Rng::of(7, 8, 9);
+    let mut system = System::at_factor(3, 1.0);
+    let xs = |system: &System| {
+        system
+            .particles
+            .iter()
+            .map(|p| p.place[0])
+            .collect::<Vec<_>>()
+    };
+    // The first at 0, then a second call at the same moment owes none and leaves the way at 0,
+    // so the one owed at 0.2 lies at its whole share of the way to 10.
+    for (clock, x) in [(0.1, 0.0), (0.1, 10.0), (0.2, 10.0)] {
+        system.clock = clock;
+        system.emit_along(&blocks, &layers, 3, [x, 0.0, 0.0], &mut dice);
+    }
+    assert_eq!(xs(&system), [0.0, 10.0]);
+    // Loaded from a save without its way: it takes where it stands at its first call, 20 at 0.25,
+    // and the one owed of 0.3 lies halfway from there to 40 at 0.4.
+    system.way = None;
+    for (clock, x) in [(0.25, 20.0), (0.4, 40.0)] {
+        system.clock = clock;
+        system.emit_along(&blocks, &layers, 3, [x, 0.0, 0.0], &mut dice);
+    }
+    assert!((xs(&system)[2] - 30.0).abs() < 1e-3, "{:?}", xs(&system));
+}
+
+#[test]
+fn the_flamethrowers_flames_and_smoke_and_a_claws_glows_end_at_their_moments() {
+    let mut dice = Rng::of(3, 1, 4);
+    let mut flamer = DwarfFireSight::new(DwarfFire::Flamer, 1.0);
+    let muzzle = ([0.0, 0.0, 60.0], [1.0, 0.0, 0.0]);
+    // At its flames' end it makes none, and its smoke begins.
+    flamer.update(flamer.until, muzzle, &mut dice);
+    assert!(flamer.system.particles.is_empty() && !flamer.lit());
+    assert_eq!(flamer.smoke.particles.len(), 1);
+    // At its smoke's end, 6.25 s, it makes no more: its last emission stays its first puff's.
+    flamer.update(3.0, muzzle, &mut dice);
+    assert_eq!(flamer.smoke.last, flamer.until);
+    let until = vamp_claws_until(1039).unwrap_or_else(|| unreachable!());
+    let mut claw = VampClaw::new(1039).unwrap_or_else(|| unreachable!());
+    claw.update(until, [0.0; 3], &mut dice);
+    assert!(claw.system.particles.is_empty());
+}
+
+#[test]
 fn the_detail_stretches_the_emitters_intervals() {
     assert_eq!([0, 1, 2, 3].map(interval_factor), [2.2, 1.5, 1.0, 1.0]);
     let blocks = [Block {

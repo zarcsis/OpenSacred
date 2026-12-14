@@ -426,7 +426,8 @@ pub struct System {
     last: f32,
     /// Its way's points at the moment of its last emission, the first block's offset in them, the
     /// second its other point's on a system of two points (`+0x2088`, `+0x2094`): none before its
-    /// first emission, and in a save made before they were kept.
+    /// first emission; a save made before they were kept takes where its points stand at its
+    /// first call after the load.
     #[serde(default)]
     way: Option<[[f32; 3]; 2]>,
     factor: f32,
@@ -616,8 +617,8 @@ impl System {
         // As many as whole intervals have passed, held to its room, the `i`-th at `i` steps of a
         // whole interval's share of the time since the last emission along the way from its
         // points then to its points now: the moment and the points move by those emitted alone,
-        // so that a full system owes the rest, on the way it lags behind on
-        // (`0x7653B9`–`0x765B18`, `0x766F92`–`0x767904`).
+        // so that a full system owes the rest, on the way it lags behind on, and a call with none
+        // owed leaves them (`0x7653B9`–`0x765B18`, `0x766F92`–`0x767904`).
         let ends = offset(present, first.offset.value);
         let way = self.way.unwrap_or(ends);
         let span = self.clock - self.last;
@@ -654,9 +655,7 @@ impl System {
                 self.particles.push(particle);
             }
         }
-        if emitted > 0.0 {
-            self.way = Some(on_way(emitted));
-        }
+        self.way = Some(on_way(emitted));
     }
 }
 
