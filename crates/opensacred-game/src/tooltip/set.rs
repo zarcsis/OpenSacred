@@ -202,7 +202,7 @@ fn told_lines(line: Told, wearer: &Wearer, words: &Words) -> Vec<Line> {
         // struck down: the key names no string of the installation's texts, and the converter
         // adds the project's own words under it (the maintainer's choice of 2026-11-11, #2559).
         Told::StrikesFleeing => white(words.of("UI_SET_FLUCHT")),
-        // Set 55's line at 10 (`0x571710`'s `{T8299}`), the Daemon kept in his form 1097.
+        // Set 55's line at 10 (`0x571710`'s `{T8299}`), the Daemon kept in her form 1097.
         Told::KeptForm => white(n(8299)),
         // Set 42's line at 6 (`0x571710`'s `%d%% {T8225}`), the night form's share more as the
         // executor applies it, `1.4·D − 1`, where the original's tells `0.4·D`

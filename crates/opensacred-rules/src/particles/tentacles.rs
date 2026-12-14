@@ -196,7 +196,7 @@ fn rune_rings(rings: &[(f32, f32, u16, f32)], t: f32, size: f32) -> Vec<RuneRing
 /// The tentacles' aura about the Daemon (1013, `FX_DAYOFTHETENTACLE`,
 /// `cParticleSystem_dayofthetentacle` of the variant 0, its constructor `0x7B0DF0`, start
 /// `0x7B1990`, run `0x7B1480` and draw `0x7B14F0`; #1092): four rings of black runes laid over
-/// the ground about his feet by their alpha, turning against each other, for his effect's
+/// the ground about her feet by their alpha, turning against each other, for her effect's
 /// seconds and its sink's second, whole until it ends.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TentacleAura {

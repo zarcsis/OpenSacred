@@ -1,8 +1,8 @@
 //! The Daemon's form of 1094 as its effect 50 holds it (#918; docs/re/arts.md, "The effects",
-//! 50): in it he wades where the ground is low (`hero::run`), and his steps sound as wings
-//! (`sound`); a building's or a settlement's cell takes it off him; a number counts its last
-//! seconds down over him; and as it ends where he may not stand he is put on the ground he may
-//! about him, or, with none, drowns until he stands where he may or dies. Set 55 keeps him in his
+//! 50): in it she wades where the ground is low (`hero::run`), and her steps sound as wings
+//! (`sound`); a building's or a settlement's cell takes it off her; a number counts its last
+//! seconds down over her; and as it ends where she may not stand she is put on the ground she may
+//! about her, or, with none, drowns until she stands where she may or dies. Set 55 keeps her in her
 //! form 1097 ([`set_form`]).
 
 use bevy::prelude::*;
@@ -20,14 +20,14 @@ use crate::npcs::Dies;
 use crate::paths;
 use crate::terrain::Heights;
 
-/// The dice of where his form's end puts him.
+/// The dice of where her form's end puts her.
 #[derive(Resource)]
 struct Dice(Rng);
 
-/// A building's or a settlement's cell takes his form off the Daemon: on a cell of the ground's
+/// A building's or a settlement's cell takes her form off the Daemon: on a cell of the ground's
 /// flag bit 0 (`0x635240`) every effect keyed by 1094 and [`DAEMON_FORM`] ends, its seconds set to
-/// 0 (`0x5888F0`), so that [`ends`] puts him where he may stand, but while he makes an art
-/// (`0x594C42` in `0x5941A0`, his action not 15); the inside layers' cells have no such flag.
+/// 0 (`0x5888F0`), so that [`ends`] puts her where she may stand, but while she makes an art
+/// (`0x594C42` in `0x5941A0`, her action not 15); the inside layers' cells have no such flag.
 fn towns(
     heights: Res<Heights>,
     mut heroes: Query<(&Transform, &Body, &mut Effects), Without<crate::making::Playing>>,
@@ -42,16 +42,16 @@ fn towns(
             .flags(cell)
             .is_some_and(|flags| flags & crate::buildings::BUILDING_CELL != 0)
         {
-            debug!("daemon: the cell {cell:?} takes his form off");
+            debug!("daemon: the cell {cell:?} takes her form off");
             effects.end(&[u32::from(FORM), DAEMON_FORM]);
         }
     }
 }
 
-/// Set 55 at ten pieces keeps the Daemon in his form [`KEPT_FORM`] while he holds no other
-/// (`0x563C29` to `0x563E95`; docs/re/sets.md, "Set 55's form"): at a tick that he makes no art
-/// and holds no effect keyed by [`DAEMON_FORM`], the form's effects at his level of it in play, 1
-/// where he lacks it ([`set_bonuses::kept_form`]), and its look ([`crate::demon_forms::Form`]); a
+/// Set 55 at ten pieces keeps the Daemon in her form [`KEPT_FORM`] while she holds no other
+/// (`0x563C29` to `0x563E95`; docs/re/sets.md, "Set 55's form"): at a tick that she makes no art
+/// and holds no effect keyed by [`DAEMON_FORM`], the form's effects at her level of it in play, 1
+/// where she lacks it ([`set_bonuses::kept_form`]), and its look ([`crate::demon_forms::Form`]); a
 /// piece taken off takes the set's form off at once, a cast one left to run its time
 /// (`0x57C1B3` to `0x57C265`).
 #[expect(
@@ -114,7 +114,7 @@ fn set_form(
             )
             .unwrap_or(0)
             .max(1);
-        info!("daemon: set 55 keeps him in the form {KEPT_FORM} at the level {level}");
+        info!("daemon: set 55 keeps her in the form {KEPT_FORM} at the level {level}");
         let mut given = Effects::default();
         let to = match effects.as_deref_mut() {
             Some(effects) => effects,
@@ -144,11 +144,11 @@ fn argb(colour: u32) -> Color {
 }
 
 /// The form's end, at each tick before the effects wear (`0x5635BB`, its taker `0x5881A0`): a
-/// number over him counts its last seconds down ([`rules::countdown`]); as it goes where he may
-/// walk the drowning goes with it; where he may not, he is put on the first ring about him that
-/// holds a cell he may ([`rules::landing`]); with none, the form holds 1 s more and gives him,
+/// number over her counts its last seconds down ([`rules::countdown`]); as it goes where she may
+/// walk the drowning goes with it; where she may not, she is put on the first ring about her that
+/// holds a cell she may ([`rules::landing`]); with none, the form holds 1 s more and gives her,
 /// unless one holds, the drowning's effect 55 ([`rules::drowning`]), which holds while the form
-/// does (**hypothesis**: what ends it is not read). At his death both go.
+/// does (**hypothesis**: what ends it is not read). At her death both go.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -188,7 +188,7 @@ fn ends(
                 .entity(hero)
                 .insert(Says::own(number.to_string(), argb(colour)));
         }
-        // The drowning holds while the form does, 5 s more each time while he lives.
+        // The drowning holds while the form does, 5 s more each time while she lives.
         if effects
             .left(DROWNS)
             .is_some_and(|drowns| drowns - seconds <= 0.0)
@@ -204,7 +204,7 @@ fn ends(
         }
         if let Some(dry) = rules::landing(cell, |next| heights.walkable_on(next, None), &mut dice.0)
         {
-            debug!("daemon: his form ends off the ground, he is put on {dry:?}");
+            debug!("daemon: her form ends off the ground, she is put on {dry:?}");
             let centre = paths::centre(dry);
             body.teleport(&mut transform, Vec3::new(centre.x, at.y, centre.y));
             effects.remove(DROWNS);
@@ -213,7 +213,7 @@ fn ends(
         effects.prolong(FORMED, 1.0);
         if !effects.holds(DROWNS) {
             let whole = rules::drowning(health.current);
-            debug!("daemon: his form ends off the ground, none about him, he drowns by {whole}");
+            debug!("daemon: her form ends off the ground, none about her, she drowns by {whole}");
             effects.add(
                 Effect {
                     id: DROWNS,
@@ -228,7 +228,7 @@ fn ends(
     }
 }
 
-/// The drowning's strikes: every 0.5 s while its effect 55 holds, [`drowning`] from himself.
+/// The drowning's strikes: every 0.5 s while its effect 55 holds, [`drowning`] from herself.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -255,16 +255,16 @@ fn drown(
         *since += seconds;
         while *since >= rules::DROWNING_EVERY {
             *since -= rules::DROWNING_EVERY;
-            debug!("daemon: he drowns, {whole}");
+            debug!("daemon: she drowns, {whole}");
             hits.write(drowning(hero, whole));
         }
     }
 }
 
-/// A drowning's strike at `hero` from himself of the effect 55's whole value `whole`, with no roll
+/// A drowning's strike at `hero` from herself of the effect 55's whole value `whole`, with no roll
 /// of the hit (`0x5881A0`, the event 5 of the hit's kind `0x11`; **hypothesis**: physical
 /// damage), of the second word 17, an effect's tick (`0x562730` at `0x56357A`): it meets neither
-/// his resistance nor his defence, and leeches nothing.
+/// her resistance nor her defence, and leeches nothing.
 fn drowning(hero: Entity, whole: i32) -> Hit {
     Hit {
         attacker: hero,

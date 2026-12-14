@@ -294,7 +294,7 @@ struct LoadedCell {
     /// (the low nibble 2).
     walkable: bool,
     flown_over: bool,
-    /// Whether the Daemon in his form of 1094 may step onto it though it may not be walked on
+    /// Whether the Daemon in her form of 1094 may step onto it though it may not be walked on
     /// (`opensacred_rules::arts::wades`).
     wadable: bool,
     /// Whether the cell is an entrance of its building ([`ENTRANCE`]).
@@ -578,8 +578,8 @@ impl Heights {
         self.walkable_at(cell, level) && !self.occupied.contains(&(cell, level))
     }
 
-    /// Whether the Daemon in his form of 1094 may step into a cell at a level that may not be
-    /// walked on (`0x4EBCA0` at `0x4EBD62`): a cell of the ground that he wades over
+    /// Whether the Daemon in her form of 1094 may step into a cell at a level that may not be
+    /// walked on (`0x4EBCA0` at `0x4EBD62`): a cell of the ground that she wades over
     /// (`opensacred_rules::arts::wades`) and no closed trigger holds; the inside layers keep no
     /// first heights, and none there.
     pub fn wadable_on(&self, (cx, cy): (i32, i32), level: Level) -> bool {
@@ -593,7 +593,7 @@ impl Heights {
 
     /// Whether a flyer aloft may step into a cell at a level (`0x4EBCA0` for a creature of
     /// `+0x1F4` bit `0x200000`, #2250): on the ground, one that may be walked on or one of the
-    /// nibble 2 low enough that the Daemon wades over it in his form of 1094 ([`Self::wadable_on`],
+    /// nibble 2 low enough that the Daemon wades over it in her form of 1094 ([`Self::wadable_on`],
     /// the same test), a closed trigger's too, which a flyer on the ground outside a dungeon
     /// passes; in an inside layer, one a walker may step into.
     pub fn flown_onto(&self, (cx, cy): (i32, i32), level: Level) -> bool {

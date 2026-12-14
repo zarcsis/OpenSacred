@@ -163,7 +163,7 @@ pub(super) enum SpellObject {
     Pentagram(Pentagram),
     Confusion(Confusion),
     Fog(Fog),
-    /// The Daemon's tentacles' aura and his demon fire with its fading, and the Dwarf's sign of
+    /// The Daemon's tentacles' aura and her demon fire with its fading, and the Dwarf's sign of
     /// his mines and the mines it laid (#3772).
     TentacleAura(TentacleAura),
     DemonFire {

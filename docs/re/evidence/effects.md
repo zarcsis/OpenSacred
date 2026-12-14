@@ -4,16 +4,16 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
 
 ## The ring of poison: the Daemon's start by night
 
-**Seen** 2026-11-04 for #1092 under the driver of #448: the Daemon's new game at 352,1722 by night, his form 1099 and its ring 1101 made among three goblins, frames taken.
-The frames showed green twirls shrinking at his feet, a white fountain of sparks over him, and a green ring spreading past the twirls.
+**Seen** 2026-11-04 for #1092 under the driver of #448: the Daemon's new game at 352,1722 by night, her form 1099 and its ring 1101 made among three goblins, frames taken.
+The frames showed green twirls shrinking at her feet, a white fountain of sparks over her, and a green ring spreading past the twirls.
 
 The claims it bears: docs/re/effects.md, "The ring of poison".
 
 ## The ring of poison: its start timed after the order
 
-**Seen** 2026-12-04 for #4105 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, his 1099 made on himself 4 s before, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held by `hold`, `arts make 1101` on it; the order's call `0x617030`, the clips' player `0x593320`, the objects' making `0x5FBA82`, the ring's start `0x7AF840` and the strikes traced; frames by the wall clock): his clip 155 began at the blend 0.5 0.07 s after the order, and the ring, the object 1008, was made at his place and started at 1.47 s, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"); the goblin took 26 at 1.57 s and 26 more at 2.60 s.
-Its frames show his hands' green sparks alone at 1.3 and 1.4 s, a bright green disk about him some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading at 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s.
-`tools/game/arts.py capture` of the original the same day (#4119's time base, the goblin held, 1099 made 4 s before): its frames show his hands' sparks alone at 1.4 s, the ring about the goblin at 1.7 s, and the ring widest and faint at 2.0 s.
+**Seen** 2026-12-04 for #4105 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, her 1099 made on herself 4 s before, a goblin warrior 76 of level 1 spawned hostile at −2,+2 and held by `hold`, `arts make 1101` on it; the order's call `0x617030`, the clips' player `0x593320`, the objects' making `0x5FBA82`, the ring's start `0x7AF840` and the strikes traced; frames by the wall clock): her clip 155 began at the blend 0.5 0.07 s after the order, and the ring, the object 1008, was made at her place and started at 1.47 s, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"); the goblin took 26 at 1.57 s and 26 more at 2.60 s.
+Its frames show her hands' green sparks alone at 1.3 and 1.4 s, a bright green disk about her some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading at 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s.
+`tools/game/arts.py capture` of the original the same day (#4119's time base, the goblin held, 1099 made 4 s before): its frames show her hands' sparks alone at 1.4 s, the ring about the goblin at 1.7 s, and the ring widest and faint at 2.0 s.
 
 The claims it bears: docs/re/effects.md, "The ring of poison".
 
@@ -341,7 +341,7 @@ The claims it bears: docs/re/effects.md, "The systems' Direct3D lights".
 
 **Seen** 2026-11-05 for #1092 in the running original under the driver of #448 and in `opensacred-game` beside it: the Mage's fireball and the Daemon's fire form cast in each.
 - The original's Mage: small orange glows at his left hand as he cast, as in the game.
-- The original's Daemon in his fire form: tongues of flame about his raised hands, where the game showed orange sparks at his hands.
+- The original's Daemon in her fire form: tongues of flame about her raised hands, where the game showed orange sparks at her hands.
 
 The claims it bears: docs/re/effects.md, "The casts' sights".
 
@@ -354,12 +354,12 @@ The claims it bears: docs/re/effects.md, "The casts' sights".
 
 ## The style 22's twirls by day and by night
 
-**Seen** 2026-12-04 for #4090 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 under the god mode, a goblin warrior 76 of level 1 held two cells off, his 60 at the level 1 made on it; a probe at the twirl's quad `0x777185` reading the system's clock `+0x20A4`; frames by `tools/game/arts.py capture` at 12:00 and at 22:30, `opensacred-game` beside it at 22:30.
+**Seen** 2026-12-04 for #4090 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 under the god mode, a goblin warrior 76 of level 1 held two cells off, her 60 at the level 1 made on it; a probe at the twirl's quad `0x777185` reading the system's clock `+0x20A4`; frames by `tools/game/arts.py capture` at 12:00 and at 22:30, `opensacred-game` beside it at 22:30.
 - The twirls were drawn at every frame from 1.535 s after the order, their clock then 1.82, to the probe's end at 6.0 s, their clock 7.16 to 7.18.
 - By day the frames do not show them.
-- At 22:30 a warm orange-brown brightening of the ground at his feet showed from 1.6 s, wide, smaller at 4.0 s with faint red rays, faint at 6.0 s and gone by 9.0 s; the hell disk's light lay over him from 3.2 s.
-- At 2.0 and 2.8 s a dark-brown ring with a star in it lay on the ground some 1.5 cells from him toward the goblin, beside the goblin while the hell disk circled its head.
-- The game's frames at 22:30 showed a warm brightening at his feet at 4.0 and 6.0 s, gone by 9.0 s; at 1.4 s a pale grey star on the ground at his feet, white by night, its hell disk drawn white in its rest pose in its first frame, where the original's showed the disk at his shins over a faint dark-brown star.
+- At 22:30 a warm orange-brown brightening of the ground at her feet showed from 1.6 s, wide, smaller at 4.0 s with faint red rays, faint at 6.0 s and gone by 9.0 s; the hell disk's light lay over her from 3.2 s.
+- At 2.0 and 2.8 s a dark-brown ring with a star in it lay on the ground some 1.5 cells from her toward the goblin, beside the goblin while the hell disk circled its head.
+- The game's frames at 22:30 showed a warm brightening at her feet at 4.0 and 6.0 s, gone by 9.0 s; at 1.4 s a pale grey star on the ground at her feet, white by night, its hell disk drawn white in its rest pose in its first frame, where the original's showed the disk at her shins over a faint dark-brown star.
 
 The claims it bears: docs/re/effects.md, "The casts' sights".
 
@@ -481,8 +481,8 @@ The claims it bears: docs/re/effects.md, "The hell disk".
 
 ## The hell disk's shadow in #4090's frames
 
-**Seen** 2026-12-03 for #4090 in the running original under the driver of #448: the Daemon of level 1, his 60 cast at a goblin two cells from him; frames at 2.0 and 2.8 s after the order.
-- A dark-brown ring with a star in it lay on the ground some 1.5 cells from him toward the goblin: the disk's shadow, beside the goblin while the disk circled its head and under the disk on its way back.
+**Seen** 2026-12-03 for #4090 in the running original under the driver of #448: the Daemon of level 1, her 60 cast at a goblin two cells from her; frames at 2.0 and 2.8 s after the order.
+- A dark-brown ring with a star in it lay on the ground some 1.5 cells from her toward the goblin: the disk's shadow, beside the goblin while the disk circled its head and under the disk on its way back.
 - `opensacred-game`'s frames of the same day showed its disk striking the goblin at about 1.9 and 2.6 s after the order.
 
 The claims it bears: docs/re/effects.md, "The hell disk".
@@ -490,21 +490,21 @@ The claims it bears: docs/re/effects.md, "The hell disk".
 ## The hell disk's flight timed
 
 **Seen** 2026-12-04 for #4090 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 of level 1 spawned hostile at −2,+2, 124 units off, and left free, `arts make 60` on it; the objects' making `0x5FBA82`, the disk's flight `0x5A7DCD` and the strikes traced; frames by the wall clock; three runs.
-- The casts' three objects 791 came at his place 0.03 to 0.05 s after the order, and the disk, the object 1005, at his place at 1.35 to 1.40 s.
-- In one run the disk was 29 units from him at 1.47 s, 63 at 1.57 s, 104 at 1.68 s and at the goblin at 1.78 s, the goblin taking 27 at 1.54 s.
-  It circled within some 20 units of the goblin, 21 to 40 units up, until its second strike killed it at 2.53 s, then flew back, 103 units from him at 2.64 s, 75 at 2.74, 46 at 2.85 and 16 at 2.97, and from 3.07 s stayed over him, some 111 units up from 3.19 s.
-- In another run it struck at 1.59 and 2.59 s and was back over him by 3.27 s.
-- The frames by day showed the disk just made at his shins at 1.4 s, a ring of lava in an orange glow over a faint dark-brown star on the ground.
-  At 1.7, 2.0 and 2.4 s, while the disk circled the goblin's head, the dark-brown ring with a star in it lay on the ground beside the goblin toward him, where the goblin's own shadow falls.
+- The casts' three objects 791 came at her place 0.03 to 0.05 s after the order, and the disk, the object 1005, at her place at 1.35 to 1.40 s.
+- In one run the disk was 29 units from her at 1.47 s, 63 at 1.57 s, 104 at 1.68 s and at the goblin at 1.78 s, the goblin taking 27 at 1.54 s.
+  It circled within some 20 units of the goblin, 21 to 40 units up, until its second strike killed it at 2.53 s, then flew back, 103 units from her at 2.64 s, 75 at 2.74, 46 at 2.85 and 16 at 2.97, and from 3.07 s stayed over her, some 111 units up from 3.19 s.
+- In another run it struck at 1.59 and 2.59 s and was back over her by 3.27 s.
+- The frames by day showed the disk just made at her shins at 1.4 s, a ring of lava in an orange glow over a faint dark-brown star on the ground.
+  At 1.7, 2.0 and 2.4 s, while the disk circled the goblin's head, the dark-brown ring with a star in it lay on the ground beside the goblin toward her, where the goblin's own shadow falls.
 
 The claims it bears: docs/re/effects.md, "The hell disk".
 
 ## The hell disk's ground beside the game's
 
 **Seen** 2026-12-04 for #4090 by `tools/game/arts.py capture` of the Daemon's 60 in the running original and in `opensacred-game`: the save `all-arts-daemon` at 4133,2657 at 12:00 under the god mode, a goblin warrior 76 at −2,+2; the original's frames at 1.30 to 2.80 s after the order, the game's at 1.46 to 2.81 s at the details 2 and 1.
-- In the original three things lay on the ground: the disk itself, flat at his shins as it was made and rising from there; its shadow, the three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height, beside the goblin at 2.0 s and toward him at 2.8 s; and the style 22's twirls, a dim brown added that the day's frames did not show.
-- In the game the same three: its disk flat at his feet in the lava's colours as it was made, rising from there, its shadow under it and the twirls.
-- The game's first frame of a disk, or every frame while the game was paused then, drew its model white and in its rest pose, a pale grey star at his feet by day and a white one by night.
+- In the original three things lay on the ground: the disk itself, flat at her shins as it was made and rising from there; its shadow, the three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height, beside the goblin at 2.0 s and toward her at 2.8 s; and the style 22's twirls, a dim brown added that the day's frames did not show.
+- In the game the same three: its disk flat at her feet in the lava's colours as it was made, rising from there, its shadow under it and the twirls.
+- The game's first frame of a disk, or every frame while the game was paused then, drew its model white and in its rest pose, a pale grey star at her feet by day and a white one by night.
 - At the game's highest detail its shadow was a soft dark blot wider than its rings' lines; at the medium detail it was as sharp as the original's.
 
 The claims it bears: docs/re/effects.md, "The hell disk".
@@ -518,7 +518,7 @@ The claims it bears: docs/re/effects.md, "The hell disk".
 
 ## A creature's poison trap without its circle
 
-**Seen** 2026-11-16 for #2746 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's new game at the graveyard of his start (the sector about 55,38), where a creature of the type 34 throws its poison trap (1052) at the hero.
+**Seen** 2026-11-16 for #2746 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's new game at the graveyard of her start (the sector about 55,38), where a creature of the type 34 throws its poison trap (1052) at the hero.
 - The original's trap showed its green stain and smoke with no circle under them; the game's showed the turning circle too.
 
 The claims it bears: docs/re/effects.md, "The traps' landings".
@@ -542,7 +542,7 @@ The claims it bears: docs/re/effects.md, "The traps' landings".
 
 **Seen** 2026-12-05 for #4229 in the running original under the driver of #448: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, the Daemon taught the guard's spell 70 by `arts learn 70`, `arts make 70` on a goblin warrior 76 held some four cells off at 4129,2661; `0x5A8543` probed at each move.
 - After its charge 1164's position went 4.17 frame units a frame of 16.7 ms, 250 a second in three dimensions, and its world place 6.0 to 6.4 world units a frame, about 375 a second across the screen (150 world units in 0.4 s), its height falling from 65 to 47.7 toward the goblin's neck.
-- The Daemon taught 910's spell 50 made his fire, which charged at his hand, but its system stayed at the bone's place after the charge and never flew, its world place his own.
+- The Daemon taught 910's spell 50 made her fire, which charged at her hand, but its system stayed at the bone's place after the charge and never flew, its world place her own.
 
 The claims it bears: docs/re/effects.md, "The homing fires".
 
@@ -713,7 +713,7 @@ The claims it bears: docs/re/effects.md, "The Vampiress's casts".
 - The purgatory (23) made at her place went from (221826, 142616) to (221790, 142651) in 0.832 s toward the goblin at her lower left, 60.4 world units a second along the screen's horizontal (`0x5A79D0` probed at each frame).
 - The ice splinters (34) on the goblin took the line to it as (−82.09, 0) in the frame, the goblin 124.5 world units off along the screen's horizontal, and their four directions (−0.983, 0.182), (−1, 0), (−0.983, −0.182) and (−0.934, −0.357) (`0x525A78`, `0x525B3A` and `0x525B62` probed).
 - The Daemon's 1103 (in 1100's form) on the goblin took its line as (−83.03, 0, 0.19) in the frame (`0x51AF7E` probed).
-- His breath 1102 (in 1098's form) laid its wall's lines at one frame position along its way and each tick 30 to 34 farther along the frame's second axis, the first 32.8 of it, 31.5 world units along each of the world's x and y (`0x5B3E39` probed).
+- Her breath 1102 (in 1098's form) laid its wall's lines at one frame position along its way and each tick 30 to 34 farther along the frame's second axis, the first 32.8 of it, 31.5 world units along each of the world's x and y (`0x5B3E39` probed).
 
 The claims it bears: docs/re/effects.md, "The frames of the offsets about a point".
 
@@ -745,8 +745,8 @@ The claims it bears: docs/re/effects.md, "The turns about the upright and the qu
 
 ## The Daemon's blast beside the game's
 
-**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's charge 1091 at the level 10 in his form 1094 by a goblin.
-In both a white fountain of sparks and pale twirls on the ground about the Daemon where his charge landed.
+**Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's charge 1091 at the level 10 in her form 1094 by a goblin.
+In both a white fountain of sparks and pale twirls on the ground about the Daemon where her charge landed.
 
 The claims it bears: docs/re/effects.md, "The Daemon's blast".
 
@@ -908,7 +908,7 @@ The claims it bears: docs/re/effects.md, "The lost souls".
 
 ## The choir at the Daemon's start
 
-**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, his spell 66 at the level 5 on two goblins, by day.
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, her spell 66 at the level 5 on two goblins, by day.
 The original's frames showed its strikes on the goblins, 37 a second, but its dark look hard to tell among the lilac lights behind them (#2063); the game's showed the shadow under each goblin.
 
 The claims it bears: docs/re/effects.md, "The choir".
@@ -922,8 +922,8 @@ The claims it bears: docs/re/effects.md, "The choir".
 
 ## The magic bars at the Daemon's start
 
-**Seen** 2026-11-04 for #1964 and #2063 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game by day, `cell-info` about his cell 352,1722.
-The row of lilac lights along the south-west edge of his starting platform was eleven objects 854, one a cell from 344,1727 to 354,1727.
+**Seen** 2026-11-04 for #1964 and #2063 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game by day, `cell-info` about her cell 352,1722.
+The row of lilac lights along the south-west edge of her starting platform was eleven objects 854, one a cell from 344,1727 to 354,1727.
 The game's frames showed the same row, alike in place, height and colour.
 
 The claims it bears: docs/re/effects.md, "The magic prison".
@@ -931,15 +931,15 @@ The claims it bears: docs/re/effects.md, "The magic prison".
 ## The bubble prison at the Daemon's captive
 
 **Seen** 2026-11-16 for #2750 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, the captive Seraphim of quest 209 about 3782,99 in the sector 58,1.
-His tree made the object 853 at its start about her; the death of her guard `res:17435` removed it.
+Her tree made the object 853 at its start about her; the death of her guard `res:17435` removed it.
 In both the violet column about her, its glow on the ground, and its last ring rising out of it and starting again.
 
 The claims it bears: docs/re/effects.md, "The bubble prison".
 
 ## The fear beside the game's
 
-**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, his spell 67 at the level 5 by two goblins, by day.
-In both five tall golden columns of light about him, each over an orange glow, with golden rings spreading from their feet over and over, alike in place, size and colour.
+**Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`'s frames: the Daemon's new game, her spell 67 at the level 5 by two goblins, by day.
+In both five tall golden columns of light about her, each over an orange glow, with golden rings spreading from their feet over and over, alike in place, size and colour.
 
 The claims it bears: docs/re/effects.md, "The fear".
 
@@ -947,7 +947,7 @@ The claims it bears: docs/re/effects.md, "The fear".
 
 **Seen** 2026-11-04 for #2008 in the running original under the driver of #448: the Daemon's new game, the hero at (5398, 5147) and (5406, 5165); the experience traced at `0x549520`.
 The two bats showed as lilac boxes about four cells long across the court's ends and the ball as a blue-white glow between them, the court's walls about it.
-With the hero standing still behind his bat, it returned five balls in 150 s, each of 100 experience, the others passing it.
+With the hero standing still behind her bat, it returned five balls in 150 s, each of 100 experience, the others passing it.
 
 The claims it bears: docs/re/effects.md, "The scripts' Pong".
 
@@ -1243,17 +1243,17 @@ The claims it bears: docs/re/effects.md, "The big demon's illusion"; docs/re/dra
 
 ## The Daemon's crest probed
 
-**Seen** 2026-11-30 for #3164 in the running original under the driver of #448: the Daemon of a new game in the Underworld under the god mode, his physical form 1097 cast; a probe at `0x7B23A7`; frames from behind, from the side running and standing.
-`T`'s rows were of length 1, the first some 6° off the models' `z`, up; as he stood facing the screen's left, the second (0.98, 0.19, 0.10), toward the screen's right, behind his head, and the third (−0.18, 0.98, −0.03), toward the viewer.
-The crest showed from behind as a narrow upright spike, and from the side as a wide burst over and behind his head, none before his face.
+**Seen** 2026-11-30 for #3164 in the running original under the driver of #448: the Daemon of a new game in the Underworld under the god mode, her physical form 1097 cast; a probe at `0x7B23A7`; frames from behind, from the side running and standing.
+`T`'s rows were of length 1, the first some 6° off the models' `z`, up; as she stood facing the screen's left, the second (0.98, 0.19, 0.10), toward the screen's right, behind her head, and the third (−0.18, 0.98, −0.03), toward the viewer.
+The crest showed from behind as a narrow upright spike, and from the side as a wide burst over and behind her head, none before her face.
 
 The claims it bears: docs/re/effects.md, "The Daemon's forms".
 
 ## The Daemon's forms beside the game's
 
 **Seen** 2026-11-05 for #1092 in the running original under the driver of #448, beside `opensacred-game`: the Daemon's fire and energy forms.
-In both the comets whirling in their colour about his head and chest, his crest of rays over his head.
-The tongues of flame about his hands in the original's frames were his form's casts' sights.
+In both the comets whirling in their colour about her head and chest, her crest of rays over her head.
+The tongues of flame about her hands in the original's frames were her form's casts' sights.
 
 The claims it bears: docs/re/effects.md, "The Daemon's forms".
 
@@ -1581,7 +1581,7 @@ The claims it bears: docs/re/effects.md, "The hit sparks: `cParticleSystem_*_sm_
 ## The breath of fire beside the game's by night
 
 **Seen** 2026-11-04 for #1092 in the running original under the driver of #448, beside `opensacred-game`.
-- The setup: the Daemon's new game at 352,1722 by night, his form 1098 and its breath 1102 toward a point 174 off, frames of both games at the zoom 1.
+- The setup: the Daemon's new game at 352,1722 by night, her form 1098 and its breath 1102 toward a point 174 off, frames of both games at the zoom 1.
 - The breath an orange plume with a dark smoke where it stops; the wall a row of tall flames that run together into a white and yellow sheet; alike in size in both games.
 - The original's smoke drifted and spread more than the game's.
 
@@ -1599,13 +1599,13 @@ The claims it bears: docs/re/effects.md, "The `Hardhit`'s ray".
 ## The breath's hop on a hill probed
 
 **Seen** 2026-12-08 for #4717 in the running original under the driver of #448.
-- The setup: `load all-arts-daemon` under the god mode at 12:00, the clock stopped, his form 1098, 1102 made by `arts make` on held goblins and by the right button on the ground.
+- The setup: `load all-arts-daemon` under the god mode at 12:00, the clock stopped, her form 1098, 1102 made by `arts make` on held goblins and by the right button on the ground.
 - First on open grass at the ground's height 0, then on a hill at 3726,2196, whose ground stands 47.5 high (its cells' second corner heights read from the sector's data).
 - Probed: the maker's event `0x51AD15`, the handler `0x5A5641` and `0x5A5689`, the start's reach `0x7AE5C2` and the hop's step `0x5A701C`.
 - On open grass the Daemon's frame position stood at the height 0, `H` 80, `+0xB4` 0, and the first step 79.76 over the ground.
-- On the hill his frame position stood at 47.5, `H` 127.5 and `+0xB4` 47.5 in each of six makings.
+- On the hill her frame position stood at 47.5, `H` 127.5 and `+0xB4` 47.5 in each of six makings.
 - Toward a point 8 cells off along the hill: the reach 338.15; the first step 174.6 in the frame's height, the peaks 161.7 at 1.05 s and 148.4 at 2.08 s, the lows 48.8 to 50.0 at 0.52 and 1.57 s, `+0xB4` 47.5 throughout, while the ground under the way fell to some 30; the breath stopped at 2.60 s, 339 units off in the frame's plane, 52.5 high.
-- Toward goblins held beside him: the reach 0, a first step 127 straight up over the start, and no step after it; the wall's six pairs of fires rose on the ground there within 0.9 s.
+- Toward goblins held beside her: the reach 0, a first step 127 straight up over the start, and no step after it; the wall's six pairs of fires rose on the ground there within 0.9 s.
 
 The claims it bears: docs/re/effects.md, "The breath (1006)".
 
@@ -1631,7 +1631,7 @@ The claims it bears: docs/re/effects.md, "The purgatory".
 ## The emperor's flare beside the game's
 
 **Seen** 2026-12-08 for #4722 by `tools/game/arts.py capture` (`--from-order`) in the running original under the driver of #448 and in `opensacred-game`, the game's window at 1024 × 768.
-- The setup of docs/re/evidence/arts.md, "The emperor's bolts beside the game's", 1100 made on himself first (`--setup`), frames at 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1 and 4.3 s after the order; the pixels counted in the box from (200, 220) to (450, 500) of the frames, about the struck goblin and left of the Daemon.
+- The setup of docs/re/evidence/arts.md, "The emperor's bolts beside the game's", 1100 made on herself first (`--setup`), frames at 3.5, 3.6, 3.7, 3.8, 3.9, 4.0, 4.1 and 4.3 s after the order; the pixels counted in the box from (200, 220) to (450, 500) of the frames, about the struck goblin and left of the Daemon.
 - The original's flare on the goblin standing: its near-white pixels (each channel above 170) 3,662 to 5,372 to 4.0 s, of the mean (239, 243, 231) at 3.5 s, its pale ones (the least channel 121 to 170, the channels within 90 of each other) of the mean (166, 177, 145); 598 near-white at 4.1 s and 103 at 4.3 s.
 - The game's flare on the goblin's corpse, the goblin killed by the two hits: 4,379 to 4,656 near-white to 3.8 s, of the mean (238, 246, 230), the pale of the mean (167, 184, 144); 2,613 at 3.9 s and 105 at 4.0 s.
 - The rays' look alike in both, forked white bolts with a faint tint; the game's flare ended some 0.2 s before the original's in this pair.
@@ -1861,7 +1861,7 @@ The claims it bears: docs/re/effects.md, "The breath (1006)".
 ## The breath's reach probed across and down the screen
 
 **Seen** 2026-12-05 for #4229 in the running original (the driver of #448; `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode in 1098's form, `arts make 1102` on a goblin warrior 76 held far across the screen at +16,−16 and on one down it at about +11,+12; `0x5A701C` probed after the hop's `0x5AA330`):
-- across the screen, the point 801 frame units off, it went 149 frame units a second at its start, 226 world units a second, and stopped 650.5 along the frame's first axis, 652.6 in three dimensions with its height, 987 world units from him (698 along x, −698 along y);
+- across the screen, the point 801 frame units off, it went 149 frame units a second at its start, 226 world units a second, and stopped 650.5 along the frame's first axis, 652.6 in three dimensions with its height, 987 world units from her (698 along x, −698 along y);
 - down the screen, the point some 643 frame units off, it stopped at the point, 628 frame units off in the frame's plane and 631 in three dimensions, 854 world units off (575 and 631), its start 149 a second, 199 world units a second;
 - its hop began 79.76 over the ground in the frame's height.
 
@@ -1971,16 +1971,16 @@ The claims it bears: docs/re/effects.md, "The billboards (`0x761B00`)".
 
 ## The models' second texture's call never reached
 
-**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: the call of `0x426320` in `0x44A8C0` (`0x44A8E5`) probed for the object's type, its `+0xB0` and its id through four scenes of some 12 minutes in all: `load all-arts-seraphim` with a bow 1733, a second bow, a sword 7901 and a torch 5633 put into her hands by the driver's `wear` and three items dropped by a goblin onto the ground before her; `load all-arts-daemon` in his four forms; `load all-arts-vampiress` by night, in her night form and out of it.
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: the call of `0x426320` in `0x44A8C0` (`0x44A8E5`) probed for the object's type, its `+0xB0` and its id through four scenes of some 12 minutes in all: `load all-arts-seraphim` with a bow 1733, a second bow, a sword 7901 and a torch 5633 put into her hands by the driver's `wear` and three items dropped by a goblin onto the ground before her; `load all-arts-daemon` in her four forms; `load all-arts-vampiress` by night, in her night form and out of it.
 - The probe was never reached.
 
 The claims it bears: docs/re/effects.md, "The light strikes" (`0x44A8C0`'s second texture).
 
-## The Daemon's held item in his four forms
+## The Daemon's held item in her four forms
 
-**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: `load all-arts-daemon` (352,1722, 08:04, the zoom 1), the god mode on, his item 7908 in his slot 13; his forms 1098, 1099, 1097 and 1100 made on himself by `arts make`, 36 s apart; the held items' query probed after its answer (`0x44B852`, the answer and the holder's type) and the state 15's case (`0x44AEC9`, the answer it switches on); a frame 6 s after each order, and one before the first.
+**Seen** 2026-12-12 for #5017 in the running original under the driver of #448: `load all-arts-daemon` (352,1722, 08:04, the zoom 1), the god mode on, her item 7908 in her slot 13; her forms 1098, 1099, 1097 and 1100 made on herself by `arts make`, 36 s apart; the held items' query probed after its answer (`0x44B852`, the answer and the holder's type) and the state 15's case (`0x44AEC9`, the answer it switches on); a frame 6 s after each order, and one before the first.
 - The query answered 1 through 1098, 2 through 1099, 3 through 1097 and 4 through 1100, the holder's type 9 at each, and the state 15's case was reached at each draw with the same answer.
-- The frames showed the item he held along his thigh, a dark stick with a pale tip before the forms, drawn as thin bright lines in his form's colour: orange in 1098, green in 1099, grey-white in 1097 and blue in 1100, as his form's own glows about his hands.
+- The frames showed the item she held along her thigh, a dark stick with a pale tip before the forms, drawn as thin bright lines in her form's colour: orange in 1098, green in 1099, grey-white in 1097 and blue in 1100, as her form's own glows about her hands.
 
 The claims it bears: docs/re/effects.md, "The light strikes" (the states 12 and 15).
 

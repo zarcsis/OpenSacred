@@ -46,8 +46,8 @@ pub(super) fn panther(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     }
 }
 
-/// The Daemon's charge: at its first run once its clip has blended in he flies to his target,
-/// and landed strikes it and makes his blast (`0x5192E0` at `0x519BD0`).
+/// The Daemon's charge: at its first run once its clip has blended in she flies to her target,
+/// and landed strikes it and makes her blast (`0x5192E0` at `0x519BD0`).
 pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let reach = parts.reach();
@@ -84,14 +84,14 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ..
     } = *act;
     // At its first run once its clip has blended in, 0.2 s, mostly the third tick of
-    // the world, he flies to his target short of half the two's reach, or to its
-    // point, in a flight of his own (`0x5192E0` at `0x519BD0`; it waits at `0x5194EF`
-    // while his `+0x241`, the slot blending in, holds, #4221, `Playing::blended`, as
+    // the world, she flies to her target short of half the two's reach, or to its
+    // point, in a flight of her own (`0x5192E0` at `0x519BD0`; it waits at `0x5194EF`
+    // while her `+0x241`, the slot blending in, holds, #4221, `Playing::blended`, as
     // every weapon art, #4259); landed, at the next
-    // tick, his rage's effects go (those keyed by 1094 and `DAEMON_FORM`), its
-    // regeneration starts, he strikes his target within the reach, else the first of
-    // his hostiles within it, makes his blast about him (at `0x519D41`) and plays on
-    // through a loop of his stance (#4264).
+    // tick, her rage's effects go (those keyed by 1094 and `DAEMON_FORM`), its
+    // regeneration starts, she strikes her target within the reach, else the first of
+    // her hostiles within it, makes her blast about her (at `0x519D41`) and plays on
+    // through a loop of her stance (#4264).
     if tick.seconds.is_none() {
         return;
     }

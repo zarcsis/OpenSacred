@@ -1,8 +1,8 @@
 //! The looks of the Daemon's tentacles (1013, `FX_DAYOFTHETENTACLE`, #1092; docs/re/effects.md,
 //! "The tentacles"): a tentacle that `spells` raises at a corpse stands as five writhing tendrils
 //! of black dots facing the camera over two rings of black runes turning against each other, and
-//! sinks as it ends (`opensacred_rules::particles::Tentacle`); his aura lays four such rings
-//! about his feet while his effect holds (`opensacred_rules::particles::TentacleAura`). Both are
+//! sinks as it ends (`opensacred_rules::particles::Tentacle`); her aura lays four such rings
+//! about her feet while her effect holds (`opensacred_rules::particles::TentacleAura`). Both are
 //! laid over the scene by their alpha, in the world's camera.
 
 use bevy::camera::visibility::NoFrustumCulling;

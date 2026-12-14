@@ -554,7 +554,7 @@ Its layer is at `+0x24A8` and its one emission block at `+0x24C8`, the ramp at `
 - The heroes' executors make one right after each strike they send (`0x4EA3F0`), with no test of whether it lands, so a miss sparks too; the event's `+0x3C` is the art's id.
   The bone is 3 (`Bip01 Neck`), or 0 (`__Root`) where the struck model has no neck (`0x44CB80`); the kicks' sparks burst at the kicker's own foot (36 `Bip01 R Foot` for the Gladiator's 1060 and the Vampiress's 1041 and 1076, 37 `Bip01 L Foot` for the Seraphim's 1072), the Dark Elf's kick's at its target's neck, its object made at the target's place, so that its light lies there (`0x507C53` to `0x507D09`, **confirmed** by code; docs/re/arts.md, "The kicks").
   Where the model lacks a bone pushed whole (the Dark Elf's kick's neck or the hurled weapon's, at a model with none), no spark shows and the light shows at the object's place (`0x5A9CF2`; "The bones").
-- By the art: 842 for the Gladiator's `Attacke`, `Hardhit`, `Rundum`, 1012 and his roar 1014 at each creature roared at, the Dwarf's `Attacke`, `Hardhit`, `Rundum` and 1084, the Daemon's `Attacke` and his charge's landing 1091, and the Vampiress's kick; 843 for the Seraphim's `Attacke`, `Hardhit`, `Rundum`, 1020, 1054 and her jump 1017 (at the struck's root), and the Mage's `Hardhit` and `Rundum` (1001, 1000); 860 for the Wood Elf's `Attacke`, `Hardhit` and `Rundum` and the Mage's `Attacke` (1002); 862 for the Vampiress's, by day and by night; 864 for the Dark Elf's and his kick.
+- By the art: 842 for the Gladiator's `Attacke`, `Hardhit`, `Rundum`, 1012 and his roar 1014 at each creature roared at, the Dwarf's `Attacke`, `Hardhit`, `Rundum` and 1084, the Daemon's `Attacke` and her charge's landing 1091, and the Vampiress's kick; 843 for the Seraphim's `Attacke`, `Hardhit`, `Rundum`, 1020, 1054 and her jump 1017 (at the struck's root), and the Mage's `Hardhit` and `Rundum` (1001, 1000); 860 for the Wood Elf's `Attacke`, `Hardhit` and `Rundum` and the Mage's `Attacke` (1002); 862 for the Vampiress's, by day and by night; 864 for the Dark Elf's and his kick.
   864 of the `+0x3C` 1066 bursts too at a hero's flight that a cell stops, at the flier's own neck, whatever his class (`0x44E662`; docs/re/arts.md, "The Seraphim's").
   The Dwarf's `Attacke`, `Hardhit` and `Rundum` with a gun make none, but the gun's 1172 and 1151 (`0x514DC4` to `0x515011`, `0x515C21`; docs/re/arts.md, "The Dwarf's"); the other arts make none.
 - **The creatures' specials** (**confirmed** by code): the melee state (`0x4E0300`) makes an 842 right after the strike of three of its sub-states, each with no clip (`0x4EA3F0`): the swoop's pass, 7 (`0x4E28A4`–`0x4E2948`, docs/re/ai.md, "The flyers"), the black rider's charge, 11 (`0x4E2FE6`–`0x4E308D`, docs/re/horses.md, "The black riders"), and the dash of the mark 9, the type 56, 13 (`0x4E166B`–`0x4E1716`, docs/re/ai.md, "The other marks"); no other code pushes the type's number to make an 842 but the heroes' executors, a horse's trample (`0x596ECF`, `0x5975E2`, `0x597857`) and the floops' effect (`0x584687`).
@@ -909,7 +909,7 @@ Every moving object takes its system's place through `0x5AA330`, which the objec
 | The fear (67) | five objects at 160, at `0.733 + k·2π/5`, `(cos, sin)` | the world's (`0x528024` to `0x528116`) |
 | The ring of flames (69) | rings of `k·160`, `(cos, sin)` | the world's (`0x528CBE` to `0x528D2B`) |
 | The fan of flames (71) | its fan about the line | the world's (`0x5290AF` to `0x52914E`) |
-| The Daemon's breath (1102), its flight | `150·(1 − t/10)` a second; its reach the line's length in three dimensions from his position to the point, held to 650, and its end where its way from its start is longer; its hops `(1 − t/10)·(z + 80)` times the absolute `cos 3t` in the frame's height | the models' (`0x51AB17` to `0x51AB59`, `0x5A7017`, `0x7AE290`; **seen**, docs/re/effects.md, "The breath (1006)") |
+| The Daemon's breath (1102), its flight | `150·(1 − t/10)` a second; its reach the line's length in three dimensions from her position to the point, held to 650, and its end where its way from its start is longer; its hops `(1 − t/10)·(z + 80)` times the absolute `cos 3t` in the frame's height | the models' (`0x51AB17` to `0x51AB59`, `0x5A7017`, `0x7AE290`; **seen**, docs/re/effects.md, "The breath (1006)") |
 | The Daemon's breath (1102), its wall | its lines at ± its spread across its way, the spread growing at 200 a second | the models' (`0x5B3DC4` to `0x5B3E39`; **seen**, docs/re/evidence/effects.md, "The offsets' frames probed") |
 | The Daemon's 1103 | its fan: `d` the line's length in the frame, the height's part too, held to 50 to 300, `(2n + 1)·25/d` radians about the line | the models' (`0x51AF2B` to `0x51B0BC`; the line **seen**, docs/re/evidence/effects.md, "The offsets' frames probed") |
 | A creature's spit | `300 + 100·U` along its facing turned into the frame | the models' (**seen**, docs/re/effects.md, "The creatures' spit") |
@@ -1112,16 +1112,16 @@ The wings worn make no glow 776 (**confirmed** by code and **seen**): an item wo
   Its run: the burst at its clock's 0, then its sparks aged; it lives while one does.
   Its draw: billboards of the flags `0x19` (the ramp's colour, added whole, not turned), the grid 1, no trail, untinted.
   So a fountain of white and orange sparks leaps up where the breath bounces and falls back within a second and a quarter, lighting the night by 200 for as long.
-- **Its frame and its reach** (**confirmed** by code and **seen**): the maker (`0x51AA29` to `0x51AB59`) puts the action's point with its ground's height into the models' frame (`0x6239C0`) and takes its distance in three dimensions from the Daemon's position there (`+0x7C` to `+0x84`, his mount's where he rides), as the event's `+0x4C`, which the start holds to 650.
-  Where he rides (his `+0x14` bit `0x2` with a mount's id at `+0x1EC`, docs/re/horses.md), a flag of the maker's own (`0x51AA34` to `0x51AA59`) takes 65 (`0x8910D4`, the float 65.0) off the point's height less the mount's (`0x51AB33` to `0x51AB39`), so that the reach is counted from 65 over the mount's position, a rider's seat (**confirmed** by code).
-  The event's direction is the unit vector of the same difference (`0x51AB88` to `0x51ABA6`, copied at `0x51ACEB`), so that it too aims from there; on foot both are his own position's (**confirmed** by code).
-  Where the mount is no `cObject3D` his own position is taken with the flag still set (`0x51AA94` to `0x51AAF8`).
+- **Its frame and its reach** (**confirmed** by code and **seen**): the maker (`0x51AA29` to `0x51AB59`) puts the action's point with its ground's height into the models' frame (`0x6239C0`) and takes its distance in three dimensions from the Daemon's position there (`+0x7C` to `+0x84`, her mount's where she rides), as the event's `+0x4C`, which the start holds to 650.
+  Where she rides (her `+0x14` bit `0x2` with a mount's id at `+0x1EC`, docs/re/horses.md), a flag of the maker's own (`0x51AA34` to `0x51AA59`) takes 65 (`0x8910D4`, the float 65.0) off the point's height less the mount's (`0x51AB33` to `0x51AB39`), so that the reach is counted from 65 over the mount's position, a rider's seat (**confirmed** by code).
+  The event's direction is the unit vector of the same difference (`0x51AB88` to `0x51ABA6`, copied at `0x51ACEB`), so that it too aims from there; on foot both are her own position's (**confirmed** by code).
+  Where the mount is no `cObject3D` her own position is taken with the flag still set (`0x51AA94` to `0x51AAF8`).
   The breath forbids horseback, the horse refusing it before the executor runs (docs/re/arts.md, "The blends of the arts' clips"; docs/re/horses.md, "Fighting from horseback"), so that a hero's breath never takes the 65.
   Its run (`0x7AE290`) stops it once its position lies farther than that, in three dimensions of the frame, from its start `+0x20B8`; the hop (`0x5A6DF7` to `0x5A7040`) moves it by its whole speed times the time times `(T − t)/T` along its direction in the frame, and its height, the frame's, is `(T − t)/T · H · |cos ωt|` over the ground's `+0xB4`.
   So its speed, its reach and its hop's height are the models' frame's: 150 at its start, 227 world units a second across the screen and 203 up or down it, and the reach of 650 is 985 world units across the screen and 881 up or down it.
   **Seen**: docs/re/evidence/effects.md, "The breath's reach probed across and down the screen".
-- **Its hop's height** (**confirmed** by code): the maker sends the event `0x87` from the Daemon's position in the frame (`0x4B2FF0`, his `+0x7C` … `+0x84`, at `0x51AD15` to `0x51AD3A`), so that `H` is his height in the frame plus 80, over the ground's height under the breath's start, which the handler takes once (`+0xB4`) and the hop keeps for its whole flight (`0x5A6FCA` to `0x5A6FF0`).
-  His height in the frame is his standing height, the ground's under him, and the start's `+0xB4` is the same height (**seen**: docs/re/evidence/effects.md, "The breath's hop on a hill probed").
+- **Its hop's height** (**confirmed** by code): the maker sends the event `0x87` from the Daemon's position in the frame (`0x4B2FF0`, her `+0x7C` … `+0x84`, at `0x51AD15` to `0x51AD3A`), so that `H` is her height in the frame plus 80, over the ground's height under the breath's start, which the handler takes once (`+0xB4`) and the hop keeps for its whole flight (`0x5A6FCA` to `0x5A6FF0`).
+  Her height in the frame is her standing height, the ground's under her, and the start's `+0xB4` is the same height (**seen**: docs/re/evidence/effects.md, "The breath's hop on a hill probed").
   So on high ground the hop rises `ground + 80` over the ground at its start, its peak at `2·ground + 80` in the frame's height, and its lows keep the start's ground all along its way, over lower or higher ground alike.
   **Seen** (docs/re/evidence/effects.md, "The breath's hop on a hill probed"): on the ground's height 47.5, `H` 127.5, the first step 174.6 high, the peaks 161.7 at 1.05 s and 148.4 at 2.08 s as `47.5 + (1 − t/10)·127.5`, the lows 47.5 over ground down to some 30.
   Its reach's distance in three dimensions counts the hop's height from its start, so that a reach under `H` stops it after its first step, straight up over its start.
@@ -1157,12 +1157,12 @@ The wings worn make no glow 776 (**confirmed** by code and **seen**): an item wo
   - its particles as billboards of the flags `0x19` (`ONE`, `ONE`, the ramp's colour, not turned) of `PARTICLE_SPARK06`.
 - `Fx_twirl_rays`' texels carry their brightness in their alpha as well, which the source `ONE` leaves out.
 
-**Seen** by night: green twirls shrinking at his feet, a white fountain of sparks over him, and a green ring spreading past the twirls (docs/re/evidence/effects.md, "The ring of poison: the Daemon's start by night").
+**Seen** by night: green twirls shrinking at her feet, a white fountain of sparks over her, and a green ring spreading past the twirls (docs/re/evidence/effects.md, "The ring of poison: the Daemon's start by night").
 **When it spreads** (**confirmed** by code and the data): the Daemon's 1101 makes its object once less than 0.3 of its clip is left, the slot 155 `DAEM_CAST_MAGIC02` of 2.38 s, 1.90 s at `GameSpeed` 1.25, which by that share alone would start the ring 1.33 s after the order; the clip's start and the act's lag put it later (below).
 At 0.07 s of its own clock the ring lies between the radii 10 and 50, under its twirls of the half side 100; its outer edge passes a goblin two cells off, about 100 units away, at 0.40 s, and its inner edge at 0.67 s, as its share falls from 1 at 0.45 s to 0 at 0.75 s.
-**Seen**: his clip 155 begins at the blend 0.5 0.07 s after the order, and the ring, the object 1008, is made at his place and starts 1.47 s after the order, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"; docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
-**Seen**: a goblin held near him is struck 1.57 s and 2.60 s after the order (docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
-**Seen**: his hands' green sparks alone at 1.3 and 1.4 s after the order, a bright green disk about him some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading from 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s (docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+**Seen**: her clip 155 begins at the blend 0.5 0.07 s after the order, and the ring, the object 1008, is made at her place and starts 1.47 s after the order, 1.40 s into the clip, some 0.07 s past its 0.7 at `GameSpeed` (as 1018's act, docs/re/arts.md, "Her lift and the staff raised"; docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+**Seen**: a goblin held near her is struck 1.57 s and 2.60 s after the order (docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
+**Seen**: her hands' green sparks alone at 1.3 and 1.4 s after the order, a bright green disk about her some 220 pixels across at 1.5 s, wider and reaching the goblin at 1.6 and 1.7 s, widest and fading from 1.8 to 2.0 s, some 390 pixels across, and none at 2.2 s (docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
 So the original's ring starts at 1.47 s after the order, 0.14 s after the 1.33 s of the share alone, by its clip's start, 0.07 s after the order, and the act's lag (docs/re/arts.md, "Her lift and the staff raised"; **seen**: docs/re/evidence/effects.md, "The ring of poison: its start timed after the order").
 
 ## The Daemon's blast
@@ -1171,12 +1171,12 @@ So the original's ring starts at 1.47 s after the order, 0.14 s after the 1.33 s
 
 | Object | FX type | Class (virtual table) | Its constructor, start, run, draw |
 |---|---|---|---|
-| The blast of his charge 1091 | 1168 `FX_KAMIKAZE` | `cParticleSystem_kamikaze` (`0x898FCC`) | `0x7C16D0`, `0x7C1AB0`, `0x7C1790`, `0x7C1890` |
+| The blast of her charge 1091 | 1168 `FX_KAMIKAZE` | `cParticleSystem_kamikaze` (`0x898FCC`) | `0x7C16D0`, `0x7C1AB0`, `0x7C1790`, `0x7C1890` |
 
 It is the ring of poison 1008 ("The ring of poison") line for line but for three things: its ring's reach is the event's `+0x44`, the blast's `R = min(150 + 2·L, 400)` (`0x51A2AA`), where the ring of poison's is 150; its colours, the band's (100, 100, 128) and the twirls' (224, 224, 255), its sparks' ramp turning pale blue (0.820, 0.820, 0.996) over its first 100 entries; and its flags `0x1000400`, whose `0x1000000` has its hits search their targets within its `+0x98` radius (`0x5FF2F0`), which its draw sets to `⌊R·t⌋` while its band spreads and to three quarters of itself at each frame after (docs/re/arts.md, "The objects 1168 and 842").
 It loads `fx_ringofpoison01`, `PARTICLE_SPARK06` and `Fx_twirl_rays`, makes its 150 sparks at once with the screen's quake of 30 at its start, and ends at 3 s; its light 200.
 
-**Seen**: a white fountain of sparks and pale twirls on the ground about the Daemon where his charge lands (docs/re/evidence/effects.md, "The Daemon's blast beside the game's").
+**Seen**: a white fountain of sparks and pale twirls on the ground about the Daemon where her charge lands (docs/re/evidence/effects.md, "The Daemon's blast beside the game's").
 
 ## The holy light
 
@@ -1545,7 +1545,7 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
   - a ring (`0x763530`) of 50 segments flat at its place between its radius and 20 more, of `laserbeampart`, added, of (255, 162, 102) times a share that holds 1 to the radius 75 and falls by 0.04 a unit to 0 at 100, each byte taken whole;
   - with the draw's own matrix, so that they face the camera, its translation its place raised by `4 i f`, 32 quads of `PARTICLE_GLOW01` in (255, 162, 102), added by their alpha (`SRCALPHA`, `ONE`), the `i`-th of the half side `1.7 sin(0.3 i + t) + 1.6 (sin(i − 3t) + 1) + 6 + f`, `t` its clock and `f` its fade: a column of light that rises to 124 as it fades in.
 
-**Seen**: five tall golden columns of light about him, each over an orange glow, with golden rings spreading from their feet over and over (docs/re/evidence/effects.md, "The fear beside the game's").
+**Seen**: five tall golden columns of light about her, each over an orange glow, with golden rings spreading from their feet over and over (docs/re/evidence/effects.md, "The fear beside the game's").
 
 ## The scripts' Pong
 
@@ -2020,7 +2020,7 @@ The class makes no particle and no model: its plant is drawn of its own geometry
 |---|---|---|---|
 | The spell 65's aura about the Daemon (the variant 0) and a tentacle at a corpse (the variant 1) | 1013 `FX_DAYOFTHETENTACLE` | `cParticleSystem_dayofthetentacle` (`0x898BB0`) | `0x7B0DF0`, `0x7B1990`, `0x7B1480`, `0x7B14F0` |
 
-- The spell's executor (`0x52829F`) makes the aura at the Daemon, the FX event `0x8E` of the variant 0, which follows his bone 0 (`__Root`, the system's flags `0x200`); his kill under the effect 41 (`0x53382F`) bursts the corpse and makes a tentacle at its place, the variant 1 (docs/re/arts.md).
+- The spell's executor (`0x52829F`) makes the aura at the Daemon, the FX event `0x8E` of the variant 0, which follows her bone 0 (`__Root`, the system's flags `0x200`); her kill under the effect 41 (`0x53382F`) bursts the corpse and makes a tentacle at its place, the variant 1 (docs/re/arts.md).
 - Its constructor makes no particle of use (its 150 never emit), loads `particle_glow01` (`+0x7DB4`) and 50 runes (`+0x7CEC`), each `fx_tentacle_rune<n>` of `n = rand() % 15 + 1`, and rolls five tendrils: each a stem and two sways of the thorns' plant's forms and order ("The thorns' plants"), and a foot's offset `o` (`+0x7CB0`) of `80 U − 40` along y, then along x; the widths (`+0x20B0`) `1 + (128 − k)/51.2`, 3.5 at the foot to about 1.
 - Its start: the variant the event's `+0x38`; the aura for the record's value 0 at the level in seconds, giving a creature that casts it the effect 41 for as long, and silent; the tentacle for its value 1, 10 s, striking (the flags `0x400`) and looping `DEMON_TENTAKEL_LOOP` (docs/re/sound.md).
 - Its run: past its seconds its sink (`+0x20AC`) falls from 0 by 3 a second, and it ends below −3.
@@ -2035,7 +2035,7 @@ The class makes no particle and no model: its plant is drawn of its own geometry
 | 4 | 44 to 53 | 32 | 0.37646 |
 
 - Its draw of the variant 1, `g = (sink + 3)/3`: two black rings, 25 g to 32 g of 17 segments turning at 0.58463 radians a second and 30 g to 39 g of 17 turning at −0.75235; then for each tendril and each `k` the point `(k/128)·(stem[k] + V[(k − ⌊30 t⌋) mod 128] + W[(k − ⌊27 t⌋) mod 128]) + (k/128 + 0.2)·o` from its place, a black square of `particle_glow01` facing the camera, of the half side `width[k] + sink` where that is above 0, blended by its alpha.
-- So a tentacle is five dark tendrils writhing up to 63 high from within 8 of the corpse, leaning out to within 48, over two rings of black runes turning against each other, all shrinking away over its last second; the aura is four such rings about the Daemon's feet (**hypothesis**: his root bone at his feet).
+- So a tentacle is five dark tendrils writhing up to 63 high from within 8 of the corpse, leaning out to within 48, over two rings of black runes turning against each other, all shrinking away over its last second; the aura is four such rings about the Daemon's feet (**hypothesis**: her root bone at her feet).
 
 **Seen**: a ring of black runes about the Daemon's feet, and at the burst goblin's place five black tendrils over their runes (docs/re/evidence/effects.md, "The tentacles beside the game's").
 
@@ -2099,14 +2099,14 @@ The class makes no particle and no model: its plant is drawn of its own geometry
   **Seen**: a whirling ring of lava at a goblin's neck in a bright orange glow, a curving trail of orange glows behind it (docs/re/evidence/effects.md, "The hell disk at a goblin's neck").
 
 **The disk's flight** (**seen**, docs/re/evidence/effects.md, "The hell disk's flight timed"):
-- The casts' three objects 791 come at the Daemon's place 0.03 to 0.05 s after the order, and the disk, the object 1005, at his place at 1.35 to 1.40 s.
+- The casts' three objects 791 come at the Daemon's place 0.03 to 0.05 s after the order, and the disk, the object 1005, at her place at 1.35 to 1.40 s.
 - It flies to a goblin 124 units off in some 0.4 s; the goblin is struck at 1.54 to 1.59 s after the order and again at 2.53 to 2.59 s.
 - Between the strikes it circles within some 20 units of the goblin, 21 to 40 units up.
-- Its goblin dead, it flies back over him, and from 3.07 to 3.27 s on stays there, some 111 units up.
+- Its goblin dead, it flies back over her, and from 3.07 to 3.27 s on stays there, some 111 units up.
 
 **What lies on the ground under it** (**seen**, docs/re/evidence/effects.md, "The hell disk's shadow in #4090's frames", "The hell disk's flight timed" and "The hell disk's ground beside the game's"):
-- The disk itself, flat at his shins as it is made and rising from there: at 1.4 s a ring of lava in an orange glow over a faint dark-brown star on the ground.
-- Its shadow (`0x406FF0`), its three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height: beside the goblin, toward him, while the disk circles the goblin's head, and under the disk on its way back.
+- The disk itself, flat at her shins as it is made and rising from there: at 1.4 s a ring of lava in an orange glow over a faint dark-brown star on the ground.
+- Its shadow (`0x406FF0`), its three rings and the star dark and sharp to the pixel under the disk's place shifted by half its height: beside the goblin, toward her, while the disk circles the goblin's head, and under the disk on its way back.
 - The style 22's twirls, a dim brown added that the day's frames do not show ("The casts' sights", "The style 22's twirls").
 
 **Its speed's frame** (**confirmed** by code): the disk flies by the homing flight (its flag `0x10000`, `0x5A7DBF` to `0x5A853E`, the type 1005's own aim at `0x5A7F4B`; docs/re/arts.md, "The Daemon's spells"), its 250 a second along its heading in three dimensions of the models' frame, its world place following through `0x5AA330` ("The frames of the offsets about a point" above).
@@ -2236,7 +2236,7 @@ The two run one code; their FX events (`0x7A`, `0xA8`) follow the caster at its 
 
 **Their flight's frame** (**confirmed** by code): at its charge's end each update of 910 and 1164 writes its system's speed `+0x98` as the whole 250 and its flags `0x10001`, and the homing flight (`0x5A7DBF` to `0x5A853E`; docs/re/arts.md, "The creatures' own spells") flies it at 250 a second along its heading in three dimensions of the models' frame, toward `0x44CBB0` of its target with the second argument 1: the target's `Bip01 Neck`, else its root, with no jitter; its world place follows through `0x5AA330` ("The frames of the offsets about a point" above).
 **Seen**: after its charge 1164's position goes 250 frame units a second in three dimensions, and its world place about 375 world units a second across the screen, its height falling from 65 to 47.7 toward the goblin's neck (docs/re/evidence/effects.md, "The guard's fire's flight probed").
-**Seen**: 910, made by the Daemon taught its spell 50, charges at his hand, then stays at the bone's place and never flies, its world place his own (docs/re/evidence/effects.md, "The guard's fire's flight probed").
+**Seen**: 910, made by the Daemon taught its spell 50, charges at her hand, then stays at the bone's place and never flies, its world place her own (docs/re/evidence/effects.md, "The guard's fire's flight probed").
 
 **Why 910 never flies** (**confirmed** by code, and **seen** where marked).
 - 910's start writes its flags `0x204` (`0x7A72AC`), the flag `4` measuring its position from its object's place on the ground ("Each frame"), where 1164's writes `0x200` (`0x7BFDD6`), its position the frame's own.
@@ -2244,7 +2244,7 @@ The two run one code; their FX events (`0x7A`, `0xA8`) follow the caster at its 
 - The flight's first step tests the cell of that place (`0x636D20` at `0x5A8486`), which stops it, and with the object's `+0x48` lacking `0x20` sets the word's bit 2 (`0x7CBA10` at `0x5A849E`).
 - The run then stops it in that frame (`0x7A6C49`): its speed 0, its flags 0 and its dead flames burst, where it stood at its caster's hand; with its flags 0 it strikes nothing.
 - So 910 charges in its caster's hand and bursts there at its charge's end, a big demon's as the Daemon's taught one (the same act and system; the big demon's own cast not seen).
-- **Seen**: the Daemon taught the spell 50 cast it at a held goblin four times; at the charge's end its origin was his place in the frame and its position (−30.1, −14.9, 41.0), its first step tested the place (−52, 28), and the stop came in that frame, the flight's branch never again (docs/re/evidence/effects.md, "The Daemon's fire stopped at its charge's end").
+- **Seen**: the Daemon taught the spell 50 cast it at a held goblin four times; at the charge's end its origin was her place in the frame and its position (−30.1, −14.9, 41.0), its first step tested the place (−52, 28), and the stop came in that frame, the flight's branch never again (docs/re/evidence/effects.md, "The Daemon's fire stopped at its charge's end").
 
 ## The whirlwind and the fire bolt
 
@@ -2753,9 +2753,9 @@ The mage's spell 72 makes one at the mage, its variant 0, and the aura gives eac
 |---|---|---|---|
 | The Daemon's forms 1097 to 1100 | 1014 `FX_DEMONFORM` | `cParticleSystem_demonform` (`0x898BEC`) | `0x7B1D50`, `0x7B27D0`, `0x7B20F0`, `0x7B2230` |
 
-The Daemon's executor makes the object 1014 at the form's bearer as the form takes hold (`0x51A47B`), its FX event `0x8F` with the variant 3 for 1097 (physical, white), 2 for 1098 (fire, orange), 1 for 1099 (poison, green) and 0 for 1100 (energy, pale blue), and the form's seconds `min(44 + L, 180)` (the event's `+0x48`); its case (`0x5A56D2`) follows the bearer at his head (the bone 20, `Bip01 Head`), the system flag `0x200` putting it there at each frame, its orientation the head bone's.
+The Daemon's executor makes the object 1014 at the form's bearer as the form takes hold (`0x51A47B`), its FX event `0x8F` with the variant 3 for 1097 (physical, white), 2 for 1098 (fire, orange), 1 for 1099 (poison, green) and 0 for 1100 (energy, pale blue), and the form's seconds `min(44 + L, 180)` (the event's `+0x48`); its case (`0x5A56D2`) follows the bearer at her head (the bone 20, `Bip01 Head`), the system flag `0x200` putting it there at each frame, its orientation the head bone's.
 Set 55's ten pieces make one too (`0x563CC2`), of the variant 3 and the seconds 1,000,000, at each update of the bearer's that finds no effect keyed by `0x4321`; its effect keyed by 1097 keeps its id, and the take-off of that key ends it (docs/re/sets.md, "Set 55's form").
-**Seen**: the set's 1014 is the cast 1097's white crest over the Daemon's head with its white ribbons about him (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+**Seen**: the set's 1014 is the cast 1097's white crest over the Daemon's head with its white ribbons about her (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
 - Its constructor (1 particle, never emitted) loads seven ray bursts, each `fx_punk_1` to `3` at random, the streak `fx_demonform_demon`, and its flares' `PARTICLE_FLARE04`; a Direct3D light (`fx_lights`'s table).
 - Its start: its colour by its variant, (116, 190, 255), (107, 255, 128), (255, 170, 101) or white, and its light's (0.5, 0.7, 1), (0.4, 1, 0.5), (1, 0.7, 0.4) or (1, 1, 1); its growth 0; its flags `0x200`, no world light; `DEMON_CAST` (2122) once.
 - Its run (`0x7B20F0`): its growth by 0.5 a second to 1; three rings of nine points about its place, the point `i` of the ring `r` at `R·(cos φ, sin φ, E + D·sin(C·φ))`, `R = H + G·sin(F·φ)`, `φ = π·(A·t − i·B/9)`, of the figures (A, B, C, D, E, F, G, H) (2, 0.6, 0.35463, 1.2, −0.7, 1.463, 7, 18), (1.7, 0.5, 0.6351, 1.1, −0.9, 1.946, 5, 16) and (1.5, 0.65, 0.2755, 1.05, −0.78, 1.102, 5.8, 17): each ring a comet's tail along its head's path, turning once a second or so, 11 to 25 about the head and from 12 over it to some 45 under it; its light at the first ring's head; past its seconds it goes at once, and with its form (the effect 60's end, docs/re/arts.md).
@@ -2771,14 +2771,14 @@ Set 55's ten pieces make one too (`0x563CC2`), of the variant 3 and the seconds 
   - So each square lies in the plane of the head bone's `x` and `y`, its normal the bone's `z`, the burst's left edge towards the bone's `−x` and its top towards the bone's `+y`, and the seven fan out by ±10° about the world's upright.
   - The client mirrors the files' `y` as it loads the models (`GrannyTransformModel` with the diagonal `(s, −s, s)`, docs/02 §4.1), so that a bone's `y` in the models' frame is the file's `−y`.
     The halo of 806 takes its offset in those axes ("The burning light and the holy conversion"), and the dragon's breath leaves along the bone's `−y`, the file's `+y` ("The dragons' fire"): the two say the same.
-  - In the Daemon's bind pose his `Bip01 Head`'s `x` in the models' frame runs up the head, its `y` backward and its `z` to his side (**confirmed** by the data of `DAEMONIA.GRN`, docs/02 §4.5).
-    So the crest stands upright in the middle plane of his head from front to back: each burst's rays, which fill five eighths of a turn of its picture from its left round its top to below its right, run from straight down the head round behind it and over the crown to forward and up, and leave the rest, below and before the middle, over his face, empty; it is a narrow upright spike seen from the front or from behind, and a wide burst over and behind his head seen from the side.
-  - **Seen**: `T`'s rows were of length 1, the first some 6° off the models' `z`, up; as he stood facing the screen's left, the second (0.98, 0.19, 0.10), toward the screen's right, behind his head, and the third (−0.18, 0.98, −0.03), toward the viewer (docs/re/evidence/effects.md, "The Daemon's crest probed").
-    **Seen**: the crest showed from behind as a narrow upright spike, and from the side as a wide burst over and behind his head, none before his face (docs/re/evidence/effects.md, "The Daemon's crest probed").
-- So three comets of the form's colour whirl about the Daemon's head and chest, each led by a flare, and a crest of rays in its colour grows over his head over 2 s, pulsing, as long as the form holds.
+  - In the Daemon's bind pose her `Bip01 Head`'s `x` in the models' frame runs up the head, its `y` backward and its `z` to her side (**confirmed** by the data of `DAEMONIA.GRN`, docs/02 §4.5).
+    So the crest stands upright in the middle plane of her head from front to back: each burst's rays, which fill five eighths of a turn of its picture from its left round its top to below its right, run from straight down the head round behind it and over the crown to forward and up, and leave the rest, below and before the middle, over her face, empty; it is a narrow upright spike seen from the front or from behind, and a wide burst over and behind her head seen from the side.
+  - **Seen**: `T`'s rows were of length 1, the first some 6° off the models' `z`, up; as she stood facing the screen's left, the second (0.98, 0.19, 0.10), toward the screen's right, behind her head, and the third (−0.18, 0.98, −0.03), toward the viewer (docs/re/evidence/effects.md, "The Daemon's crest probed").
+    **Seen**: the crest showed from behind as a narrow upright spike, and from the side as a wide burst over and behind her head, none before her face (docs/re/evidence/effects.md, "The Daemon's crest probed").
+- So three comets of the form's colour whirl about the Daemon's head and chest, each led by a flare, and a crest of rays in its colour grows over her head over 2 s, pulsing, as long as the form holds.
 
-**Seen**: in the Daemon's fire and energy forms, the comets whirling in their colour about his head and chest, his crest of rays over his head (docs/re/evidence/effects.md, "The Daemon's forms beside the game's").
-The tongues of flame about his hands in the original's frames are his form's casts' sights ("The casts' sights"), not the crest.
+**Seen**: in the Daemon's fire and energy forms, the comets whirling in their colour about her head and chest, her crest of rays over her head (docs/re/evidence/effects.md, "The Daemon's forms beside the game's").
+The tongues of flame about her hands in the original's frames are her form's casts' sights ("The casts' sights"), not the crest.
 
 ## The casts' sights
 
@@ -2788,7 +2788,7 @@ The tongues of flame about his hands in the original's frames are his form's cas
 |---|---|---|---|
 | A cast's sight | 791 `FX_CAST_SPELL` | `cParticleSystem_castSpell` (`0x897BE8`) | `0x776AB0`, `0x7773D0`, `0x776BB0`, `0x776CA0` |
 
-The spells' cast (`0x51E110`, its table `0x521C34` by the spell) makes them for the spells that it names, the Daemon's executor (`0x51B46E`) for 1101 to 1103 and his forms, and the scripts' queued `Partikel` of `n0` −2; each its own object at the caster's place, its FX event 23 (`0x5A496E`) following the caster at its bone (`+0x38`: 21 `Bip01 L Finger3`, 22 `Bip01 R Finger3`, 0 the root, 36 and 37 the feet), its style at the event's `+0x3C`, its clock's rate at the point's `x` (the caster's casts' speed over 100 for the cast, 1 for the Daemon's arts); no seconds.
+The spells' cast (`0x51E110`, its table `0x521C34` by the spell) makes them for the spells that it names, the Daemon's executor (`0x51B46E`) for 1101 to 1103 and her forms, and the scripts' queued `Partikel` of `n0` −2; each its own object at the caster's place, its FX event 23 (`0x5A496E`) following the caster at its bone (`+0x38`: 21 `Bip01 L Finger3`, 22 `Bip01 R Finger3`, 0 the root, 36 and 37 the feet), its style at the event's `+0x3C`, its clock's rate at the point's `x` (the caster's casts' speed over 100 for the cast, 1 for the Daemon's arts); no seconds.
 - Its constructor (300 particles) loads `PARTICLE_GLOW03`, `GLOW01`, `SPARK06`, `SPARK08`, `LINE01` (never drawn) and `Fx_twirl_rays`; no light of either kind.
 - Its start: its style, 13 instead where the handler marks the system's `+0xA9` (a caster above the id 16 not found, or the event's `+0x28` not 1.0), so that a creature's casts take the style 13, as the cast writes the point's `x` alone.
   **Seen**: Anducar's demon's fire bolt's sights drawn of the style 13, their `+0xA9` 2 (docs/re/evidence/effects.md, "Anducar's demon's cast sights probed").
@@ -2840,13 +2840,13 @@ Each case holds its style's times, layer, block and ramp as immediates or pooled
 - **The style 22's twirls**: each a flat quad (`0x7631E0`) of `Fx_twirl_rays` (`+0x2550`) at the system's place with no offset, the depth tested and not written, added (`ONE`, `ONE`), in (128, 65, 34) times the texture, so that they only brighten the ground under them, in a dim warm brown.
   The flag `0x40` sets the system's place once, at the caster's root as the cast begins, so that they lie where the caster's feet stood and do not follow the caster.
   The clock runs at the cast's rate, the casts' speed over 100, and `f = (t − 1.8)/8.2` from its 1.8 to 10: at the rate 1 they show 1.8 s after the cast began at their largest, 160 units across, and shrink to nothing 10 s after it.
-  So a dark-brown ring with a star in it on the ground some 1.5 cells from the Daemon toward his target, at 2.0 and 2.8 s after his 60's order, is not the twirls, which can only brighten and lie at his feet: it is the hell disk's shadow, its model's three rings cast on the ground under it ("The hell disk", `0x406FF0`).
+  So a dark-brown ring with a star in it on the ground some 1.5 cells from the Daemon toward her target, at 2.0 and 2.8 s after her 60's order, is not the twirls, which can only brighten and lie at her feet: it is the hell disk's shadow, its model's three rings cast on the ground under it ("The hell disk", `0x406FF0`).
   **Seen**: with the Daemon's 60 at the level 1 the twirls were drawn at every frame from 1.535 s after the order, their clock then 1.82, to 6.0 s, their clock 7.16 to 7.18 (docs/re/evidence/effects.md, "The style 22's twirls by day and by night").
-  So their clock ran 1.2 times as fast as the time from his casts' start 0.03 s after the order, the rate of a casts' speed of 120, and they show from 1.53 to 8.37 s after it.
-  **Seen**: by day they do not show in the frames, so dim against the lit ground; at 22:30 a warm orange-brown brightening of the ground at his feet shows from 1.6 s, wide, smaller at 4.0 s with faint red rays, faint at 6.0 s and gone by 9.0 s, the hell disk's light over him from 3.2 s perhaps adding to it (docs/re/evidence/effects.md, "The style 22's twirls by day and by night").
-- The sights by the spell: 3 both hands 3; 5 the left 9 (12 for an undead caster); 6 the left 0; 11 the right 9; 13 both 1; 15 the right 6; 17, 20, 21 and 22 both 8; 18 the right 7; 23 and 43 the left 5; 24 the left 6; 26 the left 1; 29 the left 9; 35 and 41 both 5; 36 both 10; 37 both 11; 39 the left 2; 40 the right 4; 52 both 12; 60 both 14 and the root 22; 61 to 65 and 67 both 14; 66 both 16; 72 both 24; by the Daemon's art: 1101 both 15, 1102 both 14, 1103 the right 21, his forms 1097, 1098, 1099 and 1100 both 20, 18, 17 and 19.
-- So the Mage's fireball pops small orange glows at his left hand as he casts, left along its way; the Daemon's forms raise sparks and a flare of their colour at both his hands; the others alike in their colours.
-  **Seen**: the Mage's fireball's orange glows at his left hand, and tongues of flame about the Daemon's raised hands in his fire form (docs/re/evidence/effects.md, "The casts' sights beside the game's").
+  So their clock ran 1.2 times as fast as the time from her casts' start 0.03 s after the order, the rate of a casts' speed of 120, and they show from 1.53 to 8.37 s after it.
+  **Seen**: by day they do not show in the frames, so dim against the lit ground; at 22:30 a warm orange-brown brightening of the ground at her feet shows from 1.6 s, wide, smaller at 4.0 s with faint red rays, faint at 6.0 s and gone by 9.0 s, the hell disk's light over her from 3.2 s perhaps adding to it (docs/re/evidence/effects.md, "The style 22's twirls by day and by night").
+- The sights by the spell: 3 both hands 3; 5 the left 9 (12 for an undead caster); 6 the left 0; 11 the right 9; 13 both 1; 15 the right 6; 17, 20, 21 and 22 both 8; 18 the right 7; 23 and 43 the left 5; 24 the left 6; 26 the left 1; 29 the left 9; 35 and 41 both 5; 36 both 10; 37 both 11; 39 the left 2; 40 the right 4; 52 both 12; 60 both 14 and the root 22; 61 to 65 and 67 both 14; 66 both 16; 72 both 24; by the Daemon's art: 1101 both 15, 1102 both 14, 1103 the right 21, her forms 1097, 1098, 1099 and 1100 both 20, 18, 17 and 19.
+- So the Mage's fireball pops small orange glows at his left hand as he casts, left along its way; the Daemon's forms raise sparks and a flare of their colour at both her hands; the others alike in their colours.
+  **Seen**: the Mage's fireball's orange glows at his left hand, and tongues of flame about the Daemon's raised hands in her fire form (docs/re/evidence/effects.md, "The casts' sights beside the game's").
 - **The puffs and the crown, measured**: her 21's two sights held at her hands 6.0 s after the order, their light the rise of a frame's red, green and blue over the frame with them put out, in a box of 160 × 290 pixels about her and their lift, per unit of their particles' sizes squared times their three colour bytes.
   The spell does not turn her: her facing `(1.12, 1.12, 0)` before it and after, `0x44DBF0` not called for her (**seen**: docs/re/evidence/effects.md, "The Seraphim's puffs and the crown").
   At 4133,2660 no crown lies over her: in place her sights shed 1.54 per unit (1.52 to 1.57) and turn 545 pixels white (464 to 650).
@@ -2857,9 +2857,9 @@ Each case holds its style's times, layer, block and ramp as immediates or pooled
   **Seen** there: lifted 80 units the same particles added half as much light again over the frame (623,000 against 415,000, the three channels summed) and turned 640 pixels white against 10 (docs/re/evidence/effects.md, "The Seraphim's puffs probed").
   So at 4133,2657 her puffs read as pale grey-white discs that add to her skin and cloth without reaching white.
 - **The Daemon's 66, 65 and 64**, at the level 1 on a goblin two cells off by noon (**seen**: docs/re/evidence/effects.md, "The Daemon's 66, 65 and 64 at two cells").
-  At 4133,2657 he faces the screen's left after the load, the crown of the tree on his right lies over him, and his 65's and 64's trails show as one wide arc.
-  At 4133,2660, under no crown and facing the camera, his 66's black puffs at his hands darken 3.8, 8.9, 10.2 and 7.7 thousand pixels anew at 0.5, 0.9, 1.4 and 2.0 s after the order, and his 65's and 64's trails are two curls and an upright column of flame.
-  The spells do not turn him (docs/re/arts.md, "The spells' cast").
+  At 4133,2657 she faces the screen's left after the load, the crown of the tree on her right lies over her, and her 65's and 64's trails show as one wide arc.
+  At 4133,2660, under no crown and facing the camera, her 66's black puffs at her hands darken 3.8, 8.9, 10.2 and 7.7 thousand pixels anew at 0.5, 0.9, 1.4 and 2.0 s after the order, and her 65's and 64's trails are two curls and an upright column of flame.
+  The spells do not turn her (docs/re/arts.md, "The spells' cast").
 
 ## The Dwarf's guns' fires
 
@@ -2930,9 +2930,9 @@ Each case holds its style's times, layer, block and ramp as immediates or pooled
 - An object's draw (`cObject3D`'s `0x44B230`) hands the overlay's draw (`0x44A9D0`) a state, a timer, a texture and flags, by its type's category (`0x426610`, `items.pak +0x2E`, docs/02-data-formats.md: 2, 3 and `0x20` the creatures):
   - a creature its own: its state `+0x60`, its timer `+0x68`, its texture `+0x6C` and its flags `+0xB0` masked by `0xD10F8000` (`0x44B7B3` to `0x44B7CF`);
   - any other object fastened to a holder (its `+0x14` bit `0x400`, its holder's id at `+0x2C`, `0x449920`; `sdk_EQUIP` fastens so each item it puts on, `0x5560D3` through `0x4498F0`) its holder's, the holder looked up as a `cObject3D`: the holder's state `+0x60`, timer `+0x68` and texture `+0x6C`, and its flags `+0xB0` masked by `0x40007800` (`0x44B87C` to `0x44B8A7`);
-  - but the state 15 where the holder's virtual `+0x24` answers its query `0x4D`, that answer handed as the texture: the Daemon's (the type 9) held items while one of his forms holds, `0x55D260` answering 1, 2, 3 and 4 for the effects 1098, 1099, 1097 and 1100 (`0x582B00` on `+0x3A8`), else 0;
+  - but the state 15 where the holder's virtual `+0x24` answers its query `0x4D`, that answer handed as the texture: the Daemon's (the type 9) held items while one of her forms holds, `0x55D260` answering 1, 2, 3 and 4 for the effects 1098, 1099, 1097 and 1100 (`0x582B00` on `+0x3A8`), else 0;
     the state 15 (`0x44AEC9`) takes the answer for one of four looks of `0x40C320`, the visions' draw: the styles 3, 2, 5 and 4, in `GRN_SHADETEXTURE07`, `06`, `09` and `08` (`cGranny +0xEC`, `+0xE8`, `+0xF8` and `+0xF0`, loaded at `0x401300`–`0x4013F9`);
-    **seen**: the item he holds drawn as thin bright lines in his form's colour, orange, green, grey-white and blue (docs/re/evidence/effects.md, "The Daemon's held item in his four forms");
+    **seen**: the item she holds drawn as thin bright lines in her form's colour, orange, green, grey-white and blue (docs/re/evidence/effects.md, "The Daemon's held item in her four forms");
   - and the state 12 (`0x40C320` of the style 0, `0x44ADA0`, in `GRN_SHADETEXTURE04`, `cGranny +0xD0`) where the holder's type is 7 and the item's type lacks the bit 25 of its record's first word (`0x426550`);
     the Vampiress's night form brings none of her items to this draw (**seen**: docs/re/evidence/effects.md, "Her held items in her night form probed"; docs/re/arts.md, "The Vampiress's"), so it draws nothing in a game of one player (**hypothesis**: another player's night form alike);
   - an object fastened to nothing its own state, timer and texture, its flags none.

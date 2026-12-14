@@ -65,7 +65,7 @@ pub(super) fn area_loop(spell: u16) -> Option<u32> {
     }
 }
 
-/// Makes the Daemon's fear's five objects about `here`, on his level (`0x528024`): each strikes
+/// Makes the Daemon's fear's five objects about `here`, on her level (`0x528024`): each strikes
 /// about itself with what the fear `gives` for its life and the fade of its look after it, as
 /// long as its system lives (`spells::FEAR_FADES`, `0x5AFD26`).
 pub(super) fn fear_objects(

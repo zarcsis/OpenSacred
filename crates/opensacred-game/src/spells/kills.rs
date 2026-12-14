@@ -1,4 +1,4 @@
-//! The Daemon's kills: a kill under his tentacles' or his call's effect ([`killed`]) raises a
+//! The Daemon's kills: a kill under her tentacles' or her call's effect ([`killed`]) raises a
 //! tentacle ([`Tentacle`], [`TentacleAura`]) or the call's value, which falls with the time
 //! ([`doom`]) (docs/re/effects.md, "The tentacles", "The call of death's sign").
 
@@ -112,7 +112,7 @@ pub(crate) struct Tentacle {
 }
 
 /// The tentacles' aura about the Daemon (1013 of the variant 0, `0x52829F`, `0x7B1990`): whom it
-/// follows and for how long, his effect's seconds; its rings turn about his feet
+/// follows and for how long, her effect's seconds; its rings turn about her feet
 /// (`tentacles`), which ends it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the particles' tentacle aura (`opensacred_rules::particles::TentacleAura`),

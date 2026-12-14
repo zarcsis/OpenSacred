@@ -20,7 +20,7 @@
 //! and mana's spring; the Wood Elf's summoning (`followers`), changeling, speed, bubble, thorns,
 //! plant cage, lost souls and plants' healing; the Dwarf's greed, mines, burrowing, armour and
 //! steel; the Daemon's hell disk, call of death, force of hell, hellfire, tentacles, choir and
-//! fear, a kill under his tentacles' effect raising a tentacle and one under his call's raising
+//! fear, a kill under her tentacles' effect raising a tentacle and one under her call's raising
 //! its value ([`killed`]). Two of the weapon arts' objects fly and act here, as `making` sends
 //! them: the Dark Elf's traps' ball, which lands as its explosion, pentagram, confusion, ground's
 //! poison or fog ([`throw_trap()`]), and the Vampiress's death's kiss's skull ([`kiss()`]). A

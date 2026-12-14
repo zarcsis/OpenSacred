@@ -668,7 +668,7 @@ impl Clips {
 
     /// The clip of the hero moving at a gait, or standing: in its stance while `fight`, where
     /// its model has one, else idle; riding, its ride whatever its horse does; `soaring`, in the
-    /// Daemon's form of 1094, his form's clips, the same in a fight or not (`0x5467A0`, #3887).
+    /// Daemon's form of 1094, her form's clips, the same in a fight or not (`0x5467A0`, #3887).
     fn node(
         &self,
         moving: Option<Gait>,
@@ -693,7 +693,7 @@ impl Clips {
     }
 
     /// The clip the hero stands in, as [`run`] plays it: its stance while the last look found a
-    /// hostile near ([`in_fight`]), else idle; riding, its ride; in the Daemon's form, his form's
+    /// hostile near ([`in_fight`]), else idle; riding, its ride; in the Daemon's form, her form's
     /// standing clip.
     pub(crate) fn standing(
         &self,
@@ -704,7 +704,7 @@ impl Clips {
         self.node(None, in_fight(nearest, holding), (riding, soaring(effects)))
     }
 
-    /// The Daemon's form's standing clip's node, where the model has his form's clips (#3887).
+    /// The Daemon's form's standing clip's node, where the model has her form's clips (#3887).
     pub fn soaring_stand(&self) -> Option<AnimationNodeIndex> {
         self.soaring.as_ref().map(|form| form.stand)
     }
@@ -738,7 +738,7 @@ impl Clips {
 }
 
 /// The Daemon's clips' nodes in the form of 1094 (`forms::Soaring`, #3887): standing, moving with
-/// its clip and its name, and his strike.
+/// its clip and its name, and her strike.
 pub struct Soaring {
     stand: AnimationNodeIndex,
     moving: (AnimationNodeIndex, Handle<AnimationClip>),
@@ -1513,7 +1513,7 @@ pub fn run(
             },
         );
         let picking = picking || collects.is_some_and(crate::pickup::Collects::picks_up);
-        // The Daemon in his form of 1094 wades where the ground is low (`0x4EBCA0` at
+        // The Daemon in her form of 1094 wades where the ground is low (`0x4EBCA0` at
         // `0x4EBD62`, an effect keyed by 1094).
         let wades =
             effects.is_some_and(|effects| effects.holds_any(&[opensacred_rules::arts::FORM]));
@@ -1597,7 +1597,7 @@ pub fn run(
             }
             let level = body.level;
             if let Some(target) = body.target {
-                // A cell it may step into: walkable, or one the Daemon wades over in his form, or
+                // A cell it may step into: walkable, or one the Daemon wades over in her form, or
                 // on foot a closed door's that it opens as it comes (`doors::ClosedDoors`, #3832),
                 // no object and no hostile creature in it.
                 let open = |cell, at| {

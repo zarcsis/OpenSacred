@@ -1,10 +1,10 @@
 //! The look of the Daemon's forms (1014, `FX_DEMONFORM`, #1092; docs/re/effects.md, "The Daemon's
-//! forms"): while a form of 1097 to 1100 holds on him (`making`), three comets in the form's
-//! colour whirl about his head and chest, ribbons of `FX_DEMONFORM_DEMON` led by flares, and a
-//! crest of seven ray bursts stands over his head in its middle plane from front to back, fanned
+//! forms"): while a form of 1097 to 1100 holds on her (`making`), three comets in the form's
+//! colour whirl about her head and chest, ribbons of `FX_DEMONFORM_DEMON` led by flares, and a
+//! crest of seven ray bursts stands over her head in its middle plane from front to back, fanned
 //! about the upright, a spike seen from the front and a burst from the side, growing over 2 s and
 //! pulsing, all added whole and untinted by the night; its light circles with the first comet
-//! (`fx_lights`). It goes at once as his form ends (`opensacred_rules::particles::DemonForm`).
+//! (`fx_lights`). It goes at once as her form ends (`opensacred_rules::particles::DemonForm`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -17,7 +17,7 @@ use crate::fx::{Effect, Quads, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
 use crate::iso;
 
-/// The bones the look follows (`0x5A56D2`, the bone 20): his head, else his neck
+/// The bones the look follows (`0x5A56D2`, the bone 20): her head, else her neck
 /// (docs/decisions/drawing.md, "Sights fall back to the neck and the hands").
 const HEAD: [&str; 2] = [crate::making::HEAD, crate::making::NECK];
 
@@ -127,7 +127,7 @@ fn show(
         MessageWriter<crate::sfx::Play>,
     ),
 ) {
-    // Not followed (#5054): in a form of 1097 to 1100 his held items are drawn as `0x40C320`'s
+    // Not followed (#5054): in a form of 1097 to 1100 her held items are drawn as `0x40C320`'s
     // look of the style 3, 2, 5 or 4 in `GRN_SHADETEXTURE07`, `06`, `09` or `08` (the state 15,
     // `0x44AEC9`).
     for (entity, form, resumed) in &forms {
@@ -245,7 +245,7 @@ fn crest_square(head: &GlobalTransform, half: f32, turn: f32) -> ([Vec3; 4], [Ve
 
 /// Runs each look a frame on at its bearer's head (`0x7B20F0`, `0x7B2230`): its comets' ribbons
 /// and flares about it, its crest over it upright in the head's middle plane, and its light at
-/// the first comet; it goes at its seconds' end, as his form ends, or with him.
+/// the first comet; it goes at its seconds' end, as her form ends, or with her.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -280,7 +280,7 @@ fn whirl(
             continue;
         };
         transform.translation = head.translation();
-        // At his place, each quad at its own depth from his root, as the original draws the
+        // At her place, each quad at its own depth from her root, as the original draws the
         // system after the creature it follows (#3458).
         let order = orders.borne_by(look.bearer);
         if let Ok(mut light) = lights.get_mut(look.light) {

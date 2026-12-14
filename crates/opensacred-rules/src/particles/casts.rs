@@ -47,7 +47,7 @@ pub fn cast_sights(spell: u16, undead: bool) -> Vec<(CastBone, u8)> {
 }
 
 /// The sights a Daemon's art makes as it starts (`0x51B46E`): 1101 and 1102 at both hands of the
-/// styles 15 and 14, 1103 at the right of 21, and his forms 1097 to 1100 at both hands of 20, 18,
+/// styles 15 and 14, 1103 at the right of 21, and her forms 1097 to 1100 at both hands of 20, 18,
 /// 17 and 19.
 pub fn art_sights(art: u16) -> Vec<(CastBone, u8)> {
     let both = |style: u8| vec![(CastBone::Left, style), (CastBone::Right, style)];

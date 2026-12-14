@@ -1550,8 +1550,8 @@ fn the_regenerations_symbols_turn_their_ways() {
 
 #[test]
 fn the_daemons_attacke_and_charge_spark_as_the_gladiators_and_his_rundum_none() {
-    // The Daemon's `Attacke` 1092 and his charge's landing 1091 make the Gladiator's class's
-    // sparks at the struck one's neck; his `Rundum` 1090 none (docs/re/effects.md, "The hit
+    // The Daemon's `Attacke` 1092 and her charge's landing 1091 make the Gladiator's class's
+    // sparks at the struck one's neck; her `Rundum` 1090 none (docs/re/effects.md, "The hit
     // sparks").
     assert_eq!(sparks_of(1092), Some((Sparks::Glad, SparksAt::Neck)));
     assert_eq!(sparks_of(1091), Some((Sparks::Glad, SparksAt::Neck)));

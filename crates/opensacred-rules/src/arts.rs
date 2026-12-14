@@ -214,9 +214,9 @@ pub enum Style {
     /// order's point ([`ball_rise`]), which makes its trap where it lands, of its spell's record
     /// ([`trap_spell`]).
     Trap,
-    /// Its effects on its maker at a part of its clip, those of his other forms taken off first
+    /// Its effects on its maker at a part of its clip, those of her other forms taken off first
     /// ([`form`]): the Daemon's forms 1097 to 1100 (`0x5192E0`), of the launch type 2, made on
-    /// himself.
+    /// herself.
     Form,
     /// At once, without a clip: the effect of the multi-shot on its maker ([`volley`]), the Wood
     /// Elf's 1005 (`GUI_MOVE_MULTIPFEIL`, `0x50AC00`), of the launch type 0.
@@ -304,15 +304,15 @@ pub enum Style {
     /// hostile creature about him about once a second ([`glance_due`]).
     Glance,
     /// The Daemon's charge 1091 (`gui_moves_hardhit_demon`, `0x5192E0` at `0x519BD0`): at its
-    /// run after its first he flies to his target ([`charge_flight`], [`jump_landing`]), and once
-    /// landed he strikes it within the reach, makes his blast about him ([`Blast`]) and ends.
+    /// run after its first she flies to her target ([`charge_flight`], [`jump_landing`]), and once
+    /// landed she strikes it within the reach, makes her blast about her ([`Blast`]) and ends.
     Charge,
     /// The Daemon's 1101 (`gui_moves_giftring`, `0x5192E0` at `0x51A9B7`): below 0.3 of its clip
-    /// his ring of poison burns every hostile creature within [`RING_REACH`] of him ([`Burn`],
+    /// her ring of poison burns every hostile creature within [`RING_REACH`] of her ([`Burn`],
     /// [`ring_poison`], [`daemon_ratio`]).
     Ring,
     /// The Daemon's 1103 (`0x5192E0` at `0x51AD88`): below 0.3 of its clip a fan of bolts toward
-    /// his target ([`fan`], [`fan_magic`], [`EMPEROR_COURSE`]).
+    /// her target ([`fan`], [`fan_magic`], [`EMPEROR_COURSE`]).
     Fan,
     /// The Dwarf's flamethrower 1085 (`gui_spells_flammenwerfer`, `0x514790` at `0x516D45`):
     /// while what is left of its clip lies within [`FLAMES`], every hostile creature along the
@@ -326,7 +326,7 @@ pub enum Style {
     /// left of its clip falls below [`cannon_left`], striking every hostile creature on it.
     Cannon,
     /// The Daemon's 1102 (`gui_moves_feuerhauch`, `0x5192E0` at `0x51AD2B`): below 0.3 of its
-    /// clip his breath of fire leaves him toward his point, burning what it meets, and lays a
+    /// clip her breath of fire leaves her toward her point, burning what it meets, and lays a
     /// wall of fire where it stops ([`crate::breath`]).
     Breath,
     /// The Dwarf's 1084 (`gui_moves_kriegsrausch`, `0x514790` at `0x517BB5`), with a two-handed
@@ -770,15 +770,15 @@ pub fn gun_rundum_shot<T: Copy>(shot: usize, target: Option<T>, gathered: &[T]) 
     }
 }
 
-/// The Daemon's art of his form, 1094, and its effect, keyed by it (`0x584B16`, docs/re/arts.md,
+/// The Daemon's art of her form, 1094, and its effect, keyed by it (`0x584B16`, docs/re/arts.md,
 /// "The effects", 50).
 pub const FORM: u16 = 1094;
 pub const FORMED: u32 = 50;
 
-/// The Daemon's clips while an effect [`FORMED`] lies in his list, whatever its key and its
-/// seconds, and he does not ride (`0x5467A0` at `0x5469F2`–`0x546A69`, docs/re/motions.md, "The
-/// Daemon's form"): standing and in his stance, moving at either gait, and every plain strike and
-/// shot. Their top bone raises him off the ground: he soars by his clips alone.
+/// The Daemon's clips while an effect [`FORMED`] lies in her list, whatever its key and its
+/// seconds, and she does not ride (`0x5467A0` at `0x5469F2`–`0x546A69`, docs/re/motions.md, "The
+/// Daemon's form"): standing and in her stance, moving at either gait, and every plain strike and
+/// shot. Their top bone raises her off the ground: she soars by her clips alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FormedSlots {
     pub stand: u16,
@@ -801,9 +801,9 @@ pub fn formed_slots(class: u8) -> FormedSlots {
 /// Whether the order's test refuses `art` where its maker stands (`0x51D840`; docs/re/arts.md,
 /// "The Daemon's", #3895), `town` where its cell is a structure's or a settlement's (the ground's
 /// bit 0, `0x635240`), `walkable` where it may be walked on (`0x636890`), `wading` while an effect
-/// keyed by [`FORM`] holds: his 1094 on a town's cell (its case `0x446`), which would take the form
-/// off him at once; and his forms 1097 to 1100 wading where he may not walk (its cases `0x449` to
-/// `0x44C`, `0x51DAC7`–`0x51DAFF`), over the water or the fence that 1094's form lets him onto.
+/// keyed by [`FORM`] holds: her 1094 on a town's cell (its case `0x446`), which would take the form
+/// off her at once; and her forms 1097 to 1100 wading where she may not walk (its cases `0x449` to
+/// `0x44C`, `0x51DAC7`–`0x51DAFF`), over the water or the fence that 1094's form lets her onto.
 pub fn refused_where(art: u16, (town, walkable): (bool, bool), wading: bool) -> bool {
     match art {
         FORM => town,
@@ -827,17 +827,17 @@ pub fn spares(art: u16) -> bool {
 }
 
 /// Whether `art` is one of the Daemon's forms, 1094 and 1097 to 1100, which the launch's test
-/// passes for a maker of the type 9 (`0x51D840`) and which change his own form alone, never a
+/// passes for a maker of the type 9 (`0x51D840`) and which change her own form alone, never a
 /// friend's (docs/re/arts.md, "The special weapon arts", #3124).
 pub fn forms(art: u16) -> bool {
     art == FORM || (1097..=1100).contains(&art)
 }
 
-/// The effect that strikes the Daemon whose form ends where he may not stand, keyed by
+/// The effect that strikes the Daemon whose form ends where she may not stand, keyed by
 /// [`DAEMON_FORM`] (`0x5881A0`): 55.
 pub const DROWNS: u32 = 55;
 
-/// Whether the Daemon in his form of 1094 may step onto a cell of the ground that the client's
+/// Whether the Daemon in her form of 1094 may step onto a cell of the ground that the client's
 /// test of a cell refuses, by its ground byte (`+0x1F`) and its first corner heights (`+0x10` to
 /// `+0x13`), as `0x4EBCA0` lets a creature of an effect keyed by 1094 (at `0x4EBD62`) or a mounted
 /// one: a cell of the low nibble 2, those an arrow flies over, the ponds, the fences and the walls,
@@ -846,11 +846,11 @@ pub fn wades(ground: u8, heights: [i8; 4]) -> bool {
     ground & 0xF == 2 && heights.iter().any(|&height| height < 2)
 }
 
-/// The seconds of his form within which a number counts them down over the Daemon (`0x5635BB`).
+/// The seconds of her form within which a number counts them down over the Daemon (`0x5635BB`).
 pub const COUNTS_DOWN: f32 = 5.5;
 
-/// The number that counts the Daemon's form down over him at a tick that took its seconds from
-/// `before` to `after`, and its colour (ARGB), where he stands on a cell he may walk on or not
+/// The number that counts the Daemon's form down over her at a tick that took its seconds from
+/// `before` to `after`, and its colour (ARGB), where she stands on a cell she may walk on or not
 /// (`walkable`): at each whole second crossed below 5.5 s, the seconds rounded (`0x5635BB`, the
 /// engine's event 6, as the townsfolk's lines), in [`countdown_colour`].
 pub fn countdown(before: f32, after: f32, walkable: bool) -> Option<(u32, u32)> {
@@ -879,14 +879,14 @@ pub fn countdown_colour(left: f32, walkable: bool) -> u32 {
     u32::try_from((rgb << 8) & 0xFFFF_FFFF).unwrap_or(0xFFFF_0000)
 }
 
-/// How far about the Daemon, in cells, his form's end on a cell he may not stand on looks for one
-/// he may (`0x5881A0`).
+/// How far about the Daemon, in cells, her form's end on a cell she may not stand on looks for one
+/// she may (`0x5881A0`).
 pub const LANDS_WITHIN: i32 = 5;
 
-/// The cell the Daemon is put on as his form ends on `at`, a cell he may not stand on: one at
-/// random of the first ring about him, 1 to 5 cells off, that holds one he may (`walkable`,
+/// The cell the Daemon is put on as her form ends on `at`, a cell she may not stand on: one at
+/// random of the first ring about her, 1 to 5 cells off, that holds one she may (`walkable`,
 /// `0x636C10`, `0x5FC8B0` in `0x5881A0`; the rings square, `0x58813B`–`0x588223`);
-/// none where none does, and he drowns ([`drowning`]).
+/// none where none does, and she drowns ([`drowning`]).
 pub fn landing(
     (x, y): (i32, i32),
     walkable: impl Fn((i32, i32)) -> bool,
@@ -905,13 +905,13 @@ pub fn landing(
 }
 
 /// How long the drowning's effect 55 holds, renewed while the Daemon lives, and how often it
-/// strikes him (`0x5881A0`).
+/// strikes her (`0x5881A0`).
 pub const DROWNING_SECONDS: f32 = 5.0;
 pub const DROWNING_EVERY: f32 = 0.5;
 
-/// The strike of the drowning's effect 55 that the Daemon's form gives him as it ends where he
-/// may not stand and none can take him, by his health: a tenth of it and 1, its whole value, which
-/// strikes him from himself every 0.5 s (`0x5881A0`, the hit's kind `0x11`).
+/// The strike of the drowning's effect 55 that the Daemon's form gives her as it ends where she
+/// may not stand and none can take her, by her health: a tenth of it and 1, its whole value, which
+/// strikes her from herself every 0.5 s (`0x5881A0`, the hit's kind `0x11`).
 pub fn drowning(health: u32) -> u32 {
     health / 10 + 1
 }
@@ -1531,17 +1531,17 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
         // His 1082 the slot 157 at the rate 1.0 (`0x514790` at `0x518600`).
         (8, Style::Frenzy) => Some(plain(157)),
         // The Daemon's 1094 the slot 150 at the blend 0.5 and the rate 1.0 (`0x5192E0` at
-        // `0x51BC63`), and his charge 1091 the slot 148 so (seen), where the game finds no running
-        // clip of his: the charge plays his running clip (`0x5467A0(2)` at `0x51B68A`), his form's
+        // `0x51BC63`), and her charge 1091 the slot 148 so (seen), where the game finds no running
+        // clip of her: the charge plays her running clip (`0x5467A0(2)` at `0x51B68A`), her form's
         // 148 or 149 while it holds (`making`, #3887).
         (9, Style::Boon) => Some(plain(150)),
         (9, Style::Charge) => Some(plain(148)),
-        // His 1101 the slot 155 and his 1103 the slot 144 so (`0x51B46E`).
+        // Her 1101 the slot 155 and her 1103 the slot 144 so (`0x51B46E`).
         (9, Style::Ring) => Some(plain(155)),
         (9, Style::Fan) => Some(plain(144)),
-        // His 1102 the slot 157 so (197 mounted).
+        // Her 1102 the slot 157 so (197 mounted).
         (9, Style::Breath) => Some(plain(157)),
-        // The Daemon's forms the slot 160 at the blend 0.2 and the rate 1.0 on himself
+        // The Daemon's forms the slot 160 at the blend 0.2 and the rate 1.0 on herself
         // (`0x5192E0` at `0x51BEF5`; from the saddle 197, `saddle_clip`'s).
         (9, Style::Form) => Some(ArtAction {
             blend: RIDER_BLEND,
@@ -1637,7 +1637,7 @@ fn slot_of(slot: u16) -> ArtAction {
 
 /// The blend that most executors give an art's clip (`0x593320`'s 0.5), and the standing clip
 /// that some play at its end ([`attacke_end_blend`], the Daemon's charge as it lands at
-/// `0x519E6E`, his rage's form at `0x519B89`).
+/// `0x519E6E`, her rage's form at `0x519B89`).
 pub const CLIP_BLEND: f32 = 0.5;
 /// The blend of the jumps' clips, the Seraphim's 1017 and the Gladiator's 1003.
 const JUMP_BLEND: f32 = 0.15;
@@ -1785,7 +1785,7 @@ pub fn boon(record: &WeaponArt, level: u32, flight: f32) -> Option<Boon> {
             clears: vec![1094, 1097, 1098, 1099, 1100, DAEMON_FORM],
             starts: vec![(keyed(50, 0.0, art), 10.0)],
             replaces: Vec::new(),
-            // Its second run plays his standing slot, his form's, over the clip 150 before its
+            // Its second run plays her standing slot, her form's, over the clip 150 before its
             // end (`0x593320`; seen, #3907).
             ends: true,
         });
@@ -2767,8 +2767,8 @@ pub fn jump_landing(from: [f32; 2], to: [f32; 2], reach: Option<u32>) -> [f32; 2
 
 /// What a form of the Daemon's `record` gives at the level in play `level` ([`Style::Form`],
 /// `0x5192E0`), as a [`Boon`]: as it starts, the effects keyed by 1094, 1097 to 1100 and
-/// [`DAEMON_FORM`] taken off him (`0x51C5F0`, `0x5888F0`), and again below 0.3 left of its clip on
-/// its target of a hero's class, else on him (`0x51A3D8`); then for `[+0x50] + [+0x54]·L` seconds
+/// [`DAEMON_FORM`] taken off her (`0x51C5F0`, `0x5888F0`), and again below 0.3 left of its clip on
+/// its target of a hero's class, else on her (`0x51A3D8`); then for `[+0x50] + [+0x54]·L` seconds
 /// (44 + L) at most 180:
 ///
 /// - 1097: the effects 3 (the physical damage's multiplier) of `([+0x60] + [+0x64]·L) / 100`
@@ -3326,7 +3326,7 @@ impl Burn {
 /// (`0x8907E4`).
 pub const DAEMON_ACTS: f32 = 0.3;
 
-/// How far from the Daemon his ring of poison reaches, besides a creature's size: its type's size
+/// How far from the Daemon her ring of poison reaches, besides a creature's size: its type's size
 /// (`items.pak +0x14` of 1008).
 pub const RING_REACH: f32 = 350.0;
 
@@ -3346,7 +3346,7 @@ pub fn daemon_ratio(record: &WeaponArt, level: u32) -> u32 {
 }
 
 /// The poison of each blow of the Daemon's 1101 (and the fire of 1102's) of `record` at the
-/// level in play `level`, his multiplier of the kind `multiplier` (1.0 for another caster):
+/// level in play `level`, her multiplier of the kind `multiplier` (1.0 for another caster):
 /// `m·([+0x50] + [+0x54]·L)` taken whole (10 + 10·L).
 pub fn ring_poison(record: &WeaponArt, level: u32, multiplier: f32) -> f32 {
     let [base, step] = record.factor.map(f64::from);
@@ -3354,7 +3354,7 @@ pub fn ring_poison(record: &WeaponArt, level: u32, multiplier: f32) -> f32 {
     narrow(f64::from(i32::try_from(whole_units(value)).unwrap_or(0)))
 }
 
-/// The magic of each bolt of the Daemon's 1103 of `record` at the level in play `level`, his
+/// The magic of each bolt of the Daemon's 1103 of `record` at the level in play `level`, her
 /// magic multiplier `multiplier`: `m·([+0x58] + [+0x5C]·L)` taken whole (10 + 10·L).
 pub fn fan_magic(record: &WeaponArt, level: u32, multiplier: f32) -> f32 {
     let [base, step] = record.value_58.map(f64::from);
@@ -3680,7 +3680,7 @@ pub fn bowled(velocity: [f32; 2], to_it: [f32; 2]) -> Flight {
 pub const BLAST_LIFE: f32 = 3.0;
 pub const BLAST_GROWS: f32 = crate::particles::RING_SPREADS;
 
-/// The Daemon's blast as his charge lands, the object 1168 (`FX_KAMIKAZE`; docs/re/arts.md, "The
+/// The Daemon's blast as her charge lands, the object 1168 (`FX_KAMIKAZE`; docs/re/arts.md, "The
 /// Daemon's", the objects 1168 and 842): its most radius `R`, `[+0x58] + [+0x5C]·L` at most
 /// `[+0x60]` taken whole (150 + 2·L at most 400), the factor of its strikes,
 /// `[+0x50] + [+0x54]·L` ([`factor`], 1.35 + 0.15·L), and its knockback's strength `[+0x64]`
@@ -3720,7 +3720,7 @@ impl Blast {
         narrow(f64::from(i32::try_from(whole_units(radius)).unwrap_or(0)))
     }
 
-    /// The share of the Daemon's strike at a creature `distance` from him (`0x5ABD80` at
+    /// The share of the Daemon's strike at a creature `distance` from her (`0x5ABD80` at
     /// `0x5B1EB1`): `(R − d)/R · max(1, f/2)`; none beyond `R`, where the original takes `R − d`
     /// as an unsigned number, a factor of some four thousand million over `R`
     /// (docs/decisions/arts.md, "Daemon's blast edge and level").
@@ -3843,7 +3843,7 @@ pub struct Creature {
 /// it names, else to the order's point (docs/re/arts.md, "The maker's turn"). The Seraphim's (1),
 /// the Gladiator's (2), the Dark Elf's (4) and the Vampiress's (6, 7) do for every art, in the
 /// block that each art passes before the switch of its clips; the Dwarf's (8) for his cannon's
-/// 1085 to 1087 and the Daemon's (9) for 1091, 1094, his forms 1097 to 1100, 1102 and 1103, in
+/// 1085 to 1087 and the Daemon's (9) for 1091, 1094, her forms 1097 to 1100, 1102 and 1103, in
 /// their own cases; the Mage's, the Wood Elf's and the others' never, which turn him only to a
 /// living target.
 pub fn turns_to_point(kind: u32, art: u16) -> bool {
@@ -3860,7 +3860,7 @@ pub fn turns_to_point(kind: u32, art: u16) -> bool {
 /// (docs/re/horses.md, "The mount's turns"); none where it turns no mount. Every class's
 /// `Hardhit` and every art of the Seraphim (1), the Gladiator (2), the Dark Elf (4) and the
 /// Vampiress (6, 7) turn it as a strike does; the Wood Elf's (5) arts with a target as a shot
-/// does; the Daemon's (9) breath 1102 straight and his forms 1097 to 1100 with a target as a
+/// does; the Daemon's (9) breath 1102 straight and her forms 1097 to 1100 with a target as a
 /// strike. A shot of a bow, the art's own or not, turns it as a shot whatever the art, and a
 /// spell straight (`crate::spells::turn`).
 pub fn mount_turn(kind: u32, art: u16, targeted: bool) -> Option<crate::horses::MountTurn> {

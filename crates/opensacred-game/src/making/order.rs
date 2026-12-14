@@ -652,7 +652,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     // The art's clip, or one of the attack's at random for the Seraphim's `Hardhit`.
     let (node, clip, mut points) = match (action.node, &action.clip) {
         _ if let Some((node, clip, points, ..)) = &saddle => (*node, clip.clone(), points.clone()),
-        // The Daemon's charge plays his running clip, his form's while it holds
+        // The Daemon's charge plays her running clip, her form's while it holds
         // (`0x5467A0(2)` at `0x51B68A`, #3887).
         _ if style == Style::Charge => {
             let (node, clip) = clips.running(hero::soaring(effects));

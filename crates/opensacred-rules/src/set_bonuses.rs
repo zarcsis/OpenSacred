@@ -749,8 +749,8 @@ pub fn blows_level(level: u32) -> u32 {
     (level / 3).max(1)
 }
 
-/// The stats' flag `+0x148` bit `0x40000000` (set 55 at 10), by which the Daemon is kept in his
-/// form [`KEPT_FORM`] while he holds no other (`0x563C29`; docs/re/sets.md, "Set 55's form";
+/// The stats' flag `+0x148` bit `0x40000000` (set 55 at 10), by which the Daemon is kept in her
+/// form [`KEPT_FORM`] while she holds no other (`0x563C29`; docs/re/sets.md, "Set 55's form";
 /// [`Stats::keeps_form`]).
 pub const KEEPS_FORM: u32 = 0x4000_0000;
 /// The form that set 55 keeps its wearer in (`0x563C29`).
@@ -1136,7 +1136,7 @@ impl Stats {
         }
     }
 
-    /// Whether the wearer's flag [`KEEPS_FORM`] holds, by which the Daemon is kept in his form.
+    /// Whether the wearer's flag [`KEEPS_FORM`] holds, by which the Daemon is kept in her form.
     pub fn keeps_form(&self) -> bool {
         self.flags & KEEPS_FORM != 0
     }
@@ -1540,7 +1540,7 @@ pub enum Told {
     KnowEnemy,
     /// A wounded creature that would flee the wearer struck down ([`STRIKES_FLEEING`]).
     StrikesFleeing,
-    /// The Daemon kept in his form [`KEPT_FORM`] ([`KEEPS_FORM`]).
+    /// The Daemon kept in her form [`KEPT_FORM`] ([`KEEPS_FORM`]).
     KeptForm,
     /// The Vampiress's night form's time's share more ([`LONGER_NIGHT`], [`night_times`]).
     NightForm(f32),

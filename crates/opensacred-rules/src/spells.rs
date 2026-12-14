@@ -744,13 +744,13 @@ pub const CHOIR_REACH: f32 = 178.9;
 pub const CHOIR_MOST: usize = 20;
 
 /// The call of death's effect, whose value multiplies the Daemon's strikes' damage while above
-/// 1 (`0x56D1EC`), rising by his kills (`0x5339F3`) and falling with the time (`0x56373E`); its
+/// 1 (`0x56D1EC`), rising by her kills (`0x5339F3`) and falling with the time (`0x56373E`); its
 /// word, which the adder keeps, is here its `level`.
 pub const DOOMED: u32 = 46;
-/// The tentacles' effect, under which each of his kills raises a tentacle at its corpse
+/// The tentacles' effect, under which each of her kills raises a tentacle at its corpse
 /// (`0x533818`).
 pub const TENTACLED: u32 = 41;
-/// The fear's five objects about the Daemon: their distance from him, the first's angle, the
+/// The fear's five objects about the Daemon: their distance from her, the first's angle, the
 /// steps between them, their reach with the creature's size, their life, how long their look
 /// then fades out from whole, striking the while, and how long the effects they give hold
 /// (`0x528024`, `0x7B0AF0`, `0x7B07B0`, `0x5AFD26`).

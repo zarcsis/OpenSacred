@@ -1028,7 +1028,7 @@ fn engage(
         if let (Some(bolt), Some(_)) = (bolt, shot) {
             debug!("attack: the hero shoots its {bolt:?} bolts by their own clip");
         }
-        // In the Daemon's form of 1094 every strike and shot is his form's 147 (`0x5467A0` at
+        // In the Daemon's form of 1094 every strike and shot is her form's 147 (`0x5467A0` at
         // `0x546A69`, #3887).
         let formed = clips
             .soaring

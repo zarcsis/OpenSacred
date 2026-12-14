@@ -116,9 +116,9 @@ const DEMON_FORM_RINGS: [[f32; 8]; 3] = [
 ];
 
 /// The Daemon's form's look (1014, `cParticleSystem_demonform`, `0x7B27D0`, `0x7B20F0`,
-/// `0x7B2230`), at his head while a form of 1097 to 1100 holds: three comets of its colour
-/// whirling about him, each a ribbon of nine points along its head's path led by a flare, and a
-/// crest of seven ray bursts fanned over his head, growing over 2 s and pulsing; it goes at once
+/// `0x7B2230`), at her head while a form of 1097 to 1100 holds: three comets of its colour
+/// whirling about her, each a ribbon of nine points along its head's path led by a flare, and a
+/// crest of seven ray bursts fanned over her head, growing over 2 s and pulsing; it goes at once
 /// at its seconds' end.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DemonForm {
@@ -184,7 +184,7 @@ impl DemonForm {
         self.clock > self.seconds
     }
 
-    /// Its ring `r`'s nine points about his head, its head first: each at `R·(cos φ, sin φ,
+    /// Its ring `r`'s nine points about her head, its head first: each at `R·(cos φ, sin φ,
     /// E + D·sin(C·φ))`, `R = H + G·sin(F·φ)`, `φ = π·(A·t − i·B/9)`.
     pub fn ring(&self, r: usize) -> [[f32; 3]; DEMON_FORM_POINTS] {
         let [a, b, c, d, e, f, g, h] = DEMON_FORM_RINGS.get(r).copied().unwrap_or_default();
