@@ -462,9 +462,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             commands,
             hero,
             (making.art, arts.kind, true),
-            crate::weapon_streaks::Lasts::Seconds(opensacred_rules::particles::streak_seconds(
-                in_play.unwrap_or(0.0),
-            )),
+            crate::weapon_streaks::Lasts::clip(in_play.unwrap_or(0.0)),
         );
         end(commands);
         return;
@@ -764,9 +762,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                 commands,
                 hero,
                 (making.art, arts.kind, true),
-                crate::weapon_streaks::Lasts::Seconds(opensacred_rules::particles::streak_seconds(
-                    in_play.unwrap_or(0.0),
-                )),
+                crate::weapon_streaks::Lasts::clip(in_play.unwrap_or(0.0)),
             );
             end(commands);
             return;
@@ -914,6 +910,6 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         commands,
         hero,
         (making.art, arts.kind, true),
-        crate::weapon_streaks::Lasts::Seconds(seconds),
+        crate::weapon_streaks::Lasts::clip(seconds),
     );
 }

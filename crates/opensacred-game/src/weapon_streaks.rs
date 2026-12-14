@@ -25,13 +25,22 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::npcs::{Npcs, Piece, Wielded};
 
-/// How long an art's streak lasts: its clip's seconds at its speed, the hero's; or while its
-/// creature makes the art (`creature_arts::Makes`), whose clip plays as long
+/// How long an art's streak lasts: its clip's seconds at its speed, the hero's ([`Lasts::clip`]);
+/// or while its creature makes the art (`creature_arts::Makes`), whose clip plays as long
 /// (docs/decisions/drawing.md, "A creature's streak ends with its art").
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Lasts {
     Seconds(f32),
     WhileMaking,
+}
+
+impl Lasts {
+    /// A hero's streak over the clip in play of `in_play` seconds at its speed, those seconds
+    /// truncated and guarded as the original takes them
+    /// ([`opensacred_rules::particles::streak_seconds`]).
+    pub(crate) fn clip(in_play: f32) -> Self {
+        Self::Seconds(opensacred_rules::particles::streak_seconds(in_play))
+    }
 }
 
 /// An art's streaks to lay at its bearer (`lay`).
@@ -344,6 +353,14 @@ impl Plugin for WeaponStreaksPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_heros_streak_takes_its_clips_seconds_truncated_and_guarded() {
+        // docs/re/effects.md, "The arts' streaks": the clip's seconds times 1000 truncated, and
+        // over 10 s, 1 s.
+        assert_eq!(Lasts::clip(0.4567), Lasts::Seconds(0.456));
+        assert_eq!(Lasts::clip(12.0), Lasts::Seconds(1.0));
+    }
 
     #[test]
     fn an_arts_streaks_saved_go_on_by_their_bearers_name() {
