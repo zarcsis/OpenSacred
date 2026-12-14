@@ -1123,8 +1123,9 @@ pub(crate) fn foe(
 
 /// Whether the caster of a spell's object or the shooter of a bolt, given as [`foe`] takes it,
 /// is in the world: a hero, or a creature of a mind, dying or not. An object whose caster is gone
-/// ends at once and strikes none, as the original's gathering of its targets ends its system where
-/// its caster's stamp differs from the one it kept (`0x5AB4ED`–`0x5AB508`; docs/re/arts.md, "The
+/// ends at its next gathering of its targets and strikes none, at once for one that gathers at
+/// every frame, as the original's gathering ends its system where its caster's stamp differs from
+/// the one it kept (`0x5AB4ED`–`0x5AB508`; docs/re/arts.md, "The
 /// objects' systems").
 pub(crate) fn caster_here(caster: (bool, Option<&opensacred_rules::minds::Mind>)) -> bool {
     caster.0 || caster.1.is_some()
