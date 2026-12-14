@@ -126,7 +126,7 @@ pub struct Bleed {
 impl Bleed {
     /// A bleed, its direction, its speed and the place it sprays from rolled once.
     pub fn new(dice: &mut impl Dice) -> Self {
-        let mut roll = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let mut roll = || dice.unit();
         let (angle, speed) = (std::f32::consts::TAU * roll(), 50.0 + 30.0 * roll());
         let offset = [
             roll() * 12.0 - 6.0,
@@ -191,7 +191,7 @@ pub fn bleed_splashes(gib_set: u8) -> bool {
 /// object's place (`0x5B34E3`); −14 to 14, and 15 either way at a roll's very end.
 pub fn splash_offset(dice: &mut impl Dice) -> [f32; 2] {
     let mut roll = || {
-        let unit = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let unit = dice.unit();
         (unit * 30.0 - 15.0).trunc()
     };
     let y = roll();
@@ -290,7 +290,7 @@ impl Parade {
     /// A parade, its streaks along `normalise(d ± 0.2)` about `d = normalise(cos φ, sin φ, 4)`,
     /// `φ` rolled.
     pub fn new(dice: &mut impl Dice) -> Self {
-        let mut roll = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let mut roll = || dice.unit();
         let normalise = |v: [f32; 3]| {
             let length = v
                 .iter()
@@ -397,7 +397,7 @@ const SPURTS_MARKED: u32 = 30;
 /// The sound of a blood fountain's start, by a roll of `rand()` on `dice` (`0x77BFB3`): each of
 /// [`BLOOD_SOUNDS`] at about even odds.
 pub fn blood_sound(dice: &mut impl Dice) -> u32 {
-    let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+    let roll = dice.unit();
     if roll * BLOOD_SOUND_FACTOR < 1.0 {
         BLOOD_SOUNDS[0]
     } else {

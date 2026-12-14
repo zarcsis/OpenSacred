@@ -572,11 +572,6 @@ pub enum Jet {
     Bursts { sounds: bool },
 }
 
-/// A share of 0 to 1 by `dice`, as the client's `rand()` / 32767.
-pub(super) fn share(dice: &mut impl Dice) -> f32 {
-    f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0
-}
-
 impl Geyser {
     /// Whether its jet bursts, the second before its clock runs out, while it strikes about it
     /// (the flag `0x400`, `0x76E4AD`; #2518).
@@ -587,7 +582,7 @@ impl Geyser {
     /// A geyser as it starts, its first burst 3 to 20 s on (**estimate** for the roll's form).
     pub fn new(dice: &mut impl Dice) -> Self {
         Self {
-            clock: 3.0 + 17.0 * share(dice),
+            clock: 3.0 + 17.0 * dice.unit(),
         }
     }
 
@@ -609,7 +604,7 @@ impl Geyser {
         };
         if self.clock < 0.0 {
             *latch = false;
-            self.clock = 30.0 + 70.0 * share(dice);
+            self.clock = 30.0 + 70.0 * dice.unit();
             return Jet::Rests;
         }
         block.velocity.value = [0.0, 0.0, 40.0];

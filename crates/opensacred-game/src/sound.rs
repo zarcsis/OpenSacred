@@ -329,7 +329,7 @@ pub fn step(
         // At the hero by its place's volume, at a rate's factor of 0.4 to 0.6 of its sample's and
         // 0.5, as every creature's step (`0x68EB90`; #4014).
         let (volume, pan) = crate::sfx::placed_at(at, Some(at), *heard);
-        let share = f32::from(u16::try_from(footsteps.dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let share = footsteps.dice.unit();
         let rate = 0.4 + 0.2 * share + 0.5;
         let step = audio
             .play(sample)

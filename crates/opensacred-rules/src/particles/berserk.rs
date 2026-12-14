@@ -95,7 +95,7 @@ impl ForceOfHell {
 
     /// A bead's half side, rolled for each bead each frame: 3 and up to 1 more (`0x40DA80`).
     pub fn bead_half(dice: &mut impl Dice) -> f32 {
-        FORCE_LINE.half + share(dice)
+        FORCE_LINE.half + dice.unit()
     }
 }
 
@@ -146,10 +146,10 @@ impl Berserk {
     /// `35/(55 + 10·U)` and its clip's speed `0.7 + 0.6·U` (the controlled animation's
     /// parameter 2) rolled; one ribbon of the width 0.5 until its first beat.
     pub fn new(seconds: f32, dice: &mut impl Dice) -> Self {
-        let turns = std::array::from_fn(|_| share(dice) * std::f32::consts::TAU);
-        let tilts = std::array::from_fn(|_| 2.0f32.mul_add(share(dice), -1.0));
-        let scale = 35.0 / 10.0f32.mul_add(share(dice), 55.0);
-        let speed = 0.6f32.mul_add(share(dice), 0.7);
+        let turns = std::array::from_fn(|_| dice.unit() * std::f32::consts::TAU);
+        let tilts = std::array::from_fn(|_| 2.0f32.mul_add(dice.unit(), -1.0));
+        let scale = 35.0 / 10.0f32.mul_add(dice.unit(), 55.0);
+        let speed = 0.6f32.mul_add(dice.unit(), 0.7);
         Self {
             clock: 0.0,
             seconds,

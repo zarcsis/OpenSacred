@@ -70,19 +70,19 @@ impl Knockout {
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
         if self.age == 0.0 {
             for butterfly in &mut self.butterflies {
-                butterfly.size = 2.0 * unit(dice) + 3.0;
-                let y = 2.0 * unit(dice) - 1.0;
-                let x = 2.0 * unit(dice) - 1.0;
+                butterfly.size = 2.0 * dice.unit() + 3.0;
+                let y = 2.0 * dice.unit() - 1.0;
+                let x = 2.0 * dice.unit() - 1.0;
                 let length = (x * x + y * y).sqrt();
                 let (x, y) = if length >= 1e-7 {
                     (x / length, y / length)
                 } else {
                     (0.0, 0.0)
                 };
-                let far = unit(dice) * 5.0 + 7.0;
-                let z = 2.0 * unit(dice) + 10.0;
+                let far = dice.unit() * 5.0 + 7.0;
+                let z = 2.0 * dice.unit() + 10.0;
                 butterfly.offset = [x * far, y * far, z];
-                butterfly.spin = 2.0 * unit(dice) + 4.0;
+                butterfly.spin = 2.0 * dice.unit() + 4.0;
             }
         }
         if self.lasts < self.age {

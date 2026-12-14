@@ -407,7 +407,7 @@ impl HorseFloops {
             self.due = 0.0;
         }
         while self.due >= 1.0 {
-            let a = std::f32::consts::TAU * share(dice);
+            let a = std::f32::consts::TAU * dice.unit();
             let (sin, cos) = a.sin_cos();
             let block = Block {
                 size: spread(6.0, 3.0),

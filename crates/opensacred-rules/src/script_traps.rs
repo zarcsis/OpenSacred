@@ -412,10 +412,7 @@ impl Segment {
 /// The systems' manager's table of 256 random vectors (`0x7CB740`, `0x7C7A70`), each component
 /// from −1 to 1 (**estimate**: `rand()` over 32,767 stretched to the range).
 pub fn sway_table(dice: &mut impl Dice) -> [[f32; 3]; 256] {
-    let mut unit = || {
-        let roll = u16::try_from(dice.below(32_768)).unwrap_or(0);
-        f32::from(roll) / 32_767.0 * 2.0 - 1.0
-    };
+    let mut unit = || dice.signed();
     std::array::from_fn(|_| [unit(), unit(), unit()])
 }
 

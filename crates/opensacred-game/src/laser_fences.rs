@@ -320,7 +320,7 @@ fn fly(
     let dt = time.delta_secs().min(0.1);
     let own = opensacred_rules::arrows::size(0);
     for (entity, mut flying, mut at, mut light) in &mut lasers {
-        let roll = f32::from(u16::try_from(dice.dice.below(32_768)).unwrap_or(0)) / 32_767.0;
+        let roll = dice.dice.unit();
         if !flying.laser.update(dt, roll) {
             commands.entity(entity).despawn();
             continue;

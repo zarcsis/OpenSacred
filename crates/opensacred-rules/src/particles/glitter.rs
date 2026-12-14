@@ -428,7 +428,7 @@ pub const GLITTER_TEXTURE: &str = "PARTICLE_SERA03";
 /// `PARTICLE_SERA03`, of a half side of 3 to 4 at random.
 pub fn wings_glitter(dice: &mut impl Dice) -> Glow {
     Glow {
-        half: share(dice) + 3.0,
+        half: dice.unit() + 3.0,
         argb: 0xFFFF_FFFF,
         texture: GLITTER_TEXTURE,
     }
