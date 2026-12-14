@@ -1598,13 +1598,15 @@ fn the_seraphims_charges_sparks_stand_in_the_world_as_her_finger_moves() {
             "{before:?} {after:?}"
         );
     }
-    // The sparks born in that run lie along the finger's way, between where it was and is.
-    let newest = charge
+    // The spark born at that run's end lies at the finger where it is now.
+    let newest: Vec<f32> = charge
         .sparks_at_hand()
         .skip(born.len())
-        .map(|(place, _)| place[2]);
+        .map(|(place, _)| place[2])
+        .collect();
+    assert!(!newest.is_empty());
     for z in newest {
-        assert!((-22.0..=2.0).contains(&z), "{z}");
+        assert!((-3.0..=3.0).contains(&z), "{z}");
     }
 }
 
