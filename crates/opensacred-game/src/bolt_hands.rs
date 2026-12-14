@@ -3,7 +3,7 @@
 //! 1018 and 1019, or any creature given the effects. As the effect 16 comes, the staff 3809 goes
 //! into its right hand (slot 13), and as it goes the staff is taken out and destroyed; as the
 //! effect 17 comes, each item in its hands bursts into blue sparks of its shape (the object 856
-//! of the variant 2, drawn by `puffs`) and both hands are emptied. Nothing comes back to the
+//! of the variant 2, drawn by `puffs` over the creature) and both hands are emptied. Nothing comes back to the
 //! creature's hands: the original's takers restore nothing but a player's weapon set
 //! (`0x582D50`, `0x586D80`, `0x556A30`). The BFG's bolt leaves only while the staff is in its
 //! hand ([`BoltHands::staff`], `0x4DE38C`), the hero's own being `arsenal`'s.
@@ -101,7 +101,7 @@ fn hands(
                 if points.is_empty() {
                     continue;
                 }
-                crate::puffs::spawn(
+                crate::puffs::spawn_over(
                     &mut commands,
                     opensacred_rules::particles::vertex_sparks(
                         &points,
@@ -109,7 +109,7 @@ fn hands(
                         &mut dice.0,
                     ),
                     origin,
-                    None,
+                    creature,
                 );
             }
             debug!("bolt hands: {creature}'s hands burst and empty");
@@ -169,5 +169,45 @@ mod tests {
         // The effect 16 while 17 holds: a new staff all the same.
         let (again, [_, arms, _]) = changes(railgun, (true, true));
         assert!(arms && again.staff);
+    }
+
+    #[test]
+    fn a_weapons_sparks_are_drawn_over_the_creature_that_held_it() {
+        // `0x7967B0` (docs/re/effects.md, "The generic system's flashes"): the variant 2's
+        // billboards depth tested against the figure they burst from (#5050).
+        use bevy::asset::RenderAssetUsages;
+        use bevy::ecs::system::RunSystemOnce;
+        use bevy::mesh::PrimitiveTopology;
+        let mut world = World::new();
+        world.init_resource::<Sparks>();
+        world.init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>();
+        let mesh = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::all())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, vec![[0.0f32, 1.0, 0.0]; 3]);
+        let mut meshes = Assets::<Mesh>::default();
+        let mesh = meshes.add(mesh);
+        world.insert_resource(meshes);
+        let mut effects = Effects::default();
+        effects.add(
+            opensacred_rules::fight::Effect::new(arts::RAILGUN, 0.0),
+            10.0,
+        );
+        let at = Vec3::new(10.0, 0.0, 5.0);
+        let mind = crate::ai::Mind::new(at, 0, (false, false), None, [10.0, 20.0], (537, 0));
+        let creature = world
+            .spawn((effects, mind, GlobalTransform::from_translation(at)))
+            .id();
+        world.spawn((
+            crate::models::OrderedWith(creature),
+            crate::npcs::Wielded::right(),
+            Mesh3d(mesh),
+            GlobalTransform::from_translation(at),
+        ));
+        world.run_system_once(hands).unwrap();
+        let made: Vec<(Vec3, Option<Entity>, Option<Entity>)> = world
+            .query::<(&Transform, &crate::puffs::Unmade)>()
+            .iter(&world)
+            .map(|(place, unmade)| (place.translation, unmade.over(), unmade.follows()))
+            .collect();
+        assert_eq!(made, [(at, Some(creature), None)]);
     }
 }
