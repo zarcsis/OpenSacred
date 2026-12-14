@@ -338,10 +338,6 @@ pub fn again(world: &mut World, (arrows, stuck): (Vec<SavedArrow>, Vec<SavedStuc
 /// a hero's arrow alone, docs/re/sound.md).
 const SPIDER_ARROW_SOUND: u32 = 2070;
 const SPIDER_ARROW_RATE: f32 = 0.5;
-/// A burning arrow's `TORCH_HIT01` at the creature it hits, at `0.4 + (rand() % 20) / 90` of its
-/// rate (`0x5BCCF4`, a hero's arrow alone).
-const BURNING_ARROW_SOUND: u32 = 708;
-const BURNING_ARROW_RATE: f32 = 0.4;
 /// The explosive arrow and the club arrow, whose hits show their sights (#3129).
 const EXPLOSIVE: u16 = 1004;
 const CLUB: u16 = 1007;
@@ -1091,15 +1087,10 @@ fn fly(
             }
             _ => {}
         }
-        // A hero's burning arrow sets its target's head burning, with `TORCH_HIT01` there
-        // (`0x5BCCF4`).
-        if arrows::burns_head(elemental.map(|e| e.element), hero_shot) {
-            crate::burning_bones::burn(&mut commands, on);
-            sounds.write(crate::sfx::Play {
-                sound: crate::sfx::Of::Id(BURNING_ARROW_SOUND),
-                at: Some(on),
-                rate: (BURNING_ARROW_RATE, crate::sfx::Roll::Twentieths),
-            });
+        // A burning arrow sets its target's head burning, with its sound there, where no
+        // arrow's burns there yet (`0x5BCCF4`).
+        if arrows::burns_head(elemental.map(|e| e.element)) {
+            crate::burning_bones::burn_by_arrow(&mut commands, on);
         }
         // One that passes through flies on, waiting before it may hit again.
         if passes {
