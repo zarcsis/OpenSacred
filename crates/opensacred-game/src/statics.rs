@@ -809,7 +809,8 @@ fn shadow_of(object: &StaticObject, quad: Option<&Quad>) -> Option<(Quad, Entry)
 /// The quad of `shadow` relative to its static's position (`0x631EB0`): `2s` wide and `s` tall
 /// for a size `s`, its bottom edge on the foot's line and centred on the foot, its top edge too
 /// for a rectangle, shifted right by `s` for a shadow that leans; the whole of its cell of the
-/// atlas over it.
+/// atlas over it, whose texels alone the shader takes (docs/decisions/drawing.md, "Statics'
+/// shadows within their atlas cells").
 fn shadow_quad(shadow: &Shadow) -> Quad {
     let s = f32::from(shadow.size);
     let foot = Vec2::new(shadow.foot[0] as f32, shadow.foot[1] as f32);

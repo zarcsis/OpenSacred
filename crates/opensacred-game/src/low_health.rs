@@ -123,7 +123,8 @@ pub(crate) struct Ring {
 }
 
 /// The alarm's ring: the texture's row laid across it, its left at the outer edge and its right
-/// at the inner, tinted and blended by its alpha.
+/// at the inner, tinted and blended by its alpha; a circle (docs/decisions/interface.md, "Sonar
+/// rings drawn round").
 #[derive(AsBindGroup, Asset, TypePath, Debug, Clone)]
 pub(crate) struct Sonar {
     #[uniform(0)]
