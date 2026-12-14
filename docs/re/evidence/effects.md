@@ -212,6 +212,20 @@ The claims it bears: docs/re/effects.md, "The generic system's flashes" and "Thr
 
 The claims it bears: docs/re/effects.md, "The generic system's flashes".
 
+## The gold arrow's turn probed
+
+**Seen** 2026-12-14 for #5134 in the running original under the driver of #448: the Gladiator's new game, `extquest1`, `extquest2` and `trigger2_2` run, the hero at 3782,335 under the god mode at 12:00 with the clock stopped, the zoom 0.5, the arrow over 3784,335 standing clear of the figures before the stairs.
+The turn `+0x2558` was probed at the draw's case 3 (`0x796837`, the system in `EBX`) with the system's place, at every draw while the frames were taken.
+- The two arrows' turns were equal and grew by 2.000 radians a second over 28.2 s; the arrow's frame place was (86332.9, 115156.8), the other's (86683.2, 115157.3).
+- Twelve frames were taken as the world ran, 31 to 40 frames apart, and twelve more each in a pause of the world's time (`pause on`, then `off`), 0.20 to 0.43 radians apart, each frame's turn read at its frame number.
+- The arrow stood face-on, at its whole width, at the turn 0.01 modulo π, and edge-on at 1.56, 1.56 and 1.64.
+- From the turn 0.18 through 0.41, 0.74 and 1.14 to 1.44 modulo π it narrowed, its right side rising above its left as that side went away from the viewer; from 1.92 through 2.35 and 2.59 to 2.95 it widened, its left side above its right.
+- Its outline, the frame's largest patch of the arrow's gold, was fitted with the converter's model mirrored in `y`, turned by `0x653790` of the turn or of its negative and taken through the camera's rows, its scale and place fitted.
+- In the 12 frames whose turn lay 0.35 or more from face-on and edge-on and whose outline was found whole, the intersection over union was 0.62 to 0.93 for the turn against 0.50 to 0.75 for its negative, higher in each.
+- The four other such frames' outlines were not found whole, the shaded part of the arrow out of the colours' bounds (both fits under 0.40); at face-on and edge-on the two fits came within 0.01.
+
+The claims it bears: docs/re/effects.md, "The generic system's flashes" and "The turns about the upright and the quads' sides".
+
 ## The steps' small fire behind the Seraphim
 
 **Seen** 2026-11-02 for #1808 in the running original, `opensacred-game` beside it: the Seraphim's start with the six statues of set 23 carried, after a few steps.

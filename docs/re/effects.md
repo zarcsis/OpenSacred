@@ -936,6 +936,7 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
   - the demon fire's spheres (`0x7B2DF0`): the inner sphere by `0x653790` of the clock `t` at `0x7B2ED0`, the outer of `1.2456 t` at `0x7B2FF5`, each after its scale (`0x6539D0`);
   - the element stone (`0x789310`): the stone by `0x653790` of its phase `+0x20AC` at `0x789354`, after the scale 2; its signs turned at `0x7894EF`, `0x78955B` and `0x7895C7`;
   - the forge's element (`0x7A7720`): its model by `0x653790` of `2t` at `0x7A7889`, after the scale `(s f, s f, 1)` (`0x653A80`);
+  - the gold arrow (856's variant 3, `0x7967B0`): by `0x653790` of its turn `+0x2558` at `0x796843`, which grows by 2 a second ("The generic system's flashes");
   - the iceberg (`0x78DD00`): by `0x653790` of its turn `+0x20AC` at `0x78DD69`, a turn at random;
   - the Dwarf's mine (`0x7BAF30`): its model by `0x653790` of its turn `+0x20AC` at `0x7BAF48`, then the scale 0.4, a turn at random;
   - the spikes of Anducar's demon's rings (`0x7C02B0`) and of the demon prince's fan (`0x7C0AC0`): by `0x653790` at `0x7C031C` and `0x7C0B2C`, turns at random;
@@ -952,6 +953,8 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
   The flat quads' corners turn by `0x653790`'s formula ("A flat quad" above): for an angle at random over the whole turn the sense shows nothing, but the twirls that turn by their clock (`−1.7·t` and `−1.3·t`, "The ring of poison") turn clockwise as seen from above.
   A camera-facing billboard turns its corners' `x` from the screen's right toward its foot as the angle grows ("The quad's turn" above), so that a particle whose angle grows (its block's spin or its layer's turn, as the generic system's smoke and dusts and the rings of sparks of 856 turning by 1 or 3 radians a second) spins clockwise on the screen.
   The auras of `0x40A690`, their world matrix a turn about the models' upright times the camera's facing matrix ("The effect 33's auras" below), turn the same way (**confirmed** by code: "The effect 33's auras").
+  A model turned by `0x653790` of a growing angle turns anticlockwise as seen from above, its near side from the screen's left to its right: the demon fire's spheres, the forge's element and the gold arrow; one of a falling angle, as the arrowproof's and the spellproof's, turns clockwise.
+  **Seen**: the gold arrow, its turn probed as it grew, turns so, its outline the model's turned by `0x653790` of the probed turn and taken through the camera's rows, not that of the turn's negative (docs/re/evidence/effects.md, "The gold arrow's turn probed").
 - **Two more turns** (**confirmed** by code):
   - The forge's element's square of `FX_FORGE02`: `0x7631E0` turns it by `0x653790` of `2πp + π − 0.1`, `p` its sweep's share falling by 0.5 a second ("The forge's elements").
     Its column's points lie at `(r·sin a, r·cos a)` (`0x7A72E0`).
@@ -3833,11 +3836,15 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
   The network game's scripts and every script set of the add-on lay it at cells with no creature, in `0xFF0000`: 25 cells in their quest 26 and 26 in their function `timer_hq`.
 - **The variant 3** (`0x796E10`'s case 3, its update `0x7962F0`, its draw `0x7967B0`) is the gold arrow of the Gladiator's quest 30 over its two teleports (3784,335 and 3791,328, `trigger2_2`), never ending:
   - the arrow, `arrow2.grn` in `ARROW2_GOLD`, drawn as a model (`0x405C90`) with its specular highlights (the switch's `0x80`, `SPECULARENABLE`), 45 over the place and bobbing by 10 at 7.5 radians a second (`+0x255C`), turning about the upright at 2 radians a second (`+0x2558`, `0x653790`);
+    its matrix is `0x653790` of the turn `+0x2558` (the call `0x796843`) with the system's place as its last row at the height `z + 10·sin(+0x255C) + (+0x2560) − 5`, and the turn grows, so that the arrow turns anticlockwise as seen from above ("The turns about the upright and the quads' sides");
+    the model is a flat arrow pointing down, in its file 25 wide, 43 high and 2.7 thick, its broad faces across the frame's `y` at the turn 0, toward the viewer (**confirmed** by the data);
   - the helix (`0x762C30`), two ribbons of 50 segments of `FX_HELIX01`, one flat from the radius 15 to 19, one upright 4 high at the radius 17, each segment a quarter of a unit higher and a fifth of a radian on, the texture's `u` from 0 to 1 along them and `v` across, starting 50 over the place at a cycle's share `s` times 25 up and 20 radians on from an angle at random;
     the cycle runs by 0.3 a second, the helix's alpha `sin(πs)`, a new angle at each cycle's end; added by its alpha (`SRCALPHA`, `ONE`), unlit, both faces, the depth tested and not written, in the event's colour;
   - a light of the radius `100 + 75 sin 5t` (`+0x9C`).
   **Seen**: a gold arrow pointing down over the stairs, turning, with a thin gold ring climbing about its lower half (docs/re/evidence/effects.md, "The gold arrows of the Gladiator's quest 30").
   **Seen**: the arrow a saturated yellow gold, the face turned toward the light an even bright yellow, its edges and the facets toward the upper left a lighter, near-white yellow, the faces turned away a deeper ochre (docs/re/evidence/effects.md, "The gold arrow's light by noon").
+  **Seen**: the turn `+0x2558`, probed at the draw (`0x796837`), grew by 2.000 radians a second, the two arrows' turns equal (docs/re/evidence/effects.md, "The gold arrow's turn probed").
+  **Seen**: the arrow turns anticlockwise as seen from above, its near side moving from the screen's left to its right: face-on at the turn 0 modulo π, it narrows toward π/2 with its right side rising above its left as that side goes away from the viewer (docs/re/evidence/effects.md, "The gold arrow's turn probed").
   Its record in a save (`0x796C60`; "Through a save") writes the class's fields `+0x20A0` to `+0x2567` whole, the variant and the colour among them, so that a save keeps a gold arrow standing and its load shows it where it stood.
   **Seen**: after a save and its load the arrow stood over the stairs as before, the load rebuilding two systems of the type 856 (docs/re/evidence/effects.md, "The gold arrows through a save").
 - **Who makes which**, the colour as the event carries it:
