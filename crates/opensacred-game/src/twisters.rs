@@ -1,6 +1,7 @@
 //! The look of the gust 28 (#1092; docs/re/effects.md, "The gust"): about its bearer for its
 //! seconds (`spells`), `cParticleSystem_twister` (826, `0x788B80`) circles 250 puffs of
-//! `PARTICLE_CLOUD01` in the colour of the ground under it (`0x524DC2`, `0x41BA00`), laid over by
+//! `PARTICLE_CLOUD01` in the colour of the ground under it as it is made (`0x524DC2`,
+//! `0x41BA00`), kept wherever its bearer goes, laid over by
 //! their alpha and tinted by the light at them, their column rising to 100, and once its seconds
 //! are over spinning faster and climbing for 2 s more (`opensacred_rules::particles::Twister`).
 
@@ -23,14 +24,17 @@ pub(crate) struct Look {
     pub seconds: f32,
 }
 
-/// A gust as a save keeps it (#3775): its puffs and column, its bearer by its name, and its
-/// place; a load makes it again there, blowing on as it blew.
+/// A gust as a save keeps it (#3775): its puffs and column, its bearer by its name, its place
+/// and its colour; a load makes it again there, blowing on as it blew.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedGust {
     twister: Twister,
     #[serde(with = "crate::names::optional")]
     bearer: Option<Entity>,
     place: Vec3,
+    /// Its colour ([`Gust::colour`]), none in a save that kept none.
+    #[serde(default)]
+    colour: Option<u32>,
 }
 
 impl bevy::ecs::entity::MapEntities for SavedGust {
@@ -48,6 +52,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedGust> {
             twister: gust.twister.clone(),
             bearer: gust.bearer,
             place: gust.place,
+            colour: gust.colour,
         })
         .collect()
 }
@@ -87,6 +92,7 @@ fn gusts_again(
                 saved.twister,
                 crate::names::found(saved.bearer),
                 saved.place,
+                saved.colour,
             ),
         );
     }
@@ -115,18 +121,19 @@ fn material(
         .clone()
 }
 
-/// Makes a gust of `twister` about `bearer` at `place`, of `material` in `mesh`, tinted by the
-/// light at it: drawn with the world under the night's pass.
+/// Makes a gust of `twister` about `bearer` at `place` in the colour `colour`, of `material` in
+/// `mesh`, tinted by the light at it: drawn with the world under the night's pass.
 fn spawn_gust(
     commands: &mut Commands,
     (material, mesh): (Option<Handle<Effect>>, Handle<Mesh>),
-    (twister, bearer, place): (Twister, Option<Entity>, Vec3),
+    (twister, bearer, place, colour): (Twister, Option<Entity>, Vec3, Option<u32>),
 ) {
     let mut gust = commands.spawn((
         Gust {
             twister,
             bearer,
             place,
+            colour,
             mesh: mesh.clone(),
         },
         Transform::IDENTITY,
@@ -143,13 +150,25 @@ fn spawn_gust(
     }
 }
 
-/// A gust: its puffs and column, its bearer, its place, and its mesh.
+/// A gust: its puffs and column, its bearer, its place, its colour, and its mesh.
 #[derive(Component)]
 struct Gust {
     twister: Twister,
     bearer: Option<Entity>,
     place: Vec3,
+    /// The colour (ARGB) of the ground under it as it was made, which it keeps (`0x524D7E`,
+    /// `0x788D90`): of its first frame for a gust of a save that kept none.
+    colour: Option<u32>,
     mesh: Handle<Mesh>,
+}
+
+/// The colour (ARGB) of the ground's nature at `place` (`0x41BA00`), else the colour of none.
+fn ground_colour(heights: &crate::terrain::Heights, place: Vec3) -> u32 {
+    heights
+        .nature(place.x, place.z)
+        .and_then(|nature| particles::GROUND_COLOURS.get(usize::from(nature)))
+        .copied()
+        .unwrap_or(particles::NO_GROUND_COLOUR)
 }
 
 /// The puffs' material, made as the first gust blows; none where its texture is missing.
@@ -166,7 +185,8 @@ impl Default for Rolls {
     }
 }
 
-/// Gives each new gust its look (`0x788D90`), an entity of its own that outlives its object.
+/// Gives each new gust its look (`0x788D90`), an entity of its own that outlives its object, in
+/// the colour of the ground under it.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources as arguments"
@@ -174,7 +194,7 @@ impl Default for Rolls {
 fn show(
     mut commands: Commands,
     looks: Query<(&Look, &GlobalTransform), Added<Look>>,
-    mut rolls: ResMut<Rolls>,
+    (mut rolls, heights): (ResMut<Rolls>, Res<crate::terrain::Heights>),
     (data, assets, mut made, mut materials, mut meshes): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -192,13 +212,14 @@ fn show(
                 Twister::new(look.seconds, &mut rolls.0),
                 look.bearer,
                 place.translation(),
+                Some(ground_colour(&heights, place.translation())),
             ),
         );
     }
 }
 
-/// Runs each gust a frame on (`0x7888E0`, `0x788B80`) about its bearer, in the colour of the
-/// ground under it; once it has gone it ends.
+/// Runs each gust a frame on (`0x7888E0`, `0x788B80`) about its bearer, in its colour; once it
+/// has gone it ends.
 fn blow(
     mut commands: Commands,
     time: Res<Time>,
@@ -221,11 +242,9 @@ fn blow(
             continue;
         }
         let colour = argb(
-            heights
-                .nature(gust.place.x, gust.place.z)
-                .and_then(|nature| particles::GROUND_COLOURS.get(usize::from(nature)))
-                .copied()
-                .unwrap_or(particles::NO_GROUND_COLOUR),
+            *gust
+                .colour
+                .get_or_insert_with(|| ground_colour(&heights, gust.place)),
         );
         let mut quads = Quads::default();
         for puff in &gust.twister.puffs {
@@ -351,10 +370,10 @@ mod tests {
         let (across, down) = iso::fx_axes();
         for frame in 0..3 {
             if frame == 2 {
-                // Its bearer gone on, the gust with it.
+                // Its bearer gone on off the loaded ground, the gust with it.
                 world
                     .entity_mut(bearer)
-                    .insert(GlobalTransform::from_xyz(1_200.0, 30.0, 1_100.0));
+                    .insert(GlobalTransform::from_xyz(-1_200.0, 30.0, -1_100.0));
             }
             tick(world, 0.1);
             world.run_system_cached(blow).unwrap();
@@ -372,14 +391,12 @@ mod tests {
                 assert_eq!(place, expected);
                 let quads = quads_of(world, &mesh);
                 assert_eq!(quads.len(), 250);
-                // At the first frames, still where it was made: the colour of its ground there.
-                if frame < 2 {
-                    assert!(
-                        quads
-                            .iter()
-                            .all(|(_, colours)| *colours == [argb(colour); 4])
-                    );
-                }
+                // The colour of its ground where it was made, wherever its bearer goes.
+                assert!(
+                    quads
+                        .iter()
+                        .all(|(_, colours)| *colours == [argb(colour); 4])
+                );
                 for ((corners, _), puff) in quads.iter().zip(&twister.puffs) {
                     let ([x, y, z], _) = puff.at(twister.height);
                     let expected = place + (across * x + down * y + Vec3::Y * z) * s;
@@ -467,5 +484,34 @@ mod tests {
             .map(|(twister, bearer, place, _)| (twister, bearer, place))
             .collect();
         assert_eq!(again, [(twister, Some(hero), at)]);
+        // Its colour kept.
+        let colours: Vec<Option<u32>> = world
+            .query::<&Gust>()
+            .iter(world)
+            .map(|gust| gust.colour)
+            .collect();
+        assert_eq!(colours, [Some(particles::GROUND_COLOURS[3])]);
+    }
+
+    #[test]
+    fn a_gust_of_a_save_that_kept_no_colour_takes_its_grounds_at_its_first_frame() {
+        let mut app = gusts(0x30);
+        let world = app.world_mut();
+        let at = Vec3::new(700.0, 5.0, 800.0);
+        let saved = SavedGust {
+            twister: Twister::new(4.0, &mut opensacred_rules::spawning::Rng::of(1, 2, 3)),
+            bearer: None,
+            place: at,
+            colour: None,
+        };
+        again(world, vec![saved]);
+        tick(world, 0.1);
+        world.run_system_cached(blow).unwrap();
+        let colours: Vec<Option<u32>> = world
+            .query::<&Gust>()
+            .iter(world)
+            .map(|gust| gust.colour)
+            .collect();
+        assert_eq!(colours, [Some(particles::GROUND_COLOURS[3])]);
     }
 }

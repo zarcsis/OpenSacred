@@ -187,8 +187,9 @@ use crate::{arts, drops, making};
 /// casting counts kept in its step's counters (#4583); the version 115 whether a fire spiral's
 /// flame is a creature's (#4970); the version 116 a breath's step's share along the ground
 /// (#5029); the version 117 the regions entered (#5146); the version 118 a mine's or a bomb
-/// trap's blast yet to strike (#5009); the version 119 a chain lightning's last impact (#4973).
-pub const VERSION: u32 = 119;
+/// trap's blast yet to strike (#5009); the version 119 a chain lightning's last impact (#4973);
+/// the version 120 a gust's colour (#4988).
+pub const VERSION: u32 = 120;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
