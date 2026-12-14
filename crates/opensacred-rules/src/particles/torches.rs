@@ -61,15 +61,15 @@ impl Torchsmoke {
         }
     }
 
-    /// A run of `dt` seconds, its bone gone from `from` to `to` in its frame, the models' about
+    /// A run of `dt` seconds, its bone now at `to` in its frame, the models' about
     /// its holder's place (`0x774FE0`): its flames age and, while it burns, it leaves new ones
     /// along the way.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         if self.lit {
             self.system
-                .emit_along(&[Self::block()], &layers, TORCH_COUNT, (from, to), dt, dice);
+                .emit_along(&[Self::block()], &layers, TORCH_COUNT, to, dice);
         }
     }
 

@@ -193,9 +193,7 @@ fn run_claws(
         };
         claw.place = crate::making::bone(claw.caster, &claw.bones, &children, (&bones, &worn))
             .unwrap_or(at.translation());
-        let before = claw.before.replace(claw.place).unwrap_or(claw.place);
-        claw.look
-            .update(dt, (models(before), models(claw.place)), &mut dice.0);
+        claw.look.update(dt, models(claw.place), &mut dice.0);
         if claw.look.done() {
             commands.entity(entity).despawn();
             continue;
@@ -753,8 +751,7 @@ fn run_ribbons(
         let Some(head) = point else {
             continue;
         };
-        let before = ribbon.before.replace(head).unwrap_or(head);
-        ribbon.look.update(dt, (before, head), &mut dice.0);
+        ribbon.look.update(dt, head, &mut dice.0);
         if ribbon.look.done() {
             commands.entity(entity).despawn();
             continue;

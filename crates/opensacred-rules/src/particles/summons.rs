@@ -130,18 +130,11 @@ impl DemonSummon {
         if self.phase >= 1.0 {
             self.phase -= 1.0;
         }
-        let from = self.emitter;
         self.emitter = self.place();
         if self.system.clock < SUMMON_EMITS {
             let block = self.block();
-            self.system.emit_along(
-                &[block],
-                &layers,
-                SUMMON_COUNT,
-                (from, self.emitter),
-                dt,
-                dice,
-            );
+            self.system
+                .emit_along(&[block], &layers, SUMMON_COUNT, self.emitter, dice);
         }
     }
 

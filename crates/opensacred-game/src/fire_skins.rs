@@ -317,13 +317,11 @@ fn burn(
         };
         skin.flames.update(dt, &fire.layers);
         if burning {
-            let before = skin.before.unwrap_or(skin.place);
             skin.flames.emit_along(
                 &fire.blocks,
                 &fire.layers,
                 fire.count,
-                (models(before), models(skin.place)),
-                dt,
+                models(skin.place),
                 &mut skin.dice,
             );
         }

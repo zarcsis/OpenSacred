@@ -169,9 +169,9 @@ impl NatureHealing {
         }]
     }
 
-    /// A run of `dt` seconds, its bearer's root gone from `from` to `to` in the models' frame: its
+    /// A run of `dt` seconds, its bearer's root now at `to` in the models' frame: its
     /// butterflies aged, and for its first 3 s new ones along the way.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = self.layers();
         let grey = 128.0 / 255.0;
         let block = Block {
@@ -185,14 +185,8 @@ impl NatureHealing {
         };
         self.system.update(dt, &layers);
         if self.system.clock <= NATURE_HEALING_EMITS {
-            self.system.emit_along(
-                &[block],
-                &layers,
-                NATURE_HEALING_PARTICLES,
-                (from, to),
-                dt,
-                dice,
-            );
+            self.system
+                .emit_along(&[block], &layers, NATURE_HEALING_PARTICLES, to, dice);
         }
     }
 

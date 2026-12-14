@@ -506,7 +506,6 @@ fn run(
         };
         let origin = transform.translation;
         let to = bolt_looks::models(bone.translation() - origin);
-        let from = fountain.last.unwrap_or(to);
         let axis = Vec3::from(bolt_looks::models(bone.affine().transform_vector3(Vec3::X)))
             .normalize_or_zero();
         let Fountain {
@@ -514,7 +513,7 @@ fn run(
             mesh,
             ..
         } = &mut *fountain;
-        system.update(dt, (from, to), (axis.to_array(), 0.0), &mut dice.0);
+        system.update(dt, to, (axis.to_array(), 0.0), &mut dice.0);
         if system.done() {
             commands.entity(entity).despawn();
             continue;

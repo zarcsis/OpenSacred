@@ -254,11 +254,8 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
-        let before = firing.muzzle.map_or(point, |(at, _)| at);
         firing.muzzle = Some((point, along));
-        firing
-            .look
-            .update(dt, ((before, point), along), &mut dice.0);
+        firing.look.update(dt, (point, along), &mut dice.0);
         if firing.look.done() {
             commands.entity(entity).despawn();
             continue;

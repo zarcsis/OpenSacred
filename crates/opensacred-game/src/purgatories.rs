@@ -283,13 +283,11 @@ fn burn(
         };
         look.flames.update(dt, &fire.layers);
         if burning {
-            let before = look.before.unwrap_or(look.place);
             look.flames.emit_along(
                 &fire.blocks,
                 &fire.layers,
                 fire.count,
-                (models(before), models(look.place)),
-                dt,
+                models(look.place),
                 &mut look.dice,
             );
         }

@@ -383,7 +383,6 @@ fn breathe_on(
         };
         let origin = transform.translation;
         let to = bolt_looks::models(head.translation() - origin);
-        let from = breath.last.unwrap_or(to);
         let along = Vec3::from(bolt_looks::models(
             head.affine().transform_vector3(Vec3::NEG_Z),
         ))
@@ -392,7 +391,7 @@ fn breathe_on(
         let Breath {
             fire, mesh, lit, ..
         } = &mut *breath;
-        let lays = fire.update(dt, (from, to), along.to_array(), &mut dice.0);
+        let lays = fire.update(dt, to, along.to_array(), &mut dice.0);
         if fire.done() {
             commands.entity(entity).despawn();
             continue;

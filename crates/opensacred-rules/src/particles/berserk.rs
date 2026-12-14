@@ -1,5 +1,5 @@
 //! The Dwarf's berserk and the force of hell: the berserk's ribbons ([`Berserk`],
-//! [`BerserkRibbon`]) and the force of hell's sweeps ([`ForceOfHell`], [`Sweep`])
+//! [`BerserkRibbon`]) and the force of hell's sweeps ([`ForceOfHell`])
 //! (docs/re/effects.md, "The Dwarf's berserk", "The force of hell").
 
 use super::*;
@@ -12,8 +12,6 @@ pub const FORCE_LINE: GlowLine = GlowLine {
     half: 3.0,
     argb: 0xFFFF_AA65,
 };
-/// A segment's sweep over a frame: its two ends a frame ago and now.
-pub type Sweep = ([[f32; 3]; 2], [[f32; 3]; 2]);
 /// The force of hell's sparks at most (`0x5A0C50`).
 const FORCE_COUNT: usize = 500;
 /// The force of hell's texture, of its sparks and its line's beads.
@@ -66,14 +64,15 @@ impl ForceOfHell {
         }
     }
 
-    /// A run of `dt` seconds, its blade gone over the sweep `blade` in its frame where it has
-    /// one: its sparks age, and within its seconds it makes them along the blade's sweep.
-    pub fn update(&mut self, dt: f32, blade: Option<Sweep>, dice: &mut impl Dice) {
+    /// A run of `dt` seconds, its blade's two ends now at `blade` in its frame where it has one:
+    /// its sparks age, and within its seconds it makes them along the blade's sweep since its
+    /// last emission.
+    pub fn update(&mut self, dt: f32, blade: Option<[[f32; 3]; 2]>, dice: &mut impl Dice) {
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         if let Some(sweep) = blade.filter(|_| self.system.clock < self.seconds) {
             self.system
-                .emit_along_segment(&[Self::block()], &layers, FORCE_COUNT, sweep, dt, dice);
+                .emit_along_segment(&[Self::block()], &layers, FORCE_COUNT, sweep, dice);
         }
     }
 

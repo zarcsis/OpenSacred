@@ -470,8 +470,8 @@ impl CastSight {
     }
 
     /// A run of `dt` seconds (its clock on the clip's rate): from its first time its particles age,
-    /// and to its second it makes them at its bone, gone from `from` to `to` in the models' frame.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    /// and to its second it makes them at its bone, now at `to` in the models' frame.
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         self.clock += dt * self.rate;
         let (first, second) = self.times();
         if self.clock < first {
@@ -485,7 +485,7 @@ impl CastSight {
         {
             let before = self.system.particles.len();
             self.system
-                .emit_along(&[block], &layers, CAST_SIGHT_COUNT, (from, to), dt, dice);
+                .emit_along(&[block], &layers, CAST_SIGHT_COUNT, to, dice);
             if let Some((base, spread)) = self.own() {
                 for particle in self.system.particles.iter_mut().skip(before) {
                     particle.colour = rolled_colour(base, spread, dice);
@@ -642,20 +642,14 @@ impl HomingFlames {
         )
     }
 
-    /// A run of `dt` seconds, the fire gone from `from` to `to` in the models' frame: its flames
+    /// A run of `dt` seconds, the fire now at `to` in the models' frame: its flames
     /// age, and until it stops it leaves new ones along its way.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [self.layer()];
         self.system.update(dt, &layers);
         if !self.out {
-            self.system.emit_along(
-                &[self.block()],
-                &layers,
-                HOMING_FIRE_COUNT,
-                (from, to),
-                dt,
-                dice,
-            );
+            self.system
+                .emit_along(&[self.block()], &layers, HOMING_FIRE_COUNT, to, dice);
         }
     }
 

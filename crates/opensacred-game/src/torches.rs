@@ -198,13 +198,10 @@ fn burn(
         }
         if let Some(at) = bone {
             let here = at - flame.origin;
-            let before = flame.before.unwrap_or(here);
             flame.before = Some(here);
             // A load's first frame runs it on first (#3805).
             for (dt, _) in preroll.steps(dt) {
-                flame
-                    .system
-                    .update(dt, (models(before), models(here)), &mut rolls.0);
+                flame.system.update(dt, models(here), &mut rolls.0);
             }
             if let Ok(mut crackle) = crackles.get_mut(flame.crackle) {
                 crackle.translation = at;
@@ -212,7 +209,7 @@ fn burn(
         } else {
             // A load's first frame runs it on first (#3805).
             for (dt, _) in preroll.steps(dt) {
-                flame.system.update(dt, ([0.0; 3], [0.0; 3]), &mut rolls.0);
+                flame.system.update(dt, [0.0; 3], &mut rolls.0);
             }
         }
         if flame.system.done() {

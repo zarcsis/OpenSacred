@@ -248,9 +248,7 @@ fn fly(
                 None
             }
         };
-        let before = look.before.unwrap_or(look.place);
-        look.look
-            .update(dt, (models(before), models(look.place)), &mut dice.0);
+        look.look.update(dt, models(look.place), &mut dice.0);
         look.before = Some(look.place);
         match (look.look.flies(), look.model) {
             (Some(wobble), Some(model)) => {

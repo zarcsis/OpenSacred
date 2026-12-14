@@ -223,9 +223,9 @@ impl LostSoul {
         }
     }
 
-    /// A run of `dt` seconds, its place gone from `from` to `to` in the models' frame
+    /// A run of `dt` seconds, its place now at `to` in the models' frame
     /// (`0x79CEB0`): its dots age, and while its seconds last it leaves new ones along its way.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         if self.out {
@@ -233,7 +233,7 @@ impl LostSoul {
         }
         let block = Self::block(self.system.clock);
         self.system
-            .emit_along(&[block], &layers, SOUL_COUNT, (from, to), dt, dice);
+            .emit_along(&[block], &layers, SOUL_COUNT, to, dice);
         if self.system.clock > self.seconds {
             self.out = true;
         }

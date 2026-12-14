@@ -242,8 +242,7 @@ fn run(
                 models(b.translation() - origin),
             ])
         });
-        let sweep = points.map(|now| (blade.last.unwrap_or(now), now));
-        blade.look.update(dt, sweep, &mut dice.0);
+        blade.look.update(dt, points, &mut dice.0);
         blade.last = points;
         if blade.look.done() {
             commands.entity(entity).despawn();

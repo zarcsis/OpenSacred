@@ -113,22 +113,16 @@ impl Firestrike {
         }
     }
 
-    /// A run of `dt` seconds, its place gone from `from` to `to` in the models' frame
+    /// A run of `dt` seconds, its place now at `to` in the models' frame
     /// (`0x76BBD0`): its flames age; flying, it leaves them along the way at their interval;
     /// burst, one at `to`.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         match self.state {
             Flames::Flying => {
-                self.system.emit_along(
-                    &[Self::flying()],
-                    &layers,
-                    FIRESTRIKE_COUNT,
-                    (from, to),
-                    dt,
-                    dice,
-                );
+                self.system
+                    .emit_along(&[Self::flying()], &layers, FIRESTRIKE_COUNT, to, dice);
             }
             Flames::Burst => {
                 let mut flame = born(&Self::burst(), 0, dice);
@@ -448,14 +442,8 @@ impl GoblinImpact {
                             ring((self.turn - GOBLIN_TURNS * dt).max(0.0)),
                             ring(self.turn),
                         );
-                        self.system.emit_along(
-                            &[block],
-                            &layers,
-                            GOBLIN_IMPACT_COUNT,
-                            way,
-                            dt,
-                            dice,
-                        );
+                        self.system
+                            .emit_along(&[block], &layers, GOBLIN_IMPACT_COUNT, way.1, dice);
                     }
                     self.turn += GOBLIN_TURNS * dt;
                 }
@@ -587,10 +575,10 @@ impl BoltTrail {
         )
     }
 
-    /// A run of `dt` seconds, its bolt gone from `from` to `to` in the models' frame
+    /// A run of `dt` seconds, its bolt now at `to` in the models' frame
     /// (`0x789EA0`, `0x7AAA60`): its puffs age, and while its bolt flies it makes new ones, the
     /// whirlwind's along its way, the fire bolt's about its origin, riding with it.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [self.layer()];
         self.system.update(dt, &layers);
         if self.out {
@@ -600,7 +588,7 @@ impl BoltTrail {
         match self.kind {
             TrailKind::Windstrike => {
                 self.system
-                    .emit_along(&blocks, &layers, WINDSTRIKE_COUNT, (from, to), dt, dice);
+                    .emit_along(&blocks, &layers, WINDSTRIKE_COUNT, to, dice);
             }
             TrailKind::Shaddar => self.system.emit(&blocks, &layers, SHADDAR_COUNT, dice),
         }

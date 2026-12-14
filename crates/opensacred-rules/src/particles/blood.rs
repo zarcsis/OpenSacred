@@ -475,13 +475,13 @@ impl BloodFountain {
         }
     }
 
-    /// A run of `dt` seconds, its bone gone from `from` to `to` in its frame and its axis
+    /// A run of `dt` seconds, its bone now at `to` in its frame and its axis
     /// `along` (of length 1), the ground at the height `ground` (`0x77BA90`): its strength falls
     /// once 5 s have run, its drops age and die on the ground, and new ones leave along the way.
     pub fn update(
         &mut self,
         dt: f32,
-        (from, to): ([f32; 3], [f32; 3]),
+        to: [f32; 3],
         (along, ground): ([f32; 3], f32),
         dice: &mut impl Dice,
     ) {
@@ -491,14 +491,8 @@ impl BloodFountain {
         let velocity = along.map(|axis| axis * self.strength * BLOOD_SPEED);
         let layers = [Self::layer()];
         self.system.update_to_ground(dt, &layers, ground);
-        self.system.emit_along(
-            &[Self::block(velocity)],
-            &layers,
-            BLOOD_COUNT,
-            (from, to),
-            dt,
-            dice,
-        );
+        self.system
+            .emit_along(&[Self::block(velocity)], &layers, BLOOD_COUNT, to, dice);
     }
 
     /// Whether it ended: its strength gone (`+0x20A8` 0), its drops with it.

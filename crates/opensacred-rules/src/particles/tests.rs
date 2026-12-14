@@ -510,7 +510,7 @@ fn the_vampiresss_claws_glow_for_their_arts_time_and_her_bats_runes_fade() {
     let mut most = 0;
     for step in 0..120 {
         let x = f32::from(u8::try_from(step).unwrap_or(0));
-        claw.update(0.01, ([x, 0.0, 50.0], [x + 1.0, 0.0, 50.0]), &mut dice);
+        claw.update(0.01, [x + 1.0, 0.0, 50.0], &mut dice);
         most = most.max(claw.system.particles.len());
         if claw.done() {
             // Its 0.7 s and the 0.3 s its last glow lives.
@@ -549,7 +549,7 @@ fn the_vampiresss_change_trails_its_ribbons_along_the_bones_way_till_its_clip_en
     let mut frames = std::collections::HashSet::new();
     for step in 0..100_u8 {
         let x = f32::from(step);
-        ribbon.update(0.01, ([x, 0.0, 100.0], [x + 1.0, 0.0, 100.0]), &mut dice);
+        ribbon.update(0.01, [x + 1.0, 0.0, 100.0], &mut dice);
         assert!(ribbon.heads());
         for particle in &ribbon.system.particles {
             frames.insert(particle.frame);
@@ -573,7 +573,7 @@ fn the_vampiresss_change_trails_its_ribbons_along_the_bones_way_till_its_clip_en
     // "The Vampiress's casts").
     assert!((VampRibbon::outlives() - 1.7).abs() < 1e-6);
     for _ in 0..171 {
-        ribbon.update(0.01, ([100.0, 0.0, 100.0], [100.0, 0.0, 100.0]), &mut dice);
+        ribbon.update(0.01, [100.0, 0.0, 100.0], &mut dice);
     }
     assert!(!ribbon.heads() && ribbon.done());
     // Born magenta, orange later, nothing at the last.
@@ -752,7 +752,7 @@ fn a_healing_rises_from_a_ring_about_its_creature_and_ends_in_two_and_a_half_sec
 fn the_dwarfs_flamethrower_streams_its_flames_then_smokes_and_his_cannon_flashes() {
     let mut dice = Rng::of(5, 8, 1);
     let along = [1.0, 0.0, 0.0];
-    let muzzle = ([0.0, 0.0, 60.0], [0.0, 0.0, 60.0]);
+    let muzzle = [0.0, 0.0, 60.0];
     let mut flamer = DwarfFireSight::new(DwarfFire::Flamer, 1.2);
     let mut steps = 0_u32;
     let mut most = 0;
@@ -1324,7 +1324,7 @@ fn the_plants_healing_lays_coloured_butterflies_for_three_seconds() {
     let mut dice = Rng::of(19, 23, 29);
     let mut healing = NatureHealing::default();
     for _ in 0..100 {
-        healing.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice);
+        healing.update(0.01, [0.0; 3], &mut dice);
     }
     // One every 0.01 s, each living 1.457 s: a hundred after a second.
     let count = healing.system.particles.len();
@@ -1347,11 +1347,11 @@ fn the_plants_healing_lays_coloured_butterflies_for_three_seconds() {
     assert!((2..64).contains(&frame), "{frame}");
     assert!(first.life < 255.0);
     for _ in 0..200 {
-        healing.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice);
+        healing.update(0.01, [0.0; 3], &mut dice);
     }
     assert!(!healing.done());
     for _ in 0..160 {
-        healing.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice);
+        healing.update(0.01, [0.0; 3], &mut dice);
     }
     assert!(healing.done());
     // Its butterflies rise against the renderer's wind of its start.
@@ -1362,7 +1362,7 @@ fn the_plants_healing_lays_coloured_butterflies_for_three_seconds() {
             ..NatureHealing::default()
         };
         for _ in 0..100 {
-            healing.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice);
+            healing.update(0.01, [0.0; 3], &mut dice);
         }
         let flies = &healing.system.particles;
         flies.iter().map(|p| p.place[0]).sum::<f32>()
@@ -1840,7 +1840,7 @@ fn a_torch_burns_a_tongue_of_flames_and_goes_out_with_its_last() {
     let mut dice = Rng::of(7, 8, 7);
     let mut torch = Torchsmoke::new();
     for _ in 0..40 {
-        torch.update(0.025, ([0.0; 3], [0.0; 3]), &mut dice);
+        torch.update(0.025, [0.0; 3], &mut dice);
     }
     // One flame every 0.03 s, each living 0.32 s: some ten alive, risen at most about 19.
     let alive = torch.system.particles.len();
@@ -1854,7 +1854,7 @@ fn a_torch_burns_a_tongue_of_flames_and_goes_out_with_its_last() {
     );
     torch.put_out();
     for _ in 0..20 {
-        torch.update(0.025, ([0.0; 3], [0.0; 3]), &mut dice);
+        torch.update(0.025, [0.0; 3], &mut dice);
     }
     assert!(torch.done());
 }
@@ -1874,14 +1874,7 @@ fn the_breath_leaves_flames_and_smoke_along_its_way_and_its_wall_burns_its_secon
         ];
         let to = [from[0] + 150.0 * 0.025, 0.0, 80.0];
         system.update(0.025, &breath.layers);
-        system.emit_along(
-            &breath.blocks,
-            &breath.layers,
-            breath.count,
-            (from, to),
-            0.025,
-            &mut dice,
-        );
+        system.emit_along(&breath.blocks, &breath.layers, breath.count, to, &mut dice);
     }
     let alive = system.particles.len();
     assert!((95..=101).contains(&alive), "{alive}");
@@ -2173,9 +2166,8 @@ fn a_lost_soul_trails_green_dots_from_its_wobble_and_beats_its_glow() {
     let mut soul = LostSoul::new(1.0);
     let mut at = [0.0f32; 3];
     for _ in 0..30 {
-        let from = at;
         at[0] += 150.0 * 0.025;
-        soul.update(0.025, (from, at), &mut dice);
+        soul.update(0.025, at, &mut dice);
     }
     // A dot every 0.01 s, living 0.64 s: its trail lies behind it along its way.
     let dots = soul.system.particles.len();
@@ -2198,7 +2190,7 @@ fn a_lost_soul_trails_green_dots_from_its_wobble_and_beats_its_glow() {
     assert_eq!(ghost.ramp().at(255.0)[2], byte(255.0 / 256.0));
     assert_eq!(ghost.ramp().at(255.0)[1], byte(60.0 / 256.0));
     for _ in 0..70 {
-        soul.update(0.025, (at, at), &mut dice);
+        soul.update(0.025, at, &mut dice);
     }
     assert!(soul.done());
 }
@@ -2922,7 +2914,7 @@ fn a_body_part_hops_away_bouncing_and_lies_turned() {
             place[1] + step.moved[1],
             step.lift,
         ];
-        part.trail_on(0.01, (place, next), &mut dice);
+        part.trail_on(0.01, next, &mut dice);
         place = next;
         puffs = puffs.max(part.trail.particles.len());
     }
@@ -2932,7 +2924,7 @@ fn a_body_part_hops_away_bouncing_and_lies_turned() {
     assert_eq!(part.turns(), turned);
     for _ in 0..70 {
         part.update(1.0);
-        part.trail_on(1.0, (place, place), &mut dice);
+        part.trail_on(1.0, place, &mut dice);
     }
     assert!(part.done());
 }
@@ -3379,7 +3371,7 @@ fn a_fireball_leaves_its_flames_along_its_way_and_burns_out_after_its_hit() {
     let mut at = [0.0; 3];
     for _ in 0..20 {
         let to = [at[0] + 8.0, 0.0, 0.0];
-        fireball.update(0.05, (at, to), &mut dice);
+        fireball.update(0.05, to, &mut dice);
         at = to;
     }
     // One flame every 0.07 s, each living 0.73 s: some ten alive, along the way behind it.
@@ -3396,12 +3388,12 @@ fn a_fireball_leaves_its_flames_along_its_way_and_burns_out_after_its_hit() {
     );
     // A hit: one flame more about its place, then none, and it ends with its last.
     fireball.hit();
-    fireball.update(0.05, (at, at), &mut dice);
+    fireball.update(0.05, at, &mut dice);
     assert_eq!(fireball.state, Flames::Out);
     let burst = fireball.system.particles.last().expect("the burst's flame");
     assert!((burst.place[0] - at[0]).abs() <= 16.0, "{burst:?}");
     for _ in 0..20 {
-        fireball.update(0.05, (at, at), &mut dice);
+        fireball.update(0.05, at, &mut dice);
     }
     assert!(fireball.done());
 }
@@ -4181,7 +4173,7 @@ fn a_blood_fountain_spurts_five_seconds_then_dries_up() {
         fountain.ramp.at(255.0),
         [255.0 / 256.0, 12.0 / 256.0, 0.0, 1.0].map(byte)
     );
-    let place = ([0.0, 0.0, 50.0], [0.0, 0.0, 50.0]);
+    let place = [0.0, 0.0, 50.0];
     for _ in 0..50 {
         fountain.update(0.1, place, ([0.0, 0.0, 1.0], 0.0), &mut dice);
     }
@@ -4234,7 +4226,7 @@ fn a_dragons_breath_burns_from_its_head_after_its_wait_and_lays_fires() {
     let mut dice = Rng::of(5, 2, 852);
     let mut fire = DragonFire::new(dragon_fire_variant(88), &mut dice);
     assert_eq!(fire.variant, 2);
-    let head = ([0.0, 0.0, 200.0], [0.0, 0.0, 200.0]);
+    let head = [0.0, 0.0, 200.0];
     let mut laid = 0;
     for _ in 0..14 {
         laid += u32::from(fire.update(0.1, head, [0.0, -1.0, 0.0], &mut dice));
@@ -4419,10 +4411,7 @@ fn an_arrows_fire_sparks_along_its_shaft_and_lights_by_its_share() {
     // A weapon's in thousandths, truncated.
     let weapon = ArrowSparks::of_weapon(crate::arrows::Element::Poison, 0.4129).unwrap();
     assert!((weapon.share - 0.412).abs() < 1e-6);
-    let shaft = (
-        [[0.0, 0.0, 50.0], [60.0, 0.0, 50.0]],
-        [[0.0, 0.0, 50.0], [60.0, 0.0, 50.0]],
-    );
+    let shaft = [[0.0, 0.0, 50.0], [60.0, 0.0, 50.0]];
     for _ in 0..10 {
         sparks.update(0.05, shaft, &mut dice);
     }
@@ -4448,7 +4437,7 @@ fn a_burning_bone_burns_white_half_a_second_and_its_flames_rise() {
     let mut bone = BurningBone::new(0.0, 0);
     assert_eq!(bone.grey, 1.0);
     assert_eq!(BurningBone::new(20.0, 0).grey, 55.0 / 255.0);
-    let at = ([0.0, 0.0, 100.0], [0.0, 0.0, 100.0]);
+    let at = [0.0, 0.0, 100.0];
     for _ in 0..10 {
         bone.update(0.05, at, &mut dice);
     }
@@ -4473,7 +4462,7 @@ fn a_blaze_burns_a_third_of_the_bones_its_burns_seconds_and_half_a_second_more()
     assert_eq!(bone.grey, 135.0 / 255.0);
     assert_eq!(bone.size, 12.0);
     let mut dice = Rng::of(7, 8, 788);
-    let at = ([0.0, 0.0, 100.0], [0.0, 0.0, 100.0]);
+    let at = [0.0, 0.0, 100.0];
     for _ in 0..69 {
         bone.update(0.05, at, &mut dice);
     }
@@ -4540,12 +4529,14 @@ fn a_raised_creatures_ring_turns_once_and_its_lines_stand_and_fade() {
     for _ in 0..13 {
         ring.update(0.05, &mut dice);
     }
-    // Some 0.63 s of a line every 0.004 s, on the circle of 25, none moving.
+    // Some 0.63 s of a line every 0.004 s, none moving, on the circle of 25 or within it on the
+    // chords that the frames' turns of 0.5 radians cut, each from the way's point of the last
+    // emission to the point now (docs/re/effects.md, "The emission"): no nearer than 23.5.
     let count = ring.system.particles.len();
     assert!((140..=170).contains(&count), "{count}");
     assert!(ring.system.particles.iter().all(|p| {
         let r = p.place[0].hypot(p.place[1]);
-        (r - 25.0).abs() < 0.01 && p.place[2] == 0.0
+        (23.5..=25.01).contains(&r) && p.place[2] == 0.0
     }));
     assert!(!ring.done());
     for _ in 0..60 {
@@ -4647,12 +4638,12 @@ fn a_flying_skull_trails_a_glow_every_twentieth_and_ends_after_its_seconds() {
     let mut skull = FlyingSkull::new(1.0);
     for k in 0..10 {
         let x = f32::from(u8::try_from(k).unwrap_or(0)) * 7.5;
-        skull.update(0.05, ([x, 0.0, 50.0], [x + 7.5, 0.0, 50.0]), &mut dice);
+        skull.update(0.05, [x + 7.5, 0.0, 50.0], &mut dice);
     }
     assert_eq!(skull.system.particles.len(), 10);
     assert!(skull.flies().is_some());
     for _ in 0..40 {
-        skull.update(0.05, ([0.0; 3], [0.0; 3]), &mut dice);
+        skull.update(0.05, [0.0; 3], &mut dice);
     }
     assert!(skull.flies().is_none() && skull.done());
     assert_eq!(FlyingSkull::ramp().at(255.0), [0.0; 4]);
@@ -4986,7 +4977,7 @@ fn a_thrown_ball_trails_its_glows_tumbling_and_ends_with_its_last() {
     let mut ball = TrapBall::new(colour, &mut dice);
     for k in 0..10u8 {
         let x = f32::from(k) * 5.0;
-        ball.update(0.01, ([x, 0.0, 40.0], [x + 5.0, 0.0, 40.0]), &mut dice);
+        ball.update(0.01, [x + 5.0, 0.0, 40.0], &mut dice);
     }
     // The first at once and then two a hundredth of a second, the first born 0.09 s ago and
     // still alive (7 ± 2 by 30).
@@ -4996,7 +4987,7 @@ fn a_thrown_ball_trails_its_glows_tumbling_and_ends_with_its_last() {
     assert_eq!(ball.glow_colour(), colour);
     ball.end();
     for _ in 0..40 {
-        ball.update(0.01, ([50.0, 0.0, 40.0], [50.0, 0.0, 40.0]), &mut dice);
+        ball.update(0.01, [50.0, 0.0, 40.0], &mut dice);
     }
     assert!(ball.done());
 }
@@ -5037,7 +5028,7 @@ fn a_hell_disk_trails_its_glows_and_ends_with_its_last() {
     let mut disk = HellDisk::new();
     for k in 0..20u8 {
         let x = f32::from(k) * 4.0;
-        disk.update(0.015, ([x, 0.0, 60.0], [x + 4.0, 0.0, 60.0]), &mut dice);
+        disk.update(0.015, [x + 4.0, 0.0, 60.0], &mut dice);
     }
     // One every 0.015 s.
     assert!((19..=20).contains(&disk.system.particles.len()));
@@ -5047,7 +5038,7 @@ fn a_hell_disk_trails_its_glows_and_ends_with_its_last() {
     assert!((29..=30).contains(&own) && copy == 30);
     disk.end();
     for _ in 0..90 {
-        disk.update(0.015, ([80.0, 0.0, 60.0], [80.0, 0.0, 60.0]), &mut dice);
+        disk.update(0.015, [80.0, 0.0, 60.0], &mut dice);
     }
     assert!(disk.done());
     assert_eq!(HellDisk::ramp().at(255.0)[3], 0.0);
@@ -5144,11 +5135,7 @@ fn a_homing_fire_trails_its_flames_and_bursts_into_a_ball() {
     let mut fire = HomingFlames::new(HomingKind::Demon);
     for k in 0..30u8 {
         let x = f32::from(k) * 4.0;
-        fire.update(
-            1.0 / 60.0,
-            ([x, 0.0, 60.0], [x + 4.0, 0.0, 60.0]),
-            &mut dice,
-        );
+        fire.update(1.0 / 60.0, [x + 4.0, 0.0, 60.0], &mut dice);
     }
     // Half a second at one every 0.006 s, each living 0.85 s.
     assert!((80..=84).contains(&fire.system.particles.len()));
@@ -5156,15 +5143,11 @@ fn a_homing_fire_trails_its_flames_and_bursts_into_a_ball() {
     fire.burst([120.0, 0.0, 60.0], &mut dice);
     assert_eq!(fire.system.particles.len(), 300);
     for _ in 0..80 {
-        fire.update(
-            1.0 / 60.0,
-            ([120.0, 0.0, 60.0], [120.0, 0.0, 60.0]),
-            &mut dice,
-        );
+        fire.update(1.0 / 60.0, [120.0, 0.0, 60.0], &mut dice);
     }
     assert!(fire.done());
     let mut guard = HomingFlames::new(HomingKind::Guard);
-    guard.update(0.1, ([0.0; 3], [0.0; 3]), &mut dice);
+    guard.update(0.1, [0.0; 3], &mut dice);
     assert!(guard.system.particles.iter().all(|p| p.size < 8.0));
     assert_eq!(HomingFlames::ramp().at(250.0)[3], byte(0.352));
     // The renderer's wind carries its rising flames against it, before its burst and after.
@@ -5174,14 +5157,14 @@ fn a_homing_fire_trails_its_flames_and_bursts_into_a_ball() {
         // Burst, the wind blows after the burst alone, on its layer of then.
         fire.wind = if burst { [0.0; 3] } else { wind };
         for _ in 0..30 {
-            fire.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+            fire.update(1.0 / 60.0, [0.0; 3], &mut dice);
         }
         if burst {
             fire.wind = wind;
             fire.burst([0.0; 3], &mut Ends(false));
             fire.system.particles.retain(|p| p.buoyancy < 0.0);
             for _ in 0..10 {
-                fire.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+                fire.update(1.0 / 60.0, [0.0; 3], &mut dice);
             }
         }
         let flames = &fire.system.particles;
@@ -5203,7 +5186,7 @@ fn a_whirlwind_leaves_its_dust_and_a_fire_bolt_carries_its_smoke() {
     let mut dust = BoltTrail::new(TrailKind::Windstrike).with_ground(ground);
     for k in 0..30u8 {
         let x = f32::from(k) * 3.3;
-        dust.update(1.0 / 60.0, ([x, 0.0, 0.0], [x + 3.3, 0.0, 0.0]), &mut dice);
+        dust.update(1.0 / 60.0, [x + 3.3, 0.0, 0.0], &mut dice);
     }
     // Half a second at a hundred a second, each living 0.64 s and rising to at most
     // 400² / 1400.
@@ -5229,7 +5212,7 @@ fn a_whirlwind_leaves_its_dust_and_a_fire_bolt_carries_its_smoke() {
     assert!(dust.done());
     let mut smoke = BoltTrail::new(TrailKind::Shaddar);
     for _ in 0..30 {
-        smoke.update(1.0 / 60.0, ([0.0; 3], [5.0, 0.0, 0.0]), &mut dice);
+        smoke.update(1.0 / 60.0, [5.0, 0.0, 0.0], &mut dice);
     }
     // Twenty a second about its origin.
     assert!((9..=11).contains(&smoke.system.particles.len()));
@@ -5260,7 +5243,7 @@ fn a_whirlwind_leaves_its_dust_and_a_fire_bolt_carries_its_smoke() {
     assert_eq!(smoke.system.particles.len(), puffs + 1);
     assert!(!smoke.done());
     for _ in 0..40 {
-        smoke.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+        smoke.update(1.0 / 60.0, [0.0; 3], &mut dice);
     }
     assert!(smoke.done());
     assert_eq!(BoltTrail::ramp().at(255.0)[3], byte(0.781));
@@ -5839,11 +5822,7 @@ fn a_fireballs_cast_pops_orange_glows_at_the_left_hand() {
     let mut most = 0;
     for k in 0..90u8 {
         let x = f32::from(k);
-        sight.update(
-            1.0 / 60.0,
-            ([x, 0.0, 80.0], [x + 1.0, 0.0, 80.0]),
-            &mut dice,
-        );
+        sight.update(1.0 / 60.0, [x + 1.0, 0.0, 80.0], &mut dice);
         most = most.max(sight.system.particles.len());
     }
     assert!((8..=12).contains(&most), "{most}");
@@ -5853,12 +5832,12 @@ fn a_fireballs_cast_pops_orange_glows_at_the_left_hand() {
         assert_eq!(sight.colour(&p, &ramp)[0], 1.0);
     }
     for _ in 0..60 {
-        sight.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+        sight.update(1.0 / 60.0, [0.0; 3], &mut dice);
     }
     assert!(sight.done());
     // A form's flare swells and shrinks between 0.2 and 2.8.
     let mut flare = CastSight::new(19, 1.0);
-    flare.update(1.5, ([0.0; 3], [0.0; 3]), &mut dice);
+    flare.update(1.5, [0.0; 3], &mut dice);
     let (style, half, _) = flare.glow().unwrap_or_default();
     assert_eq!(style, 8);
     assert!((half - 15.0).abs() < 0.1, "{half}");
@@ -5868,7 +5847,7 @@ fn a_fireballs_cast_pops_orange_glows_at_the_left_hand() {
     let ramp = irritation.ramp();
     let mut colours = Vec::new();
     for _ in 0..240 {
-        irritation.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+        irritation.update(1.0 / 60.0, [0.0; 3], &mut dice);
         let particles = irritation.system.particles.iter();
         colours.extend(particles.map(|p| irritation.colour(p, &ramp)));
     }
@@ -5902,7 +5881,7 @@ fn a_cast_sights_particles_take_their_styles_colours() {
         let mut colours = Vec::new();
         // Past the latest's making, the styles 8 and 24's from 4.2 to 8.0 s of its clock.
         for _ in 0..600 {
-            sight.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
+            sight.update(1.0 / 60.0, [0.0; 3], &mut dice);
             for p in &sight.system.particles {
                 let c = sight.colour(p, &ramp);
                 assert_eq!(c, [p.colour[0], p.colour[1], p.colour[2], p.life / 255.0]);
@@ -6338,7 +6317,7 @@ fn the_gladiators_sights_last_as_the_originals() {
         let mut sight = GladSight::new(art).unwrap();
         let (mut lived, mut most, mut auras) = (0.0, 0, Vec::new());
         while !sight.done() {
-            sight.update(dt, ([0.0; 3], [0.0; 3]), dice);
+            sight.update(dt, [0.0; 3], dice);
             lived += dt;
             most = most.max(sight.system.particles.len());
             let shown = sight.auras().len();
@@ -6371,7 +6350,7 @@ fn the_hand_of_gods_sparks_grow_by_its_clock_about_the_bone() {
     let mut sight = GladSight::new(1012).unwrap();
     let (dt, mut t) = (0.01, 0.0);
     while t < 2.0 {
-        sight.update(dt, ([0.0; 3], [0.0; 3]), &mut dice);
+        sight.update(dt, [0.0; 3], &mut dice);
         t += dt;
     }
     let sparks = &sight.system.particles;
@@ -6399,7 +6378,7 @@ fn the_hand_of_gods_sparks_grow_by_its_clock_about_the_bone() {
 fn the_awes_next_aura_starts_once_a_timer_falls_below_its_mark() {
     let mut dice = Rng::of(7, 3, 4);
     let mut awe = GladSight::new(1014).unwrap();
-    let still = ([0.0; 3], [0.0; 3]);
+    let still = [0.0; 3];
     // A frame of 0.075 s brings the first timer exactly to the mark, which starts none yet.
     assert_eq!(AWE_TIMER - AWE_FALL * 0.075, AWE_NEXT);
     awe.update(0.075, still, &mut dice);
@@ -6420,7 +6399,7 @@ fn the_heroisms_sparks_are_drawn_back_to_the_bone() {
     // along each axis.
     while sight.system.particles.is_empty() {
         assert_eq!(sight.glow(), None);
-        sight.update(dt, ([0.0; 3], [0.0; 3]), &mut dice);
+        sight.update(dt, [0.0; 3], &mut dice);
         t += dt;
     }
     assert_eq!(sight.glow(), Some((GLAD_STAR_HALF, true)));
@@ -6435,7 +6414,7 @@ fn the_heroisms_sparks_are_drawn_back_to_the_bone() {
     assert!(burst.iter().filter(|p| flying(p)).count() > 50);
     // Then 0.4 s of its pull toward the bone at the origin.
     while t < HEROISM[0] + 0.4 {
-        sight.update(dt, ([0.0; 3], [0.0; 3]), &mut dice);
+        sight.update(dt, [0.0; 3], &mut dice);
         t += dt;
     }
     let sparks = &sight.system.particles;
@@ -6595,7 +6574,7 @@ fn the_skulls_curse_emits_below_5_s_and_splashes_at_its_timer() {
     let mut dice = Ends(true);
     let mut splashes = Vec::new();
     for step in 1..=10u8 {
-        if let Some(angle) = curse.update(0.5, ([0.0; 3], [0.0; 3]), &mut dice) {
+        if let Some(angle) = curse.update(0.5, [0.0; 3], &mut dice) {
             splashes.push((step, angle));
         }
     }
@@ -6619,7 +6598,7 @@ fn the_skulls_curse_drops_blood_for_5_s_and_splashes_beside_it() {
     let mut splashes = Vec::new();
     let mut seconds = 0.0;
     while !curse.done() {
-        if let Some(angle) = curse.update(0.01, ([0.0; 3], [0.0; 3]), &mut dice) {
+        if let Some(angle) = curse.update(0.01, [0.0; 3], &mut dice) {
             splashes.push((seconds, angle));
         }
         seconds += 0.01;
@@ -7102,7 +7081,7 @@ fn the_force_of_hell_rains_sparks_along_its_blade_for_its_seconds() {
     let dt = 0.01;
     let (mut lived, mut most, mut after) = (0.0_f32, 0, 0);
     while !force.done() {
-        force.update(dt, Some((blade, blade)), &mut dice);
+        force.update(dt, Some(blade), &mut dice);
         lived += dt;
         most = most.max(force.system.particles.len());
         // Past its seconds it goes on while a spark lives, its line with it.
@@ -7169,7 +7148,7 @@ fn a_system_emits_its_first_particle_at_once_and_the_others_by_its_moment() {
     let mut system = System::at_factor(10, 1.0);
     // At its first call, one at once at its place and its block's offset, unaged.
     system.clock = 0.0144;
-    system.emit_at(&blocks, &layers, 10, &mut dice, |_, _| [10.0, 0.0, 0.0]);
+    system.emit_along(&blocks, &layers, 10, [10.0, 0.0, 0.0], &mut dice);
     assert_eq!(system.particles.len(), 1);
     assert_eq!(system.particles[0].place, [11.0, 2.0, 3.0]);
     assert_eq!(system.particles[0].life, 255.0);
@@ -7246,6 +7225,73 @@ fn a_full_system_owes_the_particles_it_holds_back_and_its_pre_age_spins_none() {
             .particles
             .iter()
             .all(|p| p.angle == 1.0 && p.spin == 10.0)
+    );
+}
+
+#[test]
+fn a_moving_full_systems_owed_particles_lie_on_the_way_it_lags_behind_on() {
+    // docs/re/effects.md, "The emission": the `i`-th of a call at `i·I/(t − t₀)` of the way from
+    // the last point to the present one, the last point moved by those emitted alone.
+    let blocks = [Block {
+        size: spread(5.0, 0.0),
+        interval: 0.125,
+        ..Block::default()
+    }];
+    let layers = [Layer::default()];
+    let mut dice = crate::spawning::Rng::of(1, 2, 3);
+    let mut system = System::at_factor(2, 1.0);
+    // Straight along x from 0 at 100 a second: the first at 0.1 at once, the second at 0.225 at
+    // 22.5, and the system full at 0.5.
+    let at = |t: f32| [100.0 * t, 0.0, 0.0];
+    for clock in [0.1, 0.25, 0.5] {
+        system.clock = clock;
+        system.emit_along(&blocks, &layers, 2, at(clock), &mut dice);
+    }
+    let xs = |system: &System| {
+        system
+            .particles
+            .iter()
+            .map(|p| p.place[0])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(xs(&system), [10.0, 22.5]);
+    // A slot freed at 0.6, the one owed of the moment 0.35 lies where the system stood then, a
+    // third of the way from 22.5 to 60, not at the frame's start; the next owed of 0.475 at 0.7.
+    system.particles.remove(0);
+    system.clock = 0.6;
+    system.emit_along(&blocks, &layers, 2, at(0.6), &mut dice);
+    assert!((xs(&system)[1] - 35.0).abs() < 1e-3, "{:?}", xs(&system));
+    system.particles.remove(0);
+    system.clock = 0.7;
+    system.emit_along(&blocks, &layers, 2, at(0.7), &mut dice);
+    assert!((xs(&system)[1] - 47.5).abs() < 1e-3, "{:?}", xs(&system));
+}
+
+#[test]
+fn a_moving_segments_owed_particles_lie_across_the_segment_of_their_moment() {
+    // docs/re/effects.md, "The emission between two points": two last points, each moved as the
+    // one point of `0x764760`, and each particle at a roll along the segment between them.
+    let blocks = [Block {
+        size: spread(5.0, 0.0),
+        interval: 0.125,
+        ..Block::default()
+    }];
+    let layers = [Layer::default()];
+    let mut dice = crate::spawning::Rng::of(4, 5, 6);
+    let mut system = System::at_factor(2, 1.0);
+    // A segment 10 long across y, sweeping along x at 100 a second.
+    let at = |t: f32| [[100.0 * t, 0.0, 0.0], [100.0 * t, 10.0, 0.0]];
+    for clock in [0.1, 0.25, 0.5] {
+        system.clock = clock;
+        system.emit_along_segment(&blocks, &layers, 2, at(clock), &mut dice);
+    }
+    system.particles.remove(0);
+    system.clock = 0.6;
+    system.emit_along_segment(&blocks, &layers, 2, at(0.6), &mut dice);
+    let [x, y, _] = system.particles[1].place;
+    assert!(
+        (x - 35.0).abs() < 1e-3 && (0.0..=10.0).contains(&y),
+        "{x} {y}"
     );
 }
 
