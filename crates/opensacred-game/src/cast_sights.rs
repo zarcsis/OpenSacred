@@ -3,7 +3,7 @@
 //! a creature's, or the Daemon's arts' (`0x51B46E`), or as a script's queued `Partikel` of `n0` −2
 //! comes to its turn (`0x59CE78`, #1890), each of its sights follows its bone, its particles left
 //! where they are born along the hand's way, or a glow swelling and shrinking at it, or the twirls
-//! on the ground, all untinted by the night
+//! on the ground where its root stood as it began, all untinted by the night
 //! (`opensacred_rules::particles::{CastSight, cast_sights, art_sights, ritual_sights}`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
