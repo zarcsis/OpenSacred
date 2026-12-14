@@ -347,11 +347,12 @@ pub fn war_cry_signed(distance: f32) -> bool {
     distance < WAR_CRY_SIGN_WITHIN
 }
 
-/// The fire spiral's flame's radius about its centre, `v` its growth and `angle` its angle
-/// (`0x5A6B1E`): `(v/175)·(80 + 40·cos a)`, in the effects' frame, whose flight takes it to the
-/// ground (docs/re/effects.md, "The fire spiral").
-pub fn spiral_radius(v: f32, angle: f32) -> f32 {
-    v / SPIRAL_MOST * (80.0 + 40.0 * angle.cos())
+/// The fire spiral's flame's radius about its centre, `grown` its growth of [`SPIRAL_GROWS`] a
+/// second and `angle` its angle (`0x5A6B1E`): `(v/175)·(80 + 40·cos a)`, `v` the growth taken
+/// whole and held to [`SPIRAL_MOST`] (`0x775A70`), in the effects' frame, whose flight takes it
+/// to the ground (docs/re/effects.md, "The fire spiral").
+pub fn spiral_radius(grown: f32, angle: f32) -> f32 {
+    grown.floor().min(SPIRAL_MOST) / SPIRAL_MOST * (80.0 + 40.0 * angle.cos())
 }
 
 /// How many objects of `spell` at the level `level` (`0x4D26E0`, the factor 1): the meteors' and
@@ -1930,6 +1931,12 @@ mod tests {
         // The spiral's flame at its full growth, 40 to 120.
         assert!((spiral_radius(175.0, 0.0) - 120.0).abs() < 1e-4);
         assert!((spiral_radius(175.0, std::f32::consts::PI) - 40.0).abs() < 1e-4);
+        assert!((spiral_radius(175.0, std::f32::consts::FRAC_PI_3) - 100.0).abs() < 1e-4);
+        // Its growth taken whole and held to 175: after 0.0105 s, 1.575 grown is 1.
+        let grown = SPIRAL_GROWS * 0.0105;
+        assert!((spiral_radius(grown, 0.0) - 120.0 / 175.0).abs() < 1e-6);
+        assert!((spiral_radius(175.9, 0.0) - 120.0).abs() < 1e-4);
+        assert!((spiral_radius(180.0, 0.0) - 120.0).abs() < 1e-4);
     }
 
     #[test]

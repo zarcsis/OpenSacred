@@ -578,7 +578,7 @@ fn the_vampiresss_change_trails_its_ribbons_along_the_bones_way_till_its_clip_en
     assert!(!ribbon.heads() && ribbon.done());
     // Born magenta, orange later, nothing at the last.
     let [first, _, third] = VampRibbon::ramps();
-    assert_eq!(first.at(255.0), [0.996_09, 0.0, 0.277_34, 1.0]);
+    assert_eq!(first.at(255.0), [0.996_09, 0.0, 0.277_34, 1.0].map(byte));
     assert!(first.at(100.0)[1] > 0.6);
     assert_eq!(first.at(0.0), [0.0; 4]);
     assert!(third.at(110.0)[1] > 0.9);
@@ -1196,15 +1196,15 @@ fn the_speeds_twirls_grow_ride_their_second_and_end_with_its_seconds() {
     assert!((3..=5).contains(&dots.system.particles.len()));
     assert!(twirls.system.particles.iter().all(|p| p.place[2] == 0.0));
     // Green at birth, near white at death; the dots dark blue at birth.
-    assert_eq!(twirls.colour(255.0), s256(20, 255, 22));
+    assert_eq!(twirls.colour(255.0), s256(20, 255, 22).map(byte));
     // Its last key, over 12 entries, 11/12 of the way at the death.
     let near_white = s256(237, 240, 255);
     let before = s256(27, 69, 255);
     let death = twirls.colour(0.0);
-    assert!((0..4).all(|k| {
-        (death[k] - (before[k] + (near_white[k] - before[k]) * 11.0 / 12.0)).abs() < 1e-5
-    }));
-    assert_eq!(dots.colour(255.0), s256(5, 25, 127));
+    assert!(
+        (0..4).all(|k| death[k] == byte(before[k] + (near_white[k] - before[k]) * (11.0 / 12.0)))
+    );
+    assert_eq!(dots.colour(255.0), s256(5, 25, 127).map(byte));
     assert_eq!(twirls.texture(), "PARTICLE_TWIRL02");
     for _ in 0..50 {
         twirls.update(0.01, &mut dice);
@@ -1923,8 +1923,11 @@ fn the_blast_spreads_its_ring_at_its_reach_in_its_blue() {
     let mut dice = Rng::of(12, 0x9, 5);
     let burst = blast_sparks(&mut dice);
     assert_eq!(burst.particles.len(), 150);
-    assert_eq!(burst.ramp.at(155.0), [0.820, 0.820, 0.996, 1.0]);
-    assert_eq!(ring_sparks(&mut dice).ramp.at(156.0)[0], 254.0 / 255.0);
+    assert_eq!(burst.ramp.at(155.0), [0.820, 0.820, 0.996, 1.0].map(byte));
+    assert_eq!(
+        ring_sparks(&mut dice).ramp.at(156.0)[0],
+        byte(254.0 / 255.0)
+    );
 }
 
 #[test]
@@ -2142,11 +2145,11 @@ fn a_lost_soul_trails_green_dots_from_its_wobble_and_beats_its_glow() {
             .iter()
             .any(|p| p.place[0] < at[0] - 50.0)
     );
-    assert_eq!(LostSoul::new(1.0).ramp().at(255.0)[1], 255.0 / 256.0);
+    assert_eq!(LostSoul::new(1.0).ramp().at(255.0)[1], byte(255.0 / 256.0));
     // A dryad ghost's dots are blue, its seconds endless.
     let ghost = LostSoul::dryad_ghost();
-    assert_eq!(ghost.ramp().at(255.0)[2], 255.0 / 256.0);
-    assert_eq!(ghost.ramp().at(255.0)[1], 60.0 / 256.0);
+    assert_eq!(ghost.ramp().at(255.0)[2], byte(255.0 / 256.0));
+    assert_eq!(ghost.ramp().at(255.0)[1], byte(60.0 / 256.0));
     for _ in 0..70 {
         soul.update(0.025, (at, at), &mut dice);
     }
@@ -2254,7 +2257,7 @@ fn a_summonings_six_objects_draw_a_burning_pentagram_in_its_circle() {
     assert!(circle.ramp().at(0.0)[..3].iter().all(|c| *c < 0.01));
     assert_eq!(
         DemonSummon::new(10).ramp().at(250.0)[..3],
-        [150.0 / 256.0, 100.0 / 256.0, 100.0 / 256.0]
+        [150.0 / 256.0, 100.0 / 256.0, 100.0 / 256.0].map(byte)
     );
 }
 
@@ -2677,8 +2680,14 @@ fn the_glyphs_fire_glows_faintly_about_its_turning_sign() {
     );
     let ramp = GlyphFire::ramp();
     assert_eq!(ramp.at(255.0), [0.0; 4]);
-    assert_eq!(ramp.at(215.0), [0.125, 0.011_718_75, 0.001_953_125, 0.0]);
-    assert_eq!(ramp.at(55.0), [0.125, 0.042_968_75, 0.003_906_25, 0.0]);
+    assert_eq!(
+        ramp.at(215.0),
+        [0.125, 0.011_718_75, 0.001_953_125, 0.0].map(byte)
+    );
+    assert_eq!(
+        ramp.at(55.0),
+        [0.125, 0.042_968_75, 0.003_906_25, 0.0].map(byte)
+    );
 }
 
 #[test]
@@ -3090,8 +3099,8 @@ fn a_fire_spirals_flame_burns_wide_and_orange_to_its_end() {
     assert!(!last.particles.is_empty());
     last.update(0.02, &circle.layers);
     assert!(last.particles.is_empty());
-    // Born transparent, its orange whole 32 entries on and to its death.
-    let orange = [1.0, 0.7, 0.5, 1.0];
+    // Born transparent, its orange (255, 178, 127) whole 32 entries on and to its death.
+    let orange = [1.0, 178.0 / 255.0, 127.0 / 255.0, 1.0];
     assert_eq!(circle.ramps[0].at(255.0)[3], 0.0);
     assert_eq!(circle.ramps[0].at(223.0), orange);
     assert_eq!(circle.ramps[0].at(0.0), orange);
@@ -3141,7 +3150,7 @@ fn a_meteor_falls_from_aside_bursts_and_leaves_its_crater_to_fade() {
     let [fire, smoke] = Meteor::ramps();
     assert_eq!(
         fire.at(255.0),
-        [86.0 / 256.0, 86.0 / 256.0, 86.0 / 256.0, 255.0 / 256.0]
+        [86.0 / 256.0, 86.0 / 256.0, 86.0 / 256.0, 255.0 / 256.0].map(byte)
     );
     assert!(smoke.at(0.0).iter().all(|c| *c < 0.01));
 }
@@ -3216,7 +3225,7 @@ fn the_gust_circles_rises_and_goes_in_the_grounds_colour() {
 fn the_battle_fog_puffs_for_its_seconds_and_lives_out() {
     let fog = battle_fog(0);
     assert_eq!(fog.ramps[0].at(255.0)[3], 0.0);
-    assert_eq!(battle_fog(1).ramps[0].at(255.0)[0], 193.0 / 256.0);
+    assert_eq!(battle_fog(1).ramps[0].at(255.0)[0], byte(193.0 / 256.0));
     let mut dice = Rng::of(16, 0x364, 4);
     let mut puffs = System::new(fog.count);
     for _ in 0..400 {
@@ -3558,7 +3567,7 @@ fn a_scripts_smoke_puffs_rise_ever_faster_tinted_and_are_gone_in_1_275_seconds()
     // The variant 10 in a grey: 25 about the place, of the colour's bytes over 256, tinted.
     let smoke = generic_smoke(0xFF80_8080, &mut dice);
     assert_eq!(smoke.particles.len(), 25);
-    assert_eq!(smoke.ramp.at(255.0), [0.5, 0.5, 0.5, 0.996]);
+    assert_eq!(smoke.ramp.at(255.0), [0.5, 0.5, 0.5, 0.996].map(byte));
     assert!(smoke.ramp.at(0.0)[3] < 0.01);
     assert!(smoke.tinted && smoke.light == 0.0 && smoke.blend == Blend::Over);
     for particle in &smoke.particles {
@@ -3651,6 +3660,11 @@ fn a_mouse_events_sparks_rise_as_high_as_25_at_half_the_value() {
     }
 }
 
+/// A channel as a ramp keeps it: its byte, `v·255` truncated, over 255.
+fn byte(v: f32) -> f32 {
+    (v * 255.0).trunc() / 255.0
+}
+
 #[test]
 fn a_ramp_runs_from_its_birth_to_its_death() {
     let ramp = flame_ramp();
@@ -3660,6 +3674,15 @@ fn a_ramp_runs_from_its_birth_to_its_death() {
     assert!(close(ramp.at(255.0 - 22.0)[3], 1.0));
     assert!(ramp.at(255.0 - 21.0)[3] < 1.0);
     assert!(ramp.at(0.0).iter().all(|c| *c < 0.01));
+    // Each channel kept as its byte, `v·255` truncated: black to white over 256 entries, the
+    // entry `255 − s` at `s/256` of the way, its byte `⌊255·s/256⌋`.
+    let grey = Ramp::new([0.0; 4], &[([1.0; 4], 256)]);
+    for s in 0..=255_u16 {
+        let byte = (255 * u32::from(s)) / 256;
+        #[expect(clippy::cast_precision_loss, reason = "a byte")]
+        let whole = byte as f32 / 255.0;
+        assert_eq!(grey.at(f32::from(255 - s)), [whole; 4], "{s}");
+    }
 }
 
 #[test]
@@ -3703,7 +3726,7 @@ fn a_vanishing_corpses_dust_leaves_its_points_and_fades() {
             .zip(&points)
             .all(|(p, &at)| p.place == at && p.frame < 4)
     );
-    assert!((burst.ramp.at(255.0)[3] - 0.5).abs() < 1e-3);
+    assert_eq!(burst.ramp.at(255.0)[3], byte(0.5));
     assert!(
         body_end(BodyEnd::Dust, &[], [0.0; 3], &mut dice)
             .particles
@@ -3733,7 +3756,7 @@ fn the_bodies_ends_burst_by_their_variants() {
         (sparks.texture, sparks.blend),
         ("PARTICLE_SPARK06", Blend::Whole)
     );
-    assert_eq!(sparks.ramp.at(255.0), [0.8, 0.9, 1.0, 1.0]);
+    assert_eq!(sparks.ramp.at(255.0), [0.8, 0.9, 1.0, 1.0].map(byte));
     assert!(
         sparks
             .particles
@@ -3757,7 +3780,7 @@ fn the_bodies_ends_burst_by_their_variants() {
     );
     let stone = body_end(BodyEnd::Stone, &points, wind, &mut dice);
     assert_eq!(stone.layer.wind, wind);
-    assert!((stone.ramp.at(255.0)[1] - 0.684).abs() < 1e-3);
+    assert!((stone.ramp.at(255.0)[1] - byte(0.684)).abs() < 1e-3);
     assert!(
         stone
             .particles
@@ -3910,11 +3933,15 @@ fn the_smoke_classs_fires_and_smokes_are_its_variants_table() {
         let ramp = &smoke.ramps[0].0;
         if variant <= 3 {
             assert!(close(ramp[255], grey(224.0, 1.0)));
-            assert!(close(ramp[0], grey(224.0, 1.0 / 256.0)), "{:?}", ramp[0]);
+            assert!(
+                close(ramp[0], grey(224.0, byte(1.0 / 256.0))),
+                "{:?}",
+                ramp[0]
+            );
         } else {
             let alpha = if variant == 8 { 0.77 } else { 1.0 };
             assert!(close(ramp[255], grey(60.0, 1.0)));
-            assert!(close(ramp[145], grey(33.0, alpha)), "{variant}");
+            assert!(close(ramp[145], grey(33.0, byte(alpha))), "{variant}");
         }
     }
     // The fire smokes 4 to 6 and the fires 11 and 12, a flame and a smoke: their lives and
@@ -4009,14 +4036,14 @@ fn the_smoke_classs_fires_and_smokes_are_its_variants_table() {
         if variant <= 6 {
             let alpha = [0.5, 0.77, 1.0][usize::from(variant - 4)];
             assert!(close(ramp[255], grey(60.0, 0.0)));
-            assert!(close(ramp[145], grey(33.0, alpha)), "{variant}");
-            assert!(close(ramp[0], grey(33.0 / 146.0, alpha / 146.0)));
+            assert!(close(ramp[145], grey(33.0, byte(alpha))), "{variant}");
+            assert!(close(ramp[0], grey(33.0 / 146.0, alpha / 146.0).map(byte)));
         } else {
             assert!(close(ramp[255], grey(159.0, 0.0)));
             assert!(close(ramp[145], grey(133.0, 80.0 / 255.0)));
             assert!(close(
                 ramp[0],
-                grey(133.0 - 33.0 * 145.0 / 146.0, 80.0 / 255.0 / 146.0)
+                grey(133.0 - 33.0 * 145.0 / 146.0, 80.0 / 255.0 / 146.0).map(byte)
             ));
         }
     }
@@ -4105,7 +4132,7 @@ fn a_blood_fountain_spurts_five_seconds_then_dries_up() {
     let mut fountain = BloodFountain::new(0);
     assert_eq!(
         fountain.ramp.at(255.0),
-        [255.0 / 256.0, 12.0 / 256.0, 0.0, 1.0]
+        [255.0 / 256.0, 12.0 / 256.0, 0.0, 1.0].map(byte)
     );
     let place = ([0.0, 0.0, 50.0], [0.0, 0.0, 50.0]);
     for _ in 0..50 {
@@ -4142,9 +4169,12 @@ fn a_death_spurts_in_one_case_of_ten_and_a_marked_one_in_three() {
 fn a_blood_fountain_bleeds_the_colour_of_its_set() {
     assert_eq!(
         BloodFountain::blood(1).at(255.0)[..2],
-        [12.0 / 256.0, 255.0 / 256.0]
+        [12.0 / 256.0, 255.0 / 256.0].map(byte)
     );
-    assert_eq!(BloodFountain::blood(2).at(255.0)[..2], [12.0 / 256.0; 2]);
+    assert_eq!(
+        BloodFountain::blood(2).at(255.0)[..2],
+        [byte(12.0 / 256.0); 2]
+    );
     // Its death one entry short of its last key, transparent black.
     assert!(BloodFountain::blood(0).at(0.0).iter().all(|c| *c < 0.01));
     let mut dice = Rng::of(1, 2, 3);
@@ -4199,7 +4229,7 @@ fn a_fire_on_the_ground_burns_two_seconds_and_dies_down() {
     }
     assert!(fire.done());
     assert_eq!(GroundFire::ramp().at(255.0), [0.0; 4]);
-    assert_eq!(GroundFire::ramp().at(128.0)[0], 200.0 / 256.0);
+    assert_eq!(GroundFire::ramp().at(128.0)[0], byte(200.0 / 256.0));
 }
 
 #[test]
@@ -4477,7 +4507,10 @@ fn a_raised_creatures_ring_turns_once_and_its_lines_stand_and_fade() {
     assert!(ring.done());
     let ramp = Reanimate::ramp();
     assert_eq!(ramp.at(255.0)[3], 0.0);
-    assert_eq!(ramp.at(200.0), [100.0 / 256.0, 100.0 / 256.0, 1.0, 1.0]);
+    assert_eq!(
+        ramp.at(200.0),
+        [100.0 / 256.0, 100.0 / 256.0, 1.0, 1.0].map(byte)
+    );
 }
 
 #[test]
@@ -5052,7 +5085,10 @@ fn a_confusions_helix_climbs_fading_in_and_out_and_its_spinner_rises() {
             .iter()
             .all(|p| p.frame < 4 && p.place[2] >= 0.0)
     );
-    assert_eq!(GroundPoison::ramp().at(255.0), [0.5, 1.0, 0.5, 1.0]);
+    assert_eq!(
+        GroundPoison::ramp().at(255.0),
+        [0.5, 1.0, 0.5, 1.0].map(byte)
+    );
 }
 
 #[test]
@@ -5083,7 +5119,7 @@ fn a_homing_fire_trails_its_flames_and_bursts_into_a_ball() {
     let mut guard = HomingFlames::new(HomingKind::Guard);
     guard.update(0.1, ([0.0; 3], [0.0; 3]), &mut dice);
     assert!(guard.system.particles.iter().all(|p| p.size < 8.0));
-    assert_eq!(HomingFlames::ramp().at(250.0)[3], 0.352);
+    assert_eq!(HomingFlames::ramp().at(250.0)[3], byte(0.352));
     // The renderer's wind carries its rising flames against it, before its burst and after.
     let mean_x = |wind: [f32; 3], burst: bool| {
         let mut dice = Rng::of(5, 5, 910);
@@ -5180,7 +5216,7 @@ fn a_whirlwind_leaves_its_dust_and_a_fire_bolt_carries_its_smoke() {
         smoke.update(1.0 / 60.0, ([0.0; 3], [0.0; 3]), &mut dice);
     }
     assert!(smoke.done());
-    assert_eq!(BoltTrail::ramp().at(255.0)[3], 0.781);
+    assert_eq!(BoltTrail::ramp().at(255.0)[3], byte(0.781));
     // Each last puff turned, placed and flying off at random.
     let lasts: Vec<_> = (0..20)
         .filter_map(|_| {
@@ -5317,8 +5353,8 @@ fn a_soulcatcher_twirls_over_its_bone_and_swells_at_a_soul() {
     catcher.update(0.5, [0.0, 0.0, 100.0], &mut dice);
     assert_eq!(catcher.pulse, 13.5);
     let [gold, black] = Soulcatcher::ramps();
-    assert_eq!(gold.at(127.0)[3], 0.25);
-    assert_eq!(black.at(127.0)[3], 0.996);
+    assert_eq!(gold.at(127.0)[3], byte(0.25));
+    assert_eq!(black.at(127.0)[3], byte(0.996));
 }
 
 #[test]
@@ -5633,9 +5669,9 @@ fn the_dwarves_magic_twinkles_and_rises() {
             .iter()
             .all(|p| p.place[2] >= 95.0 && p.place[2] < 145.0)
     );
-    assert_eq!(yellow.ramp().at(127.0), [1.0, 1.0, 0.6, 1.0]);
+    assert_eq!(yellow.ramp().at(127.0), [1.0, 1.0, 0.6, 1.0].map(byte));
     let blue = DwarfMagic::new(2);
-    assert_eq!(blue.ramp().at(127.0), [0.7, 0.7, 1.0, 1.0]);
+    assert_eq!(blue.ramp().at(127.0), [0.7, 0.7, 1.0, 1.0].map(byte));
     assert_eq!((dwarf_magic_light(1), dwarf_magic_light(2)), (350.0, 400.0));
 }
 
@@ -5713,7 +5749,7 @@ fn the_vampiress_change_ring_splits_and_fades() {
     assert_eq!(system.particles.len(), 50);
     system.update(0.3, &[ring.layer]);
     assert!(system.particles.is_empty());
-    assert_eq!(ring.ramp.at(255.0), [1.0, 0.5, 0.5, 1.0]);
+    assert_eq!(ring.ramp.at(255.0), [1.0, 0.5, 0.5, 1.0].map(byte));
 }
 
 #[test]
@@ -6560,7 +6596,10 @@ fn the_skulls_curse_drops_blood_for_5_s_and_splashes_beside_it() {
     assert!(splashes.iter().all(|&(_, angle)| angle == 0.0));
     // The drops fall, grow and darken to nothing.
     let ramp = SkullCurse::ramp();
-    assert_eq!(ramp.at(255.0), [0.996_093_75, 0.046_875, 0.0, 1.0]);
+    assert_eq!(
+        ramp.at(255.0),
+        [0.996_093_75, 0.046_875, 0.0, 1.0].map(byte)
+    );
     assert!(ramp.at(0.0)[3] < 0.01);
     assert!(curse.block().buoyancy.value > 0.0 && curse.layer().size > 0.0);
 }

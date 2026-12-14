@@ -66,7 +66,7 @@ pub const FIRE_CIRCLE_LIVES: f32 = 255.0 / FIRE_CIRCLE_FADES;
 /// death, added by its alpha (`0x761B00`'s flags `0x89`), of `PARTICLE_FIRE02`, a creature's
 /// `PARTICLE_FIRE09` (`+0xA9`; [`FIRE_SKIN_TEXTURES`]). Its light is 300.
 pub fn fire_circle(hero: bool) -> Fire {
-    let orange = |alpha: f32| [1.0, 0.7, 0.5, alpha];
+    let orange = |alpha: f32| [1.0, SPIRAL_GREEN, SPIRAL_BLUE, alpha];
     Fire {
         texture: FIRE_SKIN_TEXTURES[usize::from(!hero)],
         layers: vec![Layer {
@@ -92,6 +92,11 @@ pub fn fire_circle(hero: bool) -> Fire {
     }
 }
 
+/// The green and blue of the fire spiral's and the hero's purgatory's orange, the bytes 178 and 127
+/// over 255 (the spiral's constructor `0x775930`, the purgatory's start `0x776860`).
+const SPIRAL_GREEN: f32 = 178.0 / 255.0;
+const SPIRAL_BLUE: f32 = 127.0 / 255.0;
+
 /// The fire spiral's flame's particles at most (`0x5A0C50`'s count for the type 790).
 const FIRE_CIRCLE_COUNT: usize = 100;
 
@@ -104,7 +109,7 @@ const FIRE_CIRCLE_COUNT: usize = 100;
 pub fn hellfire(hero: bool) -> Fire {
     let colour = |alpha: f32| {
         if hero {
-            [1.0, 0.7, 0.5, alpha]
+            [1.0, SPIRAL_GREEN, SPIRAL_BLUE, alpha]
         } else {
             [1.0, 1.0, 1.0, alpha]
         }

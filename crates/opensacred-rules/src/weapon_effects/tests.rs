@@ -54,8 +54,12 @@ fn a_weapons_glow_sheds_sparks_of_its_style_and_pulses() {
     // White at its birth, then its style's colour, darker, then nothing.
     let red = WeaponGlow::ramp(1);
     assert_eq!(red.at(255.0), [1.0; 4]);
-    assert_eq!(red.at(247.0), [0.5, 0.2, 0.2, 1.0]);
-    assert_eq!(red.at(55.0), [0.3, 0.1, 0.1, 0.8]);
+    // Each channel kept as its byte, `v·255` truncated.
+    fn byte<const N: usize>(c: [f32; N]) -> [f32; N] {
+        c.map(|v| (v * 255.0).trunc() / 255.0)
+    }
+    assert_eq!(red.at(247.0), byte([0.5, 0.2, 0.2, 1.0]));
+    assert_eq!(red.at(55.0), byte([0.3, 0.1, 0.1, 0.8]));
     assert!(red.at(0.0)[3] < 0.02);
     for (style, bright) in [
         (2, [0.2, 0.5, 0.2]),
@@ -63,10 +67,10 @@ fn a_weapons_glow_sheds_sparks_of_its_style_and_pulses() {
         (4, [0.2, 0.2, 0.5]),
         (5, [0.4, 0.2, 0.5]),
     ] {
-        assert_eq!(WeaponGlow::ramp(style).at(247.0)[..3], bright);
+        assert_eq!(WeaponGlow::ramp(style).at(247.0)[..3], byte(bright));
     }
-    assert_eq!(WeaponGlow::ramp(4).at(55.0), [0.1, 0.1, 0.3, 0.8]);
-    assert_eq!(WeaponGlow::ramp(5).at(55.0), [0.3, 0.2, 0.3, 0.8]);
+    assert_eq!(WeaponGlow::ramp(4).at(55.0), byte([0.1, 0.1, 0.3, 0.8]));
+    assert_eq!(WeaponGlow::ramp(5).at(55.0), byte([0.3, 0.2, 0.3, 0.8]));
 }
 
 #[test]
