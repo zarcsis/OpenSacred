@@ -4,8 +4,8 @@
 //! by the real clock, on through a pause (`0x723550`): for its first π/3 s it glows, its glyphs
 //! drawn again 64 times about it in a crimson of `sin(3·age)` added to the frame; from π/6 s it
 //! shows plain in `ARGBInfoText`'s colour of the balance, its alpha 1; past `CHAT_DELAY`, 8 s, it
-//! fades over a second and goes (`0x723020`). The lines hide while the world map shows, their
-//! clocks running on.
+//! fades over a second and goes (`0x723020`). The lines hide while the world map, the saves'
+//! window or the options show, their clocks running on.
 
 use std::f32::consts::{FRAC_PI_3, FRAC_PI_6};
 
@@ -227,7 +227,11 @@ fn add(
 
 /// Runs each line on by the real clock (`0x723550`): its glow's colour by its age, its plain text
 /// from π/6 s, its alpha falling after [`HOLDS`] s, and it goes at 0; the lines hide while the
-/// world map shows.
+/// world map (`+0x94`), the saves' window (`+0xAC`) or the options (`+0xBC`) show.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources one by one"
+)]
 fn run(
     mut commands: Commands,
     real: Res<Time<Real>>,
@@ -235,10 +239,14 @@ fn run(
     mut columns: Query<&mut Visibility, (With<Lines>, Without<ImageNode>)>,
     mut nodes: Query<(&mut Visibility, Option<&mut ImageNode>), Without<Lines>>,
     mut materials: ResMut<Assets<Glow>>,
-    map: Option<Res<crate::world_map::Map>>,
+    (map, listing, draft): (
+        Option<Res<crate::world_map::Map>>,
+        Option<Res<crate::saves_window::Listing>>,
+        Option<Res<crate::options::Draft>>,
+    ),
 ) {
     let dt = real.delta_secs();
-    let hidden = map.is_some_and(|map| map.shown);
+    let hidden = map.is_some_and(|map| map.shown) || listing.is_some() || draft.is_some();
     for mut visibility in &mut columns {
         visibility.set_if_neq(if hidden {
             Visibility::Hidden
@@ -314,5 +322,31 @@ mod tests {
         // The plain line from the glow's height on.
         assert!(!plain(0.5) && plain(0.53));
         assert_eq!(HOLDS, 8.0);
+    }
+
+    #[test]
+    fn the_lines_hide_under_the_world_map_the_saves_window_and_the_options() {
+        // docs/re/interface.md, "The info lines (`cUI_TextLines`)": hidden while the world map,
+        // the saves' or the options' window shows.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Time<Real>>();
+        world.init_resource::<Assets<Glow>>();
+        let column = world.spawn((Lines, Visibility::Inherited)).id();
+        let hidden = |world: &mut World| {
+            world.run_system_once(run).unwrap();
+            world.get::<Visibility>(column) == Some(&Visibility::Hidden)
+        };
+        assert!(!hidden(&mut world));
+        world.insert_resource(crate::saves_window::Listing::empty());
+        assert!(hidden(&mut world));
+        world.remove_resource::<crate::saves_window::Listing>();
+        assert!(!hidden(&mut world));
+        world.insert_resource(crate::options::Draft::of(
+            crate::settings::Settings::default(),
+        ));
+        assert!(hidden(&mut world));
+        world.remove_resource::<crate::options::Draft>();
+        assert!(!hidden(&mut world));
     }
 }

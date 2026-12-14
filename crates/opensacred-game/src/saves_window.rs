@@ -233,6 +233,20 @@ fn caret_shows(time: &Time<Real>) -> bool {
 }
 
 impl Listing {
+    /// A listing of no saves, for the tests of what the window hides.
+    #[cfg(test)]
+    pub(crate) fn empty() -> Self {
+        Self {
+            mode: Mode::Load,
+            quick: None,
+            saves: Vec::new(),
+            place: 0,
+            selected: 0,
+            pattern: String::new(),
+            typed: None,
+        }
+    }
+
     /// The first of the list's saves shown: the place, held at most at the last three for loading
     /// and the last two in a game, whose list ends with an empty row (`0x71C2B0`).
     fn first(&self) -> usize {
