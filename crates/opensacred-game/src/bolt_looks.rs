@@ -78,7 +78,7 @@ pub fn spawn(commands: &mut Commands, bolt: Entity, kind: Kind, direction: Vec2,
 }
 
 /// A look: its bolt while it flies, its direction, whether a hero shot it, its clock, its place
-/// in the world and the place before, what its system holds, the creature it follows after a
+/// in the world, what its system holds, the creature it follows after a
 /// hit, the meshes of its parts, and its light's entity and radius, where it has one.
 #[derive(Component)]
 struct Look {
@@ -87,7 +87,6 @@ struct Look {
     hero: bool,
     clock: f32,
     place: Vec3,
-    before: Option<Vec3>,
     system: System,
     follows: Option<Entity>,
     parts: Vec<Handle<Mesh>>,
@@ -233,7 +232,6 @@ fn make(
             hero: unmade.hero,
             clock: 0.0,
             place,
-            before: None,
             system,
             follows: None,
             parts: handles,
@@ -314,7 +312,6 @@ fn run(
             look.place = at.translation;
             if *shown == Visibility::Hidden {
                 *visibility = Visibility::Hidden;
-                look.before = None;
                 if let Some((lamp, _)) = look.light {
                     commands.entity(lamp).remove::<daynight::Light>();
                 }
@@ -333,7 +330,6 @@ fn run(
             commands.entity(lamp).insert(daynight::Light(radius));
         }
         look.clock += dt;
-        look.before = Some(look.place);
         let mut quads: Vec<Quads> = look.parts.iter().map(|_| Quads::default()).collect();
         let done = match &mut look.system {
             System::Railgun => {
