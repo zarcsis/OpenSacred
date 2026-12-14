@@ -361,6 +361,10 @@ pub struct Body {
     /// Whether a stop ([`Self::halt`]) waits for its stance to play as the stop's, of
     /// [`STOP_LOOPS`] ([`run`]).
     halted: bool,
+    /// Whether it was put where it stands rather than stepping there, a teleport's or a move into
+    /// another building, layer or floor, its next step then tested ([`run`]; the walker's flag
+    /// `+0x14` `0x40000000`, docs/re/movement.md, "The first step after a placement").
+    just_placed: bool,
     /// How many times it was put somewhere rather than walked there ([`Self::teleport`]), which
     /// tells a step from a placement.
     placed: u32,
@@ -403,6 +407,7 @@ impl Body {
             backwards: false,
             reversed: false,
             halted: false,
+            just_placed: false,
             placed: 0,
         }
     }
@@ -527,6 +532,7 @@ impl Body {
         self.landing = None;
         self.pinned = None;
         self.backwards = false;
+        self.just_placed = true;
         self.placed = self.placed.wrapping_add(1);
     }
 
@@ -1091,6 +1097,7 @@ pub fn spawn(
             backwards: false,
             reversed: false,
             halted: false,
+            just_placed: false,
             placed: 0,
         },
         models::Ordered::default(),
@@ -1491,7 +1498,11 @@ pub fn run(
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
     speed: Res<GameSpeed>,
     tramplers: Query<(), With<crate::trample::Trampling>>,
-    (mut commands, doors): (Commands, Res<crate::doors::ClosedDoors>),
+    (mut commands, doors, live): (
+        Commands,
+        Res<crate::doors::ClosedDoors>,
+        Option<NonSend<crate::scripts::Live>>,
+    ),
 ) {
     for (
         me,
@@ -1591,7 +1602,10 @@ pub fn run(
                 if body.level.is_none() && !heights.walkable(cell) && body.landing.is_none() {
                     body.level = heights.lifted_onto(cell);
                 }
+                // Taken in or out by an entrance or an exit, it was put there (`0x5FCCB0`).
+                let lifted = body.level;
                 body.level = heights.transition(cell, body.level);
+                body.just_placed |= body.level != lifted;
             }
             if !heights.on_stairs(cell, body.level) {
                 body.climbed = false;
@@ -1608,6 +1622,7 @@ pub fn run(
                 transform.translation = here;
                 body.level = level;
                 body.climbed = true;
+                body.just_placed = true;
                 if sent_to_stair(body.target, cell) {
                     body.target = None;
                 }
@@ -1624,6 +1639,8 @@ pub fn run(
                     body.target = Some(Vec3::new(point.x, here.y, point.y));
                     body.onto = None;
                     body.course = None;
+                    // Its step out is the landing's own, which no first step's test refuses.
+                    body.just_placed = false;
                 }
             }
             let level = body.level;
@@ -1782,6 +1799,7 @@ pub fn run(
                 }
                 let ((from, toward), reachable) = match step {
                     Some(paths::Step::Through((next, ..))) => {
+                        body.just_placed |= next != body.level;
                         body.level = next;
                         ((here.xz(), here), true)
                     }
@@ -1831,6 +1849,12 @@ pub fn run(
                             body.course = plan(here, body.course.take());
                             moving = body.moving;
                         }
+                    } else if std::mem::take(&mut body.just_placed)
+                        && first_step_refused(&heights, live.as_deref(), into, body.level)
+                    {
+                        // Its first step after a placement onto such a cell is refused, and it
+                        // stops (`0x593CE0`, `0x54E6D0(1, 0)`).
+                        body.halt();
                     } else {
                         // On its level's heights: a bridge's deck, a building's floor.
                         if let Some(y) = heights.standing(position.x, position.z, body.level) {
@@ -1897,6 +1921,20 @@ pub fn run(
         body.moving = moving;
         body.reversed = reversed;
     }
+}
+
+/// Whether the hero's first step after a placement onto `cell` on `level` is refused
+/// (`0x593CE0`; docs/re/movement.md, "The first step after a placement"): onto a cell of a
+/// building's mass or a wall, a teleport or the stairs ([`Heights::refuses_placed`]), or one of a
+/// base trigger with functions ([`crate::scripts::Live::keyed`]), which then runs nothing.
+fn first_step_refused(
+    heights: &Heights,
+    live: Option<&crate::scripts::Live>,
+    cell: (i32, i32),
+    level: Level,
+) -> bool {
+    let layer = heights.floor(level).map_or(0, |(_, floor)| floor);
+    heights.refuses_placed(cell, level) || live.is_some_and(|live| live.keyed(cell, layer))
 }
 
 /// Plays the hero's looping clip `node` at `speed`, unless it plays already (`playing`): for
@@ -2494,6 +2532,7 @@ mod tests {
                 backwards: false,
                 reversed: false,
                 halted: false,
+                just_placed: false,
                 placed: 0,
             },
         ));
@@ -2509,6 +2548,20 @@ mod tests {
         assert!(ready_once_spawned(false, true));
         // One that animates waits for its player to play the idle clip.
         assert!(!ready_once_spawned(true, true));
+    }
+
+    #[test]
+    fn a_first_step_after_a_placement_is_refused_onto_a_wall_or_a_triggers_cell() {
+        // docs/re/movement.md, "The first step after a placement": onto a cell of the tests'
+        // house's mass it is refused, onto the grass not; with no scripts, no trigger refuses it.
+        let heights = Heights::house();
+        assert!(first_step_refused(&heights, None, (5, 5), None));
+        assert!(!first_step_refused(&heights, None, (2, 2), None));
+        assert!(!first_step_refused(&heights, None, (5, 5), Some((0, 0, 1))));
+        // A teleport marks it, its first step then tested.
+        let mut body = Body::standing();
+        body.teleport(&mut Transform::default(), Vec3::ZERO);
+        assert!(body.just_placed);
     }
 
     #[test]

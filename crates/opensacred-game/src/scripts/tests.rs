@@ -1628,6 +1628,12 @@ fn the_hero_on_a_base_trigger_runs_its_functions_and_is_teleported() {
     // A trigger taken out runs nothing, and a cell of none neither.
     assert!(live.step_on((4083, 83), 0).teleports.is_empty());
     assert!(live.step_on((3048, 2893), 0).teleports.is_empty());
+    // The triggers of functions are keyed, whether their quests are set up or not, to refuse a
+    // first step after a placement (docs/re/movement.md, "The first step after a placement").
+    assert!(live.keyed((3047, 2893), 1));
+    assert!(live.keyed((3205, 2910), 0));
+    assert!(!live.keyed((4083, 83), 0));
+    assert!(!live.keyed((3048, 2893), 0));
     // Two places under one corner's tag, its box from one to the other (#2588).
     for cell in [(4824, 387), (4825, 387)] {
         assert_eq!(

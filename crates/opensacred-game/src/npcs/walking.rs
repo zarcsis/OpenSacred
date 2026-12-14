@@ -535,6 +535,9 @@ pub fn walk(
             }
             continue;
         }
+        // Not followed (#5256): a creature's first step after a placement (a teleport,
+        // `CreateNPC`, a move into another building or layer) onto a cell of a wall, a teleport
+        // or the stairs is refused and the creature stopped (`0x593DC9`).
         // On its level's heights: a bridge's deck, a building's floor.
         if let Some(y) = heights.standing(position.x, position.z, walk.level) {
             position.y = y;
