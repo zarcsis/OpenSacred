@@ -63,7 +63,9 @@ pub(super) const METEOR_SOUNDS: [u32; 2] = [2025, 2024];
 /// size (`0x5ACDC6`); it sounds as it starts to fall ([`METEOR_SOUNDS`]), and strikes none where
 /// its caster is gone from the world as it lands ([`fight::caster_here`]), as the original's
 /// first gathering of its targets, the first that heeds its caster, ends its system
-/// (`0x5AB508`; docs/re/effects.md, "Its landing's frames").
+/// (`0x5AB508`; docs/re/effects.md, "Its landing's frames"). It strikes once at any frame rate,
+/// where the original's strikes again at a world's tick that falls between its landing's frame
+/// and the next (docs/decisions/arts.md, "Meteor strikes each foe in its reach once").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
