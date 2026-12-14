@@ -2308,11 +2308,7 @@ fn pursue(
                         ward: false,
                         object: false,
                     });
-                    world.write_message(crate::hit_sparks::Spark {
-                        art: PASS_SPARKS,
-                        by: aimed,
-                        on: aimed,
-                    });
+                    world.write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
                 });
                 commands
                     .entity(entity)
@@ -2339,11 +2335,8 @@ fn pursue(
                     // The 842's sparks at its target after each pass's strike, whatever the
                     // terror, their light there (`0x4E28A4`–`0x4E2948`, [`PASS_SPARKS`], #4104).
                     commands.queue(move |world: &mut World| {
-                        world.write_message(crate::hit_sparks::Spark {
-                            art: PASS_SPARKS,
-                            by: aimed,
-                            on: aimed,
-                        });
+                        world
+                            .write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
                     });
                     hits.write(crate::fight::Hit {
                         attacker: entity,
@@ -2763,11 +2756,7 @@ fn pursue(
                         }));
                 }
                 commands.queue(move |world: &mut World| {
-                    world.write_message(crate::hit_sparks::Spark {
-                        art: PASS_SPARKS,
-                        by: aimed,
-                        on: aimed,
-                    });
+                    world.write_message(crate::hit_sparks::Spark::at_struck(PASS_SPARKS, aimed));
                 });
                 commands.entity(entity).remove::<Walk>();
             }

@@ -373,12 +373,8 @@ fn fly(
                 ward: false,
                 object: false,
             });
-            // The object 864 at it (`0x44E570`).
-            sparks.write(crate::hit_sparks::Spark {
-                art: HURLED,
-                by: flight.thrower,
-                on: target,
-            });
+            // The object 864 made at it, its light there (`0x44E56A`).
+            sparks.write(crate::hit_sparks::Spark::at_struck(HURLED, target));
         }
         if struck.is_none() && share < 1.0 {
             continue;
