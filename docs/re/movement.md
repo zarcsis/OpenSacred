@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-18.
 The cell record is in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/levels`, `npcs/states`, `npcs/walking`, `paths`, `pick`, `saves`, `scripts`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/levels`, `npcs/states`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `saves`, `scripts`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `ways`) (generated from the code's citations of this note).
 
 ## Which cells may be walked on
 
@@ -188,7 +188,16 @@ Its new place found, the walk tests the cells of the frame's step before the wal
   - where the step's cell (`0x634C50`) has the low nibble of `+0x1F` 1, 3 or 5 to 8 (`0x593DC9`): a building's mass or a wall (1), a teleport (3), the stairs (5 to 8; docs/02 §5.2), whatever the walker;
   - where the walker is the local hero, or a horse (`0x4266F0`) whose rider (`+0x1EC`) he is, and the step's cell has a base trigger (`0x6230C0`, in the walker's sector before the step, `+0x18`, on its layer `+0x24`) whose name is a key of the map of the triggers' functions (`0xAB44AC`, case aside: its root at `0x593EDC`, else `0x4C5DB0`; docs/re/netscript.md, "Base triggers").
   The trigger's test asks for the key alone: it runs nothing, asks no function whether it would run (its quest set up, `0x46BA90`), and looks for neither fallback, `OMO-1<name>` or `OMO`, that the trigger's run takes for a name without a key.
-  The flag marks a placement that was no step: every teleport sets it (`sdk_ENGINE_TP` at `0x54DE34`, the scripts' `Teleport` at `0x492267`, `CreateNPC` at `0x48319E`), and so does the object manager's put (`0x5FCCB0`) onto a cell that takes the walker into another building or layer (the low nibbles 3 and 5 to 10).
+  The flag marks a placement that was no step; these alone set it (**confirmed** by a byte scan of `Sacred.exe` for the `or`s of the bit and their stores to `+0x14`):
+  - the engine's teleport `sdk_ENGINE_TP` (`0x54D9D0`), after its put (`0x54DE34`);
+  - the scripts' `Teleport` (`0x492267`), and `CreateNPC` as it makes its creature (`0x48319E`);
+  - the object manager's put (`0x5FCCB0`) onto a cell that takes the walker into another building or layer: the low nibble 3 (`0x5FD99F`), the stairs 5 to 8 (`0x5FDDE6`), 9 into a building other than the one it stands in (`0x5FD2DA`, `0x5FD4C1`), 10 out of the one it stands in (`0x5FD617`).
+  The teleport spell's arrival (1, the event 8 that its departure 774 sends its caster; docs/re/effects.md, "The teleport") writes no flag of its own, and sets it only through those puts.
+  Its handler (`0x52F26D`), where the event's place is not the creature's own, takes the creature out of the world (`0x5FC8B0`) and puts it at that place and floor by `0x5FCCB0`, a second time where the first fails, and by `sdk_ENGINE_TP` at its cell only where both fail (`0x52F338`).
+  So an arrival on a cell of none of the put's nibbles leaves the flag as it was, for the hero and a creature alike: the handler asks nothing of the local hero, and a creature's teleport, by its own spell or a script's `Attack` of `ECS_TELEPORT`, comes of the same executor (`0x522742`) and its 774.
+  A creature of `+0x14` bit 2 whose slot 18 (`+0x1EC`) holds a horse (`0x4266F0`) or the type 1879 hands the event to it instead (`0x52F206`–`0x52F265`), which that handler puts so.
+  The changeling's change back (the effect 20's case of the effects' taker, `0x587F71`–`0x5880C6`) places nothing, and so sets no flag: the animal is the creature's own object at its own place (docs/re/arts.md, "The changed creature").
+  It makes the object 845 at the creature's place, makes its model anew (its virtual `+0x28`, `0x5559E0` with 0, which puts nothing), gives back its type (`+0x10`) and its flags word (`+0x1F4`) from the effect's values, and stops it (`0x54E6D0(1, 0)`).
   A step refused by the test of a closed cell above leaves the flag to the next step.
   The other caller of the test (`0x595F92`, a motion steered by `+0x389` and `+0x38D`, not read further) tries a refused step again in the same frame, a value at its `[ESP+0x14]` raised by 1.2 times each try until it reaches 6.28 (`0x595F9B`–`0x595FBE`), the flag already cleared at the second try.
 - So an NPC that steps into a closed cell along one axis stops there, and one at a diagonal step toward the lower x and y too, its corner's cell being the closed cell itself; at a diagonal step another way, or at a step of more than one cell, the corner's cell is the one before the last that passed along both axes, often its own or another it may enter, and it is put at that corner at each frame, held there with its walk going on, until its way is searched again ("Searching again" below) or another order comes.
@@ -528,4 +537,5 @@ So the original's hero enters that cave by a click on its mouth only from where 
 
 ## Open
 
+- Whether the teleport spell's destination, the last point that passes `0x636A60` and on which its caster may stand (`0x636DB0`, both by the cell's test `0x636C10`), can be a cell of the low nibbles 3 or 5 to 10, onto which its arrival's put sets the flag of the first step ("The walk's step into a closed cell").
 - Whether the sector files and the buildings' grids hold cells of the flag bit 2 and the nibble 1 or 2 that no trigger names, which the nibble then closes ("Which cells may be walked on").

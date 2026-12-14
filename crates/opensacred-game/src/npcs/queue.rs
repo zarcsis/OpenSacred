@@ -690,7 +690,8 @@ pub(super) fn take_steps(
                 if let Some(mut layered) = layered {
                     *layered = buildings::Layered::at(&heights, at.x, at.z, level);
                 }
-                commands.entity(entity).remove::<Walk>();
+                // Its next step tested (`0x492267`).
+                commands.entity(entity).remove::<Walk>().insert(JustPlaced);
                 true
             }
             // A one-off clip ordered or playing, the scripts' or an instrument's, makes it wait

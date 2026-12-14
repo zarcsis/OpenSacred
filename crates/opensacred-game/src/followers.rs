@@ -1013,7 +1013,7 @@ fn keep(
                 commands
                     .entity(entity)
                     .remove::<Walk>()
-                    .insert(PutAt { at, level });
+                    .insert((PutAt { at, level }, crate::npcs::JustPlaced));
             }
             if put.is_none() {
                 debug!("followers: {entity} finds no point near {of} to be put at");

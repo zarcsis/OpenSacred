@@ -1041,7 +1041,8 @@ pub(crate) fn script_records(
                 if let Some(mut layered) = layered {
                     *layered = buildings::Layered::at(&heights, at.x, at.z, level);
                 }
-                commands.entity(entity).remove::<Walk>();
+                // Its next step tested (`0x492267`).
+                commands.entity(entity).remove::<Walk>().insert(JustPlaced);
             }
         }
         // A teleport of one away from the world puts it there all the same, which its sector

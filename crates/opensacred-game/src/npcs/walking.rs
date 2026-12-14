@@ -5,7 +5,8 @@
 //! "NPCs sent by scripts walk the hero's way".
 //!
 //! A walking NPC changes layers as the hero does, onto a building's inside through its entrance and
-//! out at an exit (`buildings::Layered`).
+//! out at an exit (`buildings::Layered`); its first step after a placement is tested as the hero's
+//! ([`JustPlaced`]).
 
 use super::*;
 
@@ -121,6 +122,13 @@ pub(super) const BALKS: f32 = 1.0;
 /// How near the end of a leg short of its target a walker sets out on the next leg, in world
 /// units: its last step lands on the leg's point.
 pub(super) const AT_LEG: f32 = 1.0;
+
+/// A creature put where it stands rather than stepping there: by a teleport (`sdk_ENGINE_TP`, the
+/// scripts' `Teleport`), by `CreateNPC`, or by a move into another building, layer or floor. Its
+/// next step is then tested and the mark goes ([`walk`]; the walker's flag `+0x14` `0x40000000`,
+/// docs/re/movement.md, "The first step after a placement"). A save keeps it not.
+#[derive(Component)]
+pub struct JustPlaced;
 
 /// A creature that stays where it is made, the waters' crab and fish (`minds::still`): a walk
 /// that anything orders it ends as it starts (`0x4F4770` at `0x4F47DA`, #967).
@@ -258,7 +266,8 @@ impl Walk {
 /// a leg at a time, its way searched to the cell brought nearer along the line (`paths::leg`,
 /// `0x4FABE0`, #425). A target it cannot reach it walks straight toward, up to what blocks it,
 /// and stands there; one whose first step is blocked stands a second in its idle before its walk
-/// ends (#258).
+/// ends (#258). The first step after a placement ([`JustPlaced`]) onto a cell of a building's mass
+/// or a wall, a teleport or the stairs ([`Heights::refuses_placed`]) is refused, and its walk ends.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -282,12 +291,12 @@ pub fn walk(
         &mut Walk,
         &mut buildings::Layered,
         &mut crowd::InTheWay,
-        (&Npc, Option<&crate::ai::Mind>),
+        (&Npc, Option<&crate::ai::Mind>, Has<JustPlaced>),
         Has<crate::followers::Follower>,
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
-    for (entity, mut transform, mut walk, mut layered, mut way, (npc, mind), follows) in
+    for (entity, mut transform, mut walk, mut layered, mut way, (npc, mind, marked), follows) in
         &mut walkers
     {
         if still.contains(entity) {
@@ -312,7 +321,11 @@ pub fn walk(
         if walk.level.is_none() && !heights.walkable(cell) {
             walk.level = heights.lifted_onto(cell);
         }
+        // Taken in or out by an entrance or an exit, or up or down a stair, it was put there
+        // (`0x5FCCB0`), its next step tested, in this frame or a later one.
+        let lifted = walk.level;
         walk.level = heights.transition(cell, walk.level);
+        let mut placed = marked || walk.level != lifted;
         // Up or down a stair it stepped onto from off the stairs (`0x5FCCB0`).
         if !heights.on_stairs(cell, walk.level) {
             walk.climbed = false;
@@ -328,6 +341,10 @@ pub fn walk(
             walk.level = level;
             walk.climbed = true;
             walk.moved = true;
+            placed = true;
+        }
+        if placed && !marked {
+            commands.entity(entity).insert(JustPlaced);
         }
         // In the layer of its level, at the cell it stands on: it stays there once it stands.
         layered.set_if_neq(buildings::Layered::at(&heights, here.x, here.z, walk.level));
@@ -495,6 +512,9 @@ pub fn walk(
         }
         let (from, toward) = match step {
             Some(paths::Step::Through((next, ..))) => {
+                if next != walk.level && !placed {
+                    commands.entity(entity).insert(JustPlaced);
+                }
                 walk.level = next;
                 continue;
             }
@@ -515,9 +535,18 @@ pub fn walk(
         // Within its target's reach, on the level it walks onto unless its way found none.
         let there = left <= walk.within
             && (onto.is_none_or(|onto| onto == walk.level) || walk.course.is_none());
-        if there || blocked || distance <= f32::EPSILON {
+        let stands = there || blocked || distance <= f32::EPSILON;
+        // Its first step after a placement takes the mark, and onto such a cell is refused and
+        // ends its walk (`0x593DA9`, `0x593DC9`, `0x54E6D0(1, 0)`); a step the closed cell
+        // refused leaves the mark to the next, and so does a frame of no time, which steps not.
+        let first = placed && !stands && position.xz() != here.xz();
+        if first {
+            commands.entity(entity).remove::<JustPlaced>();
+        }
+        let refused = first && heights.refuses_placed(into, walk.level);
+        if stands || refused {
             // There, or as near as it gets: it stands; held from its first step, a while.
-            if walk.moved || there {
+            if walk.moved || there || refused {
                 commands.entity(entity).remove::<Walk>();
             } else {
                 walk.balked = BALKS;
@@ -535,9 +564,6 @@ pub fn walk(
             }
             continue;
         }
-        // Not followed (#5256): a creature's first step after a placement (a teleport,
-        // `CreateNPC`, a move into another building or layer) onto a cell of a wall, a teleport
-        // or the stairs is refused and the creature stopped (`0x593DC9`).
         // On its level's heights: a bridge's deck, a building's floor.
         if let Some(y) = heights.standing(position.x, position.z, walk.level) {
             position.y = y;

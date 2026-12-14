@@ -1192,7 +1192,7 @@ fn press_horse(
                 Called::Put(put, then) => {
                     crate::npcs::put_now(&heights, (&mut at, &mut way, &mut layered), put, None);
                     let mut entity = commands.entity(horse);
-                    entity.remove::<Walk>();
+                    entity.remove::<Walk>().insert(crate::npcs::JustPlaced);
                     if let Some(to) = then {
                         entity.insert(
                             Walk::to(to, None, mind.speed).within(horses::PUT_WALKS_WITHIN),
