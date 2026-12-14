@@ -1248,6 +1248,17 @@ impl Live {
         effects
     }
 
+    /// Whether the base trigger that holds the global cell `cell` on the layer `layer` has
+    /// functions, its name a key of the triggers' functions (`0xAB44AC`, case aside), whatever
+    /// they would run: the hero's first step after a placement onto it is refused (`0x593CE0`;
+    /// docs/re/movement.md, "The first step after a placement").
+    pub fn keyed(&self, cell: (i32, i32), layer: u8) -> bool {
+        self.state
+            .triggers
+            .at(cell, layer)
+            .is_some_and(|trigger| self.triggered.contains_key(&trigger.to_lowercase()))
+    }
+
     /// The hero's sector is `sector`, of the region `region`: where it changed, the walk of the
     /// 3 × 3 runs the regions' `Enter` and `Exit` (`0x492C90`, `0x493040`; docs/re/spawning.md,
     /// "The regions' `Enter` and `Exit`"; `quests::Entered::walk`), each function of a name
@@ -2810,9 +2821,6 @@ fn step_on(
     }
     let layer = heights.floor(body.level()).map_or(0, |(_, floor)| floor);
     live.living = living_groups(npcs.as_deref(), minds.iter());
-    // Not followed (#5227): the first step after a placement onto a trigger's cell whose name has
-    // functions, or a wall's, a teleport's or a stair's cell, is refused and the hero stopped,
-    // nothing run (`0x593CE0`).
     let effects = live.step_on(cell, layer);
     put(&mut live, &effects.teleports, &mut transform, &mut body);
     // Everything else its functions did, their `Popup`s and `InfoPlayer`s among it (#2421).
