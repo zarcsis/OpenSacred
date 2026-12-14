@@ -1075,3 +1075,30 @@ fn an_arrow_keeps_a_buildings_floor_over_its_cells_and_takes_it_from_the_ground_
     }
     assert_eq!(heights.flown_level((5, 5), None), floor);
 }
+
+#[test]
+fn a_first_step_after_a_placement_is_refused_onto_a_wall_a_teleport_or_a_stair() {
+    // docs/re/movement.md, "The first step after a placement" (`0x593DC9`): the low nibbles 1,
+    // 3 and 5 to 8.
+    let heights = Heights::row(&[
+        0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A,
+    ]);
+    let refused: Vec<bool> = (0..11)
+        .map(|x| heights.refuses_placed((x, 0), None))
+        .collect();
+    assert_eq!(
+        refused,
+        [
+            false, true, false, true, false, true, true, true, true, false, false
+        ]
+    );
+    // On a building's inside layer by its own cells: its back wall refused, its floor, its door
+    // and its exits not; a cell not loaded neither.
+    let heights = Heights::house();
+    let house = Some((0, 0, 1));
+    assert!(heights.refuses_placed((5, 4), house));
+    assert!(!heights.refuses_placed((5, 5), house));
+    assert!(!heights.refuses_placed((5, 6), house) && !heights.refuses_placed((5, 7), house));
+    assert!(heights.refuses_placed((5, 5), None));
+    assert!(!heights.refuses_placed((-1, 0), None));
+}

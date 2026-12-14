@@ -149,7 +149,8 @@ struct LoadedLayer {
 
 /// A cell of an inside layer: whether the hero may walk on it, whether an arrow flies over it
 /// (the low nibble 2), whether it is an exit, which takes the hero out onto the ground, whether it
-/// is a stair, and the heights a creature stands at on its corners ([`second_height`]).
+/// is a stair, the heights a creature stands at on its corners ([`second_height`]), and the low
+/// nibble of its ground byte.
 #[derive(Clone, Copy)]
 struct Spot {
     walkable: bool,
@@ -157,6 +158,7 @@ struct Spot {
     exit: bool,
     stair: Option<Stair>,
     standing: [f32; 4],
+    kind: u8,
 }
 
 /// A stair of a building's floor (the low nibbles 5 to 8 of the ground byte, `0x5FCCB0`): it
@@ -212,6 +214,10 @@ const DOOR: u8 = 0x4;
 /// inside layer, takes it out onto the ground.
 const ENTRANCE: u8 = 9;
 const EXIT: u8 = 10;
+/// The low nibbles of the ground byte of the cells onto which a walker's first step after a
+/// placement is refused (`0x593DC9`, docs/re/movement.md, "The first step after a placement"): a
+/// building's mass or a wall, a teleport, and the stairs.
+const REFUSED_AFTER_PLACEMENT: [u8; 6] = [1, 3, 5, 6, 7, 8];
 /// The low nibble of the ground byte of the cells that may not be walked on but that an arrow
 /// flies over: the ponds, the fences and the walls (`0x5BAA60`, docs/re/fight.md, "The archers").
 const FLOWN_OVER: u8 = 2;
@@ -456,6 +462,7 @@ impl Heights {
                     exit: cell.ground & 0xF == EXIT,
                     stair: Stair::of(cell),
                     standing: cell.heights2.map(second_height),
+                    kind: cell.ground & 0xF,
                 })
                 .collect();
             self.layers.insert(
@@ -789,6 +796,23 @@ impl Heights {
     /// Whether a cell of a level is a stair.
     pub fn on_stairs(&self, cell: (i32, i32), level: Level) -> bool {
         self.stair(cell, level).is_some()
+    }
+
+    /// Whether a walker's first step after a placement is refused onto a cell of a level by the
+    /// cell's kind ([`REFUSED_AFTER_PLACEMENT`], `0x593DC9`): none where the cell is not loaded.
+    pub fn refuses_placed(&self, (cx, cy): (i32, i32), level: Level) -> bool {
+        let kind = match level {
+            Some(key) => self
+                .layers
+                .get(&key)
+                .and_then(|layer| layer.spot((cx, cy)))
+                .map(|spot| spot.kind),
+            None => match (u32::try_from(cx), u32::try_from(cy)) {
+                (Ok(x), Ok(y)) => self.cells.get(&(x, y)).map(|cell| cell.ground & 0xF),
+                _ => None,
+            },
+        };
+        kind.is_some_and(|kind| REFUSED_AFTER_PLACEMENT.contains(&kind))
     }
 
     /// Whether the cursor shows the hand over a cell of a level (`0x616AD0`'s cell, docs/re/cursor.md,
