@@ -200,6 +200,7 @@ fn a_heros_chain_lightning_ends_at_a_cell_that_may_not_be_passed() {
         damages: [1.0; 4],
         level: None,
         leaps: 0.0,
+        impact: None,
     };
     // The Mage, a goblin 100 before her and another 300 off, with or without a wall of the
     // cells of the column 3 between them: with none, her chain strikes the far one and leaps
@@ -232,6 +233,87 @@ fn a_heros_chain_lightning_ends_at_a_cell_that_may_not_be_passed() {
                 .is_none()
         );
     }
+}
+
+#[test]
+fn a_chain_lightnings_bolts_end_at_their_targets_necks_and_leap_on_from_the_last_impact() {
+    // docs/re/effects.md, "The chain lightning": the first bolt from the caster's left hand, else
+    // over her place; each to its target's neck, else its root, else its place, not lifted; a
+    // leap's from where the last bolt ended, its target since moved away.
+    let mut app = chains(ground(None));
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let goblin = || ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10));
+    let at = |x: f32, y: f32| GlobalTransform::from_translation(Vec3::new(x, y, 0.0));
+    let hero = app
+        .world_mut()
+        .spawn((at(0.0, 0.0), crate::hero::Body::standing(), health))
+        .id();
+    let near = app
+        .world_mut()
+        .spawn((at(100.0, 0.0), goblin(), way, health))
+        .id();
+    let neck = app
+        .world_mut()
+        .spawn((
+            Name::new(crate::making::NECK),
+            at(100.0, 60.0),
+            ChildOf(near),
+        ))
+        .id();
+    let far = app
+        .world_mut()
+        .spawn((at(300.0, 0.0), goblin(), way, health))
+        .id();
+    app.world_mut().spawn(Chain {
+        caster: hero,
+        last: hero,
+        first: Some(near),
+        left: 2,
+        damages: [1.0; 4],
+        level: None,
+        leaps: 0.0,
+        impact: None,
+    });
+    let bolts = |app: &mut App| {
+        app.world_mut()
+            .query::<&crate::chain_bolts::Unmade>()
+            .iter(app.world())
+            .map(|bolt| (bolt.from, bolt.to))
+            .collect::<Vec<_>>()
+    };
+    app.update();
+    assert_eq!(
+        bolts(&mut app),
+        [(Vec3::new(0.0, 80.0, 0.0), Vec3::new(100.0, 60.0, 0.0))]
+    );
+    // The near one moves on before the leap.
+    *app.world_mut().get_mut::<GlobalTransform>(near).unwrap() = at(150.0, 0.0);
+    *app.world_mut().get_mut::<GlobalTransform>(neck).unwrap() = at(150.0, 60.0);
+    for _ in 0..10 {
+        app.update();
+    }
+    let mut made = bolts(&mut app);
+    made.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
+    assert_eq!(
+        made,
+        [
+            (Vec3::new(0.0, 80.0, 0.0), Vec3::new(100.0, 60.0, 0.0)),
+            (Vec3::new(100.0, 60.0, 0.0), Vec3::new(300.0, 0.0, 0.0)),
+        ]
+    );
+    assert_eq!(app.world().resource::<Struck>().0, vec![near, far]);
 }
 
 #[test]
@@ -288,6 +370,7 @@ fn a_creatures_chain_lightning_leaps_between_the_hero_and_her_follower() {
         damages: [1.0; 4],
         level: None,
         leaps: 0.0,
+        impact: None,
     });
     for _ in 0..30 {
         app.update();
@@ -307,6 +390,7 @@ fn a_creatures_chain_lightning_leaps_between_the_hero_and_her_follower() {
         damages: [1.0; 4],
         level: None,
         leaps: 0.0,
+        impact: None,
     });
     app.update();
     app.update();
@@ -568,6 +652,7 @@ fn a_spells_object_saved_goes_on_with_its_areas_classes_by_its_key() {
         damages: [2.0; 4],
         level: None,
         leaps: 0.1,
+        impact: Some(Vec3::new(5.0, 60.0, 6.0)),
     };
     saved.world_mut().spawn(chain.clone());
     // A meteor of a caster that no save names, which the load leaves out.
@@ -1007,6 +1092,98 @@ fn the_mines_sign_locks_its_spell_on_its_caster_until_it_goes() {
     let left = world.get::<Effects>(dwarf).unwrap();
     assert!(!left.holds_any(&[spells::MINES]));
     assert!(left.holds(opensacred_rules::fight::TIME));
+}
+
+#[test]
+fn a_blast_strikes_once_the_foes_of_the_first_frame_of_its_burn_that_finds_any() {
+    // docs/re/arts.md, "The objects' hits", the row of 794: the creatures gathered in the first
+    // frame of its 0.8 s that gathers any, each once; none that comes after, nor any where none
+    // came within its burn.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_systems(Update, (blasts, collect).chain());
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let goblin = || ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10));
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    let dwarf = app
+        .world_mut()
+        .spawn((at(0.0), Body::standing(), health))
+        .id();
+    let blast = |app: &mut App, x: f32| {
+        app.world_mut()
+            .spawn((
+                Blast::new(dwarf, [1.0; 4], 1.0, None),
+                Transform::from_translation(Vec3::new(x, 0.0, 0.0)),
+            ))
+            .id()
+    };
+    let struck = |app: &App| {
+        let mut struck = app.world().resource::<Struck>().0.clone();
+        struck.sort();
+        struck
+    };
+    // A blast 1000 off the Dwarf, its goblins 300 off it: none struck while they stay out.
+    let first = blast(&mut app, 1000.0);
+    let goblins =
+        [1300.0, 700.0].map(|x| app.world_mut().spawn((at(x), goblin(), way, health)).id());
+    for _ in 0..3 {
+        app.update();
+    }
+    assert!(struck(&app).is_empty());
+    assert!(app.world().get_entity(first).is_ok());
+    // Both come within 80 and their size: struck at once, each once, and the blast gone.
+    for (goblin, x) in goblins.into_iter().zip([1100.0, 940.0]) {
+        *app.world_mut().get_mut::<GlobalTransform>(goblin).unwrap() = at(x);
+    }
+    app.update();
+    let mut both = goblins.to_vec();
+    both.sort();
+    assert_eq!(struck(&app), both);
+    assert!(app.world().get_entity(first).is_err());
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(struck(&app), both);
+    // A blast that finds none in its burn goes unstruck, and a goblin coming after is spared.
+    let second = blast(&mut app, 3000.0);
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(app.world().get_entity(second).is_err());
+    *app.world_mut()
+        .get_mut::<GlobalTransform>(goblins[0])
+        .unwrap() = at(3000.0);
+    app.update();
+    assert_eq!(struck(&app), both);
+    // One that a goblin comes within late in its burn strikes it then.
+    let third = blast(&mut app, 5000.0);
+    for _ in 0..6 {
+        app.update();
+    }
+    *app.world_mut()
+        .get_mut::<GlobalTransform>(goblins[1])
+        .unwrap() = at(5000.0);
+    app.update();
+    assert!(app.world().get_entity(third).is_err());
+    assert_eq!(app.world().resource::<Struck>().0.last(), Some(&goblins[1]));
+    assert_eq!(app.world().resource::<Struck>().0.len(), 3);
 }
 
 /// A fire spiral's record of 25 s.
@@ -1514,4 +1691,34 @@ fn the_fears_objects_strike_on_through_the_fade_of_their_look() {
         "{struck:?}"
     );
     assert_eq!(last, 0);
+}
+
+#[test]
+fn an_objects_loop_lives_as_long_as_its_object() {
+    // docs/re/effects.md, "The holy shield, the shield wall, the mana's spring and the
+    // regeneration": the shield wall's loop goes a second past its seconds, as it is unbuilt; the
+    // holy shield's and the spring's at their seconds.
+    let wall = opensacred_rules::particles::ShieldWall::life(2.0);
+    assert_eq!(object_life(SHIELD_WALL, 2.0), wall);
+    assert_eq!(object_life(HOLY_SHIELD, 2.0), 2.0);
+    assert_eq!(object_life(SPRING, 2.0), 2.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .add_systems(Update, fade);
+    let hum = app
+        .world_mut()
+        .spawn((crate::hums::Hum(2022), Fades(wall)))
+        .id();
+    // At its seconds and half a second more it plays; past the wall's life it is gone.
+    for _ in 0..25 {
+        app.update();
+    }
+    assert!(app.world().get_entity(hum).is_ok());
+    for _ in 0..7 {
+        app.update();
+    }
+    assert!(app.world().get_entity(hum).is_err());
 }

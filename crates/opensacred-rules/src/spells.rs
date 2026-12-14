@@ -871,14 +871,12 @@ pub const MADE: [u16; 48] = [
 
 /// The Dwarf's mines (`0x7BA8D0`, `0x7BB0B0`, `0x5B0719`, `0x5B094A`): how near another mine keeps
 /// the sign from laying one, how near a hostile creature sets one off (its size and the
-/// creature's), how far from it he stands for that, how long it lies before it goes off by
-/// itself, and how far its explosion (the object 794, `0x5ADFD3`) strikes, with the creature's
-/// size.
+/// creature's), how far from it he stands for that, and how long it lies before it goes off by
+/// itself; its explosion is the bomb trap's (the object 794, [`crate::arts::EXPLOSION_REACH`]).
 pub const MINES_APART: f32 = 50.0;
 pub const MINE_REACH: f32 = 90.0;
 pub const MINE_SAFE: f32 = 100.0;
 pub const MINE_LIFE: f32 = 30.0;
-pub const BLAST_REACH: f32 = 80.0;
 
 /// The spells that a cast refuses while an effect keyed by the spell holds on its target, the
 /// caster for the launch types 0 and 5 or without a creature for its target (`0x51D840` at

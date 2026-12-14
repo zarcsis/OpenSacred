@@ -3,10 +3,6 @@
 
 use super::*;
 
-/// The healing's object's `MAGE_HEALING` as it starts, at its target (`cParticleSystem_healing`,
-/// 784, `0x774330`), besides the cast's `SPELL_HEALING`.
-pub(super) const HEALING_SOUND: u32 = 2020;
-
 /// Carries out each spell that acts.
 #[expect(
     clippy::too_many_arguments,
@@ -69,13 +65,13 @@ pub(super) fn act(
             given.push(spells::lasting(record, act.level));
         }
         // The sound of the spell's object at its target, whose sight is `shields`' (below): a
-        // loop for the spell's time (**hypothesis** for the object's life), or once.
+        // loop for the object's life, or once.
         match object_sound(act.spell) {
             Some((sound, true)) => {
                 let (_, seconds) = spells::lasting(record, act.level);
                 commands.entity(act.target).with_child((
                     crate::hums::Hum(sound),
-                    Fades(seconds),
+                    Fades(object_life(act.spell, seconds)),
                     Transform::default(),
                 ));
             }
@@ -903,13 +899,7 @@ pub(super) fn act(
                     info!("spells: the healing gives {health}, to {}", bearer.current);
                 }
                 crate::effects::heal_cures(&mut commands, act.target);
-                // Its object's sound as it starts, at the target it follows, and its sparks
-                // (784, `healings`).
-                sounds.write(crate::sfx::Play {
-                    sound: crate::sfx::Of::Id(HEALING_SOUND),
-                    at: Some(act.target),
-                    rate: (0.5, crate::sfx::Roll::None),
-                });
+                // Its object's sparks and sound (784, `healings`).
                 crate::healings::heal(&mut commands, act.target, true);
             }
             LIGHTNING => {
@@ -983,6 +973,18 @@ pub(super) fn act(
             }
         }
         give(&mut commands, act.target, given);
+    }
+}
+
+/// The life of the object of the spell `spell` of `seconds`, which its loop holds: the shield
+/// wall's unbuilt past its seconds ([`opensacred_rules::particles::ShieldWall::life`]), the holy
+/// shield's and the mana's spring's ending at them (docs/re/effects.md, "The holy shield, the
+/// shield wall, the mana's spring and the regeneration").
+pub(super) fn object_life(spell: u16, seconds: f32) -> f32 {
+    if spell == SHIELD_WALL {
+        opensacred_rules::particles::ShieldWall::life(seconds)
+    } else {
+        seconds
     }
 }
 

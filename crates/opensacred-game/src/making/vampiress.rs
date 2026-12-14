@@ -126,11 +126,10 @@ pub(super) fn dominate(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .or_default()
             .and_modify(move |mut effects| effects.add(effect, seconds));
         // Its object 857 at it (`0x5124CE`), looping `VAMP_BEHERRSCHUNG_LOOP` while
-        // it lives, for the effect's time (**hypothesis** for its life), and its
-        // ring about its neck (`vamp_sights`).
+        // it lives, its ring about its neck (`vamp_sights`).
         dominated.with_child((
             crate::hums::Hum(DOMINATION_LOOP),
-            crate::spells::Fades(seconds),
+            crate::spells::Fades(opensacred_rules::particles::Domination::life(seconds)),
             Transform::default(),
         ));
         crate::vamp_sights::dominate(commands, playing.target, seconds);
@@ -285,7 +284,6 @@ pub(super) fn raise(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         commands,
         experience,
         corpses,
-        points,
         ..
     } = around;
     let Parts {
@@ -316,14 +314,8 @@ pub(super) fn raise(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if let Some(record) = record
         && let Ok((corpse, _)) = corpses.get(playing.target)
     {
-        // Its object 866 at the corpse (`0x51127E`): its `VAMP_PENTA` as it starts
-        // (`0x79E5D0`), and its pentagram under it (`vamp_sights`).
-        points.write(crate::sfx::PlayAt {
-            sound: crate::sfx::Of::Id(RAISE_SOUND),
-            point: corpse.translation(),
-            rate: (0.5, crate::sfx::Roll::None),
-            factor: 1.0,
-        });
+        // Its object 866 at the corpse (`0x51127E`): its pentagram under it, with its sound
+        // (`vamp_sights`).
         crate::vamp_sights::raise(commands, playing.target, corpse.translation());
         crate::followers::raise(
             commands,

@@ -453,6 +453,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/spells.rs`: What the hero's spells do as they act
 - `crates/opensacred-game/src/spells/acting.rs`: The spells' act
 - `crates/opensacred-game/src/spells/auras.rs`: The objects that strike about themselves
+- `crates/opensacred-game/src/spells/blasts.rs`: The blasts of the Dwarf's mines and the Dark Elf's bomb traps
 - `crates/opensacred-game/src/spells/chains.rs`: The chain lightning
 - `crates/opensacred-game/src/spells/changelings.rs`: The Wood Elf's changeling
 - `crates/opensacred-game/src/spells/disks.rs`: The disks that fly on their targets

@@ -7389,3 +7389,34 @@ fn a_pentagrams_sparks_lie_at_their_rolled_angles_on_its_ring() {
     let sparks = pentagram.sparks(&mut Quarter);
     assert!(same_turn(angle(sparks[190]) - angle(sparks[160]), QUARTER));
 }
+
+#[test]
+fn a_shield_wall_and_a_domination_live_past_their_growth_to_their_seconds_and_a_second_more() {
+    // Run by `dt` until done, at most 10 s: how long it lived.
+    let lived = |mut done: Box<dyn FnMut(f32) -> bool>| {
+        let mut clock = 0.0;
+        for _ in 0..1000 {
+            if done(0.01) {
+                break;
+            }
+            clock += 0.01;
+        }
+        clock
+    };
+    for (seconds, life) in [(0.4, 2.0), (3.0, 4.0)] {
+        assert_eq!(ShieldWall::life(seconds), life);
+        assert_eq!(Domination::life(seconds), life);
+        let mut wall = ShieldWall::new(seconds);
+        let walls = lived(Box::new(move |dt| {
+            wall.update(dt);
+            wall.done()
+        }));
+        let mut ring = Domination::new(seconds, 50.0);
+        let rings = lived(Box::new(move |dt| {
+            ring.update(dt);
+            ring.done()
+        }));
+        assert!((walls - life).abs() < 0.03, "{seconds}: {walls}");
+        assert!((rings - life).abs() < 0.03, "{seconds}: {rings}");
+    }
+}

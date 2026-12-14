@@ -1,6 +1,6 @@
 //! The Dwarf's mines: the sign that lays them ([`MineSign`]), the mines laid ([`Mine`]), their
-//! laying and blasts, [`mine`], and their lock taken off as the sign goes ([`unlock_mines`])
-//! (docs/re/effects.md, "The Dwarf's mines").
+//! laying and going off as blasts ([`Blast`]), [`mine`], and their lock taken off as the sign goes
+//! ([`unlock_mines`]) (docs/re/effects.md, "The Dwarf's mines").
 
 use super::*;
 
@@ -64,8 +64,8 @@ pub(super) const MINE_BLAST: u32 = 2111;
 /// Each sign of mines goes with its Dwarf and lays a mine where it stands once a second, unless
 /// another lies within [`spells::MINES_APART`], until it carries none (`0x5B0719`); each mine goes
 /// off as a hostile creature comes within its reach while its Dwarf is gone or stands
-/// [`spells::MINE_SAFE`] or more off, or after [`spells::MINE_LIFE`] by itself, striking once the
-/// hostile creatures within [`spells::BLAST_REACH`] and their size (`0x5B094A`, the object 794);
+/// [`spells::MINE_SAFE`] or more off, or after [`spells::MINE_LIFE`] by itself, as a [`Blast`] of
+/// its damages at the factor 1, its caster the Dwarf (`0x5B094A`, the object 794);
 /// each laying and each blast with its sound ([`MINE_LAID`], [`MINE_BLAST`]).
 #[expect(
     clippy::type_complexity,
@@ -88,8 +88,7 @@ pub(super) fn mine(
         ),
         (Without<Body>, Without<Dies>),
     >,
-    (mut hits, mut sounds, mut points): (
-        MessageWriter<fight::Hit>,
+    (mut sounds, mut points): (
         MessageWriter<crate::sfx::Play>,
         MessageWriter<crate::sfx::PlayAt>,
     ),
@@ -134,7 +133,7 @@ pub(super) fn mine(
         }
     }
     // The creatures on `level`, alive and hostile to the hero, nearer `centre` than `reach` and
-    // their size.
+    // their size: those that set a mine off.
     let near = |level: Level, centre: Vec2, reach: f32| {
         creatures
             .iter()
@@ -168,22 +167,11 @@ pub(super) fn mine(
             rate: (0.3, crate::sfx::Roll::Share(0.4)),
             factor: 1.0,
         });
-        // Not followed (#5009): blast 794 strikes while it burns (flag `0x400`, 0.8 s), each
-        // creature once.
-        for target in near(mine.level, centre, spells::BLAST_REACH) {
-            hits.write(fight::Hit {
-                attacker: mine.caster,
-                target,
-                share: 1.0,
-                ranged: false,
-                art: None,
-                fixed: Some(mine.damages),
-                kind: fight::Kind::Plain,
-                word: fight::Word::None,
-                ward: true,
-                object: true,
-            });
-        }
+        commands.spawn((
+            Blast::new(mine.caster, mine.damages, 1.0, mine.level),
+            *at,
+            DespawnOnExit(AppState::InGame),
+        ));
         crate::explosions::blast(&mut commands, at.translation, false);
         commands.entity(entity).despawn();
     }
