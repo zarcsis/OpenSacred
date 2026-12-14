@@ -135,7 +135,9 @@ fn show(
 }
 
 /// Spreads each blast a frame on and strikes what it reaches (`0x5A6680`, `0x5AB490`,
-/// `0x5ABD80` at `0x5B1DFB`).
+/// `0x5ABD80` at `0x5B1DFB`): a Daemon who died while it spreads, her body standing, strikes and
+/// knocks back on, and one gone ends it at once, as the original's stamp of its caster's object
+/// does (docs/re/arts.md, "The objects 1168 and 842").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -145,7 +147,7 @@ fn spread(
     time: Res<Time>,
     mut dice: ResMut<Dice>,
     mut blasts: Query<(Entity, &mut Blasting)>,
-    casters: Query<&Transform, (With<Body>, Without<Blasting>, Without<Dies>)>,
+    casters: Query<&Transform, (With<Body>, Without<Blasting>)>,
     creatures: Query<
         (
             Entity,
@@ -165,10 +167,14 @@ fn spread(
             commands.entity(entity).despawn();
             continue;
         }
+        let Ok(from) = casters.get(blasting.caster).map(|t| t.translation) else {
+            debug!("blast: {entity} ends, its caster {} gone", blasting.caster);
+            commands.entity(entity).despawn();
+            continue;
+        };
         let radius = blasting.blast.radius(blasting.time, blasting.radius);
         blasting.radius = radius;
         let at = blasting.at.xz();
-        let caster = casters.get(blasting.caster).ok().map(|t| t.translation);
         let reached: Vec<(Entity, Vec3, &Mind)> = creatures
             .iter()
             .filter(|(e, place, way, mind, health, size)| {
@@ -184,9 +190,6 @@ fn spread(
             .collect();
         for (target, place, mind) in reached {
             blasting.touched.push(target);
-            let Some(from) = caster else {
-                continue;
-            };
             let distance = crate::making::whole_distance(from, place);
             if let Some(share) = blasting.blast.share(distance) {
                 debug!(
@@ -433,9 +436,10 @@ mod tests {
     }
 
     #[test]
-    fn a_blast_of_a_daemon_gone_touches_its_creatures_and_strikes_none() {
-        // `0x5AB490` (docs/re/arts.md, "The objects 1168 and 842"): each touched once, struck only
-        // where the Daemon lives.
+    fn a_blast_of_a_daemon_dead_strikes_on_and_one_of_a_daemon_gone_ends() {
+        // `0x5AB490`, `0x5ABD80` (docs/re/arts.md, "The objects 1168 and 842"): the stamp of the
+        // caster's object passes for a dead Daemon whose body stands, which strikes and knocks
+        // back on, and ends the system once her object is destroyed.
         let mut app = app();
         let daemon = app
             .world_mut()
@@ -445,12 +449,23 @@ mod tests {
                 crate::npcs::Dies::default(),
             ))
             .id();
-        let goblin = creature(&mut app, (2, 0), Vec3::new(50.0, 0.0, 0.0), None, true);
+        let goblin = creature(&mut app, (2, 10), Vec3::new(50.0, 0.0, 0.0), None, true);
         let blasting = app.world_mut().spawn(blast(daemon)).id();
         run_to(&mut app, 1.0);
         let touched = &app.world().get::<Blasting>(blasting).unwrap().touched;
         assert_eq!(touched[..], [goblin]);
-        assert!(app.world().resource::<Seen>().0.is_empty());
+        let hits = &app.world().resource::<Seen>().0;
+        assert_eq!(
+            hits.iter()
+                .map(|hit| (hit.attacker, hit.target))
+                .collect::<Vec<_>>(),
+            [(daemon, goblin)]
+        );
+        assert!(app.world().get::<crate::making::Knocked>(goblin).is_some());
+        // Her object gone, the blast ends at its next frame.
+        app.world_mut().despawn(daemon);
+        app.update();
+        assert!(app.world().get_entity(blasting).is_err());
     }
 
     #[test]
