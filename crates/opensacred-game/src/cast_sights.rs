@@ -195,10 +195,10 @@ type Makers<'a> = (
 );
 
 /// Makes the sight `look` at `caster`'s `bone`, at its place and the place before, on the layer
-/// that its caster stands on as it is made (its `buildings::Layered`), with which it shows and
-/// hides as the buildings' states show their floors, as the original makes its FX object at the
-/// caster's place, floor byte and all, and chains it there (`0x51E2BE`, `0x5FBA40`;
-/// docs/re/effects.md, "Where in the frame", #3843).
+/// that its caster stands on ([`on_casters_layer`]), with which it shows and hides as the
+/// buildings' states show their floors, as the original makes its FX object at the caster's
+/// place, floor byte and all, and chains it there (`0x51E2BE`, `0x5FBA40`; docs/re/effects.md,
+/// "Where in the frame", #3843).
 fn make(
     commands: &mut Commands,
     (caster, place, before): (Option<Entity>, Vec3, Option<Vec3>),
@@ -241,7 +241,7 @@ fn make(
     debug!("cast sights: {caster:?} makes style {style} at {bone:?}");
     if let Some(caster) = caster {
         let made = sight.id();
-        crate::buildings::take_layer(&mut sight.commands(), made, vec![caster]);
+        on_casters_layer(&mut sight.commands(), made, caster, &look);
     }
     sight.insert(Sight {
         caster,
@@ -251,6 +251,19 @@ fn make(
         before,
         meshes: parts,
     });
+}
+
+/// Puts the sight `made` of `look` on the layer of its `caster` (its `buildings::Layered`):
+/// following it from floor to floor, as the original moves a system of the flag `0x200` or
+/// `0x400000` into its bearer's cell and layer, but where it is placed once
+/// ([`CastSight::placed_once`]), whose object stays on the floor it was made on
+/// (docs/re/effects.md, "Where in the frame").
+fn on_casters_layer(commands: &mut Commands, made: Entity, caster: Entity, look: &CastSight) {
+    if look.placed_once() {
+        crate::buildings::take_layer(commands, made, vec![caster]);
+    } else {
+        crate::buildings::follow_layer(commands, made, vec![caster]);
+    }
 }
 
 /// Makes the sights of each art or spell the hero starts, a spell's cast's on its clip's rate,
@@ -500,5 +513,38 @@ mod tests {
         let mut sparks = sight(21);
         sparks.before = Some(Vec3::ZERO);
         assert_eq!(placed(&sparks, walked), walked);
+    }
+
+    #[test]
+    fn a_sight_follows_its_casters_floor_but_the_twirls_keep_theirs() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        use crate::buildings::Layered;
+
+        let mut world = World::new();
+        let floor = Layered {
+            building: Some((4, 4)),
+            layer: 1,
+            open: false,
+        };
+        let caster = world.spawn(floor).id();
+        let [blue, twirls] = [(); 2].map(|()| world.spawn_empty().id());
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, &world);
+        on_casters_layer(&mut commands, blue, caster, &CastSight::new(7, 1.0));
+        on_casters_layer(&mut commands, twirls, caster, &CastSight::new(22, 1.0));
+        queue.apply(&mut world);
+        // The caster walks out of the building onto the ground.
+        let ground = Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        world.entity_mut(caster).insert(ground);
+        world
+            .run_system_once(crate::buildings::follow_layers)
+            .unwrap();
+        assert_eq!(world.get::<Layered>(blue), Some(&ground));
+        assert_eq!(world.get::<Layered>(twirls), Some(&floor));
     }
 }
