@@ -175,6 +175,7 @@ impl Npcs {
             taken: self.taken.clone(),
             emptied: self.emptied.clone(),
             laid: self.laid.clone(),
+            near: self.near.clone(),
         }
     }
 
@@ -211,6 +212,7 @@ impl Npcs {
         self.taken = saved.taken;
         self.emptied = saved.emptied;
         self.laid = saved.laid;
+        self.near = saved.near;
     }
 
     /// Puts back what the sectors of a loaded save kept of their creatures (#1959), on the
@@ -226,7 +228,9 @@ impl Npcs {
             };
             let from = (kept.cell.0 / side, kept.cell.1 / side);
             let to = (placement.cell.0 / side, placement.cell.1 / side);
+            let region = kept.region;
             *kept = placement;
+            kept.region = region;
             // One that a teleport moved away from the world comes in with the sector it was
             // put in (#2448).
             if from != to {

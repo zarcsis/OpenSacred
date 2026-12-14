@@ -1350,6 +1350,7 @@ fn a_create_npc_of_a_turned_area_makes_the_lists_type() {
                 Origin {
                     enter: true,
                     started: false,
+                    region: None,
                 },
                 (&HashMap::new(), &HashMap::new()),
                 &mut slots.clone(),
@@ -4885,6 +4886,7 @@ pub(super) fn bare_npcs() -> Npcs {
         places: HashMap::new(),
         pending: Vec::new(),
         played: HashSet::new(),
+        near: HashMap::new(),
         records: Vec::new(),
         taken: HashSet::new(),
         removed: HashSet::new(),

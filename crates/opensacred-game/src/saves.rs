@@ -191,8 +191,9 @@ use crate::{arts, drops, making};
 /// the version 120 a gust's colour (#4988); the version 121 a stargate's or an element stone's
 /// height (#5040); the version 122 the Seraphim's charge's finger's places (#5045); the version
 /// 123 whether a burst is drawn against the models of its cell (#5050); the version 124 the
-/// hero's and a body's blood fountains' part and the bone that one spurted from (#5098).
-pub const VERSION: u32 = 124;
+/// hero's and a body's blood fountains' part and the bone that one spurted from (#5098); the
+/// version 125 the hero's level and survival counter as each region first came near (#5148).
+pub const VERSION: u32 = 125;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

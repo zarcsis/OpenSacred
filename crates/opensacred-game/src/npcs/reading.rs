@@ -205,6 +205,17 @@ impl Npcs {
             .flat_map(|f| &f.records)
             .map(std::ptr::from_ref)
             .collect();
+        // The records of the regions' `Init`s, by their regions.
+        let regions: HashMap<*const Record, u16> = tree
+            .functions
+            .iter()
+            .filter_map(|f| Some((region_init(&f.name)?, f)))
+            .flat_map(|(region, f)| {
+                f.records
+                    .iter()
+                    .map(move |r| (std::ptr::from_ref(r), region))
+            })
+            .collect();
         let positions = positions(records.iter().copied());
         let targets = goto_targets(&records);
         // The NPCs' models' clips by their slots, each model read once.
@@ -222,6 +233,7 @@ impl Npcs {
             let origin = Origin {
                 enter: enter.contains(&std::ptr::from_ref(*record)),
                 started: !in_sectors.contains(&std::ptr::from_ref(*record)),
+                region: regions.get(&std::ptr::from_ref(*record)).copied(),
             };
             if let Some(placement) = makers.placement(
                 record,
@@ -418,6 +430,7 @@ impl Npcs {
             places: positions,
             pending: Vec::new(),
             played: HashSet::new(),
+            near: HashMap::new(),
             records: Vec::new(),
             taken: HashSet::new(),
             removed: HashSet::new(),
