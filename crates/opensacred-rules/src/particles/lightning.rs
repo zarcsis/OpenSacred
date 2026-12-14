@@ -131,18 +131,21 @@ pub struct ChainSegment {
     pub far: [f32; 2],
 }
 
-/// A segment's step along the bolt, its segments at most, its quads' half breadth (`+0x20F0`: one
-/// in its frame's `x`–`y` plane, one in its `x`–`z`, each from −50 to 50 across), the texture's
-/// `u` a unit along the bolt on each quad (`+0x2108`), the texture, the first segment's glow's
-/// texture and half side (the style 6), and the lights of the first and the others.
+/// A segment's step along the bolt, the first bolt's segments at most (`0x526CAA`),
+/// its quads' half breadth (`+0x20F0`: one in its frame's `x`–`y` plane, one in its `x`–`z`, each
+/// from −50 to 50 across), the texture's `u` a unit along the bolt on each quad (`+0x2108`), the
+/// texture, the first segment's glow's texture and half side (the style 6), and the lights of the
+/// first and the others.
 pub const CHAIN_STEP: f32 = 30.0;
-const CHAIN_SEGMENTS: u16 = 19;
+pub const CHAIN_SEGMENTS: u16 = 19;
 pub const CHAIN_HALF: f32 = 50.0;
 pub const CHAIN_U: [f32; 2] = [1.0 / 300.0, 0.02];
 pub const CHAIN_TEXTURE: &str = "FX_LIGHTNING01";
 pub const CHAIN_GLOW_TEXTURE: &str = "PARTICLE_GLOW06";
 pub const CHAIN_GLOW_HALF: f32 = 20.0;
 pub const CHAIN_LIGHTS: [f32; 2] = [150.0, 100.0];
+/// A leap's bolt's segments at most (`0x5B4AEC`).
+pub const CHAIN_LEAP_SEGMENTS: u16 = 20;
 
 /// An offset across a segment's end (`0x63FDE0`): along `y` and `z`, each 16 times a share at
 /// random less 8, the `z` rolled first.
@@ -195,22 +198,24 @@ impl ChainBolt {
         }
     }
 
-    /// How many segments of a bolt over `total` are laid before the first whose start's cell
-    /// fails `passes`, which takes that start's distance along the bolt from its first end
-    /// (`0x526EC6`, `0x5B4B60`): `None` where every one's passes and the bolt is whole, its
-    /// impact made and its target struck; else the segments before it alone, the bolt ending
-    /// there with no impact, no strike and no leap on (`0x5B4DC5`).
-    pub fn laid(total: f32, mut passes: impl FnMut(f32) -> bool) -> Option<usize> {
+    /// How many segments of a bolt over `total` of `most` at most ([`CHAIN_SEGMENTS`] the first
+    /// bolt's, [`CHAIN_LEAP_SEGMENTS`] a leap's) are laid before the first whose start's cell fails
+    /// `passes`, which takes that start's distance along the bolt from its first end (`0x526EC6`,
+    /// `0x5B4B60`): `None` where every one's passes and the bolt is whole, its impact made and its
+    /// target struck; else the segments before it alone, or its `most` where line is left after
+    /// them, the bolt ending there with no impact, no strike and no leap on (`0x5B4DC5`,
+    /// `0x527143`, `0x5B4DD2`).
+    pub fn laid(total: f32, most: u16, mut passes: impl FnMut(f32) -> bool) -> Option<usize> {
         let mut left = total;
         let mut index = 0;
-        while left > 0.0 && index < CHAIN_SEGMENTS {
+        while left > 0.0 && index < most {
             if !passes(CHAIN_STEP * f32::from(index)) {
                 return Some(usize::from(index));
             }
             left -= CHAIN_STEP;
             index += 1;
         }
-        None
+        (left > 0.0).then_some(usize::from(index))
     }
 
     /// A run of `dt` seconds (`0x77DAC0`).

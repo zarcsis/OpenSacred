@@ -2056,19 +2056,28 @@ fn a_chain_lightnings_bolt_bulges_between_its_ends_and_its_impact_draws_its_spar
 fn a_chain_lightnings_bolt_is_laid_up_to_the_first_segment_whose_cell_fails() {
     // Each segment's start tested, from the hand on by 30, while any of the bolt is left.
     let mut tested = Vec::new();
-    let whole = ChainBolt::laid(100.0, |at| {
+    let first = CHAIN_SEGMENTS;
+    let whole = ChainBolt::laid(100.0, first, |at| {
         tested.push(at);
         true
     });
     assert_eq!((whole, tested), (None, vec![0.0, 30.0, 60.0, 90.0]));
     // The first that fails ends it with the segments before it alone, the first too.
-    assert_eq!(ChainBolt::laid(100.0, |at| at < 60.0), Some(2));
-    assert_eq!(ChainBolt::laid(100.0, |_| false), Some(0));
-    assert_eq!(ChainBolt::laid(45.0, |at| at < 60.0), None);
+    assert_eq!(ChainBolt::laid(100.0, first, |at| at < 60.0), Some(2));
+    assert_eq!(ChainBolt::laid(100.0, first, |_| false), Some(0));
+    assert_eq!(ChainBolt::laid(45.0, first, |at| at < 60.0), None);
     // None to lay, none tested; at most 19, the 20th's start never tested.
-    assert_eq!(ChainBolt::laid(0.0, |_| false), None);
-    assert_eq!(ChainBolt::laid(1_000.0, |at| at < 570.0), None);
-    assert_eq!(ChainBolt::laid(1_000.0, |at| at < 540.0), Some(18));
+    assert_eq!(ChainBolt::laid(0.0, first, |_| false), None);
+    assert_eq!(ChainBolt::laid(1_000.0, first, |at| at < 540.0), Some(18));
+    // A line longer than its 19 keeps them and ends there, no strike; one of 570 is whole.
+    assert_eq!(ChainBolt::laid(1_000.0, first, |at| at < 570.0), Some(19));
+    assert_eq!(ChainBolt::laid(1_000.0, first, |_| true), Some(19));
+    assert_eq!(ChainBolt::laid(570.0, first, |_| true), None);
+    // A leap's at most 20.
+    let leap = CHAIN_LEAP_SEGMENTS;
+    assert_eq!(ChainBolt::laid(590.0, leap, |_| true), None);
+    assert_eq!(ChainBolt::laid(601.0, leap, |_| true), Some(20));
+    assert_eq!(ChainBolt::laid(590.0, first, |_| true), Some(19));
 }
 
 #[test]

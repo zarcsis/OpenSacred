@@ -60,7 +60,8 @@ pub(crate) fn chain_lightning(
 /// caster's left hand, each leap's from the last strike's impact where it was made, to the
 /// target's neck (`chain_bolts::Ends`), each of its segments' starts tested on the chain's level
 /// (`particles::ChainBolt::laid`, `0x636A60`): at the first that may not be passed it ends, laid
-/// up to there, with no strike and no leap on (#3158).
+/// up to there, with no strike and no leap on (#3158), and so where its line is longer than its
+/// segments at most, the first bolt's 19 and a leap's 20, laid.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -138,7 +139,12 @@ pub(super) fn chain(
         };
         let s = crate::iso::MODEL_SCALE;
         let along = (end - start).normalize_or(Vec3::X);
-        let laid = ChainBolt::laid((end - start).length() / s, |at| {
+        let most = if chain.last == chain.caster {
+            CHAIN_SEGMENTS
+        } else {
+            CHAIN_LEAP_SEGMENTS
+        };
+        let laid = ChainBolt::laid((end - start).length() / s, most, |at| {
             let at = start + along * at * s;
             heights.passes(crate::paths::cell_of(at.x, at.z), chain.level)
         });
