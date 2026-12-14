@@ -691,10 +691,7 @@ fn curses(
         let neck = crate::making::bone(curse.target, &NECK, &children, (&bones, &worn));
         let placed = neck.or(curse.before);
         let now = placed.unwrap_or(curse.origin.0);
-        let before = curse.before.unwrap_or(now);
-        let splash = curse
-            .look
-            .update(dt, (models(before), models(now)), &mut dice.0);
+        let splash = curse.look.update(dt, models(now), &mut dice.0);
         curse.before = placed;
         if curse.look.done() {
             commands.entity(entity).despawn();

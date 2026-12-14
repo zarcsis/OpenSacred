@@ -49,14 +49,13 @@ pub struct Spit {
     pub turns: [f32; 2],
     spins: [f32; 2],
     /// Its share of the way (`+0xA8`), its rate (`+0xB0`), the arc's height (`+0xAC`), the way's
-    /// ends in its frame, its place now and at its last run, and its strike's cooldown.
+    /// ends in its frame, its place now, and its strike's cooldown.
     share: f32,
     rate: f32,
     height: f32,
     start: [f32; 3],
     end: [f32; 3],
     place: [f32; 3],
-    last: [f32; 3],
     cooldown: f32,
     landing: bool,
     landed: bool,
@@ -81,7 +80,6 @@ impl Spit {
             start,
             end,
             place: start,
-            last: start,
             cooldown: 0.0,
             landing: false,
             landed: false,
@@ -156,14 +154,8 @@ impl Spit {
                 lands = true;
             } else {
                 let before = self.system.particles.len();
-                self.system.emit_along(
-                    &[Self::block()],
-                    &layers,
-                    SPIT_COUNT,
-                    (self.last, self.place),
-                    dt,
-                    dice,
-                );
+                self.system
+                    .emit_along(&[Self::block()], &layers, SPIT_COUNT, self.place, dice);
                 for blob in self.system.particles.iter_mut().skip(before) {
                     blob.colour = Self::colour(self.crab, dice);
                 }
@@ -173,7 +165,6 @@ impl Spit {
             *turn += dt * spin;
         }
         if !self.landed {
-            self.last = self.place;
             self.place = self.arc();
             if self.share >= 1.0 {
                 self.landing = true;

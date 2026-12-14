@@ -43,13 +43,12 @@ const AWE: u16 = 1014;
 #[derive(Resource, Default)]
 struct Looks(Option<[Option<Handle<Effect>>; 4]>);
 
-/// A sight that shows: its Gladiator, its look, where its bone was last, and its meshes, the
-/// sparks', the glow's, the auras' and the star's.
+/// A sight that shows: its Gladiator, its look, and its meshes, the sparks', the glow's, the
+/// auras' and the star's.
 #[derive(Component)]
 struct Sight {
     caster: Entity,
     look: GladSight,
-    before: Option<Vec3>,
     meshes: [Handle<Mesh>; 4],
 }
 
@@ -152,7 +151,6 @@ fn start(
         sight.insert(Sight {
             caster: at,
             look,
-            before: None,
             meshes: parts,
         });
         debug!("glad sights: {caster}'s {} shows", making.art);
@@ -191,10 +189,7 @@ fn run(
         };
         let hand = crate::making::bone(sight.caster, &[GLAD_BONE], &children, (&bones, &worn))
             .unwrap_or(root);
-        let before = sight.before.replace(hand).unwrap_or(hand);
-        sight
-            .look
-            .update(dt, (models(before), models(hand)), &mut dice.0);
+        sight.look.update(dt, models(hand), &mut dice.0);
         if sight.look.done() {
             commands.entity(entity).despawn();
             continue;

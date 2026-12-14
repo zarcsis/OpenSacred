@@ -71,15 +71,9 @@ impl DragonFire {
         }
     }
 
-    /// A run of `dt` seconds, the head gone from `from` to `to` in its frame and its `−y` axis
+    /// A run of `dt` seconds, the head now at `to` in its frame and its `−y` axis
     /// `along` (of length 1): whether it lays a fire on the ground at `to` this run.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        (from, to): ([f32; 3], [f32; 3]),
-        along: [f32; 3],
-        dice: &mut impl Dice,
-    ) -> bool {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], along: [f32; 3], dice: &mut impl Dice) -> bool {
         self.clock += dt;
         if self.clock <= DRAGON_FIRE_WAITS {
             return false;
@@ -92,8 +86,7 @@ impl DragonFire {
             &[Self::block(velocity)],
             &layers,
             DRAGON_FIRE_COUNT,
-            (from, to),
-            dt,
+            to,
             dice,
         );
         if self.clock > DRAGON_FIRE_ENDS {
@@ -366,14 +359,8 @@ impl LavaBurst {
                 self.landed = true;
                 lands = true;
             } else {
-                self.system.emit_along(
-                    &[Self::block()],
-                    &layers,
-                    LAVA_BURST_COUNT,
-                    (from, from),
-                    dt,
-                    dice,
-                );
+                self.system
+                    .emit_along(&[Self::block()], &layers, LAVA_BURST_COUNT, from, dice);
             }
         }
         for (turn, spin) in self.turns.iter_mut().zip(self.spins) {

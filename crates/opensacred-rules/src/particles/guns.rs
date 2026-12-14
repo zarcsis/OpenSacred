@@ -425,16 +425,11 @@ impl DwarfFireSight {
         )
     }
 
-    /// A run of `dt` seconds, its muzzle gone from `from` to `to` in its frame along `along`: the
+    /// A run of `dt` seconds, its muzzle now at `to` in its frame along `along`: the
     /// flamethrower's flames age and stream along its way until their time, their last gone its
     /// smoke streams there until its own; the shots' particles age, drawn back to `to`, and stream
     /// there until their time.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        ((from, to), along): (([f32; 3], [f32; 3]), [f32; 3]),
-        dice: &mut impl Dice,
-    ) {
+    pub fn update(&mut self, dt: f32, (to, along): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
         self.clock += dt;
         let layers = self.layers(along);
         let blocks = self.blocks(along);
@@ -443,14 +438,8 @@ impl DwarfFireSight {
                 self.system.update(dt, &layers);
                 if !self.smoking {
                     if self.clock < self.until {
-                        self.system.emit_along(
-                            &blocks,
-                            &layers,
-                            DWARF_FLAMER_COUNT,
-                            (from, to),
-                            dt,
-                            dice,
-                        );
+                        self.system
+                            .emit_along(&blocks, &layers, DWARF_FLAMER_COUNT, to, dice);
                     } else if self.system.particles.is_empty() {
                         self.smoking = true;
                     }
@@ -463,8 +452,7 @@ impl DwarfFireSight {
                             &[Self::smoke_block()],
                             &layers,
                             DWARF_FLAMER_COUNT,
-                            (from, to),
-                            dt,
+                            to,
                             dice,
                         );
                     }
@@ -473,14 +461,8 @@ impl DwarfFireSight {
             DwarfFire::Shoot | DwarfFire::Grenade => {
                 self.system.update_toward(dt, &layers, to);
                 if self.clock < self.until {
-                    self.system.emit_along(
-                        &blocks,
-                        &layers,
-                        DWARF_SHOOT_COUNT,
-                        (from, to),
-                        dt,
-                        dice,
-                    );
+                    self.system
+                        .emit_along(&blocks, &layers, DWARF_SHOOT_COUNT, to, dice);
                 }
             }
         }

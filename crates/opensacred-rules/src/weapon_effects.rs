@@ -67,8 +67,6 @@ pub const GLOW_LIGHT: f32 = 250.0;
 pub struct WeaponGlow {
     pub system: System,
     pub style: u8,
-    /// Its point at its last update, from which its next sparks are born along its way.
-    pub at: Option<[f32; 3]>,
 }
 
 impl WeaponGlow {
@@ -77,7 +75,6 @@ impl WeaponGlow {
         Self {
             system: System::new(GLOW_COUNT),
             style,
-            at: None,
         }
     }
 
@@ -125,13 +122,12 @@ impl WeaponGlow {
     }
 
     /// Its sparks `dt` seconds on, its point at `at` in the world: aged, and emitted along its
-    /// way from its last point, each where its point passed at its moment.
+    /// way since its last emission, each where its point passed at its moment.
     pub fn update(&mut self, dt: f32, at: [f32; 3], dice: &mut impl Dice) {
         let layers = Self::layers();
         self.system.update(dt, &layers);
-        let from = self.at.replace(at).unwrap_or(at);
         self.system
-            .emit_along(&[Self::block()], &layers, GLOW_COUNT, (from, at), dt, dice);
+            .emit_along(&[Self::block()], &layers, GLOW_COUNT, at, dice);
     }
 
     /// Its flare's half side at its clock: `17 + 3·(sin 2t + 1)/2`.

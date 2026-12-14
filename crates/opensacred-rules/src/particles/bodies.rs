@@ -166,15 +166,15 @@ impl BodyPart {
         step
     }
 
-    /// Its trail a frame of `dt` seconds on, the part having gone from `from` to `to` in the
+    /// Its trail a frame of `dt` seconds on, the part now at `to` in the
     /// models' frame: its puffs aged and, while it flies, emitted along that way.
-    pub fn trail_on(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn trail_on(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [Self::trail_layer()];
         self.trail.update(dt, &layers);
         if !self.lies {
             let block = Self::trail_block();
             self.trail
-                .emit_along(&[block], &layers, TRAIL_ROOM, (from, to), dt, dice);
+                .emit_along(&[block], &layers, TRAIL_ROOM, to, dice);
         }
     }
 

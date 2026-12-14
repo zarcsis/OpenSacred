@@ -272,7 +272,6 @@ fn run(
         };
         // The sparks between its first two bones, at its one bone for a model of one.
         let ends = [points[0], points.get(1).copied().unwrap_or(points[0])];
-        let from = look.last.unwrap_or(ends);
         // A weapon's at its holder's place, each quad at its own depth from the root, as the
         // original draws the system after the creature it follows (#3458); an arrow's at its
         // place, as it draws a moving object at the head of its cell's list (#2188).
@@ -287,7 +286,7 @@ fn run(
         } = &mut *look;
         let mut quads = Quads::default();
         if let Some(sparks) = sparks {
-            sparks.update(dt, (from, ends), &mut dice.0);
+            sparks.update(dt, ends, &mut dice.0);
             for particle in &sparks.system.particles {
                 quads.push(
                     bolt_looks::world(particle.place),

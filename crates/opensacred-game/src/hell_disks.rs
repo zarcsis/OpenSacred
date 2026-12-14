@@ -355,9 +355,7 @@ fn fly(
                 }
             }
         }
-        let before = look.before.unwrap_or(look.place);
-        look.look
-            .update(dt, (models(before), models(look.place)), &mut dice.0);
+        look.look.update(dt, models(look.place), &mut dice.0);
         look.before = Some(look.place);
         if look.look.done() {
             if let Some(model) = look.model {

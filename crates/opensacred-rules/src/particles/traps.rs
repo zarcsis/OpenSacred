@@ -74,15 +74,15 @@ impl TrapBall {
         }
     }
 
-    /// A run of `dt` seconds, its place gone from `from` to `to` in the models' frame
+    /// A run of `dt` seconds, its place now at `to` in the models' frame
     /// (`0x79E730`): its glows age, it leaves new ones along its way while it flies, and it
     /// tumbles.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         if !self.out {
             self.system
-                .emit_along(&[Self::block()], &layers, BALL_COUNT, (from, to), dt, dice);
+                .emit_along(&[Self::block()], &layers, BALL_COUNT, to, dice);
         }
         for (turn, rate) in self.turns.iter_mut().zip(self.rates) {
             *turn += dt * rate;

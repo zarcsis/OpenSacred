@@ -537,13 +537,11 @@ fn glow(
             .collect();
         look.system.update(dt, &layers);
         if flying {
-            let before = look.before.unwrap_or(look.place);
             look.system.emit_along(
                 &fire.blocks,
                 &layers,
                 fire.count,
-                (models(before), models(look.place)),
-                dt,
+                models(look.place),
                 &mut look.dice,
             );
         }

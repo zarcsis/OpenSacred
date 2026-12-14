@@ -230,9 +230,7 @@ fn blow(
                 }
             }
         }
-        let before = look.before.unwrap_or(look.place);
-        look.trail
-            .update(dt, (models(before), models(look.place)), &mut dice.0);
+        look.trail.update(dt, models(look.place), &mut dice.0);
         look.before = Some(look.place);
         if look.trail.done() {
             commands.entity(entity).despawn();

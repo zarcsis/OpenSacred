@@ -221,12 +221,10 @@ fn burn(
                 }
             }
         }
-        let before = look.before.unwrap_or(look.place);
         look.flames.wind = clock
             .as_deref()
             .map_or([0.0; 3], crate::daynight::Clock::wind);
-        look.flames
-            .update(dt, (models(before), models(look.place)), &mut dice.0);
+        look.flames.update(dt, models(look.place), &mut dice.0);
         look.before = Some(look.place);
         if look.flames.done() {
             commands.entity(entity).despawn();

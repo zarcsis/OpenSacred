@@ -203,10 +203,7 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
-        let before = shown.before.unwrap_or(place);
-        shown
-            .look
-            .update(dt, (models(before), models(place)), &mut dice.0);
+        shown.look.update(dt, models(place), &mut dice.0);
         shown.before = Some(place);
         if shown.look.done() {
             commands.entity(entity).despawn();

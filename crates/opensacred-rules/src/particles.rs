@@ -415,15 +415,21 @@ pub fn bounced(heading: [f32; 2], dice: &mut impl Dice) -> ([f32; 2], f32) {
     (heading.map(|v| -v), BOUNCE_TURN * dice.unit())
 }
 
-/// A system's particles, its clock, when it last emitted (0 before its first emission), and the
-/// detail's factor of its intervals ([`interval_factor`]). Its particles lie in the order of their
-/// births, the dead dropped and the new appended (docs/decisions/drawing.md, "A system's particles
-/// drawn in the order of their births").
+/// A system's particles, its clock, when it last emitted (0 before its first emission), where its
+/// way stood then, and the detail's factor of its intervals ([`interval_factor`]). Its particles
+/// lie in the order of their births, the dead dropped and the new appended
+/// (docs/decisions/drawing.md, "A system's particles drawn in the order of their births").
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct System {
     pub particles: Vec<Particle>,
     pub clock: f32,
     last: f32,
+    /// Its way's points at the moment of its last emission, the first block's offset in them, the
+    /// second its other point's on a system of two points (`+0x2088`, `+0x2094`): none before its
+    /// first emission; a save made before they were kept takes where its points stand at its
+    /// first call after the load.
+    #[serde(default)]
+    way: Option<[[f32; 3]; 2]>,
     factor: f32,
 }
 
@@ -446,6 +452,7 @@ impl System {
             particles: Vec::with_capacity(count),
             clock: 0.0,
             last: 0.0,
+            way: None,
             factor,
         }
     }
@@ -508,57 +515,37 @@ impl System {
     /// time (`0x764760`), up to `count` alive: those a full system holds back are owed, and come
     /// at later calls as it has room, each aged from its own moment.
     pub fn emit(&mut self, blocks: &[Block], layers: &[Layer], count: usize, dice: &mut impl Dice) {
-        self.emit_at(blocks, layers, count, dice, |_, _| [0.0; 3]);
+        self.emit_at(blocks, layers, count, dice, ([[0.0; 3]; 2], false));
     }
 
-    /// [`Self::emit`] by a system whose place went from `from` to `to` in the frame of `dt`
-    /// seconds that its clock ran last (no flag 2: the particles stay in the world): each
-    /// particle born at its offset from the place the system passed at its moment, so that a
-    /// trail lies along its way.
+    /// [`Self::emit`] by a system now at `at` (no flag 2: the particles stay in the world): each
+    /// particle born on the straight way from where the system stood at its last emission to
+    /// `at`, at its moment's share of the time since then (`0x764760`; docs/re/effects.md, "The
+    /// emission"), so that a trail lies along its way, the particles a full system owed among it.
     pub fn emit_along(
         &mut self,
         blocks: &[Block],
         layers: &[Layer],
         count: usize,
-        (from, to): ([f32; 3], [f32; 3]),
-        dt: f32,
+        at: [f32; 3],
         dice: &mut impl Dice,
     ) {
-        let start = self.clock - dt;
-        self.emit_at(blocks, layers, count, dice, |moment, _| {
-            let share = if dt > 0.0 {
-                ((moment - start) / dt).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            std::array::from_fn(|k| from[k] + (to[k] - from[k]) * share)
-        });
+        self.emit_at(blocks, layers, count, dice, ([at, at], false));
     }
 
-    /// [`Self::emit_along`] by a system of two points that went from `from` to `to` (`0x766200`):
-    /// each particle born at a point at random along the segment between them at its moment.
+    /// [`Self::emit_along`] by a system of two points now at `at` (`0x766200`; docs/re/effects.md,
+    /// "The emission between two points"): each particle born at a point at random on the segment
+    /// between them as it stood at the particle's moment on their straight sweeps since the last
+    /// emission.
     pub fn emit_along_segment(
         &mut self,
         blocks: &[Block],
         layers: &[Layer],
         count: usize,
-        (from, to): ([[f32; 3]; 2], [[f32; 3]; 2]),
-        dt: f32,
+        at: [[f32; 3]; 2],
         dice: &mut impl Dice,
     ) {
-        let start = self.clock - dt;
-        self.emit_at(blocks, layers, count, dice, |moment, dice| {
-            let share = if dt > 0.0 {
-                ((moment - start) / dt).clamp(0.0, 1.0)
-            } else {
-                1.0
-            };
-            let [a, b]: [[f32; 3]; 2] = std::array::from_fn(|end| {
-                std::array::from_fn(|k| from[end][k] + (to[end][k] - from[end][k]) * share)
-            });
-            let along = dice.unit();
-            std::array::from_fn(|k| a[k] + (b[k] - a[k]) * along)
-        });
+        self.emit_at(blocks, layers, count, dice, (at, true));
     }
 
     /// A burst of `count` particles of `block` at once, of the layer 0, while the system has room
@@ -572,16 +559,19 @@ impl System {
         }
     }
 
-    /// [`Self::emit`], each particle born at its offset from `place` of its moment: the first
-    /// block's offset, whatever the particle's block, and its own block's spread about it, as the
-    /// steady emission of `0x764760` reads the first block's `+0x38` alone (#2070).
+    /// [`Self::emit`] by a system whose points stand at `present`, each particle born at a point
+    /// at random between the two where `segment`, else at the first: the very first at its block's
+    /// offset from them, the others on the way from where the points stood at the last emission
+    /// to them and the first block's offset, whatever the particle's block, with its own block's
+    /// spread about it, as the steady emission of `0x764760` reads the first block's `+0x38`
+    /// alone (#2070).
     fn emit_at<D: Dice>(
         &mut self,
         blocks: &[Block],
         layers: &[Layer],
         count: usize,
         dice: &mut D,
-        mut place: impl FnMut(f32, &mut D) -> [f32; 3],
+        (present, segment): ([[f32; 3]; 2], bool),
     ) {
         let Some(first) = blocks.first() else {
             return;
@@ -590,6 +580,18 @@ impl System {
         if interval <= 0.0 {
             return;
         }
+        // A point at random on the segment of `a` and `b` where it is one, by a roll of its own.
+        let along = |[a, b]: [[f32; 3]; 2], dice: &mut D| -> [f32; 3] {
+            if segment {
+                let r = dice.unit();
+                std::array::from_fn(|k| a[k] + (b[k] - a[k]) * r)
+            } else {
+                a
+            }
+        };
+        let offset = |points: [[f32; 3]; 2], offset: [f32; 3]| {
+            points.map(|point| std::array::from_fn(|k| point[k] + offset[k]))
+        };
         // While it has not emitted, the moment of its last emission 0, its first particle at
         // once, of the block that `pick` chooses at that block's own offset, unaged, and the
         // moment its clock, so that the others come whole intervals after it; with no room,
@@ -601,28 +603,46 @@ impl System {
             let layer = pick(blocks, dice);
             if let (Some(block), Some(_)) = (blocks.get(layer), layers.get(layer)) {
                 let mut particle = born(block, layer, dice);
-                let at = place(self.clock, dice);
+                let at = along(present, dice);
                 for (axis, at) in particle.place.iter_mut().zip(at) {
                     *axis += at;
                 }
                 self.particles.push(particle);
+                // The way from its points and that block's offset, without the particle's spread
+                // (`0x765333`, `0x766EFC`).
+                self.way = Some(offset(present, block.offset.value));
             }
             self.last = self.clock;
         }
-        // As many as whole intervals have passed, held to its room: the moment moves by those
-        // emitted alone, so that a full system owes the rest (`0x7653B9`–`0x765B18`).
+        // As many as whole intervals have passed, held to its room, the `i`-th at `i` steps of a
+        // whole interval's share of the time since the last emission along the way from its
+        // points then to its points now: the moment and the points move by those emitted alone,
+        // so that a full system owes the rest, on the way it lags behind on, and a call with none
+        // owed leaves them (`0x7653B9`–`0x765B18`, `0x766F92`–`0x767904`).
+        let ends = offset(present, first.offset.value);
+        let way = self.way.unwrap_or(ends);
+        let span = self.clock - self.last;
+        let share = if span > 0.0 { interval / span } else { 0.0 };
+        let steps: [[f32; 3]; 2] = std::array::from_fn(|end| {
+            std::array::from_fn(|k| (ends[end][k] - way[end][k]) * share)
+        });
+        let on_way = |i: f32| -> [[f32; 3]; 2] {
+            std::array::from_fn(|end| std::array::from_fn(|k| way[end][k] + i * steps[end][k]))
+        };
+        let mut emitted = 0.0_f32;
         let mut room = count.saturating_sub(self.particles.len());
         while room > 0 && self.last + interval <= self.clock {
             room -= 1;
             self.last += interval;
+            emitted += 1.0;
             let layer = pick(blocks, dice);
             let (Some(block), Some(rates)) = (blocks.get(layer), layers.get(layer)) else {
                 continue;
             };
             let mut particle = born(block, layer, dice);
-            let at = place(self.last, dice);
-            let shift: [f32; 3] =
-                std::array::from_fn(|k| at[k] + first.offset.value[k] - block.offset.value[k]);
+            let at = along(on_way(emitted), dice);
+            // Its own block's spread about the way's point, which holds the first block's offset.
+            let shift: [f32; 3] = std::array::from_fn(|k| at[k] - block.offset.value[k]);
             for (axis, shift) in particle.place.iter_mut().zip(shift) {
                 *axis += shift;
             }
@@ -635,6 +655,7 @@ impl System {
                 self.particles.push(particle);
             }
         }
+        self.way = Some(on_way(emitted));
     }
 }
 

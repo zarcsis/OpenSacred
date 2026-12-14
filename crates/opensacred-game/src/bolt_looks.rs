@@ -333,7 +333,6 @@ fn run(
             commands.entity(lamp).insert(daynight::Light(radius));
         }
         look.clock += dt;
-        let before = look.before.unwrap_or(look.place);
         look.before = Some(look.place);
         let mut quads: Vec<Quads> = look.parts.iter().map(|_| Quads::default()).collect();
         let done = match &mut look.system {
@@ -349,7 +348,7 @@ fn run(
                 false
             }
             System::Fireball(fireball) => {
-                fireball.update(dt, (models(before), models(look.place)), &mut rolls.0);
+                fireball.update(dt, models(look.place), &mut rolls.0);
                 if let Some(part) = quads.first_mut() {
                     flames(
                         &fireball.system,

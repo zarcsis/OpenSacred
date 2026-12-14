@@ -182,24 +182,13 @@ impl ArrowSparks {
         }
     }
 
-    /// A run of `dt` seconds, the arrow's shaft gone from `from` to `to` in its frame: its sparks
+    /// A run of `dt` seconds, the arrow's shaft now at `to` in its frame: its sparks
     /// age, and new ones rise along the way the shaft swept.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        (from, to): ([[f32; 3]; 2], [[f32; 3]; 2]),
-        dice: &mut impl Dice,
-    ) {
+    pub fn update(&mut self, dt: f32, to: [[f32; 3]; 2], dice: &mut impl Dice) {
         let layers = [self.layer()];
         self.system.update(dt, &layers);
-        self.system.emit_along_segment(
-            &[self.block()],
-            &layers,
-            ARROW_SPARKS_COUNT,
-            (from, to),
-            dt,
-            dice,
-        );
+        self.system
+            .emit_along_segment(&[self.block()], &layers, ARROW_SPARKS_COUNT, to, dice);
     }
 }
 
@@ -300,16 +289,16 @@ impl BurningBone {
         }
     }
 
-    /// A run of `dt` seconds, its bone gone from `from` to `to` in its frame (`0x7754B0`): its
+    /// A run of `dt` seconds, its bone now at `to` in its frame (`0x7754B0`): its
     /// flames age and, until its clock passes 0.5 s, new ones leave along the way.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         self.clock += dt;
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         if self.burning {
             let block = self.block();
             self.system
-                .emit_along(&[block], &layers, BURNING_BONE_COUNT, (from, to), dt, dice);
+                .emit_along(&[block], &layers, BURNING_BONE_COUNT, to, dice);
         }
         if self.clock > BURNING_BONE_BURNS {
             self.burning = false;

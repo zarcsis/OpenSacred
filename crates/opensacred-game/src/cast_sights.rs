@@ -407,11 +407,8 @@ fn run(
                 }
             }
         }
-        let before = sight.before.unwrap_or(sight.place);
         sight.before = Some(sight.place);
-        sight
-            .look
-            .update(dt, (models(before), models(sight.place)), &mut dice.0);
+        sight.look.update(dt, models(sight.place), &mut dice.0);
         if sight.look.done() {
             commands.entity(entity).despawn();
             continue;

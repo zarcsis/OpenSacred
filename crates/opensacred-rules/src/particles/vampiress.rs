@@ -319,20 +319,14 @@ impl VampRibbon {
         ]
     }
 
-    /// Runs it `dt` seconds on, its head gone from `from` to `to` in its frame (turned): its
+    /// Runs it `dt` seconds on, its head now at `to` in its frame (turned): its
     /// particles age, and until its end it makes them along that way.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = Self::layers();
         self.system.update(dt, &layers);
         if self.system.clock <= self.end {
-            self.system.emit_along(
-                &Self::blocks(),
-                &layers,
-                VAMP_RIBBON_COUNT,
-                (from, to),
-                dt,
-                dice,
-            );
+            self.system
+                .emit_along(&Self::blocks(), &layers, VAMP_RIBBON_COUNT, to, dice);
         }
     }
 
@@ -409,20 +403,14 @@ impl VampClaw {
         }
     }
 
-    /// Runs it `dt` seconds on, its bone gone from `from` to `to` in its frame: its glows age,
+    /// Runs it `dt` seconds on, its bone now at `to` in its frame: its glows age,
     /// and it makes them along the bone's way until its time.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [Self::layer()];
         self.system.update(dt, &layers);
         if self.system.clock < self.until {
-            self.system.emit_along(
-                &[Self::block()],
-                &layers,
-                VAMP_CLAW_COUNT,
-                (from, to),
-                dt,
-                dice,
-            );
+            self.system
+                .emit_along(&[Self::block()], &layers, VAMP_CLAW_COUNT, to, dice);
         }
     }
 
@@ -728,20 +716,15 @@ impl SkullCurse {
         )
     }
 
-    /// A run of `dt` seconds, its neck gone from `from` to `to` in the models' frame: its drops
+    /// A run of `dt` seconds, its neck now at `to` in the models' frame: its drops
     /// age, and through its first 5 s it leaves new ones along the neck's way. The angle of a
     /// blood splash due now, `2π·U`, its next then [`CURSE_SPLASH_EVERY`] plus `U` s on.
-    pub fn update(
-        &mut self,
-        dt: f32,
-        (from, to): ([f32; 3], [f32; 3]),
-        dice: &mut impl Dice,
-    ) -> Option<f32> {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) -> Option<f32> {
         let layers = [self.layer()];
         self.system.update(dt, &layers);
         if self.system.clock < CURSE_EMITS {
             self.system
-                .emit_along(&[self.block()], &layers, CURSE_COUNT, (from, to), dt, dice);
+                .emit_along(&[self.block()], &layers, CURSE_COUNT, to, dice);
         }
         self.splash -= dt;
         if self.splash > 0.0 {

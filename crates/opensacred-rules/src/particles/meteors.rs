@@ -186,18 +186,11 @@ impl Meteor {
             }
             MeteorPhase::Falling => {
                 self.system.update(dt, &layers);
-                let from = self.head;
                 for (axis, speed) in self.head.iter_mut().zip(METEOR_VELOCITY) {
                     *axis += speed * dt;
                 }
-                self.system.emit_along(
-                    &Self::falling(),
-                    &layers,
-                    METEOR_COUNT,
-                    (from, self.head),
-                    dt,
-                    dice,
-                );
+                self.system
+                    .emit_along(&Self::falling(), &layers, METEOR_COUNT, self.head, dice);
                 if self.head[2] > 0.0 {
                     return false;
                 }

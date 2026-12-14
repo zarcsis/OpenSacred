@@ -294,9 +294,8 @@ fn run(
             .map(GlobalTransform::translation)
             .unwrap_or(place.translation);
         let to = bolt_looks::models(at - place.translation);
-        let from = fire.last.unwrap_or(to);
         let Burning { bone, mesh, .. } = &mut *fire;
-        bone.update(dt, (from, to), &mut dice.0);
+        bone.update(dt, to, &mut dice.0);
         if bone.done() {
             ends(&mut commands, entity, &fire, &mut gates);
             continue;

@@ -93,7 +93,6 @@ fn a_weapons_glows_sparks_stay_where_they_are_born() {
         new.iter()
             .all(|s| s.place[0] > p[0] && s.place[0] <= moved[0])
     );
-    assert_eq!(glow.at, Some(moved));
 }
 
 #[test]

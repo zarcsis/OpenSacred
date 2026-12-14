@@ -214,9 +214,7 @@ fn fly(
                 }
             }
         }
-        let before = look.before.unwrap_or(look.place);
-        look.soul
-            .update(dt, (models(before), models(look.place)), &mut look.dice);
+        look.soul.update(dt, models(look.place), &mut look.dice);
         look.before = Some(look.place);
         if look.soul.done() {
             commands.entity(entity).despawn();

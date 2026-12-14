@@ -115,13 +115,13 @@ impl GladSight {
         }
     }
 
-    /// Runs it `dt` seconds on, its bone gone from `from` to `to` in its frame: the hand of god
+    /// Runs it `dt` seconds on, its bone now at `to` in its frame: the hand of god
     /// sheds a spark at its interval within its spread of the bone, of its size growing by its
     /// clock ([`HAND_OF_GOD_SIZE`]), left where it is born; the awe's timers fall by
     /// [`AWE_FALL`] a second, each starting the next as it passes [`AWE_NEXT`]; the heroism
     /// bursts all its sparks at the bone at its start ([`HEROISM`]), of [`HEROISM_SIZE`] and the
     /// velocity up to [`HEROISM_SPREAD`] along each axis, drawn back to it.
-    pub fn update(&mut self, dt: f32, (from, to): ([f32; 3], [f32; 3]), dice: &mut impl Dice) {
+    pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [self.layer()];
         match self.art {
             1012 => {
@@ -135,7 +135,7 @@ impl GladSight {
                         ..Block::default()
                     };
                     self.system
-                        .emit_along(&[block], &layers, GLAD_COUNT, (from, to), dt, dice);
+                        .emit_along(&[block], &layers, GLAD_COUNT, to, dice);
                 }
             }
             1014 => {

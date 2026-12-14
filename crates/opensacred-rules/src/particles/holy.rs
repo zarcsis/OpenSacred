@@ -263,7 +263,6 @@ impl SeraCharge {
     /// `0x200`, `0x764760`, `0x7640C0`; docs/re/effects.md, "The charge (1018)"); its clock on
     /// last.
     pub fn update(&mut self, dt: f32, hand: [f32; 3], dice: &mut impl Dice) {
-        let last = if self.from.is_some() { self.hand } else { hand };
         let from = *self.from.get_or_insert(hand);
         self.hand = hand;
         let at = |place: [f32; 3]| std::array::from_fn(|k| place[k] - from[k]);
@@ -282,14 +281,8 @@ impl SeraCharge {
                     interval: 0.01,
                     ..Block::default()
                 };
-                self.sparks.emit_along(
-                    &[block],
-                    &layers,
-                    SERA_CHARGE_SPARKS,
-                    (at(last), at(hand)),
-                    dt,
-                    dice,
-                );
+                self.sparks
+                    .emit_along(&[block], &layers, SERA_CHARGE_SPARKS, at(hand), dice);
             }
         }
         self.clock += dt;

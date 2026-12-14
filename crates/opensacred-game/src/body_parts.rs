@@ -348,7 +348,7 @@ fn fly(
                 );
             }
         }
-        part.trail_on(dt, (models(before), models(*place)), &mut dice.0);
+        part.trail_on(dt, models(*place), &mut dice.0);
         if part.done() {
             if let Some(model) = model.take() {
                 commands.entity(model).try_despawn();
