@@ -188,9 +188,9 @@ pub struct Nearest {
     /// The look's timer.
     look: minds::Look,
 }
-/// How far it looks, in world units: the client's `(S + 45) · 25` (`0x547070`) taken at 30 frames
-/// a second (docs/decisions/fight.md, "The hero's look reaches a fixed 1,875").
-const RANGE: f32 = 1_875.0;
+/// How far it looks, in world units: the client's `(S + 45) · 25` (`0x547070`) taken at 60 frames
+/// a second (docs/decisions/fight.md, "The hero's look reaches a fixed 2,625").
+const RANGE: f32 = 2_625.0;
 /// How many hostiles the list keeps.
 const LISTED: usize = 55;
 
