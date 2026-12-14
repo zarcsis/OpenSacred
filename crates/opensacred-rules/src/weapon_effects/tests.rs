@@ -93,6 +93,13 @@ fn a_weapons_glows_sparks_stay_where_they_are_born() {
 }
 
 #[test]
+fn every_weapon_but_the_whip_shows_its_element() {
+    // docs/re/effects.md, "The arrows' elements": the whip's `0x33` ends the switch.
+    assert!(!shows_element(WHIP));
+    assert!(shows_element(WORMS_SWORD) && shows_element(WINGS[0]) && shows_element(1));
+}
+
+#[test]
 fn the_whip_hangs_and_trails_after_its_place() {
     let mut whip = MagicWhip::new();
     assert_eq!(whip.points.len(), 50);

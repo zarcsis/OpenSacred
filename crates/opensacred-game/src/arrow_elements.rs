@@ -57,11 +57,17 @@ struct Shown {
 }
 
 /// Gives each weapon put into a hand the element of its values (`cWeapon3D::toggleVisuals`,
-/// `0x5CDB60`): a creature's of its arms, the hero's of its weapon set's half for that hand.
+/// `0x5CDB60`): a creature's of its arms, the hero's of its weapon set's half for that hand; none
+/// to the whip (`opensacred_rules::weapon_effects::shows_element`).
 fn wield(
     mut commands: Commands,
     wielded: Query<
-        (Entity, &crate::npcs::Wielded, &crate::models::OrderedWith),
+        (
+            Entity,
+            &crate::npcs::Wielded,
+            &crate::models::OrderedWith,
+            Option<&crate::npcs::Piece>,
+        ),
         Added<crate::npcs::Wielded>,
     >,
     holders: Query<&crate::npcs::Arms>,
@@ -74,7 +80,11 @@ fn wield(
     let (Some(tables), Some(rules)) = (tables, rules) else {
         return;
     };
-    for (weapon, hand, holder) in &wielded {
+    for (weapon, hand, holder, piece) in &wielded {
+        if piece.is_some_and(|piece| !opensacred_rules::weapon_effects::shows_element(piece.item()))
+        {
+            continue;
+        }
         // A creature's of its arms, its type's record's where the item maker gave it none; the
         // hero's, which has none, of its set's half for that hand, else the other half's, where a
         // weapon of both hands lies in one half and its model in the other hand.
