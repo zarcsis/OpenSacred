@@ -20,6 +20,7 @@ The log is a file per subsystem, named as `docs/re/` names its notes where one e
 - [netscript.md](netscript.md): the scripts' runtime and the converter's repairs of the script trees;
 - [saves.md](saves.md): the saves and their loads;
 - [movement.md](movement.md): walking and the way;
+- [motions.md](motions.md): the creatures' clips and how one gives way to another;
 - [horses.md](horses.md): the heroes' horses;
 - [weather.md](weather.md): the rain, the fog and the snow.
 

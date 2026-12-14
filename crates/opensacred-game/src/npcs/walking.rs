@@ -556,7 +556,8 @@ pub struct Steered(pub Option<bool>);
 #[derive(Component)]
 pub(crate) struct Halted;
 
-/// How long a standing creature's clip blends into the next (`0x593320`).
+/// How long a standing creature's clip blends into the next (`0x593320`), its gaits' too
+/// (docs/decisions/motions.md, "Gaits' and stances' clips blended over 0.15 s").
 pub(super) const BLEND: Duration = Duration::from_millis(150);
 /// How long the standing clip blends in where a far shot stops a walk, the blend that the stop
 /// asks of `0x593320` (`0x5358E0`–`0x53594E`).
