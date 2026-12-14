@@ -701,7 +701,8 @@ fn launch(
 }
 
 /// Flies each bolt a frame on (`0x5A6680`) and hits what it comes on (`0x5AB490`, `0x5ABD80`),
-/// telling its look of its end (`bolt_looks::Ended`).
+/// telling its look of its end (`bolt_looks::Ended`); one whose shooter is gone from the world
+/// ends at once ([`fight::caster_here`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -732,7 +733,7 @@ fn fly(
             Query<(Option<&fight::Holding>, Option<&fight::Combat>)>,
             ResMut<Dice>,
             Option<Res<fight::Rules>>,
-            Query<&ai::Mind>,
+            Query<(&ai::Mind, &Transform), Without<Flying>>,
         ),
     ),
     mut flying: Query<(
@@ -782,6 +783,24 @@ fn fly(
             }
             continue;
         }
+        if !fight::caster_here((
+            shooters.contains(bolt.shooter),
+            minds.get(bolt.shooter).ok().map(|(mind, _)| &mind.thinks),
+        )) {
+            debug!(
+                "bolts: {entity}'s shooter {} is gone, and it ends",
+                bolt.shooter
+            );
+            ends.write(crate::bolt_looks::Ended {
+                bolt: entity,
+                at: transform.translation,
+                hit: None,
+                timed: false,
+                at_once: true,
+            });
+            commands.entity(entity).despawn();
+            continue;
+        }
         let course = bolt.course;
         let speed = flight::bolt_speed(course.speed, course.slows, bolt.flown)
             * flight::scale(iso::fx_frame(), iso::spot(bolt.direction));
@@ -815,7 +834,11 @@ fn fly(
         // the hero and its followers among them (`0x5AB490`).
         let (by, flies_on) = (bolt.shooter, bolt.level);
         let foes = |reach: f32, at: Vec2| {
-            let shooter = (by, shooters.contains(by), minds.get(by).ok());
+            let shooter = (
+                by,
+                shooters.contains(by),
+                minds.get(by).ok().map(|(mind, _)| mind),
+            );
             fight::object_foes(
                 shooter,
                 heroes
@@ -917,16 +940,11 @@ fn fly(
         // whirlwind's bolts", #4152): the strikes of this frame's bolts are resolved at the next
         // frame's (`fight::resolve` before `Step::Npcs`), the hold in place. Its sender is the
         // bolt's caster (`+0x54`, `0x5AD27A`), so that the struck slide away from the caster's
-        // place, along the bolts' way (`0x594D12`; #3305), from the bolt's where the caster is
-        // gone.
+        // place, dying or not, along the bolts' way (`0x594D12`; #3305).
         let kicker = shooters
             .get(bolt.shooter)
             .map(|at| at.translation)
-            .or_else(|_| {
-                creatures
-                    .get(bolt.shooter)
-                    .map(|(_, at, ..)| at.translation)
-            })
+            .or_else(|_| minds.get(bolt.shooter).map(|(_, at)| at.translation))
             .unwrap_or(transform.translation);
         if let Some((left, below)) = course.knocks {
             for &target in &struck {
@@ -1069,8 +1087,21 @@ mod tests {
     }
 
     /// A world of one bolt of `course`, `flown` seconds on, over a row of the one cell `ground`,
-    /// flown a frame in which no time passes, so that it tests the cell it stands in.
+    /// flown a frame in which no time passes, so that it tests the cell it stands in; the hero
+    /// shoots it.
     fn flown_once(ground: u8, course: Course, flown: f32) -> World {
+        flown_by(ground, course, flown, |world| {
+            world.spawn((Transform::default(), Body::standing())).id()
+        })
+    }
+
+    /// [`flown_once`], of the shooter that `shooter` makes.
+    fn flown_by(
+        ground: u8,
+        course: Course,
+        flown: f32,
+        shooter: impl FnOnce(&mut World) -> Entity,
+    ) -> World {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
         world.insert_resource(Heights::row(&[ground]));
@@ -1081,7 +1112,7 @@ mod tests {
         world.init_resource::<Messages<crate::sfx::PlayAt>>();
         world.init_resource::<Messages<crate::bolt_looks::Ended>>();
         world.init_resource::<Messages<Pops>>();
-        let shooter = world.spawn(Transform::default()).id();
+        let shooter = shooter(&mut world);
         let centre = paths::centre((0, 0));
         again(
             &mut world,
@@ -1128,6 +1159,38 @@ mod tests {
             let flying = world.query::<&Flying>().iter(&world).count();
             assert_eq!(flying == 0, ends, "the ground {ground:#x}");
         }
+    }
+
+    #[test]
+    fn a_bolt_ends_at_once_with_its_shooter_gone_and_flies_on_with_its_creature_there() {
+        // docs/re/arts.md, "The objects' systems": the gathering of its targets ends its system
+        // at once where its caster's stamp differs (`0x5AB4ED`–`0x5AB508`).
+        let mind = || {
+            ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (312, 10),
+            )
+        };
+        let mut world = flown_by(0x40, Course::emperor(), 0.0, |world| {
+            world.spawn((Transform::default(), mind())).id()
+        });
+        assert_eq!(world.query::<&Flying>().iter(&world).count(), 1);
+        let mut world = flown_by(0x40, Course::emperor(), 0.0, |world| {
+            let gone = world.spawn((Transform::default(), mind())).id();
+            world.despawn(gone);
+            gone
+        });
+        assert_eq!(world.query::<&Flying>().iter(&world).count(), 0);
+        let ended: Vec<(bool, bool)> = world
+            .resource::<Messages<crate::bolt_looks::Ended>>()
+            .iter_current_update_messages()
+            .map(|ended| (ended.at_once, ended.hit.is_some()))
+            .collect();
+        assert_eq!(ended, vec![(true, false)]);
     }
 
     #[test]

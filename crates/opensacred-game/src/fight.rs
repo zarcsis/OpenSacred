@@ -1121,18 +1121,25 @@ pub(crate) fn foe(
     }
 }
 
+/// Whether the caster of a spell's object or the shooter of a bolt, given as [`foe`] takes it,
+/// is in the world: a hero, or a creature of a mind, dying or not. An object whose caster is gone
+/// ends at once and strikes none, as the original's gathering of its targets ends its system where
+/// its caster's stamp differs from the one it kept (`0x5AB4ED`–`0x5AB508`; docs/re/arts.md, "The
+/// objects' systems").
+pub(crate) fn caster_here(caster: (bool, Option<&opensacred_rules::minds::Mind>)) -> bool {
+    caster.0 || caster.1.is_some()
+}
+
 /// Whether a spell's object or a bolt strikes `target`, of the caster `caster`, each given as
 /// [`foe`] takes it: the caster's foes, the hero's the creatures hostile to the heroes, and a
 /// creature's the creatures hostile to it, the hero's followers among them, and the hero where it
 /// is hostile to the heroes (`0x5AB490` by `0x548F30`;
-/// docs/re/arts.md, "The objects' systems"). A creature's whose caster is gone from the world, of
-/// no mind, strikes none, as the original's gathers none (`0x5AB4ED`–`0x5AB508`).
+/// docs/re/arts.md, "The objects' systems"); none for a caster gone ([`caster_here`]).
 pub(crate) fn object_strikes(
     caster: (bool, Option<&opensacred_rules::minds::Mind>),
     target: (bool, Option<&opensacred_rules::minds::Mind>),
 ) -> bool {
-    // Not followed (#5123): the original's object ends there, where the game's goes on harmless.
-    (caster.0 || caster.1.is_some()) && foe(caster, target)
+    caster_here(caster) && foe(caster, target)
 }
 
 /// The targets on the level `on` that an object of `caster` strikes ([`object_strikes`]), alive:

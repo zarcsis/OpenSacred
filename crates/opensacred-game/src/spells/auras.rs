@@ -170,8 +170,9 @@ pub(crate) fn strikes_about(
     }
 }
 
-/// Runs each object that strikes about itself: it goes with its bearer, ends with its time or
-/// its bearer, and once its cooldown is over strikes the creatures on its level that are
+/// Runs each object that strikes about itself: it goes with its bearer, ends with its time, its
+/// bearer or its caster gone from the world ([`fight::caster_here`]), and once its cooldown is
+/// over strikes the creatures on its level that are
 /// hostile to the hero, alive, of its classes where it names some, and nearer it than its reach
 /// and their size, each with the fight's sure strike of its damages or its effects, then waits a
 /// [`BEAT`] (`0x5A85A8`, `0x5AB490`, `0x5ABD80`); the choir's strikes the creature it follows
@@ -222,7 +223,14 @@ pub(super) fn strike(
         let share = factor.map_or(1.0, |factor| factor.0);
         aura.left -= dt;
         let bearer = aura.follows.map(|bearer| bearers.get(bearer));
-        if aura.left <= 0.0 || bearer.as_ref().is_some_and(Result::is_err) {
+        let caster = (
+            bodies.contains(aura.caster),
+            minds.get(aura.caster).ok().map(|mind| &mind.thinks),
+        );
+        if aura.left <= 0.0
+            || bearer.as_ref().is_some_and(Result::is_err)
+            || !fight::caster_here(caster)
+        {
             commands.entity(entity).despawn();
             continue;
         }

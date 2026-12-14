@@ -196,7 +196,8 @@ pub(crate) fn homing(
 /// at each run, at its turn a second at most (`0x5A7DBF`, #2058), its speed and its turn the
 /// frame's ([`homing`], #4234). The purgatory homes over the ground. A creature's flies at the
 /// nearest of its foes within its look, else over its caster, and strikes each it touches
-/// ([`fight::object_foes`]; docs/re/arts.md, "The Mage's other spells").
+/// ([`fight::object_foes`]; docs/re/arts.md, "The Mage's other spells"). Each ends with its time,
+/// or at once with its caster gone from the world ([`fight::caster_here`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -238,7 +239,11 @@ pub(super) fn disk(
     for (entity, mut disk, mut transform) in &mut disks {
         disk.left -= dt;
         disk.cooldown = (disk.cooldown - dt).max(0.0);
-        if disk.left <= 0.0 {
+        let caster = (
+            bodies.contains(disk.caster),
+            minds.get(disk.caster).ok().map(|mind| &mind.thinks),
+        );
+        if disk.left <= 0.0 || !fight::caster_here(caster) {
             commands.entity(entity).despawn();
             continue;
         }
