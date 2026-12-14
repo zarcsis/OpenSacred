@@ -1003,7 +1003,7 @@ pub(super) fn cinema_holds(
     }
     for (entity, mut body, attacks) in &mut heroes {
         if body.moving().is_some() || body.target().is_some() || body.ordered() {
-            body.stop();
+            body.halt();
         }
         if attacks {
             commands.entity(entity).remove::<crate::attack::Attack>();

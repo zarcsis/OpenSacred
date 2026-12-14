@@ -556,7 +556,7 @@ pub(crate) fn script_records(
                     && queues.get(entity).is_err()
                     && !queued.contains_key(&entity)
                 {
-                    body.stop();
+                    body.halt();
                     bevy::log::info!("npcs: the scripts' cinema mode stops the hero");
                 }
                 continue;

@@ -577,6 +577,18 @@ fn the_clip_in_play_lasts_its_seconds_at_its_speed() {
         looping.map(opensacred_rules::particles::streak_seconds),
         Some(1.0)
     );
+    // A stop's stance (#5218) ends so far on that its streak lasts 0 ms.
+    if let Some(playing) = player.animation_mut(node) {
+        playing.set_repeat(bevy::animation::RepeatAnimation::Count(
+            crate::hero::STOP_LOOPS,
+        ));
+    }
+    let stopped = in_play((&player, &transitions), Some(&graph), &animations);
+    assert_eq!(stopped, Some(0.0));
+    assert_eq!(
+        stopped.map(opensacred_rules::particles::streak_seconds),
+        Some(0.0)
+    );
     // No graph, or nothing playing: none.
     assert_eq!(in_play((&player, &transitions), None, &animations), None);
     let idle = AnimationTransitions::new();

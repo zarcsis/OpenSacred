@@ -854,7 +854,7 @@ fn arm(
     rearms.write(crate::arsenal::Rearm(arms));
     if now != class && !thrown {
         for mut body in &mut bodies {
-            body.stop();
+            body.halt();
         }
     }
     *held = Some((hands, now, selected));

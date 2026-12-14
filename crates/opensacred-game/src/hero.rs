@@ -6,6 +6,7 @@
 use std::f32::consts::FRAC_PI_4;
 use std::time::Duration;
 
+use bevy::animation::RepeatAnimation;
 use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
@@ -313,6 +314,12 @@ pub struct Ready(pub bool);
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Size(pub u32);
 
+/// The loops of the stance that a stop plays (`0x54E6D0`): the largest float's in the original,
+/// whose end lies so far on that an art's streak laid on it lasts 0 ms and shows nothing
+/// (docs/re/effects.md, "The arts' streaks"); the largest count here, which no play reaches,
+/// telling it from the queued stance and the gaits of 10,000 loops, played for ever.
+pub const STOP_LOOPS: u32 = u32::MAX;
+
 /// The root of the hero's model and where it goes.
 #[derive(Component)]
 pub struct Body {
@@ -351,6 +358,9 @@ pub struct Body {
     backwards: bool,
     /// Whether its gait's clip plays backwards.
     reversed: bool,
+    /// Whether a stop ([`Self::halt`]) waits for its stance to play as the stop's, of
+    /// [`STOP_LOOPS`] ([`run`]).
+    halted: bool,
     /// How many times it was put somewhere rather than walked there ([`Self::teleport`]), which
     /// tells a step from a placement.
     placed: u32,
@@ -392,6 +402,7 @@ impl Body {
             course: None,
             backwards: false,
             reversed: false,
+            halted: false,
             placed: 0,
         }
     }
@@ -482,6 +493,14 @@ impl Body {
         self.stopping = None;
         self.course = None;
         self.backwards = false;
+    }
+
+    /// Stops it where it stands as the original's stop does (`0x54E6D0`), with any order it has
+    /// yet to take, its stance then played as the stop's ([`STOP_LOOPS`]) until it next moves or
+    /// plays another clip.
+    pub fn halt(&mut self) {
+        self.stop();
+        self.halted = true;
     }
 
     /// It has arrived, or can go no farther: its clip goes on to the second tick after (#640).
@@ -1071,6 +1090,7 @@ pub fn spawn(
             course: None,
             backwards: false,
             reversed: false,
+            halted: false,
             placed: 0,
         },
         models::Ordered::default(),
@@ -1838,6 +1858,7 @@ pub fn run(
             body.moving = None;
             body.stopping = None;
             body.reversed = false;
+            body.halted = false;
             continue;
         }
         // Arrived, it runs in place until its moving action ends (#640).
@@ -1856,12 +1877,9 @@ pub fn run(
         };
         // Backwards, its gait's clip plays backwards (`0x59579D`–`0x5958DC`).
         let reversed = body.backwards && moving.is_some();
-        if moving == body.moving
+        let playing = moving == body.moving
             && reversed == body.reversed
-            && transitions.get_main_animation() == Some(node)
-        {
-            continue;
-        }
+            && transitions.get_main_animation() == Some(node);
         // A walk's and a run's clip play at its pace too (`0x413610`, #599).
         let rate = if moving.is_some() && !riding {
             hero.pace
@@ -1869,12 +1887,39 @@ pub fn run(
             1.0
         };
         let rate = if reversed { -rate } else { rate };
-        transitions
-            .play(&mut player, node, BLEND)
-            .repeat()
-            .set_speed(speed.0 * rate);
+        let halted = std::mem::take(&mut body.halted) && moving.is_none();
+        play_looped(
+            (&mut player, &mut transitions),
+            node,
+            (playing, halted),
+            speed.0 * rate,
+        );
         body.moving = moving;
         body.reversed = reversed;
+    }
+}
+
+/// Plays the hero's looping clip `node` at `speed`, unless it plays already (`playing`): for
+/// ever, as the original's stances and gaits of 10,000 loops, or as a stop's stance (`halted`) of
+/// [`STOP_LOOPS`], which a stance playing already takes where it is.
+fn play_looped(
+    (player, transitions): (&mut AnimationPlayer, &mut AnimationTransitions),
+    node: AnimationNodeIndex,
+    (playing, halted): (bool, bool),
+    speed: f32,
+) {
+    let loops = if halted {
+        RepeatAnimation::Count(STOP_LOOPS)
+    } else {
+        RepeatAnimation::Forever
+    };
+    if !playing {
+        transitions
+            .play(player, node, BLEND)
+            .set_repeat(loops)
+            .set_speed(speed);
+    } else if halted && let Some(stance) = player.animation_mut(node) {
+        stance.set_repeat(loops);
     }
 }
 
@@ -2448,6 +2493,7 @@ mod tests {
                 course: None,
                 backwards: false,
                 reversed: false,
+                halted: false,
                 placed: 0,
             },
         ));
@@ -2463,6 +2509,61 @@ mod tests {
         assert!(ready_once_spawned(false, true));
         // One that animates waits for its player to play the idle clip.
         assert!(!ready_once_spawned(true, true));
+    }
+
+    #[test]
+    fn a_stop_plays_the_stance_of_its_own_loops_until_another_clip() {
+        // docs/re/effects.md, "The arts' streaks": the stop (`0x54E6D0`) plays its stance of the
+        // largest float's loops, the queued stance, the walk and the run 10,000 (#5218).
+        let node = AnimationNodeIndex::new;
+        let (stance, walk) = (node(1), node(2));
+        let loops = |player: &AnimationPlayer, node| {
+            player
+                .animation(node)
+                .map(bevy::animation::ActiveAnimation::repeat_mode)
+        };
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        let mut play = |player: &mut AnimationPlayer, node, playing, halted| {
+            play_looped((player, &mut transitions), node, (playing, halted), 1.0);
+        };
+        play(&mut player, stance, false, false);
+        assert_eq!(loops(&player, stance), Some(RepeatAnimation::Forever));
+        // Stopped standing in it, the stance takes the stop's loops where it is.
+        if let Some(stance) = player.animation_mut(stance) {
+            stance.seek_to(0.5);
+        }
+        play(&mut player, stance, true, true);
+        assert_eq!(
+            loops(&player, stance),
+            Some(RepeatAnimation::Count(STOP_LOOPS))
+        );
+        assert_eq!(
+            player
+                .animation(stance)
+                .map(bevy::animation::ActiveAnimation::seek_time),
+            Some(0.5)
+        );
+        // Played on, nothing changes; a walk, then the stance again, for ever.
+        play(&mut player, stance, true, false);
+        assert_eq!(
+            loops(&player, stance),
+            Some(RepeatAnimation::Count(STOP_LOOPS))
+        );
+        play(&mut player, walk, false, false);
+        play(&mut player, stance, false, false);
+        assert_eq!(loops(&player, stance), Some(RepeatAnimation::Forever));
+        // Stopped walking, the stance plays as the stop's.
+        play(&mut player, walk, false, false);
+        play(&mut player, stance, false, true);
+        assert_eq!(
+            loops(&player, stance),
+            Some(RepeatAnimation::Count(STOP_LOOPS))
+        );
+        // A stop's body waits for its stance until the system plays it.
+        let mut body = Body::standing();
+        body.halt();
+        assert!(body.halted);
     }
 
     #[test]
