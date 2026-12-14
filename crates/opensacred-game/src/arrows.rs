@@ -921,7 +921,9 @@ fn fly(
                     chance * 100.0
                 );
                 match deflected {
+                    // Sent back, and the ward of its effect's spell lit (`0x5614E1`).
                     arrows::Deflected::Back => {
+                        flashes.write(crate::shields::Flash(on, ward.art));
                         let old = arrow.shooter;
                         let direction = match places.get(old) {
                             Ok(to) => {
@@ -1842,6 +1844,13 @@ mod tests {
         assert_eq!(hits(&world), 0);
         let sent = world.get::<Arrow>(arrow).unwrap();
         assert_eq!((sent.shooter, sent.target, sent.share), (bear, bear, 1.2));
+        // And its ward lit.
+        let flashes: Vec<_> = world
+            .resource::<Messages<crate::shields::Flash>>()
+            .iter_current_update_messages()
+            .map(|&crate::shields::Flash(bearer, art)| (bearer, art))
+            .collect();
+        assert_eq!(flashes, [(bear, 0x415)]);
     }
 
     #[test]
