@@ -1109,7 +1109,8 @@ pub fn place(
 /// dungeon, the cells of the loaded sectors alone, each at level 1, peaceful, facing its way. A
 /// crab, which no `Creature.pak` record describes, is made of the record that [`Npcs::read`] makes
 /// its type (`opensacred_rules::fight::recordless`, #664); a type that the game has no template
-/// of is left out.
+/// of is left out. A save keeps none: a load makes them so again (docs/decisions/saves.md,
+/// "Crabs and fish made anew at a load").
 pub(super) fn swimmers(
     commands: &mut Commands,
     npcs: &mut Npcs,
