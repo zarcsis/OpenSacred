@@ -1139,9 +1139,17 @@ fn press_horse(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<crate::hud::Pointer>, Res<UiScale>, Query<&Window>),
     (owned, mut dice): (Res<Owned>, ResMut<crate::drops::Dice>),
-    (heroes, horses): (
+    (heroes, mut horses): (
         Query<(Entity, &Transform, &Body, Option<&Seat>), (Without<Horse>, Without<Dies>)>,
-        Query<(&Transform, &Mind, &InTheWay), (With<Horse>, Without<Dies>)>,
+        Query<
+            (
+                &mut Transform,
+                &Mind,
+                &mut InTheWay,
+                &mut crate::buildings::Layered,
+            ),
+            (With<Horse>, Without<Dies>),
+        >,
     ),
     (heights, cameras): (
         Res<crate::terrain::Heights>,
@@ -1165,7 +1173,7 @@ fn press_horse(
         return;
     };
     let here = hero.translation;
-    if let Ok((at, mind, way)) = horses.get(horse) {
+    if let Ok((mut at, mind, mut way, mut layered)) = horses.get_mut(horse) {
         let far = (at.translation - here).xz().length();
         if far > horses::BUTTON_MOUNTS_WITHIN && seat.is_none() && body.level().is_none() {
             let mut about = || {
@@ -1180,12 +1188,11 @@ fn press_horse(
                         .entity(horse)
                         .insert(Walk::to(to, way.level, mind.speed));
                 }
+                // Put at once, as `sdk_ENGINE_TP` moves it before the hero goes to mount it.
                 Called::Put(put, then) => {
+                    crate::npcs::put_now(&heights, (&mut at, &mut way, &mut layered), put, None);
                     let mut entity = commands.entity(horse);
-                    entity.remove::<Walk>().insert(crate::npcs::PutAt {
-                        at: put,
-                        level: None,
-                    });
+                    entity.remove::<Walk>();
                     if let Some(to) = then {
                         entity.insert(
                             Walk::to(to, None, mind.speed).within(horses::PUT_WALKS_WITHIN),

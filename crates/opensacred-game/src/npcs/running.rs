@@ -1138,8 +1138,7 @@ pub struct PutAt {
     pub level: Level,
 }
 
-/// Puts each NPC that `ai` sends somewhere at once there: its place on its level's heights, its
-/// level and its layer.
+/// Puts each NPC that `ai` sends somewhere at once there ([`put_now`]).
 pub(super) fn put(
     mut commands: Commands,
     heights: Res<Heights>,
@@ -1152,13 +1151,32 @@ pub(super) fn put(
     )>,
 ) {
     for (entity, put, mut transform, mut way, mut layered) in &mut npcs {
-        let mut at = put.at;
-        if let Some(y) = heights.standing(at.x, at.z, put.level) {
-            at.y = y;
-        }
-        transform.translation = at;
-        way.level = put.level;
-        layered.set_if_neq(buildings::Layered::at(&heights, at.x, at.z, put.level));
+        put_now(
+            &heights,
+            (&mut transform, &mut way, &mut layered),
+            put.at,
+            put.level,
+        );
         commands.entity(entity).remove::<PutAt>();
     }
+}
+
+/// Puts a creature at `at` on `level` at once, as `sdk_ENGINE_TP` moves one: its place on its
+/// level's heights, its level and its layer.
+pub fn put_now(
+    heights: &Heights,
+    (transform, way, layered): (
+        &mut Transform,
+        &mut crowd::InTheWay,
+        &mut bevy::prelude::Mut<buildings::Layered>,
+    ),
+    mut at: Vec3,
+    level: Level,
+) {
+    if let Some(y) = heights.standing(at.x, at.z, level) {
+        at.y = y;
+    }
+    transform.translation = at;
+    way.level = level;
+    layered.set_if_neq(buildings::Layered::at(heights, at.x, at.z, level));
 }
