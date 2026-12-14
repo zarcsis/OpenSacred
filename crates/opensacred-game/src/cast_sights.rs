@@ -342,8 +342,19 @@ fn start(
     }
 }
 
+/// Where `sight` stands this frame, its bone at `bone`: there, but where it is placed once
+/// ([`CastSight::placed_once`]) and has run, where it stood as it began.
+fn placed(sight: &Sight, bone: Vec3) -> Vec3 {
+    if sight.look.placed_once() && sight.before.is_some() {
+        sight.place
+    } else {
+        bone
+    }
+}
+
 /// Runs each sight a frame on at its bone (`0x776BB0`, `0x776CA0`): its particles born along the
-/// bone's way and left there, its glow at the bone, its twirls on the ground, all at its caster's
+/// bone's way and left there, its glow at the bone, its twirls on the ground where its caster's
+/// root stood as it began ([`CastSight::placed_once`]), all but the twirls at its caster's
 /// place in the order, each quad at its own depth from the caster's root
 /// (`fx::Orders::borne_by`, #3458); it ends with its last particle past its time.
 #[expect(
@@ -369,13 +380,13 @@ fn run(
         let sight = &mut *sight;
         match sight.caster.map(|caster| places.get(caster)) {
             Some(Ok(at)) => {
-                sight.place = crate::making::bone(
+                let bone = crate::making::bone(
                     sight.caster.unwrap_or(entity),
                     bones(sight.bone),
                     &children,
                     (&bones_of, &worn),
-                )
-                .unwrap_or(at.translation());
+                );
+                sight.place = placed(sight, bone.unwrap_or(at.translation()));
             }
             _ => {
                 if sight.caster.take().is_some() {
@@ -428,11 +439,12 @@ fn run(
             }
         }
         // At its caster's place, each quad at its own depth from the root, as the original draws
-        // the system after the creature it follows (#3458), else at its place once its caster is
-        // gone.
-        let order = sight
-            .caster
-            .map_or_else(|| orders.at(sight.place), |caster| orders.borne_by(caster));
+        // the system after the creature it follows (#3458), else at its place: once its caster is
+        // gone, or placed once, its object kept in the cell where it was made.
+        let order = match sight.caster {
+            Some(caster) if !sight.look.placed_once() => orders.borne_by(caster),
+            _ => orders.at(sight.place),
+        };
         for (mut quads, mesh) in [dots, glow].into_iter().zip(&sight.meshes) {
             if let Some(mut mesh) = meshes.get_mut(mesh) {
                 quads.in_order(order, Vec3::ZERO);
@@ -459,5 +471,34 @@ impl Plugin for CastSightsPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_twirls_lie_where_their_casters_root_stood_as_the_cast_began() {
+        // docs/re/effects.md, "The casts' sights": the style 22's sight is placed once; the
+        // others stand at their bones at every frame.
+        let sight = |style| Sight {
+            caster: None,
+            bone: CastBone::Root,
+            look: CastSight::new(style, 1.0),
+            place: Vec3::ZERO,
+            before: None,
+            meshes: [Handle::default(), Handle::default()],
+        };
+        let walked = Vec3::new(300.0, 0.0, 0.0);
+        let mut twirls = sight(22);
+        // As it begins, at its bone.
+        assert_eq!(placed(&twirls, walked), walked);
+        // Once it has run, where it stood, its Daemon 300 away.
+        twirls.before = Some(Vec3::ZERO);
+        assert_eq!(placed(&twirls, walked), Vec3::ZERO);
+        let mut sparks = sight(21);
+        sparks.before = Some(Vec3::ZERO);
+        assert_eq!(placed(&sparks, walked), walked);
     }
 }
