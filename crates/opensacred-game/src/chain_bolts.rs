@@ -1,5 +1,6 @@
 //! The look of the chain lightning (#1092; docs/re/effects.md, "The chain lightning"): each of its
-//! bolts (`spells`) from its start's `Bip01 L Hand` to its end's, of segments of
+//! bolts (`spells`) from its caster's left hand or the last strike's impact to its target's neck
+//! ([`Ends`]), of segments of
 //! `cParticleSystem_freeze` (799, `0x77DB20`), two crossed quads of `FX_LIGHTNING01` each, 100
 //! across, in a grey that fades after 0.4 s, added whole, their ends offset across it so that it
 //! bulges between its ends (`opensacred_rules::particles::ChainBolt`), with a glow of
@@ -21,26 +22,30 @@ use crate::fx::{Effect, Quads, empty, particle_texture, repeated_texture, whole_
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
-/// The bone at each end of a bolt (`0x401000(1)`).
+/// The bone at the first bolt's start, its caster's (`0x401000(1)`).
 const HAND: [&str; 1] = ["Bip01 L Hand"];
 
-/// How high over its place a bolt's end is where its creature has no hand, in world units
+/// The bones at a bolt's end, the first its target has (`0x44CBB0` of 1, no jitter): its neck,
+/// else its root.
+const AIM: [&str; 2] = [crate::making::NECK, "__Root"];
+
+/// How high over its place the first bolt starts where its caster has no hand, in world units
 /// (**estimate**: a hand's height).
 const NO_HAND: f32 = 80.0;
 
-/// What finds a bolt's end at a creature: its place, its children, its bones and its worn items.
+/// What finds a bolt's ends at a creature: its place, its children, its bones and its worn items.
 #[derive(SystemParam)]
-pub(crate) struct Hands<'w, 's> {
+pub(crate) struct Ends<'w, 's> {
     places: Query<'w, 's, &'static GlobalTransform>,
     children: Query<'w, 's, &'static Children>,
     bones: Query<'w, 's, (&'static Name, &'static GlobalTransform)>,
     worn: crate::making::Worn<'w, 's>,
 }
 
-impl Hands<'_, '_> {
-    /// Where a bolt ends at `creature` (`0x44CBB0` of the bone 1, `0x44CA30`): its left hand,
-    /// else over its place where it has none.
-    pub(crate) fn of(&self, creature: Entity) -> Option<Vec3> {
+impl Ends<'_, '_> {
+    /// Where the first bolt starts at its caster `creature` (`0x44CA30`): its left hand, else
+    /// over its place where it has none.
+    pub(crate) fn hand(&self, creature: Entity) -> Option<Vec3> {
         crate::making::bone(creature, &HAND, &self.children, (&self.bones, &self.worn)).or_else(
             || {
                 self.places
@@ -50,18 +55,31 @@ impl Hands<'_, '_> {
             },
         )
     }
+
+    /// Where a bolt ends at its target `creature` (`0x526D0A`, `0x5B490F`): its neck, else its
+    /// root, else its place where it has neither.
+    pub(crate) fn aim(&self, creature: Entity) -> Option<Vec3> {
+        crate::making::bone(creature, &AIM, &self.children, (&self.bones, &self.worn)).or_else(
+            || {
+                self.places
+                    .get(creature)
+                    .ok()
+                    .map(GlobalTransform::translation)
+            },
+        )
+    }
 }
 
 /// A bolt to make from the world point `from` to `to`: whole with its impact, or its first
 /// `kept` segments alone where one ends it at a cell (`ChainBolt::laid`).
 #[derive(Component)]
-struct Unmade {
-    from: Vec3,
-    to: Vec3,
+pub(crate) struct Unmade {
+    pub(crate) from: Vec3,
+    pub(crate) to: Vec3,
     kept: Option<usize>,
 }
 
-/// A chain lightning's bolt from the world point `from` to `to` (`spells`, [`Hands::of`]): whole
+/// A chain lightning's bolt from the world point `from` to `to` (`spells`, [`Ends`]): whole
 /// with its impact at `to` where `kept` is `None`, else its first `kept` segments alone.
 pub(crate) fn bolt(commands: &mut Commands, (from, to): (Vec3, Vec3), kept: Option<usize>) {
     commands.spawn((Unmade { from, to, kept }, DespawnOnExit(AppState::InGame)));

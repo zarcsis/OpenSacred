@@ -126,11 +126,10 @@ pub(super) fn dominate(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             .or_default()
             .and_modify(move |mut effects| effects.add(effect, seconds));
         // Its object 857 at it (`0x5124CE`), looping `VAMP_BEHERRSCHUNG_LOOP` while
-        // it lives, for the effect's time (**hypothesis** for its life), and its
-        // ring about its neck (`vamp_sights`).
+        // it lives, its ring about its neck (`vamp_sights`).
         dominated.with_child((
             crate::hums::Hum(DOMINATION_LOOP),
-            crate::spells::Fades(seconds),
+            crate::spells::Fades(opensacred_rules::particles::Domination::life(seconds)),
             Transform::default(),
         ));
         crate::vamp_sights::dominate(commands, playing.target, seconds);

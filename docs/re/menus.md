@@ -71,7 +71,8 @@ The Extras' Credits put the main menu into its state 3 (`cUI_MainMenu +0x154`, `
 The Ancaria Campaign shows a picture of 1024 × 768 of 12 textures, `gui_uw_char_01` to `gui_uw_char_12`, four to a row: a canyon with a waterfall at its far end, light falling from the top left, mist over water, and eight stone pedestals in it.
 Its water is the first game's `ui_char_center` and `ui_char_ref` ("The water" below): no code names `ui_uw_char_center` or `ui_uw_char_ref`, and the latter is transparent throughout (**confirmed**).
 The mist is painted into the picture, half transparent over the moving water.
-The screen shows whole, its picture, figures and items together, as the original loads it before it shows it (**hypothesis**: the load not read).
+The screen shows whole, its picture, figures and items together, from its first frame: the choice (`cUI_Character`) and its figures' heroes are made at the game's start, before the main menu shows, so that the campaign's entry loads nothing.
+**Seen**: the first frame taken after the click's handling, 0.11 s after it, showed the choice whole, as did the seven after it (docs/re/evidence/menus.md, "The choice's screen whole from its first frame").
 
 On the pedestals stand the eight classes, as 3D figures that move as they idle, left to right with the driver's points on them:
 

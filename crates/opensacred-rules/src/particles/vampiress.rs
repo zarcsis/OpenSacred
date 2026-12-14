@@ -79,6 +79,12 @@ impl Domination {
         self.stage == 2 && self.growth <= 0.0
     }
 
+    /// How long a ring of `seconds` lives from its start: grown over a second, held to its
+    /// seconds, then shrunk over a second, `max(seconds, 1) + 1`.
+    pub fn life(seconds: f32) -> f32 {
+        seconds.max(1.0) + 1.0
+    }
+
     /// Its radius, swelling by a tenth once a second (`0x768790`).
     pub fn radius(&self) -> f32 {
         self.radius * (1.0 + 0.1 * beat(self.clock))
