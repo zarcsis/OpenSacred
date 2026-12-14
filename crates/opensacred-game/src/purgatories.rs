@@ -37,7 +37,7 @@ pub(crate) struct Look {
 
 /// A purgatory's look, which outlives its object while its flames burn out: its object while it
 /// lives, its kind (0 a hero's, 1 a creature's), its level, its flames, their dice, its place on
-/// the ground and the place before, its lamp, and its parts' meshes, the flames', the column's
+/// the ground, its lamp, and its parts' meshes, the flames', the column's
 /// and the glow's.
 #[derive(Component)]
 struct Shown {
@@ -47,7 +47,6 @@ struct Shown {
     flames: System,
     dice: Rng,
     place: Vec3,
-    before: Option<Vec3>,
     lamp: Entity,
     parts: [Handle<Mesh>; 3],
 }
@@ -80,7 +79,7 @@ fn on_ground(heights: &Heights, place: Vec3, level: Level) -> Vec3 {
 }
 
 /// A purgatory's look as a save keeps it with its disk (#3777, `spells::SpellLook`): whose and its
-/// level, and its flames, dice, place and the place before, none for one not shown yet.
+/// level, and its flames, dice and place, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
 // RON writes no names.
@@ -88,6 +87,8 @@ fn on_ground(heights: &Heights, place: Vec3, level: Level) -> Vec3 {
 pub struct SavedLook {
     hero: bool,
     level: Level,
+    // The last of `shown` none: a save of the version 127 or older keeps there the place
+    // before, which nothing reads.
     shown: Option<(System, Rng, Vec3, Option<Vec3>)>,
 }
 
@@ -98,14 +99,7 @@ pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
         shown
             .iter(world)
             .find(|shown| shown.object == Some(object))
-            .map(|shown| {
-                (
-                    shown.flames.clone(),
-                    shown.dice.clone(),
-                    shown.place,
-                    shown.before,
-                )
-            })
+            .map(|shown| (shown.flames.clone(), shown.dice.clone(), shown.place, None))
     });
     Some(SavedLook {
         hero: look.hero,
@@ -120,8 +114,8 @@ pub(crate) fn look_again(object: &mut EntityWorldMut<'_>, saved: SavedLook) {
         hero: saved.hero,
         level: saved.level,
     });
-    if let Some(shown) = saved.shown {
-        object.insert(crate::fx::Resumes(shown));
+    if let Some((flames, dice, place, _)) = saved.shown {
+        object.insert(crate::fx::Resumes((flames, dice, place)));
     }
 }
 
@@ -137,7 +131,7 @@ fn show(
             Entity,
             &Look,
             &GlobalTransform,
-            Option<&crate::fx::Resumes<(System, Rng, Vec3, Option<Vec3>)>>,
+            Option<&crate::fx::Resumes<(System, Rng, Vec3)>>,
         ),
         Added<Look>,
     >,
@@ -210,18 +204,17 @@ fn show(
         }
         let index = usize::try_from(shown.index_u32()).unwrap_or(0);
         // A loaded look burns on as it burned (#3777).
-        let (flames, dice, place, before) = match resumed {
+        let (flames, dice, place) = match resumed {
             Some(crate::fx::Resumes(shown)) => shown.clone(),
             None => (
                 System::new(looks.fires[kind].count),
                 crate::seed::dice(SEED ^ index),
                 place,
-                None,
             ),
         };
         commands
             .entity(object)
-            .remove::<crate::fx::Resumes<(System, Rng, Vec3, Option<Vec3>)>>();
+            .remove::<crate::fx::Resumes<(System, Rng, Vec3)>>();
         commands.entity(shown).insert(Shown {
             object: Some(object),
             kind,
@@ -229,7 +222,6 @@ fn show(
             flames,
             dice,
             place,
-            before,
             lamp,
             parts,
         });
@@ -291,7 +283,6 @@ fn burn(
                 &mut look.dice,
             );
         }
-        look.before = Some(look.place);
         if !burning && look.flames.particles.is_empty() {
             commands.entity(look.lamp).despawn();
             commands.entity(entity).despawn();

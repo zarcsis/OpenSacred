@@ -44,15 +44,13 @@ impl Default for Dice {
 struct Material(Option<Option<Handle<Effect>>>);
 
 /// An arrow's element shown: its arrow, its sparks, its shaft's bones that its model has from the
-/// first on, once it has the first, where the shaft was a frame ago in the frame of its arrow's
-/// place, and the meshes of its sparks and its line.
+/// first on, once it has the first, and the meshes of its sparks and its line.
 #[derive(Component)]
 struct Shown {
     arrow: Entity,
     elemental: Elemental,
     sparks: Option<ArrowSparks>,
     shaft: Option<Vec<Entity>>,
-    last: Option<[[f32; 3]; 2]>,
     meshes: [Handle<Mesh>; 2],
 }
 
@@ -180,7 +178,6 @@ fn show(
             elemental: *elemental,
             sparks,
             shaft: None,
-            last: None,
             meshes: parts,
         });
     }
@@ -318,7 +315,6 @@ fn run(
             quads.in_order(order, origin);
             quads.into_mesh(&mut mesh);
         }
-        look.last = Some(ends);
     }
 }
 

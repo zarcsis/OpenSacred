@@ -217,13 +217,12 @@ pub fn breathe(
 }
 
 /// A breath that burns: its flames in the frame of its entity's place, the dragon and its head,
-/// where the head was a frame ago, and the mesh its flames go into.
+/// and the mesh its flames go into.
 #[derive(Component)]
 struct Breath {
     fire: DragonFire,
     dragon: Entity,
     head: Entity,
-    last: Option<[f32; 3]>,
     mesh: Handle<Mesh>,
     lit: bool,
 }
@@ -342,7 +341,6 @@ fn make(
             fire,
             dragon: unmade.dragon,
             head,
-            last: None,
             mesh,
             lit: false,
         });
@@ -431,7 +429,6 @@ fn breathe_on(
         if let Some(mut mesh) = meshes.get_mut(&*mesh) {
             quads.into_mesh(&mut mesh);
         }
-        breath.last = Some(to);
     }
 }
 

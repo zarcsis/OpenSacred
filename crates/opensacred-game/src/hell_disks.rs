@@ -45,7 +45,7 @@ struct Looks {
 }
 
 /// A disk's look, which outlives its disk while its trail fades: its disk while it flies, its
-/// system, its model, its place and the place before, its meshes of the trail and of the glow,
+/// system, its model, its place, its meshes of the trail and of the glow,
 /// its model's materials once its meshes are dressed in them, whether its clip plays, and whether
 /// its model is shown.
 #[derive(Component)]
@@ -54,7 +54,6 @@ struct Shown {
     look: HellDisk,
     model: Option<Entity>,
     place: Vec3,
-    before: Option<Vec3>,
     meshes: [Handle<Mesh>; 2],
     materials: Option<[Handle<ModelMaterial>; 2]>,
     playing: bool,
@@ -73,13 +72,13 @@ type ModelMesh = (
 );
 
 /// The hell disk's look of its disk `object` as a save keeps it with the disk (#3777,
-/// `spells::SpellLook`): its look, its place and the place before, if it shows.
-pub(crate) fn saved_look(world: &World, object: Entity) -> Option<(HellDisk, Vec3, Option<Vec3>)> {
+/// `spells::SpellLook`): its look and its place, if it shows.
+pub(crate) fn saved_look(world: &World, object: Entity) -> Option<(HellDisk, Vec3)> {
     let mut shown = world.try_query::<&Shown>()?;
     shown
         .iter(world)
         .find(|shown| shown.disk == Some(object))
-        .map(|shown| (shown.look.clone(), shown.place, shown.before))
+        .map(|shown| (shown.look.clone(), shown.place))
 }
 
 /// Gives each new disk its look (`0x7AD8C0`, `0x7AE040`): its model, its glow and its trail.
@@ -94,7 +93,7 @@ fn show(
             (
                 Entity,
                 &Transform,
-                Option<&crate::fx::Resumes<(HellDisk, Vec3, Option<Vec3>)>>,
+                Option<&crate::fx::Resumes<(HellDisk, Vec3)>>,
             ),
             Added<crate::spells::HellDisk>,
         >,
@@ -187,16 +186,15 @@ fn show(
             }
         }
         // A loaded disk's look goes on as it went (#3777).
-        let (look, at, before) = match resumed {
+        let (look, at) = match resumed {
             Some(crate::fx::Resumes(shown)) => shown.clone(),
-            None => (HellDisk::new(), place.translation, None),
+            None => (HellDisk::new(), place.translation),
         };
         shown.insert(Shown {
             disk: Some(entity),
             look,
             model,
             place: at,
-            before,
             meshes: parts,
             materials: None,
             playing: false,
@@ -356,7 +354,6 @@ fn fly(
             }
         }
         look.look.update(dt, models(look.place), &mut dice.0);
-        look.before = Some(look.place);
         if look.look.done() {
             if let Some(model) = look.model {
                 commands.entity(model).try_despawn();

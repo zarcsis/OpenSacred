@@ -194,8 +194,9 @@ use crate::{arts, drops, making};
 /// hero's and a body's blood fountains' part and the bone that one spurted from (#5098); the
 /// version 125 the hero's level and survival counter as each region first came near (#5148); the
 /// version 126 a particle system's way at its last emission (#5206); the version 127 a burst's
-/// layer among a building's floors (#5208).
-pub const VERSION: u32 = 127;
+/// layer among a building's floors (#5208); the version 128 the looks' places of the frame before
+/// left out (#5248).
+pub const VERSION: u32 = 128;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

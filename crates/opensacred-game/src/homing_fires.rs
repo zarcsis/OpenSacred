@@ -44,13 +44,12 @@ impl Default for Dice {
 struct Looks(Option<Option<Handle<Effect>>>);
 
 /// A fire's look, which outlives its fire while its flames burn: its fire while it flies, its
-/// flames, its place and the place before, and its mesh.
+/// flames, its place, and its mesh.
 #[derive(Component)]
 struct Shown {
     fire: Option<Entity>,
     flames: HomingFlames,
     place: Vec3,
-    before: Option<Vec3>,
     mesh: Handle<Mesh>,
 }
 
@@ -59,15 +58,14 @@ struct Shown {
 #[derive(Component)]
 struct Alone;
 
-/// A homing fire's look as a save keeps it (#3779, the epic #3753): its state, its place and the place
-/// before. A load gives a flying fire's to its fire made again (`creature_casts::SavedCastObject`), and makes one
+/// A homing fire's look as a save keeps it (#3779, the epic #3753): its state and its place.
+/// A load gives a flying fire's to its fire made again (`creature_casts::SavedCastObject`), and makes one
 /// that outlives its fire again on its own.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "SavedHomingFlames")]
 pub struct SavedLook {
     flames: HomingFlames,
     place: Vec3,
-    before: Option<Vec3>,
 }
 
 impl SavedLook {
@@ -76,7 +74,6 @@ impl SavedLook {
         Self {
             flames: shown.flames.clone(),
             place: shown.place,
-            before: shown.before,
         }
     }
 }
@@ -139,7 +136,6 @@ fn show(
             (None, Some(flames)) => SavedLook {
                 flames: HomingFlames::new(flames.0),
                 place: place.translation,
-                before: None,
             },
             (None, None) => continue,
         };
@@ -178,7 +174,6 @@ fn show(
             fire: (!alone).then_some(entity),
             flames: kept.flames,
             place: kept.place,
-            before: kept.before,
             mesh,
         });
         if alone {
@@ -225,7 +220,6 @@ fn burn(
             .as_deref()
             .map_or([0.0; 3], crate::daynight::Clock::wind);
         look.flames.update(dt, models(look.place), &mut dice.0);
-        look.before = Some(look.place);
         if look.flames.done() {
             commands.entity(entity).despawn();
             continue;

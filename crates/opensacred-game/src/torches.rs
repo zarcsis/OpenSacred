@@ -44,15 +44,14 @@ pub(crate) fn lit(model: &str) -> bool {
 }
 
 /// A torch's flame: the torch's model while it burns, its holder, its system, its frame's origin
-/// in the world (the holder's place on the ground), the bone's point in that frame the frame
-/// before, its loop's entity at the bone, and its parts' meshes, the flames' and the glow's.
+/// in the world (the holder's place on the ground), its loop's entity at the bone, and its parts'
+/// meshes, the flames' and the glow's.
 #[derive(Component)]
 struct Flame {
     torch: Option<Entity>,
     holder: Option<Entity>,
     system: Torchsmoke,
     origin: Vec3,
-    before: Option<Vec3>,
     crackle: Entity,
     parts: [Handle<Mesh>; 2],
 }
@@ -140,7 +139,6 @@ fn light(
             holder: holder.map(|&OrderedWith(holder)| holder),
             system: Torchsmoke::new(),
             origin: Vec3::ZERO,
-            before: None,
             crackle,
             parts,
         });
@@ -181,9 +179,8 @@ fn burn(
             if let Ok(shown) = torches.get(torch) {
                 let at = crate::making::bone(torch, &BONE, &children, (&bones, &worn));
                 let Some(at) = at.filter(|_| shown.is_none_or(|shown| shown.get())) else {
-                    // Hidden, or its bone not yet in place: nothing drawn, nothing left behind.
+                    // Hidden, or its bone not yet in place: nothing drawn.
                     *visibility = Visibility::Hidden;
-                    flame.before = None;
                     continue;
                 };
                 bone = Some(at);
@@ -198,7 +195,6 @@ fn burn(
         }
         if let Some(at) = bone {
             let here = at - flame.origin;
-            flame.before = Some(here);
             // A load's first frame runs it on first (#3805).
             for (dt, _) in preroll.steps(dt) {
                 flame.system.update(dt, models(here), &mut rolls.0);

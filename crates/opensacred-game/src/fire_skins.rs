@@ -45,7 +45,7 @@ impl Look {
 /// A look, which outlives its object while its flames burn out: its object while it lives, its
 /// kind ([`Look::kind`]), a skin's bearer and the depth of its place in the order of drawing,
 /// which its flames keep as they burn out (`fx::Orders`, #2178), its flames, their dice, its
-/// place and the place before, its lamp, and its parts' meshes, the flames' and the glow's.
+/// place, its lamp, and its parts' meshes, the flames' and the glow's.
 #[derive(Component)]
 struct Skin {
     object: Option<Entity>,
@@ -55,7 +55,6 @@ struct Skin {
     flames: System,
     dice: Rng,
     place: Vec3,
-    before: Option<Vec3>,
     lamp: Entity,
     parts: [Handle<Mesh>; 2],
 }
@@ -90,7 +89,7 @@ const SEED: usize = 0x335;
 
 /// A fire skin's look as a save keeps it with its object (#3777, `spells::SpellLook`): its kind,
 /// whose (a skin's `hero`, a spiral's `creature`) and its bearer by its name, and its flames,
-/// dice, place and the place before, none for one not shown yet.
+/// dice and place, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
 // RON writes no names.
@@ -103,6 +102,8 @@ pub struct SavedLook {
     creature: bool,
     #[serde(with = "crate::names::optional")]
     bearer: Option<Entity>,
+    // The last of `shown` none: a save of the version 127 or older keeps there the place
+    // before, which nothing reads.
     shown: Option<(System, Rng, Vec3, Option<Vec3>)>,
 }
 
@@ -122,14 +123,7 @@ pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
         skins
             .iter(world)
             .find(|skin| skin.object == Some(object))
-            .map(|skin| {
-                (
-                    skin.flames.clone(),
-                    skin.dice.clone(),
-                    skin.place,
-                    skin.before,
-                )
-            })
+            .map(|skin| (skin.flames.clone(), skin.dice.clone(), skin.place, None))
     });
     Some(SavedLook {
         spiral,
@@ -152,8 +146,8 @@ pub(crate) fn look_again(object: &mut EntityWorldMut<'_>, saved: SavedLook) {
             bearer: crate::names::found(saved.bearer),
         }
     });
-    if let Some(shown) = saved.shown {
-        object.insert(crate::fx::Resumes(shown));
+    if let Some((flames, dice, place, _)) = saved.shown {
+        object.insert(crate::fx::Resumes((flames, dice, place)));
     }
 }
 
@@ -170,7 +164,7 @@ fn show(
             Entity,
             &Look,
             &GlobalTransform,
-            Option<&crate::fx::Resumes<(System, Rng, Vec3, Option<Vec3>)>>,
+            Option<&crate::fx::Resumes<(System, Rng, Vec3)>>,
         ),
         Added<Look>,
     >,
@@ -243,18 +237,17 @@ fn show(
         }
         let index = usize::try_from(skin.index_u32()).unwrap_or(0);
         // A loaded look burns on as it burned (#3777).
-        let (flames, dice, place, before) = match resumed {
+        let (flames, dice, place) = match resumed {
             Some(crate::fx::Resumes(shown)) => shown.clone(),
             None => (
                 System::new(looks.fires[kind].count),
                 crate::seed::dice(SEED ^ index),
                 place,
-                None,
             ),
         };
         commands
             .entity(object)
-            .remove::<crate::fx::Resumes<(System, Rng, Vec3, Option<Vec3>)>>();
+            .remove::<crate::fx::Resumes<(System, Rng, Vec3)>>();
         // On the layer its bearer, else its object, stands on, hidden with that floor and
         // following it from floor to floor (docs/re/effects.md, "Where in the frame").
         let bearer = match *look {
@@ -273,7 +266,6 @@ fn show(
             flames,
             dice,
             place,
-            before,
             lamp,
             parts,
         });
@@ -325,7 +317,6 @@ fn burn(
                 &mut skin.dice,
             );
         }
-        skin.before = Some(skin.place);
         // A skin at its bearer's place, each quad at its own depth from the root (#3458); a
         // spiral's glow at its object's place, each quad where a model's texel at its point of the
         // cell lies (#4080).
@@ -605,18 +596,11 @@ mod tests {
             tick(world, 0.1);
             world.run_system_cached(burn).unwrap();
         }
-        let shown: Vec<(System, Rng, Vec3, Option<Vec3>)> = world
+        let shown: Vec<(System, Rng, Vec3)> = world
             .query::<&Skin>()
             .iter(world)
             .filter(|look| look.object == Some(skin))
-            .map(|look| {
-                (
-                    look.flames.clone(),
-                    look.dice.clone(),
-                    look.place,
-                    look.before,
-                )
-            })
+            .map(|look| (look.flames.clone(), look.dice.clone(), look.place))
             .collect();
         let none = world.spawn_empty().id();
         assert!(saved_look(world, none).is_none());
@@ -665,18 +649,11 @@ mod tests {
             ] if bearer == hero
         ));
         world.run_system_cached(show).unwrap();
-        let resumed: Vec<(System, Rng, Vec3, Option<Vec3>)> = world
+        let resumed: Vec<(System, Rng, Vec3)> = world
             .query::<&Skin>()
             .iter(world)
             .filter(|look| look.object == Some(again[0]))
-            .map(|look| {
-                (
-                    look.flames.clone(),
-                    look.dice.clone(),
-                    look.place,
-                    look.before,
-                )
-            })
+            .map(|look| (look.flames.clone(), look.dice.clone(), look.place))
             .collect();
         assert_eq!(resumed, shown);
         // A save of the version 114 or older keeps no whose: its spiral takes the hero's look.
