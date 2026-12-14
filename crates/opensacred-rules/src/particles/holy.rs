@@ -228,13 +228,21 @@ pub(super) fn ramp_entry(life: f32) -> [f32; 2] {
 /// run `0x790680`, its draw `0x790820`; #1092), made at her right hand's third finger as her BFG
 /// starts: for 3 s a glow of `PARTICLE_GLOW05` growing to the half side 21, then until 4.3 s a
 /// `PARTICLE_SPARK07` star of the half side 30, sparks of the size 3 every 0.01 s flying out at
-/// up to 45 along each axis, pulled back at 50, shrinking, pale blue fading to black over 0.85 s,
-/// and from 3 s its light (0.7, 0.7, 1); past 4.3 s it ends with its last spark; all added whole,
-/// untinted.
+/// up to 45 along each axis, standing in the world and pulled toward the finger's place of the
+/// moment at 50, shrinking, pale blue fading to black over 0.85 s, and from 3 s its light
+/// (0.7, 0.7, 1); past 4.3 s it ends with its last spark; all added whole, untinted.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SeraCharge {
     pub sparks: System,
     clock: f32,
+    /// The finger's place in the models' frame at its first run, from which its sparks' places
+    /// are taken: none before it, and a save that holds none takes the finger's place at its
+    /// next run.
+    #[serde(default)]
+    from: Option<[f32; 3]>,
+    /// The finger's place in the models' frame at its last run.
+    #[serde(default)]
+    hand: [f32; 3],
 }
 
 impl Default for SeraCharge {
@@ -242,14 +250,23 @@ impl Default for SeraCharge {
         Self {
             sparks: System::new(SERA_CHARGE_SPARKS),
             clock: 0.0,
+            from: None,
+            hand: [0.0; 3],
         }
     }
 }
 
 impl SeraCharge {
-    /// A run of `dt` seconds: from its start its sparks age, pulled back to the finger, and until
-    /// its seconds it makes them there; its clock on last.
-    pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
+    /// A run of `dt` seconds, the finger at `hand` in the models' frame: from its start its
+    /// sparks age where they stand in the world, pulled toward the finger's place of the moment,
+    /// and until its seconds it makes them along the finger's way since its last run (the flags
+    /// `0x200`, `0x764760`, `0x7640C0`; docs/re/effects.md, "The charge (1018)"); its clock on
+    /// last.
+    pub fn update(&mut self, dt: f32, hand: [f32; 3], dice: &mut impl Dice) {
+        let last = if self.from.is_some() { self.hand } else { hand };
+        let from = *self.from.get_or_insert(hand);
+        self.hand = hand;
+        let at = |place: [f32; 3]| std::array::from_fn(|k| place[k] - from[k]);
         if self.clock >= SERA_CHARGE_START {
             let layers = [Layer {
                 life: -300.0,
@@ -257,7 +274,7 @@ impl SeraCharge {
                 pull: 50.0,
                 ..Layer::default()
             }];
-            self.sparks.update_toward(dt, &layers, [0.0; 3]);
+            self.sparks.update_toward(dt, &layers, at(hand));
             if self.clock <= SERA_CHARGE_SECONDS {
                 let block = Block {
                     size: spread(3.0, 0.3),
@@ -265,11 +282,28 @@ impl SeraCharge {
                     interval: 0.01,
                     ..Block::default()
                 };
-                self.sparks
-                    .emit(&[block], &layers, SERA_CHARGE_SPARKS, dice);
+                self.sparks.emit_along(
+                    &[block],
+                    &layers,
+                    SERA_CHARGE_SPARKS,
+                    (at(last), at(hand)),
+                    dt,
+                    dice,
+                );
             }
         }
         self.clock += dt;
+    }
+
+    /// Its sparks, each with its place from the finger at its last run, in the models' frame:
+    /// where it stands in the world from the finger's first place.
+    pub fn sparks_at_hand(&self) -> impl Iterator<Item = ([f32; 3], &Particle)> + '_ {
+        let from = self.from.unwrap_or(self.hand);
+        let shift: [f32; 3] = std::array::from_fn(|k| from[k] - self.hand[k]);
+        self.sparks
+            .particles
+            .iter()
+            .map(move |spark| (std::array::from_fn(|k| spark.place[k] + shift[k]), spark))
     }
 
     /// Its glow, while it charges: its texture of [`SERA_CHARGE_TEXTURES`] and its half side,

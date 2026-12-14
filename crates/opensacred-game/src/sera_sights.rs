@@ -4,8 +4,9 @@
 //! system after the creature it follows (`fx::Orders::borne_by`, #3458):
 //!
 //! - her BFG's charge (1018) at her right hand's third finger as the art starts (`0x506077`): a
-//!   glow growing for 3 s, then a star and pale blue sparks pulled back to the finger until
-//!   4.3 s, with its light (`opensacred_rules::particles::SeraCharge`);
+//!   glow growing for 3 s, then a star and pale blue sparks until 4.3 s, which stand in the world
+//!   where they are born, pulled toward the finger, with its light
+//!   (`opensacred_rules::particles::SeraCharge`);
 //! - her energy bolts' sight (1019) at each hand for the effect's seconds, from its point
 //!   (`0x504B96`, `0x504C4F`): four blue comets going round the hand after a burst of sparks
 //!   that stand in the world where they burst, pulled toward the hand
@@ -294,7 +295,11 @@ fn run(
         let mut quads: [Quads; 2] = std::array::from_fn(|_| Quads::default());
         match &mut shown.look {
             Look::Charge(charge) => {
-                charge.update(dt, &mut dice.0);
+                charge.update(
+                    dt,
+                    crate::bolt_looks::models(transform.translation),
+                    &mut dice.0,
+                );
                 if charge.done() {
                     commands.entity(entity).despawn();
                     continue;
@@ -307,9 +312,9 @@ fn run(
                         entity,
                     ));
                 }
-                for spark in &charge.sparks.particles {
+                for (place, spark) in charge.sparks_at_hand() {
                     quads[1].push(
-                        frame(spark.place),
+                        frame(place),
                         spark.size * s,
                         0.0,
                         whole,
