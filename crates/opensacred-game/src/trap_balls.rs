@@ -40,14 +40,13 @@ struct Looks {
 }
 
 /// A ball's look, which outlives its ball while its glows live: its ball while it flies, its
-/// system, its model, its place and the place before, and its glows' mesh.
+/// system, its model, its place, and its glows' mesh.
 #[derive(Component)]
 struct Shown {
     ball: Option<Entity>,
     look: TrapBall,
     model: Option<Entity>,
     place: Vec3,
-    before: Option<Vec3>,
     mesh: Handle<Mesh>,
 }
 
@@ -56,15 +55,14 @@ struct Shown {
 #[derive(Component)]
 struct Alone;
 
-/// A thrown ball's look as a save keeps it (#3779, the epic #3753): its state, its place and the place
-/// before. A load gives a flying ball's to its ball made again (`spells::SpellLook`, `creature_casts::SavedCastObject`), and makes one
+/// A thrown ball's look as a save keeps it (#3779, the epic #3753): its state and its place.
+/// A load gives a flying ball's to its ball made again (`spells::SpellLook`, `creature_casts::SavedCastObject`), and makes one
 /// that outlives its ball again on its own.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "SavedTrapBall")]
 pub struct SavedLook {
     look: TrapBall,
     place: Vec3,
-    before: Option<Vec3>,
 }
 
 impl SavedLook {
@@ -73,7 +71,6 @@ impl SavedLook {
         Self {
             look: shown.look.clone(),
             place: shown.place,
-            before: shown.before,
         }
     }
 }
@@ -145,7 +142,6 @@ fn show(
                 SavedLook {
                     look: TrapBall::new(colour, &mut dice.0),
                     place: place.translation,
-                    before: None,
                 }
             }
         };
@@ -203,7 +199,6 @@ fn show(
             look: kept.look,
             model,
             place: kept.place,
-            before: kept.before,
             mesh,
         });
         if alone {
@@ -240,7 +235,6 @@ fn fly(
             }
         }
         look.look.update(dt, models(look.place), &mut dice.0);
-        look.before = Some(look.place);
         if look.look.done() {
             if let Some(model) = look.model {
                 commands.entity(model).try_despawn();

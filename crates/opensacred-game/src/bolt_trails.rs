@@ -41,24 +41,22 @@ struct Looks {
 }
 
 /// A trail's look, which outlives its bolt while its particles live: its bolt while it flies,
-/// its particles, its bolt's place and the place before, and its mesh.
+/// its particles, its bolt's place, and its mesh.
 #[derive(Component)]
 struct Shown {
     bolt: Option<Entity>,
     trail: BoltTrail,
     place: Vec3,
-    before: Option<Vec3>,
     mesh: Handle<Mesh>,
 }
 
-/// A trail as a save keeps it (#3774): its particles, its place and the place before, and
+/// A trail as a save keeps it (#3774): its particles, its place, and
 /// whether its bolt still flies; a load gives a flying bolt's trail to its bolt made again
 /// (`bolts::SavedBolt`), and makes one that outlives its bolt again on its own.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedTrail {
     trail: BoltTrail,
     place: Vec3,
-    before: Option<Vec3>,
     flies: bool,
 }
 
@@ -72,7 +70,6 @@ pub(crate) fn saved(world: &mut World) -> (Vec<(Entity, SavedTrail)>, Vec<SavedT
         let kept = SavedTrail {
             trail: shown.trail.clone(),
             place: shown.place,
-            before: shown.before,
             flies: shown.bolt.is_some(),
         };
         match shown.bolt {
@@ -185,7 +182,6 @@ fn show(
                 |saved| saved.trail.clone(),
             ),
             place: resumed.map_or(at, |saved| saved.place),
-            before: resumed.and_then(|saved| saved.before),
             mesh,
         });
         if alone {
@@ -231,7 +227,6 @@ fn blow(
             }
         }
         look.trail.update(dt, models(look.place), &mut dice.0);
-        look.before = Some(look.place);
         if look.trail.done() {
             commands.entity(entity).despawn();
             continue;

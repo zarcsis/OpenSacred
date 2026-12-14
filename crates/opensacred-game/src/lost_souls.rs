@@ -30,7 +30,7 @@ pub(crate) struct Look(pub f32);
 pub(crate) struct Ghostly;
 
 /// A soul's look, which outlives its object while its dots fade: its object while it lives, its
-/// dots, their dice, its place and the place before, and its parts' meshes, the dots' and the
+/// dots, their dice, its place, and its parts' meshes, the dots' and the
 /// glow's.
 #[derive(Component)]
 struct Shown {
@@ -38,7 +38,6 @@ struct Shown {
     soul: LostSoul,
     dice: Rng,
     place: Vec3,
-    before: Option<Vec3>,
     parts: [Handle<Mesh>; 2],
 }
 
@@ -51,13 +50,15 @@ struct Materials(Option<[Option<Handle<Effect>>; 2]>);
 const SEED: usize = 0x352;
 
 /// A lost soul's look as a save keeps it with its disk (#3776, `spells::SpellLook`): its seconds,
-/// and its soul, dice, place and the place before, none for one not shown yet.
+/// and its soul, dice and place, none for one not shown yet.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 // Named apart from the other modules' saved looks, which the saves' layouts trace by name (#4097);
 // RON writes no names.
 #[serde(rename = "LostSoulLook")]
 pub struct SavedLook {
     seconds: f32,
+    // The last of `shown` none: a save of the version 127 or older keeps there the place
+    // before, which nothing reads.
     shown: Option<(LostSoul, Rng, Vec3, Option<Vec3>)>,
 }
 
@@ -68,14 +69,7 @@ pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
         shown
             .iter(world)
             .find(|shown| shown.object == Some(object))
-            .map(|shown| {
-                (
-                    shown.soul.clone(),
-                    shown.dice.clone(),
-                    shown.place,
-                    shown.before,
-                )
-            })
+            .map(|shown| (shown.soul.clone(), shown.dice.clone(), shown.place, None))
     });
     Some(SavedLook { seconds, shown })
 }
@@ -83,8 +77,8 @@ pub(crate) fn saved_look(world: &World, object: Entity) -> Option<SavedLook> {
 /// Gives the loaded disk `object` its look as the save kept it.
 pub(crate) fn look_again(object: &mut EntityWorldMut<'_>, saved: SavedLook) {
     object.insert(Look(saved.seconds));
-    if let Some(shown) = saved.shown {
-        object.insert(crate::fx::Resumes(shown));
+    if let Some((soul, dice, place, _)) = saved.shown {
+        object.insert(crate::fx::Resumes((soul, dice, place)));
     }
 }
 
@@ -101,7 +95,7 @@ fn show(
             &Look,
             &GlobalTransform,
             Has<Ghostly>,
-            Option<&crate::fx::Resumes<(LostSoul, Rng, Vec3, Option<Vec3>)>>,
+            Option<&crate::fx::Resumes<(LostSoul, Rng, Vec3)>>,
         ),
         Added<Look>,
     >,
@@ -165,7 +159,7 @@ fn show(
         }
         let index = usize::try_from(shown.index_u32()).unwrap_or(0);
         // A loaded look shows on as it showed (#3776).
-        let (soul, dice, at, before) = match resumed {
+        let (soul, dice, at) = match resumed {
             Some(crate::fx::Resumes(shown)) => shown.clone(),
             None => (
                 if ghostly {
@@ -175,18 +169,16 @@ fn show(
                 },
                 crate::seed::dice(SEED ^ index),
                 place.translation(),
-                None,
             ),
         };
         commands
             .entity(object)
-            .remove::<crate::fx::Resumes<(LostSoul, Rng, Vec3, Option<Vec3>)>>();
+            .remove::<crate::fx::Resumes<(LostSoul, Rng, Vec3)>>();
         commands.entity(shown).insert(Shown {
             object: Some(object),
             soul,
             dice,
             place: at,
-            before,
             parts,
         });
     }
@@ -215,7 +207,6 @@ fn fly(
             }
         }
         look.soul.update(dt, models(look.place), &mut look.dice);
-        look.before = Some(look.place);
         if look.soul.done() {
             commands.entity(entity).despawn();
             continue;

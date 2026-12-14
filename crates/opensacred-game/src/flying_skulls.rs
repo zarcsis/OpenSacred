@@ -36,14 +36,13 @@ struct Looks {
 }
 
 /// A skull's look, which outlives its skull while its trail fades: its skull while it flies, its
-/// system, its model, its place and the place before, and its trail's mesh.
+/// system, its model, its place, and its trail's mesh.
 #[derive(Component)]
 struct Shown {
     skull: Option<Entity>,
     look: FlyingSkull,
     model: Option<Entity>,
     place: Vec3,
-    before: Option<Vec3>,
     mesh: Handle<Mesh>,
 }
 
@@ -52,15 +51,14 @@ struct Shown {
 #[derive(Component)]
 struct Alone;
 
-/// A flying skull's look as a save keeps it (#3779, the epic #3753): its state, its place and the place
-/// before. A load gives a flying skull's to its skull made again (`spells::SavedSkull`), and makes one
+/// A flying skull's look as a save keeps it (#3779, the epic #3753): its state and its place.
+/// A load gives a flying skull's to its skull made again (`spells::SavedSkull`), and makes one
 /// that outlives its skull again on its own.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "SavedFlyingSkull")]
 pub struct SavedLook {
     look: FlyingSkull,
     place: Vec3,
-    before: Option<Vec3>,
 }
 
 impl SavedLook {
@@ -69,7 +67,6 @@ impl SavedLook {
         Self {
             look: shown.look.clone(),
             place: shown.place,
-            before: shown.before,
         }
     }
 }
@@ -133,7 +130,6 @@ fn show(
             (None, Some(skull)) => SavedLook {
                 look: FlyingSkull::new(skull.seconds()),
                 place: place.translation,
-                before: None,
             },
             (None, None) => continue,
         };
@@ -201,7 +197,6 @@ fn show(
             look: kept.look,
             model,
             place: kept.place,
-            before: kept.before,
             mesh,
         });
         if alone {
@@ -249,7 +244,6 @@ fn fly(
             }
         };
         look.look.update(dt, models(look.place), &mut dice.0);
-        look.before = Some(look.place);
         match (look.look.flies(), look.model) {
             (Some(wobble), Some(model)) => {
                 if let Ok(mut at) = transforms.get_mut(model) {

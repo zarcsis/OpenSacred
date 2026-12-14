@@ -131,7 +131,7 @@ pub(crate) fn spurt_at_hit(commands: &mut Commands, creature: Entity, count: u8)
 struct Material(Option<Option<Handle<crate::fx::Effect>>>);
 
 /// A fountain that spurts: its drops in the frame of its entity's place, where its creature fell,
-/// the bone it keeps to, where that bone was a frame ago and the mesh its drops go into.
+/// the bone it keeps to and the mesh its drops go into.
 #[derive(Component)]
 struct Fountain {
     fountain: BloodFountain,
@@ -139,13 +139,12 @@ struct Fountain {
     creature: Entity,
     bone_name: &'static str,
     bone: Entity,
-    last: Option<[f32; 3]>,
     mesh: Handle<Mesh>,
 }
 
 /// A fountain as a save keeps it (#3812, the epic #3753): its creature by its name, its bone's
-/// name, where its creature fell, its drops and its bone's place a frame ago; a load makes it
-/// again at its creature's bone, else its root, spurting on as it went.
+/// name, where its creature fell and its drops; a load makes it again at its creature's bone,
+/// else its root, spurting on as it went.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedFountain {
     #[serde(with = "crate::names::required")]
@@ -154,7 +153,6 @@ pub struct SavedFountain {
     bone: opensacred_rules::particles::statics::Name,
     at: Vec3,
     fountain: BloodFountain,
-    last: Option<[f32; 3]>,
 }
 
 impl bevy::ecs::entity::MapEntities for SavedFountain {
@@ -173,7 +171,6 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedFountain> {
             bone: fountain.bone_name,
             at: at.translation,
             fountain: fountain.fountain.clone(),
-            last: fountain.last,
         })
         .collect()
 }
@@ -212,7 +209,6 @@ fn fountains_again(
                 creature,
                 bone_name: saved.bone,
                 bone,
-                last: saved.last,
                 mesh: meshes.add(empty()),
             },
             Transform::from_translation(saved.at),
@@ -339,7 +335,6 @@ fn spurt(
                         creature: entity,
                         bone_name: name,
                         bone,
-                        last: None,
                         mesh: meshes.add(empty()),
                     },
                     Transform::from_translation(at.translation()),
@@ -423,7 +418,6 @@ fn spurt_hits(
                             creature,
                             bone_name: names[0],
                             bone,
-                            last: None,
                             mesh: meshes.add(empty()),
                         },
                         Transform::from_translation(at.translation()),
@@ -533,7 +527,6 @@ fn run(
             quads.in_order(orders.at(origin), origin);
             quads.into_mesh(&mut mesh);
         }
-        fountain.last = Some(to);
     }
 }
 

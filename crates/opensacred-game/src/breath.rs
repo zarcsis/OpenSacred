@@ -283,7 +283,7 @@ struct WallFire {
 const SEED: usize = 0x3EE;
 
 /// A breath's look, which outlives its breath while its flames burn: its breath while it lives,
-/// its flames and smoke, their dice, its place and the place before, its lamp, its parts'
+/// its flames and smoke, their dice, its place, its lamp, its parts'
 /// meshes, the flames', the smoke's and the glow's, and the renderer's wind its layers took last,
 /// at each frame while it flew (`0x7AE290`'s state 0), kept once it stops.
 #[derive(Component)]
@@ -292,7 +292,6 @@ struct Look {
     system: System,
     dice: Rng,
     place: Vec3,
-    before: Option<Vec3>,
     lamp: Entity,
     parts: [Handle<Mesh>; 3],
     wind: [f32; 3],
@@ -488,7 +487,6 @@ fn show(
             system: System::new(looks.breath.count),
             dice: crate::seed::dice(SEED ^ index),
             place,
-            before: None,
             lamp,
             parts,
             wind: [0.0; 3],
@@ -545,7 +543,6 @@ fn glow(
                 &mut look.dice,
             );
         }
-        look.before = Some(look.place);
         if look.breath.is_none() && look.system.particles.is_empty() {
             commands.entity(look.lamp).despawn();
             commands.entity(entity).despawn();
