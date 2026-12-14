@@ -701,8 +701,9 @@ fn loose(
 /// flew, and hits it when it is alive and hostile to the shooter, alive too (the hero to a shooter
 /// hostile to it, a creature to one of a hostile side or type), is no follower of the hero and
 /// does not turn it aside by its effect of deflection (`0x561090`), sending the fight's hit at
-/// range with the shooter's values (`fight::Hit`, the event 5 with the bow), and is gone, or
-/// sticks in a creature of a size above 20; else it flies on. A special arrow's hit is of its art
+/// range with the shooter's values (`fight::Hit`, the event 5 with the bow), and is gone, or, of
+/// a type that sticks (`arrows::stuck`), sticks in a creature of a size above 20; else it flies
+/// on. A special arrow's hit is of its art
 /// at its level, and the club arrow's may first knock its creature back (the event 3). A homing
 /// blade turns toward its target first, a creature or the hero, and ends when the target is gone
 /// or dead; it passes through what it hits, striking at most every 0.5 s, and after each strike
