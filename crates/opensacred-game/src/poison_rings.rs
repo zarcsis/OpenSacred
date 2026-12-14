@@ -5,19 +5,21 @@
 //! turning on the ground and shrinking (`poison_twirls`), both added whole and untinted by the
 //! night, and its light of 200 at it. The blast of her charge 1091 (1168, `FX_KAMIKAZE`,
 //! "The Daemon's blast") is the same but for its ring's reach and its blue-white colours
-//! (`blast_ring`, `blast_sparks`, `BLAST_TWIRL_COLOUR`).
+//! (`blast_ring`, `blast_sparks`, `BLAST_TWIRL_COLOUR`). A ring made on a building's floor lies
+//! on that floor's layer (docs/re/effects.md, "Where in the frame").
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
 use opensacred_rules::particles::{self, poison_ring, poison_twirls};
 
+use crate::buildings::Layered;
 use crate::frame::Playing;
 use crate::fx::{Effect, Quads, empty, particle_texture, whole_material};
 use crate::game::{AppState, Data};
 use crate::{daynight, iso};
 
-/// A ring: its kind, its clock, its place on the ground, its lamp, and its parts' meshes, the
-/// ring's and the twirls'.
+/// A ring: its kind, its clock, its place on the ground, its lamp, its parts' meshes, the
+/// ring's and the twirls', and its layer of a building's floor, none for the ground's.
 #[derive(Component)]
 struct Ring {
     kind: Kind,
@@ -25,6 +27,7 @@ struct Ring {
     place: Vec3,
     lamp: Entity,
     parts: [Handle<Mesh>; 2],
+    layered: Option<Layered>,
 }
 
 /// The ring's and the twirls' materials, made as the first ring is; none where a texture is
@@ -67,7 +70,7 @@ impl Default for Rolls {
 fn make(
     mut commands: Commands,
     mut made: MessageReader<Made>,
-    mut rolls: ResMut<Rolls>,
+    (mut rolls, heights): (ResMut<Rolls>, Option<Res<crate::terrain::Heights>>),
     (data, assets, mut made_materials, mut materials, mut meshes): (
         Option<Res<Data>>,
         Res<AssetServer>,
@@ -77,6 +80,9 @@ fn make(
     ),
 ) {
     for &Made { at, kind, level } in made.read() {
+        let layered = heights
+            .as_deref()
+            .and_then(|heights| crate::buildings::layer_at(heights, at, level));
         let parts_materials = ring_materials(
             &mut made_materials,
             data.as_deref(),
@@ -100,7 +106,7 @@ fn make(
         spawn_ring(
             &mut commands,
             (parts_materials, &mut meshes),
-            (kind, 0.0, at),
+            (kind, 0.0, at, layered),
         );
     }
 }
@@ -129,11 +135,15 @@ fn ring_materials(
         .clone()
 }
 
-/// Makes a ring of `kind` at `at` on the ground, `clock` seconds on: its lamp and its parts.
+/// Makes a ring of `kind` at `at` on the ground, `clock` seconds on: its lamp and its parts, on
+/// the layer `layered` of a building's floor where it is made on one, hidden with that floor and
+/// its lamp dark while it is (`buildings::enter`, `daynight::shining`), as the original chains an
+/// FX object on the layer of the place it is made at (`0x5FBA40`; docs/re/effects.md, "Where in
+/// the frame").
 fn spawn_ring(
     commands: &mut Commands,
     (parts_materials, meshes): ([Option<Handle<Effect>>; 2], &mut Assets<Mesh>),
-    (kind, clock, at): (Kind, f32, Vec3),
+    (kind, clock, at, layered): (Kind, f32, Vec3, Option<Layered>),
 ) {
     let lamp = commands
         .spawn((
@@ -142,6 +152,9 @@ fn spawn_ring(
             DespawnOnExit(AppState::InGame),
         ))
         .id();
+    if let Some(layered) = layered {
+        commands.entity(lamp).insert(layered);
+    }
     let parts = [meshes.add(empty()), meshes.add(empty())];
     let ring = commands
         .spawn((
@@ -168,18 +181,26 @@ fn spawn_ring(
         place: at,
         lamp,
         parts,
+        layered,
     });
+    if let Some(layered) = layered {
+        commands.entity(ring).insert(layered);
+    }
     debug!("poison rings: {ring} at {:.0},{:.0}", at.x, at.z);
 }
 
-/// A ring as a save keeps it (#3812, the epic #3753): its kind, its clock and its place; a load
-/// makes it again there, its sparks kept with the bursts.
+/// A ring as a save keeps it (#3812, the epic #3753): its kind, its clock, its place and its
+/// layer; a load makes it again there, its sparks kept with the bursts.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "SavedPoisonRing")]
 pub struct SavedRing {
     kind: Kind,
     clock: f32,
     place: Vec3,
+    // A save of the version VERSION_BEFORE or older keeps none: its ring lies on the ground's
+    // layer.
+    #[serde(default)]
+    layered: Option<Layered>,
 }
 
 /// The rings in `world` as a save keeps them (#3812).
@@ -191,6 +212,7 @@ pub(crate) fn saved(world: &mut World) -> Vec<SavedRing> {
             kind: ring.kind,
             clock: ring.clock,
             place: ring.place,
+            layered: ring.layered,
         })
         .collect()
 }
@@ -226,7 +248,7 @@ fn rings_again(
         spawn_ring(
             &mut commands,
             (parts_materials.clone(), &mut meshes),
-            (saved.kind, saved.clock, saved.place),
+            (saved.kind, saved.clock, saved.place, saved.layered),
         );
     }
 }
@@ -513,5 +535,55 @@ mod tests {
             0
         );
         assert_eq!(world.resource::<crate::weather::Weather>().quakes, 0);
+    }
+
+    #[test]
+    fn a_ring_lies_on_the_floor_it_is_made_on_and_keeps_it_through_a_save() {
+        // docs/re/effects.md, "Where in the frame", **On which level** (`0x5FBA40`): a ring made
+        // on a building's floor lies on that floor's layer, its lamp with it; one on the ground
+        // on none.
+        use crate::buildings::Buildings;
+        use crate::terrain::Heights;
+        // The tests' house anchored at (4, 4), its layer `(0, 0, 1)` its floor 1.
+        let heights = Heights::built_house();
+        let floor = Layered::of(&heights, Some((4, 4)), 1);
+        let inside = crate::iso::ground(5.5, 5.5);
+        let mut app = rings();
+        app.insert_resource(heights);
+        let world = app.world_mut();
+        for (at, level) in [(inside, Some((0, 0, 1))), (inside, None)] {
+            world.write_message(Made {
+                at,
+                kind: Kind::Poison,
+                level,
+            });
+        }
+        world.run_system_cached(make).unwrap();
+        let mut layers: Vec<(Option<Layered>, Option<Layered>)> = world
+            .query::<(&Ring, Option<&Layered>)>()
+            .iter(world)
+            .map(|(ring, layered)| (layered.copied(), world.get::<Layered>(ring.lamp).copied()))
+            .collect();
+        layers.sort_by_key(|(layered, _)| layered.is_some());
+        assert_eq!(layers, [(None, None), (Some(floor), Some(floor))]);
+        // Hidden while the hero is outside, shown with the hero on that floor (`buildings::enter`).
+        assert_eq!(floor.visibility(&Buildings::default()), Visibility::Hidden);
+        assert_eq!(
+            floor.visibility(&Buildings::inside((4, 4), 1)),
+            Visibility::Inherited
+        );
+        // A save keeps its layer.
+        let text = crate::saves::text_of(&saved(world)).unwrap();
+        let kept: Vec<SavedRing> = ron::from_str(&text).unwrap();
+        let mut loaded = self::rings();
+        let world = loaded.world_mut();
+        again(world, kept);
+        let mut layers: Vec<Option<Layered>> = world
+            .query_filtered::<Option<&Layered>, With<Ring>>()
+            .iter(world)
+            .map(Option::<&Layered>::copied)
+            .collect();
+        layers.sort_by_key(Option::is_some);
+        assert_eq!(layers, [None, Some(floor)]);
     }
 }
