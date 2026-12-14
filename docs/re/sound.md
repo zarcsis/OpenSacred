@@ -1031,7 +1031,8 @@ All are MP3 lines by name (`0x693FE0`), one at a time, `+0xB7E8` the seconds sin
   The pick takes the objects whose screen rectangles of the last frame drawn hold the cursor, every creature drawn among them (`0x62E410`, its list `+0x96B30` copied to `+0x96B24` at the render, `0x631CEB`), each of a class from 0 to 3 that it answers to the query 1: a creature 0 where it lives and is hostile to the hero, else 3 (`0x55D260`), and an entry whose id has its top bit set 2.
   Of the first class that holds one in the order 0, 1, 2, 3, with Alt held 2, 1, 0, 3 (`0x95F934`, `0x95F944`), it takes the object whose rectangle's centre lies nearest the cursor.
   So nothing of a dialogue, a hiring or a type, nor the creature's life, is asked before the post; the case of (9, `0x5C`) alone tells who speaks, by the type and the name's key, so that a companion speaks at a left or a right press on it, unless the cursor lies in a living foe's rectangle too, or in one of the classes 1 and 2.
-  **Seen** in the original (a trace of the event): a click on quest 1's novice, who has a dialogue, posted the event; a click on a creature of the type 361 spawned without one did not, which the code does not explain ("Open" below).
+  **Seen** in the original (a trace of the event): a click on quest 1's novice, who has a dialogue, posted the event.
+  **Seen**: a click on a creature of the type 361 spawned without a dialogue picked it, posted the event and reached its case (`0x67E645`); clicks where a 361 and a hostile goblin warrior 76 stood on one cell picked the goblin and posted for it; a click on the water picked nothing and posted nothing (docs/re/evidence/sound.md, "A click on a 361, alone and under a goblin").
 
 #### Scripts and notices
 
@@ -1083,8 +1084,3 @@ The buttons' own sounds (read 2026-11-03 for #1671, **confirmed** by code and in
   Out of a game, seen the same way: the options window's Cancel clicks; the main menu's entries, the choice of the hero's Back and its difficulty's drop-down button play nothing of their own.
   The combat master's pages make no button: the controls of its COMBO and EXCHANGE pages are statics (`cUI_Static2`), whose event handler (`0x753A80`) answers nothing, and neither page's input plays a sound, so that none of them clicks; the COMBO page's presses sound only by the inventory's pages they select (read 2026-11-22 for #3118, **confirmed** by code and **seen**; docs/re/arts.md, "The combat master").
 `UI_ELEMENT_*_SFX` (7021–7026), `MUSIC_MENU`, `MUSIC_DEMON_ENDFIGHT`, `JINGLE_MAINQUEST_DONE*`, `SPELL_BLITZSCHLAG`, `SPELL_KUGELBLITZ`, `SPELL_MORPHING`, `SPELL_SHIELD_LOOP`, `TORCH_LOOP01`, `VERRUECKTER_SFX`, `LITTLETHROW_01` (but by its profile 504) and `GLYPHEN`/`HOELLENTOR`/`FLAMME_SFX` (220–222) are played by no call found.
-
-## Open
-
-- Why a click on a creature of the type 361 spawned without a dialogue posted no (9, `0x5C`) where one on quest 1's novice did, when the mouse handler asks nothing that tells them apart ("The hero's comments", the companions).
-  **Hypothesis**: the click's point fell in no rectangle of the last frame drawn, so that the pick found nothing (it finds nothing too while more than 1,000 rectangles are listed, `0x626C50`).

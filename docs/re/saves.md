@@ -125,6 +125,11 @@ The load makes each object anew and reads its record (`0x602D10`), then sends ea
 A creature's update in a sector without the bit `0x800`, the 3 × 3's, takes it off the timer and out of its cell (`0x5379A0` to `0x537A64`, `Creature unregistered in Sector(%d,%d)`), unless it stands within 6,900 of the hero or follows a player, and goes on with that one update; so a far creature updates once after a load, as one that wandered out of the 3 × 3 does, and stands until its sector comes in (**hypothesis**: that the objects the load makes are on the timer, as new objects are).
 Awake, every creature farther than 1,500 from the hero goes dormant at its update (docs/re/ai.md, "Dormant and awake"), so none of them pursues or casts.
 
+**The waters' fish.**
+The crabs and fish that an `Enter` put in the waters (docs/re/spawning.md, "The waters' crabs and fish") are objects of the object manager as any creature, and its save skips no family or category (`0x602300`), so they are written and made again by the load (`0x602D10`) (**confirmed**).
+The sectors' records keep their flags word, its bit `0x800` among them, so the load runs no `Enter` again for the sectors about the hero and makes no fish anew (**confirmed**).
+**Seen**: three fish of a pond, two 164s and a 165, stood after a save, the main menu and a load with the same ids, types and cells (docs/re/evidence/saves.md, "The pond's fish through a save and a load").
+
 **A creature's awake timer.**
 The timer's accumulator `+0x208` and its period `+0x204` are among the 253 bytes from `+0x1F0` and come back as they were, with the AI's state and its sub-state, dormant or awake (`+0xFC`, `+0xFE`): the next firing comes after the rest of the period, as without the save.
 
