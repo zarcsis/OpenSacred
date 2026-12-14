@@ -261,6 +261,19 @@ pub(super) fn taken_out(item: u32, category: u8, kind: Option<u8>) -> bool {
             || (4067..=4072).contains(&item))
 }
 
+/// The values of the items of a creature's hands `holding`, its left's (slot 12) and its right's
+/// (slot 13), of those that have some (`0x556F50`).
+pub(super) fn hands_of(
+    holding: &[(InHand, Option<fight::ItemValues>)],
+) -> [Option<fight::ItemValues>; 2] {
+    [Hand::Left, Hand::Right].map(|hand| {
+        holding
+            .iter()
+            .find(|(held, _)| held.hand == hand)
+            .and_then(|&(_, values)| values)
+    })
+}
+
 /// The weapons of a creature's items in their hands `holding` with their values, as its weapon
 /// skills test them (`opensacred_rules::fight::Wielded`, `0x566070`, `0x578ED0`; #844): its right
 /// hand's family, and its weapons' families and kinds, left hand first.

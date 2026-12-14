@@ -70,6 +70,12 @@ impl Arms {
         self.fight_with(grade, rules, &[])
     }
 
+    /// The values of the items in its left hand and its right, of those that have some
+    /// ([`hands_of`]).
+    pub(crate) fn hands(&self) -> [Option<fight::ItemValues>; 2] {
+        hands_of(&self.holding)
+    }
+
     /// The values of the items in its hands, of those that have some.
     pub(crate) fn held_values(&self) -> Vec<fight::ItemValues> {
         self.holding
@@ -242,6 +248,7 @@ impl Arms {
                 )
                 .map(|(class, values)| fight::ItemValues { class, ..values })
                 .collect(),
+            hands: hands_of(&self.holding),
             wielded: wielded_of(&self.holding),
             // A creature not a player's takes no set's bonus (`0x57AE56`).
             sets: Default::default(),

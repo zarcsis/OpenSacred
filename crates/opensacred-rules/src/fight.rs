@@ -2008,6 +2008,10 @@ pub struct Holds {
     pub ranged: bool,
     pub gun: bool,
     pub items: Vec<ItemValues>,
+    /// The values of the items in its left hand (slot 12) and its right (slot 13), of those that
+    /// have some (`0x556F50`), which a shot's arrow takes its element from
+    /// ([`crate::arrows::shot_element`]).
+    pub hands: [Option<ItemValues>; 2],
     /// What its hands hold as its weapon skills test it ([`Holds::skill`], [`Holds::trains`]).
     pub wielded: Wielded,
     pub sets: crate::set_bonuses::Stats,

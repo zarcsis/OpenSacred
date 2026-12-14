@@ -238,6 +238,28 @@ fn two_weapons_halve_the_hits_and_hit_twice() {
 }
 
 #[test]
+fn a_creatures_hands_give_their_own_items_values_left_first() {
+    let held = |hand| InHand {
+        item: 1,
+        category: WEAPON,
+        kind: Some(1),
+        hand,
+    };
+    let bow = fight::ItemValues {
+        family: 7,
+        ..fight::ItemValues::default()
+    };
+    assert_eq!(
+        hands_of(&[(held(Hand::Right), None), (held(Hand::Left), Some(bow))]),
+        [Some(bow), None]
+    );
+    assert_eq!(
+        hands_of(&[(held(Hand::Right), Some(bow))]),
+        [None, Some(bow)]
+    );
+}
+
+#[test]
 fn a_placed_objects_height_raises_it_as_the_originals_view_does() {
     // The wall torch's flame over the stairs of 58,1: its record's point, 120 high (#2728).
     let spot = Vec2::new(199_840.0, 6_155.0);

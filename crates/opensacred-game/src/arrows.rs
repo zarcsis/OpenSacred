@@ -545,16 +545,19 @@ fn loose(
         let Some((model, texture, size)) = npcs.arrow(kind) else {
             continue;
         };
-        // The element of the shooter's weapon, its most damaging item's (`0x5BD2D0`).
-        let held = holdings
+        // The element of the item that shoots it, its own record's (`arrows::shot_element`).
+        let hands = holdings
             .get(shot.shooter)
-            .map(|holding| holding.items.clone())
-            .or_else(|_| arms.get(shot.shooter).map(crate::npcs::Arms::held_values))
+            .map(|holding| holding.hands)
+            .or_else(|_| arms.get(shot.shooter).map(crate::npcs::Arms::hands))
             .unwrap_or_default();
-        let element = held
-            .iter()
-            .max_by(|a, b| a.damage[0][1].total_cmp(&b.damage[0][1]))
-            .and_then(|weapon| arrows::element(weapon.damage.map(|[_, most]| most)));
+        let bfg = effects
+            .get(shot.shooter)
+            .is_ok_and(|effects| effects.holds(opensacred_rules::arts::BFG));
+        let element = arrows::shot_element(
+            hands.map(|values| values.map(|values| values.damage.map(|[_, most]| most))),
+            bfg,
+        );
         // A shooter with the multi-shot looses as many arrows as its whole value, fanned
         // (`0x4DD90E`), each lowered at its hit as any strike of its (`fight::resolve`).
         let whole = effects.get(shot.shooter).ok().and_then(|effects| {
