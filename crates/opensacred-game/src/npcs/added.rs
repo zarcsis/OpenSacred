@@ -479,7 +479,8 @@ impl Npcs {
     }
 
     /// What the records' `EquipNPC`s do to the creatures of their names that earlier records made
-    /// (`0x481D80`, #2756), not those of the same records before them ([`set_states`]): the items
+    /// (`0x481D80`, #2756), not those of the same records before them ([`set_states`]), none on a
+    /// merchant ([`Placement::merchant`]): the items
     /// each leaves on each placement of the name ([`Makers::equipped`]), given to it where it
     /// persists, the start's and the `Init`s' (an `Enter`'s is made again as its record runs),
     /// and returned by the placements' indices for the creatures in the world.
@@ -514,6 +515,7 @@ impl Npcs {
                 .collect();
             for (index, placement) in self.placements.iter().enumerate() {
                 if placement.object
+                    || placement.merchant()
                     || batch.contains(&index)
                     || placement.name.as_ref() != Some(&name)
                 {

@@ -402,6 +402,13 @@ struct Placement {
 }
 
 impl Placement {
+    /// Whether it is a merchant (`+0x200` bit `0x2000`, `CreateNPC`'s and `SetNPCState`'s tag
+    /// `0x24`), whose `EquipNPC`s make no item (`0x481D80`): they go into the traders' list,
+    /// which no page shows in the release (docs/re/trade.md, "The stock").
+    fn merchant(&self) -> bool {
+        self.trades & quests::MERCHANT != 0
+    }
+
     /// Whether a `RegionChange` list may turn an NPC's type as its `CreateNPC` runs: one that
     /// makes no trader and carries a `0x6B` of 0, which a record without the tag does not, its
     /// value then −1 (`0x482F41`, #1063, seen in the original, #1102).

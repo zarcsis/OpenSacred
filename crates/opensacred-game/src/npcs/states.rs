@@ -1116,7 +1116,8 @@ pub(super) fn set_states(
                     }
                 }
             }
-            // Its items, each of its `0x02`s, onto the creature of its name.
+            // Its items, each of its `0x02`s, onto the creature of its name, none onto a
+            // merchant ([`Placement::merchant`]).
             EQUIP_NPC => {
                 let Some(indices) = name_of(ops).and_then(|name| named.get(&name)) else {
                     continue;
@@ -1128,7 +1129,12 @@ pub(super) fn set_states(
                         _ => None,
                     })
                     .collect();
-                equips.extend(indices.iter().map(|&index| (index, items.clone())));
+                equips.extend(
+                    indices
+                        .iter()
+                        .filter(|&&index| placements.get(index).is_some_and(|p| !p.merchant()))
+                        .map(|&index| (index, items.clone())),
+                );
             }
             _ => {}
         }
@@ -1323,4 +1329,77 @@ pub(super) fn position(
         (0x04, Value::I32x3([x, y, layer])) => Some(((*x, *y, *layer), 0)),
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use opensacred_data::netscript::Operand;
+
+    use super::*;
+
+    /// A record of the kind `kind` naming `name`, with `rest` after the name.
+    fn named(kind: u16, name: &str, rest: &[Operand]) -> Record {
+        let mut ops = vec![Operand {
+            tag: 0x01,
+            value: Value::Str(name.into()),
+        }];
+        ops.extend_from_slice(rest);
+        Record {
+            kind,
+            body: Body::Operands(ops),
+        }
+    }
+
+    /// An `EquipNPC` of the staff 1877 on `name`.
+    fn staff(name: &str) -> Record {
+        named(
+            EQUIP_NPC,
+            name,
+            &[Operand {
+                tag: 0x02,
+                value: Value::I32(1877),
+            }],
+        )
+    }
+
+    #[test]
+    fn an_equip_npc_makes_nothing_for_a_merchant_but_for_a_smith() {
+        // `0x481D80` tests `+0x200` bit `0x2000` alone: quest 2502's `res:17298` as
+        // `Region25Init` makes it, of the tag `0x24`, and a smith of `0x23`.
+        let records = [
+            named(CREATE_NPC, "res:17298", &[]),
+            staff("res:17298"),
+            named(CREATE_NPC, "res:17628", &[]),
+            staff("res:17628"),
+        ];
+        let records: Vec<&Record> = records.iter().collect();
+        let made: HashMap<*const Record, usize> = [(0, 0), (2, 1)]
+            .iter()
+            .map(|&(r, index)| (std::ptr::from_ref(records[r]), index))
+            .collect();
+        let mut placements = vec![Placement::default(); 2];
+        placements[0].trades = quests::MERCHANT;
+        placements[1].trades = quests::SMITH;
+        assert_eq!(
+            set_states(&records, &made, &mut placements),
+            [(1, vec![1877])]
+        );
+        // Made by earlier records and in the world, likewise.
+        let mut npcs = super::super::tests::bare_npcs();
+        for (name, trades) in [
+            ("res:17298", quests::MERCHANT),
+            ("res:17628", quests::SMITH),
+        ] {
+            npcs.placements.push(Placement {
+                name: Some(name.into()),
+                trades,
+                made: (true, false),
+                ..Placement::default()
+            });
+        }
+        let equips = [staff("res:17298"), staff("res:17628")];
+        let equips: Vec<&Record> = equips.iter().collect();
+        let equipped = npcs.equip_made(&equips, &HashMap::new()).unwrap();
+        assert_eq!(equipped, [(1, Vec::new(), vec![1877])]);
+    }
 }
