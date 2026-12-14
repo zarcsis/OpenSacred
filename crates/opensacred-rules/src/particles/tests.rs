@@ -1375,6 +1375,15 @@ fn the_multi_shots_comets_go_round_the_hand_after_a_burst() {
     assert_eq!(MultiShot::new(9, 20.0, &mut dice).comets().len(), 6);
     sight.update(0.01, [0.0; 3], &mut dice);
     assert_eq!(sight.sparks.particles.len(), 200);
+    // At its first draw its sparks stand at the hand, whole (docs/re/effects.md, "The Wood
+    // Elf's sights").
+    assert!(
+        sight
+            .sparks
+            .particles
+            .iter()
+            .all(|p| p.life == 255.0 && p.place == [0.0; 3])
+    );
     // Two comets at the level 1, each 20 glows and a head 4 from the hand.
     let comets = sight.comets();
     assert_eq!(comets.len(), 2);
@@ -1385,6 +1394,18 @@ fn the_multi_shots_comets_go_round_the_hand_after_a_burst() {
             let length = point.iter().map(|a| a * a).sum::<f32>().sqrt();
             assert!((length - 4.0).abs() < 1e-3, "{length}");
         }
+    }
+    // Its comets go round at 5 radians a second: 0.03 s on, each tail's end stands where its next
+    // glow stood, a step of 0.15 radians on.
+    let mut turned = sight.clone();
+    turned.update(0.03, [0.0; 3], &mut dice);
+    for ((before, _), (after, _)) in comets.iter().zip(turned.comets()) {
+        let [was, now] = [before[1].0, after[0].0];
+        let off = was.iter().zip(now).map(|(a, b)| (a - b).abs());
+        assert!(
+            off.fold(0.0_f32, f32::max) < 1e-3,
+            "{was:?} against {now:?}"
+        );
     }
     // The burst gone in 0.64 s, pulled back near the hand: a spark of the speed `v` turns at
     // `v²/500` from it, 22 at most (#2198), where without the pull the fastest would be 31
@@ -1417,6 +1438,13 @@ fn the_seraphims_bolts_go_round_her_hand_in_four_headless_blue_comets() {
     let mut sight = MultiShot::seraphim(30.0, &mut dice);
     sight.update(0.01, [0.0; 3], &mut dice);
     assert_eq!(sight.sparks.particles.len(), 200);
+    assert!(
+        sight
+            .sparks
+            .particles
+            .iter()
+            .all(|p| p.life == 255.0 && p.place == [0.0; 3])
+    );
     let comets = sight.comets();
     assert_eq!(comets.len(), 4);
     for (tail, head) in &comets {
