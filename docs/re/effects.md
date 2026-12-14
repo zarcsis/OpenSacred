@@ -887,6 +887,9 @@ Other makers, not read: 1159 at `0x57529B` and `0x6AAEB6`.
 
 - The system flag `0x10` is the flight (`0x5A67D2` in `0x5A6680`): at each run the system's place moves by its whole speed `+0x98` times the time along its direction `+0x78` to `+0x80`, the direction turns by `+0x8C` (for the type 778 alone its height's part shrinks by 0.9 at each run, `0x5A67F8`), and the object goes to the system's place (`0x5AA330`).
   The flight gathers its targets (`0x5AB490`, `0x5ABD80` at `0x5A694E`) and tests its cell (`0x636D70`, `0x636D20`); a cell that stops it writes `+0x74` 2 (`0x7CBA10`, `0x5A6AEA`).
+  It gathers at its new place before it tests the cell, so that the move that brings it into a cell that stops it still strikes what it finds there (`0x5A6AB9` before `0x5A6ADD`).
+  It gathers under no flag of its own, at each update of the object, the tick's among them (`0x5A6947`), in a game of one player or on the machine that simulates the object (its `+0x39` the local player's, `0x5A68AD`–`0x5A68C9`); on another machine only 831 and 839 test their cells, and nothing gathers.
+  The tick's update of a flyer drawn in the frame before has the time 0 ("Each frame") and moves it not, so that its gathering finds only what came within the reach since that draw's update.
 - The system flies in a frame of its own whose axes lie along the screen's horizontal and vertical on the ground, and the object follows it to the ground through the view (`0x5AA330` by `0x623AD0`, its globals `0xAD7788` to `0xAD77A4` not read): the frame's first axis goes to the world's (1, −1) direction scaled by 1.516 (`MODEL_SCALE`), its second to (1, 1) scaled by `2/√5` of that, 1.356, the camera's tilt.
   So a flight of the speed `v` along the world's unit heading `w` goes `v / √((a / 1.516)² + (b / 1.356)²)` world units a second, `a` and `b` the shares of `w` along the screen's horizontal and vertical: 1.43 `v` along a world axis.
   **Seen**: docs/re/evidence/effects.md, "The railgun's flight probed".
@@ -1002,6 +1005,10 @@ The arrows (`0x5BB010`) are no particle systems, but they fly in the models' fra
 - Before it, for a hero's bolt (`+0xA9` 0), a line of eight glows of `PARTICLE_GLOW01` facing the camera (`0x40DA80`), each of a half side of 15 and the colour (32, 32, 64), added, the first 20 behind its centre and each 5 on.
 - Where `+0xA9` is 1, its caster's id finding no object, the draw (`0x77EBC0`) writes its twelve vertices opaque black (`0xFF000000`) before it draws them, so that the bolt is a black streak; no creature's railgun of a game of one player is so ("Their flight").
 - It flies at 400 for 2 s at most and ends at its hit or a cell that stops it, with no burst; its light 100; the shot plays `SERA_PLASMASHOT` (2072) with the first bolt (its id pushed at `0x4DDE02`, `playSFX` at `0x4DDE12`, docs/re/sound.md).
+- Its start (`0x77EF50`) writes its flags `0x50`, the flight and the placing at the bone ("Their flight"), its speed 400, its light 100, its clock `+0x20A4` 0 and its life `+0x20A0` 1, which its virtual `+0x0C` answers (`0x7AC750`); nothing of it sets the flag `0x400`.
+- Its run (`0x77EB70`), at each update of a time above 0 ("Each frame"), adds the time to its clock; at 2 s or more it ends its life, and else, where its word `+0x74` holds the bit 2 (its hit, or a cell that stops it, "Their flight"), it writes its flags 0, clears the bit and ends its life.
+  So its 2 s are its updates' time, to which the ticks' add nothing, and it ends in the update of its hit where that update has a time, else in the next that has one; the update after destroys it (its hits: docs/re/arts.md, "The Seraphim's bolts").
+  **Seen**: 546 runs of 146 bolts, each of a time of 14 to 34 ms, none of 0 (docs/re/evidence/arts.md, "The railgun's strikes counted").
 - **Seen**: a cyan streak, its head forward, in a pale lavender haze about three times its width, leaving her right hand; a shot's two bolts close together; nothing stays at the hit.
 
 ### The BFG (875)
