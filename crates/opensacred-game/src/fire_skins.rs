@@ -214,6 +214,7 @@ fn show(
             .spawn((
                 Transform::from_translation(place.with_y(0.0)),
                 daynight::Light(looks.fires[kind].light),
+                Visibility::default(),
                 DespawnOnExit(AppState::InGame),
             ))
             .id();
@@ -260,11 +261,10 @@ fn show(
             Look::Skin { bearer, .. } => bearer,
             Look::Spiral { .. } => None,
         };
-        crate::buildings::follow_layer(
-            &mut commands,
-            skin,
-            bearer.into_iter().chain(std::iter::once(object)).collect(),
-        );
+        // Its lamp on the same, dark while that floor is hidden (`daynight::shining`).
+        let layer_from: Vec<Entity> = bearer.into_iter().chain(std::iter::once(object)).collect();
+        crate::buildings::follow_layer(&mut commands, skin, layer_from.clone());
+        crate::buildings::follow_layer(&mut commands, lamp, layer_from);
         commands.entity(skin).insert(Skin {
             object: Some(object),
             kind,
