@@ -71,7 +71,8 @@ impl LightningBolt {
 /// The lightning's burst of sparks at its start (`0x77D5C0`, `0x764760` of the interval 0): 150
 /// of `PARTICLE_SPARK06` within 10 of its place, shot up at 50 ± (40, 40, 20) and falling back at
 /// a buoyancy of 150 ± 40, of a half side of 7 ± 1 shrinking by 2 a second, living 1.02 s, in its
-/// colour (`colour`, the flags `0x13`: its corners' colour, added whole), turned at random.
+/// colour (`colour`, the flags `0x13`: its corners' colour, added whole); each rolls an angle,
+/// which those flags leave out (no turn `0x04`), so that it is drawn unturned.
 pub fn lightning_sparks(colour: [f32; 4], dice: &mut impl Dice) -> Burst {
     let pi = std::f32::consts::PI;
     let block = Block {
@@ -83,7 +84,7 @@ pub fn lightning_sparks(colour: [f32; 4], dice: &mut impl Dice) -> Burst {
         ..Block::default()
     };
     let particles = (0..LIGHTNING_SPARKS)
-        .map(|_| born(&block, 0, dice))
+        .map(|_| unturned(born(&block, 0, dice)))
         .collect();
     Burst {
         texture: "PARTICLE_SPARK06",

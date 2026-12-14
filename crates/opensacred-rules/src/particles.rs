@@ -629,6 +629,15 @@ impl System {
     }
 }
 
+/// `particle` as a draw lays it whose flags lack the turn `0x04` (`0x761B00`): its angle rolled
+/// and left out, so that it is drawn unturned.
+fn unturned(particle: Particle) -> Particle {
+    Particle {
+        angle: 0.0,
+        ..particle
+    }
+}
+
 /// A particle of the block `block` of the layer `layer`, at its offset from the system's place,
 /// each value rolled about its spread (`0x764760`).
 fn born(block: &Block, layer: usize, dice: &mut impl Dice) -> Particle {
