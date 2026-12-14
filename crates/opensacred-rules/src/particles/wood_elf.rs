@@ -628,14 +628,22 @@ impl MultiShot {
         }
     }
 
-    /// A run of `dt` seconds, the hand at `hand` in the models' frame: its burst at its first, from
-    /// the hand's place then, its sparks aged where they stand in the world and pulled toward the
-    /// hand's place of the moment (`0x7640C0` applies a layer's pull to every system toward its
-    /// place, #2198; docs/re/effects.md, "The bolts' sparks in the world"), its comets' angle on
-    /// by 5 radians a second, wrapping.
+    /// A run of `dt` seconds, the hand at `hand` in the models' frame: its sparks aged where they
+    /// stand in the world and pulled toward the hand's place of the moment (`0x7640C0` applies a
+    /// layer's pull to every system toward its place, #2198; docs/re/effects.md, "The bolts'
+    /// sparks in the world"), then its burst at its first, from the hand's place then, so that its
+    /// first draw shows them whole at the hand; its comets' angle on by 5 radians a second,
+    /// wrapping.
     pub fn update(&mut self, dt: f32, hand: [f32; 3], dice: &mut impl Dice) {
         let from = *self.from.get_or_insert(hand);
         self.hand = hand;
+        let layers = [Layer {
+            life: -400.0,
+            pull: 250.0,
+            ..Layer::default()
+        }];
+        self.sparks
+            .update_toward(dt, &layers, std::array::from_fn(|k| hand[k] - from[k]));
         if !self.burst {
             self.burst = true;
             let block = Block {
@@ -646,13 +654,6 @@ impl MultiShot {
             self.sparks
                 .burst(&block, MULTI_SHOT_SPARKS, MULTI_SHOT_SPARKS, dice);
         }
-        let layers = [Layer {
-            life: -400.0,
-            pull: 250.0,
-            ..Layer::default()
-        }];
-        self.sparks
-            .update_toward(dt, &layers, std::array::from_fn(|k| hand[k] - from[k]));
         self.angle = (self.angle + MULTI_SHOT_TURN * dt).rem_euclid(std::f32::consts::TAU);
     }
 
