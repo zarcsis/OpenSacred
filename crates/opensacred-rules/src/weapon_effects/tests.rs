@@ -40,7 +40,7 @@ fn a_weapons_glow_sheds_sparks_of_its_style_and_pulses() {
     let mut dice = Rng::of(3, 4, 776);
     let mut glow = WeaponGlow::new(1);
     for _ in 0..10 {
-        glow.update(0.01, &mut dice);
+        glow.update(0.01, [0.0; 3], &mut dice);
     }
     // Some 20 born at its point at the detail 2 (one each 0.005 s), a quarter second's life.
     let count = glow.system.particles.len();
@@ -67,6 +67,29 @@ fn a_weapons_glow_sheds_sparks_of_its_style_and_pulses() {
     }
     assert_eq!(WeaponGlow::ramp(4).at(55.0), [0.1, 0.1, 0.3, 0.8]);
     assert_eq!(WeaponGlow::ramp(5).at(55.0), [0.3, 0.2, 0.3, 0.8]);
+}
+
+#[test]
+fn a_weapons_glows_sparks_stay_where_they_are_born() {
+    // docs/re/effects.md, "The catalogue": 776's flags `0x1200` lack 2, so its particles stay in
+    // the world as its point moves.
+    let mut dice = Rng::of(3, 4, 776);
+    let mut glow = WeaponGlow::new(1);
+    let p = [10.0, 20.0, 30.0];
+    glow.update(0.01, p, &mut dice);
+    let born = glow.system.particles.len();
+    assert!(born > 0 && glow.system.particles.iter().all(|s| s.place == p));
+    // Its point moves 50: those born stay at P, the new ones lie along its way to it.
+    let moved = [60.0, 20.0, 30.0];
+    glow.update(0.01, moved, &mut dice);
+    let (old, new) = glow.system.particles.split_at(born);
+    assert!(old.iter().all(|s| s.place == p));
+    assert!(!new.is_empty());
+    assert!(
+        new.iter()
+            .all(|s| s.place[0] > p[0] && s.place[0] <= moved[0])
+    );
+    assert_eq!(glow.at, Some(moved));
 }
 
 #[test]

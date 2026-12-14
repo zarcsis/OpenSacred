@@ -53,13 +53,15 @@ const GLOW_COUNT: usize = 300;
 pub const GLOW_LIGHT: f32 = 250.0;
 
 /// A weapon's glow (776, `cParticleSystem_fireball`, its start `0x76B5F0`, run `0x76B4C0` and
-/// draw `0x76B540`): sparks of `PARTICLE_GLOW01` born at its point, white, turning to its style's
-/// colour and fading out in a quarter second, added, and a flare of `PARTICLE_FLARE02` there,
-/// pulsing.
+/// draw `0x76B540`): sparks of `PARTICLE_GLOW01` born at its point and left in the world there
+/// (no flag 2, docs/re/effects.md, "The catalogue"), white, turning to its style's colour and
+/// fading out in a quarter second, added, and a flare of `PARTICLE_FLARE02` at its point, pulsing.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeaponGlow {
     pub system: System,
     pub style: u8,
+    /// Its point at its last update, from which its next sparks are born along its way.
+    pub at: Option<[f32; 3]>,
 }
 
 impl WeaponGlow {
@@ -68,6 +70,7 @@ impl WeaponGlow {
         Self {
             system: System::new(GLOW_COUNT),
             style,
+            at: None,
         }
     }
 
@@ -114,12 +117,14 @@ impl WeaponGlow {
         )
     }
 
-    /// Its sparks `dt` seconds on: aged and emitted.
-    pub fn update(&mut self, dt: f32, dice: &mut impl Dice) {
+    /// Its sparks `dt` seconds on, its point at `at` in the world: aged, and emitted along its
+    /// way from its last point, each where its point passed at its moment.
+    pub fn update(&mut self, dt: f32, at: [f32; 3], dice: &mut impl Dice) {
         let layers = Self::layers();
         self.system.update(dt, &layers);
+        let from = self.at.replace(at).unwrap_or(at);
         self.system
-            .emit(&[Self::block()], &layers, GLOW_COUNT, dice);
+            .emit_along(&[Self::block()], &layers, GLOW_COUNT, (from, at), dt, dice);
     }
 
     /// Its flare's half side at its clock: `17 + 3·(sin 2t + 1)/2`.
