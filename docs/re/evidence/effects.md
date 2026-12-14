@@ -2030,3 +2030,18 @@ The claims it bears: docs/re/effects.md, "The arts' streaks".
 - She kicked the goblin each time (14 to 29 a strike); no ring showed about her or the goblin in the 18 frames.
 
 The claims it bears: docs/re/effects.md, "The arts' streaks".
+
+## The meteors' landings with the caster's stamp changed probed
+
+**Seen** 2026-12-14 for #5236 in the running original under the driver of #448, with a second Frida session: `load all-arts-mage`, the Mage onto 4133,2657 at 12:00, the clock stopped, the god mode on, the zoom 1; a goblin warrior 76 of level 1 spawned hostile and immortal at −2,+2 and held.
+- The hail of meteors at its level 1 made on the goblin nine times, then six times more with the second session raising by 1 the stamp that each meteor's object kept of its caster (`+0x58`) as each of its gatherings began (`0x5AB490`), so that the gathering found its caster's stamp another, as where the caster is gone.
+- Logged with the count of frames (`0xCD7A50`): the meteors' runs (`0x7866C0`) where their phase changed, their draws (`0x786AC0`) counted by phase, their gatherings with the targets found and the system's word `+0x74` after, their hits (`0x5ABD80`), the ends of their systems (`0x7CB960`) and the weather's events of the kind 7 (`0x419A70`).
+- Each gathering's and hit's caller, the tick or the draw, told from the stack; the driver's preset `strike`; a frame 3 s after the first order of each kind.
+- With the caster's stamp kept, 27 meteors: each one's phase went from 1 to 2 in a draw's update, in the frame of its quake of 30; it drew 36 to 38 frames of its fall, then the phase 2 from that same frame on, 100 to 103 frames.
+- 23 of them gathered once, in the next frame's draw's update; 4 gathered twice, in a world's tick's update at the clock of the landing's frame and then in the next frame's draw's.
+- 10 found the goblin in their reach: 8 hit it once, and the 2 that gathered twice with it in reach hit it twice, each hit a strike of 36 in the preset's log, 12 strikes in all.
+- With the stamp changed, 18 meteors: each drew its fall's 38 frames, sent its quake of 30 and drew the phase 2 in its landing's frame alone, one draw.
+- Its next update, the draw's in 16 and a tick's in 2, found no target and left the word `+0x74` 1; its system was destroyed in the frame after, by the draw (`0x5AA2B6`) in 15 and by the tick (`0x5A63DC`) in 3; nothing hit, and the preset logged no strike.
+- The frames 3 s after the order: with the stamp kept three craters and the smoke's columns about the goblin and its strike's number over it; with it changed nothing of the meteors on the ground.
+
+The claims it bears: docs/re/effects.md, "Each frame" and "The hail of meteors"; docs/re/arts.md, "The objects' systems".

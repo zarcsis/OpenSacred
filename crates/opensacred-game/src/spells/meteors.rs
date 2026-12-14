@@ -38,7 +38,7 @@ pub(crate) fn meteors(
         };
         let (dx, dz) = (off(), off());
         let wait = fight_seconds(dice.0.below(spells::METEOR_WAIT + 1)) / 1000.0;
-        crate::meteors::fall(commands, point + Vec3::new(dx, 0.0, dz), on, wait);
+        crate::meteors::fall(commands, point + Vec3::new(dx, 0.0, dz), on, wait, caster);
         commands.spawn((
             Meteor {
                 caster,
@@ -60,8 +60,10 @@ pub(crate) fn meteors(
 pub(super) const METEOR_SOUNDS: [u32; 2] = [2025, 2024];
 
 /// Lands each meteor after its wait, striking once the creatures within its reach and their
-/// size (`0x5ACDC6`); it sounds as it starts to fall ([`METEOR_SOUNDS`]), and ends at once where
-/// its caster is gone from the world ([`fight::caster_here`]).
+/// size (`0x5ACDC6`); it sounds as it starts to fall ([`METEOR_SOUNDS`]), and strikes none where
+/// its caster is gone from the world as it lands ([`fight::caster_here`]), as the original's
+/// first gathering of its targets, the first that heeds its caster, ends its system
+/// (`0x5AB508`; docs/re/effects.md, "Its landing's frames").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -93,15 +95,6 @@ pub(super) fn meteor(
 ) {
     let dt = time.delta_secs();
     for (entity, mut meteor, mut transform, mut visibility) in &mut meteors {
-        if !fight::caster_here((
-            heroes.contains(meteor.caster),
-            minds.get(meteor.caster).ok().map(|mind| &mind.thinks),
-        )) {
-            // Not followed (#5236): the original's meteor goes with its system, its look too, where
-            // the game's look, made apart (`crate::meteors`), falls on and bursts, harmless.
-            commands.entity(entity).despawn();
-            continue;
-        }
         meteor.lands -= dt;
         if meteor.lands > spells::METEOR_FALLS {
             continue;
@@ -120,6 +113,13 @@ pub(super) fn meteor(
             *visibility = Visibility::Inherited;
             transform.translation =
                 meteor.at + Vec3::Y * (meteor.lands / spells::METEOR_FALLS * 500.0);
+            continue;
+        }
+        if !fight::caster_here((
+            heroes.contains(meteor.caster),
+            minds.get(meteor.caster).ok().map(|mind| &mind.thinks),
+        )) {
+            commands.entity(entity).despawn();
             continue;
         }
         // Its caster's foes: the hero's the creatures hostile to the hero, a creature's (#1852)
