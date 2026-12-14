@@ -391,7 +391,8 @@ mod tests {
             else {
                 panic!("a mesh of no quads");
             };
-            let start = start.map(|c: u8| f32::from(c) / 256.0);
+            // Each byte over 256, kept by the ramp as its byte truncated, `⌊255·c/256⌋`.
+            let start = start.map(|c: u8| f32::from(u16::from(c) * 255 / 256) / 255.0);
             assert!(colours.iter().all(|&colour| colour == start), "{variant:?}");
             for (frame, uvs) in uvs.chunks(4).enumerate() {
                 let corner = [frame % 2, frame / 2].map(|k| if k == 0 { 0.0 } else { 0.5 });

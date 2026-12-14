@@ -326,7 +326,8 @@ impl Ramp {
     /// The ramp from `start` through `keys`, from the entry 255 down, each key's count of entries
     /// going from the colour before it toward it, `s/count` of the way at its `s`-th entry
     /// (`0x763FB7`…`0x76406E`): its first entry the colour before it, and the key itself first
-    /// reached at the next key's first entry; the counts sum to 256.
+    /// reached at the next key's first entry; the counts sum to 256. Each channel is kept as its
+    /// byte, `v·255` truncated, over 255.
     pub fn new(start: [f32; 4], keys: &[([f32; 4], u16)]) -> Self {
         let mut entries = [[0.0; 4]; 256];
         let mut at = 255_usize;
@@ -335,7 +336,9 @@ impl Ramp {
             for step in 0..count {
                 let share = f32::from(step) / f32::from(count);
                 if let Some(entry) = entries.get_mut(at) {
-                    *entry = std::array::from_fn(|k| from[k] + (to[k] - from[k]) * share);
+                    *entry = std::array::from_fn(|k| {
+                        ((from[k] + (to[k] - from[k]) * share) * 255.0).trunc() / 255.0
+                    });
                 }
                 at = at.saturating_sub(1);
             }
