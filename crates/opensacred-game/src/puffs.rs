@@ -3,15 +3,13 @@
 //! dust of a corpse that vanishes, the variants 3 and 4 of 781 (`TYPE_FX_PUZZLE_SOLVED_V`,
 //! `opensacred_rules::particles::{rise_ring, body_end}`), drawn as the fires' billboards (`fx`): a
 //! quad of each particle facing the camera, of its ramp's colour at its life, not tinted by the
-//! night unless the light at it tints it (a script's smoke, `Burst::tinted`). A ring follows the
-//! creature it rises about; the dust stays where the corpse lay. A burst that streams emits on
-//! from its start for its time (`Burst::stream`, #1264); one whose layer pulls draws its particles
-//! back to its place (`Layer::pull`, `gun_fires`); one that trails draws shrinking copies of each
-//! back along its way (`Burst::trail`). A burst made at a creature's model is drawn over it, depth
-//! tested against it ([`spawn_over`], #2762), and one made at a creature's figure where it no
-//! longer stands against the models of its cell ([`spawn_drawn_in`]). The other modules' bursts
-//! are made here too
-//! (`hit_sparks`, `change_sparks`, `poison_rings`, `lightning_strikes`, `script_particles`).
+//! night unless the light at it tints it (`Burst::tinted`). A ring follows the creature it rises
+//! about; the dust stays where the corpse lay. A burst may stream on (`Burst::stream`, #1264),
+//! pull its particles back (`Layer::pull`) or trail copies along its way (`Burst::trail`). One
+//! made at a creature's model is drawn over it ([`spawn_over`], #2762), one at a figure where it
+//! no longer stands against the models of its cell ([`spawn_drawn_in`]). The other modules'
+//! bursts are made here too (`hit_sparks`, `change_sparks`, `poison_rings`, `lightning_strikes`,
+//! `script_particles`).
 
 use std::collections::HashMap;
 
