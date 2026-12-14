@@ -6,10 +6,10 @@
 use super::*;
 
 /// The hop of an FX object that the event 9 throws (`0x5A3840`'s case 9, its flight in
-/// `0x5A6680` by the system's flag `0x800`; #1935): along its horizontal `direction` on the
-/// world's ground at `speed·s` world units a second, `s = (T − t)/T` falling from 1 to 0 over its
-/// time `T`, at `s·H·|cos ωt|` over the ground, `H` its height and `ω` its rate; each `cos ωt`
-/// crossing 0 a bounce; past `T` it lies.
+/// `0x5A6680` by the system's flag `0x800`; #1935), in the effects' frame: along its horizontal
+/// `direction` at `speed·s` of the frame's units a second, `s = (T − t)/T` falling from 1 to 0
+/// over its time `T`, at `s·H·|cos ωt|` of the frame's height over the ground, `H` its height and
+/// `ω` its rate; each `cos ωt` crossing 0 a bounce; past `T` it lies.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hop {
     direction: [f32; 2],
@@ -20,8 +20,8 @@ pub struct Hop {
     clock: f32,
 }
 
-/// What a hop does in a frame ([`Hop::update`]): how far it moves along the world's ground, how
-/// high it is over the ground, whether it bounced and whether it lies.
+/// What a hop does in a frame ([`Hop::update`]), in the effects' frame: how far it moves along
+/// the ground, how high it is over the ground, whether it bounced and whether it lies.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HopStep {
     pub moved: [f32; 2],
