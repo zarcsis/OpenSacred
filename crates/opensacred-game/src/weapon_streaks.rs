@@ -167,7 +167,7 @@ fn make(
         Option<&crate::fx::Resumes<Vec<WeaponStreak>>>,
     )>,
     weapons: Query<(Entity, &crate::models::OrderedWith, &Wielded, &Piece)>,
-    (places, holding): (Query<&GlobalTransform>, Query<&crate::fight::Holding>),
+    (places, arms): (Query<&GlobalTransform>, Query<&crate::npcs::Arms>),
     (npcs, data, assets, mut looks): (
         Option<Res<Npcs>>,
         Option<Res<Data>>,
@@ -209,23 +209,20 @@ fn make(
         if hands == StreakHands::One {
             held.truncate(1);
         }
-        // A creature Gladiator's colour by its weapon's most damages (`0x5BEB30(−1)`).
-        let most = holding
-            .get(unlaid.bearer)
-            .ok()
-            .and_then(|holding| {
-                holding
-                    .items
-                    .iter()
-                    .find(|item| opensacred_rules::particles::streaks_on(item.class))
-            })
-            .map_or([0.0; 4], |item| item.damage.map(|[_, most]| most));
-        let colour = streak_colour(unlaid.executor, unlaid.player, most);
         let seconds = match unlaid.lasts {
             Lasts::Seconds(seconds) => seconds,
             Lasts::WhileMaking => f32::INFINITY,
         };
         for (k, (weapon, slot)) in held.into_iter().enumerate() {
+            // A creature Gladiator's colour by its weapon's most damages, each kind's two ends
+            // put in order (`0x5BEB30(−1)`): the values of the item in its hand.
+            let most = arms
+                .get(unlaid.bearer)
+                .ok()
+                .and_then(|arms| arms.in_hand(slot))
+                .and_then(|(_, values)| values)
+                .map_or([0.0; 4], |values| values.damage.map(|[a, b]| a.max(b)));
+            let colour = streak_colour(unlaid.executor, unlaid.player, most);
             let mesh = meshes.add(empty());
             // A loaded streak goes on as it went (#3774).
             let look = resumed
@@ -541,6 +538,40 @@ mod tests {
     }
 
     #[test]
+    fn a_creature_gladiators_streak_takes_its_weapons_colour() {
+        // docs/re/effects.md, "The arts' streaks", its colour: for a Gladiator of no player's id,
+        // its weapon's record, a poison's most damage `0x80FF80`, else a magic's `0x4040FF`, else
+        // a fire's `0xFF8080`, else `0x808080`.
+        let mut app = app();
+        let colour = |rgb: u32| {
+            let [_, r, g, b] = rgb.to_be_bytes();
+            [r, g, b].map(|c| f32::from(c) / 255.0)
+        };
+        let mut streaked = |damage: Option<(usize, [f32; 2])>| {
+            let (gladiator, _) = bearer(&mut app, &[(SWORD, 13)]);
+            let mut values = opensacred_rules::fight::ItemValues {
+                class: 5,
+                ..default()
+            };
+            values.damage[0] = [4.0, 8.0];
+            if let Some((kind, ends)) = damage {
+                values.damage[kind] = ends;
+            }
+            app.world_mut()
+                .entity_mut(gladiator)
+                .insert(crate::npcs::Arms::holding_valued(SWORD, values));
+            let streaks = laid(&mut app, gladiator, (1059, 2, false), None);
+            assert_eq!(streaks.len(), 1);
+            streaks[0].1.colour
+        };
+        // Its ends in either order.
+        assert_eq!(streaked(Some((3, [10.0, 5.0]))), colour(0x80_FF80));
+        assert_eq!(streaked(Some((2, [1.0, 2.0]))), colour(0x40_40FF));
+        assert_eq!(streaked(Some((1, [3.0, 6.0]))), colour(0xFF_8080));
+        assert_eq!(streaked(None), colour(0x80_8080));
+    }
+
+    #[test]
     fn a_hero_gladiators_streak_is_pale_blue_whatever_his_weapon() {
         // docs/re/effects.md, "The arts' streaks", its colour: `0x8080FF` for a hero Gladiator's
         // (an id up to 16), his weapon's record told for a creature's alone; the Dark Elf's
@@ -554,10 +585,7 @@ mod tests {
         poisoned.damage[3] = [5.0, 10.0];
         app.world_mut()
             .entity_mut(hero)
-            .insert(crate::fight::Holding(opensacred_rules::fight::Holds {
-                items: vec![poisoned],
-                ..default()
-            }));
+            .insert(crate::npcs::Arms::holding_valued(SWORD, poisoned));
         let colour = |rgb: u32| {
             let [_, r, g, b] = rgb.to_be_bytes();
             [r, g, b].map(|c| f32::from(c) / 255.0)
