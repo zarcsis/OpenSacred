@@ -543,6 +543,23 @@ fn the_clip_in_play_lasts_its_seconds_at_its_speed() {
         .set_speed(1.5);
     let seconds = in_play((&player, &transitions), Some(&graph), &animations);
     assert_eq!(seconds, Some(2.0));
+    // Two loops last twice as long; one for ever lasts past any end, its streak 1 s.
+    if let Some(playing) = player.animation_mut(node) {
+        playing.set_repeat(bevy::animation::RepeatAnimation::Count(2));
+    }
+    assert_eq!(
+        in_play((&player, &transitions), Some(&graph), &animations),
+        Some(4.0)
+    );
+    if let Some(playing) = player.animation_mut(node) {
+        playing.repeat();
+    }
+    let looping = in_play((&player, &transitions), Some(&graph), &animations);
+    assert_eq!(looping, Some(f32::INFINITY));
+    assert_eq!(
+        looping.map(opensacred_rules::particles::streak_seconds),
+        Some(1.0)
+    );
     // No graph, or nothing playing: none.
     assert_eq!(in_play((&player, &transitions), None, &animations), None);
     let idle = AnimationTransitions::new();
