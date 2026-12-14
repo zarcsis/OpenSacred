@@ -9,8 +9,8 @@
 //! - the whip 3073 trails fifty blue glows from its bone `weapon_fx01` (`MagicWhip`);
 //! - the wings 4010 and 4092 trail a ribbon of small blue glows in a faint haze from each streak
 //!   bone `fx_streak01` on, drawn out along the bone (`MagicStreak`);
-//! - the sword 1771 sheds red sparks within 40 of its grip and a line of red glows from its grip
-//!   to its bone `weapon_fx01` (`MagicWorms`).
+//! - the sword 1771 sheds red sparks within 40 of its grip and a line of red glows down its
+//!   blade from its bone `weapon_fx01` to `weapon_fx02` (`MagicWorms`).
 //!
 //! All added and untinted by the night, at the holder's place in the order, each quad at its own
 //! depth from the root (`fx::Orders::borne_by`, #3458), while the
@@ -37,8 +37,10 @@ use crate::game::{AppState, Data};
 use crate::iso;
 use crate::npcs::Piece;
 
-/// The bones of the whip's trail and of the sword's line (15), and the streak bones' first name.
+/// The bones of the whip's trail and of the sword's line (15 and 16), and the streak bones'
+/// first name.
 const FX01: &str = "weapon_fx01";
+const FX02: &str = "weapon_fx02";
 const STREAKS: [&str; 10] = [
     "fx_streak01",
     "fx_streak02",
@@ -121,7 +123,7 @@ enum Kind {
         bones: Vec<(Entity, MagicStreak)>,
     },
     Worms {
-        line: Option<Entity>,
+        line: Option<[Entity; 2]>,
         worms: MagicWorms,
     },
 }
@@ -226,7 +228,7 @@ fn seek(
         };
         let kind = if item == WORMS_SWORD {
             Some(Kind::Worms {
-                line: named(FX01),
+                line: worms_line(named),
                 worms: MagicWorms::default(),
             })
         } else if let Some(style) = style() {
@@ -447,8 +449,8 @@ fn run(
                     let colour = [r, g, b, spark.life / 255.0];
                     facing(&mut glows, spark.place, spark.size, [colour; 4]);
                 }
-                if let Some(end) = line.and_then(at) {
-                    for point in WORMS_LINE.points([0.0; 3], end) {
+                if let Some([from, to]) = line.and_then(|[from, to]| Some([at(from)?, at(to)?])) {
+                    for point in WORMS_LINE.points(from, to) {
                         let roll = dice.0.unit();
                         let half = WORMS_LINE.half + roll * (WORMS_LINE_MOST - WORMS_LINE.half);
                         facing(&mut glows, point, half, [WORMS_LINE.colour(); 4]);
@@ -463,6 +465,13 @@ fn run(
             }
         }
     }
+}
+
+/// The bones the sword's line of glows runs between, of its model's bones that `named` finds:
+/// from `weapon_fx01`, its tip, to `weapon_fx02`, its foot (the points 0 and 1 of the kind
+/// `0x52`, `0x5A5207`; drawn by `0x77C600`); none where either is missing.
+fn worms_line(named: impl Fn(&str) -> Option<Entity>) -> Option<[Entity; 2]> {
+    Some([named(FX01)?, named(FX02)?])
 }
 
 /// The effects of a weapon in hand.
@@ -483,5 +492,32 @@ impl Plugin for WeaponEffectsPlugin {
                     .run_if(in_state(AppState::InGame))
                     .run_if(in_state(crate::pause::Play::Running)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_swords_line_runs_from_its_tip_to_its_foot() {
+        // docs/re/effects.md, "The sword's worms (858)": from `weapon_fx01` to `weapon_fx02`, on
+        // `sword_vampire` 52 and 4.8 units from its root.
+        let mut world = World::new();
+        let [tip, foot] = [(); 2].map(|()| world.spawn_empty().id());
+        let named = |name: &str| match name {
+            FX01 => Some(tip),
+            FX02 => Some(foot),
+            _ => None,
+        };
+        assert_eq!(worms_line(named), Some([tip, foot]));
+        assert_eq!(
+            worms_line(|name| named(name).filter(|_| name == FX01)),
+            None
+        );
+        // `⌊47.2 · 0.5⌋` glows from the tip on, the foot left out.
+        let points = WORMS_LINE.points([0.0, 0.0, -52.0], [0.0, 0.0, -4.8]);
+        assert_eq!(points.len(), 23);
+        assert_eq!(points[0], [0.0, 0.0, -52.0]);
     }
 }
