@@ -473,6 +473,23 @@ fn a_boss_by_its_rank_is_knocked_back_at_a_lower_chance() {
 }
 
 #[test]
+fn a_kick_sparks_at_its_target_living_or_dead_and_strikes_only_the_living() {
+    // docs/re/arts.md, "The kicks": the sparks come whether the target lives or not, the strike
+    // dropped at a body, and none where no creature is its target.
+    let health = |current| Health {
+        current,
+        most: 100,
+        level: 1,
+    };
+    assert_eq!(kicks::kicked(Some(&health(40)), false), (true, true));
+    // Struck down this frame, or dying, or lying dead.
+    assert_eq!(kicks::kicked(Some(&health(0)), false), (true, false));
+    assert_eq!(kicks::kicked(None, true), (true, false));
+    // No creature.
+    assert_eq!(kicks::kicked(None, false), (false, false));
+}
+
+#[test]
 fn a_slide_goes_from_its_kickers_place_and_ends_where_its_kicker_is_gone_or_itself() {
     use std::time::Duration;
     // docs/re/arts.md, "The slide" (#4707).
