@@ -351,6 +351,9 @@ pub struct Body {
     backwards: bool,
     /// Whether its gait's clip plays backwards.
     reversed: bool,
+    /// How many times it was put somewhere rather than walked there ([`Self::teleport`]), which
+    /// tells a step from a placement.
+    placed: u32,
 }
 
 /// A hero that flies, for a test (the command `fly`, #526): it goes straight where it is sent,
@@ -389,6 +392,7 @@ impl Body {
             course: None,
             backwards: false,
             reversed: false,
+            placed: 0,
         }
     }
 
@@ -407,6 +411,11 @@ impl Body {
 
     pub fn level(&self) -> Level {
         self.level
+    }
+
+    /// How many times it was put somewhere rather than walked there ([`Self::teleport`]).
+    pub fn placed(&self) -> u32 {
+        self.placed
     }
 
     /// Where it goes, if anywhere.
@@ -499,6 +508,7 @@ impl Body {
         self.landing = None;
         self.pinned = None;
         self.backwards = false;
+        self.placed = self.placed.wrapping_add(1);
     }
 
     /// Puts it at `position` by a command (`cell`, `sector`), going nowhere: it lands on the
@@ -1061,6 +1071,7 @@ pub fn spawn(
             course: None,
             backwards: false,
             reversed: false,
+            placed: 0,
         },
         models::Ordered::default(),
         shadows::Casts,
@@ -2437,6 +2448,7 @@ mod tests {
                 course: None,
                 backwards: false,
                 reversed: false,
+                placed: 0,
             },
         ));
         app.update();

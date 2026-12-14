@@ -413,6 +413,11 @@ impl Mode {
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CinemaFlag(pub bool);
 
+/// The systems of the hero's step onto a trigger's cell and its walk across the regions, which
+/// may put it elsewhere ([`step_on`], [`walk`]).
+#[derive(bevy::ecs::schedule::SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Steps;
+
 /// Whether the scripts' cinema lets the player's clicks reach the world (`0x6172ED`): the
 /// condition of `frame::OnWorld`.
 pub fn no_cinema(mode: Res<Mode>) -> bool {
@@ -2805,6 +2810,9 @@ fn step_on(
     }
     let layer = heights.floor(body.level()).map_or(0, |(_, floor)| floor);
     live.living = living_groups(npcs.as_deref(), minds.iter());
+    // Not followed (#5227): the first step after a placement onto a trigger's cell whose name has
+    // functions, or a wall's, a teleport's or a stair's cell, is refused and the hero stopped,
+    // nothing run (`0x593CE0`).
     let effects = live.step_on(cell, layer);
     put(&mut live, &effects.teleports, &mut transform, &mut body);
     // Everything else its functions did, their `Popup`s and `InfoPlayer`s among it (#2421).
@@ -3515,6 +3523,7 @@ impl Plugin for ScriptsPlugin {
                 Update,
                 (step_on, walk, timers, share)
                     .chain()
+                    .in_set(Steps)
                     .after(Step::HeroMove)
                     // A teleport's place comes in whole in its frame (#1650).
                     .before(Step::Sectors)
