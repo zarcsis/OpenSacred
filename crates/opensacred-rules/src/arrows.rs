@@ -640,6 +640,14 @@ pub enum Element {
 /// The share of its element above which an arrow shows it (`cItemBase`'s `+0x1DC`, `0x5BE130`).
 pub const ELEMENT_SHOWS_ABOVE: f32 = 0.1;
 
+/// The element that a shot's arrow takes (`0x5BD2D0`): [`element`] of the item that shoots it,
+/// of each kind's most damage of its own record (`0x5BEB30(−1)` at `0x5BD560`), the left hand's
+/// of `hands` (slot 12), or the right's (slot 13) under the BFG's effect (`bfg`, the effect 16;
+/// `0x556F50` at `0x4DE766`–`0x4DE798`); nothing else its shooter holds or wears.
+pub fn shot_element(hands: [Option<[f32; 4]>; 2], bfg: bool) -> Option<(Element, f32)> {
+    hands[usize::from(bfg)].and_then(element)
+}
+
 /// The element that an arrow of a weapon of each kind's most damage `most` (physical, fire, magic,
 /// poison; its record's `+0x24` to `+0x2A`, whole) shows, and its share (`0x5BD2D0`): the largest
 /// of the three larger than both others, its most over twice the physical, held to 0 … 1; none
@@ -1238,6 +1246,19 @@ mod tests {
         assert_eq!(element([20.0, 4.0, 0.0, 0.0]), None);
         assert_eq!(element([20.0, 10.0, 10.0, 0.0]), None);
         assert_eq!(element([20.0, 0.0, 0.0, 0.0]), None);
+        // The bow's alone: the left hand's, the right's under the BFG's effect.
+        let fire = Some([20.0, 10.0, 2.0, 0.0]);
+        let plain = Some([60.0, 0.0, 0.0, 0.0]);
+        assert_eq!(shot_element([plain, fire], false), None);
+        assert_eq!(
+            shot_element([fire, plain], false),
+            Some((Element::Fire, 0.25))
+        );
+        assert_eq!(
+            shot_element([plain, fire], true),
+            Some((Element::Fire, 0.25))
+        );
+        assert_eq!(shot_element([None, fire], false), None);
         assert_eq!(element_line(Element::Fire, 0.5).density, 0.5);
         // In hand: above a third of the physical, by the balance's 25 and 275.
         let spawn = [25.0, 275.0];

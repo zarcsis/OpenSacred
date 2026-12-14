@@ -575,6 +575,7 @@ impl Npcs {
                 .filter(|(_, worn)| self.gear.get(&worn.item).is_none_or(|gear| gear.counts))
                 .map(|(index, worn)| values(index, worn))
                 .collect(),
+            hands: hands_of(&in_hands),
             wielded: wielded_of(&in_hands),
             sets: Default::default(),
             // On foot as it starts; `equipment::refit` seats it.
