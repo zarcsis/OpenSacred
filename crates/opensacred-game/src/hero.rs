@@ -1948,14 +1948,18 @@ pub fn fall(
         &mut Body,
         &mut Dies,
         Option<&mut Fallen>,
-        (Option<&mut crate::fight::Health>, Has<crate::fight::Downed>),
+        (
+            Option<&mut crate::fight::Health>,
+            Has<crate::fight::Downed>,
+            Option<&crate::riding::Seat>,
+        ),
     )>,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     let Some(clips) = clips else {
         return;
     };
-    for (entity, mut transform, mut body, mut dies, fallen, (health, downed)) in &mut bodies {
+    for (entity, mut transform, mut body, mut dies, fallen, (health, downed, seat)) in &mut bodies {
         let player = clips.player.and_then(|player| players.get_mut(player).ok());
         let Some(mut fallen) = fallen else {
             body.stop();
@@ -1985,10 +1989,12 @@ pub fn fall(
                 info!("hero: the hero falls in its knock-down");
                 continue;
             }
-            // Its dying clip rolled as a creature's (`0x53EF90`–`0x53F31D`, #3400).
+            // Its dying clip rolled as a creature's (`0x53EF90`–`0x53F31D`, #3400), a rider's
+            // its death on horseback, which `riding::carry` throws off after it.
             if let Some(dice) = dice.as_deref_mut() {
                 let slots: Vec<u16> = clips.dying.iter().map(|&(slot, _)| slot).collect();
-                dies.choice = crate::npcs::dying_choice(hero.creature, &slots, false, &mut dice.0)
+                let rides = seat.is_some_and(|seat| seat.ridden().is_some());
+                dies.choice = crate::npcs::dying_choice(hero.creature, &slots, rides, &mut dice.0)
                     .unwrap_or(0);
             }
             let index = usize::try_from(dies.choice).unwrap_or(0) % clips.dying.len().max(1);
@@ -2144,6 +2150,46 @@ impl Plugin for HeroPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hero_who_dies_on_horseback_plays_the_death_on_horseback() {
+        // docs/re/horses.md, "Getting off and being thrown off": the rider's death plays 168,
+        // where the model has it, else 173; one on foot falls by 173 or 174.
+        use bevy::ecs::system::RunSystemOnce;
+        let node = AnimationNodeIndex::new;
+        for riding in [true, false] {
+            let mut world = World::new();
+            world.init_resource::<Time>();
+            world.init_resource::<GameSpeed>();
+            world.init_resource::<crate::npcs::DyingDice>();
+            world.insert_resource(Hero::new(String::new(), Default::default(), Vec3::ZERO));
+            let player = world
+                .spawn((AnimationPlayer::default(), AnimationTransitions::new()))
+                .id();
+            let mut clips = Clips::played_by(player);
+            clips.dying = vec![
+                (opensacred_rules::undead::DYING_A, node(5)),
+                (opensacred_rules::horses::DEATH, node(6)),
+            ];
+            world.insert_resource(clips);
+            let horse = world.spawn_empty().id();
+            let hero = world
+                .spawn((Transform::default(), Body::standing(), Dies::unkilled()))
+                .id();
+            if riding {
+                world.entity_mut(hero).insert(crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [0.0; 2],
+                    offset: Vec3::ZERO,
+                });
+            }
+            world.run_system_once(fall).unwrap();
+            let playing = world.get::<AnimationPlayer>(player).unwrap();
+            let (played, not) = if riding { (6, 5) } else { (5, 6) };
+            assert!(playing.animation(node(played)).is_some(), "{riding}");
+            assert!(playing.animation(node(not)).is_none(), "{riding}");
+        }
+    }
 
     #[test]
     fn a_hero_is_deaf_in_an_art_that_holds_the_bit_and_in_its_mounts_clip() {

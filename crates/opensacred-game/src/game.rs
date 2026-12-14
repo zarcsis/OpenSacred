@@ -854,9 +854,16 @@ pub fn clips_of(
         slots.as_ref(),
         points,
     );
+    // The dying clips, and the death on horseback where the model has it (docs/re/horses.md,
+    // "Getting off and being thrown off").
     let dying = slots
         .as_ref()
-        .map(crate::npcs::dying_names)
+        .map(|slots| {
+            let mut dying = crate::npcs::dying_names(slots);
+            let death = opensacred_rules::horses::DEATH;
+            dying.extend(slots.slot(death).map(|name| (death, name.to_owned())));
+            dying
+        })
         .unwrap_or_default();
     let pickup = slots
         .as_ref()
