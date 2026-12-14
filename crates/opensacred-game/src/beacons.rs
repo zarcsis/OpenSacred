@@ -195,9 +195,10 @@ fn run(
         light.0 = set.beacon.light();
         let (turn, height) = set.beacon.arrow();
         if let Some(mut arrow) = set.arrow.and_then(|arrow| arrows.get_mut(arrow).ok()) {
-            // The models' frame turns the other way about the world's upright.
+            // Turned as the original's model by its turn (`0x653790` at `0x796843`), anticlockwise
+            // as seen from above while the turn grows.
             arrow.translation = at.translation + Vec3::Y * height * iso::MODEL_SCALE;
-            arrow.rotation = Quat::from_rotation_y(-turn);
+            arrow.rotation = iso::model_turn(turn);
         }
         let Some(mut mesh) = meshes.get_mut(&set.helix) else {
             continue;
@@ -342,10 +343,14 @@ mod tests {
             (at - (place + Vec3::Y * height * iso::MODEL_SCALE)).length() < 1e-3,
             "{at}"
         );
-        // About the upright, 0.1 radians a frame of 0.05 s.
+        // About the upright, 0.1 radians a frame of 0.05 s, anticlockwise as seen from above as
+        // `0x653790` turns a model by a growing angle (docs/re/effects.md, "The turns about the
+        // upright and the quads' sides").
         for pair in turns.windows(2) {
             assert!((pair[1] * Vec3::Y - Vec3::Y).length() < 1e-5);
-            assert!((pair[0].angle_between(pair[1]) - 0.1).abs() < 1e-4);
+            let step = pair[1] * pair[0].inverse() * Vec3::X;
+            let want = iso::model_turn(0.1) * iso::model_turn(0.0).inverse() * Vec3::X;
+            assert!((step - want).length() < 1e-4, "{step} {want}");
         }
         let mut lights = world.query::<&daynight::Light>();
         let light = lights.single(&world).unwrap().0;
