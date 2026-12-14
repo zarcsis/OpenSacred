@@ -291,7 +291,7 @@ fn a_demons_small_fire_burns_where_it_is_asked_and_strikes_nothing() {
     // No hero, no steps' fire.
     app.world_mut().write_message(crate::sound::HeroStep {
         at: Vec3::ZERO,
-        point: Some(Vec3::ZERO),
+        point: Vec3::ZERO,
     });
     app.update();
     assert_eq!(fires.iter(app.world()).count(), 1);
