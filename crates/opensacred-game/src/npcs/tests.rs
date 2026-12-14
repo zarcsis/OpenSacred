@@ -250,6 +250,72 @@ fn a_placed_objects_height_raises_it_as_the_originals_view_does() {
 }
 
 #[test]
+fn a_stargate_and_an_element_stone_stand_at_their_records_height_not_on_the_ground() {
+    use bevy::ecs::system::SystemState;
+    use opensacred_data::world::{Cell, SIDE, Sector};
+    // Sector (0, 0) of ground 5 units high.
+    let cell = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [5; 4],
+        light: [255; 4],
+        heights2: [5; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    let mut heights = Heights::default();
+    heights.add(&Sector {
+        x: 0,
+        y: 0,
+        id: 0,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let mut app = App::new();
+    app.add_plugins((bevy::MinimalPlugins, bevy::asset::AssetPlugin::default()));
+    let world = app.world_mut();
+    let (rules, templates) = (fight::Rules::default(), fight::Templates::default());
+    let centre = iso::ground(10.5, 20.5);
+    assert!(
+        heights
+            .standing(centre.x, centre.z, None)
+            .is_some_and(|ground| ground > 0.0)
+    );
+    let drawn = Vec2::new(centre.x + 3.0, centre.z - 2.0);
+    // A gate 802 at its cell's centre and a stone 827 at its record's `0x20`, 40 high.
+    for (kind, (spot, drawn), height) in [
+        (802, (centre.xz(), None), 0.0),
+        (827, (drawn, Some(drawn)), 40.0),
+    ] {
+        let placement = Placement {
+            cell: (10, 20),
+            drawn,
+            object: true,
+            fx_loop: Some((crate::fx_loops::sound_of(kind).unwrap_or(0), kind)),
+            fx_loop_height: height,
+            ..Placement::default()
+        };
+        let mut state = SystemState::<(Commands, Res<AssetServer>)>::new(world);
+        let (mut commands, assets) = state.get_mut(world).expect("the spawn's state");
+        let made = spawn(
+            &mut commands,
+            &placement,
+            &heights,
+            &buildings::Buildings::default(),
+            &assets,
+            (1, &rules, &templates),
+        );
+        state.apply(world);
+        let at = world.get::<Transform>(made).map(|t| t.translation);
+        assert_eq!(at, Some(raised(spot, height)), "{kind}");
+    }
+}
+
+#[test]
 fn an_item_goes_onto_its_holders_own_bone_not_an_items_socket() {
     use bevy::ecs::system::SystemState;
     use bevy::ecs::world::World;

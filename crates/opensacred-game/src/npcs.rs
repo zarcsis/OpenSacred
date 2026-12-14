@@ -239,6 +239,10 @@ struct Placement {
     /// (`fx_loops`, #1170), which has no model of its item's: its sound and its type, a
     /// stargate's look its own (`stargates`), an element stone's its own (`element_stones`).
     fx_loop: Option<(u32, u32)>,
+    /// An [`Self::fx_loop`]'s height in the models' units, the record's `0x7E`; 0 for a save
+    /// that holds none, as for most of them.
+    #[serde(default)]
+    fx_loop_height: f32,
     /// An object of a big demon's summoning (`FX_BIG_DEMON_SUMMON`, 918; `summonings`, #2006):
     /// its variant, the record's `0x03`, and its height in the models' units, its `0x7E`; it has
     /// no model.

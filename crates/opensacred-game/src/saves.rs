@@ -188,8 +188,9 @@ use crate::{arts, drops, making};
 /// flame is a creature's (#4970); the version 116 a breath's step's share along the ground
 /// (#5029); the version 117 the regions entered (#5146); the version 118 a mine's or a bomb
 /// trap's blast yet to strike (#5009); the version 119 a chain lightning's last impact (#4973);
-/// the version 120 a gust's colour (#4988).
-pub const VERSION: u32 = 120;
+/// the version 120 a gust's colour (#4988); the version 121 a stargate's or an element stone's
+/// height (#5040).
+pub const VERSION: u32 = 121;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

@@ -189,7 +189,7 @@ pub(super) fn spawn(
     if let Some((sound, kind)) = placement.fx_loop {
         let mut made = commands.spawn((
             crate::fx_loops::FxLoop(sound),
-            Transform::from_translation(model),
+            Transform::from_translation(raised(spot, placement.fx_loop_height)),
             layered,
             layered.visibility(states),
         ));

@@ -392,6 +392,7 @@ impl Makers {
             special: record.kind == CREATE_OBJ && category(item) == SPECIAL,
             fx,
             fx_loop,
+            fx_loop_height: fx_loop.map_or(0.0, |_| fx_height),
             summon,
             prison,
             dwarf_magic,
