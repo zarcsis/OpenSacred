@@ -135,6 +135,10 @@ pub struct Slave {
     pub heading: [f32; 2],
     pub turn: f32,
     pub cooldown: f32,
+    /// Whether its signal of this frame toggled it, which a fade's signal written after it
+    /// overwrites (`0x7CBA10`); its run takes the frame's signal.
+    #[serde(skip)]
+    toggled: bool,
 }
 
 impl Slave {
@@ -155,6 +159,7 @@ impl Slave {
             heading,
             turn: 0.1 + 0.4 * r3,
             cooldown: 0.0,
+            toggled: false,
         }
     }
 
@@ -227,6 +232,7 @@ impl Slave {
     /// again whatever it does; its rays aged and, unless it fades, emitted. Whether it lives: a
     /// fading slave while a ray lives.
     pub fn update(&mut self, dt: f32, dice: &mut impl Dice) -> bool {
+        self.toggled = false;
         self.cooldown = (self.cooldown - dt).max(0.0);
         if self.flash > 0.0 {
             self.flash -= dt;
@@ -303,6 +309,7 @@ impl Slave {
             Some(Signal::Toggle) => {
                 self.red = !self.red;
                 self.hunting = self.red;
+                self.toggled = true;
                 deeds.hunts_hero = self.hunting && !homing;
             }
             None => {}
@@ -310,8 +317,13 @@ impl Slave {
         deeds
     }
 
-    /// Fades out (its signal 2): no more rays, it stands, and it ends as its last ray dies.
+    /// Fades out (its signal 2): no more rays, it stands, and it ends as its last ray dies. Written
+    /// after a toggle of the same frame, it stands in the toggle's place, so that its rays keep
+    /// their colour.
     pub fn fade(&mut self) {
+        if std::mem::take(&mut self.toggled) {
+            self.red = !self.red;
+        }
         self.fading = true;
         self.hunting = false;
     }

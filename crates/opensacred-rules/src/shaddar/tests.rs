@@ -118,6 +118,28 @@ fn a_hunter_strikes_all_but_shaddar_and_turns_back() {
 }
 
 #[test]
+fn a_fade_after_a_strike_of_one_frame_leaves_the_hunter_fading_red() {
+    // docs/re/effects.md, "Shaddar's slaves": a frame's last signal stands, so the cell's fade
+    // written after a strike's toggle leaves its rays red.
+    let hunter = || {
+        let mut slave = Slave::new(&mut Script::default());
+        slave.red = true;
+        slave.hunting = true;
+        slave
+    };
+    let mut slave = hunter();
+    assert_eq!(slave.touch(&[Touched::Other], true).strikes, vec![0]);
+    slave.fade();
+    assert!(slave.red && slave.fading && !slave.hunting);
+    // A toggle of an earlier frame stands: its run took that frame's signal.
+    let mut slave = hunter();
+    slave.touch(&[Touched::Other], true);
+    slave.update(0.05, &mut Script::default());
+    slave.fade();
+    assert!(!slave.red && slave.fading && !slave.hunting);
+}
+
+#[test]
 fn a_slaves_rays_flash_redden_and_fade() {
     let mut dice = Rng::of(1, 2, 921);
     let mut slave = Slave::new(&mut dice);
