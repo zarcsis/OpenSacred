@@ -403,6 +403,9 @@ pub struct SavedBody {
     pub(super) rises: bool,
     pub(super) lies: Option<crate::bodies::SavedLies>,
     pub(super) undead: Option<crate::undead::SavedUndead>,
+    /// Its blood fountains' part and the bone that one spurted from, over which its puddle lies
+    /// (#5098).
+    pub(super) blood: Option<crate::blood_fountains::SavedBlood>,
 }
 
 /// The dead creatures' bodies in `world` as a save keeps them (#3762): every named one that lies
@@ -465,6 +468,7 @@ pub fn bodies(world: &mut bevy::prelude::World) -> Vec<SavedBody> {
             rises: dies.rises,
             lies: crate::bodies::saved_lies(world, entity),
             undead: crate::undead::saved(world, entity),
+            blood: crate::blood_fountains::blood_of(world, entity),
         });
     }
     saved
@@ -518,6 +522,7 @@ pub fn lay_again(world: &mut bevy::prelude::World, bodies: Vec<SavedBody>) {
         if let Some(undead) = body.undead {
             crate::undead::again(&mut creature, undead);
         }
+        crate::blood_fountains::blood_again(&mut creature, body.blood);
     }
     bevy::log::info!("npcs: the save's {count} bodies lie again");
 }

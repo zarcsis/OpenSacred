@@ -5,7 +5,8 @@
 //! [`spurt_at_hit`], #3159), with `BLEEDING01` or `02` at it
 //! (`opensacred_rules::particles::BloodFountain`). Its drops are drawn as the fires' billboards
 //! (`fx`), laid over the frame by their alpha, turned, and tinted by the night as the light at
-//! them tints them; they stay in the world while the fountain keeps to its bone.
+//! them tints them; they stay in the world while the fountain keeps to its bone. A save keeps a
+//! creature's part and the bone it spurted from ([`SavedBlood`], #5098).
 
 use std::collections::HashMap;
 
@@ -63,6 +64,50 @@ pub(crate) struct Bled(pub(crate) &'static str);
 /// death that spurts, which the original rolls as it makes the creature (`0x52DFA1`).
 #[derive(Component, Clone, Copy, Debug)]
 struct BloodPart(u32);
+
+/// A creature's blood as a save keeps it (#5098), as the original's creature's record keeps
+/// `+0x574` and `+0xB0` (docs/re/saves.md, "A creature's record"): its part ([`BloodPart`]) and
+/// the bone that its fountain spurted from ([`Bled`]), by its index in
+/// [`particles::BLOOD_BONES`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct SavedBlood {
+    /// Its part of six, none before its first death that spurts.
+    pub part: Option<u32>,
+    /// The index of the bone that it spurted from, none before it spurts.
+    pub bled: Option<u32>,
+}
+
+/// The blood of the creature `entity` as a save keeps it, none where it has neither a part nor a
+/// bone that spurted.
+pub(crate) fn blood_of(world: &World, entity: Entity) -> Option<SavedBlood> {
+    let part = world.get::<BloodPart>(entity).map(|part| part.0);
+    let bled = world.get::<Bled>(entity).and_then(|bled| {
+        let index = particles::BLOOD_BONES
+            .iter()
+            .position(|&bone| bone == bled.0)?;
+        u32::try_from(index).ok()
+    });
+    (part.is_some() || bled.is_some()).then_some(SavedBlood { part, bled })
+}
+
+/// Gives the creature `creature` a loaded save's blood, taking away the blood it had.
+pub(crate) fn blood_again(creature: &mut EntityWorldMut<'_>, saved: Option<SavedBlood>) {
+    creature.remove::<(BloodPart, Bled)>();
+    let Some(saved) = saved else {
+        return;
+    };
+    if let Some(part) = saved.part {
+        creature.insert(BloodPart(part));
+    }
+    let bone = saved
+        .bled
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| particles::BLOOD_BONES.get(index));
+    if let Some(&bone) = bone {
+        creature.insert(Bled(bone));
+    }
+}
 
 /// The fountains of the part 100 that a strike's open wounds' rolls call at `creature`
 /// (`fight::wound`), to start with the violence on ([`spurt_hits`]).
@@ -585,6 +630,50 @@ mod tests {
         }
         // Each part rolled among the forty, the sixth too.
         assert!(parts.iter().all(|&count| count > 0), "{parts:?}");
+    }
+
+    #[test]
+    fn a_save_keeps_a_creatures_part_and_the_bone_it_spurted_from() {
+        let mut world = world();
+        let creature = bleeder(&mut world);
+        assert_eq!(blood_of(&world, creature), None);
+        world
+            .entity_mut(creature)
+            .insert((BloodPart(0), Bled(particles::BLOOD_BONES[0])));
+        let blood = blood_of(&world, creature);
+        assert_eq!(
+            blood,
+            Some(SavedBlood {
+                part: Some(0),
+                bled: Some(0)
+            })
+        );
+        let text = crate::saves::text_of(&blood).unwrap();
+        let read: Option<SavedBlood> = ron::from_str(&text).unwrap();
+        // A loaded creature whose head spurted spurts no more, as before the save.
+        let loaded = bleeder(&mut world);
+        world.entity_mut(loaded).insert(BloodPart(3));
+        blood_again(&mut world.entity_mut(loaded), read);
+        assert_eq!(blood_of(&world, loaded), blood);
+        assert_eq!(deaths(&mut world, loaded, 100), [] as [&str; 0]);
+        // One of a part not yet spurted spurts from its part's bone, which its puddle lies under.
+        let part = bleeder(&mut world);
+        blood_again(
+            &mut world.entity_mut(part),
+            Some(SavedBlood {
+                part: Some(2),
+                bled: None,
+            }),
+        );
+        let bones = deaths(&mut world, part, 100);
+        assert!(!bones.is_empty() && bones.iter().all(|&bone| bone == particles::BLOOD_BONES[2]));
+        assert_eq!(
+            world.get::<Bled>(part).map(|bled| bled.0),
+            Some(particles::BLOOD_BONES[2])
+        );
+        // A save of no blood takes away what the creature had.
+        blood_again(&mut world.entity_mut(part), None);
+        assert_eq!(blood_of(&world, part), None);
     }
 
     #[test]
