@@ -511,6 +511,18 @@ pub struct Draft {
     lit: Option<Foot>,
 }
 
+impl Draft {
+    /// The window's settings `settings` in the game's mode, for the tests of what it hides.
+    #[cfg(test)]
+    pub(crate) fn of(settings: Settings) -> Self {
+        Self {
+            settings,
+            mode: Mode::Game,
+            lit: None,
+        }
+    }
+}
+
 /// The settings that the window holds, from `draft` into `settings`.
 fn confirm(draft: &Settings, settings: &mut Settings) {
     settings.graphics = draft.graphics.clone();
