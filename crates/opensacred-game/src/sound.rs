@@ -223,13 +223,14 @@ fn passed(last: f32, now: f32, moment: f32) -> bool {
 pub struct HeroStep {
     /// Where the hero stands.
     pub at: Vec3,
-    /// The step's point ([`crate::steps::step_point`]), none where its model has not the bone.
-    pub point: Option<Vec3>,
+    /// The step's point ([`crate::steps::step_point`]).
+    pub point: Vec3,
 }
 
 /// Plays a step each time the moving clip in play passes one of its footstep moments, the walk's
 /// or the run's, or the Daemon's form's (`hero::Clips::moving`, #3928), and tells each on the
-/// ground ([`HeroStep`]).
+/// ground ([`HeroStep`]); none of a moment whose bone the model lacks
+/// ([`crate::steps::steps_made`]).
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources one by one"
@@ -294,7 +295,7 @@ pub fn step(
         wanted
     };
     let winged = formed && !footsteps.wings.is_empty();
-    let passing: Vec<(usize, f32)> = match footsteps.last {
+    let passing: Vec<usize> = match footsteps.last {
         // Backwards, the clip's place falls, and passes the moments from above (#3943).
         Some((last_node, last)) if last_node == node => moments
             .into_iter()
@@ -306,16 +307,15 @@ pub fn step(
                     passed(last, now, moment)
                 }
             })
+            .map(|(index, _)| index)
             .collect(),
         _ => Vec::new(),
     };
     footsteps.last = Some((node, now));
+    let made = crate::steps::steps_made(hero, at, passing, &children, (&bones, &worn));
     // Each step's moment on the ground, a sound or not.
-    // Not followed (#5202): a moment whose bone the hero's model lacks, or whose model is not
-    // loaded, makes no step at all, no sound and no footprint (`0x59849B`, `0x598588`).
     if !formed {
-        for &(index, _) in &passing {
-            let point = crate::steps::step_point(hero, at, index, &children, (&bones, &worn));
+        for &(_, point) in &made {
             steps.write(HeroStep { at, point });
         }
     }
@@ -325,7 +325,7 @@ pub fn step(
     {
         return;
     }
-    for (_, moment) in passing {
+    for (index, _) in made {
         let stuck = footsteps.played.as_ref().is_some_and(|(step, at)| {
             audio.state(step) == PlaybackState::Queued && time.elapsed().saturating_sub(*at) > STUCK
         });
@@ -340,7 +340,7 @@ pub fn step(
             let samples = &footsteps.samples[group];
             samples[footsteps.next % samples.len()].clone()
         };
-        debug!("footstep at {moment:.3} of the {gait:?} clip, group {group}, wings {winged}");
+        debug!("footstep {index} of the {gait:?} clip, group {group}, wings {winged}");
         // At the hero by its place's volume, at a rate's factor of 0.4 to 0.6 of its sample's and
         // 0.5, as every creature's step (`0x68EB90`; #4014).
         let (volume, pan) = crate::sfx::placed_at(at, Some(at), *heard);
