@@ -7330,7 +7330,7 @@ fn a_systems_way_holds_through_a_call_with_none_owed_and_starts_where_it_stands_
 }
 
 #[test]
-fn the_flamethrowers_flames_and_smoke_and_a_claws_glows_end_at_their_moments() {
+fn the_dwarfs_fires_and_smoke_and_a_claws_glows_end_at_their_moments() {
     let mut dice = Rng::of(3, 1, 4);
     let mut flamer = DwarfFireSight::new(DwarfFire::Flamer, 1.0);
     let muzzle = ([0.0, 0.0, 60.0], [1.0, 0.0, 0.0]);
@@ -7341,6 +7341,10 @@ fn the_flamethrowers_flames_and_smoke_and_a_claws_glows_end_at_their_moments() {
     // At its smoke's end, 6.25 s, it makes no more: its last emission stays its first puff's.
     flamer.update(3.0, muzzle, &mut dice);
     assert_eq!(flamer.smoke.last, flamer.until);
+    // The cannon's flash makes none at its end.
+    let mut shot = DwarfFireSight::new(DwarfFire::Shoot, 1.0);
+    shot.update(shot.until, muzzle, &mut dice);
+    assert!(shot.system.particles.is_empty());
     let until = vamp_claws_until(1039).unwrap_or_else(|| unreachable!());
     let mut claw = VampClaw::new(1039).unwrap_or_else(|| unreachable!());
     claw.update(until, [0.0; 3], &mut dice);
