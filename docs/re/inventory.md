@@ -235,7 +235,8 @@ The slots' places in the window, (x, y) of their frames' corners:
 - **Seen** 2026-10-28 (#1269): a healing potion taken onto the cursor by a click on its cell is drawn centred on the cursor, and the system's arrow is not drawn; the cell it was taken from showed the green of a free cell under it while the driver's cursor (which moves `cMouse` alone) stood elsewhere, so the grid's highlight follows the interface's own cursor.
 - An item picked up while the items' page shows and the cursor is empty goes onto the cursor (docs/re/items.md, "What becomes of the item", its branch 6, **confirmed**).
 - A click on the world's ground with an item held calls `0x611E20`, `cEngine::dropItem` (`0x611620`, **confirmed**): the item drops beside the hero, not at the point; it looks from the hero's cell toward the point (one of 8 directions, the table at `0x95DCB0`) for a walkable neighbour (`0x636C10`), trying the next directions to each side in turn, up to 8; it enters the world there 60 over the ground and flies (`0x44DED0`) with the velocity (`rand() % 21 − 10`, `rand() % 21 − 10`, 50) and a spin of `rand() % 13 − 6` about each axis; in a game of the network the event `0x140` is sent.
-  The item keeps its id, and so the script manager's entry of its `Use:` function (**hypothesis**: inferred from the code, not seen).
+  The item keeps its id, and so the script manager's entry of its `Use:` function.
+  **Seen**: a whisky barrel that a script made with its `Use:` function, dropped from the cursor and picked up again, kept its id, and its use from the backpack ran that function with the barrel's id and took the barrel from the grid (docs/re/evidence/inventory.md, "A whisky barrel dropped, taken again and used").
 
 ## 7. The potions and the belt
 
