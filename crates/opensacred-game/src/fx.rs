@@ -1646,9 +1646,9 @@ fn kindle(
     let fiery = holding.is_some_and(|holding| holding.0.sets.fiery_steps());
     // At the step's point, its object at the hero's place.
     for &crate::sound::HeroStep { at, point } in steps.read() {
-        let Some(point) = point.filter(|_| fiery) else {
+        if !fiery {
             continue;
-        };
+        }
         light_small_fire(
             &mut commands,
             (&step_fires, &step_fires.fire, &mut meshes),
