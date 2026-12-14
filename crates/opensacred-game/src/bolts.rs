@@ -141,7 +141,7 @@ pub struct Course {
 }
 
 /// A bolt's sounds, each at it, at the volume 1 and the sample's own rate: as it leaves, as it
-/// hits, and looping while it flies.
+/// hits or a cell stops it, and looping while it flies.
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sounds {
     pub start: Option<u32>,
@@ -150,8 +150,8 @@ pub struct Sounds {
 }
 
 /// The fireball's system's sounds (`cParticleSystem_firestrike`): `MAGE_FEUERBALL_CAST` as it
-/// starts (`0x76BE80`) and `MAGE_FEUERBALL_HIT` as its object hits (`0x76BBD0`, the flag 2); its
-/// time out plays none.
+/// starts (`0x76BE80`) and `MAGE_FEUERBALL_HIT` as its object hits or a cell stops it
+/// (`0x76BBD0`, the flag 2); its time out plays none.
 const FIREBALL_SOUNDS: Sounds = Sounds {
     start: Some(2000),
     hit: Some(2001),
@@ -713,7 +713,7 @@ fn fly(
     (
         mut hits,
         ranks,
-        mut sounds,
+        (mut sounds, mut points),
         mut ends,
         mut pops,
         experience,
@@ -721,7 +721,10 @@ fn fly(
     ): (
         MessageWriter<fight::Hit>,
         Query<&fight::Ranked>,
-        MessageWriter<crate::sfx::Play>,
+        (
+            MessageWriter<crate::sfx::Play>,
+            MessageWriter<crate::sfx::PlayAt>,
+        ),
         MessageWriter<crate::bolt_looks::Ended>,
         MessageReader<Pops>,
         Option<Res<fight::Experience>>,
@@ -855,11 +858,22 @@ fn fly(
                     });
                 }
             }
+            // A cell that stops it plays its hit's sound where it stops, as a hit does; its time
+            // out plays none.
+            let timed = bolt.flown >= course.life;
+            if let Some(hit) = course.sounds.hit.filter(|_| !bursts && !timed) {
+                points.write(crate::sfx::PlayAt {
+                    sound: crate::sfx::Of::Id(hit),
+                    point: transform.translation,
+                    rate: (0.5, crate::sfx::Roll::None),
+                    factor: 1.0,
+                });
+            }
             ends.write(crate::bolt_looks::Ended {
                 bolt: entity,
                 at: transform.translation,
                 hit: None,
-                timed: bolt.flown >= course.life,
+                timed,
                 at_once: false,
             });
             commands.entity(entity).despawn();
@@ -1054,12 +1068,55 @@ mod tests {
         assert!(!ends_underground(Kind::Railgun) && !ends_underground(Kind::Bfg));
     }
 
+    /// A world of one bolt of `course`, `flown` seconds on, over a row of the one cell `ground`,
+    /// flown a frame in which no time passes, so that it tests the cell it stands in.
+    fn flown_once(ground: u8, course: Course, flown: f32) -> World {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Heights::row(&[ground]));
+        world.init_resource::<Time>();
+        world.init_resource::<Dice>();
+        world.init_resource::<Messages<fight::Hit>>();
+        world.init_resource::<Messages<crate::sfx::Play>>();
+        world.init_resource::<Messages<crate::sfx::PlayAt>>();
+        world.init_resource::<Messages<crate::bolt_looks::Ended>>();
+        world.init_resource::<Messages<Pops>>();
+        let shooter = world.spawn(Transform::default()).id();
+        let centre = paths::centre((0, 0));
+        again(
+            &mut world,
+            vec![SavedBolt {
+                // Of no look of its own, so that it takes no system's.
+                course: Course {
+                    look: usize::MAX,
+                    ..course
+                },
+                shooter,
+                hero: true,
+                direction: Vec2::X,
+                level: None,
+                damages: [0.0, 0.0, 40.0, 0.0],
+                wait: 0.0,
+                flown,
+                spent: false,
+                cooldown: 0.0,
+                level_at: None,
+                bubble: None,
+                at: Vec3::new(centre.x, 0.0, centre.y),
+                trail: None,
+                splinters: None,
+                bubble_look: None,
+            }],
+        );
+        world.run_system_once(fly).expect("the bolts fly");
+        world
+    }
+
     #[test]
     fn a_bolt_ends_at_a_stair_and_a_teleport_and_flies_on_over_water() {
         // `0x5A6680` (docs/re/arts.md, "The flight"): a bolt ends at a cell of the kinds 3 and 5
         // to 10 (`0x636D70`) or one that `0x636D20` refuses; water, which an arrow flies over,
         // it passes.
-        use bevy::ecs::system::RunSystemOnce;
         for (ground, ends) in [
             (0x46, true),
             (0x43, true),
@@ -1067,44 +1124,37 @@ mod tests {
             (0x42, false),
             (0x40, false),
         ] {
-            let mut world = World::new();
-            world.insert_resource(Heights::row(&[ground]));
-            world.init_resource::<Time>();
-            world.init_resource::<Dice>();
-            world.init_resource::<Messages<fight::Hit>>();
-            world.init_resource::<Messages<crate::sfx::Play>>();
-            world.init_resource::<Messages<crate::bolt_looks::Ended>>();
-            world.init_resource::<Messages<Pops>>();
-            let shooter = world.spawn(Transform::default()).id();
-            // No time passes: the bolt tests the cell it stands in, the first of the row.
-            let centre = paths::centre((0, 0));
-            again(
-                &mut world,
-                vec![SavedBolt {
-                    course: Course {
-                        look: usize::MAX,
-                        ..Course::emperor()
-                    },
-                    shooter,
-                    hero: true,
-                    direction: Vec2::X,
-                    level: None,
-                    damages: [0.0, 0.0, 40.0, 0.0],
-                    wait: 0.0,
-                    flown: 0.0,
-                    spent: false,
-                    cooldown: 0.0,
-                    level_at: None,
-                    bubble: None,
-                    at: Vec3::new(centre.x, 0.0, centre.y),
-                    trail: None,
-                    splinters: None,
-                    bubble_look: None,
-                }],
-            );
-            world.run_system_once(fly).expect("the bolts fly");
+            let mut world = flown_once(ground, Course::emperor(), 0.0);
             let flying = world.query::<&Flying>().iter(&world).count();
             assert_eq!(flying == 0, ends, "the ground {ground:#x}");
+        }
+    }
+
+    #[test]
+    fn a_fireball_stopped_by_a_cell_sounds_its_hit_and_one_timed_out_nothing() {
+        // docs/re/effects.md, "The fireball (778)": `MAGE_FEUERBALL_HIT` at its hit or a cell that
+        // stops it, none at its time's end.
+        let fireball = Course::fireball(1, true);
+        for (ground, flown, sounds) in [
+            (0x46, 0.0, vec![2001]),
+            (0x40, fireball.life, vec![]),
+            (0x46, fireball.life, vec![]),
+        ] {
+            let mut world = flown_once(ground, fireball, flown);
+            assert_eq!(
+                world.query::<&Flying>().iter(&world).count(),
+                0,
+                "the ground {ground:#x}, {flown} s"
+            );
+            let played: Vec<u32> = world
+                .resource::<Messages<crate::sfx::PlayAt>>()
+                .iter_current_update_messages()
+                .map(|play| match play.sound {
+                    crate::sfx::Of::Id(id) => id,
+                    crate::sfx::Of::Profile(..) => 0,
+                })
+                .collect();
+            assert_eq!(played, sounds, "the ground {ground:#x}, {flown} s");
         }
     }
 
