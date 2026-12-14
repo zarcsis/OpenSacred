@@ -252,7 +252,11 @@ fn throw(
         make_looks(&mut looks, data, (&assets, &mut materials, npcs.as_deref()));
         let point = bearer.with_y(0.0) + bolt_looks::world([0.0, 0.0, particles::THROWN_FROM]);
         debug!("lava bursts: an arrow thrown off from {point} toward {shooter}");
-        let burst = LavaBurst::thrown(bolt_looks::models(shooter - point), &mut dice.0);
+        // Its end in the flights' frame, so that its object, and its small fire, come down at
+        // the shooter's feet (`0x5AA330`).
+        let way = shooter - point;
+        let [x, y] = iso::in_flight(way);
+        let burst = LavaBurst::thrown([x, y, way.y / iso::MODEL_SCALE], &mut dice.0);
         let arrow = looks.arrow.clone();
         launch(
             &mut commands,
@@ -328,8 +332,8 @@ fn vent(
 
 /// Flies each burst a frame on (`0x79EEE0`, `0x5A6680`'s flag 8): its rock and its glow along the
 /// arc, its object under it with its sound, its trail behind; landed, a small fire on the ground
-/// there, and it goes with its trail.
-/// Its rock over a cell that may neither be walked on nor be flown over by an arrow
+/// at its object, and it goes with its trail.
+/// Its object over a cell that may neither be walked on nor be flown over by an arrow
 /// ([`Heights::passes`], `0x636D20`), it ends at once with its trail and lays no fire
 /// (`0x5A7162`–`0x5A7174`, `+0x74`'s bit `0x1`).
 fn fly(
@@ -357,8 +361,12 @@ fn fly(
         if std::mem::take(sounds) {
             played.write(sound(*object));
         }
+        // Its object at the arc's place on the ground through the flights' frame, its cell
+        // tested and its small fire laid there (`0x5A7140`–`0x5A7162`, `0x5B2600`), its rock and
+        // its trail drawn in the models' frame.
         if burst.update(dt, &mut dice.0) {
-            let landing = origin + bolt_looks::world(burst.place());
+            let [x, y, _] = burst.place();
+            let landing = origin + iso::flight([x, y]);
             let ground = heights
                 .standing(landing.x, landing.z, None)
                 .unwrap_or(origin.y);
@@ -370,7 +378,8 @@ fn fly(
             );
         }
         let head = bolt_looks::world(burst.place());
-        let at = origin + head;
+        let [x, y, _] = burst.place();
+        let at = origin + iso::flight([x, y]);
         let barred = burst.flies() && !heights.passes(crate::paths::cell_of(at.x, at.z), None);
         if barred {
             debug!("lava bursts: an arc ends over a barred cell at {at}");
@@ -384,8 +393,7 @@ fn fly(
             continue;
         }
         if let Ok(mut transform) = rocks.get_mut(*object) {
-            let [x, y, _] = burst.place();
-            transform.translation = origin + iso::flight([x, y]);
+            transform.translation = at;
         }
         if let Some(mut transform) = rock.and_then(|rock| rocks.get_mut(rock).ok()) {
             let [a, b] = burst.turns;
@@ -532,6 +540,11 @@ mod tests {
     /// A burst thrown from [`VENT`]'s middle with a rock over `heights`, flown a tenth of a second
     /// a frame: the app, and the burst's, its rock's and its object's entities.
     fn thrown(heights: Heights) -> (App, [Entity; 3]) {
+        thrown_as(heights, LavaBurst::new(&mut crate::seed::dice(1)))
+    }
+
+    /// [`thrown`], the burst `burst`.
+    fn thrown_as(heights: Heights, burst: LavaBurst) -> (App, [Entity; 3]) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -557,7 +570,7 @@ mod tests {
             .spawn((
                 Transform::from_translation(point),
                 Burst {
-                    burst: LavaBurst::new(&mut crate::seed::dice(1)),
+                    burst,
                     rock: Some(rock),
                     object,
                     sounds: true,
@@ -628,6 +641,37 @@ mod tests {
         let [x, y, _] = shown.burst.place();
         assert_eq!(at.translation, origin.translation + iso::flight([x, y]));
         assert_ne!(Some(at.translation), start, "its object moves");
+    }
+
+    #[test]
+    fn a_bursts_small_fire_lies_at_its_object_through_the_flights_frame() {
+        // docs/re/effects.md, "The lava bursts": its landing's 878 at the object's place, which
+        // follows the arc through the flights' frame, not the models' untilted one.
+        let burst = LavaBurst::thrown([0.0, 250.0, 0.0], &mut crate::seed::dice(1));
+        let (mut app, [burst, _, _]) = thrown_as(world(|_| 0x40), burst);
+        let mut fire = None;
+        for _ in 0..40 {
+            app.update();
+            let mut flames = app.world_mut().query::<(&Flames, &Transform)>();
+            if let Some((_, at)) = flames.iter(app.world()).next() {
+                fire = Some(at.translation);
+                break;
+            }
+        }
+        let fire = fire.expect("it lands and lays its fire");
+        let world = app.world();
+        let (Some(shown), Some(origin)) =
+            (world.get::<Burst>(burst), world.get::<Transform>(burst))
+        else {
+            panic!("the burst's trail lives on");
+        };
+        let [x, y, z] = shown.burst.place();
+        let landing = origin.translation + iso::flight([x, y]);
+        assert_eq!(fire.xz(), landing.xz());
+        let off = (fire - origin.translation).xz().length();
+        assert!((330.0..375.0).contains(&off), "{off}");
+        let untilted = origin.translation + bolt_looks::world([x, y, z]);
+        assert!((untilted.xz() - fire.xz()).length() > 30.0);
     }
 
     #[test]
