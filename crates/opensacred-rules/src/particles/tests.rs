@@ -6004,6 +6004,10 @@ fn a_cast_sights_layers_blocks_glows_and_twirls_are_their_styles() {
         (a - 60.0).abs() < 1e-4 && (b - 52.5).abs() < 1e-4,
         "{halves:?}"
     );
+    // The style 22's sight alone is placed once, where its bone stood as it began.
+    assert!(twirl.placed_once());
+    assert!(!blue.placed_once());
+    assert!(!CastSight::new(21, 1.0).placed_once());
 }
 
 #[test]
