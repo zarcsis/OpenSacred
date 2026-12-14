@@ -7145,6 +7145,59 @@ fn a_system_emits_its_first_particle_at_once_and_the_others_by_its_moment() {
 }
 
 #[test]
+fn a_full_system_owes_the_particles_it_holds_back_and_its_pre_age_spins_none() {
+    let blocks = [Block {
+        size: spread(5.0, 0.0),
+        velocity: spread([1.0, 0.0, 0.0], [0.0; 3]),
+        interval: 0.125,
+        ..Block::default()
+    }];
+    let layers = [Layer {
+        life: -1.0,
+        ..Layer::default()
+    }];
+    let mut dice = crate::spawning::Rng::of(1, 2, 3);
+    let mut system = System::at_factor(2, 1.0);
+    // The first at 0.125, the second at 0.25 fills its two slots, and none at 0.375.
+    for clock in [0.125, 0.25, 0.375] {
+        system.clock = clock;
+        system.emit(&blocks, &layers, 2, &mut dice);
+    }
+    assert_eq!(system.particles.len(), 2);
+    // A slot freed, the call at 0.5 emits the one owed of the moment 0.375, aged 0.125; the
+    // one of 0.5 is owed still, and comes at the next call with room, unaged.
+    system.particles.remove(0);
+    system.clock = 0.5;
+    system.emit(&blocks, &layers, 2, &mut dice);
+    assert_eq!(system.particles.len(), 2);
+    assert_eq!(system.particles[1].place[0], 0.125);
+    system.particles.remove(0);
+    system.emit(&blocks, &layers, 2, &mut dice);
+    assert_eq!(system.particles.len(), 2);
+    assert_eq!(system.particles[1].place[0], 0.0);
+    // The pre-age turns the angle by the layer's rate alone, not by the particle's own spin.
+    let spun = [Block {
+        size: spread(5.0, 0.0),
+        angle: spread(1.0, 0.0),
+        spin: spread(10.0, 0.0),
+        interval: 0.125,
+        ..Block::default()
+    }];
+    let mut system = System::at_factor(10, 1.0);
+    for clock in [0.125, 0.375] {
+        system.clock = clock;
+        system.emit(&spun, &layers, 10, &mut dice);
+    }
+    assert_eq!(system.particles.len(), 3);
+    assert!(
+        system
+            .particles
+            .iter()
+            .all(|p| p.angle == 1.0 && p.spin == 10.0)
+    );
+}
+
+#[test]
 fn the_detail_stretches_the_emitters_intervals() {
     assert_eq!([0, 1, 2, 3].map(interval_factor), [2.2, 1.5, 1.0, 1.0]);
     let blocks = [Block {

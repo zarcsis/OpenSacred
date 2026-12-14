@@ -505,7 +505,8 @@ impl System {
     /// Emits, at the system's place (the origin), its first particle at once and then as many
     /// particles as whole intervals of the first block, times the detail's factor, have passed
     /// since the last emission, each of a block that `pick` chooses and aged by its share of the
-    /// time (`0x764760`), up to `count` alive.
+    /// time (`0x764760`), up to `count` alive: those a full system holds back are owed, and come
+    /// at later calls as it has room, each aged from its own moment.
     pub fn emit(&mut self, blocks: &[Block], layers: &[Layer], count: usize, dice: &mut impl Dice) {
         self.emit_at(blocks, layers, count, dice, |_, _| [0.0; 3]);
     }
@@ -608,11 +609,12 @@ impl System {
             }
             self.last = self.clock;
         }
-        while self.last + interval <= self.clock {
+        // As many as whole intervals have passed, held to its room: the moment moves by those
+        // emitted alone, so that a full system owes the rest (`0x7653B9`–`0x765B18`).
+        let mut room = count.saturating_sub(self.particles.len());
+        while room > 0 && self.last + interval <= self.clock {
+            room -= 1;
             self.last += interval;
-            if self.particles.len() >= count {
-                continue;
-            }
             let layer = pick(blocks, dice);
             let (Some(block), Some(rates)) = (blocks.get(layer), layers.get(layer)) else {
                 continue;
@@ -624,7 +626,11 @@ impl System {
             for (axis, shift) in particle.place.iter_mut().zip(shift) {
                 *axis += shift;
             }
+            // Pre-aged by its layer's rates, its angle unturned by its own spin
+            // (`0x7659CB`–`0x765AA5`).
+            let spin = std::mem::take(&mut particle.spin);
             age(&mut particle, self.clock - self.last, rates, None, None);
+            particle.spin = spin;
             if particle.alive() {
                 self.particles.push(particle);
             }
