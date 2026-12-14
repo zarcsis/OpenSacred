@@ -1298,11 +1298,28 @@ fn a_creatures_fire_spiral_burns_3_s_whatever_its_value_and_ends_with_its_last_f
             .add_message::<fight::Hit>()
             .add_systems(Update, spiral);
         let caster = if hero_casts {
+            let health = Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            };
             app.world_mut()
-                .spawn((GlobalTransform::IDENTITY, crate::hero::Body::standing()))
+                .spawn((
+                    GlobalTransform::IDENTITY,
+                    crate::hero::Body::standing(),
+                    health,
+                ))
                 .id()
         } else {
-            app.world_mut().spawn_empty().id()
+            let mind = ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (312, 10),
+            );
+            app.world_mut().spawn(mind).id()
         };
         let mut commands = app.world_mut().commands();
         spiral_flames(
@@ -1721,4 +1738,124 @@ fn an_objects_loop_lives_as_long_as_its_object() {
         app.update();
     }
     assert!(app.world().get_entity(hum).is_err());
+}
+
+#[test]
+fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::seed::dice(64)))
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_message::<crate::sfx::Play>()
+        .add_systems(Update, (strike, disk, spiral, meteor));
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let hero = app
+        .world_mut()
+        .spawn((GlobalTransform::IDENTITY, Body::standing(), health))
+        .id();
+    let mut mind = ai::Mind::new(
+        Vec3::ZERO,
+        0x1,
+        (false, false),
+        None,
+        [10.0, 20.0],
+        (312, 10),
+    );
+    mind.side = 2;
+    let priest = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(Vec3::new(500.0, 0.0, 0.0)),
+            mind,
+            health,
+        ))
+        .id();
+    // Each caster's aura on the ground, purgatory, fire spiral and meteor, lasting 30 s.
+    let record = spiral_record();
+    for (caster, hero_casts) in [(hero, true), (priest, false)] {
+        app.world_mut().spawn((
+            Aura {
+                caster,
+                follows: None,
+                reach: 50.0,
+                classes: &[],
+                damages: Some([1.0; 4]),
+                gives: Vec::new(),
+                key: 0,
+                level: None,
+                left: 30.0,
+                cooldown: 0.0,
+                strikes: Strikes::About,
+            },
+            Transform::IDENTITY,
+        ));
+        app.world_mut().spawn((
+            Disk {
+                caster,
+                target: None,
+                last: None,
+                damages: [1.0; 4],
+                level: None,
+                left: 30.0,
+                cooldown: 0.0,
+                speed: spells::PURGATORY_SPEED,
+                reach: spells::DISK_REACH,
+                all: true,
+                flight: Flight::Homes,
+            },
+            Transform::IDENTITY,
+        ));
+        app.world_mut().spawn((
+            Meteor {
+                caster,
+                at: Vec3::ZERO,
+                damages: [1.0; 4],
+                level: None,
+                lands: 30.0,
+            },
+            Transform::IDENTITY,
+            Visibility::Hidden,
+        ));
+        let mut commands = app.world_mut().commands();
+        spiral_flames(
+            &mut commands,
+            hero_casts,
+            (&record, 1),
+            (caster, Vec3::ZERO, None),
+            [1.0; 4],
+        );
+        app.world_mut().flush();
+    }
+    // The casters of each kind's objects left.
+    let casters = |app: &mut App| {
+        let world = app.world_mut();
+        let mut casters: Vec<Entity> = world
+            .query::<&Aura>()
+            .iter(world)
+            .map(|o| o.caster)
+            .collect();
+        casters.extend(world.query::<&Disk>().iter(world).map(|o| o.caster));
+        casters.extend(world.query::<&Meteor>().iter(world).map(|o| o.caster));
+        casters.extend(world.query::<&Flame>().iter(world).map(|o| o.caster));
+        casters.sort();
+        casters
+    };
+    let flames = usize::from(spells::SPIRAL_FLAMES);
+    app.update();
+    let both = casters(&mut app);
+    assert_eq!(both.iter().filter(|&&c| c == hero).count(), 3 + flames);
+    assert_eq!(both.iter().filter(|&&c| c == priest).count(), 3 + flames);
+    // The priest gone from the world, its objects end in the next frame; the hero's go on.
+    app.world_mut().entity_mut(priest).despawn();
+    app.update();
+    assert_eq!(casters(&mut app), vec![hero; 3 + flames]);
 }
