@@ -2,10 +2,10 @@
 //! `FX_DAEMONENFUERST`) (#1092; docs/re/effects.md, "The spikes"): each of their objects raises
 //! spikes about its place as the wave comes to them, as many as the options' detail gives
 //! (`opensacred_rules::particles::spikes_at`), one of five models at random, turned and
-//! sized at random, lit in their texture and their glow added over them, the prince's in the
-//! colour of his type; each rises in half a second, stands and sinks back
-//! (`opensacred_rules::particles::Spikes`). At the highest detail alone each casts its shadow from
-//! its foot (`0x7C03E3`, `0x7C0BF3`, #3162).
+//! sized at random, lit in their texture, the prince's glow in the colour of his type; each
+//! rises in half a second, stands and sinks back (`opensacred_rules::particles::Spikes`). At the
+//! highest detail alone each casts its shadow from its foot and has its glow added over it
+//! (`0x7C03E3`, `0x7C0BF3`, #3162).
 
 use bevy::camera::visibility::{DynamicSkinnedMeshBounds, NoFrustumCulling};
 use bevy::mesh::MeshTag;
@@ -121,8 +121,8 @@ fn raise(
         ResMut<Dice>,
     ),
 ) {
-    // Their shadows at the highest detail alone (`DETAILLEVEL` 2).
-    let shadowed = crate::settings::detail(settings.as_deref()) == 2;
+    // Their shadows and their glows at the highest detail alone (`DETAILLEVEL` 2).
+    let top = crate::settings::detail(settings.as_deref()) == 2;
     for (object, raise, resumed) in &objects {
         looks.make(data.as_deref(), &assets);
         debug!("spikes: {:?} at {}", raise.kind, raise.ground);
@@ -149,7 +149,7 @@ fn raise(
                 if let Some(texture) = &looks.texture {
                     made.insert(Retexture::load(&assets, texture));
                 }
-                if shadowed {
+                if top {
                     made.insert(crate::shadows::Casts);
                 }
                 Some(made.id())
@@ -165,7 +165,10 @@ fn raise(
                 spikes,
                 models,
                 place: raise.ground,
-                glow: glow.clone().map(|image| (image, raise.glow)),
+                glow: glow
+                    .clone()
+                    .filter(|_| top)
+                    .map(|image| (image, raise.glow)),
             },
             DespawnOnExit(AppState::InGame),
         ));
@@ -307,5 +310,44 @@ impl Plugin for SpikesPlugin {
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_spikes_glow_at_the_highest_detail_alone() {
+        // docs/re/effects.md, "The spikes" (`0x7C03E3`, `0x7C0BF3`): the glow, as the shadow, at
+        // the detail 2 alone.
+        for (detail, glows) in [(0, false), (1, false), (2, true)] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+                .init_resource::<Dice>()
+                .insert_resource(Looks {
+                    made: true,
+                    models: Vec::new(),
+                    texture: None,
+                    glows: [Some(Handle::default()), Some(Handle::default())],
+                });
+            let mut settings = crate::settings::Settings::default();
+            settings.graphics.detail = detail;
+            app.insert_resource(settings);
+            let world = app.world_mut();
+            world.spawn(Raise {
+                kind: SpikesKind::Demon,
+                ground: Vec3::ZERO,
+                origin: Vec3::ZERO,
+                glow: [1.0; 4],
+            });
+            world.run_system_cached(raise).unwrap();
+            let shown: Vec<bool> = world
+                .query::<&Shown>()
+                .iter(world)
+                .map(|shown| shown.glow.is_some())
+                .collect();
+            assert_eq!(shown, [glows], "detail {detail}");
+        }
     }
 }
