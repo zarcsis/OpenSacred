@@ -569,7 +569,10 @@ fn the_vampiresss_change_trails_its_ribbons_along_the_bones_way_till_its_clip_en
         .map(|p| p.place[0])
         .fold(0.0_f32, f32::max);
     assert!(far > 90.0, "{far}");
-    for _ in 0..200 {
+    // Its particles outlive its end by the life of its slowest layer at most (docs/re/effects.md,
+    // "The Vampiress's casts").
+    assert!((VampRibbon::outlives() - 1.7).abs() < 1e-6);
+    for _ in 0..171 {
         ribbon.update(0.01, ([100.0, 0.0, 100.0], [100.0, 0.0, 100.0]), &mut dice);
     }
     assert!(!ribbon.heads() && ribbon.done());

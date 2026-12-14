@@ -257,6 +257,15 @@ impl VampRibbon {
         [layer(-260.0, -1.0), layer(-320.0, 0.0), layer(-150.0, 0.0)]
     }
 
+    /// The seconds its particles outlive its span at most, and the object with them (`+0x20B4`):
+    /// the life of a particle of its slowest layer ([`VampRibbon::layers`]), born at 255.
+    pub fn outlives() -> f32 {
+        Self::layers()
+            .iter()
+            .map(|layer| 255.0 / -layer.life)
+            .fold(0.0, f32::max)
+    }
+
     /// Its three blocks: the sizes 8 ± 1, 8 ± 1 and 2 ± 0.3, the velocity 0 ± 12 on each axis, the
     /// intervals 0.01, 0.0666 and 0.0333 s, which choose a particle's block by their rates, the
     /// first's timing them (100 a second), each particle of its block's frame.
