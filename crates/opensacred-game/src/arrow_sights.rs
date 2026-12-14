@@ -196,7 +196,12 @@ fn make(
         debug!("arrow_sights: {:?} at {} ({point})", sight.look, sight.on);
         match sight.look {
             Look::Spider => {
-                crate::puffs::spawn(&mut commands, spider_smoke(&mut dice.0), point, None);
+                crate::puffs::spawn(
+                    &mut commands,
+                    spider_smoke(&mut dice.0),
+                    point,
+                    crate::puffs::On::LayerOf(sight.on),
+                );
             }
             Look::Club => {
                 let material = material(&mut looks, data.as_deref(), &assets, &mut effects);

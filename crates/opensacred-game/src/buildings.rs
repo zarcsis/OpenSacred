@@ -75,7 +75,7 @@ pub struct Part {
 /// not 0, or of all its floors when the building is open to the sky (`0x62AE90`,
 /// docs/re/drawing.md): it shows on the ground always, on an open building's floor always, and
 /// on another's floor while that is the state's layer.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Layered {
     pub building: Option<Anchor>,
     pub layer: i32,
@@ -284,6 +284,14 @@ pub struct SavedBuildings {
 }
 
 impl Buildings {
+    /// The buildings with the hero in `building` on `floor`, from 1.
+    #[cfg(test)]
+    pub(crate) fn inside(building: Anchor, floor: u8) -> Self {
+        let mut buildings = Self::default();
+        buildings.walk(Some((building, floor)));
+        buildings
+    }
+
     /// A building's state.
     pub fn state(&self, building: Anchor) -> u8 {
         self.states.get(&building).copied().unwrap_or(OUTSIDE)
@@ -552,19 +560,12 @@ mod tests {
         assert_eq!(world.get::<OnLayer>(look).unwrap().layered, Some(floor));
         assert_eq!(world.get::<Visibility>(mesh), Some(&Visibility::Hidden));
         assert_eq!(world.get::<Visibility>(lamp), Some(&Visibility::Hidden));
-        world.insert_resource(inside((4, 4), 1));
+        world.insert_resource(Buildings::inside((4, 4), 1));
         world.despawn(bolt);
         world.run_system_once(show_on_layers).unwrap();
         let on = *world.get::<OnLayer>(look).unwrap();
         assert_eq!((on.of, on.layered), (None, Some(floor)));
         assert_eq!(world.get::<Visibility>(mesh), Some(&Visibility::Inherited));
-    }
-
-    /// The buildings with the hero in `building` on `floor`.
-    fn inside(building: Anchor, floor: u8) -> Buildings {
-        let mut buildings = Buildings::default();
-        buildings.walk(Some((building, floor)));
-        buildings
     }
 
     #[test]
@@ -605,7 +606,7 @@ mod tests {
     #[test]
     fn a_buildings_state_is_its_floors_bit() {
         let state = |floor| {
-            let buildings = inside((1, 1), floor);
+            let buildings = Buildings::inside((1, 1), floor);
             (buildings.state((1, 1)), buildings.state((2, 2)))
         };
         // Floor 1 the ground floor inside, state 2; up the stairs 4 and 8; the others outside.
@@ -673,8 +674,8 @@ mod tests {
         // The hero outside, inside, upstairs: layer 1 shows inside alone, layer 0 always, on the
         // building's cells too (#148).
         let outside = Buildings::default();
-        let within = inside(chapel, 1);
-        let upstairs = inside(chapel, 2);
+        let within = Buildings::inside(chapel, 1);
+        let upstairs = Buildings::inside(chapel, 2);
         let shown = |object: Layered| {
             [&outside, &within, &upstairs].map(|buildings| object.shown(buildings))
         };
@@ -710,12 +711,12 @@ mod tests {
         assert!(heights.open(wall) && !heights.open(tower));
         let guard = |building| Layered::of(&heights, Some(building), 2);
         let outside = Buildings::default();
-        let in_tower = inside(tower, 1);
+        let in_tower = Buildings::inside(tower, 1);
         // A guard on the wall walk shows to a hero outside and in the tower (#203); one on the
         // tower's top only while the hero is up there.
         assert!(guard(wall).shown(&outside) && guard(wall).shown(&in_tower));
         assert!(!guard(tower).shown(&outside) && !guard(tower).shown(&in_tower));
-        let on_top = inside(tower, 2);
+        let on_top = Buildings::inside(tower, 2);
         assert!(guard(tower).shown(&on_top));
     }
 
@@ -832,11 +833,11 @@ mod tests {
         assert!(loaded.changed);
         assert_eq!(loaded.saved(), saved);
         // Loaded with the hero on another floor, the building's state is that floor's.
-        let mut upstairs = inside((9, 9), 3);
+        let mut upstairs = Buildings::inside((9, 9), 3);
         upstairs.again(saved);
         assert_eq!((upstairs.state((5, 5)), upstairs.state((9, 9))), (2, 8));
         // A saved state of 1 is none.
-        let mut outside = inside((9, 9), 1);
+        let mut outside = Buildings::inside((9, 9), 1);
         outside.again(SavedBuildings {
             states: vec![((5, 5), OUTSIDE)],
             waiting: Vec::new(),

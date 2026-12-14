@@ -193,8 +193,9 @@ use crate::{arts, drops, making};
 /// 123 whether a burst is drawn against the models of its cell (#5050); the version 124 the
 /// hero's and a body's blood fountains' part and the bone that one spurted from (#5098); the
 /// version 125 the hero's level and survival counter as each region first came near (#5148); the
-/// version 126 a particle system's way at its last emission (#5206).
-pub const VERSION: u32 = 126;
+/// version 126 a particle system's way at its last emission (#5206); the version 127 a burst's
+/// layer among a building's floors (#5208).
+pub const VERSION: u32 = 127;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

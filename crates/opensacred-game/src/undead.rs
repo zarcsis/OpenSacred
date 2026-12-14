@@ -447,7 +447,12 @@ fn stand(world: &mut World, corpse: Entity, hostile: bool) {
             );
         }
         if let Some(at) = risen.get::<Transform>().map(|at| at.translation) {
-            crate::puffs::spawn_in(world, particles::rise_ring(), at, Some(entity));
+            crate::puffs::spawn_in(
+                world,
+                particles::rise_ring(),
+                at,
+                crate::puffs::On::Follows(entity),
+            );
         }
     }
 }
@@ -639,7 +644,7 @@ fn burst(
         commands,
         particles::burst_cloud(particles::burst_colour(set)),
         at.translation(),
-        None,
+        crate::puffs::On::Level(corpse.level),
     );
     sounds.write(Play {
         sound: Of::Id(SPLASH),
@@ -670,7 +675,7 @@ pub(crate) fn burst_living(world: &mut World, at: Vec3, creature: u32, level: Le
         world,
         particles::burst_cloud(particles::burst_colour(set)),
         at,
-        None,
+        crate::puffs::On::Level(level),
     );
     world.write_message(PlayAt {
         sound: Of::Id(SPLASH),

@@ -331,7 +331,7 @@ fn impact(
         };
         debug!("gun_fires: an impact at {on} along {direction}");
         let burst = particles::shoot_impact(models(direction), &mut rolls.0);
-        crate::puffs::spawn(&mut commands, burst, point, None);
+        crate::puffs::spawn(&mut commands, burst, point, crate::puffs::On::LayerOf(on));
     }
 }
 

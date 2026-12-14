@@ -32,11 +32,13 @@ struct Ring {
 #[derive(Resource, Default)]
 struct Materials(Option<[Option<Handle<Effect>>; 2]>);
 
-/// A ring to make at the place on the ground `at` (`making`, `blast`), of its kind.
+/// A ring to make at the place on the ground `at` (`making`, `blast`), of its kind, by a caster on
+/// `level`.
 #[derive(Message)]
 pub struct Made {
     pub at: Vec3,
     pub kind: Kind,
+    pub level: crate::terrain::Level,
 }
 
 /// A ring's kind: the ring of poison 1008, or the blast 1168 of its reach a second.
@@ -74,7 +76,7 @@ fn make(
         ResMut<Assets<Mesh>>,
     ),
 ) {
-    for &Made { at, kind } in made.read() {
+    for &Made { at, kind, level } in made.read() {
         let parts_materials = ring_materials(
             &mut made_materials,
             data.as_deref(),
@@ -85,7 +87,7 @@ fn make(
             Kind::Poison => particles::ring_sparks(&mut rolls.0),
             Kind::Blast(_) => particles::blast_sparks(&mut rolls.0),
         };
-        crate::puffs::spawn(&mut commands, sparks, at, None);
+        crate::puffs::spawn(&mut commands, sparks, at, crate::puffs::On::Level(level));
         // The charge's blast's quake alone as she lands (docs/decisions/weather.md, "Daemon's
         // charge lands with its blast's quake alone").
         commands.queue(|world: &mut World| {
@@ -378,7 +380,11 @@ mod tests {
             let mut app = rings();
             let world = app.world_mut();
             let at = Vec3::new(400.0, 25.0, 600.0);
-            world.write_message(Made { at, kind });
+            world.write_message(Made {
+                at,
+                kind,
+                level: None,
+            });
             world.run_system_cached(make).unwrap();
             let sparks: Vec<(particles::Burst, Vec3)> = world
                 .query::<(&crate::puffs::Unmade, &Transform)>()
@@ -421,7 +427,11 @@ mod tests {
             let mut app = rings();
             let world = app.world_mut();
             let at = Vec3::new(400.0, 25.0, 600.0);
-            world.write_message(Made { at, kind });
+            world.write_message(Made {
+                at,
+                kind,
+                level: None,
+            });
             world.run_system_cached(make).unwrap();
             let [(.., parts)] = lying(world).try_into().unwrap();
             let ground = at + Vec3::Y * iso::GROUND_LIFT;
@@ -481,6 +491,7 @@ mod tests {
         world.write_message(Made {
             at,
             kind: Kind::Blast(REACH),
+            level: None,
         });
         world.run_system_cached(make).unwrap();
         tick(world, 0.25);

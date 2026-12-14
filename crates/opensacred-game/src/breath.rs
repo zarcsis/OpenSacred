@@ -692,7 +692,7 @@ fn breathe(
                 &mut commands,
                 particles::bounce_sparks(&mut dice),
                 place,
-                None,
+                crate::puffs::On::Level(breath.level),
             );
         }
         let burned = met(creatures.iter(), at, breath.level, &breath.touched);

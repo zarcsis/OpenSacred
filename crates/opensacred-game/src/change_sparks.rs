@@ -50,7 +50,7 @@ pub(crate) fn burst(
         &mut commands,
         particles::changeling_sparks(&points, back, &mut dice.0),
         origin,
-        None,
+        crate::puffs::On::LayerOf(creature),
     );
 }
 

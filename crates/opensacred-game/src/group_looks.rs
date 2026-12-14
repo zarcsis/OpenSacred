@@ -113,7 +113,7 @@ pub(crate) fn figures_at(world: &mut World, member: Entity, places: &[[f32; 2]],
             return;
         };
         let burst = particles::generic_sparks(&points, colour, &mut dice.0);
-        crate::puffs::spawn_drawn_in(world, burst, place);
+        crate::puffs::spawn_drawn_in(world, burst, place, member);
     }
 }
 
