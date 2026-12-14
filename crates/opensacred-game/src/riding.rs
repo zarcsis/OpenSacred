@@ -1090,12 +1090,46 @@ pub(crate) fn fell(world: &mut World, horse: Entity) {
     info!("riding: a lethal blow on its rider fells {horse}");
 }
 
+/// Where the hero's call brings its horse, as [`press_horse`] takes it.
+#[derive(Debug, PartialEq)]
+enum Called {
+    /// It walks from where it stands to this point.
+    Walks(Vec3),
+    /// It is put at this point, and walks from there to the second where one is given.
+    Put(Vec3, Option<Vec3>),
+}
+
+/// Where the call (`0x530D68`) brings the horse at `horse` to the hero standing on the ground by
+/// `hero`, of the camera's zoom `zoom`: within 1,200 with a way to him (`0x4F7710`) it walks to
+/// his place and `about`; else it is put near him at [`crate::followers::near_master`]'s point
+/// and walks from there to his place, or with none put on his place (`0x4EBF20` at `0x530EB1`;
+/// docs/re/horses.md, "The horse's button, the call and the horse left alone").
+fn called(
+    horse: (Vec3, crate::terrain::Level),
+    hero: &Transform,
+    about: Vec3,
+    zoom: f32,
+    heights: &crate::terrain::Heights,
+) -> Called {
+    let here = hero.translation;
+    let (horse, level) = horse;
+    if (horse - here).xz().length() <= horses::CALLED_WALKS_WITHIN
+        && crate::ai::way_to(horse, level, crate::followers::spot(here), heights)
+    {
+        return Called::Walks(here + about);
+    }
+    let heading = crate::followers::heading(hero);
+    match crate::followers::near_master(here, heading, None, zoom, heights) {
+        Some(at) => Called::Put(at, Some(here)),
+        None => Called::Put(here, None),
+    }
+}
+
 /// A left click on the horse's button of the portraits' column (`0x6D6C70`): within 250 of the
 /// hero's own horse the ride order (the creature event 7), as a click on the horse gives it,
 /// which gets a rider off; farther the call (the event `0x116`, `0x530D68`): a living horse,
-/// the hero on foot on the ground, comes to the hero's place and `R(0, 50)` along each axis,
-/// walking from within 1,200, else put there (`0x4EBF20`), and the hero goes to mount it, with
-/// one of its whistles (#1180).
+/// the hero on foot on the ground, comes to him ([`called`]), and the hero goes to mount it,
+/// with one of its whistles (#1180).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -1105,8 +1139,14 @@ fn press_horse(
     buttons: Res<ButtonInput<MouseButton>>,
     (pointer, ui_scale, windows): (Res<crate::hud::Pointer>, Res<UiScale>, Query<&Window>),
     (owned, mut dice): (Res<Owned>, ResMut<crate::drops::Dice>),
-    heroes: Query<(Entity, &Transform, &Body, Option<&Seat>), (Without<Horse>, Without<Dies>)>,
-    mut horses: Query<(&mut Transform, &Mind, &InTheWay), (With<Horse>, Without<Dies>)>,
+    (heroes, horses): (
+        Query<(Entity, &Transform, &Body, Option<&Seat>), (Without<Horse>, Without<Dies>)>,
+        Query<(&Transform, &Mind, &InTheWay), (With<Horse>, Without<Dies>)>,
+    ),
+    (heights, cameras): (
+        Res<crate::terrain::Heights>,
+        Query<&Projection, crate::iso::Eye>,
+    ),
     mut sounds: MessageWriter<crate::sfx::Play>,
 ) {
     if !buttons.just_pressed(MouseButton::Left) {
@@ -1125,20 +1165,33 @@ fn press_horse(
         return;
     };
     let here = hero.translation;
-    if let Ok((mut at, mind, way)) = horses.get_mut(horse) {
+    if let Ok((at, mind, way)) = horses.get(horse) {
         let far = (at.translation - here).xz().length();
         if far > horses::BUTTON_MOUNTS_WITHIN && seat.is_none() && body.level().is_none() {
             let mut about = || {
                 let roll = dice.0.below(horses::CALLED_ABOUT + 1);
                 f32::from(u16::try_from(roll).unwrap_or(0))
             };
-            let to = here + Vec3::new(about(), 0.0, about());
-            if far <= horses::CALLED_WALKS_WITHIN {
-                commands
-                    .entity(horse)
-                    .insert(Walk::to(to, way.level, mind.speed));
-            } else {
-                at.translation = to;
+            let about = Vec3::new(about(), 0.0, about());
+            let zoom = crate::followers::view_zoom(&cameras);
+            match called((at.translation, way.level), hero, about, zoom, &heights) {
+                Called::Walks(to) => {
+                    commands
+                        .entity(horse)
+                        .insert(Walk::to(to, way.level, mind.speed));
+                }
+                Called::Put(put, then) => {
+                    let mut entity = commands.entity(horse);
+                    entity.remove::<Walk>().insert(crate::npcs::PutAt {
+                        at: put,
+                        level: None,
+                    });
+                    if let Some(to) = then {
+                        entity.insert(
+                            Walk::to(to, None, mind.speed).within(horses::PUT_WALKS_WITHIN),
+                        );
+                    }
+                }
             }
             info!("riding: the hero calls {horse} from {far:.0}");
             // Its whistle (the sound event (9, `0x25`)).
@@ -1496,6 +1549,70 @@ const MODEL_ROOT: &str = "__Root";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sector (0, 0) walkable whole.
+    fn open() -> crate::terrain::Heights {
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let cell = Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags: 0,
+            ground: 0x40,
+        };
+        let mut heights = crate::terrain::Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: vec![cell; SIDE * SIDE],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        heights
+    }
+
+    #[test]
+    fn a_horse_called_from_afar_is_put_behind_the_hero_and_walks_to_him() {
+        // docs/re/horses.md, "The horse's button, the call and the horse left alone"; docs/re/ai.md,
+        // "Put near the master": within 1,200 with a way it walks to his place and its roll,
+        // farther it is put at the ring's first point that serves and walks to his place, and
+        // with none it is put on his place.
+        let heights = open();
+        let middle =
+            f32::from(u16::try_from(opensacred_data::world::SIDE / 2).unwrap()) * crate::iso::CELL;
+        let hero = Transform::from_translation(Vec3::new(middle, 0.0, middle));
+        let here = hero.translation;
+        let about = Vec3::new(20.0, 0.0, 30.0);
+        let near = here + Vec3::new(900.0, 0.0, 0.0);
+        assert_eq!(
+            called((near, None), &hero, about, 1.0, &heights),
+            Called::Walks(here + about)
+        );
+        // From 1,500 off, at the zoom 2: 512 behind the hero, who heads along x.
+        let far = here + Vec3::new(1_500.0, 0.0, 0.0);
+        let Called::Put(put, then) = called((far, None), &hero, about, 2.0, &heights) else {
+            panic!("put");
+        };
+        assert!((put - (here - Vec3::X * 512.0)).length() < 1e-2, "{put}");
+        assert_eq!(then, Some(here));
+        // Where no point near him may be stood on, on his place, walking nowhere.
+        assert_eq!(
+            called(
+                (far, None),
+                &hero,
+                about,
+                1.0,
+                &crate::terrain::Heights::default()
+            ),
+            Called::Put(here, None)
+        );
+    }
 
     #[test]
     fn a_strike_turns_the_horse_off_its_target_to_the_riders_hand() {
