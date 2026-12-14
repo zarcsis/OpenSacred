@@ -3,7 +3,8 @@
 //! the console, the keys as `controls.toml` has them (`controls`). Esc hides it too, without
 //! pausing a game, after the console has had its Esc; the game goes on under it. The command
 //! `keys on|off` shows and hides it from a script or from afar. Its words are the messages of
-//! `text/en-US/help.ftl` (`own_texts`, #1986), named in its table.
+//! `text/en-US/help.ftl` (`own_texts`, #1986), named in its table. In the world it stands for the
+//! original's three boxes (docs/decisions/interface.md, "Help in the world lists every key").
 
 use bevy::input::InputSystems;
 use bevy::picking::Pickable;
