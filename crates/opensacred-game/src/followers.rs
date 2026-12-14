@@ -887,13 +887,52 @@ fn make_spiders(world: &mut World, target: Entity, count: u32, level: u32) {
 
 /// The heading of `transform`, of a model facing +X (`hero::facing`), in radians from the grid's
 /// x toward its y.
-fn heading(transform: &Transform) -> f32 {
+pub(crate) fn heading(transform: &Transform) -> f32 {
     let ahead = transform.rotation * Vec3::X;
     ahead.z.atan2(ahead.x)
 }
 
+/// The zoom of the world's view, 1 where it has none: the radius of a put near a master is
+/// over it (`0x4EBF20`).
+pub(crate) fn view_zoom(cameras: &Query<&Projection, crate::iso::Eye>) -> f32 {
+    cameras
+        .iter()
+        .find_map(|projection| match projection {
+            Projection::Orthographic(ortho) => Some(ortho.scale),
+            _ => None,
+        })
+        .unwrap_or(1.0)
+}
+
+/// The first point behind a master at `master` of the heading `heading`, round about it at
+/// [`minds::put_near`]'s points, where a follower or a horse may stand on the master's floor
+/// `level` with a way to the master (`0x4EBF20`); none where no point serves.
+pub(crate) fn near_master(
+    master: Vec3,
+    heading: f32,
+    level: crate::terrain::Level,
+    zoom: f32,
+    heights: &Heights,
+) -> Option<Vec3> {
+    // Not followed (#5244): the original's first angle is the master's heading on the screen
+    // plus π, taken along the world's axes (`0x4EBF20`), where this is its heading in the world.
+    minds::put_near(spot(master), heading, zoom)
+        .find(|&to| {
+            let cell = crate::paths::cell_of(to.x, to.y);
+            heights.walkable_on(cell, level)
+                && heights.standing(to.x, to.y, level).is_some()
+                && crate::ai::way_to(
+                    Vec3::new(to.x, master.y, to.y),
+                    level,
+                    spot(master),
+                    heights,
+                )
+        })
+        .map(|to| Vec3::new(to.x, master.y, to.y))
+}
+
 /// The rules' point of the ground under world point `point`.
-fn spot(point: Vec3) -> Spot {
+pub(crate) fn spot(point: Vec3) -> Spot {
     Spot::new(point.x, point.z)
 }
 
@@ -941,13 +980,7 @@ fn keep(
         (Without<Body>, Without<Dies>),
     >,
 ) {
-    let zoom = cameras
-        .iter()
-        .find_map(|projection| match projection {
-            Projection::Orthographic(ortho) => Some(ortho.scale),
-            _ => None,
-        })
-        .unwrap_or(1.0);
+    let zoom = view_zoom(&cameras);
     // The creatures that fight the hero, which come at it.
     let attackers: Vec<(Entity, Vec3, bool)> = others
         .iter()
@@ -976,23 +1009,13 @@ fn keep(
         let level = body.level();
         let of = follower.master;
         let put_near = |commands: &mut Commands| {
-            let put = minds::put_near(spot(master), heading(master_at), zoom).find(|&to| {
-                let cell = crate::paths::cell_of(to.x, to.y);
-                heights.walkable_on(cell, level)
-                    && heights.standing(to.x, to.y, level).is_some()
-                    && crate::ai::way_to(
-                        Vec3::new(to.x, master.y, to.y),
-                        level,
-                        spot(master),
-                        &heights,
-                    )
-            });
-            if let Some(to) = put {
-                debug!("followers: {entity} is put near {} at {to:?}", of);
-                commands.entity(entity).remove::<Walk>().insert(PutAt {
-                    at: Vec3::new(to.x, master.y, to.y),
-                    level,
-                });
+            let put = near_master(master, heading(master_at), level, zoom, &heights);
+            if let Some(at) = put {
+                debug!("followers: {entity} is put near {} at {at:?}", of);
+                commands
+                    .entity(entity)
+                    .remove::<Walk>()
+                    .insert(PutAt { at, level });
             }
             if put.is_none() {
                 debug!("followers: {entity} finds no point near {of} to be put at");
