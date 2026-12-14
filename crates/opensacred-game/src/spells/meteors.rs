@@ -60,7 +60,8 @@ pub(crate) fn meteors(
 pub(super) const METEOR_SOUNDS: [u32; 2] = [2025, 2024];
 
 /// Lands each meteor after its wait, striking once the creatures within its reach and their
-/// size (`0x5ACDC6`); it sounds as it starts to fall ([`METEOR_SOUNDS`]).
+/// size (`0x5ACDC6`); it sounds as it starts to fall ([`METEOR_SOUNDS`]), and ends at once where
+/// its caster is gone from the world ([`fight::caster_here`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -92,6 +93,15 @@ pub(super) fn meteor(
 ) {
     let dt = time.delta_secs();
     for (entity, mut meteor, mut transform, mut visibility) in &mut meteors {
+        if !fight::caster_here((
+            heroes.contains(meteor.caster),
+            minds.get(meteor.caster).ok().map(|mind| &mind.thinks),
+        )) {
+            // Not followed (#5236): the original's meteor goes with its system, its look too, where
+            // the game's look, made apart (`crate::meteors`), falls on and bursts, harmless.
+            commands.entity(entity).despawn();
+            continue;
+        }
         meteor.lands -= dt;
         if meteor.lands > spells::METEOR_FALLS {
             continue;

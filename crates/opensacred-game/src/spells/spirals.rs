@@ -67,7 +67,8 @@ pub(crate) fn spiral_flames(
 /// touches once a second (`0x5A6B1E`, `0x5ACB9C`): its caster's foes, the hero's the creatures
 /// hostile to him, a creature's the hero and its followers among them ([`fight::object_foes`]). Its time over, it leaves no more
 /// flames and lives on while its last burn out ([`opensacred_rules::particles::FIRE_CIRCLE_LIVES`]), as its object
-/// ends with its system (`0x775A70`, `0x5A6210`).
+/// ends with its system (`0x775A70`, `0x5A6210`). Its caster gone from the world, it ends at once
+/// ([`fight::caster_here`]).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -97,7 +98,13 @@ pub(super) fn spiral(
     for (entity, mut flame, mut transform) in &mut flames {
         let before = flame.left;
         flame.left -= dt;
-        if flame.left <= -opensacred_rules::particles::FIRE_CIRCLE_LIVES {
+        let caster = (
+            heroes.contains(flame.caster),
+            minds.get(flame.caster).ok().map(|mind| &mind.thinks),
+        );
+        if flame.left <= -opensacred_rules::particles::FIRE_CIRCLE_LIVES
+            || !fight::caster_here(caster)
+        {
             commands.entity(entity).despawn();
             continue;
         }
