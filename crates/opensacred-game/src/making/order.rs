@@ -336,7 +336,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
                     // None at the order: it stops, and makes nothing (`0x54E6D0(1, 0)`).
                     None if !on_the_way => {
                         info!("making: no point to step back to for {}", making.art);
-                        body.stop();
+                        body.halt();
                         end(commands);
                     }
                     // None on the way: it walks on to the point it had.

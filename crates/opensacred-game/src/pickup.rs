@@ -1480,6 +1480,7 @@ pub(crate) fn collect(
                 }
                 None => {
                     info!("pickup: the hero finds nothing more to collect");
+                    body.halt();
                     taking.commands.entity(hero).remove::<Collects>();
                 }
             },
@@ -1540,6 +1541,7 @@ pub(crate) fn collect(
                     };
                     if !take_about(&mut taking, here, on_layer_items()) {
                         info!("pickup: the hero finds nothing about it to collect");
+                        body.halt();
                         taking.commands.entity(hero).remove::<Collects>();
                         continue;
                     }

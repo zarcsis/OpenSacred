@@ -22,6 +22,7 @@
 //! object 874, #3023). It lies turned to its attacker, and its terror fells no creature
 //! meanwhile (`fight::terrify`, #3079).
 
+use bevy::animation::RepeatAnimation;
 use bevy::prelude::*;
 use opensacred_rules::arts::KNOCKBACK_SPEED;
 use opensacred_rules::fight::KNOCKED_BACK;
@@ -233,6 +234,7 @@ fn pushed(
         {
             transitions
                 .play(&mut player, clips.idle(), BLEND)
+                .set_repeat(RepeatAnimation::Count(crate::hero::STOP_LOOPS))
                 .set_speed(speed.0);
         }
     }
