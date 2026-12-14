@@ -709,3 +709,17 @@ The claims it bears: docs/re/arts.md, "The spells' cast".
 - Then the clock at 23:00 and 1022 made again: from some 4.1 s after her change `0x560A60` was reached 4.03 and 3.97 s apart, and no other probe.
 
 The claims it bears: docs/re/arts.md, "The Vampiress's".
+
+## The railgun's strikes counted
+
+**Seen** 2026-12-14 for #5260 in the running original under the driver of #448, at 60 frames a second (its systems' runs of 14 to 34 ms, 16.8 ms on the mean).
+- The setup: `load all-arts-seraphim`, the hero put at 3295,2529 (the sector 51,39, on the ground) at 12:00 under the god mode, the effect 17 of the whole value 1 for 900 s keyed by 1019 given by the driver's `effect`, the hostile goblins about her killed, and a hostile immortal goblin warrior 76 of level 30 made 7 cells east.
+- Probes: `0x5AC24D`, 801's case of the hits, with the object's id at `ebp+0xc`; `0x5AC30A`, its event about to be sent, with the object's id and the target at `ecx`; `0x77EB70`, the railgun's run, with its system, its word `+0x74`, its time and its clock `+0x20A4`.
+- First 30 left clicks on the goblin's body 1.4 s apart, the goblin fighting two cells from her; then 16 rounds of the hero put 9 cells from the goblin along each axis in turn, with three clicks on it 1.2 s apart as it came.
+- 146 bolts of 73 shots, and every one ended at a hit: none at its time nor at a cell.
+- 73 hit in their first update, their clock 0 before the run that ended them; 73 after 1 to 27 runs, their clocks 0.017 to 0.45 s.
+- The case ran 147 times, each sending one event to one goblin: 144 to the immortal one, whose hook told 17 at each, and 3 to a goblin of a fill that came.
+- 145 bolts ran it once; one, after 6 runs, ran it twice in one frame 2.3 ms apart: the first with no run of its system before it, the second followed by its system's run of the word 2 and a time of 17 ms, and the goblin took 17 at each.
+- None of the 546 runs of the railguns' systems had the time 0.
+
+The claims it bears: docs/re/arts.md, "The Seraphim's bolts"; docs/re/effects.md, "The railgun (801)".
