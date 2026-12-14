@@ -2337,6 +2337,11 @@ fn a_save_keeps_a_body_as_it_lies_but_a_dialogues_held_one_and_a_followers() {
             },
         ))
         .id();
+    let blood = crate::blood_fountains::SavedBlood {
+        part: Some(2),
+        bled: Some(2),
+    };
+    crate::blood_fountains::blood_again(&mut world.entity_mut(goblin), Some(blood));
     // A kept placement's body that its dialogue holds goes with its sector.
     world.spawn((
         Named(Id::Placed(5)),
@@ -2360,6 +2365,7 @@ fn a_save_keeps_a_body_as_it_lies_but_a_dialogues_held_one_and_a_followers() {
         (2, true, true)
     );
     assert_eq!(body.corpse, corpse);
+    assert_eq!(body.blood, Some(blood));
     let text = crate::saves::text_of(&saved).unwrap();
     assert_eq!(ron::from_str::<Vec<SavedBody>>(&text).unwrap(), saved);
     assert!(world.get_entity(goblin).is_ok());

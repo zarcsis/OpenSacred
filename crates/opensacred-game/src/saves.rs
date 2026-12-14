@@ -190,8 +190,9 @@ use crate::{arts, drops, making};
 /// trap's blast yet to strike (#5009); the version 119 a chain lightning's last impact (#4973);
 /// the version 120 a gust's colour (#4988); the version 121 a stargate's or an element stone's
 /// height (#5040); the version 122 the Seraphim's charge's finger's places (#5045); the version
-/// 123 whether a burst is drawn against the models of its cell (#5050).
-pub const VERSION: u32 = 123;
+/// 123 whether a burst is drawn against the models of its cell (#5050); the version 124 the
+/// hero's and a body's blood fountains' part and the bone that one spurted from (#5098).
+pub const VERSION: u32 = 124;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -355,6 +356,8 @@ pub struct Hero {
     /// The windows that showed, which show again after the load (#3741).
     #[serde(default)]
     pub windows: Windows,
+    /// Its blood fountains' part and the bone that one spurted from (#5098).
+    pub blood: Option<crate::blood_fountains::SavedBlood>,
 }
 
 /// 1, the camera's zoom and the hero's shots' chain where nothing gives one, which [`gather`]
@@ -1091,6 +1094,7 @@ pub(crate) fn gather(
         .map(|request| request.0.clone())
         .unwrap_or_default();
     let mut heroes = world.query_filtered::<(
+        Entity,
         &Transform,
         &Body,
         &crate::fight::Base,
@@ -1102,8 +1106,9 @@ pub(crate) fn gather(
             Option<&crate::fight::KnockMarks>,
         ),
     ), With<Body>>();
-    let (transform, body, base, health, (effects, queue, chain, marks)) =
+    let (entity, transform, body, base, health, (effects, queue, chain, marks)) =
         heroes.iter(world).next().context("no hero to save")?;
+    let blood = crate::blood_fountains::blood_of(world, entity);
     let chain = chain.map_or_else(one, |chain| chain.0);
     let marks = marks.map_or(0, |marks| marks.0);
     // A dead hero, which rises at its home, is not saved: its save would load it dead.
@@ -1214,6 +1219,7 @@ pub(crate) fn gather(
         marks,
         zoom,
         walk,
+        blood,
         windows: Windows {
             book: world
                 .get_resource::<crate::quest_book::Book>()
@@ -1604,6 +1610,7 @@ fn restore(world: &mut bevy::prelude::World) {
         } else {
             entity.insert(crate::fight::KnockMarks(hero.marks));
         }
+        crate::blood_fountains::blood_again(&mut entity, hero.blood);
     }
     put_character(world, entity, &character, Some(hero.health));
     world.insert_resource(HeroHome(hero.home));
@@ -2607,6 +2614,10 @@ pub(crate) mod tests {
                 book: false,
                 inventory: true,
             },
+            blood: Some(crate::blood_fountains::SavedBlood {
+                part: Some(0),
+                bled: Some(0),
+            }),
         }
     }
 
@@ -2816,6 +2827,7 @@ pub(crate) mod tests {
         assert_eq!(read_hero.zoom, 1.5);
         assert_eq!(read_hero.walk, hero().walk);
         assert_eq!(read_hero.windows, hero().windows);
+        assert_eq!(read_hero.blood, hero().blood);
         assert_eq!(read_character.quests.quests, 12);
         assert_eq!(read_character.quests.since_piece, 5);
         assert_eq!(read_hero.home.map(|home| home.cell), Some((3236, 2511)));
@@ -3104,7 +3116,7 @@ pub(crate) mod tests {
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
         let defaulted = [
-            "effects", "home", "queue", "chain", "marks", "zoom", "walk", "windows",
+            "effects", "home", "queue", "chain", "marks", "zoom", "walk", "windows", "blood",
         ];
         let trimmed = without(&text_of(&hero()).unwrap(), &defaulted);
         for field in defaulted {
@@ -3120,6 +3132,7 @@ pub(crate) mod tests {
             zoom: 1.0,
             walk: None,
             windows: Windows::default(),
+            blood: None,
             ..hero()
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
