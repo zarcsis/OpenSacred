@@ -3,9 +3,9 @@
 //! (`opensacred_rules::arrows::element`): a line of glows along its shaft, its bones `weapon_fx01`
 //! and `weapon_fx02` (`0x5BEE90`), and for the fire and the poison sparks along it that ride with
 //! it (`opensacred_rules::particles::ArrowSparks`), the fire lighting the night; all added and
-//! untinted by the night, while the arrow lives. A weapon in hand shows its own element likewise
-//! (#2089, `opensacred_rules::arrows::weapon_element`), while its model is in the hand and drawn
-//! (a dead creature's goes as its body vanishes, #3922).
+//! untinted by the night, while the arrow lives. A weapon in hand but the whip shows its element
+//! likewise (#2089, `opensacred_rules::arrows::weapon_element`), while its model is in the hand
+//! and drawn (a dead creature's goes as its body vanishes, #3922).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
