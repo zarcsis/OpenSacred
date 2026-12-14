@@ -1931,6 +1931,7 @@ mod tests {
         // The spiral's flame at its full growth, 40 to 120.
         assert!((spiral_radius(175.0, 0.0) - 120.0).abs() < 1e-4);
         assert!((spiral_radius(175.0, std::f32::consts::PI) - 40.0).abs() < 1e-4);
+        assert!((spiral_radius(175.0, std::f32::consts::FRAC_PI_3) - 100.0).abs() < 1e-4);
         // Its growth taken whole and held to 175: after 0.0105 s, 1.575 grown is 1.
         let grown = SPIRAL_GROWS * 0.0105;
         assert!((spiral_radius(grown, 0.0) - 120.0 / 175.0).abs() < 1e-6);
