@@ -163,6 +163,12 @@ impl Overlay {
     fn blinks(self) -> bool {
         matches!(self, Self::Glow | Self::Water)
     }
+
+    /// Whether its timer counts up from 0 in game time for ever rather than down to its end: the
+    /// blood lines' (the state 11, `0x44A520`).
+    fn counts_up(self) -> bool {
+        self == Self::Bloodlines
+    }
 }
 
 /// A creature that wears the raised dead's blood lines already ([`bloodlines`]).
@@ -198,7 +204,7 @@ fn bloodlines(
         debug!("skins: {entity} wears the blood lines");
         commands
             .entity(entity)
-            .insert((Bloodlined, Asked(Overlay::Bloodlines, f32::INFINITY)));
+            .insert((Bloodlined, Asked(Overlay::Bloodlines, 0.0)));
         if !follows {
             mind.side = SCRIPTS_RAISED_SIDE;
             crate::vamp_sights::raise(&mut commands, entity, at.translation());
@@ -214,10 +220,11 @@ const SCRIPTS_RAISED_SIDE: u8 = 2;
 #[derive(Component, Clone, Copy)]
 pub(crate) struct Asked(pub Overlay, pub f32);
 
-/// A bearer's skin: its overlay, its seconds left, whether it blinks out (the stone skin's state
-/// 8, the water form's 3), the copies' material once made, whether its model is dressed in it, the
-/// copies of its model's meshes that draw it, or its meshes that wear it, each with the material
-/// it wore before and the one it wears, and whether they wear it now.
+/// A bearer's skin: its overlay, its timer (its seconds left, or the blood lines' seconds worn,
+/// [`Overlay::counts_up`]), whether it blinks out (the stone skin's state 8, the water form's 3),
+/// the copies' material once made, whether its model is dressed in it, the copies of its model's
+/// meshes that draw it, or its meshes that wear it, each with the material it wore before and the
+/// one it wears, and whether they wear it now.
 #[derive(Component)]
 struct Skin {
     overlay: Overlay,
@@ -617,10 +624,10 @@ fn dress(
     }
 }
 
-/// An added skin's grey at `left` seconds still to run and `real` seconds of the real clock: the
-/// lava's, the speed's and the emerging glow's by the seconds left, at each frame
-/// (docs/decisions/drawing.md, "Emerging glow by the frame"), the crosses' and a vision's by the
-/// real clock, the glow and a split's white. A grey of the frame's values in linear light, as the
+/// An added skin's grey at its timer `left` and `real` seconds of the real clock: the lava's, the
+/// speed's and the emerging glow's by the seconds left, at each frame (docs/decisions/drawing.md,
+/// "Emerging glow by the frame"), the blood lines' by their seconds worn, the crosses' and a
+/// vision's by the real clock, the glow and a split's white. A grey of the frame's values in linear light, as the
 /// model's material takes it: its texels are decoded, multiplied by it and encoded again
 /// (`standard.wesl`), so that the frame takes the texels' values times the grey, as the
 /// original's device adds them (#2169).
@@ -630,8 +637,7 @@ fn grey(overlay: Overlay, left: f32, real: f64) -> Color {
         Overlay::Cross => cross_skin_grey(real * 1000.0),
         Overlay::Vision(_) => vision_grey(real * 1000.0),
         Overlay::Emerging => emerging_glow(EMERGING_SECONDS - left).0,
-        // The skin's own timer counted by the real clock (**estimate**: its phase alone).
-        Overlay::Bloodlines => bloodlines_grey(real),
+        Overlay::Bloodlines => bloodlines_grey(f64::from(left)),
         Overlay::Glow | Overlay::Split(_) | Overlay::Stone | Overlay::Water => 1.0,
     };
     Color::srgb(grey, grey, grey)
@@ -661,10 +667,10 @@ fn coordinates(overlay: Overlay, real: f64) -> Affine2 {
     }
 }
 
-/// Runs each skin on: its seconds count down (`0x44A520`), the lava's and the speed's grey pulses
-/// by them, the crosses' by the real clock, and the glow scrolls; its seconds over, the glow and
-/// the water form blink for 2 s more (the states 8 and 3), then the skin is taken off and its
-/// bearer is as before.
+/// Runs each skin on: its seconds count down (`0x44A520`), the blood lines' up, the lava's, the
+/// speed's and the blood lines' grey pulses by them, the crosses' by the real clock, and the glow
+/// scrolls; its seconds over, the glow and the water form blink for 2 s more (the states 8 and 3),
+/// then the skin is taken off and its bearer is as before.
 fn run(
     mut commands: Commands,
     (time, real): (Res<Time>, Res<Time<Real>>),
@@ -675,7 +681,9 @@ fn run(
     let dt = time.delta_secs();
     let now = real.elapsed_secs_f64();
     for (bearer, mut skin) in &mut skins {
-        if !skin.held {
+        if skin.overlay.counts_up() {
+            skin.left += dt;
+        } else if !skin.held {
             skin.left -= dt;
         }
         if skin.left < 0.0 && skin.overlay.blinks() && !skin.blinking {
@@ -830,7 +838,7 @@ mod tests {
         assert!(
             world
                 .get::<Asked>(scripts)
-                .is_some_and(|asked| asked.0 == Overlay::Bloodlines)
+                .is_some_and(|asked| asked.0 == Overlay::Bloodlines && asked.1 == 0.0)
         );
         assert_eq!(
             world.get::<crate::ai::Mind>(scripts).map(|m| m.side),
@@ -851,6 +859,41 @@ mod tests {
         assert!((bloodlines_grey(top) - 1.0).abs() < 1e-6);
         assert!((bloodlines_grey(3.0 * top) - 128.0 / 255.0).abs() < 1e-6);
         assert!((bloodlines_grey(top + std::f64::consts::FRAC_PI_2) - 1.0).abs() < 1e-6);
+    }
+
+    /// Each creature's blood lines start at 192 and pulse by their own seconds of game time, not by
+    /// the real clock.
+    #[test]
+    fn the_blood_lines_pulse_from_192_by_their_own_seconds_of_game_time() {
+        use bevy::ecs::system::RunSystemOnce;
+        use std::time::Duration;
+        let mut world = World::new();
+        world.init_resource::<Assets<ModelMaterial>>();
+        let mut real = Time::<Real>::default();
+        real.update_with_duration(Duration::from_secs(100));
+        world.insert_resource(real);
+        let mut time = Time::<()>::default();
+        time.advance_by(Duration::from_millis(250));
+        world.insert_resource(time);
+        let early = world.spawn(Skin::new(Overlay::Bloodlines, 0.0)).id();
+        let later = world.spawn(Skin::new(Overlay::Bloodlines, 1.0)).id();
+        let grey_of = |world: &World, bearer| {
+            world
+                .get::<Skin>(bearer)
+                .map(|skin| grey(skin.overlay, skin.left, 100.0).to_srgba().red)
+        };
+        assert_eq!(grey_of(&world, early), Some(192.0 / 255.0));
+        world.run_system_once(run).unwrap();
+        let close = |grey: Option<f32>, t| {
+            grey.is_some_and(|grey| (grey - bloodlines_grey(t)).abs() < 1e-6)
+        };
+        assert!(close(grey_of(&world, early), 0.25));
+        assert!(close(grey_of(&world, later), 1.25));
+        // The real clock gives none of it.
+        assert_eq!(
+            grey(Overlay::Bloodlines, 0.0, 37.0),
+            grey(Overlay::Bloodlines, 0.0, 100.0)
+        );
     }
 
     /// The grey is the original's value in the frame (#2169): an sRGB colour, which the material
