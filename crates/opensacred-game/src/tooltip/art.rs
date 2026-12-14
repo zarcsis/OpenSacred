@@ -314,7 +314,7 @@ impl Values<'_> {
         }
     }
 
-    /// The Daemon's multiplier of the kind `kind` that his arts of the second table take, 1.0
+    /// The Daemon's multiplier of the kind `kind` that her arts of the second table take, 1.0
     /// for another caster (`0x4D2250`…).
     fn daemon(&self, kind: usize) -> f32 {
         if self.hero.kind == 9 {
@@ -1253,7 +1253,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             ]);
             lines
         }
-        // The Daemon's blows as his objects take them, whole (`opensacred_rules::arts::
+        // The Daemon's blows as her objects take them, whole (`opensacred_rules::arts::
         // ring_poison`, `fan_magic`, `daemon_ratio`), where the original's lines round them, one
         // above them at times (#1741).
         1101 | 1102 if weapon => {

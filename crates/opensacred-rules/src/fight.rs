@@ -4238,7 +4238,7 @@ fn turn_damage(damage: &mut [[f32; 2]; KINDS], turns: &Effect) {
 /// `0x57B57F` to `0x57B684`, before the effects' loop): `DaemonDamageBonus` times the float 0.01
 /// times the form's level `L`, its whole value, that is `0.02·L`; the fire's for the fire form
 /// 1098, the poison's for the poison form 1099 and the magic's for the energy form 1100, the kind
-/// that each turns his damage into (docs/re/arts.md, "The Daemon's", "The forms' rise"), where the
+/// that each turns her damage into (docs/re/arts.md, "The Daemon's", "The forms' rise"), where the
 /// original's fire form raises the poison's (`0x57B5C8`; docs/decisions/arts.md, "Daemon's fire
 /// form raises the fire multiplier").
 pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {

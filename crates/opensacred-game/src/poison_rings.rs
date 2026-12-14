@@ -1,9 +1,9 @@
 //! The look of the Daemon's ring of poison 1101 (#1092; docs/re/effects.md, "The ring of poison"):
-//! where he makes it, `cParticleSystem_ringofpoison` lies for 3 s (1008, `0x7AF550`): its burst of
+//! where she makes it, `cParticleSystem_ringofpoison` lies for 3 s (1008, `0x7AF550`): its burst of
 //! sparks (`opensacred_rules::particles::ring_sparks`, by `puffs`) and a screen's quake of 30 at
 //! its start, its green ring spreading over the ground for 0.75 s (`poison_ring`), its two twirls
 //! turning on the ground and shrinking (`poison_twirls`), both added whole and untinted by the
-//! night, and its light of 200 at it. The blast of his charge 1091 (1168, `FX_KAMIKAZE`,
+//! night, and its light of 200 at it. The blast of her charge 1091 (1168, `FX_KAMIKAZE`,
 //! "The Daemon's blast") is the same but for its ring's reach and its blue-white colours
 //! (`blast_ring`, `blast_sparks`, `BLAST_TWIRL_COLOUR`).
 
@@ -86,7 +86,7 @@ fn make(
             Kind::Blast(_) => particles::blast_sparks(&mut rolls.0),
         };
         crate::puffs::spawn(&mut commands, sparks, at, None);
-        // The charge's blast's quake alone as he lands (docs/decisions/weather.md, "Daemon's
+        // The charge's blast's quake alone as she lands (docs/decisions/weather.md, "Daemon's
         // charge lands with its blast's quake alone").
         commands.queue(|world: &mut World| {
             if let Some(mut weather) = world.get_resource_mut::<crate::weather::Weather>() {

@@ -52,7 +52,7 @@ pub use choosing::*;
 pub use flights::*;
 pub(crate) use styles::*;
 
-/// The blend that the Daemon's 1094 gives his form's stance over its clip (its second run's
+/// The blend that the Daemon's 1094 gives her form's stance over its clip (its second run's
 /// `0x593320` at the rate 1.0; seen, #3907).
 const FORM_BLEND: f32 = 0.5;
 /// The bones a `Rundum` strikes about: a weapon's effects' bone, else the right hand

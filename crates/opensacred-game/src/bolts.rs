@@ -3,7 +3,7 @@
 //! While her effect 17 holds each of her shots makes two railgun bolts, the second at a later tick
 //! of its clip (`opensacred_rules::arts::second_bolt_due`), and while her effect 16 holds a shot
 //! beyond 200 makes one BFG bolt (`attack`); a creature under the same effects, the ice druid that
-//! makes her arts, shoots them so, their damages through its spells' factor (`npcs`, #2899); his
+//! makes her arts, shoots them so, their damages through its spells' factor (`npcs`, #2899); her
 //! 1103 makes a fan of them (`making`). A bolt leaves its shooter at the bone that its look names
 //! and flies level at that bone's height, or without the bone at a hand's height over the ground
 //! ([`leaving`], #2018), straight at its speed, which may slow, for its time at most, and ends at a

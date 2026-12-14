@@ -496,14 +496,14 @@ The claims it bears: docs/re/arts.md, "The Vampiress's".
 ## The Daemon's charge beside the game's
 
 **Seen** 2026-10-24 for #760 in the running original under the driver of #448 and in `opensacred-game`: the Daemon's new game at 3250,2511, 1094 made by the right button on a goblin warrior, then 1091 selected and the right button on one of two immortal goblin warriors about 4 cells east; in the original traces of `0x593320`, `0x44DED0` and `strike`.
-- The original's: he played the slot 148 at the blend 0.5 and the rate 1.0; 0.22 s into it he flew to the goblin (`0x44DED0`, the height 13.4, a twelfth of about 161, the time 0.096 s) and was beside it at 3252,2511 by 0.33 s, when the slot 14 followed and he struck it twice within 2 ms; 0.63 s later he struck the other goblin, 3 cells off; the goblins about him stood, their AI's state 0.0 and their action 0.1, for about 3.5 s.
-- The game's Daemon of the art's level in play 2 landed 0.18 s after the order and struck the goblin beside him for 43; its blast struck it 1 ms later for 23 and the others 0.67 to 0.73 s later, 129 to 138 off, at the shares 0.10 to 0.16.
+- The original's: she played the slot 148 at the blend 0.5 and the rate 1.0; 0.22 s into it she flew to the goblin (`0x44DED0`, the height 13.4, a twelfth of about 161, the time 0.096 s) and was beside it at 3252,2511 by 0.33 s, when the slot 14 followed and she struck it twice within 2 ms; 0.63 s later she struck the other goblin, 3 cells off; the goblins about her stood, their AI's state 0.0 and their action 0.1, for about 3.5 s.
+- The game's Daemon of the art's level in play 2 landed 0.18 s after the order and struck the goblin beside her for 43; its blast struck it 1 ms later for 23 and the others 0.67 to 0.73 s later, 129 to 138 off, at the shares 0.10 to 0.16.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
 
 ## The Daemon's charge's flight beside the game's
 
-**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original under the driver of #448 and in `opensacred-game`: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, 1094 made on himself, a goblin warrior 76 of level 1 held two cells off and 1091 made on it, frames at 0.2 to 6.0 s after the order.
+**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original under the driver of #448 and in `opensacred-game`: `load all-arts-daemon` at 4133,2657 at 12:00 under the god mode, 1094 made on herself, a goblin warrior 76 of level 1 held two cells off and 1091 made on it, frames at 0.2 to 6.0 s after the order.
 - The original's Daemon flew some 0.35 s after the order, and its quake showed by 0.5 s.
 - The game's was in the air by 0.2 s and landed by 0.25 to 0.29 s after the order.
 
@@ -511,30 +511,30 @@ The claims it bears: docs/re/arts.md, "The Daemon's".
 
 ## The blast's attack seen
 
-**Seen** 2026-10-24 for #856 in the running original under the driver of #448: the Daemon's charge 1091 at its level 2 on goblin warriors about him, its blast's strikes and their chances traced.
-- Each creature that the blast struck took the chance of his attack times `1.3 + 0.125·L`, 50.375 for his 32.5, as the charge's own strike did.
+**Seen** 2026-10-24 for #856 in the running original under the driver of #448: the Daemon's charge 1091 at its level 2 on goblin warriors about her, its blast's strikes and their chances traced.
+- Each creature that the blast struck took the chance of her attack times `1.3 + 0.125·L`, 50.375 for her 32.5, as the charge's own strike did.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
 
 ## The Daemon's rage 1094 beside the game's
 
-**Seen** 2026-10-24 for #760 in the running original under the driver of #448 and in `opensacred-game`: the Daemon's new game, `arts learn 1094` and the right button on a goblin beside him, a trace of `0x582D50`.
-- The original's: the effect 50 for 10 s at the click, then 0.9 s later the effect 50 for 30 s, the effect 2 of 0.15 and the effect 52 of 1.1 for 30 s; his `D` 26.6 times 1.15, his attack speed 154 and his pace 143, 140 and 130 before.
-- The game's Daemon of level 1 then had the same effects, his `D` 30 (26.6 times 1.15, truncated) and his attack speed 154.
+**Seen** 2026-10-24 for #760 in the running original under the driver of #448 and in `opensacred-game`: the Daemon's new game, `arts learn 1094` and the right button on a goblin beside her, a trace of `0x582D50`.
+- The original's: the effect 50 for 10 s at the click, then 0.9 s later the effect 50 for 30 s, the effect 2 of 0.15 and the effect 52 of 1.1 for 30 s; her `D` 26.6 times 1.15, her attack speed 154 and her pace 143, 140 and 130 before.
+- The game's Daemon of level 1 then had the same effects, her `D` 30 (26.6 times 1.15, truncated) and her attack speed 154.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
 
 ## The Daemon's forms 1097 and 1098 beside the game's
 
-**Seen** 2026-10-24 for #760 in the running original under the driver of #448 and in `opensacred-game`: the Daemon's new game at 3250,2511, 1097 then 1098 learnt and made by the right button on his head; in the original a trace of `0x582D50`.
-- The original's results are those of docs/re/arts.md, "The Daemon's", his forms.
-- The game's Daemon of level 1 had `A` 39 after 1097, as the original's 32.5 times 1.2, and after 1098 his first resistance back and his second 38.3.
+**Seen** 2026-10-24 for #760 in the running original under the driver of #448 and in `opensacred-game`: the Daemon's new game at 3250,2511, 1097 then 1098 learnt and made by the right button on her head; in the original a trace of `0x582D50`.
+- The original's results are those of docs/re/arts.md, "The Daemon's", her forms.
+- The game's Daemon of level 1 had `A` 39 after 1097, as the original's 32.5 times 1.2, and after 1098 her first resistance back and her second 38.3.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
 
 ## The emperor's bolts beside the game's
 
-**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original under the driver of #448 and in `opensacred-game`: `load all-arts-daemon` at 4133,2657 at 12:00, 1100 made on himself, a goblin warrior 76 of level 1 held two cells off, 1103 made on it, frames from 1.4 to 6.0 s after the order; in the original `0x5B097E` and the emperor's run `0x7BDA50` probed at its flare `0x7BDADA` and its end `0x7BDA9F`, two makings.
+**Seen** 2026-12-05 for #4221 by `tools/game/arts.py capture` in the running original under the driver of #448 and in `opensacred-game`: `load all-arts-daemon` at 4133,2657 at 12:00, 1100 made on herself, a goblin warrior 76 of level 1 held two cells off, 1103 made on it, frames from 1.4 to 6.0 s after the order; in the original `0x5B097E` and the emperor's run `0x7BDA50` probed at its flare `0x7BDADA` and its end `0x7BDA9F`, two makings.
 - In both two bolts struck the goblin at once for 30 each and flared on it while the third flew on up the screen to the left, along the same way within some 20 pixels, the game's higher on the screen.
 - The original's two hits came 1.9 to 2.05 s after the order, the game's 1.85 to 1.95 s; the flares at the felled goblin were whole at 3.9 s, fading at 4.1 s and gone by 4.3 s in both, and the original's third bolt ended with no flare.
 - The original showed the two hits' numbers one over the other, the game one number.
@@ -544,7 +544,7 @@ The claims it bears: docs/re/arts.md, "The Daemon's".
 ## The emperor's third bolt measured beside the game's
 
 **Seen** 2026-12-05 for #4241 by `tools/game/arts.py capture` in the running original under the driver of #448 and in `opensacred-game`: the setup of "The emperor's bolts beside the game's", frames every 0.1 s from 1.6 to 2.4 s after the order; the third bolt's ball found as the frame's largest near-white blob, its line compared at the same screen x.
-- In #4221's set L the game's third bolt flew 2 pixels above the original's line 70 pixels from the Daemon, growing to 7 pixels some 280 from him, and in #4243's set M 2 to 4 pixels below it.
+- In #4221's set L the game's third bolt flew 2 pixels above the original's line 70 pixels from the Daemon, growing to 7 pixels some 280 from her, and in #4243's set M 2 to 4 pixels below it.
 - At one time after the order the game's ball stood further along its way, some 70 to 90 pixels ahead in set L and so 20 to 24 higher on the screen, the game's hits coming 0.05 to 0.1 s before the original's.
 - The game's distance from the Daemon to the goblin spawned at the same cell differed from making to making, 118 world units in set L, 136 in set M and 117 to 128 in three more makings; by the fan's half spread `(2n + 1)·25/(2d)` its side bolts turn some 2.5° for a tenth's change of `d`, so that the nearer goblin gave the wider fan and the higher third bolt (**estimate** from the frames and the formula).
 - So the third bolt's line was the original's within what the goblin's place in its cell moves it (**hypothesis** until a run of the game with the goblin at the original's distance).
@@ -672,7 +672,7 @@ The claims it bears: docs/re/arts.md, "The Vampiress's".
 
 **Seen** 2026-12-05 for #4229 in the running original under the driver of #448: the Daemon's all-arts save at 4133,2657 at 12:00 under the god mode in 1098's form, `arts make 1102` on goblins held far across the screen and down it; `0x5A701C` probed after the hop's `0x5AA330`.
 - The breath went 149 frame units a second at its start, 226 world units a second across the screen and 199 down it.
-- Its reach, the point's distance in three dimensions of the frame held to 650, ended it 650.5 along the frame's first axis, 987 world units from him across the screen.
+- Its reach, the point's distance in three dimensions of the frame held to 650, ended it 650.5 along the frame's first axis, 987 world units from her across the screen.
 
 The claims it bears: docs/re/arts.md, "The Daemon's".
 

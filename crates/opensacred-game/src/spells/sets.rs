@@ -146,8 +146,8 @@ pub(super) fn set_fireballs(
 /// Set 64's bolts (`0x535560`–`0x535883`; docs/re/sets.md, "The blows' fireball and bolts"): on
 /// [`Stats::bolts_on_blow`](opensacred_rules::set_bonuses::Stats::bolts_on_blow), a roll of its
 /// own after the fireball's, for a blow of the hero's that its struck one lives through
-/// ([`fight::SetBlow`]), `2n + 1` bolts of the Daemon's 1103 from his right hand fanned at the
-/// struck one as his 1103 fans them at its target ([`opensacred_rules::arts::fan`]), `n` its
+/// ([`fight::SetBlow`]), `2n + 1` bolts of the Daemon's 1103 from her right hand fanned at the
+/// struck one as her 1103 fans them at its target ([`opensacred_rules::arts::fan`]), `n` its
 /// count on each side at the level that the struck one's gives
 /// ([`opensacred_rules::arts::daemon_ratio`], [`opensacred_rules::set_bonuses::blows_level`]),
 /// each striking the first creature it finds with 1103's damages at that level. The original's
@@ -186,7 +186,7 @@ pub(super) fn set_bolts(
         let physical = ring_poison(record, level, 1.0);
         let magic = fan_magic(record, level, 1.0);
         // The line to the struck one with its height, the bolts' directions brought to the
-        // ground, as 1103's (`0x51AF2B`); along the hero's facing where it stands on his place.
+        // ground, as 1103's (`0x51AF2B`); along the hero's facing where it stands on her place.
         let here = at.translation();
         let line = places
             .get(blow.target)

@@ -26,18 +26,18 @@ The claims it bears: docs/re/sets.md, "Set 46's teleport".
 ## Set 55's form on a Daemon
 
 **Seen** 2026-12-10 for #4794 under the driver of #448:
-- the setup: a Daemon's new game on bronze under the god mode, at 4125,2655 at 12:00 with the clock stopped; his 1097 at the level 1;
+- the setup: a Daemon's new game on bronze under the god mode, at 4125,2655 at 12:00 with the clock stopped; her 1097 at the level 1;
   the ten pieces 7744 to 7753 put on by the driver's `wear` (the slots 0, 15, 1, 5, 4, 2, 16, 3, 12 and 13);
-  from a second Frida session his effects' list and the objects 1014 read every 50 to 200 ms, and a slot emptied through the original's equip `0x555E00`, called at the end of his stats' update `0x562730`;
+  from a second Frida session her effects' list and the objects 1014 read every 50 to 200 ms, and a slot emptied through the original's equip `0x555E00`, called at the end of her stats' update `0x562730`;
 - the traces: the recomputation `0x5796A0`, the adder `0x582D50`, the maker `0x5FBA40`, the take-off `0x5888F0`, the form's block at `0x563C78` and the loss's at `0x57C251`;
 - at nine pieces the stats' `+0x148` read `0x1000`, at ten `0x40001000`;
-- after the tenth piece's recomputation the next update reached `0x563C78`: one 1014 made by `0x5FBA40(1014, his place, 0, 0, 0)`, then the effects 3 and 1 of 0.35 keyed by `0x4321` and the effect 7 of 90 keyed by 1097, its whole value the 1014's id and its values' first word `0x1234`, each for 1,000,000 s; no effect 60;
-  his `arts` gave 1097 the level 1 and the bonus 3;
-- his stats at nine and at ten pieces: `A`'s multiplier 1.74 and 2.09, `D`'s 1.55 both times, the physical resistance 44.05 and 134.05;
-- the frames showed a white crest of rays over his head and white ribbons winding about his body;
-- the slot 3 emptied: in that frame the recomputation reached `0x57C251` and took off the keys 1097 and `0x4321`; the 1014's `+0x14` read `0x12` within 0.15 s, the list was empty 0.3 s after, the bit clear and the count 9; the frames showed him plain;
+- after the tenth piece's recomputation the next update reached `0x563C78`: one 1014 made by `0x5FBA40(1014, her place, 0, 0, 0)`, then the effects 3 and 1 of 0.35 keyed by `0x4321` and the effect 7 of 90 keyed by 1097, its whole value the 1014's id and its values' first word `0x1234`, each for 1,000,000 s; no effect 60;
+  her `arts` gave 1097 the level 1 and the bonus 3;
+- her stats at nine and at ten pieces: `A`'s multiplier 1.74 and 2.09, `D`'s 1.55 both times, the physical resistance 44.05 and 134.05;
+- the frames showed a white crest of rays over her head and white ribbons winding about her body;
+- the slot 3 emptied: in that frame the recomputation reached `0x57C251` and took off the keys 1097 and `0x4321`; the 1014's `+0x14` read `0x12` within 0.15 s, the list was empty 0.3 s after, the bit clear and the count 9; the frames showed her plain;
 - the piece put back by `wear`: the form came again within a second, with a new 1014;
-- 1098 learnt (`arts learn 1098 1`, `arts ready`) and made on himself (`arts make 1098 1`), the ten pieces worn: at the cast's first run, with its two objects 791, the take-off of the keys 1100, 1099, 1098, 1097, 1094 and `0x4321` in turn, and the set's 1014 ended;
+- 1098 learnt (`arts learn 1098 1`, `arts ready`) and made on herself (`arts make 1098 1`), the ten pieces worn: at the cast's first run, with its two objects 791, the take-off of the keys 1100, 1099, 1098, 1097, 1094 and `0x4321` in turn, and the set's 1014 ended;
   2.3 s later, with no take-off at the act, the act's 1014, orange, the effect 53 (its whole value 4, its value 0.871, the kind `0x100`) and the effect 60 (its whole value the new 1014's id) keyed by `0x4321`, and the effect 8 of 90 keyed by 1098, each for 48 s;
   `0x563C78` was not reached during the cast; 48.1 s after the act, 0.2 s after the cast's effects and its 1014 ended, it was, with a new 1014 and the set's three effects.
 

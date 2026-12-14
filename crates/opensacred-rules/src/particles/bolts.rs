@@ -168,7 +168,7 @@ impl Default for Firestrike {
     }
 }
 
-/// The Daemon's bolt of his 1103 (1159, `cParticleSystem_emperor`, `0x7BD9B0`; docs/re/effects.md,
+/// The Daemon's bolt of her 1103 (1159, `cParticleSystem_emperor`, `0x7BD9B0`; docs/re/effects.md,
 /// "The bolts"): rays of `LIGHTNING01`'s 2 × 2 frames riding with it, one every 0.005 s for its
 /// first 1.14 s, each of a half side of 10 ± 7, turned at random about its foot at the bolt's
 /// centre and living 0.21 s, added in a ramp from (219, 219, 254) to black; and while it makes

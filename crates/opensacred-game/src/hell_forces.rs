@@ -396,7 +396,7 @@ mod tests {
     }
 
     /// What a force along a blade that a Daemon at `at` holds shows after three frames, its item
-    /// of the bones `bones`: its place, its blade's points in the models' frame about his place,
+    /// of the bones `bones`: its place, its blade's points in the models' frame about her place,
     /// its line's beads, each its centre in the world and its colour, and its sparks' places in
     /// that frame.
     type Shown = (
@@ -435,7 +435,7 @@ mod tests {
         (place, last, beads, sparks)
     }
 
-    /// A Daemon's place and the places of an item's bones that he holds: its root, its blade's
+    /// A Daemon's place and the places of an item's bones that she holds: its root, its blade's
     /// two.
     fn bones() -> (Vec3, [Vec3; 3]) {
         let at = Vec3::new(500.0, 10.0, 300.0);

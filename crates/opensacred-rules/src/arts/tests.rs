@@ -824,7 +824,7 @@ fn the_other_classes_arts_play_their_executors_clips() {
     assert_eq!(slot(8, Style::Rundum, 3), Some((222, true, Some(220))));
     assert_eq!(slot(8, Style::Rundum, MUSKET), Some((248, true, Some(220))));
     assert_eq!(slot(8, Style::Rundum, PISTOL), Some((248, true, Some(220))));
-    // The Daemon's `Attacke` at 1.0, and neither a `Rundum` nor a `Hardhit`: his 1091 is a
+    // The Daemon's `Attacke` at 1.0, and neither a `Rundum` nor a `Hardhit`: her 1091 is a
     // charge, a style of its own.
     assert_eq!(slot(9, Style::Attacke, 1), Some((211, true, None)));
     assert_eq!(slot(9, Style::Rundum, 1), None);
@@ -1181,7 +1181,7 @@ fn the_right_button_makes_the_art_of_the_form() {
     assert_eq!(right_button(1023, VAMPIRESS_BY_DAY, |_| false), 1022);
     assert_eq!(right_button(1022, VAMPIRESS_BY_NIGHT, |_| false), 1023);
     assert_eq!(right_button(1030, VAMPIRESS_BY_DAY, |_| false), 1030);
-    // The Daemon's second while his first's effect holds, else the first.
+    // The Daemon's second while her first's effect holds, else the first.
     assert_eq!(right_button(1091, 9, |_| false), 1094);
     assert_eq!(right_button(1094, 9, |_| false), 1094);
     assert_eq!(right_button(1094, 9, |key| key == 1094), 1091);
@@ -2189,7 +2189,7 @@ fn the_daemons_charge_flies_to_its_target_and_blasts_about_him() {
     assert_eq!(blast.radius(0.5, 0.0), 76.0);
     assert_eq!(blast.radius(0.8, 113.0), 84.0);
     assert_eq!(blast.radius(0.9, 1.0), 0.0);
-    // Its strikes by the Daemon's distance: whole beside him, half at R/2, none beyond R; the
+    // Its strikes by the Daemon's distance: whole beside her, half at R/2, none beyond R; the
     // factor's half from the level 5.
     assert_eq!(blast.share(0), Some(1.0));
     assert_eq!(blast.share(76), Some(0.5));
@@ -2614,7 +2614,7 @@ fn the_form_ends_on_the_first_ring_that_holds_dry_ground() {
         landing((10, 10), dry(&[(11, 11), (9, 9)]), &mut First),
         Some((9, 9))
     );
-    // Beyond 5 cells he drowns, a tenth of his health and 1 every 0.5 s.
+    // Beyond 5 cells she drowns, a tenth of her health and 1 every 0.5 s.
     assert_eq!(landing((10, 10), dry(&[(16, 10)]), &mut First), None);
     assert_eq!(drowning(250), 26);
 }
@@ -2909,7 +2909,7 @@ fn the_daemons_form_is_refused_in_a_town_and_his_forms_where_he_wades() {
     // 1094 on a town's cell alone, whatever else.
     assert!(refused_where(FORM, (true, true), false));
     assert!(!refused_where(FORM, (false, false), true));
-    // A form while he wades where he may not walk alone.
+    // A form while she wades where she may not walk alone.
     for form in [1097, 1100] {
         assert!(refused_where(form, (false, false), true));
         assert!(!refused_where(form, (false, true), true));
@@ -2936,7 +2936,7 @@ fn the_executors_that_turn_their_maker_to_the_point() {
     for art in [1078, 1082, 1084, 1088, 1089] {
         assert!(!turns_to_point(8, art), "{art}");
     }
-    // The Daemon's for 1091, 1094, his forms, 1102 and 1103, not for 1092 and 1101.
+    // The Daemon's for 1091, 1094, her forms, 1102 and 1103, not for 1092 and 1101.
     for art in [1091, 1094, 1097, 1098, 1099, 1100, 1102, 1103] {
         assert!(turns_to_point(9, art), "{art}");
     }
@@ -2972,7 +2972,7 @@ fn the_executors_that_turn_the_mount_from_the_saddle() {
     assert_eq!(mount_turn(3, 1000, true), None);
     assert_eq!(mount_turn(8, 1079, true), Some(MountTurn::Strike));
     assert_eq!(mount_turn(8, 1085, true), None);
-    // The Daemon's breath straight, his forms with a target as a strike.
+    // The Daemon's breath straight, her forms with a target as a strike.
     assert_eq!(mount_turn(9, 1102, false), Some(MountTurn::Straight));
     assert_eq!(mount_turn(9, 1097, true), Some(MountTurn::Strike));
     assert_eq!(mount_turn(9, 1100, false), None);

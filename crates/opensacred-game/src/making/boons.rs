@@ -92,7 +92,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     Transform::default(),
                 ));
             }
-            // The Daemon's forms' object 1014 at his head for the form's time
+            // The Daemon's forms' object 1014 at her head for the form's time
             // (`0x51A47B`; `demon_forms`).
             if (1097..=1100).contains(&making.art)
                 && let Some(&(_, seconds)) = boon.effects.first()
@@ -211,7 +211,7 @@ pub(super) fn boon(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         arts.start(making.art);
         if ends {
-            // The Daemon's 1094 cuts its clip at its point with his form's stance,
+            // The Daemon's 1094 cuts its clip at its point with her form's stance,
             // blended in over its blend at the rate 1.0, so 0.2 s (its second run's
             // `0x593320`; seen, #3907), and ends two ticks after
             // (`arts::stance_at_act`).

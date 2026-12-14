@@ -51,7 +51,7 @@ const STONE: usize = 5;
 const SAND: usize = 6;
 const WOOD: usize = 7;
 const GROUPS: usize = 8;
-/// The sounds of the Daemon's steps in his form of 1094 (`0x68ECF6`).
+/// The sounds of the Daemon's steps in her form of 1094 (`0x68ECF6`).
 const WINGS: [u32; 2] = [1195, 1196];
 
 /// The footstep group of a cell's nature, as the client's switch at `0x68EDDA` maps them:

@@ -494,19 +494,19 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 
 - At each update of the bearer's stats (`0x562730`, `0x563C29` to `0x563E95`), where it is not in the AI's state 11 and holds no effect keyed `0x4321`: an object 1014 (`FX_DEMONFORM`) at its place (`0x563CC2`), started by the FX event `0x8F` of the variant 3 and the seconds 1,000,000, and the effects of the form 1097 at its level of 1097 (`0x580A10`, 1 where it lacks it) for 1,000,000 s.
 - They are the effect 3 of `([+0x60] + [+0x64]·L)·0.01` and the effect 1 of `([+0x68] + [+0x6C]·L)·0.01`, keyed by `0x4321`, and the effect 7 of `[+0x58] + [+0x5C]·L`, keyed by 1097, its whole value the object's id and its values' first word `0x1234`; a cast of 1097 gives the same and the effect 60 besides (docs/re/arts.md, "The Daemon's").
-  **Seen**: the tenth piece's next update made one 1014 and gave the effects 3 and 1 of 0.35 and the effect 7 of 90 for 1,000,000 s, at his level 1 of 1097 and the items' bonus of 3 (`L` 4), and no effect 60 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
-  His `A` multiplier rose from 1.74 to 2.09 and his physical resistance by 90.
-- **Seen**: the 1014 is the form 1097's look, a white crest of rays over his head and white ribbons winding about him (docs/re/evidence/sets.md, "Set 55's form on a Daemon"; docs/re/effects.md, "The Daemon's forms").
+  **Seen**: the tenth piece's next update made one 1014 and gave the effects 3 and 1 of 0.35 and the effect 7 of 90 for 1,000,000 s, at her level 1 of 1097 and the items' bonus of 3 (`L` 4), and no effect 60 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+  Her `A` multiplier rose from 1.74 to 2.09 and her physical resistance by 90.
+- **Seen**: the 1014 is the form 1097's look, a white crest of rays over her head and white ribbons winding about her (docs/re/evidence/sets.md, "Set 55's form on a Daemon"; docs/re/effects.md, "The Daemon's forms").
 - The recomputation that clears the bit (`0x57C1B3` to `0x57C265`) looks for the effect keyed by 1097 whose values' first word is `0x1234` (`0x57C237`); where it finds one it takes off every effect keyed by 1097 and by `0x4321` (`0x5888F0`), which destroys the 1014 whose id that entry keeps.
   So taking a piece off ends the set's form at once, and a cast form, whose entry lacks that word, is left to run its time.
-  **Seen**: emptying a slot of the ten took off the effects keyed by 1097 and `0x4321` in the same frame; the 1014 had its `+0x14` bit `0x10` within 0.15 s, and he showed plain (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+  **Seen**: emptying a slot of the ten took off the effects keyed by 1097 and `0x4321` in the same frame; the 1014 had its `+0x14` bit `0x10` within 0.15 s, and she showed plain (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
   **Seen**: the piece put back gave the form again within a second, with a new 1014 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
-- A form that he casts takes off the set's effects, and with them its 1014, at its first run, where each form's clip block goes on to the take-off of the keys 1100, 1099, 1098, 1097, 1094 and `0x4321` (`0x51C5F0` to `0x51C639`), and gives its own at its act (docs/re/arts.md, "The Daemon's").
+- A form that she casts takes off the set's effects, and with them its 1014, at its first run, where each form's clip block goes on to the take-off of the keys 1100, 1099, 1098, 1097, 1094 and `0x4321` (`0x51C5F0` to `0x51C639`), and gives its own at its act (docs/re/arts.md, "The Daemon's").
   While its effects keyed by `0x4321` hold the set's form does not come back, and at the first update after they end it does.
-  **Seen**: his cast of 1098 (`L` 4) took the set's effects and its 1014 off at the order, 2.3 s before its act gave its orange 1014, the effects 53 and 60 keyed by `0x4321` and the effect 8 of 90 keyed by 1098, for 48 s (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
+  **Seen**: her cast of 1098 (`L` 4) took the set's effects and its 1014 off at the order, 2.3 s before its act gave its orange 1014, the effects 53 and 60 keyed by `0x4321` and the effect 8 of 90 keyed by 1098, for 48 s (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
   **Seen**: the set's form was not given during the cast, and came back 0.2 s after the cast's effects ended, with a new 1014 (docs/re/evidence/sets.md, "Set 55's form on a Daemon").
-- While the set's effect keyed by 1097 holds, `0x552370` gives his right button's 1097 as 1092, as for a cast form (docs/re/arts.md, "The right button"; not seen).
-- So the ten pieces keep the Daemon in the form 1097 whenever he holds no other, from the update after the tenth piece until a piece comes off.
+- While the set's effect keyed by 1097 holds, `0x552370` gives her right button's 1097 as 1092, as for a cast form (docs/re/arts.md, "The right button"; not seen).
+- So the ten pieces keep the Daemon in the form 1097 whenever she holds no other, from the update after the tenth piece until a piece comes off.
 
 **The blows' fireball and bolts**, sets 61 and 64 (**confirmed** by code; **seen** where marked):
 
@@ -516,7 +516,7 @@ A creature in the water form itself is drawn so by its own state; the effect's d
 - So his blows roll, those that miss or are parried among them, and so do his arts' strikes, his arrows, his objects' strikes and the ticks of the effects whose source he is.
 - An object's strike names its caster (`+0x54`) as the sender: the fireball 778's event, built at `0x5AC09F`–`0x5AC0FD`, and the bolt 1159's, by `0x51CB00` at `0x5B0AB0` with a record of the type 1103 and the caster (`0x5B79A0`).
 - An effect's tick names the entry's first source, else the bearer (the bleeding's at `0x5604F5`–`0x5605A2`; docs/re/fight.md, "The strikes' kinds").
-- **Seen** with set 61 at a held goblin: 134 hits of 1103's bolts, 35 bursts of the set's own fireballs, 114 of the bearer's blows and 29 ticks of open wounds of his source each reached the set's roll with the bearer as the sender, the record telling which (docs/re/evidence/sets.md, "Set 61's roll at every kind of the bearer's hit").
+- **Seen** with set 61 at a held goblin: 134 hits of 1103's bolts, 35 bursts of the set's own fireballs, 114 of the bearer's blows and 29 ticks of open wounds of her source each reached the set's roll with the bearer as the sender, the record telling which (docs/re/evidence/sets.md, "Set 61's roll at every kind of the bearer's hit").
   Each roll was drawn against 15, and each of the 35 that passed made a 778 in its hit's frame, 4 of them at blows that took nothing of the goblin's health.
 - Each rolls `R(0, 99)` (`0x443B20(0, 99)`) of its own against `⌊15·D⌋` (the float 15.0 at `0x890948`), and acts where the roll is below it: `⌊15·D⌋` hits of 100.
 - Both make their objects at the struck creature's place, its `+0x18`, which the handler keeps at `[esp+0x2C]` from the blow's start (`0x53207D`), and take its level `ℓ` (its stats' `+0x56`) for theirs: `max(1, ⌊ℓ/3⌋)`.

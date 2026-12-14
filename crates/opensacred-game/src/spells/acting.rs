@@ -120,7 +120,7 @@ pub(super) fn act(
             }
             REIKI | SPRING => given.extend(spells::effects(record, act.level)),
             // The Daemon's: the call of death's, the force of hell's and the tentacles' effects
-            // on him; the fear's five objects about him.
+            // on her; the fear's five objects about her.
             spells::DOOM | spells::FORCE | spells::TENTACLES => {
                 given.extend(spells::daemons(record, act.level));
                 if act.spell == spells::FORCE {

@@ -1,12 +1,12 @@
-//! The Daemon's breath of fire 1102 (#760; docs/re/arts.md, "The Daemon's"): it leaves him toward
-//! his point at `150·(1 − t/10)` units a second, bouncing over its start's ground, turning back
+//! The Daemon's breath of fire 1102 (#760; docs/re/arts.md, "The Daemon's"): it leaves her toward
+//! her point at `150·(1 − t/10)` units a second, bouncing over its start's ground, turning back
 //! from a cell that it may not pass (`Heights::passes`), and burns each hostile creature it meets
-//! once (`opensacred_rules::arts::Burn`, kept on him, `burns`); as far as the point in three
+//! once (`opensacred_rules::arts::Burn`, kept on her, `burns`); as far as the point in three
 //! dimensions, its hop's height counted, at most 650, it
 //! stops, lays a pair of fires every 0.15 s across its line in the effects' frame, and goes
 //! (`opensacred_rules::breath`, `opensacred_rules::flight`); each fire burns for 10 s each creature it meets once. At each bounce
 //! of its hop while it flies, one every 1.05 s, it leaves a small fire of the variant 1 on the
-//! ground, whose strikes are his (`fx::SmallFire`,
+//! ground, whose strikes are her (`fx::SmallFire`,
 //! `opensacred_rules::particles::breath_small_fire`), and a burst of sparks
 //! (`opensacred_rules::particles::bounce_sparks`, `puffs`; #3301).
 //! It looks as its systems (#1092; docs/re/effects.md, "The breath of fire"): flames and smoke
@@ -716,7 +716,7 @@ fn breathe(
 }
 
 /// The height of the ground under the breath's start, which its hop keeps for its whole flight
-/// and adds to its rise, its maker's height in the frame being his ground's (`0x5A5631`,
+/// and adds to its rise, its maker's height in the frame being her ground's (`0x5A5631`,
 /// `0x51AD15` to `0x51AD3A`, `0x5A6FCA` to `0x5A6FF0`; docs/re/effects.md, "The breath (1006)").
 fn start_ground(breath: &Breath, heights: &Heights) -> f32 {
     heights
@@ -840,7 +840,7 @@ mod tests {
             "{}",
             reach(down, 881.0)
         );
-        // Its reach counts the point's height over his: 300 of the frame across the screen and
+        // Its reach counts the point's height over her: 300 of the frame across the screen and
         // 400 up, 500 (#4716).
         let up =
             right.with_y(0.0) * (300.0 * iso::MODEL_SCALE) + Vec3::Y * (400.0 * iso::MODEL_SCALE);
@@ -849,7 +849,7 @@ mod tests {
         assert!(breath.direction.dot(right.xz()) > 0.9999);
         // Its step goes along that line, the ground taking 300 of each 500 of it.
         assert!((breath.share - 0.6).abs() < 1e-4, "{}", breath.share);
-        // It rises 80 of the models' units, 121 world units, over his height.
+        // It rises 80 of the models' units, 121 world units, over her height.
         assert!((RISE - 121.3).abs() < 0.1);
     }
 
@@ -906,7 +906,7 @@ mod tests {
         let start = from.y;
         assert!((start / iso::MODEL_SCALE - 47.5).abs() < 2.0, "{start}");
         let far = Breath::new(fire, from, grounded(iso::ground(40.5, 10.5)), None);
-        // A point a cell off on the hill: a reach under his height and 80.
+        // A point a cell off on the hill: a reach under her height and 80.
         let near = Breath::new(fire, from, grounded(iso::ground(2.5, 10.5)), None);
         assert!(near.distance < (start + RISE) / iso::MODEL_SCALE);
         let place = Transform::from_translation(from);
@@ -917,7 +917,7 @@ mod tests {
             let time = app.world().get::<Breath>(breath).unwrap().time;
             (at, at.y - (start + breath::height(time, start + RISE)))
         };
-        // Its first step rises his height and 80 over the ground under its start, and stops the
+        // Its first step rises her height and 80 over the ground under its start, and stops the
         // near one, though it has gone less than its reach along the ground.
         run(&mut app, 1);
         assert_eq!(app.world().get::<Breath>(near).unwrap().laid, Some(0));
@@ -986,7 +986,7 @@ mod tests {
             seconds: 1.0,
         };
         let from = iso::ground(30.5, 30.5);
-        // Toward points 650 of the frame off across the screen, one on his ground and one 200
+        // Toward points 650 of the frame off across the screen, one on her ground and one 200
         // below it.
         let level = Breath::new(fire, from, from + iso::flight_3d([650.0, 0.0, 0.0]), None);
         let below = Breath::new(

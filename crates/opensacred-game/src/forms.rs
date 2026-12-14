@@ -59,8 +59,8 @@ pub struct Clips {
     pub soaring: Option<Soaring>,
 }
 
-/// The Daemon's clips while an effect 50 lies in his list and he does not ride
-/// (`opensacred_rules::arts::formed_slots`, `0x5467A0` at `0x5469F2`): standing and in his stance,
+/// The Daemon's clips while an effect 50 lies in her list and she does not ride
+/// (`opensacred_rules::arts::formed_slots`, `0x5467A0` at `0x5469F2`): standing and in her stance,
 /// moving at either gait, and striking, with the fractions at which the strike hits.
 #[derive(Clone, Debug)]
 pub struct Soaring {
