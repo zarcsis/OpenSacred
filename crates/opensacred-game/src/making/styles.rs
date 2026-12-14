@@ -10,6 +10,7 @@
 //! play falls below its own (`opensacred_rules::spells`, #872), and `spells` carries out what it
 //! does.
 
+use bevy::animation::RepeatAnimation;
 use bevy::ecs::system::SystemParam;
 
 use super::*;
@@ -635,19 +636,30 @@ pub(super) fn gathers(
         .collect()
 }
 
-/// The seconds that the clip in play, the main one of `transitions`, lasts at its speed in
-/// `player`, its node's clip in `graph`; none where it is not found.
+/// The seconds from the start to the end of the clip in play, the main one of `transitions`, its
+/// node's clip in `graph`: its length over its speed in `player` times its loops (`0x10001480`;
+/// docs/re/effects.md, "The arts' streaks"), infinite for one that loops for ever, as the
+/// original's stances, walks and runs of 10,000 loops end more than 10 s on; none where it is not
+/// found.
 pub(super) fn in_play(
     (player, transitions): (&AnimationPlayer, &AnimationTransitions),
     graph: Option<&AnimationGraph>,
     animations: &Assets<AnimationClip>,
 ) -> Option<f32> {
     let node = transitions.get_main_animation()?;
-    let speed = player.animation(node)?.speed().abs();
+    let active = player.animation(node)?;
+    let speed = active.speed().abs();
     let bevy::animation::graph::AnimationNodeType::Clip(clip) = &graph?.get(node)?.node_type else {
         return None;
     };
-    Some(animations.get(clip)?.duration() / speed.max(f32::EPSILON))
+    let once = animations.get(clip)?.duration() / speed.max(f32::EPSILON);
+    // Not followed (#5218): the stance after a stop (`0x54E6D0`) loops the largest float's
+    // count, which ends so far on that the original's streak lasts 0 ms and shows nothing.
+    Some(match active.repeat_mode() {
+        RepeatAnimation::Never => once,
+        RepeatAnimation::Count(loops) => once * f32::from(u16::try_from(loops).unwrap_or(u16::MAX)),
+        RepeatAnimation::Forever => f32::INFINITY,
+    })
 }
 
 /// The points about which a `Rundum` looks for a creature in turn, and whether the radius of each

@@ -189,8 +189,8 @@ use crate::{arts, drops, making};
 /// (#5029); the version 117 the regions entered (#5146); the version 118 a mine's or a bomb
 /// trap's blast yet to strike (#5009); the version 119 a chain lightning's last impact (#4973);
 /// the version 120 a gust's colour (#4988); the version 121 a stargate's or an element stone's
-/// height (#5040).
-pub const VERSION: u32 = 121;
+/// height (#5040); the version 122 the Seraphim's charge's finger's places (#5045).
+pub const VERSION: u32 = 122;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
