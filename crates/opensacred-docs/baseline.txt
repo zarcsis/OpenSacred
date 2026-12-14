@@ -263,7 +263,7 @@ phrasing docs/re/sets.md 23
 phrasing docs/re/sound.md 137
 phrasing docs/re/spawning.md 36
 phrasing docs/re/traces.md 4
-phrasing docs/re/trade.md 12
+phrasing docs/re/trade.md 11
 phrasing docs/re/underworld.md 33
 phrasing docs/re/weather.md 18
 phrasing docs/re/window.md 19
@@ -393,7 +393,7 @@ line docs/re/items.md 79
 line docs/re/liquids.md 1
 line docs/re/maps.md 37
 line docs/re/menus.md 36
-line docs/re/motions.md 46
+line docs/re/motions.md 45
 line docs/re/movement.md 42
 line docs/re/movies.md 1
 line docs/re/netscript.md 115
@@ -404,7 +404,7 @@ line docs/re/sets.md 26
 line docs/re/sound.md 143
 line docs/re/spawning.md 22
 line docs/re/traces.md 1
-line docs/re/trade.md 9
+line docs/re/trade.md 8
 line docs/re/underworld.md 15
 line docs/re/weather.md 11
 line docs/re/window.md 14

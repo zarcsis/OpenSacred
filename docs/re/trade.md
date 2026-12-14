@@ -2,7 +2,7 @@
 
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra and byte scans on 2026-10-31 (#1066, #1617).
 Status: **confirmed** by code unless marked otherwise; the window, its pages and the purchase window **seen** the same day in the running original (the driver of #448) at the merchant of 50,40 (the creature 1165, type 692, level 2), the Seraphim at level 1.
-Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`merchant`, `purchase`, `trade_frame`) and `opensacred-rules` (`drops`, `drops/sockets`, `trade/stock`) (generated from the code's citations of this note).
+Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`), `opensacred-game` (`merchant`, `npcs`, `purchase`, `trade_frame`) and `opensacred-rules` (`drops`, `drops/sockets`, `trade/stock`) (generated from the code's citations of this note).
 
 The prices are docs/re/inventory.md, §9 "The item's tooltip" (the price, `0x43C350`, `opensacred_rules::trade::shown`, #1273).
 The talk that opens the traders' windows is docs/re/arts.md, "The combat master" (`0x52AB70`): a creature of `+0x200` bit `0x2000` without a dialogue opens the inventory and `UI_WND_MERCHANT` and sends the window the UI event `0x2E` of the sub-kind 8 with its level (`+0x3FE`) and its id.
@@ -39,6 +39,14 @@ A page receives the event `0x2E` 8 (`0x6DAD90`) with the merchant's level `ℓ` 
 - the same merchant: in one case of two (`rand() & 1`), up to `⌊5·r⌋` cells are emptied at random (`0x6D9B90(0)`: each a column `⌊r·16⌋` and a row `⌊r·9⌋`, the item over it destroyed), and where `k` items left, the page is filled with `R(1, 2k)` tries; then its potions are topped up.
 
 Here `r` is `rand()` times the float `0x890718`, a little below 1/32767, and `R(a, b)` the game's roll between two bounds.
+
+No merchant gets items of its own from the scripts (**confirmed** on the trees and by code):
+
+- Of the 20 trees' `EquipNPC`s one alone names a creature that a record makes a merchant: quest 2502's `change2502`, the button of the dialogue `ziel2502`, names `res:17298`, which `Region25Init` makes a merchant (`CreateNPC`'s tag `0x24`).
+- The quest's entry alone gives that dialogue: `QIS_OnEnter2502` takes the region's merchant away (`DelNPC`) and makes `res:17298` anew, of the same type and with the dialogue, without the tag.
+- So that `EquipNPC` meets no merchant: it makes the staff 1877 for the type 270 that the `Morph` before it made of the creature (docs/re/motions.md, "Where the model lacks the slot"), and the list `+0x7650` stays empty.
+- Run on the region's merchant itself, which no play does, it would put the pair of the merchant's id and 1877 into the list, the `Morph` keeping the tag (`0x464170`), and no page would show it: `change2502` makes the 270 hostile and takes its dialogue away, and the hero attacks a hostile creature of no talk rather than speak to it (`0x53A170`; docs/re/netscript.md, "The talk's start").
+  **Seen** so run: the item maker never ran (docs/re/evidence/motions.md, "Quest 2502's merchant morphed: no weapon made").
 
 ### A fill (`0x6DA320`)
 
@@ -96,7 +104,6 @@ Since #1619 the hero trades in it (`merchant`, the purchase window `purchase`): 
 While the purchase window shows, the world's clicks are held back and the backpack's and the merchant's wait for its answer.
 **Seen** in the game: the small healing potion sold for 125 and bought for 585, as the original's prices of it (#1273), the gold short of a ring told.
 Since #1660 a merchant's item rolls its sockets with the merchant's bonus on the first chance (`drops::keyed`, `opensacred_rules::drops::Sockets::roll`); since #1722 the window plays the trader's sound (14, 2, `0x1F`) as it shows; since #1959 a save keeps the stock (docs/re/saves.md).
-The merchant's own items are none in the release (read 2026-11-21 for #2939, **confirmed** by code and on the trees): of the 20 trees' `EquipNPC`s one names a creature that a tree makes a merchant, quest 2502's `res:17298`, which the quest's entry makes anew without the merchant's tag before the record equips it for its fight, so that it wears the weapon and the list stays empty (docs/re/netscript.md, "`EquipNPC`").
 Since #2940 the frame's pieces stand in the merchant's and the combat master's windows (`trade_frame`, the foot rolled once a game of its seed), and the purchase window's buttons light yellow under the pointer (`purchase`); **seen** beside the original's frames at the merchant of 50,40: the panel's sides, its top's ornaments, the foot's bar and the bars over the tabs in their places, and Continue yellow under the pointer.
 The trade's sounds are made: the window's as it shows (#1722, above), and a purchase's and a sale's through the gold's handler (`pickup::Pack::add_gold`, #1792; docs/re/sound.md, "The gold's handler").
 The page's switch of the items to the hero's class's variants is left out: by docs/re/items.md the switch (`0x43CA20`) gives no variant for a hero's type, so that it changes nothing for the local hero.
