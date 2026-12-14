@@ -6104,7 +6104,9 @@ pub fn on_the_way(here: Spot, master: Spot, stepping_off: bool) -> Option<OnTheW
 
 /// The points about its master at `master`, of the heading `heading`, that a follower far from
 /// it is put at, in the order tried, the first it may stand on with a way to the master taken
-/// (`0x4EBF20`): `1024/zoom` from the master, from behind it round by 0.1 radians, 63 of them.
+/// (`0x4EBF20`): `1024/zoom` from the master, from straight behind its heading in the world round
+/// by 0.1 radians, 63 of them (docs/decisions/ai.md, "A follower or a horse put from behind its
+/// master").
 pub fn put_near(master: Spot, heading: f32, zoom: f32) -> impl Iterator<Item = Spot> {
     let radius = PUT_AT / zoom.max(f32::EPSILON);
     (0..PUT_TRIES).map(move |i| {
