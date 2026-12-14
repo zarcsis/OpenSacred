@@ -682,6 +682,7 @@ fn breathe(
             let place = Vec3::new(at.x, ground, at.y);
             small_fires.write(crate::fx::SmallFire {
                 at: place,
+                object: None,
                 level: breath.level,
                 caster: Some(breath.fire.by),
                 breath: true,

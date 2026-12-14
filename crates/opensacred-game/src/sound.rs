@@ -26,9 +26,9 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use bevy::log::debug;
 use bevy::prelude::{
-    AnimationClip, AnimationNodeIndex, AnimationPlayer, App, AssetServer, Assets, Handle,
-    IntoScheduleConfigs, Message, MessageWriter, OnEnter, Plugin, Query, Res, ResMut, Resource,
-    Time, Transform, Update, Vec3,
+    AnimationClip, AnimationNodeIndex, AnimationPlayer, App, AssetServer, Assets, Children, Entity,
+    GlobalTransform, Handle, IntoScheduleConfigs, Message, MessageWriter, Name, OnEnter, Plugin,
+    Query, Res, ResMut, Resource, Time, Transform, Update, Vec3,
 };
 use bevy_kira_audio::prelude::{Audio, AudioControl, AudioInstance, AudioSource, PlaybackState};
 use opensacred_data::sound::{EXTENSION, Music, Sound};
@@ -142,7 +142,8 @@ impl Footsteps {
             motions
                 .iter()
                 .find(|m| m.name.eq_ignore_ascii_case(&name))
-                .map(|m| m.floats_46[..2].to_vec())
+                // The right foot's, then the left's, as `steps::STEP_BONES` takes them.
+                .map(|m| vec![m.floats_46[1], m.floats_46[0]])
                 .unwrap_or_default()
         });
         let groups = sound
@@ -215,11 +216,16 @@ fn passed(last: f32, now: f32, moment: f32) -> bool {
     }
 }
 
-/// A step of the hero at its place, at a footstep moment of its walk or run clip (`0x5941A0`,
-/// `0x639080`), which its footprints and the small fires of set 23 take (`footprints`, `fx`,
-/// #1808); none in the Daemon's form of 1094, whose steps play the wings alone (`0x691260`).
+/// A step of the hero at a footstep moment of its walk or run clip (`0x5941A0`, `0x639080`),
+/// which its footprints and the small fires of set 23 take (`footprints`, `fx`, #1808); none in
+/// the Daemon's form of 1094, whose steps play the wings alone (`0x691260`).
 #[derive(Message, Clone, Copy, Debug)]
-pub struct HeroStep(pub Vec3);
+pub struct HeroStep {
+    /// Where the hero stands.
+    pub at: Vec3,
+    /// The step's point ([`crate::steps::step_point`]), none where its model has not the bone.
+    pub point: Option<Vec3>,
+}
 
 /// Plays a step each time the moving clip in play passes one of its footstep moments, the walk's
 /// or the run's, or the Daemon's form's (`hero::Clips::moving`, #3928), and tells each on the
@@ -230,7 +236,12 @@ pub struct HeroStep(pub Vec3);
 )]
 pub fn step(
     mut footsteps: ResMut<Footsteps>,
-    bodies: Query<(&Body, &Transform, Option<&Effects>)>,
+    bodies: Query<(Entity, &Body, &Transform, Option<&Effects>)>,
+    (children, bones, worn): (
+        Query<&Children>,
+        Query<(&Name, &GlobalTransform)>,
+        crate::making::Worn,
+    ),
     heights: Res<Heights>,
     (clips, moments): (Option<Res<Clips>>, Option<Res<crate::steps::Moments>>),
     players: Query<&AnimationPlayer>,
@@ -240,11 +251,11 @@ pub fn step(
     mut steps: MessageWriter<HeroStep>,
     settings: Option<Res<crate::settings::Settings>>,
 ) {
-    let Some((gait, at, formed, backwards)) =
-        bodies.iter().find_map(|(body, transform, effects)| {
+    let Some((hero, gait, at, formed, backwards)) =
+        bodies.iter().find_map(|(hero, body, transform, effects)| {
             body.moving().map(|gait| {
                 let soaring = crate::hero::soaring(effects);
-                (gait, transform.translation, soaring, body.backwards())
+                (hero, gait, transform.translation, soaring, body.backwards())
             })
         })
     else {
@@ -283,11 +294,12 @@ pub fn step(
         wanted
     };
     let winged = formed && !footsteps.wings.is_empty();
-    let passing: Vec<f32> = match footsteps.last {
+    let passing: Vec<(usize, f32)> = match footsteps.last {
         // Backwards, the clip's place falls, and passes the moments from above (#3943).
         Some((last_node, last)) if last_node == node => moments
             .into_iter()
-            .filter(|&moment| {
+            .enumerate()
+            .filter(|&(_, moment)| {
                 if backwards {
                     passed(now, last, moment)
                 } else {
@@ -299,9 +311,12 @@ pub fn step(
     };
     footsteps.last = Some((node, now));
     // Each step's moment on the ground, a sound or not.
+    // Not followed (#5202): a moment whose bone the hero's model lacks, or whose model is not
+    // loaded, makes no step at all, no sound and no footprint (`0x59849B`, `0x598588`).
     if !formed {
-        for _ in &passing {
-            steps.write(HeroStep(at));
+        for &(index, _) in &passing {
+            let point = crate::steps::step_point(hero, at, index, &children, (&bones, &worn));
+            steps.write(HeroStep { at, point });
         }
     }
     // Nothing to play, or no footstep at the lowest sound quality (`0x68EBBF`).
@@ -310,7 +325,7 @@ pub fn step(
     {
         return;
     }
-    for moment in passing {
+    for (_, moment) in passing {
         let stuck = footsteps.played.as_ref().is_some_and(|(step, at)| {
             audio.state(step) == PlaybackState::Queued && time.elapsed().saturating_sub(*at) > STUCK
         });
