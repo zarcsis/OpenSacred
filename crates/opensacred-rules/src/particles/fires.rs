@@ -279,8 +279,9 @@ pub fn breath_bounced(before: f32, now: f32) -> bool {
 /// start `0x7AF2E0` of the variant 0; docs/re/effects.md, "The bounce's sparks (1009)"): a burst
 /// of 80 of `PARTICLE_SPARK06` within (7, 7, 0) of the place, shot up at (0, 0, 140) ± (30, 30,
 /// 60) and falling at a buoyancy of 110 ± 40, of a half side of 7 ± 2 shrinking by 2 a second,
-/// living 1.275 s, from a white of 254 to (254, 129, 74) and to black, added whole, turned at
-/// random, its light 200.
+/// living 1.275 s, from a white of 254 to (254, 129, 74) and to black, added whole, its light
+/// 200; each rolls an angle, which its draw's flags `0x19` leave out (no turn `0x04`), so that it
+/// is drawn unturned.
 pub fn bounce_sparks(dice: &mut impl Dice) -> Burst {
     let pi = std::f32::consts::PI;
     let block = Block {
@@ -291,7 +292,9 @@ pub fn bounce_sparks(dice: &mut impl Dice) -> Burst {
         offset: spread([0.0; 3], [7.0, 7.0, 0.0]),
         ..Block::default()
     };
-    let particles = (0..BOUNCE_SPARKS).map(|_| born(&block, 0, dice)).collect();
+    let particles = (0..BOUNCE_SPARKS)
+        .map(|_| unturned(born(&block, 0, dice)))
+        .collect();
     let white = 254.0 / 255.0;
     Burst {
         texture: "PARTICLE_SPARK06",

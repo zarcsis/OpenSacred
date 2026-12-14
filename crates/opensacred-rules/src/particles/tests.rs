@@ -2061,6 +2061,13 @@ fn the_lightnings_bolts_climb_slanted_and_its_sparks_fall() {
     let burst = lightning_sparks(LIGHTNING_COLOURS[0], &mut dice);
     assert_eq!(burst.particles.len(), 150);
     assert_eq!(burst.ramp.at(128.0), LIGHTNING_COLOURS[0]);
+    // Their angles rolled and drawn unturned (the flags `0x13` lack `0x04`).
+    assert!(
+        burst
+            .particles
+            .iter()
+            .all(|p| p.angle == 0.0 && p.spin == 0.0)
+    );
 }
 
 #[test]
@@ -4221,8 +4228,8 @@ fn the_breath_bounces_every_third_of_pi_and_leaves_a_narrower_fire_and_sparks() 
     assert!(all(&|p| (80.0..=200.0).contains(&p.velocity[2])));
     assert!(all(&|p| (70.0..=150.0).contains(&p.buoyancy)));
     assert!(all(&|p| (5.0..=9.0).contains(&p.size)));
-    let pi = std::f32::consts::PI;
-    assert!(all(&|p| (0.0..=2.0 * pi).contains(&p.angle)) && most(&|p| p.angle) > pi);
+    // Their angles rolled and drawn unturned (the flags `0x19` lack `0x04`).
+    assert!(all(&|p| p.angle == 0.0 && p.spin == 0.0));
 }
 
 #[test]
