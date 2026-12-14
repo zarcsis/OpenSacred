@@ -914,8 +914,6 @@ pub(crate) fn near_master(
     zoom: f32,
     heights: &Heights,
 ) -> Option<Vec3> {
-    // Not followed (#5244): the original's first angle is the master's heading on the screen
-    // plus π, taken along the world's axes (`0x4EBF20`), where this is its heading in the world.
     minds::put_near(spot(master), heading, zoom)
         .find(|&to| {
             let cell = crate::paths::cell_of(to.x, to.y);
