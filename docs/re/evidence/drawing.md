@@ -128,6 +128,17 @@ The backpack's potions and torch showed flat, in their textures' colours.
 
 The claims it bears: docs/re/drawing.md, "The models' light".
 
+## The held sunglasses over two grounds
+
+**Seen** 2026-12-14 for #5234 under the driver of #448: the Seraphim's new game at bronze, 08:00 by day, zoom 1.
+- The driver's `wear 3208` put her sunglasses (`Sonnenbrille_Seraphim.grn`, their texture 7800, whose texels are of the alphas 119 to 255) into her helmet's slot; the inventory was opened, and a click on the slot took them onto the cursor.
+- Frames with the cursor at (445, 290), over the white tablecloth of the room, and at (200, 240), over its grey floor, and a third with the cursor at (600, 100), away from both places.
+- Outside the item's pixels the frames at each place differed by 0 on the mean: the world stood still.
+- The item covered 243 pixels at either place; of the 224 where the two grounds differed by more than 40 levels, 76 kept their colour at both places, and 148 differed by 3 to 54 % of the grounds' difference: 52 by 3 to 20 %, 69 by 20 to 40 %, 27 by 40 to 54 %.
+- By eye, the lenses showed lighter over the cloth than over the floor.
+
+The claims it bears: docs/re/drawing.md, "The models' light".
+
 ## The lights of the hero's figures on the choice
 
 **Seen** 2026-11-25 for #3713 under the driver of #448, a second Frida session beside it asking the device for its states, lights and material at `0x4061A4` in `cGranny::render`: every sampled draw of `0x405C90` on the choice of the hero for 14 s, the cursor first off the figures and then on the Seraphim's.

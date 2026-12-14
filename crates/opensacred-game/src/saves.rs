@@ -195,8 +195,8 @@ use crate::{arts, drops, making};
 /// version 125 the hero's level and survival counter as each region first came near (#5148); the
 /// version 126 a particle system's way at its last emission (#5206); the version 127 a burst's
 /// layer among a building's floors (#5208); the version 128 the looks' places of the frame before
-/// left out (#5248).
-pub const VERSION: u32 = 128;
+/// left out (#5248); the version 129 a meteor's look's caster (#5236).
+pub const VERSION: u32 = 129;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -669,6 +669,7 @@ impl MapEntities for Looks {
         self.vamp_casts.map_entities(mapper);
         self.soulcatchers.map_entities(mapper);
         self.fountains.map_entities(mapper);
+        self.meteors.map_entities(mapper);
         self.blows.map_entities(mapper);
         self.summonings.map_entities(mapper);
         self.lightnings.map_entities(mapper);

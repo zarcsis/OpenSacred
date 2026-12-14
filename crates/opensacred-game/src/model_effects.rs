@@ -136,7 +136,8 @@ fn read(mut commands: Commands, data: Option<Res<crate::game::Data>>) {
 /// The material of a mesh of a model drawn apart from the world, by a camera of its own whose
 /// frame takes linear light (the interface's items, the choice of the hero's figures): Bevy's own
 /// over the model's effect of the kinds 1 to 4 and the kind 1's glow, laid in sRGB values as
-/// `models::Pass::Effect` lays them in the world's frame (`standard.wesl`, #1875).
+/// `models::Pass::Effect` lays them in the world's frame (`standard.wesl`, #1875); or, an item's
+/// with no effect, its texels alone laid by their alpha ([`Making::laid`]).
 pub type ApartMaterial = ExtendedMaterial<StandardMaterial, Under>;
 
 /// The effect's texture and the glow's under an [`ApartMaterial`]'s texels, and their offsets,
@@ -163,19 +164,24 @@ pub struct Under {
     /// Whether it is a figure's, lit by the figures' two lights, else unlit or by Bevy's light as
     /// its base has it.
     figure: bool,
+    /// Whether it lays its texels alone, no effect under them, each by its alpha over what lies
+    /// behind ([`Making::laid`]), else over its effect.
+    laid: bool,
 }
 
 /// What the pipeline of an [`ApartMaterial`] depends on beyond Bevy's own material: whether it is
-/// a figure's.
+/// a figure's, and whether it lays its texels alone.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct UnderKey {
     figure: bool,
+    laid: bool,
 }
 
 impl From<&Under> for UnderKey {
     fn from(under: &Under) -> Self {
         Self {
             figure: under.figure,
+            laid: under.laid,
         }
     }
 }
@@ -261,11 +267,22 @@ impl MaterialExtension for Under {
             return Ok(());
         }
         if let Some(fragment) = descriptor.fragment.as_mut() {
-            fragment.shader_defs.push("EFFECT".into());
             fragment.shader_defs.push("LINEAR".into());
+            if key.bind_group_data.laid {
+                fragment.shader_defs.push("LAID".into());
+            } else {
+                fragment.shader_defs.push("EFFECT".into());
+            }
             if key.bind_group_data.figure {
                 fragment.shader_defs.push("FIGURE_LIGHT".into());
             }
+        }
+        // Laid, its texels of alpha 0 write their depth too, as the original's item draw writes
+        // it with no alpha test.
+        if key.bind_group_data.laid
+            && let Some(depth) = descriptor.depth_stencil.as_mut()
+        {
+            depth.depth_write_enabled = Some(true);
         }
         Ok(())
     }
@@ -312,10 +329,34 @@ impl Making<'_> {
                 glows: Vec4::X * if effect.glow.is_some() { 1.0 } else { 0.0 },
                 second: Vec4::ZERO,
                 figure,
+                laid: false,
             },
         });
         self.made.0.push((handle.id(), effect.kind));
         Some(handle)
+    }
+
+    /// A material that draws a mesh of `base` apart from the world with no effect under it, each
+    /// texel laid by its alpha over what lies behind in the frame's sRGB values, its depth written
+    /// wherever its faces lie: the original's orthographic item draw blends by the alpha
+    /// (`SRCALPHA`, `INVSRCALPHA`) and leaves the alpha test off (`0x40E9C0` at `0x40EFD9`;
+    /// docs/re/drawing.md, "The models drawn apart", #5234).
+    pub fn laid(&mut self, base: StandardMaterial) -> Handle<ApartMaterial> {
+        self.materials.add(ApartMaterial {
+            base: StandardMaterial {
+                alpha_mode: AlphaMode::Premultiplied,
+                ..base
+            },
+            extension: Under {
+                effect: Handle::default(),
+                glow: Handle::default(),
+                offsets: Vec4::ZERO,
+                glows: Vec4::ZERO,
+                second: Vec4::ZERO,
+                figure: false,
+                laid: true,
+            },
+        })
     }
 }
 

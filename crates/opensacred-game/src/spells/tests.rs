@@ -1752,7 +1752,7 @@ fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() 
         .add_message::<fight::Hit>()
         .add_message::<fight::Gift>()
         .add_message::<crate::sfx::Play>()
-        .add_systems(Update, (strike, disk, spiral, meteor));
+        .add_systems(Update, (strike, disk, spiral));
     let health = Health {
         current: 50,
         most: 50,
@@ -1779,7 +1779,8 @@ fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() 
             health,
         ))
         .id();
-    // Each caster's aura on the ground, purgatory, fire spiral and meteor, lasting 30 s.
+    // Each caster's aura on the ground, purgatory and fire spiral, lasting 30 s; a meteor heeds
+    // its caster as it lands alone (`a_meteor_falls_on_with_its_caster_gone_and_strikes_none`).
     let record = spiral_record();
     for (caster, hero_casts) in [(hero, true), (priest, false)] {
         app.world_mut().spawn((
@@ -1814,17 +1815,6 @@ fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() 
             },
             Transform::IDENTITY,
         ));
-        app.world_mut().spawn((
-            Meteor {
-                caster,
-                at: Vec3::ZERO,
-                damages: [1.0; 4],
-                level: None,
-                lands: 30.0,
-            },
-            Transform::IDENTITY,
-            Visibility::Hidden,
-        ));
         let mut commands = app.world_mut().commands();
         spiral_flames(
             &mut commands,
@@ -1844,7 +1834,6 @@ fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() 
             .map(|o| o.caster)
             .collect();
         casters.extend(world.query::<&Disk>().iter(world).map(|o| o.caster));
-        casters.extend(world.query::<&Meteor>().iter(world).map(|o| o.caster));
         casters.extend(world.query::<&Flame>().iter(world).map(|o| o.caster));
         casters.sort();
         casters
@@ -1852,10 +1841,84 @@ fn a_creatures_objects_end_at_once_with_their_caster_gone_and_the_heros_go_on() 
     let flames = usize::from(spells::SPIRAL_FLAMES);
     app.update();
     let both = casters(&mut app);
-    assert_eq!(both.iter().filter(|&&c| c == hero).count(), 3 + flames);
-    assert_eq!(both.iter().filter(|&&c| c == priest).count(), 3 + flames);
+    assert_eq!(both.iter().filter(|&&c| c == hero).count(), 2 + flames);
+    assert_eq!(both.iter().filter(|&&c| c == priest).count(), 2 + flames);
     // The priest gone from the world, its objects end in the next frame; the hero's go on.
     app.world_mut().entity_mut(priest).despawn();
     app.update();
-    assert_eq!(casters(&mut app), vec![hero; 3 + flames]);
+    assert_eq!(casters(&mut app), vec![hero; 2 + flames]);
+}
+
+/// A meteor heeds its caster as it lands alone (docs/re/effects.md, "Its landing's frames"): its
+/// caster gone while it falls, it falls on and lands striking none, where another's strikes.
+#[test]
+fn a_meteor_falls_on_with_its_caster_gone_and_strikes_none() {
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(Dice(crate::seed::dice(64)))
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_message::<crate::sfx::Play>()
+        .add_systems(Update, (meteor, collect).chain());
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let hero = app
+        .world_mut()
+        .spawn((GlobalTransform::IDENTITY, Body::standing(), health))
+        .id();
+    let priests: Vec<Entity> = (0..2)
+        .map(|_| {
+            let mut mind = ai::Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (312, 10),
+            );
+            mind.side = 2;
+            app.world_mut()
+                .spawn((
+                    GlobalTransform::from_translation(Vec3::new(500.0, 0.0, 0.0)),
+                    mind,
+                    health,
+                ))
+                .id()
+        })
+        .collect();
+    for &caster in &priests {
+        app.world_mut().spawn((
+            Meteor {
+                caster,
+                at: Vec3::ZERO,
+                damages: [1.0; 4],
+                level: None,
+                lands: 0.25,
+            },
+            Transform::IDENTITY,
+            Visibility::Hidden,
+        ));
+    }
+    let meteors = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&Meteor>().iter(world).count()
+    };
+    // The first priest gone as both fall: its meteor falls on.
+    app.update();
+    app.world_mut().entity_mut(priests[0]).despawn();
+    app.update();
+    assert_eq!(meteors(&mut app), 2);
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    // Both land: the other priest's strikes the hero, the first's none.
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(meteors(&mut app), 0);
+    assert_eq!(app.world().resource::<Struck>().0, vec![hero]);
 }
