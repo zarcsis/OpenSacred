@@ -97,3 +97,14 @@ The claims it bears: docs/re/menus.md, "The choice of the hero"; docs/re/underwo
 - The frames of the mode 0 (before and after the Import), the mode 1 (the Dark Elf chosen), the mode 7 (the Dwarf chosen) and the mode 5 (the menu over a game's Export, no pedestal chosen) each showed the rule across the panel over Back and Start Game, from the column 300 to 723, on the rows 683 to some 699.
 
 The claims it bears: docs/re/menus.md, "The choice's controls".
+
+## The choice's screen whole from its first frame
+
+**Seen** 2026-12-13 for #5119 under the driver (docs/03 §3.8), the original at its main menu at 30 frames a second.
+
+- The game's log, read from its start, told the choice of the hero (`cUI_Character`) made twice and its figures' heroes loaded at 5.07 s, as the program started and before the main menu showed.
+- A script of the driver's calls pressed the left button at 512,287, the Ancaria campaign's entry, then asked for eight frames in a row.
+- The log told the click handled at 61.762 s; the first frame asked for, the frame 1697, was taken at 61.876 s, 0.11 s later, and the others every 11 or 12 frames up to the frame 1779.
+- Each of the eight frames showed the choice whole: its picture, the eight figures on their pedestals and the panel with its controls; none showed the main menu or a part of the choice missing.
+
+The claims it bears: docs/re/menus.md, "The choice of the hero".

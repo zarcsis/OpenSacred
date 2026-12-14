@@ -518,6 +518,13 @@ impl CastSight {
         Some((style, half * swell, [r, g, b, 1.0]))
     }
 
+    /// Whether it is placed once, at its bone as it starts, and stays there, the style 22's (its
+    /// system's flag `0x40`, `0x5A9CAF`–`0x5A9D5C`), where the others stand at their bones at every
+    /// frame (`0x200`).
+    pub fn placed_once(&self) -> bool {
+        self.style == 22
+    }
+
     /// The style 22's two twirls on the ground while it shows ([`CAST_TWIRLS`]): their half sides
     /// times `1 − f²`, `f` its clock's share of its times, and their turns by its clock.
     pub fn twirls(&self) -> Option<[(f32, f32); 2]> {

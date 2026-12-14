@@ -388,6 +388,7 @@ A quarter of the cells is visited, and one in 11 of those takes a creature, so t
 A sector does not keep its crabs and fish as it leaves: they lack the fills' mark `+0x2B8` bit `0x80`, which only `FillSector`'s creature maker sets (`0x4811B7`, the one `or` of the bit in the code by a scan of its stores, 2026-10-26, #1107), so the next `Enter` with an empty list makes them again.
 They never leave their cells (**confirmed** 2026-10-25, #967, docs/re/ai.md, "The peaceful creatures' behaviours"): the items' loader gives the types 163 to 166 the category `0x20`, whose creatures take no behaviour and whose walks stop as they start.
 The fish 1334 (type 164) at 3182,2526 stood on its cell over two minutes with the Seraphim on the next cell, its AI between the states 0 and 2.
+A save keeps the crabs and fish of the sectors about the hero, and a load gives them back on their cells and makes none anew (docs/re/saves.md, "The waters' fish"); those of a sector that left the 3 × 3 were destroyed with its exit and are in no save.
 
 ### A type without a record
 

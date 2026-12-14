@@ -11,7 +11,9 @@ Implemented in `opensacred-data` (`tables`), `opensacred-formats` (`bin_tables`)
 - The boat 1879 (`0x757`) is taken for a mount by the same code wherever a horse is: the click, the art's event, the death's throw-off and the control; the cell test `0x4EBCA0` lets it onto the water's cells of the nibble 2 (the natures `0x90` and `0xA0`).
 - `+0x570` is the horse link, both ways: on a hero or a horse trader the id of its horse, on a horse the id of its owner (the getter `0x55C630`, the creature's query `0x46`).
   Its setter `0x55C640(id, notify)`, on the new owner:
-  - a horse that `this` linked before, another than `id`, is let go first: its own link cleared, its `+0x14` bit `0x10000000` set, and, where `this` holds an item in its slot 0, the old horse throws down the item of its own slot 0 (`0x4E9900(0)`; **hypothesis**: the test of the new owner's slot rather than the horse's is a defect);
+  - a horse that `this` linked before, another than `id`, is let go first: its own link cleared, its `+0x14` bit `0x10000000` set, and, where `this` holds an item in its own slot 0 (`+0x1A4`, read at `0x55C6C0`), the old horse throws down the item of its slot 0 (`0x4E9900(0)` at `0x55C6D6`);
+    so a helmeted hero throws the bridle on the ground beside the old horse, and so do the Seraphim, the Battle Mage, the Vampiress by day and the Dwarf always, their slot 0 never bare (docs/re/equipment.md, "Worn items and the classes' defaults"), while a bareheaded Gladiator, Wood Elf, Dark Elf or Daemon leaves it on the old horse;
+    **seen** (docs/re/evidence/horses.md, "A second horse taken bareheaded and helmeted"); that the test of the owner's slot rather than the horse's is a defect is a **hypothesis**;
   - with `id` 0 it clears `this +0x570` alone, so the horse keeps naming its former owner unless the release above runs;
   - with a class-4 `id` it links both ways, and with another changes nothing;
   - a new owner of an id below 17, a player, takes from the horse its `+0x14` bits `0x10000000` and `0x80000000`;
@@ -285,9 +287,16 @@ Read 2026-11-08 for #2288 in the code (**confirmed** where not marked), and seen
   - A stable's horse holds its gear in its slot 1 (`EquipNPC`, `0x54ACC0`), which the restock copies and which none of these reads, so a horse bought or mounted from a stable comes with its slot 0 empty.
   - **Seen** 2026-11-09 under the driver of #448: a Seraphim on a 551 made at the start, with a bridle 3197 made at her level picked up; used from the backpack, her physical resistance rose from 1.86 to 9.86 and her poison one from 1.44 to 3.44 (before their multipliers); the button's right click put the bridle back into its cell and the values back.
 - The call (`0x530D68`): a living horse of an id above 16, the hero on the ground (`+0x24` 0) and outside the places of `0x63D260` (**hypothesis**: the dungeons); where the horse was updated within the last two ticks, lies within 1,200 and a way leads to the hero (`0x4F7710`), it walks to the hero's place plus `R(0, 50)` along each axis; else it is put beside him (`0x4EBF20`); then the sound (9, `0x25`) and the hero goes to mount it.
+  The call finds the horse by its id in the object manager (`0x5FE000`), wherever it stands and whether its sector runs or not.
+  `0x4EBF20` puts it on the first cell that `0x4EBCA0` allows on a ring of 1,024 about the hero, from the angle behind his heading on in steps of 0.1 radian, by `sdk_ENGINE_TP`, which puts it back on the timer (`0x640640`) and into its sector's list; where a way leads to the hero it then walks to him.
+  **Seen**: a horse left some 2,250 cells off came to stand 19 cells from the hero, who ran to it and mounted it; after a save made with the horse so far and its load from the main menu, the call brought it again (docs/re/evidence/horses.md, "A horse left 2,250 cells away, saved, loaded and called").
 - Nothing makes an owned horse follow its owner; the first AI update passes over every class-4 creature (docs/re/ai.md), so a horse stands where it was left (**hypothesis**: by the absence of a reader).
+  **Seen**: after a save made with the hero some 1,130 cells away and its load from the main menu, the horse stood 11 cells from where it had last been seen walking (docs/re/evidence/horses.md, "A horse left 2,250 cells away, saved, loaded and called").
 - An owned horse left within 500 of its owner is ordered off at every tick while the owner fights or the local hero's nearest hostile stands within 300 of that hero, and at each blow on its owner on foot within 350 of it, and never moves: the melee state undoes the order at its next tick, a defect of the original (docs/re/ai.md, "Foes among the creatures"; read 2026-11-24 for #3591, **confirmed** by code and **seen**).
-- A horse is unregistered from its sector beyond 6,900 from the local hero as any NPC (`0x537943`–`0x537AB7`), but one ridden by a player.
+- A horse is unregistered from its sector beyond 6,900 from the local hero as any NPC (`0x537943`–`0x537AB7`), but one ridden by a player: the exemption tests the rider's slot `+0x1EC` (an id from 1 to 16) and a follower's master `+0x251`, not the owner's link, so that an owned horse left alone is not exempt.
+  The test runs in the creature's own update, where its sector lies outside the 3 × 3 about the hero (its record's `+0x30` without `0x800`, `0x634840`): it takes the creature out of its cell (`0x5FC8B0`), off the timer (`0x640620`, at `0x537A64`) and logs its sector; the creature stays in the object manager and its sector's list.
+  A sector that leaves the 3 × 3 takes its creatures off the timer itself (`0x6262A0`, `0x5FE930(sector, 0)`), so that a horse left behind as the hero walks or is teleported away is not updated and never reaches the test, and its sector's return puts it back (`0x5FE930(sector, 1)`); only a creature still updated outside the 3 × 3 is unregistered so.
+  **Seen**: a probe of the unregistering (`0x537A62`) was never reached while a horse stood some 2,250 and later 1,130 cells from the hero, through two saves, two loads from the main menu and two calls (docs/re/evidence/horses.md, "A horse left 2,250 cells away, saved, loaded and called").
 - The idle action (`0x544890`) of a creature whose `+0x1EC` names a player not in the saddle empties slot 18 on both and clears their bits (**hypothesis**: only a horse reaches it).
 
 ## Health, harm and death
@@ -373,6 +382,6 @@ Read 2026-11-08 for #2288 in the code (**confirmed** where not marked), and seen
 - The engine event of kind 1's handler, and whether the camera follows the controlled horse.
 - What else `0x52D7A0` and `0x52D610` do beyond their tests and bits ("Getting off and being thrown off").
 - The word `+0x94` and the table `0xAAD29C` that refuse a horse; `+0x263` and `+0x13C` 1234.
-- Where a horse stands after a load, and what becomes of an unregistered one.
+- A horse unregistered by its own update beyond 6,900 (`0x537A62`), which no run has reached ("The horse's button, the call and the horse left alone").
 - A guard's choice of a ridden horse for its nearest foe, not seen ("Health, harm and death", "What strikes a ridden horse"); how much of its rider's experience a horse takes.
 - The horse models' own slots and the rider models' slots 165 to 169 and 193 to 234, on the files.

@@ -21,3 +21,13 @@ Traced: the statistics' tick (`0x424A60`, the statistics `0xAA5598`) with their 
   Its first tick read the bits 0, the time played 0 hours, 46 minutes and 37 ms, and the survival counter 2,000 ms.
 
 The claims it bears: docs/re/saves.md, "The hero's quest bits"; docs/re/underworld.md, "What the hero's file carries".
+
+## The pond's fish through a save and a load
+
+**Seen** 2026-12-13 for #5104 under the driver (docs/03 §3.8), in a Gladiator's new game of the Ancaria campaign on bronze.
+
+- The hero teleported to the cell 3191,2519, beside a pond; the driver's `creatures` listed the fish about him: the 164 of the id 1360 at 3216,2538, the 164 of 1361 at 3227,2548 and the 165 of 1362 at 3221,2552.
+- The driver's save through the menu, then the main menu, then the save's load from it.
+- After the load `creatures` listed the same three: the ids 1360, 1361 and 1362, of the same types, on the same cells.
+
+The claims it bears: docs/re/saves.md, "The waters' fish".

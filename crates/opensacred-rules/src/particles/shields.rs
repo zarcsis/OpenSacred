@@ -213,6 +213,13 @@ impl ShieldWall {
         self.stage == 2 && self.build <= 0.0
     }
 
+    /// How long a wall of `seconds` lives from its start: built over a second, held to its
+    /// seconds, then unbuilt over a second.
+    pub fn life(seconds: f32) -> f32 {
+        let build = f32::from(SHIELD_COLUMNS) / SHIELD_WALL_BUILD;
+        seconds.max(build) + build
+    }
+
     /// How many of its columns stand, from the front.
     pub fn columns(&self) -> u8 {
         #[expect(
