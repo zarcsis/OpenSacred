@@ -3,8 +3,9 @@
 //! (`npcs::Piece`), each following its bones while the model is there:
 //!
 //! - a weapon in hand whose model has the bone `weapon_gl01` glows there (`0x5CDD82`, #3888):
-//!   sparks of `PARTICLE_GLOW01`, white turning to its bonuses' style's colour, and a pulsing
-//!   flare (`opensacred_rules::weapon_effects::{bonus_style, WeaponGlow}`);
+//!   sparks of `PARTICLE_GLOW01` left in the world where they are born, white turning to its
+//!   bonuses' style's colour, and a pulsing flare
+//!   (`opensacred_rules::weapon_effects::{bonus_style, WeaponGlow}`);
 //! - the whip 3073 trails fifty blue glows from its bone `weapon_fx01` (`MagicWhip`);
 //! - the wings 4010 and 4092 trail a ribbon of small blue glows in a faint haze from each streak
 //!   bone `fx_streak01` on, drawn out along the bone (`MagicStreak`);
@@ -369,16 +370,19 @@ fn run(
         };
         match &mut look.kind {
             Kind::Glow { at: bone, glow } => {
-                // A load's first frame runs it on first (#3805).
-                for (dt, _) in preroll.steps(dt) {
-                    glow.update(dt, &mut dice.0);
-                }
-                if let Some(point) = at(*bone) {
+                // Its sparks born at the bone in the world and left there.
+                if let Some(point) = places.get(*bone).ok().map(|b| models(b.translation())) {
+                    // A load's first frame runs it on first (#3805).
+                    for (dt, _) in preroll.steps(dt) {
+                        glow.update(dt, point, &mut dice.0);
+                    }
+                    let root = models(origin);
                     let ramp = WeaponGlow::ramp(glow.style);
                     for spark in &glow.system.particles {
-                        let place = std::array::from_fn(|i| point[i] + spark.place[i]);
+                        let place = std::array::from_fn(|i| spark.place[i] - root[i]);
                         facing(&mut glows, place, spark.size, [ramp.at(spark.life); 4]);
                     }
+                    let point: [f32; 3] = std::array::from_fn(|i| point[i] - root[i]);
                     flare.push_facing(world(point), glow.flare() * s, [[1.0; 4]; 4]);
                 }
             }
