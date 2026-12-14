@@ -34,7 +34,9 @@ pub(crate) enum Morphed {
     /// At once: the level's setter with the level 1 (`0x586C00`, `0x564D60(1, 0, 0)`), as a
     /// `CreateNPC`'s level tag of 1 makes it, its health whole.
     Reset,
-    /// At once, a `SetNPCState` of the same run giving it a level after: that level.
+    /// At once, a `SetNPCState` of the same run giving it a level after: made at the level 1 as
+    /// [`Morphed::Reset`], its items with it, then given that level, its items as they are
+    /// ([`morphed_placements`]).
     Stated,
     /// At its turn in its queue (the step `0x59F266`): its level and health kept.
     Kept,
@@ -172,15 +174,44 @@ pub(super) fn script_attacks(records: &[Record]) -> Vec<ScriptAttack> {
 #[derive(Resource, Default)]
 pub(crate) struct Morphs(pub(super) Vec<Morph>);
 
+/// The placements of a creature that `morphed` turns, from its placement `placement` remade of
+/// the new type: the one kept for it, its `SetNPCState`s of the run applied, and the one it is
+/// made of now; and the level tag that those `SetNPCState`s give it once made
+/// ([`state_level`]). Of [`Morphed::Stated`], the creature is made at the `Morph`'s level 1 and
+/// rank, so that the items that an `EquipNPC` between them gives are made at that level, and the
+/// `SetNPCState`'s level comes after with its items as they are (`0x586C00`, then `0x5D5080` at
+/// the creature's level `+0x3FE`, then `0x461540`; docs/re/motions.md, "Who strikes with the slot
+/// 79's clip as a stand-in", Anducar's demon).
+pub(super) fn morphed_placements(
+    morphed: &Morph,
+    mut placement: Placement,
+    dialogues: &[String],
+) -> (Placement, Placement, Option<u32>) {
+    if morphed.level != Morphed::Kept {
+        placement.tag = 1;
+    }
+    let (tag, rank) = (placement.tag, placement.rank);
+    for ops in &morphed.stated {
+        State::of(ops, dialogues).apply(&mut placement);
+    }
+    let mut made = placement.clone();
+    let stated = (morphed.level == Morphed::Stated).then(|| {
+        made.tag = tag;
+        made.rank = rank;
+        placement.tag
+    });
+    (placement, made, stated)
+}
+
 /// Carries out the scripts' `Morph`s (`0x464170`, #1829): each creature of the name in the world
 /// is made again of the new type where it stands, on its floor, with its placement's side (a
 /// `SetNPCState` of the same run already in it), its group, its dialogue, its death's functions
 /// and its hire, a follower hired again by its master (#2839), its sector's still and its
-/// placement changed with
-/// it, as a `RegionChange` makes one (#1064); at once at the level that the level's setter gives
-/// the level 1 (or the level that a `SetNPCState` after it gives), its health whole; at its turn
-/// in its queue at its level and its share of health. The original keeps the same object, its
-/// type and model swapped; the creature made again keeps what the game keeps of one
+/// placement changed with it, as a `RegionChange` makes one (#1064); at once at the level that
+/// the level's setter gives the level 1, its health whole, a `SetNPCState` after it giving it its
+/// level then ([`morphed_placements`]); at its turn in its queue at its level and its share of
+/// health. The original keeps the same object, its type and model swapped; the creature made
+/// again keeps what the game keeps of one
 /// (docs/decisions/netscript.md, "Morph made again"), and what a run ordered the creature before
 /// it, its scripts' cast and its queue's steps (#3704). The hero never changes.
 #[expect(
@@ -263,12 +294,8 @@ pub(super) fn morph(
                     }
                 };
             placement.creature.0 = morphed.creature;
-            if morphed.level == Morphed::Reset {
-                placement.tag = 1;
-            }
-            for ops in &morphed.stated {
-                State::of(ops, &npcs.dialogues).apply(&mut placement);
-            }
+            let (placement, made_of, stated) =
+                morphed_placements(&morphed, placement, &npcs.dialogues);
             let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
             let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
                 continue;
@@ -278,7 +305,7 @@ pub(super) fn morph(
             {
                 *kept = placement.clone();
             }
-            let mut there = placement.clone();
+            let mut there = made_of;
             there.cell = (x, y);
             there.layer = heights
                 .floor(way.level)
@@ -320,6 +347,12 @@ pub(super) fn morph(
                 commands
                     .entity(made)
                     .insert(health_kept(*health, &there, &npcs.fight));
+            }
+            // Its `SetNPCState`'s level after its making, its items as they are.
+            if let Some(tag) = stated {
+                commands.queue(move |world: &mut bevy::prelude::World| {
+                    state_level(world, made, tag);
+                });
             }
             if let Some(hired) = hired {
                 commands.entity(made).insert(*hired);
@@ -363,5 +396,47 @@ pub(super) fn morph(
             streamer.disown(entity);
             streamer.adopt(&mut commands, sector, made);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use opensacred_data::netscript::Operand;
+
+    use super::*;
+
+    #[test]
+    fn a_morph_makes_its_creature_at_the_level_1_and_a_stated_level_comes_after_its_items() {
+        // docs/re/motions.md, Anducar's demon (#5114): the `Morph` sets the level 1, the
+        // `EquipNPC` after it makes the weapon at that level, and the `SetNPCState` of 1000 makes
+        // the creature a boss after; with no level stated it is made at the level 1 alone.
+        let op = |tag, value| Operand { tag, value };
+        let boss = vec![
+            op(0x01, Value::Str("res:17810".into())),
+            op(LEVEL, Value::I32(1000)),
+        ];
+        let placement = Placement {
+            tag: 30,
+            rank: fight::Rank::Champion,
+            ..Placement::default()
+        };
+        let morph = |level, stated: Vec<Vec<Operand>>| Morph {
+            name: "res:17810".into(),
+            creature: 183,
+            level,
+            stated,
+        };
+        let (kept, made, stated) =
+            morphed_placements(&morph(Morphed::Stated, vec![boss]), placement.clone(), &[]);
+        assert_eq!((kept.tag, kept.rank), (1000, fight::Rank::Boss));
+        assert_eq!((made.tag, made.rank), (1, fight::Rank::Champion));
+        assert_eq!(stated, Some(1000));
+        let (kept, made, stated) =
+            morphed_placements(&morph(Morphed::Reset, Vec::new()), placement.clone(), &[]);
+        assert_eq!((kept.tag, made.tag, stated), (1, 1, None));
+        // At its turn in its queue: its tag as it was, its level kept.
+        let (kept, made, stated) =
+            morphed_placements(&morph(Morphed::Kept, Vec::new()), placement, &[]);
+        assert_eq!((kept.tag, made.tag, stated), (30, 30, None));
     }
 }
