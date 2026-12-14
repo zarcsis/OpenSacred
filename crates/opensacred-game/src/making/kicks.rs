@@ -420,7 +420,17 @@ pub(super) fn throw(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     playing.act();
 }
 
-/// A kick: one strike at its point, which may knock its target back (#650).
+/// Whether a kick at its point bursts its sparks and whether it strikes and may knock its target
+/// back, the target being a creature of `health` that lives or not, or one that dies or lies dead
+/// (`dying`): its sparks at any creature, its strike and knock at one living, as a body's entry
+/// drops the strike (`0x507A6A` to `0x507D6F`, `0x548F60`; docs/re/arts.md, "The kicks").
+pub(super) fn kicked(health: Option<&Health>, dying: bool) -> (bool, bool) {
+    let lives = health.is_some_and(|health| health.current > 0);
+    (health.is_some() || dying, lives)
+}
+
+/// A kick: one strike at its point, which may knock its target back (#650), its sparks at its
+/// target living or dead ([`kicked`]).
 pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     let end = parts.end();
     let hit = parts.hit();
@@ -429,6 +439,7 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         commands,
         dice,
         creatures,
+        dying,
         hits,
         ranks,
         sparks,
@@ -451,15 +462,20 @@ pub(super) fn kick(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     // strike nothing, their regeneration not started (#3121).
     if playing.struck == 0 && playing.points.first().is_some_and(|&at| due(at, done)) {
         playing.struck = 1;
-        if let Ok((_, _, mind, health)) = creatures.get(playing.target)
-            && health.current > 0
-        {
-            hits.write(hit(playing.target, playing));
+        let living = creatures.get(playing.target).ok();
+        let (bursts, strikes) = kicked(
+            living.map(|(.., health)| health),
+            dying.contains(playing.target),
+        );
+        if bursts {
             sparks.write(Spark {
                 art: making.art,
                 by: hero,
                 on: playing.target,
             });
+        }
+        if let Some((_, _, mind, _)) = living.filter(|_| strikes) {
+            hits.write(hit(playing.target, playing));
             let knocks = knocks_back(
                 &mut dice.0,
                 playing.level,

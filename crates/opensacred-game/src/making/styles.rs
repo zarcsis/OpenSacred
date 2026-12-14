@@ -117,6 +117,8 @@ pub(super) struct Around<'w, 's> {
         ),
         (Without<Dies>, Without<Body>),
     >,
+    /// The creatures that die or lie dead, whom a kick's sparks still reach.
+    pub(super) dying: Query<'w, 's, (), With<Dies>>,
     /// The models' children, through which their bones are found.
     pub(super) children: Query<'w, 's, &'static Children>,
     /// The bones by their names and places.
