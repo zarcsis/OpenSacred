@@ -295,10 +295,6 @@ fn trail_quads(meteor: &Meteor) -> Quads {
 /// world ([`fight::caster_here`]), as the original's first gathering of its targets ends its
 /// system, the first that heeds its caster (`0x5AB508`; docs/re/effects.md, "Its landing's
 /// frames").
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system takes its queries and resources grouped"
-)]
 fn run(
     mut commands: Commands,
     time: Res<Time>,
