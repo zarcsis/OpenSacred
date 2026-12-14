@@ -3774,7 +3774,7 @@ fn turned_aside(
         .into_iter()
         .find(|effect| effect.id == opensacred_rules::spells::TURNS_SPELLS)?;
     let chance = opensacred_rules::arrows::deflection_chance(turns.level, turns.art, level);
-    let roll = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_767.0;
+    let roll = dice.0.unit();
     (roll <= chance).then(|| {
         debug!(
             "fight: {target} turns aside the spell of {caster} by its effect of {} ({:.0} %)",

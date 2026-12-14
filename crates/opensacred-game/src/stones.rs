@@ -132,7 +132,7 @@ fn make(
             continue;
         };
         // `rand()` / 32767 of a whole turn.
-        let roll = f32::from(u16::try_from(dice.0.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let roll = dice.0.unit();
         let turn = roll * std::f32::consts::TAU;
         let mut made = commands.entity(entity);
         made.remove::<Unmade>().insert((

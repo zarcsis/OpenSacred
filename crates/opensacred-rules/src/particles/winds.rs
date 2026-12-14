@@ -56,15 +56,14 @@ impl Twister {
     /// their radii 30 to 35, their shares the cube of a roll of 0 to 1, their speeds 0.3 to 4
     /// radians a second.
     pub fn new(seconds: f32, dice: &mut impl Dice) -> Self {
-        let roll = |dice: &mut _| (signed(dice) + 1.0) * 0.5;
         let tau = std::f32::consts::TAU;
         let puffs = (0..TWISTER_PUFFS)
             .map(|_| {
-                let angle = roll(dice) * tau;
-                let radius = roll(dice) * 5.0 + 30.0;
-                let share = roll(dice).powi(3);
-                let spin = roll(dice) * 3.7 + 0.3;
-                let turn = roll(dice) * tau;
+                let angle = dice.unit() * tau;
+                let radius = dice.unit() * 5.0 + 30.0;
+                let share = dice.unit().powi(3);
+                let spin = dice.unit() * 3.7 + 0.3;
+                let turn = dice.unit() * tau;
                 Puff {
                     angle,
                     radius,

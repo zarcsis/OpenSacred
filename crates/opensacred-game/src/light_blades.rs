@@ -195,9 +195,8 @@ fn run(
             );
         }
         let (least, more) = particles::BLADES_SPARK_HALF;
-        // The spark's half side rolled at each draw (`rand()` / 32767 · 10 + 15).
-        #[expect(clippy::cast_precision_loss, reason = "a roll below 32768")]
-        let roll = shown.dice.below(32_768) as f32 / 32_767.0;
+        // The spark's half side rolled at each draw, its least and up to its more.
+        let roll = shown.dice.unit();
         let spark = (least + more * roll) * s;
         let mut sparks = Quads::default();
         for at_top in shown.blades.sparks(shown.radius) {

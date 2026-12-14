@@ -75,14 +75,14 @@ impl TeleportSight {
     pub fn new<D: Dice>(rate: f32, dice: &mut D) -> Self {
         let sparks = (0..TELEPORT_COUNT)
             .map(|_| {
-                let bob = ROLLED_TURN * share(dice);
-                let speed = 2.5 * share(dice) + 0.5;
+                let bob = ROLLED_TURN * dice.unit();
+                let speed = 2.5 * dice.unit() + 0.5;
                 let rate = if dice.below(2) == 1 { speed } else { -speed };
                 TeleportSpark {
                     angle: 0.0,
                     rate,
                     bob,
-                    turn: ROLLED_TURN * share(dice),
+                    turn: ROLLED_TURN * dice.unit(),
                     loose: None,
                 }
             })
@@ -188,7 +188,7 @@ impl TeleportSight {
                     if dice.below(5001) == 0 {
                         let at = self.ringed(&spark);
                         let length = at.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
-                        let speed = 10.0 * (share(dice) + 1.0);
+                        let speed = 10.0 * (dice.unit() + 1.0);
                         spark.loose =
                             Some((at, at.map(|v| v / length * speed), TELEPORT_SPARK - d));
                     }
@@ -206,7 +206,7 @@ impl TeleportSight {
                     let mut spark = spark;
                     spark.loose = if life <= 0.0 {
                         spark.angle = 0.0;
-                        spark.turn = ROLLED_TURN * share(dice);
+                        spark.turn = ROLLED_TURN * dice.unit();
                         None
                     } else {
                         Some((at, velocity, life))

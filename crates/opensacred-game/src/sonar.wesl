@@ -1,7 +1,7 @@
 // A sonar's ring (`low_health::Sonar`), the red alarm's about the hero's portrait (`0x6D70F0`,
 // `0x75FC70`) and the compass's of a marker set anew (`compass`): the texture's top row laid
 // across the ring, its left at the outer edge and its right at the inner, tinted and blended by
-// its alpha. The original's ring is 90 straight pieces of 4°.
+// its alpha, drawn round (docs/decisions/interface.md, "Sonar rings drawn round").
 
 import bevy_ui_render::ui_vertex_output::UiVertexOutput;
 

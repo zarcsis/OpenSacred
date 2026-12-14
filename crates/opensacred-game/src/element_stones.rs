@@ -280,7 +280,7 @@ fn run(
                     .with_scale(Vec3::splat(ELEMENT_STONE_SCALE * s));
         }
         // `rand()` over 32,767 (`0x849B40`, `0x890718`).
-        let r = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_767.0;
+        let r = dice.0.unit();
         let [foot, large, small] = ElementStone::colours(stone.0);
         // The signs, each tangent to the circle about the stone, the texture's top up and its
         // `u` from the circle's turning side.

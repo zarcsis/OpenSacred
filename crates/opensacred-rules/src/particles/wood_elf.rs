@@ -584,10 +584,7 @@ pub struct MultiShot {
 
 /// `count` axes at random, each three `rand()` of −1 to 1 made unit.
 fn comet_axes(count: u32, dice: &mut impl Dice) -> Vec<[f32; 3]> {
-    let mut unit = || {
-        let roll = f32::from(u16::try_from(dice.below(32_768)).unwrap_or(0));
-        roll / 32_767.0 * 2.0 - 1.0
-    };
+    let mut unit = || dice.signed();
     (0..count)
         .map(|_| {
             let axis = [unit(), unit(), unit()];

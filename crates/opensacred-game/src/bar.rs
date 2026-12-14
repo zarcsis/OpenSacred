@@ -85,8 +85,8 @@ pub(crate) const BUTTONS: [(u32, Vec2); 5] = [
 /// docs/re/interface.md, "Elements", #2925): of its two halves' kinds of damage
 /// (`opensacred_rules::fight::{damage_shares, set_shares}`), from the slot's corner and 4 along,
 /// 57 down, an icon for each kind of a share, white at that share's alpha, each next 4 pixels
-/// less than its width along, as the original lays them while `TASKBAR_ICONS` is 1, as the
-/// installation's is.
+/// less than its width along, as the original lays them while `TASKBAR_ICONS` is not 0, always
+/// (docs/decisions/interface.md, "Damage icons always shown").
 fn damage_icons(
     images: Res<UiImages>,
     (shown, sets): (Res<Shown>, Option<Res<crate::sets::WeaponSets>>),

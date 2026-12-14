@@ -339,15 +339,15 @@ impl HealingSight {
         let mut system = System::new(HEALING_COUNT);
         system.particles = (0..HEALING_COUNT)
             .map(|_| {
-                let at = std::f32::consts::TAU * share(dice);
-                let buoyancy = -(80.0 * share(dice) + 10.0);
+                let at = std::f32::consts::TAU * dice.unit();
+                let buoyancy = -(80.0 * dice.unit() + 10.0);
                 Particle {
                     place: [HEALING_RING * at.cos(), HEALING_RING * at.sin(), 0.0],
                     velocity: [0.0, 0.0, 2.0],
                     buoyancy,
                     size: 20.0,
                     life: 255.0,
-                    angle: std::f32::consts::TAU * share(dice),
+                    angle: std::f32::consts::TAU * dice.unit(),
                     spin: 0.0,
                     layer: 0,
                     frame: 0,
@@ -457,10 +457,10 @@ impl BurningLight {
         if self.clock >= self.seconds || self.timer >= 0.0 {
             return;
         }
-        self.timer = 0.01 + 0.19 * share(dice);
-        let z = 20.0 * share(dice) - 10.0;
-        let y = 2.0 * self.spread * share(dice) - self.spread;
-        let x = 2.0 * self.spread * share(dice) - self.spread;
+        self.timer = 0.01 + 0.19 * dice.unit();
+        let z = 20.0 * dice.unit() - 10.0;
+        let y = 2.0 * self.spread * dice.unit() - self.spread;
+        let x = 2.0 * self.spread * dice.unit() - self.spread;
         let block = Block {
             buoyancy: spread(30.0, 0.0),
             size: spread(4.0, 2.0),

@@ -189,9 +189,9 @@ pub fn generic_ring(variant: u8, colour: u32, dice: &mut impl Dice) -> Option<Bu
     let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
     let particles = (0..count)
         .map(|_| {
-            let theta = share(dice) * std::f32::consts::TAU;
-            let buoyancy = -(10.0 + 80.0 * share(dice));
-            let angle = share(dice) * std::f32::consts::TAU;
+            let theta = dice.unit() * std::f32::consts::TAU;
+            let buoyancy = -(10.0 + 80.0 * dice.unit());
+            let angle = dice.unit() * std::f32::consts::TAU;
             Particle {
                 place: [theta.cos() * radius, theta.sin() * radius, 0.0],
                 velocity: [0.0, 0.0, rise],
@@ -318,7 +318,7 @@ impl Beacon {
             spin: 0.0,
             bob: 0.0,
             cycle: 0.0,
-            turn: share(dice) * std::f32::consts::TAU,
+            turn: dice.unit() * std::f32::consts::TAU,
             alpha: 0.0,
         }
     }
@@ -333,7 +333,7 @@ impl Beacon {
             self.alpha = ((self.cycle * std::f32::consts::PI).sin() * 255.0).trunc() / 255.0;
         } else {
             self.cycle = 0.0;
-            self.turn = share(dice) * std::f32::consts::TAU;
+            self.turn = dice.unit() * std::f32::consts::TAU;
         }
         self.clock += dt;
     }

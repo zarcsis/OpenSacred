@@ -445,9 +445,8 @@ fn run(
                 }
                 if let Some(end) = line.and_then(at) {
                     for point in WORMS_LINE.points([0.0; 3], end) {
-                        let roll = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0));
-                        let half =
-                            WORMS_LINE.half + roll / 32_767.0 * (WORMS_LINE_MOST - WORMS_LINE.half);
+                        let roll = dice.0.unit();
+                        let half = WORMS_LINE.half + roll * (WORMS_LINE_MOST - WORMS_LINE.half);
                         facing(&mut glows, point, half, [WORMS_LINE.colour(); 4]);
                     }
                 }

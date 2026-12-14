@@ -244,7 +244,7 @@ fn make(
         let (look, turn) = match (resumed, unmade.kind) {
             (Some(crate::fx::Resumes(kept)), _) => kept.clone(),
             (None, Kind::Mark { hold, half }) => {
-                let roll = f32::from(u16::try_from(dice.0.below(32_768)).unwrap_or(0)) / 32_767.0;
+                let roll = dice.0.unit();
                 (
                     Look::Mark(Mark::new(hold), half),
                     roll * std::f32::consts::TAU,

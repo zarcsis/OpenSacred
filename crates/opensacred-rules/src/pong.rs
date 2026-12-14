@@ -113,7 +113,7 @@ impl Ball {
     /// it was: as the FX event `0xA3` makes it (`0x5A5892`–`0x5A58F2`) and as it is lost
     /// (`0x5A92B4`, `0x529720`).
     pub fn turn(&mut self, dice: &mut impl Dice) {
-        let roll = f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let roll = dice.unit();
         let (sin, cos) = (roll - 0.5).sin_cos();
         let [x, y] = self.aim;
         self.heading = [x * cos - y * sin, x * sin + y * cos];

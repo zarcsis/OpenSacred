@@ -66,7 +66,7 @@ impl Spit {
     /// A spit of the crab queen's or not (`crab`) from `start` to `end` in its frame: its arc rolled
     /// on `dice` (the FX event `0x66`, `0x5A53AA`), then its tumble (`0x77B700`).
     pub fn new(crab: bool, (start, end): ([f32; 3], [f32; 3]), dice: &mut impl Dice) -> Self {
-        let mut unit = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let mut unit = || dice.unit();
         let height = unit() * 20.0 + 60.0;
         let rate = unit() * 0.3 + 0.9;
         let spins = [unit() * 2.0 + 1.0, unit() * 2.0 + 1.0];

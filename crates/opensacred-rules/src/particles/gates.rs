@@ -73,11 +73,11 @@ impl HellgateUp {
             .iter()
             .zip(THREAD_LENGTHS)
             .map(|(&half, length)| {
-                let angle = std::f32::consts::TAU * unit(dice);
-                let radius = THREAD_FOOT * unit(dice);
-                let rates = THREAD_RATES.map(|(base, span)| base + span * unit(dice));
+                let angle = std::f32::consts::TAU * dice.unit();
+                let radius = THREAD_FOOT * dice.unit();
+                let rates = THREAD_RATES.map(|(base, span)| base + span * dice.unit());
                 let waves = [(); 2].map(|()| {
-                    [(); 10].map(|()| THREAD_WAVES.map(|(base, span)| base + span * unit(dice)))
+                    [(); 10].map(|()| THREAD_WAVES.map(|(base, span)| base + span * dice.unit()))
                 });
                 GateThread {
                     half,

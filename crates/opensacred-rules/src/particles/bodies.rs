@@ -109,7 +109,7 @@ impl BodyPart {
     /// A part whose hop's height has `rise` added (the event's `+0x28`, its creature's model
     /// height), its rolls by `dice` (`0x5A3840`'s case 9, `0x783B50`).
     pub fn new(rise: f32, dice: &mut impl Dice) -> Self {
-        let mut share = || f32::from(u16::try_from(dice.below(0x8000)).unwrap_or(0)) / 32_767.0;
+        let mut share = || dice.unit();
         let angle = share() * std::f32::consts::TAU;
         let lasts = share() - 0.8 + 1.0;
         let height = share() * 50.0 - 30.0 + rise + 50.0;
