@@ -794,10 +794,10 @@ fn load(
 /// The clips of the model `model` of a hero of type `kind` holding what is of `class`, a gun in
 /// its hand or not (`gun`): its idle, walk and run by the model's slots (`0x5467A0`), the
 /// `presets` where the slots cannot be read; its fight stance and its attacks, with the fractions
-/// of each at which they hit (`hits`); its dying clips, the slots 173 and 174; the clips of its
-/// arts' actions with their hit points (`points`, #509), by the class that the Dwarf's executor
-/// reads, a musket's kept (`opensacred_rules::arts::executors_class`, #3961); and its pick-up,
-/// the slot 172 (#1219).
+/// of each at which they hit (`hits`); its dying clips, the slots 173 and 174, and 168 on
+/// horseback; the clips of its arts' actions with their hit points (`points`, #509), by the class
+/// that the Dwarf's executor reads, a musket's kept
+/// (`opensacred_rules::arts::executors_class`, #3961); and its pick-up, the slot 172 (#1219).
 pub fn clips_of(
     assets: &Path,
     model: &str,
