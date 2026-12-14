@@ -53,6 +53,13 @@ pub fn follows(column: i32) -> bool {
     (COLUMNS.0..=COLUMNS.1).contains(&column)
 }
 
+/// Whether the hero's bat at `bat` takes the hero at `hero` for its holder: nearer it than the sum
+/// of `sizes`, the bat's type's and the hero's (`items.pak +0x14`; `0x5FF7C0` at `0x5B0B0D`).
+pub fn holds(bat: [f32; 2], hero: [f32; 2], sizes: [f32; 2]) -> bool {
+    let (x, y) = (hero[0] - bat[0], hero[1] - bat[1]);
+    x.hypot(y) < sizes[0] + sizes[1]
+}
+
 /// Which bat: the hero's, at the court's end of the higher rows, whose ball comes back toward the
 /// lower rows (its normal (1, −1) of the flight's frame), or the other, at the lower rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -236,6 +243,20 @@ mod tests {
         #[expect(clippy::cast_precision_loss, reason = "a test's cell")]
         let point = [(x as f32 + 0.5) * CELL, (y as f32 + 0.5) * CELL];
         point
+    }
+
+    #[test]
+    fn the_heros_bat_holds_a_hero_nearer_than_their_sizes_together() {
+        // docs/re/effects.md, "The scripts' Pong": the bat's 150 and a hero's 50.
+        let bat = [1000.0, 2000.0];
+        let sizes = [150.0, crate::arrows::size(0)];
+        // 190 along the rows, at its x, either way; 200 is not nearer.
+        assert!(holds(bat, [1000.0, 2190.0], sizes));
+        assert!(holds(bat, [1000.0, 1810.0], sizes));
+        assert!(!holds(bat, [1000.0, 2200.0], sizes));
+        // 150 along and 150 across, some 212 off.
+        assert!(!holds(bat, [1150.0, 1850.0], sizes));
+        assert!(holds(bat, [1100.0, 1850.0], sizes));
     }
 
     #[test]
