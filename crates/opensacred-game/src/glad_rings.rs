@@ -7,7 +7,8 @@
 //! second, orange-yellow. All added whole, untinted by the night, drawn at the bearer's place in
 //! the order (`fx::Orders::borne_by`), with a light of 200 where the bearer stood at the making
 //! (**hypothesis**, as the hits' light lies at the striker's). Set 43's boon keeps the heroic
-//! courage's rings under its wearer for as long as it holds ([`keep`]).
+//! courage's rings under its wearer for as long as it holds, their light put at him at each
+//! renewal ([`keep`]).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -39,8 +40,9 @@ pub(crate) struct Rings {
 
 /// Set 43's rings under `bearer`, the heroic courage's, for as long as he holds the set's boon
 /// (`opensacred_rules::fight::effects::KEPT` keyed by 1015): the effects' adder's case 40 makes
-/// an 842 with the boon, and its taker renews it every second until a piece comes off
-/// (`0x5835B1`, `0x5871A1`–`0x5872A0`; docs/re/sets.md, "Set 43's 1015").
+/// an 842 with the boon, and its taker renews it every second until a piece comes off, putting
+/// the 842, and so its light, at his place (`0x5835B1`, `0x5871A1`–`0x5872A0`, `0x5FCCB0`;
+/// docs/re/sets.md, "Set 43's 1015").
 pub(crate) fn keep(commands: &mut Commands, bearer: Entity) {
     commands.spawn((
         Rings {
@@ -76,6 +78,8 @@ struct Shown {
     lamp: Entity,
     meshes: [Handle<Mesh>; PARTS],
     kept: bool,
+    /// The seconds to the boon's next renewal, at which set 43's rings' lamp goes to their bearer.
+    renews: f32,
 }
 
 /// A loaded look and its lamp's place, which [`show`] takes in place of new ones.
@@ -140,6 +144,7 @@ fn show(
                 lamp,
                 meshes: parts.clone(),
                 kept: rings.kept,
+                renews: opensacred_rules::set_bonuses::KEPT_HELD,
             },
             Transform::IDENTITY,
             Visibility::default(),
@@ -162,12 +167,20 @@ fn show(
 /// Runs each rings a frame on (`0x78EA70`) and draws them at their bearer's root (`0x78ED70`):
 /// the heroic courage's squares flat and unturned in their ramp's colours, the dagger stare's
 /// rings of rays about it; they go, their lamp with them, past their seconds, with their bearer,
-/// or, set 43's, as he holds its boon no more.
+/// or, set 43's, as he holds its boon no more, whose renewals put their lamp at him ([`keep`]).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its resources and queries as arguments"
+)]
 fn run(
     mut commands: Commands,
     time: Res<Time>,
     mut rings: Query<(Entity, &mut Shown)>,
-    (places, effects): (Query<&GlobalTransform>, Query<&Effects>),
+    (places, effects, mut lamps): (
+        Query<&GlobalTransform>,
+        Query<&Effects>,
+        Query<&mut Transform, (With<daynight::Light>, Without<Shown>)>,
+    ),
     mut meshes: ResMut<Assets<Mesh>>,
     orders: Orders,
 ) {
@@ -182,6 +195,15 @@ fn run(
             commands.entity(entity).despawn();
             continue;
         };
+        if shown.kept {
+            shown.renews -= dt;
+            if shown.renews <= 0.0 {
+                shown.renews += opensacred_rules::set_bonuses::KEPT_HELD;
+                if let Ok(mut lamp) = lamps.get_mut(shown.lamp) {
+                    lamp.translation = root;
+                }
+            }
+        }
         let ground = root + Vec3::Y * crate::iso::GROUND_LIFT;
         let mut quads: [Quads; PARTS] = std::array::from_fn(|_| Quads::default());
         if let Some(colours) = shown.look.courage() {
@@ -309,5 +331,59 @@ mod tests {
         assert!(!kept_by(Some(&held(1, 1015))));
         assert!(!kept_by(Some(&held(KEPT, 1016))));
         assert!(!kept_by(None));
+    }
+
+    #[test]
+    fn set_43s_rings_lamp_goes_to_its_bearer_at_each_renewal() {
+        // docs/re/sets.md, "Set 43's 1015": the taker's renewal every second puts the 842 at the
+        // Gladiator's place (`0x5871A1`–`0x5872A0`, `0x5FCCB0`), and its light with it.
+        use crate::fx::tests::{looks_app, tick};
+        use opensacred_rules::set_bonuses::KEPT_HELD;
+        let mut app = looks_app();
+        let world = app.world_mut();
+        let mut effects = Effects::default();
+        effects.add(
+            Effect {
+                art: 1015,
+                ..Effect::new(KEPT, 0.7)
+            },
+            KEPT_HELD,
+        );
+        let made_at = Vec3::new(100.0, 0.0, 100.0);
+        let bearer = world
+            .spawn((GlobalTransform::from_translation(made_at), effects))
+            .id();
+        let lamp = world
+            .spawn((
+                Transform::from_translation(made_at),
+                daynight::Light(opensacred_rules::particles::SPARKS_LIGHT),
+            ))
+            .id();
+        let meshes: [Handle<Mesh>; PARTS] =
+            std::array::from_fn(|_| world.resource_mut::<Assets<Mesh>>().add(crate::fx::empty()));
+        world.spawn(Shown {
+            bearer,
+            look: GladRings::new(1015, KEPT_SECONDS).unwrap(),
+            lamp,
+            meshes,
+            kept: true,
+            renews: KEPT_HELD,
+        });
+        // It walks on: the lamp stays until the renewal, then lies at it.
+        let walked = Vec3::new(400.0, 0.0, 250.0);
+        world
+            .entity_mut(bearer)
+            .insert(GlobalTransform::from_translation(walked));
+        let lamp_at = |world: &World| world.get::<Transform>(lamp).unwrap().translation;
+        let frames = |world: &mut World, n: u8| {
+            for _ in 0..n {
+                tick(world, 0.1);
+                world.run_system_cached(run).unwrap();
+            }
+        };
+        frames(world, 9);
+        assert_eq!(lamp_at(world), made_at);
+        frames(world, 2);
+        assert_eq!(lamp_at(world), walked);
     }
 }
