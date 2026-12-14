@@ -1,10 +1,11 @@
 //! The lava bursts (877, `FX_LAVABURST`, #1964; docs/re/effects.md, "The lava bursts"): while a
 //! cell of deep lava is in view (`liquids`, [`Vents`]), at most once a second one of them throws a
 //! rock of lava in an arc (`opensacred_rules::particles::LavaBurst`, `GIBS01.GRN` in `C_LAVA00`,
-//! lit as the world's models are) with `LAVABURST` there, a glow at it and a trail of glows, and a
-//! small fire where it leaves and where it lands (`opensacred_rules::particles::LavaFlames`); the
-//! glows and the flames are added and untinted by the night, and the flames light it. A fire skin
-//! throws an arrow off so ([`Thrown`]; docs/re/effects.md, "The fire skin's arrow").
+//! lit as the world's models are) with a glow at it and a trail of glows, `LAVABURST` at its
+//! object under the arc, and a small fire where it leaves and where it lands
+//! (`opensacred_rules::particles::LavaFlames`); the glows and the flames are added and untinted by
+//! the night, and the flames light it. A fire skin throws an arrow off so ([`Thrown`];
+//! docs/re/effects.md, "The fire skin's arrow").
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -16,7 +17,7 @@ use crate::fx::{
 };
 use crate::game::{AppState, Data};
 use crate::npcs::Retexture;
-use crate::sfx::{Of, PlayAt, Roll};
+use crate::sfx::{Of, Play, Roll};
 use crate::spawning::Rng;
 use crate::terrain::Heights;
 use crate::{bolt_looks, daynight, iso, models, npcs};
@@ -65,12 +66,17 @@ struct Looks {
     flames: Option<Handle<Effect>>,
 }
 
-/// A burst in flight: its system in the frame of its vent, its rock and the rock's scale, and the
-/// meshes of its trail and its glow.
+/// A burst in flight: its system in the frame of its vent, its rock and the rock's scale, its
+/// object and its sound, and the meshes of its trail and its glow.
 #[derive(Component)]
 struct Burst {
     burst: LavaBurst,
     rock: Option<Entity>,
+    /// Its object, which follows the arc's place on the ground through the flights' frame
+    /// (`0x5A7140`; docs/re/effects.md, "The lava bursts") and which its sound follows.
+    object: Entity,
+    /// Whether its `LAVABURST` is yet to play, at its first frame, its object made.
+    sounds: bool,
     scale: f32,
     trail: Handle<Mesh>,
     glow: Handle<Mesh>,
@@ -177,6 +183,14 @@ fn launch(
             DespawnOnExit(AppState::InGame),
         ))
         .id();
+    // Placed in this frame already, for the sound that plays at it.
+    let object = commands
+        .spawn((
+            Transform::from_translation(point),
+            GlobalTransform::from_translation(point),
+            DespawnOnExit(AppState::InGame),
+        ))
+        .id();
     let trail = part(commands, shown, meshes, looks.trail.as_ref());
     let glow = part(commands, shown, meshes, looks.glow.as_ref());
     let rock = model.map(|model| {
@@ -194,26 +208,27 @@ fn launch(
     commands.entity(shown).insert(Burst {
         burst,
         rock,
+        object,
+        sounds: true,
         scale,
         trail,
         glow,
     });
 }
 
-/// A burst's `LAVABURST` at `point` ([`particles::LAVA_BURST_SOUND`]), at a rate's factor of 0.4
-/// to 0.6.
-fn sound(point: Vec3) -> PlayAt {
-    PlayAt {
+/// A burst's `LAVABURST` at its object `object` ([`particles::LAVA_BURST_SOUND`]), at a rate's
+/// factor of 0.4 to 0.6.
+fn sound(object: Entity) -> Play {
+    Play {
         sound: Of::Id(particles::LAVA_BURST_SOUND),
-        point,
+        at: Some(object),
         rate: (0.4, Roll::Share(0.2)),
-        factor: 1.0,
     }
 }
 
 /// Throws each arrow that a fire skin throws off ([`Thrown`]) from [`particles::THROWN_FROM`]
 /// above the ground's zero at its bearer's place to its shooter's feet, its arrow
-/// [`particles::THROWN_ARROW_SCALE`] times its size, with `LAVABURST` there (`0x561751`,
+/// [`particles::THROWN_ARROW_SCALE`] times its size, with `LAVABURST` at it (`0x561751`,
 /// `0x5A3DD7`; docs/re/effects.md, "The fire skin's arrow").
 #[expect(
     clippy::type_complexity,
@@ -223,12 +238,11 @@ fn throw(
     mut commands: Commands,
     mut thrown: MessageReader<Thrown>,
     (data, assets, npcs): (Option<Res<Data>>, Res<AssetServer>, Option<Res<npcs::Npcs>>),
-    (mut dice, mut looks, mut materials, mut meshes, mut sounds): (
+    (mut dice, mut looks, mut materials, mut meshes): (
         ResMut<Dice>,
         ResMut<Looks>,
         ResMut<Assets<Effect>>,
         ResMut<Assets<Mesh>>,
-        MessageWriter<PlayAt>,
     ),
 ) {
     for &Thrown { bearer, shooter } in thrown.read() {
@@ -247,7 +261,6 @@ fn throw(
             &looks,
             (&assets, &mut meshes),
         );
-        sounds.write(sound(point));
     }
 }
 
@@ -264,13 +277,12 @@ fn vent(
     vents: Query<&Vents>,
     cameras: Query<(&Camera, &GlobalTransform), (With<daynight::Night>, Without<iso::Untinted>)>,
     (data, assets, npcs): (Option<Res<Data>>, Res<AssetServer>, Option<Res<npcs::Npcs>>),
-    (mut cooldown, mut dice, mut looks, mut materials, mut meshes, mut sounds): (
+    (mut cooldown, mut dice, mut looks, mut materials, mut meshes): (
         ResMut<Cooldown>,
         ResMut<Dice>,
         ResMut<Looks>,
         ResMut<Assets<Effect>>,
         ResMut<Assets<Mesh>>,
-        MessageWriter<PlayAt>,
     ),
 ) {
     if cooldown.0 > 0.0 {
@@ -311,12 +323,12 @@ fn vent(
         &looks,
         (&assets, &mut meshes),
     );
-    sounds.write(sound(point));
     flames(&mut commands, point, &looks, (&mut meshes, &mut dice.0));
 }
 
 /// Flies each burst a frame on (`0x79EEE0`, `0x5A6680`'s flag 8): its rock and its glow along the
-/// arc, its trail behind; landed, a small fire on the ground there, and it goes with its trail.
+/// arc, its object under it with its sound, its trail behind; landed, a small fire on the ground
+/// there, and it goes with its trail.
 /// Its rock over a cell that may neither be walked on nor be flown over by an arrow
 /// ([`Heights::passes`], `0x636D20`), it ends at once with its trail and lays no fire
 /// (`0x5A7162`–`0x5A7174`, `+0x74`'s bit `0x1`).
@@ -325,7 +337,7 @@ fn fly(
     time: Res<Time>,
     mut bursts: Query<(Entity, &mut Burst, &Transform)>,
     mut rocks: Query<&mut Transform, Without<Burst>>,
-    (heights, orders): (Res<Heights>, crate::fx::Orders),
+    (heights, orders, mut played): (Res<Heights>, crate::fx::Orders, MessageWriter<Play>),
     (looks, mut meshes, mut dice): (Res<Looks>, ResMut<Assets<Mesh>>, ResMut<Dice>),
 ) {
     let dt = time.delta_secs().min(0.1);
@@ -336,10 +348,15 @@ fn fly(
         let Burst {
             burst,
             rock,
+            object,
+            sounds,
             scale,
             trail,
             glow,
         } = &mut *shown;
+        if std::mem::take(sounds) {
+            played.write(sound(*object));
+        }
         if burst.update(dt, &mut dice.0) {
             let landing = origin + bolt_looks::world(burst.place());
             let ground = heights
@@ -362,8 +379,13 @@ fn fly(
             if let Some(rock) = *rock {
                 commands.entity(rock).despawn();
             }
+            commands.entity(*object).despawn();
             commands.entity(entity).despawn();
             continue;
+        }
+        if let Ok(mut transform) = rocks.get_mut(*object) {
+            let [x, y, _] = burst.place();
+            transform.translation = origin + iso::flight([x, y]);
         }
         if let Some(mut transform) = rock.and_then(|rock| rocks.get_mut(rock).ok()) {
             let [a, b] = burst.turns;
@@ -507,9 +529,9 @@ mod tests {
         heights
     }
 
-    /// Flies a burst thrown from [`VENT`]'s middle with a rock over `heights` for 4 s, a tenth of
-    /// a second a frame: whether its burst and its rock are left, and how many fires it laid.
-    fn flown(heights: Heights) -> (bool, bool, usize) {
+    /// A burst thrown from [`VENT`]'s middle with a rock over `heights`, flown a tenth of a second
+    /// a frame: the app, and the burst's, its rock's and its object's entities.
+    fn thrown(heights: Heights) -> (App, [Entity; 3]) {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -521,22 +543,37 @@ mod tests {
             .init_resource::<crate::models::Anchors>()
             .init_resource::<Looks>()
             .init_resource::<Dice>()
+            .add_message::<Play>()
             .add_systems(Update, fly);
-        let rock = app.world_mut().spawn(Transform::default()).id();
         let middle = crate::paths::centre(VENT);
+        let point = Vec3::new(middle.x, 0.0, middle.y);
+        let rock = app.world_mut().spawn(Transform::default()).id();
+        let object = app
+            .world_mut()
+            .spawn(Transform::from_translation(point))
+            .id();
         let burst = app
             .world_mut()
             .spawn((
-                Transform::from_xyz(middle.x, 0.0, middle.y),
+                Transform::from_translation(point),
                 Burst {
                     burst: LavaBurst::new(&mut crate::seed::dice(1)),
                     rock: Some(rock),
+                    object,
+                    sounds: true,
                     scale: particles::METEOR_SCALE,
                     trail: Handle::default(),
                     glow: Handle::default(),
                 },
             ))
             .id();
+        (app, [burst, rock, object])
+    }
+
+    /// Flies a burst thrown from [`VENT`]'s middle with a rock over `heights` for 4 s: whether its
+    /// burst, its rock and its object are left, and how many fires it laid.
+    fn flown(heights: Heights) -> (bool, bool, bool, usize) {
+        let (mut app, [burst, rock, object]) = thrown(heights);
         for _ in 0..40 {
             app.update();
         }
@@ -545,15 +582,63 @@ mod tests {
         (
             world.get_entity(burst).is_ok(),
             world.get_entity(rock).is_ok(),
+            world.get_entity(object).is_ok(),
             fires,
         )
+    }
+
+    #[test]
+    fn a_bursts_sound_plays_at_its_object_which_follows_the_arc_on_the_ground() {
+        // docs/re/effects.md, "The lava bursts": `LAVABURST` at the object, which follows the
+        // arc's place on the ground through the flights' frame.
+        let (mut app, [burst, _, object]) = thrown(world(|_| 0x40));
+        app.update();
+        let played: Vec<_> = app
+            .world()
+            .resource::<Messages<Play>>()
+            .iter_current_update_messages()
+            .map(|play| {
+                (
+                    play.at,
+                    matches!(play.sound, Of::Id(particles::LAVA_BURST_SOUND)),
+                )
+            })
+            .collect();
+        assert_eq!(played, [(Some(object), true)]);
+        let start = app.world().get::<Transform>(object).map(|t| t.translation);
+        for _ in 0..5 {
+            app.update();
+        }
+        assert!(
+            app.world()
+                .resource::<Messages<Play>>()
+                .iter_current_update_messages()
+                .next()
+                .is_none(),
+            "it sounds once"
+        );
+        let world = app.world();
+        let (Some(shown), Some(origin), Some(at)) = (
+            world.get::<Burst>(burst),
+            world.get::<Transform>(burst),
+            world.get::<Transform>(object),
+        ) else {
+            panic!("the burst flies");
+        };
+        let [x, y, _] = shown.burst.place();
+        assert_eq!(at.translation, origin.translation + iso::flight([x, y]));
+        assert_ne!(Some(at.translation), start, "its object moves");
     }
 
     #[test]
     fn a_burst_over_ground_walked_on_or_flown_over_lands_and_lays_its_fire() {
         // The ground byte's low nibble 0 walked on, 2 flown over by an arrow.
         for ground in [0x40, 0x42] {
-            assert_eq!(flown(world(|_| ground)), (false, false, 1), "{ground:#x}");
+            assert_eq!(
+                flown(world(|_| ground)),
+                (false, false, false, 1),
+                "{ground:#x}"
+            );
         }
     }
 
@@ -566,6 +651,6 @@ mod tests {
                 0x40
             }
         });
-        assert_eq!(flown(barred), (false, false, 0));
+        assert_eq!(flown(barred), (false, false, false, 0));
     }
 }
