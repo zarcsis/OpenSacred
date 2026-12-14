@@ -938,11 +938,15 @@ fn refused(commands: &mut Commands, entity: Entity, mind: &mut Mind, cast: bool)
 }
 
 /// A creature that its blink moved (`sdk_ENGINE_TP`, [`minds::Mind::teleported`]) stops and leaves its
-/// fight, dormant, its target taken up again by its idle handler.
+/// fight, dormant, its target taken up again by its idle handler; its next step is tested
+/// ([`crate::npcs::JustPlaced`], `0x54DE34`).
 fn teleported(commands: &mut Commands, entity: Entity, mind: &mut Mind) {
     mind.teleported();
     mind.foe = None;
-    commands.entity(entity).remove::<Walk>();
+    commands
+        .entity(entity)
+        .remove::<Walk>()
+        .insert(crate::npcs::JustPlaced);
 }
 
 /// Whether the launch test refuses a creature's spell or art of the launch type `launch` made from
@@ -3606,7 +3610,9 @@ fn behave(
                         at.x,
                         at.z
                     );
-                    commands.entity(entity).insert(PutAt { at, level });
+                    commands
+                        .entity(entity)
+                        .insert((PutAt { at, level }, crate::npcs::JustPlaced));
                 }
             }
         }
