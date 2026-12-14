@@ -322,7 +322,9 @@ struct Remarks {
     timers: HashMap<u8, f64>,
     areas: HashMap<(u32, u32), u8>,
     sector: Option<(u32, u32)>,
-    cell: Option<paths::Cell>,
+    /// The hero's cell as last seen, and how many times it had been put somewhere then
+    /// (`hero::Body::placed`).
+    cell: Option<(paths::Cell, u32)>,
     /// The index of the entry whose place the hero came near (`0xAD4400`), 0 for none.
     near: usize,
     dice: Rng,
@@ -474,15 +476,16 @@ fn pacified_entry(area: u8) -> Option<u8> {
 /// area is pacified and the one before not (`0x6263B0`, the world view's centre sector, here the
 /// hero's); at a cell stepped into near the newest quests' places, the approach's, once until
 /// it is near neither (#1563); at a cell that comes onto a settlement's ground or leaves it,
-/// outside the dungeons, the settlement's (`0x593CE0`).
+/// outside the dungeons, the settlement's (`0x593CE0`); neither where it was put rather than
+/// walked, a teleport's landing being no step.
 fn land(
     mut remarks: ResMut<Remarks>,
-    heroes: Query<(&Transform, Option<&Health>), With<Body>>,
+    heroes: Query<(&Transform, &Body, Option<&Health>)>,
     (npcs, dungeons, heights): (Option<Res<Npcs>>, Option<Res<Dungeons>>, Res<Heights>),
     (scripts, seek): (Option<NonSend<scripts::Live>>, crate::compass::Seek),
     mut posts: MessageWriter<Remark>,
 ) {
-    let Ok((at, health)) = heroes.single() else {
+    let Ok((at, body, health)) = heroes.single() else {
         return;
     };
     let (x, z) = (at.translation.x, at.translation.z);
@@ -513,7 +516,12 @@ fn land(
         }
     }
     let cell = paths::cell_of(x, z);
-    let stepped = remarks.cell.replace(cell).filter(|&before| before != cell);
+    // A cell walked into from another, not one it was put on.
+    let stepped = remarks
+        .cell
+        .replace((cell, body.placed()))
+        .filter(|&(before, placed)| before != cell && placed == body.placed())
+        .map(|(before, _)| before);
     // The newest quests' places (`0x593CE0`): the main quest's, else the side quest's, within
     // 1,500 on both axes; posted while the latch holds no entry, which the log's first entry
     // leaves so.
@@ -763,7 +771,14 @@ impl Plugin for RemarksPlugin {
                     clicked
                         .in_set(crate::frame::Control)
                         .in_set(crate::frame::OnWorld),
-                    (idle, land, remark).chain().after(input).after(clicked),
+                    (idle, land, remark)
+                        .chain()
+                        .after(input)
+                        .after(clicked)
+                        // Each step as the hero takes it, before its cell's trigger runs and may
+                        // put it elsewhere (`0x593CE0` before `0x597E2C`).
+                        .after(crate::frame::Step::HeroMove)
+                        .before(scripts::Steps),
                 )
                     .in_set(Unpaused),
             );
@@ -776,6 +791,76 @@ mod tests {
     use bevy::prelude::{Messages, World};
 
     use super::*;
+
+    #[test]
+    fn a_hero_put_on_a_settlements_ground_says_nothing_and_one_who_walks_onto_it_does() {
+        // docs/re/sound.md, "The hero's comments": the step of a walk posts (`0x593CE0`), a
+        // teleport's landing tests no step.
+        use opensacred_data::world::{Cell, SIDE, Sector};
+        let cell = |flags| Cell {
+            tile: 0,
+            overlays: Vec::new(),
+            heights: [0; 4],
+            light: [255; 4],
+            heights2: [0; 4],
+            offsets: [0; 2],
+            flags,
+            ground: 0x40,
+        };
+        let at = |column: f32| {
+            Vec3::new(
+                (column + 0.5) * crate::iso::CELL,
+                0.0,
+                10.5 * crate::iso::CELL,
+            )
+        };
+        let mut world = World::new();
+        // The sector (0, 0), a settlement's ground from its column 2 on.
+        let mut heights = Heights::default();
+        heights.add(&Sector {
+            x: 0,
+            y: 0,
+            id: 0,
+            liquids: [0; 2],
+            cells: (0..SIDE * SIDE)
+                .map(|k| cell(if k % SIDE >= 2 { SETTLED } else { 0 }))
+                .collect(),
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        });
+        world.insert_resource(heights);
+        world.init_resource::<Remarks>();
+        world.init_resource::<Messages<Remark>>();
+        let hero = world
+            .spawn((Body::standing(), Transform::from_translation(at(1.0))))
+            .id();
+        let said = |world: &mut World| {
+            world.run_system_once(land).unwrap();
+            world
+                .resource_mut::<Messages<Remark>>()
+                .drain()
+                .collect::<Vec<Remark>>()
+        };
+        assert_eq!(said(&mut world), []);
+        // Put onto the settlement's ground: no step.
+        let mut place = *world.get::<Transform>(hero).unwrap();
+        world
+            .get_mut::<Body>(hero)
+            .unwrap()
+            .teleport(&mut place, at(2.0));
+        world.entity_mut(hero).insert(place);
+        assert_eq!(said(&mut world), []);
+        // Off it and onto it again by steps.
+        world
+            .entity_mut(hero)
+            .insert(Transform::from_translation(at(1.0)));
+        assert_eq!(said(&mut world), [Remark::Settlement { entering: false }]);
+        world
+            .entity_mut(hero)
+            .insert(Transform::from_translation(at(2.0)));
+        assert_eq!(said(&mut world), [Remark::Settlement { entering: true }]);
+    }
 
     #[test]
     fn a_quests_target_is_near_by_its_cells_centre() {

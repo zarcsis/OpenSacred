@@ -253,7 +253,7 @@ Read off the client with Ghidra and capstone 2026-10-25 (#1002), **confirmed** b
 - `Teleport` (46, `0x491D40`) takes the creature (`01`; `hero`, or none, the local player's hero), a heading (`03`), and a cell (`04`, `0C` or `0D`: a cell or a `DefPos` name, the cell's third number the layer, a place's fourth) or a world point (`20`).
   `sdk_ENGINE_TP` (`0x54D9D0`) puts it there; where that fails, it tries 15 cells at random within 3 cells on the layer, then 25 within 6 on the layer and the two above it; then it sets the creature's flag `0x40000000` and turns it to the heading.
   A mounted hero's branch is in "Order traps" below.
-- The hero's step onto a cell of a trigger that has functions ends its motion right after a teleport (`0x593CE0`, with the flag `0x40000000`).
+- The first step of the local hero, or of the horse he rides, after a teleport or a change of building or layer, where the step's cell's trigger has a key in the cache, is refused and the walker stopped, nothing run (`0x593CE0`, the flag `0x40000000`; docs/re/movement.md, "The first step after a placement").
 
 Read since: the quests' hook's event 5 is a base trigger's, called once for each of the hero's followers (the hero's list at `+0x39C`) with the function's quest, and it serves the dynamic quests alone ("The hook and the end" below).
 
