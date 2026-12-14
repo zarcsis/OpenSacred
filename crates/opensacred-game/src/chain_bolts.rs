@@ -8,8 +8,8 @@
 //! (`cParticleSystem_freeze_impact`, 872), blue sparks flying off and drawn back over a glow
 //! (`particles::ChainImpact`). All untinted by the night. Its first segment and its impact light
 //! the models about them too, their Direct3D point lights of (0.7, 0.7, 1.0) (`fx_lights`, #2106).
-//! A bolt that `spells` finds ending at a cell that may not be passed (`0x636A60`, #3158) is laid
-//! up to it alone, with no impact.
+//! A bolt that `spells` finds ending at a cell that may not be passed (`0x636A60`, #3158), or
+//! longer than its segments at most, is laid up to there alone, with no impact.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::ecs::system::SystemParam;
@@ -71,7 +71,7 @@ impl Ends<'_, '_> {
 }
 
 /// A bolt to make from the world point `from` to `to`: whole with its impact, or its first
-/// `kept` segments alone where one ends it at a cell (`ChainBolt::laid`).
+/// `kept` segments alone where one ends it at a cell or its line outruns them (`ChainBolt::laid`).
 #[derive(Component)]
 pub(crate) struct Unmade {
     pub(crate) from: Vec3,
