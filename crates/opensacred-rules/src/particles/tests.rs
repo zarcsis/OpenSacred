@@ -1531,7 +1531,7 @@ fn the_seraphims_charge_glows_for_three_seconds_then_sparks() {
     let dt = 0.01;
     let mut clock = 0.0_f32;
     let mut step = |charge: &mut SeraCharge, clock: &mut f32| {
-        charge.update(dt, &mut dice);
+        charge.update(dt, [10.0, 20.0, 30.0], &mut dice);
         *clock += dt;
     };
     // Its glow grows to 21 over its first 3 s, no spark nor light.
@@ -1570,6 +1570,42 @@ fn the_seraphims_charge_glows_for_three_seconds_then_sparks() {
     }
     assert!((clock - 5.15).abs() < 0.05, "{clock}");
     assert_eq!(SeraCharge::spark_colour(0.0), [0.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn the_seraphims_charges_sparks_stand_in_the_world_as_her_finger_moves() {
+    let mut dice = Rng::of(2, 7, 1);
+    let mut charge = SeraCharge::default();
+    let finger = [100.0, 50.0, 40.0];
+    let dt = 0.01;
+    for _ in 0..330 {
+        charge.update(dt, finger, &mut dice);
+    }
+    let born: Vec<[f32; 3]> = charge.sparks_at_hand().map(|(place, _)| place).collect();
+    assert!(born.len() > 20, "{}", born.len());
+    // The finger rises 20 in one run: the sparks born before stay where they stood, moved by
+    // their velocities and their pull toward the finger alone, so about 20 below it now.
+    let risen = [100.0, 50.0, 60.0];
+    charge.update(dt, risen, &mut dice);
+    let moved: Vec<[f32; 3]> = charge
+        .sparks_at_hand()
+        .map(|(place, _)| place)
+        .take(born.len())
+        .collect();
+    for (before, after) in born.iter().zip(&moved) {
+        assert!(
+            (after[2] - (before[2] - 20.0)).abs() < 1.0,
+            "{before:?} {after:?}"
+        );
+    }
+    // The sparks born in that run lie along the finger's way, between where it was and is.
+    let newest = charge
+        .sparks_at_hand()
+        .skip(born.len())
+        .map(|(place, _)| place[2]);
+    for z in newest {
+        assert!((-22.0..=2.0).contains(&z), "{z}");
+    }
 }
 
 #[test]

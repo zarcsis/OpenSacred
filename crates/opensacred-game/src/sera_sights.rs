@@ -294,7 +294,11 @@ fn run(
         let mut quads: [Quads; 2] = std::array::from_fn(|_| Quads::default());
         match &mut shown.look {
             Look::Charge(charge) => {
-                charge.update(dt, &mut dice.0);
+                charge.update(
+                    dt,
+                    crate::bolt_looks::models(transform.translation),
+                    &mut dice.0,
+                );
                 if charge.done() {
                     commands.entity(entity).despawn();
                     continue;
@@ -307,9 +311,9 @@ fn run(
                         entity,
                     ));
                 }
-                for spark in &charge.sparks.particles {
+                for (place, spark) in charge.sparks_at_hand() {
                     quads[1].push(
-                        frame(spark.place),
+                        frame(place),
                         spark.size * s,
                         0.0,
                         whole,
