@@ -7062,13 +7062,18 @@ fn the_force_of_hell_rains_sparks_along_its_blade_for_its_seconds() {
     let mut force = ForceOfHell::new(2.0);
     let blade = [[0.0, 0.0, 40.0], [0.0, 30.0, 70.0]];
     let dt = 0.01;
-    let (mut lived, mut most) = (0.0_f32, 0);
+    let (mut lived, mut most, mut after) = (0.0_f32, 0, 0);
     while !force.done() {
         force.update(dt, Some((blade, blade)), &mut dice);
         lived += dt;
         most = most.max(force.system.particles.len());
+        // Past its seconds it goes on while a spark lives, its line with it.
+        if lived > 2.0 && !force.done() {
+            after += 1;
+        }
         assert!(lived < 5.0);
     }
+    assert!((80..=86).contains(&after), "{after}");
     // About 85 alive at once (100 a second, 0.85 s each); its last gone 0.85 s after its
     // seconds.
     assert!((80..=90).contains(&most), "{most}");

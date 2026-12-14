@@ -24,7 +24,7 @@ pub const FORCE_TEXTURE: &str = "PARTICLE_GLOW01";
 /// its seconds tiny orange sparks rain from random points along the blade that the bearer holds,
 /// between its bones `weapon_fx01` and `weapon_fx02` as they swept since the frame before
 /// (`0x766200`), falling, fading over 0.85 s, riding with the bearer; past its seconds it ends
-/// with its last spark.
+/// with its last spark, its glow line along the blade drawn until then (`0x7C4000` reads no stop).
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ForceOfHell {
     pub system: System,
@@ -77,14 +77,9 @@ impl ForceOfHell {
         }
     }
 
-    /// Whether it shows its line: within its seconds.
-    pub fn lit(&self) -> bool {
-        self.system.clock < self.seconds
-    }
-
-    /// Whether it is over: its seconds passed and its last spark gone.
+    /// Whether it is over: its seconds passed and its last spark gone (`0x7C3F80`).
     pub fn done(&self) -> bool {
-        !self.lit() && self.system.particles.is_empty()
+        self.system.clock >= self.seconds && self.system.particles.is_empty()
     }
 
     /// A spark's colour at its life: the force's at the alpha of its life.
