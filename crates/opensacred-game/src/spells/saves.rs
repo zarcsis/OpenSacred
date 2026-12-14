@@ -36,6 +36,8 @@ pub enum SpellLook {
     LostSoul(crate::lost_souls::SavedLook),
     /// The Daemon's objects' and the fire skins' looks (#3777).
     DemonFire(opensacred_rules::particles::DemonFire),
+    // Its last none: a save of the version 127 or older keeps there the place before, which
+    // nothing reads.
     HellDisk(opensacred_rules::particles::HellDisk, Vec3, Option<Vec3>),
     HellScream(crate::hell_screams::SavedLook),
     Purgatory(crate::purgatories::SavedLook),
@@ -87,7 +89,7 @@ pub(super) fn look_of(world: &World, object: Entity) -> Option<SpellLook> {
         .or_else(|| crate::demon_fires::saved_look(world, object).map(SpellLook::DemonFire))
         .or_else(|| {
             crate::hell_disks::saved_look(world, object)
-                .map(|(look, place, before)| SpellLook::HellDisk(look, place, before))
+                .map(|(look, place)| SpellLook::HellDisk(look, place, None))
         })
         .or_else(|| crate::hell_screams::saved_look(world, object).map(SpellLook::HellScream))
         .or_else(|| crate::purgatories::saved_look(world, object).map(SpellLook::Purgatory))
@@ -121,8 +123,8 @@ pub(super) fn look_again(object: &mut EntityWorldMut<'_>, look: SpellLook) {
         SpellLook::DemonFire(look) => {
             object.insert(crate::fx::Resumes(look));
         }
-        SpellLook::HellDisk(look, place, before) => {
-            object.insert(crate::fx::Resumes((look, place, before)));
+        SpellLook::HellDisk(look, place, _) => {
+            object.insert(crate::fx::Resumes((look, place)));
         }
         SpellLook::HellScream(look) => crate::hell_screams::look_again(object, look),
         SpellLook::Purgatory(look) => crate::purgatories::look_again(object, look),

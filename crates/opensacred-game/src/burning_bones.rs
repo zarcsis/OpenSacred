@@ -68,15 +68,14 @@ enum Kind {
 }
 
 /// A bone that burns: its flames in the frame of its entity's place, its creature, the bone of
-/// the table of bones' names (`beams::BONES`) and its node, where the bone was a frame ago, and
-/// the mesh its flames go into.
+/// the table of bones' names (`beams::BONES`) and its node, and the mesh its flames go
+/// into.
 #[derive(Component)]
 struct Burning {
     bone: BurningBone,
     target: Entity,
     index: usize,
     joint: Option<Entity>,
-    last: Option<[f32; 3]>,
     mesh: Handle<Mesh>,
 }
 
@@ -254,7 +253,6 @@ fn make(
                 target,
                 index,
                 joint,
-                last: None,
                 mesh,
             });
         }
@@ -320,7 +318,6 @@ fn run(
             quads.in_order(orders.borne_by(fire.target), place.translation);
             quads.into_mesh(&mut mesh);
         }
-        fire.last = Some(to);
     }
 }
 
@@ -381,7 +378,6 @@ mod tests {
             target,
             index: 3,
             joint: None,
-            last: None,
             mesh: Handle::default(),
         });
         let ask = |world: &mut World, arrow: bool| {
@@ -431,7 +427,6 @@ mod tests {
             target,
             index,
             joint: None,
-            last: None,
             mesh: Handle::default(),
         };
         for (index, held) in [(3, true), (HEAD, false)] {
