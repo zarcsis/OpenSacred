@@ -1,10 +1,13 @@
 //! The burning bones (788, `FX_BURNING_BONE`, #2061; docs/re/effects.md, "The arrows'
-//! elements"): a hero's burning arrow sets the head of what it hits burning for half a second
-//! (`opensacred_rules::particles::BurningBone`), and the fire skin the head of each one it strikes
-//! (`spells`), one at a time on a creature; a burn of the effect 62 in fire (`burns`) sets about a
+//! elements"): a burning arrow sets the head of what it hits burning for half a second
+//! (`opensacred_rules::particles::BurningBone`), one arrow's at a time on a creature ([`Gates`]),
+//! and the fire skin the head of each one it strikes (`spells`); a burn of the effect 62 in fire
+//! (`burns`) sets about a
 //! third of its target's bones burning in grey flames for its seconds and half a second more
 //! (#4098; docs/re/arts.md, "The Daemon's"): flames rising from each, added whole and untinted by
 //! the night, lighting it.
+
+use std::collections::HashSet;
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -35,6 +38,17 @@ impl Default for Dice {
 #[derive(Resource, Default)]
 struct Material(Option<Option<Handle<Effect>>>);
 
+/// The creatures whose head an arrow's burn holds from the next arrows' (`0x5FA150`, its triples
+/// of the creature's id, 788 and 20 at `0xAD5C18`): taken as an arrow's burn is made, given back
+/// as a flame at the head of that creature ends, whoever's it is (`0x5FC7FE`).
+#[derive(Resource, Default)]
+struct Gates(HashSet<Entity>);
+
+/// A burning arrow's `TORCH_HIT01` at the creature whose head it sets burning, at
+/// `0.4 + (rand() % 20) / 90` of its rate (`0x5BCCF4`).
+const BURNING_ARROW_SOUND: u32 = 708;
+const BURNING_ARROW_RATE: f32 = 0.4;
+
 /// A burning to start on its target.
 #[derive(Component)]
 struct Unmade {
@@ -42,10 +56,12 @@ struct Unmade {
     kind: Kind,
 }
 
-/// What an [`Unmade`] burning starts: the head's, unless one burns on its target already
-/// (`0x5FA150`); a blaze of its seconds, on its target's bones that its roll burns; or a saved
+/// What an [`Unmade`] burning starts: an arrow's at the head, with its sound, unless an arrow's
+/// holds its target's [`Gates`] (`0x5FA150`); the fire skin's at the head, whatever burns there
+/// (`0x5AD4F0`); a blaze of its seconds, on its target's bones that its roll burns; or a saved
 /// one at its bone of the table, going on as it went.
 enum Kind {
+    Arrow,
     Head,
     Blaze(f32),
     Again(usize, BurningBone),
@@ -111,7 +127,16 @@ pub(crate) fn again(world: &mut World, looks: Vec<SavedLook>) {
     }
 }
 
-/// Sets `target`'s head burning, unless one burns there already (`0x5FA150`).
+/// Sets `target`'s head burning for a burning arrow's hit, with its sound, unless an arrow's
+/// burns there already ([`Gates`]).
+pub fn burn_by_arrow(commands: &mut Commands, target: Entity) {
+    commands.spawn(Unmade {
+        target,
+        kind: Kind::Arrow,
+    });
+}
+
+/// Sets `target`'s head burning for the fire skin's strike, whatever burns there (`0x5AD4F0`).
 pub fn burn(commands: &mut Commands, target: Entity) {
     commands.spawn(Unmade {
         target,
@@ -139,12 +164,12 @@ fn joint(
     crate::making::bone_entity(target, name, children, (bones, worn))
 }
 
-/// Starts each burning asked for at its target's place: an arrow's on a target that has none,
-/// a blaze's on each bone it burns.
+/// Starts each burning asked for at its target's place: an arrow's where its gate lets it, the
+/// fire skin's at the head, a blaze's on each bone it burns.
 fn make(
     mut commands: Commands,
     unmade: Query<(Entity, &Unmade)>,
-    burning: Query<&Burning>,
+    (mut gates, mut sounds): (ResMut<Gates>, MessageWriter<crate::sfx::Play>),
     places: Query<&GlobalTransform>,
     (children, bones, worn): (
         Query<&Children>,
@@ -165,12 +190,18 @@ fn make(
             continue;
         };
         let burns: Vec<(usize, Option<Entity>, BurningBone)> = match &unmade.kind {
-            Kind::Head => {
-                if burning.iter().any(|burning| burning.target == target) {
+            Kind::Arrow => {
+                if !gates.0.insert(target) {
                     continue;
                 }
+                sounds.write(crate::sfx::Play {
+                    sound: crate::sfx::Of::Id(BURNING_ARROW_SOUND),
+                    at: Some(target),
+                    rate: (BURNING_ARROW_RATE, crate::sfx::Roll::Twentieths),
+                });
                 vec![(HEAD, None, BurningBone::new(0.0, 0))]
             }
+            Kind::Head => vec![(HEAD, None, BurningBone::new(0.0, 0))],
             Kind::Blaze(seconds) => particles::blaze_bones(&mut dice.0)
                 .into_iter()
                 .filter_map(|index| {
@@ -231,10 +262,11 @@ fn make(
 }
 
 /// Burns each bone a frame on at its creature's bone (`0x7754B0`), its flames rising in the world;
-/// it goes with its last flame, or as its creature goes.
+/// it goes with its last flame, or as its creature goes, a flame at the head giving its creature's
+/// [`Gates`] back.
 fn run(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, mut gates): (Res<Time>, ResMut<Gates>),
     mut burning: Query<(Entity, &mut Burning, &Transform)>,
     places: Query<&GlobalTransform>,
     (children, bones, worn): (
@@ -249,7 +281,7 @@ fn run(
     let grid = particles::BURNING_BONE_GRID;
     for (entity, mut fire, place) in &mut burning {
         if places.get(fire.target).is_err() {
-            commands.entity(entity).despawn();
+            ends(&mut commands, entity, &fire, &mut gates);
             continue;
         }
         if fire.joint.is_none() {
@@ -266,7 +298,7 @@ fn run(
         let Burning { bone, mesh, .. } = &mut *fire;
         bone.update(dt, (from, to), &mut dice.0);
         if bone.done() {
-            commands.entity(entity).despawn();
+            ends(&mut commands, entity, &fire, &mut gates);
             continue;
         }
         let grey = bone.grey;
@@ -293,6 +325,15 @@ fn run(
     }
 }
 
+/// Ends `fire`, its entity `entity`: a flame at the head gives its creature's gate back
+/// (`0x5FC7FE`).
+fn ends(commands: &mut Commands, entity: Entity, fire: &Burning, gates: &mut Gates) {
+    if fire.index == HEAD {
+        gates.0.remove(&fire.target);
+    }
+    commands.entity(entity).despawn();
+}
+
 /// The burning bones.
 pub struct BurningBonesPlugin;
 
@@ -300,6 +341,7 @@ impl Plugin for BurningBonesPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Dice>()
             .init_resource::<Material>()
+            .init_resource::<Gates>()
             .add_systems(
                 Update,
                 (make, run)
@@ -307,6 +349,102 @@ impl Plugin for BurningBonesPlugin {
                     .in_set(Playing)
                     .in_set(Unpaused)
                     .run_if(in_state(AppState::InGame)),
-            );
+            )
+            .add_systems(OnExit(AppState::InGame), |mut gates: ResMut<Gates>| {
+                gates.0.clear();
+            });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    /// A world that makes the burnings of `asks`, each of an arrow or of the fire skin, on a
+    /// creature at the origin, its head burning first by an arrow's where `head` says: the head
+    /// burnings on it then, and the sounds played.
+    fn burnt(head: bool, asks: &[bool]) -> (usize, usize) {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .add_message::<crate::sfx::Play>()
+            .init_resource::<Dice>()
+            .init_resource::<Material>()
+            .init_resource::<Gates>()
+            .init_resource::<Assets<Effect>>()
+            .init_resource::<Assets<Mesh>>();
+        let world = app.world_mut();
+        let target = world.spawn(GlobalTransform::default()).id();
+        // A blaze's flame at another bone holds no gate.
+        world.spawn(Burning {
+            bone: BurningBone::new(0.0, 0),
+            target,
+            index: 3,
+            joint: None,
+            last: None,
+            mesh: Handle::default(),
+        });
+        let ask = |world: &mut World, arrow: bool| {
+            world.spawn(Unmade {
+                target,
+                kind: if arrow { Kind::Arrow } else { Kind::Head },
+            });
+        };
+        if head {
+            ask(world, true);
+            world.run_system_once(make).unwrap();
+            world.resource_mut::<Messages<crate::sfx::Play>>().clear();
+        }
+        for &arrow in asks {
+            ask(world, arrow);
+        }
+        world.run_system_once(make).unwrap();
+        let heads = world
+            .query::<&Burning>()
+            .iter(world)
+            .filter(|fire| fire.target == target && fire.index == HEAD)
+            .count();
+        let sounds = world.resource::<Messages<crate::sfx::Play>>().len();
+        (heads, sounds)
+    }
+
+    #[test]
+    fn an_arrows_burn_waits_on_an_arrows_alone_and_the_fire_skins_on_none() {
+        // A creature ablaze takes an arrow's head burn and its sound.
+        assert_eq!(burnt(false, &[true]), (1, 1));
+        // One whose head an arrow burns takes no other arrow's, nor its sound.
+        assert_eq!(burnt(true, &[true]), (1, 0));
+        // Two arrows in one frame: one burn, one sound.
+        assert_eq!(burnt(false, &[true, true]), (1, 1));
+        // The fire skin burns its head whatever burns there, soundless.
+        assert_eq!(burnt(true, &[false]), (2, 0));
+    }
+
+    #[test]
+    fn a_flame_at_the_head_gives_its_creatures_gate_back_as_it_ends() {
+        let mut world = World::new();
+        world.init_resource::<Gates>();
+        let target = world.spawn_empty().id();
+        world.resource_mut::<Gates>().0.insert(target);
+        let fire = |index| Burning {
+            bone: BurningBone::new(0.0, 0),
+            target,
+            index,
+            joint: None,
+            last: None,
+            mesh: Handle::default(),
+        };
+        for (index, held) in [(3, true), (HEAD, false)] {
+            let entity = world.spawn_empty().id();
+            let burning = fire(index);
+            world
+                .run_system_once(move |mut commands: Commands, mut gates: ResMut<Gates>| {
+                    ends(&mut commands, entity, &burning, &mut gates);
+                })
+                .unwrap();
+            assert_eq!(world.resource::<Gates>().0.contains(&target), held);
+            assert!(world.get_entity(entity).is_err());
+        }
     }
 }

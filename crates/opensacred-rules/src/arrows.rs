@@ -565,10 +565,11 @@ pub fn stuck(art: Option<u16>, (passes, homes): (bool, bool), size: f32, hero: b
     stops && matches!(kind, ARROW | MULTI_ARROW | SPIDER_ARROW | ZEAL_ARROW) && sticks(size, hero)
 }
 
-/// Whether an arrow's hit sets its target's head burning: a burning arrow's of `element`, shot by
-/// the local player's hero (`by_hero`; `0x5BCCF4`).
-pub fn burns_head(element: Option<Element>, by_hero: bool) -> bool {
-    by_hero && element == Some(Element::Fire)
+/// Whether an arrow's hit sets its target's head burning: a burning arrow's of `element`
+/// (`0x5BCCF4`), whoever shot it, as every arrow of a game of one player is the local player's
+/// (`0x4DD3A4`, `0x4DF718`).
+pub fn burns_head(element: Option<Element>) -> bool {
+    element == Some(Element::Fire)
 }
 
 /// How far back along its flight from the point where its ray met the creature's model a stuck
@@ -1277,10 +1278,9 @@ mod tests {
     }
 
     #[test]
-    fn only_the_heros_burning_arrow_sets_a_head_burning() {
-        assert!(burns_head(Some(Element::Fire), true));
-        assert!(!burns_head(Some(Element::Fire), false));
-        assert!(!burns_head(Some(Element::Magic), true));
-        assert!(!burns_head(None, true));
+    fn a_burning_arrow_sets_a_head_burning_whoever_shot_it() {
+        assert!(burns_head(Some(Element::Fire)));
+        assert!(!burns_head(Some(Element::Magic)));
+        assert!(!burns_head(None));
     }
 }
