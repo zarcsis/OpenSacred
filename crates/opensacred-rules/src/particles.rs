@@ -429,9 +429,10 @@ pub struct System {
     factor: f32,
     /// Whether its very first particle came at the clock 0, which leaves the moment 0: a call at
     /// that clock again emits none, as a frame on which the game's time stands makes it (a pause,
-    /// a held step of `--fixed-step`), where the original's frames all run the clock on
-    /// (docs/re/effects.md, "The emission"). A save keeps it not: a loaded system at the clock 0
-    /// emits its first again at most once.
+    /// a held step of `--fixed-step`), where the original's emits a first again
+    /// (docs/re/effects.md, "The emission"; docs/decisions/drawing.md, "A system at the clock 0
+    /// emits its first particle once"). A save keeps it not: a loaded system at the clock 0 emits
+    /// its first again at most once.
     #[serde(skip)]
     first_at_zero: bool,
 }
