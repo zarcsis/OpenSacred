@@ -552,6 +552,10 @@ pub struct Npcs {
     /// or left as each went with its sector ([`keep`]), which each takes again as its sector
     /// brings it back ([`Creatures`], #2890, #5300).
     queues: HashMap<usize, SavedQueue>,
+    /// What the kept creatures away from the world did as each went with its sector ([`Left`]),
+    /// a loaded save's or left as it went ([`leave`]), by their placements, which each takes up
+    /// as its sector brings it back ([`take_up`], #5293).
+    left: HashMap<usize, Left>,
     /// A loaded save's `Enter` creatures of the sectors that were in the world, by their
     /// placements: where each stood, or none where it was killed, which each takes at its
     /// sector's first coming after the load alone ([`entered_again`], #3761).
@@ -889,7 +893,7 @@ impl Plugin for NpcsPlugin {
                     (region_changes, morph).chain(),
                     script_states,
                     script_healths,
-                    (hero_riding, place).chain(),
+                    (hero_riding, place, take_up).chain(),
                     rearm,
                     (posed, animate).chain(),
                     door_clips,

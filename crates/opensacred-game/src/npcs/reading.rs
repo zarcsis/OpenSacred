@@ -482,6 +482,7 @@ impl Npcs {
             last_enter: None,
             kept: Kept::default(),
             queues: HashMap::new(),
+            left: HashMap::new(),
             entered: HashMap::new(),
             waters: Vec::new(),
             drawn: HashSet::new(),

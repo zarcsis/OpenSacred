@@ -12,14 +12,17 @@ use super::*;
 /// them back as their sectors come in, but for the hero's followers, which go with the hero
 /// ([`Following`]), the bodies that their dialogues hold lying where they fell (#2457); and the
 /// placements of the living and lying kept ones as the play left them (a weapon chosen anew, the
-/// death's functions left, a `RegionChange`'s type), by index; and the queues of the kept ones
-/// that the scripts' anim mode gave steps to take, in the world or away from it (#2890, #5300),
+/// death's functions left, a `RegionChange`'s type), by index; the queues of the kept ones that
+/// the scripts' anim mode gave steps to take, in the world or away from it (#2890, #5300), and
+/// what the kept ones away or beyond the sectors that a load brings in did ([`Left`], #5293),
 /// which they take again as their sectors bring them back.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Creatures {
     pub(super) kept: Kept,
     pub(super) placements: Vec<(usize, Placement)>,
     pub(super) queues: Vec<(usize, SavedQueue)>,
+    #[serde(default)]
+    pub(super) left: Vec<(usize, Left)>,
     /// The `Enter` creatures of the sectors in the world, by their placements: where each stood,
     /// or none where it was killed (#3761), as the original's sectors of the bit `0x800` run no
     /// `Enter` at a load and their creatures come back from the save as they stood (docs/re/
@@ -30,7 +33,9 @@ pub struct Creatures {
 /// The creatures as a save keeps them ([`Creatures`]); none without the NPCs.
 pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
     let entered = entered_of(world);
+    let hero = crate::doings::hero_at(world);
     let mut standing = world.query_filtered::<(
+        Entity,
         &Placed,
         (
             &Transform,
@@ -57,8 +62,10 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         .map_or(0.0, Time::<bevy::time::Real>::elapsed_secs_f64);
     let mut placements: HashMap<usize, Placement> = HashMap::new();
     let mut queues = Vec::new();
+    let mut left = Vec::new();
     let mut gone = Vec::new();
     for (
+        entity,
         placed,
         (at, way, ridden, corpse, changed),
         health,
@@ -94,11 +101,19 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         if (follows || owned) && stood.is_some_and(|stood| !stood.lies()) {
             continue;
         }
-        // Its queue's steps, which it takes again as it comes back (#2890).
-        if let (Source::Kept(index), Some(queue), Some(_)) = (&placed.source, queue, stood) {
-            let saved = queue.saved(now);
-            if !saved.is_empty() {
+        // Its queue's steps, which it takes again as it comes back (#2890), and what it does
+        // where the load's sectors do not bring it back, which a load's resume gives it else
+        // (`doings::gather`, #5293).
+        if let (Source::Kept(index), Some(stood)) = (&placed.source, stood) {
+            let saved = queue.map(|queue| queue.saved(now));
+            if let Some(saved) = saved.filter(|saved| !saved.is_empty()) {
                 queues.push((*index, saved));
+            }
+            if !stood.lies()
+                && !crate::doings::brought_back(world, entity, (hero, Some(at)))
+                && let Some(doing) = left_of(world, entity)
+            {
+                left.push((*index, doing));
             }
         }
         gone.push((placed, stood));
@@ -113,6 +128,13 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         }
     }
     queues.sort_by_key(|&(index, _)| index);
+    let world_left: HashSet<usize> = left.iter().map(|&(index, _)| index).collect();
+    for (&index, doing) in &npcs.left {
+        if !world_left.contains(&index) && matches!(kept.went.get(&index), Some(Some(_))) {
+            left.push((index, doing.clone()));
+        }
+    }
+    left.sort_by_key(|&(index, _)| index);
     if let Some(streamer) = world.get_resource::<Streamer>() {
         kept.standing = streamer.sectors().collect();
     }
@@ -129,6 +151,7 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         kept,
         placements,
         queues,
+        left,
         entered,
     })
 }

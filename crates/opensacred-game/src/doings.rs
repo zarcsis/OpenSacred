@@ -272,6 +272,18 @@ impl Doing {
         (doing != Self::default()).then_some(doing)
     }
 
+    /// This doing without the parts whose other half is another creature made with it, which a
+    /// creature that goes alone leaves behind: its change into an animal, its being carried, a
+    /// dryad ghost's dummy's ghost (`npcs::Left`).
+    pub fn alone(self) -> Self {
+        Self {
+            changed: None,
+            carried: None,
+            ghost: None,
+            ..self
+        }
+    }
+
     /// Gives `entity` this doing, in place of what it did since it was made: in the order of the
     /// mind, the body and the action.
     pub fn give(self, world: &mut World, entity: Entity) {
@@ -412,14 +424,13 @@ fn put<T: Saves>(creature: &mut EntityWorldMut<'_>, saved: Option<T::Saved>, at:
 
 /// Each named creature's doing, the hero's among them, by name, in the order of their names
 /// (`names::Id`), its references kept by their names in `refs`: of the creatures that the sectors
-/// a load brings in about the hero bring back (`sectors::brought_in`), whose coming its resume
-/// waits for, each by the sector that brings it back (`npcs::brought_back_with`, #4061), else by
-/// the one it stands in, and of the hero's followers, which it puts back beside the hero; a
-/// creature of a sector beyond them comes back standing from its sector's record as that comes in
-/// (#3820; docs/decisions/ai.md, "Doings kept within the sectors a load brings in").
+/// a load brings in about the hero bring back ([`brought_back`]), whose coming its resume waits
+/// for, and of the hero's followers, which it puts back beside the hero; a kept creature of a
+/// sector beyond them takes its doing up as its sector brings it back (`npcs::Creatures`), any
+/// other comes back standing (#3820; docs/decisions/ai.md, "Doings kept within the sectors a load
+/// brings in").
 pub fn gather(world: &mut World, refs: &mut crate::names::Refs) -> Doings {
-    let mut heroes = world.query_filtered::<&Transform, With<crate::hero::Body>>();
-    let hero = heroes.iter(world).next().map(|at| at.translation);
+    let hero = hero_at(world);
     let mut named = world.query_filtered::<(
         Entity,
         &Named,
@@ -433,15 +444,7 @@ pub fn gather(world: &mut World, refs: &mut crate::names::Refs) -> Doings {
     let world = &*world;
     let mut creatures: Vec<(Id, Entity)> = named
         .iter(world)
-        .filter(|&(entity, _, at, follows)| {
-            follows
-                || hero.zip(at).is_none_or(|(hero, at)| {
-                    crate::npcs::brought_back_with(world, entity).map_or_else(
-                        || crate::sectors::brought_in(hero, at.translation),
-                        |sector| crate::sectors::sector_brought_in(hero, sector),
-                    )
-                })
-        })
+        .filter(|&(entity, _, at, follows)| follows || brought_back(world, entity, (hero, at)))
         .map(|(entity, named, ..)| (named.0, entity))
         .collect();
     creatures.sort_by_key(|&(id, _)| order(id));
@@ -454,6 +457,29 @@ pub fn gather(world: &mut World, refs: &mut crate::names::Refs) -> Doings {
         })
         .collect();
     Doings(doings)
+}
+
+/// Where the hero stands, the first `hero::Body`'s place.
+pub fn hero_at(world: &mut World) -> Option<Vec3> {
+    let mut heroes = world.query_filtered::<&Transform, With<crate::hero::Body>>();
+    heroes.iter(world).next().map(|at| at.translation)
+}
+
+/// Whether a load brings back `entity`, which stands `at`, with the sectors it brings in about
+/// the hero `hero`, its resume waiting for it ([`gather`]): by the sector that brings it back
+/// (`npcs::brought_back_with`, #4061), else by the one it stands in; any where either place is
+/// unknown.
+pub fn brought_back(
+    world: &World,
+    entity: Entity,
+    (hero, at): (Option<Vec3>, Option<&Transform>),
+) -> bool {
+    hero.zip(at).is_none_or(|(hero, at)| {
+        crate::npcs::brought_back_with(world, entity).map_or_else(
+            || crate::sectors::brought_in(hero, at.translation),
+            |sector| crate::sectors::sector_brought_in(hero, sector),
+        )
+    })
 }
 
 /// A name's place in a save's order: the placements, then the creatures made in play.

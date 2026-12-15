@@ -246,6 +246,7 @@ impl Npcs {
         );
         self.kept = creatures.kept;
         self.queues = creatures.queues.into_iter().collect();
+        self.left = creatures.left.into_iter().collect();
         self.entered = creatures.entered.into_iter().collect();
         // Each that lives away comes back with the sector of where it stood or is to be made,
         // which a save's play may have left it filed apart from (#2448, #2453), and each body
@@ -305,6 +306,7 @@ impl Npcs {
                 stood.health = health_kept(stood.health, &changed, &self.fight);
             }
             self.placements[index] = changed;
+            self.left.remove(&index);
         }
         for gone in self.kept.filled.values_mut() {
             for (placement, stood) in gone.iter_mut() {
@@ -403,6 +405,7 @@ impl Npcs {
                     if placement.name.as_ref() == Some(&name) && !self.kept.out.contains(&index) {
                         placement.cell = (x, y);
                         placement.layer = layer;
+                        self.left.remove(&index);
                     }
                 }
             }
@@ -440,7 +443,22 @@ impl Npcs {
     /// creatures in the world by [`script_records`] ([`set_values`]). One of the hero's name
     /// changes nothing: the hero's attributes are its own (no record names it).
     pub(super) fn revalue(&mut self, records: &[Record]) -> Vec<(String, usize, u8)> {
-        revalued(records, &mut self.placements)
+        let values = revalued(records, &mut self.placements);
+        self.forget_left(|name| values.iter().any(|(valued, ..)| valued == name));
+        values
+    }
+
+    /// Forgets what the kept creatures away of the names that `named` takes did as they went
+    /// ([`Left`]), which a record of the scripts changed meanwhile: each comes back as its record
+    /// now has it, with its queue (#5293).
+    fn forget_left(&mut self, named: impl Fn(&str) -> bool) {
+        let placements = &self.placements;
+        self.left.retain(|&index, _| {
+            placements
+                .get(index)
+                .and_then(|placement| placement.name.as_deref())
+                .is_none_or(|name| !named(name))
+        });
     }
 
     /// What the play's `SetNPCState`s give the creatures made before them (#656, #658, #657):
@@ -475,6 +493,7 @@ impl Npcs {
             }
             stated.push((name, state));
         }
+        self.forget_left(|name| stated.iter().any(|(restated, _)| restated == name));
         stated
     }
 
@@ -537,6 +556,7 @@ impl Npcs {
                     .remade(placement, placement.creature.0, items, &mut self.slots)?
             {
                 self.placements[index] = equipped;
+                self.left.remove(&index);
             }
         }
         Ok(after
@@ -600,12 +620,14 @@ impl Npcs {
                 match &change {
                     Regrouped::Group(state) if !state.removes => {
                         state.apply(&mut self.placements[index]);
+                        self.left.remove(&index);
                     }
                     // Removed where it is not in the world, its `Enter`'s made again as theirs
                     // come in (`sdk_DESTROY`).
                     _ if !placement.made.0 && !self.kept.out.contains(&index) => {
                         self.kept.went.insert(index, None);
                         self.queues.remove(&index);
+                        self.left.remove(&index);
                     }
                     _ => {}
                 }
@@ -721,6 +743,7 @@ impl Npcs {
             placement.cell = (x, y);
             placement.layer = layer;
             placement.spread = 0;
+            self.left.remove(&index);
             if let Some(Some(stood)) = self.kept.went.get_mut(&index) {
                 stood.cell = (x, y);
                 stood.layer = layer;
