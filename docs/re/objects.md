@@ -28,6 +28,10 @@ An object:
 
 **The stamp** (read 2026-11-22 for #3161, **confirmed** by code): the manager's maker (`0x5FAFE0`, which `sdk_OBJ_CREATE_NPOS` and so `sdk_CREATE` call) raises a byte of its own (`0xAD5C50`) by 1 at each object it makes, wrapping after 255, and writes it into the new object's `+0x38` as it puts the object in its slot (`0x5FB2E4`); the constructor (`0x4497F0`) clears it, the object's packets (`0x449AA0`, `0x449D20`) carry it, and no other code writes it (a scan of the byte stores at `+0x38`).
 `0x5FE8D0` answers the stamp of an id, 0 for an empty slot.
+It answers the stamp of whatever object the slot holds, a destroyed one (`+0x14` bit `0x10`) too.
+A destroyed object stays in its slot, its stamp with it, until the maker gives the slot to a new object: `0x5FBDB0` puts the freed id at the back of the free list, and the maker's `0x600AA0` takes the front.
+`0x600AA0` deletes the object that the slot holds and sets the maker's byte to that object's stamp plus 1 before the maker writes it (`0x600D26`–`0x600D31`), so that a slot's new object never carries its predecessor's stamp.
+In a game of one player `0x600AA0` adds 256 new slots to the back of the list wherever fewer than 128 are left in it (`0x600ADC`, `0x600B43`), so that a freed slot is taken again only after at least 127 others.
 An id is a slot that a destroyed object frees for the next, so whoever keeps an id keeps its stamp beside it and takes the id for the same object only while the two agree: the FX objects their caster's (`+0x54`, its stamp `+0x58`), their target's (`+0x60`, `+0x64`) and the object they follow (`+0x68`, `+0x6C`), each ending at once where its stamp no longer agrees (docs/re/effects.md, "The FX event", "The dryad ghost").
 A save keeps each object's own stamp, which its load gives back as it puts each object in its slot without the maker (`0x602D10`), but not the stamps that an FX object keeps of others, which its load leaves 0, so that each FX object that checks one ends at the load (read and **seen** 2026-11-26 for #3824; docs/re/saves.md, "The effects of a fight").
 

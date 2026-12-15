@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with capstone on 2026-10-17.
 The formats are in [docs/02 §10](../02-data-formats.md#10-sound-music-video), the natures of the cells in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`idle_noises`, `voices`), `opensacred-data` (`tables`, `world`), `opensacred-formats` (`type_names`, `voices`, `world`), `opensacred-game` (`ambience`, `arrows`, `art_sounds`, `atmosphere`, `compass`, `drops`, `fight`, `fx_loops`, `held`, `hums`, `music`, `pickup`, `remarks`, `scripts`, `sectors`, `settings`, `sfx`, `sound`, `spells/acting`, `statistics`, `steps`, `voices`, `volumes`, `waterfalls`) and `opensacred-rules` (`music`, `quests`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`idle_noises`, `voices`), `opensacred-data` (`tables`, `world`), `opensacred-formats` (`type_names`, `voices`, `world`), `opensacred-game` (`ambience`, `arrows`, `art_sounds`, `atmosphere`, `compass`, `drops`, `fight`, `fx_loops`, `held`, `hums`, `music`, `pickup`, `remarks`, `scripts`, `sectors`, `settings`, `sfx`, `sound`, `spells`, `spells/acting`, `statistics`, `steps`, `voices`, `volumes`, `waterfalls`) and `opensacred-rules` (`music`, `quests`) (generated from the code's citations of this note).
 
 ## Sound names
 

@@ -196,8 +196,9 @@ use crate::{arts, drops, making};
 /// version 126 a particle system's way at its last emission (#5206); the version 127 a burst's
 /// layer among a building's floors (#5208); the version 128 the looks' places of the frame before
 /// left out (#5248); the version 129 a meteor's look's caster (#5236); the version 130 a ring of
-/// poison's layer (#5253).
-pub const VERSION: u32 = 130;
+/// poison's layer (#5253); the version 131 whether the hero's next step is a placement's first
+/// (#5268).
+pub const VERSION: u32 = 131;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.
@@ -363,6 +364,10 @@ pub struct Hero {
     pub windows: Windows,
     /// Its blood fountains' part and the bone that one spurted from (#5098).
     pub blood: Option<crate::blood_fountains::SavedBlood>,
+    /// Whether its next step is tested as a placement's first (`hero::Body::just_placed`), as
+    /// the original's creature's record keeps the walker's flag among its `+0x14` (`0x449AA0`).
+    #[serde(default)]
+    pub just_placed: bool,
 }
 
 /// 1, the camera's zoom and the hero's shots' chain where nothing gives one, which [`gather`]
@@ -1127,6 +1132,7 @@ pub(crate) fn gather(
         .get_resource::<Time<Real>>()
         .map_or(0.0, Time::<Real>::elapsed_secs_f64);
     let heading = crate::npcs::heading_of(transform.rotation);
+    let just_placed = body.just_placed();
     // Its walk under way, but one its scripts' queue gives it, which the queue gives again.
     let walk = body
         .target()
@@ -1226,6 +1232,7 @@ pub(crate) fn gather(
         zoom,
         walk,
         blood,
+        just_placed,
         windows: Windows {
             book: world
                 .get_resource::<crate::quest_book::Book>()
@@ -1628,6 +1635,10 @@ fn restore(world: &mut bevy::prelude::World) {
     let position = Vec3::new(hero.at.0, 0.0, hero.at.1);
     if let Err(e) = crate::command::teleport(world, position, Arrival::On(Some(hero.floor))) {
         warn!("saves: putting the hero back: {e}");
+    }
+    // Its next step tested as it was saved, not as after the command's put.
+    if let Some(mut body) = world.get_mut::<crate::hero::Body>(entity) {
+        body.set_just_placed(hero.just_placed);
     }
     // Facing as it faced (#3744).
     if let Some(mut transform) = world.get_mut::<Transform>(entity) {
@@ -2624,6 +2635,7 @@ pub(crate) mod tests {
                 part: Some(0),
                 bled: Some(0),
             }),
+            just_placed: true,
         }
     }
 
@@ -3122,7 +3134,16 @@ pub(crate) mod tests {
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
         let defaulted = [
-            "effects", "home", "queue", "chain", "marks", "zoom", "walk", "windows", "blood",
+            "effects",
+            "home",
+            "queue",
+            "chain",
+            "marks",
+            "zoom",
+            "walk",
+            "windows",
+            "blood",
+            "just_placed",
         ];
         let trimmed = without(&text_of(&hero()).unwrap(), &defaulted);
         for field in defaulted {
@@ -3139,6 +3160,7 @@ pub(crate) mod tests {
             walk: None,
             windows: Windows::default(),
             blood: None,
+            just_placed: false,
             ..hero()
         };
         assert_eq!(text_of(&read).unwrap(), text_of(&nothing).unwrap());
