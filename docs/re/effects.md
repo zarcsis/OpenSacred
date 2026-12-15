@@ -60,6 +60,30 @@ Implemented in `opensacred-convert` (`gltf`), `opensacred-game` (`ai`, `arrow_el
   Of every tree's start, the add-on's temple door's spikes (1174) alone are such an effect ("The Underworld's glyphs").
   The FX event handler clears the bit `0x10000000` where its system's flags, after a case's start, hold `0x200` or `0x1000` (`0x5A3C29`–`0x5A3C33`), so that an effect that follows something at its start carries no mark, whatever its type.
   Besides a class's own code, the FX object writes its system's flags through `0x7CBA90` alone: its update clears `0x80000` (`0x5A7655`), its draw clears `0x40` and `0x100` (`0x5A9D5C`, `0x5A9E1B`) and writes them again under the flag `2` alone (`0x5AA23A`), and the FX event's three calls lie in other kinds' cases (`0x5A48A3`, `0x5A4F5D`, `0x5A4F94`).
+- These types follow their bearers: their FX events' cases set what they follow (`+0x68`), and their classes store the system flags in their starts, 0 in their constructors, and none in their runs and draws but the fire skin's (every store at `+0x7C` in their functions).
+  Each holds `0x200`, and none `0x40` or `0x1000` alone, so that its object is moved into its bearer's place and sector at each of its updates:
+
+  | Type | Class | Its start, and its store of the flags | Flags |
+  |---|---|---|---|
+  | 769, the stone skin's light strike ("The light strikes") | `cParticleSystem_shielded` | `0x7712E0`, `0x771332` | `0x1200` |
+  | 783, the water form's | `cParticleSystem_superfluid` | `0x773EC0`, `0x773EFD` | `0x1200` |
+  | 818, the crusader's strength's | `cParticleSystem_crusaderstrength` | `0x785800`, `0x785830` | `0x1200` |
+  | 825, the quickening's | `cParticleSystem_speedup` | `0x7887E0`, `0x78881D` | `0x1200` |
+  | 819, the holy shield | `cParticleSystem_holyshield` | `0x785DE0`, `0x785EBD` | `0x600` |
+  | 834, the shield wall | `cParticleSystem_magicshield` | `0x78B040`, `0x78B12C` | `0x200` |
+  | 835, the mana's spring | `cParticleSystem_manaregen` | `0x78B4B0`, `0x78B563` and `0x78B57E` | `0x200` |
+  | 836, the regeneration | `cParticleSystem_hpregen` | `0x78B900`, `0x78B9BD` | `0x200` |
+  | 814, the blades of light | `cParticleSystem_holywall` | `0x784C90`, `0x784D94` | `0x600` |
+  | 817, the light | `cParticleSystem_maglite` | `0x7850D0`, `0x78518F` | `0x600` |
+  | 821, the fire skin | `cParticleSystem_fireskin` | `0x78BE10`, `0x78BFB6` | `0x600` |
+  | 826, the gust | `cParticleSystem_twister` | `0x788D90`, `0x788E75` | `0x600` |
+  | 1011, the choir | `cParticleSystem_songsfromhell` | `0x7B0200`, `0x7B0410` | `0x2200` |
+  | 1154, the mines' sign | `cParticleSystem_dwarf_mine_sign` | `0x7BA8D0`, `0x7BAA4F` | `0x2202` |
+  | 1167, the terror sprinters' aura: the mage's (its variant 0) | `cParticleSystem_terrorsprinter` | `0x7C1390`, `0x7C14E6` | `0x2200` |
+  | 1167, a sprinter's copy (any other variant) | `cParticleSystem_terrorsprinter` | `0x7C1390`, `0x7C1428` | `0x200` |
+
+  So each goes with its bearer as it walks, as the blades of light did (above), and waits off the timer at its old place where its bearer leaps out of the 3 × 3 or runs on into an idle sector.
+  The fire skin's run stores 0 as its seconds pass (`0x78BB61`), as its emission ends, so that its object neither follows nor strikes while its last flames die.
 - These types, of none of the persistent list, follow nothing at their FX events, whose cases put the system at the event's point (`+0x68` left 0), and their classes store the system flags 0 in their constructors and their starts, and none in their runs and draws (every store at `+0x7C` in their functions):
 
   | Type | Class | Its FX event's kind (case) | Its flags' stores of 0 (constructor, start) |
