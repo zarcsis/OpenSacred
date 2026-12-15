@@ -439,6 +439,16 @@ fn spring_world(kind: u32, flags: u32) -> (World, Entity) {
     (world, hero)
 }
 
+/// The loops held by the hero's children, by their sounds.
+fn hums_at(world: &mut World, hero: Entity) -> Vec<u32> {
+    world
+        .query::<(&crate::hums::Hum, &ChildOf)>()
+        .iter(world)
+        .filter(|(_, parent)| parent.parent() == hero)
+        .map(|(hum, _)| hum.0)
+        .collect()
+}
+
 fn springs(world: &World, hero: Entity) -> Vec<(u32, u32, f32, f32)> {
     world.get::<Effects>(hero).map_or_else(Vec::new, |effects| {
         effects
@@ -469,6 +479,8 @@ fn set_32_keeps_the_mages_spring_going_until_a_piece_is_taken_off() {
         [(40, 31, 0.0, 1.0), (11, 31, 0.95, 10.0)]
     );
     assert!(world.get::<SpringKept>(hero).is_some());
+    // Its sight's loop at the hero (docs/re/sound.md, "Spells and arts").
+    assert_eq!(hums_at(&mut world, hero), [2028]);
     // Held at every frame, given no second time.
     let mut effects = world.get_mut::<Effects>(hero).unwrap();
     effects.hold_last(40, 31, 0.2);
@@ -478,7 +490,8 @@ fn set_32_keeps_the_mages_spring_going_until_a_piece_is_taken_off() {
         springs(&world, hero),
         [(40, 31, 0.0, 1.0), (11, 31, 0.95, 10.0)]
     );
-    // A piece taken off ends the marker and the spring at once.
+    assert_eq!(hums_at(&mut world, hero), [2028]);
+    // A piece taken off ends the marker, the spring and the loop at once.
     world
         .get_mut::<fight::Holding>(hero)
         .unwrap()
@@ -488,6 +501,7 @@ fn set_32_keeps_the_mages_spring_going_until_a_piece_is_taken_off() {
     world.run_system_once(set_spring).unwrap();
     assert_eq!(springs(&world, hero), []);
     assert!(world.get::<SpringKept>(hero).is_none());
+    assert!(hums_at(&mut world, hero).is_empty());
 }
 
 #[test]
