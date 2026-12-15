@@ -17,14 +17,14 @@
 //! its own speed and time by its level, and strikes every creature it found at its first contact
 //! and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood Elf's bubble fly as
 //! bolts that strike what they touch once a beat and fly on through it ([`Strikes::Passing`]), the
-//! bubble bursting where an arrow comes on it (#2128, #4433), and the creatures' fire bolt as one
-//! that strikes like the fireball ([`Course::fire_bolt`]). The railgun's, the BFG's, the fireball's
-//! and the Daemon's look as the original's systems (`bolt_looks`, #1092), told of each one's end,
-//! the whirlwind's and the fire bolt's as their trails (`bolt_trails`), the splinters' as their
-//! icicles (`ice_splinters`), the bubble's as its bush (`bubble_traps`). A bolt lies on its
-//! shooter's floor of a building, and its looks hide with that floor, until it flies off the
-//! building's cells onto the ground's layer (`buildings::OnLayer`; docs/re/effects.md, "Where in
-//! the frame").
+//! bubble bursting where an arrow comes on it (#2128, #4433) and standing, striking on, where it
+//! burst or a cell stopped it ([`Stand`]), and the creatures' fire bolt as one that strikes like
+//! the fireball ([`Course::fire_bolt`]). The railgun's, the BFG's, the fireball's and the Daemon's
+//! look as the original's systems (`bolt_looks`, #1092), told of each one's end, the whirlwind's
+//! and the fire bolt's as their trails (`bolt_trails`), the splinters' as their icicles
+//! (`ice_splinters`), the bubble's as its bush (`bubble_traps`). A bolt lies on its shooter's floor
+//! of a building, and its looks hide with that floor, until it flies off the building's cells onto
+//! the ground's layer (`buildings::OnLayer`; docs/re/effects.md, "Where in the frame").
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, bolt_damages};
@@ -284,12 +284,26 @@ pub struct Launch {
 
 /// A bolt that an arrow coming on it bursts, the Wood Elf's bubble (847, `0x797D80`'s
 /// signal 8; #2128): whether a hero cast it, its direction on the ground and its seconds, which
-/// its look takes (`bubble_traps`).
+/// its look takes (`bubble_traps`), and its stand once a cell stopped it or an arrow burst it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Bubble {
     pub(crate) hero: bool,
     pub(crate) direction: Vec2,
     pub(crate) seconds: f32,
+    #[serde(default)]
+    pub(crate) stand: Option<Stand>,
+}
+
+/// A bubble that stands, at the speed 0, gathering and striking once a beat as it flew, until it
+/// ends (docs/re/effects.md, "The bubble"): whether an arrow burst it, and its seconds left.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Stand {
+    /// Whether an arrow burst it, its glows living on; else a cell stopped it, its bush
+    /// shrinking away.
+    pub(crate) burst: bool,
+    /// Its seconds left: its glows' life ([`particles::BUBBLE_GLOWS_LIVE`]), or its bush's
+    /// shrinking away from its share where it stopped ([`particles::bubble_shrinks_for`]).
+    pub(crate) left: f32,
 }
 
 /// The bursting of a [`Bubble`] by an arrow (`arrows`, `0x5BD149`–`0x5BD180`).
@@ -708,6 +722,7 @@ fn launch(
                 hero: body.is_some(),
                 direction: launched.direction,
                 seconds: launched.course.life,
+                stand: None,
             });
         }
         // Its look, its trail and its loop while it flies (`crate::hums`).
@@ -772,6 +787,7 @@ fn fly(
         &mut Transform,
         &mut Visibility,
         Option<&mut crate::buildings::OnLayer>,
+        Option<&mut Bubble>,
     )>,
     (shooters, heroes, children, bones, worn): (
         Query<&Transform, (With<Body>, Without<Flying>)>,
@@ -794,7 +810,7 @@ fn fly(
 ) {
     let dt = time.delta_secs();
     let popped: Vec<Entity> = pops.read().map(|pops| pops.0).collect();
-    for (entity, mut bolt, mut transform, mut visibility, on) in &mut flying {
+    for (entity, mut bolt, mut transform, mut visibility, on, mut bubble) in &mut flying {
         // A bolt that waits leaves its shooter's place as its time comes.
         if bolt.wait > 0.0 {
             bolt.wait -= dt;
@@ -832,8 +848,14 @@ fn fly(
             continue;
         }
         let course = bolt.course;
-        let speed = flight::bolt_speed(course.speed, course.slows, bolt.flown)
-            * flight::scale(iso::fx_frame(), iso::spot(bolt.direction));
+        // A bubble that stands, where a cell stopped it or an arrow burst it, moves no more.
+        let stands = bubble.as_ref().and_then(|bubble| bubble.stand);
+        let speed = if stands.is_some() {
+            0.0
+        } else {
+            flight::bolt_speed(course.speed, course.slows, bolt.flown)
+                * flight::scale(iso::fx_frame(), iso::spot(bolt.direction))
+        };
         let before = bolt.flown;
         bolt.flown += dt;
         let step = bolt.direction * speed * dt;
@@ -888,10 +910,12 @@ fn fly(
             Past::For(more) => bolt.flown >= course.life + more,
             Past::Update => before >= course.life,
         };
-        // A bubble that an arrow comes on bursts where it is, striking about it at its factor.
-        // Not followed (#5273): a bubble burst, or stopped by a cell, stands and strikes every
-        // 0.5 s while its glows live or it shrinks.
-        if popped.contains(&entity) {
+        // A bubble that an arrow comes on bursts where it is, striking about it at its factor,
+        // and stands there while its glows live; one burst already bursts no more.
+        if popped.contains(&entity)
+            && let Some(bubble) = bubble.as_deref_mut()
+            && !bubble.stand.is_some_and(|stand| stand.burst)
+        {
             debug!("bolts: {entity} of {} bursts", bolt.shooter);
             if let Some((reach, factor)) = course.bursts {
                 for target in foes(reach, transform.translation.xz()) {
@@ -910,15 +934,10 @@ fn fly(
                     });
                 }
             }
-            ends.write(crate::bolt_looks::Ended {
-                bolt: entity,
-                at: transform.translation,
-                hit: None,
-                timed,
-                at_once: false,
+            bubble.stand = Some(Stand {
+                burst: true,
+                left: particles::BUBBLE_GLOWS_LIVE,
             });
-            commands.entity(entity).despawn();
-            continue;
         }
         if !outside {
             let height = bolt
@@ -1056,8 +1075,42 @@ fn fly(
             commands.entity(entity).despawn();
             continue;
         }
+        // A bubble that stands ends with its glows or its bush, its time and its cell aside; its
+        // seconds count from the frame after its burst or its stop.
+        if let Some(bubble) = bubble.as_deref_mut()
+            && let Some(stand) = bubble.stand
+        {
+            let left = stand.left - if stands.is_some() { dt } else { 0.0 };
+            if left > 0.0 {
+                bubble.stand = Some(Stand { left, ..stand });
+            } else {
+                debug!("bolts: {entity}, standing, ends");
+                ends.write(crate::bolt_looks::Ended {
+                    bolt: entity,
+                    at: transform.translation,
+                    hit: None,
+                    timed: false,
+                    at_once: false,
+                });
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
         let stopped = !heights.flies_through(cell, bolt.level);
         let gone = under || outside;
+        // A bubble that a cell stops stands there as its bush shrinks away (`+0x74`'s bit `0x2`).
+        if stopped
+            && !timed
+            && !gone
+            && let Some(bubble) = bubble.as_deref_mut()
+        {
+            debug!("bolts: a cell stops {entity}, which stands as it shrinks");
+            bubble.stand = Some(Stand {
+                burst: false,
+                left: particles::bubble_shrinks_for(bolt.flown, bubble.seconds),
+            });
+            continue;
+        }
         if stopped || (timed && !gone) {
             debug!(
                 "bolts: {entity} of {} ends at {:.0},{:.0}",
@@ -1417,6 +1470,81 @@ mod tests {
             run(fire, fire.life - dt / 2.0, false),
             (false, 0, Some((false, true)))
         );
+    }
+
+    #[test]
+    fn a_bubble_stopped_by_a_cell_or_burst_by_an_arrow_stands_and_strikes_on_its_beat_to_its_end() {
+        // docs/re/effects.md, "The bubble": at the speed 0 where a cell stopped it or an arrow
+        // burst it, it gathers at every update and strikes every 0.5 s, its beat carried on,
+        // until its bush shrinks away or its glows die.
+        use bevy::ecs::system::RunSystemOnce;
+        let course = Course {
+            beat: opensacred_rules::spells::BUBBLE_BEAT,
+            bursts: Some(opensacred_rules::spells::BURST),
+            ..lookless(Course::passing(
+                opensacred_rules::spells::BUBBLE_COURSE,
+                BUBBLE_LOOK,
+            ))
+        };
+        let dt = 0.25;
+        let centre = paths::centre((0, 0));
+        let ahead = centre
+            + Vec2::X
+                * flight::bolt_speed(course.speed, 0.0, 0.0)
+                * flight::scale(iso::fx_frame(), iso::spot(Vec2::X))
+                * dt;
+        assert_eq!(paths::cell_of(ahead.x, ahead.y), (1, 0));
+        let hero = |world: &mut World| world.spawn((Transform::default(), Body::standing())).id();
+        // A bubble 3 s on, its foe where its step takes it, an arrow's burst or none; the frames
+        // it stands and the hits after each.
+        let run = |grounds: &[u8], pops: bool| {
+            let mut world = stepped(grounds, course, (3.0, dt), Vec2::X, hero, |world| {
+                let bolt = world
+                    .query_filtered::<Entity, With<Flying>>()
+                    .single(world)
+                    .unwrap();
+                world.entity_mut(bolt).insert(Bubble {
+                    hero: true,
+                    direction: Vec2::X,
+                    seconds: course.life,
+                    stand: None,
+                });
+                world.spawn(foe_at(Vec3::new(ahead.x, 0.0, ahead.y)));
+                if pops {
+                    world.resource_mut::<Messages<Pops>>().write(Pops(bolt));
+                }
+            });
+            let hits = |world: &World| {
+                world
+                    .resource::<Messages<fight::Hit>>()
+                    .iter_current_update_messages()
+                    .count()
+            };
+            let mut counts = vec![hits(&world)];
+            let at = world
+                .query::<(&Flying, &Transform)>()
+                .single(&world)
+                .unwrap()
+                .1
+                .translation;
+            assert!(at.xz().distance(ahead) < 1e-3);
+            while world.query::<&Flying>().iter(&world).count() == 1 && counts.len() < 20 {
+                // It stands where it stopped or burst; the arrow's message read again bursts it
+                // no more.
+                let (_, now) = world
+                    .query::<(&Flying, &Transform)>()
+                    .single(&world)
+                    .unwrap();
+                assert_eq!(now.translation, at);
+                world.run_system_once(fly).expect("the bolts fly");
+                counts.push(hits(&world));
+            }
+            counts
+        };
+        // Stopped at its share 1: it shrinks away in half a second, striking once more.
+        assert_eq!(run(&[0x40, 0x46, 0x46], false), [1, 1, 2]);
+        // Burst: its burst's strike and its own, then one every 0.5 s while its glows live.
+        assert_eq!(run(&[0x40, 0x40, 0x40], true), [2, 2, 3, 3, 4, 4, 5, 5]);
     }
 
     /// A creature hostile to the hero at `at`, alive, on the ground.
