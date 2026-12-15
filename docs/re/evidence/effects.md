@@ -2123,3 +2123,20 @@ The claims it bears: docs/re/effects.md, "Their flight" and "The bubble"; docs/r
 - Before, with the spider 6 cells off and the click 1.0 s after the order, her arrow struck the spider and sent the bubble no signal, the bubble striking the spider by then every 0.5 s.
 
 The claims it bears: docs/re/effects.md, "The bubble"; docs/re/arts.md, "The Wood Elf's spells".
+
+## The arrows at a burst bubble probed
+
+**Seen** 2026-12-15 for #5294 in the running original under the driver of #448, at 60 frames a second, in two games of `load all-arts-wood-elf` with the god mode on at 12:00.
+- Probed: the arrow's found bubble (`0x5BD158`: the arrow's id, its type, its shooter, the object found and its type), the bubble's run at its signal (`0x797E78`, its bytes `+0x20B0` and `+0x20B1`, alive and stage) and at its burst (`0x797E8F`), its start (`0x798380`), the arrows' start (`0x5BD2D0`) and the strikes.
+- The first: the Wood Elf onto 4128,2652, the zoom 2, a giant spider 55 of level 1 spawned hostile and immortal at 4140,2652, 12 cells east of her, and held; her 38 made on it by `arts make 38`, then her bow shot at it by left clicks.
+  - The bubble started at the game's 136.008 s; her first arrow (3070, its shooter 1, her) found it at 137.411 s at its stage 1, flying, and that frame's run burst it and made its 906, which struck the spider for 49 in the next frame.
+  - Her second arrow found the same bubble at 138.761 s, 1.35 s after the burst, at its stage 3: the run cleared the signal without a burst, no 906 was made, and the arrow struck nothing.
+  - Her third, shot at 139.574 s, after the bubble's end, struck the spider at 140.078 s.
+  - Her follower, a dark elf 319, struck the spider through the run.
+- The second: the Wood Elf onto 3095,2448, a hostile archer of the fill there, a 307 of level 25 (1644) at 3083,2452 shooting at her from 12 cells, and a hostile 279 (1648) beside her at 3093,2448; her 38 made on the archer by `arts make 38 1644`, under the same probes.
+  - The bubble started at 282.357 s and struck the 279 as it flew past it, for 31, her the attacker.
+  - The archer's arrow (3070, its shooter 1644) found the flying bubble at 283.877 s at its stage 1, and that frame's run burst it; its 906 struck the 279 for 62, her the attacker.
+  - The archer's next arrow found the burst bubble at 284.961 s, 1.08 s after the burst, at its stage 3, and ended there unburst.
+  - The archer's strikes on her came at 282.861 s and next at 286.544 s: neither arrow that found the bubble struck her.
+
+The claims it bears: docs/re/effects.md, "The bubble"; docs/re/fight.md, "The archers"; docs/re/arts.md, "The Wood Elf's spells".

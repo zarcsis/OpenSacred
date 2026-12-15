@@ -64,3 +64,15 @@ The claims it bears: docs/re/spawning.md, "The sectors' functions" and "The regi
 - a butterfly 873 (id 1208) of 54,41 ended by its own tick about 7 s after that sector left the 3 × 3, the hero gone to 53,43, the log telling it in a sector not entered.
 
 The claims it bears: docs/re/spawning.md, "The sectors' functions"; docs/re/effects.md, "The set-up: one system per type".
+
+## The blades of light walked across two sectors' borders
+
+**Seen** 2026-12-15 for #5296 in the running original under the driver of #448, at 60 frames a second: `load all-arts-seraphim`, `god on`, the Seraphim onto 3450,2527 in the sector 53,39, her blades of light (814) cast on her by `arts make 17 1`, then her walk east by the driver's `go` of 12 cells at a time.
+- Probed: the object manager's move between sectors (`0x5FCBB0`, reached only where the old sector and the new differ: the object's id, the old sector's number, the new one's and the object's type), with the game's own log.
+- The blades' object (1195) was made in the sector 2582, 53,39, at the game's 469.523 s.
+- As she crossed into 54,39 (2583) at 470.943 s, the blades crossed into it in the same frame; the sectors 52,38 to 52,40 left the 3 × 3 and 55,38 to 55,40 came in.
+- As she crossed into 55,39 (2584) at 484.209 s, the blades crossed into it in the same frame; the sectors 53,38 to 53,40, that of the blades' making among them, left at 484.24 s, and the log named no FX object taken off the timer.
+- A frame some 22 s after the cast showed the blades about her in 55,39, two sectors east of where she cast them.
+- In the same game, before that cast, arrows (3070) shot about her went from 54,39 into 53,39 in their flights by the same move.
+
+The claims it bears: docs/re/effects.md, "The set-up: one system per type"; docs/re/movement.md, "The active sectors"; docs/re/fight.md, "The archers".
