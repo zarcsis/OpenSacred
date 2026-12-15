@@ -11,8 +11,8 @@
 //! where the ground rises above them; in each frame it finds its shooter's foes on its level,
 //! alive, nearer it than the sum of their sizes (`fight::object_foes`, a creature's the hero and
 //! its followers among them), and hits them with its damages (the fight's hit of fixed damages,
-//! which always lands, #854): the railgun's every one it found and goes, the BFG's those of its
-//! first contact and flies on harmless, the Daemon's the first alone and goes. The Mage's fireball
+//! which always lands, #854): the railgun's every one it found and goes, the BFG's every one it
+//! touches once a second, flying on through them, the Daemon's the first alone and goes. The Mage's fireball
 //! flies as a bolt too, of its own speed and time by its level, and strikes every creature it found
 //! at its first contact and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood
 //! Elf's bubble fly as bolts that strike what they touch once a beat and fly on through it
@@ -105,12 +105,14 @@ pub enum Strikes {
     /// Every creature it finds in a frame, once, and it goes (the railgun's), at any frame rate
     /// (docs/decisions/arts.md, "Railgun bolt strikes each foe once").
     All,
-    /// Those of its first contact, once, and it flies on harmless (the BFG's).
+    /// Those of its first contact alone: an older save's BFG, which its load takes as
+    /// [`Strikes::Passing`] ([`again`]).
     FirstContact,
     /// The first creature it finds alone, and it goes (the Daemon's 1103's).
     First,
     /// Every creature it touches, once a beat ([`Course::beat`]), flying on through them (the
-    /// Mage's whirlwinds and splinters, once a second, and the Wood Elf's bubble).
+    /// Seraphim's BFG, `0x5AC485`, and the Mage's whirlwinds and splinters, once a second, and the
+    /// Wood Elf's bubble).
     Passing,
     /// None: a bolt of set 64's at its shooter's hand that an older save keeps, which its load
     /// drops ([`again`]; docs/decisions/arts.md, "Set 64's bolts fly at the struck creature").
@@ -170,7 +172,7 @@ impl Course {
         let (strikes, look) = if bolt.goes() {
             (Strikes::All, 0)
         } else {
-            (Strikes::FirstContact, 1)
+            (Strikes::Passing, 1)
         };
         Self {
             speed,
@@ -294,8 +296,7 @@ pub(crate) struct Bubble {
 pub(crate) struct Pops(pub(crate) Entity);
 
 /// A bolt in flight: its course, its shooter, its direction on the ground, the level it flies on,
-/// its damages, how long until it leaves, how long it has flown, and whether it hit already (a
-/// BFG's, which flies on harmless).
+/// its damages, how long until it leaves and how long it has flown.
 #[derive(Component)]
 struct Flying {
     course: Course,
@@ -305,7 +306,6 @@ struct Flying {
     damages: [f32; 4],
     wait: f32,
     flown: f32,
-    spent: bool,
     /// How long until it strikes again, one passing through (`+0x11C`).
     cooldown: f32,
     /// Its system's look, and the height it flies level at where it left from its bone.
@@ -328,7 +328,6 @@ pub struct SavedBolt {
     damages: [f32; 4],
     wait: f32,
     flown: f32,
-    spent: bool,
     cooldown: f32,
     level_at: Option<f32>,
     bubble: Option<Bubble>,
@@ -377,7 +376,6 @@ pub fn saved(world: &mut World) -> Vec<SavedBolt> {
             damages: bolt.damages,
             wait: bolt.wait,
             flown: bolt.flown,
-            spent: bolt.spent,
             cooldown: bolt.cooldown,
             level_at: bolt.level_at,
             bubble: bubble.copied(),
@@ -392,9 +390,15 @@ pub fn saved(world: &mut World) -> Vec<SavedBolt> {
 /// Makes a loaded save's bolts again where they flew, their shooters mapped to the loaded world's
 /// entities already, one whose shooter is not back flying on from none; each on its level's floor
 /// over a building's cells, else on the ground's layer. A bolt that strikes nothing, one of set
-/// 64's at its shooter's hand in an older save, is dropped.
+/// 64's at its shooter's hand in an older save, is dropped; an older save's BFG of its first
+/// contact alone strikes once a beat.
 pub fn again(world: &mut World, mut bolts: Vec<SavedBolt>) {
     bolts.retain(|saved| saved.course.strikes != Strikes::Nothing);
+    for saved in &mut bolts {
+        if saved.course.strikes == Strikes::FirstContact {
+            saved.course.strikes = Strikes::Passing;
+        }
+    }
     let count = bolts.len();
     let layers: Vec<Option<crate::buildings::Layered>> = bolts
         .iter()
@@ -421,7 +425,6 @@ pub fn again(world: &mut World, mut bolts: Vec<SavedBolt>) {
                 damages: saved.damages,
                 wait: saved.wait,
                 flown: saved.flown,
-                spent: saved.spent,
                 cooldown: saved.cooldown,
                 kind: look_of(saved.course.look),
                 level_at: saved.level_at,
@@ -663,7 +666,6 @@ fn launch(
                 damages: launched.damages,
                 wait: launched.wait,
                 flown: 0.0,
-                spent: false,
                 cooldown: 0.0,
                 kind: system,
                 level_at,
@@ -906,7 +908,7 @@ fn fly(
         // its last step strikes too (`0x5AB490` before `0x5A6AB9` and its system's run; docs/re/
         // effects.md, "Their flight").
         let hit = 'strike: {
-            if bolt.spent || bolt.cooldown > 0.0 {
+            if bolt.cooldown > 0.0 {
                 break 'strike None;
             }
             // Its shooter's foes on its level, alive, nearer than the two sizes.
@@ -1006,9 +1008,7 @@ fn fly(
                 });
             }
             match course.strikes {
-                // Not followed (#5271): the BFG strikes once a second through its flight.
-                Strikes::FirstContact => bolt.spent = true,
-                Strikes::Passing => bolt.cooldown = course.beat,
+                Strikes::Passing | Strikes::FirstContact => bolt.cooldown = course.beat,
                 Strikes::Nothing => {}
                 Strikes::All | Strikes::First => break 'strike struck.first().copied(),
             }
@@ -1183,7 +1183,6 @@ mod tests {
                 damages: [0.0, 0.0, 40.0, 0.0],
                 wait: 0.0,
                 flown,
-                spent: false,
                 cooldown: 0.0,
                 level_at: None,
                 bubble: None,
@@ -1262,6 +1261,44 @@ mod tests {
             assert!(place.distance(at) < 1e-3, "{case}: ends at {place}");
             assert_eq!((hit, once), (foe.is_some(), at_once), "{case}");
         }
+    }
+
+    #[test]
+    fn a_bfg_strikes_what_it_touches_once_a_second_as_it_flies_on() {
+        // docs/re/effects.md, "The BFG (875)": its own cooldown of 1 s (`0x5AC485`, `0x5AC4B1`),
+        // a strike at each update where it is over and the gathering found a foe, flying on.
+        let course = Course {
+            speed: 0.0,
+            ..Course::of(Bolt::Bfg)
+        };
+        assert_eq!(course.strikes, Strikes::Passing);
+        let centre = paths::centre((0, 0));
+        let mut world = stepped(
+            &[0x40, 0x40, 0x40],
+            course,
+            (0.0, 0.25),
+            Vec2::X,
+            |world| world.spawn((Transform::default(), Body::standing())).id(),
+            |world| {
+                world.spawn(foe_at(Vec3::new(centre.x, 0.0, centre.y)));
+            },
+        );
+        let hits = |world: &World| {
+            world
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count()
+        };
+        assert_eq!(hits(&world), 1);
+        // Three frames under its cooldown, then a strike at the fourth, 1 s on.
+        let mut counts = Vec::new();
+        for _ in 0..8 {
+            use bevy::ecs::system::RunSystemOnce;
+            world.run_system_once(fly).expect("the bolts fly");
+            counts.push(hits(&world));
+        }
+        assert_eq!(counts, [1, 1, 1, 2, 2, 2, 2, 3]);
+        assert_eq!(world.query::<&Flying>().iter(&world).count(), 1);
     }
 
     /// A creature hostile to the hero at `at`, alive, on the ground.
@@ -1366,7 +1403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_load_drops_an_older_saves_bolt_at_the_hand() {
+    fn a_load_drops_an_older_saves_bolt_at_the_hand_and_has_its_bfg_strike_once_a_beat() {
         let mut world = World::new();
         let shooter = world.spawn_empty().id();
         // Of no look of their own, so that they take no system's.
@@ -1383,7 +1420,6 @@ mod tests {
             damages: [0.0, 0.0, 40.0, 0.0],
             wait: 0.0,
             flown: 0.0,
-            spent: false,
             cooldown: 0.0,
             level_at: None,
             bubble: None,
@@ -1394,13 +1430,18 @@ mod tests {
         };
         again(
             &mut world,
-            vec![saved(Strikes::Nothing), saved(Strikes::First)],
+            vec![
+                saved(Strikes::Nothing),
+                saved(Strikes::First),
+                saved(Strikes::FirstContact),
+            ],
         );
-        let strikes: Vec<Strikes> = world
+        let mut strikes: Vec<Strikes> = world
             .query::<&Flying>()
             .iter(&world)
             .map(|bolt| bolt.course.strikes)
             .collect();
-        assert_eq!(strikes, [Strikes::First]);
+        strikes.sort_by_key(|strikes| *strikes == Strikes::Passing);
+        assert_eq!(strikes, [Strikes::First, Strikes::Passing]);
     }
 }
