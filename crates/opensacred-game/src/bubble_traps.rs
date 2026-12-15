@@ -389,7 +389,7 @@ fn fly(
     mut pops: MessageReader<Pops>,
     mut shown: Query<(Entity, &mut Shown)>,
     (bolts, mut bushes): (
-        Query<&Transform, (With<Bubble>, Without<Shown>)>,
+        Query<(&Transform, &Bubble), Without<Shown>>,
         Query<&mut Transform, (Without<Bubble>, Without<Shown>, Without<Light>)>,
     ),
     (mut lamps, children, bones, worn, mut planes): (
@@ -416,49 +416,51 @@ fn fly(
             look.popped = true;
         }
         match look.bolt.map(|bolt| bolts.get(bolt)) {
-            Some(Ok(place)) => look.place = place.translation,
-            _ => {
-                if let Some(bolt) = look.bolt.take() {
-                    if look.popped {
-                        // An arrow burst it (`+0x74`'s bit `0x8`): its glows from its bush's bone
-                        // as its clip has it, else from its place, and its sonar ring 906.
-                        let from = look
-                            .model
-                            .and_then(|model| {
-                                crate::making::bone(
-                                    model,
-                                    &[particles::BUBBLE_BONE],
-                                    &children,
-                                    (&bones, &worn),
-                                )
-                            })
-                            .unwrap_or(look.place);
-                        debug!(
-                            "bubbles: {bolt} bursts at {}, its glows from {from}",
-                            look.place
-                        );
-                        look.look.burst(models(from), &mut dice.0);
-                        let ground = ground_of(&heights, look.place);
-                        sonar(
-                            &mut commands,
-                            (
-                                Vec3::new(
-                                    look.place.x,
-                                    ground + crate::iso::GROUND_LIFT,
-                                    look.place.z,
-                                ),
-                                SonarRing::default(),
-                                Some(entity),
-                            ),
-                            looks.sonar.clone(),
-                            &mut meshes,
-                        );
-                    } else {
-                        // Its time's end or a cell that stops it: it shrinks away.
-                        look.look.stop();
-                    }
+            Some(Ok((place, bubble))) => {
+                look.place = place.translation;
+                // A cell stopped it (`+0x74`'s bit `0x2`): it shrinks away where it stands.
+                if bubble.stand.is_some_and(|stand| !stand.burst) {
+                    look.look.stop();
                 }
             }
+            _ => {
+                // Its time's end, or its stand's: it shrinks away, burst or not.
+                if look.bolt.take().is_some() {
+                    look.look.stop();
+                }
+            }
+        }
+        // An arrow burst it (`+0x74`'s bit `0x8`), its bolt standing on there: its glows from its
+        // bush's bone as its clip has it, else from its place, and its sonar ring 906, once.
+        if look.popped && !look.look.is_burst() {
+            let bolt = look.bolt;
+            let from = look
+                .model
+                .and_then(|model| {
+                    crate::making::bone(
+                        model,
+                        &[particles::BUBBLE_BONE],
+                        &children,
+                        (&bones, &worn),
+                    )
+                })
+                .unwrap_or(look.place);
+            debug!(
+                "bubbles: {bolt:?} bursts at {}, its glows from {from}",
+                look.place
+            );
+            look.look.burst(models(from), &mut dice.0);
+            let ground = ground_of(&heights, look.place);
+            sonar(
+                &mut commands,
+                (
+                    Vec3::new(look.place.x, ground + crate::iso::GROUND_LIFT, look.place.z),
+                    SonarRing::default(),
+                    Some(entity),
+                ),
+                looks.sonar.clone(),
+                &mut meshes,
+            );
         }
         look.look.update(dt);
         if let Some(model) = look.model {
