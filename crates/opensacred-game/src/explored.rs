@@ -1,7 +1,8 @@
 //! The land explored (#1568; docs/re/maps.md, "The lens and the fog of war"): as the hero steps
 //! into a cell, the cells about it explored by the stamp of the time and the place
 //! (`opensacred_rules::explored`, `0x5997C0`): a disc 29 cells across by day, 15 at night, a
-//! smaller patch in a dungeon; the world map's lens shows the rest under its fog (`minimap`).
+//! smaller patch in a dungeon; the world map's lens shows the rest under its fog (`minimap`). A
+//! creature's teleport stamps the land about its arrival so too ([`stamp_about`]).
 
 use bevy::prelude::*;
 use opensacred_rules::explored::{Explored, Sectors, Stamp};
@@ -51,13 +52,28 @@ fn stamp(
         u32::try_from(cell.0.div_euclid(64)).unwrap_or(0),
         u32::try_from(cell.1.div_euclid(64)).unwrap_or(0),
     );
-    let dungeon = dungeons.is_some_and(|dungeons| dungeons.sector(sector));
     // The sector entered, as its cell's first step into it marks it (`0x6263B0`).
     if let (Ok(x), Ok(y)) = (u16::try_from(sector.0), u16::try_from(sector.1))
         && !sectors.entered((x, y))
     {
         sectors.enter((x, y));
     }
+    stamp_about(&mut land, cell, clock.as_deref(), dungeons.as_deref());
+}
+
+/// Stamps the cells about `cell` explored by the stamp of the time on `clock` (noon without one)
+/// and of the place, a dungeon's where `dungeons` holds its sector (`0x5997C0`).
+pub(crate) fn stamp_about(
+    land: &mut Land,
+    cell: paths::Cell,
+    clock: Option<&Clock>,
+    dungeons: Option<&Dungeons>,
+) {
+    let sector = (
+        u32::try_from(cell.0.div_euclid(64)).unwrap_or(0),
+        u32::try_from(cell.1.div_euclid(64)).unwrap_or(0),
+    );
+    let dungeon = dungeons.is_some_and(|dungeons| dungeons.sector(sector));
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
