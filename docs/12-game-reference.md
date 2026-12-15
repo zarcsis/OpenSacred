@@ -33,7 +33,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 | `--name NAME` | The hero's name (by default the class's own, as the choice of the hero gives it) |
 | `--difficulty DIFFICULTY` | The difficulty: bronze (by default), silver, gold, platinum or niobium |
 | `--chosen CHOSEN` | A hero of the heroes' folder, by its slot of the choice's pedestals, 0 to 7 (`exports`: those the player exported, and the installation's, the Dwarf of 6 and the Daemon of 7, as the game makes the folder), whose whole character, its values, skills, combat arts, items, gold and statistics, the hero of its class takes as it stands (#2552, #4193) |
-| `--screenshot SCREENSHOT` | Save one frame to this PNG once the scene is ready, then exit |
+| `--screenshot SCREENSHOT` | Save one frame to this PNG, or raw PPM where it ends in .ppm, once the scene is ready, then exit |
 | `--frames FRAMES` | Frames to render between the scene being ready and the screenshot or the recording; 30 by default |
 | `--record DIR\|FILE.mkv` | Save that many frames to DIR/frame-NNNN.png once the scene is ready, then exit; into one FILE.mkv instead, losslessly in FFV1 with each frame's times, when the path ends in .mkv (FFmpeg encodes it) |
 | `--record-frames RECORD_FRAMES` | Frames to save with --record; 90 by default |
@@ -75,7 +75,7 @@ A command runs from the console, `--exec`, `--script`, the command `exec` and re
 | `movies on\|off` | The movies that play by themselves (the start's logos, the scripts', GameEnd's) for this run, as the settings' `[movies] show` says, which a driven run leaves off |
 | `pause on\|off` | Pause the game without the pause's menu, for a still frame, or go on |
 | `step N` | In a paused game, run the game's time for N steps, each rendered, as N frames of a game that goes on would: the player's keys and clicks and the sounds' starts stand with the pause. A script waits for them |
-| `screenshot FILE` | Save the next frame to FILE (PNG) and go on |
+| `screenshot FILE` | Save the next frame to FILE, a PNG, or a raw PPM where FILE ends in .ppm, and go on |
 | `record DIR\|FILE.mkv N` | Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times, through FFmpeg), and go on, in a menu too. In a game the frames start once its scene is ready, in a menu with the next frame. FILE.mkv holds each frame at its time to the microsecond, the times in a text track, the game's sound in FLAC and the run's tags; the game's end finishes it with the frames it has, and a change of the window's size ends it with the frames before. |
 | `benchmark SECONDS` | Measure the frame rate for SECONDS, print it and go on |
 | `events on\|off [fight\|quest\|clip\|streaming…]` | Take the game's events of each KIND, all by default, into the channel that remote control's `opensacred/events` reads, or stop taking them, and name the kinds taken; remote control takes fight, quest and streaming as it starts |

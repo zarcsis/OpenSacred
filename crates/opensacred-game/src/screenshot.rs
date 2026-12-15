@@ -1,10 +1,11 @@
 //! `--screenshot`: once the hero animates and every sector near it is in place, render a few
-//! more frames, save one to a PNG and exit.
+//! more frames, save one to a PNG and exit, or to a raw PPM where the path ends in `.ppm`
+//! ([`write_to`]), which the tools read with no decoder (`tools/game/sizes.py`, #5324).
 //! The command `screenshot` saves the next frame at once ([`save`]), and `record` records as
 //! `--record` does, going on after it (`command`). A recording into a path ending in `.mkv` goes
 //! into one Matroska file through FFmpeg, its frames' times with them (`mkv`, #1226).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -64,12 +65,53 @@ pub fn take(
     request.taken = true;
     commands
         .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(request.path.clone()))
+        .observe(write_to(request.path.clone()))
         .observe(
             |_: On<ScreenshotCaptured>, mut exit: MessageWriter<AppExit>| {
                 exit.write(AppExit::Success);
             },
         );
+}
+
+/// Whether `path` names a raw PPM's file: its extension `ppm`, in any case.
+fn is_ppm(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("ppm"))
+}
+
+/// A frame's capture as a binary PPM (`P6`): its header, then its pixels' red, green and blue
+/// rows from the top; none where its format is not one of the window's ([`bgra`]).
+fn ppm(image: &Image) -> Option<Vec<u8>> {
+    let pixels = bgra(image)?;
+    let mut file = format!("P6\n{} {}\n255\n", image.width(), image.height()).into_bytes();
+    file.reserve(pixels.len() / 4 * 3);
+    for [blue, green, red, _] in pixels.as_chunks::<4>().0 {
+        file.extend([*red, *green, *blue]);
+    }
+    Some(file)
+}
+
+/// The observer that writes a frame's capture to `path`: a raw PPM where its extension is `ppm`
+/// ([`ppm`]), else as Bevy saves one, by the extension's format (`save_to_disk`).
+fn write_to(path: PathBuf) -> impl FnMut(On<ScreenshotCaptured>) {
+    let mut save = save_to_disk(path.clone());
+    move |captured: On<ScreenshotCaptured>| {
+        if !is_ppm(&path) {
+            save(captured);
+            return;
+        }
+        let written = ppm(&captured.image)
+            .ok_or_else(|| {
+                format!(
+                    "a frame of {:?} has no PPM",
+                    captured.image.texture_descriptor.format
+                )
+            })
+            .and_then(|file| std::fs::write(&path, file).map_err(|error| error.to_string()));
+        if let Err(error) = written {
+            error!("the screenshot {}: {error}", path.display());
+        }
+    }
 }
 
 /// The screenshots of [`save`] asked for and not written yet.
@@ -88,7 +130,7 @@ impl Saving {
 pub fn save(world: &mut World, path: PathBuf) {
     let saving = Arc::clone(&world.get_resource_or_init::<Saving>().0);
     saving.fetch_add(1, Ordering::AcqRel);
-    let mut write = save_to_disk(path);
+    let mut write = write_to(path);
     world
         .spawn(Screenshot::primary_window())
         .observe(move |captured: On<ScreenshotCaptured>| {
@@ -389,6 +431,32 @@ impl Plugin for ScreenshotPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ppm_holds_the_frames_red_green_and_blue_rows() {
+        let mut image = Image::new_fill(
+            bevy::render::render_resource::Extent3d {
+                width: 2,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            bevy::render::render_resource::TextureDimension::D2,
+            &[1, 2, 3, 255],
+            TextureFormat::Bgra8UnormSrgb,
+            bevy::asset::RenderAssetUsages::all(),
+        );
+        assert_eq!(
+            ppm(&image),
+            Some(b"P6\n2 1\n255\n\x03\x02\x01\x03\x02\x01".to_vec())
+        );
+        image.texture_descriptor.format = TextureFormat::Rgba8UnormSrgb;
+        assert_eq!(
+            ppm(&image),
+            Some(b"P6\n2 1\n255\n\x01\x02\x03\x01\x02\x03".to_vec())
+        );
+        assert!(is_ppm(Path::new("a/frame.PPM")));
+        assert!(!is_ppm(Path::new("a/frame.png")));
+    }
 
     #[test]
     fn frames_are_numbered_in_order() {

@@ -134,7 +134,7 @@ impl UiMaterial for Picture {
 
 /// The node in the window that draws a band's picture.
 #[derive(Component)]
-struct Composite;
+pub(crate) struct Composite;
 
 /// A node of a band's mirror.
 #[derive(Component)]

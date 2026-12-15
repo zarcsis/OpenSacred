@@ -5,9 +5,11 @@
 //! image, through the game's
 //! own terrain, liquid, sprite and camera code, under the fixed step (`fixed_step`), twice: the two
 //! frames must be the same to the byte, and match the reference
-//! `tests/screenshots/scene.png` within a tolerance that absorbs the differences between GPUs. No
+//! `tests/screenshots/scene.png` within a tolerance that absorbs the differences between GPUs; and
+//! rendered at twice the height and at a wider and a narrower width, it must keep its world, halved
+//! or about its centre, within that tolerance with no reference of its own (docs/10 §8, #5324). No
 //! game files are needed, but a GPU adapter is (CI uses Mesa's software Vulkan, lavapipe), so the
-//! test is ignored by default. `UPDATE_SCREENSHOTS=1` rewrites the reference; a failing run leaves
+//! tests are ignored by default. `UPDATE_SCREENSHOTS=1` rewrites the reference; a failing run leaves
 //! its image next to it as `scene.actual.png`.
 
 #![expect(
@@ -405,10 +407,16 @@ fn unloaded(
     !loaded
 }
 
-/// Renders the scene of `dir` under the fixed step and returns its pixels at [`CAPTURE_STEP`]: the
-/// steps stand while a texture loads or a pipeline compiles (`drawn`). One capture: on Windows'
-/// software adapter (WARP) a second one never arrives.
+/// Renders the scene of `dir` under the fixed step at [`WIDTH`] × [`HEIGHT`] and returns its pixels
+/// at [`CAPTURE_STEP`] ([`render_at`]).
 fn render(dir: &Path) -> Vec<u8> {
+    render_at(dir, (WIDTH, HEIGHT))
+}
+
+/// Renders the scene of `dir` under the fixed step at `size` and returns its pixels at
+/// [`CAPTURE_STEP`]: the steps stand while a texture loads or a pipeline compiles (`drawn`). One
+/// capture: on Windows' software adapter (WARP) a second one never arrives.
+fn render_at(dir: &Path, (width, height): (u32, u32)) -> Vec<u8> {
     let (world, sector, sprites) = write_world(dir);
     let ground = terrain::build(
         dir,
@@ -452,7 +460,7 @@ fn render(dir: &Path) -> Vec<u8> {
     ))
     .insert_resource(fixed_step::Fixed(STEP))
     .hold_steps("the scene's textures loading", unloaded);
-    let mut target = Image::new_target_texture(WIDTH, HEIGHT, TextureFormat::Rgba8UnormSrgb, None);
+    let mut target = Image::new_target_texture(width, height, TextureFormat::Rgba8UnormSrgb, None);
     target.asset_usage = RenderAssetUsages::RENDER_WORLD;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(target);
     app.insert_resource(ClearColor(Color::BLACK))
@@ -504,27 +512,92 @@ fn render(dir: &Path) -> Vec<u8> {
 
 /// The share of 4 × 4 blocks whose average differs by more than the tolerance in a channel.
 fn different_blocks(a: &[u8], b: &[u8]) -> f32 {
-    let (w, h) = (WIDTH as usize / BLOCK, HEIGHT as usize / BLOCK);
+    different_blocks_at((a, WIDTH), (b, WIDTH), 1, 0)
+}
+
+/// The mean of each colour channel of the block of `size` pixels from `(x, y)` of the RGBA rows
+/// `pixels`, `width` wide.
+fn block_mean((pixels, width): (&[u8], u32), (x, y): (usize, usize), size: usize) -> [f32; 3] {
+    let mut sums = [0.0f32; 3];
+    for row in y..y + size {
+        for column in x..x + size {
+            let i = (row * width as usize + column) * 4;
+            for (c, sum) in sums.iter_mut().enumerate() {
+                *sum += f32::from(pixels[i + c]);
+            }
+        }
+    }
+    let n = (size * size) as f32;
+    sums.map(|sum| sum / n)
+}
+
+/// The share of the first frame's 4 × 4 blocks whose average differs by more than the tolerance in
+/// a channel from that of the second's block of `4 · k` pixels at `k` times its place, `dx` pixels
+/// further right: the first frame halved where `k` is 2, its centre where `dx` is half the second's
+/// further width. Both frames are [`HEIGHT`] · their `k` high.
+fn different_blocks_at(a: (&[u8], u32), b: (&[u8], u32), k: usize, dx: usize) -> f32 {
+    let (w, h) = (a.1 as usize / BLOCK, HEIGHT as usize / BLOCK);
     let mut different = 0;
     for by in 0..h {
         for bx in 0..w {
-            let mut sums = [0.0f32; 6];
-            for y in by * BLOCK..(by + 1) * BLOCK {
-                for x in bx * BLOCK..(bx + 1) * BLOCK {
-                    let i = (y * WIDTH as usize + x) * 4;
-                    for c in 0..3 {
-                        sums[c] += f32::from(a[i + c]);
-                        sums[3 + c] += f32::from(b[i + c]);
-                    }
-                }
-            }
-            let n = (BLOCK * BLOCK) as f32;
-            if (0..3).any(|c| (sums[c] - sums[3 + c]).abs() / n > BLOCK_TOLERANCE) {
+            let mine = block_mean(a, (bx * BLOCK, by * BLOCK), BLOCK);
+            let theirs = block_mean(b, (dx + bx * BLOCK * k, by * BLOCK * k), BLOCK * k);
+            if (0..3).any(|c| (mine[c] - theirs[c]).abs() > BLOCK_TOLERANCE) {
                 different += 1;
             }
         }
     }
     different as f32 / (w * h) as f32
+}
+
+/// Fails where more than [`DIFFERENT_BLOCKS`] of the blocks of `a` differ from `b`'s as
+/// [`different_blocks_at`] lays them, telling `which` frames.
+fn assert_blocks(a: (&[u8], u32), b: (&[u8], u32), k: usize, dx: usize, which: &str) {
+    let share = different_blocks_at(a, b, k, dx);
+    assert!(
+        share <= DIFFERENT_BLOCKS,
+        "{:.1} % of the blocks differ {which} (at most {:.1} %)",
+        share * 100.0,
+        DIFFERENT_BLOCKS * 100.0
+    );
+}
+
+/// The scene of `dir` rendered at twice the height shows the frame `base`'s world, halved, and
+/// rendered wider and narrower at its height keeps it about its centre, the wider adding world at
+/// its sides, within the tolerance: the visible area keeps the original's by the height (docs/05
+/// §3.4; docs/10 §8, the relations 3 and 4).
+fn same_world_at_other_sizes(dir: &Path, base: &[u8]) {
+    const NARROW: u32 = WIDTH - 160;
+    const WIDE: u32 = WIDTH + 320;
+    let twice = render_at(dir, (2 * WIDTH, 2 * HEIGHT));
+    fs::remove_dir_all(dir).unwrap();
+    assert_blocks(
+        (base, WIDTH),
+        (&twice, 2 * WIDTH),
+        2,
+        0,
+        "at twice the height, halved",
+    );
+    let wide = render_at(dir, (WIDE, HEIGHT));
+    fs::remove_dir_all(dir).unwrap();
+    let dx = (WIDE - WIDTH) as usize / 2;
+    assert_blocks(
+        (base, WIDTH),
+        (&wide, WIDE),
+        1,
+        dx,
+        "about the centre of a wider frame",
+    );
+    let narrow = render_at(dir, (NARROW, HEIGHT));
+    fs::remove_dir_all(dir).unwrap();
+    let dx = (WIDTH - NARROW) as usize / 2;
+    assert_blocks(
+        (&narrow, NARROW),
+        (base, WIDTH),
+        1,
+        dx,
+        "about the centre of a narrower frame",
+    );
 }
 
 fn reference() -> PathBuf {
@@ -574,4 +647,5 @@ fn the_scene_matches_its_screenshot() {
             actual.display()
         );
     }
+    same_world_at_other_sizes(&dir, &pixels);
 }

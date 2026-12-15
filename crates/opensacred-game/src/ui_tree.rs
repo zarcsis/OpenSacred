@@ -9,8 +9,8 @@ use bevy::ui::{CalculatedClip, ComputedStackIndex, UiGlobalTransform, UiTargetCa
 use bevy::window::PrimaryWindow;
 use serde_json::{Value, json};
 
-use crate::bar;
 use crate::sent_input::{self, Pending};
+use crate::{bar, ui_layers};
 
 /// The name of a window or a control of the interface: the original's where its driver's `ui`
 /// names one (`UI_WND_TASKBAR`, `UI_TB_INVENTORY`), else the game's own in lower case; and the
@@ -55,7 +55,7 @@ struct Shown {
     /// The nodes above it, all of them: Bevy's layout rounds a node's place within its parent to a
     /// whole pixel, so that its edges stand within half a pixel a level of where they would.
     level: usize,
-    /// What it draws: a `text`, an `image` or a plain `node`.
+    /// What it draws ([`kind`]).
     kind: &'static str,
     /// Its rectangle, in physical pixels.
     rect: Rect,
@@ -115,6 +115,36 @@ fn clip_rect(clip: &CalculatedClip) -> Option<Rect> {
     covered
 }
 
+/// What a node draws: a `text`, an `image`, a `material` that draws at the window's pixels
+/// (`ui_layers::Native`), a `picture` of `ui_layers`' bands, the images that it assembles shown
+/// in the window, a `fill` of a colour or a border, or nothing of its own, a plain `node`.
+fn kind(node: EntityRef, computed: &ComputedNode) -> &'static str {
+    let border = computed.border.min_inset.max_element() > 0.0
+        || computed.border.max_inset.max_element() > 0.0;
+    let bordered = border
+        && node.get::<BorderColor>().is_some_and(|colour| {
+            [colour.top, colour.right, colour.bottom, colour.left]
+                .iter()
+                .any(|side| !side.is_fully_transparent())
+        });
+    let filled = node
+        .get::<BackgroundColor>()
+        .is_some_and(|colour| !colour.0.is_fully_transparent());
+    if node.contains::<Text>() {
+        "text"
+    } else if node.contains::<ImageNode>() {
+        "image"
+    } else if node.contains::<ui_layers::Native>() {
+        "material"
+    } else if node.contains::<ui_layers::Composite>() {
+        "picture"
+    } else if filled || bordered {
+        "fill"
+    } else {
+        "node"
+    }
+}
+
 /// Every node shown in the window, its window's and each parent's before its children, the
 /// interface's roots in the order it draws them. The roots under a camera of their own are left
 /// out: the mirrors that `ui_layers` lays out at the original's pixels, of nodes listed already.
@@ -168,13 +198,7 @@ fn shown(world: &mut World) -> Vec<Shown> {
             && computed.size.y > 0.0
         {
             let centre = transform.affine().translation;
-            let kind = if node.contains::<Text>() {
-                "text"
-            } else if node.contains::<ImageNode>() {
-                "image"
-            } else {
-                "node"
-            };
+            let kind = kind(node, computed);
             let physical = 1.0 / computed.inverse_scale_factor.max(f32::EPSILON);
             found.push(Shown {
                 name,

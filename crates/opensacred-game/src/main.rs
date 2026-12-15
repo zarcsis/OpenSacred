@@ -367,7 +367,8 @@ struct Cli {
     height: Option<u32>,
     #[command(flatten)]
     game: game::NewGame,
-    /// Save one frame to this PNG once the scene is ready, then exit
+    /// Save one frame to this PNG, or raw PPM where it ends in .ppm, once the scene is ready, then
+    /// exit
     #[arg(long)]
     screenshot: Option<PathBuf>,
     /// Frames to render between the scene being ready and the screenshot or the recording

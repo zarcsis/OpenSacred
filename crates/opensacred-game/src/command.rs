@@ -154,7 +154,7 @@ enum Command {
         #[arg(value_parser = clap::value_parser!(u32).range(1..))]
         n: u32,
     },
-    /// Save the next frame to FILE (PNG) and go on
+    /// Save the next frame to FILE, a PNG, or a raw PPM where FILE ends in .ppm, and go on
     Screenshot { file: PathBuf },
     /// Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times, through
     /// FFmpeg), and go on, in a menu too
