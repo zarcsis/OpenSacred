@@ -1817,7 +1817,9 @@ fn in_aura(here: Vec2, at: Vec2, size: f32) -> bool {
     (at - here).length() < casts::SPRINTERS_AURA_REACH + size
 }
 
-/// Spreads each sprinters' aura ([`SprintersAura`]).
+/// Spreads each sprinters' aura ([`SprintersAura`]): none while its mage stands off the timer
+/// (`sectors::OffTimer`), its time and cooldown running on, as the original's aura stands with its
+/// mage's idle sector (docs/decisions/spawning.md, "Following effects go with their bearers").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -1833,6 +1835,7 @@ fn spread(
             &Mind,
             Option<&crate::effects::Effects>,
             Option<&crate::arrows::Size>,
+            Has<crate::sectors::OffTimer>,
         ),
         Without<Dies>,
     >,
@@ -1840,7 +1843,7 @@ fn spread(
     let dt = time.delta_secs();
     for (entity, mut aura, mut transform) in &mut auras {
         aura.left -= dt;
-        let Ok((_, mage, ..)) = creatures.get(aura.mage) else {
+        let Ok((_, mage, .., idle)) = creatures.get(aura.mage) else {
             commands.entity(entity).despawn();
             continue;
         };
@@ -1850,11 +1853,11 @@ fn spread(
         }
         transform.translation = mage.translation();
         aura.cooldown = (aura.cooldown - dt).max(0.0);
-        if aura.cooldown > 0.0 {
+        if aura.cooldown > 0.0 || idle {
             continue;
         }
         let here = transform.translation.xz();
-        for (sprinter, at, mind, effects, size) in &creatures {
+        for (sprinter, at, mind, effects, size, _) in &creatures {
             let size = size.map_or(opensacred_rules::arrows::size(0), |size| size.0);
             if casts::sprinter(mind.creature)
                 && in_aura(here, at.translation().xz(), size)
@@ -2420,6 +2423,69 @@ mod tests {
         ));
         assert!(!in_aura(Vec2::ZERO, Vec2::new(reach + size, 0.0), size));
         assert!(in_aura(Vec2::ZERO, Vec2::new(0.0, reach + 19.0), 20.0));
+    }
+
+    #[test]
+    fn a_sprinters_aura_of_a_mage_off_the_timer_gives_nothing_its_time_running_on() {
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(100),
+            ))
+            .add_systems(Update, spread);
+        let mind = |creature| {
+            Mind::new(
+                Vec3::ZERO,
+                0,
+                (false, false),
+                None,
+                [70.0, 180.0],
+                (creature, 3),
+            )
+        };
+        let world = app.world_mut();
+        let mage = world
+            .spawn((
+                GlobalTransform::default(),
+                mind(212),
+                crate::sectors::OffTimer,
+            ))
+            .id();
+        let sprinter = world
+            .spawn((GlobalTransform::from_xyz(10.0, 0.0, 0.0), mind(211)))
+            .id();
+        let given = opensacred_rules::fight::Effect {
+            id: SPRINTERS_DAMAGE,
+            whole: 0,
+            value: SPRINTERS_DAMAGE_VALUE,
+            art: u32::from(casts::SPRINTERS_AURA),
+            level: 0,
+        };
+        let aura = world
+            .spawn((
+                SprintersAura {
+                    mage,
+                    left: 10.0,
+                    cooldown: 0.0,
+                    given: vec![(given, 5.0)],
+                },
+                Transform::default(),
+            ))
+            .id();
+        for _ in 0..5 {
+            app.update();
+        }
+        let world = app.world();
+        assert!(world.get::<crate::effects::Effects>(sprinter).is_none());
+        assert!(world.get::<SprintersAura>(aura).unwrap().left < 10.0);
+        // Its mage on the timer again, it gives its copy at once.
+        app.world_mut()
+            .entity_mut(mage)
+            .remove::<crate::sectors::OffTimer>();
+        app.update();
+        let effects = app.world().get::<crate::effects::Effects>(sprinter);
+        assert!(effects.is_some_and(|effects| effects.holds_any(&[casts::SPRINTERS_AURA])));
     }
 
     #[test]

@@ -580,9 +580,13 @@ pub(super) fn place_index(
     }) {
         npcs.removed.insert(index);
     }
-    // A loaded save's queue of it, which it takes on again (#2890).
+    // Its queue, a loaded save's or left as it went, which it takes on again (#2890, #5300), and
+    // what it did, which it takes up once the frame's placements bear their names ([`take_up`]).
     if let Some(queue) = npcs.queues.remove(&index) {
         queue.give(commands, entity);
+    }
+    if let Some(left) = npcs.left.remove(&index) {
+        commands.entity(entity).insert(TakesUp(left));
     }
     // An item lies as the rules make it, once, of its level kept (#1125).
     let laid = if placement.lies || placement.quest.is_some() {

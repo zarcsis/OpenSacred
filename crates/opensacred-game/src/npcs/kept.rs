@@ -1,8 +1,11 @@
 //! The creatures that a sector keeps as it goes and puts back as it comes in (docs/re/spawning.md,
 //! "The sectors' functions"): where each stood ([`Stood`], [`stood_of`], [`level_of`]), the kept
 //! placements ([`Kept`], [`keep`]) and their respawn behind its gate ([`Respawns`], [`tick`],
-//! [`respawn`]); docs/decisions/spawning.md, "Kept fills come back as they left" and "Kept
-//! creatures made again from their records".
+//! [`respawn`]), and what a kept one did as it went, which it takes up as it comes back ([`Left`],
+//! [`leave`], [`take_up`]); docs/decisions/spawning.md, "Kept fills come back as they left" and
+//! "Kept creatures made again from their records".
+
+use bevy::ecs::world::World;
 
 use super::*;
 
@@ -308,8 +311,9 @@ pub(super) fn stood_kept(placed: &Placed, stood: Option<Stood>) -> Option<Stood>
 /// Notes what a placed creature leaves as it goes with its sector, or with the game (#329): a
 /// kept one's place, floor and health, or where its body lies that its dialogue holds (#2457),
 /// or that it was killed, the death's functions it still has (#656), the scripts' mark to rise
-/// again as the play left it, and the steps of its script queue, which it takes again as it comes
-/// back, as a save keeps them (#5300); a fill's living one, with its sector.
+/// again as the play left it, and the steps of its script queue and what it did ([`leave`]),
+/// which it takes again as it comes back, as a save keeps them (#5300, #5293); a fill's living
+/// one, with its sector.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -348,6 +352,11 @@ pub(super) fn keep(
     else {
         return;
     };
+    // What it did as it went ([`leave`]), kept below where it goes living.
+    let left = match placed.source {
+        Source::Kept(index) => npcs.left.remove(&index),
+        Source::Filled(_) => None,
+    };
     // A creature changed into an animal stands where it is hidden (#3767).
     let way = way.or_else(|| changed.map(crate::spells::Changed::way));
     let Some(level) = level_of(way, ridden, corpse) else {
@@ -371,21 +380,23 @@ pub(super) fn keep(
         stood_of((transform, level), health, dying, heights.as_deref())
             .map(|stood| Stood { marked, ..stood }),
     );
-    // Its queue's steps, which the original's spared object keeps off the timer and takes up at
-    // its sector's return (docs/re/movement.md, "The active sectors"): a quest's walk and the
-    // function its queue calls after it.
-    // Not followed (#5293): the spared object keeps its walk outside the queue, its AI's state
-    // and its effects' seconds too.
-    if let (Source::Kept(index), Some(queue), Some(_)) = (&placed.source, queue, stood) {
+    // Its queue's steps and what it did, which the original's spared object keeps off the timer
+    // and takes up at its sector's return (docs/re/movement.md, "The active sectors"): a quest's
+    // walk and the function its queue calls after it, its walk, its mind, its effects' seconds;
+    // a body that its dialogue holds its queue alone, lying as it lay.
+    if let (Source::Kept(index), Some(stood)) = (&placed.source, stood) {
         let now = real.map_or(0.0, |real| real.elapsed_secs_f64());
-        let saved = queue.saved(now);
-        if !saved.is_empty() {
+        let saved = queue.map(|queue| queue.saved(now));
+        if let Some(saved) = saved.filter(|saved| !saved.is_empty()) {
             bevy::log::debug!(
                 "npcs: {} leaves a queue of {} steps",
                 removed.entity,
                 saved.0.len()
             );
             npcs.queues.insert(*index, saved);
+        }
+        if let Some(left) = left.filter(|_| !stood.lies()) {
+            npcs.left.insert(*index, left);
         }
     }
     bevy::log::debug!(
@@ -405,6 +416,73 @@ pub(super) fn keep(
         if !filed {
             npcs.file_under(*index, sector);
         }
+    }
+}
+
+/// What a kept creature did as it went with its sector, as a save keeps a creature's doing
+/// (`doings::Doing`), its references by the names of its own table: which it takes up as its
+/// sector brings it back ([`take_up`]); docs/decisions/spawning.md, "Kept creatures made again
+/// from their records".
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Left {
+    /// Its doing, without the parts whose other half is another creature (`Doing::alone`).
+    pub(super) doing: crate::doings::Doing,
+    /// The names that its references point at.
+    pub(super) refs: crate::names::Refs,
+}
+
+/// What `entity` leaves of what it does ([`Left`]), none where it does nothing that a save
+/// keeps: as it goes with its sector ([`leave`]), or as a save keeps it beyond the sectors that a
+/// load brings in (`creatures`).
+pub(super) fn left_of(world: &World, entity: Entity) -> Option<Left> {
+    let doing = crate::doings::Doing::of(world, entity)?.alone();
+    let mut refs = crate::names::Refs::default();
+    let mut saving = crate::names::Saving {
+        world,
+        refs: &mut refs,
+    };
+    let doing = crate::names::mapped(doing, &mut saving);
+    Some(Left { doing, refs })
+}
+
+/// Notes what each kept creature of `gone` does ([`Left`]) before their despawns as their
+/// sectors go (`sectors::stream`), which [`keep`] keeps for each that leaves standing alive.
+pub(crate) fn leave(world: &mut World, gone: &[Entity]) {
+    let left: Vec<(usize, Left)> = gone
+        .iter()
+        .filter_map(|&entity| {
+            let Source::Kept(index) = world.get::<Placed>(entity)?.source else {
+                return None;
+            };
+            Some((index, left_of(world, entity)?))
+        })
+        .collect();
+    if let Some(mut npcs) = world.get_resource_mut::<Npcs>()
+        && !left.is_empty()
+    {
+        npcs.left.extend(left);
+    }
+}
+
+/// What a kept creature that came back with its sector left as it went, which [`take_up`] gives
+/// it in its first frame.
+#[derive(Component, Debug)]
+pub(super) struct TakesUp(pub(super) Left);
+
+/// Gives each creature that came back with its sector what it did as it went ([`TakesUp`]), its
+/// references mapped to the creatures that bear their names now, none where none does: once all
+/// of the frame's placements bear their names, so that two that went together find each other,
+/// and before the steps and the thoughts of that frame (#5293).
+pub(super) fn take_up(world: &mut World) {
+    let mut coming = world.query_filtered::<Entity, With<TakesUp>>();
+    let coming: Vec<Entity> = coming.iter(world).collect();
+    for entity in coming {
+        let Some(TakesUp(left)) = world.entity_mut(entity).take::<TakesUp>() else {
+            continue;
+        };
+        let (doing, lost) = crate::saves::loaded(world, &left.refs, left.doing);
+        bevy::log::debug!("npcs: {entity} takes up what it did, {lost} of its references lost");
+        doing.give(world, entity);
     }
 }
 
@@ -453,3 +531,6 @@ pub(super) fn stood_of(
         marked: false,
     })
 }
+
+#[cfg(test)]
+mod tests;
