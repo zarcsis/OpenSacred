@@ -91,7 +91,10 @@ fn hop(
     mut commands: Commands,
     time: Res<Time>,
     heights: Res<Heights>,
-    mut hopping: Query<(Entity, &mut Transform, &mut Hops, &InTheWay)>,
+    mut hopping: Query<
+        (Entity, &mut Transform, &mut Hops, &InTheWay),
+        Without<crate::sectors::OffTimer>,
+    >,
 ) {
     let unit = crate::iso::height(crate::iso::PIXELS_PER_MODEL_HEIGHT);
     for (entity, mut transform, mut hops, way) in &mut hopping {
@@ -135,8 +138,18 @@ fn hop(
 /// Strikes, at each tick, the target of each spider in its leap that stands above
 /// [`casts::SPIDER_STRIKES_ABOVE`] over the ground, then the spider itself, each a plain blow with
 /// no clip (`0x4E3FB4`, `0x4EA3F0`): its melee decides again at its next tick.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn strike(
-    mut hopping: Query<(Entity, &mut Hops), Without<crate::npcs::Dies>>,
+    mut hopping: Query<
+        (Entity, &mut Hops),
+        (
+            Without<crate::npcs::Dies>,
+            Without<crate::sectors::OffTimer>,
+        ),
+    >,
     heroes: Query<Entity, With<crate::hero::Body>>,
     mut hits: MessageWriter<crate::fight::Hit>,
 ) {

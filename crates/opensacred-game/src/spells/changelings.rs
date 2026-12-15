@@ -245,10 +245,17 @@ pub(super) fn change(world: &mut World, original: Entity, animal: u32, seconds: 
 /// effect 20's taker, `0x587F6A`). One whose animal died dies there unseen and goes, its death's
 /// function run: the animal's death was its kill, its drop and its body, as the original's
 /// creature dies as the animal (docs/re/arts.md, "The changed creature").
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 pub(super) fn changelings(
     mut commands: Commands,
     time: Res<Time>,
-    mut animals: Query<(Entity, &mut Changeling, &Transform, &Health, Has<Dies>)>,
+    mut animals: Query<
+        (Entity, &mut Changeling, &Transform, &Health, Has<Dies>),
+        Without<crate::sectors::OffTimer>,
+    >,
 ) {
     let dt = time.delta_secs();
     for (animal, mut changeling, at, health, dead) in &mut animals {

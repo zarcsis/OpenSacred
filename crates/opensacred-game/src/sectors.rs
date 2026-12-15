@@ -3,7 +3,8 @@
 //! `statics`) and spawned when ready; those far away go. A hero that arrives somewhere (the
 //! game's start, a teleport, a command, its rise) finds the sectors in view about it whole: its
 //! frame waits for them (#1650). An effect that acts and follows nothing ends as its sector leaves
-//! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]).
+//! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]), and a creature there stands off the
+//! timer until it comes back ([`OffTimer`], [`off_timer`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -28,9 +29,6 @@ use crate::{blended, daynight, iso, liquids, statics, terrain};
 
 /// Sectors around the hero's that load: a radius of 1 is 3 × 3.
 const LOAD_RADIUS: i64 = 1;
-// Not followed (#5279): the original takes a sector's creatures off the timer as it leaves the
-// 3 × 3 about the hero, its followers and summoned creatures aside, so that they stand until it
-// comes back; ours walk, fight and count their effects down while their sector stays loaded.
 /// Loaded sectors farther than this go.
 const KEEP_RADIUS: i64 = 2;
 /// The grid of sectors.
@@ -768,6 +766,77 @@ pub fn end_idle(
     }
 }
 
+// Not followed (#5296): the original's aura that follows a creature off the timer, and the arrows and
+// bolts it shot, stand in its idle sector with it; ours run on.
+/// A creature off the timer (docs/re/movement.md, "The active sectors"): its own update stands
+/// (its thought, its walk, its queue, its strikes, its arts' and its effects' seconds and its
+/// regeneration; its clips at a speed of 0, `npc_time`), while it keeps its place and its
+/// components and the scripts and the others still reach it ([`off_timer`]). The creatures of the
+/// ring about the 3 × 3 stand so with what they did, where the original's exit destroys most of
+/// them (docs/decisions/spawning.md, "Sectors' creatures kept and seeded").
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct OffTimer;
+
+/// Takes each creature off the timer ([`OffTimer`]) or puts it back on, the hero's place taken
+/// as [`stream`] takes it, by `opensacred_rules::timers::stands`: whether its sector lies within
+/// [`LOAD_RADIUS`] of the hero's, whether the hero's move took its sector out of them, whether it
+/// was made outside them (which takes the rest of its sector off with it), and how far it is from
+/// the hero. No follower stands, nor a creature whose teleport is under way
+/// (`script_attacks::Phase`): docs/decisions/spawning.md, "Followers and teleports run on outside
+/// the 3 × 3".
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub fn off_timer(
+    mut commands: Commands,
+    (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
+    mut last: Local<Option<(i64, i64)>>,
+    creatures: Query<
+        (
+            Entity,
+            &Transform,
+            Ref<crate::npcs::Npc>,
+            Has<OffTimer>,
+            Has<crate::followers::Follower>,
+            Has<crate::script_attacks::Phase>,
+        ),
+        Without<Body>,
+    >,
+) {
+    let Some(point) = bodies
+        .iter()
+        .next()
+        .map(|at| at.translation)
+        .or_else(|| hero.map(|hero| hero.position))
+    else {
+        return;
+    };
+    let here = sector_of(point);
+    let before = last.replace(here).filter(|&before| before != here);
+    let made: HashSet<(i64, i64)> = creatures
+        .iter()
+        .filter(|&(_, _, ref npc, _, follows, phases)| npc.is_added() && !follows && !phases)
+        .map(|(_, at, ..)| sector_of(at.translation))
+        .filter(|&sector| !near_hero(here, sector))
+        .collect();
+    for (entity, at, _, off, follows, phases) in &creatures {
+        let sector = sector_of(at.translation);
+        let near = follows || phases || near_hero(here, sector);
+        let left = before.is_some_and(|before| near_hero(before, sector));
+        let offset = (at.translation.x - point.x, at.translation.z - point.z);
+        let stands =
+            opensacred_rules::timers::stands(off, near, left, made.contains(&sector), offset);
+        if stands && !off {
+            debug!("sectors: {entity} stands off the timer");
+            commands.entity(entity).insert(OffTimer);
+        } else if off && !stands {
+            debug!("sectors: {entity} runs on the timer again");
+            commands.entity(entity).remove::<OffTimer>();
+        }
+    }
+}
+
 /// The sectors streamed in and out around the hero.
 pub struct SectorsPlugin;
 
@@ -775,7 +844,7 @@ impl Plugin for SectorsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (stream, end_idle.after(stream)).in_set(Step::Sectors),
+            (stream, end_idle.after(stream), off_timer.after(stream)).in_set(Step::Sectors),
         )
         .add_systems(OnExit(AppState::InGame), leave)
         .add_observer(forget);
@@ -941,6 +1010,66 @@ mod tests {
         let stands = |entity| world.get_entity(entity).is_ok();
         assert!(stands(here) && stands(near) && stands(unmarked));
         assert!(!stands(far));
+    }
+
+    #[test]
+    fn a_creature_stands_off_the_timer_as_its_sector_leaves_or_far_or_made_there_and_runs_back_near()
+     {
+        // docs/re/movement.md, "The active sectors".
+        let size = iso::CELL * SIDE as f32;
+        let at = |x: f32, y: f32| Transform::from_translation(Vec3::new(x * size, 0.0, y * size));
+        let mut world = bevy::ecs::world::World::new();
+        let system = world.register_system(off_timer);
+        let hero = world.spawn((at(50.5, 50.5), Body::standing())).id();
+        let npc = |world: &mut bevy::ecs::world::World| {
+            crate::npcs::Npc::with_player(world.spawn_empty().id())
+        };
+        let spawn = |world: &mut bevy::ecs::world::World, x, y| {
+            let npc = npc(world);
+            world.spawn((at(x, y), npc)).id()
+        };
+        let near = spawn(&mut world, 51.5, 50.5);
+        let east = spawn(&mut world, 51.5, 50.5);
+        let south = spawn(&mut world, 50.5, 51.5);
+        let follower = spawn(&mut world, 52.5, 50.5);
+        world
+            .entity_mut(follower)
+            .insert(crate::followers::Follower::of(hero));
+        let phasing = spawn(&mut world, 52.5, 49.5);
+        world
+            .entity_mut(phasing)
+            .insert(crate::script_attacks::Phase::to(Vec3::ZERO, None));
+        let run = |world: &mut bevy::ecs::world::World| {
+            world.run_system(system).expect("the timers' marks");
+        };
+        let off = |world: &bevy::ecs::world::World, entity| world.get::<OffTimer>(entity).is_some();
+        run(&mut world);
+        assert!(!off(&world, near) && !off(&world, east) && !off(&world, south));
+        // Made outside the 3 × 3, a follower and a creature that teleports run.
+        assert!(!off(&world, follower) && !off(&world, phasing));
+        // One that walks out of the 3 × 3 runs on to 6,900 from the hero.
+        world.entity_mut(east).insert(at(52.05, 50.5));
+        world.entity_mut(south).insert(at(50.5, 52.05));
+        run(&mut world);
+        assert!(!off(&world, east) && !off(&world, south));
+        world.entity_mut(east).insert(at(52.6, 50.5));
+        run(&mut world);
+        assert!(off(&world, east) && !off(&world, south));
+        // A creature made outside the 3 × 3 stands, and the others of its sector with it.
+        let made = spawn(&mut world, 50.5, 52.5);
+        run(&mut world);
+        assert!(off(&world, made) && off(&world, south));
+        // As the hero moves on, a sector that leaves the 3 × 3 stands its creatures.
+        world.entity_mut(hero).insert(at(49.5, 50.5));
+        run(&mut world);
+        assert!(off(&world, near));
+        assert!(!off(&world, follower) && !off(&world, phasing));
+        // Back within the 3 × 3, a creature runs again, and one outside stands on.
+        world.entity_mut(hero).insert(at(50.5, 50.5));
+        run(&mut world);
+        assert!(!off(&world, near));
+        assert!(off(&world, east) && off(&world, made) && off(&world, south));
+        assert!(!off(&world, hero));
     }
 
     #[test]

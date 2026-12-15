@@ -267,7 +267,10 @@ pub(super) fn bolt_clip(
 pub(super) fn hold_shots(
     mut commands: Commands,
     tick: Res<WorldTick>,
-    mut held: Query<(Entity, &Npc, &mut crate::creature_casts::ShotHeld)>,
+    mut held: Query<
+        (Entity, &Npc, &mut crate::creature_casts::ShotHeld),
+        Without<crate::sectors::OffTimer>,
+    >,
     players: Query<(&AnimationPlayer, &AnimationTransitions)>,
     (graphs, clips): (Res<Assets<AnimationGraph>>, Res<Assets<AnimationClip>>),
 ) {
@@ -430,6 +433,7 @@ pub(super) fn strike(
             Without<Dies>,
             Without<crate::making::Knocked>,
             Without<crate::backbreaker::Flung>,
+            Without<crate::sectors::OffTimer>,
         ),
     >,
     places: Query<(

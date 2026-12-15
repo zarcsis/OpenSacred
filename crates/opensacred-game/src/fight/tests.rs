@@ -2553,3 +2553,41 @@ fn a_spells_object_strikes_its_casters_foes_a_creatures_the_heros_follower_too()
     // A monster's gone from the world strikes none.
     assert!(foes((caster, false, None)).is_empty());
 }
+
+#[test]
+fn a_creature_off_the_timer_regenerates_none_until_it_runs_again() {
+    // docs/re/movement.md, "The active sectors": the update that regenerates it stands
+    // (`0x562730`).
+    let mut tick = crate::frame::WorldTick::default();
+    tick.seconds = Some(1.0);
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(tick)
+        .init_resource::<Rules>()
+        .init_resource::<crate::crowd::Nearest>()
+        .add_systems(Update, regenerate);
+    let creature = app
+        .world_mut()
+        .spawn((
+            Health {
+                current: 10,
+                most: 100,
+                level: 1,
+            },
+            Regenerates::new(1_000.0),
+            crate::sectors::OffTimer,
+        ))
+        .id();
+    let health = |app: &App| app.world().get::<Health>(creature).unwrap().current;
+    for _ in 0..10 {
+        app.update();
+    }
+    assert_eq!(health(&app), 10);
+    app.world_mut()
+        .entity_mut(creature)
+        .remove::<crate::sectors::OffTimer>();
+    for _ in 0..10 {
+        app.update();
+    }
+    assert!(health(&app) > 10, "{}", health(&app));
+}
