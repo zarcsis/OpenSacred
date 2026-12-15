@@ -721,6 +721,13 @@ pub fn stream(
         for (to, entity) in taken {
             streamer.adopt(&mut commands, to, entity);
         }
+        // What its kept creatures did, noted before they go (#5293).
+        if !gone.is_empty() {
+            let leaving = gone.clone();
+            commands.queue(move |world: &mut bevy::ecs::world::World| {
+                crate::npcs::leave(world, &leaving);
+            });
+        }
         for entity in gone {
             commands.entity(entity).despawn();
         }
