@@ -1102,3 +1102,47 @@ fn a_first_step_after_a_placement_is_refused_onto_a_wall_a_teleport_or_a_stair()
     assert!(heights.refuses_placed((5, 5), None));
     assert!(!heights.refuses_placed((-1, 0), None));
 }
+
+#[test]
+fn a_sector_taken_out_leaves_no_cell_layer_or_floor_of_its_own_and_its_closed_cells_closed() {
+    let mut heights = Heights::built_house();
+    let grass = Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    heights.add(&Sector {
+        x: 1,
+        y: 0,
+        id: 1,
+        liquids: [0; 2],
+        cells: vec![grass; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    });
+    let floor = Some((0, 0, 1));
+    heights.occupy((5, 6), None);
+    assert_eq!(
+        heights.sectors().collect::<BTreeSet<_>>(),
+        BTreeSet::from([(0, 0), (1, 0)])
+    );
+    assert!(heights.walkable_at((5, 5), floor) && heights.floor(floor).is_some());
+    heights.remove((0, 0));
+    assert_eq!(heights.sectors().collect::<Vec<_>>(), [(1, 0)]);
+    assert!(!heights.holds((0, 0)) && !heights.holds((63, 63)));
+    assert!(heights.holds((64, 0)) && heights.holds((127, 63)) && heights.walkable((64, 0)));
+    assert!(!heights.walkable_at((5, 5), floor));
+    assert_eq!(heights.floor(floor), None);
+    assert_eq!(heights.floor_count((4, 4)), 0);
+    // Its trigger closes the cell again as the sector comes back.
+    assert!(heights.occupied.contains(&((5, 6), None)));
+    // A sector it does not hold changes nothing.
+    heights.remove((5, 5));
+    assert_eq!(heights.sectors().collect::<Vec<_>>(), [(1, 0)]);
+}
