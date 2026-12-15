@@ -128,6 +128,12 @@ fn the_logs_entries_keep_the_order_the_quests_entered_it() {
         [150, 1, 2, 3].map(|quest| quests.entry(quest)),
         [Some(0), Some(1), Some(2), None]
     );
+    // Every quest set up, by its number, with its flags.
+    let entered = SET_UP | ENTERED;
+    assert_eq!(
+        quests.all_flags().collect::<Vec<_>>(),
+        [(1, entered), (2, entered), (150, entered)]
+    );
     // The newest main quest's marker with its quest, once it has a compass.
     assert_eq!(quests.marked(Marker::Main), None);
     let compass = Compass {

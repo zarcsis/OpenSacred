@@ -98,6 +98,7 @@ mod element_stones;
 mod elf_sights;
 mod equipment;
 mod esc_menu;
+mod events;
 mod explored;
 mod explosions;
 mod exports;
@@ -651,6 +652,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         elf_sights::ElfSightsPlugin,
         equipment::EquipmentPlugin,
         esc_menu::EscMenuPlugin,
+        events::EventsPlugin,
         explored::ExploredPlugin,
     ))
     .add_plugins(explosions::ExplosionsPlugin)

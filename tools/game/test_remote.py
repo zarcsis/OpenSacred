@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of tools/game/remote.py's search for this Claude Code session's game (#1397): the key of a session's record
 as the game makes it, the port found without --port, and a wait's search for a game that records its port late; and
-of the state's lines.
+of the state's lines and the events' waits and lines.
 
 Example
   uv run python -I -m unittest discover -s tools/game -p "test_*.py"
@@ -98,6 +98,37 @@ class Wait(unittest.TestCase):
 
     def test_a_wait_polls_a_port_given_as_it_is(self):
         self.assertEqual(self.poll(50001, {50001}), [50001])
+
+
+class Events(unittest.TestCase):
+    STRIKE = {'seq': 7, 'time': 12.5, 'kind': 'fight', 'name': 'strike', 'attacker': '12v1', 'defender': '3v1',
+              'damage': 4, 'missed': False, 'through': {'physical': 4.0}}
+
+    def test_an_events_fields_match_as_json_writes_them(self):
+        self.assertTrue(remote.matches(self.STRIKE, ['attacker=12v1', 'missed=false', 'damage=4']))
+        self.assertTrue(remote.matches(self.STRIKE, []))
+        self.assertFalse(remote.matches(self.STRIKE, ['damage=5']))
+        self.assertFalse(remote.matches(self.STRIKE, ['level=1']))
+        self.assertTrue(remote.matches({'sector': [50, 39]}, ['sector=[50,39]']))
+
+    def test_an_events_line_gives_its_number_time_kind_name_and_fields(self):
+        self.assertEqual(remote.event_line(self.STRIKE),
+                         '7    12.500 fight strike {"attacker":"12v1","defender":"3v1","damage":4,"missed":false,'
+                         '"through":{"physical":4.0}}')
+
+    def test_a_wait_for_an_event_starts_from_the_next_one_and_skips_the_others(self):
+        asked = []
+
+        def call(port, method, params=None):
+            asked.append(params)
+            if params == {'limit': 0}:
+                return {'last': 6, 'events': []}
+            return {'last': 8, 'events': [dict(self.STRIKE, damage=2), dict(self.STRIKE, seq=8)]}
+
+        with mock.patch.object(remote, 'call', call), mock.patch.object(remote.time, 'sleep', lambda _: None):
+            event = remote.wait_event(50001, 'fight', 'strike', ['damage=4'], None, 5)
+        self.assertEqual(event['seq'], 8)
+        self.assertEqual(asked, [{'limit': 0}, {'after': 7, 'kinds': ['fight']}])
 
 
 class Lines(unittest.TestCase):

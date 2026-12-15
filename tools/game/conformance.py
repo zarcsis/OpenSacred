@@ -21,10 +21,9 @@ FAIL:
   and of level 30 alone (`RegNoEnemy`), and of level 30 beside a hostile goblin warrior (`RegInFight`); the rates
   must agree within two points of health over the time or 3 %, whichever is wider;
 - `strikes`: a hostile goblin warrior beside the hero, both of level 1, then 10, then 21 (the bands of #615's factor),
-  each from a fresh start, its strikes over 40 s (the game's log of
-  `opensacred_game::fight` at `debug`, the original's trace `strike`): the mean time between them must agree within
-  5 %, the share that lands within four standard deviations and the mean damage within four or a point, whichever
-  is wider (the game needs `RUST_LOG=info,opensacred_game::fight=debug`);
+  each from a fresh start, its strikes over 40 s (the game's events `strike`, docs/10 §8, the original's trace
+  `strike`): the mean time between them must agree within 5 %, the share that lands within four standard deviations
+  and the mean damage within four or a point, whichever is wider;
 - `arts`: the Seraphim's art 1071 and the spell 18 (after `arts learn 18`) used (`arts use`), the world paused
   while they are read: each art's time still to run just after the use must agree within 0.05 s, and the rate at
   which it then goes down over 8 s of world time within 3 %;
@@ -272,18 +271,17 @@ def strikes_at(game, original, report, level, seconds):
     line = f'spawn 76 --at +1,+0 --level {level} --hostile'
     ours = game.exec(line)[-1].rsplit(': ', 1)[-1].split(',')[0].strip()
     theirs = re.match(r'made (\d+)', original.exec(line)[-1])[1]
-    since = last_log(game), last_log(original)
+    game.exec('events on fight')
+    since = game.call('opensacred/events', {'limit': 0})['last'] + 1, last_log(original)
     original.exec('trace strike')
     for _ in range(seconds // 10):
         time.sleep(10)
         for endpoint in (game, original):
             endpoint.exec('heal')
     original.exec('untrace strike')
-    found = []
-    pattern = re.compile(rf'fight: {re.escape(ours)} (?:hits \S+ for (\d+)|misses)')
-    found.append([(e['seconds'], int(m[1]) if m[1] else None)
-                  for e in game.call('opensacred/logs', {'after': since[0]})
-                  if (m := pattern.match(e['message']))])
+    found = [[(e['time'], None if e['missed'] else e['damage'])
+              for e in game.call('opensacred/events', {'after': since[0], 'kinds': ['fight']})['events']
+              if e['name'] == 'strike' and e['attacker'] == ours]]
     pattern = re.compile(rf'strike: attacker {theirs} type .*?(?:hit (\d+)|no damage) \| t ([\d.]+) ms')
     found.append([(float(m[2]) / 1000, int(m[1]) if m[1] else None)
                   for e in original.call('opensacred/logs', {'after': since[1]})
@@ -291,8 +289,7 @@ def strikes_at(game, original, report, level, seconds):
     for endpoint in (game, original):
         endpoint.exec('god on')
     if any(len(strikes) < 3 for strikes in found):
-        report.check('strikes', False, f'{what}: {len(found[0])} / {len(found[1])} strikes; the game logs '
-                     'them only with RUST_LOG=info,opensacred_game::fight=debug')
+        report.check('strikes', False, f'{what}: {len(found[0])} / {len(found[1])} strikes')
         return
     # From the first strike on, as the goblin first walks to the hero.
     gaps = [(strikes[-1][0] - strikes[0][0]) / (len(strikes) - 1) for strikes in found]

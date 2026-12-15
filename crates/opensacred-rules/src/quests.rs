@@ -175,6 +175,11 @@ impl Quests {
         self.flags.get(&quest).copied().unwrap_or(0)
     }
 
+    /// Every quest set up, with its flags, by its number.
+    pub fn all_flags(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.flags.iter().map(|(&quest, &flags)| (quest, flags))
+    }
+
     /// Whether the quest `quest` is in the quest log.
     pub fn in_log(&self, quest: u32) -> bool {
         self.log.contains(&quest)

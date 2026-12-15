@@ -147,9 +147,12 @@ fn a_swooping_bat_struck_aloft_may_fall_and_a_blow_of_nothing_never_fells_it() {
     for (target, damage) in [(swooping, 1_000), (landed, 1_000), (missed, 0)] {
         app.world_mut().write_message(crate::fight::Struck {
             target,
+            attacker: None,
             damage,
+            health: 0,
             most: 100,
             shooter: None,
+            through: None,
         });
     }
     app.update();
@@ -1414,9 +1417,12 @@ fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
         let target = app.world_mut().spawn((mind, DashKnock(knock))).id();
         app.world_mut().write_message(crate::fight::Struck {
             target,
+            attacker: None,
             damage: 5,
+            health: 0,
             most: 100,
             shooter: None,
+            through: None,
         });
         app.update();
         let world = app.world();

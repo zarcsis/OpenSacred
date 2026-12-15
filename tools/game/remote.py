@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Remote control of a running opensacred-game: the client of its Remote Protocol (docs/10 §8).
 
-Purpose: Claude Code and scripts drive a game started with `--remote`: run its commands, read its state and log,
-send the player's keys, text and clicks, take screenshots. The game listens on 127.0.0.1 only (Bevy's Remote
+Purpose: Claude Code and scripts drive a game started with `--remote`: run its commands, read its state, log and
+events, send the player's keys, text and clicks, take screenshots. The game listens on 127.0.0.1 only (Bevy's Remote
 Protocol, JSON-RPC 2.0 over HTTP, port 15702 by default); this client calls the game's own methods
-(`opensacred/exec`, `opensacred/state`, `opensacred/input`, `opensacred/screenshot`, `opensacred/logs`) or any other.
+(`opensacred/exec`, `opensacred/state`, `opensacred/input`, `opensacred/screenshot`, `opensacred/logs`,
+`opensacred/events`) or any other.
 With `--port 15703` it drives the original Sacred.exe under `tools/original/host.py`, which serves the same methods
 (docs/03 §3.8). Under a Claude Code session, a game started with `--remote` and no port listens on a port of the
 session's own, which it records under the session and its working directory (#1397); without `--port` this client
@@ -22,12 +23,15 @@ Example
   uv run python -I tools/game/remote.py state
   uv run python -I tools/game/remote.py logs --after 120
   uv run python -I tools/game/remote.py wait-log "strike: .*hit" --after 120
+  uv run python -I tools/game/remote.py events --kinds fight,quest --after 40
+  uv run python -I tools/game/remote.py wait-event fight death type=76      # the next goblin warrior's death
   uv run python -I tools/game/remote.py exec quit
   uv run python -I tools/game/remote.py --port 15703 shell         # a line a command: "cell 3296,2528", ":state", ":quit"
 
 Expected output: `exec` prints the command's lines; `state` the overlay's lines (`--json` the snapshot); `logs` a
-record a line, `sequence seconds LEVEL target: message`; `wait-ready` and `wait-state` print the state they waited
-for, `wait-log` its record; an error goes to the standard error with the exit code 1. `shell` reads lines until
+record a line, `sequence seconds LEVEL target: message`; `events` an event a line, `seq time kind name {fields}`, the
+time the game's in seconds; `wait-ready` and `wait-state` print the state they waited for, `wait-log` and
+`wait-event` their record; an error goes to the standard error with the exit code 1. `shell` reads lines until
 `:quit` or the input's end: a line is a command of the game, a line starting with `:` one of this client's own
 (`:help` lists them), and an error ends the line rather than the shell. Dependencies: the standard library.
 """
@@ -39,6 +43,8 @@ PORT = 15702
 # `<session>-<directory>.port`, the game's port, pid and working directory in JSON.
 RECORDS = os.path.join(os.environ.get('LOCALAPPDATA') or tempfile.gettempdir(), 'OpenSacred', 'remote')
 SESSION = re.compile(r'[A-Za-z0-9-]+')
+# The kinds of the game's events (crates/opensacred-game's events.rs).
+EVENT_KINDS = ['fight', 'quest', 'clip', 'streaming']
 
 
 def fnv1a(data):
@@ -222,6 +228,38 @@ def wait_log(port, pattern, after, timeout):
         time.sleep(0.25)
 
 
+def matches(event, fields):
+    """Whether the event has each of `fields`, `name=value` pairs: the value as JSON writes it, a string's without its
+    quotes (`attacker=12v1`, `missed=false`, `sector=[50,39]`)."""
+    for pair in fields:
+        key, _, want = pair.partition('=')
+        if key not in event:
+            return False
+        value = event[key]
+        if (value if isinstance(value, str) else json.dumps(value, separators=(',', ':'))) != want:
+            return False
+    return True
+
+
+def wait_event(port, kind, name, fields, after, timeout):
+    """Polls the game's events of `kind` from the number `after` on, from the next one where it is None, until one
+    named `name` has `fields` (`matches`); `port` may be a function that finds the port anew at each poll."""
+    start = time.monotonic()
+    while True:
+        try:
+            if after is None:
+                after = call(polled(port), 'opensacred/events', {'limit': 0})['last'] + 1
+            for event in call(polled(port), 'opensacred/events', {'after': after, 'kinds': [kind]})['events']:
+                after = event['seq'] + 1
+                if event['name'] == name and matches(event, fields):
+                    return event
+        except ConnectionError:
+            pass
+        if time.monotonic() - start > timeout:
+            raise TimeoutError(f'no event {kind} {name} {" ".join(fields)} in {timeout:g} s'.rstrip())
+        time.sleep(0.25)
+
+
 def screenshot(port, path, timeout):
     """Asks for the next frame and waits until its file is written whole."""
     path = os.path.abspath(path)
@@ -278,6 +316,20 @@ def add_commands(sub):
     p.add_argument('pattern')
     p.add_argument('--after', type=int, help='from this sequence number on (0; in the shell, from the last shown)')
     p.add_argument('--timeout', type=float, default=60)
+    p = sub.add_parser('events', help="the game's events (docs/10 §8): fight, quest and streaming as remote control "
+                                      "starts, clip after the game's command `events on clip`")
+    p.add_argument('--after', type=int, default=0, help='from this number on (0)')
+    p.add_argument('--kinds', type=lambda text: text.split(','), default=[],
+                   help='the kinds, comma-separated: fight, quest, clip, streaming (all)')
+    p = sub.add_parser('wait-event', help="wait for an event of the game of a kind and a name whose fields are those "
+                                          "given, and print it")
+    p.add_argument('kind', choices=EVENT_KINDS)
+    p.add_argument('name', help='strike, hit, death, experience; set-up, triggered, won, lost, finished; begun, '
+                                'ended; spawned, dropped')
+    p.add_argument('fields', nargs='*', metavar='FIELD=VALUE', help='a field and its value as JSON writes it, a '
+                                                                    "string's without its quotes")
+    p.add_argument('--after', type=int, help='from this number on (the next event)')
+    p.add_argument('--timeout', type=float, default=60)
     p = sub.add_parser('call', help='any method of the protocol, with JSON parameters')
     p.add_argument('method')
     p.add_argument('params', nargs='?', default=None)
@@ -285,6 +337,12 @@ def add_commands(sub):
 
 def record_line(record):
     return f"{record['sequence']} {record['seconds']:9.3f} {record['level']:<5} {record['target']}: {record['message']}"
+
+
+def event_line(event):
+    fields = {key: value for key, value in event.items() if key not in ('seq', 'time', 'kind', 'name')}
+    return (f"{event['seq']} {event['time']:9.3f} {event['kind']} {event['name']} "
+            f"{json.dumps(fields, separators=(',', ':'))}")
 
 
 def run(port, args, after=0, waited=None):
@@ -327,6 +385,11 @@ def run(port, args, after=0, waited=None):
         record = wait_log(waited, args.pattern, after if args.after is None else args.after, args.timeout)
         print(record_line(record))
         after = record['sequence'] + 1
+    elif args.what == 'events':
+        for event in call(port, 'opensacred/events', {'after': args.after, 'kinds': args.kinds})['events']:
+            print(event_line(event))
+    elif args.what == 'wait-event':
+        print(event_line(wait_event(waited, args.kind, args.name, args.fields, args.after, args.timeout)))
     elif args.what == 'call':
         params = json.loads(args.params) if args.params else None
         print(json.dumps(call(port, args.method, params), indent=2))

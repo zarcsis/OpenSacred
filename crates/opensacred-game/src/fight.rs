@@ -385,12 +385,19 @@ pub struct Points(pub u64);
 /// shooter where it is a shot of a ranged weapon, an arrow's or a gun's, whose record carries the
 /// weapon (`0x427ED0`'s kinds 7, 12, 13 and 14), by which a walking creature struck from afar
 /// stops (`hit_clips`, #3708).
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
 pub struct Struck {
     pub target: Entity,
+    /// Its attacker, none for nobody's strike (an effect's).
+    pub attacker: Option<Entity>,
     pub damage: u32,
+    /// The target's health after it.
+    pub health: u32,
     pub most: u32,
     pub shooter: Option<Entity>,
+    /// What of each kind of damage came through the target's resistances, before the sum's
+    /// factors that make `damage` (`opensacred_rules::fight::Landed::through`), none for a miss.
+    pub through: Option<[f32; 4]>,
 }
 
 /// A hit of the hero's of any kind that its struck one lives through, a miss, an arrow, an art's
@@ -961,9 +968,12 @@ pub(crate) fn resolve(
             debug!("fight: {} misses {}", hit.attacker, hit.target);
             signs.struck.write(Struck {
                 target: hit.target,
+                attacker: Some(hit.attacker),
                 damage: 0,
+                health: health.current,
                 most: health.most,
                 shooter: shooter(hit),
+                through: None,
             });
             wound(
                 &mut commands,
@@ -2261,9 +2271,12 @@ fn show(
     );
     signs.struck.write(Struck {
         target: hit.target,
+        attacker: Some(hit.attacker),
         damage,
+        health: health.current,
         most: health.most,
         shooter: shooter(hit),
+        through: Some(landed.through),
     });
     if damage > 0 && health.current > 0 && !hit.object {
         signs.lines.write(crate::voices::Speak::hit(
@@ -2843,9 +2856,12 @@ fn burn(
         }
         struck.write(Struck {
             target: burn.target,
+            attacker: None,
             damage,
+            health: health.current,
             most: health.most,
             shooter: None,
+            through: Some(landed.through),
         });
         // A strike from nobody is an FX object's, of the category 12: no line of the struck one
         // (`0x5320D2`, #3471).

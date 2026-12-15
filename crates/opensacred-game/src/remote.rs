@@ -18,7 +18,10 @@
 //!   or `{"wheel": 1}`, in the window's pixels: the keys and clicks go through the game's own code,
 //!   the menus' and the console's too, and the system's cursor stays where it is;
 //! - `opensacred/screenshot {"path": …}`: saves the next frame; the client waits for the file;
-//! - `opensacred/logs {"after": n}`: the log's records numbered `n` and later.
+//! - `opensacred/logs {"after": n}`: the log's records numbered `n` and later;
+//! - `opensacred/events {"after": n, "kinds": […], "limit": m}`: the number of the channel's last
+//!   event, and its events numbered `n` and later of the kinds named, all by default, at most `m`
+//!   (`events`); the plugin turns on [`events::Kind::REMOTE`].
 //!
 //! Bevy's `world.mutate_components` goes through the game's `mutate_components`, which answers an
 //! error for an entity that is gone instead of ending the game (#456).
@@ -48,7 +51,7 @@ use serde_json::{Value, json};
 
 use crate::journal::Journal;
 use crate::overlay::Probe;
-use crate::{command, screenshot};
+use crate::{command, events, screenshot};
 
 /// A failure of the game's, as the protocol gives it.
 fn failure(message: impl Into<String>) -> BrpError {
@@ -139,6 +142,37 @@ fn logs(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
             })
             .collect(),
     ))
+}
+
+#[derive(Deserialize, Default)]
+struct EventsAsked {
+    #[serde(default)]
+    after: u64,
+    #[serde(default)]
+    kinds: Vec<events::Kind>,
+    limit: Option<usize>,
+}
+
+/// `opensacred/events`.
+fn events(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
+    let EventsAsked {
+        after,
+        kinds,
+        limit,
+    } = if params.is_some() {
+        parameters(params)?
+    } else {
+        EventsAsked::default()
+    };
+    let channel = world
+        .get_resource::<events::Events>()
+        .ok_or_else(|| failure("no channel of events"))?;
+    let records: Vec<Value> = channel
+        .since(after, &kinds)
+        .take(limit.unwrap_or(usize::MAX))
+        .map(events::Event::json)
+        .collect();
+    Ok(json!({ "last": channel.last(), "events": records }))
 }
 
 /// `world.mutate_components`, Bevy's own once its entity is found: `bevy_remote` 0.20 takes the
@@ -587,12 +621,16 @@ impl Plugin for RemoteControlPlugin {
                 .with_method_main("opensacred/input", input)
                 .with_method_main("opensacred/screenshot", save)
                 .with_method_main("opensacred/logs", logs)
+                .with_method_main("opensacred/events", events)
                 // Added after Bevy's methods, it takes the name's place among them.
                 .with_method_main(BRP_MUTATE_COMPONENTS_METHOD, mutate_components),
             RemoteHttpPlugin::default().with_port(self.port),
         ))
         .init_resource::<Pending>()
         .add_systems(PreUpdate, send.before(InputSystems));
+        app.world_mut()
+            .get_resource_or_init::<events::Events>()
+            .turn(&events::Kind::REMOTE, true);
         // The plugin also serves the render sub-app, on 15703 unless told otherwise, which is the
         // original's driver's port (docs/03 §3.8, #528): on a port the system picks instead, as
         // nothing calls it.
@@ -845,6 +883,12 @@ mod tests {
             std::env::temp_dir().join(format!("opensacred-game-remote-{port}.toml")),
         ));
         app.insert_resource(file).insert_resource(settings);
+        app.world_mut().resource_mut::<events::Events>().push(
+            events::Kind::Fight,
+            "death",
+            1.5,
+            json!({ "creature": "7v1" }),
+        );
         app.world_mut().spawn((
             Camera3d::default(),
             Projection::Orthographic(OrthographicProjection::default_3d()),
@@ -872,6 +916,11 @@ mod tests {
                 call(port, "opensacred/state", Value::Null),
                 call(port, "opensacred/exec", json!({ "line": "wait ready" })),
                 call(port, "opensacred/logs", json!({ "after": 0 })),
+                (
+                    call(port, "opensacred/events", json!({ "kinds": ["fight"] })),
+                    call(port, "opensacred/events", json!({ "kinds": ["clip"] })),
+                    call(port, "opensacred/events", json!({ "limit": 0 })),
+                ),
                 mutate(here),
                 mutate(gone),
             )
@@ -882,7 +931,7 @@ mod tests {
             app.update();
             std::thread::sleep(Duration::from_millis(2));
         }
-        let (zoom, state, wait, logs, moved, missed) = client.join().unwrap();
+        let (zoom, state, wait, logs, (fight, clip, last), moved, missed) = client.join().unwrap();
         assert_eq!(zoom["result"]["output"], json!(["zoom 1.50"]));
         assert_eq!(state["result"]["state"], "menu");
         assert!(state["result"]["version"].is_string());
@@ -900,6 +949,16 @@ mod tests {
             .collect();
         assert!(messages.contains(&"sector 50,39"), "{messages:?}");
         assert_eq!(logs["result"][0]["level"], "INFO");
+        assert_eq!(
+            fight["result"],
+            json!({
+                "last": 1,
+                "events": [{ "seq": 1, "time": 1.5, "kind": "fight", "name": "death", "creature": "7v1" }],
+            }),
+            "{fight}"
+        );
+        assert_eq!(clip["result"], json!({ "last": 1, "events": [] }), "{clip}");
+        assert_eq!(last["result"], json!({ "last": 1, "events": [] }), "{last}");
         assert_eq!(moved["result"], Value::Null, "{moved}");
         assert_eq!(
             app.world().get::<Transform>(here).map(|t| t.translation),

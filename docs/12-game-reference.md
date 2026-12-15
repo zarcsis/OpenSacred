@@ -78,6 +78,7 @@ A command runs from the console, `--exec`, `--script`, the command `exec` and re
 | `screenshot FILE` | Save the next frame to FILE (PNG) and go on |
 | `record DIR\|FILE.mkv N` | Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times, through FFmpeg), and go on, in a menu too. In a game the frames start once its scene is ready, in a menu with the next frame. FILE.mkv holds each frame at its time to the microsecond, the times in a text track, the game's sound in FLAC and the run's tags; the game's end finishes it with the frames it has, and a change of the window's size ends it with the frames before. |
 | `benchmark SECONDS` | Measure the frame rate for SECONDS, print it and go on |
+| `events on\|off [fight\|quest\|clip\|streaming…]` | Take the game's events of each KIND, all by default, into the channel that remote control's `opensacred/events` reads, or stop taking them, and name the kinds taken; remote control takes fight, quest and streaming as it starts |
 | `window borderless\|windowed [WIDTH] [HEIGHT]` | Borderless full screen, or a window of WIDTH x HEIGHT; kept in the settings |
 | `overlay [on\|off]` | Show or hide the debug overlay (F7), toggled without a switch; kept in the settings |
 | `log [on\|off]` | Show or hide the log's panel (F12), toggled without a switch; kept in the settings |
