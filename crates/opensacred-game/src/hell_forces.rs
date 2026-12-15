@@ -6,8 +6,10 @@
 //! until its last spark dies; added by their alpha, untinted by the night, drawn at the bearer's
 //! place in the order, each quad at its own depth from its root, as the original draws the system
 //! after the creature it follows (`fx::Orders::borne_by`, #3458)
-//! (`opensacred_rules::particles::ForceOfHell`). A hand that holds nothing shows none; an item
-//! without either bone takes its root for it (`0x5B6840`, #3168). At the top detail each spark
+//! (`opensacred_rules::particles::ForceOfHell`). Each frame a blade is the item then in its hand,
+//! and a hand that holds nothing keeps its points as they were, none before its first item; an
+//! item without either bone takes its root for it (`0x5A9FC4`, `0x5B6840`, #3168). At the top
+//! detail each spark
 //! draws its trail back along its way (`ForceOfHell::trail`, `0x7C4000`, #3168).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -55,13 +57,16 @@ impl Default for Dice {
 #[derive(Resource, Default)]
 struct Looks(Option<Option<Handle<Effect>>>);
 
-/// A blade's force that shows: its bearer, its weapon, its look, its blade's bones once found,
-/// where the blade lay a frame ago in the frame of the bearer's place, and the meshes of its
-/// sparks and its line.
+/// A blade's force that shows: its bearer, its hand, the item it found there last, its look, that
+/// item's blade's bones once found, where the blade lay a frame ago in the frame of the bearer's
+/// place, and the meshes of its sparks and its line.
 #[derive(Component)]
 struct Blade {
     bearer: Entity,
-    weapon: Entity,
+    /// Its hand's half of a weapon set, 0 the left and 1 the right (`npcs::Wielded::half`): the
+    /// first object's item `+0x1D4`, the second's `+0x1D8` (`0x5B6840`).
+    hand: usize,
+    weapon: Option<Entity>,
     look: ForceOfHell,
     bones: Option<[Entity; 2]>,
     last: Option<[[f32; 3]; 2]>,
@@ -69,7 +74,7 @@ struct Blade {
 }
 
 /// A force of hell's blades as a save keeps them (#3777): their bearer by its name and each
-/// weapon's look in the order of the weapons; a load lays them again on its weapons.
+/// blade's look in the order of its hands, the left's first; a load lays them again on its hands.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedForce {
     #[serde(with = "crate::names::required")]
@@ -85,9 +90,10 @@ impl bevy::ecs::entity::MapEntities for SavedForce {
 
 /// The forces of hell in `world` as a save keeps them (#3777), each bearer's blades together.
 pub(crate) fn saved(world: &mut World) -> Vec<SavedForce> {
-    let mut blades = world.query::<&Blade>();
+    let mut blades: Vec<&Blade> = world.query::<&Blade>().iter(world).collect();
+    blades.sort_by_key(|blade| blade.hand);
     let mut saved: Vec<SavedForce> = Vec::new();
-    for blade in blades.iter(world) {
+    for blade in blades {
         match saved.iter_mut().find(|kept| kept.bearer == blade.bearer) {
             Some(kept) => kept.looks.push(blade.look.clone()),
             None => saved.push(SavedForce {
@@ -117,7 +123,8 @@ pub(crate) fn again(world: &mut World, forces: Vec<SavedForce>) {
     }
 }
 
-/// Gives each new force a look for each weapon its bearer holds.
+/// Gives each new force a look for each hand of its bearer, the left's and the right's (the case
+/// 63's two objects, `+0x38` 0 and 1).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments"
@@ -129,7 +136,6 @@ fn make(
         &Unmade,
         Option<&crate::fx::Resumes<Vec<ForceOfHell>>>,
     )>,
-    weapons: Query<(Entity, &crate::models::OrderedWith), With<crate::npcs::Wielded>>,
     places: Query<&GlobalTransform>,
     (data, assets, mut looks): (Option<Res<Data>>, Res<AssetServer>, ResMut<Looks>),
     (mut effects, mut meshes): (ResMut<Assets<Effect>>, ResMut<Assets<Mesh>>),
@@ -154,13 +160,7 @@ fn make(
         let Some(material) = material else {
             continue;
         };
-        // Not followed (#5011): each frame its points come from the item then in the bearer's
-        // hand (`0x5A9FC4`, `0x5B6840`).
-        for (k, (weapon, _)) in weapons
-            .iter()
-            .filter(|(_, with)| with.0 == unmade.bearer)
-            .enumerate()
-        {
+        for hand in 0..2 {
             let parts: [Handle<Mesh>; 2] = std::array::from_fn(|_| meshes.add(empty()));
             let mut blade = commands.spawn((
                 Transform::from_translation(at.translation()),
@@ -178,23 +178,25 @@ fn make(
             }
             blade.insert(Blade {
                 bearer: unmade.bearer,
-                weapon,
+                hand,
+                weapon: None,
                 // A loaded force goes on as it went (#3777).
                 look: resumed
-                    .and_then(|crate::fx::Resumes(looks)| looks.get(k).cloned())
+                    .and_then(|crate::fx::Resumes(looks)| looks.get(hand).cloned())
                     .unwrap_or_else(|| ForceOfHell::new(unmade.seconds)),
                 bones: None,
                 last: None,
                 meshes: parts,
             });
-            debug!("hell forces: {} glows along {weapon}", unmade.bearer);
+            debug!("hell forces: {} glows along its hand {hand}", unmade.bearer);
         }
     }
 }
 
 /// Runs each blade's force a frame on (`0x7C3F80`) and draws it (`0x7C4000`): at its bearer's
-/// place, its sparks along its blade's sweep and, within its seconds, its beads along the blade;
-/// it goes with its last spark, or with its bearer.
+/// place, its blade the item then in its hand (`0x5A9FC4`, `0x5B6840`), its points as they were
+/// where the hand holds none, its sparks along its blade's sweep and, within its seconds, its
+/// beads along the blade; it goes with its last spark, or with its bearer.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
@@ -203,6 +205,7 @@ fn run(
     mut commands: Commands,
     (time, settings): (Res<Time>, Option<Res<crate::settings::Settings>>),
     mut blades: Query<(Entity, &mut Blade, &mut Transform)>,
+    weapons: Query<(Entity, &crate::models::OrderedWith, &crate::npcs::Wielded)>,
     (places, children, bones, worn): (
         Query<&GlobalTransform>,
         Query<&Children>,
@@ -223,25 +226,33 @@ fn run(
             continue;
         };
         transform.translation = origin;
-        if blade.bones.is_none() {
+        let held = weapons
+            .iter()
+            .find(|(_, with, wielded)| with.0 == blade.bearer && wielded.half() == blade.hand)
+            .map(|(weapon, ..)| weapon);
+        if held != blade.weapon {
+            blade.weapon = held;
+            blade.bones = None;
+        }
+        if let Some(weapon) = blade.weapon
+            && blade.bones.is_none()
+        {
             // A bone the item lacks, its bone 0 (`0x5B6840`).
             let [first, second] = BLADE.map(|bone| {
-                crate::making::bone_entity(
-                    blade.weapon,
-                    &[bone, ITEM_ROOT],
-                    &children,
-                    (&bones, &worn),
-                )
+                crate::making::bone_entity(weapon, &[bone, ITEM_ROOT], &children, (&bones, &worn))
             });
             blade.bones = first.zip(second).map(|(a, b)| [a, b]);
         }
-        let points = blade.bones.and_then(|[a, b]| {
-            let (a, b) = (places.get(a).ok()?, places.get(b).ok()?);
-            Some([
-                models(a.translation() - origin),
-                models(b.translation() - origin),
-            ])
-        });
+        let points = blade
+            .bones
+            .and_then(|[a, b]| {
+                let (a, b) = (places.get(a).ok()?, places.get(b).ok()?);
+                Some([
+                    models(a.translation() - origin),
+                    models(b.translation() - origin),
+                ])
+            })
+            .or(blade.last);
         blade.look.update(dt, points, &mut dice.0);
         blade.last = points;
         if blade.look.done() {
@@ -418,7 +429,11 @@ mod tests {
             app.update();
         }
         let world = app.world_mut();
-        let (blade, place) = world.query::<(&Blade, &Transform)>().single(world).unwrap();
+        let (blade, place) = world
+            .query::<(&Blade, &Transform)>()
+            .iter(world)
+            .find(|(blade, _)| blade.hand == 1)
+            .unwrap();
         let sparks = blade
             .look
             .system
@@ -450,9 +465,10 @@ mod tests {
     }
 
     #[test]
-    fn a_force_of_hell_glows_along_each_item_its_bearer_holds() {
+    fn a_force_of_hell_makes_a_blade_a_hand_on_the_item_held_there() {
         // The case 63's two objects 1173 (`0x5283E9`, `0x5284B2`; docs/re/effects.md, "The force
-        // of hell"), one a hand: none for a hand that holds nothing, nor for a bearer gone.
+        // of hell"), one a hand, each on the item that hand holds, none for a hand that holds
+        // nothing; none for a bearer gone.
         let mut app = app();
         let daemon = app.world_mut().spawn(GlobalTransform::default()).id();
         let other = app.world_mut().spawn(GlobalTransform::default()).id();
@@ -468,13 +484,18 @@ mod tests {
         app.world_mut().flush();
         app.update();
         let world = app.world_mut();
-        let mut blades: Vec<(Entity, Entity)> = world
+        let mut blades: Vec<(Entity, usize, Option<Entity>)> = world
             .query::<&Blade>()
             .iter(world)
-            .map(|blade| (blade.bearer, blade.weapon))
+            .map(|blade| (blade.bearer, blade.hand, blade.weapon))
             .collect();
         blades.sort();
-        let mut held = vec![(daemon, left), (daemon, right)];
+        let mut held = vec![
+            (daemon, 0, Some(left)),
+            (daemon, 1, Some(right)),
+            (bare, 0, None),
+            (bare, 1, None),
+        ];
         held.sort();
         assert_eq!(blades, held);
         assert_eq!(world.query::<&Unmade>().iter(world).count(), 0);
@@ -514,6 +535,56 @@ mod tests {
                 "{spark:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_force_of_hell_runs_along_the_item_then_in_its_hand_and_as_it_was_in_an_empty_one() {
+        // `0x5A9FC4`, `0x5B6840` (docs/re/effects.md, "The force of hell"): each frame its points
+        // from the item in its hand, another taken up the new one's; none held, as they were.
+        let (at, [root, hilt, tip]) = bones();
+        let models = |point: Vec3| crate::bolt_looks::models(point - at);
+        let mut app = app();
+        let daemon = app
+            .world_mut()
+            .spawn(GlobalTransform::from_translation(at))
+            .id();
+        let first = weapon(
+            &mut app,
+            daemon,
+            13,
+            &[(ITEM_ROOT, root), (BLADE[0], hilt), (BLADE[1], tip)],
+        );
+        show(&mut app.world_mut().commands(), daemon, 30.0);
+        app.world_mut().flush();
+        app.update();
+        let right = |app: &mut App| {
+            let world = app.world_mut();
+            world
+                .query::<&Blade>()
+                .iter(world)
+                .find(|blade| blade.hand == 1)
+                .map(|blade| (blade.weapon, blade.last))
+                .unwrap()
+        };
+        assert_eq!(
+            right(&mut app),
+            (Some(first), Some([models(hilt), models(tip)]))
+        );
+        app.world_mut().entity_mut(first).despawn();
+        let second = weapon(
+            &mut app,
+            daemon,
+            13,
+            &[(ITEM_ROOT, root), (BLADE[0], root), (BLADE[1], hilt)],
+        );
+        app.update();
+        assert_eq!(
+            right(&mut app),
+            (Some(second), Some([models(root), models(hilt)]))
+        );
+        app.world_mut().entity_mut(second).despawn();
+        app.update();
+        assert_eq!(right(&mut app), (None, Some([models(root), models(hilt)])));
     }
 
     #[test]
@@ -580,7 +651,7 @@ mod tests {
             if blades.is_empty() {
                 break;
             }
-            assert_eq!(blades, [(daemon, walked)]);
+            assert!(blades.iter().all(|&blade| blade == (daemon, walked)));
             last = app.world().resource::<Time>().elapsed_secs();
             assert!(last < 3.0);
         }
@@ -595,10 +666,15 @@ mod tests {
         let daemon = world.spawn_empty().id();
         let other = world.spawn_empty().id();
         let looks = [5.0, 7.0, 9.0].map(ForceOfHell::new);
-        for (bearer, look) in [(daemon, &looks[0]), (other, &looks[1]), (daemon, &looks[2])] {
+        for (bearer, hand, look) in [
+            (daemon, 1, &looks[0]),
+            (other, 0, &looks[1]),
+            (daemon, 0, &looks[2]),
+        ] {
             world.spawn(Blade {
                 bearer,
-                weapon: Entity::PLACEHOLDER,
+                hand,
+                weapon: None,
                 look: look.clone(),
                 bones: None,
                 last: None,
@@ -614,15 +690,16 @@ mod tests {
         let mut expected = vec![(daemon, 2), (other, 1)];
         expected.sort();
         assert_eq!(grouped, expected);
+        // The left hand's first.
         let ours = kept
             .iter()
             .find(|force| force.bearer == daemon)
             .unwrap()
             .looks
             .clone();
+        assert_eq!(ours, [looks[2].clone(), looks[0].clone()]);
         let mut app = app();
         let bearer = app.world_mut().spawn(GlobalTransform::default()).id();
-        let items = [12, 13].map(|slot| weapon(&mut app, bearer, slot, &[]));
         again(
             app.world_mut(),
             vec![
@@ -638,19 +715,15 @@ mod tests {
         );
         app.world_mut().run_system_once(make).unwrap();
         let world = app.world_mut();
-        let laid: Vec<(Entity, ForceOfHell)> = world
+        let mut laid: Vec<(Entity, usize, ForceOfHell)> = world
             .query::<&Blade>()
             .iter(world)
-            .map(|blade| (blade.weapon, blade.look.clone()))
+            .map(|blade| (blade.bearer, blade.hand, blade.look.clone()))
             .collect();
-        let mut on: Vec<Entity> = laid.iter().map(|&(weapon, _)| weapon).collect();
-        on.sort();
-        let mut items = items.to_vec();
-        items.sort();
-        assert_eq!(on, items);
-        assert_ne!(ours[0], ours[1]);
-        for look in &ours {
-            assert!(laid.iter().any(|(_, laid)| laid == look));
-        }
+        laid.sort_by_key(|&(_, hand, _)| hand);
+        assert_eq!(
+            laid,
+            [(bearer, 0, ours[0].clone()), (bearer, 1, ours[1].clone())]
+        );
     }
 }
