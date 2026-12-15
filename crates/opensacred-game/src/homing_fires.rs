@@ -44,12 +44,13 @@ impl Default for Dice {
 struct Looks(Option<Option<Handle<Effect>>>);
 
 /// A fire's look, which outlives its fire while its flames burn: its fire while it flies, its
-/// flames, its place, and its mesh.
+/// flames, its place, its lamp there, and its mesh.
 #[derive(Component)]
 struct Shown {
     fire: Option<Entity>,
     flames: HomingFlames,
     place: Vec3,
+    lamp: Entity,
     mesh: Handle<Mesh>,
 }
 
@@ -155,12 +156,17 @@ fn show(
             })
             .clone();
         let mesh = meshes.add(empty());
-        // Not followed (#5005): its start sets the world light `+0x9C` 250.
         let mut shown = commands.spawn((
             Transform::IDENTITY,
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
+        // Its world light, following it ([`burn`]).
+        let lamp = shown
+            .commands()
+            .spawn(crate::daynight::lamp(particles::HOMING_FIRE_LIGHT))
+            .id();
+        shown.add_child(lamp);
         if let Some(material) = material {
             shown.with_child((
                 Mesh3d(mesh.clone()),
@@ -174,6 +180,7 @@ fn show(
             fire: (!alone).then_some(entity),
             flames: kept.flames,
             place: kept.place,
+            lamp,
             mesh,
         });
         if alone {
@@ -188,11 +195,18 @@ fn show(
 
 /// Runs each fire's look a frame on (`0x7A6AD0`, `0x7A6D30`): its flames along its way, its
 /// burst where it bursts, and its end with its last flame.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 fn burn(
     mut commands: Commands,
     (time, clock): (Res<Time>, Option<Res<crate::daynight::Clock>>),
     mut shown: Query<(Entity, &mut Shown)>,
-    fires: Query<&Transform, With<Flames>>,
+    (fires, mut lamps): (
+        Query<&Transform, With<Flames>>,
+        Query<&mut Transform, (With<crate::daynight::Light>, Without<Flames>)>,
+    ),
     mut bursts: MessageReader<Bursts>,
     (mut dice, mut meshes, orders): (ResMut<Dice>, ResMut<Assets<Mesh>>, crate::fx::Orders),
 ) {
@@ -223,6 +237,9 @@ fn burn(
         if look.flames.done() {
             commands.entity(entity).despawn();
             continue;
+        }
+        if let Ok(mut at) = lamps.get_mut(look.lamp) {
+            at.translation = look.place;
         }
         let mut quads = Quads::default();
         for flame in &look.flames.system.particles {

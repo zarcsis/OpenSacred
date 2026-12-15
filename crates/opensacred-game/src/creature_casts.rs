@@ -1719,6 +1719,12 @@ const GUARDS_FIRE_CHARGE: f32 = 0.9;
 const GUARDS_FIRE_SIZE: f32 = 50.0;
 const GUARDS_FIRE_SOUND: u32 = 708;
 
+/// The sounds of Anducar's guard's fire in its run (`0x7BF720`), at the fire: as its charge ends
+/// and it leaves (`SPELL_FIRESTRIKE`) and as it bursts (`MAGE_FEUERBALL_HIT`; docs/re/effects.md,
+/// "The homing fires").
+const GUARDS_FIRE_LEAVES: u32 = 2091;
+const GUARDS_FIRE_BURSTS: u32 = 2001;
+
 /// Burns each flame of the rings and of the fan ([`Flame`]).
 #[expect(
     clippy::type_complexity,
@@ -2076,11 +2082,21 @@ const DEMON_FIRE_SOUND: u32 = 2084;
 /// Flies each homing fire a frame on (the object update's flag `0x10000`, `0x5A7DBF`): held at its
 /// caster while it charges, then toward its target's neck, turning by at most its turn a second,
 /// its speed and its turn the effects' frame's in three dimensions (`spells::homing`, #4234),
-/// ending at its time, at a cell it may not pass, or as it bursts on the hero.
+/// ending at its time, at a cell it may not pass, or as it bursts on the hero; Anducar's guard's
+/// sounds as it leaves and as it bursts.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
 fn home(
     mut commands: Commands,
     (time, heights): (Res<Time>, Res<Heights>),
-    mut fires: Query<(Entity, &mut HomingFire, &mut Transform)>,
+    mut fires: Query<(
+        Entity,
+        &mut HomingFire,
+        &mut Transform,
+        Option<&crate::homing_fires::Flames>,
+    )>,
     places: Query<&GlobalTransform, Without<HomingFire>>,
     (children, bones, worn): (
         Query<&Children>,
@@ -2088,16 +2104,41 @@ fn home(
         crate::making::Worn,
     ),
     heroes: Query<(Entity, &GlobalTransform, &Body, &crate::fight::Health), Without<Dies>>,
-    (mut hits, mut bursts): (
+    (mut hits, mut bursts, (mut sounds, mut points)): (
         MessageWriter<crate::fight::Hit>,
         MessageWriter<crate::homing_fires::Bursts>,
+        (
+            MessageWriter<crate::sfx::Play>,
+            MessageWriter<crate::sfx::PlayAt>,
+        ),
     ),
 ) {
     let dt = time.delta_secs();
-    for (entity, mut fire, mut transform) in &mut fires {
-        // Not followed (#5006): 1164 plays 2091 at its charge's end and 2001 at its burst.
+    for (entity, mut fire, mut transform, flames) in &mut fires {
+        let guards =
+            flames.is_some_and(|flames| flames.0 == opensacred_rules::particles::HomingKind::Guard);
+        // Its rate's factor 0.4 and up to 0.2 more, as its start's.
+        let rate = (0.4, crate::sfx::Roll::Share(0.2));
+        let mut burst = |at: Vec3| {
+            bursts.write(crate::homing_fires::Bursts { fire: entity, at });
+            if guards {
+                points.write(crate::sfx::PlayAt {
+                    sound: crate::sfx::Of::Id(GUARDS_FIRE_BURSTS),
+                    point: at,
+                    rate,
+                    factor: 1.0,
+                });
+            }
+        };
         if fire.charge > 0.0 {
             fire.charge -= dt;
+            if fire.charge <= 0.0 && guards {
+                sounds.write(crate::sfx::Play {
+                    sound: crate::sfx::Of::Id(GUARDS_FIRE_LEAVES),
+                    at: Some(entity),
+                    rate,
+                });
+            }
             // In its caster's right hand (the bone 14, `0x5A3840`'s cases `0x7A` and `0xA8`).
             let hand = crate::making::bone(fire.caster, &FIRE_HAND, &children, (&bones, &worn))
                 .or_else(|| {
@@ -2154,10 +2195,7 @@ fn home(
             // A cell that stops it bursts it (its word `+0x74`'s bit `0x2`); its flight's end does
             // not.
             if fire.left > 0.0 {
-                bursts.write(crate::homing_fires::Bursts {
-                    fire: entity,
-                    at: transform.translation,
-                });
+                burst(transform.translation);
             }
             commands.entity(entity).despawn();
             continue;
@@ -2198,10 +2236,7 @@ fn home(
                 object: true,
             });
         }
-        bursts.write(crate::homing_fires::Bursts {
-            fire: entity,
-            at: transform.translation,
-        });
+        burst(transform.translation);
         commands.entity(entity).despawn();
     }
 }
@@ -2419,6 +2454,8 @@ mod tests {
             .insert_resource(heights)
             .add_message::<crate::fight::Hit>()
             .add_message::<crate::homing_fires::Bursts>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
             .add_systems(Update, home);
         let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, 10.5) + Vec3::Y * y;
         let caster = app.world_mut().spawn_empty().id();
@@ -2472,6 +2509,8 @@ mod tests {
                 .insert_resource(Heights::row(&[0x40, ground, ground, 0x40]))
                 .add_message::<crate::fight::Hit>()
                 .add_message::<crate::homing_fires::Bursts>()
+                .add_message::<crate::sfx::Play>()
+                .add_message::<crate::sfx::PlayAt>()
                 .add_systems(Update, home);
             let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
             let caster = app.world_mut().spawn_empty().id();
@@ -2504,6 +2543,76 @@ mod tests {
                 flies,
                 "the ground {ground:#x}"
             );
+        }
+    }
+
+    #[test]
+    fn a_guards_fire_sounds_as_it_leaves_and_as_it_bursts_and_a_big_demons_not() {
+        // docs/re/effects.md, "The homing fires": 1164 plays 2091 at its charge's end and 2001 at
+        // its burst; 910 plays neither.
+        use std::time::Duration;
+        for (kind, sounds) in [
+            (opensacred_rules::particles::HomingKind::Guard, true),
+            (opensacred_rules::particles::HomingKind::Demon, false),
+        ] {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                    Duration::from_millis(33),
+                ))
+                .insert_resource(Heights::row(&[0x40, 0x40, 0x41, 0x40]))
+                .add_message::<crate::fight::Hit>()
+                .add_message::<crate::homing_fires::Bursts>()
+                .add_message::<crate::sfx::Play>()
+                .add_message::<crate::sfx::PlayAt>()
+                .add_systems(Update, home);
+            let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
+            let caster = app.world_mut().spawn_empty().id();
+            let target = app
+                .world_mut()
+                .spawn(GlobalTransform::from_translation(at(16.0, 0.0)))
+                .id();
+            // Its charge ends at the second frame, and it flies along the row into the rock.
+            app.world_mut().spawn((
+                HomingFire {
+                    caster,
+                    target,
+                    charge: 0.05,
+                    left: casts::HOMING_FLIGHT,
+                    direction: Vec2::X,
+                    rise: 0.0,
+                    size: 30.0,
+                    damages: [1.0, 0.0, 0.0, 0.0],
+                    level: None,
+                },
+                Transform::from_translation(at(1.6, 120.0)),
+                crate::homing_fires::Flames(kind),
+            ));
+            let (mut left, mut burst) = (Vec::new(), Vec::new());
+            for _ in 0..40 {
+                app.update();
+                let world = app.world();
+                left.extend(
+                    world
+                        .resource::<Messages<crate::sfx::Play>>()
+                        .iter_current_update_messages()
+                        .map(|play| matches!(play.sound, crate::sfx::Of::Id(GUARDS_FIRE_LEAVES))),
+                );
+                burst.extend(
+                    world
+                        .resource::<Messages<crate::sfx::PlayAt>>()
+                        .iter_current_update_messages()
+                        .map(|play| matches!(play.sound, crate::sfx::Of::Id(GUARDS_FIRE_BURSTS))),
+                );
+            }
+            let bursts = app
+                .world_mut()
+                .query::<&HomingFire>()
+                .iter(app.world())
+                .count();
+            assert_eq!(bursts, 0, "{kind:?}: it burst at the rock");
+            let expected = if sounds { vec![true] } else { vec![] };
+            assert_eq!((left, burst), (expected.clone(), expected), "{kind:?}");
         }
     }
 

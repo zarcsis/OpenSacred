@@ -265,6 +265,9 @@ const DEMON_FIRE_COUNT: usize = 500;
 /// ([`DemonFire::centre`]; the float at `0x890EA8`, read at the head of its draw `0x7B2DF0`,
 /// `0x7B2E02`–`0x7B2E1E`).
 pub const DEMON_FIRE_HEIGHT: f32 = 45.0;
+/// The demon fire's world light (`+0x9C`, written by its start `0x7B3110`; docs/re/effects.md,
+/// "The demon fire").
+pub const DEMON_FIRE_LIGHT: f32 = 250.0;
 /// The ball's wobble about that height: its swing and its rate in radians a second (the floats
 /// at `0x890768` and `0x898C38`, read there).
 const DEMON_FIRE_WOBBLE: (f32, f32) = (3.0, 1.17);
@@ -393,6 +396,9 @@ pub const HELL_DISK_GLOW: &str = "PARTICLE_GLOW03";
 const HELL_DISK_COUNT: usize = 300;
 /// The colour of its glow (`0x00B07151`).
 pub const HELL_DISK_GLOW_COLOUR: [f32; 4] = [176.0 / 255.0, 113.0 / 255.0, 81.0 / 255.0, 1.0];
+/// The hell disk's world light (`+0x9C`, written by its start `0x7AE040`; docs/re/effects.md,
+/// "The hell disk").
+pub const HELL_DISK_LIGHT: f32 = 250.0;
 
 /// The hell disk (1005, `FX_HELLDISK`, `cParticleSystem_helldisk`, its constructor `0x7AD8C0`,
 /// start `0x7AE040`, run `0x7ADB10` and draw `0x7ADBC0`; #1092): its model
