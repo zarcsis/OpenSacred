@@ -4,11 +4,15 @@
 //! in the background not in yet (a sector building, a model not drawn, an asset loading, a render
 //! pipeline compiling: what the modules name by [`HoldsSteps::hold_steps`]) holds the next: its
 //! clocks stand and it is no step, and the script, the screenshots and the recordings run on the
-//! steps alone ([`on_step`]). [`Steps`] counts the frames on which the game's time ran, which
+//! steps alone ([`on_step`]). The asset server hands over what loaded only once no load and no
+//! work of [`HoldsSteps::hold_assets`] is under way, so that it enters the world in one order
+//! whichever load ends first. [`Steps`] counts the frames on which the game's time ran, which
 //! `wait steps` and `step` wait for. Without the flag every frame is a step of its own length.
 
 use std::time::{Duration, Instant};
 
+use bevy::asset::handle_internal_asset_events;
+use bevy::ecs::schedule::ScheduleCleanupPolicy;
 use bevy::prelude::*;
 use bevy::time::{TimeSystems, TimeUpdateStrategy};
 
@@ -30,6 +34,8 @@ pub struct Steps {
     since: Option<Instant>,
     /// Whether the hold lasted [`AT_MOST`], so that the steps run on though something waits.
     gave_up: bool,
+    /// Whether the asset server holds back what loaded in this frame.
+    withheld: bool,
 }
 
 impl Steps {
@@ -39,10 +45,14 @@ impl Steps {
     }
 }
 
-/// What holds the next frame, as the end of this one found it: the names given to
-/// [`HoldsSteps::hold_steps`].
+/// What holds the next frame, as the end of this one found it.
 #[derive(Resource, Debug, Default)]
-struct Holds(Vec<&'static str>);
+struct Holds {
+    /// The names given to [`HoldsSteps::hold_steps`] and [`HoldsSteps::hold_assets`].
+    why: Vec<&'static str>,
+    /// Whether one of [`HoldsSteps::hold_assets`] holds it, which holds back what loaded too.
+    assets: bool,
+}
 
 /// The steps of `step N` still to run in a paused game, and whether the game's time runs for them.
 #[derive(Resource, Debug, Default)]
@@ -79,6 +89,14 @@ pub trait HoldsSteps {
         why: &'static str,
         busy: impl IntoSystem<(), bool, M> + 'static,
     ) -> &mut Self;
+
+    /// Holds the next step as [`HoldsSteps::hold_steps`] does, and what loaded with it: for work
+    /// whose results enter the world over several frames, so that what loads enters after them.
+    fn hold_assets<M>(
+        &mut self,
+        why: &'static str,
+        busy: impl IntoSystem<(), bool, M> + 'static,
+    ) -> &mut Self;
 }
 
 impl HoldsSteps for App {
@@ -87,23 +105,47 @@ impl HoldsSteps for App {
         why: &'static str,
         busy: impl IntoSystem<(), bool, M> + 'static,
     ) -> &mut Self {
-        // An app without this module's plugin (a module's tests) holds nothing.
-        self.add_systems(
-            Last,
-            busy.pipe(move |In(busy): In<bool>, holds: Option<ResMut<Holds>>| {
-                if let Some(mut holds) = holds.filter(|_| busy) {
-                    holds.0.push(why);
-                }
-            })
-            .run_if(resource_exists::<Fixed>)
-            .in_set(Hold),
-        )
+        hold(self, why, false, busy)
     }
+
+    fn hold_assets<M>(
+        &mut self,
+        why: &'static str,
+        busy: impl IntoSystem<(), bool, M> + 'static,
+    ) -> &mut Self {
+        hold(self, why, true, busy)
+    }
+}
+
+/// Adds the test `busy` of what holds the next step, and what loaded too where `assets`.
+fn hold<'a, M>(
+    app: &'a mut App,
+    why: &'static str,
+    assets: bool,
+    busy: impl IntoSystem<(), bool, M> + 'static,
+) -> &'a mut App {
+    // An app without this module's plugin (a module's tests) holds nothing.
+    app.add_systems(
+        Last,
+        busy.pipe(move |In(busy): In<bool>, holds: Option<ResMut<Holds>>| {
+            if let Some(mut holds) = holds.filter(|_| busy) {
+                holds.why.push(why);
+                holds.assets |= assets;
+            }
+        })
+        .run_if(resource_exists::<Fixed>)
+        .in_set(Hold),
+    )
 }
 
 /// Whether this frame is a step, the condition of the systems that run on the steps alone.
 pub fn on_step(steps: Option<Res<Steps>>) -> bool {
     steps.is_none_or(|steps| steps.this)
+}
+
+/// Whether the asset server hands over what loaded in this frame, the condition of its system.
+fn hands_over(steps: Option<Res<Steps>>) -> bool {
+    steps.is_none_or(|steps| !steps.withheld)
 }
 
 /// The clocks advanced by the step from the first frame.
@@ -125,15 +167,15 @@ fn count(
     }
 }
 
-/// The step of the next frame, or none where something holds it, unless the hold has lasted
-/// [`AT_MOST`].
+/// The step of the next frame, or none where something holds it, and whether what loaded waits,
+/// unless the hold has lasted [`AT_MOST`].
 fn decide(
     fixed: Option<Res<Fixed>>,
     mut holds: ResMut<Holds>,
     mut steps: ResMut<Steps>,
     mut strategy: ResMut<TimeUpdateStrategy>,
 ) {
-    let held = std::mem::take(&mut holds.0);
+    let Holds { why: held, assets } = std::mem::take(&mut *holds);
     let Some(fixed) = fixed else {
         return;
     };
@@ -153,6 +195,7 @@ fn decide(
         }
         !steps.gave_up
     };
+    steps.withheld = hold && assets;
     *strategy = TimeUpdateStrategy::ManualDuration(if hold { Duration::ZERO } else { fixed.0 });
 }
 
@@ -203,7 +246,22 @@ impl Plugin for FixedStepPlugin {
             .add_systems(Startup, start)
             .add_systems(First, count.after(TimeSystems))
             .add_systems(Last, (decide.after(Hold), step.after(decide)))
-            .hold_steps("assets loading", loading);
+            .hold_assets("assets loading", loading);
+        // Bevy's system that hands over what loaded, again under the condition; an app without
+        // the asset server (a module's tests) has none.
+        let removed = app.remove_systems_in_set(
+            PreUpdate,
+            handle_internal_asset_events,
+            ScheduleCleanupPolicy::RemoveSystemsOnly,
+        );
+        if removed.is_ok_and(|removed| removed > 0) {
+            app.add_systems(
+                PreUpdate,
+                handle_internal_asset_events
+                    .ambiguous_with_all()
+                    .run_if(hands_over),
+            );
+        }
     }
 }
 

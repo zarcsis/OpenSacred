@@ -323,8 +323,9 @@ pub fn record(
         let tags = tags(class, hero, window, recording.settle);
         // The game's whole mix with them, from the chunk after this frame's (#1230); none under
         // --fixed-step, whose frames' times are no longer the mix's.
-        let sound = crate::sound_tap::Sound::arm(SOUND_ROOM)
-            .filter(|_| !fixed)
+        let sound = (!fixed)
+            .then(|| crate::sound_tap::Sound::arm(SOUND_ROOM))
+            .flatten()
             .map(|sound| {
                 // Where `Time<Real>`'s elapsed time counts from: its first update, not its start.
                 SoundTrack::new(sound, real.first_update().unwrap_or_else(|| real.startup()))

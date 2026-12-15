@@ -7321,10 +7321,15 @@ fn a_system_emits_its_first_particle_at_once_and_the_others_by_its_moment() {
     assert!(full.particles.is_empty());
     full.emit(&blocks, &layers, 1, &mut dice);
     assert_eq!(full.particles.len(), 1);
-    // A first call at the clock's 0 leaves its moment 0, and the next emits at once again.
+    // A first call at the clock's 0 leaves its moment 0, and the next emits at once again; but
+    // not a call at the clock 0 again, as a frame of no time makes it.
     let mut early = System::at_factor(10, 1.0);
     early.emit(&blocks, &layers, 10, &mut dice);
+    early.emit(&blocks, &layers, 10, &mut dice);
+    assert_eq!(early.particles.len(), 1);
     early.clock = 0.01;
+    early.emit(&blocks, &layers, 10, &mut dice);
+    assert_eq!(early.particles.len(), 2);
     early.emit(&blocks, &layers, 10, &mut dice);
     assert_eq!(early.particles.len(), 2);
 }
