@@ -5,7 +5,8 @@
 //! frame waits for them (#1650). An effect that acts and follows nothing ends as its sector leaves
 //! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]), and a creature there stands off the
 //! timer until it comes back ([`OffTimer`], [`off_timer`]). The cells of the sectors that a
-//! walking creature's way reaches are read where they are not yet ([`walkers_cells`]).
+//! walking creature's way reaches are read where they are not yet ([`walkers_cells`]), and those
+//! of the sectors far from the hero go ([`forget_cells`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -32,6 +33,10 @@ use crate::{blended, daynight, iso, liquids, statics, terrain};
 const LOAD_RADIUS: i64 = 1;
 /// Loaded sectors farther than this go.
 const KEEP_RADIUS: i64 = 2;
+/// Sectors farther than this from the hero's along either axis have their cells taken out of
+/// [`Heights`] ([`forget_cells`]): one past [`KEEP_RADIUS`], so that a kept sector's building
+/// whose floors the sector beside it holds keeps them.
+const CELLS_RADIUS: i64 = KEEP_RADIUS + 1;
 /// The grid of sectors.
 const GRID: i64 = 100;
 /// Sectors built at once: Bevy compiles its pipelines on the same pool of threads.
@@ -917,6 +922,32 @@ fn first_cell((x, y): (u32, u32)) -> (i32, i32) {
     (cell(x), cell(y))
 }
 
+/// Takes out of [`Heights`] the cells of each sector farther from the hero's than
+/// [`CELLS_RADIUS`] along either axis, the hero's place taken as [`stream`] takes it, after the
+/// despawns of [`stream`], whose creatures read their floors as they go (`npcs::keep`); a sector
+/// that comes back brings its cells again. The original reads the sectors' cells through a cache
+/// of 96 sectors, which frees the others (`0x634340`; docs/re/movement.md, "Which cells may be
+/// walked on").
+pub fn forget_cells(
+    mut heights: ResMut<Heights>,
+    (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
+) {
+    let Some(point) = hero_point(bodies.iter().map(|at| at.translation), hero.as_deref()) else {
+        return;
+    };
+    let (hx, hy) = sector_of(point);
+    let far: Vec<(u32, u32)> = heights
+        .sectors()
+        .filter(|&(x, y)| {
+            (i64::from(x) - hx).abs() > CELLS_RADIUS || (i64::from(y) - hy).abs() > CELLS_RADIUS
+        })
+        .collect();
+    for at in far {
+        debug!("sectors: {},{}: its cells go", at.0, at.1);
+        heights.remove(at);
+    }
+}
+
 /// The sectors streamed in and out around the hero.
 pub struct SectorsPlugin;
 
@@ -929,6 +960,7 @@ impl Plugin for SectorsPlugin {
                 end_idle.after(stream),
                 off_timer.after(stream),
                 walkers_cells.after(stream),
+                forget_cells.after(stream),
             )
                 .in_set(Step::Sectors),
         )
@@ -1096,6 +1128,71 @@ mod tests {
         let stands = |entity| world.get_entity(entity).is_ok();
         assert!(stands(here) && stands(near) && stands(unmarked));
         assert!(!stands(far));
+    }
+
+    #[test]
+    fn a_sectors_cells_go_once_it_lies_past_the_ring_about_the_kept_sectors() {
+        use bevy::ecs::system::RunSystemOnce;
+        use opensacred_data::world::Cell;
+        let grass = |x, y| Sector {
+            x,
+            y,
+            id: x + 100 * y,
+            liquids: [0; 2],
+            cells: vec![
+                Cell {
+                    tile: 0,
+                    overlays: Vec::new(),
+                    heights: [0; 4],
+                    light: [255; 4],
+                    heights2: [0; 4],
+                    offsets: [0; 2],
+                    flags: 0,
+                    ground: 0x40,
+                };
+                SIDE * SIDE
+            ],
+            statics: Vec::new(),
+            layers: Vec::new(),
+            buildings: Vec::new(),
+        };
+        let size = iso::CELL * SIDE as f32;
+        let mut world = bevy::ecs::world::World::new();
+        let hero = world
+            .spawn((
+                Transform::from_translation(Vec3::new(50.5 * size, 0.0, 50.5 * size)),
+                Body::standing(),
+            ))
+            .id();
+        let mut heights = Heights::default();
+        let sectors = [(50, 50), (53, 50), (47, 47), (54, 50), (50, 46)];
+        for (x, y) in sectors {
+            heights.add(&grass(x, y));
+        }
+        world.insert_resource(heights);
+        let held = |world: &mut bevy::ecs::world::World| {
+            world
+                .run_system_once(forget_cells)
+                .expect("the far sectors' cells go");
+            world
+                .resource::<Heights>()
+                .sectors()
+                .collect::<HashSet<_>>()
+        };
+        // Within three sectors of the hero's along each axis they stay.
+        assert_eq!(
+            held(&mut world),
+            HashSet::from([(50, 50), (53, 50), (47, 47)])
+        );
+        // As the hero moves on, the sectors behind it go.
+        world
+            .entity_mut(hero)
+            .insert(Transform::from_translation(Vec3::new(
+                51.5 * size,
+                0.0,
+                50.5 * size,
+            )));
+        assert_eq!(held(&mut world), HashSet::from([(50, 50), (53, 50)]));
     }
 
     #[test]

@@ -38,7 +38,7 @@ use crate::{buildings, files, iso, liquids};
 /// The corner heights of the cells of the loaded sectors, and of those read for the walkers'
 /// ways (`sectors::walkers_cells`), in world units, the drawn ground's and the heights the
 /// creatures stand at, and their natures (the high nibble of the ground byte, docs/02 §5.2), by
-/// global cell.
+/// global cell; a sector's go as it lies far from the hero (`sectors::forget_cells`).
 #[derive(Resource, Default)]
 pub struct Heights {
     cells: HashMap<(u32, u32), LoadedCell>,
@@ -530,6 +530,38 @@ impl Heights {
                 },
             );
         }
+    }
+
+    /// The sectors whose cells it holds, each that [`Self::add`] put in and [`Self::remove`] did
+    /// not take out.
+    pub fn sectors(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        // Every sector added keeps its entry of the liquids.
+        self.liquids.keys().copied()
+    }
+
+    /// Takes out what [`Self::add`] put in of sector `(x, y)`: its cells, its inside layers and
+    /// its buildings' floors. The cells that its closed triggers hold stay closed
+    /// ([`Self::occupy`]), as its triggers close them again as it comes in.
+    pub fn remove(&mut self, (x, y): (u32, u32)) {
+        let Ok(side) = u32::try_from(SIDE) else {
+            return;
+        };
+        if self.liquids.remove(&(x, y)).is_none() {
+            return;
+        }
+        for row in 0..side {
+            for column in 0..side {
+                self.cells.remove(&(x * side + column, y * side + row));
+            }
+        }
+        let its_layer = |&(lx, ly, _): &LayerKey| (lx, ly) == (x, y);
+        // A building's anchor is a cell of the sector whose record holds its floors.
+        let its_building = |&(ax, ay): &buildings::Anchor| (ax / side, ay / side) == (x, y);
+        self.layers.retain(|key, _| !its_layer(key));
+        self.floor_of.retain(|key, _| !its_layer(key));
+        self.lifts.retain(|key, _| !its_layer(key));
+        self.floors.retain(|anchor, _| !its_building(anchor));
+        self.open.retain(|anchor| !its_building(anchor));
     }
 
     /// The cell of world `(x, z)`; `None` outside the loaded sectors.
