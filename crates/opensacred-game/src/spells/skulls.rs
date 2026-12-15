@@ -7,6 +7,7 @@ use super::*;
 /// The death's kiss's skull 905 (`FX_FLYINGSKULL`, `0x7A6370`): its caster, the creature it homes
 /// on, its direction, its curse's value and its bleeding's, its time left, and its level.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 pub(crate) struct Skull {
     #[serde(with = "crate::names::required")]
     pub(super) caster: Entity,

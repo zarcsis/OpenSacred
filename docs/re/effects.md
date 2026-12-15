@@ -30,18 +30,25 @@ Implemented in `opensacred-convert` (`gltf`), `opensacred-game` (`ai`, `arrow_el
   Several types share a class: the smoke class serves 13 types, the element stones 7, the forge elements 5, the underworld glyphs 4, the teleports 2 (the catalogue below).
 - The set-up then marks the object (`+0x14`): bit `0x10000000` for every type but a list of persistent ones (768, 771, 787, 795, 802, 810 to 813, 827 to 830, 832, 833, 841, 853, 854, 876, 879, 881, 882, 884 to 886, 889, 890, 894 to 900, 904, 939, 1160, 1161, 1175 to 1181), and bit `4` for the smoke family, the torch smoke, the trap 892 and 893 and the blood puddle 903 (its meaning not read).
   The simulation's tick (`0x5A6210`) is the FX object's virtual `+0x04`, which the timer manager (`0x640B10`) calls only for a listener on its lists (the object's byte `+0x08` bit `0x80`, set by `0x640640` and cleared by `0x640620`).
-  As a sector leaves the 3 × 3 about the hero, its leave (`0x6262A0`) takes every object standing in it off the timer (`0x5FE930(sector, 0)`, `0x640620` at `0x5FEA68`, the FX objects logged), and its return puts them back (`0x6261A0`, `0x5FE930(sector, 1)`, `0x640640` at `0x5FEA11`; docs/re/movement.md, "The active sectors").
-  So an effect of a sector that leaves neither moves nor ends while the sector is idle, and goes on where it stopped at the sector's return.
+  As a sector leaves the 3 × 3 about the hero, its leave (`0x6262A0`) first runs its exit handler, which destroys the effects standing there that carry a mark and follow nothing, and those of the fire and smoke types (docs/re/spawning.md, "The sectors' functions").
+  Then it takes what is left off the timer (`0x5FE930(sector, 0)`, `0x640620` at `0x5FEA68`, the FX objects logged), and the sector's return puts it back (`0x6261A0`, `0x5FE930(sector, 1)`, `0x640640` at `0x5FEA11`; docs/re/movement.md, "The active sectors").
+  So of the spells' and the arts' effects, which no `Enter` makes, one of a type off the list whose system follows nothing ends as its sector leaves, and one that follows something waits off the timer.
+  An effect stands where it was made, its system alone placed at what it follows ("Each frame" below), so that it is the sector's of that place: its draw moves no object, and its update moves itself only in its flights (`0x5AA330`), at `0x5A87B8` for the types 1156 and 1158, and at `0x5A90FA` (**hypothesis** that nothing else moves it: the hits' calls of the move `0x5FCCB0` not read).
+  So an effect that follows its bearer waits off the timer once the sector of its making leaves, wherever its bearer stands, and shows and strikes nothing about it until that sector comes back.
+  An effect off the timer loses its time away: its first update at the sector's return takes the whole time since its last run ("Each frame" below).
+  **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): the Seraphim's holy light (804) ended as the sector it stood in left; her blades of light (814), cast on her, were taken off the timer as their sector left and showed nothing about her three sectors off, and about her again once she was back by their place.
+  **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): those blades ended 45.0 s after their FX event, 20.2 s of it off the timer, as blades that never left ended 45.0 s after theirs.
   The tick's own test of the sector's bit `0x800` (the sector's record by `0x634840`) takes an FX object that ticks while its sector is idle: one made or put on the timer there after the leave (the scripts' start's, `0x48907C`; any `sdk_CREATE` in an idle sector), or one whose place moved into an idle sector without a leave taking it off (**hypothesis**: a flight that crosses out of the 3 × 3).
   There, in a game of one player, an object of bit `0x10000000` whose system follows nothing (neither of the system flags `0x1200`) is logged and destroyed, and any other is logged and taken off the timer (`0x640620`) until the sector's return.
   In a network game (the byte `0x182EBEC`) the same object is destroyed but for the type 853, and any other stays on the timer, not updated while its sector is idle.
-  So the persistent ones (the world's fires and smokes, the glyphs, the gates) wait for the sector's return.
+  So there an effect of a persistent type that no `Enter` made waits for the sector's return, and one of an `Enter`, which carries the bit (docs/re/spawning.md, "The sectors' functions"), ends; any sector's next exit ends the fire and smoke types that stand in an idle sector (the same section).
+  **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): a weather's butterfly (873) ended so in the sector 54,41, some 7 s after that sector had left the 3 × 3 (**hypothesis**: wandered in from a sector still about the hero).
   Its log names the sector "un-entered": the bit `0x800` of the sector's `+0x30`, which a sector's `Enter` marks.
   So an effect that the scripts' start makes at once (`0x48907C`) outside the 3 × 3 sectors about the start, of a type off the list, ends at its first tick.
   **Seen**: none ended so at a new game's start; as the hero was put into the sector 33,49, the start's butterflies (873) of 32,51, outside the 3 × 3 about him, ended at once, logged so (docs/re/evidence/effects.md, "The start's butterflies ended in a sector no Enter marked").
   So their first tick comes not at the start but as the hero nears their sector (**hypothesis**: as the sector is read into memory beside the 3 × 3, its objects are put on the timer; not traced).
   Of every tree's start, the add-on's temple door's spikes (1174) alone are such an effect ("The Underworld's glyphs").
-  The FX event handler clears bit `0x10000000` too when the system's flags have `0x1200`.
+  The FX event handler clears the bit `0x10000000` where its system's flags, after a case's start, hold `0x200` or `0x1000` (`0x5A3C29`–`0x5A3C33`), so that an effect that follows something at its start carries no mark, whatever its type.
 
 ### The FX event
 
@@ -4039,6 +4046,7 @@ The 856's variant 2 (`cParticleSystem_generic`, "The generic system's flashes"; 
 - What the update's second argument (0 from the tick, 1 from the draw) changes, so whether an effect off the screen runs at half the rate of one on it.
 - Whether a chain lightning's first bolt is ever longer than 570 in play, which leaves it without its strike: the farthest target that its cast takes ("The chain lightning").
 - Whether an FX object whose flight carries it out of the 3 × 3 into an idle sector stays on the timer (the object manager's move, `0x5FCCB0`), so that its next tick ends it or takes it off ("The set-up").
+- Which objects the update's move at `0x5A90FA` carries, and whether a hit's call of the move `0x5FCCB0` ever carries an effect, so that a following effect's object stays where it was made ("The set-up: one system per type"); and how the butterfly 873 seen ending in an idle sector came to tick there.
 - Whether a class draws a particle's own colour word (`+0x34`) where its block has no colour spread, so that a particle of the intervals or the very first shows the word its slot held before ("The emission").
 - Which statics the fires and fire smokes stand on (the units and the frame of their height, the scripts' tag `0x7E`, are read: "Who makes them").
 - The FX event's words `+0x10` … `+0x1C`, and the kinds of the handler not listed in docs/re/arts.md.

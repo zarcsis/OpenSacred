@@ -6,6 +6,7 @@ use super::*;
 /// A flame of the Mage's fire spiral: its caster, its centre, its index, its angle and growth,
 /// its damages, its level, its time left and its cooldown.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 #[serde(rename = "SpiralFlame")]
 pub(super) struct Flame {
     #[serde(with = "crate::names::required")]
