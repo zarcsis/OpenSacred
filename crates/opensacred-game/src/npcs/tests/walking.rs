@@ -1,5 +1,5 @@
-//! Tests of an NPC's walk (`walk`): through a building's entrance, and its first step after a
-//! placement (`JustPlaced`).
+//! Tests of an NPC's walk (`walk`): through a building's entrance, its first step after a
+//! placement (`JustPlaced`), and off the timer (`sectors::OffTimer`).
 
 use super::*;
 
@@ -19,23 +19,7 @@ fn walked_on(
     order: Walk,
 ) -> Option<(Vec3, Level, f32, bool)> {
     let layered = buildings::Layered::at(&heights, from.x, from.z, level);
-    let mut app = App::new();
-    app.add_plugins(bevy::prelude::MinimalPlugins)
-        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
-            Duration::from_millis(16),
-        ))
-        .insert_resource(heights)
-        .init_resource::<crowd::Crowd>()
-        .init_resource::<hero::GameSpeed>()
-        .init_resource::<WorldTick>()
-        .add_systems(
-            Update,
-            (
-                |time: Res<Time>, mut tick: ResMut<WorldTick>| tick.gather(time.delta_secs()),
-                walk,
-            )
-                .chain(),
-        );
+    let mut app = walking(heights);
     let npc = app
         .world_mut()
         .spawn((
@@ -43,21 +27,7 @@ fn walked_on(
             order,
             layered,
             crowd::InTheWay::of(0, 0, level),
-            Npc {
-                gltf: Handle::default(),
-                model: String::new(),
-                names: ClipNames::default(),
-                graph: None,
-                player: None,
-                hands_empty: true,
-                instrument: None,
-                hits: Hits {
-                    class: 0,
-                    share: 1.0,
-                },
-                pace: 1.0,
-                stilled: None,
-            },
+            walker(),
         ))
         .id();
     if marked {
@@ -82,6 +52,89 @@ fn walked_on(
         }
     }
     None
+}
+
+/// An app that runs [`walk`] on `heights` a frame of 16 ms at a time.
+fn walking(heights: Heights) -> App {
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            Duration::from_millis(16),
+        ))
+        .insert_resource(heights)
+        .init_resource::<crowd::Crowd>()
+        .init_resource::<hero::GameSpeed>()
+        .init_resource::<WorldTick>()
+        .add_systems(
+            Update,
+            (
+                |time: Res<Time>, mut tick: ResMut<WorldTick>| tick.gather(time.delta_secs()),
+                walk,
+            )
+                .chain(),
+        );
+    app
+}
+
+/// An NPC of no model that walks.
+fn walker() -> Npc {
+    Npc {
+        gltf: Handle::default(),
+        model: String::new(),
+        names: ClipNames::default(),
+        graph: None,
+        player: None,
+        hands_empty: true,
+        instrument: None,
+        hits: Hits {
+            class: 0,
+            share: 1.0,
+        },
+        pace: 1.0,
+        stilled: None,
+    }
+}
+
+#[test]
+fn a_creature_off_the_timer_stands_in_its_walk_and_walks_on_as_it_runs_again() {
+    // docs/re/movement.md, "The active sectors": the update that walks it stands, and it goes on
+    // from where it stood.
+    let point = |cell| {
+        let point = paths::centre(cell);
+        Vec3::new(point.x, 0.0, point.y)
+    };
+    let (from, to) = (point((5, 9)), point((5, 14)));
+    let heights = Heights::house();
+    let layered = buildings::Layered::at(&heights, from.x, from.z, None);
+    let mut app = walking(heights);
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            Walk::run(to, None, 276.0),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            crate::sectors::OffTimer,
+        ))
+        .id();
+    for _ in 0..100 {
+        app.update();
+    }
+    let at = |app: &App| app.world().get::<Transform>(npc).unwrap().translation;
+    assert_eq!(at(&app), from);
+    assert!(app.world().get::<Walk>(npc).is_some());
+    app.world_mut()
+        .entity_mut(npc)
+        .remove::<crate::sectors::OffTimer>();
+    for _ in 0..300 {
+        app.update();
+        if app.world().get::<Walk>(npc).is_none() {
+            break;
+        }
+    }
+    assert!(app.world().get::<Walk>(npc).is_none());
+    assert!((at(&app) - to).length() <= hero::ARRIVED, "{}", at(&app));
 }
 
 #[test]

@@ -806,15 +806,18 @@ fn leaps(
         Res<crate::hero::GameSpeed>,
         Res<Assets<AnimationClip>>,
     ),
-    mut leapers: Query<(
-        Entity,
-        &mut Leaps,
-        &Transform,
-        &mut Mind,
-        Option<&ScriptClip>,
-        Has<npcs::ClipActs>,
-        Has<crate::making::Leap>,
-    )>,
+    mut leapers: Query<
+        (
+            Entity,
+            &mut Leaps,
+            &Transform,
+            &mut Mind,
+            Option<&ScriptClip>,
+            Has<npcs::ClipActs>,
+            Has<crate::making::Leap>,
+        ),
+        Without<crate::sectors::OffTimer>,
+    >,
 ) {
     for (entity, mut leap, transform, mut mind, clip, acts, flying) in &mut leapers {
         let Some(over) = leap.over else {
@@ -999,16 +1002,19 @@ fn volleys(
         Option<Res<crate::arts::HeroArts>>,
     ),
     assets: Res<AssetServer>,
-    mut throwers: Query<(
-        Entity,
-        &mut Volley,
-        &mut Transform,
-        &Mind,
-        &npcs::Arms,
-        &fight::Combat,
-        Option<&fight::Ranked>,
-        Option<&crate::crowd::InTheWay>,
-    )>,
+    mut throwers: Query<
+        (
+            Entity,
+            &mut Volley,
+            &mut Transform,
+            &Mind,
+            &npcs::Arms,
+            &fight::Combat,
+            Option<&fight::Ranked>,
+            Option<&crate::crowd::InTheWay>,
+        ),
+        Without<crate::sectors::OffTimer>,
+    >,
     targets: Query<&GlobalTransform, With<crate::hero::Body>>,
 ) {
     for (entity, mut volley, mut transform, mind, arms, combat, rank, way) in &mut throwers {

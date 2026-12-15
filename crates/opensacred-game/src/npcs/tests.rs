@@ -3173,6 +3173,42 @@ fn a_queued_entry_done_with_more_waiting_ends_its_creatures_fight() {
     assert!(app.world().get::<ScriptQueue>(guard).is_none());
 }
 
+#[test]
+fn a_creature_off_the_timer_takes_no_step_of_its_queue_until_it_runs_again() {
+    // docs/re/movement.md, "The active sectors": the update that takes its queue's steps stands.
+    let mut tick = WorldTick::default();
+    tick.gather(0.2);
+    let mut app = App::new();
+    app.add_plugins(bevy::prelude::MinimalPlugins)
+        .insert_resource(tick)
+        .insert_resource(Heights::house())
+        .add_message::<sfx::Play>()
+        .add_systems(Update, take_steps);
+    let steps = [Queued::Sound(7), Queued::Sound(8)];
+    let creature = app
+        .world_mut()
+        .spawn((
+            Transform::default(),
+            ScriptQueue(steps.into()),
+            crate::sectors::OffTimer,
+        ))
+        .id();
+    let left = |app: &App| {
+        app.world()
+            .get::<ScriptQueue>(creature)
+            .map(|queue| queue.0.len())
+    };
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!(left(&app), Some(2));
+    app.world_mut()
+        .entity_mut(creature)
+        .remove::<crate::sectors::OffTimer>();
+    app.update();
+    assert_eq!(left(&app), Some(1));
+}
+
 /// A creature waiting on a `Wait` while another lives (#3253): it leaves its fight, and is deaf
 /// to its foes from its next tick until the wait ends.
 #[test]

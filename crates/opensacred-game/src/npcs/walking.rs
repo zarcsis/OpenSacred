@@ -285,15 +285,18 @@ pub fn walk(
         Query<(), With<crate::trample::Trampling>>,
     ),
     speed: Res<hero::GameSpeed>,
-    mut walkers: Query<(
-        Entity,
-        &mut Transform,
-        &mut Walk,
-        &mut buildings::Layered,
-        &mut crowd::InTheWay,
-        (&Npc, Option<&crate::ai::Mind>, Has<JustPlaced>),
-        Has<crate::followers::Follower>,
-    )>,
+    mut walkers: Query<
+        (
+            Entity,
+            &mut Transform,
+            &mut Walk,
+            &mut buildings::Layered,
+            &mut crowd::InTheWay,
+            (&Npc, Option<&crate::ai::Mind>, Has<JustPlaced>),
+            Has<crate::followers::Follower>,
+        ),
+        Without<crate::sectors::OffTimer>,
+    >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
     for (entity, mut transform, mut walk, mut layered, mut way, (npc, mind, marked), follows) in

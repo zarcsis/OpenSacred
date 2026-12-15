@@ -3,8 +3,9 @@
 //! `0x537160`) scales the speed of every clip it plays, as its pace scales its gait
 //! (`npcs::refit`), so that the effect 15 of 0 of the stone, the cage and the blood bite freezes
 //! it in what it does, its strike's blow held back with its clip, and it goes on where it was as
-//! the effect ends; its AI keeps its state, its action and its target. A dying creature's clips
-//! keep their speeds, as `0x537160` leaves a dead creature's.
+//! the effect ends; its AI keeps its state, its action and its target. A creature off the timer
+//! (`sectors::OffTimer`) plays its clips at a speed of 0, as its update stands. A dying
+//! creature's clips keep their speeds, as `0x537160` leaves a dead creature's.
 
 use bevy::animation::graph::AnimationNodeIndex;
 use bevy::prelude::*;
@@ -16,19 +17,33 @@ use crate::npcs::{Dies, Npc};
 #[derive(Resource, Default)]
 struct Slowed(Vec<(Entity, AnimationNodeIndex, f32)>);
 
-/// Scales the speed of each clip that an NPC under the effect 15 plays by its time's factor,
-/// just before the clips advance.
+/// Scales the speed of each clip that an NPC under the effect 15 plays by its time's factor, and
+/// stops those of one off the timer, just before the clips advance.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn slow(
     mut slowed: ResMut<Slowed>,
-    npcs: Query<(&Npc, &crate::effects::Effects), Without<Dies>>,
+    npcs: Query<
+        (
+            &Npc,
+            Option<&crate::effects::Effects>,
+            Has<crate::sectors::OffTimer>,
+        ),
+        Without<Dies>,
+    >,
     mut players: Query<&mut AnimationPlayer>,
 ) {
     slowed.0.clear();
-    for (npc, effects) in &npcs {
-        if !effects.holds(opensacred_rules::fight::TIME) {
-            continue;
-        }
-        let factor = opensacred_rules::fight::time_factor(&effects.list());
+    for (npc, effects, off) in &npcs {
+        let factor = match effects {
+            _ if off => 0.0,
+            Some(effects) if effects.holds(opensacred_rules::fight::TIME) => {
+                opensacred_rules::fight::time_factor(&effects.list())
+            }
+            _ => continue,
+        };
         let Some(entity) = npc.player() else {
             continue;
         };
@@ -79,7 +94,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_effect_15_slows_every_clip_an_npc_plays_and_its_speed_comes_back() {
+    fn the_effect_15_slows_every_clip_an_npc_plays_one_off_the_timer_stands_and_its_speed_comes_back()
+     {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -147,5 +163,15 @@ mod tests {
         app.update();
         let (after, _) = seek(&app);
         assert!((after - before - 0.2).abs() < 1e-5, "{before} {after}");
+        // One off the timer, of no effects, stands in its clip, its speed its own.
+        app.world_mut()
+            .entity_mut(npc)
+            .remove::<crate::effects::Effects>()
+            .insert(crate::sectors::OffTimer);
+        let (before, _) = seek(&app);
+        app.update();
+        let (after, speed) = seek(&app);
+        assert!((after - before).abs() < 1e-6, "{before} {after}");
+        assert_eq!(speed, 2.0);
     }
 }

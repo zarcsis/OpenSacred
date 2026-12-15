@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-18.
 The cell record is in [docs/02 §5.2](../02-data-formats.md#52-a-sector-in-sectorswldx-the-32-b-floor-cell).
 Status: **confirmed** on the code unless marked otherwise.
-Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/levels`, `npcs/states`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `saves`, `scripts`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `ways`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`script_repairs`, `tables`, `world`), `opensacred-data` (`world`), `opensacred-formats` (`tables`, `world`), `opensacred-game` (`ai`, `buildings`, `crowd`, `effects`, `fight`, `followers`, `hero`, `motions`, `npcs`, `npcs/doors`, `npcs/entities`, `npcs/levels`, `npcs/states`, `npcs/tests/walking`, `npcs/walking`, `paths`, `pick`, `saves`, `scripts`, `sectors`, `terrain`) and `opensacred-rules` (`fight`, `minds`, `timers`, `ways`) (generated from the code's citations of this note).
 
 ## Which cells may be walked on
 
@@ -50,7 +50,7 @@ At the sector's return its first update takes a part of a tick: the time away is
 Taken off the timer, the callback takes the items of the creature's 19 slots off it too (`0x550470(0)`); put back, it puts them back, each item's virtual `+0x30` with the creature's place (`0x550470(1)`).
 Two kinds of creature put themselves back at once as they are taken off (`0x54D6E0` with 0), and so run on in an idle sector:
 - one of `+0x1F4` bit `0x100` whose master (`+0x251`) is 0 to 16: a hero's follower or a summoned one, the scripts' hired followers of the flag 4 not among them (docs/re/ai.md, "Followers");
-- one in the AI's state 6, a cast, of the spell 1 (`+0x120`; docs/re/ai.md, "The creatures' spells").
+- one in the AI's state 6, a cast, of the spell 1 (`+0x120`), the teleport `PHASEN` (docs/re/arts.md, "The Mage's other spells"): the black magician 269's by its fills' rules (docs/re/ai.md, "The creatures' spells"), or one that a script's `Attack` of `ECS_TELEPORT` orders (docs/re/netscript.md, "The other kinds, the waits and the cinema").
 
 A creature that ticks in an idle sector takes itself off the timer in its own update where the local hero is farther than 6,900 world units, some 128.6 cells, or there is none (`0x53793C`–`0x537AB7`).
 - It is one of an id above 16, no horse ridden by a player (`+0x1EC` 1 to 16), whose sector by its position's word (`+0x18`, `0x634840`) lacks the bit `0x800`, and whose master (`+0x251`) is not a player: a player's follower runs on wherever it stands.
@@ -563,4 +563,3 @@ So the original's hero enters that cave by a click on its mouth only from where 
 - Whether the teleport spell's destination, the last point that passes `0x636A60` and on which its caster may stand (`0x636DB0`, both by the cell's test `0x636C10`), can be a cell of the low nibbles 3 or 5 to 10, onto which its arrival's put sets the flag of the first step ("The walk's step into a closed cell").
 - Whether the sector files and the buildings' grids hold cells of the flag bit 2 and the nibble 1 or 2 that no trigger names, which the nibble then closes ("Which cells may be walked on").
 - What a creature that took itself off the timer in an idle sector does at its return, out of its cell's chain with its `+0x14` bit 2 clear: whether its first step links it into a cell's chain again, and what the cells' searches find of it until then ("The active sectors").
-- What the AI's state 6 with the spell 1 is, which keeps a caster on the timer in an idle sector ("The active sectors").
