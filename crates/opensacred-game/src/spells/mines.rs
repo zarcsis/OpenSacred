@@ -36,6 +36,7 @@ impl MineSign {
 /// A mine lying where the sign laid it: its caster, its damages, its level and its time left;
 /// its look is `mines`'.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 pub(crate) struct Mine {
     #[serde(with = "crate::names::required")]
     pub(super) caster: Entity,

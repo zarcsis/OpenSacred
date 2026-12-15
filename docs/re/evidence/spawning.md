@@ -50,3 +50,17 @@ The claims it bears: docs/re/spawning.md, "`MakeGroup`".
 - the Gladiator's new game: the same first walk about 33,39 with the regions 110 and 10, then `initRegion(1)`, the `Init`s about 59,5 and `enterRegion(1)`.
 
 The claims it bears: docs/re/spawning.md, "The sectors' functions" and "The regions' `Enter` and `Exit`".
+
+## Effects at their sectors' exits
+
+**Seen** 2026-12-14 for #5003 under the driver of #448 (a Seraphim's new game on bronze, `god on`, her spells 15 and 17 learnt at the level 1 by the driver's `arts learn`), from probes and the game's own log:
+- the probes: `0x495E7B`, the exit's call of `sdk_DESTROY`, with the object's type `+0x10`, its id `+0xC` and its `+0x14`; then the FX event handler `0x5A3840` (`--abi thiscall --args object`) and `sdk_DESTROY` `0x5FBDB0` (`--abi thiscall --args ptr,id`) with the frames' times;
+- the holy light (804) cast at 3294,2560 in 51,40, the hero then moved to 53,40 by the driver's `sector`: as 51,40 left the 3 × 3, the exit destroyed the light (id 1513), its `+0x14` `0x10000002`;
+- on the same walk the exits of 50,39 and 50,40 destroyed the fires 886 of the start's `Enter`s, each of `+0x14` `0x90000006`, and that of 50,41 a gate 802 of `0x90000002`;
+- the blades of light (814, id 1121) cast on her at 3427,2607 in 53,40, the hero then moved to 53,43: no exit destroyed them, and the game's log told the object of the type 814 taken off the timer as 53,40 left;
+  a frame there, three sectors south, showed nothing about her; back at 3440,2600 the log told it put back as 53,40 came in, and the next frames showed the blades about her;
+- a control cast of the blades with the hero staying: 45.0 s from the FX event to their destroying;
+- a test cast left as the blades started: the FX event at the log's 471.915 s, taken off the timer at 474.353, put back at 494.597 (20.2 s away), destroyed at 516.917, 45.0 s after the event; frames showed them about her 48.6 s after the cast and none 55.7 s after;
+- a butterfly 873 (id 1208) of 54,41 ended by its own tick about 7 s after that sector left the 3 × 3, the hero gone to 53,43, the log telling it in a sector not entered.
+
+The claims it bears: docs/re/spawning.md, "The sectors' functions"; docs/re/effects.md, "The set-up: one system per type".

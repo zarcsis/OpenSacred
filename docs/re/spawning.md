@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-20 (#215).
 The record formats are in [docs/02 §7.3](../02-data-formats.md#73-the-opcode-space-141-and-113); the record walker in [docs/re/netscript.md](netscript.md).
 Status: **confirmed** on the code and on the trees' listings unless marked otherwise.
-Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `npcs/fills`, `npcs/kept`, `npcs/levels`, `npcs/placing`, `npcs/reading`, `npcs/records`, `npcs/tests/arming`, `scripts`, `sectors`) and `opensacred-rules` (`explored`, `fight`, `quests`, `spawning`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `npcs/fills`, `npcs/kept`, `npcs/levels`, `npcs/placing`, `npcs/reading`, `npcs/records`, `npcs/tests/arming`, `scripts`, `sectors`, `spells`) and `opensacred-rules` (`explored`, `fight`, `quests`, `spawning`) (generated from the code's citations of this note).
 
 ## The sectors' functions
 
@@ -44,6 +44,9 @@ What they hold:
 
 `FillSector`'s creature maker `0x480D40` (its one caller is `0x47E6A8`) marks a creature made during an `Enter` with `+0x2B8` bit `0x80` and `+0x14` bit `0x80000000` (`0x4811B7`), and `CreateNPC` (`0x482510`) marks its own with `+0x14` bit `0x80000000` alone (`0x485022`); the objects made during an `Enter` carry `+0x14` bit `0x10000000` too (seen in the original, #1103).
 The maker's object takes that bit from `sdk_CREATE`'s last argument, which the maker gives the interpreter's `Enter` byte (`0x480DE1`; the bit set at `0x5FB695`).
+`CreateObj` gives `sdk_CREATE` the same byte (`0x48728B`–`0x48729D`) and marks its object of an `Enter` with `+0x14` bit `0x80000000` too (`0x48877D`).
+An effect of an `Enter` so carries both bits, whatever its type: `sdk_CREATE` sets `0x10000000` after the FX set-up has cleared it for a persistent type (docs/re/effects.md, "The set-up: one system per type").
+**Seen**: at their sectors' exits the fires 886 of the `Enter`s about the Seraphim's start carried `+0x14` `0x90000006`, and a gate 802 `0x90000002` (docs/re/evidence/spawning.md, "Effects at their sectors' exits").
 For a dryad ghost (the type 1162, docs/re/effects.md, "The dryad ghost") the maker returns the ghost's dummy at `0x4812FD`, past the marks of `0x4811AE`–`0x4811BE`, and the ghost's event `0xA6` makes that dummy with the argument 0 (`0x5A597F`): the dummy carries none of the three marks, the ghost object the bit `0x10000000` alone.
 
 The exit handler (`0x4954C0`) first empties the list of kept creatures (`+0x5A0`) of the leaving sector's record (`0x634970` at the sector's first cell), then walks every object of the object manager from the id 17 on (`0x5FE6D0`, `0x5FE000`), the players' heroes below it left out.
@@ -56,6 +59,8 @@ The word is otherwise only copied whole from a creature's own: from a sector's k
 So the query answers 0 for every creature, and no creature out of the world is ever the leaving sector's by it: a rider in the saddle, out of the world (docs/re/horses.md, "The types and the links"), goes with his mount alone (below).
 Of its objects the exit destroys (`0x5FC8B0`, `sdk_DESTROY` at `0x495E7B`) each that carries one of the three marks, each creature's body that has no dialogue and lacks `+0x1F4` bit `0x2000` (`0x4956D2`–`0x4956F1`; docs/re/ai.md, "The kept body's bit"), and each object of the types 771, 787, 810 to 813, 876 to 879, 881, 882 and 884 to 886 (`0x495711`).
 It spares a creature whose master is a player (`+0x251` 1 to 16, `0x4956AE`), an object of `+0x14` bit 1 (`0x495687`; `CreateObj`'s `Take:`, docs/re/containers.md, "The contents (`FillChest`)"), a player's horse or boat (`0x4266F0`, the type 1879, `0x55C630` 1 to 16; `0x4957E6`–`0x49582D`), whose marks it clears, and an effect whose system has a flag of `0x1200` (`0x5B69D0`).
+The effect's test comes after the marks' (`0x495C25`): of the objects that carry a mark, it spares an FX object whose system holds `0x200` or `0x1000` as the sector leaves, and it destroys one whose system's index lies past the systems' manager's vector (`0x495C4E`).
+An object of no mark only the type list above destroys (`0x495711`).
 Before it destroys a living creature of `+0x2B8` bit `0x80` it keeps it, in a game of one player (`0x182EBEC` 0), as a record of `0x30` bytes in the leaving sector's list (its type, `+0x1F4`, `+0x200`, `+0x249`, `+0x2B7`, its three items, its place, side, level and `+0x2B6`; no health, `0x495884`–`0x495994`) and writes the time at `+0x59C`; a horse's rider (`+0x1EC`) is kept and destroyed with it.
 That creature is one of a health (`+0x4D8`) above 1 (`0x495848`), not of the `Creature.pak` class 5 with its most health (`+0x4D4`, `0x549460(1)`) above 0 (`0x426A80` of its type, `0x49585A`–`0x49586F`), and alive (`0x549080`).
 A creature of the class 5, the undead, keeps its most health above 0 for as long as it lives, its last death alone setting it to 0 (docs/re/fight.md, "The undead that rise again"), so that the exit keeps none of the fills' living undead: it destroys each unkept, as it does the dead (`0x49586F` to `0x495C25`).
@@ -80,6 +85,23 @@ A creature so spared stands off the timer until its sector comes back into the 3
 At any sector's exit it also destroys each object of the types above that lies in a sector not about the hero (the sector record's `+0x30` bit `0x800` clear, `0x634840`; `0x495D7F`–`0x495DC4`), whatever sector leaves.
 So a fill's creature that has walked from the sector that filled it into a neighbour is the neighbour's: the neighbour's exit keeps it in the neighbour's list with the neighbour's time, and the neighbour's next `Enter` makes it again at its place; the exit of the sector that filled it neither keeps nor destroys it.
 So an `Enter`'s `CreateNPC`s are destroyed as the sector they stand in leaves and made again by their own sector's next `Enter`, and only the fills' living creatures but the undead come back, each with the sector it stood in.
+
+So of the FX objects standing in the leaving sector, in a game of one player:
+
+| The FX object | Its fate at the exit |
+|---|---|
+| Of a type off the persistent list (docs/re/effects.md, "The set-up: one system per type"), its system following nothing at its FX event: the bit `0x10000000` alone | destroyed, unless its system follows something as the sector leaves |
+| Made by a `CreateObj` of an `Enter`: the bits `0x10000000` and `0x80000000` | destroyed, unless its system follows something; the next `Enter` makes it again |
+| Of the 15 types above, of no mark | destroyed |
+| Its system following something at its FX event, whose handler clears the bit `0x10000000` (docs/re/effects.md), of no other mark | spared |
+| Of a persistent type made outside an `Enter` (the start's, a quest's, a function's) | spared |
+
+The sector's leave then takes what the exit spared off the timer (docs/re/movement.md, "The active sectors"), so that a spared effect waits there until the sector's return (docs/re/effects.md, "The set-up: one system per type").
+So a spell's effect on the ground that follows nothing (a pentagram, the ground's poison, a demon fire, a mine) ends as its sector leaves the 3 × 3 about the hero, and one that follows its bearer waits at the place it was made, which its bearer may have left (docs/re/effects.md).
+**Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): the Seraphim's holy light (804, of the system flags `0x400`) was destroyed as the sector it stood in left, its `+0x14` `0x10000002`; her blades of light (814, `0x600`) were spared and taken off the timer.
+Of the scripts' objects, the sectors' `Enter`s alone make those of the 15 types above (**confirmed** by the scripts' trees, docs/re/netscript.md).
+The persistent types that a script makes outside an `Enter` are the gates 802 and 1180, the prisons 853 and 854, the hell gates 1160 and 1161 and the glyphs 1175 to 1179: the start's, the quests' and other functions', and one region's `Init`'s gate 802 (**confirmed**, the same reading).
+
 Past its gate of the respawn (below, "The respawn's gate"), `FillSector` returns at once where its sector kept a time (`+0x59C` not 0) and the sector's area is the area last filled (`0x94E080`, `0x47CCEC`…`0x47CDEF`); else it empties the sector's list, and where the area is another, the lists and the times of every sector of another area too, takes the area for the last filled, and fills (**confirmed** by code).
 The area is the byte `+0xD7` of the sector's information (`0x622D50`, keyx `+0x2C0`, docs/02 §5.1), not the region that the table at `0x95CBFC` makes of it (`0x602250`): a region of several areas counts as several.
 **Seen**: the test read the area 15 for 53,49 and 18 for the other sectors about 54,48, all nine of the region 24 (docs/re/evidence/spawning.md, "A fill's undead and wounded at a sector's exit").

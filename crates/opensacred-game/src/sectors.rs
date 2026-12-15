@@ -2,7 +2,8 @@
 //! tile sheets, stacks and mesh, liquid surfaces and sprite quads, `terrain`, `liquids` and
 //! `statics`) and spawned when ready; those far away go. A hero that arrives somewhere (the
 //! game's start, a teleport, a command, its rise) finds the sectors in view about it whole: its
-//! frame waits for them (#1650).
+//! frame waits for them (#1650). An effect that acts and follows nothing ends as its sector leaves
+//! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -728,14 +729,55 @@ pub fn stream(
     }
 }
 
+/// An effect that acts on what comes within its reach, follows nothing and is of no persistent
+/// type, which ends at once as its sector leaves the sectors within [`LOAD_RADIUS`] of the hero's
+/// ([`end_idle`]): the sector's exit destroys it (`0x4954C0`), and the tick of a sector off the
+/// timer ends one that runs there (`0x5A6210`; docs/re/spawning.md, "The sectors' functions").
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct EndsIdle;
+
+/// Ends each effect of [`EndsIdle`] whose place lies outside the sectors within [`LOAD_RADIUS`]
+/// of the hero's, the hero's place taken as [`stream`] takes it: its look goes as at its own end.
+/// A sight plays out there, and a persistent effect runs on while its sector is loaded:
+/// - docs/decisions/spawning.md, "Sights play out outside the 3 × 3";
+/// - docs/decisions/spawning.md, "Persistent effects run on while their sectors are loaded".
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub fn end_idle(
+    mut commands: Commands,
+    (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
+    effects: Query<(Entity, &Transform), (With<EndsIdle>, Without<Body>)>,
+) {
+    let Some(point) = bodies
+        .iter()
+        .next()
+        .map(|at| at.translation)
+        .or_else(|| hero.map(|hero| hero.position))
+    else {
+        return;
+    };
+    let here = sector_of(point);
+    for (entity, at) in &effects {
+        if !near_hero(here, sector_of(at.translation)) {
+            debug!("sectors: {entity} ends as its sector leaves the 3 × 3 about the hero");
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
 /// The sectors streamed in and out around the hero.
 pub struct SectorsPlugin;
 
 impl Plugin for SectorsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, stream.in_set(Step::Sectors))
-            .add_systems(OnExit(AppState::InGame), leave)
-            .add_observer(forget);
+        app.add_systems(
+            Update,
+            (stream, end_idle.after(stream)).in_set(Step::Sectors),
+        )
+        .add_systems(OnExit(AppState::InGame), leave)
+        .add_observer(forget);
     }
 }
 
@@ -866,6 +908,38 @@ mod tests {
             around((0, 0), 1).collect::<Vec<_>>(),
             [(0, 0), (1, 0), (0, 1), (1, 1)]
         );
+    }
+
+    #[test]
+    fn an_acting_effect_ends_as_its_sector_leaves_the_3_by_3_about_the_hero() {
+        // docs/re/spawning.md, "The sectors' functions": the exit destroys an FX object that
+        // follows nothing as its sector leaves the 3 × 3 about the hero (`0x4954C0`).
+        use bevy::ecs::system::RunSystemOnce;
+        let size = iso::CELL * SIDE as f32;
+        let at = |x: f32, y: f32| Vec3::new((x + 0.5) * size, 0.0, (y + 0.5) * size);
+        let mut world = bevy::ecs::world::World::new();
+        world.spawn((
+            Transform::from_translation(at(50.0, 50.0)),
+            Body::standing(),
+        ));
+        let here = world
+            .spawn((Transform::from_translation(at(50.0, 50.0)), EndsIdle))
+            .id();
+        let near = world
+            .spawn((Transform::from_translation(at(51.0, 49.0)), EndsIdle))
+            .id();
+        let far = world
+            .spawn((Transform::from_translation(at(52.0, 50.0)), EndsIdle))
+            .id();
+        let unmarked = world
+            .spawn(Transform::from_translation(at(52.0, 50.0)))
+            .id();
+        world
+            .run_system_once(end_idle)
+            .expect("the idle effects end");
+        let stands = |entity| world.get_entity(entity).is_ok();
+        assert!(stands(here) && stands(near) && stands(unmarked));
+        assert!(!stands(far));
     }
 
     #[test]

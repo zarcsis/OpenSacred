@@ -16,6 +16,7 @@ pub(super) const SOUL_AIM: [&str; 1] = [crate::making::NECK];
 /// strikes every creature within its reach rather than the first it touches (the purgatory's),
 /// and how it flies.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 pub(super) struct Disk {
     #[serde(with = "crate::names::required")]
     pub(super) caster: Entity,

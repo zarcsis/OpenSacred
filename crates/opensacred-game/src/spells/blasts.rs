@@ -10,6 +10,7 @@ use super::*;
 /// A blast yet to strike (the object 794): its caster, its damages, its strikes' factor, its
 /// level, and the time it still burns, from [`EXPLOSION_BURNS`].
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 // Named apart from the Daemon's charge's blast (`opensacred_rules::arts::Blast`), which the saves'
 // layouts trace by name (#4097); RON writes no names.
 #[serde(rename = "SpellBlast")]
