@@ -61,7 +61,7 @@ Every format and rule goes through four steps (the legal basis is in docs/08 §2
    The Rust code in `opensacred-formats` or `opensacred-rules` is written independently from that description, in the project's own structure (§3).
    `opensacred-rules` holds the rules followed so far (docs/11-code-map.md), which the systems of `opensacred-game` call (#364).
 4. **Verify.**
-   A reader is tested on every file of the installation and cross-checked with the Python prototype in `tools/analysis/`; a rule is compared with vectors that `opensacred-oracle` records from the developer's own `Sacred.exe` (§2.3) and, where the oracle cannot reach, with observations of the running original (x64dbg, and the driver through which Claude Code runs it itself, #448; docs/03 §1, §3.8).
+   A reader is tested on every file of the installation and cross-checked with the Python prototype in `tools/analysis/`; a rule is compared with vectors that `opensacred-oracle` records from the developer's own `Sacred.exe` (§2.3) and, where the oracle cannot reach, with observations of the running original through the driver by which Claude Code runs it itself (#448; docs/03 §3.8).
    A rule without vectors yet is checked by unit tests written from its description and by observations of the running original (#227).
 
 Some functions are hard to understand from the decompilation alone:
@@ -97,7 +97,7 @@ Its first sets (2026-10-21) covered the levels' ends and the levels of an experi
 Two sets followed: the factor of the levels of a creature against a hero (`0x551530`) and the game's roll between two bounds (`0x443B20`), for which the emulated `rand()` answers a script of values as the rules' `Script` dice do (#1433).
 A set of another kind checks the converter's constants (#2865): the two passes of the items' load (`0x4293B0`, `0x429950`) run over a table filled from `Items.pak`, and what they change in it is compared with `opensacred-convert`'s `item_patches`.
 Its `fuzz` runs random inputs through a set's function and through `opensacred-rules`' in one process, and prints the first mismatch shrunk (#1431; docs/03 §3.4).
-Functions that touch D3D, files or threads cannot be checked this way; for those there is x64dbg on Windows 11 (`docs/03-toolchain.md`) and the running original that Claude Code drives under Frida (#448; docs/03 §3.8).
+Functions that touch D3D, files or threads cannot be checked this way; for those there is the running original that Claude Code drives under Frida (#448; docs/03 §3.8).
 
 ## 3. Implementing the logic in Rust without unsafe
 

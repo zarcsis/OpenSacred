@@ -26,8 +26,10 @@ struct Unmade {
     variant: Variant,
 }
 
-/// A fog: its puffs, their dice, its seconds, its variant, and its mesh.
+/// A fog: its puffs, their dice, its seconds, its variant, and its mesh; it ends as its sector
+/// leaves the 3 × 3 about the hero, as the original's 868, of no system flags, does (`EndsIdle`).
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Fog {
     puffs: System,
     dice: Rng,

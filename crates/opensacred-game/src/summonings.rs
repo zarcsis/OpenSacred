@@ -21,8 +21,10 @@ use crate::{daynight, iso};
 #[derive(Component)]
 pub(crate) struct Summon(pub u8);
 
-/// A summoning's look: its state, its ramp, its dice and its glows' mesh.
+/// A summoning's look: its state, its ramp, its dice and its glows' mesh; it ends as its sector
+/// leaves the 3 × 3 about the hero, as the original's 918, of no system flags, does (`EndsIdle`).
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Shown {
     summon: DemonSummon,
     ramp: particles::Ramp,

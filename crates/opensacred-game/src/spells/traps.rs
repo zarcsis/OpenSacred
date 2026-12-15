@@ -464,9 +464,11 @@ pub(super) fn confusions(
     }
 }
 
-/// Counts each fog's zone down, and gives each hostile creature on its level that stands in it,
-/// of no boss and a level up to `5·L + 3`, the effect 13 for 1 s, again while it stays, under
-/// which it leaves the hero alone (the zone's kind 4, `0x59F960`, `0x5941A0`).
+/// Counts each fog's zone down by the frame's time, apart from its look, and gives each hostile
+/// creature on its level that stands in it, of no boss and a level up to `5·L + 3`, the effect 13
+/// for 1 s, again while it stays, under which it leaves the hero alone (the zone's kind 4,
+/// `0x59F960`, `0x5941A0`; docs/decisions/arts.md, "Spells' zones counted by the frame's time",
+/// "Spells' zones' countdown without its double loss").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"

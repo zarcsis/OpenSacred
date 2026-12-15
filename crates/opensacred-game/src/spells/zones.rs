@@ -1,7 +1,10 @@
 //! The zones of the ring of frost and the banishing circle: [`Frosting`] and its run, [`frost`];
 //! [`Banishing`], those it sends away ([`Banished`], [`inside`]), its run, [`banish`], and the
 //! fear's symbol ([`fear`]) (docs/re/arts.md, "The Mage's other spells"; docs/re/effects.md, "The
-//! ring of frost", "The banishing circle's runes").
+//! ring of frost", "The banishing circle's runes"). A zone counts on apart from its look, by the
+//! frame's time, and a save keeps it (docs/decisions/arts.md,
+//! "Spells' zones counted by the frame's time",
+//! "Spells' zones' countdown without its double loss", "Spells' zones kept through a load").
 
 use super::*;
 

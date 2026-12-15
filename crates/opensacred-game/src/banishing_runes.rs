@@ -27,8 +27,12 @@ struct Unmade {
 }
 
 /// A rune: its sparks, its dice, its clock, its lamp, and its parts' meshes: the rune, its first
-/// glow, its second, its bar and rays, and its sparks.
+/// glow, its second, its bar and rays, and its sparks. It ends as its sector leaves the 3 × 3
+/// about the hero, as the original's 805, of no system flags, does (`EndsIdle`), and its lamp
+/// goes with it ([`Shown::put_out`]); its circle's zone counts on apart (`spells::zones`).
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
+#[component(on_remove = Shown::put_out)]
 struct Shown {
     /// Its index among the circle's eight and its place, as it was asked.
     index: usize,
@@ -38,6 +42,18 @@ struct Shown {
     clock: f32,
     lamp: Entity,
     parts: [Handle<Mesh>; 5],
+}
+
+impl Shown {
+    /// Puts out the lamp of a rune that goes, at its end or with its sector.
+    fn put_out(
+        mut world: bevy::ecs::world::DeferredWorld,
+        context: bevy::ecs::lifecycle::HookContext,
+    ) {
+        if let Some(lamp) = world.get::<Shown>(context.entity).map(|rune| rune.lamp) {
+            world.commands().entity(lamp).try_despawn();
+        }
+    }
 }
 
 /// A banishing's rune as a save keeps it (#3778): its index, its place, and its look, dice and
@@ -274,7 +290,8 @@ fn facing(quads: &mut Quads, [left, right, bottom, top]: [f32; 4], across: f32, 
     );
 }
 
-/// Runs each rune a frame on (`0x781D60`, `0x781DC0`); past its seconds it goes, its lamp with it.
+/// Runs each rune a frame on (`0x781D60`, `0x781DC0`); past its seconds it goes, its lamp with it
+/// ([`Shown::put_out`]).
 fn run(
     mut commands: Commands,
     time: Res<Time>,
@@ -288,7 +305,6 @@ fn run(
         rune.clock += dt;
         rune.rune.update(dt, &mut rune.dice);
         if rune.rune.done() {
-            commands.entity(rune.lamp).despawn();
             commands.entity(entity).despawn();
             continue;
         }
@@ -539,6 +555,26 @@ mod tests {
                 assert!(spark.xz().length() < 9.0 * s && spark.y > -1e-3, "{spark}");
             }
         }
+    }
+
+    #[test]
+    fn a_rune_ends_with_its_sector_and_its_lamp_with_it() {
+        // docs/re/spawning.md, "The sectors' functions": the rune 805, of no system flags, goes
+        // as its sector leaves the 3 × 3 about the hero (`sectors::end_idle`), its light with it.
+        let mut app = runes();
+        let world = app.world_mut();
+        world.spawn(Unmade {
+            at: Vec3::new(700.0, 12.0, 500.0),
+            index: 3,
+            seconds: 5.0,
+        });
+        world.run_system_cached(make).unwrap();
+        let [(rune, _, _, _, _, _, lamp, _)] = standing(world).try_into().unwrap();
+        assert!(world.get::<crate::sectors::EndsIdle>(rune).is_some());
+        world.despawn(rune);
+        world.flush();
+        assert!(world.get_entity(lamp).is_err());
+        assert!(lamps(world).is_empty());
     }
 
     #[test]

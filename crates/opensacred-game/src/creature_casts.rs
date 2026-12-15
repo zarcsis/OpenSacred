@@ -1489,9 +1489,11 @@ fn raise(world: &mut World, caster: Entity, kind: u32, here: Vec3) {
 /// it makes it (seen in the original, #1869: the black magician 264 of level 30 and the side 14
 /// summoned a 567 of level 30 and the side 14, hostile, not hired; the level the caster's is a
 /// **hypothesis** of that one case); or the goblin mages' ball's ring's (`0x5A7531`), whose
-/// creature its caster hires ([`Hired`]).
+/// creature its caster hires ([`Hired`]). One whose sector leaves the 3 × 3 about the hero first
+/// makes none, as the original's 777 ends there (`sectors::EndsIdle`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "CreatureSummoning")]
+#[require(crate::sectors::EndsIdle)]
 pub struct Summoning {
     #[serde(with = "crate::names::required")]
     caster: Entity,
