@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use bevy::render::RenderApp;
 use bevy::render::render_resource::PipelineCache;
 
+use crate::fixed_step::{HoldsSteps, on_step};
 use crate::hero::Body;
 use crate::models::{self, Ordered};
 
@@ -55,8 +56,35 @@ fn pipelines(mut main: ResMut<MainWorld>, cache: Res<PipelineCache>) {
     }
 }
 
-/// The models about the hero that are not drawn yet: within [`RADIUS`], their scene not spawned or
-/// their meshes without their model materials, but a creature's whose model failed to load.
+/// What tells whether a model is drawn: its scene spawned, its meshes without their model materials,
+/// and its creature, for one.
+type Model = (
+    Has<models::Spawned>,
+    Has<models::Unplaced>,
+    Option<&'static crate::npcs::Npc>,
+);
+
+/// Whether a model is not drawn yet: its scene not spawned or its meshes without their model
+/// materials, but a creature's whose model failed to load.
+fn undrawn(
+    (spawned, unplaced): (bool, bool),
+    npc: Option<&crate::npcs::Npc>,
+    server: &AssetServer,
+) -> bool {
+    let failed =
+        npc.is_some_and(|npc| matches!(server.load_state(npc.gltf_id()), LoadState::Failed(_)));
+    !failed && (!spawned || unplaced)
+}
+
+/// Whether any model of the world is not drawn yet, wherever it stands, which holds the fixed
+/// step (`fixed_step`).
+fn unmade(roots: Query<Model, With<Ordered>>, server: Res<AssetServer>) -> bool {
+    roots
+        .iter()
+        .any(|(spawned, unplaced, npc)| undrawn((spawned, unplaced), npc, &server))
+}
+
+/// The models about the hero that are not drawn yet: within [`RADIUS`], [`undrawn`].
 fn waiting(world: &mut World) -> Vec<Entity> {
     let Some(hero) = world
         .query_filtered::<&GlobalTransform, With<Body>>()
@@ -77,12 +105,7 @@ fn waiting(world: &mut World) -> Vec<Entity> {
     roots
         .iter(world)
         .filter(|(_, at, ..)| (at.translation() - hero).xz().length() <= RADIUS)
-        .filter(|(_, _, spawned, unplaced, npc)| {
-            let failed = npc.is_some_and(|npc| {
-                matches!(server.load_state(npc.gltf_id()), LoadState::Failed(_))
-            });
-            !failed && (!spawned || *unplaced)
-        })
+        .filter(|(_, _, spawned, unplaced, npc)| undrawn((*spawned, *unplaced), *npc, &server))
         .map(|(entity, ..)| entity)
         .collect()
 }
@@ -134,7 +157,12 @@ impl Plugin for DrawnPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PipelinesReady>()
             .init_resource::<Drawn>()
-            .add_systems(Last, watch);
+            .add_systems(Last, watch.run_if(on_step))
+            .hold_steps("models not drawn", unmade)
+            .hold_steps(
+                "render pipelines compiling",
+                |ready: Res<PipelinesReady>| !ready.0,
+            );
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
             render_app.add_systems(ExtractSchedule, pipelines);
         }

@@ -20,6 +20,7 @@ use opensacred_rules::weather::Event;
 use crate::benchmark::Benchmark;
 use crate::console::Console;
 use crate::daynight::{self, Clock};
+use crate::fixed_step::{Stepping, Steps, on_step};
 use crate::game::{AppState, Data, NewGame, Request, Shows};
 use crate::help::Help;
 use crate::hero::{Arrival, Body, Flies, Gait, Hero, Ready};
@@ -146,6 +147,13 @@ enum Command {
     Movies { on: Switch },
     /// Pause the game without the pause's menu, for a still frame, or go on
     Pause { on: Switch },
+    /// In a paused game, run the game's time for N steps, each rendered, as N frames of a game
+    /// that goes on would: the player's keys and clicks and the sounds' starts stand with the
+    /// pause. A script waits for them.
+    Step {
+        #[arg(value_parser = clap::value_parser!(u32).range(1..))]
+        n: u32,
+    },
     /// Save the next frame to FILE (PNG) and go on
     Screenshot { file: PathBuf },
     /// Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times, through
@@ -517,6 +525,9 @@ pub enum Wait {
     Frames { n: u32 },
     /// S seconds of the real time
     Seconds { s: f32 },
+    /// N steps: frames on which the game's time ran, as a paused game's do not, nor under
+    /// --fixed-step those that wait for what loads
+    Steps { n: u32 },
 }
 
 /// The seconds that `hold` holds a creature by default: the most that a hold lasts, the
@@ -1437,6 +1448,26 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
             world.resource_mut::<NextState<Play>>().set(play);
             Ok(Outcome::say(format!("{play:?}").to_lowercase()))
         }
+        Command::Step { n } => {
+            in_game(world)?;
+            let pausing = world.get_resource::<NextState<Play>>().is_some_and(|next| {
+                matches!(
+                    *next,
+                    NextState::Pending(Play::Paused) | NextState::PendingIfDifferent(Play::Paused)
+                )
+            });
+            let paused = world
+                .get_resource::<State<Play>>()
+                .is_some_and(|play| *play.get() == Play::Paused);
+            if !paused && !pausing {
+                return Err("the game is not paused: pause on first".into());
+            }
+            world.resource_mut::<Stepping>().add(n);
+            Ok(Outcome {
+                lines: vec![format!("{n} steps")],
+                wait: Some(Wait::Steps { n }),
+            })
+        }
         Command::Screenshot { file } => {
             screenshot::save(world, file.clone());
             Ok(Outcome::say(format!("saving {}", file.display())))
@@ -2101,6 +2132,8 @@ enum Waiting {
     Frames(u32),
     /// Until the real time is this far on.
     Until(Duration),
+    /// Until the game's time has run on this many frames since the start ([`Steps::ran`]).
+    Steps(u64),
 }
 
 /// The script running: the lines still to run, and what the next waits for.
@@ -2157,6 +2190,7 @@ fn waited(world: &mut World) -> bool {
         }
         Some(Waiting::Frames(n)) => *n == 0,
         Some(Waiting::Until(at)) => world.resource::<Time<Real>>().elapsed() >= *at,
+        Some(Waiting::Steps(at)) => world.get_resource::<Steps>().map_or(0, Steps::ran) >= *at,
     };
     let mut script = world.resource_mut::<Script>();
     if done {
@@ -2187,6 +2221,7 @@ fn script(world: &mut World) {
                     continue;
                 };
                 let elapsed = world.resource::<Time<Real>>().elapsed();
+                let ran = world.get_resource::<Steps>().map_or(0, Steps::ran);
                 world.resource_mut::<Script>().waiting = Some(match wait {
                     Wait::Ready => Waiting::Ready,
                     Wait::Arrived => Waiting::Arrived,
@@ -2194,6 +2229,7 @@ fn script(world: &mut World) {
                     Wait::Seconds { s } => {
                         Waiting::Until(elapsed + Duration::from_secs_f32(s.max(0.0)))
                     }
+                    Wait::Steps { n } => Waiting::Steps(ran + u64::from(n)),
                 });
                 // The wait starts with the next frame: `wait frames 3` lets three render.
                 return;
@@ -2208,7 +2244,10 @@ pub struct CommandPlugin;
 
 impl Plugin for CommandPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Script>().add_systems(Update, script);
+        // Under --fixed-step on the steps alone, so that its lines and waits fall on the same steps
+        // of every run (`fixed_step`).
+        app.init_resource::<Script>()
+            .add_systems(Update, script.run_if(on_step));
     }
 }
 
@@ -2284,6 +2323,14 @@ mod tests {
             })
         ));
         assert!(matches!(
+            parse("wait steps 5"),
+            Ok(Command::Wait {
+                until: Wait::Steps { n: 5 }
+            })
+        ));
+        assert!(matches!(parse("step 3"), Ok(Command::Step { n: 3 })));
+        assert!(parse("step 0").is_err());
+        assert!(matches!(
             parse("screenshot 'a b.png'"),
             Ok(Command::Screenshot { file }) if file == std::path::Path::new("a b.png")
         ));
@@ -2327,7 +2374,8 @@ mod tests {
                 "spawn",
                 "stashes",
                 "state",
-                "stats"
+                "stats",
+                "step"
             ]
         );
         assert_eq!(complete("gait "), ["run", "walk"]);

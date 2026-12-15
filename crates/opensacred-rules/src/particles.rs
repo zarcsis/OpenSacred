@@ -427,6 +427,14 @@ pub struct System {
     #[serde(default)]
     way: Option<[[f32; 3]; 2]>,
     factor: f32,
+    /// Whether its very first particle came at the clock 0, which leaves the moment 0: a call at
+    /// that clock again emits none, as a frame on which the game's time stands makes it (a pause,
+    /// a held step of `--fixed-step`), where the original's emits a first again
+    /// (docs/re/effects.md, "The emission"; docs/decisions/drawing.md, "A system at the clock 0
+    /// emits its first particle once"). A save keeps it not: a loaded system at the clock 0 emits
+    /// its first again at most once.
+    #[serde(skip)]
+    first_at_zero: bool,
 }
 
 impl Default for System {
@@ -450,6 +458,7 @@ impl System {
             last: 0.0,
             way: None,
             factor,
+            first_at_zero: false,
         }
     }
 
@@ -592,7 +601,7 @@ impl System {
         // once, of the block that `pick` chooses at that block's own offset, unaged, and the
         // moment its clock, so that the others come whole intervals after it; with no room,
         // none, and it tries again at its next call (`0x764760`'s `+0x2084`, #4270).
-        if self.last == 0.0 {
+        if self.last == 0.0 && !(self.first_at_zero && self.clock == 0.0) {
             if self.particles.len() >= count {
                 return;
             }
@@ -609,6 +618,7 @@ impl System {
                 self.way = Some(offset(present, block.offset.value));
             }
             self.last = self.clock;
+            self.first_at_zero = self.clock == 0.0;
         }
         // As many as whole intervals have passed, held to its room, the `i`-th at `i` steps of a
         // whole interval's share of the time since the last emission along the way from its

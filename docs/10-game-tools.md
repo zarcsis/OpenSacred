@@ -131,6 +131,14 @@ The commands are the one way in: the console, the scripts and the remote protoco
 * **The run's seed**: the rolls that stand for the original's `rand()` take one seed of the run, the clock's as the original's `srand(time())` (docs/re/items.md), which the log's first records tell (`seed: the run's seed is N`), the overlay's first line too (#2590), and `--seed N` gives again, so that a run that showed a problem can be played again with the same rolls; each generator mixes it into its own constant, and a game's own rolls (the scripts', the quest book's) the count of the run's games before it too (#1644).
   The rolls seeded on purpose keep their seeds: the sectors' fills by their sector, `CreateNPC`'s levels by their cell with the game's own seed mixed in, so that a game and the loads of its saves keep them (#3875; docs/decisions/spawning.md), and the containers' (docs/re/containers.md).
   The tests set no seed, which leaves each generator its constant alone.
+* **The fixed step** (#5320, `fixed_step`): `--fixed-step MS` advances the clocks, the real one and the game's, by MS every frame whatever the wall clock, so that one script with one `--seed` renders the same frames on one machine.
+  A frame that ends with something made in the background not in yet holds the next, its clocks standing: a sector building or waiting to spawn, a model not drawn, an asset loading and two frames after its load, a render pipeline compiling, a game or the drops' tables loading.
+  A hold that lasts 10 s by the wall clock is given up, the log naming what held it.
+  The world takes the background's work in one order whichever thread ends first: the sectors built are taken together once the last ends, by their places, and the asset server hands over what loaded only while no load and no sector is under way.
+  Three runs of one script, two of them side by side, gave the same 13 frames to the byte over 600 steps of a walk across a sector's border.
+  The script's lines and waits, `--screenshot`'s frames and a recording's run on the steps alone, so `wait frames` counts steps; a recording has no sound under it, its frames' times no longer the mix's.
+  Remote control's calls come when they come, so a repeatable run is a script's.
+  `step N` runs a paused game's time for N steps, each rendered, and `wait steps N` waits for N frames on which the game's time ran.
 
 ## 6. Commands and scripts (#173)
 

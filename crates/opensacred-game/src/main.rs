@@ -107,6 +107,7 @@ mod fight;
 mod files;
 mod fire_skins;
 mod first_start;
+mod fixed_step;
 mod fliers;
 mod flight;
 mod floops;
@@ -405,6 +406,11 @@ struct Cli {
     /// clock's by default, as the original seeds its rolls with the time
     #[arg(long)]
     seed: Option<u64>,
+    /// Advance the game's time by MS milliseconds every frame, whatever the wall clock, and stand it
+    /// while what loads is not in, so that one script with one --seed renders the same frames; the
+    /// script, the screenshots and the recordings run on the frames that advance it
+    #[arg(long, value_name = "MS", value_parser = clap::value_parser!(u16).range(1..=250))]
+    fixed_step: Option<u16>,
 }
 
 /// Threads of Bevy's compute pool, which runs the systems in parallel. Bevy gives it every
@@ -654,6 +660,7 @@ fn run(cli: Cli) -> Result<AppExit> {
         fades::FadesPlugin,
         fight::FightPlugin,
         fire_skins::FireSkinsPlugin,
+        fixed_step::FixedStepPlugin,
         fliers::FliersPlugin,
         flight::FlightPlugin,
         floops::FloopsPlugin,
@@ -665,9 +672,9 @@ fn run(cli: Cli) -> Result<AppExit> {
         forge::ForgePlugin,
         forge_elements::ForgeElementsPlugin,
         forms::FormsPlugin,
-        frame::FramePlugin,
     ))
     .add_plugins((
+        frame::FramePlugin,
         fx::FxPlugin,
         fx_lights::FxLightsPlugin,
         fx_loops::FxLoopsPlugin,
@@ -972,6 +979,11 @@ fn run(cli: Cli) -> Result<AppExit> {
         script.push(command::script_lines(&text));
     }
     app.insert_resource(script);
+    if let Some(ms) = cli.fixed_step {
+        app.insert_resource(fixed_step::Fixed(std::time::Duration::from_millis(
+            u64::from(ms),
+        )));
+    }
     if let Some(port) = cli.remote {
         app.add_plugins(remote::RemoteControlPlugin::new(port)?);
     }

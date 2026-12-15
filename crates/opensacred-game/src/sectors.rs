@@ -8,7 +8,7 @@
 //! walking creature's way reaches are read where they are not yet ([`walkers_cells`]), and those
 //! of the sectors far from the hero go ([`forget_cells`]).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -19,6 +19,7 @@ use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
 use opensacred_data::world::{SIDE, Sector, Sprites, World};
 
+use crate::fixed_step::{Fixed, HoldsSteps};
 use crate::frame::Step;
 use crate::game::AppState;
 use crate::hero::{Body, Hero};
@@ -170,8 +171,9 @@ pub fn build(
 #[derive(Resource)]
 pub struct Streamer {
     shared: Arc<Shared>,
-    /// The entities of each spawned sector.
-    loaded: HashMap<(u32, u32), Vec<Entity>>,
+    /// The entities of each spawned sector, in the order of their places, which the sectors
+    /// spawned are taken in whatever the run.
+    loaded: BTreeMap<(u32, u32), Vec<Entity>>,
     building: HashMap<(u32, u32), Task<Building>>,
     /// Built and waiting to spawn, one a frame.
     ready: Vec<((u32, u32), Built)>,
@@ -180,7 +182,7 @@ pub struct Streamer {
 }
 
 impl Streamer {
-    /// The sectors spawned.
+    /// The sectors spawned, in the order of their places.
     pub fn sectors(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
         self.loaded.keys().copied()
     }
@@ -275,7 +277,7 @@ impl Streamer {
     pub(crate) fn empty(shared: Arc<Shared>) -> Self {
         Self {
             shared,
-            loaded: HashMap::new(),
+            loaded: BTreeMap::new(),
             building: HashMap::new(),
             ready: Vec::new(),
             missing: HashSet::new(),
@@ -557,7 +559,7 @@ pub fn stream(
         Res<daynight::LightTypes>,
         Option<Res<crate::waterfalls::Types>>,
     ),
-    glow: Option<Res<statics::Glow>>,
+    (glow, fixed): (Option<Res<statics::Glow>>, Option<Res<Fixed>>),
     shadows: Option<Res<statics::StaticShadows>>,
     (fade, cameras, windows): (
         Res<statics::Fade>,
@@ -579,11 +581,16 @@ pub fn stream(
         (Some(zoom), Some(aspect)) => View::of(zoom, aspect),
         _ => View::widest(),
     };
-    let finished: Vec<_> = streamer
+    // Under the fixed step the builds are taken together once the last ends, so that the sectors
+    // spawn in one order whichever thread ends first (`fixed_step`).
+    let waits = fixed.is_some() && !streamer.building.values().all(Task::is_finished);
+    let mut finished: Vec<_> = streamer
         .building
         .iter_mut()
+        .filter(|_| !waits)
         .filter_map(|(&at, task)| check_ready(task).map(|result| (at, result)))
         .collect();
+    finished.sort_unstable_by_key(|&(at, _)| at);
     for (at, result) in finished {
         streamer.building.remove(&at);
         streamer.finish(at, result);
@@ -965,7 +972,10 @@ impl Plugin for SectorsPlugin {
                 .in_set(Step::Sectors),
         )
         .add_systems(OnExit(AppState::InGame), leave)
-        .add_observer(forget);
+        .add_observer(forget)
+        .hold_assets("sectors building", |streamer: Option<Res<Streamer>>| {
+            streamer.is_some_and(|streamer| streamer.building() > 0)
+        });
     }
 }
 

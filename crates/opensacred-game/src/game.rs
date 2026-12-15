@@ -17,6 +17,7 @@ use bevy::text::FontSize;
 use clap::{Args, ValueEnum};
 
 use crate::files;
+use crate::fixed_step::HoldsSteps;
 use crate::tables::Tables;
 use crate::{
     ai, arsenal, arts, atmosphere, daynight, fight, forms, hero, iso, lines, making, motions,
@@ -1223,7 +1224,8 @@ impl Plugin for GamePlugin {
             .add_systems(Update, finish.run_if(in_state(AppState::Loading)))
             .add_systems(OnEnter(AppState::InGame), place_camera)
             .add_systems(OnExit(AppState::InGame), leave)
-            .add_systems(OnEnter(AppState::Menu), leftovers);
+            .add_systems(OnEnter(AppState::Menu), leftovers)
+            .hold_steps("a game loading", in_state(AppState::Loading));
     }
 }
 

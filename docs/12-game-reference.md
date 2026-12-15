@@ -44,6 +44,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 | `--hidden` | Keep the window hidden, a window as with --windowed, for a run driven from afar: it is on no screen, taskbar or Alt-Tab, and draws on and takes its screenshots |
 | `--mute` | No sound for this run, whatever the settings say: the effects, the speech, the music, the ambient loops and the movies all silent from the start, for a game driven in the background (a recording's sound track silent too) |
 | `--seed SEED` | The seed of the run's rolls, which the log tells of every run, to play one again; the clock's by default, as the original seeds its rolls with the time |
+| `--fixed-step MS` | Advance the game's time by MS milliseconds every frame, whatever the wall clock, and stand it while what loads is not in, so that one script with one --seed renders the same frames; the script, the screenshots and the recordings run on the frames that advance it |
 
 ## 2. The commands
 
@@ -73,6 +74,7 @@ A command runs from the console, `--exec`, `--script`, the command `exec` and re
 | `movie NAME…` | Play the movie NAME (intro, extro, introuw, extrouw, act1 to act4, ascaron, oem) as the original's player does: Escape, Space or either mouse button stops it; more NAMEs one after another, as one request plays them (the start's logos: ascaron oem). The movie plays over everything, the game standing, until it ends or is stopped; `state` names it while it plays. |
 | `movies on\|off` | The movies that play by themselves (the start's logos, the scripts', GameEnd's) for this run, as the settings' `[movies] show` says, which a driven run leaves off |
 | `pause on\|off` | Pause the game without the pause's menu, for a still frame, or go on |
+| `step N` | In a paused game, run the game's time for N steps, each rendered, as N frames of a game that goes on would: the player's keys and clicks and the sounds' starts stand with the pause. A script waits for them |
 | `screenshot FILE` | Save the next frame to FILE (PNG) and go on |
 | `record DIR\|FILE.mkv N` | Save N frames to DIR/frame-NNNN.png, or into FILE.mkv (FFV1 with the frames' times, through FFmpeg), and go on, in a menu too. In a game the frames start once its scene is ready, in a menu with the next frame. FILE.mkv holds each frame at its time to the microsecond, the times in a text track, the game's sound in FLAC and the run's tags; the game's end finishes it with the frames it has, and a change of the window's size ends it with the frames before. |
 | `benchmark SECONDS` | Measure the frame rate for SECONDS, print it and go on |
@@ -131,6 +133,7 @@ A command runs from the console, `--exec`, `--script`, the command `exec` and re
 | `wait arrived` | The hero where it was sent |
 | `wait frames N` | N frames |
 | `wait seconds S` | S seconds of the real time |
+| `wait steps N` | N steps: frames on which the game's time ran, as a paused game's do not, nor under --fixed-step those that wait for what loads |
 | `exec FILE` | Run a script: a command a line, # before a comment |
 | `help [COMMAND]` | Print this message or the help of the given subcommand(s) |
 

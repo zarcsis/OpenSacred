@@ -15,6 +15,7 @@ use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured, save_to_dis
 use bevy::window::PrimaryWindow;
 use opensacred_data::world::SIDE;
 
+use crate::fixed_step::{Fixed, on_step};
 use crate::frame::Playing;
 use crate::hero::{Body, Ready};
 use crate::mkv::{self, Encoder, Frame, SoundTrack, Times};
@@ -231,9 +232,10 @@ pub fn record(
     bodies: Query<&Transform, With<Body>>,
     mut exit: MessageWriter<AppExit>,
     (real, virtual_time, count): Clocks,
-    request: Option<Res<game::Request>>,
+    (request, fixed): (Option<Res<game::Request>>, Option<Res<Fixed>>),
     windows: Query<&Window, With<PrimaryWindow>>,
 ) {
+    let fixed = fixed.is_some();
     // Into Matroska, a recording whose thread ended before its last frame (the window's size
     // changed, #2672, or FFmpeg failed) ends with it.
     let ended = recording
@@ -319,12 +321,21 @@ pub fn record(
         let hero = bodies.iter().next().map(|body| body.translation);
         let class = request.and_then(|request| request.0.class);
         let tags = tags(class, hero, window, recording.settle);
-        // The game's whole mix with them, from the chunk after this frame's (#1230).
-        let sound = crate::sound_tap::Sound::arm(SOUND_ROOM).map(|sound| {
-            // Where `Time<Real>`'s elapsed time counts from: its first update, not its start.
-            SoundTrack::new(sound, real.first_update().unwrap_or_else(|| real.startup()))
-        });
-        if sound.is_none() {
+        // The game's whole mix with them, from the chunk after this frame's (#1230); none under
+        // --fixed-step, whose frames' times are no longer the mix's.
+        let sound = (!fixed)
+            .then(|| crate::sound_tap::Sound::arm(SOUND_ROOM))
+            .flatten()
+            .map(|sound| {
+                // Where `Time<Real>`'s elapsed time counts from: its first update, not its start.
+                SoundTrack::new(sound, real.first_update().unwrap_or_else(|| real.startup()))
+            });
+        if fixed {
+            info!(
+                "the recording into {} has no sound under --fixed-step",
+                recording.dir.display()
+            );
+        } else if sound.is_none() {
             info!(
                 "the recording into {} has no sound: no sound device plays the game's",
                 recording.dir.display()
@@ -368,7 +379,9 @@ impl Plugin for ScreenshotPlugin {
                 take.run_if(resource_exists::<Request>).in_set(Playing),
                 // In a menu too, a recording of the command's (#2491).
                 record.run_if(resource_exists::<Recording>),
-            ),
+            )
+                // Under --fixed-step the frames counted and taken are steps (`fixed_step`).
+                .run_if(on_step),
         );
     }
 }
