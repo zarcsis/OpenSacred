@@ -6,9 +6,10 @@
 //! slave that touches the hero marks it for 5 s (the effect 32, `effects`) and flashes its rays
 //! twice as long; one that touches Shaddar turns red and hunts the hero at three times its speed,
 //! steering at most 3 radians a second, strikes the first creature but Shaddar it touches from
-//! nobody (`fight::Burn`), and wanders again, orange; a hunter whose target is gone takes the
-//! nearest living creature within some 316 units, and without one, or on a cell that neither a
-//! walker nor an arrow passes, fades out. Only a hero so marked harms Shaddar (`fight`).
+//! nobody (`fight::Burn`), and wanders again, orange; a hunter whose target dies takes the
+//! nearest living creature within its reach, and without one, or on a cell that neither a
+//! walker nor an arrow passes, fades out; one whose target is taken out of the world ends at
+//! once. Only a hero so marked harms Shaddar (`fight`).
 //!
 //! The rays are camera-facing streaks of `PARTICLE_LINE01` standing on their feet, in their
 //! ramp's colour by its alpha, added, untinted by the night; each slave lights the models about
@@ -238,14 +239,15 @@ fn make(
 
 /// Flies each slave a frame on (`0x5A6680`): wandering (`0x5A8885`) or hunting (`0x5A7DD0`), its
 /// touches marking, turning or striking (`0x5ABD80`), its rays run (`0x7AA330`); ends it as its
-/// last ray dies.
+/// last ray dies, and a hunting one at once, with no fade, as its target's entity goes
+/// (`0x5A7E16`–`0x5A7E29`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, grouped"
 )]
 fn fly(
     mut commands: Commands,
-    time: Res<Time>,
+    (time, entities): (Res<Time>, &bevy::ecs::entity::Entities),
     (heights, rules, mut dice): (Res<Heights>, Res<crate::fight::Rules>, ResMut<Dice>),
     mut slaves: Query<(Entity, &mut Flying, &mut Transform)>,
     creatures: Query<
@@ -319,8 +321,16 @@ fn fly(
             let speed = flying.slave.speed(base);
             let step = |heading: [f32; 2]| iso::flight(heading.map(|v| v * speed * dt));
             if flying.slave.hunting {
-                // Not followed (#5053): a hunting slave whose target's object is gone (its stamp
-                // `+0x64` changed) ends at once, with no fade (`0x5A7E16`–`0x5A7E29`).
+                // Its target's object gone, its stamp `+0x64` no longer its own: the slave ends
+                // at once, its rays with it (`0x5A7E16`–`0x5A7E29`).
+                if flying
+                    .target
+                    .is_some_and(|target| !entities.contains(target))
+                {
+                    debug!("shaddar slaves: {entity}'s prey is gone, and it with it");
+                    commands.entity(entity).despawn();
+                    continue;
+                }
                 // Its target dropped where it lives no more; else the nearest within its reach,
                 // and without one it fades.
                 flying.target = flying
@@ -627,6 +637,71 @@ mod tests {
             nearest(&living[..1], Vec3::new(-170.0, 0.0, 0.0)),
             Some(living[0].entity)
         );
+    }
+
+    #[test]
+    fn a_hunter_whose_prey_is_taken_out_of_the_world_ends_at_once_and_one_whose_prey_dies_hunts_on()
+    {
+        // `0x5A7E16`–`0x5A7E29`: the target's object gone ends the slave, no fade, though a
+        // living creature stands within its reach; a target that dies is dropped for the nearest.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(Heights::row(&[]))
+            .init_resource::<crate::fight::Rules>()
+            .init_resource::<Dice>()
+            .add_message::<crate::fight::Burn>()
+            .add_systems(Update, fly);
+        let world = app.world_mut();
+        let creature = |world: &mut World, (x, y): (f32, f32), health: u32| {
+            world
+                .spawn((
+                    Transform::from_translation(iso::ground(x, y)),
+                    crate::crowd::InTheWay {
+                        stands: opensacred_rules::ways::InTheWay {
+                            stops: true,
+                            hostile: false,
+                            creature: true,
+                        },
+                        level: None,
+                    },
+                    crate::fight::Health {
+                        current: health,
+                        most: 100,
+                        level: 1,
+                    },
+                ))
+                .id()
+        };
+        let hunter = |world: &mut World, (x, y): (f32, f32), target: Entity| {
+            let mut slave = shaddar::Slave::new(&mut Rng::of(1, 2, 5));
+            slave.red = true;
+            slave.hunting = true;
+            world
+                .spawn((
+                    Slave,
+                    Transform::from_translation(iso::ground(x, y) + Vec3::Y * 40.0),
+                    Flying {
+                        slave,
+                        target: Some(target),
+                        mesh: Handle::default(),
+                    },
+                ))
+                .id()
+        };
+        let gone = creature(world, (23.5, 20.5), 100);
+        let near = creature(world, (20.5, 23.5), 100);
+        let left = hunter(world, (20.5, 20.5), gone);
+        let dead = creature(world, (42.5, 40.5), 0);
+        let next = creature(world, (40.5, 43.5), 100);
+        let mourner = hunter(world, (40.5, 40.5), dead);
+        world.despawn(gone);
+        app.update();
+        let world = app.world();
+        assert!(world.get_entity(left).is_err(), "it went with its prey");
+        assert!(world.get_entity(near).is_ok());
+        let flying = world.get::<Flying>(mourner).expect("it hunts on");
+        assert_eq!(flying.target, Some(next));
+        assert!(flying.slave.hunting && !flying.slave.fading);
     }
 
     #[test]
