@@ -2087,15 +2087,16 @@ const DEMON_FIRE_SOUND: u32 = 2084;
 /// Flies each homing fire a frame on (the object update's flag `0x10000`, `0x5A7DBF`): held at its
 /// caster while it charges, then toward its target's neck, turning by at most its turn a second,
 /// its speed and its turn the effects' frame's in three dimensions (`spells::homing`, #4234),
-/// ending at its time, at a cell it may not pass, or as it bursts on the hero; Anducar's guard's
-/// sounds as it leaves and as it bursts.
+/// ending at its time, at a cell it may not pass, as it bursts on the hero, or at once with no
+/// burst where its target is taken out of the world; Anducar's guard's sounds as it leaves and as
+/// it bursts.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
 )]
 fn home(
     mut commands: Commands,
-    (time, heights): (Res<Time>, Res<Heights>),
+    (time, heights, entities): (Res<Time>, Res<Heights>, &bevy::ecs::entity::Entities),
     mut fires: Query<(
         Entity,
         &mut HomingFire,
@@ -2155,6 +2156,16 @@ fn home(
             if let Some(hand) = hand {
                 transform.translation = hand;
             }
+            continue;
+        }
+        // Its target's object destroyed, its stamp `+0x64` is another's (`0x5A7E16`–`0x5A7E29`):
+        // it ends at once, bursting not, where one whose target dies flies on.
+        if !entities.contains(fire.target) {
+            debug!(
+                "creature_casts: the fire of {} ends, its target {} gone",
+                fire.caster, fire.target
+            );
+            commands.entity(entity).despawn();
             continue;
         }
         fire.left -= dt;
@@ -2612,6 +2623,73 @@ mod tests {
                 "the ground {ground:#x}"
             );
         }
+    }
+
+    #[test]
+    fn a_homing_fire_whose_target_is_taken_out_of_the_world_ends_with_no_burst_after_its_charge() {
+        // docs/re/effects.md, "Shaddar's slaves": a homing flight of the flag `0x10000` ends its
+        // system at once at its target's stamp that differs, which the charge's flags do not
+        // test.
+        use std::time::Duration;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                Duration::from_millis(33),
+            ))
+            .insert_resource(Heights::row(&[0x40, 0x40, 0x40, 0x40]))
+            .add_message::<crate::fight::Hit>()
+            .add_message::<crate::homing_fires::Bursts>()
+            .add_message::<crate::sfx::Play>()
+            .add_message::<crate::sfx::PlayAt>()
+            .add_systems(Update, home);
+        let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
+        let caster = app.world_mut().spawn_empty().id();
+        let [gone, stays] = [0; 2].map(|_| {
+            app.world_mut()
+                .spawn(GlobalTransform::from_translation(at(3.5, 0.0)))
+                .id()
+        });
+        let mut fire = |target, charge| {
+            app.world_mut()
+                .spawn((
+                    HomingFire {
+                        caster,
+                        target,
+                        charge,
+                        left: casts::HOMING_FLIGHT,
+                        direction: Vec2::X,
+                        rise: 0.0,
+                        size: 30.0,
+                        damages: [1.0, 0.0, 0.0, 0.0],
+                        level: None,
+                    },
+                    Transform::from_translation(at(0.5, 120.0)),
+                ))
+                .id()
+        };
+        let (ends, charges, flies) = (fire(gone, 0.0), fire(gone, 0.2), fire(stays, 0.0));
+        app.update();
+        app.world_mut().despawn(gone);
+        let mut bursts = 0;
+        let mut run = |app: &mut App| {
+            app.update();
+            bursts += app
+                .world()
+                .resource::<Messages<crate::homing_fires::Bursts>>()
+                .iter_current_update_messages()
+                .count();
+        };
+        run(&mut app);
+        let lives = |app: &App, fire| app.world().get_entity(fire).is_ok();
+        assert!(!lives(&app, ends), "a fire in flight ends in that frame");
+        assert!(lives(&app, charges), "a charging fire tests no target");
+        assert!(lives(&app, flies));
+        for _ in 0..8 {
+            run(&mut app);
+        }
+        assert!(!lives(&app, charges), "it ends as its flight begins");
+        assert!(lives(&app, flies));
+        assert_eq!(bursts, 0);
     }
 
     #[test]

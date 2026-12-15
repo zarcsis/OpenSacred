@@ -198,7 +198,9 @@ pub(crate) fn homing(
 /// frame's ([`homing`], #4234). The purgatory homes over the ground. A creature's flies at the
 /// nearest of its foes within its look, else over its caster, and strikes each it touches
 /// ([`fight::object_foes`]; docs/re/arts.md, "The Mage's other spells"). Each ends with its time,
-/// or at once with its caster gone from the world ([`fight::caster_here`]).
+/// or at once with its caster gone from the world ([`fight::caster_here`]); a soul and a hell disk
+/// end at once too where their target is taken out of the world, its stamp another's
+/// (`0x5A7E16`–`0x5A7E29`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -217,7 +219,11 @@ pub(super) fn disk(
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    (casters, minds): (Query<&GlobalTransform, Without<Disk>>, Query<&ai::Mind>),
+    (casters, minds, entities): (
+        Query<&GlobalTransform, Without<Disk>>,
+        Query<&ai::Mind>,
+        &bevy::ecs::entity::Entities,
+    ),
     bodies: Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
     creatures: Query<
         (
@@ -244,7 +250,11 @@ pub(super) fn disk(
             bodies.contains(disk.caster),
             minds.get(disk.caster).ok().map(|mind| &mind.thinks),
         );
-        if disk.left <= 0.0 || !fight::caster_here(caster) {
+        // The homing flight's (the flag `0x10000`, a soul's and a hell disk's), not the
+        // purgatory's way to its target.
+        let target_gone = disk.flight != Flight::Homes
+            && disk.target.is_some_and(|target| !entities.contains(target));
+        if disk.left <= 0.0 || !fight::caster_here(caster) || target_gone {
             commands.entity(entity).despawn();
             continue;
         }
