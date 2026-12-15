@@ -397,7 +397,8 @@ struct Cli {
     #[arg(long, value_name = "PORT", num_args = 0..=1)]
     remote: Option<Option<u16>>,
     /// Keep the window hidden, a window as with --windowed, for a run driven from afar: it is on no
-    /// screen, taskbar or Alt-Tab, and draws on and takes its screenshots
+    /// screen, taskbar or Alt-Tab, draws on and takes its screenshots, and takes the size --width
+    /// and --height ask, larger than the monitor too
     #[arg(long, conflicts_with = "borderless")]
     hidden: bool,
     /// No sound for this run, whatever the settings say: the effects, the speech, the music, the
