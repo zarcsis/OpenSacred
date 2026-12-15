@@ -1,7 +1,8 @@
 //! The creatures that a sector keeps as it goes and puts back as it comes in (docs/re/spawning.md,
 //! "The sectors' functions"): where each stood ([`Stood`], [`stood_of`], [`level_of`]), the kept
 //! placements ([`Kept`], [`keep`]) and their respawn behind its gate ([`Respawns`], [`tick`],
-//! [`respawn`]); docs/decisions/spawning.md, "Kept fills come back as they left".
+//! [`respawn`]); docs/decisions/spawning.md, "Kept fills come back as they left" and "Kept
+//! creatures made again from their records".
 
 use super::*;
 
@@ -306,8 +307,9 @@ pub(super) fn stood_kept(placed: &Placed, stood: Option<Stood>) -> Option<Stood>
 
 /// Notes what a placed creature leaves as it goes with its sector, or with the game (#329): a
 /// kept one's place, floor and health, or where its body lies that its dialogue holds (#2457),
-/// or that it was killed, and the death's functions it still has (#656); a fill's living one,
-/// with its sector.
+/// or that it was killed, the death's functions it still has (#656), the scripts' mark to rise
+/// again as the play left it, and the steps of its script queue, which it takes again as it comes
+/// back, as a save keeps them (#5300); a fill's living one, with its sector.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -325,10 +327,10 @@ pub(super) fn keep(
         ),
         Option<&fight::Health>,
         (Has<Dies>, Has<Talk>),
-        Option<&OnDeath>,
-        (Has<Remade>, Has<crate::undead::Marked>),
+        (Option<&OnDeath>, Option<&ScriptQueue>),
+        (Has<Remade>, Has<crate::undead::Marked>, Has<RisesAgain>),
     )>,
-    heights: Option<Res<Heights>>,
+    (heights, real): (Option<Res<Heights>>, Option<Res<Time<bevy::time::Real>>>),
     npcs: Option<ResMut<Npcs>>,
 ) {
     let (
@@ -338,8 +340,8 @@ pub(super) fn keep(
             (way, ridden, corpse, changed),
             health,
             dying,
-            on_death,
-            (remade, marked),
+            (on_death, queue),
+            (remade, marked, rises),
         )),
         Some(mut npcs),
     ) = (creatures.get(removed.entity), npcs)
@@ -361,12 +363,31 @@ pub(super) fn keep(
         placement.on_death = on_death
             .map(|on_death| on_death.0.clone())
             .unwrap_or_default();
+        // As a hero's strike may have cleared it or Sharifa taken it (`fight::marked_after`).
+        placement.rises = rises;
     }
     let stood = stood_kept(
         placed,
         stood_of((transform, level), health, dying, heights.as_deref())
             .map(|stood| Stood { marked, ..stood }),
     );
+    // Its queue's steps, which the original's spared object keeps off the timer and takes up at
+    // its sector's return (docs/re/movement.md, "The active sectors"): a quest's walk and the
+    // function its queue calls after it.
+    // Not followed (#5293): the spared object keeps its walk outside the queue, its AI's state
+    // and its effects' seconds too.
+    if let (Source::Kept(index), Some(queue), Some(_)) = (&placed.source, queue, stood) {
+        let now = real.map_or(0.0, |real| real.elapsed_secs_f64());
+        let saved = queue.saved(now);
+        if !saved.is_empty() {
+            bevy::log::debug!(
+                "npcs: {} leaves a queue of {} steps",
+                removed.entity,
+                saved.0.len()
+            );
+            npcs.queues.insert(*index, saved);
+        }
+    }
     bevy::log::debug!(
         "npcs: {} of {:?} goes, {stood:?}",
         removed.entity,
