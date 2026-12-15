@@ -751,6 +751,10 @@ pub const POISON_CIRCLE_COLOUR: [f32; 4] = [160.0 / 255.0, 160.0 / 255.0, 160.0 
 pub const POISON_STAIN_HALF: f32 = 70.0;
 const POISON_COUNT: usize = 200;
 
+/// The ground's poison's world light (792, `+0x9C`, written by its start `0x778D10`;
+/// docs/re/effects.md, "The traps' landings").
+pub const GROUND_POISON_LIGHT: f32 = 280.0;
+
 /// The ground's poison of the trap 1052 (792, `FX_GROUND_POISON`, `cParticleSystem_groundPoison`,
 /// its constructor `0x778760`, start `0x778D10`, run `0x7788F0` and draw `0x778980`; #1092): a
 /// green stain of [`POISON_STAIN`] laid flat on the ground by its alpha, 140 across; under a

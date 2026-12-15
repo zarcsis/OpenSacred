@@ -544,6 +544,10 @@ impl CastSight {
     }
 }
 
+/// The homing fires' world light (910 and 1164, `+0x9C`, written by their starts `0x7A6F50` and
+/// `0x7BFA90`; docs/re/effects.md, "The homing fires").
+pub const HOMING_FIRE_LIGHT: f32 = 250.0;
+
 /// The homing fires' texture and particles (910 and 1164, `0x7A6A40`, `0x7BF690`).
 pub const HOMING_FIRE_TEXTURE: &str = "PARTICLE_FIRE03";
 const HOMING_FIRE_COUNT: usize = 300;

@@ -137,7 +137,6 @@ fn show(
         };
         let spheres = [sphere(true), sphere(false)];
         let mesh = meshes.add(empty());
-        // Not followed (#5005): its start sets the world light `+0x9C` 250.
         // Its Direct3D light at its ball's height over its place (`0x7B2B00`, `0x7B2DF0`), not wobbling
         // (docs/decisions/drawing.md, "Demon fire's light without its wobble").
         commands.spawn(crate::fx_lights::light(
@@ -151,6 +150,8 @@ fn show(
             ),
         ));
         let mut shown = commands.entity(entity);
+        // Its world light at the ground under its place.
+        shown.with_child(crate::daynight::lamp(particles::DEMON_FIRE_LIGHT));
         if let Some(material) = looks.rays.clone() {
             shown.with_child((
                 Mesh3d(mesh.clone()),

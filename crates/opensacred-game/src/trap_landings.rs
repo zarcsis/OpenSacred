@@ -225,9 +225,10 @@ fn show(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
-        // Not followed (#5005): the ground poison's start sets the world light `+0x9C` 280.
-        // The ground poison's Direct3D light at its place (`0x778760`, `0x778980`).
+        // The ground poison's Direct3D light at its place (`0x778760`, `0x778980`), and its world
+        // light.
         if matches!(landing, Landing::Poison { .. }) {
+            shown.with_child(crate::daynight::lamp(particles::GROUND_POISON_LIGHT));
             let owner = shown.id();
             shown.commands().spawn(crate::fx_lights::child(
                 crate::fx_lights::POISON,
