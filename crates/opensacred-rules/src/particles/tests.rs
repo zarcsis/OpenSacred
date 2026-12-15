@@ -5414,6 +5414,15 @@ fn a_bubble_grows_flies_and_shrinks_or_bursts() {
         bubble.update(0.1);
     }
     assert!(bubble.done() && !bubble.drawn());
+    // It shrinks only once its clock is past half a second before its end, not at it.
+    let mut edge = BubbleTrap::new(1.25);
+    for _ in 0..3 {
+        edge.update(0.25);
+    }
+    edge.update(0.25);
+    assert_eq!(edge.scale, 1.0);
+    edge.update(0.25);
+    assert_eq!(edge.scale, 0.5);
     // A cell stops it: it shrinks where it is.
     let mut stopped = BubbleTrap::new(7.35);
     stopped.update(0.5);
