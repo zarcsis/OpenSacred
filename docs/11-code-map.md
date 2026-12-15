@@ -218,6 +218,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/elf_sights.rs`: The Wood Elf's multi-shot's sight
 - `crates/opensacred-game/src/equipment.rs`: The equipment window's slots
 - `crates/opensacred-game/src/esc_menu.rs`: The menu over a game (#1410; docs/re/menus.md, "The menu over a game
+- `crates/opensacred-game/src/events.rs`: The channel of the game's events for the tools
 - `crates/opensacred-game/src/explored.rs`: The land explored
 - `crates/opensacred-game/src/explosions.rs`: The blasts
 - `crates/opensacred-game/src/exports.rs`: The heroes' folder

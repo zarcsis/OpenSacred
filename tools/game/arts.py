@@ -41,7 +41,7 @@ capture drives one of them at a time, so the two may run one after the other.
 - `pair`: chosen frames of one art side by side, the original's left and the game's right, cropped to a box, for an
   issue (attached with `gh … --attach`, never committed: docs/08 §3).
 - `hits` (the game alone): the share of an art's strikes that land and their damage, over many makes on an immortal
-  goblin; the game needs `RUST_LOG=info,opensacred_game::fight=debug`.
+  goblin, by the game's events `strike` (docs/10 §8).
 
 The captures go to `ROOT/game/<set>/<class><suffix>/<art>/` and `ROOT/original/<set>/…` (`fNN.png`, `result.json`),
 the level-ups to `ROOT/<game>/levels/<class>/`; ROOT belongs in the scratchpad, the frames being the converted assets
@@ -156,6 +156,14 @@ class Endpoint:
     def records(self, after):
         """The log's records after the number `after`, each with its `seconds` since the game's start."""
         return self.call('opensacred/logs', {'after': after + 1})
+
+    def last_event(self):
+        """The number of the game's last event (docs/10 §8)."""
+        return self.call('opensacred/events', {'limit': 0})['last']
+
+    def events(self, after, kinds=()):
+        """The game's events after the number `after` of `kinds`, of all where none is named."""
+        return self.call('opensacred/events', {'after': after + 1, 'kinds': list(kinds)})['events']
 
 
 def endpoint(args):
@@ -875,18 +883,17 @@ def command_pair(args):
     print(args.out)
 
 
-HIT = re.compile(r'fight: (\S+) hits (\S+) for (\d+)')
-MISS = re.compile(r'fight: (\S+) misses (\S+)')
-
-
-def tally(lines, target):
-    """The hits on `target` and their damages, and its misses, in the game's fight log."""
+def tally(events, target):
+    """The hits on `target` and their damages, and its misses, in the game's events `strike` of an attacker's (a
+    burn's are nobody's)."""
     damages, misses = [], 0
-    for line in lines:
-        if (m := HIT.search(line)) and m[2] == target:
-            damages.append(int(m[3]))
-        elif (m := MISS.search(line)) and m[2] == target:
+    for event in events:
+        if event['name'] != 'strike' or event['defender'] != target or event['attacker'] is None:
+            continue
+        if event['missed']:
             misses += 1
+        else:
+            damages.append(event['damage'])
     return damages, misses
 
 
@@ -895,20 +902,21 @@ def command_hits(args):
     fresh(ep, args.save_prefix + args.cls, '12:00')
     if args.setup:
         run_setup(ep, setup_steps(args.setup))
+    ep.exec('events on fight')
     spawned = ep.exec(f'spawn {GOBLIN} --at {TARGET[0]:+d},{TARGET[1]:+d} --level {args.level} --hostile --immortal')
     target = spawned[0].rsplit(': ', 1)[1].split(',')[0].strip()
     time.sleep(1.5)
     damages, misses, makes = [], 0, 0
     for _ in range(args.count):
         ep.try_exec('arts ready')
-        after = ep.last_log()
+        after = ep.last_event()
         made = ep.try_exec(f'arts make {args.art}')
         if made and made[0].startswith('ERROR'):
             print(made[0])
             break
         makes += 1
         time.sleep(args.wait)
-        hit, missed = tally(ep.logs(after), target)
+        hit, missed = tally(ep.events(after, ['fight']), target)
         damages += hit
         misses += missed
     total = len(damages) + misses

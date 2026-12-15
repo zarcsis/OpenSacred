@@ -171,6 +171,14 @@ enum Command {
     },
     /// Measure the frame rate for SECONDS, print it and go on
     Benchmark { seconds: f32 },
+    /// Take the game's events of each KIND, all by default, into the channel that remote
+    /// control's `opensacred/events` reads, or stop taking them, and name the kinds taken; remote
+    /// control takes fight, quest and streaming as it starts
+    Events {
+        on: Switch,
+        #[arg(value_name = "KIND")]
+        kinds: Vec<crate::events::Kind>,
+    },
     /// Borderless full screen, or a window of WIDTH x HEIGHT; kept in the settings
     Window {
         mode: Mode,
@@ -1512,6 +1520,18 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
         }
         Command::Overlay { on } => panel(world, on, "debug.overlay", false),
         Command::Log { on } => panel(world, on, "debug.log", true),
+        Command::Events { on, kinds } => {
+            let mut events = world
+                .get_resource_mut::<crate::events::Events>()
+                .ok_or("no channel of events")?;
+            events.turn(&kinds, on == Switch::On);
+            let taken: Vec<&str> = events.taken().map(crate::events::Kind::name).collect();
+            Ok(Outcome::say(if taken.is_empty() {
+                "no events taken".to_owned()
+            } else {
+                format!("taking {}", taken.join(", "))
+            }))
+        }
         Command::Keys { on } => {
             let mut help = world.get_resource_mut::<Help>().ok_or("no help")?;
             help.shown = match on {
@@ -2380,6 +2400,7 @@ mod tests {
         );
         assert_eq!(complete("gait "), ["run", "walk"]);
         assert_eq!(complete("music o"), ["off", "on"]);
+        assert_eq!(complete("events on f"), ["fight"]);
         assert_eq!(complete("new-game --cl"), ["--class"]);
         assert_eq!(complete("new-game --class wo"), ["wood-elf"]);
         assert_eq!(complete("window b"), ["borderless"]);

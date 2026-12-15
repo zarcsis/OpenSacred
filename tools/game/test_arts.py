@@ -243,5 +243,15 @@ class Start(unittest.TestCase):
         self.assertIsNone(arts.started_after(Original([[1, 0]]), 1022, time.monotonic(), 0, 0.05))
 
 
+class Hits(unittest.TestCase):
+    def test_the_hits_on_a_target_are_its_strikes_of_an_attacker_that_did_not_miss(self):
+        def strike(defender, damage, missed=False, attacker='1v1'):
+            return {'name': 'strike', 'attacker': attacker, 'defender': defender, 'damage': damage, 'missed': missed}
+
+        events = [strike('9v1', 7), strike('9v1', 0, missed=True), strike('8v1', 5), strike('9v1', 3, attacker=None),
+                  {'name': 'hit', 'attacker': '1v1', 'target': '9v1'}, strike('9v1', 11)]
+        self.assertEqual(arts.tally(events, '9v1'), ([7, 11], 1))
+
+
 if __name__ == '__main__':
     unittest.main()
