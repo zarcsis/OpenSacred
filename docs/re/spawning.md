@@ -3,7 +3,7 @@
 Recovered from the GOG `Sacred.exe` 2.28 with Ghidra 12.1.4 on 2026-10-20 (#215).
 The record formats are in [docs/02 §7.3](../02-data-formats.md#73-the-opcode-space-141-and-113); the record walker in [docs/re/netscript.md](netscript.md).
 Status: **confirmed** on the code and on the trees' listings unless marked otherwise.
-Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`npcs`, `npcs/fills`, `npcs/kept`, `npcs/levels`, `npcs/placing`, `npcs/reading`, `npcs/records`, `npcs/tests/arming`, `scripts`, `sectors`, `spells`) and `opensacred-rules` (`explored`, `fight`, `quests`, `spawning`) (generated from the code's citations of this note).
+Implemented in `opensacred-convert` (`text_repairs`), `opensacred-game` (`banishing_runes`, `npcs`, `npcs/fills`, `npcs/kept`, `npcs/levels`, `npcs/placing`, `npcs/reading`, `npcs/records`, `npcs/tests/arming`, `scripts`, `sectors`, `spells`, `spells/chains`) and `opensacred-rules` (`explored`, `fight`, `quests`, `spawning`) (generated from the code's citations of this note).
 
 ## The sectors' functions
 
@@ -91,13 +91,14 @@ So of the FX objects standing in the leaving sector, in a game of one player:
 | The FX object | Its fate at the exit |
 |---|---|
 | Of a type off the persistent list (docs/re/effects.md, "The set-up: one system per type"), its system following nothing at its FX event: the bit `0x10000000` alone | destroyed, unless its system follows something as the sector leaves |
+| Of that row, its system following nothing through its life: the summonings (777, 918), the chain lightning's segments and impact (799, 872), the banishing circle's runes (805) and the battle fog (868) (**confirmed**: docs/re/effects.md, "The set-up: one system per type") | destroyed; the zones they show count on (docs/re/arts.md, "The spells' lock and their objects' tables") |
 | Made by a `CreateObj` of an `Enter`: the bits `0x10000000` and `0x80000000` | destroyed, unless its system follows something; the next `Enter` makes it again |
 | Of the 15 types above, of no mark | destroyed |
 | Its system following something at its FX event, whose handler clears the bit `0x10000000` (docs/re/effects.md), of no other mark | spared |
 | Of a persistent type made outside an `Enter` (the start's, a quest's, a function's) | spared |
 
 The sector's leave then takes what the exit spared off the timer (docs/re/movement.md, "The active sectors"), so that a spared effect waits there until the sector's return (docs/re/effects.md, "The set-up: one system per type").
-So a spell's effect on the ground that follows nothing (a pentagram, the ground's poison, a demon fire, a mine) ends as its sector leaves the 3 × 3 about the hero, and one that follows its bearer waits at the place it was made, which its bearer may have left (docs/re/effects.md).
+So a spell's effect on the ground that follows nothing (a pentagram, the ground's poison, a demon fire, a mine, the banishing circle's runes, a battle fog) ends as its sector leaves the 3 × 3 about the hero, and one that follows its bearer waits at the place it was made, which its bearer may have left (docs/re/effects.md).
 **Seen** (docs/re/evidence/spawning.md, "Effects at their sectors' exits"): the Seraphim's holy light (804, of the system flags `0x400`) was destroyed as the sector it stood in left, its `+0x14` `0x10000002`; her blades of light (814, `0x600`) were spared and taken off the timer.
 Of the scripts' objects, the sectors' `Enter`s alone make those of the 15 types above (**confirmed** by the scripts' trees, docs/re/netscript.md).
 The persistent types that a script makes outside an `Enter` are the gates 802 and 1180, the prisons 853 and 854, the hell gates 1160 and 1161 and the glyphs 1175 to 1179: the start's, the quests' and other functions', and one region's `Init`'s gate 802 (**confirmed**, the same reading).

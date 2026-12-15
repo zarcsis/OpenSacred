@@ -729,10 +729,11 @@ pub fn stream(
     }
 }
 
-/// An effect that acts on what comes within its reach, follows nothing and is of no persistent
-/// type, which ends at once as its sector leaves the sectors within [`LOAD_RADIUS`] of the hero's
-/// ([`end_idle`]): the sector's exit destroys it (`0x4954C0`), and the tick of a sector off the
-/// timer ends one that runs there (`0x5A6210`; docs/re/spawning.md, "The sectors' functions").
+/// An effect, or its look, that follows nothing and whose type is of no persistent kind and of
+/// neither system flag that spares it, which ends at once as its sector leaves the sectors within
+/// [`LOAD_RADIUS`] of the hero's ([`end_idle`]): the sector's exit destroys it (`0x4954C0`), and
+/// the tick of a sector off the timer ends one that runs there (`0x5A6210`; docs/re/spawning.md,
+/// "The sectors' functions").
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct EndsIdle;
 

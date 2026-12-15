@@ -93,6 +93,16 @@ pub(super) fn chain(
             commands.entity(entity).despawn();
             continue;
         };
+        // Its leaps end with its segments, which their sector's leaving the 3 × 3 about the hero
+        // destroys, of no system flags (799, 872; docs/re/spawning.md, "The sectors' functions").
+        let hero_at = heroes.iter().next().map(|(_, at, ..)| at.translation());
+        if hero_at
+            .is_some_and(|hero| !crate::sectors::brought_in(hero, chain.impact.unwrap_or(from)))
+        {
+            debug!("spells: {entity}'s chain ends with its sector");
+            commands.entity(entity).despawn();
+            continue;
+        }
         let by_hero = heroes.contains(chain.caster);
         let caster = minds.get(chain.caster).ok();
         if !by_hero && caster.is_none() {

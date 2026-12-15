@@ -397,6 +397,97 @@ fn a_creatures_chain_lightning_leaps_between_the_hero_and_her_follower() {
     assert!(app.world().resource::<Struck>().0.is_empty());
 }
 
+#[test]
+fn a_chain_lightning_ends_as_its_last_strike_lies_outside_the_3_by_3_about_the_hero() {
+    // docs/re/spawning.md, "The sectors' functions": its segments 799 and 872, of no system
+    // flags, go as their sector leaves the 3 × 3, and its leaps with them.
+    let mut app = chains(ground(None));
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let foe = |app: &mut App, x: f32| {
+        let mind = ai::Mind::new(
+            Vec3::ZERO,
+            0x1,
+            (true, false),
+            None,
+            [10.0, 20.0],
+            (145, 10),
+        );
+        app.world_mut()
+            .spawn((
+                GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0)),
+                mind,
+                way,
+                health,
+            ))
+            .id()
+    };
+    let hero = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::default(),
+            crate::hero::Body::standing(),
+            health,
+        ))
+        .id();
+    // Two sectors along and a half: its last strike and the foe beside it outside the 3 × 3.
+    let sector = crate::iso::CELL * f32::from(u16::try_from(opensacred_data::world::SIDE).unwrap());
+    let (far, beside) = (
+        foe(&mut app, 2.5 * sector),
+        foe(&mut app, 2.5 * sector + 100.0),
+    );
+    let chain = app
+        .world_mut()
+        .spawn(Chain {
+            caster: hero,
+            last: far,
+            first: None,
+            left: 3,
+            damages: [1.0; 4],
+            level: None,
+            leaps: 0.0,
+            impact: None,
+        })
+        .id();
+    app.update();
+    assert!(app.world().get_entity(chain).is_err());
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    // Within the 3 × 3 it leaps on.
+    let (near, next) = (
+        foe(&mut app, 0.5 * sector),
+        foe(&mut app, 0.5 * sector + 100.0),
+    );
+    app.world_mut().spawn(Chain {
+        caster: hero,
+        last: near,
+        first: None,
+        left: 3,
+        damages: [1.0; 4],
+        level: None,
+        leaps: 0.0,
+        impact: None,
+    });
+    for _ in 0..10 {
+        app.update();
+    }
+    let struck = &app.world().resource::<Struck>().0;
+    assert!(
+        struck.contains(&next) && !struck.contains(&beside),
+        "{struck:?}"
+    );
+}
+
 /// A hero of the creature type `kind` wearing what gives the creature's flags `flags`, with
 /// the spring's record (its effect 11 of `95 + 5·L`, its seconds `70 + 2·L`).
 fn spring_world(kind: u32, flags: u32) -> (World, Entity) {
