@@ -13,11 +13,13 @@ they hold nothing, and --base on another's pull request is refused. An issue is 
 filed unassigned, and assigned here alone), when a branch `<type>/<N>-<slug>` exists, locally or on origin, or when an
 open pull request of the account closes it (`Closes #N`) or comes from such a branch; it waits for the maintainer's
 decision where it is labeled `needs-maintainer` (#4698). A closed issue, one that an open issue blocks (GitHub's "blocked by"), or one without an issue type of the forms', is refused too. Origin is fetched
-before these checks. Otherwise the issue is assigned to the account, the branch `<type>/<N>-<SLUG>` (its issue type in
+before these checks, and a base that names no commit (a pull request's number given for its branch) is refused first.
+Otherwise the issue is assigned to the account, the branch `<type>/<N>-<SLUG>` (its issue type in
 lower case) made from origin/main (or --base) in the worktree
 `.claude/worktrees/<N>-<SLUG>` of the main checkout, and pushed at once, so that a session that looks next sees it; a
-branch that another session pushed meanwhile for the same issue is reported. CI runs on pull requests and on `main`
-alone, so the pushed branch costs no run.
+branch that another session pushed meanwhile for the same issue is reported. Where the worktree or the push fails,
+the worktree and the branch go and the issue is unassigned again, so that it is free for the next try (#5290). CI
+runs on pull requests and on `main` alone, so the pushed branch costs no run.
 
 Example
   uv run python -I tools/stack/claim.py 1401 claim              # then EnterWorktree with the path it prints
@@ -80,6 +82,9 @@ class GitHub:
 
     def assign(self, number):
         self.run('issue', 'edit', str(number), '--add-assignee', '@me')
+
+    def unassign(self, number):
+        self.run('issue', 'edit', str(number), '--remove-assignee', '@me')
 
 
 def of_issue(branch, number):
@@ -157,6 +162,12 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
         raise SystemExit(f'a slug is lower-case words joined by hyphens, not {slug!r}')
     git, github = Git(root), github or GitHub(root)
     git.run('fetch', '--quiet', REMOTE)
+    # As `git worktree add` names it, and a commit: `^{commit}` alone would pick the one commit among the objects of an
+    # ambiguous short id, such as a pull request's number, which the worktree's `add` refuses.
+    if any(git.run('rev-parse', '--verify', '--quiet', '--end-of-options', name, check=False).returncode
+           for name in (base, f'{base}^{{commit}}')):
+        raise SystemExit(f'the base {base} names no commit: give a branch, such as {REMOTE}/<type>/<N>-<slug> of a '
+                         "pull request, not the pull request's number")
     account = github.account()
     issue = github.issue(number)
     refusal = foreign(issue, account)
@@ -185,8 +196,11 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
         print(f"#{number} ({issue['title']}) is free: it would be {branch} from {base} in {tree}")
         return tree
     github.assign(number)
-    git.run('worktree', 'add', '--quiet', '--no-track', '-b', branch, str(tree), base)
-    Git(tree).run('push', '--quiet', '--set-upstream', REMOTE, branch)
+    try:
+        add(git, tree, branch, base)
+    except SystemExit as failed:
+        github.unassign(number)
+        raise SystemExit(f'{failed}\n#{number} is unassigned again, its worktree and branch gone') from None
     print(f"took #{number} ({issue['title']}): {branch} from {base}, pushed")
     others = [name for name in pushed(git, number) if name != branch]
     if others:
@@ -194,6 +208,17 @@ def take(number, slug, base, root=ROOT, github=None, dry_run=False):
               'keeps it (ListAgents, SendMessage)')
     print(f'worktree {tree}: enter it with EnterWorktree and this path')
     return tree
+
+
+def add(git, tree, branch, base):
+    """Adds the worktree `tree` of the new branch `branch` from `base` and pushes the branch, or leaves neither."""
+    git.run('worktree', 'add', '--quiet', '--no-track', '-b', branch, str(tree), base)
+    try:
+        Git(tree).run('push', '--quiet', '--set-upstream', REMOTE, branch)
+    except SystemExit:
+        git.run('worktree', 'remove', '--force', str(tree), check=False)
+        git.run('branch', '-D', branch, check=False)
+        raise
 
 
 def main():
