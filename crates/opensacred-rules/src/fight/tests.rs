@@ -4928,13 +4928,48 @@ fn the_effect_31_moves_its_whole_value_toward_its_art_at_each_pass() {
     assert_eq!((effect.whole, effect.art), (1, 499));
     assert_eq!(knockout_pass(&mut effect), KNOCKOUT_PASS_SECONDS);
     assert_eq!((effect.whole, effect.art), (2, 498));
-    // Above its art it comes down; of no art it stays at 0 and ends.
+    // Above its art it comes down, and again where it is still above the art so lowered; of no
+    // art it stays at 0 and ends.
     effect.whole = 600;
-    knockout_pass(&mut effect);
-    assert_eq!((effect.whole, effect.art), (599, 497));
+    assert_eq!(knockout_pass(&mut effect), KNOCKOUT_PASS_SECONDS);
+    assert_eq!((effect.whole, effect.art), (598, 497));
     let mut none = Effect::new(effects::KNOCKOUT, 0.0);
     assert_eq!(knockout_pass(&mut none), 0.0);
     assert_eq!((none.whole, none.art), (0, 0));
+}
+
+#[test]
+fn the_effect_31_of_the_art_0_or_1_glows_at_its_one_pass_and_one_of_more_does_not() {
+    // `0x562E84`–`0x562F0B`, as the original showed for these arts: the whole value and the art
+    // the pass leaves, the seconds it holds, and whether it makes the poison's glow.
+    for (art, whole, left, seconds, glows) in [
+        (1, 0, 0, KNOCKOUT_PASS_SECONDS, true),
+        (500, 1, 499, KNOCKOUT_PASS_SECONDS, false),
+        (0, 0, 0, 0.0, true),
+        (2, 1, 1, KNOCKOUT_PASS_SECONDS, false),
+    ] {
+        let mut effect = Effect {
+            art,
+            ..Effect::new(effects::KNOCKOUT, 0.0)
+        };
+        assert_eq!(knockout_pass(&mut effect), seconds, "the art {art}");
+        assert_eq!((effect.whole, effect.art), (whole, left), "the art {art}");
+        assert_eq!(knockout_glows(&effect), glows, "the art {art}");
+    }
+    // Every multiple of 10 glows, a signed remainder's too; another whole value does not.
+    for (whole, glows) in [
+        (20, true),
+        (-10, true),
+        (15, false),
+        (1, false),
+        (-3, false),
+    ] {
+        let effect = Effect {
+            whole,
+            ..Effect::new(effects::KNOCKOUT, 0.0)
+        };
+        assert_eq!(knockout_glows(&effect), glows, "the whole value {whole}");
+    }
 }
 
 #[test]

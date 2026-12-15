@@ -1370,3 +1370,21 @@ The claims it bears: docs/re/fight.md, "A strike at a holder of the bit `0x10`";
 - Its 201 plain shots started from 305 to 800 at the chain 1 and the rate 1.6, the release 300 to 400 ms after the start in all 70 traced.
 
 The claims it bears: docs/re/fight.md, "The shots' chain", "The archers"; docs/re/ai.md, "The other marks".
+
+## The effect 31's pass and its glow probed
+
+**Seen** 2026-12-15 for #5016 in the running original under the driver of #448, at 60 frames a second: a new Seraphim game on bronze, the hero onto 3283,2533 under the god mode, the two goblin warriors there killed by the driver's `kill`.
+- Probed: the effect 31's block after its steps (`0x562EED`: the whole value in `EAX`, the art in `ESI`, the bearer), the glow's branch (`0x562EFD`) and its object made (`0x562F2B`), the block past the glow (`0x562FBD`), and the effects that the stats' update hands its taker (`0x562DD6`).
+- The driver's `effect 31 0 --art A --seconds 10` on the hero, four times, the frames taken at once after it:
+
+  | `A` | The whole value after the pass | The art after it | The glow | Taken |
+  |---|---|---|---|---|
+  | 1 | 0 | 0 | made | 7 frames later |
+  | 500 | 1 | 499 | none | 7 frames later |
+  | 0 | 0 | 0 | made | 6 frames later |
+  | 2 | 1 | 1 | none | 7 frames later |
+
+- Each effect reached the block once, at the first tick after its adding, and its taker at the next.
+- At the arts 1 and 0 a green halo stood about the Seraphim's figure, rising over her head, in the frames 0.38 and 0.42 s after the glow's making, and at the art 1 it was gone in the frame at 0.77 s; at the arts 500 and 2 no green showed, the blue butterflies of the art 500 circling her head.
+
+The claims it bears: docs/re/fight.md, "A strike's resolution"; docs/re/effects.md, "The generic system's flashes".

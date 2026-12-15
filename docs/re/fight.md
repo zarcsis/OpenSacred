@@ -1168,9 +1168,38 @@ Each record adds its holder's items' bonus slots against the opponent's class, t
   The bit is the effect 31's while it lasts: its adder sets it on the bearer's creature (`0x58438A`), and its end clears it (`0x587C2E`, the effects' taker `0x586D80` from the stats' update at `0x562DD6`), as does the removal of the effects 23, 30 and 31 at a rise (`0x582BBC` in `0x582B30`, from `0x53E460` at `0x53E545`).
   The taker also tells the network (`0x54D760(0x169)`).
   A new effect 31 takes the whole value 0 whatever its adder is given (`0x58439D`).
-  At each of its passes the stats' update (`0x562E84`–`0x562EE9`) sets the effect 31's seconds to 0.005, moves its whole value one toward its art, lowers its art by one, and sets its seconds to 0 where the whole value is below 1.
-  So an effect 31 ends at the update's second pass after its adding, whatever its seconds, its whole value 0 and then 1: its bit lasts a fraction of a second, and a strike landing in it does next to nothing.
+  The stats' update (`0x562730`) runs in the creature's update on the world's tick alone, with the tick's seconds ("Health" below), and not for a creature in the AI's state 9, dying (`0x5395A1`).
+  It takes each entry of the list in turn: the tick's seconds come off those of an entry not below 0 (`0x562D1D`; one below 0 ends where `0x4FCC10` answers so), an entry whose seconds come below 2⁻²³ goes to the effects' taker (`0x562DD6`), and only an entry kept reaches its kind's block in the same pass, the effect 31's at `0x562E84`.
+  The adder keeps one effect 31 a bearer, a second renewing the first (`0x5843F8`), so that the block runs once a pass at most.
+  At each pass that keeps the effect, the block, in this order:
+  1. sets its seconds to 0.005 (`0x562E94`);
+  2. moves its whole value one toward its art: up where it is below the art, down where it is above it (`0x562E9C`–`0x562EB8`);
+  3. lowers its art by one where it is not 0 (`0x562EBC`–`0x562EC5`);
+  4. where the whole value is above the art so lowered, lowers it by one more and skips the step 5 (`0x562EC9`–`0x562EDA`);
+  5. sets its seconds to 0 where its whole value is below 1 (`0x562EDC`–`0x562EE1`), going on all the same;
+  6. makes the glow where the whole value, as the steps 2 to 5 leave it, is a multiple of 10 (below);
+  7. knocks its bearer out where that whole value is above 120 (below).
+
+  The steps 2 to 4 compare the whole value and the art as unsigned, the step 5 as signed (`0x562EA4`, `0x562EB5`, `0x562EC2`, `0x562ED3`, `0x562EDF`).
+  So an effect 31 ends at the update's second pass after its adding, whatever its seconds: the block runs at the first, and at the second its 0.005 s, or 0, run out under the tick's.
+  At that one pass its whole value goes from 0 to 1 for an art of 2 or more, and stays 0 for an art of 1 (up to 1 by the step 2, the art to 0, then down to 0 by the step 4) or of 0 (the step 5 setting its seconds to 0).
+  Its bit lasts a fraction of a second, and a strike landing in it does next to nothing.
   **seen**: the effects 31 of a barrel's script (10 s, the art 500) and of the driver (10 s, the whole value 100, the art 100) ended 0.13 to 0.23 s after their adding, the bit cleared at `0x587C2E`, and the Seraphim's strikes after it took 25 to 28 of a goblin warrior's 52 as without it (docs/re/evidence/fight.md, "The effect 31: strikes while its bit is set").
+  **seen**: the driver's effects 31 on the Seraphim, of the arts 1, 500, 0 and 2, left the whole values 0, 1, 0 and 1 and the arts 0, 499, 0 and 1 at their one pass, and went to the taker at the next tick (docs/re/evidence/fight.md, "The effect 31's pass and its glow probed").
+
+  **The effect 31's glow** (`0x562EE9`–`0x562FB2`): its test takes the remainder of the whole value by 10 as signed (`CDQ`, `IDIV`), so that 0 counts, and an effect that the step 5 ends gets it too.
+  It makes an object 856 at the bearer's place, the creature's `+0x18` (`sdk_CREATE` at `0x562F0B`), of the bearer's client (`+0x39`), and sends it the FX event `0x50` with the bearer its caster and its target, the variant 6 and the colour 0: the poison's green glow ("The poison" below; docs/re/effects.md, "The generic system's flashes").
+  Unlike the poison's, it makes none at the bearer's mount (no call of `0x552660`), and it tests neither the bearer's life nor its kind nor the screen.
+  Its fifth argument to `sdk_CREATE` is `0x40`, the poison's 0: in a network game (`0x182EBEC`) `sdk_CREATE` then writes the new object's state of the kind `0x16F` for the network (`0x5FBA40`; what the other clients make of it is not read).
+  So the glow comes at the one pass of an effect 31 of the art 0 or 1 alone.
+  None of the game's own makers gives such an art: the 22 `SetNPCState`s of `0x8C` in the trees give 500 (docs/re/netscript.md, "`SetNPCState`"), the potions 6081 and 6094 400 to 1000 (docs/re/inventory.md, "7. The potions and the belt").
+  A renewal sets the seconds anew and keeps the whole value (`0x5844DE`): only a renewal at every tick would have the whole value climb one a tick to 10, the glows then coming every 10 ticks (**hypothesis**: no maker renews it so often).
+  **seen**: the effects 31 of the arts 1 and 0 made the glow at their one pass, a green halo about the Seraphim's figure, gone within 0.77 s, and those of the arts 2 and 500 none (docs/re/evidence/fight.md, "The effect 31's pass and its glow probed").
+
+  **The effect 31's knock-out** (`0x562FBD`–`0x563043`): where the whole value is above 120 (signed) and the bearer's creature is not held (`+0x200` bit `0x40000`), the bearer is stopped (`0x54E6D0(1, 1)`), and plays its slot 228 (`*_DYING_C`, the knock-down's fall: "A knock-down" below) through its virtual `+0x2C` with the loops 1.0 and the rate 1.0.
+  It is held for `⌊(a − 120)/11⌋` s in unsigned integers, `a` its art after the step 3: its timer `+0x208` is set to its period `+0x204` less that, with the bit `0x40000` (docs/re/ai.md, "A held creature").
+  Its whole value being 0 or 1 after its one pass, an effect 31 never knocks its bearer out unless renewed at every tick for more than 120 of them.
+
   The levels' weighing (`0x56B787`–`0x56B935`), the resistances' exponent and the four kinds through `0x43EEE0` (`0x56C8D9`–`0x56CA61`) come before and after the split and hold for both branches.
   So do the difficulty's other parts in them: the damping by its column (`0x56C7DE`) and the cut of the physical resistance by an attacker's flag `0x8000000` (`0x56C825`; "What the difficulty changes" below).
   At `0x56C8D9` and the three calls after it, `0x43EEE0` takes the kind's damage of `[esp + 0xD4]`…`[esp + 0xE0]` for `x` and the struck one's resistance of `[esp + 0x154]`…`[esp + 0x160]` for `y`, the record's slots that the block of `ProzRes` scales (`0x56BC3A`–`0x56BC73`) and the fixed branch leaves as they were.
