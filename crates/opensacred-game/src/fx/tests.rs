@@ -258,6 +258,55 @@ fn a_creatures_small_fire_strikes_those_hostile_to_it() {
 }
 
 #[test]
+fn a_small_fire_goes_out_as_its_casters_body_goes_its_cooldown_running_or_not() {
+    // `0x5AB4ED`–`0x5AB508`: at each gathering, a caster's stamp that differs ends the system.
+    let mut world = World::new();
+    world.init_resource::<Time>();
+    world.init_resource::<Messages<crate::fight::Hit>>();
+    let demon = world
+        .spawn(crate::ai::Mind::new(
+            Vec3::ZERO,
+            opensacred_rules::ways::HOSTILE,
+            (false, true),
+            None,
+            [70.0, 180.0],
+            (53, 1),
+        ))
+        .id();
+    let hero = world.spawn(crate::hero::Body::standing()).id();
+    let fire = |world: &mut World, caster| {
+        world
+            .spawn((
+                StepFire {
+                    fire: Arc::new(small_fire()),
+                    system: System::new(1),
+                    dice: Rng::of(1, 2, 3),
+                    meshes: Vec::new(),
+                    ground: None,
+                    top_detail: false,
+                    level: None,
+                    caster: Some(caster),
+                    object: None,
+                    cooldown: 0.5,
+                },
+                Transform::default(),
+            ))
+            .id()
+    };
+    let demons = fire(&mut world, demon);
+    let heros = fire(&mut world, hero);
+    world.run_system_cached(scorch).unwrap();
+    assert!(world.get_entity(demons).is_ok() && world.get_entity(heros).is_ok());
+    world.despawn(demon);
+    world.run_system_cached(scorch).unwrap();
+    assert!(
+        world.get_entity(demons).is_err(),
+        "it went out with the demon's body"
+    );
+    assert!(world.get_entity(heros).is_ok());
+}
+
+#[test]
 fn a_demons_small_fire_burns_where_it_is_asked_and_strikes_nothing() {
     let mut app = App::new();
     app.init_resource::<Assets<Mesh>>()

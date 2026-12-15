@@ -1959,16 +1959,23 @@ fn scald(
 /// and dexterity, sure, through the resistances (`0x5AE44D`). Of a hero's, the creatures hostile
 /// to the hero, never the hero; of a creature's, the living hostile to it (`0x548F60`): the hero
 /// where it is hostile to the hero, and the creatures hostile to it by their sides, its fellows
-/// left out (#3028).
+/// left out (#3028). One whose caster is gone from the world ends at once, at any frame, as its
+/// gathering ends it where its caster's stamp differs (`0x5AB4ED`–`0x5AB508`;
+/// `crate::fight::caster_here`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
 )]
 fn scorch(
+    mut commands: Commands,
     time: Res<Time>,
     mut hits: MessageWriter<crate::fight::Hit>,
-    mut fires: Query<(&mut StepFire, &Transform)>,
-    casters: Query<(&crate::fight::Combat, Option<&crate::ai::Mind>)>,
+    mut fires: Query<(Entity, &mut StepFire, &Transform)>,
+    (casters, bodies, minds): (
+        Query<(&crate::fight::Combat, Option<&crate::ai::Mind>)>,
+        Query<(), With<crate::hero::Body>>,
+        Query<&crate::ai::Mind>,
+    ),
     heroes: Query<
         (
             Entity,
@@ -1992,16 +1999,23 @@ fn scorch(
     >,
 ) {
     let dt = time.delta_secs();
-    for (mut step, at) in &mut fires {
+    for (entity, mut step, at) in &mut fires {
         step.cooldown = (step.cooldown - dt).max(0.0);
         let Some(caster) = step.caster else {
             continue;
         };
+        let here = (
+            bodies.contains(caster),
+            minds.get(caster).ok().map(|mind| &mind.thinks),
+        );
+        if !crate::fight::caster_here(here) {
+            debug!("fx: the small fire {entity} goes out with its caster {caster}");
+            commands.entity(entity).despawn();
+            continue;
+        }
         if step.cooldown > 0.0 {
             continue;
         }
-        // Not followed (#5055): a system of the flag `0x400` whose caster's object is destroyed
-        // ends at once at its next gathering (`0x5AB4ED`–`0x5AB508`).
         let Ok((combat, caster_mind)) = casters.get(caster) else {
             continue;
         };
