@@ -26,15 +26,13 @@
 //! Bevy's `world.mutate_components` goes through the game's `mutate_components`, which answers an
 //! error for an entity that is gone instead of ending the game (#456).
 
-use std::collections::VecDeque;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
 
 use anyhow::anyhow;
 use bevy::input::ButtonState;
-use bevy::input::InputSystems;
 use bevy::input::keyboard::{Key, KeyboardInput};
-use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::input::touch::TouchPhase;
 use bevy::prelude::*;
 use bevy::remote::builtin_methods::{
@@ -44,13 +42,14 @@ use bevy::remote::builtin_methods::{
 use bevy::remote::http::{HostPort, RemoteHttpPlugin};
 use bevy::remote::{BrpError, BrpResult, RemotePlugin, error_codes};
 use bevy::render::RenderApp;
-use bevy::window::{PrimaryWindow, WindowEvent};
+use bevy::window::PrimaryWindow;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::journal::Journal;
 use crate::overlay::Probe;
+use crate::sent_input::{self, Message, Pending};
 use crate::{command, events, screenshot};
 
 /// A failure of the game's, as the protocol gives it.
@@ -211,19 +210,6 @@ struct Input {
     /// The wheel turned by lines, up positive.
     wheel: Option<f32>,
 }
-
-/// A message of input waiting for its frame.
-enum Message {
-    Key(KeyboardInput),
-    Button(MouseButtonInput),
-    Moved(CursorMoved),
-    Wheel(MouseWheel),
-}
-
-/// The input sent and the frames before each message, so that a key or a button is held at least
-/// a frame, as the game's systems read a button held.
-#[derive(Resource, Default)]
-struct Pending(VecDeque<(u32, Message)>);
 
 /// A key by its place on the keyboard, and what it means and types in an English layout.
 fn key(name: &str) -> Option<(KeyCode, Key, Option<&'static str>)> {
@@ -426,19 +412,11 @@ fn input(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
             "middle" => MouseButton::Middle,
             other => return Err(failure(format!("no button {other}"))),
         };
-        let press = |state| {
-            Message::Button(MouseButtonInput {
-                button,
-                state,
-                window,
-            })
-        };
-        // Moved a frame before the press, so that what lies under the cursor is known.
-        sent.push((0, moved(at)));
-        sent.push((1, press(ButtonState::Pressed)));
-        sent.push((
-            1 + input.hold.unwrap_or(2).max(1),
-            press(ButtonState::Released),
+        sent.extend(sent_input::click(
+            window,
+            Vec2::from(at),
+            button,
+            input.hold.unwrap_or(2),
         ));
     }
     if let Some(lines) = input.wheel {
@@ -459,44 +437,6 @@ fn input(In(params): In<Option<Value>>, world: &mut World) -> BrpResult {
     let count = sent.len();
     world.resource_mut::<Pending>().0.extend(sent);
     Ok(json!({ "messages": count }))
-}
-
-/// Sends the input whose frame has come, before Bevy reads the frame's input: the mouse's as the
-/// window's events too, which Bevy's picking reads alone, so that the interface's nodes see it
-/// (`bevy_picking::input::mouse_pick_events`, #1121).
-fn send(
-    mut pending: ResMut<Pending>,
-    mut keys: MessageWriter<KeyboardInput>,
-    mut buttons: MessageWriter<MouseButtonInput>,
-    mut moves: MessageWriter<CursorMoved>,
-    mut wheels: MessageWriter<MouseWheel>,
-    mut events: MessageWriter<WindowEvent>,
-) {
-    let mut later = VecDeque::new();
-    for (frames, message) in pending.0.drain(..) {
-        if frames > 0 {
-            later.push_back((frames - 1, message));
-            continue;
-        }
-        match message {
-            Message::Key(key) => {
-                keys.write(key);
-            }
-            Message::Button(button) => {
-                events.write(WindowEvent::MouseButtonInput(button));
-                buttons.write(button);
-            }
-            Message::Moved(moved) => {
-                events.write(WindowEvent::CursorMoved(moved.clone()));
-                moves.write(moved);
-            }
-            Message::Wheel(wheel) => {
-                events.write(WindowEvent::MouseWheel(wheel));
-                wheels.write(wheel);
-            }
-        }
-    }
-    pending.0 = later;
 }
 
 /// The port of the remote control when `--remote` names none outside a Claude Code session.
@@ -625,9 +565,7 @@ impl Plugin for RemoteControlPlugin {
                 // Added after Bevy's methods, it takes the name's place among them.
                 .with_method_main(BRP_MUTATE_COMPONENTS_METHOD, mutate_components),
             RemoteHttpPlugin::default().with_port(self.port),
-        ))
-        .init_resource::<Pending>()
-        .add_systems(PreUpdate, send.before(InputSystems));
+        ));
         app.world_mut()
             .get_resource_or_init::<events::Events>()
             .turn(&events::Kind::REMOTE, true);
@@ -659,6 +597,8 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpStream;
     use std::time::{Duration, Instant};
+
+    use bevy::window::WindowEvent;
 
     use super::*;
     use crate::game::AppState;
@@ -697,51 +637,6 @@ mod tests {
             message.is_some_and(|message| message.contains("despawned")),
             "not the panic of a despawned entity: {message:?}"
         );
-    }
-
-    #[test]
-    fn the_mouse_reaches_the_window_events_that_the_picking_reads() {
-        let mut app = App::new();
-        app.add_message::<KeyboardInput>()
-            .add_message::<MouseButtonInput>()
-            .add_message::<CursorMoved>()
-            .add_message::<MouseWheel>()
-            .add_message::<WindowEvent>()
-            .init_resource::<Pending>()
-            .add_systems(Update, send);
-        let window = Entity::PLACEHOLDER;
-        app.world_mut().resource_mut::<Pending>().0.extend([
-            (
-                0,
-                Message::Moved(CursorMoved {
-                    window,
-                    position: Vec2::new(512.0, 287.0),
-                    delta: None,
-                }),
-            ),
-            (
-                1,
-                Message::Button(MouseButtonInput {
-                    button: MouseButton::Left,
-                    state: ButtonState::Pressed,
-                    window,
-                }),
-            ),
-        ]);
-        let events = |app: &mut App| {
-            app.update();
-            let messages = app.world().resource::<Messages<WindowEvent>>();
-            messages
-                .iter_current_update_messages()
-                .map(|event| match event {
-                    WindowEvent::CursorMoved(moved) => format!("moved {}", moved.position),
-                    WindowEvent::MouseButtonInput(button) => format!("{:?}", button.state),
-                    _ => "other".to_owned(),
-                })
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(events(&mut app), ["moved [512, 287]"]);
-        assert_eq!(events(&mut app), ["Pressed"]);
     }
 
     #[test]
@@ -872,6 +767,7 @@ mod tests {
             bevy::state::app::StatesPlugin,
             crate::overlay::OverlayPlugin,
             command::CommandPlugin,
+            sent_input::SentInputPlugin,
         ))
         .insert_state(AppState::Menu)
         .insert_resource(journal)

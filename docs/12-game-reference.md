@@ -84,6 +84,9 @@ A command runs from the console, `--exec`, `--script`, the command `exec` and re
 | `log [on\|off]` | Show or hide the log's panel (F12), toggled without a switch; kept in the settings |
 | `console [on\|off]` | Open or close the console (the key under Esc), toggled without a switch |
 | `keys [on\|off]` | Show or hide the keys' help (H), toggled without a switch |
+| `ui [ACTION]` | The interface's windows and controls shown, as the original's driver lists the original's: each named as it names the original's where it has a name, under the one it stands within, with what it draws and its rectangle in the original's screen's pixels |
+| `ui press WINDOW CONTROL` | A click in the middle of the control CONTROL shown within the window or control WINDOW, as the player's, the last such where several are (`--button left\|right`: left by default) |
+| `ui dump` | Every node shown, a JSON object a line, in the tree's order: its name and its window's (null where it has none), the nodes above it, what it draws, its rectangle in physical pixels, its place in the order of drawing, its clip and the area where a click picks it, its text's font size and laid-out size in physical pixels |
 | `state` | The state of the process, the game, the hero, the clock and the frames, the drops nearest the hero and the compass's targets: the overlay's values |
 | `seed` | The seed of the run's rolls, which --seed gives again, and the game's |
 | `creatures [RADIUS]` | The creatures within RADIUS cells of the hero (20 by default), the nearest first, as the original's driver lists them: each one's id, type, cell (and floor inside), health and level, and whether it is hostile or peaceful, awake, fighting, a champion or a boss, dying, or of a dialogue |

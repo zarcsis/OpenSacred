@@ -16,15 +16,15 @@ The version, `2.28 ASE`, stands small at the bottom right corner.
 
 The items are a column centred on the column 512, their rows 32 pixels apart:
 
-| Row's centre | Item | Text |
-|---|---|---|
-| 287 | Ancaria Campaign | `UI_MAINMENU_CAMPAIGN_SACRED` |
-| 319 | Underworld Campaign | `UI_MAINMENU_CAMPAIGN_ADDON` |
-| 351 | Multiplayer | `res:1042` |
-| 383 | Options | `res:1043` |
-| 415 | Load Game | `res:1045` |
-| 447 | Extras | `res:1044` |
-| 511 | Quit | `res:1046` |
+| Row's centre | Item | Text | Its label ("The main menu's controls" below) |
+|---|---|---|---|
+| 287 | Ancaria Campaign | `UI_MAINMENU_CAMPAIGN_SACRED` | `UI_LABEL_NEWGAME` |
+| 319 | Underworld Campaign | `UI_MAINMENU_CAMPAIGN_ADDON` | `UI_LABEL_NEWADDON` |
+| 351 | Multiplayer | `res:1042` | `UI_LABEL_MULTIPLAYER` |
+| 383 | Options | `res:1043` | `UI_LABEL_OPTIONS` |
+| 415 | Load Game | `res:1045` | `UI_LABEL_LOADGAME` |
+| 447 | Extras | `res:1044` | `UI_LABEL_EXTRAS` |
+| 511 | Quit | `res:1046` | `UI_LABEL_QUIT` |
 
 The row of 479 stays empty.
 The text keys are the names whose hash is the string's id in `global.res` (docs/02 §8); `res:N` is the number's hash.
@@ -52,6 +52,36 @@ Escape on the main menu asks instead (`cUI_MainMenu`'s handler `0x712410`, the 1
 - **Seen** 2026-11-22 for #3418: Escape on the main menu showed the darkened screen, the dialog's box with a question in white and OK and Cancel under it; Cancel hid it and left the menu as it was, and Escape again asked again.
 
 The main menu takes no click for a few seconds after it first shows (the driver waits 200 frames and 2 seconds).
+
+### The main menu's controls
+
+The status of this part: **confirmed** by code (the layout `0x713670`, the input `0x7125B0`) and **seen**, its rectangles and flags read in the running original (docs/re/evidence/menus.md, "The interface's lists of the main menu and the choice").
+
+- The main menu is the window `UI_MAINMENU` (`cUI_MainMenu`), the manager's `+0x130`, at (0, 0) 1023 × 767.
+- Its children (`+0x78`) are its picture's alone: `UI_STATIC_SKY` at (0, 0) 1024 × 256, then twelve `UI_STATIC` of 256 × 256, four to a row from the top left.
+- The items are labels (`cUI_StaticText64FX`), none of them a child: the layout puts each into the window's vector `+0x90` and into its page's vector, which the window keeps apart from its children.
+- The window's input hands a press first to its children, then to the credits' Cancel, then to the labels of its page (`+0x154`): the page 0's vector at `+0x158`, the page 1's (Multiplayer) at `+0x164`, the page 2's (Extras) at `+0x170`.
+- Every label keeps its flag 1, shown, on every page: all fifteen read the flags `0x80605` on the main page, so the flag does not tell which page shows.
+- A label is 256 × 30 from the column 384, its top at `238 + 32 · row`; 188 in place of 238 where `0x81F5E0` answers yes, which also takes the first game's water textures (`0x711EE0`; that answer not read).
+- The input sets the Underworld campaign's flag `0x182EE48` to 1 before it hands the press to `UI_LABEL_NEWADDON` and to 0 before `UI_LABEL_NEWGAME`, so the label that takes the press leaves the campaign chosen.
+- The credits' Cancel is a `cUI_Button2` embedded in the window at `+0x18C`, named `DEFAULT_BUTTON`, at (844, 704) 76 × 37 with no parent; it stays flagged shown on every page, and its press acts on the page 3 alone, turning it to 2.
+- The driver's `ui` lists the window and its thirteen children alone: neither the labels nor the Cancel button.
+- No control holds the version's text: none of the window's children, vectors or embedded controls is it.
+
+| Page | Label | Row | Top |
+|---|---|---|---|
+| 0 | `UI_LABEL_NEWGAME` to `UI_LABEL_EXTRAS`, the six of the table above | 1 to 6 | 270 to 430 |
+| 0 | `UI_LABEL_QUIT` | 8 | 494 |
+| 1 | `UI_LABEL_MP_LAN` | 2 | 302 |
+| 1 | `UI_LABEL_MP_INET_CLOSED` | 3 | 334 |
+| 1 | `UI_LABEL_MP_INET_OPEN` | 4 | 366 |
+| 1 | `UI_LABEL_MP_BACK` | 6 | 430 |
+| 2 | `UI_LABEL_XTR_CREDITS` | 1 | 270 |
+| 2 | `UI_LABEL_XTR_INTRO` | 2 | 302 |
+| 2 | `UI_LABEL_XTR_EXTRO`, where `0x81A970` answers yes (`SHOWEXTRO`) | the next | none seen |
+| 2 | `UI_LABEL_XTR_INTRO_UW` | the next | 334 seen |
+| 2 | `UI_LABEL_XTR_EXTRO_UW`, where `0x81ABC0` answers yes (`SHOWEXTRO_UW`) | the next | none seen |
+| 2 | `UI_LABEL_XTR_BACK` | two after the last | 398 seen |
 
 ## The credits
 
@@ -146,6 +176,14 @@ Start Game is greyed until a hero of level 25 or more is chosen; what a chosen h
 - The layout puts each of the panel's controls into a field of its own and into a second vector of the window, `+0x90` (its begin and end), which neither walks (**confirmed**).
 - The window's own draw (`0x70F760`) and press (`0x70EE60`) take each control by its field, as the mode asks (**confirmed**).
 - So a control's flag 1, shown, does not tell whether the screen shows it: under the export's question Import's and the two name fields' flags stayed set, the screen showing none of them (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed").
+- The window is `UI_CHARACTER`, at (0, 0) 1024 × 768; its children are its picture's twelve statics alone, `UI_STATIC_00` to `UI_STATIC_23` by their row and column, 256 × 256 each, and the main menu's window is hidden under it (**seen**, docs/re/evidence/menus.md, "The interface's lists of the main menu and the choice").
+- The vector `+0x90` holds the panel's controls in this order (**seen**, docs/re/evidence/menus.md, "The interface's lists of the main menu and the choice"):
+  `UI_FRAME_TRANSITION`, `UI_FRAME_DESCRIPTION`, `UI_FRAME_SEP`, `UI_BTN_ACCEPT`, `UI_BTN_BACK`, `UI_BTN_TOGGLE`, `UI_EDIT_NAME`, `UI_EDIT_NAME_RO`, `UI_COMBOBOX_DIFFICULTY`, `UI_BTN_HARDCORE`, `UI_CHAR_ERASE_TOOLTIP` and the rename button `+0x3C0`.
+- The driver's `ui` lists them in that order where their flag 1 is set, then the pedestals 0 to 7, then the children (**seen**, docs/re/evidence/menus.md, "The interface's lists of the main menu and the choice"):
+  - in the mode 0, before a figure is chosen, `UI_FRAME_SEP` (its flags 4), the combo box (`0x404`) and the erase button (4) are hidden, and Start Game is listed greyed (its flags 1);
+  - in the mode 1, the Seraphim chosen, the combo box is listed after `UI_EDIT_NAME_RO`, and Start Game takes a press;
+  - in both, the two name fields, the hardcore button and the rename button are listed shown, where the screen shows none of them in the mode 0 and only `UI_EDIT_NAME` in the mode 1.
+- Two `cUI_Static2` named `STATIC` lie embedded in the window at `+0x1E0` and `+0x25C`, 0 × 0 at its corner, the first of the flags 5 and the second of 1 (**seen**, docs/re/evidence/menus.md, "The interface's lists of the main menu and the choice"; what they are for not read).
 
 The panel's controls by their fields, their rectangles as the driver read them on the screen of 1024 × 768 (**seen**, docs/re/evidence/menus.md, "The choice's own controls listed and pressed"; the names **confirmed**):
 
@@ -215,6 +253,7 @@ The modes 2 to 4 are the network game's choice, none reachable offline (**confir
 ### Open
 
 - A double click on a figure or a saved hero, which the code reads as Start Game's press ("The choice's controls" above), not seen.
+- What the two empty statics embedded in the choice at `+0x1E0` and `+0x25C` are for ("The choice's controls" above).
 
 ## The water
 

@@ -44,6 +44,7 @@ use crate::hero::Body;
 use crate::hud::{self, Pointer};
 use crate::npcs::Stashed;
 use crate::talk::Portraits;
+use crate::ui_tree::UiName;
 
 /// The original's screen, the bar's and the column's places on it.
 pub(crate) const SCREEN: Vec2 = Vec2::new(1024.0, 768.0);
@@ -80,6 +81,14 @@ pub(crate) const BUTTONS: [(u32, Vec2); 5] = [
     MAP_BUTTON,
     BOOK_BUTTON,
     COLLECT_BUTTON,
+];
+/// The buttons' names, in the order of [`BUTTONS`] (docs/re/interface.md, "The bar's controls").
+const BUTTON_NAMES: [&str; 5] = [
+    "UI_TB_INVENTORY",
+    "UI_TB_OPTIONS",
+    "UI_TB_MAP",
+    "UI_TB_BOOK",
+    "UI_TB_COLLECT",
 ];
 /// Lays the damage icons of each weapon set's slot shown (`0x6E29E0` at `0x6E337C`, `0x6E28C0`;
 /// docs/re/interface.md, "Elements", #2925): of its two halves' kinds of damage
@@ -566,6 +575,7 @@ pub(crate) fn spawn(
     let bar = commands
         .spawn((
             BarRoot,
+            UiName::new("UI_WND_TASKBAR"),
             crate::cinema::Interface,
             Node {
                 position_type: PositionType::Absolute,
@@ -616,16 +626,21 @@ pub(crate) fn spawn(
     // The slots and the rail come with the level; the housing and the buttons over them, then
     // the belt.
     let housing = commands
-        .spawn((image(HOUSING.0, HOUSING.1, BAR.min), ZIndex(1)))
+        .spawn((
+            image(HOUSING.0, HOUSING.1, BAR.min),
+            ZIndex(1),
+            UiName::new("UI_STATIC"),
+        ))
         .id();
     commands.entity(bar).add_child(housing);
-    for (button, (index, at)) in BUTTONS.into_iter().enumerate() {
+    for (button, ((index, at), name)) in BUTTONS.into_iter().zip(BUTTON_NAMES).enumerate() {
         let child = commands
             .spawn((
                 image(index, at, BAR.min),
                 ZIndex(1),
                 crate::control_glow::Glows,
                 BarButton(button),
+                UiName::new(name),
             ))
             .id();
         commands.entity(bar).add_child(child);
@@ -659,6 +674,7 @@ pub(crate) fn spawn(
     let column = commands
         .spawn((
             ColumnRoot,
+            UiName::new("UI_WND_MERC"),
             crate::cinema::Interface,
             Node {
                 position_type: PositionType::Absolute,

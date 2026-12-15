@@ -186,3 +186,21 @@ The claims it bears: docs/re/interface.md, "The fonts' pen and the kerning (`cFo
 - The dialogue's window took the font 3, the width 624 and the flags `0x500` for its name and its text; its first line's words came to 551 and the next word (67) to 624, the width itself, and it broke before that word; the statue's window of 50,39 took the same font, width and flags.
 
 The claims it bears: docs/re/interface.md, "The fonts' pen and the kerning (`cFontTTF2`)" and "The wrapped texts' lines (`cFontTTF2`)".
+
+## The interface's lists of a new Seraphim's bar and column
+
+**Seen** 2026-12-15 for #5322 under the driver (docs/03 §3.8): two new games of the Seraphim on bronze, the first windows closed, the cursor at 700,300 and nothing open.
+The driver's `ui` gave the first game's lists; in the second a copy of its agent kept outside the repository also listed a shown window's hidden children and the controls it holds in its own object.
+The copy read each four bytes of the object, over the size that `0x759AF0` allocates, as a control's own table (a control embedded there) or as a pointer to a control (a field).
+
+- `ui` listed `UI_WND_TASKBAR` (the manager's `+0x80`) at (0, 676) 1024 × 92 with `UI_STATIC` at (397, 680) 231 × 87, `UI_TB_INVENTORY` (399, 705), `UI_TB_OPTIONS` (434, 729), `UI_TB_MAP` (558, 729) and `UI_TB_BOOK` (594, 705), 34 × 34 each, and `UI_TB_COLLECT` (496, 743) 36 × 26; `UI_WND_MERC` (`+0x9C`) at (932, 0) 92 × 676 with no child; and a `cUI_NetPortrait` of no name, 0 × 0 at (0, 0), at `+0xCC`.
+- The copy listed `UI_TB_COMPASS` at (477, 700) 76 × 35 and `UI_TB_DAYNIGHT` at (477, 680) 76 × 20, hidden children of the flags 0, between the housing and the buttons, the buttons of the flags `0x8000005`.
+- In the bar's fields: `UI_TB_SKILL1` at `+0x164` to `+0x174` and `UI_TB_SPELL1` at `+0x178` to `+0x188`, all ten 64 × 64 with the bar for their parent; the first of each at (328, 691) and (640, 691) with the flags `0x4005`, the others hidden (`0x4000`), the hidden art slots at (706, 691) to (904, 691) 66 apart, the hidden weapon slots' places off the bar and not the same in the two games.
+- Embedded in the bar, with no parent: `DEFAULT_BUTTON` at `+0x18C`, (898, 10) 34 × 34, hidden; five `DEFAULT_BUTTON` from `+0x258`, `0xBC` apart, at (435, 667), (465, 653), (497, 649), (530, 653) and (560, 667), 32 × 32, of the flags `0x8000005`.
+- Five more from `+0x604` at the same places, of the flags 5; `STATIC` at `+0x9B0`, (424, 690) 16 × 18, and at `+0xA2C`, (586, 690) 18 × 18, of the flags 5; no control at `+0x160`.
+- In the column's object, the hero's entry: `STATIC` embedded at `+0x158`, (941, 34) 64 × 74, of the flags 1; `STATIC` embedded at `+0x1D4`, (986, 86) 34 × 34, hidden (`0x8000000`); `STATIC` embedded at `+0x26C`, (1000, 34) 16 × 16, of the flags `0x8000001`.
+- Its fields: `UI_STATIC` at `+0x250` (932, 16) 96 × 108, `+0x254` (932, 16) 96 × 11, `+0x258` (940, 122) 73 × 10, `+0x25C` (940, 124) 0 × 7, `+0x260` and `+0x264` (940, 133) 72 × 15.
+- The four other entries, `0x194` apart: the portrait's `STATIC` hidden, 0 × 0 at (0, 0) with no parent; the horse's button hidden at (986, y0 + 70); both ring's statics 96 × 108 at (932, y0); the mount's bar's two; the "+" at (1000, y0 + 18) of the flags `0x8000001`; no control at the experience bar's fields; y0 = 16 + 132k.
+- The frame showed the hero's entry alone in the column.
+
+The claims it bears: docs/re/interface.md, its head, "The bar's controls", "Draw order (`0x6E3D10`)" and "The portraits' column (`cUI_Mercenary`)".

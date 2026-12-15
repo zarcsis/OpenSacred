@@ -249,6 +249,7 @@ mod script_particles;
 mod scripts;
 mod sectors;
 mod seed;
+mod sent_input;
 mod sera_sights;
 mod set_icon;
 mod sets;
@@ -301,6 +302,7 @@ mod trap_balls;
 mod trap_landings;
 mod twisters;
 mod ui_layers;
+mod ui_tree;
 mod undead;
 mod under_cursor;
 mod underworld_glyphs;
@@ -816,11 +818,12 @@ fn run(cli: Cli) -> Result<AppExit> {
         scripts::ScriptsPlugin,
         sectors::SectorsPlugin,
         seed::SeedPlugin,
+        sent_input::SentInputPlugin,
         sera_sights::SeraSightsPlugin,
         set_icon::SetIconPlugin,
         sets::SetsPlugin,
-        settings::SettingsPlugin,
     ))
+    .add_plugins(settings::SettingsPlugin)
     .add_plugins((
         sfx::SfxPlugin,
         shaddar_slaves::ShaddarSlavesPlugin,

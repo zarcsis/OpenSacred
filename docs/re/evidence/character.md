@@ -1,0 +1,15 @@
+# The evidence of docs/re/character.md
+
+What runs of the original showed, as docs/re/evidence/README.md tells.
+
+## The interface's list of the statistics window
+
+**Seen** 2026-12-15 for #5322 under the driver (docs/03 §3.8), with the inventory's windows open in two new games of the Seraphim, as docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows" tells.
+
+- The driver's `ui` listed `UI_WND_STATS_CHAR` at (656, 0) 256 × 388 and its 30 `UI_STATIC`: eight along the top from (652, 11), ten rows of two down the sides at the columns 652 and 911 from the row 28, and two at the row 348.
+- The copy of the agent found embedded in the window, the window their parent: `DEFAULT_BUTTON` at `+0x154`, (665, 49) 203 × 21; `UI_STAT_BTN_BASE` at `+0x210`, (898, 10) 34 × 33, both of the flags `0x8000005`; eight `DEFAULT_BUTTON` from `+0x2CC`, `0xBC` apart, at (888, 72 + 19i) 16 × 16, hidden (`0x8000000`); `STATIC` at `+0xE8C`, (656, 20) 256 × 286, and at `+0xF08`, (656, 306) 256 × 256, of the flags 1.
+- Eight more `DEFAULT_BUTTON` from `+0x8AC`, `0xBC` apart, hidden, 0 × 0 at (0, 0) with no parent.
+- At the field `+0xE48` a `cUI_BusyDlg` named `DEFAULT_BUSYDLG`, hidden (the flags 4), its two buttons at (346, 400) and (474, 400) 76 × 37.
+- The field `+0x100` pointed at another window's control in each game, a busy dialog in one and a merchant's page in the other: no control of this window's.
+
+The claims it bears: docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)".

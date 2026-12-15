@@ -14,6 +14,17 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
   - eight "+" buttons at (232, 72 + 19i), 16 × 16, image 110 (pressed 111, which never shows: the window tests the clicks itself);
   - two backgrounds tinted `0x9FFFFFFF`: image 376 at (0, 20) stretched to 256 × 286 and image 380 at (0, 306), 256 × 256;
   - its frame: along the top eight pieces from x −4, 32 apart, image 54 at y 11, image 21 at y 17 for the six between and image 55 at y 10; down the sides ten rows of image 34 from y 28 at x −4 and 255, and at y 348 image 52 at the left and image 53 at x 251; no bottom edge.
+- Its children are the frame's 30 `UI_STATIC` alone, which the driver's `ui` lists; the window keeps its other controls embedded in its object of `0xF88` bytes (`0x759D94`), the buttons `cUI_Button2` and the backgrounds `cUI_Static2` (**seen**, docs/re/evidence/character.md, "The interface's list of the statistics window"):
+
+| Field | Name | Rectangle (screen) | What it is |
+|---|---|---|---|
+| `+0x154` | `DEFAULT_BUTTON` | (665, 49) 203 × 21 | the header bar |
+| `+0x210` | `UI_STAT_BTN_BASE` | (898, 10) 34 × 33 | the close button |
+| `+0x2CC + 0xBC · i`, i < 8 | `DEFAULT_BUTTON` | (888, 72 + 19i) 16 × 16 | the "+" buttons, hidden at a new game |
+| `+0x8AC + 0xBC · i`, i < 8 | `DEFAULT_BUTTON` | 0 × 0 at (0, 0), hidden, no parent | not read |
+| `+0xE8C`, `+0xF08` | `STATIC` | (656, 20) 256 × 286, (656, 306) 256 × 256 | the two backgrounds |
+
+- The field `+0xE48` holds a busy dialog of its own, `DEFAULT_BUSYDLG`, hidden (**seen**, docs/re/evidence/character.md, "The interface's list of the statistics window"; what asks through it not read).
 - Its draw, the window's colour white, its font the interface's first:
   - the name, green `0xFF00EF00`, at (8, 24): the creature's key `+0x3C`, else its type's (`sdk_REFKEY`); text 1070 right in (8, 24, 188), the level `+0x56` right in (8, 24, 220);
   - separators, a pixel of `0xFFAC8A67` across at y 48, 222, 263, 305 and 365;
