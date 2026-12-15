@@ -49,6 +49,21 @@ Implemented in `opensacred-convert` (`gltf`), `opensacred-game` (`ai`, `arrow_el
   So their first tick comes not at the start but as the hero nears their sector (**hypothesis**: as the sector is read into memory beside the 3 × 3, its objects are put on the timer; not traced).
   Of every tree's start, the add-on's temple door's spikes (1174) alone are such an effect ("The Underworld's glyphs").
   The FX event handler clears the bit `0x10000000` where its system's flags, after a case's start, hold `0x200` or `0x1000` (`0x5A3C29`–`0x5A3C33`), so that an effect that follows something at its start carries no mark, whatever its type.
+  Besides a class's own code, the FX object writes its system's flags through `0x7CBA90` alone: its update clears `0x80000` (`0x5A7655`), its draw clears `0x40` and `0x100` (`0x5A9D5C`, `0x5A9E1B`) and writes them again under the flag `2` alone (`0x5AA23A`), and the FX event's three calls lie in other kinds' cases (`0x5A48A3`, `0x5A4F5D`, `0x5A4F94`).
+- These types, of none of the persistent list, follow nothing at their FX events, whose cases put the system at the event's point (`+0x68` left 0), and their classes store the system flags 0 in their constructors and their starts, and none in their runs and draws (every store at `+0x7C` in their functions):
+
+  | Type | Class | Its FX event's kind (case) | Its flags' stores of 0 (constructor, start) |
+  |---|---|---|---|
+  | 777, the summoning | `cParticleSystem_bigsummon` | 4 (`0x5A3BE8`) | `0x769C2D`, `0x76A4BB` |
+  | 799, a segment of the chain lightning | `cParticleSystem_freeze` | `0x20` (`0x5A5AE2`) | `0x77DA8C`, `0x77E193` |
+  | 805, a rune of the banishing circle | `cParticleSystem_groundsymbol` | `0x24` (`0x5A5A29`) | `0x781D2E`, `0x7827A3` |
+  | 868, the battle fog | `cParticleSystem_battlefog` | `0x5C` (`0x5A5AE2`) | `0x7706B4`, `0x770C24` |
+  | 872, the chain lightning's impact | `cParticleSystem_freeze_impact` | `0x60` (`0x5A5AE2`) | `0x77E206`, `0x77E777` |
+  | 918, a part of the big demon's summoning | `cParticleSystem_bigdemonsummon` | `0x7E` (`0x5A48F0`, then `0x5A5A29`) | `0x7A8BE1`, `0x7A9317` |
+
+  So each keeps the bit `0x10000000` through its life and, in a game of one player, ends as the sector of its place leaves the 3 × 3 about the hero, or at its first tick in an idle sector, whoever cast it.
+  So a summoning ended so before its phase passes 3.0 makes no creature ("The summoning"), and an impact ended so within 0.2 s of its start leaps no further ("The chain lightning").
+  The zones that the runes, the trap 1053's fog and the ring of frost's objects (840, of the flags `0x400`) show are no FX objects: they count down apart and outlast them (docs/re/arts.md, "The spells' lock and their objects' tables").
 
 ### The FX event
 
@@ -693,6 +708,7 @@ The lamps' glows are the miniatures' (docs/re/daynight.md), not FX objects.
 
 Each class by the constructor `0x5A0C50` calls, its particle count, the FX types of `0x5A3570`'s table, the textures its constructor loads, the billboards its draw makes (the texture last bound and the flags word and grid pushed to `0x761B00`; `ebp` or `g?` where they come from a register), its other primitives, the light radii its start stores at `+0x9C` as constants, and the words it stores at `+0x7C`.
 An **estimate**, read by a linear scan of the code, which misses values computed at run time and may take a store of another field for `+0x7C` (`0x3E800000` for `glad_sm_hit`); the classes above were read by hand.
+A row whose flags read `0`, **confirmed**, was read whole for them: none of its class's functions stores another ("The set-up: one system per type").
 
 | System | Particles | FX types | Textures | Billboards (texture `flags/grid`) | Other draws | Light | System flags |
 |---|---|---|---|---|---|---|---|
@@ -702,13 +718,13 @@ An **estimate**, read by a linear scan of the code, which misses values computed
 | arrowtrail | 200 | 807 | PARTICLE_FIRE03, PARTICLE_GLOW03 | PARTICLE_FIRE03 `0xc/g1`; PARTICLE_GLOW03 `0x31/g1` |  |  |  |
 | ball | 100 | 867 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `3/g1` | model |  | 0x108,0x80108 |
 | batsignal | 100 | 902 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` |  |  | 0x204 |
-| battlefog | 100 | 868 | PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x14c/g2` |  |  |  |
+| battlefog | 100 | 868 | PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x14c/g2` |  |  | `0`, **confirmed** |
 | beherrschung | 200 | 857 | FX_TRIBALS_VAMP, FX_TRIBALS_VAMP_G, PARTICLE_GLOW03 |  | chain, glow, own geometry |  | 0x204 |
 | bfg | 1 | 875 | FX_BFG_1, FX_BFG_2, FX_BFG_3, PARTICLE_GLOW03 |  | flat quad, glow | 120 | 0x50 |
 | big_demon_illusion | 1 | 917 | BIG_DEMON_TEX_FX |  | model | 200 |  |
 | bigdemondeath | 1 | 919 | FX_GHOST2 |  | glow, own geometry |  | 0x40 |
-| bigdemonsummon | 400 | 918 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` |  | 600 |  |
-| bigsummon | 20 | 777 | FX_TRIBALS3_ELVE, FX_TRIBALS3_ELVE_G, FX_TRIBALS3_VAMP, FX_TRIBALS3_VAMP_G |  | flat quad, glow, own geometry |  |  |
+| bigdemonsummon | 400 | 918 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` |  | 600 | `0`, **confirmed** |
+| bigsummon | 20 | 777 | FX_TRIBALS3_ELVE, FX_TRIBALS3_ELVE_G, FX_TRIBALS3_VAMP, FX_TRIBALS3_VAMP_G |  | flat quad, glow, own geometry |  | `0`, **confirmed** |
 | bleed | 50 | 772 | PARTICLE_DOTS03 | PARTICLE_DOTS03 `6/g1` |  |  | 0x200 |
 | bloodfontain | 400 | 908 | particle_dots03 | particle_dots03 `0x4c/g1` |  |  | 0x200 |
 | bloodpuddle | 100 | 903 | FX_BLOB_ALL | FX_BLOB_ALL `ebp/g?` |  |  |  |
@@ -765,15 +781,15 @@ An **estimate**, read by a linear scan of the code, which misses values computed
 | forceofhell | 500 | 1173 | PARTICLE_GLOW01 | PARTICLE_GLOW01 `3/g1` |  |  | 0x400004 |
 | forgebeam | 50 | 916 | FX_HORIZON, LASERBEAMPART2, PARTICLE_GLOW05, PARTICLE_RING01 | PARTICLE_RING01 `0x13/g1` | glow, own geometry |  |  |
 | forgeelem | 1 | 911, 912, 913, 914, 915 | FX_FORGE01, FX_FORGE02, FX_FORGE03, HQ_AIRELEMENT, HQ_EARTHELEMENT, HQ_FIREELEMENT, HQ_LOSTELEMENT, HQ_WATERELEMENT |  | flat quad, model, own geometry |  |  |
-| freeze | 1 | 799 | FX_LIGHTNING01 |  | glow, own geometry |  |  |
-| freeze_impact | 15 | 872 | PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1` | glow | 200 |  |
+| freeze | 1 | 799 | FX_LIGHTNING01 |  | glow, own geometry |  | `0`, **confirmed** |
+| freeze_impact | 15 | 872 | PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1` | glow | 200 | `0`, **confirmed** |
 | generic | 500 | 856 | ARROW2_GOLD, FX_HELIX01, FX_STREAKS02, PARTICLE_CLOUD01, PARTICLE_GLOW03, PARTICLE_SMOKE04, PARTICLE_SPARK02, PARTICLE_SPARK06 | PARTICLE_SPARK02 `5/g1`; PARTICLE_SPARK06 `0x11/g1`; PARTICLE_GLOW03 `0x19/g1`; PARTICLE_CLOUD01 `0xd/g1`; PARTICLE_CLOUD01 `0xd/g1`; PARTICLE_CLOUD01 `0xc/g1`; PARTICLE_SMOKE04 `0x4c/g1` | flat quad, helix, model | 100, 150 | 0x40 |
 | glad_sm_cast | 100 | 803 | FX_AURA, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1`; PARTICLE_SPARK06 `0x19/g1` | flat quad, glow |  | 0x200 |
 | glad_sm_hit | 600 | 842 | FX_GRADIENT3, FX_RINGX1, FX_RINGX2, FX_RINGX3, FX_RINGX4, FX_RINGX5, FX_RINGXGLOW, PARTICLE_FLOOP01, PARTICLE_GLOW03, PARTICLE_SPARK06 | PARTICLE_SPARK06 `0x19/g1`; PARTICLE_FLOOP01 `ebp/g?` | flat quad, ring | 200 | 0x200,0x202,0x40 |
 | goblinimpact | 200 | 786 | PARTICLE_GLOW03, PARTICLE_LIGHTNING01, PARTICLE_LINE01 | PARTICLE_LINE01 `ebp/g?`; PARTICLE_LIGHTNING01 `ebp/g?` | flat quad | 200 |  |
 | grenadeimpact | 300 | 1020 | fx_dwarf_explosion1, fx_dwarf_explosion2, fx_dwarf_explosion3, fx_dwarf_explosion4, fx_krater04 | fx_dwarf_explosion3 `0x10d/g2` | flat quad, own geometry | 1048969216 | 0x3f7f0000,0x400 |
 | groundPoison | 200 | 792 | FX_GROUNDPOISON, FX_MAGICCIRCLE03, PARTICLE_SMOKE03 | PARTICLE_SMOKE03 `0x109/g2` | flat quad | 280 | 0x400 |
-| groundsymbol | 50 | 805 | particle_glow03, runeshield_gradient | particle_glow03 `0x13/g1` | own geometry | 50 |  |
+| groundsymbol | 50 | 805 | particle_glow03, runeshield_gradient | particle_glow03 `0x13/g1` | own geometry | 50 | `0`, **confirmed** |
 | gunfire | 1 | 1172 | particle_gunfire01, particle_gunfire02, particle_gunfire03, particle_gunfire04 |  | own geometry | 300 |  |
 | hardhitbow | 30 | 887 | PARTICLE_GLOW03 | PARTICLE_GLOW03 `0x19/g1` |  |  |  |
 | healing | 400 | 784 | PARTICLE_SPARK02 | PARTICLE_SPARK02 `5/g1` |  |  | 0x200 |
@@ -1531,10 +1547,10 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
   A segment's far offset is rolled anew, its near one its predecessor's far one, so that the bolt bulges at its middle; the last segment's far end, its rest under 30, takes a sine below 0 and is pushed aside against its roll.
   Each is an object 799 kept in the caster's array (`+0x263`), given the FX event `0x20` of its index, its length and its two offsets; then an object 872 at the target.
 - A segment's constructor makes its 12 vertices (`+0x20F0`, `D3DFVF_LVERTEX`, a triangle list): two quads from 0 to 30 along its `x`, one from −50 to 50 along its `y` and one along its `z`, grey (128, 128, 128); and loads `FX_LIGHTNING01` (`+0x2270`).
-- Its start (`0x77DE80`): its world matrix (`+0x20A8`) turns its `x` onto the line (`0x642690`); its far vertices at its length; the texture's `u` from `30 k / 300` to `(30 k + L) / 300` on the first quad and from `0.02·30k` to `0.02·(30k + L)` on the second, `k` its index, `L` its length; its offsets added to its ends' `y` and `z`; its fade (`+0x20EC`) 1; the first segment a Direct3D light of (0.7, 0.7, 1.0).
+- Its start (`0x77DE80`): its world matrix (`+0x20A8`) turns its `x` onto the line (`0x642690`); its far vertices at its length; the texture's `u` from `30 k / 300` to `(30 k + L) / 300` on the first quad and from `0.02·30k` to `0.02·(30k + L)` on the second, `k` its index, `L` its length; its offsets added to its ends' `y` and `z`; its fade (`+0x20EC`) 1; the first segment a Direct3D light of (0.7, 0.7, 1.0); its flags 0.
 - Its run (`0x77DAC0`): after 0.4 s its fade falls by 20 a second; at 0 it ends.
 - Its draw (`0x77DB20`): its vertices' colour the grey of half of `⌊255 f⌋`, `f` its fade; the first segment a glow (`0x762E10`) of the style 6 (`PARTICLE_GLOW06`) of a half side of 20 at its place in the grey `⌊255 f⌋`; its light `150 f` for the first, `100 f` for the others; the depth tested and not written, the lighting off, added (`ONE`, `ONE`), no faces culled; the quads in its world matrix at its place.
-- The impact's start (`0x77E630`): a burst of all its 15 particles (`PARTICLE_SPARK06`): the buoyancy 50 ± 40, the size 4 ± 1, the velocity 0 ± 150 along each axis, the place ± 3; one layer, the life −400 a second and the pull 150 (`+0x1C`, by which `0x7640C0` turns each particle's velocity toward the system's place); its ramp (`+0x2130`) of `(k/2, k/2, k)` at the entry `k`; its action 2 (`+0x80`, `+0x84` `0x21`), by which its object strikes its target; and its leaps left, the event's `+0x38` less 1 (`+0x2531`).
+- The impact's start (`0x77E630`): a burst of all its 15 particles (`PARTICLE_SPARK06`): the buoyancy 50 ± 40, the size 4 ± 1, the velocity 0 ± 150 along each axis, the place ± 3; one layer, the life −400 a second and the pull 150 (`+0x1C`, by which `0x7640C0` turns each particle's velocity toward the system's place); its ramp (`+0x2130`) of `(k/2, k/2, k)` at the entry `k`; its action 2 (`+0x80`, `+0x84` `0x21`), by which its object strikes its target; its leaps left, the event's `+0x38` less 1 (`+0x2531`); and its flags 0.
 - Its run (`0x77E2A0`): its burst at its clock's 0; its particles aged; past 0.2 s, with leaps left, its action 4 with them, by which the chain leaps on (`0x5B46CA`); past 0.4 s its fade (`+0x20A8`) falls by 20 a second; it ends with its last particle.
 - Its draw (`0x77E3A0`): its Direct3D light; its light `200 f`; its particles as billboards of the flags `0x19` (the ramp's colour, `ONE`, `ONE`); a glow of the style 6 of a half side of 30 in the grey `⌊255 f⌋`, its depth tested (the argument 1 pushed at `0x77E44D`).
 
@@ -1677,7 +1693,7 @@ The variant is the FX event's 16th argument (`cEventFX`'s maker `0x41E1D0` keeps
 - The scripts make six objects at once at one world position and no cell (docs/02 §7.3), their `0x03` their variants: `HornTot74` and `HornTot2_74` of the quest 74 the variants 0 to 5 at (325413, 134903), the middle of the big demon's lair about the cell (6063, 2513), and the add-on's `hq15_close_gate` 10 to 15.
 - `CreateObj`'s FX switch passes the record's `0x03` as the event's variant (its case 7 at `0x489FBA`), of the kind `0x7E`.
 - The event's case (`0x5A48F0`) plays `BOSS_SAKKARA_DEMON_GROWL01` (11426) or `_02` (11427) at even odds (`rand() & 1`) at the object, at a rate's factor of 0.5, as each object is set up: six growls at once.
-- Its start: one layer (the life −150 a second, the size −2) and one block at its emitter (the size 10, every 0.01 s for the variants 0 and 10 and 0.02 s for the others, at the detail 2); its ramp from black over 5 entries to (150, 150, 196), over 50 to (196, 105, 30) and over 201 to black, the variants from 10 to (150, 100, 100) and (196, 38, 30) instead, out of 256; the variants 0 and 10 a light of 600, the others none.
+- Its start: one layer (the life −150 a second, the size −2) and one block at its emitter (the size 10, every 0.01 s for the variants 0 and 10 and 0.02 s for the others, at the detail 2); its ramp from black over 5 entries to (150, 150, 196), over 50 to (196, 105, 30) and over 201 to black, the variants from 10 to (150, 100, 100) and (196, 38, 30) instead, out of 256; the variants 0 and 10 a light of 600, the others none; its flags 0.
 - Its run (`0x7A8C10`): its emitter's share of a turn rises by 0.25 a second and wraps.
   The variants 0 and 10 put the emitter on a circle of the radius 285 about the object, at `(285 cos 2πp, 285 sin 2πp)`.
   The others put it on a side of the pentagram, from its point `v − 1` to its point `v` over the first half of the turn and back over the second, `v` the variant's last digit; the points (`0x7A8A60`) lie on the circle at `(285 sin a, 285 cos a)` for `a` of 0, 4π/5, 8π/5, 2π/5, 6π/5 and 0 in turn.
@@ -3589,7 +3605,7 @@ A soul's heal (docs/re/arts.md, "The Dark Elf's") and the Vampiress's bite's dra
 
 - Its constructor (20 particles) loads `FX_TRIBALS3_VAMP`, `FX_TRIBALS3_VAMP_G`, `FX_TRIBALS3_ELVE` and `FX_TRIBALS3_ELVE_G`; no Direct3D light.
 - Its makers send the FX event 4 (`0x5A3BE8`: at the event's point, following nothing), its `+0x38` the creature type, its `+0x3C` the colour of its caster's type (`0x427130`: the Wood Elf's (5) `0x40FF40`, the Vampiress's (6, 7) `0xFF4848`, any other's `0xE749FF`): the spell 3's executor (`0x523413`), the heroes' and the creatures' above the id 16, and the Vampiress's wolves 1026 and 1027 (`0x512B39`).
-- Its start: its middle's colour at the alpha `0xAA`, its rim's at none; its sound 2002 (docs/re/sound.md).
+- Its start: its middle's colour at the alpha `0xAA`, its rim's at none; its flags 0; its sound 2002 (docs/re/sound.md).
 - Its run, skipped for a frame longer than a second: its clock by the time, its phase by twice it; at its first run each particle's azimuth and elevation of a whole turn (6.28) at random and their rates of 1 to 3 a second either way by an odd roll, and ten bolts' steps of ±30 along each axis; each frame every particle at `80·(1 − cos φ)` along its angles from the middle (the phase before the step), the angles on by their rates within 6.29; its world light `⌊100·(1 − cos φ)⌋`; its bolts while φ lies within 2.9 and 3.4; once φ passes 3.0 its action 1 makes the creature (docs/re/arts.md); it ends as φ passes 6.28 (3.14 s).
 - Its draw, `k = 1 − cos φ`: for a hero's summoning (`+0xA9` 0) its runes flat on the ground (the Vampiress's for her colour, else the elves'), the plain pair black at the alpha `⌊127k⌋` laid over by its alpha, of the half sides 55 turned by its clock and 40 against it, then the glowing pair grey at that alpha added whole; ten triangles from its middle 20 over its place to two particles each, laid over by their alpha with no depth test and no texture; while they show, ten white bolts of six points from the middle, a step its bolt's and ±10 more along each axis rolled each frame, alike; two glows of `PARTICLE_FLARE04` (`0xFFFFA0A0`) at the middle added whole, of the half sides `20k` and `15k²`, their depth tested (the argument 1 pushed at `0x76A3CA` and `0x76A403`), where the triangles and the bolts before them turn the depth test off (`0x76A162`).
 

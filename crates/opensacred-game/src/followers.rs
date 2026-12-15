@@ -190,8 +190,10 @@ const RUNS_ALONG: (f32, f32) = (10.0, 1_000.0);
 const RUNS_ABOUT: u32 = 400;
 
 /// A summoning (the object 777, `FX_BIGSUMMON`, `cParticleSystem_bigsummon`): its master, the
-/// creature it makes and its level, and the time until it makes it.
+/// creature it makes and its level, and the time until it makes it; one whose sector leaves the
+/// 3 × 3 about the hero first makes none, as the original's 777 ends there (`EndsIdle`).
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 #[serde(rename = "FollowersSummoning")]
 pub struct Summoning {
     #[serde(with = "crate::names::required")]

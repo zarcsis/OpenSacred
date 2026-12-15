@@ -34,8 +34,10 @@ struct Unmade {
 }
 
 /// A summoning's sight that shows: its look and the meshes of its plain and glowing runes, its
-/// triangles, its bolts and its glows.
+/// triangles, its bolts and its glows; it ends as its sector leaves the 3 × 3 about the hero, as
+/// the original's 777, of no system flags, does (`EndsIdle`).
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Shown {
     look: BigSummon,
     /// Whether its runes are the Vampiress's, as its caster was.
