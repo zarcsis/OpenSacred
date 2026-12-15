@@ -253,7 +253,7 @@ phrasing docs/re/liquids.md 6
 phrasing docs/re/maps.md 37
 phrasing docs/re/menus.md 39
 phrasing docs/re/motions.md 49
-phrasing docs/re/movement.md 79
+phrasing docs/re/movement.md 78
 phrasing docs/re/movies.md 1
 phrasing docs/re/netscript.md 157
 phrasing docs/re/objects.md 12
@@ -394,7 +394,7 @@ line docs/re/liquids.md 1
 line docs/re/maps.md 37
 line docs/re/menus.md 36
 line docs/re/motions.md 45
-line docs/re/movement.md 42
+line docs/re/movement.md 41
 line docs/re/movies.md 1
 line docs/re/netscript.md 115
 line docs/re/objects.md 8

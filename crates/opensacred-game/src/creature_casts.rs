@@ -1684,6 +1684,7 @@ fn summoned(
 /// strikes once a second the hero within its size and the hero's, on its level, the rings' only
 /// where the hero walks or fights (`0x5B1947`, `0x5B1AF0`).
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 #[serde(rename = "CreatureFlame")]
 pub struct Flame {
     #[serde(with = "crate::names::required")]
@@ -1896,6 +1897,7 @@ const BALL_SOUND: u32 = 2057;
 /// spell 7 at a quarter of its caster's level (784, `0x5A7336`); landing on no creature, it traces
 /// its ring there and summons its caster's creature (`0x5A7531`, `goblin_impacts`).
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 #[serde(rename = "CreatureBall")]
 pub struct Ball {
     #[serde(with = "crate::names::required")]

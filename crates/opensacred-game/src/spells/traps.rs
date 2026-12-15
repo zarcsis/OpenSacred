@@ -9,6 +9,7 @@ use super::*;
 /// play, its damages' multipliers and its strikes' factor (`fight::Rules::trap_factor`), where it
 /// flies from and to, its level, the part of its course flown, and whether its throw has sounded.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 #[serde(rename = "SpellTrapBall")]
 pub(super) struct Ball {
     #[serde(with = "crate::names::required")]
@@ -28,6 +29,7 @@ pub(super) struct Ball {
 /// factor, its level, the time until it is armed and its life, and the level at or below which it
 /// slays outright.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 // Named apart from the particles' pentagram (`opensacred_rules::particles::Pentagram`), which the
 // saves' layouts trace by name (#4097); RON writes no names.
 #[serde(rename = "TrapPentagram")]
@@ -45,6 +47,7 @@ pub(super) struct Pentagram {
 /// The confusion 871 of the trap 1051 (`0x778F40`): the trap's level in play, its caster's level,
 /// its level, its life and its cooldown.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 pub(super) struct Confusion {
     pub(super) spell_level: u32,
     pub(super) caster_level: u32,

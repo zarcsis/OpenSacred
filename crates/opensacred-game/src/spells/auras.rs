@@ -10,6 +10,7 @@ use super::*;
 /// its damages, if any, the effects it gives a creature it strikes that holds none keyed by its
 /// spell `key` (the Daemon's fear's), the level it strikes on, its time left and its cooldown.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[component(on_insert = Aura::marked)]
 #[serde(rename = "SpellAura")]
 pub(super) struct Aura {
     #[serde(with = "crate::names::required")]
@@ -29,6 +30,26 @@ pub(super) struct Aura {
     /// Whom it strikes: about itself, the creature it follows alone (the choir's), or one
     /// creature at random by the hellfire's choice.
     pub(super) strikes: Strikes,
+}
+
+impl Aura {
+    /// Marks an aura that follows nothing to end as its sector leaves the 3 × 3 about the hero
+    /// (`sectors::EndsIdle`); one that follows its bearer goes with it
+    /// (docs/decisions/spawning.md, "Following effects go with their bearers").
+    fn marked(
+        mut world: bevy::ecs::world::DeferredWorld,
+        context: bevy::ecs::lifecycle::HookContext,
+    ) {
+        if world
+            .get::<Aura>(context.entity)
+            .is_some_and(|aura| aura.follows.is_none())
+        {
+            world
+                .commands()
+                .entity(context.entity)
+                .insert(crate::sectors::EndsIdle);
+        }
+    }
 }
 
 /// The factor of the strikes of a trap's aura, the ground's poison 1052's

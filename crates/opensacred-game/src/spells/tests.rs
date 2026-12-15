@@ -1922,3 +1922,43 @@ fn a_meteor_falls_on_with_its_caster_gone_and_strikes_none() {
     assert_eq!(meteors(&mut app), 0);
     assert_eq!(app.world().resource::<Struck>().0, vec![hero]);
 }
+
+#[test]
+fn an_aura_that_follows_nothing_ends_idle_and_one_that_follows_its_bearer_not() {
+    // docs/re/spawning.md, "The sectors' functions": the exit spares an effect whose system
+    // follows (`0x1200`); docs/decisions/spawning.md, "Following effects go with their bearers".
+    let mut world = World::new();
+    let bearer = world.spawn_empty().id();
+    let area = spells::area(spells::LIGHT).unwrap();
+    let aura = |follows| Aura {
+        caster: bearer,
+        follows,
+        reach: area.reach,
+        classes: area.classes,
+        damages: Some([1.0; 4]),
+        gives: Vec::new(),
+        key: spells::LIGHT,
+        level: None,
+        left: 4.0,
+        cooldown: 0.5,
+        strikes: Strikes::About,
+    };
+    let standing = world.spawn(aura(None)).id();
+    let following = world.spawn(aura(Some(bearer))).id();
+    world.flush();
+    assert!(world.get::<crate::sectors::EndsIdle>(standing).is_some());
+    assert!(world.get::<crate::sectors::EndsIdle>(following).is_none());
+    // A pentagram ends idle by its kind.
+    let pentagram = world
+        .spawn(Pentagram {
+            caster: bearer,
+            damages: [1.0; 4],
+            factor: 1.0,
+            level: None,
+            arms: 2.0,
+            left: 30.0,
+            slays: 0,
+        })
+        .id();
+    assert!(world.get::<crate::sectors::EndsIdle>(pentagram).is_some());
+}

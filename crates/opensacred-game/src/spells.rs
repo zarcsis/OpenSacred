@@ -162,6 +162,7 @@ pub(crate) struct Fades(pub(crate) f32);
 /// The demon fire's object (1015, `0x528566`): until when it strikes and how long it lives
 /// (`opensacred_rules::spells::hellfire_times`); its look is `demon_fires`'.
 #[derive(Component, Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 // Named apart from the particles' demon fire (`opensacred_rules::particles::DemonFire`), which the
 // saves' layouts trace by name (#4097); RON writes no names.
 #[serde(rename = "SpellDemonFire")]

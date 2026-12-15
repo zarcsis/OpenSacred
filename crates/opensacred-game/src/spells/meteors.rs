@@ -6,6 +6,7 @@ use super::*;
 /// A meteor of the Mage's hail: its caster, where it lands, its damages, its level, and how long
 /// until it lands.
 #[derive(Component, Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[require(crate::sectors::EndsIdle)]
 // Named apart from the particles' meteor (`opensacred_rules::particles::Meteor`), which the saves'
 // layouts trace by name (#4097); RON writes no names.
 #[serde(rename = "SpellMeteor")]
