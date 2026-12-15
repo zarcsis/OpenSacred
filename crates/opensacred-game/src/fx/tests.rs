@@ -749,12 +749,13 @@ fn a_steps_small_fire_draws_its_flames_and_smoke_at_the_top_detail_alone_the_bre
         });
         world.run_system_cached(smoulder).unwrap();
         let meshes = world.resource::<Assets<Mesh>>();
-        let indices = meshes
+        // An empty mesh keeps one degenerate quad, its corners at the origin.
+        let laid = meshes
             .get(&mesh)
-            .and_then(Mesh::indices)
-            .map_or(0, |i| i.len());
-        // An empty mesh keeps one degenerate quad's six indices.
-        assert_eq!(indices > 6, drawn, "detail {detail}, top {top_detail}");
+            .and_then(|mesh| mesh.attribute(Mesh::ATTRIBUTE_POSITION))
+            .and_then(|positions| positions.as_float3())
+            .is_some_and(|positions| positions.iter().any(|&p| p != [0.0; 3]));
+        assert_eq!(laid, drawn, "detail {detail}, top {top_detail}");
     }
 }
 

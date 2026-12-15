@@ -2190,7 +2190,7 @@ fn waited(world: &mut World) -> bool {
         }
         Some(Waiting::Frames(n)) => *n == 0,
         Some(Waiting::Until(at)) => world.resource::<Time<Real>>().elapsed() >= *at,
-        Some(Waiting::Steps(at)) => world.resource::<Steps>().ran() >= *at,
+        Some(Waiting::Steps(at)) => world.get_resource::<Steps>().map_or(0, Steps::ran) >= *at,
     };
     let mut script = world.resource_mut::<Script>();
     if done {
@@ -2221,7 +2221,7 @@ fn script(world: &mut World) {
                     continue;
                 };
                 let elapsed = world.resource::<Time<Real>>().elapsed();
-                let ran = world.resource::<Steps>().ran();
+                let ran = world.get_resource::<Steps>().map_or(0, Steps::ran);
                 world.resource_mut::<Script>().waiting = Some(match wait {
                     Wait::Ready => Waiting::Ready,
                     Wait::Arrived => Waiting::Arrived,
@@ -2374,7 +2374,8 @@ mod tests {
                 "spawn",
                 "stashes",
                 "state",
-                "stats"
+                "stats",
+                "step"
             ]
         );
         assert_eq!(complete("gait "), ["run", "walk"]);
