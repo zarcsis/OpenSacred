@@ -7200,6 +7200,24 @@ fn a_creature_is_hostile_to_the_hero_by_its_side() {
         Some(crate::particles::TURNED_PEACEFUL)
     );
     assert_eq!(grouped_flash(3, 640, false), None);
+    // `SetNPCState`: a creature put on another side flashes so, one left on its own not.
+    assert_eq!(
+        stated_flash(3, stated_side(3, 640, 0, true), true),
+        Some(crate::particles::TURNED_HOSTILE)
+    );
+    assert_eq!(
+        stated_flash(6, stated_side(6, 516, 0, true), true),
+        Some(crate::particles::TURNED_HOSTILE)
+    );
+    assert_eq!(
+        stated_flash(14, stated_side(14, 279, 0x4000, false), false),
+        Some(crate::particles::TURNED_PEACEFUL)
+    );
+    assert_eq!(stated_flash(2, stated_side(2, 76, 0, true), true), None);
+    assert_eq!(
+        stated_flash(3, stated_side(3, 640, 0x4000, false), false),
+        None
+    );
     assert_ne!(
         crate::particles::TURNED_HOSTILE,
         crate::particles::TURNED_PEACEFUL
