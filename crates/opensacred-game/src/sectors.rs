@@ -766,6 +766,8 @@ pub fn end_idle(
     }
 }
 
+// Not followed (#5296): the original's aura that follows a creature off the timer, and the arrows and
+// bolts it shot, stand in its idle sector with it; ours run on.
 /// A creature off the timer (docs/re/movement.md, "The active sectors"): its own update stands
 /// (its thought, its walk, its queue, its strikes, its arts' and its effects' seconds and its
 /// regeneration; its clips at a speed of 0, `npc_time`), while it keeps its place and its
