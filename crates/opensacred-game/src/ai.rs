@@ -982,10 +982,17 @@ fn line_passes(
 /// the event `0x21` of a creature that is no hero (`Swing::to`), which opens the closed door
 /// that a hero marked; then it takes the AI's state 0 again, whose choice looks for the hero
 /// anew (`0x53A170`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn open(
     mut commands: Commands,
     doors: Query<(&Object, &Layered), With<Door>>,
-    mut creatures: Query<(Entity, &Transform, &Layered, &mut Mind), Without<Walk>>,
+    mut creatures: Query<
+        (Entity, &Transform, &Layered, &mut Mind),
+        (Without<Walk>, Without<crate::sectors::OffTimer>),
+    >,
 ) {
     for (entity, transform, layered, mut mind) in &mut creatures {
         let Some(door) = mind.opening.take() else {
@@ -1086,6 +1093,7 @@ fn think(
             Without<Body>,
             Without<crate::npcs::Dies>,
             Without<crate::carried::Carried>,
+            Without<crate::sectors::OffTimer>,
         ),
     >,
     (queued, npcs, mut shots, heroes, mut waits): (
@@ -1568,6 +1576,7 @@ fn pursue(
             Without<Body>,
             Without<crate::making::Knocked>,
             Without<crate::backbreaker::Flung>,
+            Without<crate::sectors::OffTimer>,
         ),
     >,
     (real, experience, rules, difficulty, arts, mut pushes): (
@@ -3161,6 +3170,10 @@ fn danger(here: Vec3, hostiles: &[Vec3], rng: &mut Rng) -> Option<Vec3> {
 /// creature and uses its point for nothing (docs/decisions/ai.md, "Creature walking by the
 /// standing hero steps aside"); a deaf one drops that stop, the event 4 (`0x52EE6B`), and walks
 /// on.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn aside(
     mut commands: Commands,
     mut minds: ResMut<Minds>,
@@ -3168,7 +3181,10 @@ fn aside(
     heights: Res<Heights>,
     crowd: Res<Crowd>,
     hero: Query<(&Transform, Has<crate::attack::Attack>), With<Body>>,
-    creatures: Query<(Entity, &Transform, &InTheWay, &Mind, &Walk), Without<Body>>,
+    creatures: Query<
+        (Entity, &Transform, &InTheWay, &Mind, &Walk),
+        (Without<Body>, Without<crate::sectors::OffTimer>),
+    >,
 ) {
     let (Some((hero, false)), true) = (hero.iter().next(), nearest.looked) else {
         return;
@@ -3244,7 +3260,11 @@ fn behave(
     daemon: Res<Daemon>,
     mut creatures: Query<
         (Entity, &mut Transform, &InTheWay, &mut Mind, Option<&Walk>),
-        (Without<Body>, Without<crate::npcs::Dies>),
+        (
+            Without<Body>,
+            Without<crate::npcs::Dies>,
+            Without<crate::sectors::OffTimer>,
+        ),
     >,
     forms: Option<Res<crate::forms::Forms>>,
     (followers, queued, arms, clips): (
@@ -4300,6 +4320,7 @@ fn face(
             Without<Strikes>,
             Without<Talks>,
             Without<crate::npcs::Dies>,
+            Without<crate::sectors::OffTimer>,
         ),
     >,
 ) {
@@ -4388,7 +4409,10 @@ fn sight(
             (Option<&crate::npcs::OnDeath>, Option<&crate::npcs::Placed>),
             Has<Woken>,
         ),
-        Without<crate::npcs::Dies>,
+        (
+            Without<crate::npcs::Dies>,
+            Without<crate::sectors::OffTimer>,
+        ),
     >,
     heights: Res<Heights>,
     mut npcs: ResMut<Npcs>,

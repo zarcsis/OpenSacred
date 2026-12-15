@@ -4,7 +4,8 @@
 //!
 //! It holds the spawning's rolls ([`spawning`]), the fight's formulas with the hero's levels
 //! ([`fight`]), who a kill's gains go to ([`kills`]), the ways with the cells in the way
-//! ([`ways`]), the creatures' decisions with the hero's attack ([`minds`]), the archers' arrows ([`arrows`]), what a killed creature
+//! ([`ways`]), the creatures' decisions with the hero's attack ([`minds`]) and their timers by their sectors
+//! ([`timers`]), the archers' arrows ([`arrows`]), what a killed creature
 //! drops ([`drops`]), what a container gives as it opens ([`containers`]), a creature's combat
 //! arts with the runes that teach them ([`arts`]) and the Daemon's breath ([`breath`]), a hero's combos ([`combos`]), the combat
 //! master's exchange of runes ([`exchange`]), the spells' cast ([`spells`]), the creatures'
@@ -54,6 +55,7 @@ pub mod shaddar;
 pub mod smith;
 pub mod spawning;
 pub mod spells;
+pub mod timers;
 pub mod trade;
 pub mod undead;
 pub mod ways;

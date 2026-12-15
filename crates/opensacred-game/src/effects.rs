@@ -461,13 +461,16 @@ pub const LIFETIME: u32 = 29;
 fn wear(
     mut commands: Commands,
     tick: Res<WorldTick>,
-    mut creatures: Query<(
-        Entity,
-        &mut Effects,
-        Option<&mut fight::Health>,
-        Has<Body>,
-        Has<npcs::Dies>,
-    )>,
+    mut creatures: Query<
+        (
+            Entity,
+            &mut Effects,
+            Option<&mut fight::Health>,
+            Has<Body>,
+            Has<npcs::Dies>,
+        ),
+        Without<crate::sectors::OffTimer>,
+    >,
 ) {
     let Some(seconds) = tick.seconds else {
         return;
@@ -551,10 +554,17 @@ fn bled(attacker: Entity, target: Entity, damage: u32, ticks: bool) -> fight::Hi
 /// as a script's (`0x5604F5`–`0x560501`, #3444); an effect's tick of the second word 17, which
 /// meets no resistance and leeches nothing, but the kiss's (`0x560528`–`0x560538`; docs/re/
 /// fight.md, "The rare effects"). Each rolls no hit.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn bleed(
     tick: Res<WorldTick>,
     mut hits: MessageWriter<fight::Hit>,
-    mut creatures: Query<(Entity, &mut Effects), Without<npcs::Dies>>,
+    mut creatures: Query<
+        (Entity, &mut Effects),
+        (Without<npcs::Dies>, Without<crate::sectors::OffTimer>),
+    >,
 ) {
     let Some(seconds) = tick.seconds else {
         return;
@@ -582,16 +592,23 @@ fn bleed(
 /// ([`Effects::poison_step`]), so that one raised or risen again bears none. Each strike makes the generic
 /// system's variant 6 at its bearer, green glows rising about its figure, and at the horse of a
 /// riding one (`0x560872`, `0x560968`; `group_looks::poison_glows`, #3081).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their filters"
+)]
 fn poison(
     mut commands: Commands,
     tick: Res<WorldTick>,
     mut hits: MessageWriter<fight::Hit>,
-    mut creatures: Query<(
-        Entity,
-        &mut Effects,
-        Option<&fight::Health>,
-        Has<npcs::Dies>,
-    )>,
+    mut creatures: Query<
+        (
+            Entity,
+            &mut Effects,
+            Option<&fight::Health>,
+            Has<npcs::Dies>,
+        ),
+        Without<crate::sectors::OffTimer>,
+    >,
 ) {
     let Some(seconds) = tick.seconds else {
         return;
@@ -794,6 +811,65 @@ mod tests {
         app.world_mut().resource_mut::<crate::making::Selected>().0 = None;
         app.update();
         assert_eq!(art(&app), Some(None));
+    }
+
+    #[test]
+    fn a_creature_off_the_timer_keeps_its_effects_seconds_and_bleeds_none_until_it_runs_again() {
+        // docs/re/movement.md, "The active sectors": the update that counts its effects down and
+        // strikes their ticks stands.
+        #[derive(Resource, Default)]
+        struct Struck(usize);
+        fn collect(mut hits: MessageReader<fight::Hit>, mut struck: ResMut<Struck>) {
+            struck.0 += hits.read().count();
+        }
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(1.0);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .init_resource::<Struck>()
+            .add_message::<fight::Hit>()
+            .add_systems(Update, (wear, bleed, poison, collect).chain());
+        let world = app.world_mut();
+        let source = world.spawn_empty().id();
+        let mut effects = Effects::default();
+        assert!(effects.poison(
+            opensacred_rules::fight::Poison {
+                whole: 10,
+                value: 2.0,
+                seconds: 30.0,
+                gathered: 0,
+            },
+            source,
+        ));
+        assert!(effects.wound(2.0, 30.0, source));
+        let health = fight::Health {
+            current: 50,
+            most: 100,
+            level: 1,
+        };
+        let creature = world
+            .spawn((effects, health, crate::sectors::OffTimer))
+            .id();
+        let poisoned = |app: &App| {
+            app.world()
+                .get::<Effects>(creature)
+                .and_then(|effects| effects.left(opensacred_rules::fight::effects::SLOWS))
+        };
+        for _ in 0..40 {
+            app.update();
+        }
+        assert_eq!(poisoned(&app), Some(30.0));
+        assert_eq!(app.world().resource::<Struck>().0, 0);
+        app.world_mut()
+            .entity_mut(creature)
+            .remove::<crate::sectors::OffTimer>();
+        for _ in 0..10 {
+            app.update();
+        }
+        let left = poisoned(&app).expect("the poison goes on");
+        assert!((left - 20.0).abs() < 1e-3, "{left}");
+        assert!(app.world().resource::<Struck>().0 > 0);
     }
 
     #[test]

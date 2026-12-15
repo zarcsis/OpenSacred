@@ -12,7 +12,7 @@ row docs/decisions/models.md 11
 row docs/decisions/movement.md 8
 row docs/decisions/netscript.md 14
 row docs/decisions/sound.md 13
-row docs/decisions/spawning.md 4
+row docs/decisions/spawning.md 3
 address crates/opensacred-convert/src/idle_noises.rs 2
 address crates/opensacred-convert/src/netscript.rs 1
 address crates/opensacred-convert/src/tables.rs 2

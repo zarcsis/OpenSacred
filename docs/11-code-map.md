@@ -636,6 +636,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-rules/src/smith.rs`: The blacksmith
 - `crates/opensacred-rules/src/spawning.rs`: The creatures that the sectors' `FillSector` records make at random as their sectors come near
 - `crates/opensacred-rules/src/spells.rs`: The spells' cast and their objects
+- `crates/opensacred-rules/src/timers.rs`: Whether a creature stands off the timer by where its sector lies from the hero's
 - `crates/opensacred-rules/src/trade.rs`: The prices
 - `crates/opensacred-rules/src/trade/stock.rs`: The merchants' stock
 - `crates/opensacred-rules/src/trade/worth.rs`: The worth of an item

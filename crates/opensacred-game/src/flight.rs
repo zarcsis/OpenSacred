@@ -116,7 +116,10 @@ fn fly(
             Has<Dies>,
             Option<&crate::backbreaker::Flung>,
         ),
-        Or<(With<Aloft>, With<Walk>)>,
+        (
+            Or<(With<Aloft>, With<Walk>)>,
+            Without<crate::sectors::OffTimer>,
+        ),
     >,
 ) {
     let seconds = time.delta_secs() * speed.0;

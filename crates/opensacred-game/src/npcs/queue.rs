@@ -616,7 +616,7 @@ pub(super) fn take_steps(
             ),
             (Option<&Stashed>, Has<Dies>),
         ),
-        Without<hero::Body>,
+        (Without<hero::Body>, Without<crate::sectors::OffTimer>),
     >,
 ) {
     if tick.seconds.is_none() {

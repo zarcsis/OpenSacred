@@ -250,7 +250,7 @@ fn rise(
             &mut Rises,
             (Option<&crate::bodies::PutBack>, Option<&Npc>, Option<&Dies>),
         ),
-        With<Corpse>,
+        (With<Corpse>, Without<crate::sectors::OffTimer>),
     >,
     players: Query<&AnimationPlayer>,
 ) {

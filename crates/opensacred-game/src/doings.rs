@@ -506,6 +506,7 @@ pub const DERIVED: &[&str] = &[
     "opensacred_game::arrows::Size",
     "opensacred_game::buildings::Layered",
     "opensacred_game::sectors::InSector",
+    "opensacred_game::sectors::OffTimer",
     "opensacred_game::fight::Ranked",
     "opensacred_game::fight::Worth",
     "opensacred_game::icons::Icon",

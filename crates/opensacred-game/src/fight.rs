@@ -3356,7 +3356,10 @@ fn regenerate(
     tick: Res<crate::frame::WorldTick>,
     rules: Res<Rules>,
     nearest: Res<crate::crowd::Nearest>,
-    mut living: Query<(&mut Health, &mut Regenerates, Has<Body>, Option<&Holding>), Without<Dies>>,
+    mut living: Query<
+        (&mut Health, &mut Regenerates, Has<Body>, Option<&Holding>),
+        (Without<Dies>, Without<crate::sectors::OffTimer>),
+    >,
 ) {
     let Some(seconds) = tick.seconds else {
         return;
