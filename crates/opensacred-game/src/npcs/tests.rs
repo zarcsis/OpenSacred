@@ -2136,11 +2136,7 @@ fn a_kept_creature_that_goes_leaves_its_queue_and_its_mark_to_rise_which_a_save_
     };
     let farmer = creature(&mut world, Source::Kept(0), 40);
     let killed = creature(&mut world, Source::Kept(1), 0);
-    let filled = creature(
-        &mut world,
-        Source::Filled(Box::new(Placement::default())),
-        40,
-    );
+    let filled = creature(&mut world, Source::Filled(Box::default()), 40);
     for entity in [farmer, killed, filled] {
         world.despawn(entity);
     }
