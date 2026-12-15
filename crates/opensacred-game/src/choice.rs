@@ -66,6 +66,7 @@ use crate::menu_sound::Introductions;
 use crate::pause::Exporting;
 use crate::ripples::{self, Pond, Ripples};
 use crate::sfx::Sfx;
+use crate::ui_tree::UiName;
 use crate::{files, hud, model_effects, motions, npcs};
 
 /// The figures' scene, which the main camera does not see.
@@ -179,6 +180,18 @@ const PEDESTALS: [Vec2; 8] = [
     Vec2::new(716.0, 427.0),
     Vec2::new(807.0, 455.0),
     Vec2::new(905.0, 637.0),
+];
+/// The aliases the original's driver gives the pedestals' windows, in the order of [`PEDESTALS`]
+/// (docs/re/menus.md, "The choice's controls").
+const PEDESTAL_NAMES: [&str; 8] = [
+    "pedestal0",
+    "pedestal1",
+    "pedestal2",
+    "pedestal3",
+    "pedestal4",
+    "pedestal5",
+    "pedestal6",
+    "pedestal7",
 ];
 const PEDESTAL_LABEL: Vec2 = Vec2::new(120.0, 28.0);
 /// The labels' size and their shadow, which keeps them read over the mist.
@@ -1677,12 +1690,15 @@ fn picture(
         root.insert(GlobalZIndex(layer));
     }
     root.with_children(|root| {
-        root.spawn(Node {
-            width: Val::Px(menu::SCREEN.x),
-            height: Val::Px(menu::SCREEN.y),
-            flex_shrink: 0.0,
-            ..default()
-        })
+        root.spawn((
+            Node {
+                width: Val::Px(menu::SCREEN.x),
+                height: Val::Px(menu::SCREEN.y),
+                flex_shrink: 0.0,
+                ..default()
+            },
+            UiName::new("UI_CHARACTER"),
+        ))
         .with_children(|picture| {
             menu::water(picture, water);
             images.background.spawn(picture, assets, ());
@@ -1711,8 +1727,13 @@ fn about(centre: Vec2, size: Vec2) -> Rect {
 /// A pedestal's window, the cursor over it lighting the figure on `pedestal`, a click choosing
 /// it and a double click starting its game ([`double_clicked`]).
 fn spotted(picture: &mut ChildSpawnerCommands, pedestal: usize, window: Rect) {
+    let name = PEDESTAL_NAMES
+        .get(pedestal)
+        .map_or(UiName::new("UI_WND_GRANNY"), |&alias| {
+            UiName::aliased("UI_WND_GRANNY", alias)
+        });
     picture
-        .spawn((place(window),))
+        .spawn((place(window), name))
         .observe(move |_: On<PointerOver>, mut choice: ResMut<Choice>| {
             choice.hovered = Some(pedestal);
         })
@@ -1773,15 +1794,16 @@ fn put(parent: &mut ChildSpawnerCommands, atlases: &Atlases, piece: Piece, at: V
 }
 
 /// Three pieces in a row, as the original draws its buttons and fields: the middle stretched over
-/// the rectangle `rect`, the ends outside its sides, as tall as it and `ends` wide.
+/// the rectangle `rect`, the ends outside its sides, as tall as it and `ends` wide; the middle's
+/// node, where its sheet is loaded.
 fn row(
     parent: &mut ChildSpawnerCommands,
     atlases: &Atlases,
     [left, middle, right]: [Piece; 3],
     rect: Rect,
     ends: [f32; 2],
-) {
-    stretch(parent, atlases, middle, rect);
+) -> Option<Entity> {
+    let middle = stretch(parent, atlases, middle, rect);
     stretch(
         parent,
         atlases,
@@ -1794,6 +1816,7 @@ fn row(
         right,
         Rect::new(rect.max.x, rect.min.y, rect.max.x + ends[1], rect.max.y),
     );
+    middle
 }
 
 /// The node of a line of the panel's words from the column `left` to `right`, its letters' foot
@@ -1925,13 +1948,23 @@ fn field(parent: &mut ChildSpawnerCommands, atlases: &Atlases, editable: bool) {
     } else {
         FIELD_PLAIN_LEFT
     };
-    row(
+    let middle = row(
         parent,
         atlases,
         [left, FIELD_MIDDLE, FIELD_RIGHT],
         NAME_FIELD,
         [left.size().x, FIELD_MIDDLE.size().x],
     );
+    if let Some(middle) = middle {
+        parent
+            .commands()
+            .entity(middle)
+            .insert(UiName::new(if editable {
+                "UI_EDIT_NAME"
+            } else {
+                "UI_EDIT_NAME_RO"
+            }));
+    }
 }
 
 /// The name's field and the name in it.
@@ -2181,16 +2214,19 @@ fn controls(
                 let Some(button) = stretch(controls, atlases, piece, rect) else {
                     continue;
                 };
-                controls
-                    .commands()
-                    .entity(button)
-                    .insert(Pickable::default())
-                    .observe(|mut click: On<PointerClick>, mut choice: ResMut<Choice>| {
+                let mut commands = controls.commands();
+                let mut button = commands.entity(button);
+                if rect == DIFFICULTY_BAR {
+                    button.insert(UiName::new("UI_COMBOBOX_DIFFICULTY"));
+                }
+                button.insert(Pickable::default()).observe(
+                    |mut click: On<PointerClick>, mut choice: ResMut<Choice>| {
                         if click.button == PointerButton::Primary {
                             choice.listing = !choice.listing;
                             click.propagate(false);
                         }
-                    });
+                    },
+                );
             }
             controls.spawn((
                 Part::Difficulty,
@@ -2225,7 +2261,11 @@ fn controls(
                 place(Rect::from_corners(Vec2::ZERO, menu::SCREEN)),
             ))
             .with_children(|import| {
-                button(import, atlases, (word, font, greyed), IMPORT_BUTTON, act);
+                let toggle = button(import, atlases, (word, font, greyed), IMPORT_BUTTON, act);
+                import
+                    .commands()
+                    .entity(toggle)
+                    .insert(UiName::new("UI_BTN_TOGGLE"));
             });
     }
     picture.spawn((
@@ -2238,13 +2278,17 @@ fn controls(
         TextLayout::justify(Justify::Justified),
         TextColor(PLAIN),
     ));
-    button(
+    let back_button = button(
         picture,
         atlases,
         (words.get(BACK).unwrap_or("Back"), font, false),
         BACK_BUTTON,
         |commands| commands.run_system_cached(back),
     );
+    picture
+        .commands()
+        .entity(back_button)
+        .insert(UiName::new("UI_BTN_BACK"));
     let start = button(
         picture,
         atlases,
@@ -2252,7 +2296,10 @@ fn controls(
         START_BUTTON,
         |commands| commands.run_system_cached(start),
     );
-    picture.commands().entity(start).insert(Part::Start);
+    picture
+        .commands()
+        .entity(start)
+        .insert((Part::Start, UiName::new("UI_BTN_ACCEPT")));
 }
 
 /// The export's panel (the mode 5, seen): Back, and Export on Start Game's button, greyed until
@@ -2262,13 +2309,17 @@ fn export_controls(
     atlases: &Atlases,
     (words, font): (&Words, &Handle<Font>),
 ) {
-    button(
+    let back_button = button(
         picture,
         atlases,
         (words.get(BACK).unwrap_or("Back"), font, false),
         BACK_BUTTON,
         |commands| commands.run_system_cached(back),
     );
+    picture
+        .commands()
+        .entity(back_button)
+        .insert(UiName::new("UI_BTN_BACK"));
     let export = button(
         picture,
         atlases,
@@ -2276,7 +2327,10 @@ fn export_controls(
         START_BUTTON,
         |commands| commands.run_system_cached(export_chosen),
     );
-    picture.commands().entity(export).insert(Part::Start);
+    picture
+        .commands()
+        .entity(export)
+        .insert((Part::Start, UiName::new("UI_BTN_ACCEPT")));
 }
 
 /// Back to the main menu, from the import back to the classes (seen), from the export back to

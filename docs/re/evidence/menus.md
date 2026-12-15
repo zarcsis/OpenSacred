@@ -108,3 +108,22 @@ The claims it bears: docs/re/menus.md, "The choice's controls".
 - Each of the eight frames showed the choice whole: its picture, the eight figures on their pedestals and the panel with its controls; none showed the main menu or a part of the choice missing.
 
 The claims it bears: docs/re/menus.md, "The choice of the hero".
+
+## The interface's lists of the main menu and the choice
+
+**Seen** 2026-12-15 for #5322 under the driver (docs/03 §3.8), in its window of 1024 × 768.
+The driver's `ui` gave each screen's shown windows and controls; in later starts a copy of its agent, kept outside the repository, also listed a shown window's hidden children and the controls it holds in its own object: each four bytes of the object read as a control's own table (a control embedded there) or as a pointer to a control (a field), and the main menu's vectors `+0x90`, `+0x158`, `+0x164` and `+0x170`.
+
+- The main menu, nothing open: `ui` listed `UI_MAINMENU` (the manager's `+0x130`) at (0, 0) 1023 × 767 and its children alone, `UI_STATIC_SKY` at (0, 0) 1024 × 256 and twelve `UI_STATIC` of 256 × 256, four to a row from the top left.
+- The copy found the fifteen labels in the page vectors, each a `cUI_StaticText64FX` of 256 × 30 from the column 384 with the flags `0x80605` and the window for its parent, the vector `+0x90` holding no other:
+  - `+0x158`: `UI_LABEL_NEWGAME`, `_NEWADDON`, `_MULTIPLAYER`, `_OPTIONS`, `_LOADGAME`, `_EXTRAS` and `_QUIT`, their tops 270, 302, 334, 366, 398, 430 and 494;
+  - `+0x164`: `UI_LABEL_MP_LAN`, `_MP_INET_CLOSED`, `_MP_INET_OPEN` and `_MP_BACK` at 302, 334, 366 and 430;
+  - `+0x170`: `UI_LABEL_XTR_CREDITS`, `_XTR_INTRO`, `_XTR_INTRO_UW` and `_XTR_BACK` at 270, 302, 334 and 398, the installation's `Settings.cfg` setting neither extro.
+- It found, embedded at `+0x18C`, a `cUI_Button2` named `DEFAULT_BUTTON` at (844, 704) 76 × 37, of the flags 5 and with no parent, and no other control in the object's first `0x400` bytes.
+- The Ancaria campaign's choice, entered by a click at 512,287, the cursor then at 1000,20: `ui` listed `UI_CHARACTER` (the manager's `+0x134`) at (0, 0) 1024 × 768 and no main menu, in the mode 0 with the figure −1.
+  Its controls came in this order: `UI_FRAME_TRANSITION`, `UI_FRAME_DESCRIPTION`, `UI_BTN_ACCEPT` greyed, `UI_BTN_BACK`, `UI_BTN_TOGGLE`, `UI_EDIT_NAME`, `UI_EDIT_NAME_RO`, `UI_BTN_HARDCORE`, `DEFAULT_BUTTON` (`UI_CHAR_RENAME`), the pedestals 0 to 7, then `UI_STATIC_00` to `_03`, `_10` to `_13` and `_20` to `_23`, 256 × 256 each from (0, 0), the rectangles of the rest as docs/re/menus.md's tables have them.
+- The copy, in another start, listed in the vector's order also `UI_FRAME_SEP` (the flags 4) after `UI_FRAME_DESCRIPTION`, `UI_COMBOBOX_DIFFICULTY` (`0x404`) after `UI_EDIT_NAME_RO` and `UI_CHAR_ERASE_TOOLTIP` (4) after `UI_BTN_HARDCORE`, all three hidden; `UI_EDIT_NAME_RO` had the flags `0x800005`.
+  It found two `cUI_Static2` named `STATIC` embedded at `+0x1E0` (the flags 5) and `+0x25C` (1), 0 × 0 at (0, 0) with no parent.
+- `ui press UI_CHARACTER pedestal1` chose the Seraphim, the mode 1 and the figure 1; `ui` then listed the combo box at (448, 606) 128 × 37 (`+0x300`) after `UI_EDIT_NAME_RO`, and Start Game no longer greyed.
+
+The claims it bears: docs/re/menus.md, "The main menu's controls" and "The choice's controls".

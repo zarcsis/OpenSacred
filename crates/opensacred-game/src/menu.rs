@@ -19,6 +19,7 @@ use crate::lines::Texts;
 use crate::movies::Show;
 use crate::ripples::{self, Pond, Ripples};
 use crate::settings::{Movies, Settings};
+use crate::ui_tree::UiName;
 use bevy::picking::events::{PointerClick, PointerEnter};
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -86,6 +87,29 @@ impl Item {
             Self::UnderworldIntro => ("UI_MAIN_INTRO_UW", "Underworld Intro"),
             Self::UnderworldExtro => ("UI_MAIN_EXTRO_UW", "Underworld Extro"),
             Self::Back => ("UI_NET_BACK", "Back"),
+        }
+    }
+
+    /// The name of its label on `screen` (docs/re/menus.md, "The main menu's controls").
+    fn ui_name(self, screen: Screen) -> &'static str {
+        match self {
+            Self::Ancaria => "UI_LABEL_NEWGAME",
+            Self::Underworld => "UI_LABEL_NEWADDON",
+            Self::Multiplayer => "UI_LABEL_MULTIPLAYER",
+            Self::Options => "UI_LABEL_OPTIONS",
+            Self::LoadGame => "UI_LABEL_LOADGAME",
+            Self::Extras => "UI_LABEL_EXTRAS",
+            Self::Quit => "UI_LABEL_QUIT",
+            Self::LocalNetwork => "UI_LABEL_MP_LAN",
+            Self::ClosedInternet => "UI_LABEL_MP_INET_CLOSED",
+            Self::OpenInternet => "UI_LABEL_MP_INET_OPEN",
+            Self::Credits => "UI_LABEL_XTR_CREDITS",
+            Self::Intro => "UI_LABEL_XTR_INTRO",
+            Self::Extro => "UI_LABEL_XTR_EXTRO",
+            Self::UnderworldIntro => "UI_LABEL_XTR_INTRO_UW",
+            Self::UnderworldExtro => "UI_LABEL_XTR_EXTRO_UW",
+            Self::Back if screen == Screen::Multiplayer => "UI_LABEL_MP_BACK",
+            Self::Back => "UI_LABEL_XTR_BACK",
         }
     }
 
@@ -355,12 +379,15 @@ fn main_screen(
             BackgroundColor(Color::BLACK),
         ))
         .with_children(|root| {
-            root.spawn(Node {
-                width: Val::Px(SCREEN.x),
-                height: Val::Px(SCREEN.y),
-                flex_shrink: 0.0,
-                ..default()
-            })
+            root.spawn((
+                Node {
+                    width: Val::Px(SCREEN.x),
+                    height: Val::Px(SCREEN.y),
+                    flex_shrink: 0.0,
+                    ..default()
+                },
+                UiName::new("UI_MAINMENU"),
+            ))
             .with_children(|picture| {
                 self::water(picture, water);
                 images.background.spawn(picture, &assets, ());
@@ -383,6 +410,7 @@ fn main_screen(
                                 place,
                                 (
                                     Gilded,
+                                    UiName::new(entry.ui_name(screen)),
                                     Text::new(words.of(entry)),
                                     TextFont {
                                         font: font.clone().into(),

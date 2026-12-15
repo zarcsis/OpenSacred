@@ -39,7 +39,8 @@ Implemented in `opensacred-game` (`backpack`, `belt`, `drops`, `equipment`, `hel
 Its layout (`0x6C6490`), from the window's corner:
 
 - A tab sheet (`cUI_TabSheet`, `0x729640`) of 640 × 256 with three pages: the items (`cUI_InventoryTab`, `0x6BFFE0`, `UI_TABPAGE_ITEMS`, the text 1155), the spells (`cUI_SpellTab`, `0x6C1720`, `UI_TABPAGE_SPELLS`, 1156) and the combos (`cUI_ComboTab`, `0x6BEFB0`, `UI_TABPAGE_COMBOS`, 1157), the items selected at first.
-- The tabs' buttons (`0x729980`) above the window, at y −20 less the height of the font 2, each as wide as its text and 24, at least 128, on the image 108 (`GUI_main_01` (0, 126)–(94, 168)); their advance is a **hypothesis**.
+- The tabs' buttons (`0x729980`) above the window, at y −20 less the height of the font 2, each as wide as its text and 24, at least 128, on the image 108 (`GUI_main_01` (0, 126)–(94, 168)), each 16 pixels right of the one before.
+  **Seen**: the tabs at (0, 349) 128 × 19, (144, 349) 167 × 19 and (327, 349) 128 × 19 (docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
 - The tabs' labels (the tab control's draw `0x728800`, `0x728D2A`–`0x728DDD`; **confirmed** by code, not seen): every tab has the same image, and its label, its page's text, is drawn twice.
   First in black at the alpha 128 (`0x80000000`), 2 right of and 3 below its place; then at its place in white (`0xFFFFFFFF`) on the selected page's tab (the control's `+0x84`), else `0xFFF6E6BA` while the pointer is within the tab and `0xFFE6D6AA` otherwise.
   The tab sheets of the combat master's window and of the merchant's are the same control (docs/re/arts.md, "The combat master"; docs/re/trade.md).
@@ -57,6 +58,25 @@ Its layout (`0x6C6490`), from the window's corner:
 - The sort takes every item out, groups them by category, sorts each group by its area (w · h), and puts the groups back in the order of the categories 28, 30, 31, 8, 20, 9, 15, 14, 16, 5, 17, 18, 19, 6, 13, 21, 22, 23, 24, 25, 29, 33, 0, 10, 11, 12, 27, 1, 26, 7, 2, 3, 4, each by the fit's search in the mode given; when an item finds no place it puts the grid back as it was and tries `0x5DB280`.
   Read again 2026-10-28 (#1321): the items are taken in the order of their first cells row by row; a group's order compares each item with every other, swapping the two where the first's area is the smaller, which leaves the areas from the smallest up, not the largest first; the table of the order has 35 entries, the category 0 again at its last two, so that a category named again would have its items put a second time, where no item of a backpack has the category 0; the mode is `0x5DABA0`'s flag, the first fit by columns (as the pick-up's) where clear and by rows where set.
   The fallback (`0x5DB280`) takes every item out alike, orders them all by the same comparison, ungrouped, and puts them back by the same search; where one finds no place again it puts the grid back as it was and sends each item the object's virtual call `+0x24` with `0xB` and the inventory's owner (not read).
+
+The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab sheet `0x729640` and its tabs `0x728E50`, `0x729980`; **seen**, the names, rectangles and flags in a new Seraphim's game, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows"):
+
+- The window is `UI_WND_INVENTORY`, the manager's `+0x84`, an object of `0x218` bytes (`0x759B67`).
+- Its children (`+0x78`) are its frame's 29 `UI_STATIC` alone, in the layout's order: a top and a bottom piece for each of the ten steps, then the nine of the right edge; their sizes follow the pieces that `rand()` chose.
+- The driver's `ui` lists the window and those 29 alone.
+- It keeps the rest apart from its children: the tab sheet `UI_TABSHEET_INVENTORY` (`cUI_TabSheet`) at the field `+0x154`, (0, 388) 640 × 256, and the sort button, a `cUI_Button2` embedded at `+0x158` and named `DEFAULT_BUTTON`, (−2, 642) 34 × 34, the flags `0x8000005`.
+- The tab sheet is a control, not a window: its tab control (`cUI_TabControl`, named `TABPAGE`, 0 × 0 at the sheet's corner) is at its `+0x78`.
+- The tab control's entries are 24 bytes from its `+0x78` to its `+0x7C`: `+0x00` the tab's text, `+0x04` and `+0x08` its place against the sheet, `+0x0C` and `+0x0E` its width and height, `+0x10` the tab's picture, a `UI_STATIC`, and `+0x14` the page.
+
+| Entry | Text | Tab (`UI_STATIC`) | Page | Its class |
+|---|---|---|---|---|
+| 0 | 1155 | (0, 349) 128 × 19 | `UI_TABPAGE_ITEMS` | `cUI_InventoryTab` |
+| 1 | 1156 | (144, 349) 167 × 19 | `UI_TABPAGE_SPELLS` | `cUI_SpellTab` |
+| 2 | 1157 | (327, 349) 128 × 19 | `UI_TABPAGE_COMBOS` | `cUI_ComboTab` |
+
+- The three pages lie at (0, 388) 640 × 256, all three flagged shown while the items' page alone is drawn.
+- The items' page holds no control; the spells' holds three embedded `STATIC`, 256 × 256 at (0, 388) and (256, 388) and 129 × 256 at (512, 388), at its `+0x158`, `+0x1D4` and `+0x250`.
+- The combos' page has three children `UI_STATIC_BG`, 256 × 256 from (0, 388) on, and at its fields `+0x154` to `+0x160` the combos' four slots `UI_IV_COMBO0` to `UI_IV_COMBO3`, 64 × 64 at (32, 420), (320, 420), (32, 528) and (320, 528).
 
 ## 3. The backpack's grid (`cInventoryEntry`)
 
@@ -150,7 +170,12 @@ Its layout (`0x6C6490`), from the window's corner:
 - Its ground is the image 376, `GUI_main_ornament.TGA` 256 × 256 at (0, 0), drawn at an alpha of `0x9F` (`0x6BAC80`).
 - Its frame (`0x6BAC80`, read for #1267): eight pieces of the right edge from the height 10 down at 256 less their second anchor's x, each as high as it is, the image 34 where `rand()` / 32767 · 100 is above 40, else · 2 + 34; and four steps from −1 along, a piece of the top edge at the step raised by its first anchor's y (50, 7, 7 and 51, the last 3 further along) and one of the bottom edge at 256 less its first anchor's y (60, two of · 5 + 15 and 61, the last 3 back), each step as wide as its bottom piece.
 - At each draw it makes its slots again where the hero's type has changed (`0x6B7700`): the type 1 by `0x6B97D0`, 2 by `0x6B8290`, 3 and 5 by `0x6B88E0`, 4, 6 and 7 by `0x6B9050`, 8 by `0x6B9DA0`, 9 by `0x6BA510`.
-- Each slot is a `UI_STATIC` at `+0x15C + 4 · i`, `i` the creature's slot of equipment (docs/re/equipment.md), with the category it takes at `+0x326 + 20 · i`; the slots 12 and 13 (the hands) and 18 (the horse) have none.
+- Each slot is a `cUI_Static2` at the field `+0x15C + 4 · i`, `i` the creature's slot of equipment (docs/re/equipment.md), with the category it takes at `+0x326 + 20 · i`; the slots 12 and 13 (the hands) and 18 (the horse) have none.
+- The Seraphim's slots 0, 1, 2, 3, 5, 6, 8, 9, 15 and 17 are named `UI_EQ_HELMET`, `UI_EQ_ARMOR`, `UI_EQ_BELT`, `UI_EQ_BOOTS`, `UI_EQ_ARMS`, `UI_EQ_AMULET1`, `UI_EQ_RING1`, `UI_EQ_RING2`, `UI_EQ_SHOULDERR` and `UI_EQ_WINGS` (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
+  Each stands at its frame's place of the table below, of the flags `0x4005`, and her other fields hold none (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
+  The makers name the others `UI_EQ_GLOVE`, `UI_EQ_AMULET2`, `UI_EQ_RING3`, `UI_EQ_RING4` and `UI_EQ_GREAVES`, and the Dwarf's (`0x6B9DA0`) its shoulder `UI_EQ_SHOULDER_R` and its cannon `UI_EQ_CANON` (**confirmed** by the strings' references; the slot of each of the first five a **hypothesis** by its name).
+- The window is `UI_WND_EQUIPMENT`, the manager's `+0x88`, an object of `0x594` bytes (`0x759BC3`); its children are its frame's 16 `UI_STATIC` alone, which the driver's `ui` lists (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
+- It keeps apart the slots, a `STATIC` embedded at `+0x1DC`, 256 × 256 at its corner (**hypothesis**: its ground), and the Dwarf's button, a `DEFAULT_BUTTON` embedded at `+0x258`, (846, 493) 32 × 31, flagged shown for the Seraphim too (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
 - The Dwarf's button of the skill 33 at (190, 105), the images 1607 to 1610, which shows the smith's window with him as the smith (docs/re/blacksmith.md, "The Dwarf's smithing").
 - Their frames, of `GUI_main_04` unless named: the helmet 146 (64 × 64), the armour 147 (64 × 96), the boots 150, the arms 152, the shoulder 162 and the greaves 163 (64 × 64 each), the belt 148 (64 × 64, the Seraphim's and the Gladiator's) or 149 (64 × 32), the gloves 151 (64 × 32), the amulets 153 and 154 and the rings 155 to 158 (32 × 32), the wings 164 (96 × 96), and the Dwarf's cannon 1611 (`GUI_main_17`, 64 × 96).
 

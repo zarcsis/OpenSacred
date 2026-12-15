@@ -37,7 +37,7 @@ use opensacred_rules::equipment::{
     Glow, LEFT_HAND, RIGHT_HAND, Refusal, Wearer, frames, glow, refusal, slot_for, takes,
 };
 use opensacred_rules::fight::{combat_with, regeneration_with};
-use opensacred_rules::set_bonuses;
+use opensacred_rules::{horses, set_bonuses};
 
 use crate::backpack::{self, Matte, cell_under, on_grid};
 use crate::bar::{self, UiImages};
@@ -54,6 +54,7 @@ use crate::item_pictures;
 use crate::npcs::Retexture;
 use crate::pickup::Pack;
 use crate::sfx;
+use crate::ui_tree::UiName;
 use crate::voices::NotMine;
 
 /// The frames' alpha (`0xAF`).
@@ -125,6 +126,31 @@ pub(crate) fn under<'a>(
                 Rect::from_corners(frame.1.min + EQUIPMENT.min, frame.1.max + EQUIPMENT.min),
             )
         })
+}
+
+/// The name of the slot `slot`'s control in the window of the hero's type `creature`, as the
+/// original's driver's `ui` gives it (docs/re/inventory.md, §4): the Dwarf's shoulder's its own.
+fn control_name(slot: u8, creature: u32) -> Option<&'static str> {
+    Some(match slot {
+        0 => "UI_EQ_HELMET",
+        1 => "UI_EQ_ARMOR",
+        2 => "UI_EQ_BELT",
+        3 => "UI_EQ_BOOTS",
+        4 => "UI_EQ_GLOVE",
+        5 => "UI_EQ_ARMS",
+        6 => "UI_EQ_AMULET1",
+        7 => "UI_EQ_AMULET2",
+        8 => "UI_EQ_RING1",
+        9 => "UI_EQ_RING2",
+        10 => "UI_EQ_RING3",
+        11 => "UI_EQ_RING4",
+        14 => "UI_EQ_CANON",
+        15 if creature == horses::DWARF => "UI_EQ_SHOULDER_R",
+        15 => "UI_EQ_SHOULDERR",
+        16 => "UI_EQ_GREAVES",
+        17 => "UI_EQ_WINGS",
+        _ => return None,
+    })
 }
 
 /// The text of the tooltip of the slot `slot`'s control, which an empty slot shows (the class's
@@ -228,6 +254,9 @@ fn show(
                     Pickable::IGNORE,
                 ))
                 .id();
+            if let Some(name) = control_name(frame.slot, hero.creature) {
+                commands.entity(child).insert(UiName::new(name));
+            }
             commands.entity(equipment).add_child(child);
         }
         // The worn items' picture, of the window's pixels, over the frames.

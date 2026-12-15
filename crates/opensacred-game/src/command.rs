@@ -193,6 +193,13 @@ enum Command {
     Console { on: Option<Switch> },
     /// Show or hide the keys' help (H), toggled without a switch
     Keys { on: Option<Switch> },
+    /// The interface's windows and controls shown, as the original's driver lists the
+    /// original's: each named as it names the original's where it has a name, under the one it
+    /// stands within, with what it draws and its rectangle in the original's screen's pixels
+    Ui {
+        #[command(subcommand)]
+        action: Option<UiAction>,
+    },
     /// The state of the process, the game, the hero, the clock and the frames, the drops nearest
     /// the hero and the compass's targets: the overlay's values
     State,
@@ -541,6 +548,31 @@ pub enum Wait {
 /// The seconds that `hold` holds a creature by default: the most that a hold lasts, the
 /// creatures' update putting a count set back further to 0 (docs/re/ai.md, "Its timer's count").
 const HOLD_SECONDS: f32 = 150.0;
+
+/// What the command `ui` does besides listing.
+#[derive(Subcommand, Debug, Clone, PartialEq, Eq)]
+enum UiAction {
+    /// A click in the middle of the control CONTROL shown within the window or control WINDOW,
+    /// as the player's, the last such where several are
+    Press {
+        window: String,
+        control: String,
+        #[arg(long, value_enum, default_value_t = Pressed::Left)]
+        button: Pressed,
+    },
+    /// Every node shown, a JSON object a line, in the tree's order: its name and its window's
+    /// (null where it has none), the nodes above it, what it draws, its rectangle in physical
+    /// pixels, its place in the order of drawing, its clip and the area where a click picks it,
+    /// its text's font size and laid-out size in physical pixels
+    Dump,
+}
+
+/// The mouse button of `ui press`.
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+enum Pressed {
+    Left,
+    Right,
+}
 
 #[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
 enum Switch {
@@ -1532,6 +1564,27 @@ fn execute(world: &mut World, command: Command) -> Result<Outcome, String> {
                 format!("taking {}", taken.join(", "))
             }))
         }
+        Command::Ui { action } => Ok(match action {
+            None => Outcome {
+                lines: crate::ui_tree::list(world),
+                wait: None,
+            },
+            Some(UiAction::Press {
+                window,
+                control,
+                button,
+            }) => {
+                let button = match button {
+                    Pressed::Left => MouseButton::Left,
+                    Pressed::Right => MouseButton::Right,
+                };
+                Outcome::say(crate::ui_tree::press(world, &window, &control, button)?)
+            }
+            Some(UiAction::Dump) => Outcome {
+                lines: crate::ui_tree::dump(world),
+                wait: None,
+            },
+        }),
         Command::Keys { on } => {
             let mut help = world.get_resource_mut::<Help>().ok_or("no help")?;
             help.shown = match on {

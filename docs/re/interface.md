@@ -7,6 +7,7 @@ Implemented in `opensacred-convert` (`luau`, `tables`), `opensacred-data` (`luau
 All places are pixels of the 1024 × 768 screen.
 `cUI_Manager_createGameWindows` (`0x759AF0`) makes `UI_WND_TASKBAR` at (0, 676, 1024, 92) and `UI_WND_MERC` at (932, 0, 92, 676); a control made with its window as the parent is placed relative to the window's corner, and the potions' belt, the clips and the taskbar's "+" are written in screen coordinates directly (both **measured**).
 "Image N" is the entry N of the interface's images' table at `0x9ECEB0` (docs/02 §11).
+In a game the manager's `+0xCC` holds a shown window more, a `cUI_NetPortrait` with no name, 0 × 0 at (0, 0), which the driver's `ui` lists after the column (**seen**, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column"; what it draws not read).
 
 ## The images' table at run time
 
@@ -56,6 +57,27 @@ The bar checks the level whenever the mouse is tested against it (`0x6DFD60`) an
 The bar shows no text of its own: no level, no numbers, no font; the only words are the tooltips (`cUI_Manager` tooltips, styles `0x209`, `0xB`, `0x8B`), which belong to the tooltip work.
 There is no health or mana orb: Sacred has no mana, and the health is the ring of the portrait (below).
 The left orb is the weapon set (the left button's attack), the right orb the selected combat art (the right button).
+
+### The bar's controls
+
+The status of this part: **confirmed** by code (`0x6E4DF0`) and **seen**, the names, rectangles and flags read in a new Seraphim's game (docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column").
+
+- The bar is the window `UI_WND_TASKBAR`, the manager's `+0x80`, an object of `0xD98` bytes (`0x759B1A`).
+- Its children (`+0x78`), in their order: the disc's housing `UI_STATIC`, the hidden `UI_TB_COMPASS` and `UI_TB_DAYNIGHT` ("The bar's and the column's tooltips" below), then `UI_TB_INVENTORY`, `UI_TB_OPTIONS`, `UI_TB_MAP`, `UI_TB_BOOK`, and `UI_TB_COLLECT` or, in a network game, `UI_TB_NETINFO`.
+- The driver's `ui` lists the shown children alone: the housing and the five buttons.
+- The bar keeps its other controls apart from its children, in its fields or embedded in its object, and draws and presses them by its own code:
+
+| Field | Name | Class | Rectangle | What it is |
+|---|---|---|---|---|
+| `+0x164 + 4i`, i < 5 | `UI_TB_SKILL1`, all five | `cUI_Static2` | 64 × 64; the first at (328, 691) at `n` 1 | the weapon slot i, hidden (the flags `0x4000`) where i ≥ `n`, else `0x4005` |
+| `+0x178 + 4i`, i < 5 | `UI_TB_SPELL1`, all five | `cUI_Static2` | (640 + 66i, 691) 64 × 64 | the art slot i, hidden alike |
+| `+0x18C`, embedded | `DEFAULT_BUTTON` | `cUI_Button2` | (898, 10) 34 × 34 | the points' "+", hidden at a new game |
+| `+0x258 + 0xBC · i`, embedded, i < 5 | `DEFAULT_BUTTON` | `cUI_Button2` | the belt's slot i, 32 × 32 | the potion of the slot, the flags `0x8000005` |
+| `+0x604 + 0xBC · i`, embedded, i < 5 | `DEFAULT_BUTTON` | `cUI_Button2` | the same | the slot's empty flask, the image 175, the flags 5 |
+| `+0x9B0`, embedded | `STATIC` | `cUI_Static2` | (424, 690) 16 × 18 | the belt's left clip |
+| `+0xA2C`, embedded | `STATIC` | `cUI_Static2` | (586, 690) 18 × 18 | the belt's right clip |
+
+- The embedded controls have no parent, their places the screen's; the slots' parent is the bar.
 
 ### The disc of day and night (`0x6E3E00`)
 
@@ -221,7 +243,7 @@ Read 2026-10-30 (#1462), **confirmed** by code unless marked otherwise.
    Every arrangement meets whole: at each joint every piece's tube lies on the rows −2 to 7 about its first anchor's y, which is the bar's line at 756 (measured on the atlas).
 3. The right slots (icons, burn, rings).
 4. The left slots (backgrounds, rings, item models, damage icons).
-5. A control at `+0x160` (not read).
+5. A control at `+0x160` (not read; **seen**: the field held none in a new Seraphim's game, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column").
 6. The children: the disc's housing (image 11), then the buttons.
 7. The compass's needle, pins and sonar rings.
 8. The belt and its clips, while `SHOWPOTIONS` is 1 and a hero exists (`0x6E3C30`).
@@ -262,6 +284,23 @@ The ring is drawn before the portrait: its middle is a glass of grey 204 at the 
 The portrait is blended by its alpha (its background is black at the alpha 0 to 0.47), so the world shows through about the head (**seen** in a frame in the rain, docs/re/evidence/interface.md, "The bar in the original's frames of #1087").
 
 The other images of `GUI_main_02` beside them (yellow beads 65, red frame 68 and beads 69) are not used by these functions.
+
+The column's controls (**seen**, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column"):
+
+- The column is the window `UI_WND_MERC`, the manager's `+0x9C`, at (932, 0) 92 × 676, an object of `0x944` bytes (`0x759D3B`).
+- It has no children: the entries' controls lie in its own object, the entry k's at the entry 0's fields plus `0x194 · k`, so the driver's `ui` lists the window alone.
+
+| Field of the entry 0 | Name | Class | The element of the table above |
+|---|---|---|---|
+| `+0x158`, embedded | `STATIC` | `cUI_Static2` | the portrait; in an entry of no creature hidden, 0 × 0 at (0, 0), with no parent |
+| `+0x1D4`, embedded | `STATIC` | `cUI_Static2` | the horse's button, hidden (the flags `0x8000000`) while no horse is owned |
+| `+0x250` | `UI_STATIC` | `cUI_Static2` | the ring's red part, 96 × 108 |
+| `+0x254` | `UI_STATIC` | `cUI_Static2` | the ring's grey part, 96 × 11 at whole health |
+| `+0x258`, `+0x25C` | `UI_STATIC` | `cUI_Static2` | the experience bar's frame and fill, the fill 0 wide at the level 1; the hero's entry alone holds them |
+| `+0x260`, `+0x264` | `UI_STATIC` | `cUI_Static2` | the mount's bar's frame and fill, both 72 × 15 |
+| `+0x26C`, embedded | `STATIC` | `cUI_Static2` | the bonuses' "+", the flags `0x8000001` |
+
+- The four followers' entries, empty, keep their controls at their places, each flagged shown but the portrait and the horse's button; the screen showed the hero's entry alone.
 
 **The followers' entries** (**confirmed** by code, and **seen** where marked).
 

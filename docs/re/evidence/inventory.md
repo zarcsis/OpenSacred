@@ -13,3 +13,34 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
 - A right click on it in the backpack ran its `Use:` function with the item 1080, by the log, and the barrel left the grid.
 
 The claims it bears: docs/re/inventory.md, "6. The cursor's item".
+
+## The interface's lists of the inventory's windows
+
+**Seen** 2026-12-15 for #5322 under the driver (docs/03 §3.8): in two new games of the Seraphim on bronze, the first windows closed, the driver's `ui press UI_WND_TASKBAR UI_TB_INVENTORY`, the cursor then at 700,100.
+The driver's `ui` gave the first game's lists; in the second the copy of its agent of docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column", which also read the tab control's entries (`+0x78` to `+0x7C`, 24 bytes each).
+
+- `ui` listed the bar as with nothing open, `UI_WND_INVENTORY` (`+0x84`) at (0, 388) 640 × 256 with 29 `UI_STATIC`, `UI_WND_EQUIPMENT` (`+0x88`) at (656, 388) 256 × 256 with 16 `UI_STATIC`, `UI_WND_MERC`, `UI_WND_STATS_CHAR` (`+0xA0`) at (656, 0) 256 × 388 with 30 `UI_STATIC`, and the window of `+0xCC`.
+  The inventory's statics came a top piece at the rows 379 to 385 and a bottom piece at 636 to 644 in turn, from the column 0 to 576, then nine from (640, 392) down the right; their sizes were not the same in the two games.
+- The copy found the inventory's `+0x154` a `cUI_TabSheet` named `UI_TABSHEET_INVENTORY` at (0, 388) 640 × 256, the window its parent, and its `+0x78` a `cUI_TabControl` named `TABPAGE`, 0 × 0 at (0, 388).
+- The tab control's three entries: the texts `0x483`, `0x484` and `0x485`; their places (0, −39), (144, −39) and (327, −39), 128 × 19, 167 × 19 and 128 × 19; their tabs `UI_STATIC` at (0, 349), (144, 349) and (327, 349) of those sizes.
+- Their pages `UI_TABPAGE_ITEMS` (`cUI_InventoryTab`), `UI_TABPAGE_SPELLS` (`cUI_SpellTab`) and `UI_TABPAGE_COMBOS` (`cUI_ComboTab`), each at (0, 388) 640 × 256 of the flags 5, the sheet their parent.
+- The spells' page held three `STATIC` embedded at `+0x158`, `+0x1D4` and `+0x250`, at (0, 388) and (256, 388) 256 × 256 and (512, 388) 129 × 256, of the flags 1; the combos' page three children `UI_STATIC_BG` of 256 × 256 at (0, 388), (256, 388) and (512, 388), and `UI_IV_COMBO0` to `3` at its `+0x154` to `+0x160`, 64 × 64 at (32, 420), (320, 420), (32, 528) and (320, 528); the items' page none.
+- The sort button: a `cUI_Button2` named `DEFAULT_BUTTON` embedded at the inventory's `+0x158`, (−2, 642) 34 × 34, of the flags `0x8000005`; the frame showed the items' page, the three tabs above the grid's left.
+- The equipment's slots, each a `cUI_Static2` of the flags `0x4005`, the window its parent; the other fields of the slots held none:
+
+| Field | Name | Rectangle |
+|---|---|---|
+| `+0x15C` | `UI_EQ_HELMET` | (752, 394) 64 × 64 |
+| `+0x160` | `UI_EQ_ARMOR` | (672, 468) 64 × 96 |
+| `+0x164` | `UI_EQ_BELT` | (832, 574) 64 × 64 |
+| `+0x168` | `UI_EQ_BOOTS` | (752, 574) 64 × 64 |
+| `+0x170` | `UI_EQ_ARMS` | (672, 574) 64 × 64 |
+| `+0x174` | `UI_EQ_AMULET1` | (864, 462) 32 × 32 |
+| `+0x17C` | `UI_EQ_RING1` | (864, 500) 32 × 32 |
+| `+0x180` | `UI_EQ_RING2` | (864, 536) 32 × 32 |
+| `+0x198` | `UI_EQ_SHOULDERR` | (832, 394) 64 × 64 |
+| `+0x1A0` | `UI_EQ_WINGS` | (752, 468) 96 × 96 |
+
+- Embedded in the equipment: `STATIC` at `+0x1DC`, (656, 388) 256 × 256, of the flags 1, and `DEFAULT_BUTTON` at `+0x258`, (846, 493) 32 × 31, of the flags 5.
+
+The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Inventory3`)" and "4. The equipment window (`cUI_Equipment`)".

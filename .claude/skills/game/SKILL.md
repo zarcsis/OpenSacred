@@ -40,6 +40,7 @@ Always pass `--hidden`, for a one-shot script too, `--mute`, and a `--settings` 
 | `key NAME` (`--hold N`) | press and release a key by its place, held N frames (Alt over a screenshot of the items' labels): `Escape`, `Enter`, `F1`…`F6` (the arts' keys), `F7`, `H`, `F11`, `F12`, `Q`, `Backquote` (the console), `ArrowUp`, …, or keys held together: `Control+V` (the console pastes the system's clipboard; it is the maintainer's: keep what it held and put it back) |
 | `type "TEXT"` | type text, as into the console |
 | `click X Y` (`--button`, `--hold`) | click a pixel of the window: a menu's item, or the ground for the hero to walk there |
+| `exec ui`, `exec "ui press WINDOW CONTROL"` (`--button right`), `exec "ui dump"` | the windows and controls shown, by the names the original's driver's `ui` gives the original's (`UI_MAINMENU`, `UI_CHARACTER`, `UI_WND_TASKBAR`, `UI_WND_INVENTORY`, …), in the original's 1024 × 768 pixels; a click in the middle of a control of that name or second name within that window, as a player clicks it (`ui press UI_MAINMENU UI_LABEL_NEWGAME`, `ui press UI_CHARACTER pedestal0`); every node shown, a JSON line each, in physical pixels (docs/10 §8). Prefer it to `click` on the interface |
 | `move X Y`, `wheel N` | the cursor, the wheel (the zoom) |
 | `screenshot FILE` | the next frame, waiting until the PNG is written; look at it with Read |
 | `logs --after N` | the log's records from number N on |

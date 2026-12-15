@@ -32,6 +32,7 @@ use crate::game::{AppState, FONT};
 use crate::hud::Pointer;
 use crate::lines::Texts;
 use crate::sfx;
+use crate::ui_tree::UiName;
 
 /// The inventory's window and the equipment's on the original's screen (`0x6C5930`,
 /// `0x6B6410`).
@@ -84,6 +85,9 @@ const RIGHT_FROM: f32 = 4.0;
 /// size (**estimate**, by the original's frames of #1251).
 const TAB: u32 = 108;
 const TAB_TEXTS: [&str; 3] = ["1155", "1156", "1157"];
+/// The names of the pages that the tabs of [`TAB_TEXTS`] show, which each tab takes for the tools
+/// (docs/re/inventory.md §2).
+const TAB_PAGES: [&str; 3] = ["UI_TABPAGE_ITEMS", "UI_TABPAGE_SPELLS", "UI_TABPAGE_COMBOS"];
 const TAB_WIDTH: f32 = 128.0;
 const TAB_ROOM: f32 = 12.0;
 const TAB_TOP: f32 = -43.0;
@@ -495,8 +499,16 @@ fn show(
         ))
         .id();
     let window = |rect: Rect| (bar::placed(rect.min, rect.size()), Pickable::IGNORE);
-    let inventory = commands.spawn(window(INVENTORY)).id();
-    let equipment = commands.spawn((window(EQUIPMENT), EquipmentWindow)).id();
+    let inventory = commands
+        .spawn((window(INVENTORY), UiName::new("UI_WND_INVENTORY")))
+        .id();
+    let equipment = commands
+        .spawn((
+            window(EQUIPMENT),
+            EquipmentWindow,
+            UiName::new("UI_WND_EQUIPMENT"),
+        ))
+        .id();
     commands
         .entity(screen)
         .add_children(&[inventory, equipment]);
@@ -519,6 +531,7 @@ fn show(
             Pickable::IGNORE,
             crate::control_glow::Glows,
             SortButton,
+            UiName::aliased("DEFAULT_BUTTON", "sort"),
         ))
         .id();
     commands.entity(inventory).add_child(sort);
@@ -534,9 +547,12 @@ fn show(
         })
         .collect();
     let (tabs, each) = spawn_tabs(&mut commands, (&images, &assets), &font, &labels);
+    commands
+        .entity(tabs)
+        .insert(UiName::new("UI_TABSHEET_INVENTORY"));
     commands.entity(inventory).add_child(tabs);
-    for (index, tab) in (0_u8..).zip(each) {
-        commands.entity(tab).insert(Tab(index));
+    for ((index, tab), page) in (0_u8..).zip(each).zip(TAB_PAGES) {
+        commands.entity(tab).insert((Tab(index), UiName::new(page)));
     }
 }
 

@@ -427,6 +427,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/scripts.rs`: The scripts run in Luau
 - `crates/opensacred-game/src/sectors.rs`: Sector streaming
 - `crates/opensacred-game/src/seed.rs`: The run's seed of the rolls
+- `crates/opensacred-game/src/sent_input.rs`: The player's input sent as if from the system
 - `crates/opensacred-game/src/sera_sights.rs`: The Seraphim's casts' sights
 - `crates/opensacred-game/src/set_icon.rs`: The equipment window's set icon
 - `crates/opensacred-game/src/sets.rs`: The taskbar's five weapon sets
@@ -507,6 +508,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/trap_landings.rs`: The looks of what the Dark Elf's trap balls make where they land
 - `crates/opensacred-game/src/twisters.rs`: The look of the gust 28
 - `crates/opensacred-game/src/ui_layers.rs`: The interface's layers
+- `crates/opensacred-game/src/ui_tree.rs`: The interface's tree for the tools
 - `crates/opensacred-game/src/undead.rs`: The undead that rise again
 - `crates/opensacred-game/src/under_cursor.rs`: What lies under the cursor
 - `crates/opensacred-game/src/underworld_glyphs.rs`: The Underworld's glyphs

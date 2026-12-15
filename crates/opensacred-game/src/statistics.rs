@@ -41,6 +41,7 @@ use crate::inventory::{Shown, screen_point};
 use crate::lines::Texts;
 use crate::pickup::Pack;
 use crate::tooltip::argb;
+use crate::ui_tree::UiName;
 
 /// The window on the original's screen (`0x6A5D70`).
 pub(crate) const WINDOW: Rect = Rect {
@@ -1533,6 +1534,7 @@ fn show(
     let window = commands
         .spawn((
             StatsWindow,
+            UiName::new("UI_WND_STATS_CHAR"),
             crate::cinema::Interface,
             Node {
                 position_type: PositionType::Absolute,
