@@ -454,8 +454,9 @@ fn fly(
             continue;
         }
         if lands {
-            // Its mark of blood on the ground (`0x5B33AB`) and its sound (`0x77B180`).
-            // Not followed (#5007): no mark 779 once the spitter has left its sector (`0x5B33AB`).
+            // Its mark of blood on the ground (`0x5B33AB`) and its sound (`0x77B180`), whatever
+            // became of its spitter (docs/decisions/drawing.md, "A spit's mark laid whatever
+            // became of its spitter").
             let ground = heights.standing(head.x, head.z, *level).unwrap_or(head.y);
             let at = head.with_y(ground);
             let marks = &SPIT_MARKS[usize::from(spit.crab)];
