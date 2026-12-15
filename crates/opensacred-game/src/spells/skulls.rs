@@ -122,17 +122,19 @@ pub fn kiss(
 /// size) that holds no effect keyed by 1033 takes the effects 2 and 1 of its curse and 23 of its
 /// bleeding for 5 s keyed by 1033, and the skull turns to the nearest other one so uncursed within
 /// 1,000, ending without one (`0x5ABD80` at `0x5AF091`); past its life or at a cell that it may
-/// not pass (`Heights::passes`, `0x636D20`) it ends.
+/// not pass (`Heights::passes`, `0x636D20`) it ends, and at once where its target is taken out of
+/// the world, its target's stamp another's (`0x5A7E16`–`0x5A7E29`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
 )]
 pub(super) fn skulls(
-    (mut commands, time, mut dice, heights): (
+    (mut commands, time, mut dice, heights, entities): (
         Commands,
         Res<Time>,
         ResMut<Dice>,
         Res<crate::terrain::Heights>,
+        &bevy::ecs::entity::Entities,
     ),
     mut skulls: Query<(Entity, &mut Skull, &mut Transform)>,
     casters: Query<&Transform, (With<Body>, Without<Skull>)>,
@@ -160,6 +162,15 @@ pub(super) fn skulls(
     // The creatures cursed in this frame, whose effects the commands have not given yet.
     let mut given: Vec<Entity> = Vec::new();
     for (entity, mut skull, mut transform) in &mut skulls {
+        // A target taken out of the world ends it, where one that dies is left for the nearest.
+        if skull
+            .target
+            .is_some_and(|target| !entities.contains(target))
+        {
+            debug!("spells: the skull {entity} ends, its target gone");
+            commands.entity(entity).despawn();
+            continue;
+        }
         skull.left -= dt;
         let here = transform.translation;
         let level = skull.level;

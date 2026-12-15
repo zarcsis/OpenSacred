@@ -2144,3 +2144,151 @@ fn an_aura_of_a_bearer_off_the_timer_strikes_nothing_its_time_running_on() {
     app.update();
     assert_eq!(app.world().resource::<Struck>().0, [hero]);
 }
+
+/// A hostile goblin's components at `at` with the health `current`, as the skulls and the disks
+/// take their targets.
+fn foe(at: Vec3, current: u32) -> impl Bundle {
+    (
+        Transform::from_translation(at),
+        GlobalTransform::from_translation(at),
+        InTheWay {
+            stands: ways::InTheWay {
+                stops: true,
+                hostile: true,
+                creature: true,
+            },
+            level: None,
+        },
+        ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10)),
+        Health {
+            current,
+            most: 50,
+            level: 1,
+        },
+    )
+}
+
+#[test]
+fn a_skull_whose_target_is_taken_out_of_the_world_ends_and_one_whose_target_dies_flies_on() {
+    // docs/re/effects.md, "Shaddar's slaves": the homing flight of the flag `0x10000` ends its
+    // system at once at its target's stamp that differs, and drops a target that dies.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            33,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::spawning::Rng::of(0, 0, 0)))
+        .add_systems(Update, skulls);
+    let her = Vec3::new(500.0, 0.0, 500.0);
+    let caster = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(her),
+            crate::hero::Body::standing(),
+        ))
+        .id();
+    let [gone, stays] = [500.0, 900.0].map(|z| {
+        app.world_mut()
+            .spawn(foe(Vec3::new(2_000.0, 0.0, z), 50))
+            .id()
+    });
+    let dead = app
+        .world_mut()
+        .spawn(foe(Vec3::new(2_000.0, 0.0, 1_300.0), 0))
+        .id();
+    let skull = |app: &mut App, target| {
+        app.world_mut()
+            .spawn((
+                Skull {
+                    caster,
+                    target: Some(target),
+                    direction: Vec3::Y,
+                    curse: 1.0,
+                    bleeds: 1.0,
+                    left: 5.0,
+                    level: None,
+                },
+                Transform::from_translation(her + Vec3::Y * 60.0),
+            ))
+            .id()
+    };
+    let skulls = [gone, stays, dead].map(|target| skull(&mut app, target));
+    app.update();
+    app.world_mut().despawn(gone);
+    app.update();
+    let lives = skulls.map(|skull| app.world().get_entity(skull).is_ok());
+    assert_eq!(lives, [false, true, true]);
+}
+
+#[test]
+fn a_soul_and_a_hell_disk_whose_target_is_taken_out_of_the_world_end_and_a_purgatory_flies_on() {
+    // docs/re/effects.md, "Shaddar's slaves": the homing flight of the flag `0x10000` ends its
+    // system at once at its target's stamp that differs; the purgatory's way to its target (the
+    // flag `0x20`) is not that flight.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            33,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::spawning::Rng::of(0, 0, 0)))
+        .add_message::<fight::Hit>()
+        .add_systems(Update, disk);
+    let her = Vec3::new(500.0, 0.0, 500.0);
+    let caster = app
+        .world_mut()
+        .spawn((
+            GlobalTransform::from_translation(her),
+            crate::hero::Body::standing(),
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        ))
+        .id();
+    let [gone, stays] = [500.0, 900.0].map(|z| {
+        app.world_mut()
+            .spawn(foe(Vec3::new(2_000.0, 0.0, z), 50))
+            .id()
+    });
+    let disk = |app: &mut App, target, flight| {
+        app.world_mut()
+            .spawn((
+                Disk {
+                    caster,
+                    target: Some(target),
+                    last: None,
+                    damages: [1.0; 4],
+                    level: None,
+                    left: 5.0,
+                    cooldown: 0.0,
+                    speed: spells::DISK_SPEED,
+                    reach: spells::DISK_REACH,
+                    all: false,
+                    flight,
+                },
+                Transform::from_translation(her + Vec3::Y * 60.0),
+            ))
+            .id()
+    };
+    let soul = Flight::Soul {
+        heading: Vec3::Y,
+        turn: spells::SOULS_TURN,
+    };
+    let hell = Flight::HellDisk { heading: Vec3::Y };
+    let disks = [
+        (gone, soul),
+        (gone, hell),
+        (gone, Flight::Homes),
+        (stays, soul),
+        (stays, hell),
+    ]
+    .map(|(target, flight)| disk(&mut app, target, flight));
+    app.update();
+    app.world_mut().despawn(gone);
+    app.update();
+    let lives = disks.map(|disk| app.world().get_entity(disk).is_ok());
+    assert_eq!(lives, [false, false, true, true, true]);
+}
