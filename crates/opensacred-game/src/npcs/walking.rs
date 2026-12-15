@@ -268,6 +268,9 @@ impl Walk {
 /// and stands there; one whose first step is blocked stands a second in its idle before its walk
 /// ends (#258). The first step after a placement ([`JustPlaced`]) onto a cell of a building's mass
 /// or a wall, a teleport or the stairs ([`Heights::refuses_placed`]) is refused, and its walk ends.
+/// A walker in a sector outside the 3 × 3 about the hero (`sectors::active`) stands, its walk
+/// ended at once (docs/re/movement.md, "No step in an idle sector"), and one in the 3 × 3 walks
+/// drawn or not (docs/decisions/movement.md, "Creatures walk before they are first drawn").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -284,7 +287,12 @@ pub fn walk(
         Query<&crate::riding::Seat>,
         Query<(), With<crate::trample::Trampling>>,
     ),
-    speed: Res<hero::GameSpeed>,
+    // The game's speed, and where the hero stands, whose 3 × 3 sectors its walkers step in.
+    (speed, bodies, hero): (
+        Res<hero::GameSpeed>,
+        Query<&Transform, With<hero::Body>>,
+        Option<Res<hero::Hero>>,
+    ),
     mut walkers: Query<
         (
             Entity,
@@ -295,10 +303,11 @@ pub fn walk(
             (&Npc, Option<&crate::ai::Mind>, Has<JustPlaced>),
             Has<crate::followers::Follower>,
         ),
-        Without<crate::sectors::OffTimer>,
+        (Without<crate::sectors::OffTimer>, Without<hero::Body>),
     >,
     mut players: Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
 ) {
+    let point = crate::sectors::hero_point(bodies.iter().map(|at| at.translation), hero.as_deref());
     for (entity, mut transform, mut walk, mut layered, mut way, (npc, mind, marked), follows) in
         &mut walkers
     {
@@ -317,6 +326,16 @@ pub fn walk(
         // (`0x4F479E`; docs/re/ai.md, "A held creature", #3622); a flyer's flight, a swoop's
         // among them, goes on (**hypothesis**: the swoop flies not by the moving action).
         if mind.is_some_and(|mind| mind.thinks.held()) && !walk.flies() {
+            continue;
+        }
+        // In an idle sector the objects' update takes its model away, and its moving action stops
+        // a creature without one at once (`0x44BA12`, `0x4F47BB`, `0x4F731F`; docs/re/movement.md,
+        // "No step in an idle sector"); a flyer's flight goes on, as under a hold.
+        if !walk.flies()
+            && point.is_some_and(|point| !crate::sectors::active(point, transform.translation))
+        {
+            commands.entity(entity).remove::<Walk>();
+            stand(npc, &mut players, speed.0);
             continue;
         }
         let mut here = transform.translation;
@@ -555,15 +574,8 @@ pub fn walk(
                 walk.balked = BALKS;
             }
             // A flyer comes down in its flight's clip (`flight`, `stance`).
-            if let Some(clips) = &npc.graph
-                && !flies
-                && let Some((mut player, mut transitions)) =
-                    npc.player.and_then(|p| players.get_mut(p).ok())
-            {
-                transitions
-                    .play(&mut player, clips.idle, BLEND)
-                    .repeat()
-                    .set_speed(speed.0);
+            if !flies {
+                stand(npc, &mut players, speed.0);
             }
             continue;
         }
@@ -575,6 +587,24 @@ pub fn walk(
         // Backwards, it faces away from its way (`0x5958DE`–`0x5958F4`).
         transform.rotation = hero::facing(if walk.backwards { -to } else { to });
         walk.moved = true;
+    }
+}
+
+/// Puts `npc` in its idle clip at the game's speed `speed`, blending over [`BLEND`], as its walk
+/// ends.
+fn stand(
+    npc: &Npc,
+    players: &mut Query<(&mut AnimationPlayer, &mut AnimationTransitions)>,
+    speed: f32,
+) {
+    if let Some(clips) = &npc.graph
+        && let Some((mut player, mut transitions)) =
+            npc.player.and_then(|p| players.get_mut(p).ok())
+    {
+        transitions
+            .play(&mut player, clips.idle, BLEND)
+            .repeat()
+            .set_speed(speed);
     }
 }
 

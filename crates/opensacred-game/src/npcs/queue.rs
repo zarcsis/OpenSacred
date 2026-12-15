@@ -558,18 +558,31 @@ impl crate::doings::Saves for ClipActs {
 /// How near its target, along each axis, a creature stands for its queue's walk to end
 /// (`0x59A885`): less than a cell.
 pub(super) const QUEUED_ARRIVES: f32 = 40.0;
-/// How many times a queue's walk is ordered before it is dropped where its creature has not
-/// moved (`0x59A885`), and how far it counts as having moved.
+/// How many times a queue's walk is ordered standing before the order that tests whether it is
+/// dropped where its creature has not moved (`0x59A885`), and how far it counts as having moved.
 pub(super) const QUEUED_ORDERS: u8 = 5;
 pub(super) const QUEUED_MOVED: f32 = 1.0;
+
+/// Counts an order of a queue's walk given standing at `here`, the place noted at its count's
+/// start `noted` (`0x59A9A3`–`0x59A9EA`): the order that takes the count past
+/// [`QUEUED_ORDERS`] is given all the same, and then answers whether the walk is dropped, its
+/// creature within [`QUEUED_MOVED`] of the place noted, else counts anew.
+pub(super) fn counted(orders: &mut u8, noted: Vec3, here: Vec3) -> bool {
+    *orders = orders.saturating_add(1);
+    let past = *orders > QUEUED_ORDERS;
+    if past {
+        *orders = 0;
+    }
+    past && (here - noted).xz().length() < QUEUED_MOVED
+}
 
 /// Takes the first step of each creature's [`ScriptQueue`] at each tick of the world
 /// (`0x5375C0` calling `0x59A840`): a walk runs to its target, waiting while the creature fights
 /// or moves, and ends once it stands within 40 of the target along each axis on the walk's
-/// level, or once it was ordered more than five times without the creature moving; a teleport
-/// puts the creature there at once; the other steps as [`Queued`] tells each. An entry done with
-/// more waiting leaves the creature's fight, unless it casts (`0x59F34A`, the AI's state 0 but
-/// in the states 6 and 11; #1874). The queue goes once empty.
+/// level, or at its sixth order standing where the first of them found it ([`counted`]); a
+/// teleport puts the creature there at once; the other steps as [`Queued`] tells each. An entry
+/// done with more waiting leaves the creature's fight, unless it casts (`0x59F34A`, the AI's state
+/// 0 but in the states 6 and 11; #1874). The queue goes once empty.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -659,12 +672,7 @@ pub(super) fn take_steps(
                     let arrived = (to.x - here.x).abs() < QUEUED_ARRIVES
                         && (to.z - here.z).abs() < QUEUED_ARRIVES
                         && onto == level;
-                    let dropped =
-                        *orders > QUEUED_ORDERS && (here - *noted).xz().length() < QUEUED_MOVED;
-                    if *orders > QUEUED_ORDERS {
-                        *orders = 0;
-                    }
-                    if !arrived && !dropped {
+                    arrived || {
                         // At a run where its count is 0, else at a walk (`+0x1F8`, `0x59A8D9`).
                         let walk = if *orders == 0 {
                             *noted = here;
@@ -672,10 +680,9 @@ pub(super) fn take_steps(
                         } else {
                             Walk::to(*to, level, mind.map_or(0.0, |mind| mind.speed))
                         };
-                        *orders += 1;
                         commands.entity(entity).insert(walk.onto(onto).idle());
+                        counted(orders, *noted, here)
                     }
-                    arrived || dropped
                 }
             }
             Some(&mut Queued::Put { to, level }) => {
@@ -1049,11 +1056,11 @@ pub(super) fn partikel_turn(
 /// in `annehmen2003`'s run, #1280): a walk orders the hero to its target at a run, the player's
 /// gait set to it (`+0x1F8` 2, seen kept after), steers it while it goes (its course found again
 /// from where it stands at each tick, [`hero::Body::steer`]), and ends once it stands
-/// within 40 of the target along each axis on the walk's level, or once it was ordered more than
-/// five times without the hero moving; a teleport puts it there as the scripts' `Teleport` puts a
-/// player; a `PlaySound`'s sound, a `Partikel`'s effect and an `ActObj`'s door are done at their
-/// turns as a creature's ([`take_steps`]). The Sacred campaign queues no other step for the hero.
-/// The queue goes once empty.
+/// within 40 of the target along each axis on the walk's level, or at its sixth order standing
+/// where the first of them found it ([`counted`]); a teleport puts it there as the scripts'
+/// `Teleport` puts a player; a `PlaySound`'s sound, a `Partikel`'s effect and an `ActObj`'s door
+/// are done at their turns as a creature's ([`take_steps`]). The Sacred campaign queues no other
+/// step for the hero. The queue goes once empty.
 pub(super) fn take_hero_steps(
     mut commands: Commands,
     (tick, mut plays, mut states): (
@@ -1089,22 +1096,16 @@ pub(super) fn take_hero_steps(
                 let arrived = (to.x - here.x).abs() < QUEUED_ARRIVES
                     && (to.z - here.z).abs() < QUEUED_ARRIVES
                     && onto == level;
-                let dropped =
-                    *orders > QUEUED_ORDERS && (here - *noted).xz().length() < QUEUED_MOVED;
-                if *orders > QUEUED_ORDERS {
-                    *orders = 0;
-                }
-                if !arrived && !dropped {
+                arrived || {
                     if *orders == 0 {
                         *noted = here;
                     }
-                    *orders += 1;
                     if let Some(mut hero) = hero {
                         hero.gait = hero::Gait::Run;
                     }
                     body.send_onto(*to, onto);
+                    counted(orders, *noted, here)
                 }
-                arrived || dropped
             }
         }
         Some(&mut Queued::Land { to, arrival }) => {

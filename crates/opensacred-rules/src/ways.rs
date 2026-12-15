@@ -15,8 +15,9 @@ use std::hash::Hash;
 
 use crate::Cell;
 
-/// The side of the window the search covers, in cells, around the start's cell.
-const WINDOW: i32 = 64;
+/// The side of the window the search covers, in cells, around the start's cell (`0x421B90`): from
+/// half of it before the start's cell to one less after it along each axis.
+pub const WINDOW: i32 = 64;
 /// The steps to a neighbour: the four sides, then the four corners.
 pub const STEPS: [(i32, i32); 8] = [
     (1, 0),
