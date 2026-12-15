@@ -853,8 +853,12 @@ fn fly(
             .map(|(target, ..)| target)
             .collect::<Vec<Entity>>()
         };
+        // Not followed (#5272): the whirlwind and the emperor fly on and strike past their time
+        // while their last particles live, the ice splinters one update more.
         let timed = bolt.flown >= course.life;
         // A bubble that an arrow comes on bursts where it is, striking about it at its factor.
+        // Not followed (#5273): a bubble burst, or stopped by a cell, stands and strikes every
+        // 0.5 s while its glows live or it shrinks.
         if popped.contains(&entity) {
             debug!("bolts: {entity} of {} bursts", bolt.shooter);
             if let Some((reach, factor)) = course.bursts {
@@ -1002,6 +1006,7 @@ fn fly(
                 });
             }
             match course.strikes {
+                // Not followed (#5271): the BFG strikes once a second through its flight.
                 Strikes::FirstContact => bolt.spent = true,
                 Strikes::Passing => bolt.cooldown = course.beat,
                 Strikes::Nothing => {}
