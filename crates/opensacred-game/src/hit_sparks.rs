@@ -349,9 +349,12 @@ mod tests {
         for target in [alive, dead] {
             app.world_mut().write_message(Struck {
                 target,
+                attacker: None,
                 damage: 30,
+                health: 0,
                 most: 50,
                 shooter: None,
+                through: None,
             });
         }
         app.update();
@@ -379,9 +382,12 @@ mod tests {
             });
             app.world_mut().write_message(Struck {
                 target: on,
+                attacker: None,
                 damage: 60,
+                health: 0,
                 most: 50,
                 shooter: None,
+                through: None,
             });
         }
         app.update();
