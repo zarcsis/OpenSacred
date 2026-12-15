@@ -2093,6 +2093,83 @@ fn a_save_keeps_the_creatures_of_the_sectors_in_the_world_as_they_would_go() {
 }
 
 #[test]
+fn a_kept_creature_that_goes_leaves_its_queue_and_its_mark_to_rise_which_a_save_keeps() {
+    let mut world = bevy::ecs::world::World::new();
+    let mut npcs = bare_npcs();
+    let named = |name: &str| Placement {
+        name: Some(name.to_owned()),
+        ..Placement::default()
+    };
+    npcs.placements = vec![named("bauer"), named("knecht"), Placement::default()];
+    world.insert_resource(npcs);
+    world.add_observer(keep);
+    // Quest 57's way: a walk's wait, then the function its queue calls after it.
+    let steps = vec![
+        Queued::Wait {
+            other: None,
+            until: Until::Time(3.0),
+        },
+        Queued::Call("tuerauf57".into()),
+    ];
+    let creature = |world: &mut bevy::ecs::world::World, source, current| {
+        world
+            .spawn((
+                Placed { at: (0, 0), source },
+                Transform::from_xyz(400.0, 0.0, 400.0),
+                crowd::InTheWay {
+                    stands: ways::InTheWay {
+                        stops: true,
+                        hostile: false,
+                        creature: true,
+                    },
+                    level: None,
+                },
+                fight::Health {
+                    current,
+                    most: 72,
+                    level: 3,
+                },
+                ScriptQueue(steps.clone().into()),
+                RisesAgain,
+            ))
+            .id()
+    };
+    let farmer = creature(&mut world, Source::Kept(0), 40);
+    let killed = creature(&mut world, Source::Kept(1), 0);
+    let filled = creature(&mut world, Source::Filled(Box::default()), 40);
+    for entity in [farmer, killed, filled] {
+        world.despawn(entity);
+    }
+    // The farmer comes back where it stood with its queue's steps, the wait's 3 s left, and its
+    // mark to rise; the killed one and the fill's leave none.
+    let npcs = world.resource::<Npcs>();
+    assert!(matches!(npcs.kept.again(0), Again::AtStood(_)));
+    assert_eq!(npcs.queues.get(&0), Some(&SavedQueue(steps.clone())));
+    assert!(npcs.placements[0].rises);
+    assert_eq!(npcs.kept.again(1), Again::Not);
+    assert_eq!(npcs.queues.len(), 1);
+    // A save keeps the queue of the farmer away, and a load gives it back to take up.
+    let saved = creatures(&mut world).unwrap();
+    assert_eq!(saved.queues, vec![(0, SavedQueue(steps.clone()))]);
+    let text = crate::saves::text_of(&saved).unwrap();
+    let loaded: Creatures = ron::from_str(&text).unwrap();
+    assert_eq!(loaded.queues, vec![(0, SavedQueue(steps))]);
+    // A `DelNPC` of the farmer away removes it for good, and its queue with it.
+    let removal = Record {
+        kind: DEL_NPC,
+        body: Body::Operands(vec![Operand {
+            tag: 0x01,
+            value: Value::Str("bauer".into()),
+        }]),
+    };
+    let mut npcs = world.resource_mut::<Npcs>();
+    npcs.regroup(&[removal], &[]);
+    assert_eq!(npcs.kept.again(0), Again::Not);
+    assert!(npcs.queues.is_empty());
+    assert!(creatures(&mut world).unwrap().queues.is_empty());
+}
+
+#[test]
 fn a_save_keeps_a_creature_emerging_to_emerge_again() {
     // Quest 74's big demon saved in its clip of the slot 154 comes back emerging, to turn
     // hostile as the clip ends (#3075); one turned keeps the mark no more.
