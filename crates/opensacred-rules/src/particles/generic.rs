@@ -158,33 +158,40 @@ pub fn dark_smoke(points: &[[f32; 3]], dice: &mut impl Dice) -> Burst {
     }
 }
 
-/// The variants of the generic system by their numbers (`0x796E10`'s cases): the sparks at a
-/// figure or about a place ([`generic_sparks`]), the small sparks that fall ([`falling_sparks`]),
-/// the poison's glows ([`poison_glows`]), the two death flames ([`death_flames`]) and the dark
-/// smoke ([`dark_smoke`]).
+/// The generic system's variant of the sparks at a figure or about a place
+/// ([`generic_sparks`], [`place_points`]; `0x796E10`'s case 0).
 pub const FLASH: u8 = 0;
+/// The variant of the small sparks that fall ([`falling_sparks`]; `0x796E10`'s case 5).
 pub const FALLING: u8 = 5;
+/// The variant of the poison's glows ([`poison_glows`]; `0x796E10`'s case 6).
 pub const POISON_GLOW: u8 = 6;
+/// The variant of the death flames ([`death_flames`]; `0x796E10`'s case 7).
 pub const FLAMES: u8 = 7;
+/// The variant of the pale death flames ([`death_flames`]; `0x796E10`'s case 8).
 pub const PALE_FLAMES: u8 = 8;
+/// The variant of the dark smoke ([`dark_smoke`]; `0x796E10`'s case 9).
 pub const DARK_SMOKE: u8 = 9;
-/// The most sparks of the variant 5 at a creature's figure (`0x796E10`'s case 5).
+/// The most sparks of the variant [`FALLING`] at a creature's figure (`0x796E10`'s case 5).
 pub const FALLING_SPARKS: usize = 250;
-/// The sparks of the variants 0 and 5 about a place with no creature (`+0x2524`).
+/// The sparks of the variant [`FLASH`] about a place with no creature (`+0x2524`).
 pub const FLASH_AT_PLACE: usize = 150;
+/// The sparks of the variant [`FALLING`] about a place with no creature (`+0x2524`).
 pub const FALLING_AT_PLACE: usize = 75;
-/// How high over a place with no creature the variants 0 and 5 bear their sparks, and their
-/// spread along each axis (`+0x2500` … `+0x2514`).
+/// How high over a place with no creature the variants [`FLASH`] and [`FALLING`] bear their
+/// sparks (`+0x2500` … `+0x2514`).
 const PLACE_HEIGHT: f32 = 30.0;
+/// The spread of those sparks along each axis about their height (`+0x2500` … `+0x2514`).
 const PLACE_SPREAD: f32 = 10.0;
-/// The variant 5's sparks' size, and its fall a second (gone in 2 s), and their buoyancy's
-/// growth a second.
+/// The size the variant [`FALLING`]'s sparks are born at.
 const FALLING_SIZE: f32 = 3.0;
+/// The change of the variant [`FALLING`]'s sparks' size a second, which ends them.
 const FALLING_SHRINKS: f32 = -1.5;
+/// The growth of the variant [`FALLING`]'s sparks' buoyancy a second.
 const FALLING_GROWS: f32 = 30.0;
 
-/// `count` points about a place with no creature, where the variants 0 and 5 bear their sparks
-/// (`0x796E10`'s cases 0 and 5): 30 over it within ± 10 along each axis.
+/// `count` points about a place with no creature, where the variants [`FLASH`] and [`FALLING`]
+/// bear their sparks (`0x796E10`'s cases 0 and 5): `PLACE_HEIGHT` over it within
+/// `PLACE_SPREAD` along each axis.
 pub fn place_points(count: usize, dice: &mut impl Dice) -> Vec<[f32; 3]> {
     let about = spread([0.0, 0.0, PLACE_HEIGHT], [PLACE_SPREAD; 3]);
     (0..count).map(|_| spread_3(about, dice)).collect()
