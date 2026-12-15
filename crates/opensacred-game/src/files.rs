@@ -7,18 +7,22 @@
 //! Both readers go through the layers: Bevy's asset server through [`AssetFiles`], the default
 //! asset source, and the game's own reads of tables, sectors and atlases through [`read`],
 //! [`read_to_string`], [`open`], [`exists`] and [`read_dir`], which fall back on the file system
-//! for a path outside the assets or before [`init`].
+//! for a path outside the assets or before [`init`]. [`loads`] counts the asset server's loads.
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::{Component, Path, PathBuf};
+use std::pin::Pin;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 
 use bevy::asset::io::{
-    AssetReader, AssetReaderError, PathStream, Reader, VecReader, file::FileAssetReader,
+    AssetReader, AssetReaderError, PathStream, Reader, ReaderNotSeekableError, STACK_FUTURE_SIZE,
+    SeekableReader, StackFuture, VecReader, file::FileAssetReader,
 };
-use bevy::tasks::futures_lite::stream;
+use bevy::tasks::futures_lite::{AsyncRead, stream};
 use opensacred_data::archive::{self, Archive, OVERLAYS};
 
 /// The archives' name of the path `relative` to the assets: its parts between `/`, `.` and `..`
@@ -280,12 +284,66 @@ fn archived(path: &Path) -> Option<Vec<u8>> {
     layers()?.archived(&name_of(path)?)?.ok()
 }
 
+/// The asset server's loads under way: each from the reader that [`AssetFiles`] gives it to that
+/// reader's drop, as the load ends.
+static LOADS: AtomicUsize = AtomicUsize::new(0);
+/// The asset server's loads ended since the process started.
+static ENDED: AtomicU64 = AtomicU64::new(0);
+
+/// The asset server's loads under way, and those ended since the process started, which the
+/// fixed step waits for (`fixed_step`).
+pub fn loads() -> (usize, u64) {
+    (LOADS.load(Ordering::Acquire), ENDED.load(Ordering::Acquire))
+}
+
+/// A reader of [`AssetFiles`], counted in [`loads`] while it lives.
+struct Counted<'a>(Box<dyn Reader + 'a>);
+
+impl<'a> Counted<'a> {
+    /// `reader` counted as a load under way.
+    fn boxed(reader: Box<dyn Reader + 'a>) -> Box<dyn Reader + 'a> {
+        LOADS.fetch_add(1, Ordering::AcqRel);
+        Box::new(Self(reader))
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        // Ended first, so that no load is seen neither under way nor ended.
+        ENDED.fetch_add(1, Ordering::AcqRel);
+        LOADS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl AsyncRead for Counted<'_> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().0).poll_read(cx, buf)
+    }
+}
+
+impl Reader for Counted<'_> {
+    fn read_to_end<'b>(
+        &'b mut self,
+        buf: &'b mut Vec<u8>,
+    ) -> StackFuture<'b, io::Result<usize>, STACK_FUTURE_SIZE> {
+        self.0.read_to_end(buf)
+    }
+
+    fn seekable(&mut self) -> Result<&mut dyn SeekableReader, ReaderNotSeekableError> {
+        self.0.seekable()
+    }
+}
+
 impl AssetReader for AssetFiles {
     async fn read<'a>(&'a self, path: &'a Path) -> Result<Box<dyn Reader + 'a>, AssetReaderError> {
         match self.loose.read(path).await {
-            Ok(reader) => Ok(Box::new(reader)),
+            Ok(reader) => Ok(Counted::boxed(Box::new(reader))),
             Err(AssetReaderError::NotFound(missing)) => match archived(path) {
-                Some(data) => Ok(Box::new(VecReader::new(data))),
+                Some(data) => Ok(Counted::boxed(Box::new(VecReader::new(data)))),
                 None => Err(AssetReaderError::NotFound(missing)),
             },
             Err(e) => Err(e),

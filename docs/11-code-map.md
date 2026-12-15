@@ -228,6 +228,7 @@ A file's line is changed by changing its header.
 - `crates/opensacred-game/src/files.rs`: The game's files
 - `crates/opensacred-game/src/fire_skins.rs`: The look of the fire skin and of the fire spiral's flames
 - `crates/opensacred-game/src/first_start.rs`: The packaged game's first start
+- `crates/opensacred-game/src/fixed_step.rs`: The fixed step of the game's time
 - `crates/opensacred-game/src/flash.wesl`: The flash over a newly taught art on the spells page
 - `crates/opensacred-game/src/fliers.rs`: The crows and the bats over the camera
 - `crates/opensacred-game/src/flight.rs`: The flyers aloft

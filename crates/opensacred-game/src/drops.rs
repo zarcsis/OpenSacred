@@ -31,6 +31,7 @@ use opensacred_rules::drops::{
 };
 use opensacred_rules::spawning::Rng;
 
+use crate::fixed_step::HoldsSteps;
 use crate::frame::{Playing, Step, Unpaused};
 use crate::game::{AppState, Data};
 use crate::hero::Body;
@@ -2152,6 +2153,7 @@ impl Plugin for DropsPlugin {
             .add_observer(dies)
             .add_systems(Startup, begin)
             .add_systems(Update, read)
+            .hold_steps("the drops' tables reading", resource_exists::<Reading>)
             .add_systems(
                 Update,
                 lay_again

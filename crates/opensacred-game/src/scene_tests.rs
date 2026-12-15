@@ -3,7 +3,8 @@
 //! of water, a sector with a hill, a pond, lighter and darker corners and a few sprite objects,
 //! one of them an underlay, with their sprites' images. It is rendered without a window into an
 //! image, through the game's
-//! own terrain, liquid, sprite and camera code, and compared with the reference
+//! own terrain, liquid, sprite and camera code, under the fixed step (`fixed_step`), twice: the two
+//! frames must be the same to the byte, and match the reference
 //! `tests/screenshots/scene.png` within a tolerance that absorbs the differences between GPUs. No
 //! game files are needed, but a GPU adapter is (CI uses Mesa's software Vulkan, lavapipe), so the
 //! test is ignored by default. `UPDATE_SCREENSHOTS=1` rewrites the reference; a failing run leaves
@@ -25,9 +26,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
-use bevy::render::RenderApp;
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_resource::{PipelineCache, TextureFormat};
+use bevy::render::render_resource::TextureFormat;
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
@@ -36,15 +36,20 @@ use opensacred_data::world::{
     Cell, DIAMONDS, SIDE, Sector, SectorEntry, Sprite, Sprites, StaticObject, World, sprite_image,
 };
 
+use crate::fixed_step::{self, HoldsSteps, Steps};
 use crate::parallel::Spread;
-use crate::{blended, iso, liquids, shaders, srgb, statics, terrain};
+use crate::{blended, drawn, iso, liquids, shaders, srgb, statics, terrain};
 
 const WIDTH: u32 = 640;
 const HEIGHT: u32 = 480;
 /// The sector's place on the grid.
 const AT: (u32, u32) = (10, 12);
-/// Frames in a row with every texture loaded and no pipeline compiling before the capture.
-const SETTLED_FRAMES: u32 = 20;
+/// The step of the scene's time (`fixed_step`), so that its water stands at the same frame in
+/// every run.
+const STEP: Duration = Duration::from_millis(16);
+/// The step whose frame is captured: the steps run once every texture is loaded and no pipeline
+/// compiles, as the fixed step holds them until then.
+const CAPTURE_STEP: u64 = 20;
 const TIMEOUT: Duration = Duration::from_secs(600);
 /// The comparison: blocks of 4 × 4 pixels, averaged; a block differs when a channel differs by
 /// more than `BLOCK_TOLERANCE`; at most `DIFFERENT_BLOCKS` of them may.
@@ -385,32 +390,24 @@ fn spawn_scene(
     ));
 }
 
-/// Whether every material's texture is loaded and the render world compiles no pipeline.
-fn settled(app: &App) -> bool {
-    let world = app.world();
-    let images = world.resource::<Assets<Image>>();
-    let loaded = world
-        .resource::<Assets<blended::Sorted>>()
-        .iter()
-        .all(|(_, m)| {
-            m.base
-                .base_color_texture
-                .as_ref()
-                .is_none_or(|t| images.contains(t))
-        })
-        && world
-            .resource::<Assets<statics::SpriteMaterial>>()
-            .iter()
-            .all(|(_, m)| images.contains(&m.atlas));
-    let compiling = app
-        .get_sub_app(RenderApp)
-        .and_then(|render| render.world().get_resource::<PipelineCache>())
-        .is_none_or(|cache| cache.waiting_pipelines().next().is_some());
-    loaded && !compiling
+/// Whether a material's texture is not loaded yet, which holds the steps.
+fn unloaded(
+    images: Res<Assets<Image>>,
+    sorted: Res<Assets<blended::Sorted>>,
+    sprites: Res<Assets<statics::SpriteMaterial>>,
+) -> bool {
+    let loaded = sorted.iter().all(|(_, m)| {
+        m.base
+            .base_color_texture
+            .as_ref()
+            .is_none_or(|t| images.contains(t))
+    }) && sprites.iter().all(|(_, m)| images.contains(&m.atlas));
+    !loaded
 }
 
-/// Renders the scene of `dir` and returns its pixels, once it has settled. One capture: on
-/// Windows' software adapter (WARP) a second one never arrives.
+/// Renders the scene of `dir` under the fixed step and returns its pixels at [`CAPTURE_STEP`]: the
+/// steps stand while a texture loads or a pipeline compiles (`drawn`). One capture: on Windows'
+/// software adapter (WARP) a second one never arrives.
 fn render(dir: &Path) -> Vec<u8> {
     let (world, sector, sprites) = write_world(dir);
     let ground = terrain::build(
@@ -450,7 +447,11 @@ fn render(dir: &Path) -> Vec<u8> {
         srgb::SrgbPlugin,
         statics::StaticsPlugin,
         terrain::GroundPlugin,
-    ));
+        fixed_step::FixedStepPlugin,
+        drawn::DrawnPlugin,
+    ))
+    .insert_resource(fixed_step::Fixed(STEP))
+    .hold_steps("the scene's textures loading", unloaded);
     let mut target = Image::new_target_texture(WIDTH, HEIGHT, TextureFormat::Rgba8UnormSrgb, None);
     target.asset_usage = RenderAssetUsages::RENDER_WORLD;
     let target = app.world_mut().resource_mut::<Assets<Image>>().add(target);
@@ -469,21 +470,18 @@ fn render(dir: &Path) -> Vec<u8> {
 
     let start = Instant::now();
     let captured: Arc<Mutex<Option<Vec<u8>>>> = Arc::default();
-    let mut settled_frames = 0;
     let mut waiting = false;
     // What the loop saw, for the message if it times out.
-    let (mut frames, mut most_settled) = (0u32, 0u32);
+    let mut frames = 0u32;
     loop {
+        let steps = app.world().resource::<Steps>().ran();
         assert!(
             start.elapsed() < TIMEOUT,
-            "no frame in {TIMEOUT:?}: {frames} frames, at most {most_settled} settled in a row, \
-             capture requested: {waiting}"
+            "no frame in {TIMEOUT:?}: {frames} frames, {steps} steps, capture requested: {waiting}"
         );
         app.update();
         frames += 1;
-        settled_frames = if settled(&app) { settled_frames + 1 } else { 0 };
-        most_settled = most_settled.max(settled_frames);
-        if settled_frames < SETTLED_FRAMES {
+        if app.world().resource::<Steps>().ran() < CAPTURE_STEP {
             std::thread::sleep(Duration::from_millis(5));
             continue;
         }
@@ -542,6 +540,20 @@ fn the_scene_matches_its_screenshot() {
     let pixels = render(&dir);
     fs::remove_dir_all(&dir).unwrap();
     assert_eq!(pixels.len(), (WIDTH * HEIGHT * 4) as usize);
+    // Rendered again from a scene written again, under the fixed step: the same frame (#5320).
+    let again = render(&dir);
+    fs::remove_dir_all(&dir).unwrap();
+    if again != pixels {
+        let first = reference().with_file_name("scene.first.actual.png");
+        let second = reference().with_file_name("scene.second.actual.png");
+        write_png(&first, WIDTH, HEIGHT, &pixels);
+        write_png(&second, WIDTH, HEIGHT, &again);
+        panic!(
+            "two renders under the fixed step differ: {} and {}",
+            first.display(),
+            second.display()
+        );
+    }
     let reference = reference();
     if std::env::var_os("UPDATE_SCREENSHOTS").is_some() {
         fs::create_dir_all(reference.parent().unwrap()).unwrap();

@@ -19,6 +19,7 @@ use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task, block_on};
 use opensacred_data::world::{SIDE, Sector, Sprites, World};
 
+use crate::fixed_step::HoldsSteps;
 use crate::frame::Step;
 use crate::game::AppState;
 use crate::hero::{Body, Hero};
@@ -965,7 +966,10 @@ impl Plugin for SectorsPlugin {
                 .in_set(Step::Sectors),
         )
         .add_systems(OnExit(AppState::InGame), leave)
-        .add_observer(forget);
+        .add_observer(forget)
+        .hold_steps("sectors building", |streamer: Option<Res<Streamer>>| {
+            streamer.is_some_and(|streamer| streamer.building() > 0)
+        });
     }
 }
 
