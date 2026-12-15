@@ -311,8 +311,12 @@ pub(crate) struct Stand {
 pub(crate) struct Pops(pub(crate) Entity);
 
 /// A bolt in flight: its course, its shooter, its direction on the ground, the level it flies on,
-/// its damages, how long until it leaves and how long it has flown.
+/// its damages, how long until it leaves and how long it has flown. It ends as its place lies
+/// outside the 3 × 3 about the hero, its sector's leave or its flight's own, as the original's
+/// bolt, of no persistent type and following nothing, is destroyed by the exit or the next tick
+/// (`sectors::EndsIdle`; docs/re/effects.md, "The set-up: one system per type").
 #[derive(Component)]
+#[require(crate::sectors::EndsIdle)]
 struct Flying {
     course: Course,
     shooter: Entity,
@@ -1585,6 +1589,30 @@ mod tests {
             let mut world = flown_once(ground, Course::emperor(), 0.0);
             let flying = world.query::<&Flying>().iter(&world).count();
             assert_eq!(flying == 0, ends, "the ground {ground:#x}");
+        }
+    }
+
+    #[test]
+    fn a_bolt_ends_as_its_place_lies_outside_the_3_x_3_about_the_hero() {
+        // docs/re/effects.md, "The set-up: one system per type": a bolt, of no persistent type
+        // and following nothing, is destroyed by its sector's exit or the next tick there.
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = flown_once(0x40, Course::emperor(), 0.0);
+        let mut bolts = world.query_filtered::<Entity, With<Flying>>();
+        let bolt = bolts.single(&world).expect("one bolt");
+        assert!(world.get::<crate::sectors::EndsIdle>(bolt).is_some());
+        // Its shooter, the hero, a sector away, it flies on; two sectors away, it ends.
+        let size = crate::iso::CELL * opensacred_data::world::SIDE as f32;
+        let hero = world
+            .query_filtered::<Entity, With<Body>>()
+            .single(&world)
+            .expect("the hero");
+        for (x, stands) in [(1.5, true), (2.5, false)] {
+            world
+                .entity_mut(hero)
+                .insert(Transform::from_xyz(x * size, 0.0, 0.5 * size));
+            world.run_system_once(crate::sectors::end_idle).unwrap();
+            assert_eq!(world.get_entity(bolt).is_ok(), stands, "{x}");
         }
     }
 
