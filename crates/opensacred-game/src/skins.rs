@@ -7,7 +7,8 @@
 //! stone"); a vision's look, worn for good (`opensacred_rules::spells::VISIONS`, `npcs::Vision`);
 //! and the glow 13 in which a creature of `CreateNPC`'s `0x8D` emerges ("The emerging glow").
 //! The items that it wears, holds or carries on its back take the skin with it (`0x44B87C`;
-//! "The light strikes", "The overlay on what a creature holds").
+//! "The light strikes", "The overlay on what a creature holds"), but in one of the Daemon's forms,
+//! where they take the form's vision's look ([`form_items`]).
 
 use std::collections::HashMap;
 
@@ -18,9 +19,10 @@ use bevy::mesh::MeshTag;
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::prelude::*;
 use opensacred_rules::spells::{
-    CROSS_SKIN_SCALE, CROSS_SKIN_TEXTURE, EMERGING_FALLS, EMERGING_RISES, GLOW_SKIN_SCROLL,
-    GLOW_SKIN_TEXTURE, LAVA_SKIN_TEXTURE, SKIN_BLINK, SPEED_SKIN_TEXTURE, STONED_TEXTURE,
-    WATER_SKIN_TEXTURE, cross_skin_grey, emerging_glow, lava_skin_grey, skin_shows, vision_grey,
+    CROSS_SKIN_SCALE, CROSS_SKIN_TEXTURE, EMERGING_FALLS, EMERGING_RISES, FORM_ITEM_LOOKS,
+    GLOW_SKIN_SCROLL, GLOW_SKIN_TEXTURE, LAVA_SKIN_TEXTURE, SKIN_BLINK, SPEED_SKIN_TEXTURE,
+    STONED_TEXTURE, WATER_SKIN_TEXTURE, cross_skin_grey, emerging_glow, lava_skin_grey, skin_shows,
+    vision_grey,
 };
 
 use crate::blended::Layer;
@@ -412,6 +414,76 @@ fn hidden_by_set(
     }
 }
 
+/// Holds on each item fastened to a bearer in one of the Daemon's forms the vision's look in the
+/// form's texture ([`FORM_ITEM_LOOKS`]), as the item's draw takes the state 15 from its holder's
+/// answer in place of the holder's own state (`0x44B87C`, `0x44AEC9`; docs/re/effects.md, "The
+/// overlay on what a creature holds"), and takes it off as the form ends. The bearer's own skin is
+/// dressed again, without the item while it wears the look ([`dress`]) and with it once plain.
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+fn form_items(
+    mut commands: Commands,
+    bearers: Query<(Entity, &crate::effects::Effects)>,
+    (children, parents): (Query<&Children>, Query<&ChildOf>),
+    mut items: Query<(Entity, Option<&mut Skin>), crate::npcs::Carried>,
+    mut skins: Query<
+        &mut Skin,
+        (
+            Without<crate::npcs::Wielded>,
+            Without<crate::npcs::Shouldered>,
+            Without<crate::npcs::WornBy>,
+        ),
+    >,
+) {
+    let mut looks: HashMap<Entity, &'static str> = HashMap::new();
+    for (bearer, effects) in &bearers {
+        let Some(&(_, look)) = FORM_ITEM_LOOKS
+            .iter()
+            .find(|(art, _)| effects.holds_any(&[*art]))
+        else {
+            continue;
+        };
+        for item in children.iter_descendants(bearer) {
+            if items.contains(item) {
+                looks.insert(item, look);
+            }
+        }
+    }
+    let mut changed = Vec::new();
+    for (item, skin) in &mut items {
+        let wanted = looks.get(&item).copied();
+        let worn = skin.as_deref().and_then(|skin| match skin.overlay {
+            Overlay::Vision(look) if skin.held => Some(look),
+            _ => None,
+        });
+        if wanted == worn {
+            continue;
+        }
+        if let Some(mut skin) = skin {
+            skin.undress(&mut commands);
+            commands.entity(item).remove::<Skin>();
+        }
+        if let Some(look) = wanted {
+            debug!("skins: {item} takes its bearer's form's look {look}");
+            commands.entity(item).insert(Skin {
+                held: true,
+                ..Skin::new(Overlay::Vision(look), f32::INFINITY)
+            });
+        }
+        changed.push(item);
+    }
+    for item in changed {
+        for holder in parents.iter_ancestors(item) {
+            if let Ok(mut skin) = skins.get_mut(holder) {
+                skin.undress(&mut commands);
+                skin.dressed = false;
+            }
+        }
+    }
+}
+
 /// Gives each asking bearer its skin, or its skin its new seconds, as the event `0x109` sets the
 /// state and its timer anew: a skin of another overlay in place of the one it wore; a split's look
 /// only to a bearer of none, as a blow's handler sets its state only where the state is 0
@@ -465,7 +537,8 @@ fn texture(data: Option<&Data>, server: &AssetServer, overlay: Overlay) -> Optio
 }
 
 /// Dresses each bearer's model in its skin once its meshes are converted (`models`): its own
-/// meshes and those of every item it wears, holds or carries on its back. The lava, the speed,
+/// meshes and those of every item it wears, holds or carries on its back, but an item that wears a
+/// skin of its own ([`form_items`]). The lava, the speed,
 /// the crosses and the glow draw a copy of each, the same mesh skinned to the same joints, tagged
 /// with the same slot, added in the objects' layer of the blended things; the stone gives each its
 /// material with the stone's texture, lit, a material of the stone for each material the model
@@ -478,8 +551,9 @@ fn texture(data: Option<&Data>, server: &AssetServer, overlay: Overlay) -> Optio
 fn dress(
     mut commands: Commands,
     mut skins: Query<(Entity, &mut Skin)>,
-    (children, meshes, looks): (
+    (children, skinned, meshes, looks): (
         Query<&Children>,
+        Query<(), With<Skin>>,
         Query<ModelMesh>,
         Query<
             (
@@ -504,7 +578,13 @@ fn dress(
             if meshes.contains(entity) {
                 own.push(entity);
             }
-            stack.extend(children.get(entity).into_iter().flatten());
+            stack.extend(
+                children
+                    .get(entity)
+                    .into_iter()
+                    .flatten()
+                    .filter(|&&child| !skinned.contains(child)),
+            );
         }
         if own.is_empty() {
             continue;
@@ -756,7 +836,7 @@ impl Plugin for SkinsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (hidden_by_set, bloodlines, ask, dress, run)
+            (hidden_by_set, bloodlines, ask, form_items, dress, run)
                 .chain()
                 .in_set(Playing)
                 .in_set(Unpaused),
@@ -767,6 +847,60 @@ impl Plugin for SkinsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_items_fastened_to_a_bearer_in_a_daemons_form_take_its_look_and_go_plain_after_it() {
+        // `0x44B87C`, `0x44AEC9`: in the form 1098 a held item takes the vision's look in
+        // `GRN_SHADETEXTURE07` in place of the bearer's own skin, which dresses again without it;
+        // the items of a bearer in no form stay plain; the form over, the item goes plain.
+        use opensacred_rules::fight::Effect;
+        let mut app = App::new();
+        app.add_systems(Update, form_items);
+        let world = app.world_mut();
+        let mut form = crate::effects::Effects::default();
+        form.add(
+            Effect {
+                art: 1098,
+                ..Effect::new(1, 0.0)
+            },
+            10.0,
+        );
+        let bearer = world.spawn(form).id();
+        let mut skin = Skin::new(Overlay::Glow, 5.0);
+        skin.dressed = true;
+        world.entity_mut(bearer).insert(skin);
+        let hand = world.spawn(ChildOf(bearer)).id();
+        let held = world
+            .spawn((crate::npcs::WornBy(bearer), ChildOf(hand)))
+            .id();
+        let plain = world.spawn(crate::effects::Effects::default()).id();
+        let other = world
+            .spawn((crate::npcs::WornBy(plain), ChildOf(plain)))
+            .id();
+        app.update();
+        let look = |app: &App, item| {
+            app.world()
+                .get::<Skin>(item)
+                .map(|skin| (skin.overlay, skin.held))
+        };
+        assert_eq!(
+            look(&app, held),
+            Some((Overlay::Vision("GRN_SHADETEXTURE07"), true))
+        );
+        assert_eq!(look(&app, other), None);
+        assert!(!app.world().get::<Skin>(bearer).unwrap().dressed);
+        // It holds on, and goes as the form ends.
+        app.world_mut().get_mut::<Skin>(bearer).unwrap().dressed = true;
+        app.update();
+        assert!(look(&app, held).is_some());
+        assert!(app.world().get::<Skin>(bearer).unwrap().dressed);
+        app.world_mut()
+            .entity_mut(bearer)
+            .insert(crate::effects::Effects::default());
+        app.update();
+        assert_eq!(look(&app, held), None);
+        assert!(!app.world().get::<Skin>(bearer).unwrap().dressed);
+    }
 
     #[test]
     fn a_loaded_creature_takes_its_emerging_glow_as_saved_in_place_of_its_makings() {
