@@ -27,3 +27,14 @@ The claims it bears: docs/re/items.md, "The automatic pick-up (the AI's state 12
 - At the level 40: `ℓ` 30 and `lo` 40; the level 45 pushed; in the raise the level 45 and the same values before; after it `A` 69, the physical 32 to 49 and the magic 22 to 35.
 
 The claims it bears: docs/re/items.md, "The levels every reader sees" and "The sword 1712 raised".
+
+## A drop in flight as its sector left
+
+**Seen** 2026-12-14 for #5003 under the driver of #448 (a Seraphim's new game on bronze, `god on`, at 3440,2600 in 53,40).
+- The setup: a goblin warrior 76 spawned hostile and immortal two cells east of her (id 1012), the driver's `drop 3 --id 1012`, which threw two drops (1163, of the type 5171, and 1187, gold 40), and the hero at once to 53,43, back to 53,40 8 s later.
+- The probes: the flight's step `0x44DFE0` with the item's id `+0xC`, its height `+0xD4` and its upward speed `+0xBC`; the exit's call of `sdk_DESTROY` `0x495E7B`.
+- The gold's last step before the exit at the log's 634.375 s, 0.27 s into its flight, at the height 40.97 and the speed 112.47; the exit of 53,40 at 634.442, which destroyed neither drop.
+- No step of either drop while 53,40 stood idle; the sector came in again at 642.756, and the gold's next step at 642.757 found the height 42.84 and the speed 107.6, one frame's step on from where it stood.
+- The gold landed about 1.0 s later, at about 643.78.
+
+The claims it bears: docs/re/items.md, "On the ground".
