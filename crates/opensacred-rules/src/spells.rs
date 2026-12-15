@@ -234,7 +234,8 @@ pub const METEOR_WAIT: u32 = 800;
 pub const METEOR_FALLS: f32 = 0.625;
 pub const METEOR_REACH: f32 = 65.0;
 /// The whirlwinds' speed and time, and the splinters' (`0x78A170`, `0x78D640`), with their
-/// reaches.
+/// reaches: the whirlwind's time is its puffs', and it flies on while the last of them lives
+/// ([`crate::particles::WINDSTRIKE_LIVES`]); the splinters fly one update past theirs.
 pub const WHIRLWIND_COURSE: (f32, f32, f32) = (200.0, 2.0, 50.0);
 pub const SPLINTERS_COURSE: (f32, f32, f32) = (150.0, 3.0, 40.0);
 /// The zones (`0xAD2530`): the reach of a zone's record, below which a cell's difference from
