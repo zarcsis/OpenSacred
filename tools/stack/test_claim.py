@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Tests of tools/stack/claim.py on temporary repositories, with `gh` stood in for: an issue that no session holds is
 taken (assigned, its branch pushed, its worktree added), and one that a session holds, that waits for the
-maintainer's decision or that an open issue blocks is refused, naming what holds or blocks it.
+maintainer's decision or that an open issue blocks is refused, naming what holds or blocks it; a base that names no
+commit is refused before the assignment, and a failed push takes the claim back.
 
 Example
   uv run python -I -m unittest discover -s tools/stack -p "test_*.py"
@@ -28,6 +29,7 @@ class FakeGitHub:
 
     def __init__(self, issue, prs=()):
         self.issue_, self.prs, self.assigned, self.read = issue, list(prs), [], []
+        self.unassigned = []
 
     def account(self):
         return ACCOUNT
@@ -44,6 +46,9 @@ class FakeGitHub:
 
     def assign(self, number):
         self.assigned.append(number)
+
+    def unassign(self, number):
+        self.unassigned.append(number)
 
 
 def issue(number=7, state='OPEN', assignees=(), kind='Infra', author=ACCOUNT, blocked=(), labels=()):
@@ -76,8 +81,8 @@ class Take(unittest.TestCase):
         # A worktree's files are the checkout's; the directory goes as a whole.
         self.dir.cleanup()
 
-    def take(self, github, slug='claim', **options):
-        return claim.take(7, slug, 'origin/main', root=self.checkout, github=github, **options)
+    def take(self, github, slug='claim', base='origin/main', **options):
+        return claim.take(7, slug, base, root=self.checkout, github=github, **options)
 
     def refused(self, github, **options):
         with self.assertRaises(SystemExit) as refused:
@@ -133,6 +138,7 @@ class Take(unittest.TestCase):
 
     def test_a_stack_on_another_accounts_pull_request_is_refused(self):
         github = FakeGitHub(issue(), [pr(9, 'feature/70-other', author='someone')])
+        git(self.checkout, 'push', '--quiet', 'origin', 'main:feature/70-other')
         with self.assertRaises(SystemExit) as refused:
             claim.take(7, 'claim', 'origin/feature/70-other', root=self.checkout, github=github)
         self.assertIn('a pull request by someone', str(refused.exception))
@@ -152,6 +158,24 @@ class Take(unittest.TestCase):
         self.assertFalse(tree.exists())
         self.assertEqual(github.assigned, [])
         self.assertNotIn('infra/7-claim', git(self.checkout, 'ls-remote', '--heads', 'origin'))
+
+    def test_a_base_that_names_no_commit_is_refused_before_the_assignment(self):
+        github = FakeGitHub(issue())
+        self.assertIn('names no commit', self.refused(github, base='5289'))
+        self.assertEqual(github.assigned, [])
+        self.assertIn('names no commit', self.refused(github, base='origin/bug/1-gone'))
+        self.assertEqual(github.assigned, [])
+
+    def test_a_failed_push_takes_the_claim_back(self):
+        git(self.checkout, 'config', 'remote.origin.pushurl', str(Path(self.dir.name) / 'missing.git'))
+        github = FakeGitHub(issue())
+        self.assertIn('unassigned again', self.refused(github))
+        self.assertEqual((github.assigned, github.unassigned), ([7], [7]))
+        self.assertFalse((self.checkout / '.claude' / 'worktrees' / '7-claim').exists())
+        self.assertEqual(git(self.checkout, 'branch', '--list', 'infra/7-claim').strip(), '')
+        # The issue is free again: a second try, with the push mended, takes it.
+        git(self.checkout, 'config', '--unset', 'remote.origin.pushurl')
+        self.take(FakeGitHub(issue()))
 
     def test_a_slug_is_lower_case_words(self):
         self.assertIn('a slug is', self.refused(FakeGitHub(issue()), slug='Bad Slug'))
