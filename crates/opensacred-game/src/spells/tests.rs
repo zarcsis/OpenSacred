@@ -2067,3 +2067,80 @@ fn an_aura_that_follows_nothing_ends_idle_and_one_that_follows_its_bearer_not() 
         .id();
     assert!(world.get::<crate::sectors::EndsIdle>(pentagram).is_some());
 }
+
+#[test]
+fn an_aura_of_a_bearer_off_the_timer_strikes_nothing_its_time_running_on() {
+    // docs/re/effects.md, "The set-up: one system per type": a following effect stands off the
+    // timer with its bearer's sector, its time running on, and strikes at once as it runs
+    // again where its cooldown ran out.
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::seed::dice(64)))
+        .init_resource::<Struck>()
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_systems(Update, (strike, collect).chain());
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let way = InTheWay {
+        stands: ways::InTheWay {
+            stops: true,
+            hostile: true,
+            creature: true,
+        },
+        level: None,
+    };
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    let hero = app
+        .world_mut()
+        .spawn((at(0.0), crate::hero::Body::standing(), health))
+        .id();
+    let goblin = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10));
+    let bearer = app
+        .world_mut()
+        .spawn((at(30.0), goblin, way, health, crate::sectors::OffTimer))
+        .id();
+    let area = spells::area(spells::LIGHT).unwrap();
+    let aura = app
+        .world_mut()
+        .spawn((
+            Aura {
+                caster: bearer,
+                follows: Some(bearer),
+                reach: area.reach,
+                classes: area.classes,
+                damages: Some([1.0; 4]),
+                gives: Vec::new(),
+                key: spells::LIGHT,
+                level: None,
+                left: 30.0,
+                cooldown: 0.0,
+                strikes: Strikes::About,
+            },
+            Transform::default(),
+        ))
+        .id();
+    for _ in 0..12 {
+        app.update();
+    }
+    let left = |app: &App| app.world().get::<Aura>(aura).map(|aura| aura.left);
+    assert!(app.world().resource::<Struck>().0.is_empty());
+    assert!(
+        left(&app).is_some_and(|left| left < 29.0),
+        "{:?}",
+        left(&app)
+    );
+    // Its bearer back on the timer, it strikes the hero at once.
+    app.world_mut()
+        .entity_mut(bearer)
+        .remove::<crate::sectors::OffTimer>();
+    app.update();
+    assert_eq!(app.world().resource::<Struck>().0, [hero]);
+}

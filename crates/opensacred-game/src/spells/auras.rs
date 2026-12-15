@@ -192,8 +192,9 @@ pub(crate) fn strikes_about(
 }
 
 /// Runs each object that strikes about itself: it goes with its bearer, ends with its time, its
-/// bearer or its caster gone from the world ([`fight::caster_here`]), and once its cooldown is
-/// over strikes the creatures on its level that are
+/// bearer or its caster gone from the world ([`fight::caster_here`]), strikes nothing while its
+/// bearer stands off the timer (`sectors::OffTimer`), and once its cooldown is over strikes the
+/// creatures on its level that are
 /// hostile to the hero, alive, of its classes where it names some, and nearer it than its reach
 /// and their size, each with the fight's sure strike of its damages or its effects, then waits a
 /// [`BEAT`] (`0x5A85A8`, `0x5AB490`, `0x5ABD80`); the choir's strikes the creature it follows
@@ -217,7 +218,10 @@ pub(super) fn strike(
         Option<&Disarms>,
         Option<&TrapFactor>,
     )>,
-    bearers: Query<&GlobalTransform, (Without<Aura>, Without<Dies>)>,
+    bearers: Query<
+        (&GlobalTransform, Has<crate::sectors::OffTimer>),
+        (Without<Aura>, Without<Dies>),
+    >,
     (bodies, minds): (
         Query<(Entity, &GlobalTransform, &Body, &Health), Without<Dies>>,
         Query<&ai::Mind>,
@@ -255,11 +259,15 @@ pub(super) fn strike(
             commands.entity(entity).despawn();
             continue;
         }
-        if let Some(Ok(bearer)) = bearer {
+        if let Some(Ok((bearer, _))) = bearer {
             transform.translation = bearer.translation();
         }
         aura.cooldown = (aura.cooldown - dt).max(0.0);
-        if aura.cooldown > 0.0 {
+        // A bearer off the timer takes it off with its sector: it strikes nothing while its time
+        // and its cooldown run on, and strikes at once as its bearer runs again where its
+        // cooldown ran out (docs/re/effects.md, "The set-up: one system per type").
+        let idle = matches!(bearer, Some(Ok((_, true))));
+        if aura.cooldown > 0.0 || idle {
             continue;
         }
         let centre = transform.translation.xz();

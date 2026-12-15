@@ -708,7 +708,8 @@ fn loose(
 /// blade turns toward its target first, a creature or the hero, and ends when the target is gone
 /// or dead; it passes through what it hits, striking at most every 0.5 s, and after each strike
 /// takes the nearest other foe of its shooter within 316 of the one it struck, else keeps its
-/// target.
+/// target. It flies on outside the 3 × 3 about the hero too (docs/decisions/spawning.md, "Arrows
+/// fly on outside the 3 × 3").
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
