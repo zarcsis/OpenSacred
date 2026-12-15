@@ -564,6 +564,18 @@ pub fn vision(creature: u32) -> &'static str {
     }
 }
 
+/// The vision's textures in which the items fastened to the Daemon are drawn while one of the
+/// Daemon's forms holds, by the form's art, in the order of the answers 1 to 4 to the query `0x4D`
+/// (`0x55D260`): the state 15 (`0x44AEC9`), the visions' draw `0x40C320` of the styles 3, 2, 5 and
+/// 4 (`cGranny +0xEC`, `+0xE8`, `+0xF8` and `+0xF0`); docs/re/effects.md, "The overlay on what a
+/// creature holds".
+pub const FORM_ITEM_LOOKS: [(u16, &str); 4] = [
+    (1098, "GRN_SHADETEXTURE07"),
+    (1099, "GRN_SHADETEXTURE06"),
+    (1097, "GRN_SHADETEXTURE09"),
+    (1100, "GRN_SHADETEXTURE08"),
+];
+
 /// The grey of a vision's model at `ms` milliseconds of the real clock, every vision's alike
 /// (`0x40C320`, the floats `0x8907BC`–`0x8907C8`): `⌊127.9·(1.75 − 0.25·sin(0.004·ms))⌋`, of 255,
 /// so that it pulses between 191 and 255 about every 1.57 s.

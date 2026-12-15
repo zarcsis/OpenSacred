@@ -5,6 +5,7 @@
 //! about the upright, a spike seen from the front and a burst from the side, growing over 2 s and
 //! pulsing, all added whole and untinted by the night; its light circles with the first comet
 //! (`fx_lights`). It goes at once as her form ends (`opensacred_rules::particles::DemonForm`).
+//! The items fastened to the bearer take the form's vision's look meanwhile (`skins`).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::prelude::*;
@@ -127,9 +128,6 @@ fn show(
         MessageWriter<crate::sfx::Play>,
     ),
 ) {
-    // Not followed (#5054): in a form of 1097 to 1100 her held items are drawn as `0x40C320`'s
-    // look of the style 3, 2, 5 or 4 in `GRN_SHADETEXTURE07`, `06`, `09` or `08` (the state 15,
-    // `0x44AEC9`).
     for (entity, form, resumed) in &forms {
         for (other, look) in &shown {
             if look.bearer == form.bearer {
