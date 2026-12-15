@@ -605,6 +605,7 @@ impl Npcs {
                     // come in (`sdk_DESTROY`).
                     _ if !placement.made.0 && !self.kept.out.contains(&index) => {
                         self.kept.went.insert(index, None);
+                        self.queues.remove(&index);
                     }
                     _ => {}
                 }

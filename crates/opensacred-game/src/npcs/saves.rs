@@ -12,9 +12,9 @@ use super::*;
 /// them back as their sectors come in, but for the hero's followers, which go with the hero
 /// ([`Following`]), the bodies that their dialogues hold lying where they fell (#2457); and the
 /// placements of the living and lying kept ones as the play left them (a weapon chosen anew, the
-/// death's functions left, a `RegionChange`'s type), by index; and the queues of the kept ones in
-/// the world that the scripts' anim mode gave steps to take (#2890), which they take again as
-/// their sectors bring them back.
+/// death's functions left, a `RegionChange`'s type), by index; and the queues of the kept ones
+/// that the scripts' anim mode gave steps to take, in the world or away from it (#2890, #5300),
+/// which they take again as their sectors bring them back.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Creatures {
     pub(super) kept: Kept,
@@ -103,8 +103,16 @@ pub fn creatures(world: &mut bevy::prelude::World) -> Option<Creatures> {
         }
         gone.push((placed, stood));
     }
-    queues.sort_by_key(|&(index, _)| index);
     let mut kept = npcs.kept.with_gone(gone);
+    // And the queues of those away, left as they went or a loaded save's still to take up, of
+    // each that lives or lies away.
+    let world_queues: HashSet<usize> = queues.iter().map(|&(index, _)| index).collect();
+    for (&index, queue) in &npcs.queues {
+        if !world_queues.contains(&index) && matches!(kept.went.get(&index), Some(Some(_))) {
+            queues.push((index, queue.clone()));
+        }
+    }
+    queues.sort_by_key(|&(index, _)| index);
     if let Some(streamer) = world.get_resource::<Streamer>() {
         kept.standing = streamer.sectors().collect();
     }

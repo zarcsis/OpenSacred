@@ -548,8 +548,9 @@ pub struct Npcs {
     last_enter: Option<(u32, u32)>,
     /// What became of the creatures that went with their sectors ([`Kept`]).
     kept: Kept,
-    /// A loaded save's queues of the kept creatures, by their placements, which each takes again
-    /// as its sector brings it back ([`Creatures`], #2890).
+    /// The queues of the kept creatures away from the world, by their placements, a loaded save's
+    /// or left as each went with its sector ([`keep`]), which each takes again as its sector
+    /// brings it back ([`Creatures`], #2890, #5300).
     queues: HashMap<usize, SavedQueue>,
     /// A loaded save's `Enter` creatures of the sectors that were in the world, by their
     /// placements: where each stood, or none where it was killed, which each takes at its
