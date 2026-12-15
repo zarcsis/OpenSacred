@@ -361,9 +361,10 @@ pub struct Body {
     /// Whether a stop ([`Self::halt`]) waits for its stance to play as the stop's, of
     /// [`STOP_LOOPS`] ([`run`]).
     halted: bool,
-    /// Whether it was put where it stands rather than stepping there, a teleport's or a move into
-    /// another building, layer or floor, its next step then tested ([`run`]; the walker's flag
-    /// `+0x14` `0x40000000`, docs/re/movement.md, "The first step after a placement").
+    /// Whether it was put where it stands rather than stepping there, by the engine's teleport
+    /// ([`Self::put`]) or into another building, layer or floor, its next step then tested
+    /// ([`run`]; the walker's flag `+0x14` `0x40000000`, docs/re/movement.md, "The first step
+    /// after a placement").
     just_placed: bool,
     /// How many times it was put somewhere rather than walked there ([`Self::teleport`]), which
     /// tells a step from a placement.
@@ -517,8 +518,10 @@ impl Body {
         }
     }
 
-    /// Puts it at `position` on the ground, going nowhere; it stands on the ground there as soon
-    /// as the ground's sector is in ([`run`]).
+    /// Puts it at `position` on the ground, going nowhere, as the object manager's put
+    /// (`0x5FCCB0`): it stands on the ground there as soon as the ground's sector is in, and its
+    /// next step is tested only where that takes it into another building, layer or floor
+    /// ([`run`]).
     pub fn teleport(&mut self, transform: &mut Transform, position: Vec3) {
         transform.translation = position;
         self.order = None;
@@ -532,15 +535,27 @@ impl Body {
         self.landing = None;
         self.pinned = None;
         self.backwards = false;
-        self.just_placed = true;
         self.placed = self.placed.wrapping_add(1);
     }
 
-    /// Puts it at `position` by a command (`cell`, `sector`), going nowhere: it lands on the
-    /// cell there as `arrival` says once the sectors about it are in ([`land`]).
+    /// Puts it at `position` by a command (`cell`, `sector`), a script's `Teleport` or its rise at
+    /// its home, going nowhere: it lands on the cell there as `arrival` says once the sectors
+    /// about it are in ([`land`]), and its next step is tested, as after the engine's teleport
+    /// (`sdk_ENGINE_TP`, `0x54D9D0`).
     pub fn put(&mut self, transform: &mut Transform, position: Vec3, arrival: Arrival) {
         self.teleport(transform, position);
         self.landing = Some((paths::cell_of(position.x, position.z), arrival));
+        self.just_placed = true;
+    }
+
+    /// Whether its next step is tested as a placement's first ([`run`]), which a save keeps.
+    pub(crate) fn just_placed(&self) -> bool {
+        self.just_placed
+    }
+
+    /// Gives back whether its next step is tested as a placement's first, as a load does.
+    pub(crate) fn set_just_placed(&mut self, placed: bool) {
+        self.just_placed = placed;
     }
 
     /// Whether a command put it somewhere where it has not landed yet.
@@ -2140,7 +2155,11 @@ pub fn fall(
             }
             None => match hero.floor {
                 Some(floor) => body.put(&mut transform, hero.position, Arrival::On(Some(floor))),
-                None => body.teleport(&mut transform, hero.position),
+                None => {
+                    body.teleport(&mut transform, hero.position);
+                    // The rise is the engine's teleport (`0x5413ED`), its next step tested.
+                    body.just_placed = true;
+                }
             },
         }
         if let Some(mut health) = health {
@@ -2558,8 +2577,15 @@ mod tests {
         assert!(first_step_refused(&heights, None, (5, 5), None));
         assert!(!first_step_refused(&heights, None, (2, 2), None));
         assert!(!first_step_refused(&heights, None, (5, 5), Some((0, 0, 1))));
-        // A teleport marks it, its first step then tested.
+        // The object manager's put (the teleport spell's arrival, the Daemon's form ending, the
+        // Vampiress's dash) marks nothing; the engine's teleport (a command's, a script's
+        // `Teleport`, the rise) marks it, its first step then tested.
         let mut body = Body::standing();
+        body.teleport(&mut Transform::default(), Vec3::ZERO);
+        assert!(!body.just_placed);
+        body.put(&mut Transform::default(), Vec3::ZERO, Arrival::Nearest);
+        assert!(body.just_placed);
+        // Nor does a later put of the object manager's clear it.
         body.teleport(&mut Transform::default(), Vec3::ZERO);
         assert!(body.just_placed);
     }
