@@ -197,8 +197,9 @@ use crate::{arts, drops, making};
 /// layer among a building's floors (#5208); the version 128 the looks' places of the frame before
 /// left out (#5248); the version 129 a meteor's look's caster (#5236); the version 130 a ring of
 /// poison's layer (#5253); the version 131 whether the hero's next step is a placement's first
-/// (#5268).
-pub const VERSION: u32 = 131;
+/// (#5268); the version 132 a bolt's mark of its first contact left out, the BFG striking once a
+/// second (#5271).
+pub const VERSION: u32 = 132;
 /// The first version whose character keeps the hero's quest bits ([`Character::quest_bits`]).
 const QUEST_BITS_KEPT: u32 = 99;
 /// The saves' directory beside the settings' file, and their extension.

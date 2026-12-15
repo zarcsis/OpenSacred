@@ -2045,3 +2045,81 @@ The claims it bears: docs/re/effects.md, "The arts' streaks".
 - The frames 3 s after the order: with the stamp kept three craters and the smoke's columns about the goblin and its strike's number over it; with it changed nothing of the meteors on the ground.
 
 The claims it bears: docs/re/effects.md, "Each frame" and "The hail of meteors"; docs/re/arts.md, "The objects' systems".
+
+## The BFG's strikes once a second probed
+
+**Seen** 2026-12-14 for #5271 in the running original under the driver of #448, at 60 frames a second: `load all-arts-seraphim`, the Seraphim onto 4131,2653 at 12:00, the god mode on, the zoom 2, the staff 3809 in her hand and her 1018 given by the driver's `effect 16 0 --whole 1 --seconds 900 --art 1018`.
+- Four goblin warriors 76 of level 1, of the size 25 and so of the reach 75 against the BFG's 50, spawned hostile and immortal and held on her row 4, 6, 10 and 15 cells east of her; her left click on the third.
+- Probed: the flight's hand-off of a gathering (`0x5A6A3C`, with the object's place `+0x1C`, `+0x20`), the hits' entry (`0x5ABE34`, with the cooldown `+0x11C`), the BFG's strike (`0x5AC4B1`) and its sends (`0x5AC555`, each target), its run (`0x77F1C0`, its clock `+0x20A4`, its word `+0x74`, its flags `+0x7C`); the driver's preset `strike`.
+- One bolt, its flags `0x10`, flew some 285 world units a second along the world's x for its 3 s.
+- It struck the first goblin at its clock 0.27 s.
+- Its gatherings found the second goblin from 0.63 to 1.13 s, under the cooldown 0.63 down to 0.15, and handed it to the hits, which struck nothing.
+- Its cooldown came to 0 at 1.28 s with nothing in its reach; it met the third goblin at 1.38 s and struck it in that update, 1.12 s after its first strike.
+- It met the fourth at 2.32 s, under the cooldown 0.03, and struck it at 2.38 s, 1.00 s after its strike before.
+- Then the Seraphim onto 4131,2665, a giant spider 55 of level 1 (the size 130, the reach 180) held 6 cells east of her, and her click on it: the bolt's gatherings found the spider in 75 updates in a row, 1.25 s, and it struck it at the first, at 0.23 s, and again at 1.25 s, 1.02 s later.
+- A frame of the first shot showed the white starburst among the far goblins and a strike's number over two of them.
+
+The claims it bears: docs/re/effects.md, "The BFG (875)"; docs/re/arts.md, "The Seraphim's bolts" and "The objects' hits".
+
+## The whirlwind past its 2 s probed
+
+**Seen** 2026-12-14 for #5272 in the running original under the driver of #448, at 60 frames a second: `load all-arts-mage`, the Mage onto 4131,2665 at 12:00, the god mode on, a goblin warrior 76 of level 1 spawned hostile and immortal 13 cells east of her and held, and her 29 of the level 1 made on it by `arts make 29`: seven objects 831.
+- Probed: the flight's hand-off of a gathering (`0x5A6A3C`, with the object's place), the hits' entry (`0x5ABE34`), the whirlwind's strike (`0x5AD3D2`) and its run (`0x789EA0`, its clock `+0x20A8`, its puffs' stop `+0x20A0`, its life `+0x20A4`, its word and its flags); the driver's preset `strike`.
+- The log keeps at most 200 calls a second of a probe, so that some of the updates from 1.45 to 1.92 s are missing; none of those that follow is.
+- The two bolts nearest the line to the goblin flew past 2 s; the five others ended before it, one at least at a cell's word 2.
+- The nearer flew some 284 world units a second along the world's x; the run of its clock 2.0 s wrote its puffs' stop 1 and kept its flags `0x10`, 569 world units from where it left.
+- At 2.20 s, 626 units out, its gathering found the goblin and it struck it, with its knock.
+- Its last 11 updates came up with the knocked goblin, whose gatherings found it under the cooldown, and struck nothing.
+- Both flew and gathered at every update to the run of their clocks 2.617 to 2.633 s, the nearer then 744 units out, 175 beyond its place at 2 s; that run ended their lives, and neither updated again.
+
+The claims it bears: docs/re/effects.md, "Their flight" and "The whirlwind and the fire bolt"; docs/re/arts.md, "The Mage's other spells".
+
+## The emperor past its 1.14 s probed
+
+**Seen** 2026-12-14 for #5272 in the running original under the driver of #448, at 60 frames a second: `load all-arts-daemon`, the Daemon onto 4131,2659 at 12:00, the god mode on, her 1100's form made on herself 4 s before (`arts make 1100 1`, `arts ready`), and her 1103 of the level 1 made by `arts make 1103` on a creature spawned hostile and immortal on her row and held: three bolts 1159 each time.
+- Probed: the bolts' run (`0x7BDA50`, its clock `+0x20A0`, its rays' time `+0x20A8`, its life's byte `+0x20A4`, its word, its flags `+0x7C` and its speed `+0x98`), their hit (`0x5B097E`) and the flight's hand-off of a gathering (`0x5A6A3C`); the driver's preset `strike`.
+- First at a goblin warrior 76 of level 1, 14 cells east, beyond where the bolts went: their speed went 500, 495, 491, 487 and on, down by 4 or 5 at each update, some 256 a second, to 150 at their last.
+- Their flags were `0x13` at every run, the `0x40` gone at their first draw.
+- The middle bolt was 575 world units out at its clock 1.150, the first update past its 1.14 s; it flew on and gathered at every update, 54 units more, to its run of the clock 1.367 s, which ended its life.
+- No bolt made a ray past its 1.14 s, and none struck.
+- Then at a skeleton warrior 32 of level 1 (the size 50, the reach 100) 13 cells east: the middle bolt's gathering found it at the bolt's clock 1.250, and the bolt struck it; the next bolt struck it at 1.267.
+- The run of each one's strike wrote its flags `0x202` and its rays' time 3.267 and 3.283, its clock after that run and 2; the third bolt flew on past the skeleton, its last gathering at about 1.37 s.
+
+The claims it bears: docs/re/effects.md, "Their flight" and "The emperor (1159)"; docs/re/arts.md, "The Daemon's".
+
+## The ice splinters' update past their 3 s probed
+
+**Seen** 2026-12-14 for #5272 in the running original under the driver of #448, at 60 frames a second: `load all-arts-mage`, the Mage onto 4131,2659 at 12:00, the god mode on, a giant spider 55 of level 1 (the size 130, the reach 170 against the splinters' 40) spawned hostile and immortal 13 cells east of her and held, and her 34 of the level 1 made on it by `arts make 34`: four objects 839.
+- Probed: the splinters' run (`0x78CD10`, its clock `+0x20A0`, its burst's mark `+0x24B8`, its flags `+0x7C`, its word), their strike (`0x5AC37B`), the flight's hand-off of a gathering (`0x5A6A3C`) and the hits' entry (`0x5ABE34`, with the cooldown).
+- They flew some 214 world units a second along the world's x, and each struck the spider once, in four updates at their clocks of about 2.23 to 2.28 s.
+- The run that brought their clocks to 3.000 s wrote their marks 1 and kept their flags `0x10`.
+- The next update flew each 3 to 4 units on, gathered the spider and handed it to the hits under the cooldown 0.22 to 0.27, which struck nothing; its run, finding the mark 1, wrote the mark 2 and the flags 0.
+- The update after flew and gathered no more, and their runs went on with the mark 2, the sparks'.
+
+The claims it bears: docs/re/effects.md, "Their flight" and "The ice splinters"; docs/re/arts.md, "The Mage's other spells".
+
+## The bubble stopped by a cell probed
+
+**Seen** 2026-12-14 for #5273 in the running original under the driver of #448, at 60 frames a second: `load all-arts-wood-elf`, the Wood Elf onto 4131,2663 at 12:00, the god mode on, a giant spider 55 of level 1 (the size 130, the reach 155 against the bubble's 25) spawned hostile and immortal 8 cells east of her and held.
+- A tree's cells that may not be walked on lay at 4141 to 4143 on her row beyond the spider; her 38 made on the spider by `arts make 38`: one object 847, its seconds 7.35.
+- Probed: the bubble's run (`0x797D80`, its clock `+0x20A0`, its seconds `+0x20A4`, its share `+0x20AC`, its life and state `+0x20B0`, `+0x20B1`, its word, its speed `+0x98`, its flags), its strike (`0x5AC164`) and the flight's hand-off of a gathering (`0x5A6A3C`, with the object's place).
+- It flew some 144 world units a second along the world's x and struck the spider at every 29 or 30 frames, 0.5 s, from its clock of about 1.6 s.
+- At its clock 3.23 s its update brought it into the cell 4141 (its `x` 222,230, the cell's edge 222,229), and that update's run found its word 2 and wrote its speed 0 and its state 2.
+- From then it stood at that place, its gathering finding the spider at every update, and it struck it once more 0.37 s after its stop, 0.5 s after its strike before.
+- Its share fell from 1 by 2 a second, and its run 0.50 s after its stop, its share 0.03 at its start, ended its life.
+
+The claims it bears: docs/re/effects.md, "Their flight" and "The bubble"; docs/re/arts.md, "The objects' hits" and "The Wood Elf's spells".
+
+## The bubble burst by an arrow probed
+
+**Seen** 2026-12-14 for #5273 in the running original under the driver of #448, at 60 frames a second, in the game of "The bubble stopped by a cell probed": the Wood Elf onto 4131,2652, a giant spider 55 of level 1 spawned hostile and immortal 9 cells east of her and held, her 38 made on it by `arts make 38`, and 1.3 s later her left click on the spider, which shot her bow.
+- Probed besides that entry's: the arrows' start (`0x5BD2D0`) and the signals to an object (`0x5B6620`, the object and the signal).
+- The bubble struck the spider in its flight at its clock of about 2.05 s.
+- The arrows' start was reached twice at the bubble's 1.85 s, and at its 2.17 s the arrow sent the bubble the signal 8; that update's run wrote its speed 0 and its state 3, the burst.
+- From then it stood at its place, some 138 world units short of the spider, its gathering finding the spider at every update, and it struck it 0.38, 0.88 and 1.38 s after its burst, every 0.5 s from its strike in flight.
+- Its run 1.73 s after its burst found no glow alive and ended its life.
+- The object 906 of the burst struck the spider and another held 7 rows off, 49 each.
+- Her follower, a dark elf 319, struck the spider through the run, and no arrow's start came before its strikes.
+- Before, with the spider 6 cells off and the click 1.0 s after the order, her arrow struck the spider and sent the bubble no signal, the bubble striking the spider by then every 0.5 s.
+
+The claims it bears: docs/re/effects.md, "The bubble"; docs/re/arts.md, "The Wood Elf's spells".

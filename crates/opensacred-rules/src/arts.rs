@@ -513,8 +513,8 @@ pub enum Bolt {
     /// The effect [`RAILGUN`]'s, two a shot: it hits every creature it finds in a frame, once,
     /// and goes (`0x5ABD80` at `0x5AC24D`).
     Railgun,
-    /// The effect [`BFG`]'s, one a shot: it hits the creatures of its first contact, once, and
-    /// flies on harmless (`0x5ABD80` at `0x5AC485`).
+    /// The effect [`BFG`]'s, one a shot: it hits every creature it touches once a second, flying
+    /// on through them (`0x5ABD80` at `0x5AC485`).
     Bfg,
 }
 
@@ -598,7 +598,7 @@ impl Bolt {
         }
     }
 
-    /// Whether it goes as it hits (the railgun's), rather than flying on harmless.
+    /// Whether it goes as it hits (the railgun's), rather than flying on through what it hits.
     pub fn goes(self) -> bool {
         self == Self::Railgun
     }
