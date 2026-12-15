@@ -1,6 +1,7 @@
 //! The generic system's variants (`cParticleSystem_generic`, 856): the poison's glows
-//! ([`poison_glows`]), the dark smoke ([`dark_smoke`]), the rings and the smoke ([`generic_ring`],
-//! [`generic_smoke`]), the gold arrow ([`Beacon`], [`helix_ribbons`]), the undead's death flames
+//! ([`poison_glows`]), the dark smoke ([`dark_smoke`]), the falling sparks ([`falling_sparks`]) and
+//! the sparks about a place with no creature ([`place_points`]), the rings and the smoke
+//! ([`generic_ring`], [`generic_smoke`]), the gold arrow ([`Beacon`], [`helix_ribbons`]), the undead's death flames
 //! ([`death_flames`]) and the scorch ([`scorch_alpha`]), and the variant of a last death
 //! ([`burn_variant`]) (docs/re/effects.md, "The generic system's flashes").
 
@@ -157,6 +158,81 @@ pub fn dark_smoke(points: &[[f32; 3]], dice: &mut impl Dice) -> Burst {
     }
 }
 
+/// The variants of the generic system by their numbers (`0x796E10`'s cases): the sparks at a
+/// figure or about a place ([`generic_sparks`]), the small sparks that fall ([`falling_sparks`]),
+/// the poison's glows ([`poison_glows`]), the two death flames ([`death_flames`]) and the dark
+/// smoke ([`dark_smoke`]).
+pub const FLASH: u8 = 0;
+pub const FALLING: u8 = 5;
+pub const POISON_GLOW: u8 = 6;
+pub const FLAMES: u8 = 7;
+pub const PALE_FLAMES: u8 = 8;
+pub const DARK_SMOKE: u8 = 9;
+/// The most sparks of the variant 5 at a creature's figure (`0x796E10`'s case 5).
+pub const FALLING_SPARKS: usize = 250;
+/// The sparks of the variants 0 and 5 about a place with no creature (`+0x2524`).
+pub const FLASH_AT_PLACE: usize = 150;
+pub const FALLING_AT_PLACE: usize = 75;
+/// How high over a place with no creature the variants 0 and 5 bear their sparks, and their
+/// spread along each axis (`+0x2500` … `+0x2514`).
+const PLACE_HEIGHT: f32 = 30.0;
+const PLACE_SPREAD: f32 = 10.0;
+/// The variant 5's sparks' size, and its fall a second (gone in 2 s), and their buoyancy's
+/// growth a second.
+const FALLING_SIZE: f32 = 3.0;
+const FALLING_SHRINKS: f32 = -1.5;
+const FALLING_GROWS: f32 = 30.0;
+
+/// `count` points about a place with no creature, where the variants 0 and 5 bear their sparks
+/// (`0x796E10`'s cases 0 and 5): 30 over it within ± 10 along each axis.
+pub fn place_points(count: usize, dice: &mut impl Dice) -> Vec<[f32; 3]> {
+    let about = spread([0.0, 0.0, PLACE_HEIGHT], [PLACE_SPREAD; 3]);
+    (0..count).map(|_| spread_3(about, dice)).collect()
+}
+
+/// The sparks of the generic system's variant 5 in the colour `colour` (`0x796E10`'s case 5,
+/// `0x7962F0`'s case 5; docs/re/effects.md, "The generic system's flashes"): one at each of the
+/// points `points`, at most [`FALLING_SPARKS`], still, of the size 3 falling by 1.5 a second, of
+/// the buoyancy 0 growing by 30 a second (they fall ever faster), never ageing otherwise, bouncing
+/// at the ground of the system's frame (0); `PARTICLE_SPARK06` added in the colour, a light of 100
+/// while they live.
+pub fn falling_sparks(points: &[[f32; 3]], colour: u32) -> Burst {
+    let [a, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 255.0);
+    let particles = points
+        .iter()
+        .take(FALLING_SPARKS)
+        .map(|&place| Particle {
+            place,
+            velocity: [0.0; 3],
+            buoyancy: 0.0,
+            size: FALLING_SIZE,
+            life: 255.0,
+            angle: 0.0,
+            spin: 0.0,
+            layer: 0,
+            frame: 0,
+            colour: [1.0; 3],
+        })
+        .collect();
+    Burst {
+        texture: "PARTICLE_SPARK06",
+        grid: 1,
+        blend: Blend::Add,
+        layer: Layer {
+            buoyancy: FALLING_GROWS,
+            size: FALLING_SHRINKS,
+            ..Layer::default()
+        },
+        ramp: Ramp::new([r, g, b, a], &[([r, g, b, a], 256)]),
+        particles,
+        ground: Some(0.0),
+        light: 100.0,
+        tinted: false,
+        trail: false,
+        stream: None,
+    }
+}
+
 /// The variant of the generic system that a statue's power-up makes on the hero (`0x4A95B4`,
 /// #1846), and its colour, a gold: its sparks at the hero's model's vertices
 /// ([`vertex_sparks`], #2766).
@@ -227,19 +303,20 @@ pub fn generic_ring(variant: u8, colour: u32, dice: &mut impl Dice) -> Option<Bu
 }
 
 /// The variant of the generic system that puffs a smoke (`0x796E10`'s case 10; #1846), quests
-/// 10251's and 10252's.
+/// 10251's and 10252's, and its larger two, 11 and 12.
 pub const SMOKE_PUFFS: u8 = 10;
-/// The particles of the variant 10's burst (`+0x5C` of its block).
-const PUFFS: u8 = 25;
+/// The particles of the variants 10, 11 and 12's bursts (`+0x5C` of their blocks).
+const PUFFS: [usize; 3] = [25, 60, 80];
 
-/// The smoke of the generic system's variant 10 in the colour `colour` (`0x796E10`'s case 10,
-/// `0x7962F0`; #1846): at its clock's 0 a burst of 25 particles (`0x764760` of the interval 0)
-/// within ± (15, 15, 4) of the system's place, each of a velocity of (0, 0, 5) ± (15, 15, 0), a
+/// The smoke of the generic system's variant `variant`, 10, 11 or 12, in the colour `colour`
+/// (`0x796E10`'s cases 10 to 12, `0x7962F0`; #1846), none for another variant: at its clock's 0 a
+/// burst of 25, 60 or 80 particles (`0x764760` of the interval 0) within ± (15, 15, 4) of the system's place, each of a velocity of (0, 0, 5) ± (15, 15, 0), a
 /// buoyancy of −60 ± 10 (they rise ever faster), a size of 8 ± 1 that grows by 10 a second and
 /// an angle of π ± π, living 1.275 s (−200); `PARTICLE_SMOKE04` laid over by its alpha and turned,
 /// in the colour (its bytes over 256) from an alpha of 0.996 through 0.39 over 60 entries to 0
 /// over 196, tinted by the light at it (the flags `0x4C`), with no light of its own.
-pub fn generic_smoke(colour: u32, dice: &mut impl Dice) -> Burst {
+pub fn generic_smoke(variant: u8, colour: u32, dice: &mut impl Dice) -> Option<Burst> {
+    let count = *PUFFS.get(usize::from(variant.checked_sub(SMOKE_PUFFS)?))?;
     let [_, r, g, b] = colour.to_be_bytes().map(|c| f32::from(c) / 256.0);
     let block = Block {
         buoyancy: spread(-60.0, 10.0),
@@ -249,7 +326,7 @@ pub fn generic_smoke(colour: u32, dice: &mut impl Dice) -> Burst {
         offset: spread([0.0; 3], [15.0, 15.0, 4.0]),
         ..Block::default()
     };
-    Burst {
+    Some(Burst {
         texture: "PARTICLE_SMOKE04",
         grid: 1,
         blend: Blend::Over,
@@ -262,13 +339,13 @@ pub fn generic_smoke(colour: u32, dice: &mut impl Dice) -> Burst {
             [r, g, b, 0.996],
             &[([r, g, b, 0.390_625], 60), ([r, g, b, 0.0], 196)],
         ),
-        particles: (0..PUFFS).map(|_| born(&block, 0, dice)).collect(),
+        particles: (0..count).map(|_| born(&block, 0, dice)).collect(),
         ground: None,
         light: 0.0,
         tinted: true,
         trail: false,
         stream: None,
-    }
+    })
 }
 
 /// The variant of the generic system that marks a place with a gold arrow (`0x796E10`'s case 3;

@@ -3532,6 +3532,44 @@ fn the_dark_smoke_veils_its_figure_faintly_and_thins_away() {
 }
 
 #[test]
+fn the_falling_sparks_stand_small_and_fall_ever_faster_gone_in_two_seconds() {
+    // The variant 5 at a figure: one at each point, at most 250, still, of the size 3.
+    let sparks = falling_sparks(&[[0.0, 0.0, 40.0]; 300], 0xFFFF_0000);
+    assert_eq!(sparks.particles.len(), FALLING_SPARKS);
+    let first = sparks.particles[0];
+    assert_eq!(first.place, [0.0, 0.0, 40.0]);
+    assert_eq!(
+        (first.velocity, first.buoyancy, first.size),
+        ([0.0; 3], 0.0, 3.0)
+    );
+    assert_eq!(sparks.ramp.at(255.0), [1.0, 0.0, 0.0, 1.0]);
+    assert!(sparks.blend == Blend::Add && sparks.light == 100.0 && !sparks.tinted);
+    assert_eq!(sparks.ground, Some(0.0));
+    assert_eq!(sparks.texture, "PARTICLE_SPARK06");
+    // Their buoyancy grows by 30 a second and their size falls by 1.5, their life none.
+    let mut system = System::new(1);
+    system.particles.push(first);
+    system.update_over(1.0, &[sparks.layer], sparks.ground);
+    let after = system.particles[0];
+    assert_eq!(after.size, 1.5);
+    assert_eq!(after.buoyancy, 30.0);
+    assert_eq!(after.life, 255.0);
+    system.update_over(1.0, &[sparks.layer], sparks.ground);
+    assert!(system.particles.is_empty());
+    // About a place with no creature: 30 over it within ± 10 along each axis.
+    let mut dice = Rng::of(4, 5, 6);
+    let points = place_points(FALLING_AT_PLACE, &mut dice);
+    assert_eq!(points.len(), 75);
+    assert!(
+        points
+            .iter()
+            .all(|&[x, y, z]| x.abs() <= 10.0 && y.abs() <= 10.0 && (20.0..=40.0).contains(&z))
+    );
+    assert!(points.iter().any(|&[x, _, z]| x != 0.0 && z != 30.0));
+    assert_eq!(place_points(FLASH_AT_PLACE, &mut dice).len(), 150);
+}
+
+#[test]
 fn the_last_burnings_sparks_bounce_and_their_flames_and_scorch_fade() {
     // The goblins' red sparks, the ghoul's and the skeletons' flames, none for another.
     assert_eq!(
@@ -3604,8 +3642,13 @@ fn a_scripts_ring_of_sparks_rises_about_its_place_and_is_gone_in_two_and_a_half_
 fn a_scripts_smoke_puffs_rise_ever_faster_tinted_and_are_gone_in_1_275_seconds() {
     let mut dice = Rng::of(7, 8, 9);
     // The variant 10 in a grey: 25 about the place, of the colour's bytes over 256, tinted.
-    let smoke = generic_smoke(0xFF80_8080, &mut dice);
+    let smoke = generic_smoke(SMOKE_PUFFS, 0xFF80_8080, &mut dice).unwrap();
     assert_eq!(smoke.particles.len(), 25);
+    // The variants 11 and 12 the same smoke, larger; none for another.
+    let count = |variant| generic_smoke(variant, 0xFF80_8080, &mut Rng::of(1, 1, 1));
+    assert_eq!(count(11).map(|smoke| smoke.particles.len()), Some(60));
+    assert_eq!(count(12).map(|smoke| smoke.particles.len()), Some(80));
+    assert!(count(9).is_none() && count(13).is_none());
     assert_eq!(smoke.ramp.at(255.0), [0.5, 0.5, 0.5, 0.996].map(byte));
     assert!(smoke.ramp.at(0.0)[3] < 0.01);
     assert!(smoke.tinted && smoke.light == 0.0 && smoke.blend == Blend::Over);
