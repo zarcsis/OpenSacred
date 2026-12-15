@@ -224,18 +224,20 @@ pub(super) fn boon(value: f32) -> Effect {
     }
 }
 
-/// The hero whose set 32 keeps his spring going, its sight shown about him ([`set_spring`]).
+/// The hero whose set 32 keeps his spring going, its sight shown about him and its loop the
+/// entity at him that holds it ([`set_spring`]).
 #[derive(Component)]
-pub(super) struct SpringKept;
+pub(super) struct SpringKept(Entity);
 
 /// Set 32 at seven pieces keeps its Mage's mana spring going for as long as he wears them
 /// (`+0x1FC` bit 8; `0x57AF1E`, `0x586EAF`; docs/re/sets.md, "Set 32's spring", #3634): as the set
-/// is whole, the spring's sight 835 about him and, where he holds no marker, the marker 40 and the
+/// is whole, the spring's sight 835 about him with its loop ([`object_sound`]) and, where he holds
+/// no marker, the marker 40 and the
 /// spring's effect 11 at his level of the spell 31 in play, both keyed by it, or, where a spring
 /// cast before the set was whole runs, that spring kept going instead, one spring at a time
 /// (docs/decisions/arts.md, "Set 32's spring not doubled by a cast's", #3723); then, at every
 /// frame, the marker held at a second and the spring's effect 11 at 10 s; taking a piece off ends
-/// the sight, the marker and the spring at once. The spring's cast is refused meanwhile, as
+/// the sight, its loop, the marker and the spring at once. The spring's cast is refused meanwhile, as
 /// effects keyed by it hold (`making::may_make`).
 #[expect(
     clippy::type_complexity,
@@ -249,7 +251,7 @@ pub(super) fn set_spring(
             Entity,
             &fight::Holding,
             Option<&mut Effects>,
-            Has<SpringKept>,
+            Option<&SpringKept>,
         ),
         With<Body>,
     >,
@@ -266,9 +268,14 @@ pub(super) fn set_spring(
         let marked = effects
             .as_deref()
             .is_some_and(|effects| effects.holds_keyed(SPRING_MARK, KEY));
-        if keeps && !kept {
-            commands.entity(entity).insert(SpringKept);
-            // Not followed (#5010): the set's 835 loops 2028 while the set is whole.
+        if keeps && kept.is_none() {
+            // The sight's loop for as long as the set is whole, as a cast's for its time.
+            let mut hum = commands.spawn((ChildOf(entity), Transform::default()));
+            if let Some((sound, true)) = object_sound(SPRING) {
+                hum.insert(crate::hums::Hum(sound));
+            }
+            let hum = hum.id();
+            commands.entity(entity).insert(SpringKept(hum));
             crate::shields::show(
                 &mut commands,
                 crate::shields::Kind::Regen(Regen::Mana),
@@ -326,8 +333,11 @@ pub(super) fn set_spring(
                 effects.hold_last(SPRING_MARK, KEY, SPRING_MARK_HELD);
                 effects.hold_last(11, KEY, SPRING_HELD);
             }
-        } else if kept || marked {
+        } else if kept.is_some() || marked {
             info!("spells: set 32's spring ends with a piece taken off");
+            if let Some(&SpringKept(hum)) = kept {
+                commands.entity(hum).try_despawn();
+            }
             commands.entity(entity).remove::<SpringKept>();
             crate::shields::show(
                 &mut commands,
