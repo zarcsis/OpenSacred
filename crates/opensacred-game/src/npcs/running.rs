@@ -398,11 +398,16 @@ pub(crate) fn script_records(
                 if let Some(mut way) = way {
                     way.stands.hostile = ways::stops_the_hero(mind.flags);
                 }
-                // Its side by the record's hostility, as its placement's (`0x461540`, #1841).
-                // Not followed (#5014): a side change, here and by `SetGroupState`, makes 856
-                // variant 0, red (`0xFFFF4040`) to hostile, near white to peaceful.
+                // Its side by the record's hostility, as its placement's (`0x461540`, #1841); a
+                // side changed flashes, its figure taken as it was.
                 if let Some(hostile) = state.hostile {
-                    mind.side = minds::stated_side(mind.side, mind.creature, stated, hostile);
+                    let side = minds::stated_side(mind.side, mind.creature, stated, hostile);
+                    if let Some(colour) = minds::stated_flash(mind.side, side, hostile) {
+                        commands.queue(move |world: &mut bevy::prelude::World| {
+                            crate::group_looks::flash(world, entity, colour);
+                        });
+                    }
+                    mind.side = side;
                 }
             }
             bevy::log::info!("npcs: the scripts set {name}'s state");

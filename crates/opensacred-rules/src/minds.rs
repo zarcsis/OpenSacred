@@ -447,6 +447,19 @@ pub fn grouped_flash(side: u8, creature: u32, hostile: bool) -> Option<u32> {
     })
 }
 
+/// The colour of the flash that a `SetNPCState`'s hostility `hostile` gives a creature as it
+/// puts it from the side `side` on the side `stated` ([`stated_side`]): only where its side
+/// changes, the generic sparks at its figure (`0x461969`, `0x461A50`), red as it turns hostile
+/// ([`crate::particles::TURNED_HOSTILE`]) and near white as it turns peaceful
+/// ([`crate::particles::TURNED_PEACEFUL`]), as [`grouped_flash`]'s.
+pub fn stated_flash(side: u8, stated: u8, hostile: bool) -> Option<u32> {
+    (stated != side).then_some(if hostile {
+        crate::particles::TURNED_HOSTILE
+    } else {
+        crate::particles::TURNED_PEACEFUL
+    })
+}
+
 /// The behaviours' flags: the wild animals, the farm animals, the guards, the townsfolk
 /// (`0x4EF150`); those that the game follows.
 const WILD: u32 = 0x40;
