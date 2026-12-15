@@ -230,8 +230,9 @@ impl Course {
 
     /// The course of the fire bolt of Anducar, his demon and Sharifo (the spell 52's
     /// `FX_SHADDAR_MAGIC`, 922; docs/re/arts.md, "The creatures' own spells"): straight on at
-    /// [`FIRE_BOLT_COURSE`]'s speed for its seconds, every creature of its first contact, once,
-    /// its size 0 so [`arrows::size`]'s; drawn as its trail (`bolt_trails`).
+    /// [`FIRE_BOLT_COURSE`]'s speed for its seconds, every creature of its first contact, once
+    /// at any frame rate (docs/decisions/arts.md, "Fire bolt strikes each foe once"), its size 0
+    /// so [`arrows::size`]'s; drawn as its trail (`bolt_trails`).
     pub fn fire_bolt() -> Self {
         let (speed, life) = FIRE_BOLT_COURSE;
         Self {
@@ -808,28 +809,23 @@ fn fly(
         let step = bolt.direction * speed * dt;
         let ground = transform.translation.xz() + step;
         let cell = paths::cell_of(ground.x, ground.y);
+        // A step outside the loaded sectors leaves it where it was, to strike and test its cell
+        // there and end at once (`0x5AA42C`, `0x5AA463`).
+        let outside = !heights.holds(cell);
+        let (ground, cell) = if outside {
+            let here = transform.translation.xz();
+            (here, paths::cell_of(here.x, here.y))
+        } else {
+            (ground, cell)
+        };
         let standing = heights.standing(ground.x, ground.y, bolt.level);
-        // A fireball or the Daemon's bolt under the ground ends at once (`+0x74`'s bit `0x1`).
+        // A fireball or the Daemon's bolt under the ground ends at once, after its strike
+        // (`+0x74`'s bit `0x1`).
         let under = bolt.kind.is_some_and(ends_underground)
             && bolt
                 .level_at
                 .zip(standing)
                 .is_some_and(|(flies, ground)| flies < ground);
-        if under {
-            debug!(
-                "bolts: {entity} goes under the ground and ends, at {:?} over {standing:?}",
-                bolt.level_at
-            );
-            ends.write(crate::bolt_looks::Ended {
-                bolt: entity,
-                at: transform.translation,
-                hit: None,
-                timed: false,
-                at_once: true,
-            });
-            commands.entity(entity).despawn();
-            continue;
-        }
         // Its shooter's foes: the hero's the creatures hostile to the hero, a creature's (#1852)
         // the hero and its followers among them (`0x5AB490`).
         let (by, flies_on) = (bolt.shooter, bolt.level);
@@ -856,15 +852,11 @@ fn fly(
             .map(|(target, ..)| target)
             .collect::<Vec<Entity>>()
         };
-        let bursts = popped.contains(&entity);
-        if bursts || bolt.flown >= course.life || !heights.flies_through(cell, bolt.level) {
-            debug!(
-                "bolts: {entity} of {} ends at {:.0},{:.0}",
-                bolt.shooter, ground.x, ground.y
-            );
-            // A bubble that an arrow comes on bursts, striking about it at its factor; a
-            // cell that stops it ends it without (#2128).
-            if let Some((reach, factor)) = course.bursts.filter(|_| bursts) {
+        let timed = bolt.flown >= course.life;
+        // A bubble that an arrow comes on bursts where it is, striking about it at its factor.
+        if popped.contains(&entity) {
+            debug!("bolts: {entity} of {} bursts", bolt.shooter);
+            if let Some((reach, factor)) = course.bursts {
                 for target in foes(reach, transform.translation.xz()) {
                     debug!("bolts: {entity} bursts on {target}");
                     hits.write(fight::Hit {
@@ -881,10 +873,163 @@ fn fly(
                     });
                 }
             }
+            ends.write(crate::bolt_looks::Ended {
+                bolt: entity,
+                at: transform.translation,
+                hit: None,
+                timed,
+                at_once: false,
+            });
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if !outside {
+            let height = bolt
+                .level_at
+                .unwrap_or_else(|| standing.unwrap_or(transform.translation.y - HEIGHT) + HEIGHT);
+            transform.translation = Vec3::new(ground.x, height, ground.y);
+            // Off the building's cells it comes onto the ground's layer for good.
+            if let Some(mut on) = on {
+                let layered = crate::buildings::moved(&heights, on.layered, ground.x, ground.y);
+                if on.layered != layered {
+                    on.layered = layered;
+                }
+            }
+        }
+        bolt.cooldown = (bolt.cooldown - dt).max(0.0);
+        // It strikes at its new place before its cell, its time or the ground can end it, so that
+        // its last step strikes too (`0x5AB490` before `0x5A6AB9` and its system's run; docs/re/
+        // effects.md, "Their flight").
+        let hit = 'strike: {
+            if bolt.spent || bolt.cooldown > 0.0 {
+                break 'strike None;
+            }
+            // Its shooter's foes on its level, alive, nearer than the two sizes.
+            let mut struck = foes(course.reach, ground);
+            if struck.is_empty() {
+                break 'strike None;
+            }
+            if course.strikes == Strikes::First {
+                struck.truncate(1);
+            }
+            // Its system's hit's sound, at the creature it hits first, the bolt going in this frame.
+            if let Some(hit) = course.sounds.hit {
+                sounds.write(crate::sfx::Play {
+                    sound: crate::sfx::Of::Id(hit),
+                    at: struck.first().copied(),
+                    rate: (0.5, crate::sfx::Roll::None),
+                });
+            }
+            // The whirlwind's knockback first, on each of no big type below its level (`0x5AD135`):
+            // a creature's whirlwind's on the hero too, below it by the hero's level (#2901), which
+            // holds it 3 s before the strike after it is resolved, so that the hold makes that
+            // strike's blow 0 (`0x5AD30D` before `0x5AD3A6`; `0x56E38D`; docs/re/ai.md, "A
+            // whirlwind's bolts", #4152): the strikes of this frame's bolts are resolved at the next
+            // frame's (`fight::resolve` before `Step::Npcs`), the hold in place. Its sender is the
+            // bolt's caster (`+0x54`, `0x5AD27A`), so that the struck slide away from the caster's
+            // place, dying or not, along the bolts' way (`0x594D12`; #3305).
+            let kicker = shooters
+                .get(bolt.shooter)
+                .map(|at| at.translation)
+                .or_else(|_| minds.get(bolt.shooter).map(|(_, at)| at.translation))
+                .unwrap_or(transform.translation);
+            if let Some((left, below)) = course.knocks {
+                for &target in &struck {
+                    if heroes.contains(target) {
+                        let level = experience
+                            .as_deref()
+                            .map_or(1, |experience| experience.level);
+                        // Its set 55 or its stonewall refuses it, its slide going on as it was
+                        // (`knock_down::refuses`).
+                        let params = rules
+                            .as_deref()
+                            .map_or(opensacred_rules::fight::RARE, |rules| {
+                                rules.rare(opensacred_rules::fight::STONEWALL)
+                            });
+                        let refused = holdings.get(target).is_ok_and(|(holding, combat)| {
+                            let attributes = combat.map_or([0.0; 6], |combat| combat.attributes);
+                            crate::knock_down::refuses(holding, (attributes, params), &mut dice.0)
+                        });
+                        if refused {
+                            debug!("bolts: the hero's set refuses {entity}'s knock-back");
+                        } else if opensacred_rules::spells::whirlwind_knocks_back(
+                            below, level, false, false,
+                        ) {
+                            debug!("bolts: {entity} knocks the hero back {left:.0}");
+                            crate::knock_down::hold(&mut commands, target, kicker, left);
+                        }
+                        continue;
+                    }
+                    let boss = ranks
+                        .get(target)
+                        .is_ok_and(|rank| rank.0 == fight::Rank::Boss);
+                    if let Ok((_, _, _, mind, ..)) = creatures.get(target)
+                        && opensacred_rules::spells::whirlwind_knocks_back(
+                            below, mind.level, boss, mind.big,
+                        )
+                    {
+                        debug!("bolts: {entity} knocks {target} back {left:.0}");
+                        commands
+                            .entity(target)
+                            .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
+                            .insert(crate::making::Knocked {
+                                by: bolt.shooter,
+                                left,
+                                held: 0.0,
+                                throw: None,
+                                unheld: false,
+                            });
+                    }
+                }
+            }
+            for &target in &struck {
+                debug!(
+                    "bolts: {entity} of {} hits {target} for {:?}",
+                    bolt.shooter, bolt.damages
+                );
+                hits.write(fight::Hit {
+                    attacker: bolt.shooter,
+                    target,
+                    share: 1.0,
+                    ranged: false,
+                    art: None,
+                    fixed: Some(bolt.damages),
+                    kind: fight::Kind::Plain,
+                    word: fight::Word::None,
+                    ward: warded(course.look),
+                    object: true,
+                });
+            }
+            match course.strikes {
+                Strikes::FirstContact => bolt.spent = true,
+                Strikes::Passing => bolt.cooldown = course.beat,
+                Strikes::Nothing => {}
+                Strikes::All | Strikes::First => break 'strike struck.first().copied(),
+            }
+            None
+        };
+        // A hit ends it as a hit, under the ground too (`+0x74`'s 2 over its 1).
+        if hit.is_some() {
+            ends.write(crate::bolt_looks::Ended {
+                bolt: entity,
+                at: transform.translation,
+                hit,
+                timed: false,
+                at_once: false,
+            });
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let stopped = !heights.flies_through(cell, bolt.level);
+        let gone = under || outside;
+        if stopped || (timed && !gone) {
+            debug!(
+                "bolts: {entity} of {} ends at {:.0},{:.0}",
+                bolt.shooter, ground.x, ground.y
+            );
             // A cell that stops it plays its hit's sound where it stops, as a hit does; its time
             // out plays none.
-            let timed = bolt.flown >= course.life;
-            if let Some(hit) = course.sounds.hit.filter(|_| !bursts && !timed) {
+            if let Some(hit) = course.sounds.hit.filter(|_| !timed) {
                 points.write(crate::sfx::PlayAt {
                     sound: crate::sfx::Of::Id(hit),
                     point: transform.translation,
@@ -900,133 +1045,20 @@ fn fly(
                 at_once: false,
             });
             commands.entity(entity).despawn();
-            continue;
-        }
-        let height = bolt
-            .level_at
-            .unwrap_or_else(|| standing.unwrap_or(transform.translation.y - HEIGHT) + HEIGHT);
-        transform.translation = Vec3::new(ground.x, height, ground.y);
-        // Off the building's cells it comes onto the ground's layer for good.
-        if let Some(mut on) = on {
-            let layered = crate::buildings::moved(&heights, on.layered, ground.x, ground.y);
-            if on.layered != layered {
-                on.layered = layered;
-            }
-        }
-        bolt.cooldown = (bolt.cooldown - dt).max(0.0);
-        if bolt.spent || bolt.cooldown > 0.0 {
-            continue;
-        }
-        // Its shooter's foes on its level, alive, nearer than the two sizes.
-        let mut struck = foes(course.reach, ground);
-        if struck.is_empty() {
-            continue;
-        }
-        if course.strikes == Strikes::First {
-            struck.truncate(1);
-        }
-        // Its system's hit's sound, at the creature it hits first, the bolt going in this frame.
-        if let Some(hit) = course.sounds.hit {
-            sounds.write(crate::sfx::Play {
-                sound: crate::sfx::Of::Id(hit),
-                at: struck.first().copied(),
-                rate: (0.5, crate::sfx::Roll::None),
-            });
-        }
-        // The whirlwind's knockback first, on each of no big type below its level (`0x5AD135`):
-        // a creature's whirlwind's on the hero too, below it by the hero's level (#2901), which
-        // holds it 3 s before the strike after it is resolved, so that the hold makes that
-        // strike's blow 0 (`0x5AD30D` before `0x5AD3A6`; `0x56E38D`; docs/re/ai.md, "A
-        // whirlwind's bolts", #4152): the strikes of this frame's bolts are resolved at the next
-        // frame's (`fight::resolve` before `Step::Npcs`), the hold in place. Its sender is the
-        // bolt's caster (`+0x54`, `0x5AD27A`), so that the struck slide away from the caster's
-        // place, dying or not, along the bolts' way (`0x594D12`; #3305).
-        let kicker = shooters
-            .get(bolt.shooter)
-            .map(|at| at.translation)
-            .or_else(|_| minds.get(bolt.shooter).map(|(_, at)| at.translation))
-            .unwrap_or(transform.translation);
-        if let Some((left, below)) = course.knocks {
-            for &target in &struck {
-                if heroes.contains(target) {
-                    let level = experience
-                        .as_deref()
-                        .map_or(1, |experience| experience.level);
-                    // Its set 55 or its stonewall refuses it, its slide going on as it was
-                    // (`knock_down::refuses`).
-                    let params = rules
-                        .as_deref()
-                        .map_or(opensacred_rules::fight::RARE, |rules| {
-                            rules.rare(opensacred_rules::fight::STONEWALL)
-                        });
-                    let refused = holdings.get(target).is_ok_and(|(holding, combat)| {
-                        let attributes = combat.map_or([0.0; 6], |combat| combat.attributes);
-                        crate::knock_down::refuses(holding, (attributes, params), &mut dice.0)
-                    });
-                    if refused {
-                        debug!("bolts: the hero's set refuses {entity}'s knock-back");
-                    } else if opensacred_rules::spells::whirlwind_knocks_back(
-                        below, level, false, false,
-                    ) {
-                        debug!("bolts: {entity} knocks the hero back {left:.0}");
-                        crate::knock_down::hold(&mut commands, target, kicker, left);
-                    }
-                    continue;
-                }
-                let boss = ranks
-                    .get(target)
-                    .is_ok_and(|rank| rank.0 == fight::Rank::Boss);
-                if let Ok((_, _, _, mind, ..)) = creatures.get(target)
-                    && opensacred_rules::spells::whirlwind_knocks_back(
-                        below, mind.level, boss, mind.big,
-                    )
-                {
-                    debug!("bolts: {entity} knocks {target} back {left:.0}");
-                    commands
-                        .entity(target)
-                        .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                        .insert(crate::making::Knocked {
-                            by: bolt.shooter,
-                            left,
-                            held: 0.0,
-                            throw: None,
-                            unheld: false,
-                        });
-                }
-            }
-        }
-        for &target in &struck {
+        } else if gone {
             debug!(
-                "bolts: {entity} of {} hits {target} for {:?}",
-                bolt.shooter, bolt.damages
+                "bolts: {entity} goes under the ground or out of the loaded sectors and ends, at \
+                 {:?} over {standing:?}",
+                bolt.level_at
             );
-            hits.write(fight::Hit {
-                attacker: bolt.shooter,
-                target,
-                share: 1.0,
-                ranged: false,
-                art: None,
-                fixed: Some(bolt.damages),
-                kind: fight::Kind::Plain,
-                word: fight::Word::None,
-                ward: warded(course.look),
-                object: true,
+            ends.write(crate::bolt_looks::Ended {
+                bolt: entity,
+                at: transform.translation,
+                hit: None,
+                timed: false,
+                at_once: true,
             });
-        }
-        match course.strikes {
-            Strikes::FirstContact => bolt.spent = true,
-            Strikes::Passing => bolt.cooldown = course.beat,
-            Strikes::Nothing => {}
-            Strikes::All | Strikes::First => {
-                ends.write(crate::bolt_looks::Ended {
-                    bolt: entity,
-                    at: transform.translation,
-                    hit: struck.first().copied(),
-                    timed: false,
-                    at_once: false,
-                });
-                commands.entity(entity).despawn();
-            }
+            commands.entity(entity).despawn();
         }
     }
 }
@@ -1102,10 +1134,26 @@ mod tests {
         flown: f32,
         shooter: impl FnOnce(&mut World) -> Entity,
     ) -> World {
+        stepped(&[ground], course, (flown, 0.0), Vec2::X, shooter, |_| {})
+    }
+
+    /// A world of one bolt of `course` at the centre of the cell (0, 0), `flown.0` seconds on,
+    /// over the row of the cells `grounds`, flown a frame of `flown.1` seconds along `direction`
+    /// after `more` adds to the world; the shooter is `shooter`'s.
+    fn stepped(
+        grounds: &[u8],
+        course: Course,
+        (flown, dt): (f32, f32),
+        direction: Vec2,
+        shooter: impl FnOnce(&mut World) -> Entity,
+        more: impl FnOnce(&mut World),
+    ) -> World {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
-        world.insert_resource(Heights::row(&[ground]));
-        world.init_resource::<Time>();
+        world.insert_resource(Heights::row(grounds));
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs_f32(dt));
+        world.insert_resource(time);
         world.init_resource::<Dice>();
         world.init_resource::<Messages<fight::Hit>>();
         world.init_resource::<Messages<crate::sfx::Play>>();
@@ -1124,7 +1172,7 @@ mod tests {
                 },
                 shooter,
                 hero: true,
-                direction: Vec2::X,
+                direction,
                 level: None,
                 damages: [0.0, 0.0, 40.0, 0.0],
                 wait: 0.0,
@@ -1139,8 +1187,98 @@ mod tests {
                 bubble_look: None,
             }],
         );
+        more(&mut world);
         world.run_system_once(fly).expect("the bolts fly");
         world
+    }
+
+    #[test]
+    fn a_bolts_last_step_strikes_before_its_cell_its_time_or_the_sectors_end_it() {
+        // docs/re/effects.md, "Their flight": the step gathers and strikes at its new place
+        // (`0x5AB490`) before the cell's test (`0x5A6AB9`) and its system's run, which ends it
+        // by its time; a step out of the loaded sectors strikes where it was and ends it at once
+        // (`0x5AA463`).
+        let course = Course::fire_bolt();
+        let dt = 0.2;
+        let centre = paths::centre((0, 0));
+        let step = flight::bolt_speed(course.speed, course.slows, 0.0)
+            * flight::scale(iso::fx_frame(), iso::spot(Vec2::X))
+            * dt;
+        let ahead = centre + Vec2::X * step;
+        assert_eq!(
+            paths::cell_of(ahead.x, ahead.y),
+            (1, 0),
+            "a step into the next cell"
+        );
+        let stops = [0x40, 0x46, 0x46];
+        let grass = [0x40, 0x40, 0x40];
+        for (grounds, flown, direction, foe, at, at_once) in [
+            (&stops, 0.0, Vec2::X, Some(ahead), ahead, false),
+            (
+                &grass,
+                course.life - dt / 2.0,
+                Vec2::X,
+                Some(ahead),
+                ahead,
+                false,
+            ),
+            (&grass, 0.0, -Vec2::X, Some(centre), centre, false),
+            (&stops, 0.0, Vec2::X, None, ahead, false),
+            (&grass, course.life - dt / 2.0, Vec2::X, None, ahead, false),
+            (&grass, 0.0, -Vec2::X, None, centre, true),
+        ] {
+            let case = format!("{grounds:x?}, {flown} s, {direction}, the foe at {foe:?}");
+            let mut world = stepped(
+                grounds,
+                course,
+                (flown, dt),
+                direction,
+                |world| world.spawn((Transform::default(), Body::standing())).id(),
+                |world| {
+                    if let Some(at) = foe {
+                        world.spawn(foe_at(Vec3::new(at.x, 0.0, at.y)));
+                    }
+                },
+            );
+            assert_eq!(world.query::<&Flying>().iter(&world).count(), 0, "{case}");
+            let hits = world
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count();
+            assert_eq!(hits, usize::from(foe.is_some()), "{case}");
+            let ended: Vec<(Vec2, bool, bool)> = world
+                .resource::<Messages<crate::bolt_looks::Ended>>()
+                .iter_current_update_messages()
+                .map(|ended| (ended.at.xz(), ended.hit.is_some(), ended.at_once))
+                .collect();
+            assert_eq!(ended.len(), 1, "{case}");
+            let (place, hit, once) = ended[0];
+            assert!(place.distance(at) < 1e-3, "{case}: ends at {place}");
+            assert_eq!((hit, once), (foe.is_some(), at_once), "{case}");
+        }
+    }
+
+    /// A creature hostile to the hero at `at`, alive, on the ground.
+    fn foe_at(at: Vec3) -> impl Bundle {
+        let mut mind = ai::Mind::new(Vec3::ZERO, 0, (false, false), None, [10.0, 20.0], (76, 2));
+        mind.side = 2;
+        (
+            Transform::from_translation(at),
+            InTheWay {
+                stands: opensacred_rules::ways::InTheWay {
+                    stops: true,
+                    hostile: true,
+                    creature: true,
+                },
+                level: None,
+            },
+            mind,
+            Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        )
     }
 
     #[test]
