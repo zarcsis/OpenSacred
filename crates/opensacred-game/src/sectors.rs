@@ -28,6 +28,9 @@ use crate::{blended, daynight, iso, liquids, statics, terrain};
 
 /// Sectors around the hero's that load: a radius of 1 is 3 × 3.
 const LOAD_RADIUS: i64 = 1;
+// Not followed (#5279): the original takes a sector's creatures off the timer as it leaves the
+// 3 × 3 about the hero, its followers and summoned creatures aside, so that they stand until it
+// comes back; ours walk, fight and count their effects down while their sector stays loaded.
 /// Loaded sectors farther than this go.
 const KEEP_RADIUS: i64 = 2;
 /// The grid of sectors.
