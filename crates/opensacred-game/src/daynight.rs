@@ -699,6 +699,12 @@ pub fn shadows(
 #[derive(Component)]
 pub struct Light(pub f32);
 
+/// A lamp of the radius `radius` for a child of an effect's look: a [`Light`] at its parent's
+/// place, dark while its parent is hidden ([`shining`]), going with it.
+pub fn lamp(radius: f32) -> (Transform, Visibility, Light) {
+    (Transform::IDENTITY, Visibility::default(), Light(radius))
+}
+
 /// The light sources among `sector`'s static objects: where they stand on the ground (at height
 /// 0) and their radii.
 pub fn sources(sector: &Sector, types: &LightTypes) -> Vec<(Vec3, f32)> {

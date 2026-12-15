@@ -45,7 +45,7 @@ struct Looks {
 }
 
 /// A disk's look, which outlives its disk while its trail fades: its disk while it flies, its
-/// system, its model, its place, its meshes of the trail and of the glow,
+/// system, its model, its place, its lamp there, its meshes of the trail and of the glow,
 /// its model's materials once its meshes are dressed in them, whether its clip plays, and whether
 /// its model is shown.
 #[derive(Component)]
@@ -54,6 +54,7 @@ struct Shown {
     look: HellDisk,
     model: Option<Entity>,
     place: Vec3,
+    lamp: Entity,
     meshes: [Handle<Mesh>; 2],
     materials: Option<[Handle<ModelMaterial>; 2]>,
     playing: bool,
@@ -164,7 +165,12 @@ fn show(
             Visibility::default(),
             DespawnOnExit(AppState::InGame),
         ));
-        // Not followed (#5005): its start sets the world light `+0x9C` 250.
+        // Its world light, following it ([`fly`]).
+        let lamp = shown
+            .commands()
+            .spawn(crate::daynight::lamp(particles::HELL_DISK_LIGHT))
+            .id();
+        shown.add_child(lamp);
         // Its Direct3D light, following it (`0x7AD8C0`, `0x7ADBC0`).
         let owner = shown.id();
         shown.commands().spawn(crate::fx_lights::light(
@@ -195,6 +201,7 @@ fn show(
             look,
             model,
             place: at,
+            lamp,
             meshes: parts,
             materials: None,
             playing: false,
@@ -362,6 +369,9 @@ fn fly(
             continue;
         }
         if let Some(mut at) = look.model.and_then(|model| transforms.get_mut(model).ok()) {
+            at.translation = look.place;
+        }
+        if let Ok(mut at) = transforms.get_mut(look.lamp) {
             at.translation = look.place;
         }
         if let Some(mut plane) = look.model.and_then(|model| planes.get_mut(model).ok()) {
