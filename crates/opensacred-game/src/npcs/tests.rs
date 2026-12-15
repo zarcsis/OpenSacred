@@ -3404,6 +3404,27 @@ fn a_set_hp_above_0_raises_a_dead_creature_of_its_name() {
 }
 
 #[test]
+fn a_queued_walk_is_dropped_at_its_sixth_order_standing_where_its_count_began() {
+    // docs/re/netscript.md, "The anim mode and the creatures' queues": the sixth order is given,
+    // then the walk is dropped where the walker stands on the place noted, else counted anew.
+    let (noted, there) = (Vec3::new(100.0, 0.0, 50.0), Vec3::new(160.0, 0.0, 50.0));
+    let mut orders = 0;
+    let given: Vec<bool> = (0..6)
+        .map(|_| counted(&mut orders, noted, noted + Vec3::X * 0.5))
+        .collect();
+    assert_eq!(given, [false, false, false, false, false, true]);
+    assert_eq!(orders, 0);
+    // Moved off the place noted, its sixth order counts anew.
+    let given: Vec<bool> = (0..6).map(|_| counted(&mut orders, noted, there)).collect();
+    assert_eq!(given, [false; 6]);
+    assert_eq!(orders, 0);
+    // `NPC_Goto`'s of the tag `0x66`, counted from 1, is dropped at its fifth (#1892).
+    let mut orders = 1;
+    let given: Vec<bool> = (0..5).map(|_| counted(&mut orders, noted, noted)).collect();
+    assert_eq!(given, [false, false, false, false, true]);
+}
+
+#[test]
 fn a_queued_walk_runs_at_its_first_order_and_one_of_the_tag_0x66_walks() {
     let mut tick = WorldTick::default();
     tick.gather(0.2);

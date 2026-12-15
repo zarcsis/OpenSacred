@@ -4,7 +4,8 @@
 //! game's start, a teleport, a command, its rise) finds the sectors in view about it whole: its
 //! frame waits for them (#1650). An effect that acts and follows nothing ends as its sector leaves
 //! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]), and a creature there stands off the
-//! timer until it comes back ([`OffTimer`], [`off_timer`]).
+//! timer until it comes back ([`OffTimer`], [`off_timer`]). The cells of the sectors that a
+//! walking creature's way reaches are read where they are not yet ([`walkers_cells`]).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -420,6 +421,18 @@ pub fn brought_in(hero: Vec3, at: Vec3) -> bool {
     near_hero(sector_of(hero), sector_of(at))
 }
 
+/// Whether the world point `at` lies in one of the active sectors about the hero at `hero`, the
+/// 3 × 3 within [`LOAD_RADIUS`] of its sector (docs/re/movement.md, "The active sectors").
+pub fn active(hero: Vec3, at: Vec3) -> bool {
+    near_hero(sector_of(hero), sector_of(at))
+}
+
+/// Where the hero stands as the sectors take its place: its body's, or its start's while its
+/// model loads.
+pub fn hero_point(mut bodies: impl Iterator<Item = Vec3>, hero: Option<&Hero>) -> Option<Vec3> {
+    bodies.next().or_else(|| hero.map(|hero| hero.position))
+}
+
 /// Whether the sector `(x, y)` is one that a load brings in about the hero at `hero`
 /// ([`brought_in`]).
 pub fn sector_brought_in(hero: Vec3, (x, y): (u32, u32)) -> bool {
@@ -756,12 +769,7 @@ pub fn end_idle(
     (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
     effects: Query<(Entity, &Transform), (With<EndsIdle>, Without<Body>)>,
 ) {
-    let Some(point) = bodies
-        .iter()
-        .next()
-        .map(|at| at.translation)
-        .or_else(|| hero.map(|hero| hero.position))
-    else {
+    let Some(point) = hero_point(bodies.iter().map(|at| at.translation), hero.as_deref()) else {
         return;
     };
     let here = sector_of(point);
@@ -809,12 +817,7 @@ pub fn off_timer(
         Without<Body>,
     >,
 ) {
-    let Some(point) = bodies
-        .iter()
-        .next()
-        .map(|at| at.translation)
-        .or_else(|| hero.map(|hero| hero.position))
-    else {
+    let Some(point) = hero_point(bodies.iter().map(|at| at.translation), hero.as_deref()) else {
         return;
     };
     let here = sector_of(point);
@@ -842,6 +845,78 @@ pub fn off_timer(
     }
 }
 
+/// Reads into [`Heights`] on the spot the cells of each sector that the window of a walking
+/// creature's way's search meets ([`reached`]) and that it does not hold, for the walkers in the
+/// active sectors, which step: the original's ways read any sector's cells through its sector
+/// cache, from the sector's file where they are not in memory (`0x634340`; docs/re/movement.md,
+/// "The way's reach and its sectors"), so that a creature that walks out of the 3 × 3 finds its
+/// way onto the first cell of the idle sector beyond, where it stops (`npcs::walk`).
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system takes its queries with their filters"
+)]
+pub fn walkers_cells(
+    mut streamer: ResMut<Streamer>,
+    mut heights: ResMut<Heights>,
+    (bodies, hero): (Query<&Transform, With<Body>>, Option<Res<Hero>>),
+    walkers: Query<
+        (&Transform, Option<&crate::ai::Mind>),
+        (With<crate::npcs::Walk>, Without<OffTimer>, Without<Body>),
+    >,
+) {
+    let Some(point) = hero_point(bodies.iter().map(|at| at.translation), hero.as_deref()) else {
+        return;
+    };
+    let wanted: HashSet<(u32, u32)> = walkers
+        .iter()
+        .filter(|(at, _)| active(point, at.translation))
+        .flat_map(|(at, mind)| {
+            let radius = mind.map_or(0, |mind| opensacred_rules::ways::radius(mind.creature));
+            reached(at.translation, radius)
+        })
+        .filter(|&at| !streamer.missing.contains(&at) && !heights.holds(first_cell(at)))
+        .collect();
+    for at in wanted {
+        match terrain::read_sector(&streamer.shared.assets, &streamer.shared.world, at) {
+            Ok(Some(sector)) => {
+                debug!("sectors: {},{}: its cells read for a walker", at.0, at.1);
+                heights.add(&sector);
+            }
+            Ok(None) => {
+                streamer.missing.insert(at);
+            }
+            Err(e) => {
+                error!("sector {},{}: its cells: {e:#}", at.0, at.1);
+                streamer.missing.insert(at);
+            }
+        }
+    }
+}
+
+/// The sectors of the grid that the window of a way's search about the cell of world point `p`
+/// meets (`opensacred_rules::ways::WINDOW`), widened by a wide walker's radius `radius`, which its
+/// squares reach past the window's cells.
+fn reached(p: Vec3, radius: i32) -> impl Iterator<Item = (u32, u32)> {
+    let (cx, cy) = crate::paths::cell_of(p.x, p.z);
+    let half = opensacred_rules::ways::WINDOW / 2;
+    let side = i32::try_from(SIDE).unwrap_or(i32::MAX);
+    let sectors = move |cell: i32| {
+        let (low, high) = (cell - half - radius, cell + half - 1 + radius);
+        i64::from(low.div_euclid(side))..=i64::from(high.div_euclid(side))
+    };
+    sectors(cy)
+        .flat_map(move |y| sectors(cx).map(move |x| (x, y)))
+        .filter(|&(x, y)| (0..GRID).contains(&x) && (0..GRID).contains(&y))
+        .filter_map(|(x, y)| Some((u32::try_from(x).ok()?, u32::try_from(y).ok()?)))
+}
+
+/// The global cell of the ground that sector `at` begins with, its least along both axes.
+fn first_cell((x, y): (u32, u32)) -> (i32, i32) {
+    let side = u32::try_from(SIDE).unwrap_or(u32::MAX);
+    let cell = |n: u32| i32::try_from(n.saturating_mul(side)).unwrap_or(i32::MAX);
+    (cell(x), cell(y))
+}
+
 /// The sectors streamed in and out around the hero.
 pub struct SectorsPlugin;
 
@@ -849,7 +924,13 @@ impl Plugin for SectorsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (stream, end_idle.after(stream), off_timer.after(stream)).in_set(Step::Sectors),
+            (
+                stream,
+                end_idle.after(stream),
+                off_timer.after(stream),
+                walkers_cells.after(stream),
+            )
+                .in_set(Step::Sectors),
         )
         .add_systems(OnExit(AppState::InGame), leave)
         .add_observer(forget);

@@ -35,9 +35,10 @@ use crate::parallel::{self, Spread};
 use crate::sheet_pool::SheetPool;
 use crate::{buildings, files, iso, liquids};
 
-/// The corner heights of the cells of the loaded sectors, in world units, the drawn ground's and
-/// the heights the creatures stand at, and their natures (the high nibble of the ground byte,
-/// docs/02 §5.2), by global cell.
+/// The corner heights of the cells of the loaded sectors, and of those read for the walkers'
+/// ways (`sectors::walkers_cells`), in world units, the drawn ground's and the heights the
+/// creatures stand at, and their natures (the high nibble of the ground byte, docs/02 §5.2), by
+/// global cell.
 #[derive(Resource, Default)]
 pub struct Heights {
     cells: HashMap<(u32, u32), LoadedCell>,

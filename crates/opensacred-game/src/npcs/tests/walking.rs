@@ -1,5 +1,6 @@
 //! Tests of an NPC's walk (`walk`): through a building's entrance, its first step after a
-//! placement (`JustPlaced`), and off the timer (`sectors::OffTimer`).
+//! placement (`JustPlaced`), off the timer (`sectors::OffTimer`), and out of the 3 × 3 about the
+//! hero (`sectors::walkers_cells`).
 
 use super::*;
 
@@ -199,4 +200,166 @@ fn a_walk_onto_the_ground_of_an_entrance_ends_inside() {
     assert!((again - at).length() < 1.0, "{again}");
     assert_eq!(level, house);
     assert!(turned < 0.1, "{turned}");
+}
+
+/// A sector of flat grass at `(x, y)` (`Heights::row`'s).
+fn grass(x: u32, y: u32) -> opensacred_data::world::Sector {
+    let cell = opensacred_data::world::Cell {
+        tile: 0,
+        overlays: Vec::new(),
+        heights: [0; 4],
+        light: [255; 4],
+        heights2: [0; 4],
+        offsets: [0; 2],
+        flags: 0,
+        ground: 0x40,
+    };
+    opensacred_data::world::Sector {
+        x,
+        y,
+        id: x + 100 * y,
+        liquids: [0; 2],
+        cells: vec![cell; SIDE * SIDE],
+        statics: Vec::new(),
+        layers: Vec::new(),
+        buildings: Vec::new(),
+    }
+}
+
+/// A streamer whose assets in `dir` hold the [`grass`] sectors `sectors`, each a file of its own.
+fn streamer_of(dir: &std::path::Path, sectors: &[(u32, u32)]) -> crate::sectors::Streamer {
+    use opensacred_data::world::{SectorEntry, Sprites, World};
+    std::fs::create_dir_all(dir.join("world")).unwrap();
+    let entries = sectors
+        .iter()
+        .map(|&(x, y)| {
+            let file = format!("{x}_{y}.sector");
+            let sector = grass(x, y).encode().unwrap();
+            std::fs::write(dir.join("world").join(&file), sector).unwrap();
+            SectorEntry {
+                x,
+                y,
+                id: x + 100 * y,
+                file,
+                music: 0,
+                area: 0,
+                dungeon: false,
+                weather: Vec::new(),
+                nature: 0,
+                reach: None,
+            }
+        })
+        .collect();
+    crate::sectors::Streamer::empty(std::sync::Arc::new(crate::sectors::Shared {
+        assets: dir.to_path_buf(),
+        world: World {
+            sectors: entries,
+            sheets: Vec::new(),
+            atlases: Vec::new(),
+            assembled_from: Vec::new(),
+        },
+        sprites: Sprites {
+            sprites: Vec::new(),
+        },
+        tables: crate::tables::Tables::new(&std::path::PathBuf::new()),
+        shadows: None,
+    }))
+}
+
+#[test]
+fn a_queued_walk_out_of_the_3_by_3_stops_on_the_idle_sectors_first_cell_and_is_dropped() {
+    // docs/re/movement.md, "No step in an idle sector" and "The way's reach and its sectors": the
+    // hero in sector (1, 0), the creature in (2, 0) is sent into (3, 0), idle, whose cells no
+    // sector loaded holds; its way reads them, it stops on the idle sector's first column, and
+    // its queue drops the walk and goes on.
+    let dir = std::env::temp_dir().join(format!("opensacred-walkers-cells-{}", std::process::id()));
+    let streamer = streamer_of(&dir, &[(0, 0), (1, 0), (2, 0), (3, 0), (2, 1)]);
+    let point = |cell| {
+        let point = paths::centre(cell);
+        Vec3::new(point.x, 0.0, point.y)
+    };
+    let mut heights = Heights::default();
+    for x in 0..3 {
+        heights.add(&grass(x, 0));
+    }
+    let (from, to) = (point((180, 30)), point((220, 30)));
+    assert!(!heights.holds((192, 30)));
+    let layered = buildings::Layered::at(&heights, from.x, from.z, None);
+    let off = point((150, 60));
+    let off_layered = buildings::Layered::at(&heights, off.x, off.z, None);
+    let mut app = walking(heights);
+    app.insert_resource(streamer)
+        .add_message::<sfx::Play>()
+        .add_systems(
+            Update,
+            (crate::sectors::walkers_cells, take_steps)
+                .chain()
+                .before(walk),
+        );
+    app.world_mut().spawn((
+        Transform::from_translation(point((100, 30))),
+        hero::Body::standing(),
+    ));
+    let mind = ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [70.0, 140.0], (76, 2));
+    let steps = [
+        Queued::Walk {
+            to,
+            onto: None,
+            orders: 0,
+            noted: Vec3::ZERO,
+        },
+        Queued::Sound(7),
+    ];
+    let npc = app
+        .world_mut()
+        .spawn((
+            Transform::from_translation(from),
+            layered,
+            crowd::InTheWay::of(0, 0, None),
+            walker(),
+            mind,
+            ScriptQueue(steps.into()),
+        ))
+        .id();
+    // One off the timer at the edge of (2, 1), which walks not, reads none of it.
+    app.world_mut().spawn((
+        Transform::from_translation(off),
+        Walk::run(point((150, 80)), None, 276.0),
+        off_layered,
+        crowd::InTheWay::of(0, 0, None),
+        walker(),
+        crate::sectors::OffTimer,
+    ));
+    let cell = |app: &App| {
+        let at = app.world().get::<Transform>(npc).unwrap().translation;
+        paths::cell_of(at.x, at.z)
+    };
+    let left = |app: &App| {
+        app.world()
+            .get::<ScriptQueue>(npc)
+            .map(|queue| queue.0.len())
+    };
+    let mut stopped = None;
+    for frame in 0..3_000 {
+        app.update();
+        if stopped.is_none() && cell(&app).0 >= 192 {
+            stopped = Some(frame);
+        }
+        if left(&app) != Some(2) {
+            break;
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
+    assert_eq!(left(&app), Some(1));
+    assert_eq!(cell(&app), (192, 30));
+    assert!(stopped.is_some());
+    // It stands there.
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(cell(&app), (192, 30));
+    assert!(app.world().get::<Walk>(npc).is_none());
+    let heights = app.world().resource::<Heights>();
+    assert!(heights.holds((192, 30)));
+    assert!(!heights.holds((150, 70)));
 }

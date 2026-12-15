@@ -40,7 +40,8 @@ A sector (`0x634840`: the world's vector at `+0x240`, by the number) has its fir
 **The active sectors** (**confirmed** by code): the bit `0x800` of a sector's `+0x30` marks it one of the 3 × 3 sectors about the local hero's.
 As the world's view changes its sector (`0x6263B0`, its `+8` the new sector and `+0xC` the old), each of the new nine that was not among the old is made active (`0x6261A0`: the bit set, the sector's enter of the scripts, `0x4939F0`, the weather's event 10 and `0x5FE930(sector, 1)`, its objects put back on the timer).
 Each of the old nine that is not among the new is made idle by its leave (`0x6262A0`): where its bit is set, or in a network game, its exit handler runs first (`0x4954C0`, which destroys the objects of its marks, docs/re/spawning.md, "The sectors' functions") and the weather's event 11 is posted; then the bit is cleared and `0x5FE930(sector, 0)` takes what is left of its objects off the timer.
-Its readers: the FX objects' tick (`0x5A6210`, docs/re/effects.md, "Each frame"), `sdk_CREATE` (`0x5FBA40`: a creature made in an idle sector, its type's category `items.pak +0x2E` 2 or 3, puts the sector's objects off the timer, `0x5FBB8A`), the saves (`0x469321`), `0x639D30` and four more callers of `0x638EF0` (not read).
+Its readers: the FX objects' tick (`0x5A6210`, docs/re/effects.md, "Each frame"), `sdk_CREATE` (`0x5FBA40`: a creature made in an idle sector, its type's category `items.pak +0x2E` 2 or 3, puts the sector's objects off the timer, `0x5FBB8A`), the saves (`0x469321`, `0x4693AF`), the objects' update (`0x44B9D0`, below).
+`0x639D30`, `0x4AB160` and `0x450140` read it too (not read further); `0x638EF0` gives the bit of a sector by its number.
 So an object that the exit leaves in an idle sector does not run, its update being the timer's call of its virtual `+0x04` (`0x640B10`): an effect there neither moves nor acts until the sector's return (docs/re/effects.md, "The set-up: one system per type").
 An object is a sector's by its own place: an effect that follows a creature by its system's flag `0x200` or `0x400000` is moved into its bearer's sector at each of its updates, and so goes off the timer with its bearer's sector (docs/re/effects.md, "The set-up: one system per type").
 An object that moves into an idle sector stays on the timer (`0x5FCB70`): there an effect is ended at its next tick or, in a game of one player, taken off it (docs/re/effects.md, "Each frame"), and an arrow, which tests no sector, flies on to its life's end (docs/re/fight.md, "The archers").
@@ -59,8 +60,26 @@ A creature that ticks in an idle sector takes itself off the timer in its own up
 - The distance is the integer root (`0x4B2710`) of `dx² + dy²` against `0x1AF4`, either axis past 32,000 counting as farther.
 - Before it goes off the timer, a creature in the world (`+0x14` bit 2 clear) is taken out of its cell's chain (`0x5FC8B0`), which sets that bit, and the bit is cleared again; it logs its sector and runs the rest of that update.
 
-So a creature that walks out of the 3 × 3 into an idle sector while it ticks, or that is of the two kinds above, runs on until it is that far from the hero, and from then stands until its sector's return.
 The sector's return finds it by the object manager's list of its sector's objects (`0x5FE930` with 1), which each move of an object keeps by its place (`0x5FCB70`; docs/re/spawning.md, "The sectors' functions"); an object of `+0x14` bit `0x10000000`, an `Enter`'s, that moves into an idle sector joins no sector's list (`0x5FCB70`, `0x496060` at `0x5FCC6E`).
+Its first update in the active sector links it into its cell's chain again (**confirmed** by code): the objects' update (`0x44B9D0`, `0x44BA20`–`0x44BBA9`) walks the chain of the object's cell on its floor.
+An object in the world (`+0x14` bits `0x12` clear) that the chain lacks, or whose cell's chain is empty, takes the bit 2 and is put at its own place (`0x5FCCB0`), the log naming it linked to the world.
+Until that update the cell's chain lacks it, so that no test of a step meets it there.
+
+**No step in an idle sector.**
+A creature that ticks in an idle sector walks no step there all the same (**confirmed** by code, and **seen** where marked).
+
+- The objects' update (`cObject3D`'s, `0x44B9D0`) runs in the creature's at each update (`0x537DDA`), before its queue's step (`0x5396CC`) and its action's (`0x53993D`).
+  It takes away the model of an object in the world (`+0x14` bit 2 clear) of an id above 16 whose sector by `+0x18` lacks the bit `0x800` (`0x638EF0`): its virtual `+0x28` with 0 (`0x44BA12`), the creature's `0x5559E0`, which clears `+0x14` bit `0x4000000`.
+- The moving action (`0x4F4770`) stops a creature without its model (`0x4F47BB`: that bit clear) at once, before anything else of its moving but a hold's test (`+0x200` bit `0x40000`, which leaves the creature as it is): `0x54E6D0(1, 0)` at `0x4F731F`, the action 0 and the AI's state 0.
+- The drawing makes a creature's model as it draws it (`cCreature_render`, `0x599919`), and whatever makes it between two updates, the next takes it away before the action runs.
+- So a creature that walks out of the 3 × 3 stops on the first cell of the idle sector that its next update finds it on, and every order there stops it again; it ticks on, deciding and stepping its queue, until it is that far from the hero, and from then stands until its sector's return.
+  Its queue's walk is dropped within 12 orders of the stop (docs/re/netscript.md, "The anim mode and the creatures' queues").
+- The test spares no creature of an id above 16: the two kinds above, which run on in an idle sector, walk no step there either (**confirmed** by code, not seen for them).
+- A creature in an active sector whose model the drawing has not made yet is stopped so too.
+- **Seen** (docs/re/evidence/movement.md, "A scripted walk into an idle sector"): two creatures that a script's queue walked west across the 3 × 3's edge, some 70 cells from the hero, stopped on the idle sector's first column, each at its first update there.
+  At that update and at each after it the model was taken away and the moving action stopped them; they stayed on the timer, and their queue dropped the walk 1.2 s later.
+  Brought into the 3 × 3 afterwards, they stood where they had stopped, their walks gone.
+  One of them, never drawn before, was stopped so by the walk's first order at its start in an active sector, and walked from the next order on (what made its model then was not read).
 
 A layer is 0 for the ground, or the index of a building's floor's `Static.PAK` record; `0x635E50` reads a record of 64 bytes by its index (through the file's table of 12-byte entries at `0x100`, into a cache of up to 8,192 records), its sector's number at `+0x0C`, the index of its inside layer at `+0x2D` and the floor's height at `+0x33`.
 `0x6354D0` (the world, a cell position, `n`) gives the record of a position's building for `n` 0 and of its floor `n` above, or 0; `0x635400` (the world, a building's record) counts its floors.
@@ -181,6 +200,29 @@ West of the start's monastery a fence of the nibble 2 runs along the row 2511 fr
 - A troll made at 3213,2508, the gap on its line to the hero at 3213,2514: `0x4F9410` answered 1 at each of its five searches, and it walked through the gap in 1.8 s and struck.
 - A giant spider 55 made at 3208,2506 searched with `0x4F9410` at the radius 2, answered 0, walked its line to the fence at 3208,2510 and stayed.
 
+### The way's reach and its sectors
+
+**Confirmed** by code unless marked.
+
+- **Any sector's cells.**
+  The way reads every cell through the world's two lookups, `0x634AF0` for the ground and `0x634C50` for a layer, which take the sector from the cache (`0x634340`), reading its cells from the sector file where they are not in memory ("Positions and layers" above; docs/02 §5.1).
+  So do the leg's test (`0x4FABE0`, by `0x6354D0` and `0x4EBCA0`), the squares of the line and of the marks (`0x4FAA60`), the searches (`0x4F8AF0`, `0x4F9410`) with their goal (`0x4F8560`) and their changes of floor (`0x4F87C0`), and `0x636C10`.
+  So do the test of a step (`0x4F7E10`: its ground cell by `0x634AF0`, the cell's own test `0x4EBCA0`, the chains of a building's floors by `0x634C50`) and the walk's tests of its steps (`0x4F7CE0`, `0x4F7DD0`).
+- None of them asks a sector's bit `0x800` or `0x10000`: a way is searched into and through the cells of an idle sector as of an active one, and of a sector never read before alike.
+  **Seen** (docs/re/evidence/movement.md, "A scripted walk into an idle sector"): two walkers' ways led them onto the first cells of an idle sector beyond the 3 × 3, where they stopped ("The active sectors" above).
+- A cell is missing only where no sector stands, the world's table of 128 × 128 numbers holding 0 there or the position lying outside it (`0x634AF0` and `0x634C50` answering 0), and on a layer whose grid lacks the cell; such a cell passes no test of a step.
+- `0x4FABE0` answers 0, no way, where the walker's cell or the target's lies outside 0 to 6,400 along either axis (`0x1900`), the cells of the world's 100 × 100 sectors (docs/02 §5.1).
+- **What a search reaches.**
+  A target farther than 25 cells along an axis is brought to a leg within 26 cells of the walker along each axis ("The way" above).
+  The window is 55 × 55 cells, 27 on each side of the walker's cell (`0x1B`), and the searches take no neighbour outside it (`0x4F8AF0`, the bound 55); the goal's eight neighbours lie within it, and so do the marks of the five by five cells about the walker and of the three by three about the line's cells.
+  A wide walker's squares about the line's cells reach their radius past them, two cells at the most ("The wide walkers" above); the line with no way tests 14 cells at the most toward the target as it was passed ("The search" above).
+- So a search reads the cells within 27 cells of the walker along each axis, 28 for a wide walker's squares: those of two sectors along each axis at the most, the walker's and the next toward its target, and the floors of the buildings in them.
+- **A sector freed and brought back.**
+  The cache frees no sector of the 3 × 3 (docs/02 §5.1), and one that it reads anew from its file has its objects linked into its cells' chains anew and its cells' flags of the scripts set anew (`0x637790` → `0x637AF0`).
+  Each object in the world whose `+0x18` names the sector is taken out of its chain (`0x5FC8B0`) and put at its own place (`0x5FCCB0`); `0x493440` sets the bit 2 of the cells that the runs of `TriggerPatch` named in the sector ("The objects in the way" below) and the bit `0x80` of those of the scripts' list at `+0x370` (not read).
+  So a sector freed under a walker loses nothing that the tests of its cells read.
+- A sector whose `Init` has not run holds none of what that `Init` makes, its objects and the trigger cells that its `TriggerPatch`es close (docs/re/spawning.md, "The sectors' functions"), so that a search reads its cells as the sector file has them (**hypothesis**: no other record patches them first).
+
 ### The way's points and the walk along them
 
 Read 2026-11-04 (#1346, **confirmed** by code):
@@ -300,7 +342,7 @@ Why the Seraphim's `annehmen2003` stood at the chapel's west exit (#1344; read 2
 - On the monastery's floor 1 (the building 758529, its walls from 3213,2502 to 3246,2531) the south door's exits 3237 to 3239,2520 lead nowhere: the floor 1's cells below them (3236 to 3239,2521) and beside them (3236,2520 and 3240,2520) are closed, the porch's cells from 3240,2521 on reached from the ground alone.
   The only way out at the floor number 1 is west: from the hall by 3229,2512 and 3227,2513 to 2515, over the entrance 3227,2516 and the exit 3227,2517 into the corridor (3222 to 3233 at 2517 and 2518) and the west wing (3222 to 3225 at 2519 to 2526), and out to the courtyard's ground between 3225,2525 and 3226,2525; the model found it, 94 cells.
 - On the exit 3227,2517 the hero is put on the ground (`0x5FCCB0`, the nibble 10), its floor byte 0; at the next tick the floors differ, the search may end only at the floor number 1, which it reaches only through an entrance onto the monastery's floor 1, from which every way out crosses an exit, closed as it leads back to the starting floor 0: the window is searched out (the model), and the line of the fallback toward 3986,1813 meets the wall 3228,2516.
-- The hero, with no way, takes the straight mode and stops on the exit; the queue orders it again at each tick, each search failing at once, and drops the walk some 11 orders later (5 orders, its count started anew as the hero had moved, then 5 more where it stands), then teleports it.
+- The hero, with no way, takes the straight mode and stops on the exit; the queue orders it again at each tick, each search failing at once, and drops the walk some 11 orders later (5 orders, its count started anew as the hero had moved, then 6 more where it stands; docs/re/netscript.md, "The anim mode and the creatures' queues"), then teleports it.
 - So it is the original's rules that strand it (the floor 0 taken as the walker's floor, with the search's floor numbers), not its data; a click on the ground outside, of the floor 0, takes the changes and leaves by the south door (**seen** 2026-11-06: a click at 3250,2508 from the hero's start in the chapel).
 - **Seen** 2026-11-04 with the driver of #448 (a trace of `0x4F7710` and a probe at `0x4F5EFF`, `script annehmen2003` at the Seraphim's start): at every tick the action's target `+0x158`, `+0x15C` was the far target 213938,97322 and the kept one `+0x391`, `+0x395` the leg, 174708,133815 at first (3255,2493) and moving on with her, each search answering −1, its last argument 1 after the first; on the exit her floor byte `+0x24` turned from 1 to 0 and the search answered 0; then 21 searches of the last argument 0 failed, two an order (the order's and its try at ±50), and the teleport put her at 3432,5455.
 
@@ -564,4 +606,3 @@ So the original's hero enters that cave by a click on its mouth only from where 
 
 - Whether the teleport spell's destination, the last point that passes `0x636A60` and on which its caster may stand (`0x636DB0`, both by the cell's test `0x636C10`), can be a cell of the low nibbles 3 or 5 to 10, onto which its arrival's put sets the flag of the first step ("The walk's step into a closed cell").
 - Whether the sector files and the buildings' grids hold cells of the flag bit 2 and the nibble 1 or 2 that no trigger names, which the nibble then closes ("Which cells may be walked on").
-- What a creature that took itself off the timer in an idle sector does at its return, out of its cell's chain with its `+0x14` bit 2 clear: whether its first step links it into a cell's chain again, and what the cells' searches find of it until then ("The active sectors").

@@ -50,3 +50,23 @@ The hero was sent to 3232,2656 in 50,41 by the driver's `sector`, so that both s
   The factor fell back to 1 29.6 s after the return, 68.9 s after the effect was given.
 
 The claims it bears: docs/re/movement.md, "The active sectors"; docs/re/spawning.md, "The sectors' functions".
+
+## A scripted walk into an idle sector
+
+**Seen** 2026-12-15 for #5315 under the driver of #448, in one run of the program: the Seraphim's new game, the god mode, the hero put by the driver's `cell`.
+The walkers: the start script's creatures 500 (the type 687, made at 2164,3521 in 33,55) and 501 (the type 260, made at 2166,3500 in 33,54).
+The function `rg5g1_ende` of the Seraphim's tree, run by the driver's `script`, queues under the anim mode two walks of each, 500's to 2165,3506 and 2068,3510 and 501's to 2166,3509 and 2068,3512, the second crossing from 33,54 into 32,54 at the column 2112.
+The hero stood first at 2150,3508 in 33,54, which ran the `Init` and the `Enter` of 32,54 and read its cells, the hostile creatures within 27 cells killed by the driver's `kill` there and at 2184,3514; then at 2184,3514 in 34,54, so that the 3 × 3 was 33,53 to 35,55 and 32,54 idle.
+Probed: `0x44BA12` (the objects' update taking a model away: the object's id, its place, its `+0x14`), `0x4F731A` (the moving action's stop: the id, the place, `+0x14`, the AI's state and the action), `0x59A9C8` (the queue's walk past its fifth order: the id, the place, the place noted, the count) and `0x640620` (taken off the timer); the driver's `creatures` polled 2 to 4 times a second.
+
+- At the script's run 501, at 2166,3500, was stopped by the walk's first order: `0x4F731A` with its `+0x14` `0x480000`, the model's bit `0x4000000` clear, the AI's state 2 and the action 1; it walked from the next tick on, and 500 from the first order.
+- Both walked their first walks and then west along the rows 3508 to 3511 at their walk, about 2 cells a second.
+- 501 came onto 2111,3508, the first column of 32,54, some 73 cells from the hero; at its next update the objects' update took its model away (its `+0x14` from `0x4088048` to `0x88048`) and the moving action stopped it.
+- From then at each tick, about every 0.1 s: the model there again as the update began (`0x4088248`), taken away, the queue's order, the stop.
+  The fifth order after the stop reached `0x59A9C8` with the count 6 and the place noted 116266,188339 (in 2166,3509, the second walk's start) against its own 113320,188285; the eleventh, 1.2 s after the stop, with the place noted its own, and the walk was dropped.
+  From then the moving action ran no more, and the model stayed away (`0x88248`).
+- 500 did the same on 2111,3509: stopped, counted anew at the fifth order away from 116212,188178 (in 2165,3506), dropped at the eleventh, 1.2 s after the stop.
+- Neither was taken off the timer (no `0x640620` for either); their updates came every 0.1 s through the watch.
+- The hero then put at 2150,3508, so that 32,54 came into the 3 × 3: both stood on 2111 for the 4 s watched, the AI's state 0 and the action 0, their walks to the column 2068 gone.
+
+The claims it bears: docs/re/movement.md, "The active sectors" and "The way's reach and its sectors"; docs/re/netscript.md, "The anim mode and the creatures' queues".
