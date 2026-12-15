@@ -259,7 +259,9 @@ fn send(attacker: Entity, target: Target, groups: bool, creatures: &mut Creature
 /// level that a creature lacking it casts it at, `⌊level / 5⌋ + 1`, or onto a cell of negative
 /// numbers with no test, its end worked out as it casts (`0x522742`); one not drawn (no timer
 /// listener, `+8` bit 7, which the draw registers) is put on the place at once
-/// (`sdk_ENGINE_TP`).
+/// (`sdk_ENGINE_TP`). The departure's sight's end stamps the land about the arrival explored
+/// (`explored::stamp_about`, `0x771B19`), where it puts its caster there; the hero's own stamp is
+/// that of its first cell there (`explored`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -282,6 +284,11 @@ fn phase(
     (mut sounds, mut arrives): (
         MessageWriter<Play>,
         MessageReader<crate::teleports::Arrives>,
+    ),
+    (mut land, clock, dungeons): (
+        Option<ResMut<crate::explored::Land>>,
+        Option<Res<crate::daynight::Clock>>,
+        Option<Res<crate::daynight::Dungeons>>,
     ),
 ) {
     let arrived: Vec<Entity> = arrives.read().map(|arrives| arrives.0).collect();
@@ -344,6 +351,16 @@ fn phase(
             to.y = y;
         }
         info!("script_attacks: {entity} teleports to {to}");
+        if arrived.contains(&entity)
+            && let Some(land) = land.as_deref_mut()
+        {
+            crate::explored::stamp_about(
+                land,
+                crate::paths::cell_of(to.x, to.z),
+                clock.as_deref(),
+                dungeons.as_deref(),
+            );
+        }
         transform.translation = to;
         if let Some(mut way) = way {
             way.level = level;
@@ -455,6 +472,7 @@ mod tests {
             )))
             .add_message::<Play>()
             .add_message::<crate::teleports::Arrives>()
+            .init_resource::<crate::explored::Land>()
             .add_systems(Update, phase);
         // On the open ground beside the house, toward a target 100 away along a world axis, as
         // far as 4 points: 3 steps of 10 from its own place.
@@ -488,12 +506,21 @@ mod tests {
             app.world().get::<Transform>(priest).unwrap().translation,
             here
         );
+        assert!(
+            !app.world()
+                .resource::<crate::explored::Land>()
+                .explored(crate::paths::cell_of(to.x, to.z))
+        );
         app.world_mut()
             .write_message(crate::teleports::Arrives(priest));
         app.update();
         let now = app.world().get::<Transform>(priest).unwrap().translation;
         assert!((now - to).length() < 1e-3, "{now}");
         assert!(app.world().get::<Phase>(priest).is_none());
+        // Its departure's end stamps the land about its arrival explored (`0x771B19`).
+        let land = app.world().resource::<crate::explored::Land>();
+        let (x, y) = crate::paths::cell_of(to.x, to.z);
+        assert!(land.explored((x, y)) && land.explored((x + 5, y + 5)));
     }
 
     #[test]
