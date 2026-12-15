@@ -4322,20 +4322,40 @@ pub mod effects {
 const KNOCKOUT_PASS_SECONDS: f32 = 0.005;
 
 /// A pass of the stats' update over an effect [`effects::KNOCKOUT`], after its taker
-/// (`0x562E84`–`0x562EE9`; docs/re/fight.md, "A strike's resolution"): its whole value one
-/// toward its art, its art one less; the seconds it then holds, [`KNOCKOUT_PASS_SECONDS`], or
-/// none where its whole value is below 1. So it ends at the second pass after its adding.
+/// (`0x562E84`–`0x562EE1`; docs/re/fight.md, "A strike's resolution"): its whole value one
+/// toward its art, its art one less, and the whole value one less again where it is still above
+/// the art, these compared unsigned; the seconds it then holds, [`KNOCKOUT_PASS_SECONDS`], or
+/// none where it did not come down again and its whole value is below 1. So it ends at the
+/// second pass after its adding.
 pub fn knockout_pass(effect: &mut Effect) -> f32 {
-    let art = i64::from(effect.art);
-    let whole = i64::from(effect.whole);
-    let toward = whole + (art - whole).signum();
-    effect.whole = i32::try_from(toward).unwrap_or(effect.whole);
+    let mut whole = effect.whole.cast_unsigned();
+    match whole.cmp(&effect.art) {
+        std::cmp::Ordering::Less => whole = whole.wrapping_add(1),
+        std::cmp::Ordering::Greater => whole = whole.wrapping_sub(1),
+        std::cmp::Ordering::Equal => {}
+    }
     effect.art = effect.art.saturating_sub(1);
-    if effect.whole < 1 {
+    let above = whole > effect.art;
+    if above {
+        whole = whole.wrapping_sub(1);
+    }
+    effect.whole = whole.cast_signed();
+    if !above && effect.whole < 1 {
         0.0
     } else {
         KNOCKOUT_PASS_SECONDS
     }
+}
+
+/// The whole values of an effect [`effects::KNOCKOUT`] whose pass ([`knockout_pass`]) makes the
+/// generic system's variant 6 at its bearer: its multiples (`0x562EE9`–`0x562F0B`).
+const KNOCKOUT_GLOWS_EVERY: i32 = 10;
+
+/// Whether the pass that left an effect [`effects::KNOCKOUT`] so makes the poison's glow at its
+/// bearer, the one pass that ends it included (`0x562EE9`–`0x562F0B`; docs/re/fight.md, "The
+/// effect 31's glow"): its whole value a multiple of [`KNOCKOUT_GLOWS_EVERY`], 0 among them.
+pub fn knockout_glows(effect: &Effect) -> bool {
+    effect.whole % KNOCKOUT_GLOWS_EVERY == 0
 }
 
 /// The least and the most whole value of a struck one's effect [`effects::KNOCKOUT`] that
