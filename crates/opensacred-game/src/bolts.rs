@@ -1529,8 +1529,8 @@ mod tests {
                 .translation;
             assert!(at.xz().distance(ahead) < 1e-3);
             while world.query::<&Flying>().iter(&world).count() == 1 && counts.len() < 20 {
-                // It stands where it stopped or burst; the arrow's message read again bursts it
-                // no more.
+                // It stands where it stopped or burst; the arrow's message, which each run reads
+                // anew, bursts it no more.
                 let (_, now) = world
                     .query::<(&Flying, &Transform)>()
                     .single(&world)
