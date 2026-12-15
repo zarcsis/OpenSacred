@@ -102,7 +102,8 @@ pub struct Fire {
 /// What a bolt strikes as it meets creatures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Strikes {
-    /// Every creature it finds in a frame, once, and it goes (the railgun's).
+    /// Every creature it finds in a frame, once, and it goes (the railgun's), at any frame rate
+    /// (docs/decisions/arts.md, "Railgun bolt strikes each foe once").
     All,
     /// Those of its first contact, once, and it flies on harmless (the BFG's).
     FirstContact,

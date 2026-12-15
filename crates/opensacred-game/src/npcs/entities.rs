@@ -290,6 +290,10 @@ pub(super) fn spawn(
         if placement.made.1 && word & 0x1 != 0 {
             entity.insert(crate::ai::Woken);
         }
+        // `CreateNPC` puts its creature where it stands, its next step tested (`0x48319E`).
+        if placement.made.1 {
+            entity.insert(JustPlaced);
+        }
         if placement.emerges {
             mind.thinks.emerges();
             // In its glow as it emerges (`0x483311`, the event `0x109` of the state 13, #3074).

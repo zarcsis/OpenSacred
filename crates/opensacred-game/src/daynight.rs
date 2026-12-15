@@ -79,6 +79,9 @@ const DARK: f32 = 32.0;
 const LIGHT: u32 = 0x20000;
 /// The light sources the pass takes, the nearest the screen's centre first.
 pub const LIGHTS: usize = 32;
+/// The radius that the frame's table of lights takes a source only above (`0x41B200`,
+/// `0x41B170`; docs/re/daynight.md, "The light").
+const TAKEN_ABOVE: f32 = 10.0;
 /// The original's screen height, in whose pixels the radii are (`iso::SCREEN_HEIGHT`).
 const SCREEN: f32 = 768.0;
 
@@ -811,6 +814,12 @@ fn shining<'a>(
         .map(|(at, light, _)| (ground(at), light.0))
 }
 
+/// Whether the frame's table of lights takes a source of the radius `radius`
+/// ([`TAKEN_ABOVE`]).
+fn taken(radius: f32) -> bool {
+    radius > TAKEN_ABOVE
+}
+
 /// Keeps the camera's night by the clock and the light sources on screen.
 #[expect(
     clippy::cast_possible_truncation,
@@ -897,8 +906,8 @@ pub fn light(
             .iter()
             .filter_map(|&(at, r)| uv(at).map(|p| (p, r)))
             .chain(shining(&lights).filter_map(|(at, r)| uv(at).map(|p| (p, r))))
-            // The sources that can reach the view.
-            // Not followed (#5004): `0x41B200` takes a light only of a radius above 10.
+            // The sources that the table takes, and that can reach the view.
+            .filter(|&(_, r)| taken(r))
             .filter(|(p, r)| {
                 let reach = Vec2::new(r / across, r / down);
                 p.x > -reach.x && p.x < 1.0 + reach.x && p.y > -reach.y && p.y < 1.0 + reach.y
@@ -1092,6 +1101,14 @@ mod tests {
         // screen about the point at the height 0 under it.
         let fire = GlobalTransform::from_translation(Vec3::new(120.0, 27.0, 340.0));
         assert_eq!(ground(&fire), Vec3::new(120.0, 0.0, 340.0));
+    }
+
+    #[test]
+    fn a_light_of_a_radius_up_to_its_least_is_not_taken() {
+        // docs/re/daynight.md, "The light": the table takes a source only of a radius above it.
+        assert!(!taken(TAKEN_ABOVE));
+        assert!(!taken(0.0));
+        assert!(taken(TAKEN_ABOVE + 1.0));
     }
 
     #[test]
