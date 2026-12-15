@@ -4020,7 +4020,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 | 846's split (`0x56F530`, `0x56F5E1`) | 0 | `0xFFFFFFFF` | the struck creature and the one made beside it |
 | A poison's strike (`0x560872`, `0x560968`) | 6 | 0 | the bearer, and its mount where it rides (docs/re/fight.md, "The poison") |
 | The effect 62's blow of the poison's kind (`0x563A4B`, `0x563B36`) | 6 | 0 | the burning target, and its mount (docs/re/arts.md) |
-| The effect 31 in the stats' update, where its whole value is a multiple of 10 (`0x562F0B`) | 6 | 0 | its bearer; not read further |
+| The effect 31's block of the stats' update, where its whole value after the pass's steps is a multiple of 10, 0 counting (`0x562F0B`) | 6 | 0 | its bearer, not its mount: once, at the one pass of an effect of the art 0 or 1, which none of the game's makers gives (docs/re/fight.md, "The effect 31's glow"; **seen**: docs/re/evidence/fight.md, "The effect 31's pass and its glow probed") |
 | The Vampiress's night form burnt by the sun, the effect 22's block of the effects' update (`0x560CD4`, the block `0x560A16`–`0x560DAD`) | 9 | 0 | its bearer, at each burn, every 4 s by day outdoors (docs/re/arts.md, "The Vampiress's"; **seen**: docs/re/evidence/arts.md, "Her night form under the sun probed") |
 | The death of a player's hero that rides, in the creature's events' handler (`0x5336D2`) | 9 | 0 | its mount, which then dies in the rider's place (docs/re/fight.md, "The undead that rise again") |
 | A level's rise (`0x57F4FF`) | 2 | gold, dark gold or red | the creature (docs/re/fight.md, "The hero's levels") |
@@ -4036,7 +4036,7 @@ The class is the 856's, `cParticleSystem_generic` (its constructor `0x796150`, s
 | `0x545157`, in the standing action `0x544890` | 0 | `0xFF804020` | not read |
 | `0x483757` in `CreateNPC`, `0x487941` in `CreateObj`, `0x59DF56` and `0x59E054` in the queue's step `0x59A840` | not read | not read | not read |
 
-- Not seen in the running original: 846's white flash, the variant 9 at a rider's mount, the glows of the effects 62 and 31, and a rider's second flash at its mount.
+- Not seen in the running original: 846's white flash, the variant 9 at a rider's mount, the glow of the effect 62, and a rider's second flash at its mount.
 
 ## The level-up's sparks
 

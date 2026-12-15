@@ -411,23 +411,36 @@ impl Effects {
 
     /// Takes `seconds` off each effect's time and those whose time is out off the list, then
     /// passes over each effect 31 as the stats' update does
-    /// (`opensacred_rules::fight::knockout_pass`): whether one went.
-    fn wear(&mut self, seconds: f32) -> bool {
+    /// (`opensacred_rules::fight::knockout_pass`): whether one went, and whether a pass made the
+    /// poison's glow (`opensacred_rules::fight::knockout_glows`).
+    fn wear(&mut self, seconds: f32) -> Worn {
         let before = self.0.len();
         for timed in &mut self.0 {
             timed.left -= seconds;
         }
         self.0.retain(|timed| timed.left > 0.0);
         // The stats' update's pass over each effect 31, after its taker (`0x562E84`).
-        // Not followed (#5016): the pass makes a variant 6 at its bearer where its whole value is
-        // a multiple of 10 (`0x562F0B`).
+        let mut glows = false;
         for timed in &mut self.0 {
             if timed.effect.id == opensacred_rules::fight::effects::KNOCKOUT {
                 timed.left = opensacred_rules::fight::knockout_pass(&mut timed.effect);
+                glows |= opensacred_rules::fight::knockout_glows(&timed.effect);
             }
         }
-        self.0.len() != before
+        Worn {
+            went: self.0.len() != before,
+            glows,
+        }
     }
+}
+
+/// What a tick's wear of a creature's effects did ([`Effects::wear`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Worn {
+    /// Whether an effect's time ran out.
+    went: bool,
+    /// Whether an effect 31's pass made the poison's glow at its bearer (`0x562F0B`).
+    glows: bool,
 }
 
 /// The seconds that an effect 30 cured wholly keeps (the float `0x3A83126F`), so that it goes at
@@ -453,7 +466,9 @@ pub const LIFETIME: u32 = 29;
 
 /// Counts each creature's effects down by the tick's seconds; the list counts as changed only
 /// when one runs out, so that the values are made anew then. An NPC whose effect 29 goes dies,
-/// its health set to 0 (`0x586D80`).
+/// its health set to 0 (`0x586D80`). An effect 31's pass makes the poison's glow at its living
+/// bearer where `opensacred_rules::fight::knockout_glows` holds (`0x562F0B`;
+/// `group_looks::poison_glow`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their components"
@@ -477,7 +492,14 @@ fn wear(
     };
     for (entity, mut effects, health, hero, dead) in &mut creatures {
         let lived = effects.holds(LIFETIME);
-        if effects.bypass_change_detection().wear(seconds) {
+        let worn = effects.bypass_change_detection().wear(seconds);
+        if worn.glows && !dead {
+            // At the bearer alone, not at its horse as a poison's strike (`0x562F0B`).
+            commands.queue(move |world: &mut World| {
+                crate::group_looks::poison_glow(world, entity);
+            });
+        }
+        if worn.went {
             effects.set_changed();
             if lived && !effects.holds(LIFETIME) && !hero && !dead {
                 debug!("effects: {entity}'s time is out");
@@ -1051,9 +1073,9 @@ mod tests {
         effects.knock_out(of(500), 10.0);
         assert_eq!(effects.0[0].effect.whole, 0);
         // The first tick leaves it its whole value 1 for a moment; the second takes it off.
-        assert!(!effects.wear(0.1));
+        assert!(!effects.wear(0.1).went);
         assert_eq!(effects.0[0].effect.whole, 1);
-        assert!(effects.wear(0.1));
+        assert!(effects.wear(0.1).went);
         assert!(!effects.holds(opensacred_rules::fight::effects::KNOCKOUT));
         // A renewal between the two gives it one tick more.
         effects.knock_out(of(500), 10.0);
@@ -1063,6 +1085,64 @@ mod tests {
         assert!(effects.holds(opensacred_rules::fight::effects::KNOCKOUT));
         effects.wear(0.1);
         assert!(!effects.holds(opensacred_rules::fight::effects::KNOCKOUT));
+    }
+
+    #[test]
+    fn the_butterflies_effect_of_the_art_1_glows_at_its_living_bearer_alone_at_its_one_pass() {
+        // `0x562F0B`: the pass that leaves its whole value 0 makes the poison's glow at the
+        // bearer, not at its horse; one of the art 500 leaves 1 and makes none, and a dying
+        // bearer none.
+        let mut app = App::new();
+        let mut tick = WorldTick::default();
+        tick.seconds = Some(0.1);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(tick)
+            .init_resource::<Assets<Mesh>>()
+            .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+            .add_systems(Update, wear);
+        let knocked = |art| {
+            let mut effects = Effects::default();
+            effects.knock_out(
+                Effect {
+                    art,
+                    ..Effect::new(opensacred_rules::fight::effects::KNOCKOUT, 0.0)
+                },
+                10.0,
+            );
+            effects
+        };
+        let world = app.world_mut();
+        let horse = world.spawn(GlobalTransform::from_xyz(0.0, 0.0, 0.0)).id();
+        let rider = world
+            .spawn((
+                knocked(1),
+                GlobalTransform::from_xyz(0.0, 40.0, 0.0),
+                crate::riding::Seat::Riding {
+                    horse,
+                    speeds: [0.0; 2],
+                    offset: Vec3::ZERO,
+                },
+            ))
+            .id();
+        let lasting = world
+            .spawn((knocked(500), GlobalTransform::from_xyz(5.0, 0.0, 0.0)))
+            .id();
+        let dying = world
+            .spawn((
+                knocked(1),
+                GlobalTransform::from_xyz(9.0, 0.0, 0.0),
+                npcs::Dies::unkilled(),
+            ))
+            .id();
+        app.update();
+        let world = app.world_mut();
+        let over: Vec<Option<Entity>> = world
+            .query::<&crate::puffs::Unmade>()
+            .iter(world)
+            .map(crate::puffs::Unmade::over)
+            .collect();
+        assert_eq!(over, [Some(rider)]);
+        assert!(!over.contains(&Some(lasting)) && !over.contains(&Some(dying)));
     }
 
     #[test]
@@ -1130,9 +1210,9 @@ mod tests {
         effects.add(Effect::new(1, 0.2), 1.0);
         assert_eq!(effects.list(), vec![Effect::new(1, 0.2); 2]);
         // A tick takes its seconds off each; the first runs out at its third.
-        assert!(!effects.wear(0.1));
-        assert!(!effects.wear(0.1));
-        assert!(effects.wear(0.1));
+        assert!(!effects.wear(0.1).went);
+        assert!(!effects.wear(0.1).went);
+        assert!(effects.wear(0.1).went);
         assert_eq!(effects.timed().len(), 1);
         assert!((effects.timed()[0].left - 0.7).abs() < 1e-6);
     }
@@ -1164,7 +1244,7 @@ mod tests {
         assert_eq!(effects.timed()[2].effect.value, 4.0);
         effects.cure(100);
         assert_eq!(effects.timed()[2].effect.value, 0.0);
-        assert!(effects.wear(0.1));
+        assert!(effects.wear(0.1).went);
         assert!(!effects.holds(30));
     }
 
@@ -1200,7 +1280,7 @@ mod tests {
         assert!(!strikes.is_empty());
         assert!(strikes.iter().all(|&(_, source)| source == Some(b)));
         assert!(effects.poison_step(0.3, true).is_empty());
-        assert!(effects.wear(0.01));
+        assert!(effects.wear(0.01).went);
         assert!(!effects.holds(30));
     }
 }
