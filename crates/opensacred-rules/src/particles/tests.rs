@@ -5368,6 +5368,37 @@ fn the_splinters_trail_rings_and_burst_into_sparks() {
 }
 
 #[test]
+fn a_bubbles_share_grows_and_shrinks_as_its_run_has_it_and_a_stopped_one_stands_it_out() {
+    // docs/re/effects.md, "The bubble": it grows by 3 a second to its size, shrinks by 2 a second
+    // from half a second before its seconds' end, and a cell that stops it shrinks it there.
+    let seconds = 7.35;
+    for (clock, share) in [
+        (0.0, 0.0),
+        (0.1, 0.3),
+        (0.5, 1.0),
+        (6.85, 1.0),
+        (7.1, 0.5),
+        (7.35, 0.0),
+        (8.0, 0.0),
+    ] {
+        assert!(
+            (bubble_share(clock, seconds) - share).abs() < 1e-4,
+            "{clock}: {}",
+            bubble_share(clock, seconds)
+        );
+    }
+    // Its share as its run steps it, and the time a stop then stands.
+    let mut bubble = BubbleTrap::new(seconds);
+    for _ in 0..710 {
+        bubble.update(0.01);
+    }
+    assert!((bubble.scale - bubble_share(bubble.clock, seconds)).abs() < 0.03);
+    assert!((bubble_shrinks_for(3.0, seconds) - 0.5).abs() < 1e-6);
+    assert!((bubble_shrinks_for(0.1, seconds) - 0.15).abs() < 1e-5);
+    assert!((bubble_shrinks_for(7.1, seconds) - 0.25).abs() < 1e-5);
+}
+
+#[test]
 fn a_bubble_grows_flies_and_shrinks_or_bursts() {
     let mut bubble = BubbleTrap::new(7.35);
     bubble.update(0.2);
@@ -5383,6 +5414,15 @@ fn a_bubble_grows_flies_and_shrinks_or_bursts() {
         bubble.update(0.1);
     }
     assert!(bubble.done() && !bubble.drawn());
+    // It shrinks only once its clock is past half a second before its end, not at it.
+    let mut edge = BubbleTrap::new(1.25);
+    for _ in 0..3 {
+        edge.update(0.25);
+    }
+    edge.update(0.25);
+    assert_eq!(edge.scale, 1.0);
+    edge.update(0.25);
+    assert_eq!(edge.scale, 0.5);
     // A cell stops it: it shrinks where it is.
     let mut stopped = BubbleTrap::new(7.35);
     stopped.update(0.5);
@@ -5398,10 +5438,22 @@ fn a_bubble_grows_flies_and_shrinks_or_bursts() {
     popped.burst([0.0, 0.0, 60.0], &mut dice);
     assert!(!popped.drawn() && popped.system.particles.len() == 75);
     assert_eq!(popped.light(), 150.0);
-    for _ in 0..18 {
-        popped.update(0.1);
+    assert!(popped.is_burst() && !stopped.is_burst());
+    let mut last_alive = 0.0;
+    let mut clock = 0.0;
+    while !popped.done() && clock < 3.0 {
+        popped.update(0.01);
+        clock += 0.01;
+        if !popped.system.particles.is_empty() {
+            last_alive = clock;
+        }
     }
     assert!(popped.done());
+    assert!(
+        (last_alive - BUBBLE_GLOWS_LIVE).abs() < 0.02,
+        "{last_alive}"
+    );
+    assert!((BUBBLE_GLOWS_LIVE - 1.7).abs() < 1e-6);
     assert_eq!(
         BubbleTrap::ramp().at(255.0),
         [127.0 / 255.0, 1.0, 127.0 / 255.0, 0.0]

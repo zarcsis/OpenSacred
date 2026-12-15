@@ -115,6 +115,31 @@ pub const BUBBLE_OTHERS_TEXTURE: &str = "ELVESTRAUCH2";
 pub const BUBBLE_GLOW_TEXTURE: &str = "PARTICLE_GLOW03";
 pub const SONAR_TEXTURE: &str = "FX_SONAREFFECT";
 const BUBBLE_GLOWS: usize = 75;
+/// How fast the bubble's bush grows a second, how long before its seconds' end it shrinks, and
+/// how fast it shrinks a second (`0x797D80`).
+const BUBBLE_GROWS: f32 = 3.0;
+const BUBBLE_SHRINKS_BEFORE: f32 = 0.5;
+const BUBBLE_SHRINKS: f32 = 2.0;
+/// How fast a burst bubble's glow loses its life, a second (`0x797D80`'s layer).
+const BUBBLE_GLOWS_FADE: f32 = 150.0;
+/// The seconds a burst bubble's glows live, their life of 255 lost at [`BUBBLE_GLOWS_FADE`]: how
+/// long the burst bubble stands where it burst, striking, until its last glow dies (`0x797D80`).
+pub const BUBBLE_GLOWS_LIVE: f32 = 255.0 / BUBBLE_GLOWS_FADE;
+
+/// The share of its size that a bubble's bush of `seconds` has at its clock `clock`, as its run
+/// grows and shrinks it ([`BubbleTrap::update`]), the frames' steps aside.
+pub fn bubble_share(clock: f32, seconds: f32) -> f32 {
+    let grown = (BUBBLE_GROWS * clock).min(1.0);
+    let shrunk = BUBBLE_SHRINKS * (clock - (seconds - BUBBLE_SHRINKS_BEFORE)).max(0.0);
+    (grown - shrunk).max(0.0)
+}
+
+/// The seconds that a bubble of `seconds` stopped by a cell at its clock `clock` stands there,
+/// striking, as its bush shrinks away from its share then ([`bubble_share`]) at
+/// [`BUBBLE_SHRINKS`] a second (`0x797D80`).
+pub fn bubble_shrinks_for(clock: f32, seconds: f32) -> f32 {
+    bubble_share(clock, seconds) / BUBBLE_SHRINKS
+}
 
 /// The bush's bone at which its burst's glows start (`0x797B30` loads it, `0x797D80` takes its
 /// place as its clip has it).
@@ -192,22 +217,27 @@ impl BubbleTrap {
         self.clock += dt;
         match self.stage {
             BubbleStage::Grows => {
-                self.scale = (self.scale + 3.0 * dt).min(1.0);
+                self.scale = (self.scale + BUBBLE_GROWS * dt).min(1.0);
                 if self.scale >= 1.0 {
                     self.stage = BubbleStage::Flies;
                 }
             }
-            BubbleStage::Flies if self.clock > self.seconds - 0.5 => {
+            BubbleStage::Flies if self.clock > self.seconds - BUBBLE_SHRINKS_BEFORE => {
                 self.stage = BubbleStage::Shrinks;
             }
-            BubbleStage::Shrinks => self.scale = (self.scale - 2.0 * dt).max(0.0),
+            BubbleStage::Shrinks => self.scale = (self.scale - BUBBLE_SHRINKS * dt).max(0.0),
             _ => {}
         }
         let layers = [Layer {
-            life: -150.0,
+            life: -BUBBLE_GLOWS_FADE,
             ..Layer::default()
         }];
         self.system.update(dt, &layers);
+    }
+
+    /// Whether an arrow burst it.
+    pub fn is_burst(&self) -> bool {
+        self.stage == BubbleStage::Burst
     }
 
     /// Its stop at a cell it may not pass (`+0x74`'s bit `0x2`): it shrinks away where it is,
