@@ -3390,7 +3390,8 @@ pub fn fan(aim: [f32; 3], n: u32) -> Vec<[f32; 2]> {
 }
 
 /// The course of a bolt of the Daemon's 1103 (`cParticleSystem_emperor`): its speed, 500, less 300
-/// a second, for 1.14 s, some 375 units.
+/// a second, for the 1.14 s of its rays, some 375 units, and on while the last of them lives
+/// ([`crate::particles::EMPEROR_RAYS_LIVE`]).
 pub const EMPEROR_COURSE: (f32, f32, f32) = (500.0, 300.0, 1.14);
 
 /// The casts' rate of a maker of the casts' speed `cast` in per cent, the stats' `+0x3E`: the rate

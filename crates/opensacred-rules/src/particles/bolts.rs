@@ -187,6 +187,11 @@ const EMPEROR_COUNT: usize = 400;
 const EMPEROR_EMITS: f32 = 1.14;
 const EMPEROR_FLARE: f32 = 2.0;
 const EMPEROR_FLARE_SCALE: f32 = 1.75;
+/// How fast an emperor's ray loses its life, a second (`+0x20B0`).
+const EMPEROR_FADES: f32 = 1200.0;
+/// The seconds an emperor's ray lives, its life of 255 lost at [`EMPEROR_FADES`]: what its bolt
+/// flies and strikes on past its rays' time, until its last dies (`0x7BDA50`).
+pub const EMPEROR_RAYS_LIVE: f32 = 255.0 / EMPEROR_FADES;
 
 impl Emperor {
     pub fn new() -> Self {
@@ -201,7 +206,7 @@ impl Emperor {
     /// spread by its scale.
     fn layer() -> Layer {
         Layer {
-            life: -1200.0,
+            life: -EMPEROR_FADES,
             ..Layer::default()
         }
     }
@@ -468,6 +473,11 @@ impl GoblinImpact {
 pub const WINDSTRIKE_TEXTURE: &str = "PARTICLE_CLOUD01";
 pub const SHADDAR_TEXTURE: &str = "PARTICLE_SMOKE03";
 const WINDSTRIKE_COUNT: usize = 200;
+/// How fast a whirlwind's puff loses its life, a second (`0x78A170`'s layer).
+const WINDSTRIKE_FADES: f32 = 400.0;
+/// The seconds a whirlwind's puff lives, its life of 255 lost at [`WINDSTRIKE_FADES`]: what its
+/// bolt flies and strikes on past the time of its puffs, until its last dies (`0x789EA0`).
+pub const WINDSTRIKE_LIVES: f32 = 255.0 / WINDSTRIKE_FADES;
 const SHADDAR_COUNT: usize = 200;
 
 /// Which of the two bolts' trails: the Mage's whirlwind's dust (831, `FX_WINDSTRIKE`, of the spell
@@ -526,7 +536,7 @@ impl BoltTrail {
     fn layer(&self) -> Layer {
         match self.kind {
             TrailKind::Windstrike => Layer {
-                life: -400.0,
+                life: -WINDSTRIKE_FADES,
                 size: 30.0,
                 ..Layer::default()
             },
@@ -577,11 +587,14 @@ impl BoltTrail {
 
     /// A run of `dt` seconds, its bolt now at `to` in the models' frame
     /// (`0x789EA0`, `0x7AAA60`): its puffs age, and while its bolt flies it makes new ones, the
-    /// whirlwind's along its way, the fire bolt's about its origin, riding with it.
+    /// whirlwind's along its way for the time of its course alone
+    /// ([`crate::spells::WHIRLWIND_COURSE`]), its bolt flying on past it, the fire bolt's about its
+    /// origin, riding with it.
     pub fn update(&mut self, dt: f32, to: [f32; 3], dice: &mut impl Dice) {
         let layers = [self.layer()];
         self.system.update(dt, &layers);
-        if self.out {
+        let (_, puffs_for, _) = crate::spells::WHIRLWIND_COURSE;
+        if self.out || (self.kind == TrailKind::Windstrike && self.system.clock >= puffs_for) {
             return;
         }
         let blocks = [self.block()];

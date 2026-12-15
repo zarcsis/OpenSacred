@@ -6,28 +6,29 @@
 //! makes her arts, shoots them so, their damages through its spells' factor (`npcs`, #2899); her
 //! 1103 makes a fan of them (`making`). A bolt leaves its shooter at the bone that its look names
 //! and flies level at that bone's height, or without the bone at a hand's height over the ground
-//! ([`leaving`], #2018), straight at its speed, which may slow, for its time at most, and ends at a
-//! cell that it may not fly through (`Heights::flies_through`), the fireball and the Daemon's also
-//! where the ground rises above them; in each frame it finds its shooter's foes on its level,
-//! alive, nearer it than the sum of their sizes (`fight::object_foes`, a creature's the hero and
-//! its followers among them), and hits them with its damages (the fight's hit of fixed damages,
-//! which always lands, #854): the railgun's every one it found and goes, the BFG's every one it
-//! touches once a second, flying on through them, the Daemon's the first alone and goes. The Mage's fireball
-//! flies as a bolt too, of its own speed and time by its level, and strikes every creature it found
-//! at its first contact and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood
-//! Elf's bubble fly as bolts that strike what they touch once a beat and fly on through it
-//! ([`Strikes::Passing`]), the bubble bursting where an arrow comes on it (#2128, #4433), and the
-//! creatures' fire bolt as one that strikes like the fireball ([`Course::fire_bolt`]). The
-//! railgun's, the BFG's, the fireball's and the Daemon's look as the original's systems
-//! (`bolt_looks`, #1092), told of each one's end, the whirlwind's and the fire bolt's as their
-//! trails (`bolt_trails`), the splinters' as their icicles (`ice_splinters`), the bubble's as its
-//! bush (`bubble_traps`). A bolt lies on its shooter's floor of a building, and its looks hide with
-//! that floor, until it flies off the building's cells onto the ground's layer
-//! (`buildings::OnLayer`; docs/re/effects.md, "Where in the frame").
+//! ([`leaving`], #2018), straight at its speed, which may slow, for its time, a little past it
+//! where its system flies on ([`past`]), and ends at a cell that it may not fly through
+//! (`Heights::flies_through`), the fireball and the Daemon's also where the ground rises above
+//! them; in each frame it finds its shooter's foes on its level, alive, nearer it than the sum of
+//! their sizes (`fight::object_foes`, a creature's the hero and its followers among them), and hits
+//! them with its damages (the fight's hit of fixed damages, which always lands, #854): the
+//! railgun's every one it found and goes, the BFG's every one it touches once a second, flying on
+//! through them, the Daemon's the first alone and goes. The Mage's fireball flies as a bolt too, of
+//! its own speed and time by its level, and strikes every creature it found at its first contact
+//! and goes (`spells`, #872). Her whirlwinds and ice splinters and the Wood Elf's bubble fly as
+//! bolts that strike what they touch once a beat and fly on through it ([`Strikes::Passing`]), the
+//! bubble bursting where an arrow comes on it (#2128, #4433), and the creatures' fire bolt as one
+//! that strikes like the fireball ([`Course::fire_bolt`]). The railgun's, the BFG's, the fireball's
+//! and the Daemon's look as the original's systems (`bolt_looks`, #1092), told of each one's end,
+//! the whirlwind's and the fire bolt's as their trails (`bolt_trails`), the splinters' as their
+//! icicles (`ice_splinters`), the bubble's as its bush (`bubble_traps`). A bolt lies on its
+//! shooter's floor of a building, and its looks hide with that floor, until it flies off the
+//! building's cells onto the ground's layer (`buildings::OnLayer`; docs/re/effects.md, "Where in
+//! the frame").
 
 use bevy::prelude::*;
 use opensacred_rules::arts::{Bolt, EMPEROR_COURSE, bolt_damages};
-use opensacred_rules::flight;
+use opensacred_rules::{flight, particles};
 
 use crate::crowd::InTheWay;
 use crate::effects::Effects;
@@ -493,6 +494,31 @@ fn trail_of(look: usize) -> Option<opensacred_rules::particles::TrailKind> {
     }
 }
 
+/// How long a bolt flies, gathers and strikes on past its time ([`Course::life`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Past {
+    /// Not at all: its time's update is its last.
+    None,
+    /// As long as its last particles live, for these seconds.
+    For(f32),
+    /// One update more.
+    Update,
+}
+
+/// How a bolt of the course's look `look` flies on past its time, its system's run at its time's
+/// end clearing none of its flags (docs/re/effects.md, "Their flight"): the whirlwind until its
+/// last puff dies (`0x789EA0`, [`particles::WINDSTRIKE_LIVES`]), the emperor until its last ray
+/// dies (`0x7BDA50`, [`particles::EMPEROR_RAYS_LIVE`]), the ice splinters one update more as their
+/// burst waits for their next run (`0x78CD10`), the others not.
+fn past(look: usize) -> Past {
+    match (look_of(look), look) {
+        (Some(crate::bolt_looks::Kind::Emperor), _) => Past::For(particles::EMPEROR_RAYS_LIVE),
+        (None, WHIRLWIND_LOOK) => Past::For(particles::WINDSTRIKE_LIVES),
+        (None, SPLINTERS_LOOK) => Past::Update,
+        _ => Past::None,
+    }
+}
+
 /// The Mage's whirlwind's look (831).
 const WHIRLWIND_LOOK: usize = 4;
 
@@ -808,6 +834,7 @@ fn fly(
         let course = bolt.course;
         let speed = flight::bolt_speed(course.speed, course.slows, bolt.flown)
             * flight::scale(iso::fx_frame(), iso::spot(bolt.direction));
+        let before = bolt.flown;
         bolt.flown += dt;
         let step = bolt.direction * speed * dt;
         let ground = transform.translation.xz() + step;
@@ -855,9 +882,12 @@ fn fly(
             .map(|(target, ..)| target)
             .collect::<Vec<Entity>>()
         };
-        // Not followed (#5272): the whirlwind and the emperor fly on and strike past their time
-        // while their last particles live, the ice splinters one update more.
-        let timed = bolt.flown >= course.life;
+        // Its time is out, or the time it flies on past it.
+        let timed = match past(course.look) {
+            Past::None => bolt.flown >= course.life,
+            Past::For(more) => bolt.flown >= course.life + more,
+            Past::Update => before >= course.life,
+        };
         // A bubble that an arrow comes on bursts where it is, striking about it at its factor.
         // Not followed (#5273): a bubble burst, or stopped by a cell, stands and strikes every
         // 0.5 s while its glows live or it shrinks.
@@ -1140,12 +1170,27 @@ mod tests {
         flown: f32,
         shooter: impl FnOnce(&mut World) -> Entity,
     ) -> World {
-        stepped(&[ground], course, (flown, 0.0), Vec2::X, shooter, |_| {})
+        stepped(
+            &[ground],
+            lookless(course),
+            (flown, 0.0),
+            Vec2::X,
+            shooter,
+            |_| {},
+        )
     }
 
-    /// A world of one bolt of `course` at the centre of the cell (0, 0), `flown.0` seconds on,
-    /// over the row of the cells `grounds`, flown a frame of `flown.1` seconds along `direction`
-    /// after `more` adds to the world; the shooter is `shooter`'s.
+    /// `course` of no look of its own, so that its bolt takes no system's.
+    fn lookless(course: Course) -> Course {
+        Course {
+            look: usize::MAX,
+            ..course
+        }
+    }
+
+    /// A world of one bolt of `course` and its look at the centre of the cell (0, 0), `flown.0`
+    /// seconds on, over the row of the cells `grounds`, flown a frame of `flown.1` seconds along
+    /// `direction` after `more` adds to the world; the shooter is `shooter`'s.
     fn stepped(
         grounds: &[u8],
         course: Course,
@@ -1171,11 +1216,7 @@ mod tests {
         again(
             &mut world,
             vec![SavedBolt {
-                // Of no look of its own, so that it takes no system's.
-                course: Course {
-                    look: usize::MAX,
-                    ..course
-                },
+                course,
                 shooter,
                 hero: true,
                 direction,
@@ -1235,7 +1276,7 @@ mod tests {
             let case = format!("{grounds:x?}, {flown} s, {direction}, the foe at {foe:?}");
             let mut world = stepped(
                 grounds,
-                course,
+                lookless(course),
                 (flown, dt),
                 direction,
                 |world| world.spawn((Transform::default(), Body::standing())).id(),
@@ -1275,7 +1316,7 @@ mod tests {
         let centre = paths::centre((0, 0));
         let mut world = stepped(
             &[0x40, 0x40, 0x40],
-            course,
+            lookless(course),
             (0.0, 0.25),
             Vec2::X,
             |world| world.spawn((Transform::default(), Body::standing())).id(),
@@ -1299,6 +1340,83 @@ mod tests {
         }
         assert_eq!(counts, [1, 1, 1, 2, 2, 2, 2, 3]);
         assert_eq!(world.query::<&Flying>().iter(&world).count(), 1);
+    }
+
+    #[test]
+    fn the_whirlwind_and_the_emperor_fly_on_past_their_time_and_the_splinters_one_update() {
+        // docs/re/effects.md, "Their flight": their systems' runs at their time's end clear no
+        // flag, so that they fly, gather and strike on.
+        let dt = 1.0 / 60.0;
+        let grass = [0x40, 0x40, 0x40];
+        let centre = paths::centre((0, 0));
+        let hero = |world: &mut World| world.spawn((Transform::default(), Body::standing())).id();
+        // Flown a frame from `flown` seconds, a foe ahead or none: whether it still flies, the
+        // hits, and its end's (hit, timed).
+        let run = |course: Course, flown: f32, foe: bool| {
+            let step = flight::bolt_speed(course.speed, course.slows, flown)
+                * flight::scale(iso::fx_frame(), iso::spot(Vec2::X))
+                * dt;
+            let ahead = centre + Vec2::X * step;
+            let mut world = stepped(&grass, course, (flown, dt), Vec2::X, hero, |world| {
+                if foe {
+                    world.spawn(foe_at(Vec3::new(ahead.x, 0.0, ahead.y)));
+                }
+            });
+            let flies = world.query::<&Flying>().iter(&world).count() == 1;
+            let hits = world
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .count();
+            let ended = world
+                .resource::<Messages<crate::bolt_looks::Ended>>()
+                .iter_current_update_messages()
+                .map(|ended| (ended.hit.is_some(), ended.timed))
+                .next();
+            (flies, hits, ended)
+        };
+        let whirlwind = Course::passing(opensacred_rules::spells::WHIRLWIND_COURSE, WHIRLWIND_LOOK);
+        let emperor = Course::emperor();
+        assert_eq!(past(whirlwind.look), Past::For(particles::WINDSTRIKE_LIVES));
+        assert_eq!(past(emperor.look), Past::For(particles::EMPEROR_RAYS_LIVE));
+        assert_eq!(past(Course::fire_bolt().look), Past::None);
+        for (course, more) in [
+            (whirlwind, particles::WINDSTRIKE_LIVES),
+            (emperor, particles::EMPEROR_RAYS_LIVE),
+        ] {
+            let life = course.life;
+            assert_eq!(run(course, life, false), (true, 0, None), "{course:?}");
+            assert_eq!(
+                run(course, life + more - 1.5 * dt, false),
+                (true, 0, None),
+                "{course:?}"
+            );
+            assert_eq!(
+                run(course, life + more - dt / 2.0, false),
+                (false, 0, Some((false, true))),
+                "{course:?}"
+            );
+        }
+        // Past its time the whirlwind strikes and flies on, the emperor strikes and flares.
+        assert_eq!(run(whirlwind, whirlwind.life + 0.2, true), (true, 1, None));
+        assert_eq!(
+            run(emperor, emperor.life + 0.05, true),
+            (false, 1, Some((true, false)))
+        );
+        // The splinters fly one update past their time, and end at the next.
+        let splinters = Course::passing(opensacred_rules::spells::SPLINTERS_COURSE, SPLINTERS_LOOK);
+        assert_eq!(past(splinters.look), Past::Update);
+        let life = splinters.life;
+        assert_eq!(run(splinters, life - dt / 2.0, false), (true, 0, None));
+        assert_eq!(
+            run(splinters, life + dt / 2.0, true),
+            (false, 1, Some((false, true)))
+        );
+        // The fire bolt's time's update is its last.
+        let fire = Course::fire_bolt();
+        assert_eq!(
+            run(fire, fire.life - dt / 2.0, false),
+            (false, 0, Some((false, true)))
+        );
     }
 
     /// A creature hostile to the hero at `at`, alive, on the ground.

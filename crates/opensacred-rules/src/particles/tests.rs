@@ -5270,6 +5270,65 @@ fn a_whirlwind_leaves_its_dust_and_a_fire_bolt_carries_its_smoke() {
 }
 
 #[test]
+fn a_whirlwinds_dust_stops_at_its_courses_time_and_its_last_puff_lives_its_seconds() {
+    // docs/re/effects.md, "The whirlwind and the fire bolt": past its 2 s its run stops its
+    // puffs, and its bolt flies on until the last of them dies.
+    let mut dice = Rng::of(14, 14, 832);
+    let (_, puffs_for, _) = crate::spells::WHIRLWIND_COURSE;
+    let mut dust = BoltTrail::new(TrailKind::Windstrike);
+    let dt = 0.01;
+    let mut clock = 0.0;
+    let mut x = 0.0;
+    while clock < puffs_for - dt / 2.0 {
+        x += 2.0;
+        dust.update(dt, [x, 0.0, 0.0], &mut dice);
+        clock += dt;
+    }
+    let mut count = dust.system.particles.len();
+    assert!(count > 50, "{count}");
+    let mut last_alive = clock;
+    while !dust.system.particles.is_empty() && clock < puffs_for + 2.0 {
+        x += 2.0;
+        dust.update(dt, [x, 0.0, 0.0], &mut dice);
+        clock += dt;
+        let now = dust.system.particles.len();
+        assert!(now <= count, "a puff made past its time at {clock}");
+        count = now;
+        if now > 0 {
+            last_alive = clock;
+        }
+    }
+    assert!(
+        (last_alive - puffs_for - WINDSTRIKE_LIVES).abs() < 0.03,
+        "{last_alive}"
+    );
+    assert!((WINDSTRIKE_LIVES - 0.6375).abs() < 1e-6);
+}
+
+#[test]
+fn the_emperors_last_ray_lives_its_seconds_past_its_time() {
+    // docs/re/effects.md, "The emperor (1159)": its rays for 1.14 s, each living 0.21 s.
+    let mut dice = Rng::of(11, 5, 10);
+    let mut emperor = Emperor::new();
+    let dt = 0.005;
+    let mut clock = 0.0;
+    let mut last_alive = 0.0;
+    while !emperor.done() && clock < 3.0 {
+        emperor.update(dt, &mut dice);
+        clock += dt;
+        if !emperor.system.particles.is_empty() {
+            last_alive = clock;
+        }
+    }
+    let (_, _, life) = crate::arts::EMPEROR_COURSE;
+    assert!(
+        (last_alive - life - EMPEROR_RAYS_LIVE).abs() < 0.02,
+        "{last_alive}"
+    );
+    assert!((EMPEROR_RAYS_LIVE - 0.2125).abs() < 1e-6);
+}
+
+#[test]
 fn the_splinters_trail_rings_and_burst_into_sparks() {
     let mut dice = Rng::of(14, 14, 839);
     let mut ice = IceSplinters::new([0.0, 0.0, 60.0], true, &mut dice);
