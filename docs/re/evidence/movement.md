@@ -33,3 +33,20 @@ Traced: the cell that the order's search finds before the table (`0x6170DB`: x, 
 - From 3448,2737, a click on 3436,2734, which the table lacks: the order's point 184424,146750, in 3436,2734, `0x4F8AF0` answered 1 and `0x4F7710` −1, its next searches toward the cell's centre; the hero ran by 3444,2737, 3440,2738, 3438,2736 and 3436,2735 to 3436,2734 in about 2 s and stood there.
 
 The claims it bears: docs/re/movement.md, "The cursor's point".
+
+## Creatures of an idle sector
+
+**Seen** 2026-12-14 for #5270 under the driver of #448, in one run of the program: the Seraphim's new game, the god mode, the hero at 3236,2511 in the sector 50,39.
+Watched: the thieves 703 (the type 313, level 2) at about 3246,2494 in 50,38 and 705 (313, level 1) at about 3250,2512 in 50,39, the start's creatures, which wander about their cells.
+Traced: their updates `0x5375C0` (the creature and the time handed), their taking off the timer `0x640620` and their putting on it `0x640640`.
+The hero was sent to 3232,2656 in 50,41 by the driver's `sector`, so that both sectors left the 3 × 3, and brought back to 3236,2511 by its `cell`.
+
+- While the hero stood by them, each thief's update came every 6 or 7 frames, with 0.100 or 0.117 s, and 703 moved a cell or two in some seconds.
+- At the first leave, `0x640620` ran for 703 and then for 705 in the same frame; neither had an update for the 37.7 s away.
+- At the return, `0x640640` ran for 703; the first update of both took 0.065 s, the next ones 0.117 and 0.100 s.
+  703 stood at 3246,2495 and 705 at 3250,2512, the cells of their last updates before the leave.
+- The driver's `effect 1 0.5 --seconds 30` on 703 raised its `A`'s factor to 1.5, read by the driver's `stats`; the hero left some 0.5 s later, again taking both off the timer in one frame.
+  Through the 38.8 s away no update ran, and the factor stayed 1.5; at the return 703 stood on 3247,2493 and 705 on 3248,2515, as they had left, and their first update took 0.081 s.
+  The factor fell back to 1 29.6 s after the return, 68.9 s after the effect was given.
+
+The claims it bears: docs/re/movement.md, "The active sectors"; docs/re/spawning.md, "The sectors' functions".

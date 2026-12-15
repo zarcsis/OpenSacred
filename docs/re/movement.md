@@ -41,7 +41,23 @@ A sector (`0x634840`: the world's vector at `+0x240`, by the number) has its fir
 As the world's view changes its sector (`0x6263B0`, its `+8` the new sector and `+0xC` the old), each of the new nine that was not among the old is made active (`0x6261A0`: the bit set, the sector's enter of the scripts, `0x4939F0`, the weather's event 10 and `0x5FE930(sector, 1)`, its objects put back on the timer), and each of the old that is not among the new idle (`0x6262A0`: the sector's leave, `0x4954C0`, the event 11, the bit cleared and `0x5FE930(sector, 0)`, its objects taken off it).
 Its readers: the FX objects' tick (`0x5A6210`, docs/re/effects.md, "Each frame"), `sdk_CREATE` (`0x5FBA40`: a creature made in an idle sector, its type's category `items.pak +0x2E` 2 or 3, puts the sector's objects off the timer, `0x5FBB8A`), the saves (`0x469321`), `0x639D30` and four more callers of `0x638EF0` (not read).
 So an object of an idle sector does not run: its effects neither move nor end, their update being the timer's call of the object's virtual `+0x04` (`0x640B10`; docs/re/effects.md, "The set-up: one system per type").
-Its creatures stand alike (**hypothesis** that a creature's update is its timer's too, `cTimerListener`).
+A creature's update is its timer's call too: the creatures' virtual table (`0x891184`) holds the update `0x5375C0` at `+0x04` and the timer's callback `0x54D6E0` at `+0x08`.
+The timers' scheduler (`0x640B10`) hands each call the time since the listener's last call, and the putting of a listener on the timer (`0x640640`) takes the moment of the putting for its last call, so that its first call after it takes the time since then alone.
+So a creature that its sector's exit spares (an `Init`'s or the start script's, docs/re/spawning.md, "The sectors' functions") stands while the sector is idle: it neither decides nor walks, its script's queue waits (`0x59A840`, docs/re/netscript.md), and its effects' seconds stand (`0x562730`, docs/re/arts.md, "The effects").
+At the sector's return its first update takes a part of a tick: the time away is lost, not caught up, and the creature takes up its doings where it stood.
+**Seen** (docs/re/evidence/movement.md, "Creatures of an idle sector"): two thieves of the Seraphim's start had no update and stood on their cells through two stays away of 38 and 39 s while their sectors were idle, and their first updates after the return took 0.065 and 0.081 s; an effect of 30 s on one ended 29.6 s after the return, 69 s after it was given.
+Taken off the timer, the callback takes the items of the creature's 19 slots off it too (`0x550470(0)`); put back, it puts them back, each item's virtual `+0x30` with the creature's place (`0x550470(1)`).
+Two kinds of creature put themselves back at once as they are taken off (`0x54D6E0` with 0), and so run on in an idle sector:
+- one of `+0x1F4` bit `0x100` whose master (`+0x251`) is 0 to 16: a hero's follower or a summoned one, the scripts' hired followers of the flag 4 not among them (docs/re/ai.md, "Followers");
+- one in the AI's state 6, a cast, of the spell 1 (`+0x120`; docs/re/ai.md, "The creatures' spells").
+
+A creature that ticks in an idle sector takes itself off the timer in its own update where the local hero is farther than 6,900 world units, some 128.6 cells, or there is none (`0x53793C`–`0x537AB7`).
+- It is one of an id above 16, no horse ridden by a player (`+0x1EC` 1 to 16), whose sector by its position's word (`+0x18`, `0x634840`) lacks the bit `0x800`, and whose master (`+0x251`) is not a player: a player's follower runs on wherever it stands.
+- The distance is the integer root (`0x4B2710`) of `dx² + dy²` against `0x1AF4`, either axis past 32,000 counting as farther.
+- Before it goes off the timer, a creature in the world (`+0x14` bit 2 clear) is taken out of its cell's chain (`0x5FC8B0`), which sets that bit, and the bit is cleared again; it logs its sector and runs the rest of that update.
+
+So a creature that walks out of the 3 × 3 into an idle sector while it ticks, or that is of the two kinds above, runs on until it is that far from the hero, and from then stands until its sector's return.
+The sector's return finds it by the object manager's list of its sector's objects (`0x5FE930` with 1), which each move of an object keeps by its place (`0x5FCB70`; docs/re/spawning.md, "The sectors' functions"); an object of `+0x14` bit `0x10000000`, an `Enter`'s, that moves into an idle sector joins no sector's list (`0x5FCB70`, `0x496050`).
 
 A layer is 0 for the ground, or the index of a building's floor's `Static.PAK` record; `0x635E50` reads a record of 64 bytes by its index (through the file's table of 12-byte entries at `0x100`, into a cache of up to 8,192 records), its sector's number at `+0x0C`, the index of its inside layer at `+0x2D` and the floor's height at `+0x33`.
 `0x6354D0` (the world, a cell position, `n`) gives the record of a position's building for `n` 0 and of its floor `n` above, or 0; `0x635400` (the world, a building's record) counts its floors.
@@ -539,3 +555,5 @@ So the original's hero enters that cave by a click on its mouth only from where 
 
 - Whether the teleport spell's destination, the last point that passes `0x636A60` and on which its caster may stand (`0x636DB0`, both by the cell's test `0x636C10`), can be a cell of the low nibbles 3 or 5 to 10, onto which its arrival's put sets the flag of the first step ("The walk's step into a closed cell").
 - Whether the sector files and the buildings' grids hold cells of the flag bit 2 and the nibble 1 or 2 that no trigger names, which the nibble then closes ("Which cells may be walked on").
+- What a creature that took itself off the timer in an idle sector does at its return, out of its cell's chain with its `+0x14` bit 2 clear: whether its first step links it into a cell's chain again, and what the cells' searches find of it until then ("The active sectors").
+- What the AI's state 6 with the spell 1 is, which keeps a caster on the timer in an idle sector ("The active sectors").
