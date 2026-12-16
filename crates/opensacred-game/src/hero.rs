@@ -564,8 +564,8 @@ impl Body {
     }
 
     /// Whether it arrives somewhere rather than walks there: a teleport, a command or its rise
-    /// put it where it does not stand yet, and the sectors in view about it come in at once
-    /// (`sectors::stream`, #1650).
+    /// put it where it does not stand yet, and the sectors in view about it come in at once, the
+    /// whole 3 × 3 under the fixed step (`sectors::stream`, #1650).
     pub fn arriving(&self) -> bool {
         self.unplaced || self.landing.is_some()
     }

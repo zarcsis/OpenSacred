@@ -3,11 +3,12 @@
 //! `statics`) and spawned when ready; those far away go. A hero that arrives somewhere (the
 //! game's start, a teleport, a command, its rise) finds the sectors in view about it whole: its
 //! frame waits for them (#1650); under the fixed step it waits for the whole 3 × 3, so that what
-//! enters the world does not depend on the window ([`Streamer::at_once`]). An effect that acts and follows nothing ends as its sector leaves
-//! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]), and a creature there stands off the
-//! timer until it comes back ([`OffTimer`], [`off_timer`]). The cells of the sectors that a
-//! walking creature's way reaches are read where they are not yet ([`walkers_cells`]), and those
-//! of the sectors far from the hero go ([`forget_cells`]).
+//! enters the world does not depend on the window ([`Streamer::at_once`]). An effect that acts
+//! and follows nothing ends as its sector leaves the 3 × 3 about the hero ([`EndsIdle`],
+//! [`end_idle`]), and a creature there stands off the timer until it comes back ([`OffTimer`],
+//! [`off_timer`]). The cells of the sectors that a walking creature's way reaches are read where
+//! they are not yet ([`walkers_cells`]), and those of the sectors far from the hero go
+//! ([`forget_cells`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
