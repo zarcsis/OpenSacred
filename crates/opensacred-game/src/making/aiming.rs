@@ -101,6 +101,7 @@ pub(crate) fn aim(
             Option<&crate::effects::Effects>,
             Option<&crate::riding::Seat>,
             Option<&fight::Holding>,
+            Has<Making>,
         ),
         (
             Without<Dies>,
@@ -110,9 +111,10 @@ pub(crate) fn aim(
     >,
 ) {
     if buttons.just_pressed(MouseButton::Left) {
-        for (hero, _, _, playing, ..) in &heroes {
-            if !playing {
-                commands.entity(hero).remove::<Making>();
+        // A walk or an attack takes the order on its way, which ends a running combo ([`Cut`]).
+        for (hero, _, _, playing, .., making) in &heroes {
+            if !playing && making {
+                commands.entity(hero).remove::<Making>().insert(Cut);
             }
         }
     }
@@ -140,7 +142,7 @@ pub(crate) fn aim(
         .and_then(|entity| corpses.get(entity).ok())
         .map(|(entity, at, _)| (entity, at.translation()));
     let selected = art;
-    for (hero, at, mut body, playing, effects, seat, holding) in &mut heroes {
+    for (hero, at, mut body, playing, effects, seat, holding, _) in &mut heroes {
         if playing {
             continue;
         }

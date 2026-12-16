@@ -373,7 +373,8 @@ pub(crate) fn aim(
                 // An art under way keeps its order, as the button leaves it (`making::aim`):
                 // the attack waits for its act, or its end (`engage`, #1215, #4203).
                 if !playing {
-                    hero.remove::<crate::making::Making>();
+                    hero.remove::<crate::making::Making>()
+                        .insert(crate::making::Cut);
                 }
                 hero.insert(next);
             }
@@ -1090,7 +1091,7 @@ fn engage(
         // "Art after its act ended by the attack's strike").
         if playing.is_some() {
             debug!("attack: the hero's strike takes the action from its art");
-            crate::making::end_art(&mut commands, hero);
+            crate::making::cut_art(&mut commands, hero);
         }
         attack.asked = false;
         attack.phase = Phase::Deciding;

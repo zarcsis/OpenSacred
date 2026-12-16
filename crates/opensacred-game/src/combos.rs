@@ -218,6 +218,13 @@ impl ComboRun {
 }
 
 impl ComboRun {
+    /// Runs `run` from its first step, the mark of a combo before it gone (`+0x401` 0,
+    /// `0x530186` to `0x530276`).
+    fn start(&mut self, run: Run) {
+        self.running = Some(run);
+        self.mark = false;
+    }
+
     /// A line for the console, as the original's driver prints it: the combo that runs (its
     /// index and 1, 0 for none), its step and the mark.
     pub fn line(&self) -> String {
@@ -256,7 +263,7 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
         .map(|(entity, at, ..)| (entity, at.translation()))
         .min_by(|a, b| (a.1 - here).length().total_cmp(&(b.1 - here).length()))
         .ok_or("no hostile creature is about")?;
-    world.resource_mut::<ComboRun>().running = Some(Run {
+    world.resource_mut::<ComboRun>().start(Run {
         index,
         step: 0,
         target: Some(target),
@@ -267,10 +274,6 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
     info!("combos: {id:#x} runs on {target}");
     Ok(())
 }
-
-/// The share of a step's clip after which the next step is given: the original's runner waits
-/// while 0.3 of it or more is left to play (`0x4FE870`).
-const NEXT_AT: f32 = 0.7;
 
 /// A press of the right button with a combo on it (the engine's `+0x58` 2, its id at `+0x5A`):
 /// where no combo runs and that one is ready (`0x581A60`), it runs from its first step, on the
@@ -339,7 +342,7 @@ fn order(
             picked.point
         });
     info!("combos: {id:#x} runs on {target:?}");
-    run.running = Some(Run {
+    run.start(Run {
         index,
         step: 0,
         target,
@@ -502,14 +505,16 @@ fn target_of(
     }
 }
 
-/// Gives the running combo's steps (`0x542B5B`, `0x4FE870`): the first at once, each next once
-/// less than 0.3 of its step's clip is left to play, or once its action ended; a step without an
-/// art passes, and the combo ends as its last step with an art is given. Each step is an order of
-/// its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not asked;
-/// one the launch test refuses, its creature or its level, passes at the next update (`0x51D6C9`,
-/// `0x4FD488`).
-/// The combo stops where the hero's order ends before its art played: its AI state no longer
-/// coming on or making an art (6 or 11, `0x542C6A`).
+/// Gives the running combo's steps (`0x542B5B`, `0x4FE870`): the first at once, each next at the
+/// runner's call, once its step's art has acted and little of its clip is left
+/// ([`Playing::next_step_due`]), or once its action ended by itself; a step without an art passes,
+/// and the combo ends at the call after its last art, or at the give of a fourth. Each step is an
+/// order of its art in the hero's form (`0x552370`) at its level (`0x56ABE0`), its readiness not
+/// asked; one the launch test refuses, its creature or its level, passes at the next update
+/// (`0x51D6C9`, `0x4FD488`).
+/// The combo stops where a walk or an attack takes the step ([`crate::making::Cut`]), or the
+/// hero's order ends before its art played: its AI state no longer coming on or making an art (6
+/// or 11, `0x542C6A`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -527,10 +532,11 @@ fn steps(
         (
             Entity,
             &GlobalTransform,
-            Has<Making>,
+            Option<&Making>,
             Option<&Playing>,
             Option<&crate::effects::Effects>,
             &Body,
+            Has<crate::making::Cut>,
         ),
         Without<Dies>,
     >,
@@ -553,7 +559,7 @@ fn steps(
     let Some(mut current) = run.running else {
         return;
     };
-    let (Some(combos), Some(arts), Ok((hero, at, making, playing, effects, body))) =
+    let (Some(combos), Some(arts), Ok((hero, at, making, playing, effects, body, cut))) =
         (combos, arts, heroes.single())
     else {
         run.running = None;
@@ -561,18 +567,21 @@ fn steps(
     };
     let next = if !current.given {
         true
-    } else if let Some(playing) = playing {
+    } else if let (Some(playing), Some(making)) = (playing, making) {
         current.seen = true;
         let player = clips
             .as_deref()
             .and_then(|clips| clips.player)
             .and_then(|player| players.get(player).ok());
-        player
-            .and_then(|player| playing.done(player))
-            .is_none_or(|done| done >= NEXT_AT)
-    } else if making {
+        playing.next_step_due(making.art, player)
+    } else if making.is_some() {
         false
+    } else if cut {
+        info!("combos: the combo stops, a walk or an attack takes its step");
+        run.running = None;
+        return;
     } else if current.seen {
+        // Its art ended by itself, at its act or after its clip: the runner's call at its end.
         true
     } else {
         info!("combos: the combo stops, the hero's order gone");
@@ -671,6 +680,7 @@ fn steps(
             Playing,
             crate::attack::Attack,
             crate::attack::Striking,
+            crate::making::Cut,
         )>();
         if refused {
             info!(
@@ -693,13 +703,13 @@ fn steps(
         // A refused step plays nothing: the next is given at the next update, as the refused
         // spell's sub-state 5 takes it (`0x51D6C9`).
         current.seen = refused;
-        // The runner finds no art in the steps left: the combo ends as it is given.
-        run.running = combo.steps[current.step..]
-            .iter()
-            .any(Option::is_some)
-            .then_some(current);
+        // It runs on to the runner's call after this step's art, which passes the steps left
+        // without one, so that the art's use is the combo's; a fourth ends it as it is given
+        // (`+0x2B3` reaching 4, `0x4FEF73`).
+        run.running = (current.step < STEPS).then_some(current);
         return;
     }
+    info!("combos: the combo ends past its last step");
     run.running = None;
 }
 
@@ -887,6 +897,99 @@ mod tests {
         assert_eq!(aim((1071, Some(0)), &run, &list, &dead), on(foe));
         run.target = Some(body);
         assert_eq!(aim((1071, Some(0)), &run, &list, &dead), on(hero));
+    }
+
+    #[test]
+    fn a_step_cut_by_a_walk_ends_the_combo_and_a_one_step_combo_is_spent() {
+        let mut app = App::new();
+        let mut combos = HeroCombos::default();
+        for (index, steps) in [
+            [Some((1059, 1)), None, None, None],
+            [Some((1059, 1)), Some((1059, 1)), None, None],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let combo = &mut combos.0[index];
+            combo.steps = steps;
+            combo.time = 10.0;
+            combo.regenerated = 10.0;
+        }
+        app.init_resource::<ComboRun>()
+            .init_resource::<crate::crowd::Nearest>()
+            .insert_resource(combos)
+            .insert_resource(HeroArts::default())
+            .add_systems(Update, (uses, steps).chain());
+        let foe = app.world_mut().spawn(GlobalTransform::default()).id();
+        let hero = app
+            .world_mut()
+            .spawn((GlobalTransform::default(), Body::standing()))
+            .id();
+        let run = |index| Run {
+            index,
+            step: 0,
+            target: Some(foe),
+            ground: Vec3::ZERO,
+            given: false,
+            seen: false,
+        };
+        let running = |app: &App| app.world().resource::<ComboRun>().running;
+        let making = |app: &App| app.world().get::<Making>(hero).is_some();
+
+        // A combo of one step: its art's use, at its act, goes to the combo, which ends at the
+        // runner's call after it; a second order finds it not ready.
+        app.world_mut().resource_mut::<ComboRun>().start(run(0));
+        app.update();
+        assert!(making(&app) && running(&app).is_some());
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::acted_at(foe));
+        app.world_mut()
+            .resource_mut::<HeroArts>()
+            .combo_uses
+            .get_or_insert_default()
+            .push(3.0);
+        app.update();
+        assert_eq!(running(&app), None);
+        let world = app.world();
+        assert!(world.resource::<ComboRun>().mark);
+        assert_eq!(world.resource::<HeroCombos>().0[0].regenerated, 0.0);
+        assert!(make(app.world_mut(), 0x200).is_err());
+
+        // A new run clears the mark; a step not acted waits; a walk takes it: no step 2.
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(Making, Playing)>();
+        app.world_mut().resource_mut::<ComboRun>().start(run(1));
+        assert!(!app.world().resource::<ComboRun>().mark);
+        app.update();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::stand_in(foe));
+        app.update();
+        assert_eq!(running(&app).map(|run| run.step), Some(1));
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(Making, Playing)>()
+            .insert(crate::making::Cut);
+        app.update();
+        assert_eq!(running(&app), None);
+        assert!(!making(&app));
+
+        // A step whose art ended by itself brings the next, a walk's mark of before gone.
+        app.world_mut().resource_mut::<ComboRun>().start(run(1));
+        app.update();
+        assert!(app.world().get::<crate::making::Cut>(hero).is_none());
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::stand_in(foe));
+        app.update();
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(Making, Playing)>();
+        app.update();
+        assert!(making(&app));
+        assert_eq!(running(&app).map(|run| run.step), Some(2));
     }
 
     #[test]

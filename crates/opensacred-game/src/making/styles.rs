@@ -469,7 +469,7 @@ pub(super) fn advance<'a>(
             body.stop();
         } else if tick.seconds.is_some() {
             info!("making: a walk takes the action from {}", making.art);
-            end(commands);
+            cut_art(commands, hero);
             return None;
         }
     }
