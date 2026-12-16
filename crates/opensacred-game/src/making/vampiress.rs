@@ -106,6 +106,8 @@ pub(super) fn dominate(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         ranked,
         Some(opensacred_rules::fight::Rank::Boss | opensacred_rules::fight::Rank::Champion)
     );
+    // A target dead or turned to her side since the order takes nothing (docs/decisions/arts.md,
+    // "Domination and bite of a living foe alone").
     if let (Some(record), Ok((_, _, mind, health))) = (record, creatures.get(playing.target))
         && mind.hostile()
         && health.current > 0
@@ -234,6 +236,8 @@ pub(super) fn master_bite(around: &mut Around, parts: &mut Parts, act: &mut Act)
     let boss = ranks
         .get(playing.target)
         .is_ok_and(|rank| rank.0 == opensacred_rules::fight::Rank::Boss);
+    // A target dead or turned to her side since the order takes nothing (docs/decisions/arts.md,
+    // "Domination and bite of a living foe alone").
     if let (Some(record), Ok((_, _, mind, health))) = (record, creatures.get(playing.target))
         && mind.hostile()
         && health.current > 0

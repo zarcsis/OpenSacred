@@ -898,7 +898,9 @@ fn fly(
             continue;
         }
         // A creature with the effect of deflection, the hero or any other, may turn it aside by its
-        // chance, the shooter's level against it (`0x561090` at `0x5BBD63`).
+        // chance, the shooter's level against it (`0x561090` at `0x5BBD63`), by the first effect
+        // of its list whatever another's end (docs/decisions/arts.md, "A second 26 turns spells
+        // aside").
         if let Ok(held) = wards.get(on)
             && let Some(ward) = held.list().into_iter().find(|e| e.id == arrows::DEFLECTION)
             && let Ok(bearer) = places.get(on)

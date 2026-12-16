@@ -1,8 +1,8 @@
-//! The hero held (#1852; docs/re/ai.md, "The creatures' spells"): while the hero bears the effect
-//! 15 (`opensacred_rules::spells::HELD`), which a creature's flesh to stone gives it, its time's
-//! factor 0 (`0x583485`, `0x537160`) freezes it where it stands: its clip stands still, and its
+//! The hero held: while the hero bears the effect 15 (`opensacred_rules::spells::HELD`), which a
+//! creature's flesh to stone or plant cage gives it, it stands frozen, its clips paused, and its
 //! orders are dropped as they come, its walk, its attack, its art and its pick-up, so that it
-//! takes up none of them once free, as the original's hero did not (seen 2026-11-02).
+//! takes up none of them once free (docs/re/ai.md, "The creatures' spells"; docs/re/arts.md,
+//! "The spells' lock and their objects' tables").
 
 use bevy::prelude::*;
 

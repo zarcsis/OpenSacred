@@ -3780,7 +3780,9 @@ fn caster_lore(
 /// Whether a spell object's strike or gift of a caster of the level `level` and the magic lore
 /// `lore` is turned aside before it reaches its target (`0x561860`): the target's magic defence
 /// `ward` by its roll (#2277), then its effect `0x1A` of `held` by the arrows' rule, `k` 1, by its
-/// own (#2945), each of `dice`; `target` and `caster` for the log.
+/// own (#2945), each of `dice`; `target` and `caster` for the log. The first effect `0x1A` of
+/// the list turns it aside, whatever another's end (docs/decisions/arts.md, "A second 26 turns
+/// spells aside").
 fn turned_aside(
     dice: &mut Dice,
     (ward, level, lore): (f32, u32, f32),

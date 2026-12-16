@@ -29,7 +29,7 @@ const LEVELS_WITHIN: u32 = 5;
 /// A creature's score for a combo's step of the kind 1 whose own creature the hero may not strike
 /// (`0x4FE870` at `0x4FEA68`–`0x4FEF73`; docs/re/arts.md, "A combo's run", #3433): 5 for one not
 /// of `Creature.pak`'s class 6, the animals; 5 for one nearer the hero than the step's creature,
-/// `nearer`; 5 for one whose level is within 5 of the hero's (**hypothesis**: 5 apart counts).
+/// `nearer`; 5 for one whose level is within 5 of the hero's, 5 apart counting (`0x4FEC58`).
 pub fn step_score(class: u8, nearer: bool, (level, hero_level): (u32, u32)) -> u32 {
     let mut score = 0;
     if class != ANIMALS {

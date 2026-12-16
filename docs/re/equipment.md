@@ -17,6 +17,7 @@ Slot 12 is the left hand, slot 13 the right; by the bones below, slots 8–11 ar
 
 - a shield (category 13) goes in the left hand;
 - a weapon (category 5) of kind 7 (the bows) or 12 (the crossbows) goes in the left hand; any other weapon, and one without a `Weapon.pak` record, in the right;
+  **Seen**: the driver's `wear` of the long bow 1733 put it into the slot 12, the left hand, and the kite shield 1200 after it into the same slot, in the bow's place (docs/re/evidence/movement.md, "The Mage's long bow and kite shield by their slots").
 - the other categories go to the other slots (rings, amulets, armour), or none.
 
 `0x54B130` equips an item into that slot when it is empty.

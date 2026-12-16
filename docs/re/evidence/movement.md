@@ -70,3 +70,11 @@ Probed: `0x44BA12` (the objects' update taking a model away: the object's id, it
 - The hero then put at 2150,3508, so that 32,54 came into the 3 × 3: both stood on 2111 for the 4 s watched, the AI's state 0 and the action 0, their walks to the column 2068 gone.
 
 The claims it bears: docs/re/movement.md, "The active sectors" and "The way's reach and its sectors"; docs/re/netscript.md, "The anim mode and the creatures' queues".
+
+## The Mage's long bow and kite shield by their slots
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-mage`, his slot 13 holding 7904; the driver's `wear` with its slots read, and a trace of `0x593320` at a shot on an immortal goblin warrior held beside him.
+`wear 1733` put the long bow into the slot 12, the left hand; `wear 1200` then put the kite shield into the slot 12 too, in the bow's place; `wear 1733 --slot 13` put the bow into the right hand, the shield staying in the left.
+So held, his shot asked the slot 114 at the rate 1.15, his attack speed 115: the class 7's.
+
+The claims it bears: docs/re/movement.md, "The speed"; docs/re/equipment.md, the hands' rule.

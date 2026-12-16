@@ -483,6 +483,8 @@ fn press(
                 master.old = [None; STEPS];
                 master.steps = [None; STEPS];
             }
+            // An item or an art on the cursor stays there (docs/decisions/arts.md, "Master's
+            // frame keeps what the cursor holds").
             _ => {}
         }
         return;

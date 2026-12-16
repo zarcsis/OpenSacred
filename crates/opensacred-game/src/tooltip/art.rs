@@ -465,6 +465,9 @@ pub(crate) fn lines(
     } else {
         (art, u32::from(next))
     };
+    // A weapon art that casts a spell tells its own record's time where the hero does not hold
+    // it, as its entry's is made (docs/decisions/arts.md, "A casting art's tooltip tells its own
+    // time").
     let time = hero
         .arts
         .entries
@@ -501,7 +504,9 @@ pub(crate) fn lines(
     // The spells page's next level of a held art (the flags 1): its line, then its block, its time
     // the entry's scaled by the record's growth.
     if next && held != 0 {
-        // The bow's `Rundum` starts 1061's time at any level of the class's own.
+        // The bow's `Rundum` starts 1061's time at any level of the class's own; a casting art
+        // grows by its own record (docs/decisions/arts.md, "A casting art's tooltip tells its
+        // own time").
         let growth = match (
             opensacred_rules::arts::time(tables, timed, held),
             opensacred_rules::arts::time(tables, timed, held + 1),

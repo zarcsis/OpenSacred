@@ -1370,7 +1370,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             8 => 207,
             _ => 202,
         })),
-        // The hurled blades 1013 the slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`),
+        // The hurled weapon 1013 the slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`),
         // which need an item in a hand (`0x5031C6`; **hypothesis**: the class 0 holds none).
         (2, Style::Throw) if class != 0 => Some(plain(147)),
         // The backbreaker: the slot 202 at the rate 1.0, whatever he holds (`0x50317E` to
@@ -1701,8 +1701,7 @@ pub fn attacke_end_counted(kind: u32) -> u8 {
 /// Whether an `Attacke` whose target is gone from the world ends at the next tick, its clip
 /// playing on, rather than strike another hostile, `kind` its hero's kind: the Gladiator's and
 /// the Daemon's executors write the sub-state 2 as its id names no object (`0x4FF827`,
-/// `0x5199E4`); the Dark Elf's looks for another, and the other executors' are not read
-/// (**hypothesis**: as the Dark Elf's; docs/re/arts.md, "Which arts end at their act").
+/// `0x5199E4`; docs/re/arts.md, "Which arts end at their act").
 pub fn attacke_ends_with_target_gone(kind: u32) -> bool {
     matches!(kind, 1 | 9)
 }

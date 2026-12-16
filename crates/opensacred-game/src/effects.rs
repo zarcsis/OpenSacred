@@ -19,7 +19,7 @@ use crate::hero::Body;
 use crate::npcs::{self, Arms, Npc};
 
 /// An effect, the seconds it still holds, and the creature that gave it where that counts: a
-/// poison's (the adder's eighth argument, first in the entry's list at `+0x08`).
+/// poison's (the adder's word, first in the entry's list at `+0x08`).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize, MapEntities)]
 pub struct Timed {
     pub effect: Effect,

@@ -878,8 +878,8 @@ A value by the level `L` is a pair `(a, b)`, `a + L·b`.
 - **The weapon arts**, the second table, at VA `0x94FDB0` (file offset `0x54FDB0`): the record 0 and 94 records of `0x78` B, to `0x952A38`.
   `{u16 id; u16 0; u32 name; u32 description; char icon[32]; u32 0; u32 sprites[3]; u32 +0x3C; f32 regeneration[2]; i32 distance; u8 launch; u8 0[3]; f32 factor[2]; f32 +0x58[2]; i32 +0x60[2]; i32 +0x68[2]; u32 classes; u8 flags; u8 0[3]}`, the first `0x3C` B as a spell's.
   The ids are 1000 to 1103 but 1011, 1055, 1056, 1077, 1081, 1088, 1090, 1093, 1095 and 1096, mostly in order; `+0x3C` is 5 to 120, read by no code found.
-- **The texts**: `name` and `description` are text indices, and the short description's index is the long one's plus 600; an index names the `global.res` string whose id is the hash of the index in decimal, as a numeric `res:N` (§8).
-  Every name and short description is a string of `global.res`, and every long description but those of the eleven spells 43 to 53, whose index is 0 (**confirmed** on the data 2026-10-23).
+- **The texts**: `name` and `description` are text indices, and the short description's index is the long one's plus 600, or 0 where the long one is 0 (`0x5893B0` at `0x589521`); an index names the `global.res` string whose id is the hash of the index in decimal, as a numeric `res:N` (§8).
+  Every name is a string of `global.res`, and every description but those of the eleven spells 43 to 53, whose index is 0, so that they have no short description either (**confirmed** on the data).
 
 `opensacred_formats::arts` reads both tables, the addresses mapped through the section table (`opensacred_formats::pe`), and matches the prototype on every field of every record; `opensacred-convert tables` writes them into `tables/arts.ron` (`opensacred_data::tables::Arts`) with their fields named and the text indices as `global.res` ids, after it checks `Sacred.exe` against the manifest.
 
