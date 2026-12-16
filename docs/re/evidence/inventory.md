@@ -56,3 +56,28 @@ The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Invent
 - Under `UI_WND_EQUIPMENT`: the slots as `slot0`, `slot1`, `slot2`, `slot3`, `slot5`, `slot6`, `slot8`, `slot9`, `slot15` and `slot17`, named and placed as docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows" has them; `STATIC` (`+0x1DC`) at (656, 388) 256 × 256; `DEFAULT_BUTTON` as `smith` (`+0x258`) at (846, 493) 32 × 31; then the 16 statics.
 
 The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Inventory3`)" and "4. The equipment window (`cUI_Equipment`)".
+
+## The driver's list of the inventory's pages
+
+**Seen** 2026-12-15 for #5334 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, the first windows closed, `ui press UI_WND_TASKBAR UI_TB_INVENTORY`, the items' page shown.
+
+- Under `UI_TABPAGE_SPELLS` (`page1`), `ui` listed `STATIC` as `ground0` (`+0x158`) at (0, 388) 256 × 256, as `ground1` (`+0x1D4`) at (256, 388) 256 × 256 and as `ground2` (`+0x250`) at (512, 388) 129 × 256.
+- Under `UI_TABPAGE_COMBOS` (`page2`): `UI_IV_COMBO0` as `combo0` (`+0x154`) at (32, 420), `UI_IV_COMBO1` as `combo1` (`+0x158`) at (320, 420), `UI_IV_COMBO2` as `combo2` (`+0x15C`) at (32, 528) and `UI_IV_COMBO3` as `combo3` (`+0x160`) at (320, 528), 64 × 64 each; then its three `UI_STATIC_BG`, 256 × 256 at (0, 388), (256, 388) and (512, 388).
+- The items' page listed nothing under it.
+
+The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Inventory3`)".
+
+## The driver's list of the inventory's selected page
+
+**Seen** 2026-12-15 for #5334 under the driver (docs/03 §3.8): two new games of the Seraphim on bronze, the first windows closed, `ui press UI_WND_TASKBAR UI_TB_INVENTORY`, the items' page shown; the cursor at 700,100 for each `ui`, `move` to each point before `state`.
+
+- In the first game the agent read the tab control's `+0x84` as 32 bits, and `ui` listed under `UI_TABSHEET_INVENTORY` the three tabs and no page.
+- A second Frida session read there the inventory's tab control (the manager's `+0x84`, its `+0x154`, the sheet's `+0x78`): `+0x84` 41943040 as 32 bits, 0 as 16 bits, `+0x86` 640 and `+0x88` 256.
+- In the second game the agent read `+0x84` as 16 bits; under the sheet `ui` listed `UI_TABPAGE_ITEMS` as `page0`, nothing under it, and the three tabs; `state` named under 100,450 `UI_WND_INVENTORY`, `UI_TABSHEET_INVENTORY`, `UI_TABPAGE_ITEMS`.
+- `ui press UI_WND_INVENTORY UI_TABPAGE_SPELLS` clicked its tab at 227,358; `ui` listed `UI_TABPAGE_SPELLS` as `page1` with `ground0` to `ground2`, and the three tabs; `state` named under 300,500 the spells' page's `STATIC`.
+- `ui press UI_WND_INVENTORY UI_TABPAGE_COMBOS` clicked its tab at 391,358; `ui` listed `UI_TABPAGE_COMBOS` as `page2` with `combo0` to `combo3` and its three `UI_STATIC_BG`, and the three tabs.
+- With the combos' page shown, `state` named under 64,452 `UI_IV_COMBO0`, under 352,560 `UI_IV_COMBO3` and under 200,600 a `UI_STATIC_BG`, each under `UI_TABPAGE_COMBOS`.
+- `ui press UI_WND_INVENTORY UI_IV_COMBO0` clicked at 64,452: the cursor then held the kind 4 and the id `0x200`; the next press left it empty, the one after took it again.
+- `ui press UI_WND_INVENTORY UI_TABPAGE_ITEMS` clicked its tab at 64,358; `ui` listed `page0` alone again, and the second session read `+0x84` 0 as 16 bits, `+0x86` 640.
+
+The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Inventory3`)".

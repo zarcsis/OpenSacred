@@ -25,7 +25,8 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
 | `+0xE8C`, `+0xF08` | `STATIC` | (656, 20) 256 × 286, (656, 306) 256 × 256 | the two backgrounds |
 
 - The field `+0xE48` holds a busy dialog of its own, `DEFAULT_BUSYDLG`, hidden (**seen**, docs/re/evidence/character.md, "The interface's list of the statistics window"; what asks through it not read).
-- The driver's `ui` lists under the window the header bar as `header`, the close button as `close` and the "+" buttons shown as `plus0` to `plus7`, then the 30 statics; not the backgrounds nor the eight buttons of `+0x8AC` (**seen**, docs/re/evidence/character.md, "The driver's list of the statistics window").
+- The driver's `ui` lists under the window the header bar as `header`, the close button as `close`, the "+" buttons shown as `plus0` to `plus7` and the two backgrounds as `background0` and `background1`, then the 30 statics (**seen**, docs/re/evidence/character.md, "The driver's list of the statistics window" and "The driver's list of the statistics window's backgrounds").
+  Its second names of the eight buttons of `+0x8AC` are `more0` to `more7`; at a new game, all eight hidden, it lists none of them (**seen**, docs/re/evidence/character.md, "The driver's list of the statistics window's backgrounds").
 - `0x6AC310` sets or clears the flags 5 (shown, taking a press) of the eight "+" together (`0x6AC3DD`–`0x6AC40D`).
   **Seen** at the level 2, the points waiting: the skills' panel had the "+" 0 and 1 alone flagged shown, the attributes' panel all eight, six of them drawn (docs/re/evidence/character.md, "The driver's list of the statistics window").
 - Its draw, the window's colour white, its font the interface's first:

@@ -723,3 +723,13 @@ The claims it bears: docs/re/arts.md, "The Vampiress's".
 - None of the 546 runs of the railguns' systems had the time 0.
 
 The claims it bears: docs/re/arts.md, "The Seraphim's bolts"; docs/re/effects.md, "The railgun (801)".
+
+## A press on an empty combo's slot
+
+**Seen** 2026-12-15 for #5334 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze at the level 1, the first windows closed, `ui press UI_WND_TASKBAR UI_TB_INVENTORY`, then `ui press UI_WND_INVENTORY UI_TABPAGE_COMBOS`; the driver's `combos` listed the four combos `0x200` to `0x203`, all empty.
+
+- The frame showed the combos' page: the four symbols in their frames and no combo's lines; the cursor held nothing.
+- `ui press UI_WND_INVENTORY UI_IV_COMBO0` clicked at 64,452: `state` then gave the cursor the kind 4 and the id `0x200`, and the frame showed the slot's tooltip and every slot of the equipment tinted red.
+- A second `ui press UI_WND_INVENTORY UI_IV_COMBO0` at the same point left the cursor empty.
+
+The claims it bears: docs/re/arts.md, "The combos page".

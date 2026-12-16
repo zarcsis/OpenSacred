@@ -67,6 +67,9 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 - The sort button keeps its flag 1 on the other pages, where it is not drawn (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
 - The tab sheet is a control, not a window (its making `0x729640` calls `cUI_Control2`'s `0x731B00`): its tab control (`cUI_TabControl`, named `TABPAGE`, 0 × 0 at the sheet's corner) is an object of `0x98` bytes that the making allocates (`0x7296A3`) and points to from the sheet's `+0x78` (`0x7296C9`).
 - The tab control's entries are 24 bytes from its `+0x78` to its `+0x7C`: `+0x00` the tab's text, `+0x04` and `+0x08` its place against the sheet, `+0x0C` and `+0x0E` its width and height, `+0x10` the tab's picture, a `UI_STATIC`, and `+0x14` the page.
+- The tab control's `+0x84` is the selected entry's index, a `u16`; `+0x86` and `+0x88` are the largest width and height of its pages, each `u16`, which adding a tab (`0x728E50`) raises to its page's.
+  **Seen**: `+0x84` 0 with the items' page shown, `+0x86` 640 and `+0x88` 256 (docs/re/evidence/inventory.md, "The driver's list of the inventory's selected page").
+- The selection of a page (`0x729260`, a `__thiscall` on the tab control, the index on the stack) refuses an index past the entries, calls the selected page's virtual `+0x24` with 0, writes the index at `+0x84`, and calls the new page's with 1.
 
 | Entry | Text | Tab (`UI_STATIC`) | Page | Its class |
 |---|---|---|---|---|
@@ -74,10 +77,12 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 | 1 | 1156 | (144, 349) 167 × 19 | `UI_TABPAGE_SPELLS` | `cUI_SpellTab` |
 | 2 | 1157 | (327, 349) 128 × 19 | `UI_TABPAGE_COMBOS` | `cUI_ComboTab` |
 
-- The three pages lie at (0, 388) 640 × 256, all three flagged shown while the items' page alone is drawn.
+- The three pages lie at (0, 388) 640 × 256, all three flagged shown whichever is selected, while the selected page alone is drawn (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
 - The items' page holds no control; the spells' holds three embedded `STATIC`, 256 × 256 at (0, 388) and (256, 388) and 129 × 256 at (512, 388), at its `+0x158`, `+0x1D4` and `+0x250`.
 - The combos' page has three children `UI_STATIC_BG`, 256 × 256 from (0, 388) on, and at its fields `+0x154` to `+0x160` the combos' four slots `UI_IV_COMBO0` to `UI_IV_COMBO3`, 64 × 64 at (32, 420), (320, 420), (32, 528) and (320, 528).
-- The driver's `ui` lists under the window the tab sheet, under it each entry's page as `page0` to `page2` and then its tab, whose second name is its page's name, then the sort button as `sort`, then the 29 statics (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
+- The driver's `ui` lists under the window the tab sheet, under it the selected entry's page alone as `page0`, `page1` or `page2` and every entry's tab, whose second name is its page's name, then the sort button as `sort`, then the 29 statics (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's selected page").
+- Under the spells' page it lists the three statics as `ground0` to `ground2`, and under the combos' page the four slots as `combo0` to `combo3` before the page's children (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's pages" and "The driver's list of the inventory's selected page").
+- The control that the driver's `state` names under a point of the window is the selected page's: a combo's slot over its slot, a ground of the spells' page, the items' page itself, which holds no control (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's selected page").
 - A press at the middle of a tab selects its page: the spells' tab showed the spells' page, the combos' tab the combos' (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
 
 ## 3. The backpack's grid (`cInventoryEntry`)

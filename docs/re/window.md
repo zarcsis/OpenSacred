@@ -90,12 +90,31 @@ What the cursor holds is at `+0x68`: its kind (1 an item) and, at `+4`, the item
 The interface's manager (`cUI_Manager_instance`, `0x756F40`, the instance at `0x17EEBBC`) holds the game's windows in its fields from `+0x80` to `+0xD8`, those that `cUI_Manager_isCursorOverUi` (`0x75AA90`) tests: the taskbar `+0x80`, the inventory `+0x84`, the equipment `+0x88`, the portraits' column `+0x9C`, the character's statistics `+0xA0` (seen); the blacksmith `+0x8C` (seen), the merchant `+0x90`, the town stash `+0xC0` (`UI_WND_CHEST`) and the players' trade `+0xD8` (`UI_WND_TRADE`), as `cUI_Manager_createGameWindows` stores them (`0x75A07F`, `0x75A220`); the main menu at `+0x130`; others in a vector at `+0x124`; the control that takes the keyboard's text at `+0x148` (`0x75AF80`).
 A control (`cUI_Control2`, `0x731B00`) has its flags at `+0x10` (bit 0 shown), its place against its parent's at `+0x24` and `+0x28`, its width and height at `+0x2C` and `+0x2E` (16 bits each), its name at `+0x30` (32 bytes) and its parent at `+0x50`; `cUI_Control2_getAbsoluteRect` (`0x732350`) adds its parents' places.
 A window (`cUI_Window2`) keeps its children in a vector at `+0x78` (`cUI_Window2_addChild`, `0x727890`).
+
 Many windows keep controls of theirs apart from their children, in their fields, in vectors of their own or embedded in their objects, and draw and press them by their own code, as these notes tell:
 
 - the main menu's items and the choice's panel (docs/re/menus.md, "The main menu's controls", "The choice's controls");
 - the bar's slots and belt and the column's entries (docs/re/interface.md, "The bar's controls", "The portraits' column (`cUI_Mercenary`)");
-- the inventory's tab sheet and the equipment's slots (docs/re/inventory.md, §2 and §4);
-- the statistics window's buttons (docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)").
+- the inventory's tab sheet, its pages' grounds and combos' slots, and the equipment's slots (docs/re/inventory.md, §2 and §4);
+- the statistics window's buttons and backgrounds (docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)").
+
+A control's name is what its making or the setter `0x732770` writes at `+0x30`, nothing clearing the 32 bytes before:
+
+- the making with a name (`0x731B00`) copies it by `strncpy` of 31 bytes, zeros after a shorter name, and never writes `+0x4F`;
+- the setter copies a name by `strncpy` of 32 bytes;
+- the default making (`0x731A60`) sets the flags, the place, the size and the parent to 0 and writes nothing at `+0x30`, so that the 32 bytes keep what the heap's block held: `operator new` (`0x849842`) clears nothing.
+
+`cUI_Control2`'s table (`0x897488`) is written by these two makings and its destructor (`0x731BF0`) alone, so every control is made through one of them.
+The default making's callers are three classes' makings:
+
+| Class | Its making | The name it is given | Its name written |
+|---|---|---|---|
+| `cUI_NetPortrait` | `0x6D86C0`, through `cUI_Window2`'s default making `0x724750`, whose one caller it is | `UI_WND_NETPORTRAIT`, with a rectangle and the flags 5, by the manager (`0x75A103`–`0x75A127`); the making drops all six words (`RET 0x18`) and sets its flags to 1 (`0x732550`) | never |
+| `cUI_DigitEdit` | `0x7361E0`, through `cUI_EditControl`'s `0x7370D0`, whose one caller it is | `DEFAULT_DIGIT_EDIT`, which `0x7370D0` drops | never |
+| `cUI_Frame` | `0x73A7A0`, `0x73A8A0` | its caller's, or `UI_FRAME_UNNAMED` | at once, by the setter |
+
+- No call of the setter names the net portrait or a digit edit (**hypothesis**: a scan of its 59 calls found none whose 16 bytes before it hold the manager's `+0xCC` or a digit edit's field, `cUI_Trade`'s `+0x4B8`, `cUI_NetLan`'s `+0x4BB8` or `cUI_NetLobby`'s `+0x5504`).
+- The net portrait's 32 bytes change from game to game: in two new games they held the names `BUTTON` and `UI_WND_NETACCOUNT`, zeros after them and other bytes at `+0x4E` and `+0x4F` (**seen**, docs/re/evidence/window.md, "The net portrait's name bytes").
 
 A tooltip's window (`cUI_Tooltip`, `UI_WND_TOOLTIP`), the first window of a new game and the tutorial's tips among them, draws its buttons as green words of its text, not as controls: up to four links of 20 bytes from `+0x2180`, each the index of the scripts' function it runs, its place against the window's (`+0x04`, `+0x08`) and its width and height (`+0x0C`, `+0x0E`).
 A press inside a link (`0x6E74E0`, at the event's own point) runs its function by its index (`0x499DA0`, through the runner `0x46BA90`, after the creature event `0x10C` to the objects 1 to 16) and plays `(9, 0x5D)`; a press elsewhere inside the window is taken and goes no further.

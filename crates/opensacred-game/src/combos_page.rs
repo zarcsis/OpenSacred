@@ -1,7 +1,7 @@
 //! The inventory's combos page (#1530; docs/re/arts.md, "The combos page"): the original's
 //! `cUI_ComboTab` (`0x6BEFB0`), the third of the inventory's tabs, at the window's corner
 //! (0, 388): its three backgrounds `GUI_hero_combo1` to `3` of 256 × 256, tinted `0xAF`; the
-//! hero's four combos' controls (`UI_IV_COMBO1` to `4`) at (32, 32), (320, 32), (32, 140) and
+//! hero's four combos' controls (`UI_IV_COMBO0` to `3`) at (32, 32), (320, 32), (32, 140) and
 //! (320, 140), each the frame 174 under its combo's symbol `UI_COMBO1` to `4`, and its steps'
 //! lines (`0x581550`'s mode 2) at its right, 72 along and 8 above (`0x6BFCF0`, `0x6BF6F0`); and over
 //! a symbol rested on a third of a second its tooltip, `UI_TOOLTIP_COMBOSYMBOL`, centred 48 along
