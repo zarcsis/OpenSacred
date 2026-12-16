@@ -617,11 +617,13 @@ pub(super) fn gathers(
         .into_iter()
         .enumerate()
         .map(|(index, (entity, at, reach, hostile))| {
+            // The gathering asks only whether it lives and he may strike it.
             let candidate = Candidate {
                 id: u32::try_from(index).unwrap_or(u32::MAX),
                 distance: whole_distance(at, here),
                 reach,
                 hostile,
+                alive: hostile,
             };
             (entity, at, candidate)
         })

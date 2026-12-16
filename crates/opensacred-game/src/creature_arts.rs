@@ -421,10 +421,12 @@ fn turned(here: Vec3, there: Vec3, angle: f32) -> Option<Quat> {
 }
 
 /// Each hit point of a creature's art's clip ([`ArtHit`]): an `Attacke` strikes its target
-/// within the two creatures' reach and 45, else the first other creature hostile to it within
-/// them, which becomes its target and to which it turns (`arts::attacke_target`; docs/re/arts.md,
-/// "An art in a strike"), none striking nothing; a `Hardhit` its target at its first, whatever
-/// the distance.
+/// while it lives within the two creatures' reach and 45, whatever it is, else the first of the
+/// local hero's list of hostiles alive and hostile to it within them, which becomes its target
+/// and to which it turns, never the hero nor his followers (`arts::attacke_target`;
+/// docs/re/arts.md, "An art in a strike"); none, or its target gone from the world, strikes
+/// nothing (docs/re/arts.md, "Which arts end at their act"). A `Hardhit` strikes its target at
+/// its first, whatever the distance.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries take their components one by one"
@@ -439,6 +441,7 @@ fn strike(
         Option<&Mind>,
         Option<&crate::hero::Size>,
     )>,
+    nearest: Res<crate::crowd::Nearest>,
     mut hits: MessageWriter<fight::Hit>,
 ) {
     for point in points.read() {
@@ -448,44 +451,48 @@ fn strike(
         let here = at.translation();
         let strikes = match makes.style {
             Style::Attacke => {
-                // Each creature in the world's order, the target and the hero among them: its
-                // whole distance, the two's reach, and whether it lives and the maker may strike
-                // it, its target alive whatever it is.
-                let found: Vec<(Entity, Vec3, arts::Candidate)> = targets
-                    .iter()
-                    .filter(|&(entity, ..)| entity != point.creature)
-                    .enumerate()
-                    .map(|(index, (entity, there, health, other, hero))| {
-                        let size = other
-                            .map(|other| other.size())
-                            .or(hero.map(|size| size.0))
-                            .unwrap_or(minds::SIZE);
-                        // The hero, of a size and no mind, by the maker's hostility to the
-                        // heroes; a creature by the two's sides.
-                        let may = entity == makes.target
-                            || match other {
-                                Some(other) => mind.hostile_to(other),
-                                None => hero.is_some() && mind.hostile(),
-                            };
-                        let candidate = arts::Candidate {
-                            id: u32::try_from(index).unwrap_or(u32::MAX),
-                            distance: crate::making::whole_distance(there.translation(), here),
-                            reach: minds::reach(mind.size(), size),
-                            hostile: may && health.current > 0,
-                        };
-                        (entity, there.translation(), candidate)
-                    })
-                    .collect();
-                let current = found
+                // A creature by its id: its place, its whole distance, the two's reach, whether
+                // it lives, and whether it lives and the maker may strike it by their sides.
+                let candidate = |id: usize, entity: Entity| {
+                    let (_, there, health, other, hero) = targets.get(entity).ok()?;
+                    let size = other
+                        .map(|other| other.size())
+                        .or(hero.map(|size| size.0))
+                        .unwrap_or(minds::SIZE);
+                    let alive = health.current > 0;
+                    let candidate = arts::Candidate {
+                        id: u32::try_from(id).unwrap_or(u32::MAX),
+                        distance: crate::making::whole_distance(there.translation(), here),
+                        reach: minds::reach(mind.size(), size),
+                        hostile: alive && other.is_some_and(|other| mind.hostile_to(other)),
+                        alive,
+                    };
+                    Some((entity, there.translation(), candidate))
+                };
+                let mut listed: Vec<(Entity, Vec3, arts::Candidate)> = Vec::new();
+                for &entity in nearest.hostiles.iter().filter(|&&e| e != point.creature) {
+                    if let Some(found) = candidate(listed.len(), entity) {
+                        listed.push(found);
+                    }
+                }
+                let target = listed
                     .iter()
                     .find(|(entity, ..)| *entity == makes.target)
-                    .map(|&(.., candidate)| candidate);
-                let others: Vec<arts::Candidate> = found.iter().map(|&(.., c)| c).collect();
-                let chosen = arts::attacke_target(current, &others)
-                    .and_then(|id| usize::try_from(id).ok())
-                    .and_then(|index| found.get(index));
+                    .copied()
+                    .or_else(|| candidate(listed.len(), makes.target));
+                let others: Vec<arts::Candidate> = listed.iter().map(|&(.., c)| c).collect();
+                let chosen = target.and_then(|target| {
+                    let id = arts::attacke_target(Some(target.2), &others)?;
+                    if id == target.2.id {
+                        return Some(target);
+                    }
+                    usize::try_from(id)
+                        .ok()
+                        .and_then(|index| listed.get(index))
+                        .copied()
+                });
                 match chosen {
-                    Some(&(entity, there, _)) => {
+                    Some((entity, there, _)) => {
                         if entity != makes.target {
                             debug!(
                                 "creature_arts: {} takes {entity} for its art's target",
@@ -1641,6 +1648,7 @@ mod tests {
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
+            .init_resource::<crate::crowd::Nearest>()
             .add_systems(Update, (start, strike, collect).chain());
         let target = |x| {
             (
@@ -1831,6 +1839,7 @@ mod tests {
             .add_message::<fight::Hit>()
             .add_message::<ArtHit>()
             .add_message::<crate::voices::Speak>()
+            .init_resource::<crate::crowd::Nearest>()
             .add_systems(Update, (start, strike, collect).chain());
         let health = Health {
             current: 50,
@@ -1840,10 +1849,8 @@ mod tests {
         let at = |x, z| GlobalTransform::from_translation(Vec3::new(x, 0.0, z));
         // Its target 20 along z, the hero 30 along x, of a size and no mind.
         let target = app.world_mut().spawn((at(0.0, 20.0), health)).id();
-        let hero = app
-            .world_mut()
-            .spawn((at(30.0, 0.0), health, crate::hero::Size(minds::SIZE)))
-            .id();
+        app.world_mut()
+            .spawn((at(30.0, 0.0), health, crate::hero::Size(minds::SIZE)));
         let maker = |art| {
             let mut mind = Mind::new(
                 Vec3::ZERO,
@@ -1872,24 +1879,64 @@ mod tests {
         assert!(same(rotation(&app, hardhit), facing));
         let off = Quat::from_rotation_y(-casts::ATTACKE_TURN) * facing;
         assert!(same(rotation(&app, attacke), off));
-        // Its target dead, the `Attacke` takes the hero, hostile within the reach and 45, and
-        // turns to it; the `Hardhit` strikes no dead target.
+        // Its target dead, the hero hostile within the reach and 45 but on no list of his own
+        // hostiles: the `Attacke` takes none and strikes nothing; the `Hardhit` strikes no dead
+        // target.
         app.world_mut().get_mut::<Health>(target).unwrap().current = 0;
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles = vec![target];
         for creature in [hardhit, attacke] {
             app.world_mut().write_message(ArtHit { creature, n: 0 });
         }
         app.update();
-        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, hero);
-        let to_hero = crate::hero::facing(Vec3::new(30.0, 0.0, 0.0));
-        assert!(same(rotation(&app, attacke), to_hero));
-        let struck: Vec<_> = app
-            .world()
-            .resource::<Struck>()
-            .0
-            .iter()
-            .map(|hit| (hit.attacker, hit.target))
-            .collect();
-        assert_eq!(struck, [(attacke, hero)]);
+        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, target);
+        let struck = |app: &App| -> Vec<(Entity, Entity)> {
+            app.world()
+                .resource::<Struck>()
+                .0
+                .iter()
+                .map(|hit| (hit.attacker, hit.target))
+                .collect()
+        };
+        assert!(struck(&app).is_empty());
+        // Of the hero's list, the first alive and hostile to it within them, the side 13
+        // hostile to its side 2: taken, turned to and struck.
+        let rival = |app: &mut App, x| {
+            let mind = Mind::new(
+                Vec3::ZERO,
+                0x1,
+                (false, false),
+                None,
+                [10.0, 20.0],
+                (76, 13),
+            );
+            app.world_mut().spawn((at(x, 0.0), health, mind)).id()
+        };
+        let first = rival(&mut app, -30.0);
+        let second = rival(&mut app, -35.0);
+        app.world_mut()
+            .resource_mut::<crate::crowd::Nearest>()
+            .hostiles = vec![target, first, second];
+        app.world_mut().write_message(ArtHit {
+            creature: attacke,
+            n: 1,
+        });
+        app.update();
+        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, first);
+        let to_first = crate::hero::facing(Vec3::new(-30.0, 0.0, 0.0));
+        assert!(same(rotation(&app, attacke), to_first));
+        assert_eq!(struck(&app), [(attacke, first)]);
+        // Its target gone from the world, its id naming nothing: no other taken, nothing
+        // struck.
+        app.world_mut().despawn(first);
+        app.world_mut().write_message(ArtHit {
+            creature: attacke,
+            n: 2,
+        });
+        app.update();
+        assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, first);
+        assert_eq!(struck(&app), [(attacke, first)]);
     }
 
     #[derive(Resource, Default)]

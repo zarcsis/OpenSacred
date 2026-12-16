@@ -673,6 +673,7 @@ fn candidate(id: u32, distance: u32, hostile: bool) -> Candidate {
         distance,
         reach: 130,
         hostile,
+        alive: hostile,
     }
 }
 
@@ -698,6 +699,32 @@ fn an_attacke_strikes_its_target_or_the_next_within_its_reach() {
         Some(9)
     );
     assert_eq!(attacke_target(None, &others[..2]), None);
+    // Its target kept while it lives, its hostility not asked; another taken only if hostile.
+    let peaceful = Candidate {
+        alive: true,
+        ..candidate(5, 10, false)
+    };
+    assert_eq!(attacke_target(Some(peaceful), &others), Some(5));
+    let living = Candidate {
+        alive: true,
+        ..candidate(7, 100, false)
+    };
+    assert_eq!(attacke_target(None, &[living, others[2]]), Some(9));
+    // Never the target itself again from the list.
+    assert_eq!(
+        attacke_target(Some(candidate(9, 176, true)), &others[1..]),
+        None
+    );
+}
+
+#[test]
+fn an_attacke_with_its_target_gone_ends_strikes_nothing_or_plays_on_by_its_kind() {
+    assert_eq!(attacke_target_gone(GLADIATOR), TargetGone::Ends);
+    assert_eq!(attacke_target_gone(9), TargetGone::Ends);
+    assert_eq!(attacke_target_gone(8), TargetGone::Points);
+    for kind in [SERAPHIM, 3, 4, 5, 6, 7] {
+        assert_eq!(attacke_target_gone(kind), TargetGone::PlaysOn);
+    }
 }
 
 #[test]
@@ -2038,6 +2065,7 @@ fn the_hand_of_god_strikes_its_target_and_the_hostiles_within_the_reach() {
         distance,
         reach: 130,
         hostile: true,
+        alive: true,
     };
     let others = [
         creature(0, 120),
@@ -2746,6 +2774,7 @@ fn the_dwarfs_gun_rundum_gathers_three_hostiles_in_sight() {
         distance,
         reach: 60,
         hostile,
+        alive: hostile,
     };
     // Nearest first: the target itself, one dead or friendly, one hidden, one at 1,000 and
     // three more within it, of which the gathering takes the first three it sees.
@@ -3075,13 +3104,6 @@ fn few_arts_end_at_their_act_the_rest_play_on_to_their_stance() {
     }
     assert!(!ends_after_stance(Some(attacke_end_counted(9) + 1)));
     assert!(ends_after_stance(Some(attacke_end_counted(8) + 1)));
-    // A target gone from the world ends the Gladiator's and the Daemon's at the next tick.
-    for kind in [1, 9] {
-        assert!(attacke_ends_with_target_gone(kind));
-    }
-    for kind in [2, 3, 4, 5, 6, 7, 8] {
-        assert!(!attacke_ends_with_target_gone(kind));
-    }
     // The Dwarf's Hardhit and his 1083 cut their clips at 0.15 and end; the others' play on.
     assert_eq!(act_cut(DWARF_HARDHIT), Some(0.15));
     assert_eq!(act_cut(1083), Some(0.15));

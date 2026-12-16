@@ -976,6 +976,22 @@ mod tests {
         assert_eq!(running(&app), None);
         assert!(!making(&app));
 
+        // A step whose `Attacke` found its target gone gives no next step, acted and its stance
+        // counted; its end is a cut, which ends the combo.
+        app.world_mut().resource_mut::<ComboRun>().start(run(1));
+        app.update();
+        app.world_mut()
+            .entity_mut(hero)
+            .insert(Playing::lost_at(foe));
+        app.update();
+        assert_eq!(running(&app).map(|run| run.step), Some(1));
+        app.world_mut()
+            .entity_mut(hero)
+            .remove::<(Making, Playing)>()
+            .insert(crate::making::Cut);
+        app.update();
+        assert_eq!(running(&app), None);
+
         // A step whose art ended by itself brings the next, a walk's mark of before gone.
         app.world_mut().resource_mut::<ComboRun>().start(run(1));
         app.update();
