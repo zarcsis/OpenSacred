@@ -799,7 +799,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     let factor = if style == Style::Backbreaker {
         arts::backbreaker_factor(level)
     } else {
-        held_factor(arts::factor(record, level), action.halved)
+        arts::strike_factor(arts.kind, record, level, action.halved)
     };
     // The backbreaker takes its target up, by its neck in his hand, and holds it (`0x4FF0B0`,
     // `backbreaker`).

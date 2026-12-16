@@ -261,10 +261,11 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         weather.set(opensacred_rules::weather::Event::Quake(arts::JUMP_SHAKES));
                     }
                 });
-                let (radius, factor) = arts::jump_quake(record, playing.level);
                 // Each hostile in reach struck once, where the original's strikes all
                 // fall on the art's target (`0x5008BF`; docs/decisions/arts.md,
-                // "Gladiator's jump strikes each creature in reach once").
+                // "Gladiator's jump strikes each creature in reach once"), at the art's
+                // factor, its landing's (`arts::strike_factor`).
+                let (radius, _) = arts::jump_quake(record, playing.level);
                 for &entity in &nearest.hostiles {
                     let Ok((_, at, mind, health)) = creatures.get(entity) else {
                         continue;
@@ -277,7 +278,6 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         fixed: None,
                         word: fight::Word::None,
                         ward: false,
-                        share: factor,
                         ..hit(entity, playing)
                     });
                     if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
