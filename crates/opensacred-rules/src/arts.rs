@@ -1701,8 +1701,7 @@ pub fn attacke_end_counted(kind: u32) -> u8 {
 /// Whether an `Attacke` whose target is gone from the world ends at the next tick, its clip
 /// playing on, rather than strike another hostile, `kind` its hero's kind: the Gladiator's and
 /// the Daemon's executors write the sub-state 2 as its id names no object (`0x4FF827`,
-/// `0x5199E4`); the Dark Elf's looks for another, and the other executors' are not read
-/// (**hypothesis**: as the Dark Elf's; docs/re/arts.md, "Which arts end at their act").
+/// `0x5199E4`; docs/re/arts.md, "Which arts end at their act").
 pub fn attacke_ends_with_target_gone(kind: u32) -> bool {
     matches!(kind, 1 | 9)
 }
