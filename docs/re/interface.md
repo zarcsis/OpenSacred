@@ -64,7 +64,8 @@ The status of this part: **confirmed** by code (`0x6E4DF0`) and **seen**, the na
 
 - The bar is the window `UI_WND_TASKBAR`, the manager's `+0x80`, an object of `0xD98` bytes (`0x759B1A`).
 - Its children (`+0x78`), in their order: the disc's housing `UI_STATIC`, the hidden `UI_TB_COMPASS` and `UI_TB_DAYNIGHT` ("The bar's and the column's tooltips" below), then `UI_TB_INVENTORY`, `UI_TB_OPTIONS`, `UI_TB_MAP`, `UI_TB_BOOK`, and `UI_TB_COLLECT` or, in a network game, `UI_TB_NETINFO`.
-- The driver's `ui` lists the shown children alone: the housing and the five buttons.
+- The driver's `ui` lists under the bar the slots, the points' "+" and the belt's ten buttons of the table below that are shown, then its shown children, the housing and the five buttons; not the clips (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
+  Their second names: `weapon0` to `weapon4`, `art0` to `art4`, `points`, `potion0` to `potion4` and `flask0` to `flask4`.
 - The bar keeps its other controls apart from its children, in its fields or embedded in its object, and draws and presses them by its own code:
 
 | Field | Name | Class | Rectangle | What it is |
@@ -78,6 +79,8 @@ The status of this part: **confirmed** by code (`0x6E4DF0`) and **seen**, the na
 | `+0xA2C`, embedded | `STATIC` | `cUI_Static2` | (586, 690) 18 × 18 | the belt's right clip |
 
 - The embedded controls have no parent, their places the screen's; the slots' parent is the bar.
+- Both buttons of a belt's slot keep their flag 1 whichever the slot draws: all ten read shown with the first slot's potion and four empty flasks drawn (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
+- At the level 2 (`n` 2) the slots 0 and 1 of each side read shown, the weapon slots at (262, 691) and (328, 691) and the art slots at (640, 691) and (706, 691), and the points' "+" shown (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
 
 ### The disc of day and night (`0x6E3E00`)
 
@@ -288,7 +291,7 @@ The other images of `GUI_main_02` beside them (yellow beads 65, red frame 68 and
 The column's controls (**seen**, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column"):
 
 - The column is the window `UI_WND_MERC`, the manager's `+0x9C`, at (932, 0) 92 × 676, an object of `0x944` bytes (`0x759D3B`).
-- It has no children: the entries' controls lie in its own object, the entry k's at the entry 0's fields plus `0x194 · k`, so the driver's `ui` lists the window alone.
+- It has no children: the entries' controls lie in its own object, the entry k's at the entry 0's fields plus `0x194 · k`.
 
 | Field of the entry 0 | Name | Class | The element of the table above |
 |---|---|---|---|
@@ -301,6 +304,8 @@ The column's controls (**seen**, docs/re/evidence/interface.md, "The interface's
 | `+0x26C`, embedded | `STATIC` | `cUI_Static2` | the bonuses' "+", the flags `0x8000001` |
 
 - The four followers' entries, empty, keep their controls at their places, each flagged shown but the portrait and the horse's button; the screen showed the hero's entry alone.
+- The hero's mount's bar keeps its flag 1 while no horse is owned, and is not drawn (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
+- The driver's `ui` lists the controls shown under the window, each by its element and its entry for its second name, as `portrait0`, `horse0`, `bonuses0`, `ring0`, `ring-grey0`, `experience-frame0`, `experience0`, `mount-frame0` and `mount0` for the entry 0 (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
 
 **The followers' entries** (**confirmed** by code, and **seen** where marked).
 

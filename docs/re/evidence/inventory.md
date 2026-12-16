@@ -44,3 +44,15 @@ The driver's `ui` gave the first game's lists; in the second the copy of its age
 - Embedded in the equipment: `STATIC` at `+0x1DC`, (656, 388) 256 × 256, of the flags 1, and `DEFAULT_BUTTON` at `+0x258`, (846, 493) 32 × 31, of the flags 5.
 
 The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Inventory3`)" and "4. The equipment window (`cUI_Equipment`)".
+
+## The driver's list of the inventory's windows
+
+**Seen** 2026-12-15 for #5327 under the driver (docs/03 §3.8): two new games of the Seraphim on bronze, the first windows closed, `ui press UI_WND_TASKBAR UI_TB_INVENTORY`, the cursor then at 700,100 or 300,150.
+
+- Under `UI_WND_INVENTORY`, `ui` listed `UI_TABSHEET_INVENTORY` (`+0x154`) at (0, 388) 640 × 256; under it `UI_TABPAGE_ITEMS` as `page0`, its tab's `UI_STATIC` at (0, 349) 128 × 19, `UI_TABPAGE_SPELLS` as `page1`, its tab at (144, 349) 167 × 19, `UI_TABPAGE_COMBOS` as `page2` with its three `UI_STATIC_BG`, and its tab at (327, 349) 128 × 19, each tab with its page's name for its second name.
+- Then `DEFAULT_BUTTON` as `sort` (`+0x158`) at (−2, 642) 34 × 34, then the 29 statics.
+- `ui press UI_WND_INVENTORY UI_TABPAGE_SPELLS` clicked the spells' tab at 227,358 and the frame showed the spells' page; `ui` then listed the same controls, the sort button among them, which that frame did not draw.
+- In the second game the agent took the tab control by the sheet's pointer at `+0x78` and listed the same; `ui press UI_WND_INVENTORY UI_TABPAGE_COMBOS` clicked its tab at 391,358 and the frame showed the combos' page with its four slots.
+- Under `UI_WND_EQUIPMENT`: the slots as `slot0`, `slot1`, `slot2`, `slot3`, `slot5`, `slot6`, `slot8`, `slot9`, `slot15` and `slot17`, named and placed as docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows" has them; `STATIC` (`+0x1DC`) at (656, 388) 256 × 256; `DEFAULT_BUTTON` as `smith` (`+0x258`) at (846, 493) 32 × 31; then the 16 statics.
+
+The claims it bears: docs/re/inventory.md, "2. The inventory window (`cUI_Inventory3`)" and "4. The equipment window (`cUI_Equipment`)".

@@ -65,7 +65,8 @@ The status of this part: **confirmed** by code (the layout `0x713670`, the input
 - A label is 256 × 30 from the column 384, its top at `238 + 32 · row`; 188 in place of 238 where `0x81F5E0` answers yes, which also takes the first game's water textures (`0x711EE0`; that answer not read).
 - The input sets the Underworld campaign's flag `0x182EE48` to 1 before it hands the press to `UI_LABEL_NEWADDON` and to 0 before `UI_LABEL_NEWGAME`, so the label that takes the press leaves the campaign chosen.
 - The credits' Cancel is a `cUI_Button2` embedded in the window at `+0x18C`, named `DEFAULT_BUTTON`, at (844, 704) 76 × 37 with no parent; it stays flagged shown on every page, and its press acts on the page 3 alone, turning it to 2.
-- The driver's `ui` lists the window and its thirteen children alone: neither the labels nor the Cancel button.
+- The driver's `ui` lists under the window the labels of the page that `+0x154` names, from that page's vector, or on the credits' page the Cancel alone as `cancel`, and then the thirteen children.
+  **Seen**: the page 0 listed its seven labels, the Multiplayer's its four, the Extras' its four, the credits' the Cancel; a press at the middle of `UI_LABEL_NEWGAME` showed the choice of the hero, and one at the Cancel's brought the Extras back (docs/re/evidence/menus.md, "The driver's list of the main menu's pages").
 - No control holds the version's text: none of the window's children, vectors or embedded controls is it.
 
 | Page | Label | Row | Top |

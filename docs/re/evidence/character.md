@@ -13,3 +13,14 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
 - The field `+0x100` pointed at another window's control in each game, a busy dialog in one and a merchant's page in the other: no control of this window's.
 
 The claims it bears: docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)".
+
+## The driver's list of the statistics window
+
+**Seen** 2026-12-15 for #5327 under the driver (docs/03 §3.8), with the inventory's windows open in a new game of the Seraphim, as docs/re/evidence/inventory.md, "The driver's list of the inventory's windows" tells.
+
+- At the level 1 `ui` listed under `UI_WND_STATS_CHAR` `DEFAULT_BUTTON` as `header` (`+0x154`) at (665, 49) 203 × 21 and `UI_STAT_BTN_BASE` as `close` (`+0x210`) at (898, 10) 34 × 33, then the 30 statics; no "+".
+- After the driver's `level 2`, the skills' panel shown: `DEFAULT_BUTTON` as `plus0` (`+0x2CC`) at (888, 72) and `plus1` (`+0x388`) at (888, 91), 16 × 16, and no other "+".
+- `ui press UI_WND_STATS_CHAR header` (766,59) turned the panel to the attributes: `plus0` to `plus7` listed at (888, 72 + 19i), and the frame showed the six attributes, each with its "+", and the points 1.
+- `ui press UI_WND_STATS_CHAR close` (915,26) hid the inventory, the equipment and this window: `ui` then listed the bar, the column and the window of `+0xCC` alone.
+
+The claims it bears: docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)".

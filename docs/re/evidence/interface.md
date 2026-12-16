@@ -204,3 +204,17 @@ The copy read each four bytes of the object, over the size that `0x759AF0` alloc
 - The frame showed the hero's entry alone in the column.
 
 The claims it bears: docs/re/interface.md, its head, "The bar's controls", "Draw order (`0x6E3D10`)" and "The portraits' column (`cUI_Mercenary`)".
+
+## The driver's list of the bar and the column
+
+**Seen** 2026-12-15 for #5327 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, the first windows closed, the cursor at 700,300 and nothing open; then the driver's `level 2` with the inventory's windows open, which its `ui press UI_WND_STATS_CHAR close` closed.
+
+- Under `UI_WND_TASKBAR`, `ui` listed `UI_TB_SKILL1` as `weapon0` (`+0x164`) at (328, 691) and `UI_TB_SPELL1` as `art0` (`+0x178`) at (640, 691), 64 × 64, and neither the other slots nor the points' "+".
+- Then the belt's ten `DEFAULT_BUTTON`, a potion's (`+0x258` on, `0xBC` apart) and a flask's (`+0x604` on) at each slot's place, (435, 667), (465, 653), (497, 649), (530, 653) and (560, 667), 32 × 32; then the housing and the five buttons.
+- The frame showed the first slot's red potion and four grey flasks.
+- Under `UI_WND_MERC`, of the hero's entry: `STATIC` as `portrait0` (`+0x158`) at (941, 34) 64 × 74; `STATIC` as `bonuses0` (`+0x26C`) at (1000, 34) 16 × 16; `UI_STATIC` as `ring0` and `ring-grey0` at (932, 16) 96 × 108 and 96 × 11; `experience-frame0` at (940, 122) 73 × 10; `experience0` at (940, 124) 0 × 7; `mount-frame0` and `mount0` at (940, 133) 72 × 15; no horse's button.
+- Of the entries 1 to 4, at the entry 0's fields plus `0x194 · k`: the bonuses' "+" at (1000, y0 + 18) 16 × 16, both ring's statics at (932, y0) 96 × 108 and the mount's bar's two at (940, y0 + 117) 72 × 15, y0 = 16 + 132k; no portrait, horse's button or experience bar.
+- The frame showed the hero's ring, portrait, "+" and experience bar, and no mount's bar.
+- After `level 2`: `weapon0` at (262, 691), `weapon1` (`+0x168`) at (328, 691), `art1` (`+0x17C`) at (706, 691), and `DEFAULT_BUTTON` as `points` (`+0x18C`) at (898, 10) 34 × 34; `ui press UI_WND_TASKBAR points` (915,27) showed the inventory's windows.
+
+The claims it bears: docs/re/interface.md, "The bar's controls" and "The portraits' column (`cUI_Mercenary`)".

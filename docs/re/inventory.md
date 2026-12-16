@@ -63,9 +63,9 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 
 - The window is `UI_WND_INVENTORY`, the manager's `+0x84`, an object of `0x218` bytes (`0x759B67`).
 - Its children (`+0x78`) are its frame's 29 `UI_STATIC` alone, in the layout's order: a top and a bottom piece for each of the ten steps, then the nine of the right edge; their sizes follow the pieces that `rand()` chose.
-- The driver's `ui` lists the window and those 29 alone.
 - It keeps the rest apart from its children: the tab sheet `UI_TABSHEET_INVENTORY` (`cUI_TabSheet`) at the field `+0x154`, (0, 388) 640 × 256, and the sort button, a `cUI_Button2` embedded at `+0x158` and named `DEFAULT_BUTTON`, (−2, 642) 34 × 34, the flags `0x8000005`.
-- The tab sheet is a control, not a window: its tab control (`cUI_TabControl`, named `TABPAGE`, 0 × 0 at the sheet's corner) is at its `+0x78`.
+- The sort button keeps its flag 1 on the other pages, where it is not drawn (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
+- The tab sheet is a control, not a window (its making `0x729640` calls `cUI_Control2`'s `0x731B00`): its tab control (`cUI_TabControl`, named `TABPAGE`, 0 × 0 at the sheet's corner) is an object of `0x98` bytes that the making allocates (`0x7296A3`) and points to from the sheet's `+0x78` (`0x7296C9`).
 - The tab control's entries are 24 bytes from its `+0x78` to its `+0x7C`: `+0x00` the tab's text, `+0x04` and `+0x08` its place against the sheet, `+0x0C` and `+0x0E` its width and height, `+0x10` the tab's picture, a `UI_STATIC`, and `+0x14` the page.
 
 | Entry | Text | Tab (`UI_STATIC`) | Page | Its class |
@@ -77,6 +77,8 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 - The three pages lie at (0, 388) 640 × 256, all three flagged shown while the items' page alone is drawn.
 - The items' page holds no control; the spells' holds three embedded `STATIC`, 256 × 256 at (0, 388) and (256, 388) and 129 × 256 at (512, 388), at its `+0x158`, `+0x1D4` and `+0x250`.
 - The combos' page has three children `UI_STATIC_BG`, 256 × 256 from (0, 388) on, and at its fields `+0x154` to `+0x160` the combos' four slots `UI_IV_COMBO0` to `UI_IV_COMBO3`, 64 × 64 at (32, 420), (320, 420), (32, 528) and (320, 528).
+- The driver's `ui` lists under the window the tab sheet, under it each entry's page as `page0` to `page2` and then its tab, whose second name is its page's name, then the sort button as `sort`, then the 29 statics (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
+- A press at the middle of a tab selects its page: the spells' tab showed the spells' page, the combos' tab the combos' (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
 
 ## 3. The backpack's grid (`cInventoryEntry`)
 
@@ -174,8 +176,9 @@ The window's controls (**confirmed** by code, the layout `0x6C6490`, the tab she
 - The Seraphim's slots 0, 1, 2, 3, 5, 6, 8, 9, 15 and 17 are named `UI_EQ_HELMET`, `UI_EQ_ARMOR`, `UI_EQ_BELT`, `UI_EQ_BOOTS`, `UI_EQ_ARMS`, `UI_EQ_AMULET1`, `UI_EQ_RING1`, `UI_EQ_RING2`, `UI_EQ_SHOULDERR` and `UI_EQ_WINGS` (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
   Each stands at its frame's place of the table below, of the flags `0x4005`, and her other fields hold none (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
   The makers name the others `UI_EQ_GLOVE`, `UI_EQ_AMULET2`, `UI_EQ_RING3`, `UI_EQ_RING4` and `UI_EQ_GREAVES`, and the Dwarf's (`0x6B9DA0`) its shoulder `UI_EQ_SHOULDER_R` and its cannon `UI_EQ_CANON` (**confirmed** by the strings' references; the slot of each of the first five a **hypothesis** by its name).
-- The window is `UI_WND_EQUIPMENT`, the manager's `+0x88`, an object of `0x594` bytes (`0x759BC3`); its children are its frame's 16 `UI_STATIC` alone, which the driver's `ui` lists (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
+- The window is `UI_WND_EQUIPMENT`, the manager's `+0x88`, an object of `0x594` bytes (`0x759BC3`); its children are its frame's 16 `UI_STATIC` alone (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
 - It keeps apart the slots, a `STATIC` embedded at `+0x1DC`, 256 × 256 at its corner (**hypothesis**: its ground), and the Dwarf's button, a `DEFAULT_BUTTON` embedded at `+0x258`, (846, 493) 32 × 31, flagged shown for the Seraphim too (**seen**, docs/re/evidence/inventory.md, "The interface's lists of the inventory's windows").
+- The driver's `ui` lists under the window the slots that hold a control, each as `slot<N>` by the creature's slot of equipment, the static of `+0x1DC` and the Dwarf's button as `smith`, then the 16 statics (**seen**, docs/re/evidence/inventory.md, "The driver's list of the inventory's windows").
 - The Dwarf's button of the skill 33 at (190, 105), the images 1607 to 1610, which shows the smith's window with him as the smith (docs/re/blacksmith.md, "The Dwarf's smithing").
 - Their frames, of `GUI_main_04` unless named: the helmet 146 (64 × 64), the armour 147 (64 × 96), the boots 150, the arms 152, the shoulder 162 and the greaves 163 (64 × 64 each), the belt 148 (64 × 64, the Seraphim's and the Gladiator's) or 149 (64 × 32), the gloves 151 (64 × 32), the amulets 153 and 154 and the rings 155 to 158 (32 × 32), the wings 164 (96 × 96), and the Dwarf's cannon 1611 (`GUI_main_17`, 64 × 96).
 

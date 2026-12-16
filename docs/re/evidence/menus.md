@@ -127,3 +127,16 @@ The driver's `ui` gave each screen's shown windows and controls; in later starts
 - `ui press UI_CHARACTER pedestal1` chose the Seraphim, the mode 1 and the figure 1; `ui` then listed the combo box at (448, 606) 128 × 37 (`+0x300`) after `UI_EDIT_NAME_RO`, and Start Game no longer greyed.
 
 The claims it bears: docs/re/menus.md, "The main menu's controls" and "The choice's controls".
+
+## The driver's list of the main menu's pages
+
+**Seen** 2026-12-15 for #5327 under the driver (docs/03 §3.8), in its window of 1024 × 768, its `ui` reading the main menu's page `+0x154` and that page's vector.
+
+- The main page: `ui` listed under `UI_MAINMENU` the seven labels of `+0x158`, `UI_LABEL_NEWGAME` to `UI_LABEL_QUIT`, 256 × 30 from the column 384 at the tops 270, 302, 334, 366, 398, 430 and 494, then `UI_STATIC_SKY` and the twelve `UI_STATIC`; no Cancel.
+- `ui press UI_MAINMENU UI_LABEL_MULTIPLAYER`, a click at 512,349, showed the Multiplayer's page in the frame; `ui` then listed the four labels of `+0x164` at the tops 302, 334, 366 and 430, then the children, and none of the main page's labels.
+- `UI_LABEL_MP_BACK` (512,445) brought the main page's list back, and `UI_LABEL_EXTRAS` (512,445) the Extras' page, whose list was the four labels of `+0x170` at 270, 302, 334 and 398.
+- `UI_LABEL_XTR_CREDITS` (512,285) started the credits; `ui` listed of the window's own the Cancel alone, `DEFAULT_BUTTON` as `cancel` at `+0x18C`, (844, 704) 76 × 37, then the children.
+- `ui press UI_MAINMENU cancel` (882,722) brought the Extras' list back, and their `UI_LABEL_XTR_BACK` (512,413) the main page's.
+- `ui press UI_MAINMENU UI_LABEL_NEWGAME` (512,285) showed the choice of the hero: `ui` listed `UI_CHARACTER` (`+0x134`) in the mode 0 with the figure −1, and no main menu.
+
+The claims it bears: docs/re/menus.md, "The main menu's controls".

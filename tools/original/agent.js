@@ -905,16 +905,138 @@ function vectorControls(window, offset) {
   return Array.from({ length: n }, (_, i) => begin.add(4 * i).readPointer());
 }
 
-// The windows that keep controls of theirs apart from their children (+0x78), which `ui` lists among them (#4613),
-// each as `{ control, field, alias }`: the choice of the hero its panel's and its pedestals (`choiceOwn`); the menu
-// over a game its five items, in its vector +0x158 (0x6BBBD0); the busy dialog its two buttons, held in it, the first
-// at +0x238 and the second at +0x17C (0x7208F0), both named by the buttons' default.
+// The windows that keep controls of theirs apart from their children (+0x78), which `ui` lists among them (#4613,
+// #5327), each as `{ control, field, alias }`, the alias a second name where several share the name or theirs is the
+// buttons' default: the choice of the hero its panel's and its pedestals (`choiceOwn`); the menu over a game its five
+// items, in its vector +0x158 (0x6BBBD0); the busy dialog its two buttons, held in it, the first at +0x238 and the
+// second at +0x17C (0x7208F0); and the controls of the main menu, the bar, the portraits' column, the inventory, its
+// tab sheet, the equipment and the statistics window below.
 const ESC_MENU_ITEMS = 0x158;
 const BUSY_BUTTONS = [[0x238, 'first'], [0x17c, 'second']];
+
+// A control held in a window's object at `field` (`embedded`) or pointed to from it, as `{ control, field, alias }`.
+function own(window, field, alias = null, embedded = false) {
+  return { control: embedded ? window.add(field) : window.add(field).readPointer(), field, alias };
+}
+
+// The main menu's (docs/re/menus.md, "The main menu's controls"): the labels of the page shown (+0x154), from its
+// vector, the page 0's at +0x158, the Multiplayer's at +0x164, the Extras' at +0x170 (0x713670), each label shown on
+// every page by its flags; and on the credits' page, 3, their Cancel, embedded at +0x18C.
+const MAIN_MENU = { page: 0x154, pages: [0x158, 0x164, 0x170], cancel: 0x18c, credits: 3 };
+
+function mainMenuOwn(window) {
+  const page = window.add(MAIN_MENU.page).readS32();
+  if (page === MAIN_MENU.credits) {
+    return [own(window, MAIN_MENU.cancel, 'cancel', true)];
+  }
+  const vector = MAIN_MENU.pages[page];
+  return vector === undefined ? [] : vectorControls(window, vector).map((control) => ({ control }));
+}
+
+// The bar's (docs/re/interface.md, "The bar's controls"): its five weapon slots, all `UI_TB_SKILL1`, at +0x164 and on,
+// and its five art slots, all `UI_TB_SPELL1`, at +0x178 and on; the points' "+" embedded at +0x18C; and the belt's
+// five slots, each a potion's button embedded at +0x258 and an empty flask's at +0x604, 0xBC apart (0x6E4DF0).
+const TASKBAR = { weapons: 0x164, arts: 0x178, slots: 5, points: 0x18c, potions: 0x258, flasks: 0x604, belt: 0xbc };
+
+function taskbarOwn(window) {
+  const controls = [];
+  for (let i = 0; i < TASKBAR.slots; i += 1) {
+    controls.push(own(window, TASKBAR.weapons + 4 * i, `weapon${i}`), own(window, TASKBAR.arts + 4 * i, `art${i}`));
+  }
+  controls.push(own(window, TASKBAR.points, 'points', true));
+  for (let i = 0; i < TASKBAR.slots; i += 1) {
+    controls.push(own(window, TASKBAR.potions + TASKBAR.belt * i, `potion${i}`, true),
+      own(window, TASKBAR.flasks + TASKBAR.belt * i, `flask${i}`, true));
+  }
+  return controls;
+}
+
+// The portraits' column's (docs/re/interface.md, "The portraits' column"): of each of its five entries, 0x194 apart
+// (0x6D6430), the portrait and the horse's button embedded at +0x158 and +0x1D4, the bonuses' "+" embedded at +0x26C,
+// and the ring's red and grey parts, the experience bar's frame and fill and the mount's bar's frame and fill at
+// +0x250 to +0x264; each named by its entry.
+const MERC = { entries: 5, entry: 0x194, embedded: [[0x158, 'portrait'], [0x1d4, 'horse'], [0x26c, 'bonuses']],
+  fields: [[0x250, 'ring'], [0x254, 'ring-grey'], [0x258, 'experience-frame'], [0x25c, 'experience'],
+    [0x260, 'mount-frame'], [0x264, 'mount']] };
+
+function mercOwn(window) {
+  const controls = [];
+  for (let k = 0; k < MERC.entries; k += 1) {
+    const at = MERC.entry * k;
+    for (const [field, alias] of MERC.embedded) {
+      controls.push(own(window, field + at, `${alias}${k}`, true));
+    }
+    for (const [field, alias] of MERC.fields) {
+      controls.push(own(window, field + at, `${alias}${k}`));
+    }
+  }
+  return controls;
+}
+
+// The inventory's (docs/re/inventory.md, §2): its tab sheet at +0x154 and its sort button embedded at +0x158.
+const INVENTORY = { sheet: 0x154, sort: 0x158 };
+
+// A tab sheet's (`cUI_TabSheet`, the inventory's, the combat master's and the merchant's): of each entry of its tab
+// control (`cUI_TabControl`, which the sheet's making 0x729640 allocates and points to from +0x78; its entries of 24
+// bytes from its +0x78 to +0x7C), the page (+0x14) and then the tab's picture (+0x10), which takes the page's name as
+// its second name, so that `ui press` finds the tab by the page's name.
+const TAB_SHEET = { control: 0x78, entries: 0x78, entry: 24, picture: 0x10, page: 0x14 };
+
+function tabSheetOwn(sheet) {
+  const tabs = sheet.add(TAB_SHEET.control).readPointer();
+  if (tabs.isNull()) {
+    return [];
+  }
+  const begin = tabs.add(TAB_SHEET.entries).readPointer();
+  const end = tabs.add(TAB_SHEET.entries + 4).readPointer();
+  const n = begin.isNull() ? 0 : Math.min(end.sub(begin).toInt32() / TAB_SHEET.entry, 16);
+  const controls = [];
+  for (let i = 0; i < n; i += 1) {
+    const entry = begin.add(TAB_SHEET.entry * i);
+    const page = entry.add(TAB_SHEET.page).readPointer();
+    controls.push({ control: page, field: null, alias: `page${i}` });
+    const name = uiClass(page) === null ? `tab${i}` : controlName(page);
+    controls.push({ control: entry.add(TAB_SHEET.picture).readPointer(), field: null, alias: name });
+  }
+  return controls;
+}
+
+// The equipment's (docs/re/inventory.md, §4): its slots at +0x15C + 4 · slot, each `slot<N>` by the creature's slot
+// of equipment (0x6B7700), the static embedded at +0x1DC, and the Dwarf's smithing button embedded at +0x258.
+const EQUIPMENT = { slots: 0x15c, count: 19, ground: 0x1dc, smith: 0x258 };
+
+function equipmentOwn(window) {
+  const controls = [];
+  for (let slot = 0; slot < EQUIPMENT.count; slot += 1) {
+    controls.push(own(window, EQUIPMENT.slots + 4 * slot, `slot${slot}`));
+  }
+  controls.push(own(window, EQUIPMENT.ground, null, true), own(window, EQUIPMENT.smith, 'smith', true));
+  return controls;
+}
+
+// The statistics window's (docs/re/character.md, "The window"), all embedded: the header's bar at +0x154, the close
+// button at +0x210 and the eight "+" buttons from +0x2CC, 0xBC apart (0x6AC470).
+const STATS_WINDOW = { header: 0x154, close: 0x210, plus: 0x2cc, pluses: 8, step: 0xbc };
+
+function statisticsOwn(window) {
+  const controls = [own(window, STATS_WINDOW.header, 'header', true), own(window, STATS_WINDOW.close, 'close', true)];
+  for (let i = 0; i < STATS_WINDOW.pluses; i += 1) {
+    controls.push(own(window, STATS_WINDOW.plus + STATS_WINDOW.step * i, `plus${i}`, true));
+  }
+  return controls;
+}
+
 const OWN_CONTROLS = {
   cUI_Character: (window) => choiceOwn(window),
   cUI_EscMenu: (window) => vectorControls(window, ESC_MENU_ITEMS).map((control) => ({ control })),
   cUI_BusyDlg: (window) => BUSY_BUTTONS.map(([field, alias]) => ({ control: window.add(field), field, alias })),
+  cUI_MainMenu: mainMenuOwn,
+  cUI_Taskbar2: taskbarOwn,
+  cUI_Mercenary: mercOwn,
+  cUI_Inventory3: (window) => [own(window, INVENTORY.sheet), own(window, INVENTORY.sort, 'sort', true)],
+  cUI_TabSheet: tabSheetOwn,
+  cUI_Equipment: equipmentOwn,
+  cUI_StatisticsChar: statisticsOwn,
 };
 
 // The controls shown, from the manager's windows down: each with its name, class, rectangle and children shown.
