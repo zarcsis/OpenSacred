@@ -24,3 +24,12 @@ The claims it bears: docs/re/character.md, "The window (`cUI_StatisticsChar`, `U
 - `ui press UI_WND_STATS_CHAR close` (915,26) hid the inventory, the equipment and this window: `ui` then listed the bar, the column and the window of `+0xCC` alone.
 
 The claims it bears: docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)".
+
+## The driver's list of the statistics window's backgrounds
+
+**Seen** 2026-12-15 for #5334 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze at the level 1, the first windows closed, `ui press UI_WND_TASKBAR UI_TB_INVENTORY`.
+
+- Under `UI_WND_STATS_CHAR`, `ui` listed `DEFAULT_BUTTON` as `header` (`+0x154`) and `UI_STAT_BTN_BASE` as `close` (`+0x210`) at their places, then `STATIC` as `background0` (`+0xE8C`) at (656, 20) 256 × 286 and `STATIC` as `background1` (`+0xF08`) at (656, 306) 256 × 256, then the 30 statics.
+- It listed no "+" and none of the eight buttons of `+0x8AC`.
+
+The claims it bears: docs/re/character.md, "The window (`cUI_StatisticsChar`, `UI_WND_STATS_CHAR`)".

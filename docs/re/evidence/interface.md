@@ -218,3 +218,12 @@ The claims it bears: docs/re/interface.md, its head, "The bar's controls", "Draw
 - After `level 2`: `weapon0` at (262, 691), `weapon1` (`+0x168`) at (328, 691), `art1` (`+0x17C`) at (706, 691), and `DEFAULT_BUTTON` as `points` (`+0x18C`) at (898, 10) 34 × 34; `ui press UI_WND_TASKBAR points` (915,27) showed the inventory's windows.
 
 The claims it bears: docs/re/interface.md, "The bar's controls" and "The portraits' column (`cUI_Mercenary`)".
+
+## The driver's list of the belt's clips
+
+**Seen** 2026-12-15 for #5334 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, the first windows closed and nothing open; then `ui press UI_WND_TASKBAR UI_TB_INVENTORY`.
+
+- Under `UI_WND_TASKBAR`, after the belt's ten buttons, `ui` listed `STATIC` as `left-clip` (`+0x9B0`) at (424, 690) 16 × 18 and `STATIC` as `right-clip` (`+0xA2C`) at (586, 690) 18 × 18, then the housing and the five buttons.
+- With the inventory's windows shown it listed the same, the belt's ten buttons and the two clips among them.
+
+The claims it bears: docs/re/interface.md, "The bar's controls".

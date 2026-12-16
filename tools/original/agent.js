@@ -910,7 +910,7 @@ function vectorControls(window, offset) {
 // buttons' default: the choice of the hero its panel's and its pedestals (`choiceOwn`); the menu over a game its five
 // items, in its vector +0x158 (0x6BBBD0); the busy dialog its two buttons, held in it, the first at +0x238 and the
 // second at +0x17C (0x7208F0); and the controls of the main menu, the bar, the portraits' column, the inventory, its
-// tab sheet, the equipment and the statistics window below.
+// tab sheet and its pages, the equipment and the statistics window below (#5334).
 const ESC_MENU_ITEMS = 0x158;
 const BUSY_BUTTONS = [[0x238, 'first'], [0x17c, 'second']];
 
@@ -935,8 +935,10 @@ function mainMenuOwn(window) {
 
 // The bar's (docs/re/interface.md, "The bar's controls"): its five weapon slots, all `UI_TB_SKILL1`, at +0x164 and on,
 // and its five art slots, all `UI_TB_SPELL1`, at +0x178 and on; the points' "+" embedded at +0x18C; and the belt's
-// five slots, each a potion's button embedded at +0x258 and an empty flask's at +0x604, 0xBC apart (0x6E4DF0).
-const TASKBAR = { weapons: 0x164, arts: 0x178, slots: 5, points: 0x18c, potions: 0x258, flasks: 0x604, belt: 0xbc };
+// five slots, each a potion's button embedded at +0x258 and an empty flask's at +0x604, 0xBC apart, and its two
+// clips embedded at +0x9B0 and +0xA2C (0x6E4DF0).
+const TASKBAR = { weapons: 0x164, arts: 0x178, slots: 5, points: 0x18c, potions: 0x258, flasks: 0x604, belt: 0xbc,
+  clips: [[0x9b0, 'left-clip'], [0xa2c, 'right-clip']] };
 
 function taskbarOwn(window) {
   const controls = [];
@@ -948,6 +950,7 @@ function taskbarOwn(window) {
     controls.push(own(window, TASKBAR.potions + TASKBAR.belt * i, `potion${i}`, true),
       own(window, TASKBAR.flasks + TASKBAR.belt * i, `flask${i}`, true));
   }
+  controls.push(...TASKBAR.clips.map(([field, alias]) => own(window, field, alias, true)));
   return controls;
 }
 
@@ -978,9 +981,11 @@ const INVENTORY = { sheet: 0x154, sort: 0x158 };
 
 // A tab sheet's (`cUI_TabSheet`, the inventory's, the combat master's and the merchant's): of each entry of its tab
 // control (`cUI_TabControl`, which the sheet's making 0x729640 allocates and points to from +0x78; its entries of 24
-// bytes from its +0x78 to +0x7C), the page (+0x14) and then the tab's picture (+0x10), which takes the page's name as
-// its second name, so that `ui press` finds the tab by the page's name.
-const TAB_SHEET = { control: 0x78, entries: 0x78, entry: 24, picture: 0x10, page: 0x14 };
+// bytes from its +0x78 to +0x7C), the tab's picture (+0x10), which takes the page's name as its second name, so that
+// `ui press` finds the tab by the page's name; and before it the page (+0x14) of the entry selected alone (+0x84, a
+// u16 that the selection 0x729260 writes, the pages' largest width beside it at +0x86), which the sheet draws: every
+// page keeps its flag 1, and a page not drawn would stand under the cursor.
+const TAB_SHEET = { control: 0x78, entries: 0x78, entry: 24, picture: 0x10, page: 0x14, selected: 0x84 };
 
 function tabSheetOwn(sheet) {
   const tabs = sheet.add(TAB_SHEET.control).readPointer();
@@ -990,15 +995,27 @@ function tabSheetOwn(sheet) {
   const begin = tabs.add(TAB_SHEET.entries).readPointer();
   const end = tabs.add(TAB_SHEET.entries + 4).readPointer();
   const n = begin.isNull() ? 0 : Math.min(end.sub(begin).toInt32() / TAB_SHEET.entry, 16);
+  const selected = tabs.add(TAB_SHEET.selected).readU16();
   const controls = [];
   for (let i = 0; i < n; i += 1) {
     const entry = begin.add(TAB_SHEET.entry * i);
     const page = entry.add(TAB_SHEET.page).readPointer();
-    controls.push({ control: page, field: null, alias: `page${i}` });
+    if (i === selected) {
+      controls.push({ control: page, field: null, alias: `page${i}` });
+    }
     const name = uiClass(page) === null ? `tab${i}` : controlName(page);
     controls.push({ control: entry.add(TAB_SHEET.picture).readPointer(), field: null, alias: name });
   }
   return controls;
+}
+
+// The tab sheet's pages' (docs/re/inventory.md, §2): the spells' page its three grounds embedded at +0x158, +0x1D4
+// and +0x250; the combos' page its four slots `UI_IV_COMBO0` to `UI_IV_COMBO3` at +0x154 to +0x160.
+const SPELL_TAB = [[0x158, 'ground0'], [0x1d4, 'ground1'], [0x250, 'ground2']];
+const COMBO_TAB = { slots: 0x154, count: 4 };
+
+function comboTabOwn(page) {
+  return Array.from({ length: COMBO_TAB.count }, (_, i) => own(page, COMBO_TAB.slots + 4 * i, `combo${i}`));
 }
 
 // The equipment's (docs/re/inventory.md, §4): its slots at +0x15C + 4 · slot, each `slot<N>` by the creature's slot
@@ -1015,14 +1032,20 @@ function equipmentOwn(window) {
 }
 
 // The statistics window's (docs/re/character.md, "The window"), all embedded: the header's bar at +0x154, the close
-// button at +0x210 and the eight "+" buttons from +0x2CC, 0xBC apart (0x6AC470).
-const STATS_WINDOW = { header: 0x154, close: 0x210, plus: 0x2cc, pluses: 8, step: 0xbc };
+// button at +0x210, the eight "+" buttons from +0x2CC and eight more buttons from +0x8AC, 0xBC apart (0x6AC470), and
+// the two backgrounds at +0xE8C and +0xF08.
+const STATS_WINDOW = { header: 0x154, close: 0x210, plus: 0x2cc, more: 0x8ac, pluses: 8, step: 0xbc,
+  backgrounds: [[0xe8c, 'background0'], [0xf08, 'background1']] };
 
 function statisticsOwn(window) {
   const controls = [own(window, STATS_WINDOW.header, 'header', true), own(window, STATS_WINDOW.close, 'close', true)];
   for (let i = 0; i < STATS_WINDOW.pluses; i += 1) {
     controls.push(own(window, STATS_WINDOW.plus + STATS_WINDOW.step * i, `plus${i}`, true));
   }
+  for (let i = 0; i < STATS_WINDOW.pluses; i += 1) {
+    controls.push(own(window, STATS_WINDOW.more + STATS_WINDOW.step * i, `more${i}`, true));
+  }
+  controls.push(...STATS_WINDOW.backgrounds.map(([field, alias]) => own(window, field, alias, true)));
   return controls;
 }
 
@@ -1035,6 +1058,8 @@ const OWN_CONTROLS = {
   cUI_Mercenary: mercOwn,
   cUI_Inventory3: (window) => [own(window, INVENTORY.sheet), own(window, INVENTORY.sort, 'sort', true)],
   cUI_TabSheet: tabSheetOwn,
+  cUI_SpellTab: (page) => SPELL_TAB.map(([field, alias]) => own(page, field, alias, true)),
+  cUI_ComboTab: comboTabOwn,
   cUI_Equipment: equipmentOwn,
   cUI_StatisticsChar: statisticsOwn,
 };

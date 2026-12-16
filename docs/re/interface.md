@@ -7,7 +7,8 @@ Implemented in `opensacred-convert` (`luau`, `tables`), `opensacred-data` (`luau
 All places are pixels of the 1024 × 768 screen.
 `cUI_Manager_createGameWindows` (`0x759AF0`) makes `UI_WND_TASKBAR` at (0, 676, 1024, 92) and `UI_WND_MERC` at (932, 0, 92, 676); a control made with its window as the parent is placed relative to the window's corner, and the potions' belt, the clips and the taskbar's "+" are written in screen coordinates directly (both **measured**).
 "Image N" is the entry N of the interface's images' table at `0x9ECEB0` (docs/02 §11).
-In a game the manager's `+0xCC` holds a shown window more, a `cUI_NetPortrait` with no name, 0 × 0 at (0, 0), which the driver's `ui` lists after the column (**seen**, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column"; what it draws not read).
+In a game the manager's `+0xCC` holds a shown window more, a `cUI_NetPortrait`, 0 × 0 at (0, 0), which the driver's `ui` lists after the column (**seen**, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column"; what it draws not read).
+Nothing writes its name, whose bytes are the heap's (docs/re/window.md, "The interface's controls").
 
 ## The images' table at run time
 
@@ -64,8 +65,8 @@ The status of this part: **confirmed** by code (`0x6E4DF0`) and **seen**, the na
 
 - The bar is the window `UI_WND_TASKBAR`, the manager's `+0x80`, an object of `0xD98` bytes (`0x759B1A`).
 - Its children (`+0x78`), in their order: the disc's housing `UI_STATIC`, the hidden `UI_TB_COMPASS` and `UI_TB_DAYNIGHT` ("The bar's and the column's tooltips" below), then `UI_TB_INVENTORY`, `UI_TB_OPTIONS`, `UI_TB_MAP`, `UI_TB_BOOK`, and `UI_TB_COLLECT` or, in a network game, `UI_TB_NETINFO`.
-- The driver's `ui` lists under the bar the slots, the points' "+" and the belt's ten buttons of the table below that are shown, then its shown children, the housing and the five buttons; not the clips (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
-  Their second names: `weapon0` to `weapon4`, `art0` to `art4`, `points`, `potion0` to `potion4` and `flask0` to `flask4`.
+- The driver's `ui` lists under the bar the slots, the points' "+", the belt's ten buttons and its two clips of the table below that are shown, then its shown children, the housing and the five buttons (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column" and "The driver's list of the belt's clips").
+  Their second names: `weapon0` to `weapon4`, `art0` to `art4`, `points`, `potion0` to `potion4`, `flask0` to `flask4`, `left-clip` and `right-clip`.
 - The bar keeps its other controls apart from its children, in its fields or embedded in its object, and draws and presses them by its own code:
 
 | Field | Name | Class | Rectangle | What it is |
