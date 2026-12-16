@@ -79,6 +79,9 @@ uv run python -I tools/game/remote.py screenshot <scratch>/shot.png
 uv run python -I tools/game/remote.py wait-log "sectors" --after 0
 ```
 
+`tools/game/sizes.py --out <scratch>/sizes [--scenes …] [--relations …]` runs scenes of the game at several window sizes and checks their frames by relations that need no reference frame (docs/10 §8, #5324): PASS or FAIL each, with the line that runs it again.
+Its frames, dumps and logs stay under `--out`.
+
 With the original running beside the game under its driver, three more compare them (docs/03 §3.7):
 - `tools/game/compare.py X,Y …` puts both heroes onto each cell and compares their creatures, and `compare.py stats --types T,… --levels L,…` makes each type at each level in both and compares their fight values (#574, #587);
 - `tools/game/conformance.py [--suites …]` runs the suites of checks against the original, PASS or FAIL each, the experience, the hero, the stats, the drops, the places, the regeneration, the strikes, the arts and the movement (#600);

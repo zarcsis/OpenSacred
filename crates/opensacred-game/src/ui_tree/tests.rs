@@ -20,9 +20,9 @@ fn laid(rect: Rect, depth: u32) -> impl Bundle {
     )
 }
 
-/// A taskbar of the original's place at twice its size in the middle of a window 256 pixels wider,
-/// its inventory's button, a text and a hidden button within it, a picture apart that takes no
-/// click, and a mirror of the taskbar that `ui_layers` would make.
+/// A taskbar of a colour at the original's place at twice its size in the middle of a window 256
+/// pixels wider, its inventory's button, a text and a hidden button within it, a picture apart
+/// that takes no click, and a mirror of the taskbar that `ui_layers` would make.
 fn world() -> World {
     let mut world = World::new();
     world.spawn((
@@ -36,6 +36,7 @@ fn world() -> World {
     let bar = world
         .spawn((
             laid(Rect::new(255.6, 1352.0, 2303.6, 1536.0), 1),
+            BackgroundColor(Color::BLACK),
             UiName::new("UI_WND_TASKBAR"),
         ))
         .id();
@@ -79,7 +80,7 @@ fn ui_lists_the_named_nodes_shown_under_their_windows_in_the_originals_pixels() 
     assert_eq!(
         list(&mut world),
         [
-            "UI_WND_TASKBAR node 0,676 1024x92",
+            "UI_WND_TASKBAR fill 0,676 1024x92",
             "  UI_TB_INVENTORY (inventory) image 399,705 34x34"
         ]
     );
@@ -152,6 +153,7 @@ fn a_dump_gives_every_node_shown_with_its_window_rectangle_and_text() {
         })
     );
     assert_eq!(nodes[1]["window"], "UI_WND_TASKBAR");
+    assert_eq!(nodes[1]["kind"], "fill", "a node of a colour");
     assert_eq!(nodes[2]["name"], "UI_TB_INVENTORY");
     assert_eq!(nodes[2]["level"], 1);
     assert_eq!(nodes[2]["window"], "UI_WND_TASKBAR");
