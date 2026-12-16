@@ -77,6 +77,8 @@ pub(super) fn backbreaker(around: &mut Around, parts: &mut Parts, act: &mut Act)
         .unwrap_or(here);
         let level = ways.get(playing.target).ok().and_then(|way| way.level);
         let ground = heights.standing(hand.x, hand.z, level).unwrap_or(here.y);
+        // Along the line from him to where the target stood as the art began
+        // (docs/decisions/arts.md, "Backbreaker's throw away from him").
         let along = (playing.point - here).xz().normalize_or_zero() * speed;
         let flight = arts::Flight {
             height: crate::backbreaker::model_height(hand.y, ground),

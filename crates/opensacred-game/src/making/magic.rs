@@ -157,9 +157,9 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
     } = *act;
     // Below 0.3 of its clip, once: the ring of poison burns every hostile creature
     // alive within its reach and the creature's size (`0x5192E0` at `0x51A9B7`), or
-    // the fan of bolts leaves him toward his target, else his point (at `0x51AD88`);
+    // the fan of bolts leaves her toward her target, else her point (at `0x51AD88`);
     // its regeneration starts, and the art plays on to its end after the stance, as
-    // the original's AI state 11 holds, which keeps his health ring (`0x599A04`,
+    // the original's AI state 11 holds, which keeps her health ring (`0x599A04`,
     // #4239).
     if playing.struck > 0 || !due(1.0 - arts::DAEMON_ACTS, done) {
         if finished {
@@ -171,7 +171,7 @@ pub(super) fn ring_fan_breath(around: &mut Around, parts: &mut Parts, act: &mut 
     let multipliers = combat.map_or([1.0; 4], |combat| combat.multipliers);
     if let Some(record) = record {
         if playing.style == Style::Breath {
-            // His breath toward his point (`0x51AD2B`).
+            // Her breath toward her point (`0x51AD2B`).
             let fire = crate::breath::Fire {
                 by: hero,
                 damage: arts::ring_poison(record, playing.level, multipliers[1]),

@@ -54,8 +54,8 @@ pub const FROST_RING: u16 = 35;
 /// The Mage's banishing circle (`BANNKREIS`, `0x522DE3`).
 pub const BANISHING: u16 = 16;
 
-/// The Wood Elf's summoning of her unicorn (`SUMMONBEAR`, `0x523413`), at most at the level 250
-/// (`0x564D60`).
+/// The Wood Elf's summoning of her unicorn (`SUMMONBEAR`, `0x523413`), its creature's level held
+/// by the game's `followers::MOST_LEVEL`.
 pub const SUMMON: u16 = 3;
 
 /// The creature type that a summoning makes for a caster of type `kind` (`0x426F60`): the
@@ -191,8 +191,8 @@ pub const FROST_SLOWS_FOR: f32 = 1.0;
 
 /// The time's factor that the ring of frost's zone at the level `level` gives a creature of the
 /// level `creature`, a boss or not, of the class 10 or not (`0x59F960`, the effect 15):
-/// `clamp(M/(15·L), 0.3, 0.8)`, `M` doubled for a boss and again for the class 10 (**hypothesis**:
-/// the doubling is the level's, before the clamp).
+/// `clamp(M/(15·L), 0.3, 0.8)`, `M` doubled for a boss and again for the class 10, before the
+/// clamp.
 pub fn frost_slow(level: u32, creature: u32, boss: bool, class10: bool) -> f32 {
     let mut m = to_f32(creature);
     if boss {
@@ -264,8 +264,8 @@ pub fn banishes(level: u32, creature: u32, proof: bool) -> bool {
 /// Where a creature at `here` that the banishing circle about `centre` takes runs (`0x539F60`), at
 /// its cast and at each cell it steps onto within it: 700 beyond its place away from the centre,
 /// along the line (or along x from the centre itself), where the original's line, the cells'
-/// difference, reads its negative parts as unsigned and is reversed at a step (docs/decisions/
-/// arts.md, "Banished run away from the circle's centre").
+/// difference, reads its negative parts as unsigned and is reversed at a step
+/// (docs/decisions/arts.md, "Banished run away from the circle's centre").
 pub fn banished_to([x, y]: [f32; 2], [cx, cy]: [f32; 2]) -> [f32; 2] {
     let (dx, dy) = (x - cx, y - cy);
     let d = (dx * dx + dy * dy).sqrt();
@@ -455,8 +455,8 @@ pub const QUICKENING: u16 = 27;
 pub const GUST: u16 = 28;
 
 /// Whether the gust's object of a spell of the level `spell` disarms a creature of the level
-/// `level` that it strikes at a beat (`0x5ACFEF`–`0x5AD050`, the event `0x112`, `0x4E9900`,
-/// read 2026-11-08 for #2298): surely where the spell's level is 0 or above the creature's by
+/// `level` that it strikes at a beat (`0x5ACFEF`–`0x5AD050`, the event `0x112`, `0x4E9900`):
+/// surely where the spell's level is 0 or above the creature's by
 /// more than 3, else where `R(0, n)` falls on 0, `n = 3·(M − L + 6)`.
 pub fn gust_disarms(spell: u32, level: u32, dice: &mut impl crate::spawning::Dice) -> bool {
     if spell == 0 || spell > level + 3 {
@@ -690,7 +690,7 @@ pub fn warded(key: u16) -> bool {
     )
 }
 
-/// The hell disk (`0x7AE040`, `0x5A7DE0`, `0x5AF93F`): its speed, how far it looks for a
+/// The hell disk (`0x7AE040`, `0x5A7DEC`, `0x5AF93F`): its speed, how far it looks for a
 /// creature to home on (a squared 100,000), and how near it strikes one, with the creature's
 /// size.
 pub const DISK_SPEED: f32 = 250.0;
@@ -1037,8 +1037,8 @@ pub fn borne(spell: u16) -> bool {
 pub const LIGHTNING_SHOWS: f32 = 0.25;
 
 /// The effect by which the executor marks a spell that lasts on its bearer (`0x22`,
-/// `0x539E70`), of no value, keyed by the spell, for its value 0 at its level; what reads it is
-/// not read.
+/// `0x539E70`), of no value, keyed by the spell, for its value 0 at its level; no code reads it
+/// by its id: it acts by its key alone.
 pub const LASTS: u32 = 0x22;
 
 /// How long the stone skin's shield runs before it gives its effects, in seconds of its clock,

@@ -1219,7 +1219,7 @@ Each record adds its holder's items' bonus slots against the opponent's class, t
   At the level 0 it divides the rising step by zero, the unit's exceptions masked (its control word `0x027F`): the factor is infinite, so that a common creature of level 0 deals a player the player's cap at each hit (below); a step of 0 would give no number, which the comparison finds unordered, and so 1.
   **Seen**: the bandits of 83,54, of the level 0, struck the Seraphim of level 1 for 75, the cap of `E` 1 on bronze, then for her last 44 (docs/re/evidence/fight.md, "The factor of the attacker's level: the bandits of level 0").
   The product of the factor and the sum, on the x87 unit, is stored as a float.
-  Its twin `0x56A800` takes `MagieAll` (0.58, 0.63, 0.68, 0.76, 0.85) by the caster's level for two spell functions (`0x5ABD80`, `0x5B2600`); `FernAll` and `RuestAll` have no reader found.
+  Its twin `0x56A800` takes `MagieAll` (0.58, 0.63, 0.68, 0.76, 0.85) at `5L − 2`, `L` the spell object's level (`+0xE4`), on the caster's stats, and 1.0 for a caster of an id up to 16, for two spell functions (`0x5ABD80` at `0x5ABF1C`, `0x5B2600` at `0x5B51F2`; docs/re/arts.md, "The objects' hits"); `FernAll` and `RuestAll` have no reader found.
   **Seen**: a goblin warrior of level 1 hit the Seraphim of level 1 for 6 to 11 over 41 strikes, its sums times 0.65 rounded (docs/re/evidence/fight.md, "The factor of the attacker's level: a goblin's strikes at the Seraphim").
 - Then the attacker's own factors (`0x56D06E`–`0x56D184`):
   - an attacker of the type 189 or 334 striking one of the type 188 or 245 has the sum times 1000.0 (the float at `0x890B54`; `0x56D06E`–`0x56D09F`);

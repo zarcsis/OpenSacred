@@ -120,6 +120,7 @@ pub(super) fn spiral(
         // At `(−r·sin θ, r·cos θ)` in the effects' frame about its centre, which its flight takes
         // to the ground, the first flame toward the viewer (`0x7CBB00` at `0x5A6B1E` to
         // `0x5A6C00`, `0x5AA330`; docs/re/effects.md, "The fire spiral").
+        // Not followed (#5417): each flame ends at a cell that stops it.
         let place = flame.centre + crate::iso::flight([-radius * at.sin(), radius * at.cos()]);
         transform.translation = place.with_y(transform.translation.y);
         flame.cooldown = (flame.cooldown - dt).max(0.0);

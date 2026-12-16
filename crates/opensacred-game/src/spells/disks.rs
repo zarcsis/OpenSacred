@@ -94,9 +94,9 @@ pub(crate) fn purgatory(
 /// 6, or a point of its way there ([`disk_way`]); its heading turns toward its aim once more than
 /// its slack off it. Its speed, its turns and
 /// its distances are the effects' frame's ([`homing`], #4234). A cell it may not pass
-/// turns it back about the vertical and undoes its move; at or below the ground its heading turns
-/// up (the original flips its vertical part, **estimate**: only while it goes down, so that it
-/// does not flip back below the ground). Its new heading.
+/// turns it back about the vertical and undoes its move; at or below the ground the vertical part
+/// of its heading flips (`0x5A7F4B`), here only while it goes down, so that it does not flip back
+/// and forth below the ground. Its new heading.
 pub(super) fn hell_disk(
     transform: &mut Transform,
     heading: Vec3,
@@ -135,8 +135,9 @@ pub(super) fn hell_disk(
 /// farthest cell of the way of the fewest steps to a cell beside `aim`'s
 /// (`opensacred_rules::ways::path_beside`, within its window of 64 cells about the disk's) that the
 /// line from the disk reaches, at `aim`'s height, so that it flies round a wall or a fence that
-/// the original's beats against (#4330); `aim` itself again where the way's end is reached and
-/// `aim`'s own cell may not be passed. `None` where no way leads there.
+/// the original's beats against (#4330; docs/decisions/arts.md, "Hell disk finds its way round
+/// what blocks it"); `aim` itself again where the way's end is reached and `aim`'s own cell may
+/// not be passed. `None` where no way leads there.
 pub(super) fn disk_way(
     from: Vec3,
     aim: Vec3,
@@ -191,7 +192,7 @@ pub(crate) fn homing(
 /// look else, hovering over its caster with none ([`hell_disk`]), round what blocks its line by
 /// a way over the cells it may pass, leaving a foe that no way reaches for a moment
 /// ([`disk_way`], [`UNREACHED`]); once a second it strikes the
-/// first creature it touches and turns to the nearest other, else the same (`0x5A7DE0`,
+/// first creature it touches and turns to the nearest other, else the same (`0x5A7DEC`,
 /// `0x5AF93F`). A soul flies along its heading, which turns toward its target's neck, else its
 /// caster's within 50 at random along each of the effects' frame's axes on the ground, rolled anew
 /// at each run, at its turn a second at most (`0x5A7DBF`, #2058), its speed and its turn the

@@ -94,8 +94,8 @@ impl crate::doings::Saves for Flung {
     }
 }
 
-/// Takes the creature `target` up into the hands of `by`, its heading `rotation`: it hangs at
-/// his neck, its hit clip playing.
+/// Takes the creature `target` up into the hands of `by`, its heading `rotation`: it hangs by
+/// its own neck from his right hand, its hit clip playing.
 pub(crate) fn take_up(commands: &mut Commands, target: Entity, by: Entity, rotation: Quat) {
     commands
         .entity(target)

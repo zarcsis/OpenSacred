@@ -1,16 +1,19 @@
 //! The hero's order to make an art, until its clip starts ([`order()`]; docs/re/arts.md, "An art in
 //! a strike", "The right button"), which [`make`] runs while no art plays.
 //!
-//! The order needs the art ready and of a style whose action is read; the hero comes on to within
-//! 10 of the reach of the two creatures, turns to the target and plays its class's clip of the art
-//! at its rate ([`art_rate`]); a spell is cast where the hero stands.
+//! The order needs the art ready and of a style whose action is read; the hero comes on to the
+//! art's distance (the record's own, or the reach of the two creatures), stepping back where the
+//! target stands too near, turns to the target and plays its class's clip of the art at its rate
+//! ([`art_rate`]); a spell is cast where the hero stands.
 
 use super::*;
 
-/// The hero's order before its art plays (`0x4FD0F0`): an art made at a point wants a straight way
-/// there, a spell is cast where the hero stands, and any other art comes on to within 10 of the
-/// reach of the two creatures, or is made where it stands for one of the distance 0, then starts
-/// its clip ([`Playing`]); one it may not make ends.
+/// The hero's order before its art plays (`0x4FD0F0`; docs/re/arts.md, "The order's distance"):
+/// an art made at a point wants a straight way there, a spell is cast where the hero stands, and
+/// any other art comes on to its distance `D` (the record's 1 to 99, else the reach of the two
+/// creatures), within 10 of it at the order and from 35 short of it to 30 beyond on the way,
+/// stepping back where the target stands nearer, or is made where it stands for one of the
+/// distance 0, then starts its clip ([`Playing`]); one it may not make ends.
 pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     let end = parts.end();
     let reach = parts.reach();
@@ -769,7 +772,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         }
     }
     if style == Style::Jump {
-        // A jump plays at a rate by its length (`0x5038F0` at `0x505B6E`).
+        // A jump plays at a rate by its length (`0x5038F0` at `0x505B6E`), at least 1
+        // (docs/decisions/arts.md, "Seraphim's jump rate at least 1").
         rate = if arts.kind == arts::VAMPIRESS_BY_NIGHT {
             arts::CLAW_JUMP_RATE
         } else {
@@ -795,7 +799,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
     } else {
         held_factor(arts::factor(record, level), action.halved)
     };
-    // The backbreaker takes its target up, at his neck, and holds it (`0x4FF0B0`,
+    // The backbreaker takes its target up, by its neck in his hand, and holds it (`0x4FF0B0`,
     // `backbreaker`).
     if style == Style::Backbreaker
         && let Ok((_, at, _, health)) = creatures.get(making.target)

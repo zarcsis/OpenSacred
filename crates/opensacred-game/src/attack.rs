@@ -1086,7 +1086,8 @@ fn engage(
         transitions
             .play(&mut player, *node, blend)
             .set_speed(played);
-        // Over the clip of an art that has let it go, which ends with it.
+        // Over the clip of an art that has let it go, which ends with it (docs/decisions/arts.md,
+        // "Art after its act ended by the attack's strike").
         if playing.is_some() {
             debug!("attack: the hero's strike takes the action from its art");
             crate::making::end_art(&mut commands, hero);

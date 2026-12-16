@@ -158,6 +158,8 @@ fn regenerate(
         effects.is_some_and(|effects| effects.holds(opensacred_rules::casts::FREEZES_REGENERATION));
     let holds = holding.map(|holding| holding.0.clone()).unwrap_or_default();
     let (magic, physical) = opensacred_rules::fight::regenerations(base, experience.level, &holds);
+    // Every combo's speed, ready or not
+    // (docs/decisions/arts.md, "Combo's time by the hero's regeneration of the moment").
     for combo in &mut combos.0 {
         let speed = combo.speed_of(magic, physical);
         if combo.speed != speed {

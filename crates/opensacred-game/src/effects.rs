@@ -6,8 +6,8 @@
 //! its pace and its hits' share too. Of the adder's own cases by the effect's id (#761), the
 //! module follows the poison's merging (30, #1354) and its cure, the potions' 33 held alone
 //! (#1353), the Daemon's form 50 held alone (#3897), and the conversion's turn of sides (14); the
-//! others are followed where a feature reads them, else left out. At each tick an NPC's bleeding (23) and a creature's poison (30)
-//! strike their bearer, and an NPC whose time (29) is out dies.
+//! others are followed where a feature reads them. At each tick an NPC's bleeding (23) and a
+//! creature's poison (30) strike their bearer, and an NPC whose time (29) is out dies.
 
 use bevy::ecs::entity::MapEntities;
 use bevy::prelude::*;
@@ -62,6 +62,10 @@ impl Effects {
     /// renewing the first's seconds (`0x582D50` at `0x584B16`, docs/re/arts.md, "The effects", 50;
     /// #3897), so that 1094's two leave one, whose countdown comes in the form's last seconds.
     pub fn add(&mut self, effect: Effect, seconds: f32) {
+        // Not followed (#5411): the adder's other one-alone cases: a second 15 renews the first's
+        // seconds and keeps its value, a 28 of two sources, 32 and 40 renewed where their callers
+        // do not, 61 and 37 refused where one holds; the 15's remover gives 1.0 back only where
+        // no zone of the kind 3 holds the cell (`0x586D80`).
         if effect.id == opensacred_rules::arts::FORMED
             && let Some(held) = self.0.iter_mut().find(|timed| timed.effect.id == effect.id)
         {

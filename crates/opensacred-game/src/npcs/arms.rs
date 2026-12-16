@@ -487,7 +487,7 @@ impl Rearms {
     }
 }
 
-/// Disarms `entity` (`0x4E9900`, read 2026-11-08 for #2298): an NPC that is no follower of the
+/// Disarms `entity` (`0x4E9900`): an NPC that is no follower of the
 /// hero's and that the scripts keep to rise again (`+0x2B7` bit 8, [`RisesAgain`], #3088) throws
 /// down what its right hand holds, else its left (the slots 13 and 12), from its
 /// model's place, the item with its values ([`crate::drops::throw_disarmed`]); a living one's

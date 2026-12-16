@@ -4164,8 +4164,7 @@ pub fn attack_speed(id: u32) -> f32 {
 
 /// The casts' speed `+0x3E` of a creature of type `id` before its items, skills and effects, which
 /// the recomputation of its stats starts from beside its attack speed and pace (`0x5796A0`, at
-/// `0x579A61`): [`CAST_SPEED`], 120, for every type but the 5th's (the Wood Elf's), 100 (seen
-/// 2026-12-03 for #4092).
+/// `0x579A61`): [`CAST_SPEED`] for every type but the 5th's (the Wood Elf's), 100 (**seen**).
 pub fn cast_speed(id: u32) -> f32 {
     if id == 5 { 100.0 } else { CAST_SPEED }
 }
@@ -4240,11 +4239,12 @@ fn turn_damage(damage: &mut [[f32; 2]; KINDS], turns: &Effect) {
 /// The kind whose weapon's second damage multiplier (`+0xA6` to `+0xB2`) a form of the Daemon
 /// raises while it holds, and by how much, where `effect` is its effect 53 (`0x5796A0`, from
 /// `0x57B57F` to `0x57B684`, before the effects' loop): `DaemonDamageBonus` times the float 0.01
-/// times the form's level `L`, its whole value, that is `0.02·L`; the fire's for the fire form
-/// 1098, the poison's for the poison form 1099 and the magic's for the energy form 1100, the kind
-/// that each turns her damage into (docs/re/arts.md, "The Daemon's", "The forms' rise"), where the
-/// original's fire form raises the poison's (`0x57B5C8`; docs/decisions/arts.md, "Daemon's fire
-/// form raises the fire multiplier").
+/// times the form's level `L`, its whole value, that is `0.02·L`, `L` the art's level as she made
+/// it (docs/decisions/arts.md, "Daemon's forms' rise by their level when made"); the fire's for
+/// the fire form 1098, the poison's for the poison form 1099 and the magic's for the energy form
+/// 1100, the kind that each turns her damage into (docs/re/arts.md, "The Daemon's", "The forms'
+/// rise"), where the original's fire form raises the poison's (`0x57B5C8`; docs/decisions/arts.md,
+/// "Daemon's fire form raises the fire multiplier").
 pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
     if effect.id != effects::TURNS {
         return None;
@@ -6404,7 +6404,8 @@ pub fn follower_level(
 
 /// A player's hero's level `hero` scaled by the difficulty with a survival counter of 0
 /// (`0x552230(L, 0)`): which a follower kept below it rises toward ([`follower_level`]), and the
-/// level against which a kick knocks the hero back (`crate::arts::knockback_chance`).
+/// level that sets a creature's kick's roll's chance at the hero (`crate::arts::knockback_chance`),
+/// whose passing ends his slide: no creature's kick knocks him back.
 pub fn scaled_level(hero: u32, rules: &Rules) -> u32 {
     played_level(hero, Played::default(), rules)
 }

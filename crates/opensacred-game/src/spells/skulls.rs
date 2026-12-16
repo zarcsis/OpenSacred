@@ -121,7 +121,8 @@ pub fn kiss(
 /// `0x10000`, `0x5A7DBF`); each hostile creature it touches (20 and its
 /// size) that holds no effect keyed by 1033 takes the effects 2 and 1 of its curse and 23 of its
 /// bleeding for 5 s keyed by 1033, and the skull turns to the nearest other one so uncursed within
-/// 1,000, ending without one (`0x5ABD80` at `0x5AF091`); past its life or at a cell that it may
+/// 1,000, ending without one (`0x5ABD80` at `0x5AF091`; docs/decisions/arts.md, "The kiss's skull
+/// goes on to the nearest"); past its life or at a cell that it may
 /// not pass (`Heights::passes`, `0x636D20`) it ends, and at once where its target is taken out of
 /// the world, its target's stamp another's (`0x5A7E16`–`0x5A7E29`).
 #[expect(

@@ -43,8 +43,9 @@ pub(super) fn inside(zone: &Banishing, at: Vec3) -> bool {
 /// Counts each banishing circle down, and sends away anew each hostile creature on its level at
 /// each cell it steps onto within one, whatever its level or rank (a creature's step, `0x5941A0`,
 /// `0x597D73`); each banished creature leaves its fight and runs 700 beyond its place away from
-/// the circle's centre (`0x539F60`, `opensacred_rules::spells::banished_to`), where it comes on
-/// again as it will.
+/// the circle's centre (`0x539F60`, `opensacred_rules::spells::banished_to`;
+/// docs/decisions/arts.md, "Banished run away from the circle's centre"), where it comes on again
+/// as it will.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -158,6 +159,8 @@ pub(super) fn frost(
             commands.entity(entity).despawn();
             continue;
         }
+        // Not followed (#5415): a creature off the timer in an idle sector does not step, and
+        // the zone acts on none there until the sector is back.
         for (creature, at, way, mind, health, rank, effects) in &creatures {
             let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
             let inside = spells::in_zone(cell, zone.cell);

@@ -30,7 +30,8 @@ pub(super) fn blade_bones(blade: Blade) -> [&'static str; 2] {
 /// not the one struck last, takes a strike of the art's level and factor and becomes the last.
 /// The original takes the first object of its sectors' lists that the point touches
 /// (`0x600340`), of any kind, and strikes nothing that tick where that is the last struck or one
-/// it may not strike (`0x549000`); the nearest creature stands for the first.
+/// it may not strike (`0x549000`); the nearest creature stands for the first
+/// (docs/decisions/arts.md, "Hurled blade strikes the nearest creature it touches").
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's queries carry their filters"
@@ -64,6 +65,8 @@ pub(super) fn blades(
         let Some(point) = bone(hero, &blade_bones(blade), &children, (&bones, &worn)) else {
             continue;
         };
+        // Not followed (#5408): the blade counts an object on her layer (`+0x24`) alone, and
+        // none flagged `+0x14` bit 4 (`0x600340`).
         let touched = creatures
             .iter()
             .filter(|&(.., health, _)| health.current > 0)

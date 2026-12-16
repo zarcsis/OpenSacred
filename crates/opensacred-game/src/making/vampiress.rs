@@ -435,7 +435,7 @@ pub(super) fn bite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     }
     // Her beam from her spine to its (`beams`, #2119), whose line, which a cell it may
     // not pass cuts short, the bite's hold and drain go with (`0x510140`, `0x604030`,
-    // #2123).
+    // #2123; docs/decisions/arts.md, "Bite by its beam's line").
     crate::beams::lay(
         commands,
         (
