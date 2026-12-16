@@ -11,3 +11,29 @@ What runs of the original showed, as docs/re/evidence/README.md tells.
 - Both were 0 × 0 at (0, 0) and listed shown.
 
 The claims it bears: docs/re/window.md, "The interface's controls".
+
+## A press at the bar, the combos' page and the equipment
+
+**Seen** 2026-12-15 for #5338 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, at its start; probes set only around each click: `0x7270E5` (`cUI_Window2`'s input as it offers a child the event: the event's table, its button and point, the window's and the child's names, the child's table and flags), `0x72B5F4` (a `cUI_Button2` that holds the press: its name and the event's point), `0x6E1BC0` (the bar's input and its answer), `0x6BF47F` and `0x6BF4BA` (the combos' page holding the press, its slot), `0x6B6807` and `0x6B6B3F` (the equipment's point, its slot) and `0x758CEB` (the manager's event taken).
+
+- Nothing open, the driver's `under` at (416, 722) named the bar's housing, a `cUI_Static2` at (397, 680), 231 × 87, which its list holds before `UI_TB_INVENTORY` (`cUI_Button2`, (399, 705), 34 × 34).
+- A left click there: the press went to the hidden busy dialog's 42 children, a hidden tooltip's window's 8, the hidden trade's 41, then the bar's 8 in their vector's order: the housing, the compass and the day's clock (statics of the flags 0), `UI_TB_INVENTORY`, which the button's probe saw hold the press at (416, 722), and the four buttons after it.
+- The bar's input answered 1, the manager took the event, and the inventory, the equipment and the statistics window showed; the release went the same way, the statistics window's 30 children offered it after the tooltip's window's, and the bar took it.
+- The combos' page selected by `ui press` on its tab, `under` at (64, 452) named the tab sheet, the page and its first slot.
+- A left click there: the press went to the busy dialog, the tooltip's window, the statistics window, the trade, the bar (not taken) and the inventory's 29 children; the page's probe saw it at (64, 452), the slot's probe the slot 0, and the manager took it; none of the page's backgrounds was offered it; the cursor then held the kind 4 and the id 512.
+- The release, taken by none, went on after the inventory to the equipment's 16 children, then to the hidden overview map's 8, blacksmith's 71, cube's 41, master's 52, world map's 104 and stash's 40; every child of these windows offered it was a `cUI_Static2` of the flags 5.
+- A second left click on the slot emptied the cursor.
+- `under` at (704, 516) and at (784, 426) named the statistics window's background static at (656, 306), 256 × 256, over the equipment at (656, 388), 256 × 256; the statistics window's own rectangle was (656, 0), 256 × 388.
+- A left click at (784, 426), on the helmet's slot (752, 394, 64 × 64): the press went to the busy dialog, the tooltip's window, the statistics window (not taken), the trade, the bar, the inventory and the equipment's 16 children; the equipment's probe saw (784, 426), the slot's probe the slot 0, and the manager took it.
+- `wear` before the click: the slot 0 held the item 17 of the type 4007; after it the item 1370 of the same type, the cursor empty, and the slot showed its empty frame and its own tooltip.
+
+The claims it bears: docs/re/window.md, "The interface's controls", "A press's way through the windows", "A press within a window" and "The windows' own controls".
+
+## A press beside the menu over a game
+
+**Seen** 2026-12-15 for #5338 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, the inventory opened and closed, then the menu over a game opened by Esc, its rectangle (380, 284), 264 × 200; a call's trace of `0x6BBA80` (the menu's input, its return) and a probe at `0x6BBB2E` (its left press's branch: the event's point and button) set only around one click.
+
+- A left click at (100, 100): the probe saw (100, 100) and the button 0, and the menu's input returned 1 for the press and for the release, its only two calls.
+- The menu stayed open.
+
+The claims it bears: docs/re/window.md, "The windows' own controls".

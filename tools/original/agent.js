@@ -921,11 +921,15 @@ function vectorControls(window, offset) {
 // second at +0x17C (0x7208F0); and the controls of the main menu, the bar, the portraits' column, the inventory, its
 // tab sheet and its pages, the equipment and the statistics window below (#5334).
 const ESC_MENU_ITEMS = 0x158;
+// Not followed (#5340): the busy dialog offers its first button a press in its modes 1, 3, 7 and 8 alone, and its
+// second in 2, 3, 5, 6 and 8 (0x721380).
 const BUSY_BUTTONS = [[0x238, 'first'], [0x17c, 'second']];
 
-// A control held in a window's object at `field` (`embedded`) or pointed to from it, as `{ control, field, alias }`.
-function own(window, field, alias = null, embedded = false) {
-  return { control: embedded ? window.add(field) : window.add(field).readPointer(), field, alias };
+// A control held in a window's object at `field` (`embedded`) or pointed to from it, as `{ control, field, alias }`,
+// with `takes` where the window's own input tests it for a press by its rectangle (true) or never (false); without
+// it the control's own class decides (`pressTaker`).
+function own(window, field, alias = null, embedded = false, takes = undefined) {
+  return { control: embedded ? window.add(field) : window.add(field).readPointer(), field, alias, takes };
 }
 
 // The main menu's (docs/re/menus.md, "The main menu's controls"): the labels of the page shown (+0x154), from its
@@ -952,21 +956,24 @@ const TASKBAR = { weapons: 0x164, arts: 0x178, slots: 5, points: 0x18c, potions:
 function taskbarOwn(window) {
   const controls = [];
   for (let i = 0; i < TASKBAR.slots; i += 1) {
-    controls.push(own(window, TASKBAR.weapons + 4 * i, `weapon${i}`), own(window, TASKBAR.arts + 4 * i, `art${i}`));
+    controls.push(own(window, TASKBAR.weapons + 4 * i, `weapon${i}`, false, true),
+      own(window, TASKBAR.arts + 4 * i, `art${i}`, false, true));
   }
-  controls.push(own(window, TASKBAR.points, 'points', true));
+  controls.push(own(window, TASKBAR.points, 'points', true, true));
   for (let i = 0; i < TASKBAR.slots; i += 1) {
-    controls.push(own(window, TASKBAR.potions + TASKBAR.belt * i, `potion${i}`, true),
-      own(window, TASKBAR.flasks + TASKBAR.belt * i, `flask${i}`, true));
+    // Not followed (#5340): the bar offers its potions a press only while the belt shows.
+    controls.push(own(window, TASKBAR.potions + TASKBAR.belt * i, `potion${i}`, true, true),
+      own(window, TASKBAR.flasks + TASKBAR.belt * i, `flask${i}`, true, false));
   }
-  controls.push(...TASKBAR.clips.map(([field, alias]) => own(window, field, alias, true)));
+  controls.push(...TASKBAR.clips.map(([field, alias]) => own(window, field, alias, true, false)));
   return controls;
 }
 
 // The portraits' column's (docs/re/interface.md, "The portraits' column"): of each of its five entries, 0x194 apart
 // (0x6D6430), the portrait and the horse's button embedded at +0x158 and +0x1D4, the bonuses' "+" embedded at +0x26C,
 // and the ring's red and grey parts, the experience bar's frame and fill and the mount's bar's frame and fill at
-// +0x250 to +0x264; each named by its entry.
+// +0x250 to +0x264; each named by its entry. A left press is taken by the hero's horse's button and the followers'
+// portraits alone, the hero's portrait taking the right button's (0x6D6C70).
 const MERC = { entries: 5, entry: 0x194, embedded: [[0x158, 'portrait'], [0x1d4, 'horse'], [0x26c, 'bonuses']],
   fields: [[0x250, 'ring'], [0x254, 'ring-grey'], [0x258, 'experience-frame'], [0x25c, 'experience'],
     [0x260, 'mount-frame'], [0x264, 'mount']] };
@@ -976,10 +983,11 @@ function mercOwn(window) {
   for (let k = 0; k < MERC.entries; k += 1) {
     const at = MERC.entry * k;
     for (const [field, alias] of MERC.embedded) {
-      controls.push(own(window, field + at, `${alias}${k}`, true));
+      const takes = alias === 'horse' ? k === 0 : alias === 'portrait' && k > 0;
+      controls.push(own(window, field + at, `${alias}${k}`, true, takes));
     }
     for (const [field, alias] of MERC.fields) {
-      controls.push(own(window, field + at, `${alias}${k}`));
+      controls.push(own(window, field + at, `${alias}${k}`, false, false));
     }
   }
   return controls;
@@ -993,8 +1001,10 @@ const INVENTORY = { sheet: 0x154, sort: 0x158 };
 // bytes from its +0x78 to +0x7C), the tab's picture (+0x10), which takes the page's name as its second name, so that
 // `ui press` finds the tab by the page's name; and before it the page (+0x14) of the entry selected alone (+0x84, a
 // u16 that the selection 0x729260 writes, the pages' largest width beside it at +0x86), which the sheet draws: every
-// page keeps its flag 1, and a page not drawn would stand under the cursor.
-const TAB_SHEET = { control: 0x78, entries: 0x78, entry: 24, picture: 0x10, page: 0x14, selected: 0x84 };
+// page keeps its flag 1, and a page not drawn would stand under the cursor. A tab takes a press within its picture's
+// rectangle moved 4 pixels down (`cUI_TabControl`'s 0x728350), before the page is offered it.
+const TAB_SHEET = { control: 0x78, entries: 0x78, entry: 24, picture: 0x10, page: 0x14, selected: 0x84,
+  press: [0, 4] };
 
 function tabSheetOwn(sheet) {
   const tabs = sheet.add(TAB_SHEET.control).readPointer();
@@ -1013,7 +1023,8 @@ function tabSheetOwn(sheet) {
       controls.push({ control: page, field: null, alias: `page${i}` });
     }
     const name = uiClass(page) === null ? `tab${i}` : controlName(page);
-    controls.push({ control: entry.add(TAB_SHEET.picture).readPointer(), field: null, alias: name });
+    controls.push({ control: entry.add(TAB_SHEET.picture).readPointer(), field: null, alias: name, takes: true,
+      shift: TAB_SHEET.press });
   }
   return controls;
 }
@@ -1024,19 +1035,35 @@ const SPELL_TAB = [[0x158, 'ground0'], [0x1d4, 'ground1'], [0x250, 'ground2']];
 const COMBO_TAB = { slots: 0x154, count: 4 };
 
 function comboTabOwn(page) {
-  return Array.from({ length: COMBO_TAB.count }, (_, i) => own(page, COMBO_TAB.slots + 4 * i, `combo${i}`));
+  return Array.from({ length: COMBO_TAB.count },
+    (_, i) => own(page, COMBO_TAB.slots + 4 * i, `combo${i}`, false, true));
 }
 
 // The equipment's (docs/re/inventory.md, §4): its slots at +0x15C + 4 · slot, each `slot<N>` by the creature's slot
-// of equipment (0x6B7700), the static embedded at +0x1DC, and the Dwarf's smithing button embedded at +0x258.
+// of equipment (0x6B7700), the static embedded at +0x1DC, and the Dwarf's smithing button embedded at +0x258, which
+// takes a press for a Dwarf (the type 8) with the skill 33 (`SMITHING`) alone (0x6B689C).
 const EQUIPMENT = { slots: 0x15c, count: 19, ground: 0x1dc, smith: 0x258 };
+const SMITHING = { type: 8, skill: 33 };
+
+// Whether the hero is a Dwarf holding the skill 33 in a slot, at a base or an items' bonus above 0.
+function smithing() {
+  const object = hero();
+  if (object === null || object.add(CREATURE.type).readU32() !== SMITHING.type) {
+    return false;
+  }
+  const stats = object.add(STATS);
+  return [...Array(SKILL_SLOTS).keys()].some((i) => stats.add(STAT.skills + i).readU8() === SMITHING.skill
+    && stats.add(STAT.skillBases + i).readU8() + stats.add(STAT.skillBonuses + i).readU8() > 0);
+}
 
 function equipmentOwn(window) {
   const controls = [];
+  // Not followed (#5340): the equipment tests all 32 of its slots, to +0x1D8, by their rectangles, shown or not.
   for (let slot = 0; slot < EQUIPMENT.count; slot += 1) {
-    controls.push(own(window, EQUIPMENT.slots + 4 * slot, `slot${slot}`));
+    controls.push(own(window, EQUIPMENT.slots + 4 * slot, `slot${slot}`, false, true));
   }
-  controls.push(own(window, EQUIPMENT.ground, null, true), own(window, EQUIPMENT.smith, 'smith', true));
+  controls.push(own(window, EQUIPMENT.ground, null, true, false),
+    own(window, EQUIPMENT.smith, 'smith', true, smithing()));
   return controls;
 }
 
@@ -1049,25 +1076,26 @@ const STATS_WINDOW = { header: 0x154, close: 0x210, plus: 0x2cc, more: 0x8ac, pl
 function statisticsOwn(window) {
   const controls = [own(window, STATS_WINDOW.header, 'header', true), own(window, STATS_WINDOW.close, 'close', true)];
   for (let i = 0; i < STATS_WINDOW.pluses; i += 1) {
-    controls.push(own(window, STATS_WINDOW.plus + STATS_WINDOW.step * i, `plus${i}`, true));
+    controls.push(own(window, STATS_WINDOW.plus + STATS_WINDOW.step * i, `plus${i}`, true, true));
   }
   for (let i = 0; i < STATS_WINDOW.pluses; i += 1) {
-    controls.push(own(window, STATS_WINDOW.more + STATS_WINDOW.step * i, `more${i}`, true));
+    controls.push(own(window, STATS_WINDOW.more + STATS_WINDOW.step * i, `more${i}`, true, false));
   }
-  controls.push(...STATS_WINDOW.backgrounds.map(([field, alias]) => own(window, field, alias, true)));
+  controls.push(...STATS_WINDOW.backgrounds.map(([field, alias]) => own(window, field, alias, true, false)));
   return controls;
 }
 
 const OWN_CONTROLS = {
   cUI_Character: (window) => choiceOwn(window),
   cUI_EscMenu: (window) => vectorControls(window, ESC_MENU_ITEMS).map((control) => ({ control })),
-  cUI_BusyDlg: (window) => BUSY_BUTTONS.map(([field, alias]) => ({ control: window.add(field), field, alias })),
+  cUI_BusyDlg: (window) => BUSY_BUTTONS.map(([field, alias]) => ({ control: window.add(field), field, alias,
+    takes: true })),
   cUI_MainMenu: mainMenuOwn,
   cUI_Taskbar2: taskbarOwn,
   cUI_Mercenary: mercOwn,
-  cUI_Inventory3: (window) => [own(window, INVENTORY.sheet), own(window, INVENTORY.sort, 'sort', true)],
+  cUI_Inventory3: (window) => [own(window, INVENTORY.sheet), own(window, INVENTORY.sort, 'sort', true, true)],
   cUI_TabSheet: tabSheetOwn,
-  cUI_SpellTab: (page) => SPELL_TAB.map(([field, alias]) => own(page, field, alias, true)),
+  cUI_SpellTab: (page) => SPELL_TAB.map(([field, alias]) => own(page, field, alias, true, false)),
   cUI_ComboTab: comboTabOwn,
   cUI_Equipment: equipmentOwn,
   cUI_StatisticsChar: statisticsOwn,
@@ -1088,13 +1116,18 @@ function uiTree() {
     }
     seen.add(control.toString());
     count += 1;
-    if ((control.add(CONTROL.flags).readU32() & 1) === 0) {
+    const bits = control.add(CONTROL.flags).readU32();
+    if ((bits & 1) === 0) {
       return null;
     }
     const node = { name: controlName(control), class: kind.name, rect: controlRect(control),
       children: [] };
+    pressFacts(node, { window: kind.window, bits,
+      command: kind.name === 'cUI_StaticText64' && !control.add(STATIC_TEXT_COMMAND).readPointer().isNull() });
     if (kind.name === 'cUI_Tooltip') {
-      node.children.push(...tooltipLinks(control, node.rect));
+      for (const link of tooltipLinks(control, node.rect)) {
+        node.children.push(pressFacts(link, { kept: true, takes: true }));
+      }
     }
     const kept = OWN_CONTROLS[kind.name];
     if (kept !== undefined) {
@@ -1104,6 +1137,7 @@ function uiTree() {
         const child = describe(own.control);
         if (child !== null) {
           Object.assign(child, { field: own.field ?? null, alias: own.alias });
+          Object.assign(child.press, { kept: true, takes: own.takes, shift: own.shift });
           if (child.class === 'cUI_Button2') {
             child.enabled = (own.control.add(CONTROL.flags).readU32() & ENABLED) !== 0;
           }
@@ -1148,26 +1182,189 @@ function uiTree() {
   // The keyboard's focus by its control's name, or by its class where it has none (a digit edit's).
   const focus = manager.add(UI.focus).readPointer();
   const focusKind = focus.isNull() ? null : uiClass(focus);
-  return { windows, focus: focusKind === null ? null : controlName(focus) ?? focusKind.name };
+  return { windows, focus: focusKind === null ? null : controlName(focus) ?? focusKind.name,
+    flags: manager.add(MANAGER_FLAGS).readU32() };
 }
 
-// The path of names of the deepest control shown whose rectangle holds a point, the last window's first; a control
-// with no name stands in it by its class.
-function controlsAt(windows, x, y) {
-  const inside = (node) => x >= node.rect[0] && y >= node.rect[1] && x < node.rect[0] + node.rect[2]
-    && y < node.rect[1] + node.rect[3];
+// A node's facts for a press, which `ui` does not send: whether it is a window, its flags, a static text's command, and
+// for a control that a window keeps apart whether that window tests it itself (`takes`) and its rectangle's shift.
+function pressFacts(node, facts) {
+  Object.defineProperty(node, 'press', { value: facts, enumerable: false });
+  return node;
+}
+
+// The manager's flags (+0x08): 0x1 before a game, 0x4 in a game, 0x10 the menu over a game and the vector alone
+// offered a press, 0x80 every key and mouse event taken before any window; and the word that, not 0, has every event
+// taken so (docs/re/window.md, "A press's way through the windows").
+const MANAGER_FLAGS = 0x08;
+const PRESSES_TAKEN = ptr('0x9ec530');
+
+// The order in which the manager offers a press to its windows (`cUI_Manager_receiveEvent`, 0x757840), by their
+// fields, `vector` the windows of its vector (+0x124) from first to last: the busy dialog first, which takes every
+// press while it shows; before a game the menus; in a game the row of the first window of `rows` shown, taken by that
+// window where `taken` and none took it, else the vector and the fields in their order. The players' trade's accept,
+// offered between the vector and the fields, is a network game's and left out.
+const PRESS_ORDER = {
+  busy: 0x144,
+  menus: [0x130, 0x134, 0x138, 0x13c, 0x140],
+  escMenuAlone: [0xb0, 'vector'],
+  rows: [
+    { shown: 0xac, offered: [0xac, 0xb0] },
+    { shown: 0xd0, offered: [0xd0, 0xb0] },
+    { shown: 0xbc, offered: [0xbc, 0xb0] },
+    { shown: 0xb0, offered: [0xac, 0xd0, 0xb0] },
+    { shown: 0x94, offered: ['vector', 0x94, 0xac, 0xb0] },
+    { shown: 0xb4, offered: [0xb4, 0xb0], taken: true },
+    { shown: 0xc4, offered: [0xc4, 0xb0], taken: true },
+  ],
+  fields: [0xa8, 0xa0, 0xc8, 0xd8, 0x80, 0x84, 0x88, 0x9c, 0x98, 0xa4, 0x90, 0x8c, 0xd4, 0xb4, 0xb8, 0xb0, 0x94, 0xac,
+    0xbc, 0xd0, 0xc0, 0xc4, 0xcc],
+};
+
+// The classes whose own input takes a left press inside them with their bit 2 (`ENABLED`) set (docs/re/window.md, "A
+// press within a window"): a static text only with its command (+0x98); a list box with its rows' bit 0x2000000 clear,
+// whatever its bit 2; and the edit's, the digit edit's and the combo box's, whose inputs are not read, as a button's.
+const PRESS_TAKERS = new Set(['cUI_Button2', 'cUI_RadioButton2', 'cUI_StaticText64', 'cUI_StaticText64FX',
+  'cUI_Scrollbar', 'cUI_EditControl', 'cUI_DigitEdit', 'cUI_Combobox']);
+const STATIC_TEXT_COMMAND = 0x98;
+const LISTBOX_ROWS_OFF = 0x2000000;
+
+// The windows and controls whose own input offers a press otherwise than `cUI_Window2`'s (docs/re/window.md, "The
+// windows' own controls"): `children: false` where it offers its children none; `gated` where without its bit 2 it
+// offers its own controls none either; `takersFirst` where it tests its own before the page it holds; `inside` where it
+// takes a press inside its rectangle, or inside these places of it, that none of its controls took; `everywhere` where
+// it takes every press, wherever its point.
+const PRESS_WINDOWS = {
+  cUI_Taskbar2: { gated: true },
+  cUI_Mercenary: { children: false },
+  cUI_TabSheet: { gated: true, takersFirst: true },
+  cUI_InventoryTab: { children: false },
+  cUI_SpellTab: { children: false },
+  cUI_StatsTab: { children: false },
+  cUI_ComboTab: { children: false, gated: true, inside: true },
+  cUI_Equipment: { gated: true, inside: true },
+  // The skills' button's place and the gold's line (0x6A6110).
+  cUI_StatisticsChar: { inside: [[680, 50, 100, 20], [723, 368, 844, 385]] },
+  cUI_EscMenu: { gated: true, everywhere: true },
+  cUI_Tooltip: { inside: true },
+};
+
+// A control's name in a path: its name, its class where it has none, and its second name after it, as `ui` lists it.
+function pathName(node) {
+  const name = node.name ?? node.class;
+  return node.alias ? `${name} (${node.alias})` : name;
+}
+
+// Whether a point lies within a rectangle `[x, y, width, height]` moved by `shift`, both edges included, as the point
+// test of `cUI_Control2` (0x732420) holds it.
+function holdsPoint([left, top, width, height], x, y, [dx, dy] = [0, 0]) {
+  return x >= left + dx && x <= left + dx + width && y >= top + dy && y <= top + dy + height;
+}
+
+// The path of names, from `node`, to the control that takes a left press at (x, y) with the cursor empty, or null for
+// none: a window's children from first to last, then the controls it keeps apart, then its own places
+// (`PRESS_WINDOWS`); each control in it as `pathName` gives it.
+function pressTaker(node, x, y) {
+  const facts = node.press ?? {};
+  const name = pathName(node);
+  const kept = node.children.filter((child) => child.press?.kept);
+  if (!facts.window && kept.length === 0) {
+    const enabled = ((facts.bits ?? 0) & ENABLED) !== 0;
+    const takes = node.class === 'cUI_Listbox2' ? ((facts.bits ?? 0) & LISTBOX_ROWS_OFF) === 0
+      : node.class === 'cUI_StaticText64' ? enabled && facts.command : enabled && PRESS_TAKERS.has(node.class);
+    return takes && holdsPoint(node.rect, x, y) ? [name] : null;
+  }
+  const rule = PRESS_WINDOWS[node.class] ?? {};
+  const offers = ((facts.bits ?? 0) & ENABLED) !== 0;
+  const within = (child) => {
+    const path = pressTaker(child, x, y);
+    return path === null ? null : [name, ...path];
+  };
+  if (facts.window && offers && rule.children !== false) {
+    for (const child of node.children.filter((c) => !c.press?.kept)) {
+      const path = within(child);
+      if (path !== null) {
+        return path;
+      }
+    }
+  }
+  if (rule.gated && !offers) {
+    return null;
+  }
+  const order = rule.takersFirst
+    ? [...kept.filter((c) => c.press.takes === true), ...kept.filter((c) => c.press.takes !== true)] : kept;
+  for (const child of order) {
+    if (child.press.takes === true && holdsPoint(child.rect, x, y, child.press.shift)) {
+      return [name, pathName(child)];
+    }
+    if (child.press.takes === undefined) {
+      const path = within(child);
+      if (path !== null) {
+        return path;
+      }
+    }
+  }
+  if (rule.everywhere) {
+    return [name];
+  }
+  const places = rule.inside === true ? [node.rect] : rule.inside ?? [];
+  return holdsPoint(node.rect, x, y) && places.some((place) => holdsPoint(place, x, y)) ? [name] : null;
+}
+
+// The windows of `windows` (`uiTree`'s, each with its manager's field or none for the vector's) that the manager
+// offers a press, in its order (`PRESS_ORDER`), and the window that takes it where none of them does, or null.
+function pressOrder(windows, flags) {
+  const byField = new Map(windows.filter((w) => w.field !== undefined).map((w) => [w.field, w]));
+  const vector = windows.filter((w) => w.field === undefined);
+  const pick = (fields) => fields.flatMap((f) => (f === 'vector' ? vector : byField.has(f) ? [byField.get(f)] : []));
+  const busy = byField.get(PRESS_ORDER.busy) ?? null;
+  const first = busy === null ? [] : [busy];
+  if ((flags & 0x1) !== 0) {
+    return { order: [...first, ...pick(PRESS_ORDER.menus)], taker: busy };
+  }
+  if ((flags & 0x4) === 0) {
+    return { order: first, taker: busy };
+  }
+  if ((flags & 0x10) !== 0) {
+    return { order: [...first, ...pick(PRESS_ORDER.escMenuAlone)], taker: busy };
+  }
+  const row = PRESS_ORDER.rows.find((r) => byField.has(r.shown));
+  if (row !== undefined) {
+    return { order: [...first, ...pick(row.offered)], taker: busy ?? (row.taken ? byField.get(row.shown) : null) };
+  }
+  return { order: [...first, ...vector, ...pick(PRESS_ORDER.fields)], taker: busy };
+}
+
+// The path of names, the window's first, of the control that takes a left press at a point with the cursor empty, by
+// the original's order (docs/re/window.md, "A press's way through the windows"); where none that the driver knows
+// takes it, the deepest control shown whose rectangle holds the point in the first window offered that holds it, a
+// window's own input not read being what may take it there; empty where every press is taken before the windows.
+function controlsAt(windows, x, y, flags) {
+  if (PRESSES_TAKEN.readU32() !== 0 || (flags & 0x80) !== 0) {
+    return [];
+  }
+  const { order, taker } = pressOrder(windows, flags);
+  for (const window of order) {
+    const path = pressTaker(window, x, y);
+    if (path !== null) {
+      return path;
+    }
+  }
+  if (taker !== null) {
+    return [pathName(taker)];
+  }
   let best = [];
   const walk = (node, path) => {
-    const here = [...path, node.name ?? node.class];
-    if (inside(node) && here.length > best.length) {
+    const here = [...path, pathName(node)];
+    if (holdsPoint(node.rect, x, y) && here.length > best.length) {
       best = here;
     }
     for (const child of node.children) {
       walk(child, here);
     }
   };
-  for (let i = windows.length - 1; i >= 0; i -= 1) {
-    walk(windows[i], []);
+  for (const window of order) {
+    walk(window, []);
     if (best.length > 0) {
       break;
     }
@@ -1176,8 +1373,9 @@ function controlsAt(windows, x, y) {
 }
 
 // The interface's own view of the mouse: its point and the point before, which the interface tests a click at, what
-// the cursor holds, the control under each point, and the keyboard's focus. The windows are read only in a game or
-// with the tree asked for, not while the menus' and the loading screens' UI thread comes and goes.
+// the cursor holds, the control that a left press at each point reaches (`controlsAt`), and the keyboard's focus.
+// The windows are read only in a game or with the tree asked for, not while the menus' and the loading screens' UI
+// thread comes and goes.
 function uiState(withTree) {
   const mouse = UI.mouse.readPointer();
   const out = { buttons: buttonsHeld() };
@@ -1193,8 +1391,8 @@ function uiState(withTree) {
   const tree = uiTree();
   out.focus = tree.focus;
   if (out.point !== undefined) {
-    out.under = controlsAt(tree.windows, ...out.point);
-    out.under_before = controlsAt(tree.windows, ...out.before);
+    out.under = controlsAt(tree.windows, ...out.point, tree.flags);
+    out.under_before = controlsAt(tree.windows, ...out.before, tree.flags);
   }
   if (withTree) {
     out.windows = tree.windows;
@@ -1237,7 +1435,7 @@ function choiceOwn(window) {
     const field = CHOICE.pedestals + 4 * slot;
     const control = window.add(field).readPointer();
     if (!control.isNull()) {
-      own.push({ control, field, alias: `pedestal${slot}`, slot });
+      own.push({ control, field, alias: `pedestal${slot}`, slot, takes: true });
     }
   }
   return own;
