@@ -1,7 +1,7 @@
 //! The scripts' state (#724, part of #720; docs/re/netscript.md, "Quests" and "`SetNPCState`"),
 //! apart from Luau and from the engine: the quests' flags and the transitions of `SetUpQuest`,
 //! `TriggerQuest`, `ExitQuest`, `LoseQuest` and `UnTriggerQuest`, the variables by name, the
-//! dialogues' table that the start script's records of type 40 fill, the regions that have run
+//! dialogues' table that the tree's records of type 40 fill at its load, the regions that have run
 //! their `Region<n>Init` and those entered ([`Entered`]), each of a sector's area ([`region`]), the places that `DefPos` names,
 //! the icons over the creatures of a dialogue or a trade ([`icon`]), the base triggers' boxes,
 //! which run their functions as the hero steps on them (#1002), the timers, which run theirs as
