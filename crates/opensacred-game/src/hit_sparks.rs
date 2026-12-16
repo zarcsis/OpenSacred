@@ -148,6 +148,8 @@ fn burst(
         }
     }
     let resolved: Vec<Entity> = struck.read().map(|struck| struck.target).collect();
+    // Not followed (#5410): a player's hero (an id up to 16) takes no sight of 1004
+    // (`0x5BC8FE`–`0x5BC953`).
     waiting.0.retain_mut(|waits| {
         let on = waits.spark.on;
         if !waits.dead && resolved.contains(&on) {

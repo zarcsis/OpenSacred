@@ -40,9 +40,9 @@ pub struct HeroArts {
 }
 
 impl HeroArts {
-    /// Whether the art `art` may be made on horseback, the hero holding a bow or a crossbow where
-    /// `bow`, by its own record's flags (a spell's, else a weapon art's; `0x52FEEB`,
-    /// [`opensacred_rules::arts::on_horseback`]); an art of no record may.
+    /// Whether the art `art` may be made on horseback, the hero holding a ranged weapon (a bow, a
+    /// crossbow or a gun) where `bow`, by its own record's flags (a spell's, else a weapon art's;
+    /// `0x52FEEB`, [`opensacred_rules::arts::on_horseback`]); an art of no record may.
     pub fn on_horseback(&self, art: u16, bow: bool) -> bool {
         let flags = self
             .tables
@@ -209,8 +209,9 @@ impl HeroArts {
 
 /// The arts' regeneration (`0x562730`), the hero's alone, on the world's tick as the creatures'
 /// updates run it (`frame::WorldTick`, #627): what is still to run of each art goes down by the
-/// tick's seconds times its factor and its kind's speed, the speeds by the hero's level,
-/// attributes, items and effects (`fight::arts_speeds_with`, #763). It also keeps the hero's
+/// tick's seconds times its factor and its speed (the spells' for the first table and 1019, the
+/// weapon arts' for the rest, 1085–1087 too: `Entry::at_spells_speed`), the speeds by the hero's
+/// level, attributes, items and effects (`fight::arts_speeds_with`, #763). It also keeps the hero's
 /// skills, its arts' bonuses of its items and sets, and the arts' times by them, as they change
 /// (#1717, #1725, #1727, #2374).
 #[expect(

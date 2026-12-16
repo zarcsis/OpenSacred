@@ -1,15 +1,13 @@
 //! The arms that the heroes' arts change. The Seraphim's 1018 (#754; docs/re/arts.md, "The
 //! Seraphim's"): while her effect [`arts::BFG`] holds, her hands hold the item [`arts::BFG_ITEM`]
-//! alone, with its values, its model and the clips of its class, her own items put away (the
-//! adder `0x582D50`); as it ends the item goes and her own come back (the taker `0x586D80`; seen
-//! 2026-10-24: her sword back in her hand and her values as before, 30 s after the art at the
-//! level 1). Her 1019 (#2211; docs/re/arts.md, "The Seraphim's"): while her effect
-//! [`arts::RAILGUN`] holds, her hands hold nothing, each weapon in them bursting into sparks of
-//! its shape as it comes (the adder's case 17 makes an object 856 of the variant 2 at each and
-//! takes them out of her hands, `0x556A30`; seen 2026-11-07: her sword gone 1.9 s after the art
-//! and back as the effect's 30 s ended). The hero's own arms are made anew as the items in its
-//! hands change, a weapon set chosen or a weapon hurled out of its hand ([`Maker`], [`Rearm`],
-//! #1348, #4029).
+//! alone, with its values, its model and the clips of its class, her own items put away (the adder
+//! `0x582D50`); as it ends the item goes and the weapon set's change inside the taker's call puts
+//! her set's items back (`0x586D80`, `0x6E1923`–`0x6E19E9`). Her 1019 (#2211; docs/re/arts.md, "The
+//! Seraphim's"): while her effect [`arts::RAILGUN`] holds, her hands hold nothing, each weapon in
+//! them bursting into sparks of its shape as it comes (the adder's case 17 makes an object 856 of
+//! the variant 2 at each and takes them out of her hands, `0x556A30`), and they come back as it
+//! ends. The hero's own arms are made anew as the items in its hands change, a weapon set chosen or
+//! a weapon hurled out of its hand ([`Maker`], [`Rearm`], #1348, #4029).
 
 use bevy::prelude::*;
 use opensacred_rules::arts;

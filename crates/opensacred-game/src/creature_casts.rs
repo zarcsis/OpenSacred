@@ -1105,6 +1105,7 @@ fn act(
                 // `FAN_ROWS` rows along the line to the target, widening every `FAN_WIDENS` rows,
                 // each flame where it may be walked on, bursting as the wave from the prince comes
                 // to it; its strikes of the one kind of the prince's type.
+                // Not followed (#5420): the fan's act plays 2095 and 2064.
                 let kind = match mind.creature {
                     185 => Some(3),
                     250 => Some(1),
@@ -1189,8 +1190,8 @@ fn act(
                 ));
             }
             casts::RAISING => {
-                // The first dead monster of its sector that it may raise stands up whole
-                // (`0x523220`).
+                // The nearest dead monster of its sector that it may raise stands up whole
+                // (`0x523220`; docs/decisions/ai.md, "The raising's nearest dead").
                 let caster = mind.creature;
                 commands.queue(move |world: &mut World| raise(world, entity, caster, here));
             }
@@ -1434,8 +1435,8 @@ fn act(
     }
 }
 
-/// Raises the first dead creature of the caster's sector that it may raise (`0x523220`; #1856):
-/// the nearest of them (docs/decisions/ai.md, "The raising's nearest dead") stands up on
+/// Raises the nearest dead creature of the caster's sector that it may raise (`0x523220`; #1856;
+/// docs/decisions/ai.md, "The raising's nearest dead"): it stands up on
 /// its cell of its type and level, whole, hostile as it was, its flags' [`casts::RAISED`], with a
 /// ring about it (`FX_REANIMATE`, 924, `reanimations`).
 fn raise(world: &mut World, caster: Entity, kind: u32, here: Vec3) {
@@ -1967,6 +1968,7 @@ fn throw(
         let s = ball.flown;
         let rise = opensacred_rules::arts::ball_rise(s) * crate::iso::MODEL_SCALE;
         transform.translation = ball.from + (ball.to - ball.from) * s + Vec3::Y * rise;
+        // Not followed (#5419): a cell that may not be walked on breaks the ball before it lands.
         if s < 1.0 {
             continue;
         }

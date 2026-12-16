@@ -315,6 +315,8 @@ pub(super) fn act(
                 }
                 // Along the line to the point, the last point where he may stand, some 3.35 s
                 // over the cast's rate later (`0x522742`).
+                // Not followed (#5416): for the local hero each point sends `0x45`, running its
+                // cell's triggers.
                 let level = body.level();
                 let passes = |[x, z]: [f32; 2]| {
                     let cell = crate::paths::cell_of(x, z);
@@ -394,9 +396,11 @@ pub(super) fn act(
                 }
             }
             spells::CHANGELING => {
-                // The first 20 hostile creatures within about 179 of her that it may change, the
-                // nearest first, each into an animal at random (`0x525C8C`, `0x795E20`); not an
-                // animal that stands in for one changed, which holds the effect.
+                // The nearest 20 hostile creatures within about 179 of her that it may change,
+                // where the original takes the first 20 of its gathering (`0x525C8C`;
+                // docs/decisions/arts.md, "The changeling takes the nearest 20"), each into an
+                // animal at random (`0x795E20`); not an animal that stands in for one changed,
+                // which holds the effect.
                 let mut changed: Vec<(Entity, f32, bool)> = hearers
                     .iter()
                     .filter(|(entity, _, mind, ..)| mind.hostile() && !animals.contains(*entity))
@@ -816,8 +820,11 @@ pub(super) fn act(
             }
             HOLY_SHIELD => given.push(spells::holy_shield(record, act.level)),
             IRRITATION | CONVERSION => {
-                // On a hostile creature alive, no boss nor champion (`+0x2B8` bit `0x40`), nor of
-                // a big type for the conversion (`0x524196`, `0x5242D3`, the action 7).
+                // On a hostile creature alive; a boss or a champion (`+0x2B8` bit `0x40`), or one
+                // of a big type for the conversion, is refused the action 7's effect (`0x524196`,
+                // `0x5242D3`).
+                // Not followed (#5414): the irritation's and the conversion's objects follow a
+                // boss or a champion too; only the action 7's effect is withheld.
                 let Ok((health, Some(mind), rank)) = targets.get(act.target) else {
                     continue;
                 };

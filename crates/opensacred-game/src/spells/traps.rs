@@ -497,6 +497,8 @@ pub(super) fn fogs(
             commands.entity(entity).despawn();
             continue;
         }
+        // Not followed (#5415): a creature off the timer in an idle sector does not step, and
+        // the zone acts on none there until the sector is back.
         for (creature, at, way, mind, health, rank, effects) in &creatures {
             let cell = crate::paths::cell_of(at.translation.x, at.translation.z);
             let inside = spells::in_zone(cell, zone.cell);

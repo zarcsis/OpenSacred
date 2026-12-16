@@ -854,6 +854,8 @@ const SUMMON_PI: f32 = 3.1415;
 /// magicians 263 and 264, not of the mark 8, not of `Creature.pak`'s class 10 (the dragons); a
 /// priest (312) raises none.
 pub fn raisable(caster: u32, (creature, class): (u32, u8), hostile: bool) -> bool {
+    // Not followed (#5418): the dead taken has no scripts' spell 43 (`+0x2B6`;
+    // `0x523252`–`0x5232ED`).
     caster != 312 && hostile && !matches!(creature, 263 | 264) && !mark_8(creature) && class != 10
 }
 

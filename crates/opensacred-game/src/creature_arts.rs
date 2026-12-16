@@ -268,7 +268,8 @@ fn start(
             },
         };
         // Its executor turns it to its target at once as the art starts, on foot, the type 701's
-        // `Attacke` off it (docs/re/arts.md, "The maker's turn").
+        // `Attacke` off it (docs/re/arts.md, "The maker's turn"), one made on itself to its
+        // order's target (docs/decisions/arts.md, "Self-made arts keep the maker's facing").
         if let (Some(mut transform), Ok(here), Ok(there)) =
             (transform, places.get(entity), places.get(order.target))
             && let Some(rotation) = turned(
@@ -622,6 +623,8 @@ fn kick(
                 }
             }
             // Its distance −1 (`0x507C49`) ends a slide the hero is in (`0x594D59`).
+            // Not followed (#5407): a passed roll ends the hero's knock-down's slide too, not only
+            // his push.
             None if knocked && pushed => {
                 debug!(
                     "creature_arts: {entity}'s kick ends {}'s slide",
@@ -779,7 +782,8 @@ impl crate::doings::Saves for Leaps {
 }
 
 impl Leaps {
-    /// The leap from `here` to `to`, and its clip.
+    /// The leap from `here` to `to`, and its clip, at a rate of at least 1
+    /// (docs/decisions/arts.md, "Seraphim's jump rate at least 1").
     pub fn start(here: Vec3, to: Vec3) -> (Self, ScriptClip) {
         let rate = arts::jump_rate(crate::making::whole_distance(here, to));
         (

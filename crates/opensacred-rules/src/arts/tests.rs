@@ -566,7 +566,7 @@ fn a_use_starts_every_art_of_its_kind_each_held_to_its_time() {
     // 1071's 15 s, 1057's own 8 s; the spell of the other kind stays ready.
     assert_eq!(remaining, [15.0, 8.0, 0.0]);
     assert!(!arts.ready(1071) && arts.ready(18) && arts.ready(1002));
-    // The items' and sets' flag of the weapon arts takes the time to 0.8 of it.
+    // The weapon arts' flag, which nothing of the original sets, would take the time to 0.8 of it.
     let mut quicker = arts.clone();
     quicker.entries.iter_mut().for_each(|e| e.remaining = 0.0);
     quicker.start(15.0, Table::WeaponArts, None, QUICKER_WEAPON_ARTS);

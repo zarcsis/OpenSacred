@@ -156,8 +156,8 @@ const ARROW_LEFT_EDGE: f32 = 169.0;
 const ARROW_RIGHT_FROM: f32 = 167.0;
 const RUNE_SCALE: f32 = 1.5;
 /// The price where it is not 0: the word of the gold (1082) and the price under it, centred in
-/// a rectangle left of the button, yellow or red where the gold falls short (**measured**
-/// 2026-11-03: their letters from 229 and from 248, centred on 346).
+/// a rectangle left of the button, yellow or red where the gold falls short (**measured**: their
+/// letters from 229 and from 248, centred on 346).
 const EXCHANGE_PRICE: Rect = Rect {
     min: Vec2::new(300.0, 225.0),
     max: Vec2::new(392.0, 244.0),

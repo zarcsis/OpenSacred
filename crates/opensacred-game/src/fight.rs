@@ -2216,7 +2216,7 @@ fn take_health(
 /// wound of one that lives through it ([`wound`]); the stun of a creature that lives through it,
 /// which leaves its swing or its walk and stands, held for half a second (`0x56D70A`–`0x56D750`),
 /// the burning light's sparks at its neck the while (816, `0x56D739`; #3081); the Dwarf's frenzy,
-/// which his landed strike raises while his 1082's effect holds (`0x56DC31`); the struck one's
+/// which his landed strike raises while his 1082's effect holds (`0x56DC09`); the struck one's
 /// bar; its line, where the hit did damage, unless it falls (`0x532161`, #711) or the hit is an
 /// object's (`0x5320D2`, #3471); and the damage's number over it.
 fn show(

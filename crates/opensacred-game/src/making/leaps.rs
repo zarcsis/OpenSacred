@@ -164,11 +164,11 @@ pub(super) fn charge(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             here,
         ));
     }
-    // Landed, he plays his stance, out of his form, over the charge's clip at the
-    // blend 0.5 (`0x519E6E`; docs/re/arts.md, "The art's later clips"), queues his
-    // standing clip again and marks his act (`0x519EB6`, `0x519ECF`): the art plays
-    // on through that loop, its clip now, and ends a tick after the stance after it
-    // (docs/re/arts.md, "Which arts end at their act", #4264).
+    // Landed, she plays her stance, out of her form, over the charge's clip at the
+    // blend 0.5 (`0x519E6E`; docs/re/arts.md, "The art's later clips"), queues her
+    // standing clip again and marks her act (`0x519EB6`, `0x519ECF`): the art plays
+    // on through that loop, its clip now, and ends at the second tick after the stance
+    // after it (`arts::ends_after_stance`; docs/re/arts.md, "Which arts end at their act").
     let stance = clips.standing(nearest, holding, (riding, None));
     let blend = arts::clip_blend(arts::CLIP_BLEND, 1.0);
     transitions
@@ -283,9 +283,9 @@ pub(super) fn jump(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     if knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity)) {
                         let seconds = arts::jump_stun(mind.level);
                         // Its burning light for its hold, where the original's shows
-                        // at the Gladiator for 0.5 s (`0x5009F6`; docs/decisions/
-                        // arts.md, "Gladiator's jump's light at each creature it
-                        // stuns").
+                        // at the Gladiator for 0.5 s (`0x5009F6`;
+                        // docs/decisions/arts.md, "Gladiator's jump's light at each
+                        // creature it stuns").
                         crate::holding_sights::burn(commands, entity, seconds);
                         commands
                             .entity(entity)

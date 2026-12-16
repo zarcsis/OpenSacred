@@ -232,6 +232,8 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                 reach = arts::CANNON_STEP * to_f32(step);
             }
             let far = from + direction * reach;
+            // Each creature near the line once
+            // (docs/decisions/arts.md, "Cannon strikes each creature near its line once").
             let struck = hostile_near(from, far);
             info!("making: {} shoots {} creatures", making.art, struck.len());
             for (entity, mind) in struck {

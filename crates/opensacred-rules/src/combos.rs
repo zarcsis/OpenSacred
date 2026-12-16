@@ -127,7 +127,7 @@ impl Combo {
     }
 
     /// Its regeneration on by `seconds` at its speed while it is below its time (`0x562730`),
-    /// which its last tick may pass (seen 2026-10-30, #1531: 24.01 s of 24).
+    /// which its last tick may pass (**seen**: 24.01 s of 24).
     pub fn regenerate(&mut self, seconds: f32) {
         if self.regenerated < self.time {
             self.regenerated += seconds * self.speed;
@@ -148,7 +148,7 @@ impl Combo {
 /// A use of an art while a combo runs or its mark holds (`0x562470`, its combos' branch, the
 /// art's time `time`): the running combo's regeneration, `running` its index, back to 0, then
 /// every combo's less the time, held within 0 and its time; the arts' own regeneration does not
-/// start (seen 2026-10-30, #1531).
+/// start (**seen**).
 pub fn used(combos: &mut [Combo], running: Option<usize>, time: f32) {
     for (index, combo) in combos.iter_mut().enumerate() {
         if running == Some(index) {
@@ -204,8 +204,9 @@ pub fn affordable(new: &[Step; STEPS], cost: u32, gold: u32) -> bool {
     new.iter().any(Option::is_some) && makes(cost, gold)
 }
 
-/// Whether the master makes the combo (`0x6D22A0`): the gold above the cost, strictly, so that
-/// gold equal to the cost lights the button and makes nothing (**seen**).
+/// Whether the master makes the combo (`0x6D22A0`): the gold above the cost, strictly (**seen**);
+/// the original's button lights at equal gold too, where a press makes nothing, and ours does not
+/// ([`affordable`]).
 pub fn makes(cost: u32, gold: u32) -> bool {
     gold > cost
 }

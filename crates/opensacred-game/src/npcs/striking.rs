@@ -8,7 +8,7 @@ use super::*;
 
 /// The rate at which an NPC plays its strike's or shot's clip: its attack speed `attack` times its
 /// shot's `chain` and its clip's `share`, or a shot of bolts at its `bolt`'s own rate by its
-/// chained attack speed (`0x4DCCF7`–`0x4DCDCA`; docs/re/fight.md, "The archers"), its chain
+/// chained attack speed (`0x4DCCF7`–`0x4DCDE3`; docs/re/fight.md, "The archers"), its chain
 /// kept from shot to shot as any archer's ("At range: the AI's state 8").
 pub(super) fn clip_rate(
     attack: f32,

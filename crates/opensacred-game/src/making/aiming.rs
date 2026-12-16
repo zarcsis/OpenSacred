@@ -21,7 +21,8 @@ pub(crate) fn mortar_reaches(
 /// Whether an art of the launch type 1 may be made at the enemy standing at `target`, made from
 /// `here` on the level `level` (`0x51D840`, its case 1): a line of sight to it, the straight way's
 /// test with the flyer's flag (`0x51DD7B`), else a way to its place (`0x4F7710` at `0x51DDC5`;
-/// docs/re/arts.md, "The special weapon arts", #3361).
+/// docs/re/arts.md, "The special weapon arts", #3361), whose search leaves the hero's clip's
+/// rate alone (docs/decisions/arts.md, "Cursor's art test leaves the hero's stance's rate").
 pub(crate) fn enemy_reached(
     (here, level): (Vec3, crate::terrain::Level),
     target: Vec3,
@@ -150,8 +151,8 @@ pub(crate) fn aim(
         let launch = launch(&arts, art);
         let spell = art < 1000;
         // The right button on the hero himself, picked, makes him the target (seen: the
-        // Gladiator's 1015, of the launch type 2, made on himself so, and refused on a hostile
-        // creature or on the ground).
+        // Gladiator's 1015, of the launch type 2, made on himself so, and on himself by a click
+        // on the ground too; refused on a hostile creature).
         let on_hero = under == Some(hero);
         // The order's point, the walkable cell under the cursor whatever it picks, as the hero's
         // walk takes it (`0x617BF6` to `0x617C1D`; `pick`), else where the cursor's line meets

@@ -221,7 +221,7 @@ impl Values<'_> {
 
     /// The factor that the art's strike carries (`0x4EA3F0`, `opensacred_rules::arts::held_factor`):
     /// its `W50`, halved where the hero holds two weapons, where the original's lines take `W50`
-    /// whole (#1742).
+    /// whole (docs/decisions/arts.md, "Arts' tooltips tell every effect").
     fn strike(&self) -> f64 {
         self.weapon.map_or(0.0, |w| {
             f64::from(arts::held_factor(
@@ -273,7 +273,8 @@ impl Values<'_> {
     /// The attack's bonus in per cent, of the factor that the strike takes
     /// (`opensacred_rules::fight::art_attack_factor`), where the original's
     /// `⌊(0.125·L + 1.3f)·100 − 100⌋` takes the float 1.3 a little short and truncates, one
-    /// short of the strike's at the level 0 (#1741).
+    /// short of the strike's at the level 0 (docs/decisions/arts.md, "Arts' tooltips' numbers
+    /// from their code").
     fn attack(&self) -> i64 {
         per_cent(opensacred_rules::fight::art_attack_factor(self.level))
     }
@@ -482,7 +483,7 @@ pub(crate) fn lines(
             weapon,
         };
         // An art of no case of its own shows its regeneration alone, which it has, where the
-        // original's shows nothing (#1742).
+        // original's shows nothing (docs/decisions/arts.md, "Arts' tooltips tell every effect").
         let own = own_lines(id, &values, words, base).unwrap_or_default();
         let mut block = vec![Line::of(format!("{}: {time:.1}s", words.n(1107)), base)];
         block.extend(own);
@@ -645,7 +646,8 @@ pub(crate) fn window_damage(
 }
 
 /// A weapon art's factor of its level (`0x4D1EB0`): `W50` of most, `W58` of 1003 and 1083,
-/// `√L/W5C + W58` of 1024 and 1025, `0.1·L + 1` of 1010, 0 of the rest.
+/// `√L/W5C + W58` of 1024 and 1025, `0.1·L + 1` of 1010, 0 of the rest; 1014's case of
+/// `0x4D1EB0` (`52 + 4·L`) is left to its own line, which reckons its values apart.
 fn level_factor(id: u16, l: f64, (w50, w58): (f64, f64), weapon: &WeaponArt) -> f64 {
     match id {
         1000..=1002
@@ -719,7 +721,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
     // The lines of the effects that a spell's objects give by their action 6, of the values that
     // give them (`opensacred_rules::spells::effects`), each by the game's own text: the attack's
     // and the defence's per cent, the four resistances, the speed's per cent, the regeneration of
-    // the spells and of the weapon arts, and the regeneration (#1742).
+    // the spells and of the weapon arts, and the regeneration (docs/decisions/arts.md, "Arts'
+    // tooltips tell every effect").
     let effect_lines = || -> Vec<Line> {
         let per_cent = |value: f32| ftol((f64::from(value) * 100.0).round());
         let resistance = |key: &str, value: f32| signed(k(key), ftol(f64::from(value).round()));
@@ -747,7 +750,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
     let lines = match id {
         // The farthest the teleport takes the caster, `v0 − 1` steps of 10 (`spells::teleport`,
         // `TELEPORT_STEP`) in metres as the other ranges, where the original's line prints the
-        // count of its steps `v0` as the range (#1741).
+        // count of its steps `v0` as the range (docs/decisions/arts.md, "Arts' tooltips' numbers
+        // from their code").
         1 => vec![metres(
             n(1083),
             f64::from(0.02_f32)
@@ -787,10 +791,10 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         21 => vec![duration(), signed_pc(n(1166), v.e(4))],
         22 => vec![pc(k("CHANCE4BLOCK"), v.block(2.0)), duration()],
         // The fire skin, the quickening, the speed, the shield wall and the mana's spring: every
-        // effect that their objects' action 6 gives, from what gives it, where the original's
-        // lines leave out the fire skin's defence, the quickening's and the speed's attack and
-        // the shield wall's physical resistance, and name the spring's speed of both kinds of
-        // arts the mental regeneration (#1742).
+        // effect that their objects' action 6 gives, from what gives it, where the original's lines
+        // leave out the fire skin's defence, the quickening's and the speed's attack and the shield
+        // wall's physical resistance, and name the spring's speed of both kinds of arts the mental
+        // regeneration (docs/decisions/arts.md, "Arts' tooltips tell every effect").
         24 => [
             vec![
                 pc(k("CHANCE4BLOCK"), v.block(1.0)),
@@ -851,8 +855,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             duration(),
         ],
         // The most that the kills raise the strikes' damage to, of its word `v1`
-        // (`spells::doom_most`), where the original's line takes a tenth of the duration `v0`,
-        // +3 % for +90 % at the level 1 (#1741).
+        // (`spells::doom_most`), where the original's line takes a tenth of the duration `v0`, +3 %
+        // for +90 % at the level 1 (docs/decisions/arts.md, "Arts' tooltips' numbers from their
+        // code").
         62 if spell => vec![
             plain(format!(
                 "{}: +{}%",
@@ -875,7 +880,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             seconds(k("UI_DAUER_AURA"), v.v(0)),
         ],
         // The time's factor that the choir's objects give a creature of the hero's level
-        // (`spells::choir_slows`), where the original's line weighs `0.75·a/(5·L)` (#1741).
+        // (`spells::choir_slows`), where the original's line weighs `0.75·a/(5·L)`
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         66 if spell => {
             let q = f64::from(opensacred_rules::spells::choir_slows(
                 v.hero.level,
@@ -978,7 +984,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         }
         // The hurled weapon's damages by the throw's glance factor, and the blades' of the
         // strike, each by the strike's factor, as `hurled` and `making::Blade` deal them
-        // (`0x958458`, #3115).
+        // (`0x958458`; docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         1013 | 1054 => {
             let [least, most] = if id == 1013 {
                 v.thrown_ends(v.hero.thrown.hurled, v.glance())
@@ -1007,7 +1013,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             seconds(n(1097), ftol(v.w58())),
         ],
         // The strike's whole value as the art gives it, taken whole, where the original's line
-        // rounds it, one above it at times (13 shown for 12 dealt; #1741).
+        // rounds it, one above it at times (13 shown for 12 dealt; docs/decisions/arts.md, "Arts'
+        // tooltips' numbers from their code").
         1016 => {
             let factor = v
                 .hero
@@ -1035,7 +1042,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         ],
         // The changeling's night form as long as it lasts at this time of the day, doubled but
         // by day (`opensacred_rules::arts::changeling_seconds`), where the original's line shows
-        // the day's alone (#1742).
+        // the day's alone (docs/decisions/arts.md, "Arts' tooltips tell every effect").
         1022 | 1023 => {
             let w = v.weapon?;
             vec![seconds(
@@ -1066,7 +1073,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         // The death's kiss: its bleeding a second, the curse of its target's attack and defence,
         // and how long both hold, as the skull gives them (`opensacred_rules::arts::bleed_value`,
         // `curse`, `CURSE_SECONDS`), where the original's line shows the bleeding once, leaves the
-        // curse out and gives the skull's flight as the duration (#1742).
+        // curse out and gives the skull's flight as the duration (docs/decisions/arts.md, "Arts'
+        // tooltips tell every effect").
         1033 => {
             let w = v.weapon?;
             let bleeds = ftol(f64::from(arts::bleed_value(w, v.level)));
@@ -1079,8 +1087,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             ]
         }
         // The bats that the art keeps: 1035 its record's factor (5·L), where the original's line
-        // takes the constants compiled in by which 1036 and 1037 keep theirs, 1 to 4 (#1741,
-        // #4101).
+        // takes the constants compiled in by which 1036 and 1037 keep theirs, 1 to 4
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code", #4101).
         1035..=1037 => vec![whole(
             n(1105),
             v.weapon.map_or(0, |w| {
@@ -1142,7 +1150,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         // The guns' damages and the flames' seconds as the Dwarf's guns deal them
         // (`opensacred_rules::arts::gun_damage`, `flame_seconds`, `cannon_damages`), where the
         // original's lines leave out the flames' least of 2 s and pair the cannon's damages with
-        // their own kinds' multipliers, which its shot crosses (#1741).
+        // their own kinds' multipliers, which its shot crosses (docs/decisions/arts.md, "Arts'
+        // tooltips' numbers from their code").
         1085..=1087 if weapon => {
             let w = v.weapon?;
             let m = v.hero.multipliers;
@@ -1169,9 +1178,10 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
             }
             lines
         }
-        // The allies take half of each effect, the attack's of `W50`, and the time is
-        // `W60/100` seconds, where the original's line takes the attack's half of `W58` and the
-        // float 0.01 a little short, a whole time one short (#1741).
+        // The allies take half of each effect, the attack's of `W50`, and the time is `W60/100`
+        // seconds, where the original's line takes the attack's half of `W58` and the float 0.01 a
+        // little short, a whole time one short (docs/decisions/arts.md, "Arts' tooltips' numbers
+        // from their code").
         1089 if weapon => vec![
             plain(format!(
                 "{}: {:+}% ({}: {:+}%)",
@@ -1200,8 +1210,9 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 ftol(v.w50().min(180.0) * f64::from(v.hero.flight_times)),
             ),
         ],
-        // The effects 1 and 3 of `W68/100` and `W60/100`, in per cent their whole `W68` and
-        // `W60`, where the original's line takes the float 0.01 a little short, 19 for 20 (#1741).
+        // The effects 1 and 3 of `W68/100` and `W60/100`, in per cent their whole `W68` and `W60`,
+        // where the original's line takes the float 0.01 a little short, 19 for 20
+        // (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         1097 if weapon => vec![
             signed_pc(n(1166), v.w68()),
             plain(format!("{} {:+}%", k("UI_PHY_DMG"), v.w60())),
@@ -1255,7 +1266,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
         }
         // The Daemon's blows as her objects take them, whole (`opensacred_rules::arts::
         // ring_poison`, `fan_magic`, `daemon_ratio`), where the original's lines round them, one
-        // above them at times (#1741).
+        // above them at times (docs/decisions/arts.md, "Arts' tooltips' numbers from their code").
         1101 | 1102 if weapon => {
             let w = v.weapon?;
             let kind = if id == 1101 { 3 } else { 1 };
@@ -1289,7 +1300,8 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
     Some(lines)
 }
 
-/// `10000/x` truncated, of a whole `x` (`0x890C3C`), 0 of 0.
+/// `10000/x` truncated, of a whole `x` (`0x890C3C`), 0 of 0
+/// (docs/decisions/arts.md, "Ten-thousandths of nothing shown as 0").
 fn ten_thousandth(x: i64) -> i64 {
     if x == 0 { 0 } else { ftol(10_000.0 / float(x)) }
 }

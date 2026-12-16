@@ -461,7 +461,8 @@ pub(super) fn advance<'a>(
     // maker's `+0x200` bit `0x10` holds, and while a flight carries the hero, the walk is
     // lost (`0x52EE6B`; docs/re/arts.md, "A walk while an art plays", #4123), but in the
     // Dark Elf's leap, which sets no bit: there it walks on from the landing (`hero::run`;
-    // docs/re/arts.md, "The click after the act").
+    // docs/re/arts.md, "The click after the act"). A walk's point may lie however far
+    // (docs/decisions/arts.md, "Walk to a point beyond 2,000 taken").
     if body.ordered() {
         let flight_holds = leaps.contains(hero) && playing.style != Style::Panther;
         if playing.holds_bit(making.art) || flight_holds {
@@ -481,7 +482,8 @@ pub(super) fn advance<'a>(
             *ticks = ticks.saturating_add(1);
         }
     }
-    // The clip the hero stands in after the art, of what it holds now.
+    // The clip the hero stands in after the art, of what it holds now
+    // (docs/decisions/arts.md, "Stance after an art of what the hero holds then").
     let standing = clips.standing(nearest, holding, (riding, effects));
     // A loaded save's art plays its clip again from its start at its own rate
     // (docs/decisions/fight.md, "Clips at their own rate after a load").
@@ -567,7 +569,8 @@ pub(super) fn advance<'a>(
     // ticks", #4135); it ends at the second tick after its stance started, the stance then
     // whole (`arts::ends_after_stance`, #4203). An attack ordered while it plays is taken at
     // the second tick after its last act (`Playing::act`), and its strike's clip ends the art
-    // (`attack::engage`); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
+    // (`attack::engage`; docs/decisions/arts.md, "Art after its act ended by the attack's
+    // strike"); the Vampiress's arts so too (`0x50E8D7`, `0x53AAAA`–`0x53AAC8`;
     // docs/re/arts.md, "Her arts' ends", "The click after the act", #4072). It acts only
     // once its first clip has blended in (`Playing::blended`, #4259).
     let finished = arts::ends_after_stance(playing.stance);

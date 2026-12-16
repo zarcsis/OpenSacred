@@ -497,8 +497,8 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         return;
     }
     // It looks for the creatures about its bones as its executor runs, on the
-    // world's tick (**hypothesis**, #617), the Gladiator's from 0.3 of its clip and
-    // the Dwarf's without a gun from 0.4 (#4083).
+    // world's tick (docs/re/arts.md, "At the world's ticks"), the Gladiator's from
+    // 0.3 of its clip and the Dwarf's without a gun from 0.4 (#4083).
     if !arts::rundum_looks(making.art, done) || tick.seconds.is_none() {
         return;
     }

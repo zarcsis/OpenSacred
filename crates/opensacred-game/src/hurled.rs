@@ -1,19 +1,19 @@
 //! The Gladiator's hurled weapon (1013, #755; docs/re/arts.md, "The Gladiator's"). As below 0.6 of
 //! the art's clip is left (`making`), the item in his left hand, whatever it is, else the one in
 //! his right, leaves it (`0x556A30`): the item itself goes out of the selected weapon set's half,
-//! his hand then empty and his arms made anew without it (`sets`, #4029; seen 2026-12-01: a shield
-//! in his left hand beside his sword went, the sword stayed), and flies on an arc from him to 200
-//! beyond his target along the line to it (`0x501D39`), 80 high, for the ground distance to the
-//! target over 1,000 seconds (`0x44DFE0`'s arc branch). It strikes the first creature that it
-//! touches by the sum of their sizes, alive and not the hero (`0x600340`), once, with its own
+//! his hand then empty and his arms made anew without it (`sets`, #4029), and flies on an arc from
+//! him to 200 beyond his target along the line to it (`0x501D39`), 80 high, for the ground distance
+//! to the target over 1,000 seconds (`0x44DFE0`'s arc branch). It strikes the first creature that
+//! it touches by the sum of their sizes, alive and not the hero (`0x600340`), once, with its own
 //! damages and its bonus slots' by his attributes (#3372), those against the struck one's class
-//! among them (#3383), times `1 + c(s₂)/100 + a0/BalanceGeschick`, each rolled between its least
-//! and most, in the place of his attack record's, so without the survival's raise (#3382), and the
-//! art's factor (`0x56B130` at `0x56BCE2`); its hit takes the arts' roll while his action is still
-//! the art's, its clip playing and no walk or attack ordered since, and lands without one after
-//! (`0x56BC81`, #3381), and bursts the Dark Elf's hit sparks there (the object 864, `0x44E570`,
-//! `hit_sparks`, #3129); then it falls there, or at its end, the item lying on the ground as any
-//! other, which the hero picks up as he does any (`pickup`): into his hand where both are empty.
+//! among them (#3383), times `1 + c(s₂)/100 + (e0 + a0)/BalanceGeschick`, each rolled between its
+//! least and most, in the place of his attack record's, so without the survival's raise (#3382),
+//! and the art's factor (`0x56B130` at `0x56BCE2`); its hit takes the arts' roll while his action
+//! is still the art's, its clip playing and no walk or attack ordered since, and lands without one
+//! after (`0x56BC81`, #3381), and bursts the Dark Elf's hit sparks there (the object 864,
+//! `0x44E570`, `hit_sparks`, #3129); then it falls there, or at its end, the item lying on the
+//! ground as any other, which the hero picks up as he does any (`pickup`): into his hand where both
+//! are empty.
 
 use bevy::prelude::*;
 use opensacred_rules::arts;
@@ -222,6 +222,8 @@ fn throw(
             continue;
         };
         emptied.write(crate::sets::Hurled);
+        // Not followed (#5409): the item leaves from his socket at its bone's height, and its
+        // flight tests six samples a frame from `t/15` to about `1.07·t`.
         let from = transform.translation.xz();
         let (to, d) = arts::throw_end(from.into(), hurls.at.xz().into(), true);
         info!(
@@ -309,7 +311,9 @@ fn fly(
             .standing(at.x, at.y, flight.level)
             .unwrap_or(transform.translation.y);
         transform.translation = Vec3::new(at.x, ground + up(rise), at.y);
-        // The first creature it touches, alive, by the sum of their sizes (`0x600340`).
+        // The first creature it touches, alive, by the sum of their sizes (`0x600340`), in the
+        // world's order (docs/decisions/arts.md, "Hurled blade strikes the nearest creature it
+        // touches").
         let thrower_type = arts.as_deref().map_or(0, |arts| arts.kind);
         let struck = creatures
             .iter()

@@ -1,6 +1,6 @@
 //! The Daemon's form of 1094 as its effect 50 holds it (#918; docs/re/arts.md, "The effects",
 //! 50): in it she wades where the ground is low (`hero::run`), and her steps sound as wings
-//! (`sound`); a building's or a settlement's cell takes it off her; a number counts its last
+//! (`sound`); a building's footprint's cell takes it off her; a number counts its last
 //! seconds down over her; and as it ends where she may not stand she is put on the ground she may
 //! about her, or, with none, drowns until she stands where she may or dies. Set 55 keeps her in her
 //! form 1097 ([`set_form`]).
@@ -24,7 +24,7 @@ use crate::terrain::Heights;
 #[derive(Resource)]
 struct Dice(Rng);
 
-/// A building's or a settlement's cell takes her form off the Daemon: on a cell of the ground's
+/// A building's footprint's cell takes her form off the Daemon: on a cell of the ground's
 /// flag bit 0 (`0x635240`) every effect keyed by 1094 and [`DAEMON_FORM`] ends, its seconds set to
 /// 0 (`0x5888F0`), so that [`ends`] puts her where she may stand, but while she makes an art
 /// (`0x594C42` in `0x5941A0`, her action not 15); the inside layers' cells have no such flag.

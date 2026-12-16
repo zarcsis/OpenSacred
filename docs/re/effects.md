@@ -4130,7 +4130,7 @@ The 856's variant 2 (`cParticleSystem_generic`, "The generic system's flashes"; 
 - How often a creature's bow carries a fire share above 0.1, so that its arrows set heads burning (its bow made at its level, docs/re/fight.md, "The archers"; "The arrows' elements").
 - What else the fire skin's maker tests before it makes its 788 at a struck creature (`0x5AD4F0`; "The arrows' elements").
 - Whether a weapon in hand reads its element from its item's own record as an arrow does (`cWeapon3D::toggleVisuals`, `0x5CDB60`; "The arrows' elements").
-- When the Seraphim's 1013, 1020 and 1054 are refused with a bow or a crossbow in hand ("The gates before the switch"), as her 1020 and 1054 with a bow beside her sword or with two bows were not (docs/re/evidence/effects.md, "The Seraphim's 1020 and 1054 with bows in her hands"), and which clip a gated streak then finds in play ("Its time"): one of 10,000 loops (1 s) or the stop's (nothing).
+- Which clip a gated streak finds in play where the Seraphim's 1013, 1020 or 1054 is refused, a bow or a crossbow alone in her hands or beside a shield ("The gates before the switch", "Its time"; docs/re/arts.md, "The Seraphim's"): one of 10,000 loops (1 s) or the stop's (nothing).
 - What height the master's bite's ghosts take at a target whose model has no `Bip01 Head`, which the object's uncleared memory gives ("1031, the master's bite").
 - Whether a height left on a creature's bolt's maker's stack is ever exactly 1.0, giving the bolt a hero's `+0xA9` (`0x4D4350`, `0x51E1EC`).
 - Which objects have `+0xB0`'s bits 20 to 23, which give `0x44A8C0` its second texture ("The emerging glow"): none of the items worn, held or lying in the scenes of docs/re/evidence/effects.md, "The models' second texture's call never reached".

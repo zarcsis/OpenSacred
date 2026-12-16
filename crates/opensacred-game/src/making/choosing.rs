@@ -206,8 +206,8 @@ pub fn may_make(
 }
 
 /// Where the hero at `at` on the level `level` stands for the order's test of its arts
-/// ([`may_make`], `0x51D840`): whether its cell is a structure's or a settlement's, the ground's
-/// bit 0 (`0x635240`), which the inside layers' cells have not; and whether it may be walked on
+/// ([`may_make`], `0x51D840`): whether its cell is a building's footprint, the ground's bit 0
+/// (`0x635240`), which the inside layers' cells have not; and whether it may be walked on
 /// (`0x636890`).
 pub fn standing(
     heights: &crate::terrain::Heights,

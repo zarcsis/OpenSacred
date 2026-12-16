@@ -348,7 +348,8 @@ impl Playing {
     /// after the blend however early its point lies (its maker's `+0x241`, the slot blending in,
     /// which the animation step clears at the blend's end; the eight executors' tests from
     /// `0x4FF2D2` to `0x5194EF`; docs/re/arts.md, "The wait for the clip's blend", #4259).
-    /// Once blended it waits no more, a later clip of it included.
+    /// Once blended it waits no more, a later clip of it included
+    /// (docs/decisions/arts.md, "A later clip's blend not waited for").
     fn blended(&mut self, done: f32) -> bool {
         if done * self.seconds >= self.blend {
             self.blend = 0.0;

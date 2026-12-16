@@ -1605,6 +1605,8 @@ fn restore(world: &mut bevy::prelude::World) {
     };
     let (character, hero) = *saved;
     // Its effects' sources, the creatures that bear their names now (#3755).
+    // Not followed (#5412): a hero loaded with more than 1 s of the effect 50 loses every 55
+    // (`0x605C1C`).
     let (mut effects, lost) = loaded(world, &live.refs, hero.effects.clone());
     effects.forget_lost();
     if lost > 0 {

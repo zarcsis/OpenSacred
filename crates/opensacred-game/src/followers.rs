@@ -549,6 +549,8 @@ fn call_bat(world: &mut World, master: Entity, (bat, most): (u32, u32)) {
         return;
     };
     let floor = heights.floor(on).map_or(0, |(_, floor)| i32::from(floor));
+    // The nearest cell beside hers that a creature may step into
+    // (docs/decisions/arts.md, "A bat comes on a cell about her").
     let cells: Vec<(u32, u32)> = crate::debug::cells_about(heights, cell, on, 1, cell)
         .into_iter()
         .filter_map(|(x, y)| Some((u32::try_from(x).ok()?, u32::try_from(y).ok()?)))
