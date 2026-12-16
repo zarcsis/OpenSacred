@@ -28,3 +28,12 @@ The claims it bears: docs/re/window.md, "The interface's controls".
 - `wear` before the click: the slot 0 held the item 17 of the type 4007; after it the item 1370 of the same type, the cursor empty, and the slot showed its empty frame and its own tooltip.
 
 The claims it bears: docs/re/window.md, "The interface's controls", "A press's way through the windows", "A press within a window" and "The windows' own controls".
+
+## A press beside the menu over a game
+
+**Seen** 2026-12-15 for #5338 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, the inventory opened and closed, then the menu over a game opened by Esc, its rectangle (380, 284), 264 × 200; a call's trace of `0x6BBA80` (the menu's input, its return) and a probe at `0x6BBB2E` (its left press's branch: the event's point and button) set only around one click.
+
+- A left click at (100, 100): the probe saw (100, 100) and the button 0, and the menu's input returned 1 for the press and for the release, its only two calls.
+- The menu stayed open.
+
+The claims it bears: docs/re/window.md, "The windows' own controls".

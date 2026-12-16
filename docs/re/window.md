@@ -228,7 +228,7 @@ A window that keeps controls apart offers a press to them by its own input, befo
   then the first "+" shown (`+0x2CC`, eight, `0xBC` bytes apart) whose point test holds acts on it and leaves it not taken, but where it calls `0x580E90`;
   elsewhere it takes a press only at the gold's line (docs/re/inventory.md §8); its buttons from `+0x8AC` and its backgrounds take none;
 - the main menu (`cUI_MainMenu`, `0x7125B0`): its children first; then, while it is shown, the credits' cancel (`+0x18C`) and the labels of its page (the vectors `+0x158`, `+0x164`, `+0x170`), the first taker stopping;
-- the menu over a game (`cUI_EscMenu`, `0x6BBA80`): its children first; then, with bit 2 set and while it is shown, a left press goes to the button embedded at `+0x168` by its rectangle and to every item of its vector `+0x158`, and is taken;
+- the menu over a game (`cUI_EscMenu`, `0x6BBA80`): its children first; then, with bit 2 set and while it is shown, it takes every event wherever its point lies (`0x6BBBB1`), a left press first going to the button embedded at `+0x168` by its rectangle and to each item of its vector `+0x158` by the item's own input;
 - the busy dialog (`cUI_BusyDlg`, `0x721380`): its children first; then, while it is shown, a left press on its first button (`+0x238`) in the modes 1, 3, 7 and 8, or on its second (`+0x17C`) in the modes 2, 3, 5, 6 and 8;
 - the hero's choice (`cUI_Character`, `0x70EE60`): its children first; then its panel's controls and its pedestals (`+0x1B4`, eight) (docs/re/menus.md, "The choice's controls");
 - a tooltip's window (`cUI_Tooltip`, `0x6E74E0`): its children first; then its links, and a press elsewhere inside it is taken.
@@ -236,6 +236,7 @@ A window that keeps controls apart offers a press to them by its own input, befo
 - A window's children may lie outside its own rectangle, the one that its own code tests: the statistics window's background static (656, 306, 256 × 256) reaches into the equipment (656, 388) below the window's rectangle (656, 0, 256 × 388), and as a static takes nothing there.
 - **seen**: a left press on the combos' page's first slot at (64, 452) was taken by the page, its slot 0 acting, the page's backgrounds never offered it, and the cursor then held a combo (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
 - **seen**: a left press on the equipment's helmet's slot at (784, 426), under the statistics window's background, was refused by the statistics window and taken by the equipment, its slot 0 acting (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+- **seen**: a left press at (100, 100), outside the menu over a game's rectangle (380, 284, 264 × 200), went to the menu's left press and was taken, its release too (docs/re/evidence/window.md, "A press beside the menu over a game").
 
 ### Open
 
