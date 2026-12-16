@@ -851,8 +851,17 @@ function uiClass(object) {
   return known;
 }
 
-// A control's name, up to its first NUL within its 32 bytes.
+// The classes whose controls are never named: their makings go through `cUI_Control2`'s default making (0x731A60),
+// which writes nothing at +0x30, so that its 32 bytes hold what the heap held (#5335, docs/re/window.md, "The
+// interface's controls").
+const UNNAMED_CLASSES = new Set(['cUI_NetPortrait', 'cUI_DigitEdit']);
+
+// A control's name, up to its first NUL within its 32 bytes, or null for a control of a class never named.
 function controlName(control) {
+  const kind = uiClass(control);
+  if (kind !== null && UNNAMED_CLASSES.has(kind.name)) {
+    return null;
+  }
   const bytes = new Uint8Array(control.add(CONTROL.name).readByteArray(32));
   const end = bytes.indexOf(0);
   return String.fromCharCode(...bytes.slice(0, end < 0 ? 32 : end));
@@ -1136,17 +1145,20 @@ function uiTree() {
   for (let i = 0; i < n; i += 1) {
     top(begin.add(4 * i).readPointer());
   }
+  // The keyboard's focus by its control's name, or by its class where it has none (a digit edit's).
   const focus = manager.add(UI.focus).readPointer();
-  return { windows, focus: focus.isNull() || uiClass(focus) === null ? null : controlName(focus) };
+  const focusKind = focus.isNull() ? null : uiClass(focus);
+  return { windows, focus: focusKind === null ? null : controlName(focus) ?? focusKind.name };
 }
 
-// The path of names of the deepest control shown whose rectangle holds a point, the last window's first.
+// The path of names of the deepest control shown whose rectangle holds a point, the last window's first; a control
+// with no name stands in it by its class.
 function controlsAt(windows, x, y) {
   const inside = (node) => x >= node.rect[0] && y >= node.rect[1] && x < node.rect[0] + node.rect[2]
     && y < node.rect[1] + node.rect[3];
   let best = [];
   const walk = (node, path) => {
-    const here = [...path, node.name];
+    const here = [...path, node.name ?? node.class];
     if (inside(node) && here.length > best.length) {
       best = here;
     }

@@ -203,6 +203,18 @@ class Controls(unittest.TestCase):
         self.assertIsNone(find(self.WINDOWS, 'UI_WND_TASKBAR', 'first'))
         self.assertIsNone(find(self.WINDOWS, 'UI_CHARACTER', '+0x238'))
 
+    def test_a_control_with_no_name_matches_no_name_and_reads_as_none(self):
+        # The agent gives no name for a control of a class never named, the net portrait (#5335).
+        windows = [control(None, (0, 0, 0, 0), field=0xCC, children=[control(None, (5, 6, 7, 8), field=0x10)]),
+                   *self.WINDOWS]
+        find = host.find_control
+        self.assertEqual(find(windows, 'UI_CHARACTER', 'ui_btn_back')['rect'], [368, 698, 96, 37])
+        self.assertIsNone(find(windows, 'None', 'None'))
+        self.assertIsNone(find(windows, 'UI_WND_TASKBAR', '+0x10'))
+        self.assertEqual(host.control_line(windows[0]), '(no name) cUI_Button2 0,0 0x0 +0xcc')
+        with self.assertRaises(RuntimeError):
+            host.choice_control({'controls': [control(None, (0, 0, 1, 1))]}, 'none')
+
     def test_a_control_reads_as_a_line(self):
         back, granny = self.WINDOWS[2]['children']
         self.assertEqual(host.control_line(back), 'UI_BTN_BACK cUI_Button2 368,698 96x37 +0x39c')

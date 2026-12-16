@@ -175,7 +175,7 @@ def choice_control(choice, name):
     """The choice of the hero's own control (a panel's control or a pedestal) of that name or second name, as the
     agent reads it, or a RuntimeError (#4613)."""
     for control in choice.get('controls', []):
-        if name.lower() in (str(control['name']).lower(), str(control.get('alias')).lower()):
+        if name.lower() in ((control['name'] or '').lower(), (control.get('alias') or '').lower()):
             return control
     raise RuntimeError(f'the choice has no control {name} (ui lists them)')
 
@@ -231,11 +231,11 @@ def find_control(windows, window, control):
 
     def matches(node):
         field = node.get('field')
-        return (node['name'].lower() == wanted or (node.get('alias') or '').lower() == wanted
+        return ((node['name'] or '').lower() == wanted or (node.get('alias') or '').lower() == wanted
                 or (field is not None and wanted == f'+{field:#x}'))
 
     def search(node, within):
-        within = within or node['name'].lower() == window.lower()
+        within = within or (node['name'] or '').lower() == window.lower()
         if within and matches(node):
             found.append(node)
         for child in node['children']:
@@ -2014,7 +2014,7 @@ class Host:
         point = middle(found['rect'])
         self.agent.input({'click': list(point), 'button': options.button})
         alias = f" ({found['alias']})" if found.get('alias') else ''
-        return [f"pressed {options.window} {found['name']}{alias} at {point[0]},{point[1]}"]
+        return [f"pressed {options.window} {found['name'] or '(no name)'}{alias} at {point[0]},{point[1]}"]
 
     def quit_later(self):
         if not self.ended.wait(15):
