@@ -611,8 +611,9 @@ fn a_spell_holds_the_bit_0x10_until_its_act_and_an_art_by_its_own_runs() {
     assert!(!cast.holds_bit(2));
     let mut bite = Playing::stand_in(target);
     assert!(!bite.holds_bit(1030) && bite.holds_bit(1010));
+    // The bite holds it from its act, the backbreaker loses it at its let-go.
     bite.struck = 1;
-    assert!(bite.holds_bit(1030));
+    assert!(bite.holds_bit(1030) && !bite.holds_bit(1010));
 }
 
 #[test]

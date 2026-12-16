@@ -2815,12 +2815,6 @@ fn the_dwarfs_gun_rundum_shoots_its_target_then_the_gathered() {
 }
 
 #[test]
-fn the_jumps_and_the_seraphims_bolts_spare_their_maker() {
-    assert!([1003, 1010, 1017, 1018, 1019].into_iter().all(spares));
-    assert!(!spares(1015) && !spares(1032) && !spares(1085) && !spares(1020));
-}
-
-#[test]
 fn the_daemons_forms_are_his_own_alone() {
     assert!(forms(FORM) && forms(1097) && forms(1100));
     assert!(!forms(1095) && !forms(1096) && !forms(1101) && !forms(1015));
@@ -3009,25 +3003,25 @@ fn the_executors_that_turn_the_mount_from_the_saddle() {
 }
 
 #[test]
-fn a_walk_is_lost_while_the_makers_bit_holds() {
-    // The jumps from their first run to their landing, her change to the change.
+fn the_makers_bit_holds_by_the_art_and_its_acts() {
+    // The jumps from their first run to their landing.
     for jump in [1003, 1017] {
-        assert!(walk_lost(jump, 0) && walk_lost(jump, 1) && !walk_lost(jump, 2));
+        assert!(holds_bit(jump, 0) && holds_bit(jump, 1) && !holds_bit(jump, 2));
     }
-    for change in [1022, 1023] {
-        assert!(walk_lost(change, 0) && !walk_lost(change, 1));
+    // Her change to the change, the backbreaker to its let-go, the Daemon's 1094 to its point.
+    for art in [1022, 1023, 1010, 1094] {
+        assert!(holds_bit(art, 0) && !holds_bit(art, 1));
     }
     // To their end, whatever they made.
-    for art in [1010, 1018, 1019, 1091, 1094] {
-        assert!(walk_lost(art, 0) && walk_lost(art, 1));
+    for art in [1018, 1019, 1091] {
+        assert!(holds_bit(art, 0) && holds_bit(art, 1) && holds_bit(art, 2));
     }
-    // From their act.
-    for art in [1030, 1085] {
-        assert!(!walk_lost(art, 0) && walk_lost(art, 1));
-    }
-    // Any other art at any time: the Gladiator's throw, her claw jump, a `Rundum`.
-    for art in [1013, 1032, 1057] {
-        assert!(!walk_lost(art, 0) && !walk_lost(art, 1) && !walk_lost(art, 2));
+    // The bite from its act, the flamethrower from its flames to their end.
+    assert!(!holds_bit(1030, 0) && holds_bit(1030, 1) && holds_bit(1030, 2));
+    assert!(!holds_bit(1085, 0) && holds_bit(1085, 1) && !holds_bit(1085, 2));
+    // Any other art at any time, the Gladiator's throw, her claw jump and a `Rundum` among them.
+    for art in [1013, 1015, 1020, 1032, 1057] {
+        assert!(!holds_bit(art, 0) && !holds_bit(art, 1) && !holds_bit(art, 2));
     }
 }
 
