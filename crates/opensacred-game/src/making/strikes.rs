@@ -145,6 +145,7 @@ pub(super) fn smite(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         distance: whole_distance(at.translation(), centre),
                         reach: reach(mind),
                         hostile: mind.hostile() && health.current > 0,
+                        alive: health.current > 0,
                     },
                 ))
             })
@@ -195,6 +196,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         fires,
         sparks,
         places,
+        nearest,
         ..
     } = around;
     let Parts {
@@ -202,6 +204,7 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         making,
         holding,
         here,
+        ref mut transform,
         ref mut player,
         ref mut transitions,
         ref mut arts,
@@ -222,7 +225,9 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         if playing.points.is_empty() {
             playing.act();
         }
-        if finished {
+        if finished && playing.lost {
+            cut_art(commands, hero);
+        } else if finished {
             end(commands);
         }
         return;
@@ -258,36 +263,50 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         }
         return;
     }
-    // Its target, else the first hostile creature within the reach and 45.
-    let mut found: Vec<(Entity, Candidate)> = Vec::new();
-    let candidate = |index: usize, at: &GlobalTransform, mind: &Mind, health: &Health| Candidate {
-        id: u32::try_from(index).unwrap_or(u32::MAX),
+    // Its target gone from the world, its id naming no object, where a dying or dead body
+    // still names one (`arts::attacke_target_gone`).
+    if !places.contains(playing.target) {
+        match arts::attacke_target_gone(arts.kind) {
+            // At the next tick, its clip playing on, a running combo ending with it.
+            arts::TargetGone::Ends => {
+                playing.struck = playing.points.len();
+                playing.stance = Some(1);
+                playing.lost = true;
+                playing.act();
+            }
+            // At each hit point it turns to the order's point and strikes nothing.
+            arts::TargetGone::Points => {
+                let toward = (playing.point - here).with_y(0.0);
+                if toward.length() > f32::EPSILON {
+                    transform.rotation = hero::facing(toward);
+                }
+                if playing.struck == 0 {
+                    arts.start(making.art);
+                }
+                playing.struck += 1;
+                if playing.struck >= playing.points.len() {
+                    playing.act();
+                }
+            }
+            arts::TargetGone::PlaysOn if finished => end(commands),
+            arts::TargetGone::PlaysOn => {}
+        }
+        return;
+    }
+    let candidate = |(_, at, mind, health): (Entity, &GlobalTransform, &Mind, &Health)| Candidate {
+        id: 0,
         distance: whole_distance(at.translation(), here),
         reach: reach(mind),
         hostile: mind.hostile() && health.current > 0,
+        alive: health.current > 0,
     };
-    for (entity, at, mind, health) in creatures.iter() {
-        let index = found.len();
-        found.push((entity, candidate(index, at, mind, health)));
-    }
-    let current = found
+    let listed: Vec<(Entity, Candidate)> = nearest
+        .hostiles
         .iter()
-        .find(|(entity, _)| *entity == playing.target)
-        .map(|&(_, c)| c);
-    // A target gone from the world ends the Gladiator's and the Daemon's at the next
-    // tick, its clip playing on (`0x4FF827`, `0x5199E4`, #4264).
-    if current.is_none() && arts::attacke_ends_with_target_gone(arts.kind) {
-        playing.struck = playing.points.len();
-        playing.stance = Some(1);
-        playing.act();
-        return;
-    }
-    let others: Vec<Candidate> = found.iter().map(|&(_, c)| c).collect();
-    let Some(chosen) = attacke_target(current, &others)
-        .and_then(|id| usize::try_from(id).ok())
-        .and_then(|index| found.get(index))
-        .map(|&(entity, _)| entity)
-    else {
+        .filter_map(|&entity| Some((entity, candidate(creatures.get(entity).ok()?))))
+        .collect();
+    let found = creatures.get(playing.target).ok().map(candidate);
+    let Some(chosen) = attacke_next(playing.target, found, &listed) else {
         // With no target left for its next strike it plays the standing clip over
         // its own, which empties its queued stance, marks its act and ends at the
         // second tick, the Dwarf's at the next (docs/re/arts.md, "The art's later
@@ -302,6 +321,16 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
         playing.act();
         return;
     };
+    // The Dark Elf's turns him to a new target (`0x506CAF`).
+    if chosen != playing.target
+        && making.art == opensacred_rules::casts::DARK_ELFS_ATTACKE
+        && let Ok((_, at, ..)) = creatures.get(chosen)
+    {
+        let toward = (at.translation() - here).with_y(0.0);
+        if toward.length() > f32::EPSILON {
+            transform.rotation = hero::facing(toward);
+        }
+    }
     if playing.struck == 0 {
         arts.start(making.art);
     }
@@ -326,6 +355,46 @@ pub(super) fn attacke(around: &mut Around, parts: &mut Parts, act: &mut Act) {
     if playing.struck >= playing.points.len() {
         playing.act();
     }
+}
+
+/// The creature that an `Attacke` strikes at its next hit point (`arts::attacke_target`): its
+/// target `target` while it lives within the reach and 45 (`found`, none for a dying or dead
+/// body), else the first of the hero's list of hostiles `listed`, nearest first, alive and
+/// hostile within them; none ends the art. The candidates' ids are set here.
+pub(super) fn attacke_next(
+    target: Entity,
+    found: Option<Candidate>,
+    listed: &[(Entity, Candidate)],
+) -> Option<Entity> {
+    let id = |index: usize| u32::try_from(index).unwrap_or(u32::MAX);
+    let others: Vec<Candidate> = listed
+        .iter()
+        .enumerate()
+        .map(|(index, &(_, c))| Candidate { id: id(index), ..c })
+        .collect();
+    let current = match listed.iter().position(|&(entity, _)| entity == target) {
+        Some(index) => others.get(index).copied(),
+        None => found.map(|c| Candidate {
+            id: id(listed.len()),
+            ..c
+        }),
+    };
+    let dead = Candidate {
+        id: id(listed.len()),
+        distance: u32::MAX,
+        reach: 0,
+        hostile: false,
+        alive: false,
+    };
+    let current = current.unwrap_or(dead);
+    let chosen = attacke_target(Some(current), &others)?;
+    if chosen == current.id {
+        return Some(target);
+    }
+    usize::try_from(chosen)
+        .ok()
+        .and_then(|index| listed.get(index))
+        .map(|&(entity, _)| entity)
 }
 
 /// A `Hardhit`: one strike at its point.
@@ -533,6 +602,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                         distance: whole_distance(at.translation(), point),
                         reach: reach(mind),
                         hostile: mind.hostile() && health.current > 0,
+                        alive: health.current > 0,
                     },
                 )
             })

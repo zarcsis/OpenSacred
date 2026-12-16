@@ -28,6 +28,7 @@ fn an_art_acts_only_once_its_first_clip_has_blended_in() {
         figures: Vec::new(),
         acted: None,
         stance: None,
+        lost: false,
         blend: 0.2,
     };
     // Past its point at 0.1 s, but blending: it waits.
@@ -69,14 +70,16 @@ fn an_art_playing_plays_its_clip_again_after_a_load_its_hits_counted_on() {
         figures: Vec::new(),
         acted: Some(1),
         stance: Some(1),
+        lost: true,
         blend: 0.0,
     };
     let saved = playing.saved(&Moment::default()).unwrap();
     let text = crate::saves::text_of(&saved).unwrap();
     let back = Playing::again(ron::from_str(&text).unwrap(), &Moment::default()).unwrap();
     assert!(back.resume);
-    // Its clip plays again from its start: no act nor stance counted from before the save.
-    assert_eq!((back.acted, back.stance), (None, None));
+    // Its clip plays again from its start: no act, stance nor lost target counted from before
+    // the save.
+    assert_eq!((back.acted, back.stance, back.lost), (None, None, false));
     assert_eq!(
         (back.node, back.struck, back.regenerated),
         (playing.node, 1, true)
@@ -625,4 +628,54 @@ fn the_daemons_attacke_with_a_bow_is_the_attackes_shot() {
     }
     assert_eq!(bow_shot(1070, true, false), Some(arts::BOW_HARDHIT));
     assert_eq!(bow_shot(1069, true, false), Some(arts::BOW_RUNDUM));
+}
+
+#[test]
+fn an_attacke_takes_the_nearest_of_the_heros_list_once_its_target_dies_or_leaves() {
+    let [target, far, near, friend] = [1, 2, 3, 4].map(Entity::from_raw_u32).map(Option::unwrap);
+    let creature = |distance, hostile| Candidate {
+        id: 0,
+        distance,
+        reach: 130,
+        hostile,
+        alive: true,
+    };
+    // The hero's list, nearest first: a creature he may not strike, then two goblins.
+    let listed = [
+        (friend, creature(20, false)),
+        (near, creature(60, true)),
+        (far, creature(120, true)),
+    ];
+    // Its target alive within the reach and 45, whether listed or not, its hostility not asked.
+    let kept = creature(100, false);
+    assert_eq!(
+        strikes::attacke_next(target, Some(kept), &listed),
+        Some(target)
+    );
+    // Dead, a body, or beyond the reach and 45: the nearest of the list it may strike.
+    let dead = Candidate {
+        alive: false,
+        ..kept
+    };
+    assert_eq!(
+        strikes::attacke_next(target, Some(dead), &listed),
+        Some(near)
+    );
+    assert_eq!(strikes::attacke_next(target, None, &listed), Some(near));
+    let beyond = creature(176, true);
+    assert_eq!(
+        strikes::attacke_next(target, Some(beyond), &listed),
+        Some(near)
+    );
+    // A listed target beyond them is not taken again; none left ends the art.
+    let listed = [(near, beyond), (far, creature(120, true))];
+    assert_eq!(strikes::attacke_next(near, None, &listed), Some(far));
+    assert_eq!(strikes::attacke_next(near, None, &listed[..1]), None);
+}
+
+#[test]
+fn an_attacke_that_lost_its_target_gives_a_running_combo_no_next_step() {
+    let target = Entity::from_raw_u32(1).unwrap();
+    assert!(Playing::acted_at(target).next_step_due(1059, None));
+    assert!(!Playing::lost_at(target).next_step_due(1059, None));
 }

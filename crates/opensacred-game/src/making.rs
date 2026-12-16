@@ -140,6 +140,10 @@ pub struct Playing {
     /// The world's ticks since the stance queued after its clip started, by which it ends
     /// (`arts::ends_after_stance`); none before.
     stance: Option<u8>,
+    /// Whether it ends without the combos' runner, its target gone from the world
+    /// (`arts::TargetGone::Ends`): it gives a running combo no next step, and its end takes it
+    /// as a walk or an attack would ([`Cut`]), so that the combo ends.
+    lost: bool,
     /// How long its first clip blends in, in seconds, until which it does not act
     /// ([`Playing::blended`]); none once that has run, for a cast, which does not wait, and for
     /// a loaded save's art, whose clip plays again with no blend.
@@ -276,6 +280,7 @@ impl crate::doings::Saves for Playing {
             figures: Vec::new(),
             acted: None,
             stance: None,
+            lost: false,
             blend: 0.0,
         })
     }
@@ -307,6 +312,7 @@ impl Playing {
             figures: Vec::new(),
             acted: None,
             stance: None,
+            lost: false,
             blend: 0.0,
         }
     }
@@ -371,10 +377,25 @@ impl Playing {
         }
     }
 
+    /// An `Attacke` of no clip at `target` that found its target gone ([`Playing::lost`]), for the
+    /// other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn lost_at(target: Entity) -> Self {
+        Self {
+            stance: Some(1),
+            lost: true,
+            ..Self::acted_at(target)
+        }
+    }
+
     /// Whether a running combo's next step comes at this frame, its art `art`, its clip on
     /// `player` (`opensacred_rules::combos::next_step_due`): after its act (a cast's once it
     /// acted), where little of its clip is left or its stance plays; a clip gone has none left.
+    /// An `Attacke` that lost its target gives none ([`Playing::lost`]).
     pub(crate) fn next_step_due(&self, art: u16, player: Option<&AnimationPlayer>) -> bool {
+        if self.lost {
+            return false;
+        }
         let left = player
             .and_then(|player| self.done(player))
             .map_or(0.0, |done| (1.0 - done).max(0.0));

@@ -14,6 +14,10 @@ use opensacred_data::tables::{Arts as Tables, Balance, Spell, WeaponArt};
 use crate::fight::{Effect, curve};
 use crate::spawning::Dice;
 
+pub use attacke::{
+    TargetGone, attacke_end_blend, attacke_end_counted, attacke_target, attacke_target_gone,
+};
+
 /// The bit of an entry's flags that marks an art new to the spells page: the adder sets it on
 /// every art it adds (`0x580750`), a rune's and a new game's first alike, and a rune on every art
 /// it raises for good (`0x581F80`); the spells page's hide clears it on every art (`0x5809B0`).
@@ -1154,24 +1158,12 @@ pub struct Candidate {
     /// The reach of the striker and of it (`0x4DBC60`).
     pub reach: u32,
     /// Whether it lives and the striker may strike it (`0x549080`, `0x548F60`): [`attacke_target`]
-    /// asks it, [`smitten`] does not, a strike at a dead one dropped as it resolves.
+    /// asks it of the others than its target, [`smitten`] does not, a strike at a dead one
+    /// dropped as it resolves.
     pub hostile: bool,
-}
-
-/// The creature that an `Attacke` strikes at a hit point of its clip (`0x4FF0B0`, `0x5038F0`):
-/// its target while that lives within the reach and [`ATTACKE_BEYOND`], else the first of the
-/// world's creatures (`others`, in its list's order) other than it that is hostile within them,
-/// which becomes its target; none ends the art.
-pub fn attacke_target(target: Option<Candidate>, others: &[Candidate]) -> Option<u32> {
-    let within = |c: &Candidate| c.hostile && c.distance <= c.reach + ATTACKE_BEYOND;
-    if let Some(target) = target.filter(within) {
-        return Some(target.id);
-    }
-    let current = target.map(|t| t.id);
-    others
-        .iter()
-        .find(|c| Some(c.id) != current && within(c))
-        .map(|c| c.id)
+    /// Whether it lives (`0x549080`): [`attacke_target`] keeps its target so, its hostility not
+    /// asked.
+    pub alive: bool,
 }
 
 /// Whether the blade of a [`Style::Blades`], its point `distance` from a creature of the size
@@ -1673,37 +1665,6 @@ pub fn saddle_blend(slot: u16) -> f32 {
     } else {
         RIDER_BLEND
     }
-}
-
-/// The blend of the standing clip that an `Attacke` of a hero of the kind `kind` plays as it
-/// finds no target left for its next strike and ends: 0.5 in the Gladiator's, the Seraphim's, the
-/// Dark Elf's, the Dwarf's and the Daemon's executors (`0x4FF7EB`, `0x504051`, `0x506ED6`,
-/// `0x514C83`, `0x5199B6`), 0.15 in the Wood Elf's, the Vampiress's and the generic one
-/// (`0x50B33C`, `0x50EDBB`, `0x50D3EA`).
-pub fn attacke_end_blend(kind: u32) -> f32 {
-    if matches!(kind, 1 | 2 | 4 | 8 | 9) {
-        CLIP_BLEND
-    } else {
-        JUMP_BLEND
-    }
-}
-
-/// The ticks of the world already counted toward an `Attacke`'s end ([`ends_after_stance`]) as it
-/// finds no target left for its next strike and plays the standing clip over its own
-/// ([`attacke_end_blend`]), `kind` its hero's kind: the Dwarf's executor writes the sub-state 2
-/// at once, so that the art ends at the next tick (`0x514C83`, `0x515507`); the others' clip
-/// empties the queued stance, so that their next run ends it, at the second tick (`0x593320`;
-/// docs/re/arts.md, "Which arts end at their act").
-pub fn attacke_end_counted(kind: u32) -> u8 {
-    if kind == 8 { 1 } else { 0 }
-}
-
-/// Whether an `Attacke` whose target is gone from the world ends at the next tick, its clip
-/// playing on, rather than strike another hostile, `kind` its hero's kind: the Gladiator's and
-/// the Daemon's executors write the sub-state 2 as its id names no object (`0x4FF827`,
-/// `0x5199E4`; docs/re/arts.md, "Which arts end at their act").
-pub fn attacke_ends_with_target_gone(kind: u32) -> bool {
-    matches!(kind, 1 | 9)
 }
 
 /// The blend of the standing clip that the art `art` plays over its own at its act, ending at
@@ -4485,5 +4446,6 @@ impl Arts {
     }
 }
 
+mod attacke;
 #[cfg(test)]
 mod tests;

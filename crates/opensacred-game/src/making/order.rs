@@ -182,6 +182,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
             figures: Vec::new(),
             acted: None,
             stance: None,
+            lost: false,
             // A spell's cast acts at its share whatever its blend (`0x522480` and
             // `0x51D150` read no `+0x241`).
             blend: 0.0,
@@ -908,6 +909,7 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         figures,
         acted: None,
         stance: None,
+        lost: false,
         blend: blend.as_secs_f32(),
     });
     // The weapons' streaks of the arts that its executor streaks, for its clip (#3454).
