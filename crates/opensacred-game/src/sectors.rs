@@ -2,7 +2,8 @@
 //! tile sheets, stacks and mesh, liquid surfaces and sprite quads, `terrain`, `liquids` and
 //! `statics`) and spawned when ready; those far away go. A hero that arrives somewhere (the
 //! game's start, a teleport, a command, its rise) finds the sectors in view about it whole: its
-//! frame waits for them (#1650). An effect that acts and follows nothing ends as its sector leaves
+//! frame waits for them (#1650); under the fixed step it waits for the whole 3 × 3, so that what
+//! enters the world does not depend on the window ([`Streamer::at_once`]). An effect that acts and follows nothing ends as its sector leaves
 //! the 3 × 3 about the hero ([`EndsIdle`], [`end_idle`]), and a creature there stands off the
 //! timer until it comes back ([`OffTimer`], [`off_timer`]). The cells of the sectors that a
 //! walking creature's way reaches are read where they are not yet ([`walkers_cells`]), and those
@@ -326,16 +327,30 @@ impl Streamer {
         }
     }
 
-    /// Builds every sector that `view` about world point `hero` shows ([`in_view`]) that is neither
-    /// in place nor ready, all at once, and waits for them, those building already among them;
-    /// answers how many it waited for. The original's view takes the 3 × 3 about its centre
+    /// The sectors of the 3 × 3 about world point `p` that come in within the frame: those that
+    /// `view` shows ([`in_view`]); under the fixed step (`fixed`) all of them, whatever the view,
+    /// so that one script with one seed brings the same sectors into the world in the same frames
+    /// at any window size.
+    fn at_once(&self, p: Vec3, view: View, fixed: bool) -> Vec<(u32, u32)> {
+        if fixed {
+            around(sector_of(p), LOAD_RADIUS).collect()
+        } else {
+            in_view(p, view, |at| self.reach(at)).collect()
+        }
+    }
+
+    /// Builds every sector of `at_once` ([`Streamer::at_once`]) that is neither in place nor
+    /// ready, all at once, and waits for them, those building already among them; answers how
+    /// many it waited for. The original's view takes the 3 × 3 about its centre
     /// whenever the centre changes (`0x62A5C0`) through its sector cache (`0x634340`), which reads
     /// a sector not in memory on the spot (`0x637790`), so that its frame waits for them; here a
     /// sector's tile sheets and sprites' pages are textures to upload, and those out of view
     /// follow in the background. Those not building yet are built at once over the pool of the
     /// frame's wait ([`parallel`]).
-    fn complete(&mut self, hero: Vec3, view: View) -> usize {
-        let wanted: Vec<_> = in_view(hero, view, |at| self.reach(at))
+    fn complete(&mut self, at_once: &[(u32, u32)]) -> usize {
+        let wanted: Vec<_> = at_once
+            .iter()
+            .copied()
             .filter(|&at| !self.holds(at) && !self.ready.iter().any(|(ready, _)| *ready == at))
             .collect();
         let new: Vec<_> = wanted
@@ -537,7 +552,8 @@ fn in_view(
 
 /// Spawns the sectors that are ready, starts building those that come near the hero, and
 /// despawns those far from it with what stands in them ([`Streamer::going`]); the sectors in view
-/// of a hero that arrives somewhere, or of one near a sector not in yet, come in within the frame.
+/// of a hero that arrives somewhere, or of one near a sector not in yet, come in within the frame,
+/// in the order of their places, and under the fixed step the whole 3 × 3 ([`Streamer::at_once`]).
 #[expect(
     clippy::too_many_arguments,
     reason = "a Bevy system takes its resources one by one"
@@ -607,29 +623,29 @@ pub fn stream(
     streamer.ready.retain(|(at, _)| near.contains(at));
     // A hero that arrives somewhere sees its place whole in its frame, as the original's (#1650),
     // and a walk never shows a sector missing.
-    let whole =
-        arriving || in_view(point, view, |at| streamer.reach(at)).any(|at| !streamer.holds(at));
+    let at_once = streamer.at_once(point, view, fixed.is_some());
+    let whole = arriving || at_once.iter().any(|&at| !streamer.holds(at));
     if whole {
         let started = Instant::now();
-        let waited = streamer.complete(point, view);
+        let waited = streamer.complete(&at_once);
         if waited > 0 {
             info!(
-                "sectors: {waited} in view about {},{} built at once in {} ms",
+                "sectors: {waited} about {},{} built at once in {} ms",
                 here.0,
                 here.1,
                 started.elapsed().as_millis()
             );
         }
     }
-    // Those in view at once. The rest come out of view one at a time, in the order they were
-    // built: the first sends its textures ahead of it over the frames, and comes in the frame
-    // after its last (#1651).
+    // Those of the frame at once, in the order of their places. The rest come out of view one at
+    // a time, in the order they were built: the first sends its textures ahead of it over the
+    // frames, and comes in the frame after its last (#1651).
     let mut spawning = Vec::new();
     if whole {
-        let view: HashSet<(u32, u32)> = in_view(point, view, |at| streamer.reach(at)).collect();
-        let (now, later) = std::mem::take(&mut streamer.ready)
+        let (mut now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut streamer.ready)
             .into_iter()
-            .partition(|(at, _)| view.contains(at));
+            .partition(|(at, _)| at_once.contains(at));
+        now.sort_unstable_by_key(|&(at, _)| at);
         spawning = now;
         streamer.ready = later;
     }
@@ -1326,16 +1342,45 @@ mod tests {
         // One building in the background already, from an earlier frame.
         streamer.start((46, 51));
         // The grid of the test has no sectors and its index no reach: each takes the most.
-        let wanted = in_view(corner, close, |at| streamer.reach(at)).count();
-        assert_eq!(streamer.complete(corner, close), wanted);
+        let shown = streamer.at_once(corner, close, false);
+        assert_eq!(
+            shown.len(),
+            in_view(corner, close, |at| streamer.reach(at)).count()
+        );
+        assert_eq!(streamer.complete(&shown), shown.len());
         // Each is known to be missing as the frame goes on, the rest of the 3 × 3 not yet asked
         // for.
         assert!(streamer.building.is_empty());
-        assert_eq!(streamer.missing.len(), wanted);
-        assert_eq!(streamer.complete(corner, close), 0);
+        assert_eq!(streamer.missing.len(), shown.len());
+        assert_eq!(streamer.complete(&shown), 0);
         // At the grid's corner, those that the grid has: its own and the two beside it on
         // screen, which the most reach takes in.
-        assert_eq!(streamer.complete(at(0.1, 0.1), close), 3);
+        let grid_corner = streamer.at_once(at(0.1, 0.1), close, false);
+        assert_eq!(streamer.complete(&grid_corner), 3);
+    }
+
+    #[test]
+    fn under_the_fixed_step_the_whole_3_by_3_comes_in_at_once_whatever_the_view() {
+        let at = |x: f32, y: f32| iso::ground(x * SIDE as f32, y * SIDE as f32);
+        let streamer = Streamer::empty(shared());
+        let middle = at(45.5, 52.5);
+        let whole: Vec<_> = around((45, 52), LOAD_RADIUS).collect();
+        assert_eq!(whole.len(), 9);
+        for view in [
+            View::of(1.0, 4.0 / 3.0),
+            View::of(1.0, 16.0 / 9.0),
+            View::widest(),
+        ] {
+            assert_eq!(streamer.at_once(middle, view, true), whole);
+        }
+        // Without it, the view decides: in the middle of a sector at zoom 1 the grid's sectors,
+        // each taking the most reach, are fewer than the 3 × 3.
+        let shown = streamer.at_once(middle, View::of(1.0, 16.0 / 9.0), false);
+        assert!(shown.len() < whole.len());
+        assert_eq!(
+            shown,
+            in_view(middle, View::of(1.0, 16.0 / 9.0), |at| streamer.reach(at)).collect::<Vec<_>>()
+        );
     }
 
     #[test]
