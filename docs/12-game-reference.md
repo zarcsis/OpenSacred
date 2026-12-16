@@ -44,7 +44,7 @@ What no registry holds, why and how the parts fit, is in `docs/10-game-tools.md`
 | `--hidden` | Keep the window hidden, a window as with --windowed, for a run driven from afar: it is on no screen, taskbar or Alt-Tab, draws on and takes its screenshots, and takes the size --width and --height ask, larger than the monitor too |
 | `--mute` | No sound for this run, whatever the settings say: the effects, the speech, the music, the ambient loops and the movies all silent from the start, for a game driven in the background (a recording's sound track silent too) |
 | `--seed SEED` | The seed of the run's rolls, which the log tells of every run, to play one again; the clock's by default, as the original seeds its rolls with the time |
-| `--fixed-step MS` | Advance the game's time by MS milliseconds every frame, whatever the wall clock, and stand it while what loads is not in, so that one script with one --seed renders the same frames; the script, the screenshots and the recordings run on the frames that advance it |
+| `--fixed-step MS` | Advance the game's time by MS milliseconds every frame, whatever the wall clock, and stand it while what loads is not in, so that one script with one --seed renders the same frames at any window size, the sectors about the hero coming in at once whatever the window shows; the script, the screenshots and the recordings run on the frames that advance it |
 
 ## 2. The commands
 

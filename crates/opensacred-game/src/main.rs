@@ -412,8 +412,9 @@ struct Cli {
     #[arg(long)]
     seed: Option<u64>,
     /// Advance the game's time by MS milliseconds every frame, whatever the wall clock, and stand it
-    /// while what loads is not in, so that one script with one --seed renders the same frames; the
-    /// script, the screenshots and the recordings run on the frames that advance it
+    /// while what loads is not in, so that one script with one --seed renders the same frames at
+    /// any window size, the sectors about the hero coming in at once whatever the window shows;
+    /// the script, the screenshots and the recordings run on the frames that advance it
     #[arg(long, value_name = "MS", value_parser = clap::value_parser!(u16).range(1..=250))]
     fixed_step: Option<u16>,
 }
