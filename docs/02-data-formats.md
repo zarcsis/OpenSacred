@@ -987,7 +987,11 @@ Auxiliary files, **confirmed 2026-10-17** on the client's loader (`0x46FBxx`–`
   Implemented: `opensacred_formats::netscript::Vectoren`.
   The earlier reading (`"QI"` + 18,768 records) took the first count's bytes for a signature.
 * `DefPos.bin` is a **cache** the client writes: on load it reads the first u32 and takes the file only if it is `0x4D2` (`0x46FC5C`); otherwise it rebuilds the tables from the scripts and writes `{u32 0x4D2; u32 n; n × 100 B position; u32 m; m × 80 B dialog entry; u32 k; k × 76 B}`.
+  The 76-byte entries are the `TriggerPatch`es' cells, three i32 and the trigger's name of 64 bytes; a file of `0x4D2` whose `k` is below 10 goes to the rebuild too, after its first two tables were read in (`0x46FF20`).
+  The rebuild reads `StartCode.bin` and then `FunkCode.bin` through, record by record whatever their flow, keeping the types 23, 40 and 50 alone (`0x45F220`); a file that does not open is neither rebuilt nor written (`0x46FC3E`), and the tables then fill only as the records run (docs/re/netscript.md, "The tree's load and its tables").
   The shipped files have no `0x4D2` and no third table (`{u32 n; n × {u32 0; char name[64]; i32 x; i32 y; i32 −1; i32 −1; 16 × 0xCC}; u32 m; m × 80 B}`, the names padded with the stack fill 0xCC), so the 2.28 client never reads them and rebuilds them; their dialog tables hold 1 + 618k entries (k = 1…8) in the Underworld trees, which have 618 type-40 records each: the table grew by one copy per rebuild on the developers' machines (hypothesis).
+  Once rebuilt, a tree's file is the 2.28 client's cache: the Dwarf's, rewritten by a run of the original, holds `0x4D2`, 1,908 places, 1,020 dialogues' entries (the start's 1,019 type-40 records, the first twice) and 4,306 cells (**confirmed** on that file).
+  The loader takes such a file (**seen**: docs/re/evidence/netscript.md, "The Dwarf's captain given his dialogue before its entry").
   The converter skips them, and the manifest leaves them out (§13).
 
 Other auxiliary files: `QuestCode.bin`: 1–3 records of starting flags (the Sacred campaign and the MP trees), empty in the 9 Underworld trees (`bin/Addon/NetScriptCamp`, `bin/Addon/TYPE_NPC_*`); `QuestPoolCode.bin` is empty in all 20 directories.

@@ -469,14 +469,16 @@ pub struct Dialogue {
     pub creature: Option<u32>,
 }
 
-/// The dialogues' table that the start script's records of type 40 fill, in their order, its
-/// first entry added twice (`0x476A05`), so that the `n`-th dialogue from 1 stands at the index
-/// `n` (seen: the captain's `auftrag22` at 958).
+/// The dialogues' table that the tree's records of type 40 fill, in their order, its first entry
+/// added twice with the first copy's name cleared (`0x476A05`; docs/re/netscript.md, "The tree's
+/// load and its tables"), so that the `n`-th dialogue from 1 stands at the index `n` (seen: the
+/// captain's `auftrag22` at 958) and no name finds the index 0.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Dialogues(Vec<Dialogue>);
 
 impl Dialogues {
-    /// Adds the dialogue `name` of the number `number` at the table's end, the first one twice.
+    /// Adds the dialogue `name` of the number `number` at the table's end, the first one twice,
+    /// its first copy's name cleared.
     pub fn add(&mut self, name: &str, number: i32) {
         let entry = Dialogue {
             name: name.to_owned(),
@@ -484,7 +486,10 @@ impl Dialogues {
             creature: None,
         };
         if self.0.is_empty() {
-            self.0.push(entry.clone());
+            self.0.push(Dialogue {
+                name: String::new(),
+                ..entry.clone()
+            });
         }
         self.0.push(entry);
     }
@@ -502,8 +507,8 @@ impl Dialogues {
     }
 
     /// The dialogue a creature takes for an entry found at `index` (`SetNPCState`'s `0x09` and
-    /// `0x0A`): an index above 0, which takes the creature, `creature`; the index 0, as the first
-    /// name finds, or none found takes its dialogue away.
+    /// `0x0A`): an index above 0, which takes the creature, `creature`; the index 0, as only the
+    /// cleared name finds, or none found takes its dialogue away.
     pub fn stamp(&mut self, index: Option<usize>, creature: u32) -> Option<usize> {
         let index = index.filter(|&index| index > 0)?;
         let entry = self.0.get_mut(index)?;

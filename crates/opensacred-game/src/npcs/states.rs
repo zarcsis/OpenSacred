@@ -354,14 +354,17 @@ pub(super) fn hire_of(
     }
 }
 
-/// The dialogues' table of `records` by name, as their entries of type 40 fill it, the first
-/// twice (`0x476A05`), and each entry's icon, its body's second value (`+0x48`, #1039).
+/// The dialogues' table of `records` by name, as the tree's load fills it before any record
+/// runs (`0x46F9B0`; docs/re/netscript.md, "The tree's load and its tables"): their entries of
+/// type 40 in their order, the first twice with the first copy's name cleared, so that the n-th
+/// entry is the index n and no name finds the index 0; and each entry's icon, its body's second
+/// value (`+0x48`, #1039).
 pub(super) fn dialogue_table(records: &[&Record]) -> (Vec<String>, Vec<i32>) {
     let mut table = (Vec::new(), Vec::new());
     for record in records {
         if let Body::Dialog { name, values } = &record.body {
             if table.0.is_empty() {
-                table.0.push(name.clone());
+                table.0.push(String::new());
                 table.1.push(values[1]);
             }
             table.0.push(name.clone());
@@ -1038,30 +1041,22 @@ pub(super) fn death_functions(ops: &[opensacred_data::netscript::Operand]) -> De
 /// Gives the creatures that `records`' `SetNPCState`s name what those change of them
 /// ([`State`]; #541, #578): each placement of a `CreateNPC` before the `SetNPCState` that names
 /// it, `made` the placement of each record; the stables' horses their levels, after their
-/// `CreateNPC`s' rule, and the start's captain of 52,39 its dialogue. The dialogues' table fills
-/// as the records' entries of type 40 run, the first entry twice (`0x476A05`), so that a
-/// dialogue's index is its entry's place from 1 and the index 0 gives none. It returns the items
-/// that the records' `EquipNPC`s put on those placements, by their indices, in their order
-/// (`0x481D80`, #2752), which [`Makers::equip`] puts on them.
+/// `CreateNPC`s' rule. Their dialogues are looked up in `dialogues`, the table that the tree's
+/// load filled before any record ran ([`dialogue_table`]), so that one named before its entry
+/// of type 40 is found as one named after it (#5478). It returns the items that the records'
+/// `EquipNPC`s put on those placements, by their indices, in their order (`0x481D80`, #2752),
+/// which [`Makers::equip`] puts on them.
 pub(super) fn set_states(
     records: &[&Record],
     made: &HashMap<*const Record, usize>,
     placements: &mut [Placement],
+    dialogues: &[String],
 ) -> Vec<(usize, Vec<u32>)> {
     let mut named: HashMap<String, Vec<usize>> = HashMap::new();
-    let mut dialogues: Vec<String> = Vec::new();
     let mut equips = Vec::new();
     for record in records {
-        let ops = match &record.body {
-            Body::Dialog { name, .. } => {
-                dialogues.push(name.clone());
-                if dialogues.len() == 1 {
-                    dialogues.push(name.clone());
-                }
-                continue;
-            }
-            Body::Operands(ops) => ops,
-            Body::Block(_) => continue,
+        let Body::Operands(ops) = &record.body else {
+            continue;
         };
         match record.kind {
             CREATE_NPC => {
@@ -1074,7 +1069,7 @@ pub(super) fn set_states(
                 let Some(indices) = name_of(ops).and_then(|name| named.get(&name)) else {
                     continue;
                 };
-                let state = State::of(ops, &dialogues);
+                let state = State::of(ops, dialogues);
                 for &index in indices {
                     if let Some(placement) = placements.get_mut(index) {
                         state.apply(placement);
@@ -1381,7 +1376,7 @@ mod tests {
         placements[0].trades = quests::MERCHANT;
         placements[1].trades = quests::SMITH;
         assert_eq!(
-            set_states(&records, &made, &mut placements),
+            set_states(&records, &made, &mut placements, &[]),
             [(1, vec![1877])]
         );
         // Made by earlier records and in the world, likewise.

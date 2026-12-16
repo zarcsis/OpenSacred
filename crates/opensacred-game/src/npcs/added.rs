@@ -110,7 +110,7 @@ impl Npcs {
                 self.pending.push(index);
             }
         }
-        let equips = set_states(&records, &made, &mut self.placements);
+        let equips = set_states(&records, &made, &mut self.placements, &self.dialogues);
         self.makers
             .equip(equips, &mut self.placements, &mut self.slots)?;
         let equipped = self.equip_made(&records, &made)?;

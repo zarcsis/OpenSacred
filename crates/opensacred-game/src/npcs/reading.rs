@@ -189,6 +189,8 @@ impl Npcs {
             shadowless: shadowless.clone(),
         };
         let records = start_records(tree);
+        // The dialogues' table as the tree's load fills it, before any record runs (#5478).
+        let (dialogues, mut icons) = dialogue_table(&records);
         // The records of the sectors' and the regions' functions, which the start does not run,
         // and those of the sectors' `Enter` functions, whose creatures step otherwise.
         let in_sectors: HashSet<*const Record> = tree
@@ -246,7 +248,7 @@ impl Npcs {
                 made.insert(std::ptr::from_ref(*record), placements.len() - 1);
             }
         }
-        let equips = set_states(&records, &made, &mut placements);
+        let equips = set_states(&records, &made, &mut placements, &dialogues);
         makers.equip(equips, &mut placements, &mut model_slots)?;
         // The start's objects outside the 3 × 3 about its `StartPosition`, the sectors that no
         // `Enter` has marked yet (`+0x30` bit `0x800`): its effects of the types off the
@@ -397,7 +399,6 @@ impl Npcs {
                 _ => None,
             })
             .collect();
-        let (dialogues, mut icons) = dialogue_table(&records);
         reicon(&dialogues, &mut icons, set_icons(records.iter().copied()));
         let mut closed: HashMap<(u32, u32), Vec<(String, Spot)>> = HashMap::new();
         let mut triggers: HashMap<String, Vec<Spot>> = HashMap::new();
