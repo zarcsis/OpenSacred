@@ -447,7 +447,8 @@ pub(super) fn order(around: &mut Around, parts: &mut Parts) {
         return;
     }
     // The Seraphim's 1013, 1020 and 1054 with a bow or a crossbow in hand end at once,
-    // without their clips and their regeneration, their streaks laid on the clip in play.
+    // without their clips and their regeneration, their streaks laid on the clip in play
+    // (docs/decisions/arts.md, "A refused art ends at once").
     if holding.is_some_and(|holding| {
         arts::refused_with_bow(
             arts.kind,

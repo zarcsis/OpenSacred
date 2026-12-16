@@ -1388,3 +1388,10 @@ The claims it bears: docs/re/fight.md, "The shots' chain", "The archers"; docs/r
 - At the arts 1 and 0 a green halo stood about the Seraphim's figure, rising over her head, in the frames 0.38 and 0.42 s after the glow's making, and at the art 1 it was gone in the frame at 0.77 s; at the arts 500 and 2 no green showed, the blue butterflies of the art 500 circling her head.
 
 The claims it bears: docs/re/fight.md, "A strike's resolution"; docs/re/effects.md, "The generic system's flashes".
+
+## The long bow's hand under the driver's wear
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-mage`; the driver's `wear 1733`, the slots read.
+The long bow went into the slot 12, the left hand (docs/re/equipment.md), so that in "The Wood Elf's attack speed below 100" the long bow put on by the same command was in her left hand's slot 12, and the item 3809 in her right.
+
+The claims it bears: docs/re/fight.md, "An NPC's attack, defence and damage".

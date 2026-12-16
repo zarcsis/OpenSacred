@@ -553,6 +553,8 @@ Each caller of `0x413610` passes the slot of the clip whose speed it sets (`+0x6
 - with the button held, twice, the shot went on 77 times at the rates 1.15 to 1.725 (the chain from 1.0 to 1.5), each time with the factor 1.4, and the clip's length after each the 4.70 s over the new speed; in the second hold, at the chain 1.5 but for its first two shots (the speed 3.01875, 1.5569 s; the two, the hold's first shot and its first going on, at the chain 1.4 that the first hold had left, docs/re/fight.md, "The shots' chain"), 74 arrows left in 96 s, 1.18 to 1.52 s apart, 1.30 s the median, 0.76 a second, where without the factor (2.15625, 2.1797 s) the same shot's going on gives about 1.85 s, 0.54 a second (docs/re/fight.md, "The archers");
 - with a heavy crossbow 1731 in his right hand the shot asked the slot 139, whose `MAGE_ATTACK_ARMBRUST_A` holds 0.6: `0x413610` read 0.6 and gave the speed 1.875, `1.25 · 1.5` with no factor, the clip 2.976 s long, its 5.58 s at that speed, and the arrows left 2.53 to 2.63 s apart.
 
+**Seen**: with the long bow 1733 in his right hand's slot 13 and the kite shield 1200 in his left's slot 12, the Mage's shot asked the slot 114 at the rate 1.15, his attack speed 115, the class 7's (docs/re/evidence/movement.md, "The Mage's long bow and kite shield by their slots").
+
 ## The hero's orders and its stop
 
 Read 2026-10-23 (#640).

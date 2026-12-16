@@ -706,7 +706,9 @@ The event 9 takes sub-commands up to `0x15` by one switch (`0x15` sets `+0x84`, 
 - **A rune's drop** (`0x559BF0`, the drop's call, docs/re/items.md): when the roll makes a rune of the 123 at `0x9565A0` and the dying creature is not 516, 592 or 593, `DROPRUNE` (7028) plays at the dying creature, rate factor 0.5.
 - **The level-up** (`addExperience`, `0x57E160`, at `0x57EE84`): (9, `0x10`): `LEVELUP01` (7002) in the middle, 0.5.
 - **A potion** (`0x5CAA60`, a `cItem` virtual): `DRINK_POTION01`, `02` or `03` (7003, 7001, 7008) by `rand() % 3` in the middle, then `0x5D8000`, the item used up, `UI_INV_USEITEM01` (7006).
-- **A rune read** (`cItemUpgrade`, `0x5CD100`, at `0x5CD47F`): (7, 2) `UPGRADE_MOVE01` (7010), only where the reader may use the rune (`0x54ABE0`) but its art is no weapon art and either no spell's record holds it or the record's classes (`+0x8C`, `0x4D24C0` by the reader's type) lack the reader's: the log's `cItemUpgrade::receive_event() creature %s can't learn %s`, and the rune kept; a rune taught plays none of its own (read 2026-11-02, #1672); (7, 1) `UPGRADE_SPELL01` (7011) and (7, 3) `UPGRADE_FAILED01` (7009) are posted by no constant call found.
+- **A rune read** (`cItemUpgrade`, `0x5CD100`, at `0x5CD47F`): (7, 2) `UPGRADE_MOVE01` (7010), with the log's `cItemUpgrade::receive_event() creature %s can't learn %s`, the rune kept.
+  It plays only where the reader may use the rune (`0x54ABE0`) but neither the weapon arts' record of its art holds the reader's class (`+0x70`, `0x4D1B20`) nor the spells' (`+0x8C`, `0x4D24C0`), each by the reader's type, or neither table holds the art.
+  A rune taught plays none of its own; (7, 1) `UPGRADE_SPELL01` (7011) and (7, 3) `UPGRADE_FAILED01` (7009) are posted by no constant call found.
 
 #### Spells and arts
 
@@ -743,7 +745,7 @@ The Vampiress's form posts (9, `0x49`, 1 or 0), which sets `+0xAF48`, under whic
 **The battle cry** (read 2026-11-28 for #3938, **confirmed** by code, and **seen** where marked):
 
 - The order of a combat art (`KiSpMove`, `0x4FD0F0`) posts the art's event (5, 1) as the art starts, with the maker's side (`+0x1F0`), the class of what its hands hold (`0x546F80`), the art's id, a value of its attack speed (`0x584FE0`) and an id, from one of three places:
-  - at the order (its state `+0xFE` 0, `0x4FE630`), where the art needs no distance (its record's 0, the leaps 1003, 1017 and 1032, and some arts with Ctrl held) or the maker stands within 10 of the art's distance from its target (120 in the saddle) on the target's level: the id is the maker's (`+0xC`);
+  - at the order (its state `+0xFE` 0, `0x4FE630`), where the art needs no distance (its record's 0, or one taken as 0: docs/re/arts.md, "The order's distance"; Ctrl changing no distance) or the maker stands within 10 of the art's distance from its target (120 in the saddle) on the target's level: the id is the maker's (`+0xC`);
   - after the maker walked to that distance, or stepped back to it about a target too near it (the state 1, `0x4FD87A` and `0x4FDE34`): the id is 0 (the function's `EBX`, which is 0 throughout it).
 - The handler's case (`0x6828E0`):
   1. `rand() % 10` names the line (`0x6828E5`);

@@ -702,14 +702,16 @@ pub fn kept_boon(record: &WeaponArt, level: Option<u32>) -> f32 {
 /// wearer an effect 30, a poison, but a cure (`0x582DA6` in `0x582D50`; docs/re/sets.md §5;
 /// [`Stats::refuses_poison`]).
 pub const NO_POISON: u32 = 0x10;
-/// The stats' flag `+0x4F0` bit `0x1000` (set 55 at 8), by which its wearer refuses a knock-back
-/// in two cases of three (`0x55D260`'s query `0x50`; docs/re/sets.md §5, #3437).
+/// The stats' flag `+0x148` (the creature's `+0x4F0`) bit `0x1000` (set 55 at 8), by which its
+/// wearer refuses a knock-back in two cases of three (`0x55D260`'s query `0x50`;
+/// docs/re/sets.md §5, #3437).
 pub const STEADY: u32 = 0x1000;
 /// The stats' flag `+0x148` bit `0x400000` (set 42 at 6), by which the Vampiress's night form
 /// 1022 lasts [`night_times`] as long (`0x5128D6`; [`Stats::night_form_times`], #3136).
 pub const LONGER_NIGHT: u32 = 0x40_0000;
-/// The stats' flag `+0x4F0` bit `0x8000` (set 59 at 6, `UI_SET_FLIEGEN`), by which the Daemon's
-/// 1094 lasts [`flight_times`] as long (`0x519A5E`; [`Stats::flight_times`], #3136).
+/// The stats' flag `+0x148` (the creature's `+0x4F0`) bit `0x8000` (set 59 at 6,
+/// `UI_SET_FLIEGEN`), by which the Daemon's 1094 lasts [`flight_times`] as long (`0x519A5E`;
+/// [`Stats::flight_times`], #3136).
 pub const LONGER_FLIGHT: u32 = 0x8000;
 
 /// How many times as long set 42 makes the Vampiress's night form last on the difficulty's
@@ -796,9 +798,9 @@ pub fn kept_form_mark(effect: &Effect) -> bool {
     effect.art == u32::from(KEPT_FORM) && effect.level == KEPT_FORM_MARK
 }
 
-/// The stats' flag `+0x4F0` bit `0x800` (set 52 at 6), by which a creature's hold ordered at its
-/// wearer, the stone or the plant cage, is turned one cast in three (`0x55D260`'s query `0x4F`,
-/// [`crate::casts::turned_hold`], #3437).
+/// The stats' flag `+0x148` (the creature's `+0x4F0`) bit `0x800` (set 52 at 6), by which a
+/// creature's hold ordered at its wearer, the stone or the plant cage, is turned one cast in three
+/// (`0x55D260`'s query `0x4F`, [`crate::casts::turned_hold`], #3437).
 pub const UNCAGED: u32 = 0x800;
 
 /// The magic defence's terms while the flag [`WARDS`] holds, each `c·D` where its set reaches

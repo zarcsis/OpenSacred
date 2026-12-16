@@ -228,6 +228,8 @@ pub(crate) fn aim(
             // pick of himself dropped (`0x51D840`, `0x61762A`; seen for the traps, the guns and
             // the spells, #4046).
             (Some(0), _, None) => (hero, ground, Some(ground)),
+            // Not followed (#5441): Ctrl held makes a leap, a special arrow or a class's bow art
+            // with a bow in hand at the ground's point, its launch test skipped (`0x4FD462`).
             _ => continue,
         };
         let riding = crate::riding::riding_with(seat, holding);

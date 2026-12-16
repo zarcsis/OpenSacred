@@ -695,6 +695,8 @@ fn approach(
                 });
             }
             Speech::Master => {
+                // Not followed (#5431): the talk readies every spell and weapon art of the hero,
+                // 1000 s taken off the regeneration each has still to run (`0x52A83F`).
                 commands.queue(move |world: &mut World| {
                     crate::master::open(world, creature);
                     end(world, hero, creature);

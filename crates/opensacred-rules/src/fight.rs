@@ -4187,8 +4187,8 @@ pub fn pace(id: u32) -> f32 {
 
 /// An effect on a creature (docs/re/arts.md, "The effects"): an entry of its stats' list from
 /// `+0x11A` to `+0x11E`, 32 bytes, that `0x582D50` adds: the effect's id (`+0x00`), a whole value
-/// (`+0x04`), a value as a float (`+0x14`), the art that keys it (`+0x1C`), and the level its
-/// adder's eighth argument puts first in the entry's list at `+0x08` (the arrowproof's, which
+/// (`+0x04`), a value as a float (`+0x14`), the art that keys it (`+0x1C`), and the level the
+/// adder's word puts first in the entry's list at `+0x08` (the arrowproof's, which
 /// the deflection reads, `0x561090`; 0 for none).
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Effect {
@@ -4302,7 +4302,7 @@ pub mod effects {
     pub const FIRE: u32 = 59;
     /// A part of one kind's damage turned into another's, the first of them alone (`0x5796A0` at
     /// `0x57CA45`, after the loop): the kinds the low nibble of its level and that of its second
-    /// byte (`0x582D50`'s eighth argument), the part `1 − value^whole`, its value held from 0 to 1
+    /// byte (the adder's word), the part `1 − value^whole`, its value held from 0 to 1
     /// as it is added (`0x582D50`); the Daemon's forms' auras (docs/re/arts.md, "The Daemon's").
     pub const TURNS: u32 = 53;
     /// The butterflies' effect (`+0x2B8` bit `0x20`), which a `SetNPCState`'s `0x8C`, the potions

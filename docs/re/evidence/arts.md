@@ -1463,3 +1463,120 @@ The claims it bears: docs/re/arts.md, "The Seraphim's".
 - the Gladiator's executor does not refuse a bow, as the Seraphim's does (docs/re/arts.md, "The Seraphim's"): the short bow 1732 alone in his left hand passed the first run, played the slot 147 and was thrown.
 
 The claims it bears: docs/re/arts.md, "The Gladiator's".
+
+## The new game's marks cleared by the spells page's hide
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): a new game of the Seraphim, traces of the adder `0x580750`, of the marks' clear `0x5809B0` and of the spells page's show and hide `0x6C1E60` with its argument.
+At the frame 464 the adder added 1071; at the frame 465 the page's hide (`0x6C1E60` of 0) ran and called `0x5809B0`, before the game's first view, so that 1071 stood unmarked.
+`arts learn 1072` marked 1072; opening the inventory called the page's show (1), the spells' tab's selection called it again, and the items' tab's selection called its hide (0), which cleared the mark through `0x5809B0`.
+
+The claims it bears: docs/re/arts.md, "A creature's arts" and "The spells page"; docs/re/saves.md, "A new game's hero".
+
+## The combat master's talk readies the arts
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-vampiress` by day at the combat master of the type 317 at 3258,2851, her arts' regeneration run by the driver's `arts use 1028` (1022 with 27.6 s to run, 1028 with 7.0 s); traces of `0x52A83F`, `0x52B6BB` and `0x562470`.
+A click on the master reached `0x52A83F` at 312.158 s, then `0x562470` of −1000 s for the kind 1 and for the kind 2 on her stats, and his window showed (`UI_WND_MASTER`, the interface manager's `+0xB8`); `0x52B6BB` was not reached.
+Every art of hers then had 0 s to run.
+
+The claims it bears: docs/re/arts.md, "The regeneration".
+
+## A right press on a night art by day with the master's window shown
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-vampiress` at 12:00 at the combat master of the type 317 at 3258,2851, his window shown and the inventory's spells page selected; a trace of `0x6C1AE0`.
+A right press on 1030 at (456, 436) reached `0x6C1AE0` and left the bar's selected slot holding 1022; a right press on 1073 at (148, 530) put 1073 into it.
+
+The claims it bears: docs/re/arts.md, "The spells page".
+
+## The combo's step after the Dwarf's 1079
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-dwarf`, his combo set to 1079 then 1078 at the level 1 and run by a right click on an immortal goblin warrior held two cells east; traces of `0x593320`, `0x515500`, the runner `0x4FE870` and `strike`.
+1079's clip, the slot 202 at the blend 0.5 and the rate 1, started at 822.406 s; its strike, `0x515500` and the runner came at the one tick of 823.505; 1078's clip, the slot 220 at the blend 0.5 and the rate 1, started at the next tick, 823.623.
+1078's strike came at 824.372 and the runner again at 825.372.
+
+The claims it bears: docs/re/arts.md, "A hero's combos".
+
+## The master's frame and button under the right button
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-vampiress` by day at the combat master of the type 317 at 3258,2851, his COMBO page shown, the combo 0 set to 1073 and 1028 at the level 1 by `combos set`.
+The combo taken from the combos page's first control at (64, 452) and dropped on the symbol's frame at (60, 136) by a left press took its place; a right press on the frame gave it back onto the cursor (the kind 4); a right press on the frame with it on the cursor dropped it there again.
+With 5,000 gold and 1024 put into the third step by left presses, a right press on the button at (462, 242) made the combo: the gold 4,700, the combo 1073, 1028 and 1024 at the level 1.
+
+The claims it bears: docs/re/arts.md, "The combat master".
+
+## Ctrl with the bow's Rundum on bare ground
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-wood-elf`, her bow 7902 in her slot 12, 1061 on the right button and ready; a right click on bare ground at (680, 396), with Ctrl held by the driver's `key Control --hold` and without; a trace of `0x593320`.
+With Ctrl held the shot's clip, the slot 115 at the blend 0.25 and the rate 1.07, played, and 1061's regeneration ran, 4.6 s of its 8 left when read; without Ctrl the same click made nothing.
+
+The claims it bears: docs/re/arts.md, "An art in a strike".
+
+## The bodies' rectangles and their pick
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): a new game of the Seraphim on the grass at 3290,2528 with goblin warriors 76 of level 1 made and killed beside her, and the save `all-arts-vampiress` by night at 4140,2665; probes of the pick list's push `0x63145B` (the rectangle's corner, its width and height, the object's id), of the pick's class at `0x626E86` and of the pick `0x626C50`'s answer.
+Seven bodies' rectangles were 78 × 48, 63 × 51, 57 × 55, 35 × 56, 68 × 54, 65 × 55 and 89 × 38 pixels, a living goblin's 77 × 170; each body's place pixel (the driver's `point`) lay at the edge of its rectangle or outside it.
+The body 1479's rectangle at (540, 428), 68 × 54, covered its drawn body in the frame; the pick at its middle, (574, 455), gave the class 3 and the id 1479.
+By night the body 1441's rectangle at (670, 395) was 89 × 38; a right click at its middle with 1034 selected raised it, peaceful, of level 3 and 73 health, its flags `0x2000100`, its master the hero, and 1034's regeneration started (24.9 s to run).
+
+The claims it bears: docs/re/arts.md, "The right button".
+
+## A walk in the claw jump's flight
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-vampiress` by night, her type 7 after 1022, at 4133,2657, an immortal goblin warrior held at 4137,2657; `arts make 1032` on it, then the driver's `go -4,+0`; traces of the walk's case `0x52EE60`, the flight's start `0x50F9EC`, the later runs at `0x512CE3` and `0x593320`.
+In the second run the clip 153 at the blend 0.5 and the rate 3 started at 188.908 s, the flight at 189.141 and the later runs at each tick to 189.341; the walk's case came at 189.458, 0.32 s into the flight, and the run clip 40 at the blend 0.125 and the rate 1.15 started in that frame, she at 4133,2657; the executor ran no more, no landing and no strike came, and she walked to 4129,2657.
+In the first run the walk came 0.75 s after the clip's start, about 0.52 s into the flight, she at 4135,2657, and she walked to 4131,2657.
+
+The claims it bears: docs/re/arts.md, "A walk while an art plays" and "The Vampiress's".
+
+## A Ctrl walk during the hurled weapon 1013
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-gladiator`, the sword 7900 in his slot 13, an immortal goblin warrior held 4 cells east; `arts make 1013` on it (the event `0x105` as the engine's mouse handler makes it, its word `+0x14` 0), then Ctrl held by the driver's `key Control --hold` and a click on bare ground; probes of the state 4's run at `0x4E0487` (its target `+0x104`, the id, the action `+0x150`, the AI's state `+0xFC`), of its sub-state 0 `0x4E06DD`, of its path without a target `0x4E493E`, of the walk with Ctrl `0x52EE90`, of `0x593320` and `strike`.
+1013's clip 147 started at 753.972 s; the walk with Ctrl came at 754.089 and again at 754.206, both before the throw; at each the state 4's run found `+0x104` 0 and the action 8 and reached `0x4E493E`, not `0x4E06DD`.
+The throw's strike came at 754.559, the art played on to its end, and he stood at 4133,2657.
+A first try, its click after the throw at 644.173, gave the same: `+0x104` 0, the action 8, `0x4E493E`.
+
+The claims it bears: docs/re/arts.md, "The Gladiator's".
+
+## The held hero's clips and strike under the effect 15
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): a new game of the Seraphim on the grass at 3290,2528; the driver's `effect 15 0 --seconds 12`, frames a second apart before it and under it; a hold of 10 s with the driver's `go +3,+0` under it; and a hold given about 0.35 s after a left click on an immortal goblin warrior beside her, traces of `0x593320` and `strike`.
+Of her figure's crop, 77 × 170 at (474, 298), the pixels changed by more than 30 from frame to frame were 154, 209 and 565 idle and 395, 506 and 677 held, her head and arms moving in both.
+The walk ordered under the hold was dropped, she staying at 3290,2528; after the hold a walk took her on to 3292,2529.
+The strike's clip, the slot 85 at the rate 1.54, started at 298.287 s, its hit of 26 came at 298.720 under the hold, and her stance, the slot 15 at the blend 0.25, at 299.287; no strike came after it.
+
+The claims it bears: docs/re/arts.md, "The spells' lock and their objects' tables".
+
+## The teleport's act after its blend
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-mage`, the spell 1 (its share 1.0) ordered on bare ground; traces of `0x593320`, of the cast's test of the blend at `0x51D483` and of its act at `0x51D5BF`.
+The cast's clip 163 at the blend 0.2 and the rate 1.2 started at 926.141 s; the cast's run reached the blend's test at 926.255 and returned, and reached it again at 926.372, 0.231 s after the clip's start and past the blend's 0.167 s, and acted.
+
+The claims it bears: docs/re/arts.md, "The blends of the arts' clips" and "The spells' cast".
+
+## The spiders' hits' kinds
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-wood-elf`, `arts make 1006` on an immortal goblin warrior held beside her; a probe of the strike's resolution at `0x56C0C7` (the event's hit kind, the attacker's type and its id) over 12 s.
+The spiders (the type 71) struck 30 times, each of the kind 0; her follower of the type 319 struck 10 times of the kind 0 and once of the kind 1, the goblin twice of the kind 0.
+
+The claims it bears: docs/re/arts.md, "An art in a strike".
+
+## The whirlwind's knocks on the Vampiress on foot
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-vampiress` at 4133,2657 at 12:00 under the god mode, a mummy 44 of level 6 made hostile 5 cells west by the driver's `spawn`; traces of the knock's taker `0x531AF7` and of the whirlwind's executor `0x524EA2`, her cell read about every 0.1 s.
+A whirlwind cast at 74.675 s: eight knocks reached `0x531AF7` in one frame and four more 1.0 to 1.2 s later; a second, cast at 82.908 s, gave eight in one frame and five more from 84.0 to 84.2 s.
+Her cell went from 4133,2657 to 4142,2657 by the first read after the first, and on to 4143,2658, 4146,2659 and 4147,2660: east, away from the mummy.
+
+The claims it bears: docs/re/arts.md, "The kicks".
+
+## The changeling's act timed
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-wood-elf` at 4133,2657, three goblin warriors held two cells off about her; the changeling 36 ordered; traces of the cast `0x51E110`, of `0x593320` and of the adder `0x582D50`.
+The cast's first run came at 518.540 s and its clip 161, at the blend 0.2 and the rate 1, at 518.543; the three effects 20, keyed by 36 for 15 s, of the whole values 544, 522 and 566 (the animals' types), were added at 519.890 and 519.891: 1.35 s after the cast's first run, 1.347 s after the clip's start.
+
+The claims it bears: docs/re/arts.md, "The Wood Elf's spells".
+
+## The Dwarf's 53 on bare ground
+
+**Seen** 2026-12-16 for #5421 under the driver (docs/03 §3.8): the save `all-arts-dwarf`, `arts learn 53`, `arts ready`, `arts select 53` and a right click on bare ground at the cell 4136,2657, the pixel (656, 457); a trace of `0x593320`.
+The cast's clip, the slot 84 at the blend 0.2 and the rate 1.2, started at 587.891 s; a goblin warrior 76 of level 1, his level, came at 4136,2657, peaceful, of the side 3 and the flags `0x101`, its master the hero.
+
+The claims it bears: docs/re/arts.md, "The creatures' own spells".

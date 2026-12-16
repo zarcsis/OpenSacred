@@ -1370,7 +1370,7 @@ pub fn action(kind: u32, style: Style, class: u8) -> Option<ArtAction> {
             8 => 207,
             _ => 202,
         })),
-        // The hurled blades 1013 the slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`),
+        // The hurled weapon 1013 the slot 147 at the blend 0.5 and the rate 1.0 (`0x50325C`),
         // which need an item in a hand (`0x5031C6`; **hypothesis**: the class 0 holds none).
         (2, Style::Throw) if class != 0 => Some(plain(147)),
         // The backbreaker: the slot 202 at the rate 1.0, whatever he holds (`0x50317E` to
