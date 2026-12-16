@@ -129,6 +129,8 @@ The manager's input (`cUI_Manager_receiveEvent`, `0x757840`) offers an event to 
 - While the word at `0x9EC530` is not 0, every event is taken before any window sees it.
 - While bit 7 (`0x80`) of the manager's flags (`+0x08`) is set, every key and mouse event (the kinds 1 to 4) is taken so.
 - The busy dialog (`+0x144`, `cUI_BusyDlg`) is offered every event first, shown or hidden; while it is shown it takes every key and mouse event, whatever its input returns.
+- Once the busy dialog has taken an event, no other window is offered it: each branch below tests the taken byte first (`0x757B6C`, `0x757BA9`, `0x757C48`).
+  **seen**: under the pause's dialog a press on the bar's `UI_TB_INVENTORY` opened nothing (docs/re/evidence/window.md, "The busy dialog's buttons by its mode").
 - While bit 4 (`0x10`) of the flags is set in a game, an event goes to the menu over a game (`+0xB0`) and then to the vector `+0x124` alone.
 - Before a game (bit 0), it goes to the main menu (`+0x130`, `cUI_MainMenu`), the hero's choice (`+0x134`, `cUI_Character`), the options (`+0x138`, `cUI_Options`), the saves (`+0x13C`, `cUI_Savegame`) and the network's window (`+0x140`, `cUI_Network`), in this order.
 
@@ -215,6 +217,8 @@ A control takes a press by its class's input (its table's `+0x10`):
 A window that keeps controls apart offers a press to them by its own input, before or after its children and in the order that the list tells:
 
 - the bar (`cUI_Taskbar2`, `0x6E1BC0`): its children first; then, with bit 2 set, a press over the bar's shape while the cursor holds something (`0x6DFD60`), the art slots (`+0x178`), the weapon slots (`+0x164`), the points' "+" (`+0x18C`) and, while the belt shows, the potions (`+0x258`); the flasks (`+0x604`) and the clips take none (docs/re/interface.md, "Input (`0x6E1BC0`, `0x6DFD60`)");
+  a slot is tested only while its flag 1 is set, and the first that holds the point ends the bar's own part; where the "+" holds the point, its own input answers for the bar;
+  else, while the setting `SHOWPOTIONS` is not 0 (`0x81B280`, at `0x6E1FC2`), every potion whose point test holds takes the press, whatever its flags;
 - the portraits' column (`cUI_Mercenary`, `0x6D6C70`): no child is offered; while it is shown, the hero's horse's button (`+0x1D4`), the hero's portrait (`+0x158`, the right button alone, `0x6D60E0`) and the followers' portraits (`+0x158 + 0x194·k`, k 1 to 4); its rings, bars and bonuses take none;
 - the inventory (`cUI_Inventory3`, `0x6C61C0`): its children first; then its tab sheet (`+0x154`), whose answer stands for the window's; then, where nothing took it, a left press on the sort button (`+0x158`), which sorts on the items' page alone and is taken whatever page is selected;
 - the tab sheet (`cUI_TabSheet`, `0x729770`), a control: it offers the event to its tab control (`+0x78`) alone, with its bit 2 set;
@@ -222,14 +226,17 @@ A window that keeps controls apart offers a press to them by its own input, befo
 - the combos' page (`cUI_ComboTab`, `0x6BF420`): no child is offered; with its bit 2 set a press inside the page is taken, and a left press on a slot (`+0x154`, four) acts on it (docs/re/arts.md, "The combos page");
 - the spells' page (`cUI_SpellTab`, `0x6C1F30`), the items' page (`cUI_InventoryTab`, `0x6C0150`) and `cUI_StatsTab` (`0x6DDCB0`): no child is offered; the spells' page's grounds take none (docs/re/arts.md, "The spells page"; docs/re/inventory.md, "The clicks on the items' page (`0x6C0150`)");
 - the equipment (`cUI_Equipment`, `0x6B6690`): its children first; then, with bit 2 set, every press inside its rectangle is taken (docs/re/inventory.md, "The clicks on the equipment window (`0x6B6690`)");
-  a left one takes the mouse's own point (`0x655850`, `0x655860`) for the event's, and the first of its 32 slots (`+0x15C`) whose point test holds it acts, else the smith's button (`+0x258`) for the Dwarf with the skill 33; its static `+0x1DC` takes none;
+  a left one takes the mouse's own point (`0x655850`, `0x655860`) for the event's, and the first of its 32 slots' fields (`+0x15C` to `+0x1D8`) that holds a control whose point test holds it acts, shown or not: no flag is tested (`0x6B685D`–`0x6B688E`);
+  else the smith's button (`+0x258`) acts for the Dwarf with the skill 33; its static `+0x1DC` takes none;
 - the statistics window (`cUI_StatisticsChar`, `0x6A6110`): its children first, a taker ending it; then, while it is shown, its close button (`+0x210`) alike;
   then a press inside its rectangle goes to its header (`+0x154`), then to the skills' button's place at x 680 to 780 and y 50 to 70, which toggles the header's bit 4, either taking it (docs/re/character.md, "Spending the points (`0x6A6110`)");
   then the first "+" shown (`+0x2CC`, eight, `0xBC` bytes apart) whose point test holds acts on it and leaves it not taken, but where it calls `0x580E90`;
   elsewhere it takes a press only at the gold's line (docs/re/inventory.md §8); its buttons from `+0x8AC` and its backgrounds take none;
 - the main menu (`cUI_MainMenu`, `0x7125B0`): its children first; then, while it is shown, the credits' cancel (`+0x18C`) and the labels of its page (the vectors `+0x158`, `+0x164`, `+0x170`), the first taker stopping;
 - the menu over a game (`cUI_EscMenu`, `0x6BBA80`): its children first; then, with bit 2 set and while it is shown, it takes every event wherever its point lies (`0x6BBBB1`), a left press first going to the button embedded at `+0x168` by its rectangle and to each item of its vector `+0x158` by the item's own input;
-- the busy dialog (`cUI_BusyDlg`, `0x721380`): its children first; then, while it is shown, a left press on its first button (`+0x238`) in the modes 1, 3, 7 and 8, or on its second (`+0x17C`) in the modes 2, 3, 5, 6 and 8;
+- the busy dialog (`cUI_BusyDlg`, `0x721380`): its children first; then, while it is shown, a left press goes by its mode (`+0x154`, docs/re/menus.md, "The busy dialog") to its first button's own input (`+0x238`) in the modes 1, 3, 7 and 8, then to its second's (`+0x17C`) in the modes 2, 3, 5, 6 and 8, the first taker hiding the dialog and running its reaction (`0x7210E0`);
+  then, shown in the modes 5 and 6, a left press inside a row whose bit of `+0x170` is set (the bit k of the row k in the mode 5, k + 14 in the mode 6) is taken, and runs the reaction 4 with that bit's number where it is 0 to 20 or 27: 13 rows, 14 in a network game, down the dialog's rectangle (`+0x158`, `+0x15C`, its width `+0x160`), each as high as the font's `A` and 4 apart;
+  then, where `+0x640` is set (the mode 9), the control at `+0x3BC` is offered the event (**hypothesis**: a list's scroll bar, by the log's `lbxScroll` of the layout `0x722500`);
 - the hero's choice (`cUI_Character`, `0x70EE60`): its children first; then its panel's controls and its pedestals (`+0x1B4`, eight) (docs/re/menus.md, "The choice's controls");
 - a tooltip's window (`cUI_Tooltip`, `0x6E74E0`): its children first; then its links, and a press elsewhere inside it is taken.
 
@@ -237,12 +244,16 @@ A window that keeps controls apart offers a press to them by its own input, befo
 - **seen**: a left press on the combos' page's first slot at (64, 452) was taken by the page, its slot 0 acting, the page's backgrounds never offered it, and the cursor then held a combo (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
 - **seen**: a left press on the equipment's helmet's slot at (784, 426), under the statistics window's background, was refused by the statistics window and taken by the equipment, its slot 0 acting (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
 - **seen**: a left press at (100, 100), outside the menu over a game's rectangle (380, 284, 264 × 200), went to the menu's left press and was taken, its release too (docs/re/evidence/window.md, "A press beside the menu over a game").
+- **seen**: under the pause's dialog, in its mode 7, a left press on the second button's place (474, 400, 76 × 37), which the button's flag 1 leaves listed but the dialog does not draw, did nothing, and one on the first button resumed the game (docs/re/evidence/window.md, "The busy dialog's buttons by its mode").
+- **seen**: a left press on the helmet's slot whose flag 1 the driver had cleared, the slot then not drawn, reached the equipment's slot 0 and changed its item (docs/re/evidence/window.md, "A hidden equipment slot").
+- **seen**: with `SHOWPOTIONS : 0` in `Settings.cfg` the belt was not drawn, its ten buttons kept their flag 1, and a left press on the first slot's place found the belt hidden and sent the engine no event `0x17`; with `SHOWPOTIONS : 1` the same press sent it (docs/re/evidence/window.md, "The belt hidden by its setting").
 
 ### Open
 
 - What sets the manager's bit 4 (`0x10`) other than its own named event, and what the word at `0x9EC530` is.
 - The inputs of `cUI_EditControl` (`0x737AC0`) and `cUI_Combobox` (`0x730280`), not read.
 - Whether the menu over a game's button embedded at `+0x168` (its log names it the exit button, `0x9E0AE8`) is drawn and where.
+- What keeps the equipment's input from taking the presses inside its rectangle while the window is hidden: past its show's test it tests its bit 2 alone (`0x6B67D5`), and the hidden busy dialog kept its bit 2.
 
 ## The program's screen
 

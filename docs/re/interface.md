@@ -81,6 +81,7 @@ The status of this part: **confirmed** by code (`0x6E4DF0`) and **seen**, the na
 
 - The embedded controls have no parent, their places the screen's; the slots' parent is the bar.
 - Both buttons of a belt's slot keep their flag 1 whichever the slot draws: all ten read shown with the first slot's potion and four empty flasks drawn (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
+  They and the clips read shown with the belt hidden too (**seen**, docs/re/evidence/window.md, "The belt hidden by its setting").
 - At the level 2 (`n` 2) the slots 0 and 1 of each side read shown, the weapon slots at (262, 691) and (328, 691) and the art slots at (640, 691) and (706, 691), and the points' "+" shown (**seen**, docs/re/evidence/interface.md, "The driver's list of the bar and the column").
 
 ### The disc of day and night (`0x6E3E00`)
@@ -250,7 +251,7 @@ Read 2026-10-30 (#1462), **confirmed** by code unless marked otherwise.
 5. A control at `+0x160` (not read; **seen**: the field held none in a new Seraphim's game, docs/re/evidence/interface.md, "The interface's lists of a new Seraphim's bar and column").
 6. The children: the disc's housing (image 11), then the buttons.
 7. The compass's needle, pins and sonar rings.
-8. The belt and its clips, while `SHOWPOTIONS` is 1 and a hero exists (`0x6E3C30`).
+8. The belt and its clips, while the belt shows (`0x81B280`, "Input" below) and a hero exists with its inventory's entry (`0x6E3C30`).
 9. The tooltips of the belt and the slots (`0x6E4560`).
 10. The points' "+" (`+0x18C`) and, while its flag `0x400000` is set, its glow at a = (sin 6T + 1) · 0.3, T the real time in seconds.
 
@@ -262,6 +263,11 @@ Read 2026-10-30 (#1462), **confirmed** by code unless marked otherwise.
 - A click on a left slot selects that weapon set (`0x6E1690`); in the edit mode it puts the dragged item into the half clicked (`0x6E14C0`).
   Read 2026-10-28 (#1348, **confirmed** by code): a set of no slot shown, or one of no slot, chooses nothing; else the old slot takes the plain orb and ring and the new one the selected, the hero is sent the creature event `0x114` with the set and its halves' items, which nothing takes (its receive `0x52E590` sends `0x114` by its tables `0x536CF0` and `0x536CCC` to its common end `0x536C4F`; read 2026-11-22 for #3110, **confirmed** by code), the hands' items are taken off (`0x556A30` of the slots 12 and 13) unless the sets are locked, the set is selected (`0x5D9860`), and its half 0's item is put into the slot 12 and its half 1's into the slot 13 (`sdk_EQUIP`); where the class of what the hero holds changes (`0x546F80`), the hero is stopped (`0x54E6D0(1, 0)`).
   **Seen**: the Seraphim at the level 2, the key 2 chose the empty second set and her slot 13 emptied, her sword gone from her hand; the key 1 put it back (docs/re/evidence/interface.md, "The art slots and the weapon sets").
+- A press on a belt's slot: where the points' "+" does not hold the point, and while the belt shows, every potion's button (`+0x258`, `0xBC` apart) whose point test holds sends the engine its event `0x17` with the slot (1 to 5) and whether the button was the left or the right, and the press is taken (from `0x6E1FBD`); no flag of the button is tested.
+- The belt shows while the setting `SHOWPOTIONS` is not 0: `0x81B280` (a method of the object at `0x182EE78`, which it does not read) looks the key up in the settings (`0x182EE88`, `0x662F60`), answers no where they hold none, and else whether its value (`0x84B24A`) is not 0.
+  `loadSettings` gives the setting 1 where `Settings.cfg` holds no line of it (`0x813E75`–`0x813ECB`).
+  The key's text (`0xA1D324`) is read by `0x81B280`, `loadSettings` and the setter `0x81B3A0` alone, and the setter has no caller (a scan of `Sacred.exe` finds no call of it and no pointer to it), so the belt's showing is `Settings.cfg`'s as the game started.
+  **seen**: with `SHOWPOTIONS : 0` the belt was not drawn and a press on its first slot sent no event `0x17`; with 1 it sent it (docs/re/evidence/window.md, "The belt hidden by its setting").
 - Keys `1` to `5` select the weapon sets 1 to 5 and, while `COMBINE_SLOTS` is on, also the art slots 1 to 5; keys `6` to `9` and `0` select the art slots 1 to 5.
   Read 2026-10-30 (#1597, **confirmed** by code): the taskbar's input asks the setting at every press of a key 1 to 5 (`0x81CF80`, its five calls `0x6E21CF` to `0x6E228F`), which answers whether the settings' value is not 0, and where the settings have none, as the installation's `Settings.cfg` has none, writes it with 0 and answers yes.
   So the first press of a key 1 to 5 chooses the art slot too, every press after it the weapon set alone, and the 0 is saved into `Settings.cfg` with the other settings; no control of the options' window and no text of `global.res` names the setting.

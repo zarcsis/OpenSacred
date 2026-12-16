@@ -37,3 +37,38 @@ The claims it bears: docs/re/window.md, "The interface's controls", "A press's w
 - The menu stayed open.
 
 The claims it bears: docs/re/window.md, "The windows' own controls".
+
+## The busy dialog's buttons by its mode
+
+**Seen** 2026-12-16 for #5340 under the driver (docs/03 §3.8): two runs of a new game of the Seraphim on bronze, the belt hidden ("The belt hidden by its setting" below); a probe at `0x721380` (the dialog's input: its `+0x154` and its flags `+0x10`), then one at `0x7210E0` (its buttons' click), each set only around its clicks; the driver's `under` read at each point.
+
+- P showed the pause's dialog; `ui` listed its first button at (474, 424) and its second at (474, 400), both 76 × 37 and shown; the frame drew the line and the OK alone, centred, under it.
+- At its presses the dialog's `+0x154` read 7 and its flags 5.
+- A left click at (512, 410), inside the second button's place alone: `0x7210E0` was not reached and the game stayed paused; `under` named the dialog alone.
+- A left click at (512, 440), on the first button: `0x7210E0` was reached and the game ran again; `under` named the dialog and its first button.
+- Under the pause, `under` at (416, 722) named the dialog alone, and a left click there on the bar's `UI_TB_INVENTORY` opened no inventory.
+- The menu over a game's Quit showed the dialog with its first button at (384, 424) and its second at (564, 424), 76 × 37 each; at its presses `+0x154` read 3.
+- Under it `under` named the first button at (422, 442), the second at (602, 442), and the dialog alone at (512, 442), over the menu's Continue, and at (512, 300).
+- A left click on the second button hid the dialog, its flags then 4, and the menu stayed.
+
+The claims it bears: docs/re/window.md, "A press's way through the windows" and "The windows' own controls"; docs/re/menus.md, "The busy dialog".
+
+## A hidden equipment slot
+
+**Seen** 2026-12-16 for #5340 under the driver (docs/03 §3.8): a new game of the Seraphim on bronze, the inventory opened by `ui press` on `UI_TB_INVENTORY`; the flag 1 of the helmet's slot (the equipment's `+0x15C`) cleared by a second Frida session's write of its `+0x10`, from `0x4005` to `0x4004`, and set again after; a probe at `0x6B6B3F` (the equipment's slot that acts, `EDI`) set around one click.
+
+- The frame drew nothing of the helmet's slot at (752, 394), the background there, and the other slots' frames; `ui` listed the equipment's other slots and not this one.
+- `under` at (784, 426) named the equipment and the helmet's slot.
+- `wear` before the click: the slot 0 held the item 17 of the type 4007.
+- A left click at (784, 426): the probe saw the slot 0; after it the slot 0 held the item 1364 of the same type and the cursor was empty, as after a click on the slot shown ("A press at the bar, the combos' page and the equipment" above).
+
+The claims it bears: docs/re/window.md, "The windows' own controls".
+
+## The belt hidden by its setting
+
+**Seen** 2026-12-16 for #5340 under the driver (docs/03 §3.8): two runs of a new game of the Seraphim on bronze, the first with the line `SHOWPOTIONS : 0` written into `Settings.cfg` before the start, the second with it back at 1; a probe at `0x6E1FC7` (the bar's input after its call of `0x81B280`, `EAX`) and one at `0x612FA0` (the engine's event `0x17`) set around one left click at (451, 683), on the first slot's potion (435, 667, 32 × 32).
+
+- `SHOWPOTIONS : 0`: the frame drew neither the belt nor its clips; `ui` listed the ten buttons of the belt and its two clips as shown, at their places of the bar's table; at the click `AL` read 0 and `0x612FA0` was not reached.
+- `SHOWPOTIONS : 1`: the frame drew the belt; at the click `AL` read 1 and `0x612FA0` was reached.
+
+The claims it bears: docs/re/window.md, "The windows' own controls"; docs/re/interface.md, "Input (`0x6E1BC0`, `0x6DFD60`)".
