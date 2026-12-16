@@ -1135,6 +1135,19 @@ pub fn held_factor(factor: f32, halved: bool) -> f32 {
     }
 }
 
+/// The factor that each strike of the weapon art of `record` of a hero of the kind `kind` carries
+/// at the level in play `level`, `halved` where he holds two weapons or a weapon of kind 8: the
+/// strike's event's ([`held_factor`]) of its [`factor`], of the Gladiator's jump 1003's landing
+/// factor ([`jump_quake`]); his hurled item 1013's whole, the event that its flight's step sends
+/// itself taking it (`0x56BE95`; docs/re/arts.md, "The Gladiator's").
+pub fn strike_factor(kind: u32, record: &WeaponArt, level: u32, halved: bool) -> f32 {
+    match (kind, record.id) {
+        (2, 1013) => factor(record, level),
+        (2, 1003) => held_factor(jump_quake(record, level).1, halved),
+        _ => held_factor(factor(record, level), halved),
+    }
+}
+
 /// A creature that an art may strike, as its executor finds it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {

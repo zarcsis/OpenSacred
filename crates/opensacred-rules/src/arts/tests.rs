@@ -665,6 +665,24 @@ fn an_arts_factor_rises_by_its_level_and_halves_with_two_weapons() {
     assert_eq!(held_factor(0.8, false), 0.8);
     assert_eq!(held_factor(0.8, true), 0.4);
     assert_eq!(held_factor(0.0, true), 0.5);
+    // Each strike's: halved with two weapons, the Gladiator's jump's landing too, his hurled
+    // item's whole; the Seraphim's art of the id 1013 halved as any.
+    assert_eq!(strike_factor(1, attacke, 1, true), 0.4);
+    let jump = WeaponArt {
+        factor: [190.0, 10.0],
+        value_58: [1.8, 0.2],
+        ..weapon_art(1003, [9.0, 6.0], 2)
+    };
+    assert!((strike_factor(2, &jump, 1, false) - 2.0).abs() < 1e-6);
+    assert!((strike_factor(2, &jump, 1, true) - 1.0).abs() < 1e-6);
+    assert_eq!(strike_factor(1, &jump, 1, true), 100.0);
+    let hurled = WeaponArt {
+        factor: [2.75, 0.25],
+        ..weapon_art(1013, [9.0, 6.0], 2)
+    };
+    assert_eq!(strike_factor(2, &hurled, 1, true), 3.0);
+    assert_eq!(strike_factor(2, &hurled, 1, false), 3.0);
+    assert_eq!(strike_factor(1, &hurled, 1, true), 1.5);
 }
 
 fn candidate(id: u32, distance: u32, hostile: bool) -> Candidate {

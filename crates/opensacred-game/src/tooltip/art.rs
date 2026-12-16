@@ -219,13 +219,16 @@ impl Values<'_> {
         })
     }
 
-    /// The factor that the art's strike carries (`0x4EA3F0`, `opensacred_rules::arts::held_factor`):
-    /// its `W50`, halved where the hero holds two weapons, where the original's lines take `W50`
-    /// whole (docs/decisions/arts.md, "Arts' tooltips tell every effect").
+    /// The factor that the art's strike carries (`opensacred_rules::arts::strike_factor`): its
+    /// `W50`, 1003's `W58`, halved where the hero holds two weapons but 1013's, where the
+    /// original's lines take `W50` whole (docs/decisions/arts.md, "Arts' tooltips tell every
+    /// effect").
     fn strike(&self) -> f64 {
         self.weapon.map_or(0.0, |w| {
-            f64::from(arts::held_factor(
-                arts::factor(w, self.level),
+            f64::from(arts::strike_factor(
+                self.hero.kind,
+                w,
+                self.level,
                 self.hero.halved,
             ))
         })
@@ -927,14 +930,7 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 ftol(100.0 * 5.0 * v.l() / f64::from(level)).min(100)
             };
             let mut lines = vec![
-                signed_pc(
-                    n(1116),
-                    if id == 1003 {
-                        ftol(100.0 * v.w58() - 99.5)
-                    } else {
-                        per_cent(v.strike())
-                    },
-                ),
+                signed_pc(n(1116), per_cent(v.strike())),
                 plain(format!(
                     "{} ({}) {chance}% ({level})",
                     k("UI_STAT_STUNNCHANCE"),
@@ -1415,9 +1411,21 @@ mod tests {
         halved: bool,
         ranged: bool,
     ) -> Vec<String> {
+        shown_of(1, art, (arts, tables), next, halved, ranged)
+    }
+
+    /// The lines of `art` for a hero of the kind `kind`.
+    fn shown_of(
+        kind: u32,
+        art: u16,
+        (arts, tables): (&Arts, &Tables),
+        next: bool,
+        halved: bool,
+        ranged: bool,
+    ) -> Vec<String> {
         let rules = opensacred_rules::fight::Rules::default();
         let hero = Hero {
-            kind: 1,
+            kind,
             level: 4,
             arts,
             speeds: Speeds {
@@ -1656,6 +1664,34 @@ mod tests {
         // 1013's weapon its own 10 to 16 by the glance factor 1 + 10/200, then by 1.3: 14 - 22.
         let hurled = shown(1013, &arts, &tables);
         assert_eq!(hurled.last().map(String::as_str), Some("<1085>: 14 - 22"));
+        // The Gladiator's hurled weapon whole with two weapons, the blades halved: 10 - 16.
+        let gladiators = shown_of(2, 1013, (&arts, &tables), false, true, false);
+        assert_eq!(
+            gladiators.last().map(String::as_str),
+            Some("<1085>: 14 - 22")
+        );
+        let halved = shown_halved(1054, &arts, &tables, false, true);
+        assert_eq!(halved.last().map(String::as_str), Some("<1085>: 10 - 16"));
+    }
+
+    #[test]
+    fn the_gladiators_jump_tells_its_landings_factor_halved_with_two_weapons() {
+        let jump = WeaponArt {
+            value_58: [1.8, 0.2],
+            ..weapon_art(1003)
+        };
+        let tables = Tables {
+            spells: Vec::new(),
+            weapon_arts: vec![jump],
+        };
+        let arts = Arts {
+            entries: vec![entry(Table::WeaponArts, 1003, 1, 5.0)],
+        };
+        // 1.8 + 0.2 at the level 1: +100 %, its half +0 %.
+        let one = shown_of(2, 1003, (&arts, &tables), false, false, false);
+        let two = shown_of(2, 1003, (&arts, &tables), false, true, false);
+        assert!(one.contains(&"<1116>: +100%".to_owned()), "{one:?}");
+        assert!(two.contains(&"<1116>: +0%".to_owned()), "{two:?}");
     }
 
     #[test]

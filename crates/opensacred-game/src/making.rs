@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use opensacred_data::tables::WeaponArt;
 use opensacred_rules::arts::{
     self, ArtClip, Candidate, Creature, Reach, SaddleRate, Style, attacke_target, hardhit_point,
-    held_factor, made_from, rundum_radius, rundum_target,
+    made_from, rundum_radius, rundum_target,
 };
 use opensacred_rules::particles::DarkSightKind;
 use opensacred_rules::{minds, spells};
