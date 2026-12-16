@@ -122,6 +122,127 @@ The functions' names are the records of `0x54` bytes from `sdk_TRIGGER_NAME_BEGI
 Seen on the Daemon's first window (2026-10-28): its OK runs `Tutorial_Trigger` and its Skip Tutorial `btn_Deamonstart`, which then runs `TT_KEINEMEHR`.
 A tooltip's window stays listed as shown under the menu over a game, which is drawn without it, and takes none of the menu's presses: with a hero's first window open, the menu's Continue, which lies inside the window's rectangle, closes the menu, and its Save Game does nothing because no save is made while the window shows (**seen** 2026-11-18, #2877; docs/re/netscript.md, "The talk's own end, and the world meanwhile").
 
+### A press's way through the windows
+
+The manager's input (`cUI_Manager_receiveEvent`, `0x757840`) offers an event to its windows one after another, each by its input (its table's `+0x10`), and stops at the first that returns non-zero, the event then taken (`0x758CEB`).
+
+- While the word at `0x9EC530` is not 0, every event is taken before any window sees it.
+- While bit 7 (`0x80`) of the manager's flags (`+0x08`) is set, every key and mouse event (the kinds 1 to 4) is taken so.
+- The busy dialog (`+0x144`, `cUI_BusyDlg`) is offered every event first, shown or hidden; while it is shown it takes every key and mouse event, whatever its input returns.
+- While bit 4 (`0x10`) of the flags is set in a game, an event goes to the menu over a game (`+0xB0`) and then to the vector `+0x124` alone.
+- Before a game (bit 0), it goes to the main menu (`+0x130`, `cUI_MainMenu`), the hero's choice (`+0x134`, `cUI_Character`), the options (`+0x138`, `cUI_Options`), the saves (`+0x13C`, `cUI_Savegame`) and the network's window (`+0x140`, `cUI_Network`), in this order.
+
+In a game (bit 2), the first of these windows found shown (`0x75893C`–`0x758A9D`, in the table's order) has the event offered to its row's windows alone:
+
+| Shown | Offered, in order |
+|---|---|
+| the saves (`+0xAC`, `cUI_Savegame`) | `+0xAC`, `+0xB0` |
+| the hero's window (`+0xD0`, `cUI_Character`) or the options (`+0xBC`, `cUI_Options`) | the one shown, `+0xB0` |
+| the menu over a game (`+0xB0`, `cUI_EscMenu`) | `+0xAC`, `+0xD0`, `+0xB0` |
+| the world map (`+0x94`, `cUI_Megamap`) | the vector `+0x124`, `+0x94`, `+0xAC`, `+0xB0` |
+| the purchase (`+0xB4`, `cUI_Purchase`) | `+0xB4`, `+0xB0`, the event taken whatever they return |
+| the horse's window (`+0xC4`, `cUI_Horse`) | `+0xC4`, `+0xB0`, a mouse event taken whatever they return |
+
+With none of them shown, the event goes to the windows of the vector `+0x124` from first to last (`0x7577E0`), then to the players' trade's accept (`0x6EC540`: the object at `+0x110`, its rectangle at `+0x114` to `+0x11E`, tested at the mouse's point), then to the fields in this order (`0x758B1E`–`0x758CC4`):
+
+| Order | Field | Class |
+|---|---|---|
+| 1 | `+0xA8` | `cUI_Diary`, the quest book |
+| 2 | `+0xA0` | `cUI_StatisticsChar` |
+| 3 | `+0xC8` | `cUI_NetworkInfo` |
+| 4 | `+0xD8` | `cUI_Trade` |
+| 5 | `+0x80` | `cUI_Taskbar2` |
+| 6 | `+0x84` | `cUI_Inventory3` |
+| 7 | `+0x88` | `cUI_Equipment` |
+| 8 | `+0x9C` | `cUI_Mercenary` |
+| 9 | `+0x98` | `cUI_OverviewMap` |
+| 10 | `+0xA4` | `cUI_Console` |
+| 11 | `+0x90` | `cUI_Merchant` |
+| 12 | `+0x8C` | `cUI_Blacksmith` |
+| 13 | `+0xD4` | `cUI_Cube` |
+| 14 | `+0xB4` | `cUI_Purchase` |
+| 15 | `+0xB8` | `cUI_Master` |
+| 16 | `+0xB0` | `cUI_EscMenu` |
+| 17 | `+0x94` | `cUI_Megamap` |
+| 18 | `+0xAC` | `cUI_Savegame` |
+| 19 | `+0xBC` | `cUI_Options` |
+| 20 | `+0xD0` | `cUI_Character` |
+| 21 | `+0xC0` | `cUI_Chest` |
+| 22 | `+0xC4` | `cUI_Horse` |
+| 23 | `+0xCC` | `cUI_NetPortrait` |
+
+- So the statistics window is offered a press before the equipment and the bar, and the trade before the bar, whatever their fields' order.
+- `cUI_Manager_isCursorOverUi` (`0x75AA90`) asks only whether a window shown holds the point; its order decides nothing.
+- **seen**: presses on the bar, the combos' page and the equipment went to the busy dialog, a tooltip's window of the vector, the statistics window once shown, the trade, the bar, the inventory and the equipment in this order (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+- **seen**: a release that none took went on to the overview map, the blacksmith, the cube, the master, the world map and the stash, in this order (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+
+### A press within a window
+
+`cUI_Window2`'s input (`0x726FF0`) takes nothing itself:
+
+- it first gives the event to `cUI_Control2`'s (`0x731CE0`), which acts on the named events of the interface alone (`0x11` show, `0x12` hide, `0x13` toggle, on the flags) and never on a press;
+- without bit 2 (`0x4`) of its flags it returns not taken;
+- a named event (the category `0x10`) goes to every child, unless it names the window itself;
+- a key goes first to the window's own keys: Tab moves the focus (`0x724B70`), Esc and Enter go to its table's `+0x34` and `+0x38` while it is shown;
+- any other event, and a key not taken, goes to every child of its vector `+0x78`, from first to last (`0x7270DF`–`0x7270F9`), and the window returns whether any child took it.
+
+The children's loop does not stop at a taker: every child is offered the event, so two children that hold the point both act on a press.
+The loop tests neither the point nor the children's flags, which each child's own input tests.
+Bit 0 (shown) is not tested: a hidden window whose bit 2 is set offers a press to its children all the same.
+**seen**: the hidden busy dialog, trade, overview map, blacksmith, cube, master, world map and stash offered presses to their children, every one of which was a `cUI_Static2` (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+
+A control takes a press by its class's input (its table's `+0x10`):
+
+| Class | Its input | Takes |
+|---|---|---|
+| `cUI_Control2` | `0x731CE0` | nothing |
+| `cUI_Static2` | `0x753A80` | nothing: it returns 0 |
+| `cUI_Frame` | `0x73AD40` | nothing: it returns 0 |
+| `cUI_Window2`, `cUI_TextLines` | `0x726FF0` | what its children take, with its bit 2 set |
+| `cUI_Button2` | `0x72B560` | with bit 2 set, a press of the left button (0) that its point test holds, and a release that it holds |
+| `cUI_RadioButton2` | `0x72CB60` | with bit 2 set, a press inside one of its buttons (its vector `+0x80`) |
+| `cUI_StaticText64` | `0x754390` | with bit 2 set and a command at `+0x98`, a press inside it, which runs the command |
+| `cUI_StaticText64FX` | `0x754D30` | with bit 2 set, a press inside it; it runs its command `+0x88` but in its sub-kind 3 |
+| `cUI_Listbox2` | `0x74FBA0` | while shown, what its scroll bar (`+0x78`) takes, then a left press inside its rows unless its bit 25 (`0x2000000`) is set |
+| `cUI_Scrollbar` | `0x752A60` | with bit 2 set, a left press inside it |
+
+- A button's press plays its sound (`0x6770E0`), toggles its bit 4 (`0x10`, pushed) and runs its command, `+0x88` where the bit was clear and `+0x8C` where it was set.
+- The point test of `cUI_Control2` (`0x732420`, the table's `+0x1C` of `cUI_Static2` and `cUI_Button2` too) holds a point from the control's absolute left to its left plus its width and from its top to its top plus its height, both edges included; it tests no flag.
+- **seen**: the bar's children were offered a press at (416, 722) in their vector's order, its housing's `cUI_Static2` (397, 680, 231 × 87) first, and `UI_TB_INVENTORY` (`cUI_Button2`, 399, 705, 34 × 34) took it, the buttons after it offered it too (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+
+### The windows' own controls
+
+A window that keeps controls apart offers a press to them by its own input, before or after its children and in the order that the list tells:
+
+- the bar (`cUI_Taskbar2`, `0x6E1BC0`): its children first; then, with bit 2 set, a press over the bar's shape while the cursor holds something (`0x6DFD60`), the art slots (`+0x178`), the weapon slots (`+0x164`), the points' "+" (`+0x18C`) and, while the belt shows, the potions (`+0x258`); the flasks (`+0x604`) and the clips take none (docs/re/interface.md, "Input (`0x6E1BC0`, `0x6DFD60`)");
+- the portraits' column (`cUI_Mercenary`, `0x6D6C70`): no child is offered; while it is shown, the hero's horse's button (`+0x1D4`), the hero's portrait (`+0x158`, the right button alone, `0x6D60E0`) and the followers' portraits (`+0x158 + 0x194·k`, k 1 to 4); its rings, bars and bonuses take none;
+- the inventory (`cUI_Inventory3`, `0x6C61C0`): its children first; then its tab sheet (`+0x154`), whose answer stands for the window's; then, where nothing took it, a left press on the sort button (`+0x158`), which sorts on the items' page alone and is taken whatever page is selected;
+- the tab sheet (`cUI_TabSheet`, `0x729770`), a control: it offers the event to its tab control (`+0x78`) alone, with its bit 2 set;
+- the tab control (`cUI_TabControl`, `0x728350`): a left or right press inside a tab's picture (the entry's `+0x10`), its rectangle moved 4 pixels down, selects that page (`0x729260`) and is taken; else the selected page (the entry's `+0x14`) has it;
+- the combos' page (`cUI_ComboTab`, `0x6BF420`): no child is offered; with its bit 2 set a press inside the page is taken, and a left press on a slot (`+0x154`, four) acts on it (docs/re/arts.md, "The combos page");
+- the spells' page (`cUI_SpellTab`, `0x6C1F30`), the items' page (`cUI_InventoryTab`, `0x6C0150`) and `cUI_StatsTab` (`0x6DDCB0`): no child is offered; the spells' page's grounds take none (docs/re/arts.md, "The spells page"; docs/re/inventory.md, "The clicks on the items' page (`0x6C0150`)");
+- the equipment (`cUI_Equipment`, `0x6B6690`): its children first; then, with bit 2 set, every press inside its rectangle is taken (docs/re/inventory.md, "The clicks on the equipment window (`0x6B6690`)");
+  a left one takes the mouse's own point (`0x655850`, `0x655860`) for the event's, and the first of its 32 slots (`+0x15C`) whose point test holds it acts, else the smith's button (`+0x258`) for the Dwarf with the skill 33; its static `+0x1DC` takes none;
+- the statistics window (`cUI_StatisticsChar`, `0x6A6110`): its children first, a taker ending it; then, while it is shown, its close button (`+0x210`) alike;
+  then a press inside its rectangle goes to its header (`+0x154`), then to the skills' button's place at x 680 to 780 and y 50 to 70, which toggles the header's bit 4, either taking it (docs/re/character.md, "Spending the points (`0x6A6110`)");
+  then the first "+" shown (`+0x2CC`, eight, `0xBC` bytes apart) whose point test holds acts on it and leaves it not taken, but where it calls `0x580E90`;
+  elsewhere it takes a press only at the gold's line (docs/re/inventory.md §8); its buttons from `+0x8AC` and its backgrounds take none;
+- the main menu (`cUI_MainMenu`, `0x7125B0`): its children first; then, while it is shown, the credits' cancel (`+0x18C`) and the labels of its page (the vectors `+0x158`, `+0x164`, `+0x170`), the first taker stopping;
+- the menu over a game (`cUI_EscMenu`, `0x6BBA80`): its children first; then, with bit 2 set and while it is shown, a left press goes to the button embedded at `+0x168` by its rectangle and to every item of its vector `+0x158`, and is taken;
+- the busy dialog (`cUI_BusyDlg`, `0x721380`): its children first; then, while it is shown, a left press on its first button (`+0x238`) in the modes 1, 3, 7 and 8, or on its second (`+0x17C`) in the modes 2, 3, 5, 6 and 8;
+- the hero's choice (`cUI_Character`, `0x70EE60`): its children first; then its panel's controls and its pedestals (`+0x1B4`, eight) (docs/re/menus.md, "The choice's controls");
+- a tooltip's window (`cUI_Tooltip`, `0x6E74E0`): its children first; then its links, and a press elsewhere inside it is taken.
+
+- A window's children may lie outside its own rectangle, the one that its own code tests: the statistics window's background static (656, 306, 256 × 256) reaches into the equipment (656, 388) below the window's rectangle (656, 0, 256 × 388), and as a static takes nothing there.
+- **seen**: a left press on the combos' page's first slot at (64, 452) was taken by the page, its slot 0 acting, the page's backgrounds never offered it, and the cursor then held a combo (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+- **seen**: a left press on the equipment's helmet's slot at (784, 426), under the statistics window's background, was refused by the statistics window and taken by the equipment, its slot 0 acting (docs/re/evidence/window.md, "A press at the bar, the combos' page and the equipment").
+
+### Open
+
+- What sets the manager's bit 4 (`0x10`) other than its own named event, and what the word at `0x9EC530` is.
+- The inputs of `cUI_EditControl` (`0x737AC0`) and `cUI_Combobox` (`0x730280`), not read.
+- Whether the menu over a game's button embedded at `+0x168` (its log names it the exit button, `0x9E0AE8`) is drawn and where.
+
 ## The program's screen
 
 What the driver reports as the screen (observed on the main menu, a new game, the menu over it, the tutorial's windows, saving and loading):
