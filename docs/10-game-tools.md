@@ -138,6 +138,7 @@ The commands are the one way in: the console, the scripts and the remote protoco
   A frame that ends with something made in the background not in yet holds the next, its clocks standing: a sector building or waiting to spawn, a model not drawn, an asset loading and two frames after its load, a render pipeline compiling, a game or the drops' tables loading.
   A hold that lasts 10 s by the wall clock is given up, the log naming what held it.
   The world takes the background's work in one order whichever thread ends first: the sectors built are taken together once the last ends, by their places, and the asset server hands over what loaded only while no load and no sector is under way.
+  Every schedule of the world runs its systems one at a time, in one order: those that the schedules leave unordered would run in whichever order the threads take them, and two runs part ways (#5343).
   Three runs of one script, two of them side by side, gave the same 13 frames to the byte over 600 steps of a walk across a sector's border.
   The script's lines and waits, `--screenshot`'s frames and a recording's run on the steps alone, so `wait frames` counts steps; a recording has no sound under it, its frames' times no longer the mix's.
   Remote control's calls come when they come, so a repeatable run is a script's.
