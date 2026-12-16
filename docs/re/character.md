@@ -14,7 +14,7 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
   - eight "+" buttons at (232, 72 + 19i), 16 × 16, image 110 (pressed 111, which never shows: the window tests the clicks itself);
   - two backgrounds tinted `0x9FFFFFFF`: image 376 at (0, 20) stretched to 256 × 286 and image 380 at (0, 306), 256 × 256;
   - its frame: along the top eight pieces from x −4, 32 apart, image 54 at y 11, image 21 at y 17 for the six between and image 55 at y 10; down the sides ten rows of image 34 from y 28 at x −4 and 255, and at y 348 image 52 at the left and image 53 at x 251; no bottom edge.
-- Its children are the frame's 30 `UI_STATIC` alone, which the driver's `ui` lists; the window keeps its other controls embedded in its object of `0xF88` bytes (`0x759D94`), the buttons `cUI_Button2` and the backgrounds `cUI_Static2` (**seen**, docs/re/evidence/character.md, "The interface's list of the statistics window"):
+- Its children are the frame's 30 `UI_STATIC` alone; the window keeps its other controls embedded in its object of `0xF88` bytes (`0x759D94`), the buttons `cUI_Button2` and the backgrounds `cUI_Static2` (**seen**, docs/re/evidence/character.md, "The interface's list of the statistics window"):
 
 | Field | Name | Rectangle (screen) | What it is |
 |---|---|---|---|
@@ -25,6 +25,9 @@ Implemented in `opensacred-game` (`fight`, `points`, `statistics`, `tooltip/art`
 | `+0xE8C`, `+0xF08` | `STATIC` | (656, 20) 256 × 286, (656, 306) 256 × 256 | the two backgrounds |
 
 - The field `+0xE48` holds a busy dialog of its own, `DEFAULT_BUSYDLG`, hidden (**seen**, docs/re/evidence/character.md, "The interface's list of the statistics window"; what asks through it not read).
+- The driver's `ui` lists under the window the header bar as `header`, the close button as `close` and the "+" buttons shown as `plus0` to `plus7`, then the 30 statics; not the backgrounds nor the eight buttons of `+0x8AC` (**seen**, docs/re/evidence/character.md, "The driver's list of the statistics window").
+- `0x6AC310` sets or clears the flags 5 (shown, taking a press) of the eight "+" together (`0x6AC3DD`–`0x6AC40D`).
+  **Seen** at the level 2, the points waiting: the skills' panel had the "+" 0 and 1 alone flagged shown, the attributes' panel all eight, six of them drawn (docs/re/evidence/character.md, "The driver's list of the statistics window").
 - Its draw, the window's colour white, its font the interface's first:
   - the name, green `0xFF00EF00`, at (8, 24): the creature's key `+0x3C`, else its type's (`sdk_REFKEY`); text 1070 right in (8, 24, 188), the level `+0x56` right in (8, 24, 220);
   - separators, a pixel of `0xFFAC8A67` across at y 48, 222, 263, 305 and 365;
@@ -119,6 +122,7 @@ Read 2026-10-30 for #1525 by code (`0x6A9F20`'s callees, capstone scans), and **
 - The flag `0x40000` of the headers; the "+"'s step `h + 9` is 19, `h` the system font's line of 10 (docs/re/questbook.md, "The statistics' book (type 3, `cUI_StatsTab`)"; #3101).
 - The font 7's size.
 - `0x75AA30` and what `cCommand_onInvClose` does while it holds; the region (680..780, 50..70) that a click also toggles the header by.
+- Which code leaves the "+" 2 to 7 hidden on the skills' panel while `0x6AC310` shows all eight on the attributes'.
 
 ## In `opensacred-game`
 
