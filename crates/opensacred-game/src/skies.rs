@@ -128,8 +128,8 @@ impl UiMaterial for Skies {
 }
 
 /// The weather's layer of a game, its material, the fog's drift, the flash's time left, the
-/// frames drawn, whose count seeds the rain, and the time before the earthquake's sound may play
-/// again.
+/// steps drawn ([`fixed_step::on_step`](crate::fixed_step::on_step)), whose count seeds the rain,
+/// and the time before the earthquake's sound may play again.
 #[derive(Component)]
 struct Layer {
     material: Handle<Skies>,
@@ -331,7 +331,7 @@ fn tint(night: f32) -> Vec3 {
     reason = "a Bevy system takes its resources one by one; the layer's parameters in one place"
 )]
 fn draw(
-    time: Res<Time<Real>>,
+    (time, steps): (Res<Time<Real>>, Option<Res<crate::fixed_step::Steps>>),
     weather: Option<ResMut<Weather>>,
     (clock, dungeons): (Option<Res<Clock>>, Option<Res<Dungeons>>),
     nights: Query<&daynight::Night, Without<iso::Untinted>>,
@@ -347,7 +347,11 @@ fn draw(
         return;
     };
     let dt = time.delta_secs();
-    layer.frames = layer.frames.wrapping_add(1);
+    // The frames that the fixed step holds while the world loads seed no drops, so that one
+    // script with one seed draws the same rain however long its loads take.
+    if crate::fixed_step::on_step(steps) {
+        layer.frames = layer.frames.wrapping_add(1);
+    }
     let underground = heroes.iter().next().is_some_and(|at| {
         let (x, y) = paths::cell_of(at.translation.x, at.translation.z);
         let side = i32::try_from(opensacred_data::world::SIDE).unwrap_or(64);
