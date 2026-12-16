@@ -1379,7 +1379,7 @@ fn answer_strikes(
     places: Query<&GlobalTransform>,
     foes: Query<(), (With<Mind>, Without<Dies>)>,
     mut followers: Query<(Entity, &mut Mind, &mut Follower), Without<Dies>>,
-    arts: Query<&crate::making::Making, With<crate::making::Playing>>,
+    arts: Query<(&crate::making::Making, &crate::making::Playing)>,
 ) {
     for hit in hits.read() {
         if hit.attacker == hit.target || !foes.contains(hit.attacker) {
@@ -1387,7 +1387,7 @@ fn answer_strikes(
         }
         if arts
             .get(hit.target)
-            .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
+            .is_ok_and(|(making, playing)| playing.holds_bit(making.art))
         {
             continue;
         }

@@ -823,20 +823,6 @@ pub fn refused_where(art: u16, (town, walkable): (bool, bool), wading: bool) -> 
     }
 }
 
-/// The arts while whose clips their maker holds the mark `+0x200` bit `0x10`, which spares it what
-/// follows a strike's damage that it lives through, and the event `0x100` (`0x534FB2`;
-/// docs/re/fight.md, "A strike at a holder of the bit `0x10`"; docs/re/arts.md, "The Seraphim's",
-/// "The Gladiator's"): the jumps 1003 and 1017 from their first run to their landing, the
-/// Seraphim's 1018 and 1019 through their clips, the Gladiator's backbreaker 1010 until it lets
-/// its target go.
-const SPARES: [u16; 5] = [1003, 1010, 1017, 1018, 1019];
-
-/// Whether its maker holds the mark that spares it what follows a strike while `art` plays
-/// ([`SPARES`]).
-pub fn spares(art: u16) -> bool {
-    SPARES.contains(&art)
-}
-
 /// Whether `art` is one of the Daemon's forms, 1094 and 1097 to 1100, which the launch's test
 /// passes for a maker of the type 9 (`0x51D840`) and which change her own form alone, never a
 /// friend's (docs/re/arts.md, "The special weapon arts").
@@ -2204,20 +2190,23 @@ pub fn order_distance(art: u16, distance: i32) -> i32 {
     }
 }
 
-/// Whether a walk ordered while its maker makes `art` is lost, `acts` the acts the art has
-/// made (the game's count of them, a jump's flight 1 and its landing 2): the maker's `+0x200`
-/// bit `0x10`, by which the walk's event is dropped (`0x52EE6B`; docs/re/arts.md, "A walk while
-/// an art plays"). The jumps 1003 and 1017 set it at their first run and clear it at their
-/// landing, the Vampiress's 1022 and 1023 at their first run until her change; the
-/// backbreaker 1010, the Seraphim's 1018 and 1019 and the Daemon's 1091 and 1094 hold it to
-/// their end, the backbreaker's at its let-go; the Vampiress's bite 1030 and the Dwarf's
-/// flamethrower 1085 set it at their act. Any other art is cut by a walk at any time.
-pub fn walk_lost(art: u16, acts: usize) -> bool {
+/// Whether the maker of `art` holds `+0x200` bit `0x10`, `acts` the acts the art has made (the
+/// game's count of them, a jump's flight 1 and its landing 2, the flamethrower's flames 1 and
+/// their end 2): the bit by which a walk's event is dropped (`0x52EE6B`; docs/re/arts.md, "A walk
+/// while an art plays") and a strike's event 5 returns before what follows its damage, the event
+/// `0x100` too (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
+/// The jumps 1003 and 1017 hold it from their first run to their landing, the Vampiress's 1022
+/// and 1023 until her change, the backbreaker 1010 until its let-go (`0x5019BD`) and the Daemon's
+/// 1094 until its point (`0x519B6B`); the Seraphim's 1018 and 1019 and the Daemon's charge 1091
+/// to their end; the Vampiress's bite 1030 from its act to its end, and the Dwarf's flamethrower
+/// 1085 from its flames to their end (`0x517212`). No other art sets it.
+pub fn holds_bit(art: u16, acts: usize) -> bool {
     match art {
         1003 | 1017 => acts < 2,
-        1022 | 1023 => acts == 0,
-        1010 | 1018 | 1019 | 1091 | 1094 => true,
-        1030 | 1085 => acts > 0,
+        1010 | 1022 | 1023 | 1094 => acts == 0,
+        1018 | 1019 | 1091 => true,
+        1030 => acts > 0,
+        1085 => acts == 1,
         _ => false,
     }
 }

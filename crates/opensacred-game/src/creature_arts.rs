@@ -90,13 +90,13 @@ pub struct Makes {
 
 impl Makes {
     /// Whether an order to walk is lost while it makes its art: the maker's `+0x200` bit
-    /// `0x10` (`0x52EE6B`, `arts::walk_lost`), which the ice druid's BFG and energy bolts
+    /// `0x10` (`0x52EE6B`, `arts::holds_bit`), which the ice druid's BFG and energy bolts
     /// hold to their end and the arts of strikes (1059, 1066, 1067) never set, whatever
     /// their acts (#4156).
     pub(crate) fn bars_walks(&self) -> bool {
         self.boon
             .as_ref()
-            .is_some_and(|&(art, _)| arts::walk_lost(art, 0))
+            .is_some_and(|&(art, _)| arts::holds_bit(art, 0))
     }
 }
 

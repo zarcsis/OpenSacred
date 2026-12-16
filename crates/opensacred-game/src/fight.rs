@@ -652,8 +652,16 @@ pub(crate) struct Around<'w, 's> {
     played: Option<Res<'w, crate::drops::Survival>>,
     /// The game's difficulty.
     difficulty: Option<Res<'w, crate::game::Difficulty>>,
-    /// The arts under way, some of which spare their maker what follows a strike.
-    spared: Query<'w, 's, &'static crate::making::Making, With<crate::making::Playing>>,
+    /// The arts under way, some of which spare their maker what follows a strike while they
+    /// hold its bit `0x10` (`making::Playing::holds_bit`).
+    spared: Query<
+        'w,
+        's,
+        (
+            &'static crate::making::Making,
+            &'static crate::making::Playing,
+        ),
+    >,
     /// The heroes that talk, and what each talks with.
     talking: Query<'w, 's, (Entity, &'static crate::talk::Talking)>,
     /// The horses that the hero rides, which stand on their rider's side.
@@ -1736,7 +1744,7 @@ fn spared(strike: &Strike, around: &Around) -> bool {
     around
         .spared
         .get(strike.hit.target)
-        .is_ok_and(|making| opensacred_rules::arts::spares(making.art))
+        .is_ok_and(|(making, playing)| playing.holds_bit(making.art))
         || strike.struck.mind.is_some_and(|mind| mind.thinks.deaf())
 }
 

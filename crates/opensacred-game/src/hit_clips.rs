@@ -219,7 +219,7 @@ pub(crate) fn ask(
         With<crate::hero::Body>,
     >,
     knock_held: Query<(), With<crate::knock_down::KnockHeld>>,
-    arts: Query<&crate::making::Making, With<crate::making::Playing>>,
+    arts: Query<(&crate::making::Making, &crate::making::Playing)>,
 ) {
     for blow in blows.read() {
         let Ok((health, mind, casting, dies, body, walks)) = creatures.get(blow.target) else {
@@ -255,7 +255,7 @@ pub(crate) fn ask(
                 || mind.is_some_and(|mind| mind.thinks.deaf())
                 || arts
                     .get(blow.target)
-                    .is_ok_and(|making| opensacred_rules::arts::spares(making.art)),
+                    .is_ok_and(|(making, playing)| playing.holds_bit(making.art)),
             // The hero held by a knock-back as a creature held (`0x53588F`, #4147).
             held: mind.is_some_and(|mind| mind.held()) || knock_held.contains(blow.target),
             rides: mind.is_some_and(|mind| mind.rides),
