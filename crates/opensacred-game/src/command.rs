@@ -952,7 +952,9 @@ fn attack(world: &mut World, id: Option<Entity>) -> Result<String, String> {
     let playing = world.get::<crate::making::Playing>(hero).is_some();
     let mut entity = world.entity_mut(hero);
     if !playing {
-        entity.remove::<crate::making::Making>();
+        entity
+            .remove::<crate::making::Making>()
+            .insert(crate::making::Cut);
     }
     entity
         .remove::<crate::attack::Striking>()

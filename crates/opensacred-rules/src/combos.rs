@@ -25,6 +25,14 @@ pub const KEEP_THEIR_CREATURE: [u16; 5] = [1094, 1097, 1098, 1099, 1100];
 const ANIMALS: u8 = 6;
 const SCORE: u32 = 5;
 const LEVELS_WITHIN: u32 = 5;
+/// The share of a step's clip in play below which the runner gives the next step (the double
+/// `0x890F38`, `0x4FE9BE`).
+const RUNNER_LEFT: f32 = 0.3;
+/// The seconds of a cast's clip below which, once it acted, the cast calls the runner (the double
+/// `0x890C58`, `0x51D61F`).
+const CAST_LEFT: f32 = 0.5;
+/// The Wood Elf's multi-shot, whose step the runner passes whatever its clip (`0x4FE9CD`).
+const MULTI_SHOT: u16 = 1005;
 
 /// A creature's score for a combo's step of the kind 1 whose own creature the hero may not strike
 /// (`0x4FE870` at `0x4FEA68`–`0x4FEF73`; docs/re/arts.md, "A combo's run", #3433): 5 for one not
@@ -43,6 +51,24 @@ pub fn step_score(class: u8, nearer: bool, (level, hero_level): (u32, u32)) -> u
         score += SCORE;
     }
     score
+}
+
+/// Whether the combo's runner (`0x4FE870`) gives the next step at this run of a step's art `art`
+/// in play: only once it has acted, its executor's runs after the act calling the runner, and
+/// then where less than 0.3 of its clip's loop in play is left, `left`, or the art is the
+/// multi-shot, or the standing slot is in play, `standing` (`0x4FE9BE` to `0x4FE9DF`).
+/// A cast, `cast_left` the seconds of its clip left, calls the runner only below 0.5 s
+/// (`0x51D61F`–`0x51D63F`; docs/re/arts.md, "A hero's combos").
+pub fn next_step_due(
+    acted: bool,
+    left: f32,
+    art: u16,
+    standing: bool,
+    cast_left: Option<f32>,
+) -> bool {
+    acted
+        && cast_left.is_none_or(|seconds| seconds < CAST_LEFT)
+        && (left < RUNNER_LEFT || art == MULTI_SHOT || standing)
 }
 
 /// A combo's step: its art and the level it makes it at, the art's with its bonus as the step took
@@ -223,6 +249,23 @@ fn narrow(value: f64) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_next_step_comes_after_the_act_with_less_than_0_3_left() {
+        use super::next_step_due;
+        assert!(!next_step_due(false, 0.2, 1059, false, None));
+        assert!(!next_step_due(true, 0.31, 1059, false, None));
+        assert!(!next_step_due(true, 0.3, 1059, false, None));
+        assert!(next_step_due(true, 0.29, 1059, false, None));
+        assert!(next_step_due(true, 0.9, 1005, false, None));
+        assert!(next_step_due(true, 0.9, 1059, true, None));
+        assert!(!next_step_due(false, 0.9, 1059, true, None));
+        assert!(!next_step_due(true, 0.25, 7, false, Some(0.6)));
+        assert!(next_step_due(true, 0.25, 7, false, Some(0.4)));
+        assert!(!next_step_due(true, 0.35, 7, false, Some(0.4)));
+        assert!(!next_step_due(true, 0.35, 7, false, Some(0.5)));
+        assert!(!next_step_due(true, 0.2, 7, false, Some(0.5)));
+    }
+
     #[test]
     fn a_steps_score_counts_a_non_animal_a_nearer_one_and_a_near_level() {
         use super::step_score;

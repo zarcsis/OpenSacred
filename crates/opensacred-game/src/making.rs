@@ -362,6 +362,33 @@ impl Playing {
         self.length / self.seconds.max(f32::EPSILON)
     }
 
+    /// An art's action of no clip at `target` that has acted, for the other modules' tests.
+    #[cfg(test)]
+    pub(crate) fn acted_at(target: Entity) -> Self {
+        Self {
+            acted: Some(0),
+            ..Self::stand_in(target)
+        }
+    }
+
+    /// Whether a running combo's next step comes at this frame, its art `art`, its clip on
+    /// `player` (`opensacred_rules::combos::next_step_due`): after its act (a cast's once it
+    /// acted), where little of its clip is left or its stance plays; a clip gone has none left.
+    pub(crate) fn next_step_due(&self, art: u16, player: Option<&AnimationPlayer>) -> bool {
+        let left = player
+            .and_then(|player| self.done(player))
+            .map_or(0.0, |done| (1.0 - done).max(0.0));
+        let cast = matches!(self.style, Style::Cast(_));
+        let acted = self.acted.is_some() || (cast && self.struck > 0);
+        opensacred_rules::combos::next_step_due(
+            acted,
+            left,
+            art,
+            self.stance.is_some(),
+            cast.then_some(left * self.seconds),
+        )
+    }
+
     /// The share of its clip played on `player`, none where the clip is gone.
     pub fn done(&self, player: &AnimationPlayer) -> Option<f32> {
         player
@@ -380,6 +407,20 @@ pub(crate) fn end_art(commands: &mut Commands, hero: Entity) {
     commands
         .entity(hero)
         .remove::<(Making, Playing, OnTheWay)>();
+}
+
+/// The hero's art or its order taken by a walk or an attack, the original's AI state no longer a
+/// making's (6 or 11), at which a running combo ends (`combos`, `0x542C6A`); a combo's next step
+/// takes it away.
+#[derive(Component)]
+pub(crate) struct Cut;
+
+/// Ends the art that `hero` makes as [`end_art`] does, taken by a walk or an attack ([`Cut`]).
+pub(crate) fn cut_art(commands: &mut Commands, hero: Entity) {
+    commands
+        .entity(hero)
+        .remove::<(Making, Playing, OnTheWay)>()
+        .insert(Cut);
 }
 
 /// The dice of the hero's arts (the `Hardhit` of an attack's clip at random).
