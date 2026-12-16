@@ -120,3 +120,24 @@ fn step_leaves_alone_a_game_that_went_on_meanwhile() {
     }
     assert!(!app.world().resource::<Time<Virtual>>().is_paused());
 }
+
+#[test]
+fn under_the_flag_the_systems_run_one_at_a_time_on_the_frames_thread() {
+    let mut app = app(true);
+    let threads = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    // Systems that share nothing, which the schedule leaves unordered.
+    for _ in 0..8 {
+        let threads = std::sync::Arc::clone(&threads);
+        app.add_systems(Update, move || {
+            std::thread::sleep(Duration::from_millis(1));
+            threads.lock().unwrap().push(std::thread::current().id());
+        });
+    }
+    app.finish();
+    for _ in 0..3 {
+        app.update();
+    }
+    let threads = threads.lock().unwrap();
+    assert_eq!(threads.len(), 24);
+    assert!(threads.iter().all(|&id| id == std::thread::current().id()));
+}

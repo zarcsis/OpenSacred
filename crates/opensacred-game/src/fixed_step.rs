@@ -6,13 +6,14 @@
 //! clocks stand and it is no step, and the script, the screenshots and the recordings run on the
 //! steps alone ([`on_step`]). The asset server hands over what loaded only once no load and no
 //! work of [`HoldsSteps::hold_assets`] is under way, so that it enters the world in one order
-//! whichever load ends first. [`Steps`] counts the frames on which the game's time ran, which
-//! `wait steps` and `step` wait for. Without the flag every frame is a step of its own length.
+//! whichever load ends first, and the world's systems run one at a time in one order.
+//! [`Steps`] counts the frames on which the game's time ran, which `wait steps` and `step` wait
+//! for. Without the flag every frame is a step of its own length.
 
 use std::time::{Duration, Instant};
 
 use bevy::asset::handle_internal_asset_events;
-use bevy::ecs::schedule::ScheduleCleanupPolicy;
+use bevy::ecs::schedule::{ScheduleCleanupPolicy, SingleThreadedExecutor};
 use bevy::prelude::*;
 use bevy::time::{TimeSystems, TimeUpdateStrategy};
 
@@ -261,6 +262,17 @@ impl Plugin for FixedStepPlugin {
                     .ambiguous_with_all()
                     .run_if(hands_over),
             );
+        }
+    }
+
+    fn finish(&self, app: &mut App) {
+        // Under the flag every schedule of the world runs its systems one at a time in one order:
+        // those that the schedules leave unordered would run in whichever order the threads take
+        // them, which changes from run to run (#5343).
+        if app.world().contains_resource::<Fixed>() {
+            for (_, schedule) in app.world_mut().resource_mut::<Schedules>().iter_mut() {
+                schedule.set_executor(SingleThreadedExecutor::new());
+            }
         }
     }
 }
