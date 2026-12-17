@@ -7419,7 +7419,7 @@ fn a_peaceful_creature_of_an_enter_function_takes_a_behaviour_by_its_class() {
 fn a_speaker_a_trader_or_a_kept_creature_takes_no_first_update() {
     let held = |flags, (dialogue, trader, kept)| {
         let mut mind = Mind::new(Spot::default(), flags, (true, true), None, SPEEDS, (692, 3));
-        mind.hold(dialogue, trader, kept);
+        mind.first_update(3, (dialogue, trader, kept));
         mind.flags
     };
     // The merchant of 50,40 without a tag keeps none, as the novice with a dialogue does
@@ -7430,6 +7430,34 @@ fn a_speaker_a_trader_or_a_kept_creature_takes_no_first_update() {
     assert_eq!(held(0, (false, false, false)), TOWNSFOLK);
     // A tag's flags stay: the first update only gives a creature without any.
     assert_eq!(held(TOWNSFOLK, (false, true, false)), TOWNSFOLK);
+}
+
+#[test]
+fn an_enter_creatures_first_update_gives_one_hostile_to_the_hero_bit_0_and_passes_over_horses_and_the_boat()
+ {
+    let first = |flags, enter, side, (dialogue, trader, kept), kind| {
+        let mut mind = Mind::new(Spot::default(), flags, (enter, true), None, SPEEDS, kind);
+        mind.first_update(side, (dialogue, trader, kept));
+        (mind.flags, mind.side)
+    };
+    let none = (false, false, false);
+    let foes = 2;
+    assert!(hostile_to_heroes(foes, 640) && !hostile_to_heroes(3, 640));
+    // Hostile to the hero by its side: the flags' bit 0 alone, whatever its class or type.
+    assert_eq!(first(0, true, foes, none, (640, 3)), (HOSTILE, foes));
+    assert_eq!(first(0, true, foes, none, (560, 6)), (HOSTILE, foes));
+    assert_eq!(first(0, true, foes, none, (78, 3)), (HOSTILE, foes));
+    assert_eq!(first(0, true, 3, none, (640, 3)), (TOWNSFOLK, 3));
+    // The horses' class and the boat keep none, whatever their side.
+    for side in [3, foes] {
+        assert_eq!(first(0, true, side, none, (641, crate::horses::CLASS)).0, 0);
+        assert_eq!(first(0, true, side, none, (crate::horses::BOAT, 3)).0, 0);
+    }
+    // A hostile one held keeps none; a tag's flags stay; an `Init` function's creature takes none.
+    assert_eq!(first(0, true, foes, (true, false, false), (640, 3)).0, 0);
+    assert_eq!(first(0, true, foes, (false, false, true), (640, 3)).0, 0);
+    assert_eq!(first(TOWNSFOLK, true, foes, none, (640, 3)).0, TOWNSFOLK);
+    assert_eq!(first(0, false, foes, none, (640, 3)).0, 0);
 }
 
 #[test]

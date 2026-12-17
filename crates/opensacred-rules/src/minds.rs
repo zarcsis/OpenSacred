@@ -1266,8 +1266,8 @@ pub struct Mind {
     /// Whether it went to melee from its bow and takes one again (`+0x2B8` bit `0x10`, which only
     /// the switch to melee sets, `0x4D4D85`, and the bow-taking clears, `0x4D4A80`).
     takes_bow: bool,
-    /// Whether its flags are its first update's ([`Self::new`]), which [`Self::hold`] takes
-    /// back.
+    /// Whether its flags are its first update's ([`Self::new`]), which [`Self::first_update`]
+    /// decides by its side and its hold.
     first: bool,
     awake: bool,
     clock: f32,
@@ -1357,15 +1357,17 @@ impl Mind {
             class
         };
         // A creature of an `Enter` function still without flags takes them at its first update
-        // (`0x5375C0`, `0x542B20`): the animals of class 6 the loose farm animals', the jugglers
-        // theirs, the others the townsfolk's, unless `CreateNPC` holds it ([`Self::hold`]). A
-        // fill's critter is never without: its constructor's bit.
-        let first = enter && flags == 0;
-        let flags = match (enter, flags, class) {
-            (true, 0, 6) => FARM_LOOSE,
-            (true, 0, _) if JUGGLERS.contains(&creature) => JUGGLER,
-            (true, 0, _) => TOWNSFOLK,
-            _ => flags,
+        // (`0x5375C0`, `0x542B20`), which passes over the horses' class and the boat: the
+        // animals of class 6 the loose farm animals', the jugglers theirs, the others the
+        // townsfolk's, unless its side or `CreateNPC`'s hold decides otherwise
+        // ([`Self::first_update`]). A fill's critter is never without: its constructor's bit.
+        let first =
+            enter && flags == 0 && class != crate::horses::CLASS && creature != crate::horses::BOAT;
+        let flags = match (first, class) {
+            (true, 6) => FARM_LOOSE,
+            (true, _) if JUGGLERS.contains(&creature) => JUGGLER,
+            (true, _) => TOWNSFOLK,
+            (false, _) => flags,
         };
         Self {
             home,
@@ -1447,18 +1449,25 @@ impl Mind {
         }
     }
 
-    /// Gives it its dialogue and whether it is a trader, and whether `CreateNPC`'s tags `0x1A`,
-    /// `0x70`, `0x71` or `0x72` keep it (`+0x200` bit `0x200`, `0x482510`): the first update
-    /// passes over a creature with a dialogue (`+0x245`) or with any of the `+0x200` bits
-    /// `0x40077C0`, the traders' and that bit among them (`0x542B20`), so that it keeps no flags
-    /// and stands (#482).
-    pub fn hold(&mut self, dialogue: bool, trader: bool, kept: bool) {
+    /// Its first update (`0x542B20`), given its side, its dialogue, whether it is a trader and
+    /// whether `CreateNPC`'s tags `0x1A`, `0x70`, `0x71` or `0x72` keep it (`+0x200` bit `0x200`,
+    /// `0x482510`): it passes over a creature with a dialogue (`+0x245`) or with any of the
+    /// `+0x200` bits `0x40077C0`, the traders' and that bit among them, so that it keeps no flags
+    /// and stands (#482), and gives one hostile to the hero by its side ([`hostile_to_heroes`])
+    /// the flags' bit 0 alone in place of those of [`Self::new`].
+    pub fn first_update(&mut self, side: u8, (dialogue, trader, kept): (bool, bool, bool)) {
+        self.side = side;
         self.dialogue = dialogue;
         self.trader = trader;
         self.kept = kept;
-        if self.first && (dialogue || trader || kept) {
+        if !self.first {
+            return;
+        }
+        if dialogue || trader || kept {
             self.flags = 0;
             self.first = false;
+        } else if hostile_to_heroes(side, self.creature) {
+            self.flags = crate::ways::HOSTILE;
         }
     }
 
