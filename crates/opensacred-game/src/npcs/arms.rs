@@ -538,9 +538,9 @@ pub(crate) fn throw_hand(world: &mut bevy::prelude::World, entity: Entity, slot:
 
 /// What a creature holds in its hands and wears, each item with its values, those it is to take
 /// or put on still among them, and each worn one's model, which an undead keeps as it rises or
-/// changes its type, its object the same in the original (`0x555C50` puts its items back, #3402,
-/// #3477), and which the creature made in its place holds and wears in place of its type's
-/// ([`KeptItems::give`], `undead::remake`).
+/// changes its type, and a dead as the black magicians raise it, its object the same in the
+/// original (`0x555C50` puts its items back, #3402, #3477; `0x523220`), and which the creature made
+/// in its place holds and wears in place of its type's ([`KeptItems::give`], `undead::remake`).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct KeptItems {
     pub(super) held: Vec<(u32, Hand, Option<fight::ItemValues>)>,
@@ -593,6 +593,14 @@ impl KeptItems {
             worn.extend(rearms.wears.iter().cloned());
         }
         Self { held, worn }
+    }
+
+    /// The items held, then the items worn, each its type.
+    #[cfg(test)]
+    pub(crate) fn items(&self) -> Vec<u32> {
+        let held = self.held.iter().map(|&(item, _, _)| item);
+        held.chain(self.worn.iter().map(|&(item, ..)| item))
+            .collect()
     }
 
     /// Has `entity` hold and wear these items alone ([`Rearms`]), once it has a mind: what it held
