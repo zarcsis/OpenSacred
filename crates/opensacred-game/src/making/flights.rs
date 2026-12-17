@@ -1,5 +1,6 @@
 //! The jumps' flights and the knockbacks: a hero's or a creature's flight of its jump ([`Leap`],
-//! [`leap`]), a creature that a kick knocks back and holds ([`Knocked`], [`knock`], [`held`]),
+//! [`leap`]), a creature that a kick knocks back, stops and holds ([`Knocked`], [`knock`],
+//! [`stop`], [`held`]),
 //! whether an art may knock one back ([`may_knock`], [`knocks_back`], [`is_boss`]), and the hit
 //! clip that a knock plays ([`hit_clip`]).
 
@@ -116,8 +117,8 @@ pub(crate) fn leap(
 
 /// A creature that a kick knocks back (`0x594D12`, the flag `0x20000` of `+0x200`): it slides
 /// away from its kicker `by`'s place of each step at `arts::KNOCKBACK_SPEED` until it has gone
-/// `left` (`+0x24D`), its kicker is gone or is itself, doing nothing else; its walk and strike
-/// are ended as it is knocked. One thrown (`throw`, the Dwarf's 1083) flies its flight instead,
+/// `left` (`+0x24D`), its kicker is gone or is itself, doing nothing else; what it does is ended
+/// as it is knocked ([`stop`]). One thrown (`throw`, the Dwarf's 1083) flies its flight instead,
 /// striking what it meets, and is held as a stunned creature is.
 #[derive(Component, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Knocked {
@@ -256,19 +257,16 @@ pub(super) fn knock(
                     object: false,
                 });
                 // Its dying clip at the rate 1.0 (`0x44DFE0`'s blows, #3141).
-                commands
-                    .entity(other)
-                    .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                    .insert((
-                        Knocked {
-                            by: knock.by,
-                            left: 0.0,
-                            held: arts::BOWL_HOLD,
-                            throw: Some(arts::bowled(flight.velocity, to_it)),
-                            unheld: false,
-                        },
-                        crate::npcs::ScriptClip::fall(arts::BOWLED_CLIP),
-                    ));
+                commands.entity(other).queue(stop).insert((
+                    Knocked {
+                        by: knock.by,
+                        left: 0.0,
+                        held: arts::BOWL_HOLD,
+                        throw: Some(arts::bowled(flight.velocity, to_it)),
+                        unheld: false,
+                    },
+                    crate::npcs::ScriptClip::fall(arts::BOWLED_CLIP),
+                ));
                 // Its burning light for its hold's 2 s (the blows' object 816, #3142).
                 crate::holding_sights::burn(&mut commands, other, arts::BOWL_HOLD);
                 flight.velocity = flight.velocity.map(|v| v * arts::BOWL_KEEPS);
@@ -301,6 +299,37 @@ pub(super) fn knock(
             transform.translation.x = to.x;
             transform.translation.z = to.z;
         }
+    }
+}
+
+/// The least health of a creature that the stop ends what it does at (`0x54E788`).
+const STOPPED_FROM: u32 = 2;
+
+/// Stops the creature `creature` as a knock does, before its [`Knocked`] (the event 3's stop
+/// `0x54E6D0(0, 1)`; docs/re/arts.md, "The kicks"): its walk, its strikes, its art ordered or in
+/// course and its cast end, the art's or the cast's clip with them, so that it strikes and casts
+/// no more and takes its standing clip at once (`npcs::stance`); one in none of them, idle, it
+/// leaves as it is, and so one of a health below [`STOPPED_FROM`].
+pub(crate) fn stop(mut creature: EntityWorldMut) {
+    if creature
+        .get::<fight::Health>()
+        .is_some_and(|health| health.current < STOPPED_FROM)
+    {
+        return;
+    }
+    let acting = creature.contains::<crate::creature_arts::Makes>()
+        || creature.contains::<crate::creature_casts::Casting>();
+    creature.remove::<(
+        crate::npcs::Walk,
+        crate::npcs::Strikes,
+        crate::creature_arts::Ordered,
+        crate::creature_arts::Makes,
+        crate::creature_casts::Casting,
+        crate::creature_casts::ShotHeld,
+        crate::npcs::ClipActs,
+    )>();
+    if acting {
+        creature.remove::<crate::npcs::ScriptClip>();
     }
 }
 

@@ -78,3 +78,109 @@ fn a_walk_a_far_shot_stopped_blends_into_standing_over_the_stops_blend() {
     assert!(near(weight, 0.1 / 0.2), "{weight:?}");
     assert!(!kept);
 }
+
+#[test]
+fn a_knocked_creature_takes_its_standing_clip_at_once_and_keeps_one_in_play() {
+    // docs/re/arts.md, "The kicks" (#5370): the stop lays the standing slot with no blend
+    // (`0x54E778`), and the standing action is refused while the knock holds (`0x5448CA`).
+    use bevy::time::TimeUpdateStrategy;
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::prelude::MinimalPlugins,
+        bevy::asset::AssetPlugin::default(),
+        bevy::animation::AnimationPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        50,
+    )))
+    .insert_resource(hero::GameSpeed(1.0))
+    .init_resource::<crate::crowd::Nearest>()
+    .add_systems(Update, stance);
+    // No foe near: an NPC standing so stands idle.
+    app.world_mut()
+        .resource_mut::<crate::crowd::Nearest>()
+        .distance = 10_000.0;
+    let mut long = AnimationClip::default();
+    long.set_duration(10.0);
+    let clip = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationClip>>()
+        .add(long);
+    let mut graph = AnimationGraph::new();
+    let root = graph.root;
+    let [idle, stance_node, art, idle_again, stance_again] =
+        [(); 5].map(|()| graph.add_clip(clip.clone(), 1.0, root));
+    let graph = app
+        .world_mut()
+        .resource_mut::<Assets<AnimationGraph>>()
+        .add(graph);
+    let creature = |app: &mut App, playing: AnimationNodeIndex| {
+        let mut player = AnimationPlayer::default();
+        let mut transitions = AnimationTransitions::new();
+        transitions
+            .play(&mut player, playing, Duration::ZERO)
+            .repeat();
+        let player = app
+            .world_mut()
+            .spawn((player, transitions, AnimationGraphHandle(graph.clone())))
+            .id();
+        let clips = Clips {
+            graph: graph.clone(),
+            idle,
+            walk: None,
+            run: None,
+            fly: None,
+            stance: Some(stance_node),
+            idle_again,
+            stance_again: Some(stance_again),
+            talk: None,
+            fun: [None; 4],
+            attacks: Vec::new(),
+            dying: Vec::new(),
+            scripted: HashMap::new(),
+            layered: None,
+        };
+        let npc = Npc {
+            gltf: Handle::default(),
+            model: String::new(),
+            names: ClipNames::default(),
+            graph: Some(clips),
+            player: Some(player),
+            hands_empty: true,
+            instrument: None,
+            hits: Hits {
+                class: 0,
+                share: 1.0,
+            },
+            pace: 1.0,
+            stilled: None,
+        };
+        let knock = crate::making::Knocked {
+            by: player,
+            left: 200.0,
+            held: 0.0,
+            throw: None,
+            unheld: false,
+        };
+        (app.world_mut().spawn((npc, knock)).id(), player)
+    };
+    // Its art's clip in play, ended by the stop: its standing clip at once, the art's gone in the
+    // frame; in its fight stance, kept, though no foe is near.
+    let (_, struck) = creature(&mut app, art);
+    let (_, standing) = creature(&mut app, stance_node);
+    app.update();
+    app.update();
+    let playing = |app: &App, entity, node| {
+        app.world()
+            .get::<AnimationPlayer>(entity)
+            .is_some_and(|player| player.animation(node).is_some())
+    };
+    let main = |app: &App, entity| {
+        app.world()
+            .get::<AnimationTransitions>(entity)
+            .and_then(AnimationTransitions::get_main_animation)
+    };
+    assert_eq!(main(&app, struck), Some(idle));
+    assert!(!playing(&app, struck, art));
+    assert_eq!(main(&app, standing), Some(stance_node));
+}

@@ -1029,16 +1029,15 @@ fn fly(
                         )
                     {
                         debug!("bolts: {entity} knocks {target} back {left:.0}");
-                        commands
-                            .entity(target)
-                            .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                            .insert(crate::making::Knocked {
+                        commands.entity(target).queue(crate::making::stop).insert(
+                            crate::making::Knocked {
                                 by: bolt.shooter,
                                 left,
                                 held: 0.0,
                                 throw: None,
                                 unheld: false,
-                            });
+                            },
+                        );
                     }
                 }
             }

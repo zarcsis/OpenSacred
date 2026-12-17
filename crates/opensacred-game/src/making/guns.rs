@@ -271,17 +271,14 @@ pub(super) fn guns(around: &mut Around, parts: &mut Parts, act: &mut Act) {
                     && knocks_back(&mut dice.0, playing.level, mind, is_boss(ranks, entity))
                 {
                     hit_clip(commands, entity, arts::CANNON_KNOCK);
-                    commands
-                        .entity(entity)
-                        .remove::<(crate::npcs::Walk, crate::npcs::Strikes)>()
-                        .insert(Knocked {
-                            by: hero,
-                            left: arts::CANNON_KNOCK,
-                            held: 0.0,
-                            throw: None,
-                            // Its hold cleared at once (`0x51798E`, #3430).
-                            unheld: true,
-                        });
+                    commands.entity(entity).queue(stop).insert(Knocked {
+                        by: hero,
+                        left: arts::CANNON_KNOCK,
+                        held: 0.0,
+                        throw: None,
+                        // Its hold cleared at once (`0x51798E`, #3430).
+                        unheld: true,
+                    });
                 }
             }
             arts.start(making.art);

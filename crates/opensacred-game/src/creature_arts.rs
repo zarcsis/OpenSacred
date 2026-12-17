@@ -619,7 +619,7 @@ fn kick(
                     crate::making::hit_clip(&mut commands, makes.target, left);
                     commands
                         .entity(makes.target)
-                        .remove::<(npcs::Walk, npcs::Strikes)>()
+                        .queue(crate::making::stop)
                         .insert(crate::making::Knocked {
                             by: entity,
                             left,
@@ -1937,6 +1937,70 @@ mod tests {
         app.update();
         assert_eq!(app.world().get::<Makes>(attacke).unwrap().target, first);
         assert_eq!(struck(&app), [(attacke, first)]);
+    }
+
+    #[test]
+    fn a_creature_knocked_out_of_its_attacke_strikes_no_more_at_its_clips_points() {
+        // docs/re/arts.md, "The kicks" (#5370): the knock's stop ends the art.
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<fight::Rules>()
+            .insert_resource(ClipDice(crate::spawning::Rng::of(1, 2, 3)))
+            .init_resource::<Struck>()
+            .add_message::<fight::Hit>()
+            .add_message::<ArtHit>()
+            .add_message::<crate::voices::Speak>()
+            .init_resource::<crate::crowd::Nearest>()
+            .add_systems(Update, (start, strike, collect).chain());
+        let health = Health {
+            current: 50,
+            most: 50,
+            level: 2,
+        };
+        let mind = |kind| Mind::new(Vec3::ZERO, 0x1, (false, false), None, [10.0, 20.0], kind);
+        let at = |x| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+        let target = app
+            .world_mut()
+            .spawn((at(-30.0), health, mind((76, 13))))
+            .id();
+        let maker = app
+            .world_mut()
+            .spawn((
+                Ordered { art: 1002, target },
+                mind((701, 2)),
+                health,
+                Transform::default(),
+                GlobalTransform::default(),
+            ))
+            .id();
+        app.update();
+        app.world_mut().write_message(ArtHit {
+            creature: maker,
+            n: 0,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Struck>().0.len(), 1);
+        // Knocked: its art and its clip gone, its next point strikes nothing.
+        app.world_mut()
+            .commands()
+            .entity(maker)
+            .queue(crate::making::stop)
+            .insert(crate::making::Knocked {
+                by: target,
+                left: 200.0,
+                held: 0.0,
+                throw: None,
+                unheld: false,
+            });
+        app.world_mut().flush();
+        assert!(app.world().get::<Makes>(maker).is_none());
+        assert!(app.world().get::<ScriptClip>(maker).is_none());
+        app.world_mut().write_message(ArtHit {
+            creature: maker,
+            n: 1,
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Struck>().0.len(), 1);
     }
 
     #[derive(Resource, Default)]
