@@ -2342,6 +2342,14 @@ fn the_soulcatcher_gives_its_effect_for_its_spells_time_and_its_souls_heal() {
     assert_eq!(refused_while(1015), [1015]);
     assert_eq!(refused_while(1016), [1016]);
     assert_eq!(refused_while(41), [41]);
+    // A spell's lock reads its target's effects, but of the launch types 0 and 5; a weapon
+    // art's its maker's (`0x51DA76`).
+    for launch in 1..=4 {
+        assert!(locked_on_target(25, launch), "{launch}");
+        assert!(!locked_on_target(1044, launch), "{launch}");
+    }
+    assert!(!locked_on_target(25, 0) && !locked_on_target(25, 5));
+    assert!(locked_on_target(999, 1) && !locked_on_target(1000, 1));
     assert!(refused_while(1017).is_empty());
     let mut catcher = spell(47, [0, 0], 0);
     catcher.values = [[39, 1], [10, 30], [0, 0]];

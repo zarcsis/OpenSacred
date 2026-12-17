@@ -156,15 +156,17 @@ pub(crate) fn first_art(arts: &HeroArts) -> Option<u16> {
 }
 
 /// Whether the hero may make `art` now: it holds it, it is ready, its action is read, no effect
-/// holds on it that refuses it (`effects`, `arts::refused_while`), the Vampiress's form is the
-/// art's (`arts::in_form`), and it wears the cannon that its art wants (`pack`'s slot 14,
-/// `arts::wants_cannon`; `0x51D840`); riding (`riding`, with a bow or a crossbow in hand or not),
-/// an art that may be made on horseback alone (`HeroArts::on_horseback`; the others go to the
-/// horse, whose trample they start, `trample`).
+/// that refuses it holds on its target or on the hero (`locks`, [`lock_holder`],
+/// `arts::refused_while`), the Vampiress's form is the art's (`arts::in_form`), and it wears the
+/// cannon that its art wants (`pack`'s slot 14, `arts::wants_cannon`; `0x51D840`); riding
+/// (`riding`, with a bow or a crossbow in hand or not), an art that may be made on horseback alone
+/// (`HeroArts::on_horseback`; the others go to the horse, whose trample they start, `trample`).
+/// `effects` are the hero's own.
 pub fn may_make(
     arts: &HeroArts,
     art: u16,
-    (effects, pack, riding): (
+    (effects, locks, pack, riding): (
+        Option<&crate::effects::Effects>,
         Option<&crate::effects::Effects>,
         Option<&crate::pickup::Pack>,
         Option<bool>,
@@ -180,7 +182,7 @@ pub fn may_make(
     if arts::style(art).is_none() {
         return Err(format!("{art}'s action is not read yet"));
     }
-    if effects.is_some_and(|effects| effects.holds_any(arts::refused_while(art))) {
+    if locks.is_some_and(|effects| effects.holds_any(arts::refused_while(art))) {
         return Err(format!("{art}'s effects still hold"));
     }
     if !arts::in_form(art, arts.kind) {
@@ -203,6 +205,22 @@ pub fn may_make(
         return Err(format!("{art} is not made on horseback"));
     }
     Ok(())
+}
+
+/// The effects whose keys refuse `art` of the launch type `launch` ([`may_make`]): those of its
+/// target, `target`'s where it is another creature and `arts::locked_on_target` holds, else the
+/// hero's own, `own` (`0x51D840` at `0x51DA76`).
+pub fn lock_holder<'a>(
+    (art, launch): (u16, Option<u8>),
+    own: Option<&'a crate::effects::Effects>,
+    target: Option<Option<&'a crate::effects::Effects>>,
+) -> Option<&'a crate::effects::Effects> {
+    match target {
+        Some(effects) if launch.is_some_and(|launch| arts::locked_on_target(art, launch)) => {
+            effects
+        }
+        _ => own,
+    }
 }
 
 /// Where the hero at `at` on the level `level` stands for the order's test of its arts
