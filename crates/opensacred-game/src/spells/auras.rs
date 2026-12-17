@@ -200,7 +200,8 @@ pub(crate) fn strikes_about(
 /// [`BEAT`] (`0x5A85A8`, `0x5AB490`, `0x5ABD80`); the choir's strikes the creature it follows
 /// alone, and the hellfire one creature at random ([`Strikes`]). A creature's strikes its foes
 /// within its reach and their size, the hero and its followers among them
-/// ([`fight::object_foes`]).
+/// ([`fight::object_foes`]). A trap's strikes take its factor, the hero's and a creature's
+/// alike ([`TrapFactor`]).
 #[expect(
     clippy::too_many_arguments,
     clippy::type_complexity,
@@ -401,11 +402,14 @@ pub(super) fn strike(
                     crate::burning_bones::burn(&mut commands, target);
                 }
                 if let Some(damages) = aura.damages {
-                    debug!("spells: {entity} of {} strikes {target}", aura.caster);
+                    debug!(
+                        "spells: {entity} of {} strikes {target} at {share}",
+                        aura.caster
+                    );
                     hits.write(fight::Hit {
                         attacker: aura.caster,
                         target,
-                        share: 1.0,
+                        share,
                         ranged: false,
                         art: None,
                         fixed: Some(damages),

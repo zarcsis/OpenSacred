@@ -2145,6 +2145,68 @@ fn an_aura_of_a_bearer_off_the_timer_strikes_nothing_its_time_running_on() {
     assert_eq!(app.world().resource::<Struck>().0, [hero]);
 }
 
+#[test]
+fn a_creatures_venom_strikes_the_hero_at_its_trap_factor() {
+    // docs/re/arts.md, "The Dark Elf's"; docs/re/ai.md, "The dispatch and the common ground":
+    // the ground's poison of 1052 strikes from its caster at the factor of the trap's throw
+    // (`0x5AC6E9`), a creature's as the hero's.
+    #[derive(Resource, Default)]
+    struct Shares(Vec<(Entity, f32)>);
+    fn shares(mut hits: MessageReader<fight::Hit>, mut shares: ResMut<Shares>) {
+        shares
+            .0
+            .extend(hits.read().map(|hit| (hit.target, hit.share)));
+    }
+    let mut app = App::new();
+    app.add_plugins(MinimalPlugins)
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )))
+        .insert_resource(ground(None))
+        .insert_resource(Dice(crate::seed::dice(64)))
+        .init_resource::<Shares>()
+        .add_message::<fight::Hit>()
+        .add_message::<fight::Gift>()
+        .add_systems(Update, (strike, shares).chain());
+    let health = Health {
+        current: 50,
+        most: 50,
+        level: 1,
+    };
+    let at = |x: f32| GlobalTransform::from_translation(Vec3::new(x, 0.0, 0.0));
+    let hero = app
+        .world_mut()
+        .spawn((at(0.0), crate::hero::Body::standing(), health))
+        .id();
+    let lich = app
+        .world_mut()
+        .spawn((
+            at(300.0),
+            ai::Mind::new(Vec3::ZERO, 0x1, (true, false), None, [10.0, 20.0], (1, 10)),
+            health,
+        ))
+        .id();
+    app.world_mut().spawn((
+        Aura {
+            caster: lich,
+            follows: None,
+            reach: opensacred_rules::arts::POISON_REACH,
+            classes: &[],
+            damages: Some([0.0, 0.0, 0.0, 5.0]),
+            gives: Vec::new(),
+            key: 1052,
+            level: None,
+            left: 10.0,
+            cooldown: 0.0,
+            strikes: Strikes::About,
+        },
+        TrapFactor(1.4),
+        Transform::default(),
+    ));
+    app.update();
+    assert_eq!(app.world().resource::<Shares>().0, [(hero, 1.4)]);
+}
+
 /// A hostile goblin's components at `at` with the health `current`, as the skulls and the disks
 /// take their targets.
 fn foe(at: Vec3, current: u32) -> impl Bundle {
