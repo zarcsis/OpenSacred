@@ -465,11 +465,12 @@ pub(super) fn hardhit(around: &mut Around, parts: &mut Parts, act: &mut Act) {
 }
 
 /// Whether the Dwarf's `Rundum` with a gun ends after the shots of this run: its run past its last
-/// hit point marks its act, and it plays on to the second tick after its stance (`finished`), as
-/// the original's sets its ending flag alone there (`0x516017`; docs/re/arts.md, "Which arts end
-/// at their act").
-pub(super) fn gun_rundum_ends(playing: &mut Playing, at_tick: bool, finished: bool) -> bool {
-    if at_tick && playing.fired >= playing.points.len() {
+/// hit point, `ready` (`Act::ready`), marks its act, the first such run where its clip has none,
+/// and it plays on to the second tick after its stance (`finished`), as the original's sets its
+/// ending flag alone there (`0x516017`, `0x516025`; docs/re/arts.md, "Which arts end at their
+/// act").
+pub(super) fn gun_rundum_ends(playing: &mut Playing, ready: bool, finished: bool) -> bool {
+    if ready && playing.fired >= playing.points.len() {
         playing.act();
     }
     finished
@@ -560,7 +561,7 @@ pub(super) fn rundum(around: &mut Around, parts: &mut Parts, act: &mut Act) {
             }
             playing.fired += 1;
         }
-        if gun_rundum_ends(playing, tick.seconds.is_some(), finished) {
+        if gun_rundum_ends(playing, ready, finished) {
             end(commands);
         }
         return;

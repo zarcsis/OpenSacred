@@ -355,7 +355,7 @@ fn the_dwarfs_gun_rundum_marks_its_act_at_its_last_shot_and_plays_on_to_its_stan
     // The second tick after its stance started ends it.
     let finished = arts::ends_after_stance(Some(2));
     assert!(strikes::gun_rundum_ends(&mut playing, true, finished));
-    // A frame between the ticks marks nothing.
+    // A frame between the ticks, or one in its clip's blend, marks nothing.
     let mut between = Playing {
         fired: 5,
         ..playing.clone()
@@ -363,6 +363,13 @@ fn the_dwarfs_gun_rundum_marks_its_act_at_its_last_shot_and_plays_on_to_its_stan
     between.acted = None;
     assert!(!strikes::gun_rundum_ends(&mut between, false, false));
     assert_eq!(between.acted, None);
+    // A clip of no hit point marks it at its first run past the blend, with no shot.
+    let mut none = Playing {
+        style: Style::Rundum,
+        ..Playing::stand_in(target)
+    };
+    assert!(!strikes::gun_rundum_ends(&mut none, true, false));
+    assert_eq!(none.acted, Some(0));
 }
 
 #[test]
