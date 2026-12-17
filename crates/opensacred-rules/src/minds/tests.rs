@@ -8537,6 +8537,38 @@ fn a_hostile_guard_of_a_fill_stands_on_guard_where_it_would_step() {
     assert!(!plain.guards_instead());
 }
 
+#[test]
+fn a_guard_of_an_enter_groups_step_moves_its_group_and_a_lone_one_its_home() {
+    // docs/re/ai.md, "The idle action": the step of an `Enter` function's member sends its whole
+    // group (`0x54F2AE`), itself among them, whose guards' mode then takes its behaviour.
+    let senses = Senses {
+        dt: 0.1,
+        ..sensing(1_000.0, 0.1, (true, false, false))
+    };
+    let first_step = |mind: &mut Mind| {
+        let mut rng = Rng::of(30, 73, 1);
+        (0..400).find_map(|_| {
+            mind.think(&senses, |_| true, || true, |_| true, &mut rng)
+                .step
+        })
+    };
+    let mut member = Mind::new(at(0.0, 0.0), 0x4001, (true, true), Some(9), SPEEDS, (32, 2));
+    assert!(first_step(&mut member).is_some());
+    assert!(!member.on_guard() && member.home == at(0.0, 0.0));
+    let mut lone = Mind::new(at(0.0, 0.0), 0x4001, (true, true), None, SPEEDS, (32, 2));
+    assert_eq!(first_step(&mut lone), None);
+    assert!(lone.on_guard() && lone.home != at(0.0, 0.0));
+}
+
+#[test]
+fn an_order_to_walk_takes_a_creature_from_its_way_to_a_door() {
+    // docs/re/ai.md, "An order to walk: the event 4", its step 8.
+    let mut mind = Mind::new(at(0.0, 0.0), 0x1, (true, false), Some(9), SPEEDS, (32, 2));
+    mind.to_door = true;
+    mind.takes_order();
+    assert!(!mind.to_door());
+}
+
 /// A guard of the start's kind, peaceful on the side 7, awake by its behaviour.
 fn on_guard() -> Mind {
     let mut guard = Mind::new(
