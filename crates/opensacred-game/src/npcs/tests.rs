@@ -720,7 +720,7 @@ fn an_equip_npc_puts_its_items_on_the_creature_made_before_it() {
         .map(|&(r, index)| (std::ptr::from_ref(records[r]), index))
         .collect();
     let mut placements = vec![Placement::default(); 2];
-    let equips = set_states(&records, &made, &mut placements);
+    let equips = set_states(&records, &made, &mut placements, &[]);
     assert_eq!(
         equips,
         [(0, vec![4015]), (0, vec![4011, 4013]), (1, vec![4017])]
@@ -772,7 +772,7 @@ fn a_set_npc_state_gives_the_creature_it_names_its_level_or_makes_it_a_boss() {
         .collect();
     let mut placements = vec![Placement::default(); 4];
     placements[1].tag = 4;
-    set_states(&records, &made, &mut placements);
+    set_states(&records, &made, &mut placements, &[]);
     let levels: Vec<(u32, fight::Rank)> = placements.iter().map(|p| (p.tag, p.rank)).collect();
     assert_eq!(
         levels,
@@ -969,6 +969,8 @@ fn set_icon_changes_the_first_entry_of_its_dialogue() {
     reicon(&dialogues, &mut icons, set_icons(&records));
     assert_eq!(icons, [10, 10, 13, 11]);
     assert_eq!(dialogues[2], "auftrag10");
+    // The first entry twice, its first copy's name cleared, so that it is the index 1.
+    assert_eq!(dialogues[..2], [String::new(), "first".to_owned()]);
 }
 
 #[test]
@@ -1548,14 +1550,14 @@ fn a_set_npc_state_gives_the_creature_its_dialogue_side_flags_home_and_trade() {
     };
     let talk = |name: &str| op(DIALOGUE, Value::Str(name.into()));
     let records = [
-        // The captain of 52,39 (`0E 46 13`), then the table's first entry, twice in it.
+        // The captain of 52,39 (`0E 46 13`), then the table's first entry.
         named(
             CREATE_NPC,
             "Res:17085",
             &[marker(0x0E), marker(0x46), marker(0x13)],
         ),
         dialog("MP_Romata_99"),
-        // A dialogue not in the table yet takes none; the first entry's index 0 none.
+        // A dialogue named before its entry is found, as the first entry is (#5478).
         named(SET_NPC_STATE, "res:17085", &[talk("auftrag22")]),
         named(SET_NPC_STATE, "res:17085", &[talk("mp_romata_99")]),
         dialog("auftrag22"),
@@ -1597,22 +1599,30 @@ fn a_set_npc_state_gives_the_creature_its_dialogue_side_flags_home_and_trade() {
     placements[2].dialogue = true;
     placements[2].creature.2 = ways::flags_word([0x24]);
     placements[3].creature.2 = ways::flags_word([0x42]);
-    // The captain's dialogue at each `SetNPCState`, the last its own.
+    // The captain's dialogue at each `SetNPCState`, in the table as the tree's load fills it,
+    // the last its own; a name the table does not hold, or the cleared first copy's, takes it
+    // away.
+    let (table, _) = dialogue_table(&records);
     let mut captain = placements[0].clone();
-    let state = |ops: &Record, table: &[&str]| {
+    let state = |ops: &Record| {
         let Body::Operands(ops) = &ops.body else {
             unreachable!("a SetNPCState has operands");
         };
-        let table: Vec<String> = table.iter().map(|&d| d.to_owned()).collect();
         State::of(ops, &table)
     };
-    state(records[2], &["MP_Romata_99", "MP_Romata_99"]).apply(&mut captain);
-    assert!(!captain.dialogue);
-    captain.dialogue = true;
-    state(records[3], &["MP_Romata_99", "MP_Romata_99"]).apply(&mut captain);
-    assert!(!captain.dialogue);
-    set_states(&records, &made, &mut placements);
+    state(records[2]).apply(&mut captain);
+    assert!(captain.dialogue);
+    assert_eq!(captain.talk.as_deref(), Some("auftrag22"));
+    state(records[3]).apply(&mut captain);
+    assert_eq!(captain.talk.as_deref(), Some("MP_Romata_99"));
+    for gone in ["nowhere", ""] {
+        let mut taken = captain.clone();
+        State::of(&[talk(gone)], &table).apply(&mut taken);
+        assert!(!taken.dialogue && taken.talk.is_none(), "{gone:?}");
+    }
+    set_states(&records, &made, &mut placements, &table);
     assert!(placements[0].dialogue);
+    assert_eq!(placements[0].talk.as_deref(), Some("auftrag22"));
     assert_eq!(placements[0].side, 7);
     assert_eq!(placements[0].creature.2, 0x2);
     // The townsperson on the side 14, a guard, at home at 3230,2766.
@@ -4128,7 +4138,7 @@ fn a_set_cv_sets_its_creatures_base_attribute() {
     let records: Vec<&Record> = records.iter().collect();
     let mut placements = vec![Placement::default(), Placement::default()];
     placements[0].base.0.attributes = [33, 34, 24, 43, 0, 50];
-    set_states(&records, &made, &mut placements);
+    set_states(&records, &made, &mut placements, &[]);
     assert_eq!(placements[0].base.0.attributes, [5, 34, 100, 50, 0, 50]);
     assert_eq!(placements[1].base.0.attributes, [0; 6]);
     // Short of its value, it sets nothing.
@@ -4214,7 +4224,7 @@ fn a_set_hp_gives_its_creature_a_share_of_its_most_health() {
     ]);
     let records: Vec<&Record> = records.iter().collect();
     let mut placements = vec![Placement::default(), Placement::default()];
-    set_states(&records, &made, &mut placements);
+    set_states(&records, &made, &mut placements, &[]);
     assert_eq!(placements[0].health_share, Some(50));
     assert_eq!(placements[1].health_share, Some(100));
 }

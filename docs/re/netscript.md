@@ -12,7 +12,8 @@ Implemented in `opensacred-convert` (`flow`, `luau`, `portraits`, `script_repair
   The longest record in the release is 169 bytes.
 - It dispatches on the record type through a 141-entry jump table at `0x4784C0` (bound check `cmp eax, 0x8C`).
   18 entries go to the default case `0x4784B3`, which returns 1 and continues the section.
-- Type 40 copies the 80-byte body as is into a table of 0x50-byte entries at `this+0x755C`.
+- Type 40 copies the 80-byte body as is into a table of 0x50-byte entries at `this+0x755C` (`0x476A05`), after the entries that the tree's load put there ("The tree's load and its tables" below).
+  Where the table held none, the first entry is added twice and the first copy's name cleared.
 - Type 41 reads the body as a u16 and accepts 1..5, which it dispatches through a jump table at `0x478768`; type 42 ends the block it opens ("Control flow" below).
 - Type 43 returns 0 and ends the section.
 - Every other record reads its operands through the operand reader, one call per operand.
@@ -193,6 +194,28 @@ What the tags mean in each type is told where the type is read, in the sections 
 | 122 | SolveTime | 16,830 | 1 | `1c 38 (16830)` |
 | 32 | Belohnungen | 16,830 | 1 | `1c 0b 0b (16830)` |
 
+## The tree's load and its tables
+
+**Confirmed** by code unless marked otherwise.
+
+- The tree's loader (`0x46F9B0`, a `__thiscall` on the script manager `0xAACF80`) runs for a new game (`cEngine_ctor`, `0x60C2DC`) and for a saved game's load (`sdk_SAVELOAD_SERIAL`, `0x4676B7`).
+- It opens the tree's `StartCode.bin`, `FunkCode.bin`, `QuestCode.bin` and `QuestPoolCode.bin`, and empties the `DefPos` places (`+0x334`) and the dialogues' table (`+0x755C`).
+- Before any record runs it fills three tables: the `DefPos` places (100-byte entries), the dialogues' table (80-byte entries) and the `TriggerPatch`es' cells (`0xAB7820`, 76-byte entries of the cell and the trigger's name).
+- It takes the three from the tree's cache `DefPos.bin` where that file opens, begins with `0x4D2` and holds more than 9 cells (`0x46FC5C`, `0x46FE71` to `0x46FF68`, the cells' count tested at `0x46FF20`; docs/02 §7.1).
+- Where the file opens without them, it reads `StartCode.bin` and then `FunkCode.bin` through, every record whatever the flow, the walker's flag `+0x14` set (`0x45F220`, called from `0x46FC8A` to `0x46FCC5`), and writes the cache anew (`0x46FCD4`).
+  That pass keeps a `DefPos` (23) as the walker's handler keeps it (`0x478780`), appends a type 40 to the dialogues' table, the first twice with the first copy's name cleared, and keeps each cell of a `TriggerPatch` (50) with its trigger's name (`0x496F20`, its flag 1); it passes over every other record.
+- Where the file does not open (`0x46FC3E`), the loader neither reads the scripts so nor writes a cache, and the tables fill only as the records run.
+  The GOG installation holds the 20 trees' files (docs/02 §7.1), so that its every load fills them first.
+- A new game then runs the start through (`0x470AC0` to `0x470B0D`, the flag `+0x14` set), its walker's type 40 appending each entry again after the load's ("Record walker `FUN_00475680`"), so that after the start each of the start's entries stands in the table twice, the load's copy first.
+- The records that look a dialogue up by its name take the table's first entry of that name: `CreateNPC`'s `0x09` (`0x482B0C`), `SetNPCState`'s (`0x48C0DA`), `SetRgnDialog`'s (`0x465280`) and `SetGroupState`'s.
+  So each finds the load's copy, whether the name's type-40 record stands before or after it in the start's flow, and the start's n-th type-40 record is the index n.
+  **Seen**: the Dwarf's table held 1,020 entries as the start began, 1,974 as quest 1's `QIS_OnEnter1` gave the captain `res:17085` the index 956 of `dlg_HQDWARF_Romata03`, a record the start had not reached, and 2,039 after the start (docs/re/evidence/netscript.md, "The Dwarf's captain given his dialogue before its entry").
+- A `DefPos` likewise names its place from the load on, wherever it stands: in the start after a record that names it, or in a function that has not run.
+  A name defined more than once holds, after the load, its last definition in the files' order, the functions' after the start's, until a run of a `DefPos` of it defines it again.
+  No cell's operand (`0x04`, `0x0C`, `0x0D`) of the 20 starts' flows names a place before the flow defines it, but functions do (**confirmed** on the data).
+  In each of the 9 Ancaria campaign trees 483 names are defined by functions alone, and 162 of them are named by 517 records of other functions (519 in the Mage's), as quest 2002's `monster2_2002` names `pos_arena2002_1`, which `Region20Init` defines.
+  In each of the 9 Underworld trees they are 16 and 6 (51 records), quest 6001's places of `Region26Enter`, and in the two multiplayer trees 447 and 138 (465 records).
+
 ## Quests
 
 Read off the client with Ghidra 2026-10-19 (#117), **confirmed** by code unless marked.
@@ -203,12 +226,14 @@ Read off the client with Ghidra 2026-10-19 (#117), **confirmed** by code unless 
 - `0x46BA90` runs a function by its index: none for the index 0, −1 or one out of range, nor for a function whose quest is not set up; it answers whether the body ran to its end, so an empty body runs through.
 - `SetUpQuest` (21, `0x48F7F0`, `0x46DB20`) sets a quest up once: the flags 1 and 8, its `OnSetUp`, its trigger (the answer ignored), then the flag 8 off; it does not enter it.
 - `TriggerQuest` (20, `0x48F030`) needs the flag 1, runs the quest's trigger, and if that runs through enters the quest (`0x46C160`): unless the flag 4 is set, a quest log entry, the flag 4, then the quest's `OnEnter`.
+  The `OnEnter` runs within the record, the runner (`0x46BA90`) called last in `0x46C160`, so that a start's `TriggerQuest` runs the quest's records among the start's own, before the start's next record; nothing of it is deferred.
 - `ExitQuest` (15) and `LoseQuest` (54) (`0x48EE20`, `0x46CBE0`) need the flag 4 and not 2, run `OnExit` or `OnLose`, and set the flag 2; `UnTriggerQuest` (77, `0x48E600`) takes the flag 4 off and the log entry out.
   Read again 2026-10-27 (#1242): the record walker hands `0x48EE20` the running function's quest (its entry's `+0x48`, from `0x46BA90`), and `ExitQuest` and `LoseQuest` share it, the second with a flag of the loss; each of its operands names a quest by its number (`0x0B`) or its name (`0x01`, case aside) in the quests' vector, and where the record has none, or none of them is found at an index other than 0, it ends the running function's quest instead.
   So the scripts' common `ExitQuest` and `LoseQuest` of no operand (about 5,200 and 3,250 across the converted trees, against 2,700 and 4,800 of a number, none of a name) end the quest of the function they stand in.
-- A new game runs its tree's start script through, record by record (`0x46F9B0`, `0x470AC0`, from `0x60C2DC`); a saved game's load does not.
+- A new game runs its tree's start script through, record by record, once the tree's load has filled its tables ("The tree's load and its tables" above; `0x46F9B0`, `0x470AC0`, from `0x60C2DC`); a saved game's load does not.
   The Seraphim's start script sets quest 1 up and triggers it at once, and its `QIS_Trigger1` is empty: the world starts with quest 1 entered and its `QIS_OnEnter1` run, which creates the novice (`CreateNPC`, creature 679, at the `DefPos` `novizin1`) and sends her to the chapel's benches (`NPC_Goto` to (3237, 2514, 0)).
-  The other heroes' start scripts trigger a quest 1 of their own the same way, but the Daemon's, which triggers none; the Underworld trees' start scripts trigger none.
+  The other heroes' start scripts trigger a quest 1 of their own the same way, but the Daemon's, which triggers none itself: its quest 1's `QIS_OnSetUp1` triggers quest 1 as the start sets it up, so that the Daemon's world starts with quest 1 entered too (**confirmed** on the data).
+  The Underworld trees' start scripts trigger none.
 - `NPC_Goto` (72, `0x49E210`) takes the NPC's name, then a cell (`0x04`, through `0x6224B0`) or raw coordinates (`0x20`), and an optional flag (`0x66`): it does not move the creature, but posts it an event of walking there (a `cEvent_creature`, id 4), starting a motion first; `Teleport` (46, `0x491D40`) places the creature at once.
   A creature of `+0x200` bit `0x10` drops that event; under the anim mode the record queues a walk that writes the order itself, which such a creature takes (docs/re/ai.md, "The bit `0x10` of `+0x200`"; "The anim mode and the creatures' queues" below).
 - `QuestKompassObj` (64, `0x49AC80`) and `QuestKompassPos` (63, `0x49A4B0`) point a quest's compass at a named object or a cell: the compass's markers on the bar, the quest log and the map read them (docs/re/interface.md, "The markers").
@@ -964,8 +989,9 @@ In the order of `0x461540`:
   The trees' records all name the hero, in quest 2203 (Pure Water), three in each tree that holds it: `change2203`, the button by which the hero agrees in the target's dialogue, and `giftig2203`, which no record of the trees names, give it `(10, 600)`, about 10 a second through the physical resistance for ten minutes; `heilung2203`, the use of the item 6080 that the target's death makes at its body (`tot2203`), gives `(0, 0)` and ends it.
   **Seen** 2026-11-22 in the running original (#3443), the Seraphim at the level 10 (317 health) with quest 2203 set up by `Region22Init` (a quest's function runs only while its quest is set up, "Quests"): `change2203` called `0x582D50` with (23, 1, 10, 600, 0), the hero's health fell by 9 or 10 about every 1.05 s between the regeneration's single points (317 to 224 in 13 s), with no object, light or number over her; `heilung2203` made no call of `0x582D50`, and the health only rose from then on.
 - `0x03` turns it as `CreateNPC`'s does (`0x44DDC0`), and a word with the mode 1 wakes it (`sdk_WAKE`).
-- `0x09` names a dialogue and `0x0A` gives one by its number: the walker's table of dialogues (`this+0x755C`, filled as the start script's 1,021 entries of type 40 run, the first entry added twice, `0x476A05`) is searched for the first entry of that name, case aside (`0x859690`), or whose `+0` holds that number.
-  An index above 0 becomes the creature's dialogue (`+0x245`, `sdk_STAMP_IDX`), the entry's `+0x4C` taking the creature's id; a name not found yet, the index 0 or a number not found take the creature's dialogue away.
+- `0x09` names a dialogue and `0x0A` gives one by its number: the dialogues' table (`this+0x755C`, filled by the tree's load before the start runs, "The tree's load and its tables") is searched for the first entry of that name, case aside (`0x859690`, at `0x48C0DA`), or whose `+0` holds that number.
+  An index above 0 becomes the creature's dialogue (`+0x245`, `sdk_STAMP_IDX` at `0x461F11`), the entry's `+0x4C` taking the creature's id (`0x461EF9`); a name not found, the index 0 or a number not found take the creature's dialogue away (`0x461DFF` to `0x461E5C`), and a record of neither tag leaves it.
+  A name not found is logged (`0x48C141`) and stands as −1; as the load has put every type-40 record of the tree into the table, a name is not found only where no type-40 record of the tree carries it, wherever the `SetNPCState` stands in the start's flow.
   The entries' `+0` is −1 in every one, and every `0x0A` of the scripts is `0A:0` (11,121 records): `0x0A` takes the dialogue away.
 - `0x73` writes `+0x25F` (the mark, docs/re/fight.md; no `SetNPCState` of the 20 trees carries it), `0x67` `+0x2B6` and `+0x261`, and `0x6B` clears `+0x2B7` bit `0x08` for 0 and sets it above 0 (the strikes' resolution and the deaths read it with `+0x251`, not read further).
 - `0x05` keeps a function's name for the creature in the script manager's list at `+0x358`, its old death's and sight functions taken out first: the function its death runs; `0x60` adds a sight function, `See:` and its name, and sets `+0x1F4` bit `0x400000` ("The deaths' functions", **confirmed** by code 2026-10-26).
@@ -993,6 +1019,9 @@ In the order of `0x461540`:
 `0x7F`, `0x84` and `0x85` were seen in the running original as read (2026-11-22, #3443, above); `0x80` was seen to release no body that a `SetHP` 0 of the same function has just killed, its clearing of the bit `0x2000` and of the talk not framed apart.
 In the Seraphim's tree, of the records of the start script and of the quests' `OnSetUp` and entered `OnEnter` functions, 66 of the start script and one of an `OnSetUp` are `SetNPCState`s, and those that name a creature made before carry `0x1F` 62 times (the stables' horses), `0x63` 59, `0x09` once (the captain of 52,39, `auftrag22`) and `0x6B` once.
 **Confirmed** in the original (2026-10-23, the Seraphim's start under the driver of #448): the captain's dialogue is 958, the place from 1 of `auftrag22` among the start script's dialogues, which the table's doubled first entry gives.
+Across the 20 trees the start's flow (its records, and the quests' sections and the functions that it runs: `OnSetUp`, `Trigger`, `OnEnter` and `call`, every branch of an `IF` counted) looks a dialogue up by its name 2,864 times in `CreateNPC`s, 2,560 in `SetRgnDialog`s and 14 in `SetNPCState`s, and every such name is carried by a type-40 record of its tree (**confirmed** on the data).
+One of them stands before its name's type-40 record: the Dwarf's quest 1, which the start's `TriggerQuest` enters, gives the captain of 52,39 (`res:17085`) `dlg_HQDWARF_Romata03` in its `QIS_OnEnter1`, four records before the start reaches that dialogue's entry.
+**Seen**: the captain holds the dialogue 956, that name's place from 1 in the load's table, from the start on, and talks with it (docs/re/evidence/netscript.md, "The Dwarf's captain given his dialogue before its entry").
 
 In the Seraphim's tree the `SetNPCState`s carry `0x03` 4 times, `0x11` 3 times and `0x63` 59 times (the stables' horses, of no dialogue already).
 The Gladiator's arena gives its dark gladiator 17087, made hostile as quest 10 is entered, `0x08` and `0x12` as the hero steps on `gladattack10`: the flags word 1, whose bit 0 the hero's look wakes within 800 to fight (docs/re/ai.md, "Dormant and awake").

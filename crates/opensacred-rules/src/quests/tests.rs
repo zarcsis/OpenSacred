@@ -542,10 +542,11 @@ fn the_dialogues_table_doubles_its_first_entry() {
         dialogues.add(name, -1);
     }
     assert_eq!(dialogues.len(), 4);
-    // The n-th from 1 stands at the index n; the first name finds the index 0, which takes
-    // the dialogue away.
+    // The n-th from 1 stands at the index n, the first too; the first copy's cleared name finds
+    // the index 0, which takes the dialogue away (#5478).
     assert_eq!(dialogues.by_name("AUFTRAG22"), Some(3));
-    assert_eq!(dialogues.stamp(dialogues.by_name("first"), 38), None);
+    assert_eq!(dialogues.stamp(dialogues.by_name("first"), 37), Some(1));
+    assert_eq!(dialogues.stamp(dialogues.by_name(""), 38), None);
     assert_eq!(dialogues.stamp(dialogues.by_name("auftrag22"), 38), Some(3));
     assert_eq!(dialogues.get(3).and_then(|entry| entry.creature), Some(38));
     // Every entry's number is −1, so a number of 0 finds none.

@@ -501,8 +501,8 @@ pub struct Npcs {
     /// emptied ([`crate::containers::Container`], #1380; docs/decisions/items.md, "Containers
     /// emptied by their placements").
     pub(crate) emptied: HashSet<usize>,
-    /// The dialogues' table by name, as the start's records fill it, its first entry twice
-    /// (`0x476A05`), which the play's `SetGroupState`s look their dialogues up in (#1021), and
+    /// The dialogues' table by name, as the tree's load fills it ([`states::dialogue_table`]),
+    /// which the play's records look their dialogues up in (#1021, #5478), and
     /// each entry's icon, as the scripts' `SetIcon`s leave it (#1039).
     dialogues: Vec<String>,
     icons: Vec<i32>,
