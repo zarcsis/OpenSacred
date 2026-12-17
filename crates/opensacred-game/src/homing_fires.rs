@@ -1,9 +1,9 @@
 //! The look of the creatures' homing fires (#1092; docs/re/effects.md, "The homing fires"): the
 //! big demons' (910) and Anducar's guards' (1164) flames burning at the fire, in its caster's
 //! hand as it charges and left in the world behind it as it flies, added and untinted by the
-//! night (`opensacred_rules::particles::HomingFlames`); at its burst on the hero or at a cell
-//! that stops it, a ball of flames; its flight over, its last flames burn out. Its flames drift
-//! with the renderer's wind, which its layers take at each frame (`daynight::Clock::wind`,
+//! night (`opensacred_rules::particles::HomingFlames`); at its burst on its caster's foes or at a
+//! cell that stops it, a ball of flames; its flight over, its last flames burn out. Its flames
+//! drift with the renderer's wind, which its layers take at each frame (`daynight::Clock::wind`,
 //! #3154).
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
@@ -21,7 +21,7 @@ use crate::spawning::Rng;
 #[derive(Component, Debug, Clone, Copy)]
 pub(crate) struct Flames(pub(crate) HomingKind);
 
-/// A homing fire's burst at a point of the world, on the hero or at a cell that stops it
+/// A homing fire's burst at a point of the world, on its caster's foes or at a cell that stops it
 /// (`creature_casts::home`).
 #[derive(Message, Debug, Clone, Copy)]
 pub(crate) struct Bursts {

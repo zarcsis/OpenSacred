@@ -1688,8 +1688,8 @@ fn summoned(
 
 /// A flame of Anducar's demon's rings (`FX_ANDUCAR_DEMON`, 1163, of the spell 69) or of the demon
 /// prince's fan (`FX_DAEMONENFUERST`, 1166, of 71): it waits for its wave, then for its life
-/// strikes once a second the hero within its size and the hero's, on its level, the rings' only
-/// where the hero walks or fights (`0x5B1947`, `0x5B1AF0`).
+/// strikes once a second each foe of its caster within its size and the foe's, on its level, the
+/// rings' only one that walks or fights (`0x5B1947`, `0x5B1AF0`).
 #[derive(Component, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[require(crate::sectors::EndsIdle)]
 #[serde(rename = "CreatureFlame")]
@@ -1732,7 +1732,9 @@ const GUARDS_FIRE_SOUND: u32 = 708;
 const GUARDS_FIRE_LEAVES: u32 = 2091;
 const GUARDS_FIRE_BURSTS: u32 = 2001;
 
-/// Burns each flame of the rings and of the fan ([`Flame`]).
+/// Burns each flame of the rings and of the fan ([`Flame`]): its caster's foes
+/// (`fight::object_foes`), the rings' where they walk or fight: the hero moving, attacking or
+/// striking, a creature walking or in a fight (its action 1, or `0x4EB890`'s target).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -1752,6 +1754,7 @@ fn burn(
         ),
         Without<Dies>,
     >,
+    (minds, creatures): (Query<&Mind>, Foes),
     mut hits: MessageWriter<crate::fight::Hit>,
 ) {
     let dt = time.delta_secs();
@@ -1770,31 +1773,94 @@ fn burn(
         if flame.cooldown > 0.0 {
             continue;
         }
-        for (hero, place, body, health, attacks, strikes) in &heroes {
-            let moves = body.moving().is_some() || attacks || strikes;
-            if (moves || !flame.moving_only)
-                && body.level() == flame.level
-                && health.current > 0
-                && (place.translation().xz() - at.translation.xz()).length()
-                    < flame.size + opensacred_rules::arrows::size(0)
-            {
-                debug!("creature_casts: a flame of {} strikes {hero}", flame.caster);
-                hits.write(crate::fight::Hit {
-                    attacker: flame.caster,
-                    target: hero,
-                    share: 1.0,
-                    ranged: false,
-                    art: None,
-                    fixed: Some(flame.damages),
-                    kind: crate::fight::Kind::Plain,
-                    word: crate::fight::Word::None,
-                    ward: false,
-                    object: true,
-                });
-                flame.cooldown = 1.0;
-            }
+        let moves = |target| {
+            heroes.get(target).map_or_else(
+                |_| {
+                    creatures
+                        .get(target)
+                        .is_ok_and(|(.., mind, _, _, walks)| walks || mind.fighting())
+                },
+                |(_, _, body, _, attacks, strikes)| body.moving().is_some() || attacks || strikes,
+            )
+        };
+        let here = at.translation.xz();
+        let struck: Vec<Entity> = foes_of(
+            (
+                flame.caster,
+                heroes.contains(flame.caster),
+                minds.get(flame.caster).ok(),
+            ),
+            heroes
+                .iter()
+                .map(|(hero, place, body, health, ..)| (hero, place.translation(), body, health)),
+            &creatures,
+            flame.level,
+        )
+        .into_iter()
+        .filter(|&(target, place, size)| {
+            (place - here).length() < flame.size + size && (!flame.moving_only || moves(target))
+        })
+        .map(|(target, ..)| target)
+        .collect();
+        for &target in &struck {
+            debug!(
+                "creature_casts: a flame of {} strikes {target}",
+                flame.caster
+            );
+            hits.write(crate::fight::Hit {
+                attacker: flame.caster,
+                target,
+                share: 1.0,
+                ranged: false,
+                art: None,
+                fixed: Some(flame.damages),
+                kind: crate::fight::Kind::Plain,
+                word: crate::fight::Word::None,
+                ward: false,
+                object: true,
+            });
+        }
+        if !struck.is_empty() {
+            flame.cooldown = 1.0;
         }
     }
+}
+
+/// The creatures alive, none a hero, that a cast's object may strike, with whether each walks
+/// (`npcs::Walk`).
+type Foes<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static GlobalTransform,
+        &'static InTheWay,
+        &'static Mind,
+        &'static crate::fight::Health,
+        Option<&'static crate::arrows::Size>,
+        Has<crate::npcs::Walk>,
+    ),
+    (Without<Body>, Without<Dies>),
+>;
+
+/// The foes of `caster` among `heroes` and `creatures` on the level `on`, each with its place on
+/// the ground and its size (`fight::object_foes`).
+fn foes_of<'a>(
+    caster: (Entity, bool, Option<&Mind>),
+    heroes: impl IntoIterator<Item = (Entity, Vec3, &'a Body, &'a crate::fight::Health)>,
+    creatures: &'a Foes,
+    on: Level,
+) -> Vec<(Entity, Vec2, f32)> {
+    crate::fight::object_foes(
+        caster,
+        heroes,
+        creatures
+            .iter()
+            .map(|(target, place, way, mind, health, size, _)| {
+                (target, place.translation(), way, mind, health, size)
+            }),
+        on,
+    )
 }
 
 /// The terror sprinter mage's aura (`FX_TERRORSPRINTER`, 1167, of the spell 72): it follows the
@@ -2091,11 +2157,13 @@ const DEMON_FIRE_JOLT: u32 = 18;
 const DEMON_FIRE_SOUND: u32 = 2084;
 
 /// Flies each homing fire a frame on (the object update's flag `0x10000`, `0x5A7DBF`): held at its
-/// caster while it charges, then toward its target's neck, turning by at most its turn a second,
-/// its speed and its turn the effects' frame's in three dimensions (`spells::homing`, #4234),
-/// ending at its time, at a cell it may not pass, as it bursts on the hero, or at once with no
-/// burst where its target is taken out of the world; Anducar's guard's sounds as it leaves and as
-/// it bursts.
+/// caster while it charges, then toward its target's neck while its target lives, else toward the
+/// nearest foe of its caster within the hunters' reach (`0x600570`,
+/// `opensacred_rules::shaddar::nearest`), else toward its caster's jittered, turning by at most
+/// its turn a second, its speed and its turn the effects' frame's in three dimensions
+/// (`spells::homing`, #4234), ending at its time, at a cell it may not pass, as it bursts on its
+/// caster's foes within its size and theirs (`0x5B1A3D`), or at once with no burst where its target
+/// is taken out of the world; Anducar's guard's sounds as it leaves and as it bursts.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its queries with their filters"
@@ -2115,7 +2183,13 @@ fn home(
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
     ),
-    heroes: Query<(Entity, &GlobalTransform, &Body, &crate::fight::Health), Without<Dies>>,
+    (heroes, minds, creatures, dying, mut dice): (
+        Query<(Entity, &GlobalTransform, &Body, &crate::fight::Health), Without<Dies>>,
+        Query<&Mind>,
+        Foes,
+        Query<(), With<Dies>>,
+        ResMut<crate::spells::Dice>,
+    ),
     (mut hits, mut bursts, (mut sounds, mut points)): (
         MessageWriter<crate::fight::Hit>,
         MessageWriter<crate::homing_fires::Bursts>,
@@ -2176,21 +2250,49 @@ fn home(
         }
         fire.left -= dt;
         let here = transform.translation;
+        let caster = (
+            fire.caster,
+            heroes.contains(fire.caster),
+            minds.get(fire.caster).ok(),
+        );
+        let foes = |on| {
+            foes_of(
+                caster,
+                heroes
+                    .iter()
+                    .map(|(hero, place, body, health)| (hero, place.translation(), body, health)),
+                &creatures,
+                on,
+            )
+        };
+        // Its target dead, the nearest foe of its caster within the hunters' reach of it becomes
+        // its target (`0x600570`).
+        if dying.contains(fire.target)
+            && let Some(next) = opensacred_rules::shaddar::nearest(
+                foes(fire.level)
+                    .into_iter()
+                    .map(|(foe, place, _)| (foe, (place - here.xz()).length_squared())),
+            )
+        {
+            debug!(
+                "creature_casts: the fire of {} turns from {} to {next}",
+                fire.caster, fire.target
+            );
+            fire.target = next;
+        }
         // Toward its target's neck, else its root, in three dimensions of the effects' frame
         // (`0x44CBB0` of the kind 3 with no jitter; #4229), its heading's rise kept from one move
-        // to the next (`HomingFire::heading`).
-        let aim = crate::making::bone(
-            fire.target,
-            &[crate::making::NECK],
-            &children,
-            (&bones, &worn),
-        )
-        .or_else(|| {
-            places
-                .get(fire.target)
-                .ok()
-                .map(GlobalTransform::translation)
-        });
+        // to the next (`HomingFire::heading`); its target dead, toward its caster's, jittered by
+        // `100·U − 50` along the frame's two axes on the ground, its height kept.
+        let (seeks, jitter) = if dying.contains(fire.target) {
+            let [x, y] = [0; 2].map(|_| 100.0 * dice.0.unit() - 50.0);
+            (fire.caster, crate::iso::flight_3d([x, y, 0.0]))
+        } else {
+            (fire.target, Vec3::ZERO)
+        };
+        let aim = crate::making::bone(seeks, &[crate::making::NECK], &children, (&bones, &worn))
+            .or_else(|| places.get(seeks).ok().map(GlobalTransform::translation))
+            .map(|aim| aim + jitter);
         let heading = fire.heading();
         let (turned, step) = match aim {
             Some(aim) => crate::spells::homing(
@@ -2227,15 +2329,10 @@ fn home(
             .standing(ground.x, ground.y, fire.level)
             .map_or(next.y, |floor| next.y.max(floor));
         transform.translation = Vec3::new(ground.x, height, ground.y);
-        let struck: Vec<Entity> = heroes
-            .iter()
-            .filter(|(_, at, body, health)| {
-                body.level() == fire.level
-                    && health.current > 0
-                    && (at.translation().xz() - ground).length()
-                        < fire.size + opensacred_rules::arrows::size(0)
-            })
-            .map(|(hero, ..)| hero)
+        let struck: Vec<Entity> = foes(fire.level)
+            .into_iter()
+            .filter(|&(_, place, size)| (place - ground).length() < fire.size + size)
+            .map(|(foe, ..)| foe)
             .collect();
         if struck.is_empty() {
             continue;
@@ -2559,6 +2656,7 @@ mod tests {
             .add_message::<crate::homing_fires::Bursts>()
             .add_message::<crate::sfx::Play>()
             .add_message::<crate::sfx::PlayAt>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
             .add_systems(Update, home);
         let at = |x: f32, y: f32| crate::iso::ground(x + 0.5, 10.5) + Vec3::Y * y;
         let caster = app.world_mut().spawn_empty().id();
@@ -2614,6 +2712,7 @@ mod tests {
                 .add_message::<crate::homing_fires::Bursts>()
                 .add_message::<crate::sfx::Play>()
                 .add_message::<crate::sfx::PlayAt>()
+                .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
                 .add_systems(Update, home);
             let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
             let caster = app.world_mut().spawn_empty().id();
@@ -2649,6 +2748,146 @@ mod tests {
         }
     }
 
+    /// A creature of the side `side` at `at`, alive, of the level 1, walking where `walks`.
+    fn creature_at(world: &mut World, side: u8, at: Vec3, walks: bool) -> Entity {
+        let mut mind = Mind::new(Vec3::ZERO, 0, (false, false), None, [10.0, 20.0], (76, 2));
+        mind.side = side;
+        let bundle = (
+            GlobalTransform::from_translation(at),
+            InTheWay {
+                stands: opensacred_rules::ways::InTheWay {
+                    stops: true,
+                    hostile: side != 3,
+                    creature: true,
+                },
+                level: None,
+            },
+            mind,
+            crate::fight::Health {
+                current: 50,
+                most: 50,
+                level: 1,
+            },
+        );
+        let creature = world.spawn(bundle).id();
+        if walks {
+            world
+                .entity_mut(creature)
+                .insert(crate::npcs::Walk::to(Vec3::X, None, 100.0));
+        }
+        creature
+    }
+
+    #[test]
+    fn the_rings_and_the_fans_flames_strike_their_casters_foes_the_rings_only_those_that_walk() {
+        // docs/re/arts.md, "The creatures' own spells": the hits of 69 (`0x5B1947`) and 71
+        // (`0x5B1AF0`) strike each creature hostile to the caster within the sizes' sum, the
+        // rings' only one that walks or fights, a follower of the hero as the hero.
+        use bevy::ecs::system::RunSystemOnce;
+        let struck = |moving_only: bool| {
+            let mut world = World::new();
+            world.init_resource::<Time>();
+            world.init_resource::<Messages<crate::fight::Hit>>();
+            let caster = creature_at(&mut world, 2, Vec3::new(500.0, 0.0, 0.0), false);
+            let walking = creature_at(&mut world, 3, Vec3::ZERO, true);
+            let idle = creature_at(&mut world, 3, Vec3::new(10.0, 0.0, 0.0), false);
+            let fellow = creature_at(&mut world, 2, Vec3::new(0.0, 0.0, 10.0), true);
+            let far = creature_at(&mut world, 3, Vec3::new(300.0, 0.0, 0.0), true);
+            world.spawn((
+                Flame {
+                    caster,
+                    wait: 0.0,
+                    left: 2.0,
+                    cooldown: 0.0,
+                    damages: [1.0; 4],
+                    level: None,
+                    size: 70.0,
+                    moving_only,
+                },
+                Transform::default(),
+                Visibility::Hidden,
+            ));
+            world.run_system_once(burn).expect("the flames burn");
+            let mut struck: Vec<&str> = world
+                .resource::<Messages<crate::fight::Hit>>()
+                .iter_current_update_messages()
+                .map(|hit| {
+                    [
+                        (walking, "walking"),
+                        (idle, "idle"),
+                        (fellow, "fellow"),
+                        (far, "far"),
+                    ]
+                    .into_iter()
+                    .find(|&(one, _)| one == hit.target)
+                    .map_or("?", |(_, name)| name)
+                })
+                .collect();
+            struck.sort_unstable();
+            struck
+        };
+        assert_eq!(struck(true), ["walking"]);
+        assert_eq!(struck(false), ["idle", "walking"]);
+    }
+
+    #[test]
+    fn a_homing_fire_whose_target_died_turns_to_its_casters_nearest_foe_else_to_its_caster() {
+        // docs/re/arts.md, "The creatures' own spells", the homing flight: toward its target while
+        // that lives, else the nearest creature the caster may fight within a squared 100,000
+        // (`0x600570`), else toward its caster jittered.
+        use std::time::Duration;
+        let run = |foe: bool, frames: usize| {
+            let mut app = App::new();
+            app.add_plugins(MinimalPlugins)
+                .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                    Duration::from_millis(33),
+                ))
+                .insert_resource(Heights::row(&[0x40; 12]))
+                .add_message::<crate::fight::Hit>()
+                .add_message::<crate::homing_fires::Bursts>()
+                .add_message::<crate::sfx::Play>()
+                .add_message::<crate::sfx::PlayAt>()
+                .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
+                .add_systems(Update, home);
+            let at = |x: f32| crate::iso::ground(x, 0.5);
+            let world = app.world_mut();
+            let caster = creature_at(world, 2, at(0.5), false);
+            let dead = creature_at(world, 3, at(11.0), false);
+            world.entity_mut(dead).insert(Dies::default());
+            let next = foe.then(|| creature_at(world, 3, at(8.0), false));
+            let fire = world
+                .spawn((
+                    HomingFire {
+                        caster,
+                        target: dead,
+                        charge: 0.0,
+                        left: casts::HOMING_FLIGHT,
+                        direction: -Vec2::X,
+                        rise: 0.0,
+                        size: 10.0,
+                        damages: [1.0, 0.0, 0.0, 0.0],
+                        level: None,
+                    },
+                    Transform::from_translation(at(10.0) + Vec3::Y * 120.0),
+                ))
+                .id();
+            for _ in 0..frames {
+                app.update();
+            }
+            let world = app.world();
+            let fire = world.get::<HomingFire>(fire).cloned();
+            (fire, next, dead)
+        };
+        let (fire, next, _) = run(true, 1);
+        assert_eq!(fire.map(|fire| fire.target), next);
+        // None about it: its target stays the dead behind it, and it keeps on toward its caster,
+        // where toward its dead target it would turn back by 3 radians a second.
+        let (fire, _, dead) = run(false, 6);
+        let fire = fire.expect("it flies on");
+        assert_eq!(fire.target, dead);
+        assert!(fire.direction.x < -0.95, "{:?}", fire.direction);
+    }
+
     #[test]
     fn a_homing_fire_whose_target_is_taken_out_of_the_world_ends_with_no_burst_after_its_charge() {
         // docs/re/effects.md, "Shaddar's slaves": a homing flight of the flag `0x10000` ends its
@@ -2665,6 +2904,7 @@ mod tests {
             .add_message::<crate::homing_fires::Bursts>()
             .add_message::<crate::sfx::Play>()
             .add_message::<crate::sfx::PlayAt>()
+            .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
             .add_systems(Update, home);
         let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
         let caster = app.world_mut().spawn_empty().id();
@@ -2735,6 +2975,7 @@ mod tests {
                 .add_message::<crate::homing_fires::Bursts>()
                 .add_message::<crate::sfx::Play>()
                 .add_message::<crate::sfx::PlayAt>()
+                .insert_resource(crate::spells::Dice(crate::seed::dice(0)))
                 .add_systems(Update, home);
             let at = |x: f32, y: f32| crate::iso::ground(x, 0.5) + Vec3::Y * y;
             let caster = app.world_mut().spawn_empty().id();
