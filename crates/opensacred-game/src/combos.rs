@@ -281,7 +281,7 @@ pub(crate) fn make(world: &mut World, id: u16) -> Result<(), String> {
 /// point, the walkable cell under the cursor (`pick`), else where the cursor's line meets the
 /// hero's height (`0x530186` to `0x530276`, kept at `0xAD3EA8`); a combo not ready does nothing,
 /// under Ctrl too, where the walk to himself that the original's posts does nothing (`0x5301E6` to
-/// `0x530224`, #3434).
+/// `0x530224`, #3434). A held hero takes no press (`hero_held`).
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system takes its resources and queries as arguments, its queries with their filters"
@@ -298,7 +298,7 @@ fn order(
     ),
     combos: Option<Res<HeroCombos>>,
     mut run: ResMut<ComboRun>,
-    heroes: Query<(&GlobalTransform, &Body), Without<Dies>>,
+    heroes: Query<(&GlobalTransform, &Body), (Without<Dies>, Without<crate::hero_held::HeroHeld>)>,
     creatures: Query<(), (Or<(With<Mind>, With<crate::npcs::Corpse>)>, Without<Body>)>,
 ) {
     if !buttons.just_pressed(MouseButton::Right) || run.running.is_some() {

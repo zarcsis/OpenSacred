@@ -77,6 +77,18 @@ impl Attack {
         self.at_once && self.target.is_none()
     }
 
+    /// It ends with its strike under way, as the player's sending the hero elsewhere ends it:
+    /// no strike follows it (`hero_held`).
+    pub(crate) fn ends_with_strike(&mut self) {
+        self.ends = true;
+    }
+
+    /// Whether it ends with its strike under way ([`Self::ends_with_strike`]).
+    #[cfg(test)]
+    pub(crate) fn ends(&self) -> bool {
+        self.ends
+    }
+
     /// Its target `from` handed to `to` (`spells`' changeling).
     pub(crate) fn hand_target(&mut self, from: Entity, to: Entity) {
         if self.target == Some(from) {
@@ -142,6 +154,28 @@ pub struct Striking {
     /// Whether its shot's action is over, its clip playing out (`0x4DCB80`'s sub-state 2) as
     /// the attack decides anew.
     over: bool,
+}
+
+impl Striking {
+    /// A melee strike of the node 5 under way, its first hit to come, for the other modules'
+    /// tests.
+    #[cfg(test)]
+    pub(crate) fn stand_in() -> Self {
+        Self {
+            node: AnimationNodeIndex::new(5),
+            length: 1.0,
+            factor: 1.0,
+            fractions: [0.5, 0.0],
+            release: None,
+            struck: 0,
+            loosed: false,
+            bolt: None,
+            rate: 1.0,
+            resume: false,
+            after: None,
+            over: false,
+        }
+    }
 }
 
 /// The hero's attack as a save keeps it (#3759): its target by its name, and where it stands;

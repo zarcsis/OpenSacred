@@ -1241,11 +1241,13 @@ pub(crate) fn clicked(
 /// `0x53AD4D`; `riding::Seat::busy`). The original drops a left click's order then, an attack,
 /// a talk, a pick-up, a mount or an object's (the event 7, `0x52FB88`–`0x52FB9A`), and a
 /// click's walk (the event 4, `0x52EE6B`), which are lost, not kept for the bit's end
-/// (docs/re/ai.md, "The bit `0x10` of `+0x200`").
+/// (docs/re/ai.md, "The bit `0x10` of `+0x200`"). A held hero (`hero_held::HeroHeld`) loses them
+/// so too, as the original's drops the orders given under the hold (docs/re/arts.md, "The spells'
+/// lock and their objects' tables").
 #[derive(Component, Debug)]
 pub struct Deaf;
 
-/// Marks the hero that holds `+0x200` bit `0x10` ([`Deaf`]), and unmarks it.
+/// Marks the hero that holds `+0x200` bit `0x10` or is held ([`Deaf`]), and unmarks it.
 #[expect(
     clippy::type_complexity,
     reason = "a Bevy system's query carries its components"
@@ -1258,16 +1260,18 @@ fn deafen(
             Option<&crate::making::Making>,
             Option<&crate::making::Playing>,
             Option<&crate::riding::Seat>,
+            Has<crate::hero_held::HeroHeld>,
             Has<Deaf>,
         ),
         With<Body>,
     >,
 ) {
-    for (hero, making, playing, seat, was) in &heroes {
+    for (hero, making, playing, seat, held, was) in &heroes {
         let deaf = making
             .zip(playing)
             .is_some_and(|(making, playing)| playing.holds_bit(making.art))
-            || seat.is_some_and(crate::riding::Seat::busy);
+            || seat.is_some_and(crate::riding::Seat::busy)
+            || held;
         if deaf && !was {
             commands.entity(hero).insert(Deaf);
         } else if !deaf && was {
@@ -1532,8 +1536,8 @@ pub fn run(
         (effects, holding, unseen, attack),
     ) in &mut bodies
     {
-        // Held, it stands still, its clip too (`hero_held`); mounting a horse or getting off,
-        // its clip plays (`riding`, #2299).
+        // Held, it takes no step, its clips still once its action under way ends (`hero_held`);
+        // mounting a horse or getting off, its clip plays (`riding`, #2299).
         // Knocked down, it lies where its fall throws it (`knock_down`, #2311); knocked back, it
         // slides (#2901) and takes no step for its hold, a walk ordered meanwhile waiting for its
         // end (`0x4F479E`, #4147). Flying a leap or a jump (`making::Leap`), it takes no step,
@@ -2307,7 +2311,7 @@ mod tests {
     }
 
     #[test]
-    fn a_hero_is_deaf_in_an_art_that_holds_the_bit_and_in_its_mounts_clip() {
+    fn a_hero_is_deaf_in_an_art_that_holds_the_bit_in_its_mounts_clip_and_held() {
         // docs/re/ai.md, "The bit `0x10` of `+0x200`", what sets it and what clears it.
         let mut app = App::new();
         app.add_systems(Update, deafen);
@@ -2342,9 +2346,14 @@ mod tests {
                 crate::riding::Seat::Dismounting { left: 1.0 },
             ))
             .id();
+        // Held by the stone or the cage, it loses the orders given under the hold (#5453).
+        let held = world
+            .spawn((Body::standing(), crate::hero_held::HeroHeld))
+            .id();
         app.update();
         let deaf = |app: &App, hero| app.world().get::<Deaf>(hero).is_some();
         assert!(deaf(&app, backbreaker) && deaf(&app, mounting) && deaf(&app, getting_off));
+        assert!(deaf(&app, held));
         // The Gladiator's throw sets no bit, nor an art not yet run.
         assert!(!deaf(&app, thrown) && !deaf(&app, ordered));
         // Its end hears again.
