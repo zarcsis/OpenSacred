@@ -923,3 +923,43 @@ fn the_cannons_shot_passes_a_cell_that_arrows_fly_over_and_stops_at_a_wall() {
         12.0 * CANNON_STEP
     );
 }
+
+#[test]
+fn a_landing_of_1091_takes_off_a_forms_turn_and_fierceness_but_leaves_its_resistance() {
+    // docs/re/arts.md, "The Daemon's": 1091's landing takes off every effect keyed by 1094 and by
+    // `0x4321` (`0x5888F0`), the forms' 53, 1097's 3 and 1, and their 60 among them; each
+    // form's resistance is keyed by the form, and stays.
+    let record = |id| opensacred_data::tables::WeaponArt {
+        id,
+        name: 0,
+        description: 0,
+        short_description: 0,
+        icon: String::new(),
+        sprites: [0; 3],
+        value_3c: 0,
+        regeneration: [4.0, 0.5],
+        distance: 0,
+        launch: 2,
+        factor: [44.0, 1.0],
+        value_58: [10.0, 20.0],
+        value_60: [15, 5],
+        value_68: [15, 871],
+        classes: 0x80_0000,
+        flags: 0,
+    };
+    for (form, resistance) in [(1097, 7), (1098, 8), (1099, 10), (1100, 9)] {
+        let boon = arts::form(&record(form), 3).unwrap();
+        let mut effects = crate::effects::Effects::default();
+        for (effect, seconds) in boon.effects {
+            effects.add(effect, seconds);
+        }
+        effects.take_off(&[1094, arts::DAEMON_FORM]);
+        let left: Vec<(u32, u32)> = effects
+            .timed()
+            .iter()
+            .filter(|timed| timed.left > 0.0)
+            .map(|timed| (timed.effect.id, timed.effect.art))
+            .collect();
+        assert_eq!(left, [(resistance, u32::from(form))], "{form}");
+    }
+}

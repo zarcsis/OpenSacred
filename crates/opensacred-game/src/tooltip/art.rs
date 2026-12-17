@@ -1226,26 +1226,25 @@ fn own_lines(id: u16, v: &Values, words: &Words, base: u32) -> Option<Vec<Line>>
                 1099 => ("UI_REDIRECT_PHY2POISON", "INVENTAR_RES_POISON"),
                 _ => ("UI_REDIRECT_PHY2MAGIC", "INVENTAR_RES_MAGIC"),
             };
-            // Its effect 53, as its boon gives it.
-            let turns = v
+            // Its effects, as its boon gives them: the effect 53 and its resistance's.
+            let effects: Vec<fight::Effect> = v
                 .weapon
                 .and_then(|w| arts::form(w, v.level))
-                .and_then(|boon| {
-                    boon.effects
-                        .into_iter()
-                        .map(|(effect, _)| effect)
-                        .find(|effect| effect.id == fight::effects::TURNS)
-                });
+                .map(|boon| boon.effects.into_iter().map(|(effect, _)| effect).collect())
+                .unwrap_or_default();
+            let turns = effects
+                .iter()
+                .find(|effect| effect.id == fight::effects::TURNS);
             // The part it turns, as the recompute turns it (`fight::turned`).
-            let turned = turns.as_ref().map_or(0.0, fight::turned);
+            let turned = turns.map_or(0.0, fight::turned);
             let mut lines = vec![pc(k(redirect), ftol(100.0 * f64::from(turned)))];
             // The kind's weapon multiplier that the form raises while it holds, and by how much in
             // per cent (`fight::form_rise`), in the words of an item's bonus to that multiplier, the
             // kind's text and 1087, which the original's tooltip leaves out (docs/decisions/arts.md,
             // "Daemon's forms' tooltip tells the rise").
-            if let Some((kind, rise)) = turns
-                .as_ref()
-                .and_then(|effect| fight::form_rise(effect, v.hero.rules))
+            if let Some((kind, rise)) = effects
+                .iter()
+                .find_map(|effect| fight::form_rise(effect, v.hero.rules))
             {
                 let kind = u32::try_from(kind).unwrap_or(0);
                 lines.push(plain(format!(

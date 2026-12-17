@@ -1821,8 +1821,8 @@ fn the_daemons_forms_replace_each_other() {
     assert_eq!(
         ids,
         [
-            (3, 1097, 45.0),
-            (1, 1097, 45.0),
+            (3, DAEMON_FORM, 45.0),
+            (1, DAEMON_FORM, 45.0),
             (7, 1097, 45.0),
             (60, DAEMON_FORM, 45.0)
         ]
@@ -1833,14 +1833,21 @@ fn the_daemons_forms_replace_each_other() {
     assert_eq!(fierce.clears, fierce.replaces);
     let fire = form(&record(1098, [0, 0], [0, 871]), 1).unwrap();
     let (aura, resistance) = (fire.effects[0].0, fire.effects[1].0);
+    // The effect 53 keyed by `0x4321`, the resistance by the form, its whole value its level.
     assert_eq!(
-        (aura.id, aura.whole, aura.level, resistance.id),
-        (53, 1, 0x100, 8)
+        (aura.id, aura.whole, aura.level, aura.art),
+        (53, 1, 0x100, DAEMON_FORM)
+    );
+    assert_eq!(
+        (resistance.id, resistance.art, resistance.whole),
+        (8, 1098, 1)
     );
     assert!((aura.value - 0.871).abs() < 1e-6 && (resistance.value - 30.0).abs() < 1e-6);
     // The effect 53's whole value is the form's level, the power of its value (#4096).
     let tenth = form(&record(1098, [0, 0], [0, 871]), 10).unwrap();
     assert_eq!(tenth.effects[0].0.whole, 10);
+    assert_eq!(tenth.effects[1].0.whole, 10);
+    assert_eq!(fierce.effects[2].0.whole, 0);
     assert_eq!(
         form(&record(1099, [0, 0], [0, 871]), 1).unwrap().effects[1]
             .0

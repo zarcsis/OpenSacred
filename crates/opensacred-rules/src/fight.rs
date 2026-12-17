@@ -4237,22 +4237,20 @@ fn turn_damage(damage: &mut [[f32; 2]; KINDS], turns: &Effect) {
 }
 
 /// The kind whose weapon's second damage multiplier (`+0xA6` to `+0xB2`) a form of the Daemon
-/// raises while it holds, and by how much, where `effect` is its effect 53 (`0x5796A0`, from
-/// `0x57B57F` to `0x57B684`, before the effects' loop): `DaemonDamageBonus` times the float 0.01
-/// times the form's level `L`, its whole value, that is `0.02·L`, `L` the art's level as she made
-/// it (docs/decisions/arts.md, "Daemon's forms' rise by their level when made"); the fire's for
+/// raises while an effect keyed by it holds, and by how much, where `effect` is its resistance's,
+/// the one effect keyed by the form ([`crate::arts::form`]; `0x5796A0`, from `0x57B57F` to
+/// `0x57B684`, before the effects' loop): `DaemonDamageBonus` times the float 0.01 times the
+/// form's level `L`, its whole value, that is `0.02·L`, `L` the art's level as she made it
+/// (docs/decisions/arts.md, "Daemon's forms' rise by their level when made"); the fire's for
 /// the fire form 1098, the poison's for the poison form 1099 and the magic's for the energy form
 /// 1100, the kind that each turns her damage into (docs/re/arts.md, "The Daemon's", "The forms'
 /// rise"), where the original's fire form raises the poison's (`0x57B5C8`; docs/decisions/arts.md,
 /// "Daemon's fire form raises the fire multiplier").
 pub fn form_rise(effect: &Effect, rules: &Rules) -> Option<(usize, f64)> {
-    if effect.id != effects::TURNS {
-        return None;
-    }
-    let kind = match effect.art {
-        1098 => 1,
-        1099 => 3,
-        1100 => 2,
+    let kind = match (effect.art, effect.id) {
+        (1098, 8) => 1,
+        (1099, 10) => 3,
+        (1100, 9) => 2,
         _ => return None,
     };
     Some((
