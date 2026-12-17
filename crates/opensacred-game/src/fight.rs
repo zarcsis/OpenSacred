@@ -210,6 +210,14 @@ const VANISHES_AFTER: u8 = 3;
 #[derive(Resource)]
 pub(crate) struct Dice(Rng);
 
+#[cfg(test)]
+impl Dice {
+    /// The dice of the fixed seed 0, for the tests of other modules.
+    pub(crate) fn fixed() -> Self {
+        Self(Rng::of(0, 0, 0))
+    }
+}
+
 /// The Dwarf's creature type (docs/02 §6.2).
 const DWARF: u32 = 8;
 /// The sound of the hero's level-up (`LEVELUP01`).
@@ -1230,18 +1238,32 @@ fn reaches(commands: &mut Commands, strike: &Strike, around: &Around, dice: &mut
     ) else {
         return true;
     };
-    if let Turned::Effect { art, value } = turned {
-        let (bearer, damages) = (hit.target, hit.fixed_damages());
-        commands.queue(move |world: &mut World| {
-            if art == opensacred_rules::spells::SPELLPROOF
-                && let Some(damages) = damages
-            {
-                crate::spells::share_turned(world, bearer, damages, value);
-            }
-            world.write_message(crate::shields::Flash(bearer, art));
-        });
-    }
+    turned_by(commands, hit.target, turned, hit.fixed_damages());
     false
+}
+
+/// What a spell of the damages `damages` that `bearer` turned aside by `turned` does beside
+/// (`0x561860`): turned by an effect `0x1A`, the spellproof's shares the damages among the
+/// creatures hostile to its bearer (`0x561ED1`–`0x5621E3`), and the effect's object flashes
+/// (`0x562254`, `0x5622D6`, #3172); turned by the magic defence, nothing.
+pub(crate) fn turned_by(
+    commands: &mut Commands,
+    bearer: Entity,
+    turned: Turned,
+    damages: Option<[f32; 4]>,
+) {
+    let Turned::Effect { art, value } = turned else {
+        return;
+    };
+    let damages = damages.filter(|damages| damages.iter().any(|damage| damage.trunc() != 0.0));
+    commands.queue(move |world: &mut World| {
+        if art == opensacred_rules::spells::SPELLPROOF
+            && let Some(damages) = damages
+        {
+            crate::spells::share_turned(world, bearer, damages, value);
+        }
+        world.write_message(crate::shields::Flash(bearer, art));
+    });
 }
 
 /// The scripts' mark to rise again after the strike, which a hero's strike may clear and Sharifa
@@ -3730,7 +3752,7 @@ fn rise(
 /// What turned a spell object's strike or gift aside ([`turned_aside`]): the target's magic
 /// defence, or its effect `0x1A` of the art `art` and the value `value`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Turned {
+pub(crate) enum Turned {
     Defence,
     Effect { art: u32, value: f32 },
 }
@@ -3825,6 +3847,79 @@ fn turned_aside(
     })
 }
 
+/// What the test of a spell object's gift or knock reads, whether its target turns it aside
+/// ([`Wards::turned_aside`], `0x561860`): the fight's dice, the caster's level and magic lore,
+/// the target's magic defence and effects. Without the fight's dice nothing is turned aside.
+#[derive(SystemParam)]
+#[expect(
+    clippy::type_complexity,
+    reason = "a Bevy system's queries carry their components"
+)]
+pub(crate) struct Wards<'w, 's> {
+    /// The fight's dice, which the test's rolls draw.
+    dice: Option<ResMut<'w, Dice>>,
+    /// The hero's level, a hero caster's; 1 without it.
+    experience: Option<Res<'w, Experience>>,
+    /// The skills' curves, of the caster's magic lore; no lore without them.
+    rules: Option<Res<'w, Rules>>,
+    /// The hero's skills, of a hero caster's magic lore.
+    hero_arts: Option<Res<'w, crate::arts::HeroArts>>,
+    /// The effects held, a target's `0x1A` among them.
+    effects: Query<'w, 's, &'static crate::effects::Effects>,
+    /// The casters: whether the hero, a creature's mind and arms.
+    casters: Query<
+        'w,
+        's,
+        (
+            Has<Body>,
+            Option<&'static crate::ai::Mind>,
+            Option<&'static crate::npcs::Arms>,
+        ),
+    >,
+    /// The targets alive: whether the hero, its holding, a creature's arms, the stored attributes.
+    targets: Query<
+        'w,
+        's,
+        (
+            Has<Body>,
+            Option<&'static Holding>,
+            Option<&'static crate::npcs::Arms>,
+            Option<&'static Combat>,
+        ),
+        Without<Dies>,
+    >,
+}
+
+impl Wards<'_, '_> {
+    /// Whether `target` is alive, which a gift wants.
+    pub(crate) fn alive(&self, target: Entity) -> bool {
+        self.targets.contains(target)
+    }
+
+    /// What turns aside the spell of `caster` from `target`, its rolls drawn ([`turned_aside`]):
+    /// the target's magic defence against the caster's level and magic lore, then its effect
+    /// `0x1A`; none where the spell reaches it.
+    pub(crate) fn turned_aside(&mut self, caster: Entity, target: Entity) -> Option<Turned> {
+        let (hero_hit, guarded, arms, combat) = self
+            .targets
+            .get(target)
+            .unwrap_or((false, None, None, None));
+        let (hero, mind, caster_arms) = self.casters.get(caster).unwrap_or((false, None, None));
+        let hero_level = self
+            .experience
+            .as_ref()
+            .map_or(1, |experience| experience.level);
+        let level = mind.map_or(hero_level, |mind| mind.level);
+        let ward = magic_defence(hero_hit, (guarded, arms), attributes_of(combat));
+        let lore = self.rules.as_deref().map_or(0.0, |rules| {
+            caster_lore((hero, caster_arms, level), self.hero_arts.as_deref(), rules)
+        });
+        let held = self.effects.get(target).ok();
+        let dice = self.dice.as_deref_mut()?;
+        turned_aside(dice, (ward, level, lore), held, (target, caster))
+    }
+}
+
 /// Effects that a spell's object gives a target in place of a strike, which the target's magic
 /// defence and its effect `0x1A` turn aside as they turn a strike (`0x561860` before
 /// `0x5ABD80`'s event; the Daemon's fear 1012; [`gifts`], #3078).
@@ -3836,56 +3931,15 @@ pub struct Gift {
 }
 
 /// Gives each living target of a [`Gift`] its effects unless the gift is turned aside
-/// ([`turned_aside`]), a shield wall's flashing as for a strike.
-#[expect(
-    clippy::type_complexity,
-    reason = "a Bevy system's queries carry their components"
-)]
-fn gifts(
-    mut commands: Commands,
-    mut gifts: MessageReader<Gift>,
-    (mut dice, experience, rules, hero_arts): (
-        ResMut<Dice>,
-        Res<Experience>,
-        Res<Rules>,
-        Option<Res<crate::arts::HeroArts>>,
-    ),
-    effects: Query<&crate::effects::Effects>,
-    casters: Query<(
-        Has<Body>,
-        Option<&crate::ai::Mind>,
-        Option<&crate::npcs::Arms>,
-    )>,
-    targets: Query<
-        (
-            Has<Body>,
-            Option<&Holding>,
-            Option<&crate::npcs::Arms>,
-            Option<&Combat>,
-        ),
-        Without<Dies>,
-    >,
-) {
+/// ([`Wards::turned_aside`]), a shield wall's flashing as for a strike.
+fn gifts(mut commands: Commands, mut gifts: MessageReader<Gift>, mut wards: Wards) {
     for gift in gifts.read() {
-        let Ok((hero_hit, guarded, arms, combat)) = targets.get(gift.target) else {
+        if !wards.alive(gift.target) {
             continue;
-        };
-        let (hero, mind, caster_arms) = casters.get(gift.caster).unwrap_or((false, None, None));
-        let level = mind.map_or(experience.level, |mind| mind.level);
-        let ward = magic_defence(hero_hit, (guarded, arms), attributes_of(combat));
-        let lore = caster_lore((hero, caster_arms, level), hero_arts.as_deref(), &rules);
-        let held = effects.get(gift.target).ok();
-        match turned_aside(
-            &mut dice,
-            (ward, level, lore),
-            held,
-            (gift.target, gift.caster),
-        ) {
-            // The ward that turned it flashes (`0x562254`, #3172).
-            Some(Turned::Effect { art, .. }) => {
-                commands.write_message(crate::shields::Flash(gift.target, art));
-            }
-            Some(Turned::Defence) => {}
+        }
+        match wards.turned_aside(gift.caster, gift.target) {
+            // The ward that turned it flashes, a gift sharing no damages.
+            Some(turned) => turned_by(&mut commands, gift.target, turned, None),
             None => crate::spells::give(&mut commands, gift.target, gift.gives.clone()),
         }
     }

@@ -790,12 +790,13 @@ fn fly(
         Option<&mut crate::buildings::OnLayer>,
         Option<&mut Bubble>,
     )>,
-    (shooters, heroes, children, bones, worn): (
+    (shooters, heroes, children, bones, worn, mut wards): (
         Query<&Transform, (With<Body>, Without<Flying>)>,
         Query<(Entity, &Transform, &Body, &Health), (Without<Flying>, Without<Dies>)>,
         Query<&Children>,
         Query<(&Name, &GlobalTransform)>,
         crate::making::Worn,
+        fight::Wards,
     ),
     creatures: Query<
         (
@@ -977,7 +978,8 @@ fn fly(
                     rate: (0.5, crate::sfx::Roll::None),
                 });
             }
-            // The whirlwind's knockback first, on each of no big type below its level (`0x5AD135`):
+            // The whirlwind's knockback first, on each of no big type below its level that turns
+            // it not aside by a test of its own, before the strike's (`0x5AD135`, `0x561860`):
             // a creature's whirlwind's on the hero too, below it by the hero's level (#2901), which
             // holds it 3 s before the strike after it is resolved, so that the hold makes that
             // strike's blow 0 (`0x5AD30D` before `0x5AD3A6`; `0x56E38D`; docs/re/ai.md, "A
@@ -996,6 +998,17 @@ fn fly(
                         let level = experience
                             .as_deref()
                             .map_or(1, |experience| experience.level);
+                        if !opensacred_rules::spells::whirlwind_knocks_back(
+                            below, level, false, false,
+                        ) {
+                            continue;
+                        }
+                        // Turned aside, the spellproof's shares the strike's damages and its
+                        // object flashes, as at the strike's own test.
+                        if let Some(turned) = wards.turned_aside(bolt.shooter, target) {
+                            fight::turned_by(&mut commands, target, turned, Some(bolt.damages));
+                            continue;
+                        }
                         // Its set 55 or its stonewall refuses it, its slide going on as it was
                         // (`knock_down::refuses`).
                         let params = rules
@@ -1009,9 +1022,7 @@ fn fly(
                         });
                         if refused {
                             debug!("bolts: the hero's set refuses {entity}'s knock-back");
-                        } else if opensacred_rules::spells::whirlwind_knocks_back(
-                            below, level, false, false,
-                        ) {
+                        } else {
                             debug!("bolts: {entity} knocks the hero back {left:.0}");
                             crate::knock_down::hold(&mut commands, target, kicker, left);
                         }
@@ -1020,22 +1031,28 @@ fn fly(
                     let boss = ranks
                         .get(target)
                         .is_ok_and(|rank| rank.0 == fight::Rank::Boss);
-                    if let Ok((_, _, _, mind, ..)) = creatures.get(target)
-                        && opensacred_rules::spells::whirlwind_knocks_back(
-                            below, mind.level, boss, mind.big,
-                        )
-                    {
-                        debug!("bolts: {entity} knocks {target} back {left:.0}");
-                        commands.entity(target).queue(crate::making::stop).insert(
-                            crate::making::Knocked {
-                                by: bolt.shooter,
-                                left,
-                                held: 0.0,
-                                throw: None,
-                                unheld: false,
-                            },
-                        );
+                    let Ok((_, _, _, mind, ..)) = creatures.get(target) else {
+                        continue;
+                    };
+                    if !opensacred_rules::spells::whirlwind_knocks_back(
+                        below, mind.level, boss, mind.big,
+                    ) {
+                        continue;
                     }
+                    if let Some(turned) = wards.turned_aside(bolt.shooter, target) {
+                        fight::turned_by(&mut commands, target, turned, Some(bolt.damages));
+                        continue;
+                    }
+                    debug!("bolts: {entity} knocks {target} back {left:.0}");
+                    commands.entity(target).queue(crate::making::stop).insert(
+                        crate::making::Knocked {
+                            by: bolt.shooter,
+                            left,
+                            held: 0.0,
+                            throw: None,
+                            unheld: false,
+                        },
+                    );
                 }
             }
             for &target in &struck {
@@ -1545,6 +1562,54 @@ mod tests {
         assert_eq!(run(&[0x40, 0x46, 0x46], false), [1, 1, 2]);
         // Burst: its burst's strike and its own, then one every 0.5 s while its glows live.
         assert_eq!(run(&[0x40, 0x40, 0x40], true), [2, 2, 3, 3, 4, 4, 5, 5]);
+    }
+
+    #[test]
+    fn the_whirlwinds_knock_asks_its_targets_ward_by_a_test_of_its_own() {
+        // docs/re/arts.md, "The Mage's other spells": the whirlwind's object knocks its target
+        // back only where `0x561860` turns the spell not aside (`0x5AD27A`–`0x5AD30D`), and its
+        // strike asks it again (`0x5AD31F`): a foe of a magic defence far above its caster's
+        // level is not knocked, and the strike goes to it all the same, to be resolved.
+        let course = Course {
+            speed: 0.0,
+            knocks: Some((60.0, 100.0)),
+            ..Course::passing(opensacred_rules::spells::WHIRLWIND_COURSE, WHIRLWIND_LOOK)
+        };
+        let centre = paths::centre((0, 0));
+        let knocked = |ward: i16| {
+            let mut world = stepped(
+                &[0x40, 0x40, 0x40],
+                lookless(course),
+                (0.0, 0.25),
+                Vec2::X,
+                |world| world.spawn((Transform::default(), Body::standing())).id(),
+                |world| {
+                    world.insert_resource(fight::Dice::fixed());
+                    let mut item = opensacred_rules::fight::ItemValues::default();
+                    item.bonuses[0] = opensacred_rules::fight::Bonus {
+                        condition: 0,
+                        effect: opensacred_rules::fight::MAGIC_DEFENCE,
+                        value: ward,
+                    };
+                    world.spawn((
+                        foe_at(Vec3::new(centre.x, 0.0, centre.y)),
+                        crate::npcs::Arms::wearing_values(item),
+                    ));
+                },
+            );
+            let knocked = world
+                .query::<&crate::making::Knocked>()
+                .iter(&world)
+                .count();
+            let hits: Vec<bool> = world
+                .resource::<Messages<fight::Hit>>()
+                .iter_current_update_messages()
+                .map(|hit| hit.ward)
+                .collect();
+            (knocked, hits)
+        };
+        assert_eq!(knocked(0), (1, vec![true]));
+        assert_eq!(knocked(30_000), (0, vec![true]));
     }
 
     /// A creature hostile to the hero at `at`, alive, on the ground.
