@@ -612,6 +612,8 @@ pub(super) fn script_clips(
                 continue;
             }
             // A cast's act at its share of the clip, or as it ends.
+            // Not followed (#5455): the original's creature's cast acts only after its clip's
+            // blend (`0x51D472`), as the hero's does.
             let acts = clip.acts_at.is_some_and(|share| {
                 player.animation(node).is_none_or(|active| {
                     active.is_finished() || active.seek_time() >= length * share

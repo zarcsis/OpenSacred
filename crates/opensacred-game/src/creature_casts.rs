@@ -600,22 +600,7 @@ fn begin(
                 combat.map_or(opensacred_rules::fight::CAST_SPEED, |combat| combat.cast),
             ),
         });
-        // The spider and the fire ghoul shoot and the dragon breathes as its clip starts
-        // (`0x4E3464`); the giant spider and the crab queen spit at its share (`0x4E4CF0`'s
-        // sub-state 5).
-        let share = if matches!(
-            cast.spell,
-            casts::SPIDER_SHOT | casts::DRAGON_FIRE | casts::GHOUL_FIREBALL
-        ) {
-            0.0
-        } else if cast.spell == casts::SPIT {
-            casts::spit_at(mind.creature)
-        } else if cast.spell == casts::FLOWER_LEAP {
-            // The leap as its clip's share left falls below 0.7 (`0x507DC9`).
-            1.0 - opensacred_rules::arts::PANTHER_LEAPS
-        } else {
-            spells::share(cast.spell).unwrap_or(1.0)
-        };
+        let played = acts_after(cast.spell, mind.creature);
         debug!(
             "creature_casts: {entity} casts {} (variant {}) by its clip {slot}",
             cast.spell, cast.variant
@@ -624,11 +609,26 @@ fn begin(
             // The flowers' clip 144 at the panther's rate by its reach, as the hero's 182
             // (`0x509FF5`, `0x50A02D`; #3160).
             let reach = flower_reach(arts.as_deref(), &rules, (mind.level, rank));
-            ScriptClip::leap(slot, opensacred_rules::arts::panther_rate(reach), share)
+            ScriptClip::leap(slot, opensacred_rules::arts::panther_rate(reach), played)
         } else {
-            ScriptClip::casting(slot, share)
+            ScriptClip::casting(slot, played)
         };
         commands.entity(entity).insert(clip);
+    }
+}
+
+/// The share of its cast's clip played at which a creature of the type `creature` makes its
+/// spell `spell` act: a spell once the share left falls below the spell's (`0x51D150`,
+/// `0x521D60`; [`spells::share`]), at the clip's end for one of no share; the spider's shot, the
+/// fire ghoul's fireball and the dragon's breath as the clip starts (`0x4E3464`); the giant
+/// spider's and the crab queen's spit at its share (`0x4E4CF0`'s sub-state 5); the flowers' leap
+/// once the share left falls below 0.7 (`0x507DC9`).
+fn acts_after(spell: u16, creature: u32) -> f32 {
+    match spell {
+        casts::SPIDER_SHOT | casts::DRAGON_FIRE | casts::GHOUL_FIREBALL => 0.0,
+        casts::SPIT => casts::spit_at(creature),
+        casts::FLOWER_LEAP => 1.0 - opensacred_rules::arts::PANTHER_LEAPS,
+        _ => spells::share(spell).map_or(1.0, |left| 1.0 - left),
     }
 }
 
@@ -2409,6 +2409,20 @@ impl Plugin for CreatureCastsPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_creatures_spell_acts_once_its_share_left_of_the_clip_falls_below_the_spells() {
+        // docs/re/ai.md, "The creatures' spells" (#5456): the share played its share left's rest.
+        let at = |spell| acts_after(spell, 76);
+        assert!((at(spells::FIREBALL) - 0.34).abs() < 1e-6);
+        assert!((at(spells::HEALING) - 0.5).abs() < 1e-6);
+        // The teleport at once; one of no share, as 9, at the clip's end.
+        assert!([at(spells::TELEPORT), at(casts::SPIDER_SHOT)] == [0.0; 2]);
+        assert!((at(9) - 1.0).abs() < 1e-6);
+        // The spit at its own share of the clip played, the flowers' later.
+        assert!((at(casts::SPIT) - casts::SPIT_AT).abs() < 1e-6);
+        assert!((acts_after(casts::SPIT, 186) - casts::spit_at(186)).abs() < 1e-6);
+    }
 
     #[test]
     fn a_big_demons_lasers_strike_where_either_eyes_line_reaches() {
