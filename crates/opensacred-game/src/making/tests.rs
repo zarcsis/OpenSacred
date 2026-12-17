@@ -329,6 +329,52 @@ fn the_dwarfs_gun_rundum_gathers_the_hostiles_in_his_sight() {
 }
 
 #[test]
+fn a_walk_in_the_claw_jumps_flight_takes_the_action_and_ends_the_flight() {
+    // docs/re/arts.md, "A walk while an art plays", "The Vampiress's" (#5446): 1032 sets no bit,
+    // so that a walk in its flight takes the action at the next tick, the flight ending there.
+    let mut world = World::new();
+    let target = world.spawn_empty().id();
+    let flying = |style| Playing {
+        style,
+        struck: 1,
+        ..Playing::stand_in(target)
+    };
+    let takes = |ends_flight| styles::WalkOrdered::Takes { ends_flight };
+    assert_eq!(
+        styles::walk_ordered(&flying(Style::Jump), 1032, true),
+        takes(true)
+    );
+    // Between the world's ticks it waits.
+    assert_eq!(
+        styles::walk_ordered(&flying(Style::Jump), 1032, false),
+        styles::WalkOrdered::Waits
+    );
+    // The Gladiator's and the Seraphim's jumps hold the bit to their landing, the Daemon's charge
+    // to its end: the walk is lost.
+    for art in [1003, 1017] {
+        assert_eq!(
+            styles::walk_ordered(&flying(Style::Jump), art, true),
+            styles::WalkOrdered::Lost
+        );
+    }
+    assert_eq!(
+        styles::walk_ordered(&flying(Style::Charge), 1091, true),
+        styles::WalkOrdered::Lost
+    );
+    // Landed, the Gladiator's takes it.
+    let landed = Playing {
+        struck: 2,
+        ..flying(Style::Jump)
+    };
+    assert_eq!(styles::walk_ordered(&landed, 1003, true), takes(true));
+    // The Dark Elf's leap flies on, the hero walking on from its landing.
+    assert_eq!(
+        styles::walk_ordered(&flying(Style::Panther), 1043, true),
+        takes(false)
+    );
+}
+
+#[test]
 fn the_dwarfs_gun_rundum_marks_its_act_at_its_last_shot_and_plays_on_to_its_stance() {
     // docs/re/arts.md, "Which arts end at their act" (#5443): its run past its last hit point sets
     // the ending flag alone, so that it ends at the second tick after its stance.
