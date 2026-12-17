@@ -3500,8 +3500,9 @@ impl Mind {
     /// ([`Call::Members`]); beyond its reach and 30 it casts its fan of flames by a coin, else
     /// stands where it counted a member near ([`GroupSight::near`]) and fights hand to hand where
     /// none; within them it fights hand to hand where none, and else runs about its target, to
-    /// stand [`casts::PRINCE_RUN_STANDS`] decisions. Its mode is 0 at each decision, so that its
-    /// answer 0 is the plain melee's.
+    /// stand [`casts::PRINCE_RUN_STANDS`] decisions (docs/decisions/ai.md, "The demon prince's run
+    /// stands its count"). Its mode is 0 at each decision, so that its answer 0 is the plain
+    /// melee's.
     fn prince(
         &mut self,
         sight: &Pursuit,
