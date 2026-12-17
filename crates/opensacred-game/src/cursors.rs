@@ -296,6 +296,9 @@ struct Under {
     hero: bool,
     /// A follower of the hero alive, its friend (`0x5490B0`, #3124).
     friend: bool,
+    /// A creature alive but a hero, whatever its side, over which an art on a friend is refused
+    /// but the Daemon's forms (`making::aim`).
+    creature: bool,
     dead: bool,
     /// The level of the creature picked, or of the corpse where it lies.
     level: Option<Level>,
@@ -303,19 +306,22 @@ struct Under {
 
 /// Whether an art of the launch type `launch` (`making::launch`) admits what lies `under` the
 /// cursor (`0x51D840`), as the right button makes it there (`making::aim`): an art on an enemy a
-/// foe; on a friend (the type 2) the hero himself or his follower (#3124), and on the dead (the
-/// type 4) a dead creature (#2938); one on the ground, on its maker or of any target anything.
-/// The hero stands on the level `maker`, and `point` is the floor under the cursor; the launch
-/// test refuses a target or a point on another level (`opensacred_rules::arts::launch_refused`).
-fn admits(launch: Option<u8>, under: Under, (maker, point): (Level, Level)) -> bool {
+/// foe; on a friend (the type 2) the hero himself, his follower (#3124) or no creature, where the
+/// launch test makes the hero its target (#4046), and any creature for the Daemon's forms
+/// (`form`, its type 2 case); on the dead (the type 4) a dead creature (#2938); one on the ground,
+/// on its maker or of any target anything. The hero stands on the level `maker`, and `point` is
+/// the floor under the cursor; the launch test refuses a target or a point on another level
+/// (`opensacred_rules::arts::launch_refused`).
+fn admits(launch: Option<u8>, form: bool, under: Under, (maker, point): (Level, Level)) -> bool {
+    let on_maker = under.hero || (launch == Some(2) && !under.creature);
     let target = match launch {
         Some(3) => Some(point),
-        _ if under.hero => None,
+        _ if on_maker => None,
         _ => under.level,
     };
     let admitted = match launch {
         Some(1) => under.foe,
-        Some(2) => under.hero || under.friend,
+        Some(2) => form || under.hero || under.friend || !under.creature,
         Some(4) => under.dead,
         Some(0 | 3 | 5) => true,
         _ => false,
@@ -529,6 +535,7 @@ fn choose(
                         .get(entity)
                         .is_ok_and(|follower| hero_ids.contains(follower.master))
                 }),
+                creature: creature.is_some_and(|(entity, ..)| !hero_ids.contains(entity)),
                 dead: picked.is_some_and(|entity| corpses.contains(entity)),
                 level: picked.and_then(|entity| {
                     crate::npcs::level_of(ways.get(entity).ok(), None, corpses.get(entity).ok())
@@ -713,7 +720,12 @@ fn choose(
                         crate::making::standing(heights, transform.translation, body.level())
                     });
             crate::making::may_make(arts, art, (effects, pack.as_deref(), riding), standing).is_ok()
-                && admits(launch, under, (level, point))
+                && admits(
+                    launch,
+                    opensacred_rules::arts::forms(art),
+                    under,
+                    (level, point),
+                )
                 && (!(mortar || launch == Some(3)) || reached())
                 && (launch != Some(1) || foe_reached())
         });
@@ -836,6 +848,7 @@ mod tests {
         const GROUND: (Level, Level) = (None, None);
         let foe = Under {
             foe: true,
+            creature: true,
             ..Under::default()
         };
         let hero = Under {
@@ -847,27 +860,36 @@ mod tests {
             ..Under::default()
         };
         let nothing = Under::default();
-        assert!(admits(Some(1), foe, GROUND));
-        assert!(!admits(Some(1), nothing, GROUND));
+        assert!(admits(Some(1), false, foe, GROUND));
+        assert!(!admits(Some(1), false, nothing, GROUND));
         assert!(
-            admits(Some(3), nothing, GROUND)
-                && admits(Some(5), nothing, GROUND)
-                && admits(Some(0), nothing, GROUND)
+            admits(Some(3), false, nothing, GROUND)
+                && admits(Some(5), false, nothing, GROUND)
+                && admits(Some(0), false, nothing, GROUND)
         );
-        // On a friend the hero himself, on the dead a corpse (#2938).
+        // On a friend the hero himself, or the ground, where the launch test makes him its target
+        // (#4046, #5365); no other creature; on the dead a corpse (#2938).
+        let other = Under {
+            creature: true,
+            ..Under::default()
+        };
         assert!(
-            admits(Some(2), hero, GROUND)
-                && !admits(Some(2), foe, GROUND)
-                && !admits(Some(2), nothing, GROUND)
+            admits(Some(2), false, hero, GROUND)
+                && !admits(Some(2), false, foe, GROUND)
+                && !admits(Some(2), false, other, GROUND)
+                && admits(Some(2), false, nothing, GROUND)
         );
+        // The Daemon's forms over any creature (#5365).
+        assert!(admits(Some(2), true, foe, GROUND) && admits(Some(2), true, other, GROUND));
         // The hero's follower too, his friend (#3124).
         let friend = Under {
             friend: true,
+            creature: true,
             ..Under::default()
         };
-        assert!(admits(Some(2), friend, GROUND) && !admits(Some(1), friend, GROUND));
-        assert!(admits(Some(4), dead, GROUND) && !admits(Some(4), foe, GROUND));
-        assert!(!admits(None, foe, GROUND));
+        assert!(admits(Some(2), false, friend, GROUND) && !admits(Some(1), false, friend, GROUND));
+        assert!(admits(Some(4), false, dead, GROUND) && !admits(Some(4), false, foe, GROUND));
+        assert!(!admits(None, false, foe, GROUND));
     }
 
     #[test]
@@ -883,27 +905,37 @@ mod tests {
         });
         let friend = upstairs(Under {
             friend: true,
+            creature: true,
             ..Under::default()
         });
         let dead = upstairs(Under {
             dead: true,
             ..Under::default()
         });
-        assert!(!admits(Some(1), foe, (None, None)) && admits(Some(1), foe, (floor, None)));
-        assert!(!admits(Some(2), friend, (None, None)));
-        assert!(!admits(Some(4), dead, (None, None)) && admits(Some(4), dead, (floor, floor)));
+        assert!(
+            !admits(Some(1), false, foe, (None, None))
+                && admits(Some(1), false, foe, (floor, None))
+        );
+        assert!(!admits(Some(2), false, friend, (None, None)));
+        assert!(
+            !admits(Some(4), false, dead, (None, None))
+                && admits(Some(4), false, dead, (floor, floor))
+        );
         // The hero himself is on his own level, whatever the picked level says.
         let hero = upstairs(Under {
             hero: true,
             ..Under::default()
         });
-        assert!(admits(Some(2), hero, (None, None)));
+        assert!(admits(Some(2), false, hero, (None, None)));
         // A point on the floor under the cursor, not the hero's.
-        assert!(!admits(Some(3), Under::default(), (None, floor)));
-        assert!(!admits(Some(3), Under::default(), (floor, None)));
-        assert!(admits(Some(3), Under::default(), (floor, floor)));
+        assert!(!admits(Some(3), false, Under::default(), (None, floor)));
+        assert!(!admits(Some(3), false, Under::default(), (floor, None)));
+        assert!(admits(Some(3), false, Under::default(), (floor, floor)));
         // An art on its maker or of any target asks no level.
-        assert!(admits(Some(0), foe, (None, floor)) && admits(Some(5), foe, (None, floor)));
+        assert!(
+            admits(Some(0), false, foe, (None, floor))
+                && admits(Some(5), false, foe, (None, floor))
+        );
     }
 
     #[test]

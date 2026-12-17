@@ -821,3 +821,15 @@ fn an_attacke_that_lost_its_target_gives_a_running_combo_no_next_step() {
     assert!(Playing::acted_at(target).next_step_due(1059, None));
     assert!(!Playing::lost_at(target).next_step_due(1059, None));
 }
+
+#[test]
+fn a_boon_on_a_friend_is_his_but_the_daemons_forms_change_their_maker_on_any_creature() {
+    // docs/re/arts.md, "The special weapon arts" and "The Daemon's" (#3124, #5365).
+    let [hero, target] = [1, 2].map(Entity::from_raw_u32).map(Option::unwrap);
+    assert_eq!(boons::bearer(Some(2), 1015, (hero, target), true), target);
+    assert_eq!(boons::bearer(Some(2), 1015, (hero, target), false), hero);
+    assert_eq!(boons::bearer(Some(0), 1015, (hero, target), true), hero);
+    for form in [arts::FORM, 1097, 1100] {
+        assert_eq!(boons::bearer(Some(2), form, (hero, target), true), hero);
+    }
+}
