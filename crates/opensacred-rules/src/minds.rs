@@ -1128,6 +1128,12 @@ pub struct Mind {
     /// Seraphim's conversion's): every answer of hostility between it and another, the hero
     /// among them, is the other way about (`0x423580` at `0x4238C6`).
     pub turned: bool,
+    /// Whether it is confused (`+0x1F4` bit `0x20000`, which the effect 13 sets, the confusion's,
+    /// the fog's and the Vampiress's domination's): its idle action passes it over
+    /// ([`idle_action`], `0x54EA6E`), so that it neither steps nor fidgets. Its effects give it
+    /// again after a load.
+    #[serde(skip)]
+    pub confused: bool,
     /// Whether the friendship of its side with the heroes' is broken: a soldier's ([`SOLDIERS`])
     /// while a hero bears a horse's theft's effect 19 (`0x582D50` at `0x584616` sets the
     /// relation of the sides 7 and 1 to 0, keeping the one before, which its end `0x586D80`
@@ -1375,6 +1381,7 @@ impl Mind {
             fly: 0.0,
             descends: false,
             turned: false,
+            confused: false,
             provoked: false,
             foe_of_bearer: false,
             activity: activity::NONE,
@@ -4897,8 +4904,9 @@ enum Idle {
 }
 
 /// What the idle action makes a creature at `here` do (`0x54EA30`): nothing, before its rolls,
-/// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`) and for a black horse
-/// (`0x54EA61`, #4319); its group's alarm, before its rolls too, for a member of a group of which
+/// for a creature riding ([`Mind::rides`], its mount `+0x1EC`, `0x54EA53`), for a black horse
+/// (`0x54EA61`, #4319) and for one confused ([`Mind::confused`], `0x54EA6E`); its group's alarm,
+/// before its rolls too, for a member of a group of which
 /// another member fights (`fellow_fights`, `0x54EAEB`–`0x54EB1E`); else in one case of ten it
 /// fidgets ([`fidget`]), else in one case of four it steps: within 150 along each axis, or home in
 /// one case of four, for a creature of an `Init` function or the start script; its place turned
@@ -4909,7 +4917,7 @@ fn idle_action(
     fellow_fights: bool,
     rng: &mut impl Dice,
 ) -> Option<Idle> {
-    if mind.rides || mind.creature == BLACK_HORSE {
+    if mind.rides || mind.creature == BLACK_HORSE || mind.confused {
         return None;
     }
     if fellow_fights && mind.group.is_some() {

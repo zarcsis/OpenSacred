@@ -1443,3 +1443,79 @@ fn a_dashs_strike_plays_its_targets_hit_clip_before_its_knock_holds_it() {
         Some((opensacred_rules::arts::HEROES_HIT_CLIP_WEIGHT, 1))
     );
 }
+
+#[test]
+fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
+    // docs/re/ai.md, "Foes among the creatures" (#5454): the effect 13's bit leaves its choice as
+    // it is, the hero's look taking it into its fight, and its melee stops it at each decision.
+    let run = |confused: bool| {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<crate::voices::Speak>()
+            .add_message::<Push>()
+            .add_message::<crate::fight::Hit>()
+            .add_message::<SwoopPassed>()
+            .add_message::<crate::fight::DecidesAtRange>()
+            .init_resource::<Minds>()
+            .init_resource::<Crowd>()
+            .init_resource::<Nearest>()
+            .init_resource::<FightRules>()
+            .init_resource::<crate::fight::Experience>()
+            .init_resource::<crate::frame::WorldTick>()
+            .insert_resource(open_field())
+            .add_systems(Update, (think, pursue).chain());
+        app.world_mut().resource_mut::<Nearest>().looked = true;
+        app.world_mut()
+            .resource_mut::<crate::frame::WorldTick>()
+            .seconds = Some(0.1);
+        app.world_mut().spawn((
+            Transform::from_translation(at_cell(10.5, 10.5)),
+            Body::standing(),
+        ));
+        let mut mind = Mind::new(
+            at_cell(13.5, 10.5),
+            0x1,
+            (true, false),
+            None,
+            [70.0, 180.0],
+            (76, 2),
+        );
+        mind.confused = confused;
+        let mut effects = crate::effects::Effects::default();
+        if confused {
+            effects.add(
+                opensacred_rules::fight::Effect::new(opensacred_rules::arts::DOMINATED, 0.0),
+                10.0,
+            );
+        }
+        let layered = crate::buildings::Layered {
+            building: None,
+            layer: 0,
+            open: false,
+        };
+        let goblin = app
+            .world_mut()
+            .spawn((
+                mind,
+                effects,
+                Transform::from_translation(at_cell(13.5, 10.5)),
+                InTheWay::of(0, 0, None),
+                layered,
+            ))
+            .id();
+        let mut fought = false;
+        let mut walked = false;
+        for _ in 0..40 {
+            app.update();
+            let world = app.world();
+            fought |= world
+                .get::<Mind>(goblin)
+                .is_some_and(|mind| mind.fighting());
+            walked |= world.get::<Walk>(goblin).is_some();
+        }
+        (fought, walked)
+    };
+    // Plain, it comes at the hero; confused, it takes the hero for its target and stands.
+    assert_eq!(run(false), (true, true));
+    assert_eq!(run(true), (true, false));
+}
