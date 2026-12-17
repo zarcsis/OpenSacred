@@ -436,6 +436,7 @@ type GunSight<'w, 's> = (
     Query<'w, 's, (&'static Name, &'static GlobalTransform)>,
     crate::making::Worn<'w, 's>,
     Option<Res<'w, crate::terrain::Heights>>,
+    Option<Res<'w, crate::daynight::Dungeons>>,
 );
 
 /// The strike of the hero's gun's shot as its clip begins (`0x4DD12C`–`0x4DD331`, and at a held
@@ -448,12 +449,15 @@ fn gun_strike(
     (here, level): (Vec3, crate::terrain::Level),
     (target, at): (Option<Entity>, Option<Vec3>),
     share: f32,
-    (children, bones, worn, heights): &GunSight,
+    (children, bones, worn, heights, dungeons): &GunSight,
 ) -> Option<fight::Hit> {
     let (target, at) = (target?, at?);
     crate::gun_fires::muzzle(hero, children, (bones, worn))?;
     let heights = heights.as_deref()?;
-    crate::making::in_sight(here, at, level, heights).then_some(fight::Hit {
+    let dungeon = dungeons
+        .as_deref()
+        .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
+    crate::making::in_sight(here, at, level, (heights, dungeon)).then_some(fight::Hit {
         fixed: None,
         kind: fight::Kind::Plain,
         word: fight::Word::None,

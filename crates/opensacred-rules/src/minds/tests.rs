@@ -627,6 +627,7 @@ fn a_magic_skeleton_casts_its_fireball_in_its_band_and_then_stands() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -807,6 +808,7 @@ fn a_dragon_casts_its_meteors_from_beyond_its_reach() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -924,6 +926,7 @@ fn the_medium_spider_shoots_at_each_decision_of_its_melee() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -1017,6 +1020,7 @@ fn the_giant_spider_and_the_crab_queen_spit_at_their_melee_decisions() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -1143,6 +1147,7 @@ fn a_big_demon_casts_coming_on_and_standing_and_walks_about_without_a_way() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -1231,6 +1236,7 @@ fn hornets_sight(distance: f32, targeted: bool) -> Pursuit {
         targeted,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -2843,6 +2849,7 @@ fn a_black_magician_casts_keeps_its_band_and_runs_about() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -2926,6 +2933,7 @@ fn the_god_and_anducar_fight_hand_to_hand_after_some_turns() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3021,6 +3029,7 @@ fn a_magician_of_the_mark_8_whose_target_fights_it_ends_its_stand_fleeing_or_str
         targeted,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3164,6 +3173,7 @@ fn anducars_demon_beyond_400_stays_its_count_set() {
         targeted: false,
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3535,6 +3545,7 @@ fn a_creature_ordered_off_runs_on_until_its_run_ends_and_then_comes_on() {
     let sight = Pursuit {
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3596,6 +3607,7 @@ fn the_hero_of_set_58_strikes_down_a_creature_that_would_flee_it() {
     let sight = |strikes_down| Pursuit {
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down,
         levels_meet: true,
         way: false,
@@ -3642,6 +3654,7 @@ fn a_boss_never_flees_and_a_levelled_creature_counts_as_fled() {
     let sight = |boss| Pursuit {
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3711,6 +3724,7 @@ fn a_wounded_crow_takes_off_as_it_flees_outside_a_dungeon() {
     let sight = |outdoors| Pursuit {
         hero_size: SIZE,
         outdoors,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3756,6 +3770,7 @@ fn a_fleeing_creature_runs_on_and_a_coming_one_follows_the_hero() {
     let sight = |comes_on| Pursuit {
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -3796,6 +3811,7 @@ fn at_range(d: f32, walk: Option<Walking>) -> Pursuit {
     Pursuit {
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,
@@ -4560,6 +4576,44 @@ fn a_flyer_of_the_mark_2_takes_its_swoop_by_a_roll_and_strikes_not_on_the_point(
 }
 
 #[test]
+fn a_flyer_swoops_on_the_ground_alone_and_takes_its_swoop_by_a_roll_outside_a_dungeon() {
+    use crate::spawning::Script;
+    let target = Spot::new(1_000.0, 500.0);
+    let swoops = |mut mind: Mind, (outdoors, ground)| {
+        mind.fighting = true;
+        let here = target + Spot::new(reach_f32(mind.size(), SIZE) + 100.0, 0.0);
+        let sight = Pursuit {
+            hero: target,
+            outdoors,
+            ground,
+            ..listed(here, 0, here)
+        };
+        let next = mind.pursue(&sight, || true, &mut Script::new(vec![3; 8]));
+        (matches!(next, Some(Pursues::Swoops { .. })), mind.flying)
+    };
+    let gargoyle = |flying| {
+        let mut mind = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (61, 0));
+        mind.flying = flying;
+        mind
+    };
+    // The gargoyle of the mark 2 on the ground by a roll of 3: outside a dungeon it takes its
+    // swoop; in one it stays on the ground, but swoops on where it flies already.
+    assert_eq!(swoops(gargoyle(false), (true, true)), (true, true));
+    assert_eq!(swoops(gargoyle(false), (false, true)), (false, false));
+    assert!(swoops(gargoyle(true), (false, true)).0);
+    // Off the ground none swoops, aloft or not: the Vampiress's distracting bat neither, which
+    // swoops in a dungeon.
+    assert!(!swoops(gargoyle(true), (false, false)).0);
+    let bat = || {
+        let mut bat = Mind::new(Spot::default(), 0x1, (true, false), None, SPEEDS, (595, 6));
+        bat.distracts();
+        bat
+    };
+    assert!(swoops(bat(), (false, true)).0);
+    assert!(!swoops(bat(), (false, false)).0);
+}
+
+#[test]
 fn the_marks_swoop_by_their_whole_values_not_their_bits() {
     use crate::spawning::Script;
     let at = |x, y| Spot::new(x, y);
@@ -5079,6 +5133,7 @@ fn listed(here: Spot, index: usize, first: Spot) -> Pursuit {
     Pursuit {
         hero_size: SIZE,
         outdoors: true,
+        ground: true,
         strikes_down: false,
         levels_meet: true,
         way: false,

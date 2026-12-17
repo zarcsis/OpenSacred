@@ -670,11 +670,11 @@ pub(super) fn first_run_way(
     (here, level): (Vec3, crate::terrain::Level),
     target: Vec3,
     gun: bool,
-    heights: &crate::terrain::Heights,
+    (heights, dungeon): (&crate::terrain::Heights, bool),
     stops: impl Fn(crate::paths::Cell, crate::terrain::Level) -> bool,
 ) -> bool {
     if gun {
-        return in_sight(here, target, level, heights);
+        return in_sight(here, target, level, (heights, dungeon));
     }
     crate::paths::straight(here.xz(), target.xz(), |cell| {
         heights.walkable_on(cell, level) && !stops(cell, level)
@@ -690,10 +690,10 @@ pub(crate) fn in_sight(
     here: Vec3,
     there: Vec3,
     level: crate::terrain::Level,
-    heights: &crate::terrain::Heights,
+    (heights, dungeon): (&crate::terrain::Heights, bool),
 ) -> bool {
     crate::paths::straight(here.xz(), there.xz(), |cell| {
-        heights.flown_onto(cell, level)
+        heights.flown_onto(cell, level, dungeon)
     })
 }
 
@@ -705,7 +705,7 @@ pub(crate) fn in_sight(
 pub(super) fn gathers(
     (here, level, target): (Vec3, crate::terrain::Level, Entity),
     listed: impl IntoIterator<Item = (Entity, Vec3, u32, bool)>,
-    heights: &crate::terrain::Heights,
+    (heights, dungeon): (&crate::terrain::Heights, bool),
 ) -> Vec<Entity> {
     let listed: Vec<(Entity, Vec3, Candidate)> = listed
         .into_iter()
@@ -729,7 +729,7 @@ pub(super) fn gathers(
         .map(|(_, _, candidate)| candidate.id);
     let candidates: Vec<Candidate> = listed.iter().map(|&(_, _, candidate)| candidate).collect();
     let sees = |candidate: &Candidate| {
-        of(candidate.id).is_some_and(|&(_, at, _)| in_sight(here, at, level, heights))
+        of(candidate.id).is_some_and(|&(_, at, _)| in_sight(here, at, level, (heights, dungeon)))
     };
     arts::gun_rundum_gathers(target, &candidates, sees)
         .into_iter()

@@ -278,7 +278,7 @@ impl Walk {
 pub fn walk(
     mut commands: Commands,
     (time, tick): (Res<Time>, Res<WorldTick>),
-    heights: Res<Heights>,
+    (heights, dungeons): (Res<Heights>, Option<Res<crate::daynight::Dungeons>>),
     // Who stands in the way, and who stays where it is made; the riders' seats and the horses
     // that charge (#2338).
     (crowd, still, seats, tramplers): (
@@ -385,9 +385,12 @@ pub fn walk(
         // an NPC, of an id above 16, is stopped by any); aloft, any it flies onto, whoever stands
         // in it (`0x4EBCA0`, `0x4F7E10` for `+0x1F4` bit `0x200000`, #2250).
         let flies = walk.flies;
+        let dungeon = dungeons.as_deref().is_some_and(|dungeons| {
+            dungeons.holds(transform.translation.x, transform.translation.z)
+        });
         let open = |cell: (i32, i32), at: Level| {
             if flies {
-                heights.flown_onto(cell, at)
+                heights.flown_onto(cell, at, dungeon)
             } else {
                 heights.walkable_on(cell, at)
             }

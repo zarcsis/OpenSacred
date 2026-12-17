@@ -1058,7 +1058,7 @@ fn think(
     tick: Res<crate::frame::WorldTick>,
     mut minds: ResMut<Minds>,
     nearest: Res<Nearest>,
-    heights: Res<Heights>,
+    (heights, dungeons): (Res<Heights>, Option<Res<crate::daynight::Dungeons>>),
     (balance, rules): (Res<FightRules>, Option<Res<crate::fight::Rules>>),
     experience: Res<crate::fight::Experience>,
     doors: Doors,
@@ -1312,10 +1312,13 @@ fn think(
         // water and the fences (`0x4FCC80` from `0x544138`, #3358), on its floor of the building
         // at each cell (#3852).
         let floor = heights.floor_number(way.level);
+        let dungeon = dungeons
+            .as_deref()
+            .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
         let clear = |to: Spot| {
             paths::straight(here.xz(), Vec2::new(to.x, to.y), |cell| {
                 line_passes(&heights, floor, cell, |cell, at| {
-                    heights.flown_onto(cell, at)
+                    heights.flown_onto(cell, at, dungeon)
                 })
             })
         };
@@ -1935,6 +1938,9 @@ fn pursue(
             }
             walk => walk,
         };
+        let dungeon = dungeons
+            .as_deref()
+            .is_some_and(|dungeons| dungeons.holds(here.x, here.z));
         let mut sight = Pursuit {
             here: spot(here),
             hero: spot(target),
@@ -1950,10 +1956,8 @@ fn pursue(
             targeted,
             hero_size: target_size,
             // On the ground outside a dungeon, where a crow fleeing takes off (#2291).
-            outdoors: way.level.is_none()
-                && !dungeons
-                    .as_deref()
-                    .is_some_and(|dungeons| dungeons.holds(here.x, here.z)),
+            outdoors: way.level.is_none() && !dungeon,
+            ground: way.level.is_none(),
             // Its level on bronze's scale against the hero's (`0x4E1061`).
             strikes_down: strikes_fleeing
                 && aimed == the_hero
@@ -1989,7 +1993,7 @@ fn pursue(
         let sighted = || {
             paths::straight(here.xz(), hero.xz(), |cell| {
                 line_passes(&heights, floor, cell, |cell, at| {
-                    heights.flown_onto(cell, at)
+                    heights.flown_onto(cell, at, dungeon)
                 })
             })
         };
@@ -2094,7 +2098,7 @@ fn pursue(
                 leap: dryads_leap(
                     (entity, &mind),
                     (here, target, target_size),
-                    (way.level, &heights, &crowd),
+                    (way.level, &heights, &crowd, dungeon),
                     &mut minds.rng,
                 ),
                 group_strike: mind.group.and_then(|group| {
@@ -3002,11 +3006,11 @@ fn chain_goes_on(pursued: Option<&Pursues>) -> bool {
 /// clear of all but the creatures (the order's test, `0x4FD0F0`, its flag 1), but whose straight
 /// way back to it some creature blocks (`0x4FCC80`, its flag 0; the target and itself aside),
 /// and from which a way leads to its target (`0x4F7710`); each point tested from where it
-/// stands (docs/decisions/ai.md, "The dryads' leap's search").
+/// stands, in a dungeon's sector or not (docs/decisions/ai.md, "The dryads' leap's search").
 fn dryads_leap(
     (entity, mind): (Entity, &Mind),
     (here, target, target_size): (Vec3, Vec3, u32),
-    (level, heights, crowd): (Level, &Heights, &Crowd),
+    (level, heights, crowd, dungeon): (Level, &Heights, &Crowd, bool),
     rng: &mut Rng,
 ) -> Option<Spot> {
     let reach = minds::reach_f32(mind.size(), target_size).floor();
@@ -3020,7 +3024,7 @@ fn dryads_leap(
     let open = |cell| heights.walkable_on(cell, level);
     // Its leap's line flown over the water and the fences, its way back walked (`0x4D87E8`,
     // #3358).
-    let flown = |cell| heights.flown_onto(cell, level);
+    let flown = |cell| heights.flown_onto(cell, level, dungeon);
     opensacred_rules::casts::leap_point(spot(here), rng, |to| {
         let at = Vec2::new(to.x, to.y);
         heights.standing(at.x, at.y, level).is_some()
@@ -4325,7 +4329,7 @@ fn sight(
             Without<crate::sectors::OffTimer>,
         ),
     >,
-    heights: Res<Heights>,
+    (heights, dungeons): (Res<Heights>, Option<Res<crate::daynight::Dungeons>>),
     mut npcs: ResMut<Npcs>,
 ) {
     let Ok(hero) = heroes.single() else {
@@ -4355,12 +4359,17 @@ fn sight(
             continue;
         }
         let heading = transform.rotation * Vec3::X;
+        let dungeon = dungeons.as_deref().is_some_and(|dungeons| {
+            dungeons.holds(transform.translation.x, transform.translation.z)
+        });
         if !minds::sees(here, Spot::new(heading.x, heading.z), at)
             // A line of sight, over the water and the fences (`0x59F6B2`, #3358), on its floor of
             // the building at each cell (#3852).
             || !paths::straight(transform.translation.xz(), hero.translation.xz(), |cell| {
                 let floor = heights.floor_number(way.level);
-                line_passes(&heights, floor, cell, |cell, at| heights.flown_onto(cell, at))
+                line_passes(&heights, floor, cell, |cell, at| {
+                    heights.flown_onto(cell, at, dungeon)
+                })
             })
         {
             continue;
