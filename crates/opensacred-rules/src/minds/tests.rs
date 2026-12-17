@@ -4601,8 +4601,8 @@ fn the_distracting_bat_swoops_through_its_target_and_turns_back() {
     // Farther than 750 it flies at the target; at 750 it does not.
     let next = bat.pursue(&sight(off(-751.0, 0.0), None), || true, &mut rng);
     assert!(swoops(next, target, false), "{next:?}");
-    // Between, moving away from it, it turns its heading by 0.05 rad, as the original turns
-    // its heading's components, 300 on.
+    // Between, moving away from it, it turns its heading by 0.05 rad, 300 on (docs/decisions/ai.md,
+    // "A swooping flyer's turn").
     let away = sight(off(-500.0, 0.0), Some(off(-900.0, 0.0)));
     let turned = at(-(TURN_STEP.cos()), -(TURN_STEP.sin())) * TURN_AHEAD;
     let next = bat.pursue(&away, || true, &mut rng);

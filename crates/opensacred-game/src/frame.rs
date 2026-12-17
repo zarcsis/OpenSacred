@@ -181,7 +181,9 @@ pub struct WorldTick {
 const TICK: f32 = 0.1;
 
 impl WorldTick {
-    /// Gathers a frame's `seconds`; the tick runs when their sum is above [`TICK`].
+    /// Gathers a frame's `seconds`, the game's time, which stands through a pause; the tick runs
+    /// when their sum is above [`TICK`] (docs/decisions/ai.md, "A resume hands the world no time
+    /// of the pause").
     pub fn gather(&mut self, seconds: f32) {
         self.gathered += seconds;
         self.seconds = (self.gathered > TICK).then(|| std::mem::take(&mut self.gathered));

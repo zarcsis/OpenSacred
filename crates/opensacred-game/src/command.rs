@@ -545,8 +545,9 @@ pub enum Wait {
     Steps { n: u32 },
 }
 
-/// The seconds that `hold` holds a creature by default: the most that a hold lasts, the
-/// creatures' update putting a count set back further to 0 (docs/re/ai.md, "Its timer's count").
+/// The seconds that `hold` holds a creature by default: no hold lasts longer than these and a
+/// period, the creatures' update putting a count set back further to 0 (`0x537F45`–`0x537F58`;
+/// docs/re/ai.md, "Its timer's count").
 const HOLD_SECONDS: f32 = 150.0;
 
 /// What the command `ui` does besides listing.

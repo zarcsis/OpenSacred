@@ -2206,8 +2206,9 @@ pub fn order_distance(art: u16, distance: i32) -> i32 {
 /// Whether the maker of `art` holds `+0x200` bit `0x10`, `acts` the acts the art has made (the
 /// game's count of them, a jump's flight 1 and its landing 2, the flamethrower's flames 1 and
 /// their end 2): the bit by which a walk's event is dropped (`0x52EE6B`; docs/re/arts.md, "A walk
-/// while an art plays") and a strike's event 5 returns before what follows its damage, the event
-/// `0x100` too (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`").
+/// while an art plays") and a strike's event 5 returns before what follows its damage
+/// (`0x534FB2`; docs/re/fight.md, "A strike at a holder of the bit `0x10`"), the event `0x100`
+/// too (`0x52FA63`).
 /// The jumps 1003 and 1017 hold it from their first run to their landing, the Vampiress's 1022
 /// and 1023 until her change, the backbreaker 1010 until its let-go (`0x5019BD`) and the Daemon's
 /// 1094 until its point (`0x519B6B`); the Seraphim's 1018 and 1019 and the Daemon's charge 1091
