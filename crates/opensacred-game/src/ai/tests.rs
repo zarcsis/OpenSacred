@@ -1508,7 +1508,9 @@ fn a_confused_creature_takes_the_hero_for_its_target_and_strikes_it_not() {
         for _ in 0..40 {
             app.update();
             let world = app.world();
-            fought |= world.get::<Mind>(goblin).is_some_and(|mind| mind.fighting());
+            fought |= world
+                .get::<Mind>(goblin)
+                .is_some_and(|mind| mind.fighting());
             walked |= world.get::<Walk>(goblin).is_some();
         }
         (fought, walked)
